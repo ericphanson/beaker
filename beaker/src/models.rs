@@ -33,10 +33,10 @@ const KNOWN: &[Known] = &[
     ANY_SUBJECT,
     Known {
         role: Role::Quality,
-        name: "quality-model-v1",
-        url: "https://github.com/ericphanson/beaker/releases/download/quality-model-v1/quality-dynamic-int8.onnx",
-        md5: "8691fda05ee55c8552c412e5e62551cb",
-        bytes: 11_801_186,
+        name: "quality-model-v2",
+        url: "https://github.com/ericphanson/beaker/releases/download/quality-model-v2/quality-model-v2.onnx",
+        md5: "b32cb822362984afa60a2b42c072dc73",
+        bytes: 1_982_558,
     },
     Known {
         role: Role::Identify,
@@ -78,11 +78,11 @@ const KNOWN: &[Known] = &[
     },
     Known {
         role: Role::Quality,
-        name: "quality-model-v1-web",
-        url: "https://github.com/ericphanson/beaker/releases/download/beaker-web-models-v1/quality-model-v1-web.onnx",
-        md5: "3f8953610686a664ff1a3d3ce7b861e7",
-        sha256: "1ea1c03eb37a0c00a68232eabdd3bc83a28cc1dc746e311d6e4aedd3f0462398",
-        bytes: 11_767_016,
+        name: "quality-model-v2",
+        url: "https://github.com/ericphanson/beaker/releases/download/quality-model-v2/quality-model-v2.onnx",
+        md5: "b32cb822362984afa60a2b42c072dc73",
+        sha256: "6b895f6760225f3aff2096998413bc4623a7617e2af9f76a5ff0e795346847a8",
+        bytes: 1_982_558,
     },
     Known {
         role: Role::Identify,
@@ -766,7 +766,7 @@ mod tests {
     #[test]
     fn existing_caches_stay_valid() {
         let file = Remote::known(default_model(Role::Quality), Path::new("cache")).path;
-        let name = "quality-model-v1-8691fda05ee55c8552c412e5e62551cb.onnx";
+        let name = "quality-model-v2-b32cb822362984afa60a2b42c072dc73.onnx";
         assert_eq!(file, Path::new("cache").join(name));
     }
 

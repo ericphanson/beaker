@@ -5,6 +5,8 @@ import math
 import timm
 import torch
 import torch.nn.functional as F
+from data import STD
+from timm.layers import resample_abs_pos_embed
 from torch import nn
 
 
@@ -16,6 +18,82 @@ def picture_model(
     return timm.create_model(
         name, pretrained=start, num_classes=labels, drop_path_rate=drop, **options
     )
+
+
+class Student(nn.Module):
+    """A smaller image network, trained by distill.py to imitate a larger one.
+
+    `bridge` maps the features of a pretrained network from timm to those of the teacher, so that the student can start
+    with a copy of the teacher's classifier. If the name is `teacher`, the body is a part of the teacher, with `depth` blocks.
+    """
+
+    def __init__(
+        self, name: str, labels: int, width: int, side: int, depth: int | None = None,
+        drop: float = 0.0, start: bool = True,
+    ):  # fmt: skip
+        super().__init__()
+        self.labels, self.width, self.side = labels, width, side
+        options = {"drop_path_rate": drop, "num_classes": 0}
+        if name == "teacher":
+            name, start = "vit_small_patch14_reg4_dinov2", False
+            options |= {"depth": depth or 12, "img_size": side}
+        self.body = timm.create_model(name, pretrained=start, **options)
+        if start:
+            self._use_our_colors()
+        with torch.no_grad():
+            wide = self.body.eval()(torch.zeros(1, 3, side, side)).shape[1]
+        self.bridge = nn.Linear(wide, width)
+        self.head = nn.Linear(width, labels)
+
+    def _use_our_colors(self) -> None:
+        """Adapts the first layer if the network was pretrained with another normalization of the colors. The
+        following normalization layer learns the constant part."""
+        own = self.body.pretrained_cfg["std"]
+        first = next(m for m in self.body.modules() if isinstance(m, nn.Conv2d))
+        with torch.no_grad():
+            first.weight *= (torch.tensor(STD) / torch.tensor(own)).view(1, 3, 1, 1)
+
+    @torch.no_grad()
+    def copy_classifier(self, teacher: nn.Module) -> torch.Tensor:
+        """Copies the classifier of the teacher. If the student has fewer features, they are the directions that matter
+        most for the classifier. Returns the matrix that maps the features of the teacher to them."""
+        weight = teacher.head.weight
+        if self.width == weight.shape[1]:
+            basis = torch.eye(self.width, device=weight.device)
+        else:
+            basis = torch.linalg.svd(weight, full_matrices=False).Vh[: self.width]
+        self.head.weight.copy_(weight @ basis.T)
+        self.head.bias.copy_(teacher.head.bias)
+        if self.bridge.in_features == weight.shape[1]:
+            self.bridge.weight.copy_(basis)
+            self.bridge.bias.zero_()
+        return basis
+
+    def copy_body(self, teacher: nn.Module, blocks: list[int]) -> None:
+        """Copies the weights of the teacher, with only some of its blocks."""
+        own, weights = self.body.state_dict(), {}
+        for name, value in teacher.state_dict().items():
+            if name.startswith("blocks."):
+                _, block, rest = name.split(".", 2)
+                if int(block) not in blocks:
+                    continue
+                name = f"blocks.{blocks.index(int(block))}.{rest}"
+            if name in own:
+                weights[name] = value
+        size, old = self.body.patch_embed.grid_size, weights["pos_embed"]
+        prefix = own["pos_embed"].shape[1] - size[0] * size[1]
+        weights["pos_embed"] = resample_abs_pos_embed(
+            old, size, num_prefix_tokens=prefix
+        )
+        self.body.load_state_dict(weights)
+
+    def both(self, photo: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """The features, which should be those of the teacher, and the logits."""
+        found = self.bridge(self.body(photo))
+        return found, self.head(found)
+
+    def forward(self, photo: torch.Tensor) -> torch.Tensor:
+        return self.both(photo)[1]
 
 
 class Place(nn.Module):
@@ -115,10 +193,14 @@ def load_place(path) -> Place:
 
 
 def load_picture(path) -> tuple[nn.Module, int]:
-    """Loads the averaged (EMA) weights from a run of train.py, and the input size."""
+    """Loads the averaged (EMA) weights from a run of train.py or distill.py, and the input size."""
     saved = torch.load(path, map_location="cpu", weights_only=False)
-    model = picture_model(
-        saved["model"], saved["labels"], saved["side"], 0.0, start=False
-    )
+    if "width" in saved:
+        shape = (saved["labels"], saved["width"], saved["side"], saved["depth"])
+        model = Student(saved["model"], *shape, start=False)
+    else:
+        model = picture_model(
+            saved["model"], saved["labels"], saved["side"], 0.0, start=False
+        )
     model.load_state_dict(saved["ema"])
     return model.eval(), saved["side"]

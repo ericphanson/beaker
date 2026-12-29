@@ -58,7 +58,7 @@ const server = createServer((request, response) => {
   const answer = trouble;
   if (answer?.once) trouble = null;
   if (answer?.status) return response.writeHead(answer.status).end();
-  if (answer?.damage) (file = Buffer.from(file))[5_000_000] ^= 1;
+  if (answer?.damage) (file = Buffer.from(file))[file.length >> 1] ^= 1;
   response.writeHead(from ? 206 : 200, { 'Content-Length': file.length - from });
   if (!answer?.cut) return response.end(file.subarray(from));
   response.write(file.subarray(from, from + answer.cut), () => setTimeout(() => response.destroy(), 200));
@@ -72,21 +72,22 @@ const file = kind => {
   return [kind, basename(path), url + path, bytes.length, createHash('sha256').update(bytes).digest('hex')];
 };
 const QUALITY = file('quality'), SPECIES = file('species');
+const HALF = QUALITY[3] >> 1;
 
 const tests = {
   async 'a download continues after the connection breaks'(open) {
     const page = await open();
-    trouble = { cut: 4_000_000, once: true };
+    trouble = { cut: HALF, once: true };
     assert.equal(await page.evaluate(score, QUALITY), 'ok');
     assert.equal(requests.length, 2);
     assert.ok(requests[1] > 0);
   },
   async 'a download continues on the next visit'(open) {
     const page = await open();
-    trouble = { cut: 4_000_000 };
+    trouble = { cut: HALF };
     await page.evaluate(async file => {
       const model = new WebModel(...file, 'thread', new URL('ort/', location).href);
-      while ((await model.load()) < 3_000_000);
+      while ((await model.load()) < file[3] / 3);
     }, QUALITY);
     await page.close();
     trouble = null, requests = [];
@@ -176,14 +177,15 @@ const tests = {
     room = 0;
     assert.match(await page.evaluate(score, QUALITY), /out of memory/i);
   },
+  // The species model is large enough that it is not open yet
   async 'closing a model stops what it is doing'(open) {
     const page = await open();
     const errors = await page.evaluate(async file => {
       const model = new WebModel(...file, 'thread', new URL('ort/', location).href);
       const opened = model.open().catch(error => error.message);
-      setTimeout(() => model.close(), 200);
+      setTimeout(() => model.close(), 100);
       return [await opened, await model.run([]).catch(error => error.message), model.isInMemory];
-    }, QUALITY);
+    }, SPECIES);
     assert.deepEqual(errors, ['the model was closed', 'the model was closed', false]);
   },
 };

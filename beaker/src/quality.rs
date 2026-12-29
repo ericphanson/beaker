@@ -1,4 +1,4 @@
-//! The PaQ-2-PiQ score, which predicts how people rate the technical quality of a photo.
+//! A score that predicts how people rate the technical quality of a photo. The model copies PaQ-2-PiQ, a larger one.
 
 use anyhow::{ensure, Context, Result};
 use image::RgbImage;
@@ -6,7 +6,7 @@ use ndarray::ArrayD;
 
 use crate::session::{image_input, Model};
 
-/// Input height and width for models that accept any size, as in quality_model/run_onnx.py.
+/// Input height and width for models that accept any size, as PaQ-2-PiQ does (quality_model/run_onnx.py).
 const SIZE: (usize, usize) = (224, 224);
 
 pub struct Scorer {
@@ -38,7 +38,7 @@ impl Scorer {
     }
 }
 
-/// The model has one output, which contains the score of the photo, followed by the scores of 20 × 20 blocks.
+/// The model has one output, which starts with the score of the photo. In PaQ-2-PiQ, the scores of 20 × 20 blocks follow.
 fn photo_score(outputs: &[ArrayD<f32>]) -> Result<f32> {
     let score = outputs.first().and_then(|output| output.first());
     let score = score.context("the quality model did not return a score")?;
@@ -83,7 +83,7 @@ mod tests {
         let scorer = Scorer::new(model).unwrap();
         let photo = concat!(env!("CARGO_MANIFEST_DIR"), "/../example.jpg");
         let score = scorer.score(&image::open(photo).unwrap().to_rgb8());
-        // From quality_model/run_onnx.py
-        assert!((score.unwrap() - 74.6).abs() < 0.5);
+        // From quality_model/small/export.py. PaQ-2-PiQ gives 74.6.
+        assert!((score.unwrap() - 75.1).abs() < 0.5);
     }
 }

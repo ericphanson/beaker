@@ -10,7 +10,9 @@ use std::sync::Arc;
 use beaker::collage::pattern::border::Borders;
 use beaker::collage::pattern::{fit, Choices, Ground, Pattern};
 use beaker::collage::print::{Inks, Print, Technique};
-use beaker::collage::{ground, text, Design, Finish, Flaw, Gaze, Layout, Point, Shape, Style};
+use beaker::collage::{
+    ground, text, Design, Finish, Flaw, Gaze, Layout, Names, Point, Shape, Style,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::collection::Item;
@@ -68,8 +70,10 @@ impl Kind {
         Self::Wrapping,
     ];
 
-    pub fn title(self) -> &'static str {
+    /// The name of the design for so many birds.
+    pub fn title(self, count: usize) -> &'static str {
         match self {
+            Self::Guide if count < 2 => "One bird",
             Self::Page => "Side by side",
             Self::Circle => "Circle",
             Self::Group => "Group photo",
@@ -107,10 +111,15 @@ impl Kind {
     pub fn suiting(count: usize) -> Vec<Self> {
         let fits = Self::ALL.into_iter().filter(|kind| kind.least() <= count);
         let mut fits = Vec::from_iter(fits);
-        fits.sort_by_key(|kind| {
-            // For one bird, one that shows it once would not be a collage.
-            count < 2 && matches!(kind, Self::Guide | Self::Wrapping)
-        });
+        if count < 2 {
+            // One that shows it once would not be a collage, but it is what many want.
+            fits.sort_by_key(|kind| match kind {
+                Self::Rosette => 0,
+                Self::Guide => 1,
+                Self::Wrapping => 3,
+                _ => 2,
+            });
+        }
         fits
     }
 
@@ -620,6 +629,11 @@ pub struct Choice {
     pub seats: Option<Vec<u32>>,
     /// The seats of birds that the person has chosen. They stay whatever they look like.
     pub wanted: BTreeSet<u32>,
+    /// The seats of birds that were in the collage when the person took another one out. They stay, although small and
+    /// blurred birds are judged by the others, of which there are fewer now.
+    pub kept: BTreeSet<u32>,
+    /// The seats that beaker had left empty by then, and why. They stay empty until somebody touches their birds.
+    pub empty: BTreeMap<u32, &'static str>,
     /// Birds that the person has taken out.
     pub out: Vec<u32>,
     pub hands: BTreeMap<u32, Hand>,
@@ -636,6 +650,8 @@ impl Choice {
             }
         }
         self.wanted.remove(&seat);
+        self.kept.remove(&seat);
+        self.empty.remove(&seat);
         self.want(bird);
         if seat != bird {
             if let Some(hand) = self.hands.remove(&seat) {
@@ -652,7 +668,10 @@ impl Choice {
         for birds in self.seats.iter_mut().chain([&mut self.out]) {
             birds.retain(|bird| !gone.contains(bird));
         }
-        self.wanted.retain(|bird| !gone.contains(bird));
+        for birds in [&mut self.wanted, &mut self.kept] {
+            birds.retain(|bird| !gone.contains(bird));
+        }
+        self.empty.retain(|bird, _| !gone.contains(bird));
         self.hands.retain(|bird, _| !gone.contains(bird));
         self.star = self.star.filter(|star| !gone.contains(star));
     }
@@ -660,6 +679,11 @@ impl Choice {
     pub fn want(&mut self, bird: u32) {
         self.wanted.insert(bird);
         self.out.retain(|out| *out != bird);
+    }
+
+    /// Whether the bird of a seat is shown whatever it looks like beside the others.
+    pub fn stays(&self, seat: u32) -> bool {
+        self.wanted.contains(&seat) || self.kept.contains(&seat)
     }
 }
 
@@ -708,6 +732,9 @@ pub struct Plan {
     /// The numbers of the birds.
     pub birds: Vec<u32>,
     pub wanted: Vec<u32>,
+    /// What stands below the birds, in the same order, in a design that has names. Without them, these are the names that
+    /// beaker gave the birds when it cut them out.
+    pub names: Vec<Option<Names>>,
     pub design: Design,
     pub style: Style,
     pub choices: Choices,
@@ -803,9 +830,10 @@ impl Choice {
         };
         let mut hands = Vec::from_iter(birds.iter().filter_map(hand));
         hands.sort_by_key(|(_, hand)| hand.raised);
-        let wanted = birds.iter().filter(|(seat, _)| self.wanted.contains(seat));
+        let wanted = birds.iter().filter(|(seat, _)| self.stays(*seat));
         Plan {
             wanted: wanted.map(|(_, bird)| *bird).collect(),
+            names: Vec::new(),
             hands,
             birds: birds.iter().map(|(_, bird)| *bird).collect(),
             design,
@@ -1057,6 +1085,17 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_single_bird_is_a_pattern_or_plain() {
+        let first = Vec::from_iter(Kind::suiting(1).into_iter().take(2));
+        assert_eq!(first, [Kind::Rosette, Kind::Guide]);
+        assert_eq!(first[0], Recipe::default().kind(1));
+        assert_eq!(
+            [1, 2].map(|count| first[1].title(count)),
+            ["One bird", "Field guide"]
+        );
     }
 
     #[test]

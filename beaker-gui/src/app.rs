@@ -27,7 +27,7 @@ use crate::style::{self, ground, serif, TITLE};
 use crate::tiles::Tiles;
 use crate::view::{self, collages::Collages, facets::Filters, Action, Cx, Drawer, Pick, View};
 use crate::widgets;
-use crate::work::{self, Handle, Job, Known, News, Post, Saved};
+use crate::work::{self, Handle, Job, Known, News, Options, Post, Saved};
 
 /// The folders for beaker's own files. In a browser and in tests there are none, and then nothing is kept.
 #[derive(Default)]
@@ -74,6 +74,8 @@ impl Default for Open {
 /// When so many photos can be seen, beaker asks for its models.
 const ENOUGH: usize = 8;
 
+const UNDO: Option<(&str, Action)> = Some(("Undo", Action::Undo));
+
 pub struct App {
     /// What was opened. Nothing if the first screen is shown.
     paths: Vec<PathBuf>,
@@ -112,6 +114,9 @@ pub struct App {
     away: Away,
     /// The place and the level for which `away` holds.
     away_at: (Place, usize),
+    /// The page that is open, and how many there were before.
+    page: (Place, Vec<Step>),
+    visit: u64,
     flights: Flights,
     tiles: Tiles,
     full: FullPhotos,
@@ -183,6 +188,8 @@ impl App {
             is_moving: false,
             away: Away::default(),
             away_at: (Place::Species, 0),
+            page: (Place::Species, Vec::new()),
+            visit: 0,
             flights: Flights::default(),
             tiles: Tiles::default(),
             full: FullPhotos::new(post.clone()),
@@ -269,7 +276,7 @@ impl App {
             self.show_examples();
         }
         self.left = Some(left);
-        self.say(ctx, "Started over".into(), true);
+        self.say(ctx, "Started over".into(), UNDO);
     }
 
     /// Once "Undo" is gone, a browser deletes the photos that were left.
@@ -377,19 +384,14 @@ impl App {
             self.start();
             return;
         };
-        let has_names = |photo: usize| {
-            self.collection.photos[photo]
-                .birds()
-                .iter()
-                .all(|bird| bird.species.is_some())
+        let was_nameless = self.status.nameless.take().is_some();
+        let needs_names = |photo: &usize| {
+            let mut birds = self.collection.photos[*photo].birds().iter();
+            self.status.outdated.contains(photo)
+                || was_nameless && birds.any(|bird| bird.species.is_none())
         };
         let mut photos = self.collection.unanalyzed();
-        if self.status.nameless.take().is_some() {
-            let all = 0..self.collection.photos.len();
-            let nameless =
-                |&photo: &usize| self.collection.photos[photo].is_analyzed() && !has_names(photo);
-            photos.extend(all.filter(nameless));
-        }
+        photos.extend((0..self.collection.photos.len()).filter(needs_names));
         self.status.begin();
         let (options, kept) = (self.settings.options.clone(), self.kept.clone());
         self.work = Some(work::analyze(
@@ -453,6 +455,10 @@ impl App {
                 self.collection.set_rules(self.settings.rules);
                 if let Some((collage, paths)) = self.last_collage.take() {
                     self.views.collages = collage.move_to(&paths, &self.collection);
+                    let now = self.collection.photos.iter();
+                    if !now.map(|photo| &photo.source.path).eq(&paths) {
+                        self.nav.leave_photos();
+                    }
                 }
                 let problem = |(path, error): &(String, _)| format!("{path}: {error:#}");
                 self.status.lost = found.problems.iter().map(problem).collect();
@@ -485,6 +491,7 @@ impl App {
                 }
             }
             News::Analyzed(photo, Ok(record)) => {
+                self.status.outdated.remove(&photo);
                 self.collection.note(photo, record);
                 self.forget_others([photo]);
                 let own = kept::own(&self.collection, [photo], &self.entries);
@@ -523,13 +530,14 @@ impl App {
             }
             News::Saving(event) => self.status.saving.get_or_insert_default().hear(event),
             News::Saved(result) => self.saved(result),
+            News::Shared => self.status.handed = Some("Shared"),
             News::Cut(number, cutout) => self.views.collages.put(ctx, number, cutout),
             News::Cutting(event) => self.status.hear(event),
             News::AllCut(result) => {
                 self.cutting = None;
                 self.views.collages.end(result);
             }
-            News::Given(Ok(name)) => self.say(ctx, format!("Saved {name}"), false),
+            News::Given(Ok(name)) => self.say(ctx, format!("Saved {name}"), None),
             News::Given(Err(problem)) => {
                 (self.status.trouble, self.status.is_seen) = (Some(problem), false);
                 self.nav.open(Over::Work);
@@ -543,6 +551,7 @@ impl App {
 
     fn know(&mut self, known: Known) {
         self.is_known = true;
+        self.status.outdated = known.outdated;
         for (photo, record) in known.records {
             self.collection.note(photo, record);
         }
@@ -592,6 +601,8 @@ impl App {
         };
         self.status.saving = Some(Stage::default());
         self.status.saved = None;
+        // A share sheet opens only after a touch.
+        self.status.handed = (!crate::sheets::save::shares(&job.plan)).then_some("Downloaded");
         self.status.saved_what = self.wanted.clone();
         // The one before stops first.
         self.saving = None;
@@ -616,11 +627,8 @@ impl App {
             self.write_down(&Vec::from_iter(photos));
         }
         #[cfg(target_arch = "wasm32")]
-        if let (Ok(_), Some((plan, _))) = (&result, &self.status.saved_what) {
-            // A share sheet opens only after a touch.
-            if !crate::sheets::save::shares(plan) {
-                crate::web::hand_over(false);
-            }
+        if result.is_ok() && self.status.handed.is_some() {
+            crate::web::hand_over(false);
         }
         // The sheet in which somebody saves says what became of it.
         self.status.is_seen = self.nav.over == Some(Over::Save);
@@ -688,6 +696,7 @@ impl App {
             }
             Action::Go(place) => {
                 let is_other = self.nav.place != place;
+                self.nav.forget_empty(&self.collection);
                 if self.nav.go(place) {
                     if is_other {
                         self.end_selecting();
@@ -718,6 +727,10 @@ impl App {
             Action::ShowSave(what) => {
                 self.sheets.save.wanted = Some(what);
                 self.nav.open(Over::Save);
+            }
+            Action::ShowPlace => {
+                self.sheets.settings.wants_place = true;
+                self.nav.open(Over::Settings);
             }
             Action::Close => self.nav.close(),
             Action::Beside(by) => self.go_beside(by),
@@ -778,12 +791,12 @@ impl App {
             Action::SortPhotos(order) => self.set(|settings| settings.photos = order),
             Action::Resize(size) => self.set(|settings| settings.size = size),
             Action::Set(settings) => {
-                let has_other_options = settings.options != self.settings.options;
+                let before = self.settings.options.clone();
                 self.set(|own| *own = *settings);
                 self.collection.set_rules(self.settings.rules);
-                if has_other_options && !self.paths.is_empty() {
+                if self.settings.options != before && !self.paths.is_empty() {
                     // The parts that were made in the same way are kept, so this can be over at once.
-                    self.reopen();
+                    self.reopen(&before);
                 }
             }
 
@@ -799,6 +812,9 @@ impl App {
                     if is_series {
                         self.message = None;
                         self.end_selecting();
+                        if let ([photo], Some(5)) = (&photos[..], stars) {
+                            self.offer_only(ctx, *photo);
+                        }
                     } else if self.is_selecting {
                         let photos = beaker::count(photos.len(), "photo");
                         let text = match stars {
@@ -807,7 +823,7 @@ impl App {
                             _ => format!("{photos} rated"),
                         };
                         self.end_selecting();
-                        self.say(ctx, text, true);
+                        self.say(ctx, text, UNDO);
                     }
                 }
             }
@@ -824,7 +840,7 @@ impl App {
                     self.write_down(&photos);
                     if let Some((item, _)) = new {
                         let title = self.collection.title_of(item);
-                        self.say(ctx, format!("Named {title}"), true);
+                        self.say(ctx, format!("Named {title}"), UNDO);
                     }
                 }
             }
@@ -870,13 +886,13 @@ impl App {
                 if let Some(photos) = self.collection.undo() {
                     self.write_down(&photos);
                     self.go_to_series(&photos);
-                    self.say(ctx, changed(&photos, "undone"), false);
+                    self.say(ctx, changed(&photos, "undone"), None);
                 }
             }
             Action::Redo => {
                 if let Some(photos) = self.collection.redo() {
                     self.write_down(&photos);
-                    self.say(ctx, changed(&photos, "redone"), false);
+                    self.say(ctx, changed(&photos, "redone"), None);
                 }
             }
 
@@ -910,11 +926,18 @@ impl App {
                     self.save(None);
                 }
             }
-            #[cfg(target_arch = "wasm32")]
-            Action::HandOver(is_shared) => crate::web::hand_over(is_shared),
+            Action::HandOver(is_shared) => {
+                #[cfg(target_arch = "wasm32")]
+                crate::web::hand_over(is_shared);
+                // Whoever closes the share sheet has shared nothing.
+                if !is_shared {
+                    self.status.handed = Some("Downloaded");
+                }
+                self.status.is_seen = true;
+            }
             Action::CopyText(text) => {
                 ctx.copy_text(text);
-                self.say(ctx, "Copied".into(), false);
+                self.say(ctx, "Copied".into(), None);
             }
             Action::StopSaving => {
                 // On a computer, `News::Saved` still says how much there is. A browser has no files before the end.
@@ -942,14 +965,28 @@ impl App {
     }
 
     /// Shows a message for a few seconds.
-    fn say(&mut self, ctx: &egui::Context, text: String, can_undo: bool) {
+    fn say(&mut self, ctx: &egui::Context, text: String, act: Option<(&'static str, Action)>) {
         let now = ctx.input(|input| input.time);
-        let until = now + if can_undo { 6.0 } else { 3.0 };
-        self.message = Some(Message {
-            text,
-            can_undo,
-            until,
-        });
+        let until = now + if act.is_some() { 6.0 } else { 3.0 };
+        self.message = Some(Message { text, act, until });
+    }
+
+    /// Whoever keeps another shot than beaker's may want only that one. On a computer, there is a button for it.
+    fn offer_only(&mut self, ctx: &egui::Context, photo: usize) {
+        let is_beakers = |place: &beaker::series::Place| place.keep;
+        let shots = self
+            .collection
+            .series_of(photo)
+            .map_or(&[][..], |shots| shots);
+        let kept = shots
+            .iter()
+            .filter(|&&shot| self.collection.keeps(shot))
+            .count();
+        let is_own = !self.collection.place(photo).is_some_and(is_beakers);
+        if is_own && kept > 1 && !Frame::of(ctx.viewport_rect().size()).is_desk() {
+            let text = format!("{kept} of {} kept", shots.len());
+            self.say(ctx, text, Some(("Only this", Action::Only(photo))));
+        }
     }
 
     /// Whoever takes back a decision about a series sees it.
@@ -1015,11 +1052,15 @@ impl App {
         }
     }
 
-    /// Starts the work again with other options, without going anywhere else.
-    fn reopen(&mut self) {
+    /// Starts the work again with other options than `before`, without going anywhere else.
+    fn reopen(&mut self, before: &Options) {
+        let [found_by, _, _] = work::made_by(before);
+        // Another search for birds gives them other numbers.
+        let has_same_birds = work::made_by(&self.settings.options)[0] == found_by;
+        let collage = self.collage().filter(|_| has_same_birds);
         self.close();
-        // The numbers of photos can be other ones after the search.
-        self.nav.leave_photos();
+        self.last_collage = collage;
+        self.nav.hide_photos();
         self.start();
     }
 
@@ -1080,12 +1121,18 @@ impl App {
             ctx.input_mut(|input| input.consume_key(modifiers, key))
         };
         let redo = Modifiers::COMMAND | Modifiers::SHIFT;
-        for (modifiers, key, action) in [
-            (Modifiers::COMMAND, Key::O, Action::Ask(Pick::Folder)),
-            (Modifiers::COMMAND, Key::S, Action::Show(Over::Save)),
-        ]
-        .into_iter()
-        .chain(frame::keys().map(|(key, place)| (Modifiers::COMMAND, key, Action::Go(place))))
+        // As the button "Save" does there
+        let save = match self.nav.place {
+            Place::Collages => Over::Collage,
+            _ => Over::Save,
+        };
+        let can_save = save == Over::Save || self.views.collages.can_be_saved();
+        if pressed(Modifiers::COMMAND, Key::S) && can_save {
+            self.apply(Action::Show(save), ctx);
+        }
+        for (modifiers, key, action) in [(Modifiers::COMMAND, Key::O, Action::Ask(Pick::Folder))]
+            .into_iter()
+            .chain(frame::keys().map(|(key, place)| (Modifiers::COMMAND, key, Action::Go(place))))
         {
             if pressed(modifiers, key) {
                 self.apply(action, ctx);
@@ -1187,6 +1234,21 @@ impl App {
                 _ => title(&self.paths),
             }
         };
+        let page = (self.nav.place, self.nav.steps().to_vec());
+        if self.page != page {
+            // The next photo is on the same page.
+            let of_photo = |(place, steps): &(Place, Vec<Step>)| match steps.last() {
+                Some(Step::Photo(_)) => Some((*place, steps.len())),
+                _ => None,
+            };
+            if of_photo(&page).is_none_or(|here| of_photo(&self.page) != Some(here)) {
+                self.visit += 1;
+            }
+            self.page = page;
+            // "This" is another shot now.
+            let is_past = |message: &mut Message| matches!(message.act, Some((_, Action::Only(_))));
+            self.message.take_if(is_past);
+        }
         let mut cx = Cx {
             frame,
             collection: &self.collection,
@@ -1209,6 +1271,7 @@ impl App {
             has_examples: self.has_examples,
             is_selecting: self.is_selecting,
             passed: &self.passed,
+            visit: self.visit,
             room: 0.0,
             foot: 0.0,
             above: 0.0,
@@ -1280,10 +1343,11 @@ impl App {
             frame::within(ui, parts.body, "view", |ui| view.body(ui, &mut cx));
             self.flights.draw(ui, &mut cx, parts.body);
             let place = (cx.nav.place, steps.len());
-            if frame.is_desk() || !scrolls || cx.is_selecting || drawer != DrawerSize::None {
+            let is_other = std::mem::replace(&mut self.away_at, place) != place;
+            let is_fixed =
+                frame.is_desk() || !scrolls || cx.is_selecting || drawer != DrawerSize::None;
+            if is_other || is_fixed {
                 self.away = Away::default();
-            } else if self.away_at != place {
-                (self.away, self.away_at) = (Away::default(), place);
             } else {
                 let (by, past) = (cx.scrolled - before, cx.scrolled - cx.above);
                 self.away.follow(ui, by, past);

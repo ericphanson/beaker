@@ -29,7 +29,10 @@ const KEYS: [(&str, &str); 15] = [
     ("B", "Show or hide the boxes around birds"),
     ("D", "Show or hide where head and body point"),
     ("Ctrl Z", "Undo; with Shift, redo"),
-    ("Ctrl S", "Save photos, cutouts, names or ratings"),
+    (
+        "Ctrl S",
+        "Save photos, cutouts, names, ratings or the collage",
+    ),
     ("Ctrl O", "Open a folder"),
 ];
 
@@ -58,6 +61,8 @@ pub struct Page {
     bytes: Option<u64>,
     /// The place for photos without one, as it was typed.
     near: Option<String>,
+    /// Whether to begin there.
+    pub wants_place: bool,
 }
 
 fn change(cx: &mut Cx, change: impl FnOnce(&mut crate::settings::Settings)) {
@@ -121,6 +126,13 @@ impl Sheet for Page {
 }
 
 impl Page {
+    pub fn begin(&mut self) {
+        *self = Self {
+            wants_place: self.wants_place,
+            ..Self::default()
+        };
+    }
+
     fn analysis(&mut self, ui: &mut Ui, cx: &mut Cx) {
         section(ui, "Finding birds");
         let options = &cx.settings.options;
@@ -206,10 +218,16 @@ impl Page {
             })
         });
         ui.add_space(12.0);
-        ui.label(RichText::new("Place of photos without one").font(bold(SMALL)));
+        let title = ui.label(RichText::new("Place of photos without one").font(bold(SMALL)));
         ui.add_space(4.0);
         let id = egui::Id::unique("place of photos");
         let field = widgets::search(ui, id, text, "Latitude, longitude", 46.0);
+        if std::mem::take(&mut self.wants_place) {
+            title.scroll_to_me(Some(egui::Align::Center));
+            if cx.frame.is_desk() {
+                field.request_focus();
+            }
+        }
         #[cfg(target_arch = "wasm32")]
         {
             let rect = field.rect;

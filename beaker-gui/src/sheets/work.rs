@@ -27,6 +27,9 @@ impl Sheet for Work {
             State::Stopped => "Stopped".into(),
             State::Failed(_) => "Beaker had to stop".into(),
             State::Idle if left > 0 => format!("{} not analyzed yet", count(left, "photo")),
+            State::Idle if status.unnamed > 0 => {
+                format!("{} not named yet", count(status.unnamed, "photo"))
+            }
             State::Idle => format!("Finished {photos}"),
         }
     }
@@ -36,7 +39,7 @@ impl Sheet for Work {
         saving(ui, cx);
         problems(ui, cx);
         let status = cx.status;
-        let is_done = status.state == State::Idle && status.done == status.all;
+        let is_done = status.state == State::Idle && !status.has_rest();
         if is_done && status.failed + status.lost.len() == 0 {
             say(
                 ui,
@@ -111,7 +114,7 @@ fn progress(ui: &mut Ui, cx: &mut Cx) {
         let of = [named, status.all]
             .map(|count| grouped(count as u64))
             .join(" of ");
-        bar(ui, "Naming birds", &of, named as f32 / status.all as f32);
+        bar(ui, "Naming birds", &of, status.share());
     }
     if let Some(problem) = &status.nameless {
         ui.add_space(10.0);
@@ -126,22 +129,23 @@ fn progress(ui: &mut Ui, cx: &mut Cx) {
 
 fn saving(ui: &mut Ui, cx: &mut Cx) {
     let status = cx.status;
-    if let Some(stage) = &status.saving {
-        let (text, share) = stage.text().unwrap_or(("Saving".into(), None));
+    if let Some((text, share)) = status.progress() {
         ui.add_space(8.0);
-        bar(ui, &text, "", share.unwrap_or(0.0));
+        bar(ui, &text, "", share);
         if small_button(ui, "Stop", "Stop saving") {
             cx.act(Action::StopSaving);
         }
     }
-    let Some(saved) = &status.saved else {
+    let Some(saved) = status.saved.as_ref().filter(|_| status.has_saved()) else {
         return;
     };
     super::section(ui, "Saved files");
     ui.add_space(6.0);
     match saved {
         Ok(saved) => {
-            say(ui, &saved.text);
+            if let Some(text) = status.outcome() {
+                say(ui, &text);
+            }
             for error in &saved.errors {
                 failed(ui, error);
             }

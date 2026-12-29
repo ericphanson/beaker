@@ -2,7 +2,7 @@
 //! same few functions. Results come back as `News` through one channel, and work that takes long stops when its
 //! `Handle` is dropped.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
@@ -66,6 +66,9 @@ pub enum News {
     /// How many files are saved.
     Saving(Event),
     Saved(Result<Saved, String>),
+    /// The files went through the share sheet of a phone.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    Shared,
     /// Something could not be written that the owner did not ask for just now.
     Trouble(String),
     /// A bird for a collage, by its number. First it can be a round piece of its photo.
@@ -82,6 +85,8 @@ pub enum News {
 #[derive(Default)]
 pub struct Known {
     pub records: Vec<(usize, Record)>,
+    /// The photos among them whose birds get other names, because these were made with other options.
+    pub outdated: HashSet<usize>,
     /// The owner's stars in XMP files.
     pub stars: Vec<(usize, Option<u8>)>,
     pub diary: HashMap<PathBuf, crate::kept::Entry>,
@@ -215,11 +220,11 @@ fn copy_name(id: &str, part: Option<PixelRect>, level: u32) -> String {
 const NO_OUTLINE: &str = "it has no clear outline";
 
 /// The name under which a cutout is kept. Another model makes another one. The number goes up when `About` has more to
-/// tell.
+/// tell, or when beaker makes other cutouts with the same model.
 fn cutout_name(cut: &Cut) -> String {
     let model = model_name(Role::Cutout);
     let model = &model[..model.len().min(8)];
-    format!("{}-{}-2-{model}", crate::kept::id(&cut.path), cut.index)
+    format!("{}-{}-3-{model}", crate::kept::id(&cut.path), cut.index)
 }
 
 /// Makes a picture from a copy that was kept as JPEG.

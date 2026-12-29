@@ -15,6 +15,7 @@ comparison with simpler alternatives.
 | `cull/` | whether blurry shots can be rejected automatically, and how the shots in a series are ranked | [results](cull/RESULTS.md) |
 | `collage/` | which birds a collage leaves out because they are cut off, hidden, blurred or too small, and which of several birds of a species it shows | [results](collage/RESULTS.md) |
 | `outline/` | whether the outlines of birds help to tell poses apart, measure blur or find birds that are cut off | [results](outline/RESULTS.md) |
+| `quality/` | whether a small copy of the quality model gives the same scores and agrees as well with people | [results](quality/RESULTS.md) |
 | `speed/` | how long beaker takes on a Mac and on Linux, and whether the GPU gives the same results as the CPU | [Mac](speed/RESULTS.md), [Linux](speed/LINUX.md) |
 | `web/` | whether beaker gives the same results in a browser as natively, and how long it takes | [report](../docs/web.md) |
 
@@ -49,8 +50,8 @@ Failures are documented where users will see them, together with the other limit
 
 ### Terms
 
-- The scripts and plans call the validation set `dev`. The three parts of the test set are called `test1` to `test3` or
-  `sealed-1` to `sealed-3`, and using one of them is called "opening" it.
+- The scripts and plans call the validation set `dev`. The parts of the test set are called `test1` to `test3` or
+  `sealed-1` to `sealed-4`, and using one of them is called "opening" it.
 - Each plan defines when exactly a rule *passes* or *fails*. If the confidence interval is too wide to tell, the result
   is *undecided*, which does not count as a pass.
 

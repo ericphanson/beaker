@@ -1,0 +1,226 @@
+# Smaller models for 0.8: plan
+
+The cutout model shrank from 46 to 2.6 MB. Can the others shrink as well? This plan covers the species model, the quality model, and how the weights of all models are
+stored. The smaller detector has a plan of its own. Written on 29 December 2026, before anything was trained. The [protocol](README.md) applies.
+
+| Model | Now | Decision | Goal |
+|---|---|---|---|
+| Species | 29.7 MB, 428 ms per bird, 352 MB of memory | store the weights more coarsely, and **train** a smaller network | 15 MB to download without training; about 8 MB, 80 ms and 200 MB with it |
+| Quality | 11.8 MB, 55 ms, 192 MB of memory | **train** a small network that copies its scores | 1.3 MB, 9 ms, 29 MB |
+| Detector | 31.4 MB | store the weights more coarsely, unless a smaller detector replaces it | 20 MB to download |
+| Cutout | 2.6 MB | leave | |
+
+Times are for ONNX Runtime Web 1.31.1 with two threads, as in Safari, on an EPYC 9655P in Node.js. WebGPU was measured in Chromium on an RTX 4070 Ti.
+
+## Coarser weights, without training
+
+The files store each weight in 8 bits. GitHub Pages compresses ONNX files with gzip (checked on another site), so browsers download only 28.4 MB for the detector, 26.6 MB
+for the species model and 7.8 MB for the quality model. If we round the weights to fewer different values, but still store each one in a byte, **the format stays the same,
+and gzip makes the download smaller**. Each tensor has its own step size, which is finer where rounding changes the answers most. For the species model, correcting for the
+rounding errors (GPTQ, with 768 photos and without training) allows coarser steps.
+
+| Species model, right answers | Download | natural | with location | balanced | with location |
+|---|---|---|---|---|---|
+| Now | 26.6 MB | 87.40% | 93.51% | 87.30% | 93.02% |
+| Coarser | 16.5 MB | −0.27 [−0.46, −0.08] | −0.06 [−0.19, +0.06] | −0.24 [−0.44, −0.04] | −0.17 [−0.35, −0.02] |
+| **Coarser and corrected** | **14.9 MB** | −0.44 [−0.67, −0.20] | −0.29 [−0.45, −0.14] | −0.36 [−0.59, −0.14] | −0.21 [−0.38, −0.03] |
+
+These are 19,375 natural and 15,000 balanced validation photos, with 95% intervals over observers. The step sizes were chosen on some of them. "Sure" answers are wrong
+about as often as before (2.04% instead of 1.97%, with location 1.77% as before). On 1,675 photos of species with fewer than 100 observations, the last row loses 0.2 ± 0.8
+points, and 1.0 ± 0.7 with location.
+
+| Detector, `beaker detect` on all 2,925 `dev` photos | Download | Birds missed | Photos without birds that get one | Right head | Right eye |
+|---|---|---|---|---|---|
+| Now | 28.4 MB | 11.3% | 20.8% | 92.8% | 91.8% |
+| **Coarser** | **20.1 MB** | +0.2 [−0.2, +0.5] | −0.2 [−1.7, +1.5] | −0.4 [−1.0, +0.0] | +0.1 [−0.5, +0.8] |
+
+- **The coarser detector** also reports 1.4 fewer false birds per 100 photos, but misses 1.0 point more beaks [+0.2, +1.9]. We chose it on these photos.
+- **All models together** are a download of 65 MB in a browser now, and 44 MB without training (20.1 + 14.9 + 6.4 for quality + 2.2 for cutouts).
+- **Speed, memory and the time to open a file don't change** in WebAssembly (measured with a coarser detector). Native ONNX Runtime runs the files. We tried neither the
+  species model in WebAssembly nor any of them with WebGPU, but the graphs are the same.
+- **Fewer bits per weight** (three weights in 16 bits, as `tools/shrink.py --most` can do) are not better. The detector's file is as small to download (20.3 MB), but
+  WebAssembly memory grows from 440 to 678 MB, and from 352 to 669 MB for the species model, because it doesn't shrink after the weights are unpacked. With 4 bits, the
+  species model loses 3 to 4 points. The engines for Macs can't read either format.
+- **What has to change:** nothing in the browser. GitHub releases aren't compressed, so to save anything, the command would have to download a `.gz` file and unpack it,
+  which is a small change in `models.rs`. On a Mac, the tensors are where they were, in the same format. But the Core ML plans contain a checksum of the weights, and the
+  Metal engine only accepts files that it knows, so both need an update and a comparison on a Mac.
+
+**Test:** the species file is compared with the present one on the test photos [below](#test), and passes if it loses at most 1 point, including the interval. The detector
+file runs in the same opening of `test2` as the smaller detector. It passes if it misses at most 1 point more birds, heads and eyes (no interval above 2), and has no more
+false birds.
+
+## Quality model
+
+**Result:** the small model passed all criteria ([results](quality/RESULTS.md)). It uses HGNetV2 b0 instead of MobileNetV4 small.
+
+**Only the number itself needs it:** `beaker quality`, one line and one sort order in the GUI. `cull`, collages and series use the sharpness of the head instead. Adding the
+score doesn't measurably improve the choice of the best shot. In 389 `dev` series of `series/` for which the judges agree on it, sharpness ranks this shot first in 52%, the
+score in 58%, and both combined in 53 to 56%, depending on the weight (largest gain: +3.1 points [−2.3, +8.5]). Some of these series were selected because two measures of
+sharpness disagree.
+
+But the score is on by default in browsers, so every visitor downloads the model. A small copy costs less than a dollar and keeps the feature. If it fails, we recommend
+switching the score off by default. Coarser weights only save 1.4 MB here, at a rank correlation of 0.983 (655 photos).
+
+| Network, weights in 8 bits | File | wasm, 1 / 2 / 4 threads | Memory | WebGPU |
+|---|---|---|---|---|
+| Present (ResNet-18) | 11.8 MB | 97 / 55 / 44 ms | 192 MB | 6 ms |
+| **MobileNetV4 small** | 1.3 MB | 13 / 9 / 7 ms | 29 MB | 5 ms |
+| HGNetV2 b0 | 1.9 MB | 20 / 12 / 10 ms | 35 MB | 5 ms |
+
+- **Training:** 3 million samples at 224 pixels from 142,000 whole photos of the detector's training data, scored by the present model. Half of them are made worse at
+  random (blur, noise, JPEG, exposure, crops), because good photos have similar scores (standard deviation 3.5).
+- **Test:** (Q1) On the `dev` photos of `detector/`, the rank correlation with the present score is at least 0.97, and the mean difference at most 1 point. (Q2) Within
+  series, two shots that differ by 1 point or more are in the same order in at least 90% of the pairs. (Q3) On the photos of SPAQ that `sharpness/` doesn't use (about
+  10,800 with ratings by people, new to beaker), the rank correlation with people is at most 0.01 lower, with no interval below −0.02. (Q4) The file has at most 3 MB, and
+  is at least 3 times as fast. Choices use the training photos of other photographers, so each test runs once.
+- **Cost:** $0.50, at most $1.00. If Q1 fails, HGNetV2 b0 gets one attempt. Layers on the detector's features would need a new training for each new detector.
+
+### Corrections before the training
+
+We checked this part of the plan on 29 December 2026, before the training and before anyone compared the new network with the present one:
+
+- **Training photos.** The 142,000 photos included some by photographers of the evaluation sets, and photos from COCO and CUB-200-2011, which don't
+  name their photographers. The new list leaves them out. It has 80,126 photos from Open Images that the detector wasn't trained on, and 61,874 from
+  the detector's training set (iNaturalist and Open Images). As before, the total is 142,000.
+- **Validation photos.** iNaturalist 2017 and the older photos from Open Images aren't split by photographer. We use the 1,648 photos of the small
+  detector's second validation set instead, whose photographers have no other photo in the list.
+- **HGNetV2 b0** can only replace MobileNetV4 because of the validation photos. If we tried it after a failed test, the test would run twice.
+- **The present score** is what `beaker quality` prints with the released model, and the test runs the same program with the new file. "Mean
+  difference" means the mean absolute difference.
+- **Intervals.** Q1 and Q2 had none. In addition to the criteria above, the 95% interval over photographers must stay above 0.96 for the rank
+  correlation, below 1.1 points for the mean difference, and above 87% for the order of the pairs. For SPAQ, which names no photographers, we resample
+  groups of ten photos with consecutive numbers.
+- **Speed** was measured with untrained weights. Q4 uses the trained file: at least 3 times as fast as the present web file in WebAssembly with one and
+  two threads, and as the present file in ONNX Runtime with one and four threads. WebAssembly memory must be at most half.
+- **On the validation photos** we compute the same measures: rank correlation and mean difference; the order of two crops of the same photo that differ
+  by 1 point or more; and the rank correlation with people on the validation photos of `sharpness/` from BID and SPAQ. If the best of two training runs
+  has a rank correlation below 0.965, we stop without the test.
+
+**Second training run,** decided on the validation photos and before the test:
+
+- **What the first run showed.** With 3 million samples, MobileNetV4 small reached a rank correlation of 0.967 and a mean difference of 0.64 points on the
+  validation photos, and was still improving. The present model itself doesn't do better if the photo is mirrored: the rank correlation of the two scores
+  is 0.910, and they differ by 1.1 points on average. So a part of what Q1 asks for is copying arbitrary details of the present model.
+- **Agreement with people** (Q3) can be measured on more validation photos than planned: 10,073 from KonIQ-10k and 1,169 from LIVE in the Wild, which
+  have ratings by people. The first run changed the rank correlation with people by −0.002 [−0.006, +0.002] and −0.020 [−0.031, −0.007].
+- **HGNetV2 b0 instead of MobileNetV4 small.** In short runs of 512,000 samples, both copied the scores equally well (0.960 and 0.959), but HGNetV2 b0 agreed
+  better with people: +0.014 [+0.009, +0.018] and +0.003 [−0.010, +0.017], compared to +0.004 [−0.000, +0.010] and −0.013 [−0.026, +0.000].
+- **Three times as many samples** (9 million).
+- **Photos with permissive licenses.** This has nothing to do with validation. The present model has an MIT license, but 56,167 of the training photos were from
+  iNaturalist collections that include photos for non-commercial use, and a model trained on them would have to carry this restriction. The new list only
+  has photos under CC BY or CC0: 103,941 from Open Images and 17,513 from iNaturalist, again without the photographers in `evaluation/`.
+
+The criteria stay as they are.
+
+**Leaks,** found before the test: our list of excluded photographers didn't cover all of the validation set of `series/`. 43 of its photographers also have photos
+in Open Images that we train on, and 6 photos are the same. Q2 leaves out all their series, 73 of 893, along with 4 photos of Q1 for the same reason
+([list](quality/left-out.csv)). We compared the names and photo numbers on Flickr and Wikimedia Commons, and small gray versions of all test photos,
+including those of SPAQ, with the training photos.
+
+**The file to test** is `quality-model-v2.onnx`, 1.98 MB, MD5 `b32cb822362984afa60a2b42c072dc73`. On the validation photos:
+
+| Measure | Result |
+|---|---|
+| Rank correlation with the present score, 1,648 photos | 0.976 |
+| Mean difference | 0.56 points |
+| Same order of two crops that differ by 1 point or more, 764 pairs | 94.6% |
+| Rank correlation with people, KonIQ-10k (present model: 0.527) | +0.001 [−0.003, +0.004] |
+| LIVE in the Wild (present: 0.590) | −0.006 [−0.017, +0.003] |
+| BID and SPAQ, only 158 and 82 photos of `sharpness/` (present: 0.498 and 0.705) | −0.023 [−0.058, +0.010] and −0.011 [−0.050, +0.025] |
+| WebAssembly with one and two threads | 35 and 25 ms instead of 165 and 97 ms |
+| ONNX Runtime with one and four threads | 10 and 10 ms instead of 65 and 64 ms |
+| WebAssembly memory | 35 MB instead of 231 MB |
+
+The speed was measured on an AMD EPYC 7702. Q4 is met, and the other questions have a fair chance, so we run the test.
+
+## Species model
+
+**Why train, if coarser weights halve the download already?** They change neither the time nor the memory. Networks with convolutions are 3 to 8 times as fast with one
+thread as the present vision transformer, and the smaller ones need about 60% of the memory:
+
+| Network, input | File¹ | wasm, 1 / 2 / 4 threads | Memory | Native, 4 | WebGPU |
+|---|---|---|---|---|---|
+| Present: DINOv2 ViT-S/14, 336 | 29.7 MB | 842 / 427 / 247 ms | 352 MB | 75 ms | 13 ms |
+| **8 of its 12 blocks, 280** | 20 MB | 365 / 187 / 147 ms | 276 MB | 31 ms | 8 ms |
+| **TinyViT 11M, 224** | 17 MB | 148 / 77 / 61 ms | 213 MB | 13 ms | 11 ms |
+| **MobileNetV4 medium, 320** | 15 MB | 106 / 61 / 44 ms | 196 MB | 7 ms | 7 ms |
+| HGNetV2 b2 / b4, 288 | 16 / 24 MB | 104 / 60 / 44, 243 / 126 / 101 ms | 203 / 312 MB | 9 / 18 ms | 7 / 8 ms |
+
+¹ In 8 bits. File and memory include the location network (4 and 43 MB). Coarser weights halve the download. The new networks have a classifier with 192 or 256 values
+before the 7,306 species. ConvNeXt nano and ViT-Tiny are slower. EfficientViT b1 and RepViT were only trained on ImageNet-1k. FastViT's weights are under Apple's license.
+
+**Changes without training lose too much.** Without and with location, 280 pixels (1.5 times as fast) lose 1.0 and 0.3 points, 252 pixels 1.3 and 0.5, a single block less 2 to 3 and 1, a
+classifier with 256 values 0.6 to 1.1 and 0.2 to 0.8, and arithmetic in 8 bits 1.5 and 0.8 (simulated).
+
+- **Teacher:** the present model, for the same view of each bird (3/4 of the loss; the label is the rest). Without training, BioCLIP 2 is worse on our photos (84.6%).
+- **Data:** the 804,839 training photos of the present model, 30 to 130 of each species, split by observer as before. The crops have to be made again (27 GB).
+- **Pilot:** the three networks in bold, 1.5 million samples each. In a similar training, the gap to the teacher shrank with the number of samples to the power of −0.43,
+  and more slowly after some millions. That is a factor of 0.41 from 1.5 to 12 million. We continue with the fastest network that is at most **3 points** behind the teacher
+  on balanced validation photos without location. If there is none, we stop, and 0.8 has the present network with coarser weights.
+- **Training:** 12 million samples (15 per photo), then coarser weights, and a new temperature and thresholds from the validation photos. An RTX 4070 Ti labels 1,500 photos
+  per second and trains MobileNetV4 on 970, so together 590: 5.7 hours at $0.19.
+- **Expected:** 1 to 2.5 points fewer right answers without location, 0.5 to 1.3 with it. This is a guess until the pilot.
+- **Cost:** data $0.30, pilots $0.40, training $1.00, tests $0.40: about $2.10, at most $4.00.
+
+### Corrections before the training of the species model
+
+We checked this part of the plan on 29 December 2026, before the training:
+
+- **Test photos of `unlisted`** aren't all by new photographers, as claimed below and in [identify/](../identify/README.md#data). 7,530 of the 9,335 photos are by
+  photographers who also have photos in the training set, of other species. In `natural` and `balanced`, there are none. S4 is still a fair comparison, since both
+  networks were trained on photos by the same people. We also report it for the other 1,805 photos.
+- **The pilot's limit of 3 points** is too high. After the longer training, a gap of 3 points would shrink to 1.2, and coarser weights add another 0.3 to 0.4, so the
+  network would just miss S1. We continue with the fastest network that is at most 2.5 points behind. If there is none, we take the best one, but only if it is at most
+  3 points behind.
+- **More photos.** The present model has seen its training photos so often that it knows 93% of the labels, so there is less to learn from its answers than for new
+  photos. In another project of ours, a student with twice as many different photos was 0.4 points better after the same number of samples. So the long run gets up to
+  300 photos per species instead of 130, about 1.5 million in all. The new ones are by photographers of the training set, except those who have photos in `unlisted`.
+  The pilots use the 804,839 photos as planned.
+- **The classifier** has 384 inputs instead of 192 or 256, and starts as a copy of the teacher's. The student learns to predict the teacher's last layer of features as
+  well, if a short run confirms that this helps. This adds about 1 MB to the 8-bit file.
+- **What the test runs:** the ONNX files that a browser would download, in 8 bits and including the location network, for the present network as well. Speed and memory
+  are measured with the trained file, not with an untrained one as in the table above.
+- **S2** uses `balanced`, with 8,167 photos of these species. `natural` has only 51.
+- **S3** applies to `natural` and `balanced`, without and with location. "Wrong" means the fraction of the species names that are wrong.
+
+### Pilots
+
+None of the test photos have been looked at. "Behind" means the difference to the teacher in right answers on the balanced validation photos, for the image network alone (teacher: 88.4%).
+
+| Network, input | Samples | Behind | WebAssembly, 2 threads | Memory |
+|---|---|---|---|---|
+| Present network | | | 643 ms | 352 MB |
+| MobileNetV4 medium, 320 | 1,500,000 | 6.8 points | 81 ms | 236 MB |
+| TinyViT 11M, 224 | 512,000 (from 256,000 views) | 11.2 points | not measured | not measured |
+| 8 of the 12 present blocks, 280 | 390,000 | **4.2 points** | 278 ms | 275 MB |
+
+- **MobileNetV4** fails, because it is more than 3 points behind. A longer training would probably end about 2.8 points behind. Its pilot had only 680,000 of the
+  804,839 photos, because we started it while the others were being downloaded.
+- **TinyViT** was so far behind MobileNetV4 and the 8 blocks after a third of the samples that we didn't run the full pilot.
+- **The 8 blocks** are the only candidate left. We skipped the rest of their pilot as well: 4.2 points after 390,000 samples correspond to 2.4 after 1.5 million, which
+  is within the limit of 2.5, and to about 1.0 after 12 million. So S1 is within reach, but not by much. The long run started on 29 December at 7:30 UTC.
+- **Which blocks to keep matters a lot.** We removed them one by one, each time the one that changed the answers least. Without any training, blocks 1, 3, 4, 6, 7, 9,
+  10 and 12 get 73.7% of 6,000 validation photos right, and the first 8 blocks 0.5%.
+- **The classifier has 192 inputs**, not 384 as we wrote above. With 384, the file needs 288 MB of memory (82%), so it would have failed S5. The 192 directions are the
+  ones that matter most for the teacher's classifier.
+- **Learning the teacher's features** helped, in short runs of MobileNetV4 with 150,000 samples: 57.3% right with it and 54.6% without. Starting the new layer with a
+  linear fit added another 3.9 points. Using each view twice, to save time for the teacher, didn't help.
+
+The times are from the rented machine on which we also trained, so only their ratios mean something.
+
+### Test
+
+The test photos of [identify/](../identify/README.md#data) are `natural` (19,344), `balanced` (63,391) and `unlisted` (8,956), by observers who are in no other set. They
+were used once, for the results of the present model, and not for choices. We open them once more, for the present model with coarser weights and the new network together.
+All comparisons are photo by photo with the present model, with 95% intervals over observers.
+
+| | Criterion |
+|---|---|
+| S1 | Right species on `natural` and `balanced`, without and with location: at most 1.5 points fewer, and no interval below −2.0 |
+| S2 | The same for species with fewer than 100 observations: at most 1.5 points fewer, and no interval below −2.5 |
+| S3 | "Sure" answers (98%, the default) that are wrong: at most 0.3 points more. At most 5 points fewer birds get a species |
+| S4 | Birds of `unlisted` species that get a name: at most 2 points more |
+| S5 | Download at most 13 MB, at least twice as fast with one and two threads and natively, at most 80% of the memory, not slower with WebGPU |
+
+If S1, S2, S3 or S5 fails, beaker doesn't use the network. If only S4 fails, we raise the thresholds on the validation photos and document it. Macs keep the present network
+until their engines support the new one.

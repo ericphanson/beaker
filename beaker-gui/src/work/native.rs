@@ -171,16 +171,27 @@ pub fn open(
         let outputs = Outputs::new(&found.photos, None);
         let is_done = |i: &usize| lines[*i].is_complete(&options);
         let (done, open): (Vec<usize>, Vec<usize>) = (0..lines.len()).partition(is_done);
+        // Birds keep their names until they have others.
+        let is_outdated = |i: &usize| {
+            let line = &lines[*i];
+            line.record.birds.is_some() && line.needs_names(&options)
+        };
+        let outdated = HashSet::from_iter(open.iter().copied().filter(is_outdated));
         let stars = found
             .photos
             .iter()
             .map(|photo| sidecar::decided_stars(photo, &outputs));
         post.send(News::Known(Known {
-            records: done.iter().map(|&i| (i, lines[i].record.clone())).collect(),
+            records: done
+                .iter()
+                .chain(&outdated)
+                .map(|&i| (i, lines[i].record.clone()))
+                .collect(),
             stars: stars
                 .enumerate()
                 .filter(|(_, stars)| stars.is_some())
                 .collect(),
+            outdated,
             diary: diary.entries(),
         }));
         let is_new = |photo: &&usize| lines[**photo].record.width.is_none();

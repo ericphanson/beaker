@@ -6,7 +6,7 @@
 //! So this side remembers what has not been answered yet, and `resume` asks the new worker for it.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
@@ -83,7 +83,11 @@ enum Order {
 
 #[derive(Serialize, Deserialize)]
 enum Answer {
-    Known(Vec<(usize, Record)>, HashMap<PathBuf, Entry>),
+    Known(
+        Vec<(usize, Record)>,
+        HashMap<PathBuf, Entry>,
+        HashSet<usize>,
+    ),
     Doing(Event),
     Glanced(Vec<(usize, Glance)>),
     Read(usize, Record),
@@ -483,12 +487,13 @@ pub fn hear(text: &str, pixels: Option<Uint8Array>) {
             return;
         }
         let news = match answer {
-            Answer::Known(records, diary) => {
+            Answer::Known(records, diary, outdated) => {
                 if let Some(Order::Open { is_first, .. }) = &mut page.open {
                     *is_first = false;
                 }
                 News::Known(Known {
                     records,
+                    outdated,
                     diary,
                     ..Known::default()
                 })
@@ -610,6 +615,12 @@ pub fn resume() {
             page.send(order);
         }
     });
+}
+
+/// Somebody has shared the files, and not closed the share sheet.
+#[wasm_bindgen]
+pub fn shared() {
+    with(|page| page.news(News::Shared));
 }
 
 /// The worker fails again and again.

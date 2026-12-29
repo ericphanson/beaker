@@ -20,7 +20,7 @@ use beaker::watch::{Event, Watch};
 
 use super::super::{Job, News, Options, Post, Saved};
 use super::{start, Handle};
-use crate::save::{Called, Plan, Shot, What};
+use crate::save::{Called, Part, Plan, Shot, What};
 
 /// Photos that are open at the same time.
 const WORKERS: usize = 4;
@@ -145,12 +145,9 @@ impl<'a> Saver<'a> {
     /// The copies in the folder that would not be made now.
     fn others(&self) -> usize {
         let Plan {
-            what,
-            called,
-            is_best,
-            ..
+            what, called, part, ..
         } = self.job.plan;
-        if what != What::Photos || called != Called::AsBefore || !is_best {
+        if what != What::Photos || called != Called::AsBefore || part != Part::Best {
             return 0;
         }
         let paths = self.job.shots.iter().map(|shot| &shot.path);
@@ -289,7 +286,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let (day, best) = (folder.path().join("day"), folder.path().join("best"));
         let plan = Plan {
-            is_best: true,
+            part: Part::Best,
             ..Plan::default()
         };
         fs::create_dir(&best).unwrap();

@@ -1,0 +1,12 @@
+{"points": 1.7192, "features": 0.2087, "step": 1000, "of": 11718, "per_second": 1737, "waited": 0.0, "rank": 0.942, "off": 0.965, "bias": -0.39, "worst": 2.57, "crops": 0.9497, "order": 0.877, "pairs": 764}
+{"points": 1.2443, "features": 0.1191, "step": 2000, "of": 11718, "per_second": 2834, "waited": 0.0, "rank": 0.9523, "off": 0.841, "bias": -0.293, "worst": 2.27, "crops": 0.9578, "order": 0.8953, "pairs": 764}
+{"points": 1.1473, "features": 0.1108, "step": 3000, "of": 11718, "per_second": 2810, "waited": 0.0, "rank": 0.9543, "off": 0.801, "bias": -0.235, "worst": 2.15, "crops": 0.9603, "order": 0.894, "pairs": 764}
+{"points": 1.0751, "features": 0.1059, "step": 4000, "of": 11718, "per_second": 2799, "waited": 0.0, "rank": 0.9582, "off": 0.767, "bias": -0.249, "worst": 2.08, "crops": 0.9637, "order": 0.9071, "pairs": 764}
+{"points": 1.0245, "features": 0.102, "step": 5000, "of": 11718, "per_second": 2803, "waited": 0.0, "rank": 0.9613, "off": 0.734, "bias": -0.187, "worst": 2.02, "crops": 0.9662, "order": 0.9254, "pairs": 764}
+{"points": 0.9668, "features": 0.0989, "step": 6000, "of": 11718, "per_second": 2790, "waited": 0.0, "rank": 0.9617, "off": 0.72, "bias": -0.156, "worst": 1.99, "crops": 0.9675, "order": 0.9162, "pairs": 764}
+{"points": 0.9111, "features": 0.096, "step": 7000, "of": 11718, "per_second": 2794, "waited": 0.0, "rank": 0.9636, "off": 0.689, "bias": -0.11, "worst": 1.91, "crops": 0.969, "order": 0.9149, "pairs": 764}
+{"points": 0.8511, "features": 0.0928, "step": 8000, "of": 11718, "per_second": 2809, "waited": 0.0, "rank": 0.9656, "off": 0.666, "bias": -0.096, "worst": 1.86, "crops": 0.9694, "order": 0.9241, "pairs": 764}
+{"points": 0.8024, "features": 0.09, "step": 9000, "of": 11718, "per_second": 2804, "waited": 0.0, "rank": 0.9665, "off": 0.65, "bias": -0.054, "worst": 1.83, "crops": 0.9698, "order": 0.9241, "pairs": 764}
+{"points": 0.7625, "features": 0.0882, "step": 10000, "of": 11718, "per_second": 2816, "waited": 0.0, "rank": 0.9672, "off": 0.638, "bias": -0.033, "worst": 1.81, "crops": 0.9705, "order": 0.9319, "pairs": 764}
+{"points": 0.7299, "features": 0.087, "step": 11000, "of": 11718, "per_second": 2818, "waited": 0.0, "rank": 0.9674, "off": 0.636, "bias": -0.019, "worst": 1.8, "crops": 0.9707, "order": 0.9319, "pairs": 764}
+{"points": 0.7219, "features": 0.0864, "step": 11718, "of": 11718, "per_second": 2810, "waited": 0.0, "rank": 0.9675, "off": 0.635, "bias": -0.011, "worst": 1.78, "crops": 0.9708, "order": 0.9306, "pairs": 764}

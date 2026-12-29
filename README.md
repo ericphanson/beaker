@@ -311,7 +311,7 @@ We evaluate beaker's models, and the hand-written rules around them, on photos t
 
 - About 1 in 5 cutouts has a serious error: more than 10% of the bird is missing, a similar amount of background is left, or one of several birds is missing. The error rate depends on the photo. It is 8% if the bird fills most of the frame, about 35% if there are several birds or something is in front of the bird, and 53% if all birds are shorter than a tenth of the photo's longer side. Beaker can't tell which cutouts are affected, so check them yourself.
 - If a bird is missing from a cutout, it is usually because the detector didn't find it. Occasionally, this happens to a large bird with a confidence just below 0.5. In that case, try again with a lower `--confidence`.
-- Everything outside the detected bounding box is removed, so toes, a tail or a wing that stick out of the box are cut off. Things that touch the bird inside the box, such as a branch, may remain.
+- Everything outside the detected bounding box is removed, so toes, a tail or a wing that stick out of the box are cut off. Beaker also removes separate pieces with less than 0.5% of the bird's area. They are mostly bits of leaves or claws behind a branch. Larger pieces of the background may remain, and so may things that touch the bird, such as a branch.
 - About 1 in 4 birds with thin legs loses at least part of a leg.
 
 **Collages** ([evaluation](./evaluation/collage/RESULTS.md))
@@ -322,7 +322,7 @@ See [Culling](#culling) for the limitations of `beaker cull`.
 
 ## Models
 
-We trained all of beaker's models ourselves, except for the quality model and BiRefNet_lite. [docs/models.md](./docs/models.md) explains how they were made, how well the training went, and how far you can trust them.
+We trained all of beaker's models ourselves, except for BiRefNet_lite. [docs/models.md](./docs/models.md) explains how they were made, how well the training went, and how far you can trust them.
 
 ### Detector
 
@@ -392,7 +392,12 @@ On 1,340 test photos, 20.0% of the cutouts have a serious error (17.6 to 22.5%),
 
 ### Quality model
 
-`quality` uses [PaQ-2-PiQ](https://github.com/baidut/paq2piq), an off-the-shelf model with about 12M parameters (12 MB). It has not been finetuned on photos of birds.
+- **Architecture:** HGNetV2 b0
+- **Training data:** 121,000 photos of birds and other subjects, with scores from [PaQ-2-PiQ](https://github.com/baidut/paq2piq), a larger off-the-shelf model that beaker used until version 0.7
+- **Input:** The whole photo, resized to 224x224 pixels
+- **File size:** 2.0 MB, with weights quantized to 8 bits
+
+The model gives nearly the same scores as PaQ-2-PiQ: on 2,921 test photos, the mean difference is 0.6 points (rank correlation 0.978). On 10,794 photos with ratings by people, both agree about equally well with the ratings. We haven't tested how well either of them rates photos of birds.
 
 ## License
 
@@ -401,7 +406,8 @@ The code is licensed under the [Apache License 2.0](./LICENSE). The models have 
 | Model | Terms |
 |---|---|
 | Detector, species model, cutout model | **Non-commercial research and education only**, because they were trained on photos that come with this restriction. Commercial use would require separate rights to the photos. |
-| BiRefNet_lite (`cutout --any-subject`), PaQ-2-PiQ | MIT |
+| Quality model | Apache License 2.0. All of its training photos are listed as CC BY or CC0. |
+| BiRefNet_lite (`cutout --any-subject`) | MIT |
 
 The models are provided as is, without any warranty. The evaluation uses labels from several public datasets, some of which are also limited to non-commercial use ([list](./evaluation/detector/PLAN.md#photos)).
 
@@ -420,7 +426,8 @@ just ci          # all checks and tests, as in CI
 | [`beaker-gui/`](./beaker-gui/) | The GUI ([how it is built](./docs/window.md)) |
 | [`detector/`](./detector/), [`identify/`](./identify/), [`cutout-model/`](./cutout-model/) | Data preparation, training and evaluation of the detector, the species model and the cutout model |
 | [`detect_rfdetr/`](./detect_rfdetr/) | The fork of RF-DETR that adds orientations, and the training code of the first detector |
-| [`cutout_model/`](./cutout_model/), [`quality_model/`](./quality_model/) | Export of BiRefNet_lite and of the quality model |
+| [`quality_model/`](./quality_model/) | Training of the quality model, and export of PaQ-2-PiQ |
+| [`cutout_model/`](./cutout_model/) | Export of BiRefNet_lite |
 | [`evaluation/`](./evaluation/) | Tests of the hand-written rules |
 
 See [`.github/copilot-instructions.md`](./.github/copilot-instructions.md) for more on the development workflow.

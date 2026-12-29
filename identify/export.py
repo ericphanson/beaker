@@ -25,8 +25,21 @@ def numbers(values) -> str:
     return ",".join(f"{v:.6g}" for v in values)
 
 
+# The name of each network that we have trained, and where its weights are from.
+NETWORKS = {
+    "vit_small_patch14_reg4_dinov2": ("DINOv2", "Meta's DINOv2"),
+    "mobilenetv4": ("MobileNetV4", "MobileNetV4 as trained by timm on ImageNet-12k"),
+    "tiny_vit": ("TinyViT", "Microsoft's TinyViT"),
+    "teacher": ("DINOv2", "Meta's DINOv2"),
+}
+
+
 def facts(args: argparse.Namespace, side: int, saved: dict) -> dict[str, str]:
     """Adds the metadata that beaker needs to run the model."""
+    network, source = next(
+        value for key, value in NETWORKS.items() if saved["picture"].startswith(key)
+    )
+    copied = " to imitate beaker's larger species model" if saved["imitates"] else ""
     species = pd.read_parquet(args.data / "species.parquet").sort_values("label")
     if not (species.scientific.str.split(" ").str[0] == species.genus).all():
         sys.exit(
@@ -37,11 +50,9 @@ def facts(args: argparse.Namespace, side: int, saved: dict) -> dict[str, str]:
         "name": args.name,
         "version": args.version,
         "license": "For non-commercial research and education only, as are most of the iNaturalist "
-        "photos it learned from (CC BY-NC). Network: DINOv2, Apache-2.0.",
-        "attribution": "Trained by beaker on photos from iNaturalist under CC0, CC BY and CC BY-NC. "
-        "Starts from Meta's DINOv2 (Apache-2.0)."
-        if "dinov2" in saved["picture"]
-        else "Trained by beaker on photos from iNaturalist under CC0, CC BY and CC BY-NC.",
+        f"photos it learned from (CC BY-NC). Network: {network}, Apache-2.0.",
+        "attribution": f"Trained by beaker{copied} on photos from iNaturalist under CC0, CC BY and "
+        f"CC BY-NC. Starts from {source} (Apache-2.0).",
         "input_size": str(side),
         "crop_margin": f"{RUN_MARGIN:g}",
         "pad_rgb": ",".join(map(str, GREY)),
@@ -85,9 +96,8 @@ def main() -> None:
 
     picture, side = load_picture(args.picture)
     saved = torch.load(args.answer, map_location="cpu", weights_only=False)
-    saved["picture"] = torch.load(args.picture, map_location="cpu", weights_only=False)[
-        "model"
-    ]
+    weights = torch.load(args.picture, map_location="cpu", weights_only=False)
+    saved |= {"picture": weights["model"], "imitates": "width" in weights}
     answer = Answer()
     answer.load_state_dict(saved["answer"])
     network = Beaker(picture, load_place(args.place), answer).eval()

@@ -101,6 +101,9 @@ pub struct Cast {
     takes_all: bool,
     /// Why birds could not be cut out.
     pub problem: Option<String>,
+    /// These birds get no picture, although they are being cut out.
+    #[cfg(test)]
+    held_back: Vec<u32>,
 }
 
 impl Cast {
@@ -368,6 +371,10 @@ impl Cast {
         cutout: &Result<Box<Cutout>, String>,
         wanted: &BTreeSet<u32>,
     ) -> bool {
+        #[cfg(test)]
+        if self.held_back.contains(&number) {
+            return false;
+        }
         let takes_any = self.takes_any(number, wanted);
         let is_second = |tries: &Vec<u32>| tries[1..].contains(&number);
         let is_second = self.tries.values().any(is_second);
@@ -416,13 +423,14 @@ impl Cast {
         self.has_better = false;
     }
 
-    /// These have a picture, and those have none yet.
+    /// These birds have no picture until the next call, which gives it back to them.
     #[cfg(test)]
-    pub fn come(&mut self, there: &[u32], missing: &[u32]) {
-        for (birds, picture) in [(there, Picture::Cut), (missing, Picture::None)] {
-            for &bird in birds {
-                self.members[bird as usize].picture = picture;
-            }
+    pub fn hold_back(&mut self, birds: Vec<u32>) {
+        for bird in std::mem::replace(&mut self.held_back, birds) {
+            self.members[bird as usize].picture = Picture::Cut;
+        }
+        for &bird in &self.held_back {
+            self.members[bird as usize].picture = Picture::None;
         }
     }
 

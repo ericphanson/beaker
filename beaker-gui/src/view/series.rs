@@ -3,7 +3,7 @@
 use beaker::sharpness::Verdict;
 use egui::{pos2, vec2, Key, Rect, Sense, Ui, WidgetInfo};
 
-use super::photo::{controls, go_with_keys, ground, next, ways};
+use super::photo::{controls, go_with_keys, ground, next, ways, CONTROLS};
 use super::{Action, Aside, Cx, Title, Verb, View};
 use crate::collection::{Item, Rules};
 use crate::frame::Frame;
@@ -181,6 +181,8 @@ impl View for OneSeries {
 
         let area = ui.available_rect_before_wrap();
         let above = area.with_max_y(area.bottom() - film::height(cx.frame));
+        // Whoever keeps a shot goes on with the film while a message is there.
+        cx.foot = film::height(cx.frame) + CONTROLS;
         ground(ui, cx, above);
         // The controls belong to the series and not to a shot, so that they stay the same.
         let ranked = cx

@@ -111,14 +111,21 @@ impl Collages {
         };
         let now = self.kind();
         let mut chosen = None;
-        let kinds = Kind::suiting(self.count());
+        let count = self.count();
+        let kinds = Kind::suiting(count);
+        // One bird has other designs, which begin at the left.
+        let name = if count < 2 {
+            "designs of one"
+        } else {
+            "designs"
+        };
         let tiles = |ui: &mut Ui| {
             for kind in kinds {
                 let id = kind as u32;
                 if kind != now && self.film.is_impossible(id) {
                     continue;
                 }
-                if self.film.tile(ui, id, kind.title(), side, kind == now) {
+                if self.film.tile(ui, id, kind.title(count), side, kind == now) {
                     chosen = Some(kind);
                 }
             }
@@ -131,7 +138,7 @@ impl Collages {
                     *by = vec2(by.x + by.y, 0.0);
                 });
             }
-            let area = ScrollArea::horizontal().auto_shrink(false);
+            let area = ScrollArea::horizontal().id_salt(name).auto_shrink(false);
             area.show(ui, |ui| {
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = 12.0;
@@ -141,7 +148,7 @@ impl Collages {
                 });
             });
         } else {
-            row(ui, "designs", cx, 8.0, |ui, _| tiles(ui));
+            row(ui, name, cx, 8.0, |ui, _| tiles(ui));
         }
         if let Some(kind) = chosen {
             self.design(kind);

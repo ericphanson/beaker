@@ -19,9 +19,9 @@ const PARTS: [(&str, &str, &str); 5] = [
         "https://github.com/ericphanson/beaker#license",
     ),
     (
-        "PaQ-2-PiQ",
-        "Scores the technical quality of photos. By Zhenqiang Ying, MIT License",
-        "https://github.com/baidut/paq2piq",
+        "Model for the quality of photos",
+        "Made for beaker with scores from PaQ-2-PiQ by Zhenqiang Ying. Apache License 2.0",
+        "https://github.com/ericphanson/beaker#license",
     ),
     (
         "ONNX Runtime",

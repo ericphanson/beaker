@@ -1,10 +1,12 @@
 """Tests for shrink.py. Run them with `uv run --with pytest,numpy,onnx pytest tools/test_shrink.py`."""
 
+import gzip
+
 import numpy as np
 import onnx.reference
 import pytest
 from onnx import TensorProto, helper, numpy_helper
-from shrink import shrink, widen
+from shrink import in_8_bits, shrink, widen
 
 
 @pytest.mark.parametrize("shape", [(64, 32), (8, 32, 3, 3)])
@@ -26,3 +28,14 @@ def test_shrunk_weights_stay_close(shape):
         others = tuple(k for k in range(len(shape)) if k != 1)
         gap = np.abs(found - values).max(others) / np.abs(values).max(others)
         assert gap.max() < most
+
+
+def test_levels_make_the_download_smaller():
+    values = np.random.default_rng(0).normal(size=(256, 256)).astype(np.float32)
+    sizes, gaps = [], []
+    for levels in (None, 8, 4):
+        whole, scale = in_8_bits(values, levels)
+        sizes.append(len(gzip.compress(whole.tobytes())))
+        gaps.append(np.sqrt(np.square(whole * scale - values).mean()))
+    assert sizes[0] > sizes[1] > sizes[2]
+    assert gaps[1] == pytest.approx(1 / 8 / 12**0.5, rel=0.05)

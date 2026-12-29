@@ -1,0 +1,347 @@
+Fits commit 4f6fc9b (beaker 0.7.0).
+
+diff --git a/beaker/Cargo.toml b/beaker/Cargo.toml
+index 2ff7a05..fec7b61 100644
+--- a/beaker/Cargo.toml
++++ b/beaker/Cargo.toml
+@@ -68,3 +68,7 @@ path = "../evaluation/collage/choose.rs"
+ [[example]]
+ name = "eyes"
+ path = "../evaluation/collage/eyes.rs"
++
++[[example]]
++name = "pieces"
++path = "../evaluation/cutout/pieces.rs"
+diff --git a/beaker/src/collage.rs b/beaker/src/collage.rs
+index 92a7bec..52eb1dc 100644
+--- a/beaker/src/collage.rs
++++ b/beaker/src/collage.rs
+@@ -47,15 +47,25 @@ const SPARE: f32 = 6.0;
+ const PATTERN: f32 = 250_000.0;
+ /// Opacity that counts as part of a bird: a tenth can hardly be seen.
+ const VISIBLE: u8 = 25;
+-/// Longest side of the picture on which pieces are found.
+-const OUTLINE: f32 = 256.0;
+-/// Below the first opacity there is haze, not bird, and above the second there is only bird.
+-const LEVELS: [f32; 2] = [0.35, 0.8];
+-/// A piece that stands apart and has less than this fraction of the bird is a leaf or a twig. Larger
+-/// ones are the tail, or a wing, behind a branch.
+-const SPECK: f32 = 0.03;
+-/// How far soft edges reach out from solid parts, in pixels of the reduced picture.
+-const SOFT: u8 = 3;
++/// For the evaluation: the constants of `tidy`.
++#[derive(Debug, Clone, Copy)]
++pub struct Rules {
++    pub outline: f32,
++    pub levels: [f32; 2],
++    pub speck: f32,
++    pub soft: u8,
++}
++
++impl Default for Rules {
++    fn default() -> Self {
++        Self {
++            outline: 256.0,
++            levels: [0.35, 0.8],
++            speck: 0.03,
++            soft: 3,
++        }
++    }
++}
+
+ /// Cuts the birds out of a photo. Birds that overlap stay together as one. `None` for those that do not
+ /// stand out from the background.
+@@ -325,7 +335,7 @@ pub fn save_memory<'a>(
+ fn cut_tidily(photo: &RgbImage, alpha: &mut GrayImage) -> RgbaImage {
+     // First, as a harder edge hides which colours are partly those of the background.
+     let mut cutout = cut(photo, alpha);
+-    tidy(alpha);
++    tidy(alpha, &Rules::default());
+     for (pixel, alpha) in cutout.pixels_mut().zip(alpha.iter()) {
+         pixel.0[3] = *alpha;
+     }
+@@ -333,23 +343,23 @@ fn cut_tidily(photo: &RgbImage, alpha: &mut GrayImage) -> RgbaImage {
+ }
+
+ /// Clears haze, and specks that stand apart.
+-fn tidy(alpha: &mut GrayImage) {
+-    let [dark, light] = LEVELS;
++pub fn tidy(alpha: &mut GrayImage, rules: &Rules) {
++    let [dark, light] = rules.levels;
+     let levels: [u8; 256] =
+         std::array::from_fn(|a| ((a as f32 / 255.0 - dark) / (light - dark) * 255.0) as u8);
+     alpha.iter_mut().for_each(|a| *a = levels[usize::from(*a)]);
+     let (width, height) = alpha.dimensions();
+-    let solid = reduced(alpha);
++    let solid = reduced(alpha, rules.outline);
+     let pieces = connected_components(&solid, Connectivity::Eight, Luma([0]));
+     let mut sizes = vec![0; pieces.iter().max().map_or(0, |last| *last as usize) + 1];
+     pieces.iter().for_each(|&piece| sizes[piece as usize] += 1);
+     sizes[0] = 0;
+-    let least = SPECK * sizes.iter().sum::<i32>() as f32;
++    let least = rules.speck * sizes.iter().sum::<i32>() as f32;
+     let bird = GrayImage::from_fn(solid.width(), solid.height(), |x, y| {
+         let size = sizes[pieces.get_pixel(x, y).0[0] as usize];
+         Luma([if size as f32 > least { 255 } else { 0 }])
+     });
+-    let near = dilate(&bird, Norm::LInf, SOFT);
++    let near = dilate(&bird, Norm::LInf, rules.soft);
+     let visible = alpha.enumerate_pixels_mut().filter(|(.., a)| a.0[0] > 0);
+     for (x, y, a) in visible {
+         let (x, y) = (x * near.width() / width, y * near.height() / height);
+@@ -358,9 +368,9 @@ fn tidy(alpha: &mut GrayImage) {
+ }
+
+ /// A small picture of where the bird is, with its thin parts.
+-fn reduced(alpha: &GrayImage) -> GrayImage {
++fn reduced(alpha: &GrayImage, outline: f32) -> GrayImage {
+     let (width, height) = alpha.dimensions();
+-    let share = (OUTLINE / width.max(height) as f32).min(1.0);
++    let share = (outline / width.max(height) as f32).min(1.0);
+     let [columns, rows] = [width, height].map(|side| (side as f32 * share).ceil() as u32);
+     let mut small = GrayImage::new(columns, rows);
+     for (y, row) in alpha.rows().enumerate() {
+@@ -440,7 +450,7 @@ mod tests {
+                 () => 0,
+             }])
+         });
+-        tidy(&mut alpha);
++        tidy(&mut alpha, &Rules::default());
+         let at = |x, y| alpha.get_pixel(x, y).0[0];
+         assert_eq!((at(150, 150), at(475, 125)), (255, 255));
+         assert_eq!((at(50, 150), at(585, 385), at(500, 320)), (0, 0, 0));
+@@ -472,7 +482,7 @@ mod tests {
+                 let masked = start.elapsed();
+                 let mut cutout = cut(&photo.pixels, &mask);
+                 let cleaned = start.elapsed();
+-                tidy(&mut mask);
++                tidy(&mut mask, &Rules::default());
+                 let tidied = start.elapsed();
+                 for (pixel, alpha) in cutout.pixels_mut().zip(mask.iter()) {
+                     pixel.0[3] = *alpha;
+diff --git a/beaker/src/cutout.rs b/beaker/src/cutout.rs
+index ee54a65..611962b 100644
+--- a/beaker/src/cutout.rs
++++ b/beaker/src/cutout.rs
+@@ -5,7 +5,8 @@ use fast_image_resize::images::TypedImage;
+ use fast_image_resize::pixels::F32;
+ use fast_image_resize::{FilterType, ResizeAlg, ResizeOptions, Resizer};
+ use image::imageops::crop_imm;
+-use image::{GrayImage, Rgb, RgbImage, RgbaImage};
++use image::{GrayImage, Luma, Rgb, RgbImage, RgbaImage};
++use imageproc::region_labelling::{connected_components, Connectivity};
+ use ndarray::{Array2, ArrayView2, Axis, Ix4};
+ use rayon::prelude::*;
+
+@@ -87,14 +88,9 @@ impl Cutter {
+             )?;
+         }
+         for bbox in boxes.into_iter().flatten() {
+-            let region = bbox.pixels(width, height);
+-            let view = region.and_then(|region| with_margin(&region, MARGIN, width, height));
+-            let (Some(region), Some(view)) = (region, view) else {
+-                continue;
+-            };
+-            let mut opacity = self.look(pixels, view, region).await?;
+-            clear_outside(&mut opacity, &up_to_the_edge(&region, width, height), view);
+-            join(&mut mask, view, opacity.view())?;
++            if let Some((view, opacity)) = self.map_of_async(photo, bbox).await? {
++                join(&mut mask, view, opacity.view())?;
++            }
+         }
+         for (seen, own) in mask
+             .iter_mut()
+@@ -105,6 +101,28 @@ impl Cutter {
+         Ok(mask)
+     }
+
++    /// `map_of_async` for the evaluation.
++    pub fn map_of(&self, photo: &Photo, bbox: &BBox) -> Result<Option<(PixelRect, Array2<f32>)>> {
++        crate::ask::now(self.map_of_async(photo, bbox))
++    }
++
++    /// The view of a bird and its opacity there.
++    async fn map_of_async(
++        &self,
++        photo: &Photo,
++        bbox: &BBox,
++    ) -> Result<Option<(PixelRect, Array2<f32>)>> {
++        let (width, height) = photo.pixels.dimensions();
++        let region = bbox.pixels(width, height);
++        let view = region.and_then(|region| with_margin(&region, MARGIN, width, height));
++        let (Some(region), Some(view)) = (region, view) else {
++            return Ok(None);
++        };
++        let mut opacity = self.look(&photo.pixels, view, region).await?;
++        clear_outside(&mut opacity, &up_to_the_edge(&region, width, height), view);
++        Ok(Some((view, opacity)))
++    }
++
+     /// Runs the model on `view`, in which the bird fills `region`, and returns the opacity from 0 to 1.
+     async fn look(
+         &self,
+@@ -189,8 +207,45 @@ fn clear_outside(opacity: &mut Array2<f32>, region: &PixelRect, view: PixelRect)
+     }
+ }
+
++/// Clears pieces that are smaller than `least` of the largest, along with their soft edges, and haze that is not connected to any piece.
++pub fn remove_specks(opacity: &mut Array2<f32>, least: f32) {
++    let (rows, columns) = opacity.dim();
++    let solid = GrayImage::from_fn(columns as u32, rows as u32, |x, y| {
++        Luma([u8::from(opacity[(y as usize, x as usize)] >= 0.5)])
++    });
++    let pieces = connected_components(&solid, Connectivity::Eight, Luma([0])).into_raw();
++    let mut pieces = Array2::from_shape_vec((rows, columns), pieces).expect("the same size");
++    let mut sizes = vec![0_u32; pieces.iter().max().map_or(0, |last| *last as usize) + 1];
++    let mut reached = Vec::new();
++    for (place, &piece) in pieces.indexed_iter().filter(|(_, piece)| **piece > 0) {
++        sizes[piece as usize] += 1;
++        reached.push(place);
++    }
++    // A soft pixel belongs to the piece from which it is reached first.
++    let mut next = 0;
++    while let Some(&(y, x)) = reached.get(next) {
++        next += 1;
++        let piece = pieces[(y, x)];
++        for y in y.saturating_sub(1)..(y + 2).min(rows) {
++            for x in x.saturating_sub(1)..(x + 2).min(columns) {
++                if pieces[(y, x)] == 0 && opacity[(y, x)] > 0.0 {
++                    pieces[(y, x)] = piece;
++                    reached.push((y, x));
++                }
++            }
++        }
++    }
++    let least = least * sizes.iter().max().map_or(0.0, |largest| *largest as f32);
++    opacity.zip_mut_with(&pieces, |value, &piece| {
++        // Haze has the number 0, and that no size.
++        if (sizes[piece as usize] as f32) < least {
++            *value = 0.0;
++        }
++    });
++}
++
+ /// Merges the opacity from `view` into the mask. If views overlap, the higher opacity is used.
+-fn join(mask: &mut GrayImage, view: PixelRect, opacity: ArrayView2<f32>) -> Result<()> {
++pub fn join(mask: &mut GrayImage, view: PixelRect, opacity: ArrayView2<f32>) -> Result<()> {
+     let opacity = enlarge(opacity, view.width, view.height)?;
+     let stride = mask.width() as usize;
+     mask.par_chunks_mut(stride)
+@@ -446,7 +501,7 @@ fn unmix(seen: Color, alpha: f32, (subject, background): Pair) -> Pair {
+
+ #[cfg(test)]
+ pub(crate) mod tests {
+-    use image::{Luma, Rgba};
++    use image::Rgba;
+
+     use super::*;
+
+diff --git a/evaluation/cutout/pieces.rs b/evaluation/cutout/pieces.rs
+new file mode 100644
+index 0000000..d5052f0
+--- /dev/null
++++ b/evaluation/cutout/pieces.rs
+@@ -0,0 +1,103 @@
++//! Masks as `beaker cutout` makes them, with other rules for the separate pieces of each bird.
++//!
++//!     pieces LINES RUNS PART RULES...
++//!
++//! LINES is the output of `beaker detect --json`. RULES is `raw`, which removes no pieces, as in beaker 0.7.0; `specks,0.005`,
++//! which removes those below this share of the largest; `tidy`, the rule of collages in beaker 0.7.0; or `tidy` with other
++//! constants, such as `tidy,speck=0,soft=6,dark=0.35,light=0.8,outline=256`. The masks are RUNS/RULES/PART/masks/ID.png.
++
++use std::fs;
++use std::path::{Path, PathBuf};
++use std::sync::atomic::{AtomicUsize, Ordering};
++
++use anyhow::{Context, Result};
++use beaker::collage::{tidy, Rules};
++use beaker::cutout::{join, remove_specks, Cutter};
++use beaker::models::{self, Choice, Role};
++use beaker::photo;
++use beaker::record::Record;
++use beaker::session::{Model, Options};
++use beaker::watch::Watch;
++use image::GrayImage;
++
++const THREADS: usize = 8;
++
++fn rules(text: &str) -> Result<Rules> {
++    let mut rules = Rules::default();
++    for word in text.split(',').skip(1) {
++        let (name, value) = word.split_once('=').context("name=value")?;
++        let value: f32 = value.parse()?;
++        match name {
++            "speck" => rules.speck = value,
++            "soft" => rules.soft = value as u8,
++            "dark" => rules.levels[0] = value,
++            "light" => rules.levels[1] = value,
++            "outline" => rules.outline = value,
++            _ => anyhow::bail!("no such constant: {name}"),
++        }
++    }
++    Ok(rules)
++}
++
++fn masks(line: &str, cutter: &Cutter, runs: &Path, part: &str, variants: &[String]) -> Result<()> {
++    let record: Record = serde_json::from_str(line)?;
++    let path = PathBuf::from(&record.photo);
++    let photo = photo::read(&path)?;
++    let (width, height) = photo.pixels.dimensions();
++    let mut whole = vec![GrayImage::new(width, height); variants.len()];
++    for bird in record.birds() {
++        let (view, opacity) = cutter.map_of(&photo, &bird.body.bbox)?.context("an empty box")?;
++        for (whole, variant) in whole.iter_mut().zip(variants) {
++            let mut opacity = opacity.clone();
++            if let Some(least) = variant.strip_prefix("specks,") {
++                remove_specks(&mut opacity, least.parse()?);
++            }
++            if !variant.starts_with("tidy") {
++                join(whole, view, opacity.view())?;
++                continue;
++            }
++            // Collages have the birds one by one.
++            let mut mask = GrayImage::new(width, height);
++            join(&mut mask, view, opacity.view())?;
++            tidy(&mut mask, &rules(variant)?);
++            for (all, one) in whole.iter_mut().zip(mask.iter()) {
++                *all = (*all).max(*one);
++            }
++        }
++    }
++    let name = path.with_extension("png");
++    let name = name.file_name().context("no name")?;
++    for (mask, variant) in whole.iter().zip(variants) {
++        mask.save(runs.join(variant).join(part).join("masks").join(name))?;
++    }
++    Ok(())
++}
++
++fn main() -> Result<()> {
++    let args = Vec::from_iter(std::env::args().skip(1));
++    let [lines, runs, part, variants @ ..] = &args[..] else {
++        panic!("see the top of the file");
++    };
++    let runs = Path::new(runs);
++    for variant in variants {
++        fs::create_dir_all(runs.join(variant).join(part).join("masks"))?;
++    }
++    let watch = Watch::default();
++    let file = models::locate(Role::Cutout, &Choice::from_env(Role::Cutout), &watch)?;
++    let cutter = Cutter::new(Model::open(&file, Options::default(), &watch)?)?;
++    let lines = fs::read_to_string(lines)?;
++    let lines = Vec::from_iter(lines.lines());
++    // Threads of their own: one of rayon's that waits for a part of a photo would begin with the next photo, and so on until
++    // its stack is full.
++    let next = AtomicUsize::new(0);
++    std::thread::scope(|scope| {
++        let work = || -> Result<()> {
++            while let Some(line) = lines.get(next.fetch_add(1, Ordering::Relaxed)) {
++                masks(line, &cutter, runs, part, variants)?;
++            }
++            Ok(())
++        };
++        let threads = Vec::from_iter((0..THREADS).map(|_| scope.spawn(work)));
++        threads.into_iter().try_for_each(|thread| thread.join().unwrap())
++    })
++}

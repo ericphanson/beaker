@@ -28,6 +28,8 @@ import duckdb
 
 BIRDS = 3  # iNaturalist's taxon ID for birds (Aves)
 FREE = "('CC0', 'CC-BY', 'CC-BY-NC')"
+# For each of the two connections that read the large tables.
+LIMITS = {"memory_limit": "8GB"}
 # Percentage of the observers in each split. The others are in the training set.
 TEST, DEV = 12, 6
 
@@ -66,7 +68,7 @@ def scan(tables: Path, work: Path, taxa_file: Path) -> None:
     thread, so this uses two CPU cores."""
 
     def observations():
-        duckdb.connect().execute(f"""
+        duckdb.connect(config=LIMITS).execute(f"""
             COPY (
                 SELECT observation_uuid::UUID AS uuid, observer_id::INT AS observer, b.species,
                     latitude::FLOAT AS lat, longitude::FLOAT AS lon,
@@ -78,7 +80,7 @@ def scan(tables: Path, work: Path, taxa_file: Path) -> None:
         """)
 
     def photos():
-        duckdb.connect().execute(f"""
+        duckdb.connect(config=LIMITS).execute(f"""
             COPY (
                 SELECT observation_uuid::UUID AS uuid, photo_id::BIGINT AS photo, extension,
                     license, width::INT AS width, height::INT AS height

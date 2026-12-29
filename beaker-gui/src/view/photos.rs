@@ -3,12 +3,13 @@
 use beaker::detector::Bird;
 use beaker::geometry::PixelRect;
 use beaker::sharpness::Verdict;
+use beaker::species::Rank;
 use egui::{pos2, vec2, Id, Rect, RichText, Sense, Ui, UiBuilder, WidgetInfo};
 
 use super::{Action, Aside, Cx, Title, Verb, View};
 use crate::collection::{
-    around, around_at_least, family_title, grid_shape, Collection, Item, Kind, PhotoOrder, Shown,
-    Within,
+    around, around_at_least, family_title, grid_shape, title_of, Collection, Item, Kind,
+    PhotoOrder, Shown, Within,
 };
 use crate::frame::Frame;
 use crate::nav::{Over, Place, Step};
@@ -498,6 +499,21 @@ fn about(ui: &mut Ui, cx: &mut Cx, kind: &Kind) {
             " Beaker has not identified these birds."
         };
     }
+    if !kind.is_species() {
+        // Which species it may be, as on the page of the photo that is shown here.
+        let best = kind.best.bird;
+        let bird = best.map(|bird| &cx.collection.photos[kind.best.photo].birds()[bird]);
+        if let Some(guess) = bird.and_then(|bird| super::photo::guesses(bird).next()) {
+            let of = if kind.items.len() > 1 {
+                " for this photo"
+            } else {
+                ""
+            };
+            let title = title_of(Rank::Species, Some(guess), true);
+            let share = super::photo::percent(guess.probability);
+            text += &format!(" Best guess{of}: {title}, {share}.");
+        }
+    }
     ui.add(egui::Label::new(color(text.trim()).font(sans(BODY))).wrap());
 
     let Some(family) = kind.family() else {
@@ -511,13 +527,18 @@ fn about(ui: &mut Ui, cx: &mut Cx, kind: &Kind) {
     if !kind.is_species() {
         return;
     }
-    for (other, photos) in cx.collection.candidates(key) {
+    let candidates = cx.collection.candidates(key);
+    let is_alone = candidates.len() == 1;
+    for (other, photos) in candidates {
+        let species = with_article(kind.title());
         let text = match photos {
-            1 => format!("1 more photo may show {}", with_article(kind.title())),
-            _ => format!(
-                "{photos} more photos may show {}",
-                with_article(kind.title())
-            ),
+            _ if !is_alone => {
+                let title = cx.collection.title(&other).unwrap_or_default();
+                let photos = beaker::count(photos, "photo");
+                format!("{title}: {photos} may show {species}")
+            }
+            1 => format!("1 more photo may show {species}"),
+            _ => format!("{photos} more photos may show {species}"),
         };
         if widgets::link(ui, &text).clicked() {
             cx.act(Action::Enter(Step::Kind(other)));

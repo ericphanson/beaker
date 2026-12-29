@@ -630,6 +630,37 @@ def species_difficulty() -> Figure:
     return fig
 
 
+# Quality ------------------------------------------------------------------------------------------------
+
+
+@plot
+def quality_training() -> Figure:
+    """How closely the small quality model copied the present one during training, on validation photos."""
+    folder, batch = ROOT / "quality_model" / "small" / "results", 256
+    fig, (left, right) = figure(1, 2, height=3.6, sharex=True)
+    runs = (
+        ("training-1.jsonl", ORANGE, "MobileNetV4 small", 13),
+        ("training-2.jsonl", BLUE, "HGNetV2 b0", 0),
+    )
+    for name, color, title, dy in runs:
+        lines = (folder / name).read_text().splitlines()
+        log = [row for row in map(json.loads, lines) if "step" in row]
+        seen = [row["step"] * batch / 1e6 for row in log]
+        for axes, key, digits in ((left, "rank", 3), (right, "off", 2)):
+            values = [row[key] for row in log]
+            axes.plot(seen, values, color=color, label=title)
+            dot(axes, seen[-1], values[-1], color, clip_on=False)
+            label(axes, seen[-1], values[-1], f"{values[-1]:.{digits}f}", dy=dy)
+    left.set_title("Rank correlation with PaQ-2-PiQ")
+    right.set_title("Mean difference (points)")
+    left.set_ylim(0.94, 0.98)
+    right.set_ylim(0.4, 1)
+    left.set_xlim(0, 10)
+    left.legend(loc="lower right")
+    fig.supxlabel("Samples seen in training (millions)", color=GRAY, fontsize=12)
+    return fig
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter

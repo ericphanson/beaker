@@ -65,6 +65,8 @@ pub enum Action {
     Show(Over),
     /// Opens the sheet that saves this.
     ShowSave(What),
+    /// Opens the settings at the place of the photos.
+    ShowPlace,
     Close,
     /// To the photo or species before (-1) or after (1).
     Beside(i32),
@@ -120,7 +122,6 @@ pub enum Action {
     /// files.
     Save(Box<Plan>, Vec<Item>),
     /// Gives the files that a browser has made to the owner: with the share sheet of the phone, or as a download.
-    #[cfg(target_arch = "wasm32")]
     HandOver(bool),
     /// Copies a text.
     CopyText(String),
@@ -151,8 +152,11 @@ pub struct Cx<'a> {
     pub is_selecting: bool,
     /// The first photos of the series that the owner is done with.
     pub passed: &'a HashSet<usize>,
+    /// Goes up with every page that is opened, so that what belongs to a page can begin anew. The next photo is on the
+    /// same page.
+    pub visit: u64,
     /// Room that a view has to leave free in what it scrolls, for the first line at the top and for the strip at the
-    /// bottom. See `View::scrolls`.
+    /// bottom. See `View::scrolls`. Messages stay above `foot`, so other views can keep them away from their buttons.
     pub room: f32,
     pub foot: f32,
     /// The height of what the view shows above the first line.
@@ -490,9 +494,11 @@ pub fn list_verbs(cx: &Cx, all: impl FnOnce() -> Vec<Item>) -> Vec<Verb> {
     if cx.is_selecting && selected > 0 {
         let photos = collection::photos_of(cx.collection.selection.iter().copied());
         let rate = |text, stars| Verb::new(text, Action::Rate(photos.clone(), Some(stars)));
-        verbs.extend([rate("Reject", 1), rate("Keep", 5)]);
-        // A phone has no room for it, but the tab does the same.
-        if cx.frame != Frame::Hand {
+        // A phone has no room for all of them. Whoever selects species does not cull.
+        if cx.frame.is_desk() || shows_photos(cx) {
+            verbs.extend([rate("Reject", 1), rate("Keep", 5)]);
+        }
+        if cx.frame != Frame::Hand || !shows_photos(cx) {
             verbs.push(Verb::new("Collage", Action::Go(Place::Collages)));
         }
     }
@@ -526,6 +532,10 @@ pub fn path(ui: &mut Ui, cx: &mut Cx, here: &str) {
         let is_last = k + 1 == steps.len();
         // On the way to a species comes its family, also if one went there directly.
         if let Step::Kind(key) = step {
+            // Its birds can have other names by now.
+            if !cx.collection.has_kind(key) {
+                continue;
+            }
             let family = cx.collection.family(key);
             let is_new = k == 0 || !matches!(steps[k - 1], Step::Family(_));
             if let Some(family) = family.filter(|_| is_new && cx.nav.place == Place::Species) {
@@ -739,17 +749,21 @@ pub fn nothing(ui: &mut Ui, cx: &mut Cx) {
     ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
         heading(ui, cx);
         let is_filtered = !cx.query.filter.is_empty();
+        let is_gone = match &cx.query.within {
+            Within::Kind(key) | Within::Family(key) => cx.collection.had(key),
+            Within::Everything => false,
+        };
         let (title, text) = if is_filtered && !cx.collection.photos.is_empty() {
             (
                 "Nothing matches these filters",
                 "Remove one of them, or all.",
             )
-        } else if cx.status.is_working() {
+        } else if cx.status.is_working() && !is_gone {
             (
                 "No birds yet",
                 "They appear here as soon as beaker has found them.",
             )
-        } else if cx.status.is_waiting() {
+        } else if cx.status.is_waiting() && !is_gone {
             (
                 "Beaker has not looked at these photos yet",
                 "It finds the birds, where their heads are, and how sharp they are.",
