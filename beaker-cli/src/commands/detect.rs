@@ -22,6 +22,7 @@ pub fn run(args: &Detect, general: &General) -> Result<ExitCode> {
     let told = job.each(
         |_, photo, record| {
             record.set_detections(detector.find(photo, args.search.options())?);
+            record.set_model("detect", &detector.model.run);
             Ok(())
         },
         |_, record, ()| {

@@ -26,6 +26,7 @@ pub fn run(args: &Cutout, general: &General) -> Result<ExitCode> {
     let any_subject = args.any_subject;
     let job = Job::of_pictures(&args.to, &args.photos, general, move |record| {
         record.cutout = None;
+        record.models.remove("cutout");
         record.may_have_birds() || any_subject
     })?;
     let finder =
@@ -66,6 +67,7 @@ pub fn run(args: &Cutout, general: &General) -> Result<ExitCode> {
                 fraction: subject.fraction,
                 bounds: subject.bounds,
             });
+            record.set_model("cutout", &cutter.model.run);
             Ok(())
         },
         |record| match &record.cutout {

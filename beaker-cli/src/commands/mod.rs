@@ -677,7 +677,9 @@ impl<'a> Finder<'a> {
 
     pub fn find(&self, photo: &Photo, record: &mut Record) -> Result<()> {
         if record.birds.is_none() {
-            record.set_detections(self.detector()?.find(photo, self.options)?);
+            let detector = self.detector()?;
+            record.set_detections(detector.find(photo, self.options)?);
+            record.set_model("detect", &detector.model.run);
         }
         Ok(())
     }

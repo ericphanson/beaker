@@ -20,6 +20,7 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
     let clears = args.xmp && args.only.is_empty();
     let plan = move |record: &mut Record| {
         record.location_source = None;
+        record.models.remove("identify");
         for bird in record.birds.iter_mut().flatten() {
             bird.species = None;
         }
@@ -64,6 +65,7 @@ pub fn run(args: &Identify, general: &General) -> Result<ExitCode> {
                     unplaced.fetch_add(1, Ordering::Relaxed);
                 }
                 record.location_source = Some(source);
+                record.set_model("identify", &namer.model.run);
             }
             if let (Some(only), Some(birds)) = (&only, &mut record.birds) {
                 birds.retain(|bird| {

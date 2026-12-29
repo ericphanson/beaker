@@ -2,6 +2,7 @@
 //! place of photos. The fields are described in `docs/json.md`.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::io::{self, BufReader, Cursor, Read};
 use std::path::{Component, Path, PathBuf};
 
@@ -14,9 +15,11 @@ use serde_json::{Map, Value};
 
 use crate::detector::{or_default, Bird, Detections};
 use crate::geometry::PixelRect;
+use crate::models;
 use crate::photo::{is_photo, name_of, Input, Photo, Source, INPUT};
 use crate::scene::{Habitat, Label};
 use crate::series::Place;
+use crate::session::ModelRun;
 use crate::sharpness::Sharpness;
 use crate::species::LocationSource;
 
@@ -75,6 +78,13 @@ pub struct Record {
     /// Sharpness of the whole photo.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sharpness: Option<Sharpness>,
+    /// Which model made the results of each command, such as `detect`. See `set_model`.
+    #[serde(
+        default,
+        deserialize_with = "or_default",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub models: BTreeMap<String, String>,
     /// Why the photo could not be processed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -222,8 +232,15 @@ impl Record {
         (self.birds, self.habitat) = (Some(found.birds), found.habitat);
     }
 
+    /// Notes which model made the results of `command`.
+    pub fn set_model(&mut self, command: &str, model: &ModelRun) {
+        let id = models::id(&model.name, &model.md5);
+        self.models.insert(command.into(), id);
+    }
+
     /// Removes the results of `beaker detect`, and all results that depend on them.
     pub fn forget_birds(&mut self) {
+        self.models.retain(|command, _| command == "quality");
         *self = Self {
             width: None,
             height: None,

@@ -6,11 +6,13 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+use beaker::models::{default_model, locate, Choice, Role};
 use beaker::outputs::Outputs;
 use beaker::photo::Source;
 use beaker::sidecar;
+use beaker::watch::Watch;
 use image::GenericImageView;
-use serde_json::Value;
+use serde_json::{json, Value};
 use tempfile::TempDir;
 
 /// A temporary directory with copies of the example photos, which is the current directory of the runs.
@@ -671,6 +673,11 @@ fn models_and_version_need_no_photo() {
             assert!(text.contains(role), "{text}");
         }
     }
+    let mut run = folder.command(&["version"]);
+    let output = run.env("BEAKER_CUTOUT_MODEL_PATH", "mine.onnx").output();
+    let text = String::from_utf8(output.unwrap().stdout).unwrap();
+    let cutout = Vec::from_iter(text.lines().filter(|line| line.starts_with("cutout")));
+    assert_eq!(cutout, ["cutout   mine.onnx"], "{text}");
 }
 
 #[test]
@@ -1412,35 +1419,70 @@ fn collage_never_replaces_a_photo_and_needs_a_bird() {
     assert_eq!(folder.files(), ["a.jpg", "b.jpg", "sky.png"]);
 }
 
+/// The file of beaker's own model for `role`.
+fn own_model(role: Role) -> String {
+    let file = locate(role, &Choice::from_env(role), &Watch::default()).unwrap();
+    file.path.to_str().unwrap().to_string()
+}
+
 #[test]
 fn a_model_for_another_job_is_refused() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
-    let list = folder.beaker(&["models", "--download"]).stdout;
-    let list = String::from_utf8(list).unwrap();
-    let place = list.lines().find_map(|l| l.strip_prefix("cache    "));
-    let files = fs::read_dir(place.unwrap()).unwrap();
-    let models: Vec<PathBuf> = files.map(|file| file.unwrap().path()).collect();
-    let model = |role: &str| {
-        let line = list.lines().find(|l| l.starts_with(role)).unwrap();
-        let name = line.split_whitespace().nth(1).unwrap();
-        let is_it = |p: &&PathBuf| {
-            let file = p.file_name().unwrap().to_str().unwrap();
-            file.starts_with(name) && file.ends_with(".onnx")
-        };
-        models.iter().find(is_it).unwrap().to_str().unwrap()
-    };
     for (command, other) in [
-        ("quality", "detect"),
-        ("quality", "cutout"),
-        ("detect", "quality"),
-        ("cutout", "detect"),
-        ("identify", "detect"),
-        ("identify", "quality"),
+        ("quality", Role::Detect),
+        ("quality", Role::Cutout),
+        ("detect", Role::Quality),
+        ("cutout", Role::Detect),
+        ("identify", Role::Detect),
+        ("identify", Role::Quality),
     ] {
-        let output = folder.beaker(&[command, "--model-path", model(other), "a.jpg"]);
-        assert!(!output.status.success(), "{command} took the {other} model");
+        let output = folder.beaker(&[command, "--model-path", &own_model(other), "a.jpg"]);
+        assert!(!output.status.success(), "{command} took {other:?}");
         assert!(output.stdout.is_empty());
     }
+}
+
+#[test]
+fn records_name_the_models_that_were_used() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    let own = fs::read(own_model(Role::Quality)).unwrap();
+    fs::write(folder.path("renamed.onnx"), &own).unwrap();
+    // The same model with one more entry in its metadata
+    let entry = b"\x72\x06\x0a\x01x\x12\x01y";
+    fs::write(folder.path("mine.onnx"), [&own, &entry[..]].concat()).unwrap();
+    let name = |role: Role| default_model(role).name;
+
+    let run = |arguments: &[&str]| folder.json(arguments)[0]["models"].clone();
+    let expected = json!({ "quality": name(Role::Quality) });
+    assert_eq!(run(&["quality", "a.jpg"]), expected);
+    let renamed = run(&["quality", "--model-path=renamed.onnx", "a.jpg"]);
+    assert_eq!(renamed, expected, "it is the same model");
+
+    // Each command only changes its own entry.
+    let steps: [&[&str]; 4] = [
+        &["detect", "a.jpg"],
+        &["quality", "--model-path=mine.onnx"],
+        &["collage", "-o", "collage.png"],
+        &["quality"],
+    ];
+    let mut models = Vec::new();
+    let mut record = Vec::new();
+    for step in steps {
+        let output = fed(&folder, &[step, &["--json"]].concat(), &record);
+        assert!(output.status.success(), "{}", errors(&output));
+        models.push(lines(&output)[0]["models"].clone());
+        record = output.stdout;
+    }
+    assert_eq!(models[0], json!({ "detect": name(Role::Detect) }));
+    let mine = models[1]["quality"].as_str().unwrap();
+    let md5 = mine.strip_prefix("mine-").unwrap();
+    assert!(md5.len() == 32 && !own_model(Role::Quality).contains(md5));
+    let (detect, cutout) = (name(Role::Detect), name(Role::Cutout));
+    let collage = json!({ "detect": detect, "quality": mine, "collage": cutout });
+    assert_eq!(models[2], collage);
+    let quality = name(Role::Quality);
+    let last = json!({ "detect": detect, "quality": quality, "collage": cutout });
+    assert_eq!(models[3], last);
 }
 
 /// The paths of all fields in `value`, such as `.birds[].bbox.x1`.
