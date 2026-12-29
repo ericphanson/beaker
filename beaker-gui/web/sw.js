@@ -78,13 +78,13 @@ async function file(url, event, path) {
 async function unpacked(url) {
   const answer = await fetch(`${url}.zst`).catch(() => null);
   if (!answer?.ok) return;
-  const size = answer.headers.get('Content-Length');
+  const size = Number(answer.headers.get('Content-Length'));
   let zstd, bytes = 0;
   const unpack = new TransformStream({
     start: out => { zstd = new fzstd.Decompress(part => part.length && out.enqueue(part)); },
     transform(part) {
       bytes += part.length;
-      if (size) tell({ loaded: Math.min(bytes / size, 1) });
+      if (size) tell({ loaded: bytes, size });
       zstd.push(part);
     },
     flush: () => zstd.push(new Uint8Array(), true),

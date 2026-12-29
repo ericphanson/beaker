@@ -76,14 +76,12 @@ test('a phone that returns no memory cuts out all birds', async () => {
   await page.waitForFunction(() => crossOriginIsolated && window.started);
 
   const photos = readdirSync(PHOTOS).filter(name => name.endsWith('.webp')).slice(0, 8).map(name => join(PHOTOS, name));
-  const { width, height } = page.viewportSize();
+  const { width } = page.viewportSize();
   const tap = (x, y) => page.touchscreen.tap(x, y);
   const taps = setInterval(() => tap(width - 70, 25), 2000); // "Add photos", once it is there
   const chooser = await page.waitForEvent('filechooser', { timeout: 60_000 });
   clearInterval(taps);
   await chooser.setFiles(photos);
-  await page.waitForTimeout(3000);
-  await tap(width - 105, height - 54); // "Download", in the question that comes up
   const ended = await heard('Ended');
   await page.evaluate(() => { location.hash = '#collages'; });
   const cut = await heard('AllCut');

@@ -41,13 +41,20 @@ use web::model_name;
 pub use native::*;
 #[cfg(target_arch = "wasm32")]
 pub use web::{
-    analyze, ask, can_pick_folders, cut, excerpt, give, keep, make_tiles, missing, open, own, read,
-    remove_own, save, Cutting, Full, Handle, Queue, ADDS, ASKS, HAS_EXAMPLES,
+    analyze, ask, can_pick_folders, cut, excerpt, fetch, give, is_costly, is_fast, keep,
+    look_ahead, make_tiles, missing, open, own, read, remove_own, save, stop_fetching, Cutting,
+    Full, Handle, Queue, ADDS, ASKS, HAS_EXAMPLES,
 };
 
 pub enum News {
     /// What beaker is doing before and while it analyzes photos.
     Doing(Event),
+    /// This model was downloaded ahead, or was here.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    Here(Role),
+    /// No more models are downloaded ahead, for this reason if there is one.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    Fetched(Result<(), String>),
     /// The photos in what was opened. The next news is `Known`.
     Found(Arc<Found>),
     Known(Known),

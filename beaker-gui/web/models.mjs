@@ -1,0 +1,185 @@
+// Tests when the site downloads its models and when it does not. Needs the models, as photos.mjs does.
+
+import assert from 'node:assert/strict';
+import { cpSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
+import playwright from 'playwright';
+import { SITE } from './orders.mjs';
+import { serve } from './serve.mjs';
+
+const PHOTOS = join(import.meta.dirname, '../examples');
+const folder = mkdtempSync(join(tmpdir(), 'photos-'));
+readdirSync(PHOTOS).filter(name => name.endsWith('.webp')).slice(0, 2).forEach(name => cpSync(join(PHOTOS, name), join(folder, name)));
+after(() => rmSync(folder, { recursive: true }));
+// Parts of the names of the models, in the order in which their results are wanted
+const ALL = ['detector', 'species', 'cutout', 'quality'];
+
+// Opens the site in a browser that says this about its connection. Safari and Firefox say nothing.
+async function visit(context, { connection, line, name = 'chromium', isPrivate = false } = {}) {
+  const profile = mkdtempSync(join(tmpdir(), 'profile-'));
+  const size = { viewport: { width: 390, height: 844 } };
+  const browser = await (isPrivate ? playwright[name].launch() : playwright[name].launchPersistentContext(profile, size));
+  const log = [], state = { isOffline: false };
+  const server = await serve(path => (state.isOffline && path.includes('/models/') ? null : SITE), 0, { line, log });
+  context.after(async () => {
+    await browser.close();
+    server.close();
+    rmSync(profile, { recursive: true });
+  });
+  const page = isPrivate ? await browser.newPage(size) : browser.pages()[0];
+  await page.addInitScript(connection => {
+    Object.defineProperty(navigator, 'connection', { value: connection });
+    window.heard = [];
+    const Real = Worker;
+    window.Worker = class extends Real {
+      constructor(...details) {
+        super(...details);
+        this.addEventListener('message', ({ data: { text } }) => {
+          for (const [kind, value] of Object.entries(text ? JSON.parse(text)[1] : {})) heard.push([kind, value]);
+        });
+      }
+    };
+  }, connection);
+  await page.goto(`${server.address}#photos`);
+  await page.waitForFunction(() => crossOriginIsolated && window.started);
+  await page.evaluate(() => document.querySelector('canvas').focus());
+  // The models that were asked for, in this order
+  const asked = () => log.filter(({ path }) => path.startsWith('models/')).map(({ path }) => ALL.find(name => path.includes(name)));
+  const heard = (kind, timeout = 60_000) => page.waitForFunction(
+    kind => heard.find(([other]) => other === kind)?.[1], kind, { timeout },
+  ).then(answer => answer.jsonValue());
+  // Opens the dialog, and returns what adds the photos
+  const choose = async () => {
+    let chooser;
+    const wait = page.waitForEvent('filechooser').then(found => { chooser = found; });
+    while (!chooser) {
+      await page.keyboard.press('Control+o'); // Not heard until the page has the focus and beaker is ready
+      await Promise.race([wait, page.waitForTimeout(1000)]);
+    }
+    const isFolder = await chooser.element().evaluate(input => input.webkitdirectory);
+    return () => chooser.setFiles(isFolder ? folder : readdirSync(folder).map(name => join(folder, name)));
+  };
+  return { page, log, state, asked, heard, choose, wait: ms => page.waitForTimeout(ms) };
+}
+
+const FAST = { effectiveType: '4g', downlink: 10, saveData: false };
+const SLOW = { bits: 20e6, trip: 50 };
+// Elements on a canvas cannot be found by their names: "Add photos" or "Find birds", and the buttons of the sheets
+const ADD = [320, 25], LEFT = [100, 811], RIGHT = [290, 811];
+
+test('the models are downloaded while somebody still chooses photos, in the order in which they are needed', async context => {
+  const { page, log, asked, heard, choose, wait } = await visit(context);
+  await wait(5000);
+  assert.deepEqual(asked(), [], 'this browser says nothing about the connection');
+  const add = await choose();
+  await heard('Fetched');
+  assert.deepEqual(asked(), ALL);
+  const first = name => log.findIndex(({ path }) => path.includes(name));
+  assert.ok(first('ort-wasm') < first('species'), 'ONNX Runtime comes with the first model');
+  await add();
+  await heard('Ended');
+  assert.deepEqual(asked(), ALL, 'nothing is downloaded twice');
+  assert.equal(await page.evaluate(() => location.hash), '#photos', 'there is no question');
+});
+
+test('on a good connection the detector comes after the examples, and the others when somebody adds photos', async context => {
+  const { page, log, asked, heard, choose, wait } = await visit(context, { connection: FAST });
+  await heard('Fetched');
+  await wait(4000);
+  assert.deepEqual(asked(), ['detector']);
+  const isModel = ({ path }) => path.startsWith('models/');
+  const small = readdirSync(join(PHOTOS, 'small')).filter(name => log.some(({ path }) => path.endsWith(`small/${name}`)));
+  assert.deepEqual(small, readdirSync(join(PHOTOS, 'small')), 'so that no tile waits beside the models');
+  const examples = log.filter(({ path }) => path.startsWith('examples'));
+  assert.ok(Math.max(...examples.map(({ end }) => end)) < log.find(isModel).start);
+  await page.evaluate(() => { heard.length = 0; });
+  await choose();
+  await heard('Fetched');
+  assert.deepEqual(asked(), ALL);
+});
+
+for (const connection of [{ ...FAST, saveData: true }, { ...FAST, type: 'cellular' }]) {
+  test(`beaker asks first with ${JSON.stringify(connection)}`, async context => {
+    const { page, asked, heard, choose, wait } = await visit(context, { connection });
+    await (await choose())();
+    await page.waitForFunction(() => location.hash.endsWith('!models'));
+    await wait(1000);
+    assert.deepEqual(asked(), []);
+    await page.mouse.click(...LEFT); // "Not now"
+    await page.waitForFunction(() => !location.hash.includes('!'));
+    await (await choose())();
+    await wait(4000);
+    assert.equal(await page.evaluate(() => location.hash), '#photos', 'it asks only once');
+    assert.deepEqual(asked(), []);
+    await page.mouse.click(...ADD);
+    await page.waitForFunction(() => location.hash.endsWith('!models'));
+    await wait(1000);
+    await page.mouse.click(...RIGHT); // "Download"
+    await heard('Fetched');
+    assert.deepEqual(asked(), ALL);
+  });
+}
+
+test('a download that somebody stops goes on only when they want it, where it was', async context => {
+  const { page, log, asked, heard, choose, wait } = await visit(context, { line: SLOW });
+  await choose();
+  await page.waitForFunction(() => heard.some(([kind, { Downloading }]) => kind === 'Fetching' && Downloading.done > 3e6));
+  await page.evaluate(() => { location.hash = '#photos!work'; });
+  await wait(1000);
+  await page.mouse.click(...LEFT); // "Stop"
+  await wait(1000);
+  const [{ bytes }] = log.filter(({ path }) => path.includes('detector'));
+  await wait(2000);
+  assert.deepEqual([asked().length, log.find(({ path }) => path.includes('detector')).bytes], [1, bytes], 'nothing is downloaded after a stop');
+  await page.reload();
+  await page.waitForFunction(() => window.started);
+  await (await choose())();
+  await wait(3000);
+  assert.deepEqual(asked(), ['detector'], 'nor on the next visit');
+  await page.mouse.click(...ADD);
+  await heard('Fetched');
+  assert.deepEqual(asked(), ['detector', ...ALL]);
+  const [, { status }] = log.filter(({ path }) => path.includes('detector'));
+  assert.equal(status, 206, 'the rest of the file');
+});
+
+test('a download that breaks is tried again', async context => {
+  const { page, state, asked, heard, choose, wait } = await visit(context);
+  state.isOffline = true;
+  const add = await choose();
+  await heard('Fetched', 120_000);
+  await add();
+  await page.waitForFunction(() => heard.some(([kind, value]) => kind === 'Ended' && value.Err), null, { timeout: 120_000 });
+  assert.deepEqual(asked(), []);
+  state.isOffline = false;
+  await page.evaluate(() => { heard.length = 0; location.hash = '#photos!work'; });
+  await wait(1000);
+  await page.mouse.click(...RIGHT); // "Try again"
+  await heard('Ended');
+  assert.deepEqual(asked().slice(0, 2), ALL.slice(0, 2));
+});
+
+test('after a break, the other models follow as soon as there is a connection', async context => {
+  const { state, asked, heard, choose, wait } = await visit(context);
+  state.isOffline = true;
+  const add = await choose();
+  await heard('Fetched', 120_000);
+  await add();
+  await wait(2000);
+  state.isOffline = false;
+  assert.ok((await heard('Ended')).Ok === null);
+  await wait(3000);
+  assert.deepEqual(asked(), ALL);
+});
+
+test('a private window that stores nothing downloads only what its photos need', async context => {
+  const { asked, heard, choose, wait } = await visit(context, { name: 'webkit', isPrivate: true });
+  const add = await choose();
+  await wait(3000);
+  assert.deepEqual(asked(), []);
+  await add();
+  await heard('Ended');
+  assert.ok(!asked().includes('cutout'));
+});

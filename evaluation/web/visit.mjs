@@ -20,12 +20,10 @@ import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { serve } from '../../beaker-gui/web/serve.mjs';
+import { LINES, sleep } from './slow.mjs';
 
 const playwright = createRequire(import.meta.url)('playwright');
-const LINES = { poor: { bits: 1.6e6, trip: 150 }, '4g': { bits: 9e6, trip: 60 }, wifi: { bits: 50e6, trip: 10 } };
 const SIZES = { phone: { width: 390, height: 844, density: 3 }, desktop: { width: 1440, height: 900, density: 1 } };
-// The last button of the question whether to download the models. Elements on a canvas cannot be found by their names.
-const DOWNLOAD = { phone: [285, 812], desktop: [835, 610] };
 const EXAMPLES = join(import.meta.dirname, '../../beaker-gui/examples');
 
 const { positionals: [site], values } = parseArgs({
@@ -39,10 +37,11 @@ const { positionals: [site], values } = parseArgs({
 });
 const list = name => values[name].split(',');
 const examples = readdirSync(EXAMPLES).filter(name => name.endsWith('.webp')).slice(0, Number(values.photos));
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // Runs in the page before anything else, and calls `note` with what happens and when.
 const watch = () => {
+  // As in Safari and Firefox. Chromium could say that the line is good, and beaker would download its models ahead.
+  Object.defineProperty(navigator, 'connection', { value: undefined });
   const now = () => performance.timeOrigin + performance.now();
   const tell = (what, at = now(), value = 1) => window.note(what, at, value);
   const once = new Set();
@@ -194,12 +193,7 @@ async function run(name, size, line, slower) {
       const after = async what => (await heard(what) - start) / 1000;
       const takesFolder = await chooser.element().evaluate(input => input.webkitdirectory);
       await chooser.setFiles(takesFolder ? folder : own);
-      const looked = await after('Ended'); // Then the question comes
-      notes = [];
-      await sleep(2000 * slower);
-      start = Date.now();
-      await page.mouse.click(...DOWNLOAD[size]);
-      result.own = { looked, boxes: await after('boxes'), name: await after('name'), all: await after('Ended') };
+      result.own = { boxes: await after('boxes'), name: await after('name'), all: await after('Ended') };
       result.own.files = files(start);
       start = Date.now();
       await page.evaluate(() => { location.hash = '#collages'; });
@@ -221,7 +215,7 @@ const median = all => [...all].sort((a, b) => a - b)[Math.floor(all.length / 2)]
 const COLUMNS = {
   first: ['paint', 'gui', 'answer', 'tile', 'photos', 'task', 'MB'], second: ['paint', 'gui', 'answer', 'tile', 'photos', 'task', 'MB', 'process'],
   scroll: ['perSecond', 'median', 'worst', 'gap'],
-  own: ['looked', 'boxes', 'name', 'all', 'collage', 'MB', 'process', 'browser'],
+  own: ['boxes', 'name', 'all', 'collage', 'MB', 'process', 'browser'],
 };
 const all = [];
 for (const name of list('browsers')) {
