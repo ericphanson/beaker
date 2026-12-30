@@ -3,7 +3,7 @@ name: Speed on ARM
 on:
   push:
     branches: [eph/ort-build]
-    paths: [.github/workflows/ort-speed.yml, evaluation/web/models/**]
+    paths: [.github/workflows/ort-speed.yml, evaluation/web/models/builds.mjs]
 
 permissions:
   contents: read
@@ -16,41 +16,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: [ubuntu-24.04-arm, macos-15]
+        include:
+          - { machine: ubuntu-24.04-arm, browsers: chromium firefox }
+          - { machine: macos-15, browsers: webkit chromium firefox }
     env:
       GH_TOKEN: ${{ github.token }}
-      LEVELS: all
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - uses: astral-sh/setup-uv@v7
       - run: npm ci --prefix beaker-gui/web --ignore-scripts --no-audit --no-fund
       - run: |
           mkdir -p site && cp beaker-gui/web/models.md5 site && python3 scripts/pages.py models site
-          mkdir ort
-          gh run download 52829502925 -n ort-cpu -D ort/cpu
-          gh run download 52829502925 -n ort-int8 -D ort/relaxed
-          gh run download 52834467423 -n ort-relaxed -D ort/fma
-          gh run download 52834467423 -n ort-relaxed-lto -D ort/lto
+          mkdir -p ort/official
+          for kind in cpu relaxed; do gh run download 52842143850 -n ort-$kind -D ort/$kind; done
           dist=beaker-gui/web/node_modules/onnxruntime-web/dist
-          for folder in ort/*; do
-            cp $dist/ort.wasm.min.mjs $folder
-            for file in $folder/*relaxedsimd*; do
-              [ -e "$file" ] || continue
-              sed 's/relaxedsimd/simd/g' < $folder/ort-wasm-relaxedsimd-threaded.mjs > $folder/ort-wasm-simd-threaded.mjs
-              cp $folder/ort-wasm-relaxedsimd-threaded.wasm $folder/ort-wasm-simd-threaded.wasm
-              break
-            done
-          done
-          mkdir -p ort/official && cp $dist/ort.wasm.min.mjs $dist/ort-wasm-simd-threaded.{mjs,wasm} ort/official
-          uv run evaluation/web/models/dynamic.py site/models/bird-species*/*.onnx species-8.onnx MatMul
-          uv run evaluation/web/models/dynamic.py site/models/bird-orientation*/*.onnx detector-8.onnx MatMul
+          cp $dist/ort-wasm-simd-threaded.{mjs,wasm} ort/official
+          for folder in ort/*; do cp $dist/ort.wasm.min.mjs $folder; done
+      - run: (cd beaker-gui/web && npx playwright install --with-deps ${{ matrix.browsers }})
       - run: |
-          for round in 1 2; do for folder in ort/*; do
-            echo "== $folder"
-            for model in site/models/{bird-*,beaker-cutout*}/*.onnx species-8.onnx detector-8.onnx; do
-              ORT="file://$PWD/$folder/" node evaluation/web/models/open.mjs "$model" 2>&1 | grep -o "^.* open .*\|Kernel not found" || true
-            done
-          done; done
+          for browser in ${{ matrix.browsers }}; do
+            node evaluation/web/models/builds.mjs $browser wasm site/models ort.wasm.min.mjs ort/official ort/cpu ort/relaxed || true
+          done
