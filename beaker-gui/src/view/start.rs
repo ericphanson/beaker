@@ -6,6 +6,7 @@ use egui::{pos2, vec2, Rect, RichText, Ui, UiBuilder};
 
 use super::{Action, Cx, Pick};
 use crate::flock::Flock;
+use crate::nav::Over;
 use crate::style::{medium, pencil, sans, serif, BODY};
 use crate::widgets::{self, Button, Look};
 use crate::{recent, work};
@@ -94,5 +95,9 @@ fn ways(ui: &mut Ui, cx: &mut Cx) -> egui::Pos2 {
     }
     text += "Your photos stay on this computer and are never changed.";
     ui.label(RichText::new(text).color(pencil()).line_height(Some(21.0)));
+    ui.add_space(6.0);
+    if widgets::link(ui, "How it works").clicked() {
+        cx.act(Action::Show(Over::How));
+    }
     goal
 }

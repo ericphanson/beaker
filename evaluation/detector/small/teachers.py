@@ -220,7 +220,7 @@ def network(name: str, args, every: bool = False):
         import rfdetr
 
         if kind == "now":
-            sys.path.insert(0, str(HERE.parents[2] / "detector"))
+            sys.path.insert(0, str(HERE.parents[2] / "archive" / "detector_v2"))
             from model import load
 
             model, bird = load(args.checkpoint), 0

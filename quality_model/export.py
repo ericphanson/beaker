@@ -1,109 +1,94 @@
-from paq2piq.inference_model import InferenceModel
-from paq2piq.model import RoIPoolModel
+"""Export a checkpoint of train.py to ONNX, store its weights in 8 bits, and compare the file with PyTorch.
+
+    python export.py RUN/last.pt --out quality-model-v2.onnx [--photos DATA/val2.npy]
+
+The input is `input`, [1, 3, 224, 224] with values from 0 to 1, and the output is `output`, [1, 1], the score. The same file
+works in browsers. `beaker.check` has the scores of the two photos in beaker/src/engines, which beaker compares with those
+in the browser before it uses a GPU.
+"""
+
+import argparse
+import subprocess
+import sys
 from pathlib import Path
 
+import numpy as np
+import onnx
+import onnxruntime
+import onnxslim
 import torch
-import torch.nn as nn
+
+from model import Small, pixels
+
+TOOLS = Path(__file__).resolve().parents[1] / "tools"
+sys.path.append(str(TOOLS))
 
 
-class ExportWrapper(nn.Module):
-    """Wrapper that computes blockwise ROIs from the input tensor shape and
-    calls the original model with [image, rois] so RoIPool is exercised
-    inside the exported ONNX graph.
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("checkpoint", type=Path)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument(
+        "--photos",
+        type=Path,
+        help="val2.npy of prepare.py, for a comparison with PyTorch",
+    )
+    args = parser.parse_args()
+    kept = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
+    model = Small(**kept["about"], pretrained=False)
+    model.load_state_dict(kept["model"])
+    model.eval()
+    whole = args.out.with_name(f"{args.out.stem}-32-bit.onnx")
+    torch.onnx.export(
+        model, torch.rand(1, 3, 224, 224), str(whole), input_names=["input"], output_names=["output"],
+        opset_version=17, dynamo=False,
+    )  # fmt: skip
+    made = onnxslim.slim(onnx.load(whole))
+    onnx.save(made, whole)
+    subprocess.run(
+        [sys.executable, TOOLS / "shrink.py", whole, "--out", args.out], check=True
+    )
 
-    The wrapper accepts a tensor of shape (B,3,H,W) and returns the same
-    output as the original model.forward().
-    """
-
-    def __init__(self, model: nn.Module, blk_size=(20, 20), include_image=True):
-        super().__init__()
-        self.model = model
-        self.blk_size = blk_size
-        self.include_image = include_image
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        # x: (B, C, H, W)
-        batch_size = x.size(0)
-        H = x.size(2)
-        W = x.size(3)
-
-        bs_y, bs_x = self.blk_size
-
-        # build 1D coordinate tensors
-        y = torch.linspace(0, float(H), steps=bs_y + 1, device=x.device)
-        x_lin = torch.linspace(0, float(W), steps=bs_x + 1, device=x.device)
-
-        boxes = []
-        if self.include_image:
-            boxes.append(
-                torch.stack(
-                    [
-                        torch.tensor(0.0, device=x.device),
-                        torch.tensor(0.0, device=x.device),
-                        torch.tensor(float(W), device=x.device),
-                        torch.tensor(float(H), device=x.device),
-                    ]
-                )
-            )
-
-        for n in range(bs_y):
-            for m in range(bs_x):
-                x1 = x_lin[m]
-                y1 = y[n]
-                x2 = x_lin[m + 1]
-                y2 = y[n + 1]
-                boxes.append(torch.stack([x1, y1, x2, y2]))
-
-        boxes = torch.stack(boxes).float()
-
-        # replicate per-batch and flatten to (batch_size * n_rois, 4)
-        boxes = (
-            boxes.unsqueeze(0).repeat(batch_size, 1, 1).view(batch_size, -1).view(-1, 4)
+    def scores(path: Path, photos: np.ndarray) -> np.ndarray:
+        session = onnxruntime.InferenceSession(path, providers=["CPUExecutionProvider"])
+        return np.array(
+            [
+                session.run(None, {"input": pixels(p[None]).numpy()})[0].item()
+                for p in photos
+            ]
         )
 
-        # call the original model with [image, rois]
-        return self.model([x, boxes])
+    from web_models import CHECK_PHOTOS, packed
+    from PIL import Image
 
-
-def export_onnx(model_path: Path, onnx_path: Path, img_size=(224, 224)):
-    inf = InferenceModel(RoIPoolModel(), model_path)
-    model = inf.model
-    model.eval()
-
-    wrapper = ExportWrapper(model, blk_size=inf.blk_size, include_image=True)
-
-    # export on CPU for portability
-    wrapper.to("cpu")
-
-    dummy = torch.randn(1, 3, img_size[0], img_size[1], dtype=torch.float)
-
-    torch.onnx.export(
-        wrapper,
-        (dummy,),
-        str(onnx_path),
-        input_names=["input"],
-        output_names=["output"],
-        opset_version=12,
-        dynamic_axes={
-            "input": {0: "batch", 2: "height", 3: "width"},
-            "output": {0: "batch"},
-        },
+    size = (224, 224)
+    check = [
+        Image.open(p).convert("RGB").resize(size, Image.Resampling.BILINEAR)
+        for p in CHECK_PHOTOS
+    ]
+    answers = scores(args.out, np.stack([np.asarray(c) for c in check]))
+    small = onnx.load(args.out)
+    del small.metadata_props[:]
+    onnx.helper.set_model_props(
+        small, {"beaker.check": packed([[np.float32([a])] for a in answers])}
     )
+    onnx.checker.check_model(small)
+    onnx.save(small, args.out)
+    print(
+        sorted({n.op_type for n in small.graph.node}),
+        "scores of the check photos",
+        answers.round(2),
+    )
+    if args.photos:
+        some = np.load(args.photos, mmap_mode="r")[:100, 0]
+        with torch.no_grad():
+            truth = model(pixels(np.array(some))).flatten().numpy()
+        for path in (whole, args.out):
+            off = np.abs(scores(path, some) - truth)
+            print(
+                f"{path.name}: {path.stat().st_size / 1e6:.2f} MB, off by {off.max():.3f} points at most, {off.mean():.3f} on average"
+            )
 
 
 if __name__ == "__main__":
-    import argparse
-
-    p = argparse.ArgumentParser()
-    p.add_argument(
-        "--model",
-        default="RoIPoolModel-fit.10.bs.120.pth",
-        help="path to model state dict",
-    )
-    p.add_argument("--onnx", default="RoIPoolModel.onnx", help="output ONNX path")
-    p.add_argument("--height", type=int, default=224)
-    p.add_argument("--width", type=int, default=224)
-    args = p.parse_args()
-
-    export_onnx(Path(args.model), Path(args.onnx), img_size=(args.height, args.width))
-    print(f"Exported ONNX model to {args.onnx}")
+    main()

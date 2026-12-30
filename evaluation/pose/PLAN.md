@@ -118,7 +118,7 @@ development photos of part R.
 - The best pose head of all reached 87.9% (layers 6, 9 and 12, all regions, 64 hidden units), the one chosen 87.5%. The
   best linear head had 87.2%, more than the 0.5 points allowed below the best. For habitat the best had 81.8% and the
   one chosen 81.4%.
-- The heads are in [`detector/heads.json`](../../detector/heads.json).
+- The heads are in [`archive/detector_v2/heads.json`](../../archive/detector_v2/heads.json).
 
 ## Corrections and changes after the test
 

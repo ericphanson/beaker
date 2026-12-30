@@ -213,7 +213,7 @@ just gui-ci      # format, clippy, build and tests
 just web-check   # clippy for browsers
 ```
 
-The releases contain the GUI for Macs, Windows and Linux. `just gui-pack TARGET` makes the file for one of them, for example with the target `aarch64-apple-darwin`, and `gui-pack.yml` does so for each pull request and each release. On a Mac it is an app that is signed without a certificate, so macOS warns people who download it. `just icon` makes the icons again.
+The releases contain the GUI for Macs, Windows and Linux. `just gui-pack TARGET` makes the file for one of them with all models, for example with the target `aarch64-apple-darwin`, and `gui-pack.yml` does so for each pull request and each release. On a Mac it is an app that is signed without a certificate, so macOS warns people who download it. `just icon` makes the icons again.
 
 `app/tests.rs` drives the whole GUI without a screen, using [egui_kittest](https://docs.rs/egui_kittest). `opened` and `analyzed` start it with a few photos and made-up detections, and `photos_with_lines` creates files that can be opened without a model. The tests find buttons by their accessible names, so a button without one can't be tested. Two tests need the bird detector.
 

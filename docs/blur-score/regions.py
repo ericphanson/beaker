@@ -222,7 +222,7 @@ def grey(rgb):
 
 def head_boxes(cub):
     """Yields the path, the box of the head and the box of the bird. The box of the head is derived from the keypoints, as in
-    detector/pack.py."""
+    detector_model/pack.py."""
 
     def table(name):
         return [line.split(" ", 1) for line in (cub / name).read_text().splitlines()]
