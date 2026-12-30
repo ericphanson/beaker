@@ -9,7 +9,7 @@
 //! let mut birds = Vec::new();
 //! for (photo, found) in photos {
 //!     // Birds that do not stand out from the background are `None`.
-//!     birds.extend(cut_out(photo, found, cutter)?.into_iter().flatten());
+//!     birds.extend(cut_out(photo, found, cutter, None)?.into_iter().flatten());
 //! }
 //! let ring = arrange(&birds, [3000, 2000], &Style::of(Layout::Ring), &|_| true)?;
 //! let [width, height] = ring.size;
@@ -31,7 +31,7 @@ use beaker_collage::pattern::Choices;
 
 use crate::cutout::{bounds, cut, Cutter};
 use crate::detector::{self, Found};
-use crate::geometry::PixelRect;
+use crate::geometry::{BBox, PixelRect};
 use crate::overlay::resized;
 use crate::photo::Photo;
 use crate::scene::Pose;
@@ -45,16 +45,21 @@ const SPARE: f32 = 6.0;
 const PATTERN: f32 = 250_000.0;
 /// Opacity that counts as part of a bird: a tenth can hardly be seen.
 const VISIBLE: u8 = 25;
+/// How much of the photo around the birds is needed to cut them out, as a fraction of their size. The model and
+/// `surroundings` look at a little less.
+const AROUND: f32 = 0.3;
 
-/// Cuts the birds out of a photo. Birds that overlap stay together as one. `None` for those that do not
-/// stand out from the background.
+/// Cuts the birds out of a photo. Birds that overlap stay together as one. `None` for those that do not stand out from the
+/// background. If their longer side has more than `most` pixels, they are scaled down before that, which saves most of the
+/// time and memory for large birds.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn cut_out(
     photo: &Photo,
     birds: &[detector::Bird],
     cutter: &Cutter,
+    most: Option<u32>,
 ) -> Result<Vec<Option<Bird>>> {
-    crate::ask::now(cut_out_async(photo, birds, cutter))
+    crate::ask::now(cut_out_async(photo, birds, cutter, most))
 }
 
 /// `cut_out` for a browser, where running a model does not block.
@@ -62,10 +67,11 @@ pub async fn cut_out_async(
     photo: &Photo,
     birds: &[detector::Bird],
     cutter: &Cutter,
+    most: Option<u32>,
 ) -> Result<Vec<Option<Bird>>> {
     let mut cuts = Vec::new();
     for group in groups(birds, photo.alpha.is_some()) {
-        cuts.push(cut_group(photo, &group, cutter).await?);
+        cuts.push(cut_group(photo, &group, cutter, most).await?);
     }
     Ok(cuts)
 }
@@ -98,28 +104,51 @@ async fn cut_group(
     photo: &Photo,
     birds: &[&detector::Bird],
     cutter: &Cutter,
+    most: Option<u32>,
 ) -> Result<Option<Bird>> {
     let (width, height) = photo.pixels.dimensions();
-    let mut least = 0.0;
+    // What comes below is about the part of the photo that starts at this corner, after scaling it.
+    let (mut corner, mut scale) = ([0; 2], 1.0);
+    let (mut least, mut place) = (0.0, None);
     let ready = photo.with_alpha().zip(photo.alpha.clone());
-    let (pixels, mask) = if let Some((pixels, alpha)) = ready {
-        (pixels, alpha)
+    let (pixels, mask) = if let Some(ready) = ready {
+        ready
     } else {
-        let boxes = Vec::from_iter(birds.iter().map(|bird| bird.body.bbox));
+        let boxes = birds.iter().map(|bird| bird.body.bbox);
+        let Some(all) = boxes.clone().reduce(|a, b| a.joined(&b)) else {
+            return Ok(None);
+        };
+        let Some(near) = all.padded(AROUND).pixels(width, height) else {
+            return Ok(None);
+        };
+        corner = [near.x, near.y];
+        if let Some(most) = most {
+            scale = (most as f32 / all.width().max(all.height())).min(1.0);
+        }
+        let side = |side: u32| ((side as f32 * scale).round() as u32).max(1);
+        let seen = resized(&photo.pixels, near, side(near.width), side(near.height));
+        let boxes = Vec::from_iter(boxes.map(|b| {
+            let [x1, x2] = [b.x1, b.x2].map(|x| (x - near.x as f32) * scale);
+            let [y1, y2] = [b.y1, b.y2].map(|y| (y - near.y as f32) * scale);
+            BBox::new(x1, y1, x2, y2)
+        }));
         least = LEAST_SPAN * boxes.iter().map(|b| b.area()).sum::<f32>();
-        let mask = cutter.mask_async(photo, Some(&boxes)).await?;
-        (cut(&photo.pixels, &mask), mask)
+        let mask = cutter.mask_of(&seen, Some(&boxes)).await?;
+        let cutout = cut(&seen, &mask);
+        place = Some(seen);
+        (cutout, mask)
     };
     let is_clear = |span: &PixelRect| span.width as f32 * span.height as f32 >= least;
     let Some(bounds) = bounds(&mask, VISIBLE).filter(is_clear) else {
         return Ok(None);
     };
     let PixelRect { x, y, .. } = bounds;
+    // The part ends far from the birds, unless the photo ends there.
     let at_edge = [
         x <= 2,
         y <= 2,
-        x + bounds.width + 2 >= width,
-        y + bounds.height + 2 >= height,
+        x + bounds.width + 2 >= mask.width(),
+        y + bounds.height + 2 >= mask.height(),
     ];
     let mut pixels = crop_imm(&pixels, x, y, bounds.width, bounds.height).to_image();
     if let Some(profile) = &photo.icc_profile {
@@ -127,15 +156,19 @@ async fn cut_group(
     }
     // The edges of a trimmed cutout say nothing about the photo.
     let is_trimmed = photo.alpha.is_some() && at_edge == [true; 4];
+    let in_photo = |side: u32| (side as f32 / scale).round() as u32;
+    let [left, top] = [corner[0] + in_photo(x), corner[1] + in_photo(y)];
+    let shown = PixelRect {
+        x: left,
+        y: top,
+        width: in_photo(bounds.width).min(width - left),
+        height: in_photo(bounds.height).min(height - top),
+    };
     let about = About {
-        part: Some(part(&bounds, width)),
+        part: Some(part(&shown, width)),
         at_edge: at_edge.map(|at_edge| at_edge && !is_trimmed),
-        surroundings: photo
-            .alpha
-            .is_none()
-            .then(|| surroundings(photo, &mask, &bounds))
-            .flatten(),
-        ..about(birds, [x as f32, y as f32])
+        surroundings: place.and_then(|place| surroundings(&place, &mask, &bounds)),
+        ..about(birds, [shown.x as f32, shown.y as f32], scale)
     };
     Ok(Bird::new(pixels, about))
 }
@@ -149,20 +182,10 @@ pub fn from_cutout(
     bird: &detector::Bird,
 ) -> Option<Bird> {
     let scale = pixels.width() as f32 / bounds.width.max(1) as f32;
-    let mut about = about(&[bird], [bounds.x as f32, bounds.y as f32]);
-    about.part = Some(part(bounds, width));
-    let parts = about.head.iter_mut().chain(&mut about.bill);
-    for part in parts.chain(&mut about.eyes) {
-        let area = &mut part.area;
-        for side in [
-            &mut area.left,
-            &mut area.top,
-            &mut area.right,
-            &mut area.bottom,
-        ] {
-            *side *= scale;
-        }
-    }
+    let about = About {
+        part: Some(part(bounds, width)),
+        ..about(&[bird], [bounds.x as f32, bounds.y as f32], scale)
+    };
     Bird::new(pixels, about)
 }
 
@@ -173,9 +196,9 @@ fn part(bounds: &PixelRect, width: u32) -> Rect {
     Rect::around([corner, corner + size].map(|point| point / width as f32))
 }
 
-/// What the models know about a bird, in a crop that starts at this corner. Of birds that overlap, no
-/// head is known, because each looks somewhere else.
-fn about(birds: &[&detector::Bird], [left, top]: [f32; 2]) -> About {
+/// What the models know about a bird, in a crop that starts at this corner of the photo and is then scaled. Of birds that
+/// overlap, no head is known, because each looks somewhere else.
+fn about(birds: &[&detector::Bird], [left, top]: [f32; 2], scale: f32) -> About {
     // The detector may see no bird in a ready cutout.
     let [bird] = birds else {
         return About {
@@ -185,10 +208,10 @@ fn about(birds: &[&detector::Bird], [left, top]: [f32; 2]) -> About {
     };
     let part = |found: &Found| Part {
         area: Rect {
-            left: found.bbox.x1 - left,
-            top: found.bbox.y1 - top,
-            right: found.bbox.x2 - left,
-            bottom: found.bbox.y2 - top,
+            left: (found.bbox.x1 - left) * scale,
+            top: (found.bbox.y1 - top) * scale,
+            right: (found.bbox.x2 - left) * scale,
+            bottom: (found.bbox.y2 - top) * scale,
         },
         confidence: found.confidence,
     };
@@ -213,11 +236,11 @@ fn about(birds: &[&detector::Bird], [left, top]: [f32; 2]) -> About {
 }
 
 /// The typical color of the place around a bird.
-fn surroundings(photo: &Photo, mask: &GrayImage, bounds: &PixelRect) -> Option<[u8; 3]> {
+fn surroundings(pixels: &RgbImage, mask: &GrayImage, bounds: &PixelRect) -> Option<[u8; 3]> {
     /// How much of the photo to look at, in sizes of the bird, and how many pixels from side to side.
     const MARGIN: u32 = 4;
     const SAMPLES: u32 = 200;
-    let (width, height) = photo.pixels.dimensions();
+    let (width, height) = pixels.dimensions();
     let margin = bounds.width.max(bounds.height) / MARGIN;
     let (left, top) = (
         bounds.x.saturating_sub(margin),
@@ -229,7 +252,7 @@ fn surroundings(photo: &Photo, mask: &GrayImage, bounds: &PixelRect) -> Option<[
     let rows = (top..bottom).step_by(step);
     let places = rows.flat_map(|y| (left..right).step_by(step).map(move |x| (x, y)));
     let around = places.filter(|(x, y)| mask.get_pixel(*x, *y).0[0] < VISIBLE);
-    print::typical(around.map(|(x, y)| photo.pixels.get_pixel(x, y).0))
+    print::typical(around.map(|(x, y)| pixels.get_pixel(x, y).0))
 }
 
 /// Photos of different cameras meet in one picture, which can have only one profile.
@@ -253,7 +276,7 @@ pub fn head_in_photo(bird: &detector::Bird, width: u32) -> Head {
     let bbox = bird.body.bbox;
     let corners = [(bbox.x1, bbox.y1), (bbox.x2, bbox.y2)];
     let body = Rect::around(corners.map(|(x, y)| Point::new(x, y)));
-    let head = Head::guess(&about(&[bird], [0.0; 2]), body);
+    let head = Head::guess(&about(&[bird], [0.0; 2], 1.0), body);
     head.moved(Point::default(), 1.0 / width as f32)
 }
 
@@ -261,7 +284,7 @@ pub fn head_in_photo(bird: &detector::Bird, width: u32) -> Head {
 pub fn shows_head(bird: &detector::Bird) -> f32 {
     /// A head with this many sharp pixels from side to side is large enough for a poster.
     const CRISP: f32 = 300.0;
-    let about = about(&[bird], [0.0; 2]);
+    let about = about(&[bird], [0.0; 2], 1.0);
     let head = about.head.map_or(0.0, |head| head.area.side());
     // The detail is the size of the head divided by the width of edges.
     let sharp = about.detail.map_or(head, |detail| head.min(1.4 * detail));
@@ -370,7 +393,7 @@ mod tests {
             "eyes":[{"bbox":{"x1":350,"y1":90,"x2":360,"y2":100}}],
             "species":{"rank":"genus","scientific":"Pica","guesses":[]}}"#;
         let mut bird: detector::Bird = serde_json::from_str(line).unwrap();
-        let known = about(&[&bird], [100.0, 50.0]);
+        let known = about(&[&bird], [100.0, 50.0], 1.0);
         let head = known.head.unwrap();
         assert_eq!((head.area.left, head.area.bottom), (200.0, 100.0));
         assert_eq!(
@@ -380,11 +403,11 @@ mod tests {
         assert_eq!((known.eyes.len(), known.bill), (1, None));
         assert_eq!(known.names.unwrap().scientific, "Pica");
         assert_eq!(known.is_flying, Some(true));
-        let both = about(&[&bird, &bird], [0.0; 2]);
+        let both = about(&[&bird, &bird], [0.0; 2], 1.0);
         assert_eq!((both.others, both.head), (1, None));
-        assert_eq!(about(&[], [0.0; 2]), About::default());
+        assert_eq!(about(&[], [0.0; 2], 1.0), About::default());
         bird.body.pose = None;
-        assert_eq!(about(&[&bird], [0.0; 2]).is_flying, None);
+        assert_eq!(about(&[&bird], [0.0; 2], 1.0).is_flying, None);
     }
 
     #[test]
@@ -397,46 +420,71 @@ mod tests {
         assert!(width * height >= 200_000, "{width}x{height}");
     }
 
-    /// Where the time of a photo goes, with one thread as in many browsers:
+    /// The magpie of the example in a photo that is so many times as large.
+    fn large_magpie(times: u32) -> (Cutter, Photo, detector::Bird) {
+        use crate::models::{locate, Choice, Role};
+        use image::imageops::{resize, FilterType};
+
+        let choice = Choice::from_env(Role::Cutout);
+        let file = locate(Role::Cutout, &choice, &Default::default());
+        let (cutter, mut photo, bird) = crate::cutout::tests::magpie(file);
+        let (width, height) = photo.pixels.dimensions();
+        let (width, height) = (width * times, height * times);
+        photo.pixels = resize(&photo.pixels, width, height, FilterType::Triangle);
+        let [x1, y1, x2, y2] = [bird.x1, bird.y1, bird.x2, bird.y2].map(|side| side * times as f32);
+        let [middle, low] = [x1 + 0.25 * (x2 - x1), y1 + 0.3 * (y2 - y1)];
+        let line = format!(
+            r#"{{"bbox":{{"x1":{x1},"y1":{y1},"x2":{x2},"y2":{y2}}},
+                "head":{{"bbox":{{"x1":{x1},"y1":{y1},"x2":{middle},"y2":{low}}}}}}}"#
+        );
+        (cutter, photo, serde_json::from_str(&line).unwrap())
+    }
+
+    #[test]
+    #[ignore = "needs the model"]
+    fn a_large_bird_stays_the_same_with_fewer_pixels() {
+        let (cutter, photo, bird) = large_magpie(3);
+        let [large, small] = [None, Some(700)].map(|most| {
+            let birds = cut_out(&photo, std::slice::from_ref(&bird), &cutter, most).unwrap();
+            birds.into_iter().flatten().next().unwrap()
+        });
+        let longest = |bird: &Bird| bird.pixels.width().max(bird.pixels.height());
+        assert!(longest(&large) > 1800, "{}", longest(&large));
+        assert!((650..=715).contains(&longest(&small)));
+        let [(a, b), (c, d)] = [large.head.unwrap(), small.head.unwrap()];
+        assert!((a - c).length() < 0.02 && (b - d).abs() < 0.02);
+        let sides = |bird: &Bird| {
+            let part = bird.about.part.unwrap();
+            [part.left, part.top, part.right, part.bottom]
+        };
+        for (a, b) in sides(&large).into_iter().zip(sides(&small)) {
+            assert!((a - b).abs() < 0.003, "{a} {b}");
+        }
+        let difference = |k: usize| {
+            let [a, b] = [&large, &small].map(|bird| bird.about.surroundings.unwrap()[k]);
+            a.abs_diff(b)
+        };
+        assert!((0..3).all(|k| difference(k) < 12));
+    }
+
+    /// How long a bird takes at full size and in a collage, with one thread as in many browsers:
     /// `RAYON_NUM_THREADS=1 cargo test --release --lib collage::tests::speed -- --ignored --nocapture`
     #[test]
     #[ignore = "a measurement"]
     fn speed() {
-        use crate::cutout::tests::magpie;
-        use crate::models::{locate, Choice, Role};
-        use std::time::Instant;
-
-        let choice = Choice::from_env(Role::Cutout);
-        let (cutter, mut photo, bird) = magpie(locate(Role::Cutout, &choice, &Default::default()));
         for times in [1, 2, 4] {
-            let (width, height) = (1280 * times, 960 * times);
-            let filter = image::imageops::FilterType::Triangle;
-            let small = image::open("../example.jpg").unwrap().to_rgb8();
-            photo.pixels = image::imageops::resize(&small, width, height, filter);
-            let corners = [bird.x1, bird.y1, bird.x2, bird.y2].map(|value| value * times as f32);
-            let boxes = [crate::geometry::BBox::new(
-                corners[0], corners[1], corners[2], corners[3],
-            )];
-            for _ in 0..3 {
-                let start = Instant::now();
-                let mask = cutter.mask(&photo, Some(&boxes)).unwrap();
-                let masked = start.elapsed();
-                let cutout = cut(&photo.pixels, &mask);
-                let cleaned = start.elapsed();
-                let PixelRect {
-                    x,
-                    y,
-                    width,
-                    height,
-                } = bounds(&mask, VISIBLE).unwrap();
-                let bird = crop_imm(&cutout, x, y, width, height).to_image();
-                assert!(Bird::new(bird, About::default()).is_some());
-                println!(
-                    "{:>2} MP: mask {masked:.1?}, colors {:.1?}, bird {:.1?}",
-                    photo.pixels.width() * photo.pixels.height() / 1_000_000,
-                    cleaned - masked,
-                    start.elapsed() - cleaned
-                );
+            let (cutter, photo, bird) = large_magpie(times);
+            let (width, height) = photo.pixels.dimensions();
+            for most in [None, Some(1100)] {
+                let mut seconds = Vec::from_iter((0..5).map(|_| {
+                    let start = std::time::Instant::now();
+                    let birds = cut_out(&photo, std::slice::from_ref(&bird), &cutter, most);
+                    assert!(birds.unwrap()[0].is_some());
+                    start.elapsed().as_secs_f64()
+                }));
+                seconds.sort_by(f64::total_cmp);
+                let photo = f64::from(width * height) / 1e6;
+                println!("{photo:>4.1} MP, {most:?}: {:.2} s", seconds[2]);
             }
         }
     }

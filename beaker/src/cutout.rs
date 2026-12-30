@@ -76,7 +76,22 @@ impl Cutter {
 
     /// `mask` for a browser, where running a model does not block.
     pub async fn mask_async(&self, photo: &Photo, boxes: Option<&[BBox]>) -> Result<GrayImage> {
-        let pixels = &photo.pixels;
+        let mut mask = self.mask_of(&photo.pixels, boxes).await?;
+        for (seen, own) in mask
+            .iter_mut()
+            .zip(photo.alpha.iter().flat_map(|a| a.iter()))
+        {
+            *seen = (u16::from(*seen) * u16::from(*own) / 255) as u8;
+        }
+        Ok(mask)
+    }
+
+    /// `mask_async` for pixels that are all opaque.
+    pub(crate) async fn mask_of(
+        &self,
+        pixels: &RgbImage,
+        boxes: Option<&[BBox]>,
+    ) -> Result<GrayImage> {
         let (width, height) = pixels.dimensions();
         let mut mask = GrayImage::new(width, height);
         if boxes.is_none() {
@@ -102,12 +117,6 @@ impl Cutter {
             clear_outside(&mut opacity, &up_to_the_edge(&region, width, height), view);
             clear_specks(&mut opacity);
             join(&mut mask, view, opacity.view())?;
-        }
-        for (seen, own) in mask
-            .iter_mut()
-            .zip(photo.alpha.iter().flat_map(|a| a.iter()))
-        {
-            *seen = (u16::from(*seen) * u16::from(*own) / 255) as u8;
         }
         Ok(mask)
     }

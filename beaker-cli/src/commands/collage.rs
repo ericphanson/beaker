@@ -68,6 +68,9 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
 
     let (mut records, mut birds) = (Vec::new(), Vec::new());
     let mut best: Option<(usize, FromPhoto)> = None;
+    let is_pattern = matches!(args.layout, Some(Design::Pattern(_)));
+    // A bird is never larger than the canvas, but a pattern can show it from up close.
+    let most = args.size.into_iter().max().filter(|_| !is_pattern);
     let told = job.each(
         |_, photo, record| {
             finder.find(photo, record)?;
@@ -82,7 +85,7 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
             let piece = |pattern: Pattern| {
                 from_photo(photo, record.birds(), pattern, args.size, &choices(args))
             };
-            let cut = |cutter: &Cutter| cut_out(photo, record.birds(), cutter);
+            let cut = |cutter: &Cutter| cut_out(photo, record.birds(), cutter, most);
             let cut = cutter.as_ref().map(cut).transpose()?;
             Ok((cut.unwrap_or_default(), of_photo.and_then(piece)))
         },
@@ -98,7 +101,6 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
                 unclear,
                 end: birds.len(),
             });
-            let is_pattern = matches!(args.layout, Some(Design::Pattern(_)));
             save_memory(&mut birds, args.size, is_pattern);
             Ok(())
         },

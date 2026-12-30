@@ -31,7 +31,7 @@ use super::{
     check_part, color_image, copy, copy_name, crop, cutout_name, made_by, tile, tile_from_copy,
     Excerpt, Known, News, Options, Post, Want, LEVELS, NO_OUTLINE,
 };
-use crate::collage::cutouts::{Cut, Cutout};
+use crate::collage::cutouts::{Cut, Cutout, MOST};
 use crate::collage::Detail;
 use crate::collection::{merit, portrait};
 use crate::kept::{id, Diary, Entry, Kept, Line, MOST_BYTES};
@@ -664,10 +664,16 @@ fn cut_all(cuts: &[Cut], options: &Options, kept: &Kept, post: &Post, watch: &Wa
     };
     let file = models::locate(Role::Cutout, &Choice::from_env(Role::Cutout), watch)?;
     let cutter = Cutter::new(Model::open(&file, session, watch)?)?;
+    // The birds of a flock usually come one after the other.
+    let mut open: Option<(&Path, Photo)> = None;
     for cut in &left {
         watch.check()?;
-        let photo = photo::read(&cut.path)?;
-        let bird = cut_out(&photo, std::slice::from_ref(&cut.bird), &cutter)?;
+        let photo = match open.take().filter(|(path, _)| *path == cut.path) {
+            Some((_, photo)) => photo,
+            None => photo::read(&cut.path)?,
+        };
+        let (_, photo) = open.insert((&cut.path, photo));
+        let bird = cut_out(photo, std::slice::from_ref(&cut.bird), &cutter, Some(MOST))?;
         let bird = bird.into_iter().flatten().next();
         let cutout = bird.map(|bird| Cutout::new(&bird, false));
         if let Some(file) = cutout.as_ref().and_then(Cutout::file) {

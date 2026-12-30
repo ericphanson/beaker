@@ -85,7 +85,7 @@ impl Scissors {
             return Ok(bird.clone());
         }
         let photo = photo::read(&found.path)?;
-        let cut = cut_out(&photo, from_ref(&found.bird), &self.cutter)?;
+        let cut = cut_out(&photo, from_ref(&found.bird), &self.cutter, None)?;
         let mut bird = cut.into_iter().flatten().next();
         if let Some(bird) = &bird {
             let file = self.folder.join(found.id() + ".png");

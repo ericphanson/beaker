@@ -48,7 +48,8 @@ impl Cutout {
         let mut bird = bird.clone();
         let (width, height) = bird.pixels.dimensions();
         let times = width.max(height) as f32 / MOST as f32;
-        if times > 1.0 {
+        // `cut_out` has shrunk it already, but a cutout can be a little larger than the box of the bird.
+        if times > 1.05 {
             bird.shrink(times);
         }
         Self {

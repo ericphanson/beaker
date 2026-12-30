@@ -200,15 +200,23 @@ one thread, they take 0.35 to 0.39 s in both browsers. On an RTX A4000 with WebG
 on the first visit and in 0.7 s later. Only 0.04 s of the 0.22 s are spent in the model. The rest is beaker's own code, which
 enlarges the masks and cleans the colors at the edges. It has become faster since then, because it now cleans only the part of the
 photo where the bird is. For one bird in a photo of 5 megapixels in Chromium, with one thread on a busy server, it takes 0.09 s instead of
-0.17 s in addition to the model. The results are identical. What takes longest now is enlarging the mask to the size of the photo and
-scaling the photo down for the model. The collage of these birds looks the same as that of the native program
+0.17 s in addition to the model. The results are identical. The collage of these birds looks the same as that of the native program
 in all of these browsers.
+
+For a collage, large birds are scaled down before they are cut out, because the GUI keeps at most 1,100 pixels of each
+(`most` in `cut_out`). With one thread on the busy server, a bird that is 4,334 pixels wide in a photo of 22 megapixels took
+0.5 s instead of 1.7 s in Chromium, and 0.5 to 0.6 s instead of 1.7 s in WebKit. In a photo of 24 megapixels, it was 0.7 s
+instead of 1.2 s and 0.7 s instead of 1.4 s. On 43 photos of the [development set](../evaluation/cutout/PLAN.md) with birds
+of more than 1,100 pixels, the old and new outlines overlap by 97.7% or more (median: 99.4%). For 10 of these birds, somebody
+had drawn the outline by hand, and the average overlap with it went from 94.9% to 94.8%.
 
 On the 4090 and the EPYC, the 40 photos had the same birds, species, poses, habitats, verdicts and suggestions as in the
 native program. The boxes of the 49 birds differed by less than 0.01 pixels.
 
 **Memory:** beaker's wasm memory grew to 28 MB for photos of 3 megapixels, 59 MB for 12, 116 MB for 24 and 228 MB for 48, not
 counting the models. Wasm memory never shrinks, so a worker that has read one huge photo keeps that much until it is ended.
+Cutting out the bird in the photo of 22 megapixels made it grow from 88 to 380 MB. Now it grows to 105 MB, because only the
+part of the photo around the bird is copied.
 
 ### Threads and GitHub Pages
 

@@ -36,7 +36,7 @@ use super::super::{
     Excerpt, Options, Want, LEVELS, NO_OUTLINE,
 };
 use super::{Answer, Order, BLOCK};
-use crate::collage::cutouts::{Cut, Cutout};
+use crate::collage::cutouts::{Cut, Cutout, MOST};
 use crate::collage::Detail;
 use crate::collection::portrait;
 use crate::examples::{self, Example};
@@ -1161,7 +1161,8 @@ impl Cutting {
     /// Cuts out a bird with the model. The inner error is only about this bird.
     async fn cut(&self, cut: &Cut, cutter: &Cutter) -> Result<Result<Cutout>> {
         let photo = photo_at(&cut.path).await?;
-        let birds = cut_out_async(&photo, std::slice::from_ref(&cut.bird), cutter).await?;
+        let birds =
+            cut_out_async(&photo, std::slice::from_ref(&cut.bird), cutter, Some(MOST)).await?;
         let Some(bird) = birds.into_iter().flatten().next() else {
             return Ok(Err(anyhow!(NO_OUTLINE)));
         };
