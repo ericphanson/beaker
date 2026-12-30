@@ -454,7 +454,7 @@ function file(url) {
     bytes(url).then(file => files.set(url, file), async () => {
       await new Promise(resolve => setTimeout(resolve, 5000));
       files.delete(url); // So the next frame tries it again
-    }).then(() => beaker.wake());
+    }).then(() => beaker.wake?.());
   }
   return files.get(url);
 }
