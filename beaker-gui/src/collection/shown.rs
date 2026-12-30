@@ -491,19 +491,26 @@ pub fn title_of(rank: Rank, name: Option<&Name>, is_identified: bool) -> String 
 
 /// `Thrush` for `Thrushes`
 fn singular(many: &str) -> String {
-    let cut = |by: usize| many[..many.len() - by].to_string();
-    match many {
-        "Geese" => "Goose".into(),
-        _ if many.ends_with("ies") && many.len() > 5 => cut(3) + "y",
-        _ if ["ches", "shes", "sses", "xes"]
-            .iter()
-            .any(|end| many.ends_with(end)) =>
-        {
-            cut(2)
-        }
-        _ if many.ends_with('s') => cut(1),
-        _ => many.into(),
-    }
+    // The first that fits counts.
+    const ENDINGS: [(&str, &str); 12] = [
+        ("eese", "oose"),
+        ("mice", "mouse"),
+        ("pies", "pie"),
+        ("kies", "kie"),
+        ("illies", "illie"),
+        ("ies", "y"),
+        ("ouses", "ouse"),
+        ("ches", "ch"),
+        ("shes", "sh"),
+        ("ses", "s"),
+        ("zes", "z"),
+        ("s", ""),
+    ];
+    let one = |(many_end, one_end)| Some(format!("{}{one_end}", many.strip_suffix(many_end)?));
+    ENDINGS
+        .into_iter()
+        .find_map(one)
+        .unwrap_or_else(|| many.into())
 }
 
 /// The English name of a family in sentence case: `Tits, chickadees, and titmice`, but `Old World flycatchers`.
@@ -527,8 +534,9 @@ pub fn short(title: &str) -> String {
     const LONGEST: usize = 13;
     let first = title.split(',').next().unwrap_or(title);
     let first = first.split(" and ").next().unwrap_or(first);
-    // `New World and African parrots` starts with a region.
-    let mut first = match first.ends_with(['s', 'h', 'l']) || !title.contains(" and ") {
+    // `New World and African parrots` starts with a region, and `Squirrel and Black-bellied Cuckoos` with half a name.
+    let is_name = first.ends_with('s') || !title.contains(" and ") || title.ends_with("llies");
+    let mut first = match is_name {
         true => first,
         false => title.rsplit(' ').next().unwrap_or(title),
     };

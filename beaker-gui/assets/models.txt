@@ -1,5 +1,6 @@
-The models in this download find the birds, name their species, cut them out and rate how sharp the photos are. Beaker
-runs them on your computer, so it works without the internet.
+The models in this download find the birds, name their species, cut them out and rate the technical quality of the photos.
+Beaker runs them on your computer, so it works without the internet. On Windows and Linux, the folder "models" has to stay
+next to the program.
 
 - Detector (bird-orientation-detector), species model (bird-species-model) and cutout model (bird-cutout): for
   non-commercial research and education only, because they were trained on photos that come with this restriction.

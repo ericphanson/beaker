@@ -92,7 +92,7 @@ All commands except `detect` reuse the `birds` and the `habitat` in a record, an
 
 Each command replaces its own results from an earlier run. Everything else is passed through, including fields that beaker doesn't know, either at the top level or in a bird. Unknown fields in nested objects such as `head` are dropped, and integers with 20 or more digits can lose precision.
 
-`taken` and `focal_mm` are also kept, even by `detect`, so you can correct them if the camera's clock was wrong. To read them from the photos again, remove them with `jq -c 'del(.taken, .focal_mm)'`.
+`taken` and `focal_mm` are also kept, even by `detect`, so you can correct them if the camera's clock was wrong. To read them from the photos again, remove them with `jq -c 'del(.taken, .focal_mm)'` and pass the records to `beaker detect --json`.
 
 If a command has to open a photo, it checks that the size matches the record and that the bounding boxes are inside the photo. If not, the photo was probably edited after detection, and beaker reports an error. `cull` doesn't need to open the photos if the records contain `birds` (except with `--sheet`), so it won't notice such changes.
 

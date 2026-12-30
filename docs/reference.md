@@ -7,6 +7,7 @@ This page has the details that are too long for the [README](../README.md). The 
 - [XMP sidecar files](#xmp-sidecar-files)
 - [Detections](#detections)
 - [Exit status](#exit-status)
+- [Flowers and wallpaper](#flowers-and-wallpaper)
 - [Speed and devices](#speed-and-devices)
 - [Models](#models)
 - [Upgrading from 0.7](#upgrading-from-07)
@@ -159,7 +160,7 @@ The model has to have the same inputs and outputs as the one it replaces, but a 
 ## Upgrading from 0.7
 
 - **Results:** The detector, the species model and the quality model are new, so you will get slightly different bounding boxes, names, confidences and scores. Beaker downloads the new models the first time it needs them. Each record in the [JSON output](json.md) now says in `made_by` which version and model it comes from.
-- **Sharpness:** Beaker only calls a head "sharp" or "blurred" if this is clear, and no longer calls any head "soft". The limits are new, too, and depend on the [detail](../README.md#what-the-results-mean) instead of the blur score. Most heads get neither label. In that case, the output only shows the numbers, as in `head (blur 43, detail 8.7)`, and the `verdict` in the [JSON output](json.md) is `uncertain`. The blur score, the detail, and the choices of `cull` and `collage` are the same as before. Scripts that select sharp birds by the `verdict` will find fewer of them, so use a limit for the `detail` instead, such as 11.5.
+- **Sharpness:** Beaker only calls a head "sharp" or "blurred" if this is clear, and no longer calls any head "soft". The limits are new, too, and depend on the [detail](../README.md#what-the-results-mean) instead of the blur score. Most heads get neither label. In that case, the output only shows the numbers, as in `head (blur 43, detail 8.7)`, and the `verdict` in the [JSON output](json.md) is `uncertain`. The blur score and the detail are calculated as before, but can differ a little, because the new detector draws slightly different boxes around the heads. `cull` and `collage` can therefore choose other photos, too. Scripts that select sharp birds by the `verdict` will find fewer of them, so use a limit for the `detail` instead, such as 11.5.
 
 ## Upgrading from 0.6
 

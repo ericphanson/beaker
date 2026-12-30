@@ -541,6 +541,34 @@ fn families_have_names_in_sentence_case_and_short_ones_for_the_index() {
 }
 
 #[test]
+fn a_bird_of_a_known_genus_has_its_name_in_the_singular() {
+    let title = |english: &str| {
+        let title = title_of(Rank::Genus, Some(&name(("Genus", english), 0.99)), true);
+        title.strip_suffix(", species unsure").unwrap().to_string()
+    };
+    for (english, one) in [
+        ("True Magpies", "True Magpie"),
+        ("Dovekies", "Dovekie"),
+        ("Capercaillies", "Capercaillie"),
+        ("Typical Boobies", "Booby"),
+        ("Sacred Ibises and Allies", "Sacred Ibis"),
+        ("Grey Geese", "Grey Goose"),
+        ("Titmice", "Titmouse"),
+        ("Black Grouses", "Black Grouse"),
+        ("Turtle-Doves and Collared-Doves", "Turtle-Dove"),
+        ("Sooty Albatrosses", "Albatross"),
+        ("Asian Thrushes", "Thrush"),
+        ("Rosy-Finches and Asian Mountain-Finches", "Rosy-Finch"),
+        ("Topazes", "Topaz"),
+        ("Squirrel and Black-bellied Cuckoos", "Cuckoo"),
+        ("Grey Waxbill and allies", "Grey Waxbill"),
+        ("Peafowl", "Peafowl"),
+    ] {
+        assert_eq!(title(english), one);
+    }
+}
+
+#[test]
 fn birds_that_nobody_tried_to_identify_are_not_called_uncertain() {
     let title = |answer: Option<Answer>| {
         let mut collection = day();

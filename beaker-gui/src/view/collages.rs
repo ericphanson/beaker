@@ -529,15 +529,34 @@ impl Collages {
         let done = self.file.as_ref().and_then(|file| file.done.as_ref());
         let plan = self.file.as_ref().map(|file| &file.plan);
         let birds = plan.map_or(&[][..], |plan| &plan.birds);
-        let photos = birds.iter().map(|&number| {
-            let photo = &collection.photos[self.cast.item(number).photo];
-            photo.source.path.display().to_string()
-        });
-        let mut photos = Vec::from_iter(photos);
-        photos.sort();
+        let mut photos = Vec::from_iter(birds.iter().map(|&bird| self.cast.item(bird).photo));
+        photos.sort_unstable();
         photos.dedup();
+        let photos = photos.into_iter().map(|photo| &collection.photos[photo]);
+        let found = photos
+            .clone()
+            .map(|photo| photo.record.birds.iter().flatten().count());
+        let has_others = birds.len() < found.sum();
+        let mut photos =
+            Vec::from_iter(photos.map(|photo| photo.source.path.display().to_string()));
+        photos.sort();
         let own = &collection.own().names;
         let is_own = |number: &u32| own.contains_key(&self.cast.item(*number));
+        let differs = |plan: &Plan| {
+            let differs = [
+                (!plan.title.is_empty(), "leaves out the title"),
+                (
+                    !plan.hands.is_empty(),
+                    "does not move the birds that you moved",
+                ),
+                (has_others, "adds the other birds in these photos"),
+            ];
+            Vec::from_iter(
+                differs
+                    .into_iter()
+                    .filter_map(|(is, what)| is.then_some(what)),
+            )
+        };
         let has_names = plan.is_some_and(|plan| !plan.names.is_empty());
         let is_corrected = has_names && birds.iter().any(is_own);
         Offer {
@@ -569,7 +588,7 @@ impl Collages {
                 .filter(|_| !is_corrected)
                 .map(|plan| plan.command(&photos))
                 .unwrap_or_default(),
-            has_hands: plan.is_some_and(|plan| !plan.hands.is_empty()),
+            differs: plan.map(differs).unwrap_or_default(),
         }
     }
 }

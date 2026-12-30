@@ -203,6 +203,7 @@ fn about(birds: &[&detector::Bird], [left, top]: [f32; 2], scale: f32) -> About 
     let [bird] = birds else {
         return About {
             others: birds.len().saturating_sub(1),
+            names: names_of(birds),
             ..About::default()
         };
     };
@@ -215,10 +216,6 @@ fn about(birds: &[&detector::Bird], [left, top]: [f32; 2], scale: f32) -> About 
         },
         confidence: found.confidence,
     };
-    let name = bird
-        .species
-        .as_ref()
-        .and_then(|answer| answer.name.as_ref());
     About {
         head: bird.head.as_ref().map(part),
         eyes: bird.eyes.iter().map(part).collect(),
@@ -227,12 +224,39 @@ fn about(birds: &[&detector::Bird], [left, top]: [f32; 2], scale: f32) -> About 
         body_angle: bird.body.angle_degrees,
         detail: bird.sharpness.and_then(|judged| judged.sharpness.detail),
         is_flying: bird.body.pose.map(|pose| pose.name == Pose::Flying),
-        names: name.map(|name| Names {
-            english: name.english.clone(),
-            scientific: name.scientific.clone(),
-        }),
+        names: names_of(birds),
         ..About::default()
     }
+}
+
+/// The name of the birds in a crop, or their names from left to right: `Mallard and Eurasian Coot`. `None` if one of
+/// them has no name.
+fn names_of(birds: &[&detector::Bird]) -> Option<Names> {
+    let mut birds = birds.to_vec();
+    birds.sort_by(|a, b| a.body.bbox.x1.total_cmp(&b.body.bbox.x1));
+    let mut names: Option<Names> = None;
+    let mut seen = Vec::new();
+    for bird in birds {
+        let name = bird.species.as_ref()?.name.as_ref()?;
+        if seen.contains(&&name.scientific) {
+            continue;
+        }
+        seen.push(&name.scientific);
+        names = Some(match names {
+            Some(before) => Names {
+                english: before
+                    .english
+                    .zip(name.english.as_ref())
+                    .map(|(a, b)| format!("{a} and {b}")),
+                scientific: format!("{} and {}", before.scientific, name.scientific),
+            },
+            None => Names {
+                english: name.english.clone(),
+                scientific: name.scientific.clone(),
+            },
+        });
+    }
+    names
 }
 
 /// The typical color of the place around a bird.
@@ -405,7 +429,17 @@ mod tests {
         assert_eq!(known.is_flying, Some(true));
         let both = about(&[&bird, &bird], [0.0; 2], 1.0);
         assert_eq!((both.others, both.head), (1, None));
+        assert_eq!(both.names.unwrap().scientific, "Pica");
         assert_eq!(about(&[], [0.0; 2], 1.0), About::default());
+        let mut other = bird.clone();
+        other.body.bbox.x1 = 0.0;
+        let name = other.species.as_mut().unwrap().name.as_mut().unwrap();
+        name.scientific = "Corvus".into();
+        let names = |birds: &[&detector::Bird]| Some(about(birds, [0.0; 2], 1.0).names?.scientific);
+        let all = names(&[&bird, &other, &bird]);
+        assert_eq!(all.unwrap(), "Corvus and Pica"); // From left to right
+        other.species = None;
+        assert_eq!(names(&[&bird, &other]), None);
         bird.body.pose = None;
         assert_eq!(about(&[&bird], [0.0; 2], 1.0).is_flying, None);
     }

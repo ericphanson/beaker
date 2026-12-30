@@ -78,6 +78,16 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       assert.equal(loaded, size, 'the page does not hear that the download has ended');
     });
 
+    test('a sheet closes when its file is downloaded', async () => {
+      await page.evaluate(() => { location.hash = '#collages!about'; });
+      const [file] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => {
+        beaker.back();
+        beaker.download('birds.txt', 'text/plain', new Uint8Array(3));
+      })]);
+      assert.equal(file.suggestedFilename(), 'birds.txt');
+      await page.waitForFunction(() => !location.hash.includes('!'), null, { timeout: 5000 });
+    });
+
     test('the program is found without the smaller file, too', async () => {
       const server = await serve(path => (path.endsWith('.zst') ? temporary : versions[0]));
       const page = await (await browser.newContext()).newPage();
