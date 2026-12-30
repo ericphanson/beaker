@@ -33,6 +33,7 @@ jobs:
           gh run download 52829502925 -n ort-cpu -D ort/cpu
           gh run download 52829502925 -n ort-int8 -D ort/relaxed
           gh run download 52834467423 -n ort-relaxed -D ort/fma
+          gh run download 52834467423 -n ort-relaxed-lto -D ort/lto
           dist=beaker-gui/web/node_modules/onnxruntime-web/dist
           for folder in ort/*; do
             cp $dist/ort.wasm.min.mjs $folder
@@ -49,5 +50,7 @@ jobs:
       - run: |
           for round in 1 2; do for folder in ort/*; do
             echo "== $folder"
-            ORT="file://$PWD/$folder/" node evaluation/web/models/open.mjs site/models/bird-*/*.onnx species-8.onnx detector-8.onnx
+            for model in site/models/{bird-*,beaker-cutout*}/*.onnx species-8.onnx detector-8.onnx; do
+              ORT="file://$PWD/$folder/" node evaluation/web/models/open.mjs "$model" 2>&1 | grep -o "^.* open .*\|Kernel not found" || true
+            done
           done; done

@@ -3,6 +3,7 @@ name: ONNX Runtime Web
 on:
   push:
     branches: [eph/ort-build]
+    paths: [.github/workflows/ort-web.yml, beaker-gui/web/ort/**]
   workflow_dispatch:
 
 permissions:
