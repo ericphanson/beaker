@@ -4,7 +4,7 @@
 use egui::epaint::Mesh;
 use egui::scroll_area::{DragScroll, ScrollBarVisibility, ScrollSource};
 use egui::style::ScrollAnimation;
-use egui::{pos2, vec2, Color32, Painter, Rangef, Rect, ScrollArea, Shape, Ui};
+use egui::{pos2, vec2, Color32, Painter, Rangef, Rect, ScrollArea, Shape, Ui, Vec2};
 
 use crate::style::ground;
 
@@ -31,6 +31,29 @@ impl Row<'_> {
         }
         self.widths.push(sides.span());
         result
+    }
+
+    /// Shows things of the same size, of which there can be thousands: only those in sight.
+    pub fn items(
+        &mut self,
+        count: usize,
+        size: Vec2,
+        chosen: Option<usize>,
+        mut show: impl FnMut(&mut Ui, usize, Rect),
+    ) {
+        let each = size.x + self.ui.spacing().item_spacing.x;
+        let all = vec2(count as f32 * each - (each - size.x), size.y);
+        let (_, all) = self.ui.allocate_space(all);
+        let place = |k: usize| Rect::from_min_size(all.min + vec2(k as f32 * each, 0.0), size);
+        if let Some(k) = chosen {
+            self.chosen = Some((self.widths.len() + k, place(k).x_range()));
+        }
+        self.widths.extend(std::iter::repeat_n(size.x, count));
+        let seen = self.ui.clip_rect().x_range();
+        let number = |x: f32| ((x - all.left()) / each).max(0.0) as usize;
+        for k in number(seen.min)..count.min(number(seen.max) + 1) {
+            show(self.ui, k, place(k));
+        }
     }
 }
 

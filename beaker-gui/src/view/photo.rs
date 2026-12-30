@@ -365,15 +365,13 @@ impl OnePhoto {
         let builder = UiBuilder::new().max_rect(area).id_salt("others");
         ui.scope_builder(builder, |ui| {
             widgets::row(ui, "others", GAP, false, |row| {
-                for (k, &photo) in cx.shown.photos.iter().enumerate() {
-                    let is_open = photo == open;
-                    let size = Vec2::splat(area.height());
-                    let (rect, response) =
-                        row.item(is_open, |ui| ui.allocate_exact_size(size, Sense::click()));
-                    let ui = &mut *row.ui;
-                    if !ui.is_rect_visible(rect) {
-                        continue;
-                    }
+                let photos = &cx.shown.photos;
+                let here = photos.iter().position(|&photo| photo == open);
+                let size = Vec2::splat(area.height());
+                row.items(photos.len(), size, here, |ui, k, rect| {
+                    let (photo, is_open) = (photos[k], here == Some(k));
+                    let id = ui.scope_id().with(photo);
+                    let response = ui.interact(rect, id, Sense::click());
                     let item = cx.collection.focus(cx.shown, cx.query, photo);
                     let one = &cx.collection.photos[photo];
                     let bird = item.bird.map(|bird| &one.birds()[bird]);
@@ -386,14 +384,14 @@ impl OnePhoto {
                             .rect_stroke(rect, 0.0, line, StrokeKind::Inside);
                     }
                     widgets::focus_ring(ui, &response, rect);
-                    let name = format!("Photo {} of {}", k + 1, cx.shown.photos.len());
+                    let name = format!("Photo {} of {}", k + 1, photos.len());
                     response.widget_info(|| {
                         WidgetInfo::selected(egui::Role::RadioButton, true, is_open, &name)
                     });
                     if response.clicked() && !is_open {
                         cx.act(Action::Choose(item));
                     }
-                }
+                });
             });
         });
     }

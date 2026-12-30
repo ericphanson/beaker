@@ -2214,6 +2214,44 @@ fn thousands_of_photos_are_scrolled_smoothly() {
     }
 }
 
+/// Going from photo to photo must not take longer the more photos of a species there are.
+#[test]
+fn a_species_with_thousands_of_photos_is_as_quick_as_others() {
+    let mut gui = opened([1440.0, 900.0]);
+    let egret = crate::collection::tests::name(EGRET, 1.0);
+    let app = gui.state_mut();
+    app.collection = crate::collection::tests::many(3000);
+    app.status.state = State::Idle;
+    let names = (0..3000).map(|photo| (Item::bird(photo, 0), Some(egret.clone())));
+    app.collection.edit(Edit {
+        names: names.collect(),
+        ..Edit::default()
+    });
+    step(&mut gui);
+    click_first(&mut gui, "Great Egret");
+    // The list stays the same one, and only what is in sight has a widget.
+    let list = |gui: &Gui| gui.state().shown.photos.as_ptr();
+    let before = list(&gui);
+    let mut frames = Vec::new();
+    for _ in 0..20 {
+        gui.key_press(Key::ArrowLeft);
+        let start = Instant::now();
+        gui.step();
+        gui.step();
+        frames.push(start.elapsed() / 2);
+        assert_eq!(list(&gui), before);
+        let widgets = |view: &egui::ViewportState| {
+            let layers = view.prev_pass.widgets.layers();
+            layers.map(|(_, widgets)| widgets.len()).sum::<usize>()
+        };
+        assert!(gui.ctx.viewport(widgets) < 300);
+    }
+    frames.sort();
+    println!("{:?} per frame", frames[frames.len() / 2]);
+    gui.run_steps(20);
+    assert_sees(&gui, &["Photo 2980 of 3000"]);
+}
+
 /// Nobody sees an empty page until the next touch.
 #[test]
 fn a_list_that_gets_shorter_shows_its_end_at_once() {
