@@ -588,14 +588,17 @@ The JavaScript comes from the npm package, without changes. A visitor downloads 
 | `jspi` | WebGPU, in browsers with JSPI | 3.08 MB | 1.73 MB |
 | `asyncify` | WebGPU, in other browsers | 4.71 MB | 2.57 MB |
 
-This table compares the official build with ours, in milliseconds for one run with one thread (the best of six):
+This table compares the official build with ours, in milliseconds for one run with one thread (the best of six). Other
+programs run on GitHub's machines at the same time, so small differences mean nothing there:
 
 | Browser and processor | Detector | Species | Cutout | Quality |
 |---|---|---|---|---|
 | Chromium, AMD EPYC of our server | 1455 → 1132 | 760 → 587 | 307 → 250 | 61 → 33 |
 | Chromium, GitHub's ARM server | 1435 → 975 | 761 → 497 | 272 → 210 | 44 → 33 |
 | Firefox, GitHub's ARM server | 1430 → 1047 | 758 → 512 | 273 → 234 | 44 → 35 |
-@MAC@
+| Chromium, Apple M1 of GitHub | 955 → 722 | 453 → 319 | 156 → 120 | 25 → 18 |
+| Firefox, Apple M1 of GitHub | 1086 → 956 | 578 → 330 | 169 → 194 | 28 → 32 |
+| WebKit, Apple M1 of GitHub | 1009 → 1026 | 457 → 425 | 172 → 197 | 24 → 25 |
 
 With `simd` the answers are the same as those of the official build. With `relaxedsimd` they differ a little, because the
 instruction rounds once instead of twice: on 13 photos, the scores of the birds by at most 0.000006 and their boxes by less. WebKit
