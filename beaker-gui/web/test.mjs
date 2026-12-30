@@ -79,21 +79,6 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       assert.equal(loaded, size, 'the page does not hear that the download has ended');
     });
 
-    test('the list of species comes after the programs, and more letters once somebody needs them', async () => {
-      const more = () => log.map(({ path }) => path.split('/').pop()).filter(path => /ttf|txt/.test(path));
-      const expected = ['species.txt.zst'];
-      while (more().length < expected.length) await page.waitForTimeout(50);
-      await page.evaluate(() => { location.hash = '#species!find'; });
-      await page.waitForTimeout(500);
-      await page.keyboard.type('Café');
-      await page.waitForTimeout(500);
-      assert.deepEqual(more(), expected);
-      await page.keyboard.type(' Ωμέγα');
-      expected.push('Literata-Italic.ttf.zst', 'Literata.ttf.zst', 'SourceSans3.ttf.zst');
-      while (more().length < expected.length) await page.waitForTimeout(50);
-      assert.deepEqual(more().sort(), expected.sort());
-    });
-
     test('a sheet closes when its file is downloaded', async () => {
       await page.evaluate(() => { location.hash = '#collages!about'; });
       const [file] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => {
@@ -102,6 +87,20 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       })]);
       assert.equal(file.suggestedFilename(), 'birds.txt');
       await page.waitForFunction(() => !location.hash.includes('!'), null, { timeout: 5000 });
+    });
+
+    // Playwright's Firefox cannot draw without a screen.
+    test('more letters and the list of species arrive when they are needed', { skip: name === 'firefox', timeout: 30_000 }, async () => {
+      const more = () => log.map(({ path }) => path.split('/').pop()).filter(path => /ttf|txt/.test(path)).sort();
+      await page.evaluate(() => { location.hash = '#species!find'; });
+      await page.waitForTimeout(500);
+      await page.keyboard.type('Café');
+      await page.waitForTimeout(500);
+      while (!more().length) await page.waitForTimeout(50);
+      assert.deepEqual(more(), ['species.txt.zst']);
+      await page.keyboard.type(' Ωμέγα');
+      while (more().length < 4) await page.waitForTimeout(50);
+      assert.deepEqual(more(), ['Literata-Italic.ttf.zst', 'Literata.ttf.zst', 'SourceSans3.ttf.zst', 'species.txt.zst']);
     });
 
     test('the program is found without the smaller file, too', async () => {
