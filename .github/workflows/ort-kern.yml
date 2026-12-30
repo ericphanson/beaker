@@ -23,4 +23,4 @@ jobs:
           node-version: 24
       - run: |
           (lscpu || sysctl -n machdep.cpu.brand_string) 2>/dev/null | head -20
-          for i in 1 2 3; do node evaluation/web/models/kern/run.mjs evaluation/web/models/kern/kern.wasm; done
+          for i in 1 2 3; do node evaluation/web/models/kern/run.mjs; done
