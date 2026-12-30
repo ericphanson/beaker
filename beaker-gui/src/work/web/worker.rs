@@ -876,7 +876,8 @@ impl Run {
     /// Names and scores the birds that were found, with the models that are here. Returns whether nothing is left to do.
     async fn describe(&self, models: &mut Models, roles: &[Role]) -> Result<bool> {
         loop {
-            let is_left = |role: &Role| !self.left(|line| self.needs(models, *role, line)).is_empty();
+            let is_left =
+                |role: &Role| !self.left(|line| self.needs(models, *role, line)).is_empty();
             let left = Vec::from_iter(roles.iter().copied().filter(is_left));
             let is_new = |role: &Role| !models.has(*role) && !is_downloading(*role);
             if let Some(role) = left.iter().copied().find(is_new) {

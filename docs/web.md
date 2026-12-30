@@ -76,11 +76,16 @@ copies the latter into the package, so a page has nothing to add but the files o
   with the outputs on the GPU, with the same tolerance as for its engines on Macs (`agree.rs`). It remembers the result for
   this model, browser version, GPU and version of ONNX Runtime, so later visits skip the check.
 - **Downloads** go into the origin private file system. An interrupted download continues where it stopped, on the next visit
-  if necessary. The SHA-256 is checked whenever a model is opened, and a damaged file is downloaded again. In a private window
+  if necessary. The SHA-256 is checked once, after the download, and an empty file `NAME.whole` then says that the model is
+  complete. If a model cannot be opened, beaker checks it again, and downloads a damaged file once more. In a private window
   without storage, the model is only kept in memory. The `Watch` receives the progress. `session::missing(role)` returns the
   size of a model that still has to be downloaded, so that the page can ask first, for example on mobile data.
   `session::download` only stores a model, for example while another one runs, and `session::download_runtime` does the same
   for ONNX Runtime. If two workers or tabs want the same model, one of them downloads it and the other one waits.
+- **The browser compiles ONNX Runtime once**, while it is still downloading, and all workers share the result. This takes 3 s
+  of one core on our server, and each model used to do it again.
+- **Models run side by side on the processor.** The GUI names and scores the birds of one photo while the detector looks at the
+  next one. Models take turns on a GPU, and on devices with two cores or fewer.
 - **On devices with 4 GB of memory or less, and on phones that do not tell, only one model is open at a time.** Opening the
   species model then closes the detector, which is opened again for the next photo that needs it. It is therefore faster to
   detect the birds in all photos first and then to name them. The models take turns in the same worker, so that ONNX Runtime
