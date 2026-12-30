@@ -284,6 +284,9 @@ impl Collection {
         let kind = shown.kinds.first();
         let kind = kind.filter(|_| matches!(query.within, Within::Kind(_)));
         let own = kind.and_then(|kind| kind.items.iter().find(|item| item.photo == photo));
+        // `shown` can be older than the birds.
+        let birds = self.photos[photo].birds().len();
+        let own = own.filter(|item| item.bird.is_some_and(|bird| bird < birds));
         own.copied().unwrap_or(Item {
             photo,
             bird: self.photos[photo].best_bird(),

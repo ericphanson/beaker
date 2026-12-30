@@ -3089,6 +3089,71 @@ fn unknown_shots_are_named_one_after_the_other() {
     }
 }
 
+/// As after a reload in the middle of the analysis.
+#[test]
+fn a_photo_that_is_open_before_its_analysis_gets_its_bird() {
+    for (place, named, bird, title) in [
+        (Place::Species, Some(0), 0, "Great Egret"),
+        (Place::Species, Some(1), 1, "Gray Heron"),
+        (Place::Photos, Some(1), 1, "Gray Heron"),
+        (Place::Photos, None, 0, "Great Egret"),
+    ] {
+        let mut gui = opened([1280.0, 800.0]);
+        let app = gui.state_mut();
+        let item = Item {
+            photo: 1,
+            bird: named,
+        };
+        let step_to = match place {
+            Place::Species => Step::OfKind(item),
+            _ => Step::Photo(item),
+        };
+        app.nav.visit(place, vec![step_to]);
+        // A browser only has the address.
+        let address = app.nav.address();
+        app.nav.read(&format!("{address}!save"), &app.collection);
+        step(&mut gui);
+        let open = Item {
+            photo: 1,
+            bird: None,
+        };
+        assert_eq!(gui.state().nav.photo(), Some(open));
+        let mut answers = answers();
+        let of_two = answers[1].as_mut().unwrap().birds.as_mut().unwrap();
+        of_two.push(self::bird(Some(HERON), 90.0, 0.0));
+        let all = answers.into_iter().enumerate();
+        send(&mut gui, all.map(|(k, answer)| News::Analyzed(k, answer)));
+        assert_eq!(gui.state().nav.photo(), Some(Item::bird(1, bird)));
+        gui.state_mut().nav.close();
+        step(&mut gui);
+        let title = gui.query_all_by_label(title).next();
+        assert!(title.is_some() && gui.state().shown.photos.contains(&1));
+    }
+}
+
+/// Another version of beaker can find fewer birds, also after somebody has rated the photo.
+#[test]
+fn a_bird_that_is_not_found_again_is_not_open_anymore() {
+    let mut gui = unknown_at(PHONE);
+    let ctx = gui.ctx.clone();
+    let last = Step::OfKind(Item::bird(5, 29));
+    gui.state_mut().apply(Action::Enter(last), &ctx);
+    step(&mut gui);
+    press(&mut gui, Key::K);
+    let mut record = answers().remove(5).unwrap();
+    record.birds = Some(vec![bird(None, 10.0, 0.0)]);
+    send(&mut gui, [News::Analyzed(5, Ok(record))]);
+    assert_eq!(gui.state().nav.photo(), Some(Item::bird(5, 0)));
+    // In the row below another photo.
+    let mut gui = analyzed_at(PHONE);
+    click_first(&mut gui, "Great Egret");
+    press(&mut gui, Key::K);
+    let mut record = answers().remove(1).unwrap();
+    record.birds = Some(vec![]);
+    send(&mut gui, [News::Analyzed(1, Ok(record))]);
+    assert_sees(&gui, &["Photo 3 of 3"]);
+}
+
 /// Beaker only knows the genus of the bird in the first photo, and nobody knows where it was taken.
 fn unsure() -> News {
     use beaker::species::{Answer, LocationSource, Rank};

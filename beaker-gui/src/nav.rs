@@ -316,6 +316,7 @@ impl Nav {
     pub fn follow(&mut self, collection: &Collection) -> bool {
         let (address, via) = self.history.here();
         if address == self.known {
+            self.find_bird(&address, collection);
             return false;
         }
         self.read(&address, collection);
@@ -329,6 +330,28 @@ impl Nav {
         }
         self.known = address;
         true
+    }
+
+    /// A page can be open before its photo has been analyzed, and another analysis can find other birds. Then this puts the
+    /// bird of the address into the focus, or else the best one.
+    fn find_bird(&mut self, address: &str, collection: &Collection) {
+        let Some(Step::Photo(item) | Step::OfKind(item)) = self.steps_mut().last_mut() else {
+            return;
+        };
+        let Some(photo) = collection.photos.get(item.photo) else {
+            return;
+        };
+        if item.bird.is_some_and(|bird| bird < photo.birds().len()) {
+            return;
+        }
+        let (path, _) = address.split_once('!').unwrap_or((address, ""));
+        let last = path
+            .rsplit('/')
+            .next()
+            .and_then(|last| step(last, collection));
+        let named = last.and_then(|step| step.photo());
+        let named = named.filter(|named| named.photo == item.photo);
+        item.bird = named.and_then(|named| named.bird).or(photo.best_bird());
     }
 
     /// Forgets the pages of families without birds in the places that are not open.
