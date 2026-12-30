@@ -21,7 +21,8 @@ examples, comes back later, adds six photos, and makes a collage of them.
 
 All of these are in seconds. Open, First bird and All names matter most, because these are the waits that make people leave. First
 bird and All names include most of the time for downloading the models. The script leaves the file dialog open for 5 seconds. Since
-#105 the download begins when the dialog opens, so on 4G, about half of the detector is there before the photos are chosen.
+#105 the download begins when the dialog opens, so on 4G, about half of the detector and ONNX Runtime is there before the photos
+are chosen.
 
 There are also three sizes in MB:
 
@@ -31,8 +32,7 @@ There are also three sizes in MB:
 
 ## Results
 
-These are medians of three visits, on 3 cores of a shared server with an AMD EPYC (Rome) processor. The sizes are medians of all six
-visits.
+These are medians of three visits, on 3 cores of a shared server with an AMD EPYC (Rome) processor.
 
 | Version | What changed for the website |
 |---|---|
@@ -40,18 +40,18 @@ visits.
 | #102 | smaller fonts, better compression, and tiles that load earlier. The quality model had already become smaller. It still asked |
 | #105 | the species model had become smaller, which saves about 70 seconds on the slow connection. The models are downloaded as soon as the file dialog is open, without a question, and every wait shows its progress |
 | #108 | the smaller detector |
-| 0.8.0 | a small program for the page, and a second one for its web workers |
+| 0.8.0 | a small program for the page, and a second one for its web workers. While the second one is still being downloaded, an example photo takes 2 seconds instead of 0.7 to become sharp, which is the standstill of 1.6 seconds |
 
 ### Slow connection (1.6 Mbit/s, 150 ms)
 
 <!-- poor: written by speed.mjs -->
 | Version | Open | First page | Later visit | First bird | All names | Collage | Standstill |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 0.7.0, 2026-12-29 | 27 | 31 | 3.0 | 189 | 361 | 11 | 25 |
-| #102: smaller program, 2026-12-29 | 16 | 18 | 1.8 | 180 | 338 | 11 | 8.7 |
-| #105: models downloaded ahead, 2026-12-29 | 16 | 19 | 1.5 | 177 | 242 | 11 | 1.6 |
-| #108: small detector, 2026-12-29 | 16 | 18 | 1.4 | 71 | 142 | 11 | 0.8 |
-| 0.8.0, 2026-12-30 | 11 | 13 | 2.5 | 70 | 140 | 12 | 1.7 |
+| 0.7.0, 2026-12-29 | 29 | 31 | 3.4 | 193 | 364 | 10 | 25 |
+| #102: smaller program, 2026-12-29 | 17 | 18 | 1.5 | 184 | 342 | 11 | 8.7 |
+| #105: smaller species model, 2026-12-29 | 17 | 18 | 1.8 | 179 | 243 | 12 | 1.6 |
+| #108: smaller detector, 2026-12-29 | 17 | 18 | 2.0 | 72 | 142 | 11 | 0.9 |
+| 0.8.0, 2026-12-30 | 11 | 13 | 2.0 | 72 | 142 | 11 | 1.6 |
 <!-- end -->
 
 ### 4G (9 Mbit/s, 60 ms)
@@ -59,23 +59,23 @@ visits.
 <!-- 4g: written by speed.mjs -->
 | Version | Open | First page | Later visit | First bird | All names | Collage | Standstill |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 0.7.0, 2026-12-29 | 6.1 | 9.1 | 3.2 | 52 | 129 | 10 | 10 |
-| #102: smaller program, 2026-12-29 | 3.6 | 5.1 | 1.3 | 54 | 131 | 11 | 10 |
-| #105: models downloaded ahead, 2026-12-29 | 3.6 | 5.0 | 1.6 | 40 | 102 | 11 | 1.3 |
-| #108: small detector, 2026-12-29 | 3.7 | 5.2 | 1.2 | 18 | 50 | 13 | 0.9 |
-| 0.8.0, 2026-12-30 | 2.5 | 4.6 | 1.9 | 17 | 49 | 13 | 1.1 |
+| 0.7.0, 2026-12-29 | 8.0 | 9.0 | 2.7 | 49 | 127 | 10 | 10 |
+| #102: smaller program, 2026-12-29 | 4.3 | 5.0 | 2.0 | 51 | 124 | 10 | 9.9 |
+| #105: smaller species model, 2026-12-29 | 4.4 | 5.0 | 1.5 | 41 | 100 | 10 | 1.3 |
+| #108: smaller detector, 2026-12-29 | 4.4 | 5.1 | 1.6 | 17 | 48 | 12 | 0.8 |
+| 0.8.0, 2026-12-30 | 3.8 | 4.9 | 1.6 | 16 | 50 | 14 | 1.1 |
 <!-- end -->
 
-### Sizes
+### Sizes (on the slow connection)
 
 <!-- sizes: written by speed.mjs -->
 | Version | MB to open | MB in all | Memory |
 | --- | ---: | ---: | ---: |
-| 0.7.0, 2026-12-29 | 5.0 | 75 | 1458 |
-| #102: smaller program, 2026-12-29 | 3.0 | 66 | 1237 |
-| #105: models downloaded ahead, 2026-12-29 | 3.0 | 51 | 1218 |
-| #108: small detector, 2026-12-29 | 3.0 | 31 | 982 |
-| 0.8.0, 2026-12-30 | 1.9 | 32 | 989 |
+| 0.7.0, 2026-12-29 | 5.0 | 75 | 1498 |
+| #102: smaller program, 2026-12-29 | 3.0 | 66 | 1227 |
+| #105: smaller species model, 2026-12-29 | 3.0 | 51 | 1203 |
+| #108: smaller detector, 2026-12-29 | 3.0 | 31 | 993 |
+| 0.8.0, 2026-12-30 | 2.0 | 32 | 998 |
 <!-- end -->
 
 ## How to measure
@@ -93,7 +93,10 @@ the version before.
 
 - **When:** before every release, from a commit on `main`, and for a change that should make the website faster or could make it
   slower.
-- **What counts:** SPREAD
+- **What counts:** if Open, First bird or All names gets worse by more than repeated visits differ, find out why before the release. In
+  the 30 visits above, those of the same version differed by at most 8% for Open. For First bird and All names, they differed by at
+  most 2% on the slow connection, where the download decides, and by 17% and 9% on 4G. Later visit varied by up to 0.6 s, Standstill
+  by 1.1 s and Collage by 2.9 s, so small changes of these mean nothing. Memory varied by about 10%, and MB in all not at all.
 - **Only compare values from the same kind of processor and the same browser.** If they change, the tables say so. Then measure the
   previous version again as well. The command always uses 3 cores. It also prints the milliseconds for a fixed calculation on the
   slowed-down processor ("Test loop"). If these change, the processor was busy or is a different one.

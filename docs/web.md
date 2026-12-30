@@ -746,7 +746,7 @@ processor 4 times slower than the test machine, with six photos and the present 
 
 | Step | Poor connection | 4G | What the screen shows | Longest time without a change |
 |---|---|---|---|---|
-| First visit, until the GUI appears | 10 s | 2.4 s | "0.8 of 1.9 MB" and a progress bar | 0.7 s |
+| First visit, until the GUI starts | 10 s | 2.4 s | "0.8 of 1.9 MB" and a progress bar | 0.7 s |
 | Photos on the first page | 2.6 s | 2.0 s | a moving line in each empty tile | 0.8 s |
 | Photos in the list of all photos | 2.2 s | 1.1 s | a moving line in each empty tile | 0.5 s |
 | Opening an example photo, until it is at full sharpness | 2.0 s | 1.3 s | the photo with fewer pixels | 1.7 s |
@@ -761,8 +761,8 @@ processor 4 times slower than the test machine, with six photos and the present 
 | Switching to another collage | 1.1 s | 1.1 s | the previous collage | 0.5 s |
 | Saving six cutouts | 10 s | 10 s | "Saving 3 of 6" and a progress bar | 0.3 s |
 
-These are medians of three visits, using at most 6 cores of a server that did nothing else. The values in
-[web-speed.md](web-speed.md) are higher, because they were measured on 3 cores. The last column has the longer time of
+These are medians of three visits, using at most 6 cores of a server that did nothing else. Those in
+[web-speed.md](web-speed.md) were measured on 3 cores. The last column has the longer time of
 the two connections. For comparison, we ran a version from December 29, which still had the detector of beaker 0.7 (31 MB), in the
 same way on 4G: the first bird took 36 s instead of 12 s, and the first name another 39 s instead of 20 s. Before the changes that
 this section describes, the screen stood still for up to 8.9 s.

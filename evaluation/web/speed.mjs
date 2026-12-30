@@ -51,11 +51,11 @@ const shown = value => value.toFixed(value < 9.95 ? 1 : 0);
 
 function writeTables() {
   let page = readFileSync(PAGE, 'utf8');
-  // Sizes and memory hardly depend on the line.
-  for (const [table, figures, lines] of [['poor', TIMES, ['poor']], ['4g', TIMES, ['4g']], ['sizes', SIZES, LINES]]) {
+  // On a fast line, files that the page doesn't need yet have arrived as well when it opens.
+  for (const [table, figures, line] of [['poor', TIMES, 'poor'], ['4g', TIMES, '4g'], ['sizes', SIZES, 'poor']]) {
     const rows = versions().map(([run, ...others], k, [[first]]) => [
       `${run.name}, ${run.time.slice(0, 10)}${on(run) === on(first) ? '' : ` (${on(run)})`}`,
-      ...Object.values(figures).map(of => shown(median([run, ...others].filter(({ line }) => lines.includes(line)).map(of)))),
+      ...Object.values(figures).map(of => shown(median([run, ...others].filter(run => run.line === line).map(of)))),
     ]);
     const cells = [['Version', ...Object.keys(figures)], ['---', ...Object.keys(figures).map(() => '---:')], ...rows];
     const start = `<!-- ${table}: written by speed.mjs -->\n`;
