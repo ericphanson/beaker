@@ -10,8 +10,8 @@
     uv run words.py sheets EVAL                           # two sets of sheets for the judge
     uv run words.py report EVAL ANSWERS --open            # once: what the test says about the frozen limits
 
-EVAL is the folder that holds sharpness/ and cull/, as for ../cull/rules.py. ANSWERS is a folder with first.csv and
-second.csv, the answers about the two sets.
+EVAL is the folder that holds sharpness/ and cull/, as for ../cull/rules.py. ANSWERS is a folder with
+words-first.csv and words-second.csv, the answers about the two sets.
 """
 
 import argparse
@@ -465,7 +465,7 @@ def answered(top: Path, folder: Path) -> dict[str, list[dict]]:
     """Both answers about each photo"""
     found = collections.defaultdict(list)
     for k, name in enumerate(PASSES):
-        with (folder / f"{name}.csv").open(newline="") as f:
+        with (folder / f"words-{name}.csv").open(newline="") as f:
             said = {(row["sheet"], row["item"]): row for row in csv.DictReader(f)}
         with key_of(top, k).open(newline="") as f:
             for row in csv.DictReader(f):
