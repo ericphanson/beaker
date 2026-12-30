@@ -10,17 +10,15 @@ permissions:
 
 jobs:
   kern:
-    runs-on: ${{ matrix.machine }}
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        machine: [ubuntu-24.04-arm, macos-15, macos-14, ubuntu-latest]
+    runs-on: macos-15
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
       - run: |
-          (lscpu || sysctl -n machdep.cpu.brand_string) 2>/dev/null | head -20
-          for i in 1 2 3; do node evaluation/web/models/kern/run.mjs; done
+          npm ci --prefix beaker-gui/web --ignore-scripts --no-audit --no-fund
+          (cd beaker-gui/web && npx playwright install webkit firefox)
+          node evaluation/web/models/kern/browsers.mjs webkit firefox
+          node evaluation/web/models/kern/browsers.mjs webkit
