@@ -492,7 +492,12 @@ pub fn title_of(rank: Rank, name: Option<&Name>, is_identified: bool) -> String 
 /// `Thrush` for `Thrushes`
 fn singular(many: &str) -> String {
     // The first that fits counts.
-    const ENDINGS: [(&str, &str); 12] = [
+    const ENDINGS: [(&str, &str); 17] = [
+        ("Cinclodes", "Cinclodes"),
+        ("Melidectes", "Melidectes"),
+        ("Piprites", "Piprites"),
+        ("Sirystes", "Sirystes"),
+        ("Xenops", "Xenops"),
         ("eese", "oose"),
         ("mice", "mouse"),
         ("pies", "pie"),

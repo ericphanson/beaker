@@ -86,8 +86,8 @@ fn words(ui: &mut Ui, cx: &mut Cx) -> (egui::Pos2, bool) {
     ui.horizontal(|ui| {
         let text = RichText::new("They stay on this device.").font(sans(BODY));
         ui.label(text.color(pencil()).line_height(Some(22.0)));
-        let models = cx.status.short().filter(|_| cx.status.is_fetching());
-        let (text, over) = match models {
+        let is_loading = cx.status.is_fetching() || cx.status.lacks_program();
+        let (text, over) = match cx.status.short().filter(|_| is_loading) {
             Some(text) => (text, Over::Work),
             None => ("How it works".into(), Over::How),
         };

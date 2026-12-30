@@ -566,6 +566,7 @@ fn a_bird_of_a_known_genus_has_its_name_in_the_singular() {
         ("Melodious and Scrub Blackbirds", "Blackbird"),
         ("Grey Waxbill and allies", "Grey Waxbill"),
         ("Peafowl", "Peafowl"),
+        ("Typical Xenops", "Xenops"),
     ] {
         assert_eq!(title(english), one);
     }
