@@ -6,7 +6,8 @@ This page explains how beaker's models were made, how well their training went, 
 |---|---|---|---|---|---|
 | **Purpose** | Find birds, heads, eyes and beaks, and which way the birds are facing | Predict what each bird is doing or sitting on, and the habitat | Identify the species | Remove the background | Score the technical quality of a photo |
 | **Architecture** | D-FINE-S | Two small outputs of the detector | 8 blocks of DINOv2 ViT-S/14 and a location network | HGNetV2 b0 with a small decoder | HGNetV2 b0 |
-| **Parameters** | 10 million, including poses and habitats | | 20 million | 2.3 million | 12 million |
+| **Parameters** | 10 million, including poses and habitats | | 20 million | 2.3 million | 1.8 million |
+| **Multiplications** ([`operations.py`](../tools/operations.py)) | 12.6 billion per photo | Included | 6.9 billion per bird | 2.0 billion per bird | 0.3 billion per photo |
 | **Input (pixels)** | Photo, 640×640 | Same as the detector | Bird, 280×280, and location and date if known | Bird, 768×768, and its bounding box | Photo, 224×224 |
 | **File size** | 9.8 MB | Part of the detector's file | 21 MB | 2.6 MB | 2.0 MB |
 | **Training data** | 410,000 photos, most of them labeled by larger models | The same photos, with the answers of the previous version | 1,439,000 photos with the answers of a larger model, and 29 million observations for the location | 30,000 birds | 121,000 photos, scored by a larger model |
