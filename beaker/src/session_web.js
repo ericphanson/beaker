@@ -518,8 +518,9 @@ async function findGpu() {
   return adapter.info;
 }
 
-// Whether the browser has relaxed SIMD, which can multiply and add with one instruction: a function with f32x4.relaxed_madd.
-const IS_RELAXED = WebAssembly.validate(Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0, 1, 8, 1, 96, 3, 123, 123, 123, 1, 123, 3, 2,
+// Whether to multiply and add with one instruction. This needs relaxed SIMD: the bytes are a function with f32x4.relaxed_madd.
+// WebKit is no faster with it.
+const IS_RELAXED = !IS_WEBKIT && WebAssembly.validate(Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0, 1, 8, 1, 96, 3, 123, 123, 123, 1, 123, 3, 2,
   1, 0, 10, 13, 1, 11, 0, 32, 0, 32, 1, 32, 2, 253, 133, 2, 11));
 
 // The JavaScript and the WebAssembly of ONNX Runtime. For the GPU, the JSPI build is smaller and starts faster, but not all

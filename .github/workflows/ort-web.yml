@@ -1,8 +1,7 @@
 name: ONNX Runtime Web
 
 on:
-  push:
-    branches: [eph/ort-build]
+  pull_request:
     paths: [.github/workflows/ort-web.yml, beaker-gui/web/ort/**]
   workflow_dispatch:
 
@@ -16,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kind: [relaxed-small, cpu-small]
+        kind: [cpu, relaxed, jspi, asyncify]
     steps:
       - uses: actions/checkout@v7
       - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
@@ -25,6 +24,15 @@ jobs:
           cd "$RUNNER_TEMP/ort/${{ matrix.kind }}"
           for file in *.wasm; do zstd -q -19 --ultra -22 -k "$file"; done
           ls -l
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: astral-sh/setup-uv@v7
+      - if: matrix.kind == 'cpu' || matrix.kind == 'relaxed'
+        run: |
+          npm ci --prefix beaker-gui/web --ignore-scripts --no-audit --no-fund
+          uv run --with onnx --with numpy python evaluation/web/models/products.py "$RUNNER_TEMP/products.onnx"
+          node evaluation/web/models/products.mjs "$RUNNER_TEMP/ort/${{ matrix.kind }}" "$RUNNER_TEMP/products.onnx"
       - uses: actions/upload-artifact@v7
         with:
           name: ort-${{ matrix.kind }}
