@@ -12,13 +12,14 @@ use crate::progress;
 
 pub fn run(args: &Models) -> Result<ExitCode> {
     // All models are stored in the same directory.
-    let folder = Choice::from_env(Role::Detect).folder()?;
+    let choice = Choice::from_env(Role::Detect);
+    let folder = choice.folder()?;
     let mut text = String::new();
     for model in known() {
         if args.download {
             fetch(model, &Choice::from_env(model.role), &progress::watch())?;
         }
-        let state = if is_here(model, &folder) {
+        let state = if is_here(model, &choice) {
             "downloaded"
         } else {
             "not downloaded yet"

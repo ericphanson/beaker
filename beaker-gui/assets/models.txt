@@ -1,0 +1,10 @@
+The models in this download find the birds, name their species, cut them out and rate how sharp the photos are. Beaker
+runs them on your computer, so it works without the internet.
+
+- Detector (bird-orientation-detector), species model (bird-species-model) and cutout model (bird-cutout): for
+  non-commercial research and education only, because they were trained on photos that come with this restriction.
+  Commercial use would require separate rights to the photos.
+- Quality model (quality-model): Apache License 2.0, see LICENSE.
+
+The models are provided as is, without any warranty. How they were trained and how often they are right:
+https://github.com/ericphanson/beaker/blob/main/docs/models.md

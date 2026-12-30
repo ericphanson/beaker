@@ -76,6 +76,7 @@ fn main() -> eframe::Result {
 mod native {
     use std::path::PathBuf;
 
+    use beaker::models::{locate, Choice, Role};
     use clap::Parser;
 
     use crate::app::{App, Folders};
@@ -86,6 +87,23 @@ mod native {
     struct Args {
         /// Photos and folders to open, or files with the output of `beaker --json`
         photos: Vec<PathBuf>,
+        /// Only download the models, to this folder. Beaker doesn't need the internet if they are in a folder `models`
+        /// beside it
+        #[arg(long, value_name = "FOLDER")]
+        download_models: Option<PathBuf>,
+    }
+
+    fn download(folder: PathBuf) {
+        let choice = Choice {
+            cache: Some(folder),
+            ..Choice::default()
+        };
+        for role in [Role::Detect, Role::Identify, Role::Cutout, Role::Quality] {
+            if let Err(error) = locate(role, &choice, &Default::default()) {
+                eprintln!("{error:#}");
+                std::process::exit(1);
+            }
+        }
     }
 
     /// A Mac takes the icon from the app, and `cargo run` has none there.
@@ -99,6 +117,10 @@ mod native {
 
     pub fn main() -> eframe::Result {
         let args = Args::parse();
+        if let Some(folder) = args.download_models {
+            download(folder);
+            return Ok(());
+        }
         let folder = |folder: Option<PathBuf>| Some(folder?.join("beaker-gui"));
         let folders = Folders {
             config: folder(dirs::config_dir()),
