@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kind: [relaxed, relaxed-lto, relaxed-small, jspi-small]
+        kind: [relaxed-small, jspi-small]
     steps:
       - uses: actions/checkout@v7
       - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc

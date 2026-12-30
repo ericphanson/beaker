@@ -43,7 +43,7 @@ case ${kind%-*} in
 esac
 case $kind in
     *-lto) options+=(--enable_lto) ;;
-    *-small) config=MinSizeRel ;;
+    *-small) config=MinSizeRel options+=(--compile_no_warning_as_error) ;; # Eigen asks for loops with vectors
 esac
 [[ " ${options[*]} " != *webgpu* ]] || python3 "$here/gpu_ops.py" . "$work/ops.config"
 node=$(echo "$PWD"/cmake/external/emsdk/node/*/bin)
