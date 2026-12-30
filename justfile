@@ -84,9 +84,10 @@ web-compare browsers="chromium,webkit":
     cp beaker-gui/web/models.md5 target/compare
     python3 scripts/pages.py models target/compare
     export NODE_PATH=beaker-gui/web/node_modules
-    node evaluation/web/engine.mjs target/compare/models "$NODE_PATH/onnxruntime-web/dist" "{{ browsers }}"
+    just web-runtime target/compare/ort
+    node evaluation/web/engine.mjs target/compare/models target/compare/ort "{{ browsers }}"
     for device in threads thread; do
-        node evaluation/web/whole.mjs target/compare/pkg target/compare/models "$NODE_PATH/onnxruntime-web/dist" \
+        node evaluation/web/whole.mjs target/compare/pkg target/compare/models target/compare/ort \
             target/compare/photos "${CARGO_TARGET_DIR:-target}/release/beaker" 2 "$device" "{{ browsers }}"
     done
 

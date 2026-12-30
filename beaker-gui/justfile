@@ -114,11 +114,9 @@ web-build:
     done
     # Directories are named after their version, because browsers and sw.js keep the files in them
     version() { find "$1" -type f | sort | xargs cat | git hash-object --stdin | cut -c1-12; }
-    runtime=beaker-gui/web/node_modules/onnxruntime-web
-    ort=ort-$(node -p "JSON.parse(fs.readFileSync('$runtime/package.json')).version")
-    mkdir "$site/$ort"
-    # Three builds: for the CPU, and for WebGPU in browsers with and without JSPI. A visitor downloads one of them
-    cp "$runtime"/dist/{ort.{wasm,jspi,webgpu}.min.mjs,ort-wasm-simd-threaded{,.jspi,.asyncify}.{mjs,wasm}} "$site/$ort"
+    just web-runtime "$site/ort"
+    ort=ort-$(version "$site/ort")
+    mv "$site/ort" "$site/$ort"
     mkdir "$site/examples"
     cp -r beaker-gui/examples/{*.webp,small,cutouts} "$site/examples"
     examples=examples-$(version "$site/examples")
@@ -138,6 +136,22 @@ web-build:
     echo "$(git show -s --format='%h %cI' --abbrev=7)$(git diff --quiet HEAD || echo ' with changes')" > "$site/commit.txt"
     cp beaker-gui/assets/icon-site.png "$site/icon.png"
     du -h "$site"/*
+
+# Put ONNX Runtime Web into a directory: its JavaScript from npm, and the WebAssembly that web/ort/build.sh made
+web-runtime dir:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    release=onnxruntime-web-v1.31.1-1 files=$PWD/beaker-gui/web/ort/files.sha256
+    kept="${CARGO_TARGET_DIR:-beaker-gui/target}/$release"
+    mkdir -p "$kept" "{{ dir }}"
+    if ! (cd "$kept" && shasum -a 256 --check --status "$files" 2> /dev/null); then
+        for name in $(awk '{ print $2 }' "$files"); do
+            curl -sSfL "https://github.com/ericphanson/beaker/releases/download/$release/$name" -o "$kept/$name"
+        done
+        (cd "$kept" && shasum -a 256 --check --quiet "$files")
+    fi
+    # A visitor downloads one of four builds: for the CPU, with and without relaxed SIMD, or for WebGPU, with and without JSPI
+    cp "$kept"/* beaker-gui/web/node_modules/onnxruntime-web/dist/ort.{wasm,jspi,webgpu}.min.mjs "{{ dir }}"
 
 # Add the licenses of everything in target/site to it, as for each published version. Needs cargo-about and a network
 web-licenses:
