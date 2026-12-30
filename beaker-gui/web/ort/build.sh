@@ -38,7 +38,10 @@ case ${kind%-*} in
     asyncify) options=(--use_webgpu --enable_wasm_api_exception_catching) ;;
 esac
 case $kind in
-    *-small) config=MinSizeRel options+=(--compile_no_warning_as_error) ;; # Eigen asks for loops with vectors
+    *-small) # For size, except for the loops that take the time
+        config=MinSizeRel options+=(--compile_no_warning_as_error) # Eigen asks for loops with vectors
+        echo "target_compile_options(onnxruntime_mlas PRIVATE -O3)" >> cmake/onnxruntime_mlas.cmake
+        ;;
 esac
 [[ " ${options[*]} " != *webgpu* ]] || python3 "$here/gpu_ops.py" . "$work/ops.config"
 node=$(echo "$PWD"/cmake/external/emsdk/node/*/bin)
