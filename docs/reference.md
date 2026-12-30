@@ -140,7 +140,7 @@ The [README](../README.md#performance) has timings for a MacBook Pro and for a s
 
 ## Models
 
-`beaker models` lists the models and shows where they are stored. `beaker models --download` downloads all of them, so that you can use beaker offline. To store them in a different directory, set `ONNX_MODEL_CACHE_DIR`.
+`beaker models` lists the models and shows where they are stored. `beaker models --download` downloads all of them, so that you can use beaker offline. To store them in a different directory, set `ONNX_MODEL_CACHE_DIR`. Beaker also uses models from a directory `models` beside the program, for example if you copy both to a computer without internet.
 
 You can replace each model with your own ONNX file. `detect`, `identify`, `cull`, `cutout` and `quality` accept `--model-path`, or `--model-url` along with an optional `--model-checksum` (MD5). For `identify` and `cutout`, these options refer to the species model and the cutout model, not to the detector. You can also set environment variables, which apply to all commands:
 

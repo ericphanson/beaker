@@ -12,7 +12,7 @@ use crate::widgets::{self, Button, Icon, Look};
 
 /// The height of the text and the button on a phone, and of what is above the birds. The name of the program is there, but
 /// the birds may reach up beside it.
-const TEXT: f32 = 268.0;
+const TEXT: f32 = 282.0;
 const TOP: f32 = 26.0;
 
 #[derive(Default)]
@@ -87,17 +87,19 @@ fn words(ui: &mut Ui, cx: &mut Cx) -> (egui::Pos2, bool) {
         let text = RichText::new("They stay on this device.").font(sans(BODY));
         ui.label(text.color(pencil()).line_height(Some(22.0)));
         let models = cx.status.short().filter(|_| cx.status.is_fetching());
-        if let Some(text) = models {
-            ui.add_space(14.0);
-            // Lower than a link, so that nothing moves when it comes and goes.
-            let text = RichText::new(text)
-                .font(sans(BODY))
-                .color(ink())
-                .underline();
-            let text = egui::Label::new(text.line_height(Some(22.0)));
-            if ui.add(text.sense(Sense::click())).clicked() {
-                cx.act(Action::Show(Over::Work));
-            }
+        let (text, over) = match models {
+            Some(text) => (text, Over::Work),
+            None => ("How it works".into(), Over::How),
+        };
+        ui.add_space(14.0);
+        // Lower than a link, so that nothing moves when the text changes.
+        let text = RichText::new(text)
+            .font(sans(BODY))
+            .color(ink())
+            .underline();
+        let text = egui::Label::new(text.line_height(Some(22.0)));
+        if ui.add(text.sense(Sense::click())).clicked() {
+            cx.act(Action::Show(over));
         }
     });
     ui.add_space(if is_desk { 20.0 } else { 12.0 });

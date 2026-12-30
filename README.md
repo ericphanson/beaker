@@ -246,7 +246,7 @@ All coordinates are in pixels, after applying the EXIF orientation.
 
 **Try it in your browser: [ericphanson.github.io/beaker](https://ericphanson.github.io/beaker/).** It works on phones as well as on computers, opens with example photos, and your own photos stay on your device.
 
-It also runs as a normal program on your computer, which is faster for many photos. From version 0.8 on, you can download it from the [releases](https://github.com/ericphanson/beaker/releases/latest):
+It also runs as a normal program on your computer, which is faster for many photos. From version 0.8 on, you can download it from the [releases](https://github.com/ericphanson/beaker/releases/latest). The download includes the models, so it works without the internet:
 
 - **Mac with Apple silicon:** extract `beaker-gui-mac.zip` and move Beaker to your applications. Apple has not notarized it, so macOS refuses to open it the first time. In System Settings, go to "Privacy & Security" and click on "Open Anyway".
 - **Windows:** extract `beaker-gui-windows.zip` and open `Beaker.exe`. If Windows says that it protected your PC, click on "More info" and then on "Run anyway". It also needs the Visual C++ runtime, see [Installation](#installation).

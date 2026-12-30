@@ -73,6 +73,8 @@ pub struct Status {
     pub unfetched: Option<String>,
     is_loading_detector: bool,
     pace: Pace,
+    /// How many photos per second beaker last searched for birds, once that is known.
+    pub speed: Option<f64>,
     /// How many photos there are, how many are analyzed, and how many of them failed.
     pub all: usize,
     pub done: usize,
@@ -182,6 +184,7 @@ impl Status {
         let done = self.all - collection.unanalyzed().len();
         if self.is_working() && done != self.done {
             self.pace.note(done as u64);
+            self.speed = self.pace.speed().or(self.speed);
         }
         self.done = done;
     }

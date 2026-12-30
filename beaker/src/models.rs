@@ -129,6 +129,8 @@ pub struct Choice {
     pub md5: Option<String>,
     /// Directory for downloaded models. The default is `onnx-models` in the user's cache directory.
     pub cache: Option<PathBuf>,
+    /// Directory with models that came with this program. Beaker's own models are only downloaded if they aren't there.
+    pub bundled: Option<PathBuf>,
     /// The names of `path`, `url`, `md5` and `cache` in error messages, such as the names of the command-line options.
     pub names: [String; 4],
 }
@@ -140,6 +142,7 @@ impl Default for Choice {
             url: None,
             md5: None,
             cache: None,
+            bundled: None,
             names: ["path", "url", "md5", "cache"].map(|field| format!("Choice::{field}")),
         }
     }
@@ -147,7 +150,8 @@ impl Default for Choice {
 
 impl Choice {
     /// Reads the environment variables `BEAKER_<ROLE>_MODEL_PATH`, `_URL` and `_CHECKSUM`, and
-    /// `ONNX_MODEL_CACHE_DIR`. This is the only place in the library that reads them.
+    /// `ONNX_MODEL_CACHE_DIR`. This is the only place in the library that reads them. It also finds the models that came
+    /// with this program, in a directory `models` beside it.
     pub fn from_env(role: Role) -> Self {
         let variable = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
         let role = role.name().to_uppercase();
@@ -160,6 +164,9 @@ impl Choice {
             url: text(&names[1]),
             md5: text(&names[2]),
             cache: variable(&names[3]).map(|folder| with_home(folder.into())),
+            bundled: std::env::current_exe()
+                .ok()
+                .and_then(|program| models_of(&program)),
             names,
         }
     }
@@ -187,10 +194,7 @@ impl Choice {
     fn source(&self, role: Role) -> Result<Source> {
         let [path_name, url_name, md5_name, _] = &self.names;
         match (&self.path, &self.url, &self.md5) {
-            (None, None, None) => Ok(Source::Web(Remote::known(
-                default_model(role),
-                &self.folder()?,
-            ))),
+            (None, None, None) => Ok(Source::Known(default_model(role))),
             (Some(_), Some(_), _) => {
                 bail!("{path_name} and {url_name} cannot be used together")
             }
@@ -224,6 +228,7 @@ impl Choice {
 }
 
 enum Source {
+    Known(&'static Known),
     File(PathBuf),
     Web(Remote),
 }
@@ -260,11 +265,12 @@ pub fn id(name: &str, md5: &str) -> String {
     }
 }
 
-/// Returns the model file for `role`, downloading it first if it is not in the cache.
+/// Returns the model file for `role`, downloading it first if it didn't come with this program and is not in the cache.
 ///
 /// A file that was downloaded without a checksum is reused, even if the file at the URL has changed since.
 pub fn locate(role: Role, choice: &Choice, watch: &Watch) -> Result<ModelFile> {
     match choice.source(role)? {
+        Source::Known(known) => fetch(known, choice, watch),
         Source::File(path) => Ok(ModelFile {
             role,
             name: path
@@ -279,9 +285,41 @@ pub fn locate(role: Role, choice: &Choice, watch: &Watch) -> Result<ModelFile> {
     }
 }
 
-/// Returns the file of a known model, downloading it first if it is not in the cache directory of `choice`.
+/// Returns the file of a known model, downloading it first if it is in neither of the directories of `choice`.
 pub fn fetch(known: &Known, choice: &Choice, watch: &Watch) -> Result<ModelFile> {
+    let bundled = choice.bundled.as_ref();
+    if let Some(path) = bundled.and_then(|folder| whole(known, folder)) {
+        // Not remembered in a file beside it, because that would break the signature of a Mac app.
+        let md5 = md5_of(&path).with_context(|| format!("cannot read {}", path.display()))?;
+        if md5 == known.md5 {
+            let (role, name) = (known.role, known.name.into());
+            return Ok(ModelFile {
+                role,
+                path,
+                name,
+                md5,
+            });
+        }
+        log::warn!("{} is corrupt", path.display());
+    }
     Remote::known(known, &choice.folder()?).get(choice, watch)
+}
+
+/// The directory `models` beside a program, or among the resources of a Mac app.
+fn models_of(program: &Path) -> Option<PathBuf> {
+    let folder = program.parent()?;
+    let models = match folder.ends_with("Contents/MacOS") {
+        true => folder.with_file_name("Resources").join("models"),
+        false => folder.join("models"),
+    };
+    models.is_dir().then_some(models)
+}
+
+/// The file of a known model in `folder`, if all of it is there. Only the file size is compared.
+fn whole(known: &Known, folder: &Path) -> Option<PathBuf> {
+    let path = Remote::known(known, folder).path;
+    let is_whole = fs::metadata(&path).is_ok_and(|file| file.len() == known.bytes);
+    is_whole.then_some(path)
 }
 
 /// Model files in `folder` that are not used by default, with their sizes.
@@ -300,17 +338,18 @@ pub fn others(folder: &Path) -> Result<Vec<(String, u64)>> {
     Ok(others)
 }
 
-/// Whether a known model has already been downloaded to `folder`. Only the file size is compared.
-pub fn is_here(known: &Known, folder: &Path) -> bool {
-    let file = fs::metadata(Remote::known(known, folder).path);
-    file.is_ok_and(|file| file.len() == known.bytes)
+/// Whether a known model can be used without a download. Only the file size is compared.
+pub fn is_here(known: &Known, choice: &Choice) -> bool {
+    let folders = [choice.bundled.clone(), choice.folder().ok()];
+    let mut folders = folders.into_iter().flatten();
+    folders.any(|folder| whole(known, &folder).is_some())
 }
 
 /// The size in bytes of the model for `role`, if it still has to be downloaded. `None` if a custom model is
 /// configured.
 pub fn missing(role: Role, choice: &Choice) -> Option<u64> {
-    let (known, folder) = (default_model(role), choice.folder().ok()?);
-    (choice.is_default() && !is_here(known, &folder)).then_some(known.bytes)
+    let known = default_model(role);
+    (choice.is_default() && !is_here(known, choice)).then_some(known.bytes)
 }
 
 /// Expands a leading `~`, since shells do not do this inside quotes.
@@ -755,6 +794,51 @@ mod tests {
         let file = Remote::known(default_model(Role::Quality), Path::new("cache")).path;
         let name = "quality-model-v2-b32cb822362984afa60a2b42c072dc73.onnx";
         assert_eq!(file, Path::new("cache").join(name));
+    }
+
+    #[test]
+    fn models_that_came_with_the_program_are_not_downloaded() {
+        let folder = tempfile::tempdir().unwrap();
+        let [app, cache] = ["app", "cache"].map(|name| folder.path().join(name));
+        let known = Known {
+            name: "small",
+            url: "http://127.0.0.1:1/no-server.onnx",
+            md5: md5_hex(MODEL).leak(),
+            bytes: MODEL.len() as u64,
+            ..*default_model(Role::Cutout)
+        };
+        let choice = Choice {
+            cache: Some(cache.clone()),
+            bundled: Some(app.clone()),
+            ..Choice::default()
+        };
+        let place = |folder: &Path| Remote::known(&known, folder).path;
+        fs::create_dir(&app).unwrap();
+        assert!(!is_here(&known, &choice));
+        fs::write(place(&app), MODEL).unwrap();
+        assert!(is_here(&known, &choice));
+        let file = fetch(&known, &choice, &Watch::default()).unwrap();
+        assert_eq!((file.path, file.md5.as_str()), (place(&app), known.md5));
+        assert_eq!(files_ending("md5", &app), 0, "it would break a signature");
+
+        // A corrupt file doesn't stop beaker.
+        fs::write(place(&app), MODEL.to_ascii_uppercase()).unwrap();
+        fs::create_dir(&cache).unwrap();
+        fs::write(place(&cache), MODEL).unwrap();
+        let file = fetch(&known, &choice, &Watch::default()).unwrap();
+        assert_eq!(file.path, place(&cache));
+    }
+
+    #[test]
+    fn models_are_beside_the_program_or_in_the_app() {
+        let folder = tempfile::tempdir().unwrap();
+        let (plain, app) = (folder.path(), folder.path().join("Beaker.app/Contents"));
+        assert_eq!(models_of(&plain.join("beaker")), None);
+        fs::create_dir(plain.join("models")).unwrap();
+        fs::create_dir_all(app.join("Resources/models")).unwrap();
+        let found = [plain.join("beaker"), app.join("MacOS/beaker-gui")].map(|p| models_of(&p));
+        let expected = [plain.join("models"), app.join("Resources/models")].map(Some);
+        assert_eq!(found, expected);
     }
 
     #[test]
