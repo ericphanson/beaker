@@ -20,7 +20,7 @@ beaker identify --json --device cpu --ignore-location $(cat in/photos.txt) > ref
 | `webgpu_graphs.py` | Rewrite the released models so that WebGPU supports every operator, in 32 and 16 bits. Beaker uses the files that [`tools/web_models.py`](../../../tools/web_models.py) makes, which only has the 32-bit version |
 | `fix_quality.py` | Remove the wrong shapes from the released quality model, which otherwise does not open in a browser |
 | `nbits.py` | Write models that multiply matrices in 8 or 4 bits, which is faster on a CPU |
-| `ops_config.py`, `build_ort.sh` | Build ONNX Runtime Web with relaxed SIMD and only the operators that beaker needs |
+| `ops_config.py` | List the operators that the models need, for [our build of ONNX Runtime Web](../../../beaker-gui/web/ort/build.sh) |
 
 ## Measure
 
@@ -32,6 +32,9 @@ beaker identify --json --device cpu --ignore-location $(cat in/photos.txt) > ref
 | `variants.py`, `loss.py` | Measure the size with fewer bits per weight, and how much the answers change |
 | `fetch_alt.sh`, `alts.py`, `mask_head.py`, `altweb.py` | Compare other models for background removal with BiRefNet, natively and in a browser |
 | `profile.py`, `kernel.py`, `kernel/lib.rs` | Count multiply-adds, and measure how fast a browser can multiply matrices |
+| `builds.mjs` | Compare builds of ONNX Runtime Web: their times and answers in a browser |
+| `products.py`, `products.mjs` | Check 2,688 matrix products of a build |
+| `loops.py`, `loops.mjs` | Measure how fast a processor runs different inner loops for matrix products |
 | `tract_run.py`, `tract/` | Time the models in tract, an inference engine in Rust, instead of ONNX Runtime Web |
 | `cache.py` | Measure how fast browsers store and read 120 MB |
 

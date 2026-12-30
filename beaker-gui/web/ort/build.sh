@@ -4,16 +4,18 @@
 #   bash beaker-gui/web/ort/build.sh KIND WORK_DIR
 #
 # KIND is cpu, relaxed (the same for browsers with relaxed SIMD), jspi or asyncify (both for WebGPU). The result is in
-# WORK_DIR/KIND. It takes about half an hour on 4 cores.
+# WORK_DIR/KIND. It takes 20 to 45 minutes on 4 cores.
 set -euo pipefail
 kind=$1 work=$(realpath -m "$2") here=$(cd "$(dirname "$0")" && pwd)
-version=1.31.1
+# The JavaScript of the npm package needs WebAssembly of the same version
+version=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["dependencies"]["onnxruntime-web"])' "$here/../package.json")
 mkdir -p "$work/$kind"
 cd "$work"
 [ -d ort-src ] || git clone -q --depth 1 --branch "v$version" https://github.com/microsoft/onnxruntime ort-src
 python3 -m venv .venv
 .venv/bin/pip install -q setuptools flatbuffers cmake==3.31.6 ninja==1.13.0
 cd ort-src
+git checkout -q --force # Without the changes for another kind
 git submodule update -q --init --depth 1 cmake/external/emsdk
 emscripten=$(python3 - <<'P'
 import re, pathlib

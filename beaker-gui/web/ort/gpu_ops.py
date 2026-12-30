@@ -12,9 +12,14 @@ lines = [line for line in config.read_text().splitlines() if line[0] not in "#!"
 needed = {op for line in lines for op in line.split(";")[2].split(",")}
 needed |= {"MemcpyFromHost", "MemcpyToHost"}
 folder = source / "onnxruntime"
-for name in ("core/providers/webgpu/webgpu_execution_provider.cc", "contrib_ops/webgpu/webgpu_contrib_kernels.cc"):
+for name in (
+    "core/providers/webgpu/webgpu_execution_provider.cc",
+    "contrib_ops/webgpu/webgpu_contrib_kernels.cc",
+):
     path = folder / name
-    before, start, rest = path.read_text().partition("build_kernel_create_info_function_table[] = {")
+    before, start, rest = path.read_text().partition(
+        "build_kernel_create_info_function_table[] = {"
+    )
     table, end, after = rest.partition("};")
     kept, dropped = [], 0
     for line in table.splitlines(keepends=True):
