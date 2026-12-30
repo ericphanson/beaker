@@ -53,6 +53,39 @@ for (const name of (process.env.BROWSERS ?? 'chromium,webkit').split(',')) {
       assert.deepEqual(paths, ['image.jpg', 'image (2).jpg']);
     });
 
+    test('photos that are added before the program of the workers wait for it', async () => {
+      let isBroken = true;
+      const server = await serve(path => (isBroken && path.includes('beaker-work') ? null : SITE));
+      const page = await context.newPage();
+      await page.goto(server.address);
+      await page.waitForFunction(() => crossOriginIsolated && window.started && JSON.parse(beaker.program()).problem);
+      // Until then, the page makes the tiles of the examples.
+      const tile = await page.evaluate(async () => {
+        const pixels = await beaker.tile('examples/small/killdeer-197056501.webp', [100, 50, 400, 300], 40, 30);
+        return [pixels.length, pixels[3], new Set(pixels).size];
+      });
+      assert.deepEqual(tile.slice(0, 2), [40 * 30 * 4, 255]);
+      assert.ok(tile[2] > 50, `${tile[2]} values`);
+      const chooser = page.waitForEvent('filechooser');
+      await page.evaluate(() => { window.picked = beaker.pick(false); });
+      await (await chooser).setFiles({ name: 'early.jpg', mimeType: 'image/jpeg', buffer: Buffer.alloc(100) });
+      await page.evaluate(async () => beaker.order(JSON.stringify([99, {
+        Open: { paths: await picked, options: {}, failed: [], may_download: false, is_first: true, run: 1 },
+      }])));
+      isBroken = false;
+      await page.waitForFunction(() => !beaker.program());
+      await page.waitForFunction(async () => {
+        try {
+          let folder = await navigator.storage.getDirectory();
+          for (const name of ['beaker', 'gui']) folder = await folder.getDirectoryHandle(name);
+          return (await (await (await folder.getFileHandle('photos.jsonl')).getFile()).text()).includes('early.jpg');
+        } catch {
+          return false; // Nothing is stored yet
+        }
+      });
+      server.close();
+    });
+
     test('a photo with the name of a removed one is another photo', async () => {
       const page = await empty(context, server.address);
       await begin(page);

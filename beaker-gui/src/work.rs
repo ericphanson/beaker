@@ -42,8 +42,8 @@ pub use native::*;
 #[cfg(target_arch = "wasm32")]
 pub use web::{
     analyze, ask, can_pick_folders, cut, excerpt, fetch, give, is_costly, is_fast, keep,
-    look_ahead, make_tiles, missing, open, own, read, remove_own, save, stop_fetching, Cutting,
-    Full, Handle, Queue, ADDS, ASKS, HAS_EXAMPLES,
+    look_ahead, make_tiles, missing, open, own, program, read, remove_own, save, stop_fetching,
+    Cutting, Full, Handle, Queue, ADDS, ASKS, HAS_EXAMPLES,
 };
 
 pub enum News {
@@ -110,6 +110,45 @@ pub struct Known {
     /// The owner's stars in XMP files.
     pub stars: Vec<(usize, Option<u8>)>,
     pub diary: HashMap<PathBuf, crate::kept::Entry>,
+}
+
+/// How much of the web workers' program the website has downloaded. Nothing is analyzed before it is there.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Program {
+    /// In bytes. Both are 0 if that is not known.
+    pub done: u64,
+    pub total: u64,
+    /// Whether no data has arrived for some seconds.
+    pub is_stuck: bool,
+    /// Why the last download failed. The page tries again automatically.
+    pub problem: Option<String>,
+}
+
+impl Program {
+    /// `Beaker 0.7 of 1.5 MB`, for a button
+    pub fn text(&self) -> String {
+        match self {
+            Program {
+                problem: Some(_), ..
+            } => "Loading failed".into(),
+            Program { is_stuck: true, .. } => "Waiting for data".into(),
+            Program { total: 0, .. } => "Loading beaker".into(),
+            _ => format!("Beaker {}", self.numbers()),
+        }
+    }
+
+    /// `0.7 of 1.5 MB`, or nothing if that is not known
+    pub fn numbers(&self) -> String {
+        let [done, all] = [self.done, self.total].map(|bytes| bytes as f64 / 1e6);
+        match self.total {
+            0 => String::new(),
+            _ => format!("{done:.1} of {all:.1} MB"),
+        }
+    }
+
+    pub fn share(&self) -> f32 {
+        self.done as f32 / self.total.max(1) as f32
+    }
 }
 
 impl Options {

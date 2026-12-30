@@ -17,6 +17,7 @@ use anyhow::{anyhow, Context, Result};
 use beaker::collage::cut_out_async;
 use beaker::cutout::Cutter;
 use beaker::detector::{self, Detector};
+use beaker::geometry::PixelRect;
 use beaker::models::Role;
 use beaker::overlay::shrunk;
 use beaker::photo::{self, glance, Photo, Place, Source, GLANCE};
@@ -26,7 +27,7 @@ use beaker::session::{self, Model};
 use beaker::species::Namer;
 use beaker::watch::{megabytes, Watch};
 use egui::ColorImage;
-use image::{ImageReader, RgbImage};
+use image::ImageReader;
 use js_sys::Uint8Array;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::spawn_local;
@@ -203,7 +204,7 @@ fn rest_if_idle() {
 }
 
 /// Takes an order of the page.
-#[wasm_bindgen]
+#[cfg_attr(not(feature = "page"), wasm_bindgen)]
 pub fn take_order(text: &str) {
     let (collection, order) = serde_json::from_str(text).expect("the page writes its orders");
     with(|state| {
@@ -240,7 +241,7 @@ pub fn take_order(text: &str) {
             Order::Stop(number) => state.stop(|run| run.number == number),
             Order::Fetch(Some((options, models))) => fetch(state, options, models),
             Order::LookAhead => {
-                state.ahead = examples::list().iter().map(small_file).collect();
+                state.ahead = examples::list().iter().map(Example::small_path).collect();
                 look_ahead(state.ahead.clone());
             }
             Order::Fetch(None) => {
@@ -298,7 +299,7 @@ pub fn take_order(text: &str) {
 }
 
 /// The owner's photos were removed, and others can come under the same paths.
-#[wasm_bindgen]
+#[cfg_attr(not(feature = "page"), wasm_bindgen)]
 pub fn forget_photos() {
     with(|state| {
         state.photos.clear();
@@ -593,10 +594,20 @@ async fn tile_from_any_copy(want: Want, path: &Path, id: &str) -> Option<ColorIm
     }
     let copy = image::load_from_memory(&copy?).ok()?.into_rgb8();
     let scale = f64::from(copy.width()) / f64::from(width);
-    Some(tile_from_smaller(want, &copy, scale))
+    let part = want.part.map(|part| {
+        let least = |side: u32, most: u32| ((f64::from(side) * scale) as u32).min(most - 1);
+        let (x, y) = (least(part.x, copy.width()), least(part.y, copy.height()));
+        PixelRect {
+            x,
+            y,
+            width: least(part.width, copy.width() - x + 1).max(1),
+            height: least(part.height, copy.height() - y + 1).max(1),
+        }
+    });
+    Some(tile(&copy, part, want))
 }
 
-/// A tile from the smaller version of an example, which takes a third of the time to download and a fifth to decode.
+/// A tile from the smaller version of an example.
 async fn tile_from_example(want: Want, path: &Path) -> Option<ColorImage> {
     let file = small_example(want, path)?;
     let next = with(|state| {
@@ -606,44 +617,21 @@ async fn tile_from_example(want: Want, path: &Path) -> Option<ColorImage> {
     look_ahead([vec![file.clone()], next].concat());
     let small = example_file(&file).await?;
     let small = image::load_from_memory(&small).ok()?.into_rgb8();
-    let scale = f64::from(examples::SMALL_SIDE) / f64::from(examples::SIDE);
-    Some(tile_from_smaller(want, &small, scale))
+    let part = want.part.map(examples::small_part);
+    check_part(&small, part).ok()?;
+    Some(tile(&small, part, want))
 }
 
 /// The smaller version of the example at this path, unless the tile would look blurred.
 fn small_example(want: Want, path: &Path) -> Option<String> {
     let example = example(path)?;
-    let whole = examples::SIDE;
-    let part = want.part.map_or(whole, |part| part.width.max(part.height));
-    let pixels = part * examples::SMALL_SIDE / whole;
-    let is_sharp = pixels * 4 >= want.width.max(want.height) * 3;
-    is_sharp.then(|| small_file(example))
-}
-
-fn small_file(example: &Example) -> String {
-    format!("{}/{}/{}", examples::FOLDER, examples::SMALL, example.file)
-}
-
-/// `scale` is the size of `copy`, compared with the photo.
-fn tile_from_smaller(want: Want, copy: &RgbImage, scale: f64) -> ColorImage {
-    let part = want.part.map(|part| {
-        let least = |side: u32, most: u32| ((f64::from(side) * scale) as u32).min(most - 1);
-        let (x, y) = (least(part.x, copy.width()), least(part.y, copy.height()));
-        beaker::geometry::PixelRect {
-            x,
-            y,
-            width: least(part.width, copy.width() - x + 1).max(1),
-            height: least(part.height, copy.height() - y + 1).max(1),
-        }
-    });
-    tile(copy, part, want)
+    examples::is_small_enough(&want).then(|| example.small_path())
 }
 
 /// The example photo at this path.
 fn example(path: &Path) -> Option<&'static Example> {
     let is_example = !is_own(&path.to_string_lossy());
-    let mut examples = examples::list().iter();
-    examples.find(|example| is_example && path.ends_with(&example.file))
+    examples::at(path).filter(|_| is_example)
 }
 
 async fn example_file(path: &str) -> Option<Vec<u8>> {
@@ -996,13 +984,7 @@ impl Run {
         Ok(full)
     }
 
-    async fn keep_copy(
-        &self,
-        photo: usize,
-        part: Option<beaker::geometry::PixelRect>,
-        level: u32,
-        full: &Photo,
-    ) {
+    async fn keep_copy(&self, photo: usize, part: Option<PixelRect>, level: u32, full: &Photo) {
         let want = Want {
             photo,
             part,

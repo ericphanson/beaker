@@ -27,7 +27,7 @@ There are four tabs:
 - **Series** groups shots that were taken in quick succession, and shows which ones `beaker cull` would keep. The eye of the bird stays in the same place on the screen as you go from shot to shot, or compare each shot with the best one. "Rules" sets whether beaker keeps the best shot of a series or all that are sharp enough, and whether each pose of the bird is a series of its own.
 - **Collages** opens with a collage of your birds, one of each species, or of the photos you have selected. Choose one of 20 designs, a print such as a blueprint or an engraving, the paper and the format, and shuffle until you like it. The birds look where they did in the photo, or to the middle, outward, one way, or at a circle that you can drag. Drag a bird to move it, or touch it to turn it with its handle, flip it, enlarge it or take it out. On a touch screen, two fingers also turn, enlarge and move it. "Flower" and "Kaleidoscope" repeat a small piece of a photo: drag it around on the photo under "Adjust", and see what becomes of it. Save the picture, or copy the command that makes the same collage.
 
-  ![A computer and a phone: a collage of 17 birds, the same one printed with dots, and a bird that was touched](docs/collage.jpg)
+  ![A computer and a phone: a collage of 20 birds, the same one printed with dots, and a bird that was touched](docs/collage.jpg)
 
 You can search for species and families, including scientific names, and for names of folders and files. "Find" filters by how certain the identification is, how sharp the head is, what the bird is doing, the direction in which it looks, the date, and your ratings.
 

@@ -312,6 +312,14 @@ impl Nav {
         }
     }
 
+    /// Whether `follow` finds every step of the address. It does not find species and birds before the photos are known.
+    pub fn is_clear(&self, collection: &Collection) -> bool {
+        let (address, _) = self.history.here();
+        let mut there = Self::default();
+        there.read(&address, collection);
+        there.address() == address
+    }
+
     /// Goes to where the history is, if the back button was used. Returns whether that is somewhere else.
     pub fn follow(&mut self, collection: &Collection) -> bool {
         let (address, via) = self.history.here();
@@ -612,6 +620,22 @@ mod tests {
         assert_eq!(nav.address(), "#species");
         assert!(!nav.go(Place::Species));
         assert_eq!(browser_back(&mut nav), "#species/s-0.0");
+    }
+
+    #[test]
+    fn sheets_and_photos_close_before_the_birds_are_known() {
+        let unknown = Collection::new(sources());
+        let at = |address: &str| Nav {
+            history: History(vec![(address.into(), Via::Tab)]),
+            ..Nav::default()
+        };
+        for address in ["#photos!work", "#photos/p-0", "#collages", "#series/b-0.1"] {
+            assert!(at(address).is_clear(&unknown), "{address}");
+        }
+        for address in ["#species/s-0.0", "#photos/p-0.1"] {
+            assert!(!at(address).is_clear(&unknown), "{address}");
+            assert!(at(address).is_clear(&collection()), "{address}");
+        }
     }
 
     #[test]

@@ -37,6 +37,10 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       site = () => versions[0];
       server = await serve(path => site(path), 0, { log });
       page = await context.newPage();
+      await page.addInitScript(() => {
+        window.told = []; // What the service worker says about the downloads
+        navigator.serviceWorker.addEventListener('message', ({ data }) => told.push(data));
+      });
     });
     after(async () => {
       await browser.close();
@@ -61,17 +65,43 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       assert.equal(await page.evaluate(() => new SharedArrayBuffer(8).byteLength), 8);
     });
 
-    test('the program is downloaded once, in the smaller file', async () => {
-      await page.waitForFunction(() => window.started);
-      const programs = log.map(({ path }) => path).filter(path => path.includes('.wasm'));
-      assert.deepEqual(programs, ['app-one/beaker-gui_bg.wasm.zst']);
+    // The program of the page has started, and that of its workers is here. Only then is a version used without a network.
+    const complete = page => page.waitForFunction(() => window.started && !beaker.program());
+
+    test('each program is downloaded once, in the smaller file, and that of the workers comes last', async () => {
+      await complete(page);
+      const programs = log.filter(({ path }) => path.includes('.wasm'));
+      const names = ['app-one/beaker-gui_bg.wasm.zst', 'app-one/beaker-work_bg.wasm.zst'];
+      assert.deepEqual(programs.map(({ path }) => path), names);
+      assert.ok(programs[1].start >= programs[0].end, 'they share the connection');
+      const { loaded, size } = await page.evaluate(() => told.findLast(({ url }) => url.includes('beaker-work')));
+      assert.equal(loaded, size, 'the page does not hear that the download has ended');
     });
 
     test('the program is found without the smaller file, too', async () => {
       const server = await serve(path => (path.endsWith('.zst') ? temporary : versions[0]));
       const page = await (await browser.newContext()).newPage();
       await page.goto(server.address);
-      await page.waitForFunction(() => crossOriginIsolated && window.started);
+      await page.waitForFunction(() => crossOriginIsolated && window.started && !beaker.program());
+      await page.context().close();
+      server.close();
+    });
+
+    test('the program of the workers comes later if the connection was broken', async () => {
+      let isBroken = true;
+      const server = await serve(path => (isBroken && path.includes('beaker-work') ? null : versions[0]));
+      const page = await (await browser.newContext()).newPage();
+      // As on a slow phone, the first attempt fails before the GUI has started.
+      await page.addInitScript(() => {
+        const { instantiate } = WebAssembly;
+        WebAssembly.instantiate = (...details) => new Promise(resolve => {
+          setTimeout(() => resolve(instantiate.apply(WebAssembly, details)), 1000);
+        });
+      });
+      await page.goto(server.address);
+      await page.waitForFunction(() => crossOriginIsolated && window.started && JSON.parse(beaker.program()).problem);
+      isBroken = false;
+      await complete(page);
       await page.context().close();
       server.close();
     });
@@ -81,7 +111,7 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       const worker = await page.evaluate(() => navigator.serviceWorker.controller.scriptURL);
       assert.equal(worker, `${server.address}pr/12/sw.js`);
       assert.equal(await open('pr/12'), 'one preview');
-      await page.waitForFunction(() => window.started); // Else its files are not kept
+      await complete(page); // Else its files are not kept
     });
 
     // The page tells the service worker that it has started, and that takes a moment.
@@ -97,7 +127,7 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
 
     test('a version that does not arrive is not used without a network', async () => {
       assert.equal(await open(''), 'one');
-      await page.waitForFunction(() => window.started);
+      await complete(page);
       await keeps(['app-one', 'app-onepreview']);
       // The connection breaks after index.html.
       site = path => (path.includes('app-two') ? null : versions[1]);
@@ -106,7 +136,7 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       await page.waitForFunction(() => document.getElementById('loading')?.textContent.includes('cannot start'));
       site = () => null;
       assert.equal(await open(''), 'one');
-      await page.waitForFunction(() => window.started);
+      await complete(page);
       site = () => versions[0];
       await page.waitForTimeout(5000);
     });
@@ -121,20 +151,20 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       const loads = [];
       page.on('domcontentloaded', () => loads.push(page.url()));
       assert.equal(await open(''), 'two');
-      await page.waitForFunction(() => window.started);
+      await complete(page);
       assert.equal(loads.length, 1);
       assert.equal(await open('pr/12/'), 'two preview');
-      await page.waitForFunction(() => window.started);
+      await complete(page);
       const both = ['app-one', 'app-onepreview', 'app-two', 'app-twopreview'];
       await keeps(both);
       await open('');
-      await page.waitForFunction(() => window.started);
+      await complete(page);
       await keeps(both);
       site = () => versions[2];
       await page.waitForTimeout(5000);
       for (const [path, title] of [['', 'three'], ['pr/12/', 'three preview']]) {
         assert.equal(await open(path), title);
-        await page.waitForFunction(() => window.started);
+        await complete(page);
       }
       await keeps(['app-three', 'app-threepreview', 'app-two', 'app-twopreview']);
       await other.close();
@@ -143,7 +173,7 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
     test('without a network the site still starts', async () => {
       server.close();
       assert.equal(await open(''), 'three');
-      await page.waitForFunction(() => window.started);
+      await complete(page);
       assert.equal(await open('pr/12/'), 'three preview');
     });
   });

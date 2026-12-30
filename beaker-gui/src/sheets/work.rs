@@ -22,6 +22,7 @@ impl Sheet for Work {
         let photos = count(status.all, "photo");
         let left = status.all - status.done;
         match &status.state {
+            State::Idle if status.lacks_program() => "Loading failed".into(),
             State::Idle if status.is_fetching() => "Downloading models".into(),
             State::Idle if status.unfetched.is_some() => "The models are missing".into(),
             State::Working if status.all == 0 => "Looking for photos".into(),
@@ -42,7 +43,8 @@ impl Sheet for Work {
         saving(ui, cx);
         problems(ui, cx);
         let status = cx.status;
-        let is_open = status.is_fetching() || status.unfetched.is_some();
+        let is_open =
+            status.is_fetching() || status.unfetched.is_some() || status.program.is_some();
         let is_done = status.state == State::Idle && !status.has_rest() && !is_open;
         if is_done && status.failed + status.lost.len() == 0 {
             say(
@@ -89,8 +91,15 @@ fn small_button(ui: &mut Ui, text: &str, name: &str) -> bool {
 fn progress(ui: &mut Ui, cx: &mut Cx) {
     let status = cx.status;
     let mut loads = status.loads.iter();
-    let is_waiting = loads.any(|load| load.role == Role::Detect || status.state == State::Idle);
+    let is_waiting = status.program.is_some()
+        || loads.any(|load| load.role == Role::Detect || status.state == State::Idle);
     match &status.state {
+        State::Working | State::Idle if status.program.is_some() => {
+            say(
+                ui,
+                "Beaker is still downloading the code that analyzes photos.",
+            );
+        }
         State::Working | State::Idle if is_waiting => {
             let mut text = "Beaker downloads its models once, and then works offline.".to_string();
             text += match status.state {
@@ -110,6 +119,14 @@ fn progress(ui: &mut Ui, cx: &mut Cx) {
         State::Stopping => say(ui, "Beaker finishes the photos it has started."),
         State::Failed(problem) => failed(ui, problem),
         State::Stopped | State::Idle => {}
+    }
+    if let Some(program) = &status.program {
+        let title = "Beaker";
+        bar(ui, title, &program.numbers(), program.share());
+        if let Some(problem) = &program.problem {
+            failed(ui, problem);
+            quiet(ui, "Beaker will try again automatically.", pencil());
+        }
     }
     if status.is_working() || status.is_fetching() {
         models(ui, status);

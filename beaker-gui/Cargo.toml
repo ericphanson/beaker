@@ -5,10 +5,16 @@ edition = "2021"
 
 [workspace]
 
+# The website has one program for the page and one for its web workers, so that the page appears sooner. Without either,
+# one program does both.
+[features]
+page = []
+workers = []
+
 [dependencies]
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "glow", "wayland", "web_screen_reader", "x11"] }
 egui = "0.38"
-image = { version = "0.25", default-features = false }
+image = { version = "0.25", default-features = false, features = ["webp"] }
 beaker = { path = "../beaker" }
 anyhow = "1.0"
 crc32fast = "1.4"

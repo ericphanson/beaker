@@ -90,11 +90,34 @@ impl Line {
     }
 }
 
+/// The characters of Noto Sans, as the first and last of each range. The website's page asks for them without having the font.
+#[rustfmt::skip]
+const LETTERS: &[(char, char)] = &[
+    ('\u{0}', '\u{0}'), ('\u{d}', '\u{d}'), ('\u{20}', '\u{7e}'), ('\u{a0}', '\u{377}'), ('\u{37a}', '\u{37f}'),
+    ('\u{384}', '\u{38a}'), ('\u{38c}', '\u{38c}'), ('\u{38e}', '\u{3a1}'), ('\u{3a3}', '\u{3e1}'),
+    ('\u{3f0}', '\u{52f}'), ('\u{900}', '\u{97f}'), ('\u{10fb}', '\u{10fb}'), ('\u{1ab0}', '\u{1ac0}'),
+    ('\u{1ac5}', '\u{1ac5}'), ('\u{1ac7}', '\u{1ace}'), ('\u{1c80}', '\u{1c88}'), ('\u{1d00}', '\u{1df9}'),
+    ('\u{1dfb}', '\u{1f15}'), ('\u{1f18}', '\u{1f1d}'), ('\u{1f20}', '\u{1f45}'), ('\u{1f48}', '\u{1f4d}'),
+    ('\u{1f50}', '\u{1f57}'), ('\u{1f59}', '\u{1f59}'), ('\u{1f5b}', '\u{1f5b}'), ('\u{1f5d}', '\u{1f5d}'),
+    ('\u{1f5f}', '\u{1f7d}'), ('\u{1f80}', '\u{1fb4}'), ('\u{1fb6}', '\u{1fc4}'), ('\u{1fc6}', '\u{1fd3}'),
+    ('\u{1fd6}', '\u{1fdb}'), ('\u{1fdd}', '\u{1fef}'), ('\u{1ff2}', '\u{1ff4}'), ('\u{1ff6}', '\u{1ffe}'),
+    ('\u{2000}', '\u{2064}'), ('\u{2066}', '\u{2071}'), ('\u{2074}', '\u{208e}'), ('\u{2090}', '\u{209c}'),
+    ('\u{20a0}', '\u{20c0}'), ('\u{20f0}', '\u{20f0}'), ('\u{2100}', '\u{215f}'), ('\u{2183}', '\u{2184}'),
+    ('\u{2189}', '\u{2189}'), ('\u{2212}', '\u{2212}'), ('\u{25cc}', '\u{25cc}'), ('\u{2c60}', '\u{2c7f}'),
+    ('\u{2de0}', '\u{2e5d}'), ('\u{a640}', '\u{a69f}'), ('\u{a700}', '\u{a7ca}'), ('\u{a7d0}', '\u{a7d1}'),
+    ('\u{a7d3}', '\u{a7d3}'), ('\u{a7d5}', '\u{a7d9}'), ('\u{a7f2}', '\u{a7ff}'), ('\u{a8ff}', '\u{a8ff}'),
+    ('\u{a92e}', '\u{a92e}'), ('\u{ab30}', '\u{ab6b}'), ('\u{fb00}', '\u{fb06}'), ('\u{fe00}', '\u{fe00}'),
+    ('\u{fe20}', '\u{fe2f}'), ('\u{feff}', '\u{feff}'), ('\u{fffc}', '\u{fffd}'), ('\u{10780}', '\u{10785}'),
+    ('\u{10787}', '\u{107b0}'), ('\u{107b2}', '\u{107ba}'), ('\u{1df00}', '\u{1df1e}'),
+];
+
 /// The letters of a text that [`Shape::Text`](crate::Shape::Text) leaves out, because the fonts do not have them.
 /// They have the Latin, Greek and Cyrillic alphabets.
 pub fn missing(text: &str) -> Vec<char> {
-    let [_, font] = Weight::Heavy.fonts();
-    let is_missing = |letter: &char| !has_all(font, letter.encode_utf8(&mut [0; 4]));
+    let is_missing = |letter: &char| {
+        let mut ranges = LETTERS.iter();
+        !letter.is_whitespace() && !ranges.any(|(first, last)| (first..=last).contains(&letter))
+    };
     text.chars().filter(is_missing).collect()
 }
 
@@ -126,6 +149,16 @@ mod tests {
         assert!(bounds.bottom.abs() < 0.02 && bounds.right <= line.width);
         let longer = Line::new("Hxx", Weight::Caption);
         assert!(longer.width > line.width);
+    }
+
+    #[test]
+    fn it_is_known_which_letters_the_font_has() {
+        let [_, font] = Weight::Heavy.fonts();
+        for letter in (char::MIN..=char::MAX).filter(|letter| !letter.is_whitespace()) {
+            let is_missing = !missing(&letter.to_string()).is_empty();
+            let is_there = font.glyph_id(letter).0 != 0;
+            assert_eq!(is_missing, !is_there, "{:x}", letter as u32);
+        }
     }
 
     #[test]

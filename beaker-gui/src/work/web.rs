@@ -1,6 +1,8 @@
-//! The work in a browser. A web worker does all of it, so that the page can always draw. The worker runs the same
-//! program as the page (see `worker`), and `web/page.js` starts it. This side sends it `Order`s and turns its answers
-//! into `News`.
+//! The work in a browser. A web worker does all of it, so that the page can always draw. The worker has a program of its
+//! own (see `worker`), and `web/page.js` starts it. This side sends it `Order`s and turns its answers into `News`.
+//!
+//! The page's program is downloaded first. On a slow connection, the one for the workers arrives some seconds later, and
+//! orders wait for it. Until then, the page makes the tiles of the examples itself: see `Page::make_tiles`.
 //!
 //! The worker can be replaced at any time: when it has run out of memory, or because it holds memory that a phone needs.
 //! So this side remembers what has not been answered yet, and `resume` asks the new worker for it.
@@ -25,9 +27,10 @@ use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
-use super::{Excerpt, Job, Known, News, Options, Post, Saved, Want};
+use super::{Excerpt, Job, Known, News, Options, Post, Program, Saved, Want};
 use crate::collage::cutouts::{Cut, Cutout};
 use crate::collage::{Closeness, Detail};
+use crate::examples;
 use crate::kept::{Diary, Entry, Kept};
 use crate::save::{Plan, Shot};
 use crate::view::Pick;
@@ -43,6 +46,8 @@ pub const ASKS: bool = true;
 pub const HAS_EXAMPLES: bool = true;
 /// Photos that are opened are added to the owner's others.
 pub const ADDS: bool = true;
+/// How many tiles the page makes at a time. Downloading them takes the most time.
+const MOST_TILES: usize = 6;
 
 /// `[collection, order]` goes to the worker, and `[collection, answer]` comes back. Answers about photos that are no longer
 /// open are ignored.
@@ -144,6 +149,11 @@ struct Page {
     /// The models that have to be downloaded.
     missing: HashMap<Role, u64>,
     own: Own,
+    /// Whether the worker has its program.
+    has_program: bool,
+    /// The tiles that the page has tried to make, and how many it is making.
+    tried: HashSet<Want>,
+    making: usize,
 }
 
 /// What is stored in this browser.
@@ -191,6 +201,54 @@ impl Page {
     fn is_answered(&mut self, is_it: impl Fn(&Order) -> bool) {
         self.unanswered.retain(|order| !is_it(order));
     }
+
+    /// Makes thumbnails of the examples with the browser's own decoder until the worker has its program. If one fails, the
+    /// worker makes it later.
+    fn make_tiles(&mut self) {
+        // Only the worker can read the owner's photos.
+        let (Some(Order::Tiles { wants, .. }), None) = (&self.tiles, &self.open) else {
+            return;
+        };
+        let most = if self.has_program { 0 } else { MOST_TILES };
+        for (want, path) in wants.iter().rev() {
+            let Some(example) = examples::at(path).filter(|_| self.making < most) else {
+                return;
+            };
+            if !self.tried.insert(*want) {
+                continue;
+            }
+            self.making += 1;
+            let (path, part) = match examples::is_small_enough(want) {
+                true => (example.small_path(), want.part.map(examples::small_part)),
+                false => (example.path(), want.part),
+            };
+            let part = part.map(|part| vec![part.x, part.y, part.width, part.height]);
+            let (want, collection) = (*want, self.collection);
+            spawn_local(async move {
+                let pixels =
+                    web::tile(&path, part.unwrap_or_default(), want.width, want.height).await;
+                with(|page| {
+                    page.making -= 1;
+                    if let (Ok(pixels), true) = (pixels, page.collection == collection) {
+                        let size = [want.width as usize, want.height as usize];
+                        let picture = picture(size, Some(&Uint8Array::from(pixels)));
+                        page.news(News::Tile(want, Ok(picture)));
+                    }
+                    page.make_tiles();
+                });
+            });
+        }
+    }
+}
+
+/// Copied once and without looking at each pixel, because this may happen in the middle of a scroll. Photos have no
+/// transparent parts.
+fn picture(size: [usize; 2], pixels: Option<&Uint8Array>) -> ColorImage {
+    let mut all = vec![Color32::BLACK; size[0] * size[1]];
+    if let Some(pixels) = pixels {
+        pixels.copy_to(bytemuck::cast_slice_mut(&mut all));
+    }
+    ColorImage::new(size, all)
 }
 
 /// Finds out what is stored, before the program starts.
@@ -405,8 +463,11 @@ impl Queue {
         with(|page| {
             let seen = seen.to_vec();
             let order = Order::Tiles { wants, seen };
-            page.send(&order);
+            if page.has_program {
+                page.send(&order);
+            }
             page.tiles = Some(order);
+            page.make_tiles();
         });
     }
 
@@ -420,6 +481,7 @@ pub fn make_tiles(_: Arc<Queue>, _: Arc<Kept>, post: Post) {
         page.post = Some(post);
         (page.open, page.tiles, page.cuts) = (None, None, None);
         page.unanswered.clear();
+        page.tried.clear();
     });
 }
 
@@ -504,7 +566,7 @@ pub fn read(photo: usize, path: PathBuf, post: Post) {
 }
 
 /// Takes an answer of the worker.
-#[wasm_bindgen]
+#[cfg_attr(not(feature = "workers"), wasm_bindgen)]
 pub fn hear(text: &str, pixels: Option<Uint8Array>) {
     let Ok((collection, answer)) = serde_json::from_str::<(u32, Answer)>(text) else {
         log(&format!(
@@ -512,15 +574,7 @@ pub fn hear(text: &str, pixels: Option<Uint8Array>) {
         ));
         return;
     };
-    let picture = |size: [usize; 2]| {
-        // Copied once and without looking at each pixel, because this may happen in the middle of a scroll. Photos have
-        // no transparent parts.
-        let mut all = vec![Color32::BLACK; size[0] * size[1]];
-        if let Some(pixels) = &pixels {
-            pixels.copy_to(bytemuck::cast_slice_mut(&mut all));
-        }
-        ColorImage::new(size, all)
-    };
+    let picture = |size| picture(size, pixels.as_ref());
     // Whatever is downloaded stays, also if other photos are open by now.
     if let Answer::Here(role)
     | Answer::Doing(Event::Opened { role, .. })
@@ -666,7 +720,7 @@ pub fn hear(text: &str, pixels: Option<Uint8Array>) {
 }
 
 /// Hears how much is stored, as JSON for `Own`.
-#[wasm_bindgen]
+#[cfg_attr(not(feature = "workers"), wasm_bindgen)]
 pub fn hear_own(text: &str) {
     with(|page| {
         if let (Ok(own), Some(post)) = (serde_json::from_str(text), &page.post) {
@@ -677,7 +731,7 @@ pub fn hear_own(text: &str) {
 }
 
 /// Tells a new worker what the last one has not done.
-#[wasm_bindgen]
+#[cfg_attr(not(feature = "workers"), wasm_bindgen)]
 pub fn resume() {
     with(|page| {
         // Finished photos cost nothing, so this only goes on with the others.
@@ -690,14 +744,28 @@ pub fn resume() {
     });
 }
 
+/// The worker's program has arrived, so the worker makes all tiles from now on.
+#[cfg_attr(not(feature = "workers"), wasm_bindgen)]
+pub fn has_program() {
+    with(|page| {
+        page.has_program = true;
+        page.tiles.iter().for_each(|order| page.send(order));
+    });
+}
+
+/// The download of the workers' program, until it is complete.
+pub fn program() -> Option<Program> {
+    serde_json::from_str(&web::program()?).ok()
+}
+
 /// Somebody has shared the files, and not closed the share sheet.
-#[wasm_bindgen]
+#[cfg_attr(not(feature = "workers"), wasm_bindgen)]
 pub fn shared() {
     with(|page| page.news(News::Shared));
 }
 
 /// The worker fails again and again.
-#[wasm_bindgen]
+#[cfg_attr(not(feature = "workers"), wasm_bindgen)]
 pub fn give_up(problem: &str) {
     with(|page| {
         page.is_idle = true;

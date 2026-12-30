@@ -103,11 +103,15 @@ web-build:
     set -euo pipefail
     site=target/site wasm="${CARGO_TARGET_DIR:-beaker-gui/target}/wasm32-unknown-unknown/web/beaker-gui.wasm"
     export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="-C target-feature=+simd128" # Browsers have it since 2023
-    cargo build --profile web --target wasm32-unknown-unknown --manifest-path beaker-gui/Cargo.toml
     npm ci --prefix beaker-gui/web --ignore-scripts --no-audit --no-fund
     mkdir -p "$site"
     rm -rf "${site:?}"/app* "${site:?}"/ort* "${site:?}"/examples*
-    wasm-bindgen --target web --no-typescript --remove-name-section --out-dir "$site/app" "$wasm"
+    # One program for the page and one for its web workers. They share the files in snippets/
+    for program in "page beaker-gui" "workers beaker-work"; do
+        read -r feature name <<< "$program"
+        cargo build --profile web --target wasm32-unknown-unknown --manifest-path beaker-gui/Cargo.toml --features "$feature"
+        wasm-bindgen --target web --no-typescript --remove-name-section --out-name "$name" --out-dir "$site/app" "$wasm"
+    done
     # Directories are named after their version, because browsers and sw.js keep the files in them
     version() { find "$1" -type f | sort | xargs cat | git hash-object --stdin | cut -c1-12; }
     runtime=beaker-gui/web/node_modules/onnxruntime-web

@@ -20,7 +20,7 @@ import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { serve } from '../../beaker-gui/web/serve.mjs';
-import { LINES, sleep } from './slow.mjs';
+import { LINES, sleep, watchTiles } from './slow.mjs';
 
 const playwright = createRequire(import.meta.url)('playwright');
 const SIZES = { phone: { width: 390, height: 844, density: 3 }, desktop: { width: 1440, height: 900, density: 1 } };
@@ -63,8 +63,12 @@ const watch = () => {
     first('answer');
     return pushState.apply(this, details);
   };
-  // The orders for tiles, and what the worker answers
+  // The orders for tiles, and what the worker answers. See also `watchTiles`.
   let wanted = new Set();
+  window.hasTile = (at, isLast) => {
+    first('tile', at);
+    if (isLast && !wanted.size) tell('tiles', at);
+  };
   const Real = Worker;
   window.Worker = class extends Real {
     constructor(...details) {
@@ -129,6 +133,7 @@ async function run(name, size, line, slower) {
   let notes, page;
   await context.exposeFunction('note', (what, at, value) => { notes.push({ what, at, value }); });
   await context.addInitScript(watch);
+  await context.addInitScript(watchTiles);
   const heard = async (what, limit = 600_000) => {
     for (let wait = 0; wait < limit; wait += 20) {
       const found = notes.find(note => note.what === what);

@@ -8,7 +8,7 @@ use web_time::{Duration, Instant};
 
 use crate::collection::{Collection, Item, Photo};
 use crate::save::Plan;
-use crate::work::Saved;
+use crate::work::{Program, Saved};
 
 /// How long no data may arrive before beaker says so.
 const PATIENCE: Duration = Duration::from_secs(4);
@@ -65,6 +65,8 @@ impl Load {
 #[derive(Default)]
 pub struct Status {
     pub state: State,
+    /// The program that does the work, while the website still downloads it.
+    pub program: Option<Program>,
     /// Finding photos, or downloading and opening models.
     pub stage: Stage,
     pub loads: Vec<Load>,
@@ -155,8 +157,12 @@ impl Status {
         }
     }
 
-    /// The model that is being downloaded, `Models 24 of 52 MB`, if the photos wait for it or if there are none.
+    /// What the photos wait for: the rest of beaker, or a model, `Models 24 of 52 MB`. Without photos, any model that is being
+    /// downloaded.
     pub fn short(&self) -> Option<String> {
+        if let Some(program) = &self.program {
+            return Some(program.text());
+        }
         let load = |role| self.loads.iter().find(|load| load.role == role);
         // Birds appear while the names are still on their way.
         let awaited = match self.done < self.all {
@@ -169,6 +175,12 @@ impl Status {
             true => format!("Models {}", load.numbers()),
             false => "Loading the models".into(),
         })
+    }
+
+    /// Whether the last attempt to download the rest of beaker has failed.
+    pub fn lacks_program(&self) -> bool {
+        let program = self.program.as_ref();
+        program.is_some_and(|program| program.problem.is_some())
     }
 
     /// Counts the photos after a change.
@@ -285,6 +297,9 @@ impl Status {
 
     /// Whether there is anything to say about it.
     pub fn is_quiet(&self) -> bool {
+        if self.lacks_program() {
+            return false;
+        }
         let is_idle = matches!(self.state, State::Idle);
         let is_fine = self.failed == 0
             && self.nameless.is_none()
@@ -333,6 +348,33 @@ mod tests {
             seconds: 0.1,
         });
         assert!(hear(loading(Role::Identify)).contains("species"));
+    }
+
+    #[test]
+    fn photos_wait_for_the_rest_of_beaker_first() {
+        let program = |done, total, problem| Program {
+            done,
+            total,
+            is_stuck: false,
+            problem,
+        };
+        let mut status = Status {
+            all: 3,
+            program: Some(program(0, 0, None)),
+            ..Status::default()
+        };
+        status.begin();
+        status.hear(Event::Opening { role: Role::Detect });
+        assert_eq!(status.short().unwrap(), "Loading beaker");
+        status.program = Some(program(712_345, 1_494_000, None));
+        assert_eq!(status.short().unwrap(), "Beaker 0.7 of 1.5 MB");
+        status.program = None;
+        assert_eq!(status.short().unwrap(), "Loading the models");
+        status.state = State::Idle;
+        assert!(status.is_quiet());
+        // The button also shows this if there are no photos.
+        status.program = Some(program(0, 0, Some("Failed to fetch".into())));
+        assert!(!status.is_quiet());
     }
 
     #[test]

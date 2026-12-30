@@ -1,4 +1,4 @@
-//! The studio in a web worker (`web/studio.js`), which runs the same program as the page.
+//! The studio in a web worker (`web/studio.js`).
 
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
@@ -104,7 +104,7 @@ impl Desk {
 }
 
 /// Takes an answer of a worker. Without a text, the worker has failed, for example because there was no memory left.
-#[wasm_bindgen]
+#[cfg_attr(not(feature = "workers"), wasm_bindgen)]
 pub fn hear_studio(id: u32, text: Option<String>, bytes: Option<Uint8Array>) {
     INBOXES.with_borrow_mut(|inboxes| {
         let Some(inbox) = inboxes.get_mut(&id) else {
@@ -122,7 +122,7 @@ pub fn hear_studio(id: u32, text: Option<String>, bytes: Option<Uint8Array>) {
 }
 
 /// In the worker: takes a message of the page.
-#[wasm_bindgen]
+#[cfg_attr(not(feature = "page"), wasm_bindgen)]
 pub fn studio_take(text: &str, bytes: Option<Uint8Array>) {
     let message = serde_json::from_str(text).expect("the page writes its messages");
     STUDIO.with_borrow_mut(|studio| match message {
@@ -149,7 +149,7 @@ pub fn studio_take(text: &str, bytes: Option<Uint8Array>) {
 }
 
 /// In the worker: does one piece of work. Returns whether there was any.
-#[wasm_bindgen]
+#[cfg_attr(not(feature = "page"), wasm_bindgen)]
 pub fn studio_step() -> bool {
     let told = STUDIO.with_borrow_mut(|studio| studio.step(&|| true));
     let has_worked = told.is_some();

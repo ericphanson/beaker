@@ -70,7 +70,7 @@ const ORT = new URL('./ort/', SITE).href;
 const EXAMPLES = new URL('./examples/', SITE).href;
 const HOLDS = 'beaker large photo';
 const AVOID = 'beaker photos to avoid';
-let worker, module, app, isReady, isRunning = false;
+let worker, app, isReady, isRunning = false;
 let sent = 0;
 // For the next worker: all files that were chosen, and what cannot be stored
 const given = [];
@@ -110,8 +110,9 @@ function startWorker() {
   worker?.terminate();
   worker = new Worker(new URL('worker.js', import.meta.url), { type: 'module', name: 'beaker photos' });
   sent = 0;
-  send('start', module, { models: MODELS.href, runtime: ORT, examples: EXAMPLES, density: devicePixelRatio, avoid, lines });
+  send('start', { models: MODELS.href, runtime: ORT, examples: EXAMPLES, density: devicePixelRatio, avoid, lines });
   if (given.length) send('files', given);
+  if (module) send('program', module);
   worker.onmessage = ({ data }) => (isRunning ? hear(data) : isReady.then(() => hear(data)));
   worker.onerror = event => {
     event.preventDefault();
@@ -147,17 +148,60 @@ function fail({ failed, held }) {
   if (held) avoids(held);
   holding = undefined;
   noteLarge();
-  if (++failures < 10 || held) restart();
+  if (!module) setTimeout(() => isReady.then(restart), 2000); // The connection is broken: see `load`
+  else if (++failures < 10 || held) restart();
   else app.give_up(failed);
+}
+
+// The program that both kinds of workers run. Its download begins once the page's program has been compiled.
+const PROGRAM = new URL('beaker-work_bg.wasm', import.meta.url).href;
+const SCRIPTS = ['worker.js', 'studio.js', 'beaker-work.js'].map(name => new URL(name, import.meta.url));
+const LONGEST_WAIT = 30_000;
+let module;
+let coming = { done: 0, total: 0, moved: Date.now() };
+let hasProgram;
+const programIsHere = new Promise(resolve => { hasProgram = resolve; });
+
+navigator.serviceWorker?.addEventListener('message', ({ data: { url, loaded, size } }) => {
+  if (url !== PROGRAM || !size || module) return;
+  // Beaker draws the whole page each time, so it only hears of every tenth of a megabyte.
+  const isNew = Math.floor(loaded / 1e5) !== Math.floor(coming.done / 1e5) || loaded === size;
+  coming = { done: loaded, total: size, moved: Date.now() };
+  if (isNew) beaker.wake?.();
+});
+
+async function script(url) {
+  const answer = await fetch(url);
+  if (!answer.ok) throw new Error(`the server answered ${answer.status}`);
+  await answer.text(); // Now the service worker has it, so the workers can import it
+}
+
+async function load() {
+  for (let wait = 1000; !module; wait = Math.min(2 * wait, LONGEST_WAIT)) {
+    try {
+      [module] = await Promise.all([WebAssembly.compileStreaming(fetch(PROGRAM)), ...SCRIPTS.map(script)]);
+    } catch ({ message }) {
+      console.warn(`beaker: loading the program of the workers again: ${message}`);
+      coming = { done: 0, total: 0, moved: Date.now(), problem: message };
+      beaker.wake?.();
+      await new Promise(resolve => {
+        setTimeout(resolve, wait);
+        addEventListener('online', resolve, { once: true });
+      });
+    }
+  }
+  if (worker) send('program', module);
+  hasProgram();
+  beaker.wake?.();
 }
 
 // The workers that make collages, by their numbers, and what they were told before they started.
 const studios = new Map();
-let lastStart = Promise.resolve();
+let lastStart = programIsHere;
 
-// One after the other: WebKit refuses to import beaker-gui.js for two workers that start at the same moment.
+// One after the other: WebKit refuses to import beaker-work.js for two workers that start at the same moment.
 function openStudio(id) {
-  const told = [[null, null, module]];
+  const told = [];
   studios.set(id, { postMessage: message => told.push(message), terminate() {} });
   lastStart = lastStart.then(() => studios.has(id) && new Promise(started => {
     const studio = new Worker(new URL('studio.js', import.meta.url), { type: 'module', name: 'beaker collages' });
@@ -169,7 +213,7 @@ function openStudio(id) {
       closeStudio(id);
       app.hear_studio(id);
     };
-    told.forEach(message => studio.postMessage(message));
+    [[null, null, module], ...told].forEach(message => studio.postMessage(message));
     studios.set(id, studio);
   }));
 }
@@ -236,6 +280,36 @@ function removeOwn(kept) {
   store(AVOID, '[]');
   send('removeOwn');
   if (given.length) send('files', given);
+}
+
+// ── Thumbnails of the examples ─────────────────────────────────────────────
+
+// Until the worker has its program, the page makes them with the browser's own decoder.
+const painter = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+const MARK = [40, 120, 200];
+
+// The pixels of an example photo in this size. `part` has the four sides of a part of it, or is empty.
+async function tile(path, part, wide, high) {
+  const answer = await fetch(new URL(path.replace(/^examples/, '.'), EXAMPLES));
+  if (!answer.ok) throw new Error(`it could not be loaded (${answer.status})`);
+  // Chromium skips pixels if it makes a part less than half as large in one step, and grass then looks like noise.
+  let [width, height] = [wide, high];
+  while (part[2] > 2 * width) [width, height] = [2 * width, 2 * height];
+  const options = { resizeWidth: width, resizeHeight: height, resizeQuality: 'medium', colorSpaceConversion: 'none' };
+  const picture = await createImageBitmap(await answer.blob(), ...part, options);
+  [painter.canvas.width, painter.canvas.height] = [wide, high + 1];
+  painter.imageSmoothingQuality = 'medium';
+  painter.drawImage(picture, 0, 0, wide, high);
+  picture.close();
+  // Some browsers return false pixels, because a canvas can be used to track people. The last row shows whether this one does.
+  painter.fillStyle = `rgb(${MARK})`;
+  painter.fillRect(0, high, wide, 1);
+  const pixels = new Uint8Array(painter.getImageData(0, 0, wide, high + 1).data.buffer);
+  const end = 4 * wide * high;
+  if (pixels.subarray(end).some((value, i) => Math.abs(value - (MARK[i % 4] ?? 255)) > 2)) {
+    throw new Error('this browser does not return the pixels of a canvas');
+  }
+  return pixels.subarray(0, end);
 }
 
 // ── The history ────────────────────────────────────────────────────────────
@@ -363,19 +437,27 @@ function cutout(name) {
 }
 
 export const beaker = {
-  keep, pick, own, cutout, removeOwn, address, via, push, replace, stayAwake, stored, store,
-  // Starts the worker with the compiled program. `program` has the functions that beaker-gui exports, once `ready` is
-  // resolved.
-  begin: (compiled, program, ready) => {
-    [module, app] = [compiled, frames?.watch(canvas, program) ?? program];
+  keep, pick, own, cutout, tile, removeOwn, address, via, push, replace, stayAwake, stored, store,
+  // Loads the program of the workers.
+  load,
+  // Starts the worker. `program` has the functions that beaker-gui exports, once `ready` is resolved.
+  begin: (program, ready) => {
+    app = frames?.watch(canvas, program) ?? program;
     isReady = ready.then(() => { isRunning = true; });
     startWorker();
+    Promise.all([programIsHere, isReady]).then(() => app.has_program());
+  },
+  programIsHere,
+  // How much of that program is here, as JSON for `work::Program`
+  program: () => {
+    const { done, total, moved } = coming;
+    return module ? undefined : JSON.stringify({ ...coming, is_stuck: done < total && Date.now() - moved > 4000 });
   },
   openStudio, closeStudio, canShare, canShareFiles, handOver, share, download,
   askStudio: (id, text, bytes) => studios.get(id)?.postMessage([text, bytes], bytes ? [bytes.buffer] : []),
   // Whether downloads may cost money here. Only some browsers tell.
   isCostly: () => !!connection && (connection.saveData || connection.type === 'cellular'),
-  isFast: () => connection?.effectiveType === '4g' && connection.downlink >= 5 && !beaker.isCostly(),
+  isFast: () => !!module && connection?.effectiveType === '4g' && connection.downlink >= 5 && !beaker.isCostly(),
   models: () => MODELS.href,
   runtime: () => ORT,
   order: text => send('order', text),

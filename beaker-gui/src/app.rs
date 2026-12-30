@@ -1336,10 +1336,12 @@ impl App {
         let ctx = ui.ctx().clone();
         self.events(&ctx);
         self.hear(&ctx);
-        // The steps of an address are only understood once the photos are known.
-        let is_known = self.is_known || self.is_empty();
+        self.status.program = work::program();
+        // Steps to species and birds have to wait until the photos are known, which takes a while if the website still
+        // downloads the program for that. "Back" and "Close" work before.
+        let can_follow = self.is_known || self.is_empty() || self.nav.is_clear(&self.collection);
         let before = (self.nav.place, self.nav.steps().to_vec());
-        let is_other = is_known && self.nav.follow(&self.collection);
+        let is_other = can_follow && self.nav.follow(&self.collection);
         // What a sheet has changed is still true when the sheet is gone.
         if is_other && before != (self.nav.place, self.nav.steps().to_vec()) {
             self.message = None;

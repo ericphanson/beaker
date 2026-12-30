@@ -65,10 +65,12 @@ smoke-test target="" device="auto":
     test -s example_crop-head.jpg && test -s example_boxes.jpg && test -s example_cutout.png && test -s sheet.html
     grep verdict lines.jsonl
 
-# Check that the library and the window compile for browsers (needs `rustup target add wasm32-unknown-unknown`)
+# Check that the library and both programs of the GUI compile for browsers (needs `rustup target add wasm32-unknown-unknown`)
 web-check:
     cd beaker-web && cargo fmt --check && cargo clippy --target wasm32-unknown-unknown -- -D warnings
     cd beaker-gui && cargo clippy --target wasm32-unknown-unknown -- -D warnings
+    cd beaker-gui && cargo clippy --target wasm32-unknown-unknown --features page -- -D warnings
+    cd beaker-gui && cargo clippy --target wasm32-unknown-unknown --features workers -- -D warnings
 
 # Test how browsers download and open the models, and compare the results for the example photos with the native program. Needs npm and the wasm-bindgen version of beaker-web/Cargo.lock
 web-compare browsers="chromium,webkit":
