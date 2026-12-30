@@ -9,7 +9,6 @@
     uv run words.py run EVAL --beaker FILE --part test3   # its answers about the test photos, which nobody looks at
     uv run words.py sheets EVAL                           # two sets of sheets for the judge
     uv run words.py report EVAL ANSWERS --open            # once: what the test says about the frozen limits
-    uv run words.py check EVAL --beaker FILE              # that the program says the words of this script
 
 EVAL is the folder that holds sharpness/ and cull/, as for ../cull/rules.py. ANSWERS is a folder with first.csv and
 second.csv, the answers about the two sets.
@@ -18,23 +17,23 @@ second.csv, the answers about the two sets.
 import argparse
 import collections
 import csv
-import json
+import hashlib
 import sys
 from pathlib import Path
 
-import cv2
 import numpy as np
 import polars as pl
 
 import answers
 import label
 import score
-from score import NAN, Report, Share, Weighted, both, box_of, pick, regions
+from score import NAN, Report, Weighted, box_of, pick, regions
 
 HERE = Path(__file__).resolve().parent
 CULL = HERE.parent / "cull/labels"
 RUN = "words"
-OPENED = "dev", "test1", "test2"
+OPENED = "dev", "test1", "test2"  # and with them ../cull/labels/labels-dev.csv
+TEST = "test3"  # and with it ../cull/labels/labels-test.csv
 SAID = score.VERDICTS  # "sharp" is 0, "soft" 1 and "blurred" 2
 WORDS = ("sharp", "blurred")
 
@@ -134,12 +133,45 @@ def table_of(rows: list[dict], said: dict[str, dict]) -> dict:
         if np.isnan(first + second):
             continue
         table.append(
-            {k: row[k] for k in ("photo", "group", "source", "weight", "labels")}
+            {
+                k: row[k]
+                for k in ("photo", "like", "group", "source", "weight", "labels")
+            }
             | {k: head[k] for k in ("size", "width", "blur")}
             | {"detail": head["size"] ** 0.5 / head["width"]}
             | {"first": first, "second": second, "agreed": first == second}
         )
     return score.rows_of(table)
+
+
+def unseen(top: Path) -> list[str]:
+    """The photos of test3 that no judge has seen: those of ../cull are left out, and of two alike one is taken"""
+    with (CULL / "labels-test.csv").open(newline="") as f:
+        seen = {row["photo"] for row in csv.DictReader(f)}
+    found = {}
+    for name, file in groups().items():
+        if file["split"] == TEST and file["source"] in answers.BIRDS:
+            found.setdefault(file["pair"] or name, []).append(name)
+    first = [
+        min(names, key=lambda name: label.number("words", name))
+        for names in found.values()
+    ]
+    return [name for name in first if name not in seen and (top / name).exists()]
+
+
+def run(options):
+    """Asks the program about the photos of a part, those of the test without a word about what it says"""
+    top = options.eval
+    if options.part == "validation":
+        photos = [row["photo"] for part in OPENED for row in of_sharpness(part)]
+        photos += [row["photo"] for row in of_cull(top, "dev")]
+    else:
+        photos = [row["photo"] for row in of_cull(top, "test")] + unseen(top)
+    to = stored(top, options.part)
+    to.parent.mkdir(parents=True, exist_ok=True)
+    left = answers.todo(dict.fromkeys(photos), to)
+    answers.ask(options.beaker, "detect", {name: top / name for name in left}, to)
+    print(f"{to}: {len(read(to))} photos")
 
 
 def validation(top: Path) -> dict:
@@ -345,11 +377,183 @@ def choose(options):
     report.save(HERE / "results/words-validation.csv")
 
 
+# ── The test ─────────────────────────────────────────────────
+
+ASKED = {0: 80, 2: 80, 1: 45}  # new heads for each word and for silence
+EACH = 2  # heads of one photographer at most
+KNOWN = 8  # validation heads for each word of the earlier judges, to compare the new one with them
+PASSES = ("first", "second")
+
+
+def candidates(top: Path) -> dict:
+    """The heads of the photos of test3 that nobody has labeled, in the order in which they are taken"""
+    files, said = groups(), read(stored(top, TEST))
+    rows = [
+        {"photo": name, "like": answers.corners(bird["bbox"])}
+        | {k: files[name][k] for k in ("group", "source")}
+        | {"weight": 1.0, "said": ["soft", "soft"], "labels": "new"}
+        for name in sorted(unseen(top), key=lambda name: label.number("take", name))
+        if (bird := answers.main_bird(said[name]))
+    ]
+    return table_of(rows, said)
+
+
+def sample(top: Path) -> dict:
+    """Those that the judge gets. `weight` is how many heads with the same word each stands for."""
+    table = candidates(top)
+    word, taken, chosen = words(table), collections.Counter(), []
+    weight = np.ones(len(word))
+    for k, most in ASKED.items():
+        mine = []
+        for i in np.flatnonzero(word == k):
+            if len(mine) < most and taken[table["group"][i]] < EACH:
+                taken[table["group"][i]] += 1
+                mine.append(i)
+        weight[mine] = (word == k).sum() / max(len(mine), 1)
+        chosen += mine
+    return pick(table | {"weight": weight}, np.array(chosen))
+
+
+def known(top: Path) -> dict:
+    table = validation(top)
+    order = np.array([label.number("known", name) for name in table["photo"]])
+    is_mine = (table["labels"] == "words") & table["agreed"]
+    chosen = [
+        i
+        for k in SAID.values()
+        for i in sorted(
+            np.flatnonzero(is_mine & (table["first"] == k)), key=order.__getitem__
+        )[:KNOWN]
+    ]
+    return pick(table, np.array(chosen))
+
+
+def key_of(top: Path, k: int) -> Path:
+    return top / "sharpness/labels/keys" / f"{RUN}-{k + 1}.csv"
+
+
+def sheets(options):
+    """Two sets with the same heads, in another order and mirrored the second time"""
+    top = options.eval
+    if key_of(top, 0).exists():
+        raise SystemExit("the sheets exist, and the judge may have seen them")
+    items = []
+    for part, table, control in (
+        (TEST, sample(top), ""),
+        ("validation", known(top), "known"),
+    ):
+        said = read(stored(top, part))
+        for name, like in zip(table["photo"], table["like"]):
+            bird = answers.main_bird(said[name], like)
+            item = {"kind": "one", "photo": name, "control": control}
+            item["pictures"] = lambda name=name, bird=bird: [
+                label.shown(top, name, bird, "head")
+            ]
+            size = max(item["pictures"]()[0][0].shape[:2])
+            items.append(item | {"width": 1 + (size > label.PICTURE)})
+    for k, name in enumerate(PASSES):
+        order = sorted(items, key=lambda item: label.number(name, item["photo"]))
+        about = {"swapped": False, "repeat": k, "mirror": True}
+        out = top / "sharpness/labels/sheets" / f"{label.NAMES[TEST]}-{k + 1}"
+        made = label.arrange([item | about for item in order])
+        label.write(made, out, key_of(top, k), [], 1)
+        digest = hashlib.sha256(key_of(top, k).read_bytes()).hexdigest()
+        print(f"{key_of(top, k)}: SHA-256 {digest}")
+
+
+def answered(top: Path, folder: Path) -> dict[str, list[dict]]:
+    """Both answers about each photo"""
+    found = collections.defaultdict(list)
+    for k, name in enumerate(PASSES):
+        with (folder / f"{name}.csv").open(newline="") as f:
+            said = {(row["sheet"], row["item"]): row for row in csv.DictReader(f)}
+        with key_of(top, k).open(newline="") as f:
+            for row in csv.DictReader(f):
+                answer = said.pop((row["sheet"], row["item"]))
+                if answer["sharpness"] not in label.QUESTIONS["one"]["sharpness"]:
+                    raise SystemExit(f"{name}: {answer}")
+                found[row["photo"]].append(answer)
+        if said:
+            raise SystemExit(f"{name}: answers about nothing: {list(said)}")
+    return found
+
+
+def with_answers(table: dict, found: dict[str, list[dict]]) -> dict:
+    """The table with the words of the judge, without heads that they cannot see or judge"""
+    said = [found[name] for name in table["photo"]]
+    first, second = (
+        np.array([SAID.get(both[k]["sharpness"], NAN) for both in said])
+        for k in range(2)
+    )
+    is_seen = np.array([any(one["shows"] != "none" for one in both) for both in said])
+    table = table | {"first": first, "second": second, "agreed": first == second}
+    return pick(table, is_seen & ~np.isnan(first + second))
+
+
+def together(*tables: dict) -> dict:
+    return {k: np.concatenate([table[k] for table in tables]) for k in tables[0]}
+
+
+def outcome(report: Report, word: str) -> str:
+    """What the plan calls it"""
+    what = f"{word}: both judges say so, where they agree"
+    row = next(r for r in report.rows if (r["what"], r["subgroup"]) == (what, "all"))
+    if "value" not in row:
+        return "undecided"
+    if row["value"] < 0.9:
+        return "fails"
+    return "passes" if row["value"] >= RIGHT and row["low"] >= 0.85 else "undecided"
+
+
+def report(options):
+    if not options.open:
+        raise SystemExit(f"{TEST} is sealed for this question. --open shows it.")
+    top = options.eval
+    found = answered(top, options.answers)
+    old = table_of(of_cull(top, "test"), read(stored(top, TEST)))
+    new = with_answers(sample(top), found)
+    tables = {
+        "both": together(old, new)
+        | {"weight": np.ones(len(old["photo"]) + len(new["photo"]))},
+        "old": old,
+        "new": new,
+    }
+    told = Report()
+    for question, table in tables.items():
+        table |= {"new": words(table), "0.7": words_before(table)}
+        for group, among in GROUPS.items():
+            shares(told, question, pick(table, among(table)), ("new", "0.7"), group)
+    told.print()
+    told.save(HERE / f"results/words-{TEST}.csv")
+    for word in WORDS:
+        print(f"{word}: {outcome(told, word)}")
+    print("\nThe judge, first and second time:")
+    print(crossed(new["first"], new["second"]))
+    earlier = known(top)
+    judge = with_answers(earlier, found)
+    print("\nThe earlier judges and this one, on the same validation heads:")
+    truth = dict(zip(earlier["photo"], earlier["first"]))
+    truth = np.array([truth[name] for name in judge["photo"]])
+    print(crossed(np.tile(truth, 2), np.concatenate([judge["first"], judge["second"]])))
+
+
+def crossed(one: np.ndarray, other: np.ndarray) -> str:
+    lines = [f"{'':>8}" + "".join(f"{name:>9}" for name in SAID)]
+    for name, k in SAID.items():
+        counts = [int(((one == k) & (other == m)).sum()) for m in SAID.values()]
+        lines.append(f"{name:>8}" + "".join(f"{n:>9}" for n in counts))
+    return "\n".join(lines)
+
+
 def main():
     arguments = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    steps = {"choose": choose}
+    steps = {"run": run, "choose": choose, "sheets": sheets, "report": report}
     arguments.add_argument("step", choices=list(steps))
     arguments.add_argument("eval", type=Path)
+    arguments.add_argument("answers", type=Path, nargs="?")
+    arguments.add_argument("--open", action="store_true")
+    arguments.add_argument("--part", choices=["validation", TEST], default="validation")
+    arguments.add_argument("--beaker", type=Path)
     options = arguments.parse_args()
     steps[options.step](options)
 

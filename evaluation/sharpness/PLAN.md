@@ -488,7 +488,7 @@ newer detector than the first two rounds.
 - *words*: the 753 single heads of dev, test1 and test2 that the judges of the first two rounds labeled as sharp, soft or blurred. They
   were asked to make allowance for small pictures.
 - *keep or delete*: the 225 heads that the judges of `cull/` labeled on its validation photos. They were asked whether to keep the photo,
-  by the stricter standard of beaker's author, and also for the word. Most of these heads are among the 753, too.
+  by the stricter standard of beaker's author, and also for the word. Of these heads, 81 are also among the 753.
 
 A word is *right* if both judges use it, among the heads for which both use the same word.
 
@@ -504,7 +504,7 @@ Nearly all of the wrong ones are heads that both judges call soft.
 **The measure.** Limits on the blur score can't reach 95% for both words without falling silent almost everywhere. The detail of a head,
 √size / edge width, does better: it is what the bars of a series show in the GUI, and what `cull --min-detail` goes by. The size of the
 head matters, as in the second round, where the exponent that fitted best was 0.33 for both limits together. On its own, it is 0.29 for
-"sharp" and 0.54 for "blurred" now, and 0.78 for "sharp" by the stricter labels. The detail has ½, and no other exponent was considered for
+"sharp" and 0.54 for "blurred" now, and 0.83 for "sharp" by the stricter labels. The detail has ½, and no other exponent was considered for
 the rule, because beaker already has this number.
 
 **The limits.** The shares jump from limit to limit, because a few heads decide. So we fit a logistic curve to the chance that a word is
@@ -527,7 +527,7 @@ right, and take the first limit beyond which the mean of this curve is at least 
 | both judges say sharp, and beaker says so | 37% | 51% |
 | both judges say blurred, and beaker says so | 20% | 1% |
 
-So beaker will say nothing about five of six heads in these photos, a third of which were chosen because their photographers call them
+So beaker will say nothing about five of six heads in these photos, a quarter of which are from photos that their photographers call
 blurry. "Sharp" hardly occurs for heads under 200 pixels, which can't have enough detail. We accept this: silence is not a mistake, the
 numbers are still shown, and in a series the bars compare the shots.
 
