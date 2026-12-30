@@ -54,7 +54,7 @@ A view implements the trait `View`. It only says what there is, and the frame de
 | `drawer` | More about what is shown, in tabs of at most 160 points in height: the filters of a list, the facts about a photo. A phone shows one tab at a time, and a computer has all of them beside the view. A single tab can take their place for a while, such as the other photos of a bird in a collage |
 | `all` | The items that the buttons act on if nothing is selected |
 | `scrolls`, `has_filters` | Whether the content scrolls, and whether there are filters. A view that scrolls has the whole area: its content also lies behind the first line and, on a phone, behind the buttons, which both go away while one scrolls down |
-| `above` | The height of a picture above the first line, such as the best photo of a species on a phone. The first line stays at the top once it gets there |
+| `above` | The height of a picture above the first line, such as the opening of the website. The first line stays at the top once it gets there |
 
 A sheet implements `Sheet`, with a `title`, a `body` and up to two buttons in `foot`. There is no "Cancel": what somebody does in a sheet happens at once. `Over` in `nav.rs` lists the sheets. On a phone, a sheet stands at the bottom, so everything in it moves when its height changes. If its content depends on what is chosen, `fixed` or `is_tall` gives it a height of its own.
 
@@ -71,7 +71,17 @@ To change something, a view calls `cx.act(Action::...)`. Its own struct only hol
 
 ## Locations and the back button
 
-Every location has an address, such as `#species/s-Pica_pica/p-12.0!settings`: a place, a path of `Step`s, and an open sheet or the filters. `Nav` pushes an entry for everything that covers what was there before, so the back button, the back gesture of a phone and Esc close the last thing that was opened. In a browser, `history.back()` takes effect later. Therefore an action must not go back and then to another location; `Nav::visit` replaces the entry of the sheet instead. A species has no page anymore once its last bird has another name: `Nav::follow` goes on to the page before it. Whoever changes an option stays on the same page, and the collage stays too, unless beaker looks for the birds in another way.
+Every location has an address, such as `#species/f-Corvidae/s-12.0!settings`: a place, a path of `Step`s, and an open sheet or the filters. `Nav` pushes an entry for everything that covers what was there before, so the back button, the back gesture of a phone and Esc close the last thing that was opened. In a browser, `history.back()` takes effect later. Therefore an action must not go back and then to another location; `Nav::visit` replaces the entry of the sheet instead. A family has no page anymore once its last bird has another name: `Nav::follow` goes on to the page before it. Whoever changes an option stays on the same page, and the collage stays too, unless beaker looks for the birds in another way.
+
+There is no page between a grid and a photo: a touch on a tile of Species or Photos opens the photo. The arrow keys, a sliding finger and the buttons go to the photos beside it, and "Back" leads to the grid again, however many photos somebody has seen in the meantime. With the first rating or name that somebody gives there, the list stops changing until they leave the page. Otherwise, a photo that is rated under the filter "Undecided" would no longer be in it, and nothing would lead to the next one.
+
+| Step | Address | The photos beside it |
+|---|---|---|
+| `Photo` | `p-12.0` | All photos that pass the filters |
+| `OfKind`, from the list of species | `s-12.0` | Those of the same species. If the species is not certain, those of the series |
+| `Series` | `b-12.13` | The shots of the series |
+
+The photos of a species are in the same order as under Photos, and end with its last photo. The best one is open first, and all of them are in a row below it if there is enough room. The note "Name" has the scientific name and links to the family. `[` and `]` go to the species before and after. Until beaker 0.7, each species had a page of its own, and addresses such as `#species/s-Pica_pica` now lead to its best photo.
 
 ## Adding a view
 
@@ -90,6 +100,7 @@ Both pages show photos with `Picture` in `picture.rs`. It has four steps, `Near:
 - **Poses:** with "Split series by pose" in the rules (`Rules::by_pose`), each pose is a series of its own, as in `beaker cull --by-pose`, and not a group within the film. A series is always a set of shots of which you need one, so the rank, "2 of 5 kept", the comparison with the best shot, and "Next" mean the same with and without the option. The poses of a series follow each other in the list. The shots of a pose need not be neighbors: if the bird looks away and back, the shots before and after are in the same film.
 - **Decisions about a series** are the user's stars, as everywhere else. `App::passed` additionally remembers, until the photos are closed, which series the user has left with "Next".
 - **`parts::draw`** marks what beaker found on any picture, given the place of the whole photo. A tab of the photo page is a note about some of these parts; `OnePhoto::draw_parts` draws them while the tab is open. One button on the photo shows them on every photo, also in the grid and in series (`view::is_marked`). Until it is used, only a single photo on a computer has them, with lines to the notes.
+- **Birds whose species is not certain** have one tile for each series under Species, and do not count as species there. Two birds of which beaker only knows the genus, or nothing at all, can be different species, so only those of a series are treated as the same (`Collection::same`).
 - **Names:** `names.rs` searches the 7,306 species of the species model. Its list, `assets/species.txt`, has to be made again if a new model has other species.
 - **`photos::near`** is the slider for how close the tiles are. While it is dragged, tiles are cut out of the thumbnails that are there (`Cx::paint_roughly`), and the exact ones are made when it stops.
 
@@ -108,6 +119,7 @@ Use the widgets in `widgets.rs` instead of styling egui's own, so that everythin
 | `Icon` | The icons of the places and of "Find". They always stand with a word |
 | `Fate`, `flag` | Marks on tiles. `Fate` is the same everywhere: a round sign for a kept photo, blue if the user has decided it, and a pale tile with a cross for a rejected one |
 | `scroll` | Everything that scrolls and isn't a `Grid`, such as lists, sheets and drawers. Its content is where the finger is in the same frame, which it isn't in a `ScrollArea` |
+| `row` | Things beside each other that don't always fit: options, dials, pictures, tabs, filters. A finger, a mouse or its wheel moves them to the side. The wheel does so only after the pointer was moved onto the row, so that nobody who scrolls a page gets stuck in it, and at the end of the row it moves the page. The row fades out where it goes on, and its gaps are chosen so that the last visible thing is clearly cut. What is chosen (`Row::item`) is in view when the row appears. On a computer, a row can go on in the next line instead |
 | `Slider`, `stars` | A value on a line with a handle that says what it is, and five stars to touch |
 | `Film` | The shots of a series. A finger that slides along it flips through them, and holding selects |
 | `knob` | A round knob for a number. A finger that moves up or to the right turns it, and a double click returns to the usual value. `Turned` says whether it is still being turned |
@@ -129,7 +141,7 @@ The photos are the only thing on the screen with color and weight, and everythin
 - **Grounds:** `ground()` is for browsing. It is almost white, or dark if the system is. A single photo and the shots of a series lie on `STAGES`, a neutral gray by default, in both appearances. `field()` is the only other surface, for what can be touched. No gradients, no shadows, no tinted grays, no cards.
 - **Type:** serif for names of birds and titles (`NAME` 17, `TITLE` 23, `HEADLINE` 36 only in the opening), sans for the rest (`BODY` 16, `SMALL` 14, and nothing smaller). `ink()` is for what one reads, `pencil()` for what one may skip.
 - **Spacing:** `frame.margin()` at the edges, 8 between what belongs together, 16 between groups, 24 or more before something new. Photos have square corners and buttons have `CORNER`. Prefer space to a line. `hair()` is only for the edge below which content scrolls, and between the lines of a sheet.
-- **Buttons:** one `Look::Main` per screen, in ink. The others lie on `field()`, and those that are always there are `Look::Bare`. At least 44 points high, and 48 where a mistake costs something. A disabled button must be able to become enabled; otherwise leave it out.
+- **Buttons:** one `Look::Main` per screen, in ink. The others lie on `field()`, and those that are always there are `Look::Bare`. At least 44 points high, and 48 where a mistake costs something. A disabled button must be able to become enabled; otherwise leave it out. It takes the tap, so that nothing below it reacts. Buttons on a photo are shown by `on_photo`, which also takes the taps just beside them.
 - **Words:** say each thing once. No labels for what a photo shows anyway, no count of one, no verdict that is the same for every photo, no numbers of a scale that nobody knows.
 - **Motion:** 150 to 250 ms, only to show where something comes from or goes to, always as an answer to a touch. It follows the finger and can be interrupted. `is_calm()` turns it off. Only the birds of the opening move for their own sake.
 - **Work:** photos look the same while beaker works on them. Progress is in one place, at the right of the first line and as a line at the tabs. The user can go on with everything else.
@@ -141,6 +153,8 @@ The photos are the only thing on the screen with color and weight, and everythin
 Everything that can be touched is at least 44 points high on a phone, and within reach of a thumb. `widgets::touch_height` returns the height, and `every_view_fits_every_size` tests it. Nothing may be drawn while nothing changes, because it drains the battery.
 
 `web/page.js` has everything that only the browser can do: files, the web worker, the history, the on-screen keyboard and the parts of the screen that a phone covers. `src/web.rs` declares its functions. Threads, `std::fs`, `rfd`, `dirs` and `Instant` compile for browsers but fail at runtime, so only use them in `work/native.rs` and `kept.rs`. Use `ui.input(|input| input.time)` to measure time while drawing.
+
+**The on-screen keyboard** covers a part of the page without changing its size. `page.js` reports that part like the edges that a phone covers, and `frame::keyboard` returns its height. `Frame` ignores the keyboard, so the layout stays the same, and while somebody types on a phone, the drawer has only its text field, right above the keyboard. eframe closes the keyboard as soon as egui stops drawing the text cursor, for example when the field is outside of the screen, so draw text fields with `widgets::search`, which prevents that. iPhones only open the keyboard while a finger is lifted, so call `widgets::opens_keyboard` for a button that leads to a text field. `web/keyboard.mjs` tests typing with a simulated keyboard.
 
 If eframe is busy when the browser wants a frame, it never draws again. This happened in WebKit when a link opened a new tab, so `page.js` wakes it up afterwards. If the screen stands still while the address changes, look for something similar.
 
@@ -233,7 +247,6 @@ cargo test --release -- --nocapture thousands
 - **Saving** in a browser makes copies at the size of the original. There is no choice of a smaller size yet, and none in the command either.
 - **Models** cannot be deleted one by one, and the settings do not say how large they are once they are downloaded.
 - **Series:** a computer has no list of the other series beside the film.
-- **The eye at 100%** is three touches away from the list of species: the species, its photo, and "Eye".
 - **Filters** have nothing for photos without birds, photos that failed, or the technical quality.
 - **In WebKit**, only touches have been tested, not sliding and pinching, because the tests cannot emulate them there.
 - **Memory on a computer** is not limited while the models run on many cores: with 3,000 photos of 12 megapixels and a collage, it took 4 GB on 16 cores.

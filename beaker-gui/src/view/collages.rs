@@ -25,6 +25,7 @@ use egui::{
 use self::cast::{Cast, Seat};
 use self::choose::Chooser;
 use self::film::Film;
+pub use self::panels::DESIGNS;
 use self::piece::{Original, Place};
 use self::stage::{Stage, Wish};
 use super::{Aside, Cx, Drawer, Title, Verb, View};
@@ -52,6 +53,8 @@ const LEAST: f32 = 0.3;
 const MOST: f32 = 4.0;
 /// The first picture waits for so many birds, unless there are fewer.
 const FIRST: usize = 5;
+/// The collage follows the letters that are typed when no other has come for so long, in seconds.
+const PAUSE: f64 = 0.4;
 /// How long to wait before saying that it takes time, in seconds.
 const PATIENCE: f64 = 0.5;
 /// Why nothing is made any more after a browser has stopped the studio twice in a row.
@@ -120,7 +123,8 @@ pub struct Collages {
     /// Birds that a person has put in while the collage was open. They do not wait for others.
     called: BTreeSet<u32>,
     turning: Option<Knob>,
-    is_typing: bool,
+    /// When the last letter was typed, while somebody types.
+    typed: Option<f64>,
     /// Whether the knobs that matter less are there, too.
     is_more: bool,
     /// The seat of the bird that was touched.
@@ -478,7 +482,7 @@ impl Collages {
 
     /// What to keep in the settings, if it has changed. Titles belong to one collage.
     pub fn recipe(&self, known: &Recipe) -> Option<Recipe> {
-        let is_busy = self.turning.is_some() || self.is_typing || !self.is_open;
+        let is_busy = self.turning.is_some() || self.typed.is_some() || !self.is_open;
         let recipe = Recipe {
             title: String::new(),
             ..self.choice.recipe.clone()
@@ -843,9 +847,9 @@ impl Collages {
     }
 
     /// What is typed is undone at once.
-    fn type_text(&mut self, field: impl Fn(&mut Recipe) -> &mut String, text: String) {
+    fn type_text(&mut self, ui: &Ui, field: impl Fn(&mut Recipe) -> &mut String, text: String) {
         self.begin();
-        self.is_typing = true;
+        self.typed = Some(ui.input(|input| input.time));
         *field(&mut self.choice.recipe) = text;
     }
 
@@ -1248,8 +1252,10 @@ impl Collages {
 
     /// What a finger or a mouse does on the canvas.
     fn touch(&mut self, ui: &Ui, cx: &mut Cx, response: &egui::Response, canvas: Rect) {
-        if self.is_typing && !ui.ctx().text_edit_focused() {
-            self.is_typing = false;
+        // A phone that closes its keyboard takes the focus from the page, and not from the field.
+        let has_field = ui.ctx().text_edit_focused() && ui.input(|input| input.focused);
+        if self.typed.is_some() && !has_field {
+            self.typed = None;
             self.commit(|_| {});
         }
         if !self.has_birds() {
@@ -1387,11 +1393,8 @@ impl Collages {
     /// At most one line over the lower edge of the canvas: a problem, something to decide, or a hint.
     fn say(&mut self, ui: &mut Ui, cx: &mut Cx, canvas: Rect, pin: Option<Point>, aiming: &Aiming) {
         let time = ui.input(|input| input.time);
-        let shown = self.stage.shown;
-        let waits =
-            |(number, since, _): &(u64, f64, Asked)| (*number > shown).then_some(time - since);
-        let since = self.original.since().map(|since| time - since);
-        let waiting = self.ordered.as_ref().and_then(waits).or(since);
+        let waiting = self.ordered_at().or(self.original.since());
+        let waiting = waiting.map(|since| time - since);
         let stopped = self.gives_up().then(|| STOPPED.into());
         if let Some(problem) = stopped.or(self.stage.problem.clone()) {
             let problem = format!("This does not work: {problem}");
@@ -1544,10 +1547,27 @@ impl Collages {
         self.seats().iter().any(is_waiting)
     }
 
+    /// When the picture was ordered that is not on the screen yet.
+    fn ordered_at(&self) -> Option<f64> {
+        let (number, since, asked) = self.ordered.as_ref()?;
+        let there = match asked.plan.print {
+            Some(_) => self.stage.drawn,
+            None => self.stage.shown,
+        };
+        (*number > there).then_some(*since)
+    }
+
     /// Orders what is not up to date.
     fn order(&mut self, ui: &Ui, cx: &mut Cx, canvas: Rect) {
         if self.touch.is_some() {
             return;
+        }
+        let time = ui.input(|input| input.time);
+        if let Some(rest) = self.typed.map(|typed| typed + PAUSE - time) {
+            if rest > 0.0 {
+                let rest = std::time::Duration::from_secs_f64(rest);
+                return ui.ctx().request_repaint_after(rest);
+            }
         }
         let collection = cx.collection;
         let ready = self.ready();
@@ -1582,7 +1602,6 @@ impl Collages {
         let (Some(live), Some(side)) = (&self.live, &self.side) else {
             return;
         };
-        let time = ui.input(|input| input.time);
         let pixels = ui.pixels_per_point();
         let view =
             [canvas.width(), canvas.height()].map(|side| ((side * pixels).round() as u32).max(16));
@@ -1635,7 +1654,7 @@ impl Collages {
             cx.actions.extend(excerpt.map(Action::Excerpt));
             return;
         }
-        let is_rough = self.turning.is_some() || self.is_typing || self.is_dragging;
+        let is_rough = self.turning.is_some() || self.is_dragging;
         let asked = Asked {
             is_sharp: !is_rough && self.original.has_all(&plan, view),
             plan,
@@ -1651,6 +1670,12 @@ impl Collages {
             let number = number.max(self.stage.shown) + 1;
             let is_same_round = last.is_some_and(|last| last.round == asked.round);
             let stays = self.back.is_some() || self.is_arranged() || is_held || is_same_round;
+            // Another title, or a smaller canvas above the keyboard, hardly changes a print.
+            self.stage.keeps_print = last.is_some_and(|last| {
+                let title = last.plan.title.clone();
+                let plan = asked.plan.clone();
+                last.plan == Plan { title, ..plan }
+            });
             self.original.bring(live, Place::Large, is_from_photo);
             live.order(Order::Show {
                 number,
@@ -1784,7 +1809,6 @@ impl Collages {
 impl Collages {
     /// Whether the picture on the screen is the one that was asked for.
     pub fn is_done(&self) -> bool {
-        let is_shown = |(number, ..): &(u64, f64, Asked)| *number == self.stage.shown;
         if self.list().is_empty() {
             return self.stage.is_empty();
         }
@@ -1792,7 +1816,7 @@ impl Collages {
             return false;
         }
         let is_whole = self.stage.is_whole() || !self.stage.poses().is_empty();
-        !self.is_waiting() && self.ordered.as_ref().is_some_and(is_shown) && is_whole
+        !self.is_waiting() && self.ordered.is_some() && self.ordered_at().is_none() && is_whole
     }
 
     pub fn state(&self) -> String {
@@ -1914,6 +1938,20 @@ impl Collages {
         self.list().to_vec()
     }
 
+    pub fn has_print(&self) -> bool {
+        self.stage.is_whole()
+    }
+
+    pub fn shown_title(&self) -> &str {
+        let asked = self.ordered.as_ref().map(|(.., asked)| asked);
+        asked.map_or("", |asked| &asked.plan.title)
+    }
+
+    pub fn items(&self) -> Vec<Item> {
+        let list = self.list().iter();
+        list.map(|&seat| self.cast.item(seat)).collect()
+    }
+
     pub fn is_cutting(&self) -> bool {
         self.cast.is_busy()
     }
@@ -1937,10 +1975,13 @@ impl Collages {
         self.cast.round += 1;
     }
 
-    /// Narrower cutouts take the place of some, as at the end of the work, so that all birds are arranged anew.
+    /// Narrower cutouts take the place of some, but not of the bird that is held, as at the end of the work, so that all
+    /// birds are arranged anew.
     pub fn cut_anew(&mut self) {
         use beaker::collage::image::imageops::{crop_imm, resize, FilterType};
-        for (_, number) in self.ready().into_iter().take(7).skip(1) {
+        let held = self.held;
+        let others = self.ready().into_iter().skip(1);
+        for (_, number) in others.filter(|(seat, _)| Some(*seat) != held).take(6) {
             let bird = &mut self.cast.birds[number as usize];
             let (width, height) = bird.pixels.dimensions();
             let piece = crop_imm(&*bird.pixels, 0, 0, 3 * width / 4, height).to_image();

@@ -189,7 +189,7 @@ pub fn start() {
             )))
         };
         let runner = eframe::WebRunner::new();
-        // Dithering costs time for every pixel, and there are no gradients.
+        // Dithering costs time for every pixel, and there are only short gradients.
         let options = eframe::WebOptions {
             dithering: false,
             ..Default::default()

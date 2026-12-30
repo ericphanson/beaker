@@ -158,7 +158,7 @@ pub fn justified(
     }
 }
 
-/// Puts a layout for each group below the other, with room for a heading above each.
+/// Puts a layout for each group below the other, with room for a heading above each that has a title.
 pub fn sections(
     groups: &[Group],
     heading: f32,
@@ -171,6 +171,7 @@ pub fn sections(
     let mut rows = 0;
     for group in groups {
         let part = section(group.start..group.start + group.len);
+        let heading = if group.title.is_empty() { 0.0 } else { heading };
         let down = egui::vec2(0.0, all.height + heading);
         all.cells.extend(part.cells.iter().map(|cell| Cell {
             rect: cell.rect.translate(down),
@@ -358,13 +359,17 @@ impl Grid {
                 ..ScrollSource::default()
             });
         let most = (self.head + layout.height + self.foot - view.height()).max(0.0);
-        if let Some(goal) = self.goal.take() {
-            // At the first tile one also sees what is above it.
-            let goal = if goal > 0.0 { goal + self.head } else { 0.0 };
-            area = area.vertical_scroll_offset(goal.min(most));
+        let offset = if let Some(goal) = self.goal.take() {
             self.follow.forget();
-        } else if let Some(offset) = self.follow.next(ui, id, view) {
-            area = area.vertical_scroll_offset(offset);
+            // At the first tile one also sees what is above it.
+            Some(if goal > 0.0 { goal + self.head } else { 0.0 })
+        } else {
+            let next = self.follow.next(ui, id, view);
+            // If the list got shorter, `ScrollArea` would only notice after this frame, which would be empty.
+            next.or_else(|| (most < self.follow.most).then_some(self.visible.start + self.head))
+        };
+        if let Some(offset) = offset {
+            area = area.vertical_scroll_offset(offset.min(most));
         }
         let output = area.show_viewport(ui, |ui, visible| {
             ui.set_width(view.width());

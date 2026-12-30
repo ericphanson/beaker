@@ -145,9 +145,5 @@ pub fn tile(
     }
     widgets::focus_ring(ui, &response, picture.expand(3.0));
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_chosen, name));
-    let is_clicked = response.clicked();
-    if is_clicked {
-        response.scroll_to_me(None);
-    }
-    is_clicked
+    response.clicked()
 }

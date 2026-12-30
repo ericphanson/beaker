@@ -111,11 +111,7 @@ fn names(ui: &mut Ui, cx: &mut Cx) {
     let width = ui.available_width();
     let button = Button::new(&shown).font(sans(BODY)).wide(Some(width));
     let button = button.name("Find by name").show(ui);
-    #[cfg(target_arch = "wasm32")]
-    if matches!(cx.nav.over, None | Some(Over::Filter)) {
-        let rect = button.interact_rect;
-        crate::web::typing(rect.left(), rect.top(), rect.right(), rect.bottom());
-    }
+    widgets::opens_keyboard(ui, button.interact_rect);
     if button.clicked() {
         cx.act(Action::Show(Over::Find));
     }

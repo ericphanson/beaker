@@ -29,8 +29,10 @@ pub enum Turned {
 
 /// `range` is the least and the greatest value, and the step for keys. A knob that `goes_round` comes from one to the other.
 /// Somebody has set the value if it `is_own`.
+#[allow(clippy::too_many_arguments)]
 pub fn knob(
     ui: &mut Ui,
+    width: f32,
     name: &str,
     text: &str,
     value: f32,
@@ -42,7 +44,7 @@ pub fn knob(
         true => (value - least).rem_euclid(most - least) + least,
         false => value.clamp(least, most),
     };
-    let (rect, response) = ui.allocate_exact_size(SIZE, Sense::click_and_drag());
+    let (rect, response) = ui.allocate_exact_size(vec2(width, SIZE.y), Sense::click_and_drag());
     let id = response.id;
     let mut turned = None;
     let start = |ui: &Ui| ui.data(|data| data.get_temp::<(f32, Pos2)>(id));

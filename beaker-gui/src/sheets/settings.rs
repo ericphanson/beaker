@@ -224,11 +224,6 @@ impl Page {
                 field.request_focus();
             }
         }
-        #[cfg(target_arch = "wasm32")]
-        {
-            let rect = field.rect;
-            crate::web::typing(rect.left(), rect.top(), rect.right(), rect.bottom());
-        }
         let place = place_in(text);
         // Each change starts the work again, so it waits until the place is complete.
         if field.lost_focus() && place != own && (place.is_some() || text.trim().is_empty()) {

@@ -152,7 +152,7 @@ web-visit *options:
 
 # Test how the website in target/site loads and what it stores. Needs browsers: npx --prefix beaker-gui/web playwright install --with-deps
 web-test:
-    node --test --test-concurrency=1 beaker-gui/web/test.mjs beaker-gui/web/storage.mjs
+    node --test --test-concurrency=1 beaker-gui/web/test.mjs beaker-gui/web/keyboard.mjs beaker-gui/web/storage.mjs
 
 # Test that the website in target/site finds, names and cuts out the birds in photos that somebody adds. Downloads the models
 web-test-photos:

@@ -2,7 +2,7 @@
 //! and messages. This is the only module that knows how large the screen is. A view returns its title, its buttons and
 //! its drawer, and this puts them where a thumb or a mouse reaches them best.
 
-use egui::{pos2, vec2, Align2, Key, Rect, Role, ScrollArea, Sense, Ui, UiBuilder, WidgetInfo};
+use egui::{pos2, vec2, Align2, Key, Rect, Role, Sense, Ui, UiBuilder, WidgetInfo};
 
 use crate::nav::{Over, Place};
 use crate::status::State;
@@ -25,8 +25,9 @@ pub enum Frame {
 }
 
 impl Frame {
-    /// The frame for a screen of this size, without the parts that a phone covers.
-    pub fn of(size: egui::Vec2) -> Self {
+    /// The frame for this screen, without the parts that a phone covers. An on-screen keyboard changes nothing.
+    pub fn of(ctx: &egui::Context) -> Self {
+        let size = ctx.content_rect().size() + vec2(0.0, keyboard(ctx));
         if size.y < 480.0 && size.y < size.x {
             Frame::Side
         } else if size.x >= 760.0 && size.y >= 600.0 {
@@ -50,11 +51,22 @@ impl Frame {
     }
 }
 
+/// How much of the screen the on-screen keyboard covers. Nothing else at the bottom of a phone is as high.
+pub fn keyboard(ctx: &egui::Context) -> f32 {
+    let covered = ctx.input(|input| input.safe_area_insets().0.bottom);
+    if covered > 100.0 {
+        covered
+    } else {
+        0.0
+    }
+}
+
 const LINE: f32 = 48.0;
 const STRIP: f32 = 54.0;
 const TABS: f32 = 54.0;
 const CONTENT: f32 = 172.0;
 const LOW: f32 = 136.0;
+const FIELD: f32 = 60.0;
 /// The height of the tabs beside a view, which can be in several rows.
 const ROW: f32 = 50.0;
 
@@ -66,6 +78,8 @@ pub struct Parts {
     /// A view that scrolls also lies behind the first line, and on a phone behind the strip.
     pub body: Rect,
     pub drawer: Rect,
+    /// Whether the drawer has tabs above its content.
+    pub has_tabs: bool,
     pub strip: Rect,
 }
 
@@ -101,9 +115,12 @@ pub fn parts(
         part
     };
     let of = |is_there: bool, size: f32| if is_there { size } else { 0.0 };
+    // The keyboard leaves little room, which is for the field and for what it changes.
+    let is_typing = drawer == DrawerSize::Field;
+    let has_strip = has_strip && !is_typing;
     let (band, strip, drawer) = match frame {
         Frame::Hand => (
-            cut(Edge::Bottom, 52.0),
+            cut(Edge::Bottom, of(!is_typing, 52.0)),
             cut(Edge::Bottom, of(has_strip, STRIP)),
             cut(
                 Edge::Bottom,
@@ -111,12 +128,13 @@ pub fn parts(
                     DrawerSize::None => 0.0,
                     DrawerSize::Tabs => TABS,
                     DrawerSize::Low => TABS + LOW,
+                    DrawerSize::Field => FIELD,
                     DrawerSize::Open | DrawerSize::Left => TABS + CONTENT,
                 },
             ),
         ),
         Frame::Side => (
-            cut(Edge::Left, 78.0),
+            cut(Edge::Left, of(!is_typing, 78.0)),
             cut(Edge::Right, of(has_strip, 112.0)),
             cut(Edge::Right, of(drawer != DrawerSize::None, 320.0)),
         ),
@@ -147,6 +165,7 @@ pub fn parts(
         line,
         body: rest,
         drawer,
+        has_tabs: !is_typing,
         strip,
     }
 }
@@ -192,6 +211,8 @@ pub enum DrawerSize {
     /// Open, for a drawer that `is_low`.
     Low,
     Open,
+    /// Without the tabs, while somebody types into a field of it on a phone. The places and the strip are hidden, too.
+    Field,
     /// On a computer, filters are at the left.
     Left,
 }
@@ -525,7 +546,7 @@ pub fn line(ui: &mut Ui, cx: &mut Cx, parts: &Parts, title: &Title, away: &Away)
                 let left = egui::Layout::left_to_right(egui::Align::Center);
                 ui.with_layout(left, |ui| {
                     if cx.frame.is_desk() {
-                        view::path(ui, cx, &title.text);
+                        view::path(ui, cx);
                     }
                     widgets::said(ui, &title.text, &title.note);
                 });
@@ -675,10 +696,11 @@ fn show_verb(ui: &mut Ui, cx: &mut Cx, verb: Verb, wide: Option<f32>) {
 pub fn drawer(
     ui: &mut Ui,
     cx: &mut Cx,
-    rect: Rect,
+    parts: &Parts,
     drawer: &mut dyn Drawer,
     open: &mut Option<usize>,
 ) {
+    let rect = parts.drawer;
     let tabs = drawer.tabs(cx);
     ui.painter().rect_filled(rect, 0.0, ground());
     // Every page begins at the top of its drawer, and the filters do not move it.
@@ -714,7 +736,9 @@ pub fn drawer(
     // A single tab can take the place of the usual ones for a while. It is open if one of those is.
     let last = tabs.len().checked_sub(1);
     let open_tab = open.zip(last).map(|(open, last)| open.min(last));
-    let bar_height = if is_column {
+    let bar_height = if !parts.has_tabs {
+        0.0
+    } else if is_column {
         ROW * tabs.len().div_ceil(3) as f32
     } else {
         TABS
@@ -733,22 +757,19 @@ pub fn drawer(
                 }
             }
         } else {
-            let area = ScrollArea::horizontal()
-                .auto_shrink(false)
-                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
-            area.show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.add_space(4.0);
-                    let widths = tab_widths(ui, &tabs, bar.width() - 8.0);
-                    for (k, (tab, width)) in tabs.iter().zip(widths).enumerate() {
-                        let size = vec2(width, TABS);
-                        let (place, _) = ui.allocate_exact_size(size, Sense::hover());
-                        if drawer_tab(ui, place, tab, k, open_tab == Some(k)) {
-                            *open = (open_tab != Some(k)).then_some(k);
-                        }
+            let first = tabs.first().map_or("", |tab| tab.name);
+            widgets::row(ui, first, 0.0, false, |row| {
+                let widths = tab_widths(row.ui, &tabs, bar.width() - 8.0);
+                for (k, (tab, width)) in tabs.iter().zip(widths).enumerate() {
+                    let is_open = open_tab == Some(k);
+                    let was_touched = row.item(is_open, |ui| {
+                        let (place, _) = ui.allocate_exact_size(vec2(width, TABS), Sense::hover());
+                        drawer_tab(ui, place, tab, k, is_open)
+                    });
+                    if was_touched {
+                        *open = (!is_open).then_some(k);
                     }
-                    ui.add_space(4.0);
-                });
+                }
             });
         }
     });
@@ -824,9 +845,6 @@ fn drawer_tab(ui: &mut Ui, rect: Rect, tab: &Tab, k: usize, is_open: bool) -> bo
         value => format!("{}: {value}", tab.name),
     };
     response.widget_info(|| WidgetInfo::selected(Role::Tab, true, is_open, &name));
-    if response.clicked() {
-        response.scroll_to_me(None);
-    }
     response.clicked()
 }
 

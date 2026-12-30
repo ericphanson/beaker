@@ -81,12 +81,16 @@ pub struct Stage {
     /// A pattern or a print.
     whole: Layer,
     is_whole: bool,
+    /// Whether a print stays until the next one is drawn, instead of the birds without it.
+    pub keeps_print: bool,
     /// How much of `whole` is there. A print goes away while something in it is moved.
     cover: f32,
     /// The size of the picture that would be saved.
     pub full: Option<[u32; 2]>,
     /// The number of the last picture that is there, and why there is none.
     pub shown: u64,
+    /// The same for patterns and prints, which take longer than the places of the birds.
+    pub drawn: u64,
     pub problem: Option<String>,
     time: f64,
     /// Where the canvas was.
@@ -150,7 +154,7 @@ impl Stage {
                 arranged.center = arranged.center * scale;
                 self.motion.go(&arranged.places);
                 self.arranged = Some(*arranged);
-                if self.is_whole {
+                if self.is_whole && !self.keeps_print {
                     self.is_whole = false;
                     match self.cover > 0.0 {
                         true => self.whole.put(None, time),
@@ -183,7 +187,7 @@ impl Stage {
                 is_rough,
                 ..
             } => {
-                self.shown = number;
+                (self.shown, self.drawn) = (number, number);
                 self.problem = None;
                 self.full = Some(full);
                 // One rough picture follows the other without a pause.
@@ -192,7 +196,7 @@ impl Stage {
                 (self.is_whole, self.cover) = (true, 1.0);
             }
             Answer::Failed { number, problem } => {
-                self.shown = number;
+                (self.shown, self.drawn) = (number, number);
                 self.problem = Some(problem);
             }
             _ => {}

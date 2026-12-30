@@ -9,6 +9,7 @@ mod histogram;
 mod icon;
 mod index;
 mod knob;
+mod row;
 mod slider;
 mod stars;
 
@@ -20,7 +21,7 @@ use egui::{
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::frame::Frame;
+use crate::frame::{keyboard, Frame};
 use crate::style::{
     blue, bold, field, hover, ink, medium, paper, pencil, rail, raised, red, sans, serif, BODY,
     BUTTON, CORNER, SMALL, TITLE,
@@ -36,6 +37,7 @@ pub use histogram::histogram;
 pub use icon::Icon;
 pub use index::Index;
 pub use knob::{knob, Turned, SIZE as KNOB};
+pub use row::row;
 pub use slider::Slider;
 pub use stars::{star, stars};
 
@@ -93,7 +95,7 @@ pub fn pressed(ui: &Ui, key: Key) -> bool {
 
 /// Whether the screen is that of a phone, where everything that can be touched needs more room and there is no keyboard.
 pub fn is_phone(ctx: &egui::Context) -> bool {
-    !Frame::of(ctx.content_rect().size()).is_desk()
+    !Frame::of(ctx).is_desk()
 }
 
 /// The least height of something to touch or click.
@@ -292,6 +294,10 @@ impl egui::Widget for Button<'_> {
             Sense::click()
         };
         let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
+        if is_off {
+            // A click ends here, and does not reach what lies below the button.
+            ui.interact(rect, response.id.with("off"), Sense::CLICK);
+        }
         if ui.is_rect_visible(rect) {
             let is_hovered = response.hovered() && is_enabled;
             let fill = match self.look {
@@ -354,6 +360,20 @@ impl egui::Widget for Button<'_> {
         });
         response
     }
+}
+
+/// How far beside the buttons on a photo a touch still belongs to them.
+pub const BESIDE: f32 = 8.0;
+
+/// Buttons that lie on a photo, with `BESIDE` around them. A touch that misses them by a little does nothing, instead of
+/// zooming the photo.
+pub fn on_photo<R>(ui: &mut Ui, buttons: impl FnOnce(&mut Ui) -> R) -> R {
+    let builder = egui::UiBuilder::new().sense(Sense::CLICK);
+    let own = ui.scope_builder(builder, |ui| {
+        let frame = egui::Frame::NONE.inner_margin(BESIDE);
+        frame.show(ui, buttons).inner
+    });
+    own.inner
 }
 
 fn key_width(key: &Galley) -> f32 {
@@ -701,7 +721,11 @@ pub fn steps<const N: usize>(ui: &Ui, response: &Response, back: [Key; N], forth
 
 /// Text that does something when it is clicked.
 pub fn link(ui: &mut Ui, text: &str) -> Response {
-    let galley = elided(ui.painter(), text, sans(BODY), ink(), ui.available_width());
+    let room = match ui.layout().main_wrap() {
+        true => ui.max_rect().width(),
+        false => ui.available_width(),
+    };
+    let galley = elided(ui.painter(), text, sans(BODY), ink(), room);
     let height = touch_height(ui).max(galley.size().y + 2.0);
     let size = vec2(galley.size().x, height);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
@@ -736,6 +760,22 @@ pub fn search(ui: &mut Ui, id: Id, text: &mut String, hint: &str, height: f32) -
         .align(egui::Align2::LEFT_CENTER);
     let inner = Rect::from_min_max(rect.min + vec2(11.0, 0.0), rect.max - vec2(40.0, 0.0));
     let mut response = ui.put(inner, edit).accessible_name(hint);
+    opens_keyboard(ui, response.interact_rect);
+    if response.has_focus() {
+        if keyboard(ui) > 0.0 && !ui.clip_rect().contains_rect(rect) {
+            let at_once = egui::style::ScrollAnimation::none();
+            ui.scroll_to_rect_animation(rect, Some(egui::Align::Center), at_once);
+        }
+        // Without this, eframe closes the keyboard of a phone. egui leaves it out while the text is outside the visible
+        // part, such as in the frame in which the keyboard appears.
+        let field = egui::output::IMEOutput {
+            purpose: egui::IMEPurpose::Normal,
+            rect,
+            cursor_rect: rect,
+            should_interrupt_composition: false,
+        };
+        ui.output_mut(|output| _ = output.ime.get_or_insert(field));
+    }
     if !text.is_empty() {
         let place = rect.with_min_x(rect.right() - 40.0);
         let clear = ui.interact(place, id.with("clear"), Sense::click());
@@ -747,6 +787,16 @@ pub fn search(ui: &mut Ui, id: Id, text: &mut String, hint: &str, height: f32) -
         }
     }
     response
+}
+
+/// Notes where a touch opens a text field, because iPhones only show the keyboard if the page answers the touch itself.
+pub fn opens_keyboard(ui: &Ui, rect: Rect) {
+    #[cfg(target_arch = "wasm32")]
+    if rect.is_positive() && ui.memory(|memory| memory.allows_interaction(ui.layer_id())) {
+        crate::web::typing(rect.left(), rect.top(), rect.right(), rect.bottom());
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (ui, rect);
 }
 
 /// Marks a tile as selected: a line around it, and a check mark at its top right corner. A click there changes the
@@ -820,4 +870,34 @@ impl Fate {
 /// Makes a photo pale that is not kept.
 pub fn pale(painter: &Painter, tile: Rect) {
     painter.rect_filled(tile, 0.0, crate::style::ground().gamma_multiply(0.62));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui_kittest::kittest::Queryable;
+    use egui_kittest::Harness;
+
+    #[test]
+    fn a_disabled_button_takes_the_tap() {
+        let show = |ui: &mut Ui, taps: &mut usize| {
+            if ui.ctx().cumulative_pass_nr() == 0 {
+                // The fonts are there in the next pass.
+                return crate::style::apply(ui);
+            }
+            let below = ui.interact(ui.max_rect(), Id::unique("below"), Sense::click());
+            *taps += usize::from(below.clicked());
+            assert!(!Button::new("Next").enabled(false).show(ui).clicked());
+        };
+        let mut gui = Harness::new_ui_state(show, 0);
+        gui.run();
+        let button = gui.get_by_label("Next").rect();
+        for (at, taps) in [(button.center(), 0), (button.max + vec2(50.0, 50.0), 1)] {
+            gui.drag_at(at);
+            gui.step();
+            gui.drop_at(at);
+            gui.run();
+            assert_eq!(*gui.state(), taps);
+        }
+    }
 }

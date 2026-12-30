@@ -5,6 +5,7 @@ use std::ops::RangeInclusive;
 
 use egui::{pos2, vec2, Align2, CursorIcon, Key, Pos2, Rect, Role, Sense, Ui, WidgetInfo};
 
+use super::row::fade;
 use super::{focus_ring, steps, Fate};
 use crate::collection::{around, MOST_DETAIL};
 use crate::frame;
@@ -248,6 +249,7 @@ impl Film {
             let one = ui.interact(own, id.with(("shot", shot.photo)), Sense::hover());
             one.widget_info(|| WidgetInfo::selected(Role::Button, true, is_current, &shot.name));
         }
+        fade(&painter, clip, [self.offset, far - self.offset]);
         if is_desk {
             let handle = self.limit(ui, area.left() + margin, bars, scale.clone(), limit);
             did = did.or(handle);

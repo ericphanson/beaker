@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
 use beaker::collage::{About, Bird, Flaw};
+use beaker::species::Rank;
 use image::{Rgba, RgbaImage};
 
 use crate::collage::cutouts::{Cut, Cutout};
@@ -269,8 +270,11 @@ impl Cast {
             self.take();
         }
         let there = self.offered.iter().chain(seats.into_iter().flatten());
-        let group = |item: Item| Group::of(cx.collection, self.by, item);
-        let there = HashSet::<Group>::from_iter(there.map(|&bird| group(self.item(bird))));
+        let group = |item: Item| match self.by {
+            Source::Series => cx.collection.first_of(item.photo),
+            _ => cx.collection.same(item),
+        };
+        let there = HashSet::<usize>::from_iter(there.map(|&bird| group(self.item(bird))));
         let first = self.next.iter().map(|tries| tries[0]);
         self.new = first
             .filter(|item| !there.contains(&group(*item)))
@@ -469,47 +473,20 @@ impl Cast {
         gone
     }
 
-    /// The photos of the same bird that could take the place of this one, best first, with the present one. Without a name,
-    /// only those of the same series show the same bird.
+    /// The photos of the same bird that could take the place of this one, best first, with the present one. Unless the
+    /// species is certain, only those of the same series show the same bird.
     pub fn others(&self, cx: &Cx, item: Item) -> Vec<Item> {
         let collection = cx.collection;
-        let name = |item: Item| collection.name(item).1.map(|name| &name.scientific);
-        let own = name(item);
-        let is_series = self.by == Source::Series || own.is_none();
-        let series = collection.series_of(item.photo);
-        let is_near = |photo: usize| {
-            photo == item.photo || series.is_some_and(|series| series.contains(&photo))
-        };
+        let first = |item: Item| collection.first_of(item.photo);
+        let is_near = |other: Item| self.by != Source::Series || first(other) == first(item);
         let all = cx.shown.kinds.iter().flat_map(|kind| &kind.items);
-        let is_same = |other: &&Item| name(**other) == own && (!is_series || is_near(other.photo));
+        let own = collection.same(item);
+        let is_same = |other: &&Item| collection.same(**other) == own && is_near(**other);
         let mut others = Vec::from_iter(all.filter(is_same).copied());
         if !others.contains(&item) {
             others.push(item);
         }
         best_first(collection, others)
-    }
-}
-
-/// Birds of which beaker chooses one.
-#[derive(Debug, PartialEq, Eq, Hash)]
-enum Group {
-    /// By the scientific name.
-    Species(String),
-    /// By the first photo.
-    Series(usize),
-}
-
-impl Group {
-    fn of(collection: &Collection, by: Source, item: Item) -> Self {
-        match collection.name(item).1 {
-            Some(name) if by != Source::Series => Self::Species(name.scientific.clone()),
-            _ => Self::series(collection, item),
-        }
-    }
-
-    fn series(collection: &Collection, item: Item) -> Self {
-        let series = collection.series_of(item.photo);
-        Self::Series(series.map_or(item.photo, |series| series[0]))
     }
 }
 
@@ -526,12 +503,9 @@ fn proposed(cx: &Cx, source: Source) -> (Source, Vec<Vec<Item>>) {
     let collection = cx.collection;
     let (by, groups) = match source {
         Source::Nobody => (Source::Species, Vec::new()),
+        Source::Auto if cx.shown.species >= FEW => (Source::Species, species(cx)),
         Source::Species => (Source::Species, species(cx)),
-        Source::Series => (Source::Series, series(cx)),
-        Source::Auto => match species(cx) {
-            few if few.len() < FEW => (Source::Series, series(cx)),
-            species => (Source::Species, species),
-        },
+        Source::Auto | Source::Series => (Source::Series, series(cx)),
     };
     let best = |items: Vec<Item>| {
         let mut items = best_first(collection, items);
@@ -550,28 +524,32 @@ fn proposed(cx: &Cx, source: Source) -> (Source, Vec<Vec<Item>>) {
     if groups.len() > most {
         let firsts = groups.iter().map(|group| group[0]).collect();
         let mut firsts = best_first(collection, firsts);
+        firsts.sort_by_key(|item| collection.name(*item).0 != Rank::Species);
         firsts.truncate(most);
         groups.retain(|group| firsts.contains(&group[0]));
     }
     (by, groups)
 }
 
+/// The birds of each species, and those of each series whose species is not certain. If a species is known in another shot
+/// of the series, they most likely are the same bird, which is in the collage already.
 fn species(cx: &Cx) -> Vec<Vec<Item>> {
-    let named = cx.shown.kinds.iter().filter(|kind| kind.name.is_some());
-    named.map(|kind| kind.items.clone()).collect()
+    let first = |item: &Item| cx.collection.first_of(item.photo);
+    let (species, unsure) = cx.shown.kinds.split_at(cx.shown.species);
+    let named = species.iter().flat_map(|kind| &kind.items).map(first);
+    let named = HashSet::<usize>::from_iter(named);
+    let unsure = unsure
+        .iter()
+        .filter(|kind| !named.contains(&first(&kind.best)));
+    let all = species.iter().chain(unsure);
+    all.map(|kind| kind.items.clone()).collect()
 }
 
 fn series(cx: &Cx) -> Vec<Vec<Item>> {
-    let mut first = vec![None; cx.collection.photos.len()];
-    for series in cx.collection.series() {
-        for &photo in series {
-            first[photo] = Some(series[0]);
-        }
-    }
     let mut groups = BTreeMap::<usize, Vec<Item>>::new();
     for item in cx.shown.kinds.iter().flat_map(|kind| &kind.items) {
-        let group = first[item.photo].unwrap_or(item.photo);
-        groups.entry(group).or_default().push(*item);
+        let group = groups.entry(cx.collection.first_of(item.photo));
+        group.or_default().push(*item);
     }
     groups.into_values().collect()
 }

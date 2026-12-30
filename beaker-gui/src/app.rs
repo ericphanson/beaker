@@ -26,7 +26,9 @@ use crate::sheets::Sheets;
 use crate::status::{State, Status};
 use crate::style::{self, ground, serif, TITLE};
 use crate::tiles::Tiles;
-use crate::view::{self, collages::Collages, facets::Filters, Action, Cx, Drawer, Pick, View};
+use crate::view::{
+    self, collages, collages::Collages, facets::Filters, Action, Cx, Drawer, Pick, View,
+};
 use crate::widgets;
 use crate::work::{self, Handle, Job, Known, News, Options, Post, Saved};
 
@@ -67,7 +69,7 @@ impl Default for Open {
         Self {
             filters: Some(0),
             view: None,
-            collage: Some(0),
+            collage: Some(collages::DESIGNS),
         }
     }
 }
@@ -104,7 +106,8 @@ pub struct App {
     /// What is shown, for which version of the collection and which query.
     shown: Shown,
     shown_for: Option<(u64, Query)>,
-    neighbors: [Option<String>; 2],
+    /// Whether it stays as it is until one leaves the page.
+    is_held: bool,
     views: Views,
     sheets: Sheets,
     open: Open,
@@ -186,7 +189,7 @@ impl App {
             passed: HashSet::new(),
             shown: Shown::default(),
             shown_for: None,
-            neighbors: [None, None],
+            is_held: false,
             views: Views::default(),
             sheets: Sheets::default(),
             open: Open::default(),
@@ -336,7 +339,7 @@ impl App {
         self.dialog.take_if(|(pick, _)| *pick == Pick::Target);
         self.cutting = None;
         (self.collection, self.is_known) = (Collection::default(), false);
-        (self.shown, self.shown_for) = (Shown::default(), None);
+        (self.shown, self.shown_for, self.is_held) = (Shown::default(), None, false);
         (self.views, self.message, self.is_selecting) = (Views::default(), None, false);
         self.last_collage = None;
         self.passed.clear();
@@ -760,6 +763,14 @@ impl App {
         self.status.saved = Some(result);
     }
 
+    /// After the owner has decided something about these photos. Whoever rates or names one photo after the other goes on
+    /// in the same list, even if a photo does not belong to it anymore.
+    fn decided(&mut self, photos: &[usize]) {
+        self.write_down(photos);
+        let open = self.nav.photo();
+        self.is_held |= open.is_some_and(|item| self.shown.photos.contains(&item.photo));
+    }
+
     /// Writes what the owner decided about these photos into the diary.
     fn write_down(&mut self, photos: &[usize]) {
         let entries = kept::entries(&self.collection, photos, &self.entries);
@@ -774,7 +785,7 @@ impl App {
     fn query(&self) -> Query {
         Query {
             filter: self.filter.clone(),
-            within: self.nav.within(),
+            within: self.nav.within(&self.collection),
             kinds: self.settings.kinds,
             photos: self.settings.photos,
         }
@@ -782,29 +793,31 @@ impl App {
 
     /// Works out what is shown, if anything changed.
     fn update(&mut self) {
+        let page = (self.nav.place, self.nav.steps().to_vec());
+        if self.page != page {
+            // The next photo is on the same page.
+            let of_photo = |(place, steps): &(Place, Vec<Step>)| {
+                steps.last()?.photo()?;
+                Some((*place, steps.len()))
+            };
+            if of_photo(&page).is_none_or(|here| of_photo(&self.page) != Some(here)) {
+                self.visit += 1;
+                self.is_held = false;
+            }
+            self.page = page;
+            // "This" is another shot now.
+            let is_past = |message: &mut Message| matches!(message.act, Some((_, Action::Only(_))));
+            self.message.take_if(is_past);
+        }
         self.collection.refresh();
+        if self.is_held {
+            return;
+        }
         let now = (self.collection.version(), self.query());
         if self.shown_for.as_ref() == Some(&now) {
             return;
         }
         self.shown = self.collection.shown(&now.1);
-        self.neighbors = [None, None];
-        if let Within::Kind(key) = &now.1.within {
-            let within = self.nav.steps().iter().find_map(|step| match step {
-                Step::Family(family) => Some(Within::Family(family.clone())),
-                _ => None,
-            });
-            let all = self.collection.shown(&Query {
-                within: within.unwrap_or_default(),
-                ..now.1.clone()
-            });
-            let here = all.kinds.iter().position(|kind| kind.key() == key);
-            let key = |k: Option<usize>| Some(all.kinds.get(k?)?.key().to_string());
-            self.neighbors = [
-                key(here.and_then(|here| here.checked_sub(1))),
-                key(here.map(|here| here + 1)),
-            ];
-        }
         self.shown_for = Some(now);
     }
 
@@ -856,7 +869,7 @@ impl App {
             }
             Action::Close => self.nav.close(),
             Action::Beside(by) => self.go_beside(by),
-            Action::Choose(item) => self.nav.enter(Step::Photo(item)),
+            Action::Choose(item) => self.nav.choose(item),
             Action::Home(place) => {
                 self.nav.visit(place, Vec::new());
                 self.views.photos.scroll_to_top();
@@ -937,7 +950,7 @@ impl App {
                     ..Edit::default()
                 };
                 if self.collection.edit(edit) {
-                    self.write_down(&photos);
+                    self.decided(&photos);
                     // In a series, one sees what has changed, and "Undo" is a button.
                     let is_series = matches!(self.nav.steps().last(), Some(Step::Series(..)));
                     if is_series {
@@ -968,7 +981,7 @@ impl App {
                 };
                 let new = edit.names.first().cloned();
                 if self.collection.edit(edit) {
-                    self.write_down(&photos);
+                    self.decided(&photos);
                     if let Some((item, _)) = new {
                         let title = self.collection.title_of(item);
                         self.say(ctx, format!("Named {title}"), UNDO);
@@ -987,7 +1000,7 @@ impl App {
                     ..Edit::default()
                 };
                 if self.collection.edit(edit) {
-                    self.write_down(&shots);
+                    self.decided(&shots);
                 }
             }
             Action::Accept(series) => {
@@ -1015,14 +1028,14 @@ impl App {
             }
             Action::Undo => {
                 if let Some(photos) = self.collection.undo() {
-                    self.write_down(&photos);
+                    self.decided(&photos);
                     self.go_to_series(&photos);
                     self.say(ctx, changed(&photos, "undone"), None);
                 }
             }
             Action::Redo => {
                 if let Some(photos) = self.collection.redo() {
-                    self.write_down(&photos);
+                    self.decided(&photos);
                     self.say(ctx, changed(&photos, "redone"), None);
                 }
             }
@@ -1115,7 +1128,7 @@ impl App {
             .filter(|&&shot| self.collection.keeps(shot))
             .count();
         let is_own = !self.collection.place(photo).is_some_and(is_beakers);
-        if is_own && kept > 1 && !Frame::of(ctx.viewport_rect().size()).is_desk() {
+        if is_own && kept > 1 && !Frame::of(ctx).is_desk() {
             let text = format!("{kept} of {} kept", shots.len());
             self.say(ctx, text, Some(("Only this", Action::Only(photo))));
         }
@@ -1143,36 +1156,40 @@ impl App {
         }
     }
 
-    /// Goes to the photo or species before or after the one that is open.
+    /// Goes to the photo before or after the one that is open.
     fn go_beside(&mut self, by: i32) {
-        match self.nav.steps().last() {
-            Some(Step::Photo(item)) => {
-                let photos = &self.shown.photos;
-                let here = photos.iter().position(|&photo| photo == item.photo);
-                let next = here.and_then(|here| here.checked_add_signed(by as isize));
-                if let Some(&photo) = next.and_then(|next| photos.get(next)) {
-                    let within = self.nav.within();
-                    // On the pages of a species, the bird of that species is in the focus.
-                    let items = self.collection.items(photo);
-                    let is_own = |item: &&crate::collection::Item| match &within {
-                        Within::Kind(key) => {
-                            let name = self.collection.name(**item).1;
-                            name.is_some_and(|name| name.scientific == *key)
-                        }
-                        _ => item.bird == self.collection.photos[photo].best_bird(),
-                    };
-                    let item = items.iter().find(is_own).or(items.first()).copied();
-                    if let Some(item) = item {
-                        self.nav.enter(Step::Photo(item));
-                    }
-                }
-            }
-            Some(Step::Kind(_)) => {
-                if let Some(key) = &self.neighbors[usize::from(by > 0)] {
-                    self.nav.enter(Step::Kind(key.clone()));
-                }
-            }
-            _ => {}
+        let (photos, Some((_, query))) = (&self.shown.photos, &self.shown_for) else {
+            return;
+        };
+        let here = self.nav.photo().map(|item| item.photo);
+        let here = photos.iter().position(|&photo| Some(photo) == here);
+        let next = here.and_then(|here| here.checked_add_signed(by as isize));
+        if let Some(&photo) = next.and_then(|next| photos.get(next)) {
+            let item = self.collection.focus(&self.shown, query, photo);
+            self.nav.choose(item);
+        }
+    }
+
+    /// Goes to the best photo of the species before or after the one whose photos are open.
+    fn go_to_species(&mut self, by: isize) {
+        let Some((Step::OfKind(item), before)) = self.nav.steps().split_last() else {
+            return;
+        };
+        let within = match before.last() {
+            Some(Step::Family(family)) => Within::Family(family.clone()),
+            _ => Within::Everything,
+        };
+        let query = Query {
+            within,
+            ..self.query()
+        };
+        let kinds = self.collection.shown(&query).kinds;
+        let id = self.collection.same(*item);
+        let here = kinds.iter().position(|kind| kind.id == id);
+        let next = here.and_then(|here| kinds.get(here.checked_add_signed(by)?));
+        if let Some(kind) = next {
+            self.is_held = false;
+            self.nav.choose(kind.best);
         }
     }
 
@@ -1296,7 +1313,7 @@ impl App {
             }
             for (key, by) in [(Key::OpenBracket, -1), (Key::CloseBracket, 1)] {
                 if pressed(Modifiers::NONE, key) {
-                    self.go_beside(by);
+                    self.go_to_species(by);
                 }
             }
         }
@@ -1361,7 +1378,7 @@ impl App {
     fn draw(&mut self, ui: &mut Ui) -> Vec<Action> {
         self.status.is_seen |= self.nav.over == Some(Over::Work) && !self.status.is_working();
         let area = ui.ctx().content_rect();
-        let frame = Frame::of(area.size());
+        let frame = Frame::of(ui.ctx());
         style::follow(ui.ctx(), self.settings.is_dark);
         let mut views = std::mem::take(&mut self.views);
         let mut sheets = std::mem::take(&mut self.sheets);
@@ -1375,21 +1392,6 @@ impl App {
                 _ => title(&self.paths),
             }
         };
-        let page = (self.nav.place, self.nav.steps().to_vec());
-        if self.page != page {
-            // The next photo is on the same page.
-            let of_photo = |(place, steps): &(Place, Vec<Step>)| match steps.last() {
-                Some(Step::Photo(_)) => Some((*place, steps.len())),
-                _ => None,
-            };
-            if of_photo(&page).is_none_or(|here| of_photo(&self.page) != Some(here)) {
-                self.visit += 1;
-            }
-            self.page = page;
-            // "This" is another shot now.
-            let is_past = |message: &mut Message| matches!(message.act, Some((_, Action::Only(_))));
-            self.message.take_if(is_past);
-        }
         let mut cx = Cx {
             frame,
             collection: &self.collection,
@@ -1429,7 +1431,7 @@ impl App {
             let place = cx.nav.place;
             let steps = cx.nav.steps();
             let view: &mut dyn View = match (place, steps.last()) {
-                (_, Some(Step::Photo(_))) => &mut views.photo,
+                _ if cx.nav.photo().is_some() => &mut views.photo,
                 _ if view::shows_photos(&cx) => &mut views.photos,
                 (Place::Photos, _) => &mut views.photos,
                 (Place::Species, _) => &mut views.species,
@@ -1467,7 +1469,19 @@ impl App {
                 DrawerSize::None
             };
             let scrolls = view.scrolls();
-            let parts = frame::parts(frame, area, scrolls, !verbs.is_empty(), drawer);
+            let keyboard = frame::keyboard(ui.ctx());
+            let has_sheet = cx.nav.over.is_some_and(|over| over != Over::Filter);
+            // Behind a sheet with a text field, nothing moves.
+            let page = area.with_max_y(area.max.y + if has_sheet { keyboard } else { 0.0 });
+            let drawer = match drawer {
+                DrawerSize::Low | DrawerSize::Open
+                    if keyboard > 0.0 && !has_sheet && !frame.is_desk() =>
+                {
+                    DrawerSize::Field
+                }
+                other => other,
+            };
+            let parts = frame::parts(frame, page, scrolls, !verbs.is_empty(), drawer);
             if scrolls {
                 cx.room = parts.line.height();
                 cx.foot = parts.strip.intersect(parts.body).height().max(0.0);
@@ -1495,14 +1509,16 @@ impl App {
             }
             let title = view.title(&cx);
             frame::line(ui, &mut cx, &parts, &title, &self.away);
-            if !verbs.is_empty() {
-                frame::strip(ui, &mut cx, parts.strip, verbs, &self.away);
+            if drawer != DrawerSize::Field {
+                if !verbs.is_empty() {
+                    frame::strip(ui, &mut cx, parts.strip, verbs, &self.away);
+                }
+                // The strip goes down behind the places.
+                frame::band(ui, &mut cx, parts.band, view.progress());
             }
-            // The strip goes down behind the places.
-            frame::band(ui, &mut cx, parts.band, view.progress());
             if has_filters {
                 let (filters, open) = (&mut views.filters, &mut self.open.filters);
-                frame::drawer(ui, &mut cx, parts.drawer, filters, open);
+                frame::drawer(ui, &mut cx, &parts, filters, open);
             } else if let Some(drawer) = view.drawer(&cx).filter(|_| drawer != DrawerSize::None) {
                 let drawer: &mut dyn Drawer = drawer;
                 let open = if is_collage {
@@ -1510,7 +1526,7 @@ impl App {
                 } else {
                     &mut self.open.view
                 };
-                frame::drawer(ui, &mut cx, parts.drawer, drawer, open);
+                frame::drawer(ui, &mut cx, &parts, drawer, open);
             }
             if let Some(message) = &self.message {
                 let place = parts.body.with_max_y(parts.body.bottom() - cx.foot);

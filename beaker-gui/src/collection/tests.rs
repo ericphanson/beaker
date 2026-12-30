@@ -146,7 +146,6 @@ fn species_are_in_taxonomic_order_and_birds_without_a_name_come_last() {
     );
     let egret = &shown.kinds[0];
     assert_eq!(egret.best, Item::bird(2, 0));
-    assert_eq!(egret.first.unwrap().to_string(), "2023-05-01 06:00:00");
 }
 
 #[test]
@@ -307,8 +306,65 @@ fn a_family_and_a_kind_have_only_their_own_birds() {
         (kinds(&shown), shown.photos.len()),
         (vec![("Eurasian Magpie", 2)], 2)
     );
-    assert_eq!(within(Within::Kind("Ardea alba".into())).photos, [2, 1, 0]);
-    assert_eq!(within(Within::Kind(String::new())).photos, [2]);
+    // The egret, and the bird without a name beside it.
+    let same = |photo, bird| Within::Kind(collection.same(Item::bird(photo, bird)));
+    assert_eq!(within(same(0, 0)).photos, [2, 1, 0]);
+    assert_eq!(within(same(2, 1)).photos, [2]);
+}
+
+/// The photos of `day`, with these birds in them.
+fn with_birds(birds: [&[Option<(&str, &str)>]; 6]) -> Collection {
+    let mut collection = day();
+    for (photo, birds) in birds.into_iter().enumerate() {
+        let mut record = collection.photos[photo].record.clone();
+        let birds = birds.iter().map(|species| bird(*species, 10.0, 0.0));
+        record.birds = Some(birds.collect());
+        collection.note(photo, record);
+    }
+    collection.refresh();
+    collection
+}
+
+#[test]
+fn birds_without_a_species_are_the_same_only_in_a_series() {
+    // The first three photos are a series.
+    let mut collection = with_birds([
+        &[Some(EGRET)],
+        &[None],
+        &[None, None],
+        &[None],
+        &[Some(EGRET)],
+        &[None],
+    ]);
+    let shown = collection.shown(&Query::default());
+    let unknown = ("Unknown bird", 1);
+    let expected = [("Great Egret", 2), ("Unknown bird", 2), unknown, unknown];
+    assert_eq!((kinds(&shown), shown.species), (expected.to_vec(), 1));
+    let items = shown.kinds.iter().map(|kind| kind.items.len());
+    assert_eq!(Vec::from_iter(items), [2, 3, 1, 1]);
+    // Nor are two birds the same because both are of one genus.
+    for photo in [3, 5] {
+        let mut record = collection.photos[photo].record.clone();
+        record.birds.as_mut().unwrap()[0].species = Some(Answer {
+            rank: Rank::Genus,
+            name: Some(name(("Larus", "Gulls"), 0.98)),
+            guesses: Vec::new(),
+        });
+        collection.note(photo, record);
+    }
+    let shown = collection.shown(&Query::default());
+    let gull = ("Gull, species unsure", 1);
+    let expected = [("Great Egret", 2), gull, gull, ("Unknown bird", 2)];
+    assert_eq!((kinds(&shown), shown.species), (expected.to_vec(), 1));
+    let groups = shown.kind_groups.iter();
+    let groups = Vec::from_iter(groups.map(|group| (group.title.as_str(), group.len)));
+    assert_eq!(
+        groups,
+        [
+            ("Herons, egrets, and bitterns", 1),
+            ("Not sure of the species", 3)
+        ]
+    );
 }
 
 #[test]
