@@ -29,7 +29,7 @@ use image::RgbImage;
 
 use super::{
     check_part, color_image, copy, copy_name, crop, cutout_name, made_by, tile, tile_from_copy,
-    Excerpt, Known, News, Options, Post, Want, LEVELS, NO_OUTLINE,
+    Excerpt, Known, News, Options, Post, Program, Want, LEVELS, NO_OUTLINE,
 };
 use crate::collage::cutouts::{Cut, Cutout, MOST};
 use crate::collage::Detail;
@@ -158,6 +158,9 @@ pub fn is_fast() -> bool {
 /// Only a browser downloads models before they are needed, because the first photos wait for that there.
 pub fn fetch(_: Options, _: Vec<Role>) {}
 pub fn look_ahead() {}
+pub fn program() -> Option<Program> {
+    None
+}
 pub fn stop_fetching() {}
 
 /// Describes the model that would be used, for `Line`.

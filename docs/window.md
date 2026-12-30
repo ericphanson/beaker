@@ -1,6 +1,6 @@
 # How the GUI is built
 
-`beaker-gui/` is a single program that runs natively and in browsers. It uses [egui](https://github.com/emilk/egui), an immediate-mode GUI library: the code that draws the screen runs from top to bottom for every frame, and there are no widget objects to keep in sync with the data. This only works if drawing is fast, so everything slow runs in the background.
+The code in `beaker-gui/` runs natively and in browsers. It uses [egui](https://github.com/emilk/egui), an immediate-mode GUI library: the code that draws the screen runs from top to bottom for every frame, and there are no widget objects to keep in sync with the data. This only works if drawing is fast, so everything slow runs in the background.
 
 ## Modules
 
@@ -160,8 +160,9 @@ If eframe is busy when the browser wants a frame, it never draws again. This hap
 
 ### The web worker
 
-Nothing slow runs on the page. `web/worker.js` starts a second instance of the same program in a web worker, where `work/web/worker.rs` decodes and measures the photos, makes all pictures and runs the models. Each model has a worker of its own ([web.md](web.md)), so pictures are made while a model runs.
+Nothing slow runs on the page. `web/worker.js` is a web worker with a program of its own, in which `work/web/worker.rs` decodes and measures the photos, makes all pictures and runs the models. Each model has a worker of its own ([web.md](web.md)), so pictures are made while a model runs.
 
+- **Two programs:** the website is compiled once with the feature `page` and once with `workers`, and each program leaves out the entry points of the other, along with everything that only they use. The program for the workers also runs in the studios that make collages (`web/studio.js`). It is downloaded after the page's program, so the GUI has to work without it for some seconds: see "How it loads" in [web.md](web.md). If you use a large crate in a view, check the size of `beaker-gui_bg.wasm.zst` afterwards.
 - **Messages:** `work/web.rs` sends an `Order` and gets `Answer`s, which it turns into `News`. To add something slow, add a variant to both, and handle the order in `take_order`. If it needs an answer, send it with `Page::ask`, so that it survives a change of the worker.
 - **Before anything is decoded**, `photo::glance` reads the date and the shape of all photos from the first 256 kB of each file. Otherwise photos would move to another place in the list one by one.
 - **Models are downloaded** as soon as somebody opens the dialog for photos or drags files onto the page. If the browser says that the connection is good, the detector and ONNX Runtime come already when the page has been quiet for 3 seconds (`App::fetch_if_quiet`), but nothing else, because many visitors only look at the examples. The order is that in which the results are wanted: detector and ONNX Runtime, species, cutout, quality. They are only stored, because open models take too much memory for a phone. Photos that are opened meanwhile are read and wait for each model (`fetch` in `worker.rs`).
@@ -224,7 +225,7 @@ Cached records are looked up by the path, size and modification time of the phot
 
 ```bash
 just gui-ci      # format, clippy, build and tests
-just web-check   # clippy for browsers
+just web-check   # clippy for browsers, for both programs of the website
 ```
 
 The releases contain the GUI for Macs, Windows and Linux. `just gui-pack TARGET` makes the file for one of them with all models, for example with the target `aarch64-apple-darwin`, and `gui-pack.yml` does so for each pull request and each release. On a Mac it is an app that is signed without a certificate, so macOS warns people who download it. `just icon` makes the icons again.

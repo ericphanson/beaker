@@ -84,10 +84,13 @@ async function unpacked(url) {
     start: out => { zstd = new fzstd.Decompress(part => part.length && out.enqueue(part)); },
     transform(part) {
       bytes += part.length;
-      if (size) tell({ loaded: bytes, size });
+      if (size) tell({ url, loaded: bytes, size });
       zstd.push(part);
     },
-    flush: () => zstd.push(new Uint8Array(), true),
+    flush() {
+      zstd.push(new Uint8Array(), true);
+      if (size) tell({ url, loaded: size, size }); // GitHub compresses this file, too, and `size` is the compressed size
+    },
   });
   return new Response(answer.body.pipeThrough(unpack), { headers: { 'Content-Type': 'application/wasm' } });
 }

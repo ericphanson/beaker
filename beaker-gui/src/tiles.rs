@@ -163,6 +163,7 @@ impl Tiles {
             self.failed.insert(key);
             return;
         };
+        self.free(want); // It can come twice from a browser, see `Page::make_tiles`
         self.bytes += 4 * picture.width() * picture.height();
         let handle = ctx.load_texture("tile", picture, TextureOptions::LINEAR);
         let shown = self.frame;

@@ -38,6 +38,17 @@ extern "C" {
     pub fn order(text: &str);
     /// Adds lines to a file that is stored about the photos.
     pub fn append(name: &str, text: &str);
+    /// How much of the workers' program has arrived, as JSON for `work::Program`. Nothing once it is there.
+    pub fn program() -> Option<String>;
+    /// The pixels of an example photo in this size. `part` has the four sides of a part of it, or is empty. Fails in browsers
+    /// that don't return the real pixels of a canvas.
+    #[wasm_bindgen(catch)]
+    pub async fn tile(
+        path: &str,
+        part: Vec<u32>,
+        width: u32,
+        height: u32,
+    ) -> Result<JsValue, JsValue>;
 
     /// The file with this cutout of an example. The first call loads it, and there is a new frame when it has arrived.
     pub fn cutout(name: &str) -> Option<Vec<u8>>;
@@ -161,7 +172,7 @@ thread_local! {
 }
 
 /// Draws again, because something happened that egui does not know of.
-#[wasm_bindgen]
+#[cfg_attr(not(feature = "workers"), wasm_bindgen)]
 pub fn wake() {
     CTX.with_borrow(|ctx| {
         if let Some(ctx) = ctx {
@@ -172,7 +183,9 @@ pub fn wake() {
 
 pub fn start() {
     console_error_panic_hook::set_once();
-    if web_sys::window().is_none() {
+    // Alone, a program does not have the code of the other one.
+    let is_page = cfg!(feature = "page");
+    if cfg!(feature = "workers") || !is_page && web_sys::window().is_none() {
         return work::worker::start();
     }
     let document = web_sys::window().and_then(|window| window.document());

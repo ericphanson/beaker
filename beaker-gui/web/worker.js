@@ -1,6 +1,6 @@
-// Beaker's web worker for photos and pictures. It runs the same program as the page, which finds out that it is in a
-// worker and starts beaker-gui/src/work/web/worker.rs. This file has what the browser does for it: it reads photos, and
-// stores them and everything about them in the browser's private file system:
+// Beaker's web worker for photos and pictures. Its program, which starts beaker-gui/src/work/web/worker.rs, can come some
+// time after this file. This has what the browser does for it: it reads photos, and stores them and everything about them
+// in the browser's private file system:
 //
 //   beaker/gui/photos.jsonl      the paths and sizes of the owner's photos
 //              records.jsonl     what beaker found in them
@@ -8,14 +8,13 @@
 //              originals/        the photos, as far as there is room
 //              copies/           small pictures of photos and birds
 
-import init, { forget_photos, take_order } from './beaker-gui.js';
-
 const PART = 4 << 20;
 // Browsers allow a site up to half of the disk or more. This leaves room for others.
 const SHARE_OF_QUOTA = 0.5;
 const MOST_BYTES = 10e9;
 
-let site, memory, isStarted = false;
+let site, memory;
+let program; // The functions of beaker-work, once it runs
 let received = 0; // Messages of the page
 const inbox = [];
 const files = new Map(); // What was chosen since the page was loaded, by the paths that beaker knows them by
@@ -293,23 +292,28 @@ for (const type of ['error', 'unhandledrejection']) {
   });
 }
 
+let hasBegun;
 const answers = {
-  async start(module, about) {
+  start: about => {
     site = about;
-    await begin().catch(() => { root = undefined; });
-    ({ memory } = await init({ module_or_path: module }));
-    isStarted = true;
-    inbox.splice(0).forEach(order => take_order(order));
+    hasBegun = begin().catch(() => { root = undefined; });
+  },
+  async program(module) {
+    const work = await import('./beaker-work.js');
+    await hasBegun;
+    ({ memory } = await work.default({ module_or_path: module }));
+    program = work;
+    inbox.splice(0).forEach(order => program.take_order(order));
     if (root) countAll();
   },
   files: chosen => chosen.forEach(([path, file]) => files.set(path, file)),
-  order: text => (isStarted ? take_order(text) : inbox.push(text)),
+  order: text => (program ? program.take_order(text) : inbox.push(text)),
   append,
   removeOwn: () => {
     [own, ids, sizes, files].forEach(all => all.clear());
     [site.avoid, site.lines] = [[], {}];
     // The next photo can have the same name.
-    if (isStarted) forget_photos();
+    program?.forget_photos();
     const copied = copying;
     inTurn(async () => {
       await copied;

@@ -455,6 +455,9 @@ fn doing(ui: &mut Ui, cx: &mut Cx, has_add: bool) {
     let (text, is_bad) = match &status.state {
         _ if status.saving.is_some() && status.handed.is_none() => ("Preparing".into(), false),
         _ if status.saving.is_some() => ("Saving".into(), false),
+        State::Idle | State::Working if status.lacks_program() => {
+            (status.short().unwrap_or_default(), true)
+        }
         State::Failed(_) => ("Stopped by an error".into(), true),
         State::Stopping => ("Stopping".into(), false),
         State::Stopped => ("Stopped".into(), false),

@@ -2,16 +2,19 @@
 //! that nothing has to be downloaded or computed first. `scripts/examples.py` makes them, and a test checks that beaker
 //! still finds the same.
 
-use std::path::PathBuf;
+use std::io::Cursor;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use beaker::detector::Bird;
 use beaker::geometry::PixelRect;
 use beaker::photo::{Found, Source};
 use beaker::record::Record;
+use image::codecs::webp::WebPDecoder;
+use image::DynamicImage;
 use serde::Deserialize;
 
-use crate::work::{Known, News, Post};
+use crate::work::{Known, News, Post, Want};
 
 /// One photo, and where it comes from.
 #[derive(Debug, Clone, Deserialize)]
@@ -42,6 +45,12 @@ pub fn list() -> &'static [Example] {
     })
 }
 
+/// The example with the name of this file. Somebody's own photo can have the same one.
+pub fn at(path: &Path) -> Option<&'static Example> {
+    let mut all = list().iter();
+    all.find(|example| path.ends_with(&example.file))
+}
+
 fn results() -> Results {
     let text = include_str!("../examples/results.json");
     serde_json::from_str(text).expect("the file is part of beaker")
@@ -60,12 +69,49 @@ pub fn birds() -> Vec<(&'static str, &'static PixelRect, Bird)> {
         .collect()
 }
 
+/// Decodes one of the pictures that come with beaker. They are all in WebP, so the program of the website's page does not
+/// need the decoders of other formats.
+pub fn picture(file: &[u8]) -> Option<DynamicImage> {
+    let decoder = WebPDecoder::new(Cursor::new(file)).ok()?;
+    DynamicImage::from_decoder(decoder).ok()
+}
+
 /// The folder on the site, and that of the smaller versions in it.
 pub const FOLDER: &str = "examples";
-pub const SMALL: &str = "small";
+const SMALL: &str = "small";
 /// The longest sides of the photos and of the smaller versions.
 pub const SIDE: u32 = 1400;
 pub const SMALL_SIDE: u32 = 640;
+
+impl Example {
+    /// The path of the photo on the site.
+    pub fn path(&self) -> String {
+        format!("{FOLDER}/{}", self.file)
+    }
+
+    /// The path of the smaller version, which takes a third of the time to download and a fifth to decode.
+    pub fn small_path(&self) -> String {
+        format!("{FOLDER}/{SMALL}/{}", self.file)
+    }
+}
+
+/// Whether the smaller version of an example is good enough for this picture. Otherwise it would look blurred.
+pub fn is_small_enough(want: &Want) -> bool {
+    let part = want.part.map_or(SIDE, |part| part.width.max(part.height));
+    let pixels = part * SMALL_SIDE / SIDE;
+    pixels * 4 >= want.width.max(want.height) * 3
+}
+
+/// The same part in the smaller version.
+pub fn small_part(part: PixelRect) -> PixelRect {
+    let scaled = |side: u32| side * SMALL_SIDE / SIDE;
+    PixelRect {
+        x: scaled(part.x),
+        y: scaled(part.y),
+        width: scaled(part.width).max(1),
+        height: scaled(part.height).max(1),
+    }
+}
 
 /// Opens the photos with everything that is known about them.
 pub fn open(post: &Post) {
@@ -86,7 +132,6 @@ pub fn open(post: &Post) {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
     use std::sync::mpsc::channel;
 
     use beaker::photo::Found;
@@ -102,10 +147,23 @@ mod tests {
         assert_eq!(list().len(), results.records.len());
         assert!(list().is_sorted_by_key(|example| &example.file));
         for (example, record) in list().iter().zip(results.records) {
-            for (folder, side) in [(folder.clone(), SIDE), (folder.join(SMALL), SMALL_SIDE)] {
-                let (width, height) = image::image_dimensions(folder.join(&example.file)).unwrap();
-                assert_eq!(width.max(height), side, "{}", example.file);
-            }
+            let size = |path: String| {
+                let path = folder.with_file_name(path);
+                let (width, height) = image::image_dimensions(path).unwrap();
+                PixelRect {
+                    x: 0,
+                    y: 0,
+                    width,
+                    height,
+                }
+            };
+            let (whole, small) = (size(example.path()), size(example.small_path()));
+            assert_eq!(whole.width.max(whole.height), SIDE, "{}", example.file);
+            // All parts of the photo have to be in the smaller version.
+            let scaled = small_part(whole);
+            let is_there = scaled.width <= small.width && scaled.height <= small.height;
+            assert!(is_there, "{}: {scaled:?}", example.file);
+            assert_eq!(scaled.width.max(scaled.height), SMALL_SIDE);
             assert!(example.source.starts_with("https://"));
             assert_eq!(record.photo, example.file);
             assert!(record.birds.is_some_and(|birds| !birds.is_empty()));

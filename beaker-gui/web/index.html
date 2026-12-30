@@ -30,12 +30,16 @@
 <canvas id="beaker"></canvas>
 <script type="module">
   const loading = document.getElementById('loading');
+  // The page's program. page.js downloads the one for its web workers after it.
   const program = './app/beaker-gui_bg.wasm';
   // Threads need headers that only the service worker adds here, so the first visit loads the page a second time.
   const isolate = async () => {
     const [, line, numbers] = loading.childNodes;
-    navigator.serviceWorker.onmessage = ({ data: { loaded, size } }) => {
-      if (!size) return; // From sw.js of an older version
+    let isHere = false;
+    navigator.serviceWorker.onmessage = ({ data: { url, loaded, size } }) => {
+      // An older sw.js sends messages without a size or a URL.
+      if (!size || isHere || url && url !== new URL(program, location).href) return;
+      isHere = loaded === size;
       const megabytes = bytes => (bytes / 1e6).toFixed(1);
       if (loaded < size) line.value = loaded / size;
       else line.removeAttribute('value'); // Now it starts, and nobody knows how long that takes, so the line only moves
@@ -59,17 +63,18 @@
 
   try {
     const start = performance.now();
-    // The page and its worker run the same program.
     const compiling = WebAssembly.compileStreaming(fetch(program));
     const [{ beaker }, app] = await Promise.all([import('./app/page.js'), import('./app/beaker-gui.js')]);
     window.beaker = beaker;
     const compiled = await compiling;
+    beaker.load(); // Not before, because compiling both programs at once delays the GUI on slow processors
     const ready = app.default({ module_or_path: compiled });
-    beaker.wake = app.wake;
-    beaker.begin(compiled, app, ready);
+    beaker.begin(app, ready);
     await ready;
+    beaker.wake = app.wake; // It fails before
     window.started = performance.now() - start;
     requestAnimationFrame(() => loading.remove()); // After the first picture, which beaker has asked for before
+    await beaker.programIsHere;
     navigator.serviceWorker?.controller?.postMessage({ started: './app/' });
   } catch (error) {
     loading.textContent = 'Beaker cannot start in this browser. It needs WebAssembly and WebGL 2.';

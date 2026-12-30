@@ -1,7 +1,7 @@
-// The web worker that makes the pictures of collages. It runs the same program as the page: see
+// The web worker that makes the pictures of collages. It runs the same program as the one for photos: see
 // beaker-gui/src/collage/studio/web.rs.
 
-import init, { studio_step, studio_take } from './beaker-gui.js';
+import init, { studio_step, studio_take } from './beaker-work.js';
 
 const inbox = [];
 let isReady = false, isRunning = false;

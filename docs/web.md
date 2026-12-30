@@ -660,7 +660,7 @@ visitors wait on slow connections and slow processors.
 | File in the site | Comes from |
 |---|---|
 | `index.html`, `sw.js` | `beaker-gui/web` |
-| `app-<hash>/` | the GUI, compiled to wasm |
+| `app-<hash>/` | the GUI, compiled to two wasm programs: `beaker-gui` for the page and `beaker-work` for its web workers |
 | `ort-<version>/` | the npm package `onnxruntime-web`, pinned in `beaker-gui/web/package-lock.json` |
 | `models.md5` | `beaker-gui/web`; lists the models that the page uses, as `MD5  RELEASE/FILE` |
 | `THIRD-PARTY.txt` | `just web-licenses`, which needs `cargo-about`; the licenses of everything in the site by others |
@@ -673,8 +673,17 @@ visitors wait on slow connections and slow processors.
 - **A new version appears on the next visit**, at most a minute after it was deployed. The service worker always loads
   `index.html` from GitHub. All other files are in directories with a version in the name, so it can keep them, and it never
   combines files of two versions. When you add a file, put it into one of these directories. A version replaces the one before
-  only once the page says that it has started, so a download that breaks leaves a site that works offline. One version before
-  the last is kept, because another tab may still run it.
+  only once the page has started and both programs are there, so a download that breaks leaves a site that works offline. One
+  version before the last is kept, because another tab may still run it.
+- **The page and its web workers run different programs**, so that the GUI appears before the code for photos, models and
+  collages has arrived. `just web-build` compiles `beaker-gui` twice, with the features `page` and `workers`. `page.js` loads
+  `beaker-work` as soon as the browser has compiled the page's program, so the two don't compete for bandwidth or the
+  processor. When we started the second download as soon as the first one had ended, the GUI appeared 0.4 to 0.9 s later on
+  Wi-Fi with simulated processors 4 and 6 times slower. All workers share one compiled copy of `beaker-work`.
+- **Until the workers' program arrives**, the page makes the thumbnails of the examples itself, using the browser's own
+  decoder (`tile` in `page.js`). Everything else waits, for example photos that somebody adds. The button at the top then shows
+  "Beaker 0.7 of 1.5 MB". If the download fails, the button says so, and the page tries again after 1, 2, 4 and up to 30
+  seconds, or as soon as the browser is online again.
 - **After the first visit the site also works offline**, except for the models. The service worker ignores them, because a
   model is too large to be kept without asking. The page has to keep them itself, by their path. Do not rely on the browser's
   cache: every deployment changes the ETag of all files, so browsers download them again.
@@ -693,7 +702,7 @@ visitors wait on slow connections and slow processors.
 `just web-visit` opens the site twice with an empty profile and reports how long each step takes. It imitates a poor connection
 (1.6 Mbit/s, 150 ms), 4G (9 Mbit/s, 60 ms) and good Wi-Fi (50 Mbit/s, 10 ms), and processors that are 4 and 6 times slower.
 
-This is what the changes below brought in Chromium at the size of a phone, before and after:
+The first round of changes brought the following in Chromium at the size of a phone, before and after:
 
 | Connection, processor | Something is visible | GUI reacts | All example photos | Later visit: GUI reacts | All example photos |
 |---|---|---|---|---|---|
@@ -708,14 +717,35 @@ These are medians of three runs on a server that was busy with other work, in tu
 visit downloads 3.6 instead of 6.1 MB, the second one 0.1 MB. The page's largest process needs 190 instead of 230 MB on the
 second visit. We measured neither real phones nor Safari.
 
-What makes the difference on a poor connection is the size of the program, because nothing else can start before it is there:
+Then we split the program in two. The first visit, before and after, measured in the same way:
 
-| Part of `beaker-gui_bg.wasm` | December 29, 2026 | Now |
-|---|---|---|
-| Transferred in all | 4.97 MB (gzip) | 2.93 MB (Zstandard) |
-| Fonts | 0.74 MB | 0.39 MB |
-| Names of functions, for debuggers | 0.25 MB | 0 |
-| Cutouts on the first page | 0.18 MB | loaded after the program |
+| Connection, processor | GUI reacts | First example photo | All example photos |
+|---|---|---|---|
+| Poor | 15.8 → 10.2 s | 17.7 → 12.3 s | 19.6 → 15.3 s |
+| Poor, 4 times slower | 16.6 → 11.1 s | 18.8 → 13.2 s | 21.2 → 16.2 s |
+| Poor, 6 times slower | 17.0 → 11.4 s | 19.4 → 13.4 s | 22.5 → 16.5 s |
+| 4G | 3.3 → 2.2 s | 3.9 → 2.7 s | 4.7 → 3.4 s |
+| 4G, 4 times slower | 4.2 → 3.2 s | 4.8 → 4.2 s | 6.6 → 5.2 s |
+| 4G, 6 times slower | 4.6 → 3.6 s | 5.4 → 4.8 s | 8.0 → 5.9 s |
+| Wi-Fi | 1.0 → 0.7 s | 1.4 → 1.2 s | 2.3 → 1.6 s |
+| Wi-Fi, 4 times slower | 2.4 → 2.1 s | 3.0 → 3.1 s | 4.8 → 4.0 s |
+| Wi-Fi, 6 times slower | 3.5 → 2.7 s | 4.2 → 3.8 s | 6.6 → 4.8 s |
+
+A first visit now downloads 4.2 instead of 3.7 MB in all, because some code is in both programs, but the second one is only
+downloaded after the first. Later visits take as long as before: on a processor 6 times slower, all example photos appeared
+after 7.4 s with one program and after 7.6 s with two, which is within the noise (medians of 90 visits each, measured at the
+same time on a busy server). The page's largest process still needs about 250 MB on the second visit.
+
+What makes the difference on a poor connection is the size of the page's program, because nothing else can start before it is
+there:
+
+| Transferred | Before both changes | One program | Two programs |
+|---|---|---|---|
+| Page's program | 4.97 MB (gzip) | 2.96 MB (Zstandard) | 1.85 MB |
+| Workers' program | the same | the same | 1.49 MB, after the page's |
+| Fonts in the page's program | 0.74 MB | 0.39 MB | 0.29 MB |
+| Names of functions, for debuggers | 0.25 MB | 0 | 0 |
+| Cutouts on the first page | 0.18 MB | loaded after the program | loaded after the program |
 
 - **The programs are downloaded in Zstandard.** GitHub Pages only compresses with gzip, and at a low level. `pack.mjs` writes a
   `.zst` file next to each `.wasm` file, and `sw.js` unpacks it with [fzstd](https://github.com/101arrowz/fzstd), 8 kB of
@@ -723,7 +753,10 @@ What makes the difference on a poor connection is the size of the program, becau
   script, and a decoder takes 200 kB. The models would only get 2% smaller, so they stay as they are.
 - **The first visit loads the page twice, but waits only once.** Before the reload, the page tells the service worker which files
   it is going to need, so their download has begun by then.
-- **The program is compiled for size** (`[profile.web]` in `beaker-gui/Cargo.toml`), except for the parts that decode and
+- **The page's program only contains what the page needs.** It can decode WebP, the format of the examples, but not JPEG, RAW or
+  TIFF, and it doesn't contain the fonts for collages. `image::load_from_memory` adds all decoders to a program, so the page
+  must not call it.
+- **The programs are compiled for size** (`[profile.web]` in `beaker-gui/Cargo.toml`), except for the parts that decode and
   scale photos, work with the outputs of the models and arrange collages. `wasm-opt` makes the file smaller, but not the download.
 - **The tiles of the examples come from smaller files** (`examples/small`), and the next three are downloaded while beaker still
   works on one.
@@ -732,7 +765,6 @@ What is left, with what we expect from it:
 
 | Change | Gain | Cost |
 |---|---|---|
-| A program for the page without the code that reads photos and arranges collages, and one for the worker without the GUI | up to 40% of the download before the GUI appears (estimated) | two builds, and more to download in all |
 | Load the list of species (`species.txt`) only when somebody corrects a name | 75 kB, 0.4 s on a poor connection | the search has to wait for it |
 | Show the last version at once on later visits, and load the new `index.html` meanwhile | one round trip | a new version appears one visit later |
 | Leave out the characters of the fonts that beaker's own texts do not use | 117 kB, 0.6 s on a poor connection | names of photos and places in other alphabets become boxes |
@@ -746,7 +778,7 @@ species). The last column compares the site before and after the changes in this
 
 | Step | Poor connection | 4G | What the screen shows | Longest time without a change |
 |---|---|---|---|---|
-| First visit, until the GUI appears | 16 s | 3.2 s | "1.2 of 2.9 MB" and a progress bar | 0.3 → 0.4 s |
+| First visit, until the GUI appears | 10 s | 2.6 s | "0.8 of 1.9 MB" and a progress bar | 0.3 → 0.4 s |
 | Photos on the first page | 2.1 s | 1.2 s | a moving line in each empty tile | 1.2 → 0.6 s |
 | Later visit | 0.5 s | 0.8 s | "Loading beaker" after 0.3 s | 0.2 → 0.2 s |
 | Adding photos, until the first one appears | 0.5 s | 0.4 s | empty tiles | 0.4 → 0.3 s |
@@ -758,7 +790,9 @@ species). The last column compares the site before and after the changes in this
 | Switching to another collage | 0.6 s | 0.5 s | the previous collage | 0.4 → 0.4 s |
 | Saving six cutouts | 5.3 s | 5.8 s | "Saving 3 of 6" and a progress bar | 1.2 → 0.3 s (on 4G) |
 
-These are single runs. The old and the new site ran at the same time, each on 4 threads of an otherwise idle machine.
+These are single runs. The old and the new site ran at the same time, each on 4 threads of an otherwise idle machine. We
+measured the first row again after splitting the program, in three runs on a busy machine. The old site needed 16 and 3.6 s in
+these runs.
 
 - **Models are downloaded ahead of time**, as soon as somebody opens the file dialog or drags files onto the page, so choosing
   photos and downloading happen in parallel. The detector and ONNX Runtime come first, then the models for species, cutouts and

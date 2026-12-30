@@ -252,7 +252,7 @@ impl Ready {
 fn bird(name: &str, bytes: &[u8]) -> Option<Bird> {
     let known = crate::examples::birds();
     let (_, bounds, bird) = known.iter().find(|(file, ..)| *file == name)?;
-    let pixels = image::load_from_memory(bytes).ok()?.into_rgba8();
+    let pixels = crate::examples::picture(bytes)?.into_rgba8();
     from_cutout(pixels, bounds, crate::examples::SIDE, bird)
 }
 

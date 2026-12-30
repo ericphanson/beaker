@@ -71,6 +71,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just
 
       - name: Check formatting
         working-directory: beaker-gui
@@ -79,3 +84,7 @@ jobs:
       - name: Clippy
         working-directory: beaker-gui
         run: cargo clippy --all-targets -- -D warnings
+
+      # The website is compiled with other features, and the tests above don't use those
+      - name: Clippy for both programs of the website
+        run: just web-check

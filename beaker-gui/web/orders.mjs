@@ -17,7 +17,7 @@ export async function empty(context, address, { before = '', hasLittleMemory = f
   });
   if (hasLittleMemory) {
     const little = `Object.defineProperty(navigator, 'deviceMemory', { value: 2, configurable: true });`;
-    for (const file of ['**/beaker-gui.js', '**/session_web.js']) {
+    for (const file of ['**/beaker-work.js', '**/session_web.js']) {
       await page.route(file, async route => {
         const response = await route.fetch();
         await route.fulfill({ response, body: `${little}\n${await response.text()}` });
@@ -50,7 +50,7 @@ export async function empty(context, address, { before = '', hasLittleMemory = f
 
 // Starts a worker, and ends the one before.
 export const begin = (page, site = {}) => page.evaluate(async ([[name, ...others], site]) => {
-  const module = await WebAssembly.compileStreaming(fetch(`./${name}/beaker-gui_bg.wasm`));
+  const module = await WebAssembly.compileStreaming(fetch(`./${name}/beaker-work_bg.wasm`));
   window.worker?.terminate();
   window.told = [];
   window.worker = new Worker(`./${name}/worker.js`, { type: 'module' });
@@ -60,7 +60,8 @@ export const begin = (page, site = {}) => page.evaluate(async ([[name, ...others
     window.hears?.(answer);
   };
   const [models, runtime, examples] = ['models', ...others].map(name => new URL(`./${name}/`, location).href);
-  worker.postMessage(['start', module, { models, runtime, examples, density: 1, avoid: [], lines: {}, ...site }]);
+  worker.postMessage(['start', { models, runtime, examples, density: 1, avoid: [], lines: {}, ...site }]);
+  worker.postMessage(['program', module]);
 }, [NAMES, site]);
 
 export const order = (page, collection, order) => page.evaluate(

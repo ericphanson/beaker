@@ -1406,10 +1406,11 @@ impl Collages {
             if is_slow {
                 let color = pencil();
                 let middle = Align2::CENTER_CENTER;
-                let text = match self.is_waiting() {
-                    true => "Reading your photos…",
-                    false if self.ready().is_empty() => "These birds cannot be shown",
-                    false => "Arranging the birds…",
+                let text = match (&cx.status.program, self.is_waiting()) {
+                    (Some(program), _) => program.text(),
+                    (_, true) => "Reading your photos…".into(),
+                    _ if self.ready().is_empty() => "These birds cannot be shown".into(),
+                    _ => "Arranging the birds…".into(),
                 };
                 ui.painter()
                     .text(canvas.center(), middle, text, sans(BODY), color);

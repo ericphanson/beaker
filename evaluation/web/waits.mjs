@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { serve } from '../../beaker-gui/web/serve.mjs';
-import { LINES, sleep } from './slow.mjs';
+import { LINES, sleep, watchTiles } from './slow.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const EXAMPLES = join(import.meta.dirname, '../../beaker-gui/examples');
@@ -36,6 +36,9 @@ const listen = () => {
   Object.defineProperty(navigator, 'connection', { value: undefined });
   window.heard = [];
   let wanted = new Set();
+  window.hasTile = (at, isLast) => {
+    if (isLast && !wanted.size) heard.push('tiles');
+  };
   const Real = Worker;
   window.Worker = class extends Real {
     constructor(...details) {
@@ -68,6 +71,7 @@ const context = await chromium.launchPersistentContext(profile, {
   args: ['--enable-unsafe-swiftshader', '--window-size=390,844'], viewport: null, hasTouch: true,
 });
 await context.addInitScript(listen);
+await context.addInitScript(watchTiles);
 const slower = Number(values.slower);
 const slow = slower > 1 && spawn('python3', [join(import.meta.dirname, 'slow.py'), profile, slower], { stdio: 'inherit' });
 
