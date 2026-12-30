@@ -37,10 +37,10 @@ cargo run --profile fast --bin beaker -- boxes example.jpg
 | `beaker-cli/src/` | The command-line tool: arguments, progress display, and one file per command in `commands/` |
 | `beaker-cli/tests/cli.rs` | End-to-end tests, which run the actual binary with the actual models |
 | `beaker-gui/` | The desktop app, which uses the same library |
-| `detector/`, `identify/` | Data preparation, training, evaluation and export of the detector and the species model |
+| `detector_model/`, `species_model/`, `cutout_model/`, `quality_model/` | Data preparation, training, evaluation and export of the models |
 | `evaluation/` | Evaluation of the hand-written rules |
 | `tools/` | Scripts to rent GPUs, store datasets, run benchmarks, and quantize and release models |
-| `detect_rfdetr/`, `quality_model/`, `cutout_model/`, `pose_model/` | Code for the other models, and experiments |
+| `archive/` | Code of the models that beaker no longer uses, and old experiments |
 
 ## Tests
 

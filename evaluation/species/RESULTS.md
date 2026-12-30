@@ -1,7 +1,7 @@
 # The small species model
 
 `beaker identify` uses a model with two networks: one looks at the bird, and the other one knows which species are common at a place and time of year. We trained
-[a smaller image network](../../identify/README.md#small-model) to give the same answers as the one of beaker 0.7, because that one is slow in browsers. On this page, the "larger model" is the
+[a smaller image network](../../species_model/README.md#small-model) to give the same answers as the one of beaker 0.7, because that one is slow in browsers. On this page, the "larger model" is the
 one of beaker 0.7. Can the small model replace it?
 
 **Yes, with higher confidence thresholds.** The small model is 2.3 times as fast, and browsers download 12.7 MB instead of 26.6 MB. It identifies slightly more birds correctly than the
@@ -70,7 +70,7 @@ balanced test photos:
 
 - **Species with 300 to 1,000 observations** are the only group with clearly more errors than with the larger model, and only without a location. They also differ clearly
   from the rest of the photos (p < 0.001 after the correction). The validation photos show the same (−0.50 [−0.94, −0.05]). The
-  [correction for rare species](../../identify/README.md#after-the-training) is a likely reason: before it, this group was 0.4 points better than with the larger model on the
+  [correction for rare species](../../species_model/README.md#after-the-training) is a likely reason: before it, this group was 0.4 points better than with the larger model on the
   validation photos, and the rare species 2.0 points worse.
 - **No family is clearly worse.** The differences between families are about as large as we would expect by chance, and there is no correlation between those in the test and
   those in the validation set. For families with at least 1,000 photos, the lower ends of all intervals are above −2.7 points. Families with fewer photos could have larger
@@ -178,8 +178,8 @@ including the interval. It is as slow as before and downloads 14.9 MB, so it wou
   - The 25 example photos of the website. No bird got a wrong name. One kingfisher gets its family instead of its species, and two chicks of a Killdeer get a more precise name than with the larger model.
 - **Macs.** The test didn't run on a Mac. We later compared Core ML with the CPU on 504 birds, and all of them [got the same name](../speed/RESULTS.md#the-small-species-model).
 - **One machine.** On phones and other processors, the factor may differ from 2.3.
-- **The same test photos were used before**, for the [results of the larger model](../../identify/README.md#results), but not for choices.
-- The limitations of the [larger model](../../identify/README.md#limitations) also apply to the small one, for example the errors in the labels.
+- **The same test photos were used before**, for the [results of the larger model](../../species_model/README.md#results), but not for choices.
+- The limitations of the [larger model](../../species_model/README.md#limitations) also apply to the small one, for example the errors in the labels.
 
 ## The released files
 
@@ -203,7 +203,7 @@ The species and all names are the same as in the larger model, so `families.txt`
 answers for each photo with a separate script, and got the same numbers. To run the comparison again:
 
 ```sh
-cd identify
+cd species_model
 python compare.py run bird-species-model-v1.0.0-web.onnx --data DATA --split test --out present.parquet
 python compare.py run bird-species-model-v2.0.0-web.onnx --data DATA --split test --out small.parquet
 python compare.py report --present present.parquet --new small.parquet --known train-photos.parquet \

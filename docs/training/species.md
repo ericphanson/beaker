@@ -1,6 +1,6 @@
 # How the species model was trained, and why
 
-This chapter explains the decisions behind the model of `beaker identify` in beaker 0.7. Since version 0.8, beaker has used a [smaller version](small-species.md) that learned from it. Complete results and commands are in the [README of the model](../../identify/README.md).
+This chapter explains the decisions behind the model of `beaker identify` in beaker 0.7. Since version 0.8, beaker has used a [smaller version](small-species.md) that learned from it. Complete results and commands are in the [README of the model](../../species_model/README.md).
 
 Claude, an AI model, made these decisions on 25 and 26 December 2026 with little supervision. Species identification was on the project's wish list, and the author had set the overall budget for GPUs.
 
