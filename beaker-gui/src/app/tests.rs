@@ -2972,6 +2972,8 @@ fn unknown_birds_are_not_one_species() {
         click_first(&mut gui, "Unknown bird");
         let photo = gui.state().nav.photo();
         assert_eq!(photo, Some(Item::bird(2, 0)));
+        // Its page says the same as its tile.
+        assert!(gui.query_all_by_label("Unknown bird").next().is_some());
         // A collage has each of them once, but not the shot that most likely shows the egret again.
         let ctx = gui.ctx.clone();
         gui.state_mut().apply(Action::Go(Place::Collages), &ctx);
@@ -3017,6 +3019,19 @@ fn a_photo_stays_open_when_its_bird_gets_another_name() {
     command(&mut gui, Key::Num2);
     command(&mut gui, Key::Num1);
     assert_eq!(gui.state().nav.address(), "#species");
+}
+
+#[test]
+fn a_flock_opens_with_its_best_bird() {
+    let mut gui = opened(PHONE);
+    let blurs = [80.0, 60.0, 5.0, 40.0].map(|blur| bird(Some(MAGPIE), blur, 0.0));
+    let mut record = answers().remove(0).unwrap();
+    record.birds = Some(blurs.into());
+    let ctx = gui.ctx.clone();
+    gui.state_mut().apply(Action::Go(Place::Photos), &ctx);
+    send(&mut gui, [News::Analyzed(0, Ok(record))]);
+    click_first(&mut gui, "0.jpg");
+    assert_eq!(gui.state().nav.photo(), Some(Item::bird(0, 2)));
 }
 
 /// Whoever culls goes from photo to photo, and each decision must not end the list.

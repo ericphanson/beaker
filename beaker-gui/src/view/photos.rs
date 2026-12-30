@@ -204,7 +204,10 @@ impl View for Photos {
         super::mark_with_key(ui, cx, false);
         let items = |k: usize| collection.items(shown.photos[k]);
         match did.inner {
-            Some(Did::Open(k)) => cx.act(Action::Enter(Step::Photo(items(k)[0]))),
+            Some(Did::Open(k)) => {
+                let item = collection.focus(shown, cx.query, shown.photos[k]);
+                cx.act(Action::Enter(Step::Photo(item)));
+            }
             Some(Did::Toggle(k)) => cx.act(Action::Toggle(items(k))),
             Some(Did::Hold(k)) => {
                 let items = items(k);

@@ -56,7 +56,7 @@ impl View for OnePhoto {
             Aside::Text(format!("{} of {of}", here + 1))
         };
         Title {
-            text: match cx.collection.name(item).1 {
+            text: match item.bird {
                 Some(_) => cx.collection.title_of(item),
                 None => cx.collection.photos[item.photo].file_name(),
             },
