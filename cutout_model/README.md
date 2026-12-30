@@ -78,7 +78,7 @@ photos.
     python evaluate.py --data DATA --boxes BOXES.jsonl --masks RUN/last.pt
     python sheets.py photos --data DATA --out sheet.jpg --runs birefnet-lite RUN --ids ID ...
 
-PACK is the training set of the detector (`detector/pack.py`), and DATA is the folder that `evaluation/cutout/score.py` uses. Labeling took about
+PACK is the training set of the detector (`detector_model/pack.py`), and DATA is the folder that `evaluation/cutout/score.py` uses. Labeling took about
 90 minutes on two consumer GPUs (an RTX 5080 and an RTX 3090), and training took about 1 hour and 45 minutes on the RTX 3090.
 
 Training varies the crops on the GPU: imprecise bounding boxes, other margins, birds cut off by the edge of the photo, colors, blur, noise,

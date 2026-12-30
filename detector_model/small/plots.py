@@ -5,7 +5,7 @@
 # ///
 """Plot the trainings of the small detector from the logs in results/, in the style of ../../tools/plots.py.
 
-detector/small/plots.py [--png DIR]       makes docs/models/small-detector-training.svg
+detector_model/small/plots.py [--png DIR]       makes docs/models/small-detector-training.svg
 """
 
 import json

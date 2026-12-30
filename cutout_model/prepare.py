@@ -3,7 +3,7 @@
     python prepare.py open-images --pack PACK --out DIR    birds of Open Images that people have outlined
     python prepare.py crops --pack PACK --out DIR --cub SEGMENTATIONS --cub-names images.txt
 
-PACK is the training set of the detector (detector/pack.py). `crops` writes DIR/crops.bin with a JPEG for each bird, and
+PACK is the training set of the detector (detector_model/pack.py). `crops` writes DIR/crops.bin with a JPEG for each bird, and
 an outline as PNG if people have drawn one, and DIR/crops.parquet with their places and boxes. Outlines come from
 CUB-200-2011, COCO and Open Images. Nothing by a photographer of evaluation/ is used, as far as Open Images names them.
 """

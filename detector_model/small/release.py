@@ -5,7 +5,7 @@
 # ///
 """Make the file that beaker downloads from the one of export.py. Only the metadata changes.
 
-    detector/small/release.py small-640.onnx --scene-thresholds POSE FLYING HABITAT --out bird-orientation-detector-v3.0.0.onnx
+    detector_model/small/release.py small-640.onnx --scene-thresholds POSE FLYING HABITAT --out bird-orientation-detector-v3.0.0.onnx
 
 It gets the thresholds for poses and habitats, and the outputs for the two photos in `beaker/src/engines`. In a browser, beaker
 compares them with its own before it uses a GPU.

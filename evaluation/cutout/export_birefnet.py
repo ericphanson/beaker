@@ -58,7 +58,7 @@ class Opacity(torch.nn.Module):
 
 
 def example(size: int) -> torch.Tensor:
-    photo = Image.open(Path(__file__).parents[1] / "example.jpg").convert("RGB")
+    photo = Image.open(Path(__file__).parents[2] / "example.jpg").convert("RGB")
     pixels = (
         np.asarray(photo.resize((size, size), Image.Resampling.BILINEAR), np.float32)
         / 255

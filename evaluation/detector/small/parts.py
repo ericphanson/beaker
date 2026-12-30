@@ -18,7 +18,7 @@ import pandas as pd
 import torch
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[2] / "detector"))
+sys.path.insert(0, str(HERE.parents[2] / "detector_model"))
 from model import load, normalise  # noqa: E402
 
 SIDE = 576

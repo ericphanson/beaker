@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageOps
 
-sys.path.insert(0, str(Path(__file__).parents[2] / "detector"))
+sys.path.insert(0, str(Path(__file__).parents[2] / "detector_model"))
 from features import SUFFIXES, network_input, session  # noqa: E402
 
 OUTPUTS = ["boxes", "logits", "directions"]

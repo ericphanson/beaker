@@ -8,7 +8,7 @@ Both combine an image classifier with a second network that predicts which speci
 |---|---|
 | `table.py` | Select species and photos from the iNaturalist tables, and split them by observer |
 | `names.py` | Look up the English names that iNaturalist shows by default |
-| `pack.py` | Download the photos, detect the birds with `../detector`, and pack the crops into one file |
+| `pack.py` | Download the photos, detect the birds with `../detector_model`, and pack the crops into one file |
 | `data.py` | Image decoding on the CPU, augmentation on the GPU |
 | `model.py` | The image network, the location network, and how their outputs are combined |
 | `train.py`, `place.py` | Train the image network and the location network |

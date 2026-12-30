@@ -140,7 +140,7 @@ def detector_training() -> Figure:
     """The training loss of the three runs behind the detector."""
     runs = []
     for number in (1, 2, 3):
-        path = ROOT / "detector" / "results" / f"training-{number}.jsonl"
+        path = ROOT / "detector_model" / "results" / f"training-{number}.jsonl"
         about, *rows = map(json.loads, path.read_text().splitlines())
         # The first run used an older version of train.py, which logged only steps. All its batches had the same size.
         batch = int(about["args"]["batch"])
@@ -229,7 +229,7 @@ def detector_precision_recall() -> Figure:
 @plot
 def detector_v1_v2() -> Figure:
     """The detector of beaker 0.6 (v1) and the current one (v2) on the test sets."""
-    results = json.loads((ROOT / "detector" / "results" / "test.json").read_text())
+    results = json.loads((ROOT / "detector_model" / "results" / "test.json").read_text())
     groups = {
         "Birds found (higher is better)": (
             ("Single large birds (CUB)", "cub", "recall"),
@@ -285,7 +285,7 @@ def detector_v1_v2() -> Figure:
 @plot
 def cutout_training() -> Figure:
     """The losses of the cutout model, and its results on validation photos during training."""
-    folder, batch = ROOT / "cutout-model" / "results", 32
+    folder, batch = ROOT / "cutout_model" / "results", 32
     lines = (folder / "training.jsonl").read_text().splitlines()
     log = [json.loads(line) for line in lines]
     with (folder / "checkpoints.csv").open() as file:
@@ -332,7 +332,7 @@ def cutout_training() -> Figure:
 @plot
 def cutout_comparison() -> Figure:
     """Failure rate against download size and run time, for the cutout models in the final test."""
-    with (ROOT / "cutout-model" / "results" / "test.csv").open() as file:
+    with (ROOT / "cutout_model" / "results" / "test.csv").open() as file:
         rows = list(csv.DictReader(file))
     fig, (size, time) = figure(1, 2, height=4.6, sharey=True)
     for row in rows:
@@ -427,14 +427,14 @@ def habitat_confusion() -> Figure:
 
 
 def read_species_results() -> dict:
-    path = ROOT / "identify" / "results" / "results.json"
+    path = ROOT / "species_model" / "results" / "results.json"
     return json.loads(path.read_text())
 
 
 @plot
 def species_training() -> Figure:
     """The training of the image network, as far as its progress is known, and its learning rate."""
-    # Image size, number of steps, and the settings in identify/README.md: batch size, warm-up and learning rate
+    # Image size, number of steps, and the settings in species_model/README.md: batch size, warm-up and learning rate
     stages = ((224, 23437, 384, 1000, 1e-3), (336, 11875, 160, 300, 3e-4))
     photos = 779_386  # in the training set, without the ones in which the detector found no bird
     fig, (loss, accuracy, rate) = figure(
@@ -442,7 +442,7 @@ def species_training() -> Figure:
     )
     top, start = 4.0, 0.0
     for side, steps, batch, warmup, peak in stages:
-        path = ROOT / "identify" / "results" / f"training-{side}px.jsonl"
+        path = ROOT / "species_model" / "results" / f"training-{side}px.jsonl"
         *rows, last = map(json.loads, path.read_text().splitlines())
         # Each value is the average over the 200 steps before it, so it belongs to the middle of them.
         seen = start + np.array([row["step"] - 100 for row in rows]) * batch / 1e6
@@ -492,14 +492,14 @@ def species_training() -> Figure:
 @plot
 def species_small_training() -> Figure:
     """The training of the smaller image network, which imitates that of version 1."""
-    path = ROOT / "identify" / "results" / "small" / "training.jsonl"
+    path = ROOT / "species_model" / "results" / "small" / "training.jsonl"
     about, *rows = map(json.loads, path.read_text().splitlines())
     batch = int(about["args"]["batch"])
     log = [row for row in rows if "loss" in row]
     checks = [row for row in rows if "dev" in row and "step" in row]
     # Each value is the average over the 200 steps before it, so it belongs to the middle of them.
     seen = np.array([row["step"] - 100 for row in log]) * batch / 1e6
-    version_1 = 88.4  # version 1 on the same validation photos, see identify/README.md
+    version_1 = 88.4  # version 1 on the same validation photos, see species_model/README.md
     fig, (right, loss) = figure(2, 1, height=7.2, sharex=True)
     for key, color, name in (
         ("teacher_right", LIGHT_BLUE, "version 1, training photos"),
@@ -545,7 +545,7 @@ def species_small_training() -> Figure:
 def read_species_curves(folder: str = "") -> dict[tuple[str, str], np.ndarray]:
     """For each kind of test photo and `with` or `without` location: threshold, photos, named, correct, expected."""
     curves = {}
-    with (ROOT / "identify" / "results" / folder / "curves.csv").open() as file:
+    with (ROOT / "species_model" / "results" / folder / "curves.csv").open() as file:
         for sample, location, *numbers in list(csv.reader(file))[1:]:
             curves.setdefault((sample, location), []).append([*map(float, numbers)])
     return {key: np.array(rows).T for key, rows in curves.items()}

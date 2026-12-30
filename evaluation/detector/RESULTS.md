@@ -2,7 +2,7 @@
 
 Beaker's detector is a neural network followed by a set of hand-written rules: confidence thresholds, duplicate removal,
 tiling for small birds, close-ups, and a procedure that assigns heads, eyes and beaks to birds. This report evaluates
-those rules. For the accuracy of the network itself, see [detector/README.md](../../detector/README.md).
+those rules. For the accuracy of the network itself, see [detector_model/README.md](../../detector_model/README.md).
 
 We simplified the rules of beaker 0.7 on a validation set, wrote down pass criteria for the new ones, and then compared
 old and new once on a held-out test set. The questions and criteria are in [PLAN.md](PLAN.md), and
@@ -146,7 +146,7 @@ above 0.5 doesn't improve F1, and beaker would miss more birds: 21 more at 0.54,
 [0.8, 2.4], but the improvement in F1 is not significant (+0.4 [−0.2, 1.0]). This change was not among those we had
 planned to test, so beaker keeps 0.42 until it has been tried on another part of the test set.
 
-[detector/README.md](../../detector/README.md#precision-and-recall) has a plot of precision and recall at all thresholds.
+[detector_model/README.md](../../detector_model/README.md#precision-and-recall) has a plot of precision and recall at all thresholds.
 
 ### Duplicate removal
 
@@ -269,7 +269,7 @@ These changes had no measurable effect:
   NMS threshold of 0.7 would have saved one of them.
 - **The photos without birds are unusually hard**, because we selected photos in which another classifier had wrongly
   detected a bird. In ordinary photos without birds, false positives are much rarer: they occur in 0.5% of everyday
-  scenes and in 1.8% of photos of other animals ([detector](../../detector/README.md#results)).
+  scenes and in 1.8% of photos of other animals ([detector](../../detector_model/README.md#results)).
 - **Beaker often misses the second eye.** Both splits together have 81 birds with two visible eyes, and for a quarter of
   them it only finds one eye or none.
 - About half of the duplicate and partial boxes that we counted on the validation set are really imprecise labels, or a

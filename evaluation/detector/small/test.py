@@ -27,7 +27,7 @@ import pandas as pd
 
 HERE = Path(__file__).resolve().parent
 EVALUATION = HERE.parents[1]
-sys.path[:0] = [str(HERE.parent), str(EVALUATION.parent / "detector")]
+sys.path[:0] = [str(HERE.parent), str(EVALUATION.parent / "detector_model")]
 import score  # noqa: E402
 
 DRAWS = 2000

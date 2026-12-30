@@ -139,7 +139,7 @@ and RAF were not tested.
 
 ### How long it takes
 
-The times of the species model on this page are for version 1, which browsers used until version 0.7. [Version 2](../identify/README.md#small-model)
+The times of the species model on this page are for version 1, which browsers used until version 0.7. [Version 2](../species_model/README.md#small-model)
 takes less than half the time in WebAssembly. All times are from a rented server with an EPYC 9575F and no GPU, of which we had 16 cores and which ran nothing else. The
 browsers are those of Playwright 1.66.1 on Linux: Chromium 161, Firefox 162 and WebKit 27.2, which is not quite Safari.
 
@@ -312,7 +312,7 @@ the same answers as the native program. The scripts are in [evaluation/web/model
   before compression. Each model is only downloaded when it is needed.
 - **The times and memory of the detector on this page are for version 2**, which browsers used until version 0.7. On an EPYC
   9575F with two threads, version 3 takes 358 instead of 1,022 ms, and 181 instead of 440 MB of memory. With WebGPU on an RTX
-  3090, it takes 30.2 instead of 28.9 ms ([comparison](../detector/small/README.md#speed)).
+  3090, it takes 30.2 instead of 28.9 ms ([comparison](../detector_model/small/README.md#speed)).
 - **The times and memory of the species model on this page are for version 1**, which browsers used until version 0.7. On a different
   processor (EPYC 9554), version 2 took 278 instead of 633 ms per bird with two threads, and 275 instead of 352 MB of memory
   ([comparison](../evaluation/species/RESULTS.md#speed)).
@@ -341,7 +341,7 @@ A visitor needs one of the three builds of ONNX Runtime: `jspi` or `asyncify` fo
 
 To release a new model, enter its name, size and checksums into the table in `beaker/src/models.rs` and into
 `beaker-gui/web/models.md5`, and publish the file with `tools/release_model.sh`. The metadata has to contain the outputs for two
-photos, with which beaker [checks each GPU](#how-the-library-runs-a-model): for the detector, `detector/small/release.py` stores
+photos, with which beaker [checks each GPU](#how-the-library-runs-a-model): for the detector, `detector_model/small/release.py` stores
 them, and for the species model `tools/web_models.py --out DIR`. Then run `just web-compare`, and `evaluation/web/whole.mjs` on a computer with a GPU, because CI has
 none.
 
@@ -470,7 +470,7 @@ results least. They have about 5 bits, and operators of ONNX unpack them.
 
 ### A faster cutout
 
-**This has been solved by [our own cutout model](../cutout-model/README.md)**, which beaker has used since 28 December 2026: a
+**This has been solved by [our own cutout model](../cutout_model/README.md)**, which beaker has used since 28 December 2026: a
 download of 2.6 MB that needs 87 MB of memory, takes about 0.1 s per bird with 4 threads and 0.2 to 0.3 s with one, and fails
 less often than BiRefNet_lite. The rest of this section is the comparison that led to it.
 

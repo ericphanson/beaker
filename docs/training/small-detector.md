@@ -1,6 +1,6 @@
 # Training a smaller detector
 
-This page explains how we trained version 3 of the detector, which beaker has used since version 0.8, and why it took two attempts. It has a third of the size of [version 2](detector.md), the detector of beaker 0.7. The code and all measurements are in [detector/small/README.md](../../detector/small/README.md), and the criteria are in the [plan](../../evaluation/detector/PLAN-small.md).
+This page explains how we trained version 3 of the detector, which beaker has used since version 0.8, and why it took two attempts. It has a third of the size of [version 2](detector.md), the detector of beaker 0.7. The code and all measurements are in [detector_model/small/README.md](../../detector_model/small/README.md), and the criteria are in the [plan](../../evaluation/detector/PLAN-small.md).
 
 Claude, an AI model, made almost all of the decisions, on 28 and 29 December 2026. The author of beaker asked for a smaller detector, provided the budget, and asked for more training after the first attempt had failed.
 
@@ -202,4 +202,4 @@ The file that beaker downloads has the same trained weights as the tested one, a
 - **The weights are stored in another way.** Three weights of about 5 bits share two bytes. These were one 16-bit number, which WebGPU can't unpack, and are now two separate bytes. The outputs on the CPU are identical to the last bit. So browsers and the native program use the same file.
 - **It has its own thresholds for poses and habitats.** The tested file still had those of version 2. We chose new ones on 1,475 other photos, by the same rule as for version 2: the lowest thresholds at which 94% of the poses, 96% of the birds in flight and 87% of the habitats are correct. In a second look at the test photos, beaker reports a habitat for 80% of them instead of 70%, and for 74% with version 2. But 85.3% of these habitats are correct, and 88.0% with version 2.
 
-All rows of the test are in the [plan](../../evaluation/detector/PLAN-small.md), and the file, its export and its limitations are described in [detector/small/README.md](../../detector/small/README.md#second-attempt).
+All rows of the test are in the [plan](../../evaluation/detector/PLAN-small.md), and the file, its export and its limitations are described in [detector_model/small/README.md](../../detector_model/small/README.md#second-attempt).

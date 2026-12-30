@@ -250,9 +250,9 @@ The photos keep their photographers' licenses and aren't part of this repository
 | Script | Purpose |
 |---|---|
 | `fetch.py`, `tables.py` | get the photos and labels, and split them |
-| [`detector/features.py`](../../detector/features.py), [`pose_teacher.py`](../../detector/pose_teacher.py) | compute the features of the detector and of BioCLIP 2 |
+| [`detector_model/features.py`](../../detector_model/features.py), [`pose_teacher.py`](../../detector_model/pose_teacher.py) | compute the features of the detector and of BioCLIP 2 |
 | `develop.py` | compare features, heads and training data on the development half |
-| [`detector/train_heads.py`](../../detector/train_heads.py), [`add_heads.py`](../../detector/add_heads.py) | train the chosen heads and add them to the ONNX file |
+| [`detector_model/train_heads.py`](../../detector_model/train_heads.py), [`add_heads.py`](../../detector_model/add_heads.py) | train the chosen heads and add them to the ONNX file |
 | `answers.py`, `score.py`, `compare.py` | run the finished file on photos and score it |
 | `same.py` | compare the outputs and the run time of two files |
 | `program.py` | check that `beaker detect --json` reports the answers that were scored |

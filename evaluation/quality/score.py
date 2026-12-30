@@ -6,7 +6,7 @@
 
     beaker quality --recursive --json PHOTOS > present.jsonl
     beaker quality --recursive --json --model-path NEW.onnx PHOTOS > new.jsonl
-    uv run evaluation/quality/score.py photos present.jsonl new.jsonl       # Q1: the photos of detector/
+    uv run evaluation/quality/score.py photos present.jsonl new.jsonl       # Q1: the photos of detector_model/
     uv run evaluation/quality/score.py series present.jsonl new.jsonl       # Q2: the series of series/
     uv run evaluation/quality/score.py people present.jsonl new.jsonl --people people.csv      # Q3: SPAQ
 
