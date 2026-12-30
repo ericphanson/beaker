@@ -566,17 +566,20 @@ impl Recipe {
         }
     }
 
-    /// The knobs of a design with its print: those that matter, and the others.
+    /// The knobs of the print.
+    pub fn print_knobs(&self) -> &'static [Knob] {
+        match self.print {
+            Some(Technique::Cyanotype | Technique::Engraving) => &[Knob::Coarse],
+            Some(_) => &[Knob::Coarse, Knob::Inks],
+            None => &[],
+        }
+    }
+
+    /// The knobs of a design: those that matter, and the others.
     pub fn knobs(&self, kind: Kind) -> (Vec<Knob>, Vec<Knob>) {
         let mut first = kind.knobs().to_vec();
         if kind.pattern().is_none() && self.looks(kind) == Looks::Photo {
             first.retain(|knob| *knob != Knob::Turn);
-        }
-        match self.print {
-            Some(Technique::Cyanotype) => first.push(Knob::Coarse),
-            Some(Technique::Engraving) => first.push(Knob::Coarse),
-            Some(_) => first.extend([Knob::Coarse, Knob::Inks]),
-            None => {}
         }
         // Borders and shadows are not printed, and a flower has none.
         let has_edges = self.print.is_none()
@@ -1238,6 +1241,7 @@ mod tests {
                 .into_iter()
                 .chain(more)
                 .chain([Knob::Border, Knob::Shadow])
+                .chain(recipe.print_knobs().iter().copied())
             {
                 let [least, most, _] = knob.range(kind);
                 let value = |recipe: &Recipe| recipe.value(knob, kind, [2400, 3000]);

@@ -25,6 +25,7 @@ use egui::{
 use self::cast::{Cast, Seat};
 use self::choose::Chooser;
 use self::film::Film;
+pub use self::panels::DESIGNS;
 use self::piece::{Original, Place};
 use self::stage::{Stage, Wish};
 use super::{Aside, Cx, Drawer, Title, Verb, View};

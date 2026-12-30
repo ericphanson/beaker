@@ -3589,6 +3589,40 @@ fn a_phone_keeps_its_keyboard_and_its_layout_while_somebody_types() {
     assert_eq!(title(&gui), "", "all letters are undone at once");
 }
 
+/// The birds come first, then the design with its knobs, and the print with its own.
+#[test]
+fn the_knobs_are_where_their_choice_is() {
+    for size in [[390.0, 664.0], [664.0, 390.0], [1280.0, 800.0]] {
+        let mut gui = collages(size);
+        let tabs = gui.query_all_by_role(egui::Role::Tab);
+        let tabs = Vec::from_iter(tabs.filter_map(|tab| tab.accesskit_node().label()));
+        let is_desk = size[0] > 1000.0;
+        if !is_desk {
+            // After the four places
+            let names = ["Birds", "Design", "Adjust", "Print", "Paper", "Format"];
+            assert_eq!(tabs[4..], names);
+            assert_sees(&gui, &["Side by side", "Circle"]);
+            click(&mut gui, "Print");
+        }
+        assert!(!sees(&gui, "Coarse"));
+        // On a computer, one has to scroll to it.
+        gui.get_by_label("Dots").click_accesskit();
+        settle(&mut gui);
+        let print = gui.get_by_label("Dots").rect();
+        for knob in ["Coarse", "Inks"] {
+            let knob = gui.get_by_label_contains(knob).rect();
+            let is_in_sight = knob.right() <= size[0] && knob.bottom() <= size[1];
+            assert!(is_in_sight || is_desk, "{knob}");
+            assert!(knob.intersect(print).is_negative(), "{knob} {print}");
+        }
+        if !is_desk {
+            click(&mut gui, "Adjust");
+            assert_sees(&gui, &["Space"]);
+            assert!(!sees(&gui, "Coarse"));
+        }
+    }
+}
+
 #[test]
 fn a_print_stays_while_its_title_changes() {
     let mut gui = collages([390.0, 664.0]);

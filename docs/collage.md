@@ -50,6 +50,7 @@ The page is one large picture of the user's birds. It is there as soon as Collag
 | `sheets/collage.rs` | Saving |
 
 - **Two studios** run at a time: `live` for the large picture and for files, and `side` for the small ones, with fewer birds and small cutouts. In browsers they start one after the other, because WebKit refuses to import the program for two workers at once.
+- **The tabs** go from what is in a collage to how it is printed: Birds, Design, Adjust, Print, Paper, Format. "Design" is open at first. The knobs of a design are under "Adjust", and those of a print are under "Print", beside its choice.
 - **While a knob turns**, patterns and prints are rough, with half as many pixels from side to side. When it is let go, a sharp one follows. `Order::Show::stays` keeps the arrangement of an earlier picture if only the cutouts have changed.
 - **Birds join.** The collage starts with round pieces of the photos and the cutouts in the cache. Each new cutout replaces its round piece where it is. When all are cut out, the birds are arranged once more. Birds that a person puts in are arranged at once. The model for this has less than 3 MB, so it is downloaded without asking.
 - **Files** are made ahead, so that saving is quick. `Order::Save` has a number and the round of the cutouts, and an answer with an older one is ignored. If a studio breaks twice on the same choice, the page says so and does not try again until something is changed.

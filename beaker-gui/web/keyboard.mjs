@@ -85,7 +85,7 @@ for (const [name, resizesPage] of [['webkit', false], ['chromium', false], ['chr
     const settle = height => page.waitForFunction(height => visualViewport.height === height, height, { timeout: 10_000 })
       .then(() => page.waitForTimeout(500));
 
-    // The title is below one of the last tabs. A touch on the first, which is open, would close them.
+    // The title is below one of the last tabs. A touch on "Design", which is open, would close them.
     for (let x = WIDTH - 30; x > 0 && !(await look()).sides; x -= 60) {
       await page.touchscreen.tap(x, 395);
       await page.waitForTimeout(700);

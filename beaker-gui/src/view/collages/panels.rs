@@ -5,7 +5,7 @@ use beaker::collage::print::Technique;
 use egui::{pos2, vec2, Color32, Id, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo};
 
 use super::choose::close_up;
-use super::film::tile;
+use super::film::{tile, Film};
 use super::{stage, Collages};
 use crate::collage::{Format, Kind, Knob, Looks, Paper, MOST_LETTERS, PAPERS};
 use crate::frame::Frame;
@@ -16,41 +16,46 @@ use crate::widgets::{self, knob, row, Button, Turned, KNOB};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Panel {
-    Design,
     Birds,
+    Design,
     Adjust,
-    Paper,
     Print,
+    Paper,
     Format,
 }
 
 impl Panel {
+    /// From what is in the collage to how it is printed.
     const ALL: [Self; 6] = [
-        Self::Design,
         Self::Birds,
+        Self::Design,
         Self::Adjust,
-        Self::Paper,
         Self::Print,
+        Self::Paper,
         Self::Format,
     ];
 
     /// On a computer, the designs are below the picture.
-    fn all(cx: &Cx) -> &'static [Self] {
-        &Self::ALL[usize::from(cx.frame.is_desk())..]
+    fn all(cx: &Cx) -> impl Iterator<Item = Self> {
+        let is_desk = cx.frame.is_desk();
+        let all = Self::ALL.into_iter();
+        all.filter(move |panel| !is_desk || *panel != Self::Design)
     }
 
     fn title(self) -> &'static str {
         match self {
+            Self::Birds => "Birds",
             Self::Design => "Design",
             Self::Adjust => "Adjust",
-            Self::Paper => "Paper",
             Self::Print => "Print",
+            Self::Paper => "Paper",
             Self::Format => "Format",
-            Self::Birds => "Birds",
         }
     }
 }
 
+/// The tab that is open at first.
+pub const DESIGNS: usize = Panel::Design as usize;
 /// The previews of prints have the numbers from here.
 pub const PRINTS: u32 = 100;
 /// The side of the pictures by which designs are chosen.
@@ -66,7 +71,7 @@ impl Drawer for Collages {
         if self.shows_others(cx) {
             return self.other_photos_tab(cx).into_iter().collect();
         }
-        let tabs = Panel::all(cx).iter().map(|panel| Tab {
+        let tabs = Panel::all(cx).map(|panel| Tab {
             name: panel.title(),
             value: String::new(),
             tone: Tone::Any,
@@ -80,16 +85,16 @@ impl Drawer for Collages {
         if self.shows_others(cx) {
             return self.other_photos(ui, cx);
         }
-        let Some(panel) = Panel::all(cx).get(tab) else {
+        let Some(panel) = Panel::all(cx).nth(tab) else {
             return;
         };
         match panel {
+            Panel::Birds => self.members(ui, cx),
             Panel::Design => self.designs(ui, cx),
             Panel::Adjust => self.adjust(ui, cx),
-            Panel::Paper => self.paper(ui, cx),
             Panel::Print => self.prints(ui, cx),
+            Panel::Paper => self.paper(ui, cx),
             Panel::Format => self.formats(ui, cx),
-            Panel::Birds => self.members(ui, cx),
         }
     }
 
@@ -327,17 +332,50 @@ impl Collages {
 
     fn prints(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let now = self.choice.recipe.print;
-        let side = if cx.frame.is_desk() { 80.0 } else { TILE };
-        let mut chosen = None;
+        let knobs = self.choice.recipe.print_knobs();
+        let is_desk = cx.frame.is_desk();
+        let side = match cx.frame {
+            Frame::Desk => 80.0,
+            Frame::Side => TILE,
+            // So small that several of them can be seen beside the knobs.
+            Frame::Hand => 66.0,
+        };
+        let (mut chosen, mut change) = (None, None);
         let prints = Technique::ALL.into_iter().map(Some);
-        row(ui, "prints", 10.0, cx.frame.is_desk(), |row| {
-            for (id, print) in (PRINTS..).zip([None].into_iter().chain(prints)) {
-                let (name, is_now) = (print.map_or("Photo", print_title), print == now);
-                if row.item(is_now, |ui| self.film.tile(ui, id, name, side, is_now)) {
-                    chosen = Some(print);
+        let tiles = |ui: &mut Ui, film: &mut Film| {
+            row(ui, "prints", 10.0, is_desk, |row| {
+                for (id, print) in (PRINTS..).zip([None].into_iter().chain(prints)) {
+                    let (name, is_now) = (print.map_or("Photo", print_title), print == now);
+                    if row.item(is_now, |ui| film.tile(ui, id, name, side, is_now)) {
+                        chosen = Some(print);
+                    }
                 }
+            });
+        };
+        if cx.frame == Frame::Hand {
+            // Below each other, they would be too high for a phone.
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                let across = ui.available_width() - knobs.len() as f32 * (KNOB.x + 6.0);
+                ui.allocate_ui(vec2(across, side + 24.0), |ui| tiles(ui, &mut self.film));
+                for knob in knobs {
+                    self.knob(ui, *knob, &mut change);
+                }
+            });
+        } else {
+            tiles(ui, &mut self.film);
+            if !knobs.is_empty() {
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    for knob in knobs {
+                        self.knob(ui, *knob, &mut change);
+                    }
+                });
             }
-        });
+        }
+        if let Some((one, turned)) = change {
+            self.turn(one, turned);
+        }
         if let Some(print) = chosen {
             self.commit(|choice| choice.recipe.print = print);
         }

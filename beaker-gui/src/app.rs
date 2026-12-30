@@ -26,7 +26,9 @@ use crate::sheets::Sheets;
 use crate::status::{State, Status};
 use crate::style::{self, ground, serif, TITLE};
 use crate::tiles::Tiles;
-use crate::view::{self, collages::Collages, facets::Filters, Action, Cx, Drawer, Pick, View};
+use crate::view::{
+    self, collages, collages::Collages, facets::Filters, Action, Cx, Drawer, Pick, View,
+};
 use crate::widgets;
 use crate::work::{self, Handle, Job, Known, News, Options, Post, Saved};
 
@@ -67,7 +69,7 @@ impl Default for Open {
         Self {
             filters: Some(0),
             view: None,
-            collage: Some(0),
+            collage: Some(collages::DESIGNS),
         }
     }
 }
