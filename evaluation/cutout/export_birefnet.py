@@ -14,9 +14,9 @@
 # url = "https://download.pytorch.org/whl/cpu"
 # explicit = true
 # ///
-"""Export BiRefNet_lite (MIT, github.com/ZhengPeng7/BiRefNet) to an ONNX file for beaker.
+"""Export BiRefNet_lite (MIT, github.com/ZhengPeng7/BiRefNet), a model that we compared with ours, to an ONNX file for beaker.
 
-    uv run cutout_model/export_birefnet.py --size 768 --out birefnet-lite-768.onnx
+    uv run evaluation/cutout/export_birefnet.py --size 768 --out birefnet-lite-768.onnx
 
 The input of the model is an image with the shape `[1, 3, size, size]`, normalized as described in the metadata. The output
 is the opacity of the subject, from 0 to 1. The weights are stored as 16-bit floats, which halves the file size. They are
