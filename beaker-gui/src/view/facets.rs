@@ -4,7 +4,7 @@ use egui::{vec2, RichText, Ui};
 
 use super::{Action, Cx, Drawer, Tab, Tone};
 use crate::collection::{
-    direction, Clause, Doing, Filter, NameClass, Yours, HABITATS, MOST_DETAIL,
+    along, detail_at, direction, Clause, Doing, Filter, NameClass, Yours, HABITATS,
 };
 use crate::nav::Over;
 use crate::style::{pencil, sans, BODY, SMALL};
@@ -220,26 +220,20 @@ fn when(ui: &mut Ui, cx: &mut Cx) {
     }
 }
 
-/// Where a detail is on a line from the sharpest heads, at 0, to the most blurred ones, at 100.
-pub fn along(detail: f32) -> f32 {
-    100.0 * (1.0 - (detail / MOST_DETAIL).clamp(0.0, 1.0))
-}
-
 fn head(ui: &mut Ui, cx: &mut Cx) {
     let mut end = cx.query.filter.detail.map(along);
     let words = [(0.0, "sharp"), (100.0, "blurred")];
     let clauses = cx.query.filter.clauses();
     let own = clauses.iter().find(|(one, _)| *one == Clause::Detail);
     let text = own.map_or("All heads".into(), |(_, text)| super::photo::capital(text));
-    let mut counts = cx.shown.facets.detail;
-    counts.reverse();
+    let counts = &cx.shown.facets.detail;
     let name = "Least sharp heads to show";
-    if widgets::histogram(ui, name, &counts, &mut end, &words, &text) {
+    if widgets::histogram(ui, name, counts, &mut end, &words, &text) {
         let detail = end.map(|end| {
             // The two limits of the verdicts are easy to hit.
             let near = |limit: &f32| (along(*limit) - end).abs() < 2.5;
-            let own = MOST_DETAIL * (1.0 - end / 100.0);
-            sharpness::LIMITS.into_iter().find(near).unwrap_or(own)
+            let mut limits = sharpness::LIMITS.into_iter();
+            limits.find(near).unwrap_or(detail_at(end))
         });
         change(cx, |filter| filter.detail = detail);
     }

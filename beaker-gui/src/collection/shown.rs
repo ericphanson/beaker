@@ -7,7 +7,7 @@ use beaker::species::{Family, Name, Rank};
 use chrono::{Datelike, NaiveDateTime};
 use serde::{Deserialize, Serialize};
 
-use super::filter::{Clause, Filter, Sieve, Yours, HABITATS, MOST_DETAIL};
+use super::filter::{along, Clause, Filter, Sieve, Yours, HABITATS};
 use super::{merit, Collection, Item};
 
 /// How far down one has gone from everything to one kind of bird.
@@ -149,7 +149,7 @@ pub struct Group {
 pub struct Facets {
     /// In the order of `NameClass::ALL`.
     pub names: [usize; 4],
-    /// Heads by their detail, in steps of `MOST_DETAIL / DETAIL_STEPS`.
+    /// Heads from sharp to blurred, in steps of `100 / DETAIL_STEPS` on the line of `along`.
     pub detail: [usize; DETAIL_STEPS],
     /// Birds by the direction in which they look. The first step is centered on 0 degrees, and so on clockwise.
     pub looks: [usize; LOOKS_STEPS],
@@ -400,7 +400,7 @@ impl Facets {
             self.doing[mark.doing as usize] += 1;
         }
         if let Some(detail) = mark.detail.filter(|_| passes_but_for(Clause::Detail)) {
-            let step = (detail / MOST_DETAIL * DETAIL_STEPS as f32) as usize;
+            let step = (along(detail) / 100.0 * DETAIL_STEPS as f32) as usize;
             self.detail[step.min(DETAIL_STEPS - 1)] += 1;
         }
         if let Some(angle) = mark.looks.filter(|_| passes_but_for(Clause::Looks)) {

@@ -2277,7 +2277,7 @@ fn a_limit_for_the_detail_leaves_out_a_series() {
 }
 
 #[test]
-fn beaker_keeps_the_best_shot_or_all_sharp_ones() {
+fn beaker_keeps_the_best_shot_or_all_that_are_sharp_enough() {
     let mut gui = analyzed();
     let ctx = gui.ctx.clone();
     let kept = |gui: &Gui| [0, 1, 2].map(|photo| gui.state().collection.keeps(photo));
@@ -2288,7 +2288,7 @@ fn beaker_keeps_the_best_shot_or_all_sharp_ones() {
     click(&mut gui, "All sharp enough");
     assert_eq!(gui.state().settings.rules.detail, Some(11.5));
     assert_sees(&gui, &["Least sharpness"]);
-    assert_eq!(kept(&gui), [true; 3]);
+    assert_eq!(kept(&gui), [true, false, true]);
     click(&mut gui, "The best shot");
     assert_eq!(gui.state().settings.rules, Default::default());
     assert_eq!(kept(&gui), [false, false, true]);
@@ -2324,7 +2324,8 @@ fn choosing_the_best_shot_keeps_the_one_beside_it() {
     gui.state_mut().apply(go, &ctx);
     step(&mut gui);
     // The name of what is over a picture, and not of the shot in the film
-    let pictures = |gui: &Gui| [1, 2, 3].map(|shot| sees(gui, &format!("Shot {shot}, ")));
+    let names = ["Shot 1. Open", "Shot 2. Open", "Shot 3, sharp"];
+    let pictures = |gui: &Gui| names.map(|name| sees(gui, name));
     assert_eq!(pictures(&gui), [true, false, true]);
     let click_on = |gui: &mut Gui, shot: &str| {
         let at = gui.get_by_label_contains(shot).rect().center();
@@ -3254,7 +3255,7 @@ fn whoever_keeps_another_shot_can_keep_only_that() {
     assert_sees(&gui, &["2 of 3 kept"]);
     // The film and the buttons over the picture can still be used.
     let message = gui.get_by_label("Only this").rect();
-    for below in ["Shot 1 of 3, sharp, kept", "Bird"] {
+    for below in ["Shot 1 of 3, kept", "Bird"] {
         let top = gui.get_by_label(below).rect().top();
         assert!(message.bottom() < top, "{below} is covered");
     }
@@ -3262,7 +3263,7 @@ fn whoever_keeps_another_shot_can_keep_only_that() {
     let kept = [0, 1, 2].map(|shot| gui.state().collection.keeps(shot));
     assert_eq!(kept, [true, false, false]);
     // The film below the message was not touched.
-    assert_sees(&gui, &["Shot 1, sharp, you keep it"]);
+    assert_sees(&gui, &["Shot 1, you keep it"]);
     assert!(!sees(&gui, "Only this"));
     // "This" is the shot that is shown.
     let mut gui = keep_another(PHONE);

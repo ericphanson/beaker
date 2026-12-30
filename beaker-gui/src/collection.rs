@@ -16,7 +16,8 @@ use beaker::series::{rank, Place, Shot};
 use beaker::species::{words, Family, Name, Rank};
 
 pub use filter::{
-    direction, Clause, Doing, Filter, NameClass, When, Yours, HABITATS, MONTHS, MOST_DETAIL,
+    along, detail_at, direction, Clause, Doing, Filter, NameClass, When, Yours, HABITATS, MONTHS,
+    MOST_DETAIL,
 };
 pub use shown::{
     family_title, merged, short, title_of, Group, Kind, KindOrder, PhotoOrder, Query, Shown, Within,

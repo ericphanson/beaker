@@ -155,6 +155,20 @@ impl Yours {
 
 /// The detail of a very sharp and large head, where the scales in the GUI end.
 pub const MOST_DETAIL: f32 = 30.0;
+/// The line from sharp to blurred ends here. Heads with even less detail all look the same.
+const LEAST_DETAIL: f32 = 2.0;
+
+/// Where a detail is on the line from sharp, at 0, to blurred, at 100. The scale is logarithmic. This puts the heads
+/// that beaker calls neither sharp nor blurred in the middle, with as much space for "sharp" as for "blurred".
+pub fn along(detail: f32) -> f32 {
+    let whole = MOST_DETAIL / LEAST_DETAIL;
+    100.0 * (MOST_DETAIL / detail.clamp(LEAST_DETAIL, MOST_DETAIL)).log(whole)
+}
+
+/// The detail at a place on this line.
+pub fn detail_at(place: f32) -> f32 {
+    MOST_DETAIL * (LEAST_DETAIL / MOST_DETAIL).powf(place / 100.0)
+}
 
 /// Birds have to pass all parts that are set. Photos without birds are shown only if none is set that is about birds.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

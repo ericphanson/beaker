@@ -265,6 +265,17 @@ fn the_search_also_finds_folders_and_files() {
 }
 
 #[test]
+fn what_is_neither_sharp_nor_blurred_is_in_the_middle_of_the_line() {
+    let [sharp, blurred] = beaker::sharpness::LIMITS.map(along);
+    assert!((sharp + blurred - 100.0).abs() < 0.1, "{sharp} {blurred}");
+    assert!((10.0..20.0).contains(&sharp), "{sharp}");
+    assert_eq!([0.0, 2.0, 30.0, 99.0].map(along), [100.0, 100.0, 0.0, 0.0]);
+    for detail in [2.5, 9.0, 29.0] {
+        assert!((detail_at(along(detail)) - detail).abs() < 0.01);
+    }
+}
+
+#[test]
 fn counts_ignore_their_own_part_of_the_filter() {
     let collection = day();
     let facets = collection.shown(&Query::default()).facets;

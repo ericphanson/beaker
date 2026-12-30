@@ -6,9 +6,8 @@ use beaker::species::{LocationSource, Name, Rank};
 use egui::{pos2, vec2, Align2, Color32, Key, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2};
 use egui::{UiBuilder, WidgetInfo};
 
-use super::facets::along;
 use super::{Action, Aside, Cx, Drawer, Tab, Title, Tone, Verb, View};
-use crate::collection::{around, direction, title_of, Doing, Item};
+use crate::collection::{along, around, direction, title_of, Doing, Item};
 use crate::nav::{Over, Place, Step};
 use crate::parts::{self, Parts};
 use crate::picture::{prepare, Near, Picture, Scene, Seen};

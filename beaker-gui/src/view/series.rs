@@ -429,10 +429,12 @@ fn label(ui: &mut Ui, cx: &mut Cx, view: Rect, row: &Row, photo: usize, is_curre
     let number_shown = layout(&number, bold(BODY), on_it);
     let first_shown = layout(&first, medium(BODY), ink());
     let last_shown = layout(text, bold(BODY), color);
-    let lead = number_shown.size().x + 16.0;
+    // Square if it is alone, so that a finger can hit it
+    let high = 32.0;
+    let lead = (number_shown.size().x + 16.0).max(high);
     let words = first_shown.size().x + last_shown.size().x;
     let wide = lead + if words > 0.0 { words + 18.0 } else { 0.0 };
-    let rect = Rect::from_min_size(view.min + vec2(10.0, 10.0), vec2(wide, 32.0));
+    let rect = Rect::from_min_size(view.min + vec2(10.0, 10.0), vec2(wide, high));
     let id = ui.scope_id().with(("label", photo));
     let response = ui.interact(rect.expand(6.0), id, Sense::click());
     painter.rect_filled(rect, CORNER, light());
@@ -440,19 +442,15 @@ fn label(ui: &mut Ui, cx: &mut Cx, view: Rect, row: &Row, photo: usize, is_curre
         // The same mark as in the film.
         painter.rect_filled(rect.with_max_x(rect.left() + lead), CORNER, ink());
     }
-    let up = number_shown.size().y / 2.0;
-    let corner = pos2(rect.left() + 8.0, rect.center().y - up);
+    let middle = pos2(rect.left() + lead / 2.0, rect.center().y);
+    let corner = middle - number_shown.size() / 2.0;
     painter.galley(corner, number_shown, on_it);
     let at = pos2(rect.left() + lead + 8.0, corner.y);
     let next = at + vec2(first_shown.size().x, 0.0);
     painter.galley(at, first_shown, ink());
     painter.galley(next, last_shown, color);
     widgets::focus_ring(ui, &response, rect);
-    let comma = if first.is_empty() && text.is_empty() {
-        ""
-    } else {
-        ", "
-    };
+    let comma = if words > 0.0 { ", " } else { "" };
     let name = format!("Shot {number}{comma}{first}{text}. Open the photo");
     response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, &name));
     if response.on_hover_text("Open the photo").clicked() {
