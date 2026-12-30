@@ -3,7 +3,6 @@
 
 // Otherwise Windows opens a console beside it.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-
 // The website is built as two programs, and each of them leaves some code unused. Without these features, clippy finds
 // what neither of them uses.
 #![cfg_attr(
