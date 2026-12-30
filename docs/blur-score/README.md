@@ -109,18 +109,18 @@ Overexposed and black areas of a photo have no visible noise, even if the rest o
 
 ### Resolution
 
-This table shows how the labels change if the enlarged photos are scaled down again. Each cell contains the percentages of heads labeled sharp / soft / blurred, across all three noise levels.
+This table shows how the labels change if the enlarged photos are scaled down again. Each cell contains the percentages of heads that beaker calls sharp / neither / blurred, across all three noise levels.
 
 | Blur | Full | Half | Quarter |
 |---|---|---|---|
-| none | 28 / 50 / 22 | 62 / 35 / 3 | 71 / 28 / 1 |
-| Gaussian 1 px | 0 / 2 / 98 | 2 / 40 / 58 | 40 / 52 / 8 |
-| Gaussian 2 px | 0 / 0 / 100 | 0 / 0 / 100 | 4 / 39 / 57 |
-| Gaussian 4 px | 0 / 0 / 100 | 0 / 1 / 99 | 0 / 0 / 100 |
-| Gaussian 8 px | 0 / 0 / 100 | 0 / 0 / 100 | 0 / 0 / 100 |
-| motion 12 px | 0 / 4 / 96 | 0 / 11 / 89 | 3 / 32 / 65 |
+| none | 1 / 99 / 0 | 8 / 92 / 0 | 1 / 99 / 0 |
+| Gaussian 1 px | 0 / 94 / 6 | 0 / 99 / 1 | 0 / 99 / 1 |
+| Gaussian 2 px | 0 / 32 / 68 | 0 / 68 / 32 | 0 / 87 / 13 |
+| Gaussian 4 px | 0 / 3 / 97 | 0 / 12 / 88 | 0 / 30 / 70 |
+| Gaussian 8 px | 0 / 3 / 97 | 0 / 5 / 95 | 0 / 2 / 98 |
+| motion 12 px | 0 / 62 / 38 | 0 / 75 / 25 | 0 / 83 / 17 |
 
-Even without added blur, many heads are labeled soft or blurred at full size, because an enlarged photo is softer than one taken by a camera at that resolution.
+Hardly any head is called sharp, because the photos of this dataset are small, and enlarging them doesn't add any detail. A blurred head is called blurred less often after the photo was scaled down, because this makes the edges narrower.
 
 ### Speed
 
