@@ -1,7 +1,7 @@
 # Openings of the sealed parts
 
 A part is opened once. Failures are listed too, and [RESULTS.md](RESULTS.md) says what followed from them.
-The results are those of the first program in brackets. Test3 was opened for [`cull/`](../cull/OPENED.md) alone, whose judges saw a part of its photos. Before the opening of test1, a command that showed the format
+The results are those of the first program in brackets. Test3 was opened for [`cull/`](../cull/OPENED.md) first, whose judges saw a part of its photos, and then once more for the [third round](PLAN.md#third-round), a question about other limits. Before the opening of test1, a command that showed the format
 of the judges' answers printed four of test1's 996 lines, without photo or key.
 
 Test2 was opened by `second.py`, with all questions of the second round at once; the last line is about its squares.
@@ -30,3 +30,4 @@ to check that it does so (`second.py check`).
 | 2026-12-26 | test2 | 4, with dev and test1 | bfb8466 (now, by size, by size in large heads, size / width) | no limit; see results/ |
 | 2026-12-26 | test2 | 1 | bfb8466 (now, by size, by size in large heads, size / width) | passes: squares in the right order, 2 px and up 0.995 (0.988 to 1.000, limit ≥ 0.95); passes: squares in the right order, 1 to 2 px 0.950 (0.889 to 1.000, limit ≥ 0.8) |
 | 2026-12-27 | test3 | [`cull/`](../cull/PLAN.md), 1: a shot is thrown out if √s/e is below 11.5, with `shoots-test` | 9326b41 | fails: good shots lost 0.079 (0.034 to 0.148, limit ≤ 0.05); see [its record](../cull/OPENED.md) |
+| 2026-12-30 | test3 | [third round](PLAN.md#third-round): when a word is said, it is right, with `shoots-test`; labels of `cull/` and 85 new ones | 4cdc60d (sharp from a detail of 20, blurred up to 3) | undecided: "sharp" is right 0.943 (0.872 to 0.989, limit ≥ 0.95), n = 88; undecided: "blurred" is right 0.923 (0.749 to 1.000, limit ≥ 0.95), n = 26 |

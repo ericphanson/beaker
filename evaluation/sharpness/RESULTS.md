@@ -13,6 +13,10 @@ birds, 6 more large heads, and 73 of the 268 pairs.
 labelled anything for this evaluation, so its numbers are agreement with them. [How a person can](#a-persons-labels).
 Two sources bring words of people with them, which say less ([below](#words-of-people)).
 
+**The words changed on 30 December 2026.** Beaker now calls a head "sharp" or "blurred" only if this is clear, and says nothing about the
+rest. The [third round](#third-round-when-to-say-nothing) chose and tested the limits. Everything else on this page is about the words of
+beaker 0.7, "sharp", "soft" and "blurred", and about the measure, which is the same as before.
+
 ## In short
 
 - **The measure works.** Beaker puts photos of the same place, blurred by a known amount, in the right order in 95 to
@@ -27,9 +31,57 @@ Two sources bring words of people with them, which say less ([below](#words-of-p
   that the judges would keep in 61%. With the detail across the head, size / width of the edges, that is 73%. `beaker
   cull` went by the width until 27 December, and [now goes by size / width](../cull/RESULTS.md#ranking-the-shots-of-a-series).
 
-## What beaker does now
+## Third round: when to say nothing
 
-| | Beaker 0.6.1 | Now |
+Beaker 0.7 labeled every head as "sharp", "soft" or "blurred", so two shots that look the same could get different labels if their blur was
+close to a limit. Now a head is "sharp" if its [detail](../../docs/blur-score/README.md#labels) (√size / edge width) is at least 20, and
+"blurred" if it is at most 3. The [plan](PLAN.md#third-round) says how we chose these limits on 978 labeled heads, so that each word would be
+right in 95% of the cases. A word is right if both judges use it, among the heads for which both use the same word.
+
+We tested the limits [once](OPENED.md), on photos by photographers who did not contribute to the choice:
+
+| | "sharp" is right | "blurred" is right |
+|---|---|---|
+| **Now** | **94%** (87 to 99), n = 88 | **92%** (75 to 100), n = 26 |
+| Beaker 0.7, same photos | 72% (64 to 79), n = 188 | 64% (50 to 76), n = 58 |
+| Now, on the validation photos | 95% (88 to 99), n = 97 | 98% (83 to 100), n = 31 |
+| Now, with the labels from `cull/` | 94% (85 to 99), n = 70 | 3 heads |
+| Now, with the new labels | 100% (82 to 100), n = 18 | 91% (72 to 100), n = 23 |
+
+By the plan's criteria, both words are **undecided**: the estimates are just below 95%, but far above the 90% at which a word would have
+failed. So both words stay, and the README states their shares.
+
+**How often beaker says something.** In the photos from `cull/`, weighted as in the original sample, it calls 18% of the heads sharp and 5%
+blurred, and says nothing about 77%. For the new photos, nearly all from iNaturalist, it says nothing about 88%. Of the heads that both judges
+call sharp, it calls about half sharp (54%), and of those that both call blurred, also about half (47%). In 0.7, it was 89% and 73%, but with
+many more mistakes.
+
+**The size of the head matters for "sharp".** All 67 heads of 400 pixels or more that beaker called sharp were sharp to the judges, too (95 to
+100%). Of the 21 smaller ones, only 16 were. Heads under 100 pixels are never called sharp, and heads of 400 pixels or more were never called blurred.
+
+**The mistakes.** Five heads were wrongly called sharp. Three of them look soft to the judges, one of which is strongly sharpened and another one
+very noisy. The other two are blurred to the judges, and this is the worst kind of mistake: one shows a dark bird with so much noise that beaker
+takes it for detail, and the other one a bird with motion blur in a grainy photo. The two heads that were wrongly called blurred have hardly
+any edges in the middle: a white gull from behind, and a blackbird against the light.
+
+**About this test**
+
+- The photos are not entirely new. [`cull/`](../cull/OPENED.md) had opened them for another question, as the plan explains, and the labels for
+  272 of the 357 heads come from there. We did not use them to choose the limits.
+- A single AI model labeled the other 85 heads, twice, in a different order and mirrored the second time. It gave the same word to 81 of them.
+  Mixed in were 24 heads that the judges of the first two rounds had labeled. It used the same word as they did in 39 of 48 cases, and in the
+  other 9, it was one step away. No person has checked any of these labels.
+- There were fewer new heads with a word than planned (18 sharp and 24 blurred ones, instead of 80 each), because the unseen photos don't have
+  more. That is why the interval for "blurred" is wide.
+
+`uv run words.py report` prints all numbers, and [words-test3.csv](results/words-test3.csv) and
+[words-validation.csv](results/words-validation.csv) contain them by size and source.
+
+## What beaker does
+
+This table is about the first two rounds. The two limits for the words are [new](#third-round-when-to-say-nothing).
+
+| | Beaker 0.6.1 | Since beaker 0.7 |
 |---|---|---|
 | Measured of a head | its box | the middle 60% of its width and height |
 | Sharp up to an edge width of | 0.09·√side, at least 1.26 px | 1.2 px, a blur of 43 |
