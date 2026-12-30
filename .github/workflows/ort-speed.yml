@@ -28,13 +28,11 @@ jobs:
       - uses: astral-sh/setup-uv@v7
       - run: npm ci --prefix beaker-gui/web --ignore-scripts --no-audit --no-fund
       - run: |
-          mkdir -p site && python3 scripts/pages.py models site
+          mkdir -p site && cp beaker-gui/web/models.md5 site && python3 scripts/pages.py models site
           mkdir ort
           gh run download 52829502925 -n ort-cpu -D ort/cpu
           gh run download 52829502925 -n ort-int8 -D ort/relaxed
-          for run in $(gh run list --workflow ort-web.yml --status completed --limit 10 --json databaseId --jq '.[].databaseId'); do
-            for kind in relaxed-fma; do gh run download "$run" -n "ort-$kind" -D "ort/$kind" 2>/dev/null || true; done
-          done
+          gh run download 52834467423 -n ort-relaxed -D ort/fma
           dist=beaker-gui/web/node_modules/onnxruntime-web/dist
           for folder in ort/*; do
             cp $dist/ort.wasm.min.mjs $folder
