@@ -13,10 +13,13 @@ const KINDS = new Map(); // The compiled programs
 const helpers = [];
 let count = 0;
 
-const f = number => [...new TextEncoder().encode(number)];
-/** (module (func (result v128) i32.const 1 i8x16.splat ... f32x4.relaxed_madd)) */
-const RELAXED = new Uint8Array([0, ...f('asm'), 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 19, 1, 17, 0, 65, 1, 253, 15, 65, 1, 253, 15, 65, 1, 253, 15, 253, 133, 2, 11]);
+/** A program with one function that uses `f32x4.relaxed_madd` */
+const RELAXED = new Uint8Array([
+  0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 19, 1, 17, 0,
+  65, 1, 253, 15, 65, 1, 253, 15, 65, 1, 253, 15, 253, 133, 2, 11,
+]);
 
+/** The name of the program that suits this browser */
 function kind(threads) {
   return `${threads > 1 ? 'threads' : 'one'}${WebAssembly.validate(RELAXED) ? '-relaxed' : ''}`;
 }
@@ -30,7 +33,7 @@ export function connect(module, memory) {
   const numbers = () => new Int32Array(memory.buffer);
   const env = {
     memory,
-    sleep: (at, value) => Atomics.wait(numbers(), at >> 2, value, 1000),
+    sleep: (at, value) => +(Atomics.wait(numbers(), at >> 2, value, 1000) === 'timed-out'),
     wake: at => Atomics.notify(numbers(), at >> 2),
   };
   return WebAssembly.instantiate(module, { env });

@@ -134,8 +134,12 @@ pub unsafe fn normalize(from: *const f32, to: *mut f32, count: usize, scale: *co
 }
 
 #[inline(never)]
-pub unsafe fn fill(to: *mut f32, count: usize, value: f32) {
-    core::slice::from_raw_parts_mut(to, count).fill(value);
+pub unsafe fn fill(to: *mut f32, size: Four, steps: Four, value: f32) {
+    lines(size, [steps], |[at]| {
+        for i in 0..size[3] {
+            *to.add(at + i * steps[3]) = value;
+        }
+    })
 }
 
 /// The largest value of a few points around each pixel, with the channels next to each other: `points` are their offsets.
@@ -160,9 +164,17 @@ pub unsafe fn largest(input: *const f32, output: *mut f32, size: [usize; 3], ste
 /// Scales a picture with linear interpolation. `rows` and `columns` have two indices and the share of the second one for each row
 /// and column of the output.
 #[inline(never)]
-pub unsafe fn resize(input: *const f32, mut output: *mut f32, columns_in: usize, channels: usize, rows: &[u32], columns: &[u32]) {
+pub unsafe fn resize(
+    input: *const f32,
+    output: *mut f32,
+    steps: [usize; 2],
+    [columns_in, channels]: [usize; 2],
+    rows: &[u32],
+    columns: &[u32],
+) {
     let mix = |a, b, share| madd(f32x4_sub(b, a), share, a);
-    for row in rows.chunks_exact(3) {
+    for (number, row) in rows.chunks_exact(3).enumerate() {
+        let mut output = output.add(number * steps[0]);
         let lines = [row[0], row[1]].map(|r| input.add(r as usize * columns_in * channels));
         let down = f32::from_bits(row[2]);
         for column in columns.chunks_exact(3) {
@@ -178,7 +190,7 @@ pub unsafe fn resize(input: *const f32, mut output: *mut f32, columns_in: usize,
                     store(output.add(i), mix(above, below, down), left);
                 }
             }
-            output = output.add(channels);
+            output = output.add(steps[1]);
         }
     }
 }
@@ -211,7 +223,7 @@ pub unsafe fn sample(input: *const f32, steps: [usize; 2], size: [usize; 2], x: 
     let y = ((y + 1.0) * size[0] as f32 - 1.0) / 2.0;
     let (left, top) = (libm::floorf(x), libm::floorf(y));
     let (right_share, bottom_share) = (x - left, y - top);
-    fill(output, channels, 0.0);
+    core::slice::from_raw_parts_mut(output, channels).fill(0.0);
     for (i, vertical) in [1.0 - bottom_share, bottom_share].into_iter().enumerate() {
         for (j, horizontal) in [1.0 - right_share, right_share].into_iter().enumerate() {
             let (row, column) = (top + i as f32, left + j as f32);

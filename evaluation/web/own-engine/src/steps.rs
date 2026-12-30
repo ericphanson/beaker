@@ -74,8 +74,8 @@ pub unsafe fn step(kind: u32, reader: &mut Reader, tiles: &Tiles) -> bool {
         }
         8 => per_channel(reader, tiles),
         9 => {
-            let (to, count, value) = (reader.place(), reader.next(), reader.number());
-            tiles.split(count, LEAST, |first, last| ops::fill(to.add(first), last - first, value))
+            let (size, to, steps, value) = (reader.array(), reader.place(), reader.array(), reader.number());
+            split_four(tiles, size, [steps], |size, [at]| ops::fill(to.add(at), size, steps, value))
         }
         10 => {
             let [height, width, channels] = reader.array();
@@ -89,10 +89,10 @@ pub unsafe fn step(kind: u32, reader: &mut Reader, tiles: &Tiles) -> bool {
         }
         11 => {
             let (input, output) = (reader.place(), reader.place());
-            let [columns_in, channels, height, width] = reader.array();
+            let (steps, [columns_in, channels, height, width]) = (reader.array(), reader.array());
             let (rows, columns) = (reader.slice(3 * height), reader.slice(3 * width));
             tiles.split(height, LEAST.div_ceil(width * channels), |first, last| {
-                ops::resize(input, output.add(first * width * channels), columns_in, channels, &rows[3 * first..3 * last], columns)
+                ops::resize(input, output.add(first * steps[0]), steps, [columns_in, channels], &rows[3 * first..3 * last], columns)
             })
         }
         12 => {

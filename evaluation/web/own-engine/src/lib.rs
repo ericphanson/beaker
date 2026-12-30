@@ -25,8 +25,8 @@ const LOOKS: usize = 4000;
 
 #[link(wasm_import_module = "env")]
 extern "C" {
-    /// Sleeps until `wake` is called with the same address, or for a second at most, unless the number there has changed already.
-    fn sleep(at: *const AtomicU32, value: u32);
+    /// Sleeps until `wake` is called with the same address, unless the number there has changed already. Returns 1 after a second.
+    fn sleep(at: *const AtomicU32, value: u32) -> u32;
     fn wake(at: *const AtomicU32);
 }
 
@@ -180,7 +180,7 @@ unsafe extern "C" fn help(model: &Model) {
     }
 }
 
-/// Waits until the number is `wanted`. A helper gives up if that takes several seconds, because the first thread may be gone.
+/// Waits until the number is `wanted`. A helper gives up after some seconds and returns false, because the first thread may be gone.
 unsafe fn wait_for(model: &Model, number: &AtomicU32, wanted: u32, is_helper: bool) -> bool {
     for _ in 0..LOOKS {
         if number.load(SeqCst) == wanted {
@@ -188,21 +188,21 @@ unsafe fn wait_for(model: &Model, number: &AtomicU32, wanted: u32, is_helper: bo
         }
         core::hint::spin_loop();
     }
-    for second in 0.. {
+    let mut seconds = 0;
+    loop {
         model.sleepers.fetch_add(1, SeqCst);
         let now = number.load(SeqCst);
         if now != wanted {
-            sleep(number, now);
+            seconds += sleep(number, now);
         }
         model.sleepers.fetch_sub(1, SeqCst);
         if number.load(SeqCst) == wanted {
             return true;
         }
-        if is_helper && second > 100_000 {
+        if is_helper && seconds >= 10 {
             return false;
         }
     }
-    false
 }
 
 unsafe fn go_through(model: &Model, is_helper: bool) {

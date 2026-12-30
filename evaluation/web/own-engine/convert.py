@@ -159,7 +159,7 @@ class Converter:
     def __init__(self, model):
         self.steps, self.constants, self.weights = [], [], []
         self.weight_count = 0
-        self.views, self.concats, self.done = {}, {}, set()
+        self.views, self.concats, self.frames, self.done = {}, {}, {}, set()
         self.load(model)
         self.find_weights()
         self.simplify()
@@ -577,15 +577,40 @@ class Converter:
         return view if view.steps[1] == 1 else self.contiguous(view, (0, 2, 3, 1))
 
     def pad(self, view, pads, value=0.0):
-        """Copies a photo into a larger one."""
-        top, left, bottom, right = pads
+        """A photo with more pixels around it: another view if it has them already, or a copy."""
         if not any(pads):
             return view
+        top, left, bottom, right = pads
         _, channels, height, width = view.shape
-        output = self.new((1, channels, height + top + bottom, width + left + right), (0, 2, 3, 1))
-        self.step(9, output, output.buffer.size, np.float32(value))
-        self.copy(view, output.sliced(2, top, height).sliced(3, left, width))
-        return output
+        margins, size = self.frames.get(id(view.buffer), ([0] * 4, None))
+        # Channels that are far apart, in the output of a Concat, are copied, because that is faster
+        is_there = value == 0 and size == (height, width) and all(a >= b for a, b in zip(margins, pads))
+        if is_there and view.steps[3] <= 2 * channels:
+            offset = view.offset - top * view.steps[2] - left * view.steps[3]
+            return View(view.buffer, (1, channels, height + top + bottom, width + left + right), view.steps, offset)
+        return self.pad(self.copy(self.channels_last(view), self.framed(view.shape, pads, value)), pads, value=0.0)
+
+    def framed(self, shape, pads, value=0.0):
+        """A new photo with some pixels around it, which are already there."""
+        top, left, bottom, right = pads
+        _, channels, height, width = shape
+        whole = self.new((1, channels, height + top + bottom, width + left + right), (0, 2, 3, 1))
+        photo = whole.sliced(2, top, height).sliced(3, left, width)
+        if any(pads):
+            self.frames[id(whole.buffer)] = (pads, (height, width))
+            for part in (
+                whole.sliced(2, 0, top),
+                whole.sliced(2, top + height, bottom),
+                whole.sliced(2, top, height).sliced(3, 0, left),
+                whole.sliced(2, top, height).sliced(3, left + width, right),
+            ):
+                self.fill(part, value)
+        return photo
+
+    def fill(self, view, value):
+        if np.prod(view.shape):
+            size, (steps,) = merge_dimensions(view.shape, [view.steps])
+            self.step(9, size, view, steps, np.float32(value))
 
     def pixels(self, view, strides=(1, 1)):
         """The view of a photo as rows, columns and channels."""
@@ -594,16 +619,27 @@ class Converter:
         return View(view.buffer, (height, width, channels), (view.steps[2] * strides[0], view.steps[3] * strides[1], 1), view.offset)
 
     def new_photo(self, name):
-        """Where a photo is written: directly into the output of a Concat that follows."""
-        shape = self.shapes[name]
+        """Where a photo is written: directly into the output of a Concat that follows, and with the pixels around it that a
+        convolution needs."""
+        shape, pads = self.shapes[name], [0] * 4
         for node in self.users[name]:
             if node.kind == "Concat" and node.attributes["axis"] == 1 and node.inputs.count(name) == 1:
                 target = node.outputs[0]
                 if target not in self.concats:
-                    self.concats[target] = self.new(self.shapes[target], (0, 2, 3, 1))
+                    self.concats[target] = self.new_photo(target)
                 before = node.inputs[: node.inputs.index(name)]
                 return self.concats[target].sliced(1, sum(self.shapes[i][1] for i in before), shape[1])
-        return self.new(shape, (0, 2, 3, 1))
+            needed = node.attributes.get("pads", pads) if node.kind == "Conv" else pads
+            if node.kind == "Pad" and self.padding(node)[1] == 0:
+                needed = self.padding(node)[0]
+            pads = [max(a, b) for a, b in zip(pads, needed)]
+        return self.framed(shape, pads)
+
+    def padding(self, node):
+        """The pixels to add on each side of a photo, and their value"""
+        pads, value = self.values[node.inputs[1]], self.scalar(node.inputs[2]) if len(node.inputs) > 2 and node.inputs[2] else 0.0
+        assert node.attributes.get("mode", b"constant") == b"constant" and not any(pads[[0, 1, 4, 5]])
+        return [int(pads[i]) for i in (2, 3, 6, 7)], value
 
     MatMul = Gemm = matrix_product
 
@@ -632,7 +668,8 @@ class Converter:
         a, b = (self.view(i) for i in node.inputs)
         main = a if int(np.prod(a.shape)) >= int(np.prod(b.shape)) else b
         a, b = a.expanded(shape), b.expanded(shape)
-        output = self.new(shape, main.expanded(shape).order)
+        order = main.expanded(shape).order
+        output = self.new_photo(node.outputs[0]) if order == (0, 2, 3, 1) and shape[0] == 1 else self.new(shape, order)
         size, steps = merge_dimensions(shape, [a.steps, b.steps, output.steps])
         self.step(2, kind, size, a, b, output, *steps)
         self.views[node.outputs[0]] = output
@@ -666,7 +703,8 @@ class Converter:
         if len(views) == 1:
             self.views[name] = views[0]
             return
-        output = self.concats.get(name) or self.new(self.shapes[name], max(views, key=lambda v: np.prod(v.shape)).order)
+        shape, order = self.shapes[name], max(views, key=lambda v: np.prod(v.shape)).order
+        output = self.concats.get(name) or (self.new_photo(name) if order == (0, 2, 3, 1) and shape[0] == 1 else self.new(shape, order))
         start = 0
         for view in views:
             target = output.sliced(axis, start, view.shape[axis])
@@ -699,7 +737,7 @@ class Converter:
         kept = tuple(1 if i in axes else n for i, n in enumerate(view.shape))
         output = self.new(kept, view.sliced(0, 0, view.shape[0]).order)
         is_max = node.kind == "ReduceMax"
-        self.step(9, output, output.buffer.size, np.float32(-INFINITY if is_max else 0))
+        self.fill(output, -INFINITY if is_max else 0)
         wide = output.expanded(view.shape)
         size, steps = merge_dimensions(view.shape, [wide.steps, view.steps, wide.steps])
         self.step(2, 5 if is_max else 0, size, wide, view, wide, *steps)
@@ -713,9 +751,7 @@ class Converter:
     # Photos
 
     def Pad(self, node):
-        pads, value = self.values[node.inputs[1]], self.scalar(node.inputs[2]) if len(node.inputs) > 2 and node.inputs[2] else 0.0
-        assert node.attributes.get("mode", b"constant") == b"constant" and not any(pads[[0, 1, 4, 5]])
-        self.views[node.outputs[0]] = self.pad(self.view(node.inputs[0]), [int(pads[i]) for i in (2, 3, 6, 7)], value)
+        self.views[node.outputs[0]] = self.pad(self.channels_last(self.view(node.inputs[0])), *self.padding(node))
 
     def pool(self, node):
         view, attributes = self.channels_last(self.view(node.inputs[0])), node.attributes
@@ -743,7 +779,7 @@ class Converter:
         view, shape = self.channels_last(self.view(node.inputs[0])), self.shapes[node.outputs[0]]
         _, channels, height, width = view.shape
         view = self.contiguous(view, (0, 2, 3, 1))
-        output = self.new(shape, (0, 2, 3, 1))
+        output = self.new_photo(node.outputs[0])
         if node.attributes["mode"] == b"nearest":
             assert shape[2:] == (2 * height, 2 * width) and node.attributes["coordinate_transformation_mode"] == b"asymmetric"
             find = lambda n: [(i // 2, i // 2, 0.0) for i in range(2 * n)]
@@ -755,7 +791,7 @@ class Converter:
                 return [(int(x), min(int(x) + 1, n - 1), x - int(x)) for x in all_places]
 
         rows, columns = ([w for a, b, share in find(n) for w in (a, b, np.float32(share))] for n in (height, width))
-        self.step(11, view, output, [width, channels, *shape[2:]], rows, columns)
+        self.step(11, view, output, output.steps[2:], [width, channels, *shape[2:]], rows, columns)
         self.views[node.outputs[0]] = output
 
     def DepthToSpace(self, node):

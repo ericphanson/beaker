@@ -134,6 +134,12 @@ unsafe fn multiply<const R: usize, const V: usize>(
         }
         let mut row: [*const f32; R] = core::array::from_fn(|r| (*rows.add(r)).add(offset + first));
         let here = (length - first).min(count);
+        #[cfg(any(a, b, c))]
+        {
+            add_products::<R, V>(&mut sums, &row, strip, here);
+            strip = strip.add(here * COLUMNS);
+        }
+        #[cfg(not(any(a, b, c)))]
         for _ in 0..here {
             let values: [v128; V] = core::array::from_fn(|j| v128_load(strip.add(4 * j).cast()));
             for r in 0..R {
@@ -171,6 +177,38 @@ unsafe fn multiply<const R: usize, const V: usize>(
             core::ptr::copy_nonoverlapping(output[r], *outputs.add(r), width);
         }
     }
+}
+
+#[inline(never)]
+#[cfg(any(a, b, c))]
+unsafe fn add_products<const R: usize, const V: usize>(all: &mut [[v128; V]; R], rows: &[*const f32; R], mut strip: *const f32, count: usize) {
+    let mut sums = *all;
+    let mut row = *rows;
+    let far: [usize; R] = core::array::from_fn(|r| (rows[r] as usize).wrapping_sub(rows[0] as usize));
+    for k in 0..count {
+        let values: [v128; V] = core::array::from_fn(|j| v128_load(strip.add(4 * j).cast()));
+        for r in 0..R {
+            #[cfg(a)]
+            let factor = v128_load32_splat(row[r].cast());
+            #[cfg(b)]
+            let factor = v128_load32_splat(row[0].wrapping_byte_add(far[r]).cast());
+            #[cfg(c)]
+            let factor = f32x4_splat(*row[r]);
+            for j in 0..V {
+                sums[r][j] = madd(values[j], factor, sums[r][j]);
+            }
+            #[cfg(any(a, c))]
+            {
+                row[r] = row[r].add(1);
+            }
+        }
+        #[cfg(b)]
+        {
+            row[0] = row[0].add(1);
+        }
+        strip = strip.add(COLUMNS);
+    }
+    *all = sums;
 }
 
 type Multiply = unsafe fn(*const *const f32, &[u32], Range, *const f32, *const *mut f32, Ends, usize);

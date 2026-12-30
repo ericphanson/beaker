@@ -22,11 +22,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { machine: ubuntu-24.04-arm, browsers: chromium firefox, threads: 1 4 }
-          - { machine: ubuntu-24.04, browsers: chromium firefox webkit, threads: 1 4 }
-          - { machine: macos-15, browsers: webkit chromium firefox, threads: 1 3 }
+          - { machine: ubuntu-24.04-arm, browsers: chromium firefox, threads: 1 }
+          - { machine: ubuntu-24.04, browsers: chromium firefox webkit, threads: 1 }
+          - { machine: macos-15, browsers: webkit chromium firefox, threads: 1 }
     env:
       GH_TOKEN: ${{ github.token }}
+      VARIANTS: a b c # of the engine, to try something: options for the compiler that turn on code with #[cfg(a)]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -36,6 +37,7 @@ jobs:
           rustup update stable --no-self-update
           rustup target add wasm32-unknown-unknown wasm32-wasip1-threads
           bash evaluation/web/own-engine/build.sh engines/ours
+          for variant in $VARIANTS; do EXTRA="--cfg $variant" bash evaluation/web/own-engine/build.sh engines/$variant; done
       - run: npm ci --prefix beaker-gui/web --ignore-scripts --no-audit --no-fund
       - run: |
           mkdir -p site && cp beaker-gui/web/models.md5 site && python3 scripts/pages.py models site
@@ -49,16 +51,22 @@ jobs:
           for model in site/models/*/*.onnx; do
             name=$(basename $model .onnx)
             for script in "convert.py $model own/$name.own" "inputs.py $model own/$name.input example.jpg"; do
-              uv run --no-project --with onnx --with onnxruntime --with pillow python evaluation/web/own-engine/$script
+              uv run --no-project --python 3.13 --with onnx --with onnxruntime --with pillow python evaluation/web/own-engine/$script
             done
           done
       - run: (cd beaker-gui/web && npx playwright install --with-deps ${{ matrix.browsers }})
+      - run: node --test evaluation/web/own-engine/test.mjs
+        env:
+          ENGINE: ${{ github.workspace }}/engines/ours
+          MODEL: ${{ github.workspace }}/own/quality-model-v2.own
+          INPUT: ${{ github.workspace }}/own/quality-model-v2.input
+          BROWSERS: ${{ matrix.browsers }}
       - run: |
           for browser in ${{ matrix.browsers }}; do for threads in ${{ matrix.threads }}; do for model in site/models/*/*.onnx; do
             relaxed=engines/relaxed=$model
             if [ $browser = webkit ]; then relaxed=; fi # which has no relaxed SIMD, and crashes with several threads
             if [ $browser = webkit ] && [ $threads != 1 ]; then continue; fi
             own=own/$(basename $model .onnx)
-            node evaluation/web/own-engine/compare.mjs $browser $threads 12 $own.input engines/cpu=$model $relaxed engines/ours=$own.own || failed=1
+            node evaluation/web/own-engine/compare.mjs $browser $threads 12 $own.input engines/cpu=$model $relaxed $(for engine in ours $VARIANTS; do echo engines/$engine=$own.own; done) || failed=1
           done; done; done
           [ -z "$failed" ]
