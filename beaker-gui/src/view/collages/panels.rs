@@ -58,6 +58,8 @@ impl Panel {
 pub const DESIGNS: usize = Panel::Design as usize;
 /// The previews of prints have the numbers from here.
 pub const PRINTS: u32 = 100;
+/// The least width of a knob beside others.
+const LEAST: f32 = 62.0;
 /// The side of the pictures by which designs are chosen.
 const TILE: f32 = 84.0;
 const TILE_ON_DESK: f32 = 96.0;
@@ -177,16 +179,23 @@ impl Collages {
                     for two in shown.chunks(2) {
                         ui.horizontal(|ui| {
                             for &one in two {
-                                self.knob(ui, one, &mut change);
+                                self.knob(ui, one, KNOB.x, &mut change);
                             }
                         });
                     }
                 });
             });
         } else {
+            // Five of them just fit on a phone, where every slide turns a knob and does not lead to the others.
+            let each = ((across - 2.0) / shown.len() as f32 - 4.0).floor();
+            let each = if each < LEAST {
+                KNOB.x
+            } else {
+                each.min(KNOB.x)
+            };
             row(ui, "knobs", 8.0, is_desk, |row| {
                 for one in shown {
-                    row.item(false, |ui| self.knob(ui, one, &mut change));
+                    row.item(false, |ui| self.knob(ui, one, each, &mut change));
                 }
                 if has_more {
                     let more = Button::new("More").look(widgets::Look::Bare);
@@ -210,7 +219,7 @@ impl Collages {
     }
 
     /// Shows a knob, and sets `change` if it is turned.
-    fn knob(&self, ui: &mut Ui, one: Knob, change: &mut Option<(Knob, Turned)>) {
+    fn knob(&self, ui: &mut Ui, one: Knob, width: f32, change: &mut Option<(Knob, Turned)>) {
         let kind = self.kind();
         let (value, is_own) = self.knob_value(one);
         let range = one.range(kind);
@@ -222,7 +231,8 @@ impl Collages {
             }
             let text = one.text(value);
             let goes_round = one == Knob::Angle;
-            let turned = knob(ui, one.title(kind), &text, value, range, goes_round, is_own);
+            let title = one.title(kind);
+            let turned = knob(ui, width, title, &text, value, range, goes_round, is_own);
             if let Some(turned) = turned {
                 *change = Some((one, turned));
             }
@@ -359,7 +369,7 @@ impl Collages {
                 let across = ui.available_width() - knobs.len() as f32 * (KNOB.x + 6.0);
                 ui.allocate_ui(vec2(across, side + 24.0), |ui| tiles(ui, &mut self.film));
                 for knob in knobs {
-                    self.knob(ui, *knob, &mut change);
+                    self.knob(ui, *knob, KNOB.x, &mut change);
                 }
             });
         } else {
@@ -368,7 +378,7 @@ impl Collages {
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     for knob in knobs {
-                        self.knob(ui, *knob, &mut change);
+                        self.knob(ui, *knob, KNOB.x, &mut change);
                     }
                 });
             }

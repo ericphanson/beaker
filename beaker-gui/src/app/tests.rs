@@ -3913,6 +3913,32 @@ fn the_knobs_are_where_their_choice_is() {
     }
 }
 
+/// A finger that slides over them turns one, so it could not get to those beyond the edge.
+#[test]
+fn all_knobs_fit_on_a_phone() {
+    let mut gui = collages(PHONE);
+    click(&mut gui, "Adjust");
+    click(&mut gui, "More");
+    for kind in [Kind::Puzzle, Kind::Rosette] {
+        gui.state_mut().views.collages.choose_design(kind);
+        settle(&mut gui);
+        for width in [360.0, 375.0, 390.0, 430.0] {
+            gui.set_size(egui::vec2(width, 740.0));
+            gui.run_steps(5);
+            let knobs = gui.get_all_by_role(egui::Role::Slider);
+            let knobs = Vec::from_iter(knobs.map(|knob| knob.rect()));
+            assert_eq!(knobs.len(), if kind == Kind::Puzzle { 5 } else { 4 });
+            for (k, knob) in knobs.iter().enumerate() {
+                assert!(
+                    knob.left() > 0.0 && knob.right() < width,
+                    "{width} {knobs:?}"
+                );
+                assert!(k == 0 || knob.left() > knobs[k - 1].right());
+            }
+        }
+    }
+}
+
 #[test]
 fn a_print_stays_while_its_title_changes() {
     let mut gui = collages([390.0, 664.0]);
