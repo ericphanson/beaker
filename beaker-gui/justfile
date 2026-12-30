@@ -141,7 +141,8 @@ web-build:
 web-runtime dir:
     #!/usr/bin/env bash
     set -euo pipefail
-    release=onnxruntime-web-v1.31.1-1 files=$PWD/beaker-gui/web/ort/files.sha256
+    version=$(node -p "require('./beaker-gui/web/package.json').dependencies['onnxruntime-web']")
+    release=onnxruntime-web-v$version-1 files=$PWD/beaker-gui/web/ort/files.sha256
     kept="${CARGO_TARGET_DIR:-beaker-gui/target}/$release"
     mkdir -p "$kept" "{{ dir }}"
     if ! (cd "$kept" && shasum -a 256 --check --status "$files" 2> /dev/null); then

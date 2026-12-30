@@ -45,7 +45,7 @@ In a browser, a model is opened by its role. `Model::open` downloads and stores 
 ```rust
 let options = session::Options {
     models: "https://example.org/beaker/models/".into(), // contains <release>/<file>
-    runtime: "https://example.org/beaker/ort/".into(), // contains ONNX Runtime Web
+    runtime: "https://example.org/beaker/ort/".into(), // the files of `just web-runtime`
     ..Default::default()
 };
 let detector = Detector::new(Model::open(Role::Detect, &options, &watch).await?)?;
@@ -527,8 +527,9 @@ version that we built with relaxed SIMD, but with ONNX Runtime's own inner loop.
   EPYC 9575F, and the species model 39 instead of 73 to 77.
 - **It changes some answers**: compared with the 32-bit models, the detector lost 6 of 481 boxes and found 2 new ones, and 4
   of 100 birds got a different best species. So these files have to be evaluated on beaker's own test sets first.
-- **Processors in phones gain less.** On an ARM Neoverse N2, 32-bit arithmetic with fused instructions is faster than 8 bits: the
-  detector takes 726 instead of 812 ms, and the species model 381 instead of 582. So beaker does not use dynamic quantization.
+- **ARM processors gain less.** On GitHub's ARM server (Neoverse N2), 32-bit arithmetic with fused instructions was faster than
+  8 bits in the same run: the detector took 726 instead of 812 ms, and the species model 381 instead of 582. We have not measured
+  a phone. Because of this and the changed answers, beaker does not use dynamic quantization.
 - **That build saves about another quarter in Chromium, 10% for the cutout, and next to nothing in Firefox and WebKit.** On 5
   photos, its answers were the same.
 
@@ -560,7 +561,7 @@ We recommend this order:
 
 1. Ship `gpu-f32` with graph capture and the check against stored answers, and wasm as the fallback.
 2. Run the benchmark page on real devices: a Mac, an iPhone, an Android phone and a laptop with an integrated GPU.
-3. Do not use dynamic quantization: phones gain more from our own build of ONNX Runtime, and it keeps the answers.
+3. Do not use dynamic quantization: ARM processors gain more from our own build of ONNX Runtime, and it keeps the answers.
 4. Train a mask head on the detector. This gives phones and CPUs a cutout, which faster kernels cannot do.
 5. Only if the detector is too slow on real devices, try hand-written shaders for matrix products, as a patch to ONNX Runtime
    and not as an engine of our own. A patch helps all models, and does not have to be rewritten for a new version of a model.
@@ -568,7 +569,7 @@ We recommend this order:
 ### Our own build of ONNX Runtime
 
 The site uses our own build of ONNX Runtime Web. [`beaker-gui/web/ort/build.sh`](../beaker-gui/web/ort/build.sh) compiles the
-official source code with three changes:
+official source code with these changes:
 
 - **It only contains the operators of beaker's models**, listed in `ops.config`. `gpu_ops.py` removes the others from the WebGPU
   backend, for which ONNX Runtime has no option.
@@ -576,6 +577,7 @@ official source code with three changes:
 - **It has another inner loop for matrix products**, `products.cpp`, which take most of the time in all models. ONNX Runtime's loop
   computes two rows and two steps at a time. That needs more registers than x86 processors have, and uses only half of those of ARM
   processors. Ours computes two rows on x86 and four on ARM, one step at a time.
+- **It multiplies and adds with one instruction** in the build for relaxed SIMD, also outside this loop.
 
 The JavaScript comes from the npm package, without changes. A visitor downloads one of four builds, here with Zstandard:
 
@@ -586,8 +588,7 @@ The JavaScript comes from the npm package, without changes. A visitor downloads 
 | `jspi` | WebGPU, in browsers with JSPI | 3.08 MB | 1.73 MB |
 | `asyncify` | WebGPU, in other browsers | 4.71 MB | 2.57 MB |
 
-The build `relaxedsimd` uses relaxed SIMD, which multiplies and adds with one instruction. This table compares the official build
-with ours, in milliseconds for one run with one thread (the best of six):
+This table compares the official build with ours, in milliseconds for one run with one thread (the best of six):
 
 | Browser and processor | Detector | Species | Cutout | Quality |
 |---|---|---|---|---|
@@ -596,14 +597,15 @@ with ours, in milliseconds for one run with one thread (the best of six):
 | Firefox, GitHub's ARM server | 1430 → 1047 | 758 → 512 | 273 → 234 | 44 → 35 |
 @MAC@
 
-With `simd` the answers are the same as those of the official build. With `relaxedsimd` they differ by at most 0.002%, because
-the instruction rounds once instead of twice. WebKit does not gain from it.
+With `simd` the answers are the same as those of the official build. With `relaxedsimd` they differ a little, because the
+instruction rounds once instead of twice: on 13 photos, the scores of the birds by at most 0.000006 and their boxes by less. WebKit
+does not gain from it. Browsers for 32-bit ARM have no such instruction and only 16 registers, so they compute two rows.
 
 To change the build, edit the files in `beaker-gui/web/ort` and open a pull request. The workflow `ort-web.yml` then compiles all
-four in about 45 minutes, and checks 624 sizes of matrix products (`evaluation/web/models/products.py`). Compare the speed and
-answers with `evaluation/web/models/builds.mjs`, publish the files as a new release `onnxruntime-web-v<version>-<number>`, and
-update `files.sha256` and the name of the release in `beaker-gui/justfile`. After an update of the npm package, build again:
-the JavaScript and the WebAssembly must have the same version.
+four in about 45 minutes, and checks 2,688 matrix products with those for the CPU, on an x86 and an ARM processor
+(`evaluation/web/models/products.py`). Compare the speed and answers with `evaluation/web/models/builds.mjs`, publish the files as a
+new release `onnxruntime-web-v<version>-<number>`, and update `files.sha256` and the number of the release in `beaker-gui/justfile`.
+An update of the npm package needs a new release, because the JavaScript and the WebAssembly must have the same version.
 
 ### Hosting and caching
 

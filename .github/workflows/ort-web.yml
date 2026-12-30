@@ -2,7 +2,7 @@ name: ONNX Runtime Web
 
 on:
   pull_request:
-    paths: [.github/workflows/ort-web.yml, beaker-gui/web/ort/**]
+    paths: [.github/workflows/ort-web.yml, beaker-gui/web/ort/**, beaker-gui/web/package.json, evaluation/web/models/products.*]
   workflow_dispatch:
 
 permissions:
@@ -24,16 +24,31 @@ jobs:
           cd "$RUNNER_TEMP/ort/${{ matrix.kind }}"
           for file in *.wasm; do zstd -q -19 --ultra -22 -k "$file"; done
           ls -l
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - uses: astral-sh/setup-uv@v7
-      - if: matrix.kind == 'cpu' || matrix.kind == 'relaxed'
-        run: |
-          npm ci --prefix beaker-gui/web --ignore-scripts --no-audit --no-fund
-          uv run --with onnx --with numpy python evaluation/web/models/products.py "$RUNNER_TEMP/products.onnx"
-          node evaluation/web/models/products.mjs "$RUNNER_TEMP/ort/${{ matrix.kind }}" "$RUNNER_TEMP/products.onnx"
       - uses: actions/upload-artifact@v7
         with:
           name: ort-${{ matrix.kind }}
           path: ${{ runner.temp }}/ort/${{ matrix.kind }}
+
+  # ARM processors use another inner loop than x86 processors
+  test:
+    needs: build
+    runs-on: ${{ matrix.machine }}
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [ubuntu-latest, ubuntu-24.04-arm]
+        kind: [cpu, relaxed]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: astral-sh/setup-uv@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: ort-${{ matrix.kind }}
+          path: ort
+      - run: |
+          npm ci --prefix beaker-gui/web --ignore-scripts --no-audit --no-fund
+          uv run --with onnx --with numpy python evaluation/web/models/products.py products.onnx
+          node evaluation/web/models/products.mjs ort products.onnx

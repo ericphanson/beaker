@@ -72,7 +72,8 @@ pub struct Options {
     /// The absolute URL of the directory that contains the models as `<release>/<file>`, with a slash at the end. It has to
     /// be on the same site, because GitHub does not let other sites download the files of its releases.
     pub models: String,
-    /// The absolute URL of the directory that contains ONNX Runtime Web, with a slash at the end.
+    /// The absolute URL of the directory that contains ONNX Runtime Web, with a slash at the end. It needs the files that
+    /// `just web-runtime DIR` collects: the npm package has no build for relaxed SIMD.
     pub runtime: String,
 }
 

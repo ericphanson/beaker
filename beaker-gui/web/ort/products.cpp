@@ -53,10 +53,18 @@ static size_t MultiplyRows(const float* A, const float* B, float* C, size_t Coun
     }
 }
 
-// x86 processors have 16 registers for vectors, and ARM processors have 32. The sign of the NaN that they compute differs.
+// Processors with 64-bit ARM have 32 registers for vectors, and others have 16. They differ from x86 in the sign of the NaN
+// that they compute, and from 32-bit ARM in browsers in that they round only once when they multiply and add.
 static const bool HasManyRegisters = [] {
     volatile float infinity = INFINITY;
-    return !std::signbit(infinity - infinity);
+    if (std::signbit(infinity - infinity)) return false;
+#if defined(__wasm_relaxed_simd__)
+    volatile float a = 1 + 0x1p-12f, minus_rounded = -(1 + 0x1p-11f);
+    const v128_t rest = MultiplyAdd(wasm_f32x4_splat(a), wasm_f32x4_splat(a), wasm_f32x4_splat(minus_rounded));
+    return wasm_f32x4_extract_lane(rest, 0) != 0;
+#else
+    return true;
+#endif
 }();
 
 template <bool ZeroMode>
