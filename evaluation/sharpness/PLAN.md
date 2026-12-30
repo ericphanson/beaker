@@ -564,3 +564,8 @@ The limits are not changed after the test, whatever it says.
 
 **What does not change.** `cull`, the series in the GUI and the collages go by the numbers and not by the words, so they choose the same
 shots and birds as before.
+
+**Before the judge began**, the program had run on 910 photos, and the sheets were drawn: 87 new heads, of which 45 get no word, and 24
+known ones. There are fewer than planned, because only so many of the unseen photos show a head that gets a word. The keys are not in the
+repository. Their SHA-256 are `7d8db4b365d9129e02f347f27bed0115ce68e1ed52fe0a05e659692739ffa4f6` and
+`5a83079078b035beba09f431c4eafd8d790d30ae32083152f3d1cdfe62c20d9a`.
