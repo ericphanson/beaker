@@ -2214,6 +2214,30 @@ fn thousands_of_photos_are_scrolled_smoothly() {
     }
 }
 
+/// Nobody sees an empty page until the next touch.
+#[test]
+fn a_list_that_gets_shorter_shows_its_end_at_once() {
+    let mut gui = opened(PHONE);
+    let app = gui.state_mut();
+    app.collection = crate::collection::tests::many(300);
+    app.status.state = State::Idle;
+    let ctx = gui.ctx.clone();
+    // While the wheel turns, and a while later.
+    for (place, frames) in [(Place::Photos, 0), (Place::Photos, 3), (Place::Species, 3)] {
+        gui.state_mut().apply(Action::Go(place), &ctx);
+        step(&mut gui);
+        gui.hover_at(egui::pos2(200.0, 400.0));
+        (0..60).for_each(|_| wheel(&mut gui, -400.0));
+        gui.run_steps(frames);
+        let far = gui.state().scrolled;
+        gui.state_mut().filter.text = "Ardea no0".into();
+        gui.step();
+        let tiles = gui.get_all_by_role(egui::Role::ListBoxOption).count();
+        assert!(tiles > 0 && gui.state().scrolled < far, "{}", place.title());
+        gui.state_mut().filter = Filter::default();
+    }
+}
+
 #[test]
 fn the_tiles_are_where_the_finger_is_in_every_frame() {
     use egui::TouchPhase::{End, Move, Start};
