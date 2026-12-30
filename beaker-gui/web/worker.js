@@ -263,10 +263,10 @@ globalThis.beaker = {
   tell: (text, pixels) => postMessage({ text, pixels }, pixels ? [pixels.buffer] : []),
   // Unlike a timer, a message to oneself is not delayed.
   breathe: () => new Promise(resolve => { breaths.push(resolve); port2.postMessage(0); }),
-  holds: (path, isLarge) => {
+  holds: (path, large) => {
     held = path;
-    if (isLarge || holdsLarge) postMessage({ holds: isLarge ? path : undefined });
-    holdsLarge = isLarge;
+    if (large !== heldLarge) postMessage({ holds: large });
+    heldLarge = large;
   },
   // WebAssembly keeps the memory of the largest photo, so the page starts a new worker instead.
   rest: () => {
@@ -279,7 +279,7 @@ globalThis.beaker = {
 };
 
 // The program cannot go on after it has run out of memory, or after any other panic.
-let held, holdsLarge = false;
+let held, heldLarge;
 let hasFailed = false;
 for (const type of ['error', 'unhandledrejection']) {
   addEventListener(type, async event => {

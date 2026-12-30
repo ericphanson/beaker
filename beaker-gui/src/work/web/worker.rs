@@ -62,8 +62,8 @@ extern "C" {
     /// Begins to download these example photos.
     #[wasm_bindgen(js_name = lookAhead)]
     fn look_ahead(paths: Vec<String>);
-    /// Which photo is being worked on, and whether it needs a lot of memory, in case that ends the worker or the page.
-    fn holds(path: Option<String>, is_large: bool);
+    /// Which photo to blame if the program stops, and which one if the browser closes the page.
+    fn holds(path: Option<String>, large: Option<String>);
     /// A file about the photos, or nothing.
     async fn load(name: &str) -> JsValue;
     /// Returns whether it was stored.
@@ -182,7 +182,6 @@ pub fn start() {
             })
             .await;
             make_picture(collection, picture).await;
-            tell_held(None);
             rest_if_idle();
             // The analysis goes on when no picture is wanted.
             ring();
@@ -196,6 +195,7 @@ fn is_downloading(role: Role) -> bool {
 }
 
 fn rest_if_idle() {
+    tell_held(None);
     if with(|state| state.is_idle()) {
         rest();
     }
@@ -230,6 +230,7 @@ pub fn take_order(text: &str) {
                     options,
                     paths,
                     stop: AtomicBool::new(false),
+                    problem: RefCell::default(),
                     lines: RefCell::default(),
                     failed: RefCell::new(failed.into_iter().collect()),
                 });
@@ -432,17 +433,18 @@ fn pixels(photo: &Photo) -> u64 {
     u64::from(width) * u64::from(height)
 }
 
-/// Tells which photo is being worked on, and the largest one if there are several. `next` is the one that is decoded now.
+/// Tells which photo is to blame if the program stops: the one that is decoded `next`, or else the largest one in use. If the
+/// browser closes the page, it is probably because of the largest one.
 fn tell_held(next: Option<(&Path, u64)>) {
-    let largest = with(|state| {
+    let [held, large] = with(|state| {
         let is_used = |(_, photo): &&(PathBuf, Rc<Photo>)| Rc::strong_count(photo) > 1;
         let used = state.photos.iter().filter(is_used);
         let used = used.map(|(path, photo)| (path.as_path(), pixels(photo)));
         let largest = used.chain(next).max_by_key(|(_, size)| *size);
-        largest.map(|(path, size)| (path.to_string_lossy().into_owned(), size > LARGE))
+        let large = largest.filter(|(_, size)| *size > LARGE);
+        [next.or(largest), large].map(|one| Some(one?.0.to_string_lossy().into_owned()))
     });
-    let (path, is_large) = largest.unzip();
-    holds(path, is_large.unwrap_or(false));
+    holds(held, large);
 }
 
 /// A photo with all its pixels.
@@ -686,6 +688,8 @@ struct Run {
     made_by: [String; 3],
     paths: Vec<PathBuf>,
     stop: AtomicBool,
+    /// Why it ended early, if it was not stopped by the page.
+    problem: RefCell<Option<String>>,
     /// What is known about each photo.
     lines: RefCell<Vec<Line>>,
     failed: RefCell<HashSet<usize>>,
@@ -724,6 +728,13 @@ impl Run {
         self.stop.load(Ordering::Relaxed)
     }
 
+    /// Stops everything because of a problem. After a stop, a failure is only that.
+    fn fail(&self, error: anyhow::Error) {
+        if !self.stop.swap(true, Ordering::Relaxed) {
+            self.problem.replace(Some(format!("{error:#}")));
+        }
+    }
+
     async fn work(self: Rc<Self>, is_first: bool, may_download: bool) {
         let names = self.paths.iter().map(|path| path.to_string_lossy());
         let ids = self.paths.iter().map(|path| id(path)).collect();
@@ -743,12 +754,10 @@ impl Run {
             let known = known.map(|(photo, line)| (photo, line.record.clone()));
             self.tell(Answer::Known(known.collect(), entries.collect(), old));
         }
-        let result = self.clone().analyze(may_download).await;
-        let result = match result {
-            // After a stop, a failure is only that.
-            Err(error) if !self.is_stopped() => Err(format!("{error:#}")),
-            _ => Ok(()),
-        };
+        if let Err(error) = self.clone().analyze(may_download).await {
+            self.fail(error);
+        }
+        let result = self.problem.take().map_or(Ok(()), Err);
         // Another run may have taken its place.
         let is_current =
             |state: &State| state.run.as_ref().is_some_and(|run| Rc::ptr_eq(run, &self));
@@ -848,13 +857,14 @@ impl Run {
             }
         }
         // The other models look at a photo while the detector has the next one. Each half goes on until its own end, also after
-        // a stop, because others may wait for what it is doing.
+        // a stop or a problem, because others may wait for what it is doing.
         let is_searched = Cell::new(false);
         let search = async {
-            let result = self.search(&mut detector, usize::MAX).await;
+            if let Err(error) = self.search(&mut detector, usize::MAX).await {
+                self.fail(error);
+            }
             is_searched.set(true);
             ring();
-            result
         };
         let describe = async {
             let roles = [Role::Identify, Role::Quality];
@@ -863,8 +873,7 @@ impl Run {
             }
             Ok(())
         };
-        let (searched, described) = futures_lite::future::zip(search, describe).await;
-        searched.and(described)
+        futures_lite::future::zip(search, describe).await.1
     }
 
     /// Finds the birds in the next photos.
@@ -947,7 +956,7 @@ impl Run {
 
     /// Waits until something has changed. Fails after a stop.
     async fn change(&self) -> Result<()> {
-        let mut is_later = false;
+        let mut is_later = self.is_stopped();
         until(|_| std::mem::replace(&mut is_later, true).then_some(())).await;
         match self.is_stopped() {
             true => Err(anyhow!("it was stopped")),

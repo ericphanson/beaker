@@ -13,7 +13,7 @@ use js_sys::Uint8Array;
 use wasm_bindgen::prelude::*;
 
 use super::super::{Answer, Saved};
-use super::{answer, breathe, failed, holds, id, photo_at, read_photo, ring, until, web, with};
+use super::{answer, breathe, failed, id, photo_at, read_photo, ring, until, web, with};
 use crate::save::{Plan, Shot, What};
 use crate::work::Options;
 use crate::zip::Zip;
@@ -44,7 +44,6 @@ pub async fn save(
     let tell = move |event| answer(collection, &Answer::Saving(event), None);
     let watch = Watch { tell: &tell, stop };
     let saved = make(&plan, &shots, &options, &watch).await;
-    holds(None, false);
     if stop.load(Ordering::Relaxed) {
         return;
     }
