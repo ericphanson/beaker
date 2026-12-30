@@ -1,6 +1,6 @@
 # Training the detector
 
-This page explains the decisions behind version 2 of the detector, which beaker 0.7 used, and what we got wrong. Since version 0.8, beaker has used a [smaller version](small-detector.md) that learned from it. [detector_model/README.md](../../detector_model/README.md) has the commands and measurements.
+This page explains the decisions behind version 2 of the detector, which beaker 0.7 used, and what we got wrong. Since version 0.8, beaker has used a [smaller version](small-detector.md) that learned from it. [archive/detector_v2/README.md](../../archive/detector_v2/README.md) has the commands and measurements.
 
 Claude, an AI model, made almost all of these decisions, most of them in the night of 25 December 2026. The author of beaker had asked for improvements in general, and provided the budget.
 
@@ -108,7 +108,7 @@ Our records of that night mention the first four of these risks, but not overfit
 
 ## Expected and actual results
 
-The new detector is better than v1 on every source ([table](../../detector_model/README.md#results)). In everyday scenes, it is no better than the COCO weights.
+The new detector is better than v1 on every source ([table](../../archive/detector_v2/README.md#results)). In everyday scenes, it is no better than the COCO weights.
 
 Three of our statements were wrong at first:
 

@@ -347,7 +347,7 @@ We trained all of beaker's models ourselves, except for BiRefNet_lite. [docs/mod
 
 ### Detector
 
-All commands except `quality` use this model. We trained it specifically for beaker. [`detector_model/small/`](./detector_model/small/README.md) contains the training code and more details.
+All commands except `quality` use this model. We trained it specifically for beaker. [`detector_model/`](./detector_model/README.md) contains the training code and more details.
 
 - **Architecture:** [D-FINE-S](https://github.com/Peterande/D-FINE), 10M parameters, with additional outputs for the orientation of birds and heads, the pose of each bird, and the habitat
 - **Training data:** 410,000 photos from iNaturalist, Open Images, COCO, CUB-200-2011 and other public datasets. If nobody had labeled the birds in a photo, larger models did. The previous version of the detector labeled the heads, eyes, beaks, poses and habitats.
@@ -445,10 +445,9 @@ just ci          # all checks and tests, as in CI
 | [`beaker/`](./beaker/) | The Rust library ([architecture](./docs/architecture.md)) |
 | [`beaker-cli/`](./beaker-cli/) | The command-line tool |
 | [`beaker-gui/`](./beaker-gui/) | The GUI ([how it is built](./docs/window.md)) |
-| [`detector_model/`](./detector_model/), [`species_model/`](./species_model/), [`cutout_model/`](./cutout_model/) | Data preparation, training and evaluation of the detector, the species model and the cutout model |
-| [`detect_rfdetr/`](./detect_rfdetr/) | The fork of RF-DETR that adds orientations, for versions 1 and 2 of the detector, and the training code of version 1 |
-| [`quality_model/`](./quality_model/) | Training of the quality model, and export of PaQ-2-PiQ |
+| [`detector_model/`](./detector_model/), [`species_model/`](./species_model/), [`cutout_model/`](./cutout_model/), [`quality_model/`](./quality_model/) | Data preparation, training and evaluation of the models |
 | [`evaluation/`](./evaluation/) | Tests of the hand-written rules |
+| [`archive/`](./archive/) | Code of the models that beaker no longer uses, and old experiments |
 
 See [`.github/copilot-instructions.md`](./.github/copilot-instructions.md) for more on the development workflow.
 

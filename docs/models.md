@@ -2,7 +2,7 @@
 
 This page explains how beaker's models were made, how well their training went, and how far you can trust their results. We trained all of them for beaker. The README of each model has the details, and [Training](training/README.md) explains the decisions behind them: why we chose a network, the photos and the length of the training, what we expected, and what went wrong.
 
-| | [Detector](../detector_model/small/README.md) | [Poses and habitats](#poses-and-habitats) | [Species](../species_model/README.md) | [Cutouts](../cutout_model/README.md) | [Quality](../quality_model/small/README.md) |
+| | [Detector](../detector_model/README.md) | [Poses and habitats](#poses-and-habitats) | [Species](../species_model/README.md) | [Cutouts](../cutout_model/README.md) | [Quality](../quality_model/README.md) |
 |---|---|---|---|---|---|
 | **Purpose** | Find birds, heads, eyes and beaks, and which way the birds are facing | Predict what each bird is doing or sitting on, and the habitat | Identify the species | Remove the background | Score the technical quality of a photo |
 | **Architecture** | D-FINE-S | Two small outputs of the detector | 8 blocks of DINOv2 ViT-S/14 and a location network | HGNetV2 b0 with a small decoder | HGNetV2 b0 |
@@ -46,7 +46,7 @@ Cutouts, collages and species are about as good as before.
 
 **Failed criteria.** We had set 14 criteria before the training, and version 3 [failed five of them](../evaluation/detector/PLAN-small.md): false positives, beaks, habitats, `beaker cull` and the speed with WebGPU. The differences are small, so beaker uses it anyway, because it is much faster on phones and on computers without a GPU.
 
-**What didn't work.** Nine [short experiments](../detector_model/small/README.md#what-limited-the-first-attempt) with other losses, other shares of the photos and a second network for uncertain birds improved the first attempt by less than a point.
+**What didn't work.** Nine [short experiments](../detector_model/README.md#what-limited-the-first-attempt) with other losses, other shares of the photos and a second network for uncertain birds improved the first attempt by less than a point.
 
 **Weaknesses.**
 
@@ -72,7 +72,7 @@ In the actual test, version 3 still had the thresholds of version 2 and reported
 
 **What didn't work.** For version 2, we trained two small classifiers on features of the finished detector. The features from which it predicts the bounding boxes were not well suited for predicting the pose. In cross-validation, classifiers that used them got 69% of the poses right, compared with 86% for features from [an earlier stage of the network](../evaluation/pose/RESULTS.md#what-made-a-difference).
 
-**Weaknesses.** We examined the mistakes only for version 2, from whose answers version 3 has learned. Birds on a wire, fence or post were often reported as "in vegetation", and open land as forest ([confusion matrices](../detector_model/README.md#pose-and-habitat)). If a bird did something unusual for its species, only 88% of the reported poses were correct. For photos from Flickr and Wikimedia Commons, it was 84%, and for poses with a confidence below 0.7, about 60%.
+**Weaknesses.** We examined the mistakes only for version 2, from whose answers version 3 has learned. Birds on a wire, fence or post were often reported as "in vegetation", and open land as forest ([confusion matrices](../archive/detector_v2/README.md#pose-and-habitat)). If a bird did something unusual for its species, only 88% of the reported poses were correct. For photos from Flickr and Wikimedia Commons, it was 84%, and for poses with a confidence below 0.7, about 60%.
 
 ## Species
 

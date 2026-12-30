@@ -126,7 +126,7 @@ then repaired for that subgroup on dev, or switched off there.
 Whatever the comparisons say, the README's limits name the share of spoiled photos if it is above one in ten
 overall or one in four in a subgroup. Two judges look at spoiled photos afterwards, and the share that is
 the label's fault is reported beside it. Birds that the detector missed are counted, and also shown apart:
-they belong to `detector_model/`.
+they belong to `detector/`.
 
 **Dev, before the first opening.** Each constant off, halved and doubled: margin 0, 12.5, 50%; levels 0,
 0.025, 0.1; peak 0, 0.25, 0.75; share of a piece outside the region 25, 50, 75%; `BLOCK`, `REACH` and

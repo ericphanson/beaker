@@ -1,218 +1,265 @@
-# Detector
+# Detector, version 3
 
-This directory contains the training code for version 2 of the model behind `beaker detect`, which beaker 0.7 used, from data preparation to evaluation and ONNX export. Beaker now uses [version 3](small/README.md), a smaller network that learned from this one. Version 2 is an RF-DETR Medium with four classes (bird, head, eye and beak) that also predicts the orientation of birds and heads. [docs/models.md](../docs/models.md) has a summary, along with those of beaker's other models. Training needs a GPU with 24 GB of memory. [`tools/pod.py`](../tools/pod.py) can rent one.
+This directory contains the training code for the model behind `beaker detect` since version 0.8. It replaces a detector of 31 MB ([version 2](../archive/detector_v2/README.md)) with one of 10 MB, so that beaker runs faster on phones and in browsers. The
+[plan](../evaluation/detector/PLAN-small.md) has the criteria, and [docs/training/small-detector.md](../docs/training/small-detector.md) tells the story of the training.
+
+**The second attempt finds about as many birds as version 2, and more in flocks, on photos that neither of them had seen. It is 2.9 times as fast in WebAssembly.** It passes 9 of the 14 criteria that we had fixed before the training, and is worse at beaks, false positives and culling
+and with WebGPU. The first attempt wasn't good enough, so we never used it. On this page, "the present detector" is version 2.1.0, as in the plan.
+
+| | Present detector | Small detector |
+|---|---|---|
+| File | `bird-orientation-detector-v2.1.0` | `bird-orientation-detector-v3.0.0` |
+| MD5 | `1320f5f27b3682a1837531ac303c54ea` | `66be2e328a101abbcda009b87d947df4` |
+| Input | 576 × 576 pixels | 640 × 640 pixels |
+| Size, with gzip | 31.6 MB, 28.4 MB | 9.83 MB, 8.51 MB |
+| WebAssembly with 2 threads | 1,022 ms, 440 MB of memory | 358 ms, 181 MB of memory |
+| Birds found in `test2` | 89.1% | 89.7% (+0.6 [−1.0, +2.5]) |
+| Birds found per photo in 589 photos of flocks | 82.5% | 85.2% (+2.7 [+1.5, +4.0]) |
+| Photos without birds with a false positive, `test2` | 23.5% | 17.2% (−6.3 [−11.1, −1.4]) |
 
 | File | Purpose |
 |---|---|
-| `pack.py` | Pack the photos and bounding boxes from all sources into two files per split |
-| `teacher.py` | Fill gaps in the original labels: add heads, eyes and beaks, and mark unlabeled birds so that the loss ignores them |
-| `data.py` | Augmentation and batches |
-| `model.py` | The model, and a loss that ignores missing labels |
-| `train.py` | Training loop |
-| `metrics.py`, `evaluate.py` | Metrics on the test set |
-| `export.py` | Export to ONNX. `tools/shrink.py` then quantizes the weights to 8 bits |
-| `results/` | Training logs and test results of the current model, which [`tools/plots.py`](../tools/plots.py) uses for the plots on this page |
+| `pack.py` | Pack the photos and bounding boxes of the datasets, as for [version 2](../archive/detector_v2/README.md#data) |
+| `label.py` | Pack more photos, and label them with two larger detectors |
+| `data.py` | Load, crop and change the photos |
+| `kinds.py`, `network.py` | The network and its loss |
+| `train.py`, `dev.py`, `metrics.py` | Training, and evaluation on dev |
+| `follow.py` | Evaluation on both validation sets during the training, which it ends if the results fall |
+| `pod/supervise.sh` | A training on a rented machine that nobody watches: restarts, status, final evaluation |
+| `export.py` | Export to ONNX, with the inputs, outputs and metadata of the present detector |
+| `choose.py` | Choose the thresholds of the exported file, by the rules of the plan |
+| `release.py` | Make the file that beaker downloads: thresholds for poses and habitats, and the outputs with which browsers check a GPU |
+| `plots.py` | Plot the losses and the recall of all trainings from the logs in `results/` |
+| `candidates.py`, `speed.mjs`, `speed.py`, `webgpu.mjs` | Speed of possible networks, measured before the training |
 
-## Data
+## Network
 
-`pack.py --data DIR` expects these subdirectories:
+[D-FINE-S](https://github.com/Peterande/D-FINE) (Apache 2.0) with 10.2 million weights, starting from its Objects365 and COCO weights. We added
+the directions of head and body, and the pose for each query, and the habitat for the whole photo. Besides birds, heads, eyes and beaks, the
+network detects people, other animals and things. These three classes only teach it what is not a bird. The ONNX file does not output them, but
+lowers the score of a bird by half of its highest score in these classes, and maps the scores so that 0.5 and 0.7 mean roughly the same as in
+the present detector.
 
-| Directory | Source | Bird boxes |
-|---|---|---|
-| `cub/CUB_200_2011` | [CUB-200-2011](https://www.vision.caltech.edu/datasets/cub_200_2011/) | by people, along with 15 keypoints |
-| `inat17` | [iNaturalist 2017](https://github.com/visipedia/inat_comp/tree/master/2017): photos with small or several birds, and a sample of the others | by people |
-| `openimages` | [Open Images V7](https://storage.googleapis.com/openimages/web/index.html): photos with several birds | by people |
-| `inat-flocks`, `flocks-test` | iNaturalist open data: photos with several birds | proposed by two large detectors trained on COCO. For the training photos, a classifier based on BioCLIP 2 confirmed them (in a sample of 400 photos, 0.4% of the boxes weren't birds). For the test photos, an AI agent (Claude) checked each box |
-| `coco` | [COCO 2017](https://cocodataset.org) | by people |
-| `nonbirds-train`, `nonbirds-test` | iNaturalist open data: photos of other organisms | none, since there are no birds |
+That was the first attempt. The second network has learned this difference by itself, so its file ignores the three classes (`--others 0`).
 
-The photos remain under their own licenses. Several sources only allow non-commercial research, so beaker does not redistribute any of the photos.
+## Second attempt
 
-The training set (`train.parquet`) has 117,067 photos, 41,994 of them without a bird. We set aside 2,282 of these photos as a validation set, which is called "dev" in the scripts and is used to choose thresholds. The test set consists of test or validation photos of the original datasets.
+This is the detector that we tested. It has the same network as the first one, and was trained on 410,197 photos ([DATA.md](DATA.md)) for much longer.
 
-### Missing labels
+**Training.** We trained on an RTX 5090 with batches of 56, starting from the experiment that trained the first detector with the same recipe for [300,000 more samples](#what-limited-the-first-attempt). The soft labels of the present detector are part of the loss, except in photos without birds or with more than four.
 
-Only CUB-200-2011 has labels for heads, eyes and beaks. For the other photos, we trained a second detector, the "teacher", on close-ups of the birds in CUB-200-2011 and used it to label the parts. We only kept its confident predictions, which are 122,000 heads, 53,000 eyes and 39,000 beaks. Uncertain predictions are ignored by the loss.
+1. 8.1 of 8.5 million planned samples. After 7.1 million, the attention scores in the last layer of the decoder exceeded the range of 16-bit floats, and the network stopped learning ([details](../docs/training/small-detector.md#the-overflow)).
+2. 800,000 more samples from the average of the weights after 6.8 million, with the attention in 32 bits and the rest of the same learning rate schedule. So 7.6 million samples count.
 
-Some birds in the datasets are not labeled either. If the largest RF-DETR trained on COCO detects a bird that has no label, the loss ignores that region, so detecting a bird there is neither rewarded nor penalized.
+![Losses and recall of all trainings. In the second attempt, the losses fall slowly until 7.1 million samples, where all of them jump. The new end from 6.8 million samples continues the old curves. Recall on the second validation set exceeds that of the present detector after 2 million samples, and recall on the evaluation photos stays 1.2 points below.](../docs/models/small-detector-training.svg)
 
-## Results
+Mean recall at eight rates of false positives, in percent. The present detector has 88.8 on dev, 85.2 in flocks and 97.2 on the second validation set:
 
-The table compares the current model (v2) with the first version (v1), which beaker used up to version 0.6, and with the original RF-DETR weights trained on COCO. All models run at 576 pixels. For v2, we used the thresholds of beaker: 0.5 for birds, 0.42 for heads, 0.36 for eyes and 0.25 for beaks. For the other two, we chose the thresholds with the best F1 on the validation set. AP is the average precision as defined by COCO, over IoU thresholds from 0.5 to 0.95.
-
-| Test photos | Metric | v1 (August 2025) | COCO weights | **v2** |
-|---|---|---|---|---|
-| Single large birds (CUB, 3,000 photos) | AP | .897 | .883 | **.927** |
-| Field photos (iNaturalist 2017, 3,000) | AP | .334 | .634 | **.676** |
-| | recall | 62% | 90% | **92%** |
-| Everyday scenes (COCO, 125) | AP | .156 | **.478** | .476 |
-| | recall | 29% | 62% | **63%** |
-| Flocks (iNaturalist, 719) | AP | .124 | .574 | **.625** |
-| | recall | 23% | 52% | **76%** |
-| Other animals (iNaturalist, 2,000) | photos with a false positive | 86% | 19% | **1.8%** |
-| Everyday scenes without birds (COCO, 3,000) | photos with a false positive | 92% | **0.2%** | 0.5% |
-| Heads (CUB) | AP at IoU 0.5 | .874 | | **.981** |
-| Eyes (CUB) | center within 0.1 head sizes | 67% | | **96%** |
-| Beaks (CUB) | center within 0.1 head sizes | 58% | | **94%** |
-| Orientation of the body (CUB) | median error | 3.6° | | **2.2°** |
-| Orientation of the head (CUB) | median error | 4.1° | | **2.9°** |
-
-![Dot plot of v1 and v2 on nine test measurements. v2 finds more birds in field photos (92% instead of 62%), everyday scenes (63% instead of 29%) and flocks (76% instead of 23%), and as many large birds. It places 90 to 96% of the heads, eyes and beaks correctly instead of 58 to 67%, and has false positives in 1.8% and 0.5% of the photos without birds instead of 86% and 92%.](../docs/models/detector-v1-v2.svg)
-
-The plot shows v1 and v2 at the same thresholds as in the table. A part is in the right place if its center is within 0.1 head sizes of the label. [`results/test.json`](results/test.json) contains all metrics.
-
-[`evaluation/detector`](../evaluation/detector/RESULTS.md) tests the complete `beaker detect` command, including the rules that beaker applies to the output of the model, on photos from other datasets.
-
-Notes:
-
-- v1 was only trained on CUB-200-2011, which has mostly large birds and no photos without birds. This explains its poor results on the other sources.
-- Small birds are difficult to detect. Of the birds that are shorter than 5% of the photo's side, v2 finds 68% in the flock photos and 36% in the COCO photos.
-- At an input size of 704 pixels, v2 finds 5 percentage points more of the birds in flocks, but takes 1.5 times as long.
-- The model is not good at deciding whether an eye is visible (AUC 0.69).
-- iNaturalist 2017 is not split by photographer. 89% of the test photos are by people who also have photos in the training set. This doesn't seem to give v2 an unfair advantage: compared to the COCO weights, its AP is .042 higher on these photos, and .052 higher on the 829 photos by other people. However, the recall of v2 is 4 percentage points lower on the photos by other people.
-- The boxes in the flock photos were proposed by detectors trained on COCO, which gives the COCO weights an advantage.
-
-### Precision and recall
-
-![Precision against recall. For birds, precision stays above 90% up to a recall of 80% and then falls quickly. At beaker's threshold, recall is 85% and precision is 85%, or 95% in the photos with birds. For heads, eyes and beaks, precision is 93 to 97% at a recall of 90 to 95%.](../docs/models/detector-precision-recall.svg)
-
-The curves show how precision and recall depend on the confidence threshold. They come from photos that are not in the training set, namely the part of the [test set of the evaluation](../evaluation/detector/RESULTS.md#data-and-labels) that has been used so far:
-
-- **Birds:** 977 photos from PASCAL VOC, Open Images, Wikimedia Commons and camera traps, in which all 1,009 birds are labeled. Of these photos, 281 have no birds. They are harder than typical photos without birds, since another classifier had wrongly detected one in them, and they cause two thirds of the false positives.
-- **Heads, eyes and beaks:** 433 photos of birds from Birdsnap and PASCAL VOC. Most of the birds are large.
-
-At beaker's threshold, the recall for all 1,401 labeled birds of the test set is higher than in the plot, namely 89%. The curves for birds leave out photos in which not every bird is labeled. Most of these are from Birdsnap and IBERBIRDS and show single large birds. Beaker finds 98% of the labeled birds in these two sources.
-
-A lower threshold for birds doesn't help much: at 0.3 instead of 0.5, the detector finds 89% of the birds instead of 85%, but 32% of its detections are wrong instead of 15%. It gives 7% of the birds a confidence below 0.05 or misses them completely.
-
-The curves show the output of the network after removing duplicates, without the options `--small-birds` and `--close-ups`. Heads, eyes and beaks outside of the labeled birds are not counted as errors. We didn't use the curves to choose the thresholds. [`curves.py`](../evaluation/detector/curves.py) computes them.
-
-## Training
-
-[Training the detector](../docs/training/detector.md) explains why we trained it like this.
-
-This takes about six hours on an RTX 4090, four of them for the last training run.
-
-```sh
-# Pack the data
-python pack.py --data DIR --out DATA
-
-# Train a first detector on the original labels (we used two shorter runs, see below)
-python train.py --data DATA --out warm --photos 107000 --sizes 448 512 576 640 704
-
-# Train the teacher for heads, eyes and beaks, and add the missing labels
-python teacher.py crops --data DATA
-python train.py --data DATA --labels crops.parquet --out teacher --photos 160000 --batch 16 --sizes 384 448 512 --mosaic 0
-python teacher.py label --data DATA --teacher teacher/final.pth
-
-# Train the final model, starting from the first detector
-python train.py --data DATA --labels train-parts.parquet --init warm/final.pth --out long \
-    --photos 750000 --batch 20 --sizes 448 512 576 640 704
-
-# Evaluate and export it
-python evaluate.py --data DATA --dev train-parts.parquet --model v2=long/final.pth --out results.json
-python export.py --checkpoint long/final.pth --out onnx --name NAME --thresholds BIRD HEAD EYE BEAK
-../tools/shrink.py onnx/NAME.onnx --out onnx/NAME-small.onnx
-```
-
-`--photos` is the number of training samples. The final run uses 6.5 times as many samples as there are photos, but the sources are weighted (see `WEIGHTS` in `data.py`), so it uses each photo from CUB-200-2011 about 24 times and each one from iNaturalist 2017 about 5 times.
-
-**Thresholds.** The ONNX file of v2 contains thresholds that were chosen on photos similar to the training data. On other photos, thresholds of 0.5, 0.42, 0.36 and 0.25 [work better](../evaluation/detector/RESULTS.md), so beaker uses these instead. Pass them to `export.py` when you export a new model. To evaluate a model with the thresholds that beaker uses, pass them to `evaluate.py --thresholds`.
-
-**Quantization.** Storing the weights in 8 bits reduces the file to a quarter of its size. The model is as fast as before, and its AP stays within .002 on every source. Doing the calculations in 8 bits as well would save 30% of the time on a CPU, but lower the AP by up to .004 and increase the error of the body orientation by 0.35°.
-
-## Training curves
-
-We trained the detector in three runs. The second and the third one started from the weights of the run before. The settings for the learning rate were the same in all of them: 1,000 steps of warm-up, then a cosine schedule that ends at 2% of the maximum.
-
-| Run | Starts from | Labels | Photos seen | Batch size | Photos per second | Time |
-|---|---|---|---|---|---|---|
-| 1 | RF-DETR trained on COCO | original | 32,000 | 16 | 31 | 17 minutes |
-| 2 | run 1 | original | 74,455 | 20 | 46 | 27 minutes |
-| 3 | run 2 | with the additions of the teacher | 750,000 | 20 | 53 | 4 hours |
-
-The time is computed from the logged speed, so it doesn't include the start of the program. Run 1 used an older and slower version of `train.py`, in which all batches had the same number of photos. Runs 1 and 2 were planned to be longer (200,000 and 300,000 photos), but we stopped them early and continued from their last checkpoints. The learning rate was still at 94% and 86% of its maximum then.
-
-![Four losses during the three training runs. In run 3, all of them fall quickly over the first 20,000 photos, and then slowly until the end. The direction loss is near zero in run 2, jumps to 0.15 at the start of run 3, and ends at 0.065.](../docs/models/detector-training.svg)
-
-The faint lines are the values in the logs, which are averages over 100 steps (about 2,100 photos, or 1,600 in run 1). The strong lines are running medians over 5 of these values in runs 1 and 2, and over 15 in run 3 (fewer at both ends). The horizontal axis is more compressed for run 3 than for the other two, and only the vertical axis of the direction loss starts at zero. The training of the teacher is missing from the plot, because we don't have its log.
-
-All losses are averages over the labeled objects:
-
-- The **classification loss** is low if correct boxes have a high confidence and all others a low one.
-- The **box overlap loss** is 1 minus the generalized IoU of the box and its label.
-- The **box distance loss** is the error of the box's center and size, as a fraction of the image size.
-- The **direction loss** is 1 minus the cosine of the angle between the predicted and the labeled orientation. It is zero for objects without an orientation label.
-
-**The values of run 3 can't be compared with the ones before.** With the labels from the teacher, heads, eyes and beaks make up about 48% of the labeled objects instead of 14%. They are small, which is probably why the box overlap loss starts at a higher value than at the end of run 2, and the box distance loss at a lower one. (We estimated these percentages from the label tables and the weights of the sources.)
-
-**The direction loss drops quickly twice.** The first time is at the start of run 1, because RF-DETR has no output for the orientation, and the new layers start from random weights. The second time is at the start of run 3. Until then, only CUB-200-2011 had labels for the orientation, so about 9% of the labeled objects had one. With the labels from the teacher, 61% do. Since the loss is an average over all labeled objects, this alone would raise it by a factor of seven, from 0.004 to about 0.03. It actually jumps to 0.15, probably because more than 90% of the orientation labels are now in kinds of photos for which the model had not learned the orientation before. It falls to 0.10 within 10,500 photos.
-
-**The loss was still falling slightly at the end.** The sum of the four losses, weighted as in `model.py`, was 0.6% lower in the last tenth of run 3 than in the tenth before. For comparison, it was 2.8% lower in the second tenth than in the first. The learning rate is close to its minimum at the end, which probably explains part of the slowdown. A longer run might give a slightly better model, but we haven't tried it.
-
-The logs only contain the loss on the training photos, so they don't show whether the model overfits. We didn't evaluate it during training, but we did before and after run 3. The average precision for birds improved on every source of the test set, although the difference for COCO is small and based on only 125 photos:
-
-| Test photos | Metric | Before run 3 | After run 3 |
+| Weights | Dev | Flocks | Second validation set |
 |---|---|---|---|
-| Single large birds (CUB) | AP | .911 | .927 |
-| Field photos (iNaturalist 2017) | AP | .658 | .676 |
-| Everyday scenes (COCO) | AP | .468 | .476 |
-| Flocks (iNaturalist) | AP | .591 | .625 |
-| Orientation of the body (CUB) | median error | 8.1° | 2.2° |
-| Orientation of the head (CUB) | median error | 5.1° | 2.9° |
+| At the end, 32 bits | 87.6 | 88.3 | 97.9 |
+| **The file, 5 or 8 bits** | 86.7 | 88.5 | 97.9 |
+| 8 bits everywhere (10.77 MB) | 87.0 | 88.1 | 97.8 |
 
-`results/training-1.jsonl` to `training-3.jsonl` are the complete logs. We only shortened the paths in their first lines. The last one is also part of the [release](https://github.com/ericphanson/beaker/releases/tag/bird-orientation-detector-v2.0.0), as `log.jsonl`.
+**Export.** Most weights have 8 bits, and the 33 tensors that are least affected have about 5 (`tools/shrink.py --most 9.9`), in the same format as the file of the first attempt, with three weights in two bytes. We chose this file and not the one with 8 bits everywhere, because
+that one isn't better on the second validation set. On dev, both are 0.7 to 0.9 points worse than the 32-bit weights, or about 0.5 points if false positives in the flocks and the training sources don't count. The rule for the choice doesn't look at dev, and we haven't found the reason. On 60 dev photos, the 32-bit file finds
+the same 92 birds as PyTorch with the same scores. The small file finds 90 of them and one other, with a mean IoU of 0.99 and a mean difference of 0.010 in the score.
 
-## Pose and habitat
+**The released file.** The tested file (MD5 `804e33ce62c2341e55e71f6f4e4fd770`) stored the two bytes as one 16-bit integer. ONNX Runtime Web 1.31.1 can't open it with WebGPU, because this engine has no conversion from UINT16 to INT32. `tools/shrink.py` now writes two tensors of 8-bit
+integers instead. `release.py` then adds the thresholds for poses and habitats and the check of a GPU to the metadata. The result has the same weights, gives identical outputs on the CPU, and runs everywhere, so there is only one file for native programs and browsers. With beaker's code for browsers and an emulated
+GPU (SwiftShader), the boxes of 20 detections in four photos were the same as on the CPU to within 0.0001 of the photo's size. The commands:
 
-Version 2.1.0 of the model has two more outputs. Both are probabilities, and they are computed from features that the network already had:
-
-| Output | Shape | Classes |
-|---|---|---|
-| `pose` | [1, 300, 6], one row per query, like `boxes` | `flying`, `in_water`, `on_ground`, `in_vegetation`, `on_structure` (wire, post, roof, feeder and so on), `in_hand` |
-| `habitat` | [1, 10], for the whole photo | `open_water`, `wetland`, `shore`, `forest`, `open_land`, `rock_or_snow`, `town_or_garden`, `sky`, `captive`, `no_scene` |
-
-The metadata of the ONNX file lists the classes in this order (`beaker.pose`, `beaker.habitat`), the classes that should never be shown (`beaker.pose_hidden`, `beaker.habitat_hidden`), and the thresholds: 0.589 for a pose, 0.61 for `flying`, and 0.464 for a habitat. If the most likely class is hidden or its probability is below the threshold, don't show an answer. The labels use older names for some of the classes, which `heads.py` translates.
-
-On the test photos, 90% of the birds get a pose and 94% of those are right. 75% of the photos get a habitat and 88% of those are right. The model is less reliable on photos from sites other than iNaturalist, where 84% of the poses shown are right. [`evaluation/pose`](../evaluation/pose/RESULTS.md) has the details.
-
-The next two plots show which classes are confused. Each row contains the test photos with one label, and the numbers are the percentages of them that get each answer. "No answer" means that no bird was detected, that the probability is below the threshold, or that the most likely class is hidden. The classes below the gap are always hidden.
-
-![Confusion matrix of the poses for 1,525 test photos. 94% of the flying birds, 85% of those in water, 85% of those on the ground, 88% of those in vegetation and 66% of those on a structure get the right answer. The largest confusion is that 16% of the birds on a structure are called in vegetation.](../docs/models/pose-confusion.svg)
-
-**Poses.** Of the 86 wrong answers, 35 confuse `on_structure` and `in_vegetation`, for example when a bird sits on a wire or fence in front of plants. Another 18 confuse `on_ground` and `in_water`. Many of these are borderline cases, such as waders on wet sand or in very shallow water.
-
-![Confusion matrix of the habitats for 1,525 test photos. Open water is recognized in 87% of the photos, forest in 79%, shore and town or garden in 69%, open land in 60%, wetland in 51%, and rock or snow in 46%. Among these habitats, the largest confusions are open land called forest and wetland called open land, with 16% each, and wetland called open water with 12%.](../docs/models/habitat-confusion.svg)
-
-**Habitats.** The model mostly confuses habitats that blend into each other. The most common case is open land, which includes scrub, that is called `forest` (40 photos). Wetland is often called `open_land` or `open_water`. The plot only uses the labeler's first choice, but in the results above, the second choice also counts as right. This applies to 95 of the 233 answers that differ from the first choice, and to 19 of the 40 photos of open land that are called `forest`.
-
-[`confusion.csv`](../evaluation/pose/confusion.csv) has the numbers of photos.
-
-There are no training curves for the two classifiers, because we didn't log their loss. The habitat classifier is a logistic regression, fitted with L-BFGS in up to 100 iterations. The pose classifier has one hidden layer with 32 units, and was trained with AdamW, on about 12 times as many samples as there are training examples.
-
-The detector itself wasn't trained again. Its existing nodes and weights are the same as in version 2.0.0, so `boxes`, `logits` and `directions` are bit-identical, and it takes about 0.5% longer to run. Beaker accepts files with and without the two new outputs, but builds from before they were added reject this one.
-
-| File | Purpose |
-|---|---|
-| `features.py` | Run the detector on photos and store averages of its features over regions around the birds and over the photo |
-| `pose_teacher.py` | Compute BioCLIP 2 features, which are used to add poses to unlabeled photos |
-| `heads.json` | The features, the size and the thresholds of both heads |
-| `heads.py`, `train_heads.py` | Train the heads, which takes a few minutes on a GPU |
-| `add_heads.py` | Add the heads to an ONNX file that has already been quantized |
-| `test_heads.py` | Check that the ONNX file and the training code compute the same probabilities |
-
-```sh
-# Compute the features. DATA is described in train_heads.py
-python -I features.py --model bird-orientation-detector-v2.0.0.onnx --photos PHOTOS --out DATA/features/whole.npz
-
-# Train the heads and add them to the detector
-python train_heads.py DATA --out heads.npz
-python add_heads.py --model bird-orientation-detector-v2.0.0.onnx --heads heads.npz \
-    --name bird-orientation-detector-v2.1.0 --thresholds 0.5 0.42 0.36 0.25 --out DIR
-
-# Compare the existing outputs and the run time of both files
-python -I ../evaluation/pose/same.py --old bird-orientation-detector-v2.0.0.onnx \
-    --new DIR/bird-orientation-detector-v2.1.0.onnx --photos PHOTOS
+```bash
+NAME=bird-orientation-detector-v3.0.0
+python export.py --checkpoint final.pth --dfine D-FINE --side 640 --out DIR --name $NAME \
+    --others 0 --birds 0.526 0.635 --thresholds 0.5 0.38 0.44 0.48  # also runs tools/shrink.py --most 9.9
+./release.py DIR/$NAME-640.onnx --scene-thresholds 0.502 0.72 0.322 --out $NAME.onnx
 ```
 
-If you train a new detector, compute the features and train the heads again, because they only fit the weights that they were trained with.
+**Thresholds for poses and habitats.** The tested file still had those of version 2. We [chose new ones](../evaluation/detector/PLAN-small.md#thresholds-for-poses-and-habitats) on 1,475 validation photos of [evaluation/pose](../evaluation/pose/PLAN.md) with the rule of version 2.
+
+**Range of the values.** The largest attention score in the decoder is now 574 on 300 photos. But one layer of the encoder reaches 19,654, and an intermediate value of the decoder reaches 100,000, because it divides by a number that is at least 0.00001. That is more than a
+16-bit float can store. We haven't tested an engine that computes with 16 bits.
+
+### Speed
+
+On an EPYC 9575F, medians of three runs in turn, and on an RTX 3090 for WebGPU (Chromium, with graph capture):
+
+| | Present, 576 px | Small, 640 px | |
+|---|---|---|---|
+| WebAssembly, 1 thread | 1,990 ms | 665 ms | 3.0 times as fast |
+| WebAssembly, 2 threads | 1,022 ms | 358 ms | 2.9 times as fast |
+| WebAssembly, 4 threads | 608 ms | 258 ms | 2.4 times as fast |
+| WebAssembly, memory with 2 or 4 threads | 440 or 444 MB | 181 or 217 MB | |
+| Native, 4 threads | 126.6 ms, 544 MB | 79.6 ms, 332 MB | 1.6 times as fast |
+| WebGPU | 28.9 ms | 30.2 ms | 4% slower |
+
+So the small detector helps on devices without a usable GPU, and makes the download smaller, but it isn't faster with WebGPU.
+
+### Test
+
+We ran both detectors once on the test photos, with `beaker detect` and the other commands of beaker 0.7. Nobody had used `test2`, the flocks and the photos of one bird for beaker before. The photos of other animals and COCO had already tested the present detector, and those of D1 to D3 are from the evaluations of these commands. The [plan](../evaluation/detector/PLAN-small.md) has the definitions and all rows. The differences have 95% intervals.
+
+| | Criterion | Present | Small | Difference | |
+|---|---|---|---|---|---|
+| S | File, speed and memory in WebAssembly; WebGPU | | | see above | **fails** (WebGPU) |
+| B1 | Birds found, `test2` (%) | 89.1 | 89.7 | +0.6 [−1.0, +2.5] | passes |
+| B2 | Birds found per photo, flocks (%) | 82.5 | 85.2 | +2.7 [+1.5, +4.0] | passes |
+| B3 | Birds under 10% of the photo found, `test2` / flocks (%) | 68.8 / 65.1 | 72.8 / 75.7 | +3.9 [−0.6, +9.7] / +10.6 [+8.2, +13.1] | passes |
+| F1 | Photos without birds with a false positive, `test2` / other animals / COCO (%) | 23.5 / 1.65 / 0.47 | 17.2 / 1.45 / 0.83 | −6.3 [−11.1, −1.4] / −0.20 [−0.80, +0.40] / +0.37 [0.00, +0.77] | passes |
+| F2 | False and double birds per 100 photos, `test2` / one bird | 22.4 / 3.8 | 23.7 / 3.5 | +1.3 [−6.1, +10.5] / −0.3 [−2.0, +1.5] | **fails** (limit +1) |
+| P1 | Heads right / box size within 20% (%) | 91.5 / 78.5 | 93.7 / 77.6 | +2.2 [+0.2, +4.4] / −0.9 [−2.7, +0.6] | passes |
+| P2 | Eyes right / beaks right (%) | 92.4 / 90.0 | 94.5 / 86.5 | +2.1 [0.0, +4.2] / −3.5 [−6.0, −0.9] | **fails** (beaks) |
+| P3 | Median error of the direction, head / body (°) | 2.9 / 2.3 | 2.8 / 2.8 | limits 4 / 3 | passes |
+| P4 | Pose / habitat shown and right (%) | 84.5 / 65.5 | 85.0 / 62.1 | +0.5 [−0.9, +2.0] / −3.4 [−5.4, −1.4] | **fails** (habitat) |
+| D1 | `cull`: marked shots above others (%) | 61.5 | 59.7 | −1.8 [−4.1, +0.5] | **fails** (limit −1) |
+| D2 | `collage`: birds left out or kept as people did (%) | 86.6 | 86.2 | −0.4 [−1.9, +1.1] | passes |
+| D3 | Spoiled cutouts (%) | 11.1 | 10.7 | −0.5 [−1.5, +0.4] | passes |
+| D4 | `identify`: same species as with the labeled box (%) | 94.1 | 93.9 | −0.2 [−1.5, +1.0] | passes |
+
+By the plan, a detector that fails F2 isn't used. Before the test, however, the author of beaker had seen the validation results and decided that a difference of that size (87.6% and 88.9% of the birds on dev) doesn't keep the small detector out, unless the test
+shows something clearly worse, or clearly more false positives. It shows neither.
+
+### Limitations
+
+- **Beaks.** It misses more beaks (13.5% instead of 10.0%). On dev, the difference was the same (−4.0 [−5.7, −2.3]).
+- **Boxes.** On dev, slightly fewer boxes are close to the size of the label (−1.2 [−2.4, −0.1]). In the test, the difference is −0.9 [−2.7, +0.6].
+- **Habitats.** In the test, it reported a habitat in 70% of the photos instead of 74%, and was right as often when it did (88.6% and 88.0%). With the thresholds of the released file, it reports one in 80% of the same photos, and 85.3% of them are right. That was a second look at these photos, so it isn't a passed test.
+- **Birds right in front of a camera trap.** Of 77 birds that are 20% of the photo or larger in the photos from Doñana, it finds 56 and the present detector 69 (−17 points [−28, −10], dev and `test2` together). Most of those that it misses are blurred by motion or cut off by the edge of the photo. In the other photos, large birds are found equally often. We only noticed this after the test.
+- **Confidence.** Its scores are higher, also when it is wrong. In the 5,000 photos of other animals and COCO, 24 have a box with a score of 0.7 or more, which beaker doesn't mark as doubtful. With the present detector, there are 7.
+- **Second boxes.** Of 100 birds that are 20% of the photo or larger, 2.2 get another box, usually around a part of the bird, instead of 1.0 (+1.1 [+0.3, +2.2]). On dev, the difference was similar (+1.0 [+0.3, +1.8]).
+- **Animals in groups** still look like birds to both detectors. In a photo of a beach with dozens of seals, the small one reports 44 birds, and the present one 16. This single photo is the reason why F2 fails: without it, the difference is −1.8 [−7.2, +3.2].
+- **Large birds.** Of the birds that are 10% of the photo or larger, it finds 96.3% instead of 97.0% (−0.7 [−1.9, +0.4]). Its advantage comes from small birds and flocks.
+- **The labels of the flock photos** were made by models, one of which is similar to the small detector, so they may favor it a little.
+- **Shared photographers.** 451 of the 1,525 photos of P4 are by photographers who also took training photos, and 7 of the 2,450 photos of D3 are training photos themselves. Without them, the results are nearly the same ([details](../evaluation/detector/PLAN-small.md#second-check-of-the-test)).
+- **One judge** decided the 148 disputed boxes of `test2`, twice and in different orders. Both times, the judge gave the same kind of object for 144 of them.
+- **Not tested:** phones, WebGPU with real photos, and engines that compute with 16 bits.
+
+## First attempt
+
+**Export.** The file has 9.8 MB: most weights have 8 bits, and 34 tensors that are least affected have about 5 (`tools/shrink.py --most 9.9`). On 100 dev
+photos, the 32-bit file finds the same 176 birds as PyTorch. The small file finds 174 of them, with a mean IoU of 0.98, a mean difference of
+0.015 in the score, and the same pose for 166.
+
+### Data
+
+| Source | Photos | Share of the samples |
+|---|---|---|
+| Training set of the present detector ([sources](../archive/detector_v2/README.md#data)), without photographers of the collage evaluation | 113,650 | 75% |
+| More iNaturalist photos of flocks | 11,992 | 15% |
+| Open Images: photos in which people looked for a bird and found none, at most two per photographer | 28,404 | 10% |
+
+- Birds: labels by people stay. In flocks and Open Images, we added birds with a mean score of 0.7 from the present detector and D-FINE-X. The
+  loss ignores less certain ones.
+- Heads, eyes, beaks and directions: by the present detector, in close-ups of 271,515 birds. Poses and habitats: by the present detector.
+- People, animals and things: by D-FINE-X.
+- No photographer of an Open Images photo in `evaluation/detector` is among those of the 28,404 new photos.
+
+### Training
+
+On an RTX 3090 with 130 photos per second (inputs of 512 to 768 pixels, 16-bit floats, compiled backbone and encoder). The GPU was the
+limit, not reading the photos.
+
+1. 600,000 samples without the three additional classes and the 28,404 photos. After 250,000 samples, the network found 80.5% of the birds at
+   the present detector's rate of false boxes, more than the 78% that the plan requires to continue. After 500,000 it was 82.4%. Most false birds
+   were people, other animals and things, so we stopped there and made one change: the classes and photos above.
+2. 1.5 million samples with the change, starting from the weights of the first training. The result rose from 82.8% after 125,000 samples to
+   85.1% after 375,000 and 86.1% at the end.
+
+### Results on dev
+
+Speed on an EPYC 9575F, median of 3 to 10 runs in turn with the present detector:
+
+| | Present, 576 px | Small, 672 px | |
+|---|---|---|---|
+| File | 31.4 MB | 9.8 MB | |
+| WebAssembly, 1 / 2 / 4 threads | 1956 / 1075 / 812 ms | 766 / 419 / 291 ms | 2.6 / 2.6 / 2.8 times as fast |
+| WebAssembly memory | 444 MB | 217 MB | |
+| Native, 4 threads | 196 ms | 92 ms | 2.1 times as fast |
+
+At 704 pixels, the network is a little better, but only 2.46 times as fast; the plan requires 2.5. We could not measure WebGPU with the trained
+file, because the browser found no graphics card on the rented machine. Before the training, D-FINE-S at 640 pixels took 21 ms and the present detector 30 ms.
+
+`beaker detect` with both models, on 2,925 photos (`evaluation/detector/score.py`), with 95% intervals of the difference. We chose the input size, the
+thresholds and the effect of the three classes on these photos, so the results of the small detector are, if anything, too good:
+
+| | Criterion | Present | Small | Difference | |
+|---|---|---|---|---|---|
+| B1 | Birds found (%) | 88.7 | 85.8 | −3.0 [−4.0, −2.0] | fails (≥ −2, above −4) |
+| | of these, 10% of the photo or larger | 95.9 | 92.8 | −3.1 [−4.1, −2.1] | |
+| F1 | Photos without birds with a box (%) | 20.8 | 16.8 | −4.0 [−7.7, −0.3] | passes |
+| F2 | False birds per 100 photos | 22.0 | 26.9 | +4.9 [−2.9, +15.4] | fails (≤ +1, below +4) |
+| P1 | Birds with the right head (%) | 92.8 | 92.3 | −0.5 [−2.0, +1.0] | passes |
+| P2 | Birds with a right eye (%) | 91.8 | 93.4 | +1.6 [−0.1, +3.3] | passes |
+| P2 | Beaks found (%) | 90.7 | 93.1 | +2.4 [+0.6, +4.3] | passes |
+
+- **Flocks**: the small detector finds 89.6% of the birds, the present one 85.7% (PyTorch weights, without beaker's rules and without intervals).
+- **False birds**: 522 in 177 photos, instead of 427 in 190. One photo of a sumac, whose dark fruits look like birds in a bare tree, has 83 of them.
+- **Directions** on CUB-200-2011: median errors of 3.3° for heads and 3.2° for bodies (present: 2.9° and 2.4°; the plan allows 4° and 3°).
+- **Poses**: when both models report a pose, it is the same for 97% of the birds. Habitats: 93%.
+- **Not measured**: `beaker detect` with tiles and close-ups (stopped to save money, as the result was clear), box sizes (P1), poses and habitats
+  against labels by people (P4), and the effects on culling, collages, cutouts and identification (D1 to D4).
+
+We looked at 60 photos in which the detectors differ. The small one misses birds behind branches, leaves or a fence, a bird on its nest, a chicken, and
+distant birds in photos from camera traps. Sometimes it leaves out a long tail. It finds more of the birds that cover each other in flocks. Among its
+false birds are a monkey, a sea slug, a reflection, statues and people swimming.
+
+### What limited the first attempt
+
+All results are on dev, at the present detector's rate of false positives (0.142 per photo at a score of 0.5), with 95% intervals from resampling
+photographers. Five photos of flowers have half of all false positives, which makes a single threshold a noisy measure. To compare trainings, we therefore
+use the **mean recall** (`compare.py`) at eight rates from 0.05 to 0.3, counting at most five false positives per photo.
+
+**The comparison was fair.** We judged 226 boxes and photos on which the detectors disagreed and that nobody had judged before, without showing which
+detector a box came from (`evaluation/detector/disagree.py`, which also works for test2). F2 falls from 22.0 to 20.0 for the present detector and from 26.9 to
+24.9 for the small one, F1 from 20.8 to 20.4 and from 16.8 to 16.3; the differences in F2 (+4.9) and recall (B1, −3.0) stay. There was one judge, not the two and a
+third for disputes that [PLAN.md](../evaluation/detector/PLAN.md) requires. All 11 control questions were right and all 24 repeats the same, but the judge recognized some repeats.
+
+**The small detector finds the birds, but its scores are too low** (`lost.py`, 672 pixels):
+
+| | Birds | Present (%) | Small (%) |
+|---|---|---|---|
+| Naturalists' photos / everyday photos (Open Images, VOC) | 5,350 / 2,131 | 92.9 / 89.1 | 90.2 / 85.1 |
+| Camera traps (Doñana) / flocks | 475 / 3,954 | 60.8 / 85.7 | 53.9 / 85.7 |
+| Under 5% of the photo / 10% or larger | 2,749 / 5,929 | 71.3 / 95.1 | 71.7 / 92.0 |
+
+- It has a box for 95% of the 582 birds that only the present detector finds. For 67%, the score is within one logit of the threshold.
+- It underfits on birds: recall is 89.2% on its training photos from iNaturalist 2017 and 87.8% on dev photos from the same source (CUB: 99.3% and 99.5%).
+- It overfits on photos without birds: 4.5% of the Open Images photos of this kind in the training set have a false positive, but 14.6% of those in dev. If half
+  of these dev photos had none, recall at the same rate would be 1.1 points higher.
+- 91% of its false positives are in photos without birds or away from the labeled birds. Second boxes and parts of birds are rare.
+
+**Experiments.** Each training starts from the weights of the first attempt (640 pixels) and follows the same schedule for 300,000 samples; the ones marked with * were
+stopped at 200,000. The table shows the change in mean recall in points. "Evaluation photos" leaves out the training sources and the flocks.
+
+| | Evaluation photos | Flocks |
+|---|---|---|
+| For comparison: the present detector | +3.8 [+2.6, +5.1] | 0.0 [−1.6, +1.6] |
+| Same recipe, 300,000 more samples | +0.1 [−0.1, +0.5] | +0.3 [−0.1, +0.7] |
+| Same recipe, 500,000 more samples (second schedule of 200,000) | +0.3 [0.0, +0.6] | +0.1 [−0.4, +0.4] |
+| Distillation: soft labels and backbone features of the present detector (`--teacher`) | +0.7 [+0.2, +1.1] | −2.7 [−3.8, −1.8] |
+| * The same, without soft labels in photos with more than four birds (`--crowd 4`) | +0.2 [0.0, +0.6] | −0.6 [−1.2, −0.1] |
+| * Features only, and the matchability-aware loss of DEIM | +0.2 [0.0, +0.5] | −0.7 [−1.1, −0.2] |
+| Matchability-aware loss (`--matchability`) | +0.2 [0.0, +0.6] | −0.4 [−0.8, 0.0] |
+| * More everyday photos and photos without birds, fewer from CUB (`--shares`) | +0.2 [−0.1, +0.5] | −0.2 [−0.6, +0.2] |
+| * `--shares`, `--teacher` and `--crowd 4` | +0.4 [0.0, +0.8] | −0.7 [−1.3, −0.1] |
+| Average of the weights of five trainings | +0.1 [−0.1, +0.4] | −0.1 [−0.5, +0.2] |
+
+- **No mosaics** (`--mosaic 0`) made no difference after 100,000 samples (86.0% and 85.9%), so we stopped.
+- **Second look** (`second.py`): an HGNetV2-B0 on close-ups of uncertain birds lowers recall on the evaluation photos by 1.7 points [0.5, 3.0]. Averaged with the
+  detector's score, the change is −0.2 [−1.0, +0.6], and +2.3 in flocks.
+- **Rescoring** with 14 numbers that the detector already reports, cross-validated on dev: +1.1 [0.0, +2.1], but +0.2 [−0.8, +1.0] when at most five false
+  positives per photo count.
+
+**Speed of training**: an RTX 3090 ($0.22 per hour) processed 130 photos per second in the first attempt, 95 to 100 on a slow Xeon Gold 6138, where the CPU is the
+limit, and 73 with the teacher. An RTX 4090 ($0.34) reached 151, and 116 with the teacher; memory bandwidth is its limit. The 3090 with a fast CPU is therefore the
+cheapest: 2.1 million samples per dollar, 6.6 million in 14 hours. We found no free machine with an RTX 5090 or two GPUs that worked.
+
+**Next step.** No recipe above comes close to the 2 points that are missing. Two things were untested at that point: one long schedule, and more varied photos of everyday scenes and
+of places without birds. We planned to train on such photos with `--shares`, `--teacher` and `--crowd 4` for 2 million samples first (about $1.50), and to continue
+only if mean recall on the evaluation photos rose by at least 1.5 points while flocks lost at most 1. We expected 1 to 2 points in total, and put the chance of 2 or more at about one in five.
+
+**Decision.** We trained once more, with 8.5 million planned samples and 410,000 photos ([DATA.md](DATA.md)), and checked the result after 40% instead of 2 million samples,
+because the learning rate is still high at that point. The [plan](../evaluation/detector/PLAN-small.md#second-attempt) has the details. An RTX 5090 ($0.69 per
+hour) processes 207 photos per second without compiling, with soft labels from the present detector and batches of 56. Batches of 40 reach 187. On an RTX 4090 in a machine whose
+processor was busy with the work of others, it was 50 to 97.

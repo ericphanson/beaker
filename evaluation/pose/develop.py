@@ -2,7 +2,7 @@
 
     python develop.py DATA inputs|heads|curve|pool [--task pose|habitat]
 
-DATA has `meta/dev.parquet` and the files of `detector_model/features.py` in `features/`. Five folds, split by photographer;
+DATA has `meta/dev.parquet` and the files of `archive/detector_v2/features.py` in `features/`. Five folds, split by photographer;
 the strength of the regularization is chosen inside each training fold. Numbers are for the random part R.
 """
 
@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).parents[2] / "detector_model"))
+sys.path.insert(0, str(Path(__file__).parents[2] / "archive" / "detector_v2"))
 from heads import HIDDEN, best_strength, fit, folds  # noqa: E402
 from train_heads import (  # noqa: E402
     CLASSES,

@@ -317,7 +317,7 @@ requires-dist = [
     { name = "pandas" },
     { name = "pillow" },
     { name = "pyarrow" },
-    { name = "rfdetr", editable = "../detect_rfdetr/rfdetr" },
+    { name = "rfdetr", editable = "../archive/detect_rfdetr/rfdetr" },
     { name = "timm" },
     { name = "torch", specifier = ">=2.8" },
     { name = "transformers", specifier = "<5" },
@@ -2943,7 +2943,7 @@ wheels = [
 [[package]]
 name = "rfdetr"
 version = "1.2.1"
-source = { editable = "../detect_rfdetr/rfdetr" }
+source = { editable = "../archive/detect_rfdetr/rfdetr" }
 dependencies = [
     { name = "accelerate" },
     { name = "cython" },

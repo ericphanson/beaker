@@ -140,7 +140,7 @@ def detector_training() -> Figure:
     """The training loss of the three runs behind the detector."""
     runs = []
     for number in (1, 2, 3):
-        path = ROOT / "detector_model" / "results" / f"training-{number}.jsonl"
+        path = ROOT / "archive" / "detector_v2" / "results" / f"training-{number}.jsonl"
         about, *rows = map(json.loads, path.read_text().splitlines())
         # The first run used an older version of train.py, which logged only steps. All its batches had the same size.
         batch = int(about["args"]["batch"])
@@ -229,7 +229,9 @@ def detector_precision_recall() -> Figure:
 @plot
 def detector_v1_v2() -> Figure:
     """The detector of beaker 0.6 (v1) and the current one (v2) on the test sets."""
-    results = json.loads((ROOT / "detector_model" / "results" / "test.json").read_text())
+    results = json.loads(
+        (ROOT / "archive" / "detector_v2" / "results" / "test.json").read_text()
+    )
     groups = {
         "Birds found (higher is better)": (
             ("Single large birds (CUB)", "cub", "recall"),
@@ -499,7 +501,9 @@ def species_small_training() -> Figure:
     checks = [row for row in rows if "dev" in row and "step" in row]
     # Each value is the average over the 200 steps before it, so it belongs to the middle of them.
     seen = np.array([row["step"] - 100 for row in log]) * batch / 1e6
-    version_1 = 88.4  # version 1 on the same validation photos, see species_model/README.md
+    version_1 = (
+        88.4  # version 1 on the same validation photos, see species_model/README.md
+    )
     fig, (right, loss) = figure(2, 1, height=7.2, sharex=True)
     for key, color, name in (
         ("teacher_right", LIGHT_BLUE, "version 1, training photos"),
@@ -719,7 +723,7 @@ def species_difficulty() -> Figure:
 @plot
 def quality_training() -> Figure:
     """How closely the small quality model copied the present one during training, on validation photos."""
-    folder, batch = ROOT / "quality_model" / "small" / "results", 256
+    folder, batch = ROOT / "quality_model" / "results", 256
     fig, (left, right) = figure(1, 2, height=3.6, sharex=True)
     runs = (
         ("training-1.jsonl", ORANGE, "MobileNetV4 small", 13),

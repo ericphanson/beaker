@@ -14,6 +14,10 @@ cv2.setNumThreads(0)
 BIRD, HEAD, EYE, BEAK = range(4)
 CLASSES = ("bird", "head", "eye", "beak")
 ANY = -1  # In an ignored region, this class stands for all classes
+MEAN, STD = (
+    (0.485, 0.456, 0.406),
+    (0.229, 0.224, 0.225),
+)  # of RGB from 0 to 1, for version 2
 
 # Sampling weights of the sources. The largest one has 60 times as many photos as the smallest, and only CUB has part
 # labels made by people.
