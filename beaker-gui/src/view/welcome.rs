@@ -12,7 +12,7 @@ use crate::widgets::{self, Button, Icon, Look};
 
 /// The height of the text and the button on a phone, and of what is above the birds. The name of the program is there, but
 /// the birds may reach up beside it.
-const TEXT: f32 = 268.0;
+const TEXT: f32 = 282.0;
 const TOP: f32 = 26.0;
 
 #[derive(Default)]

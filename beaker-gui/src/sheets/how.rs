@@ -19,12 +19,12 @@ const WORK: [(Role, &str, f64, &str); 4] = [
     (
         Role::Detect,
         "bird-orientation-detector-v3.0.0",
-        12.62,
+        12.6,
         "photo",
     ),
-    (Role::Identify, "bird-species-model-v2.0.0", 6.85, "bird"),
-    (Role::Cutout, "bird-cutout-768", 1.95, "bird"),
-    (Role::Quality, "quality-model-v2", 0.32, "photo"),
+    (Role::Identify, "bird-species-model-v2.0.0", 6.9, "bird"),
+    (Role::Cutout, "bird-cutout-768", 2.0, "bird"),
+    (Role::Quality, "quality-model-v2", 0.3, "photo"),
 ];
 
 /// `0.4 seconds`, `12 seconds`
