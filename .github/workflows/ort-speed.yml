@@ -30,7 +30,7 @@ jobs:
       - run: |
           mkdir -p site && cp beaker-gui/web/models.md5 site && python3 scripts/pages.py models site
           mkdir -p ort/official
-          for kind in cpu relaxed; do gh run download 52846213502 -n ort-$kind -D ort/$kind; done
+          for kind in cpu relaxed; do gh run download 52857926950 -n ort-$kind -D ort/$kind; done
           dist=beaker-gui/web/node_modules/onnxruntime-web/dist
           cp $dist/ort-wasm-simd-threaded.{mjs,wasm} ort/official
           for folder in ort/*; do cp $dist/ort.wasm.min.mjs $folder; done
