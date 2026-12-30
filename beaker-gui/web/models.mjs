@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import playwright from 'playwright';
-import { SITE } from './orders.mjs';
+import { answer, begin, empty, open, order, SITE } from './orders.mjs';
 import { serve } from './serve.mjs';
 
 const PHOTOS = join(import.meta.dirname, '../examples');
@@ -182,4 +182,32 @@ test('a private window that stores nothing downloads only what its photos need',
   await add();
   await heard('Ended');
   assert.ok(!asked().includes('cutout'));
+});
+
+test('the analysis goes on after it was stopped at any time', async context => {
+  const browser = await playwright.chromium.launch();
+  const server = await serve(() => SITE);
+  context.after(() => (browser.close(), server.close()));
+  const page = await empty(await browser.newContext(), server.address);
+  await begin(page);
+  const paths = Array.from({ length: 10 }, (_, k) => `${k}.jpg`);
+  await page.evaluate(async paths => {
+    const photos = paths.map(async path => [path, await photo(path, 'gray', { size: [4000, 3000] })]); // Decoding takes long
+    worker.postMessage(['files', await Promise.all(photos)]);
+  }, paths);
+  const options = { names: false, quality: false, device: 'cpu' };
+  const start = (run, more) => open(page, 1, paths, { may_download: true, options, run, ...more });
+  const has = count => page.waitForFunction(
+    count => told.filter(({ answer }) => answer && 'Analyzed' in answer).length >= count, count, { timeout: 60_000 },
+  );
+  await start(1);
+  for (const [k, pause] of [0, 150, 300, 450].entries()) {
+    await has(2 * k + 1);
+    await page.waitForTimeout(pause);
+    await order(page, 1, { Stop: k + 1 });
+    await start(k + 2, { is_first: false });
+  }
+  await has(paths.length);
+  await order(page, 1, { Tiles: { wants: [[{ photo: 0, part: null, width: 100, height: 100 }, paths[0]]], seen: [] } });
+  await answer(page, 1, 'Tile');
 });

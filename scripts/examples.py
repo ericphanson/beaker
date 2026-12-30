@@ -133,25 +133,37 @@ def with_margin(bounds, size):
     return {"x": left, "y": top, "width": right - left, "height": bottom - top}
 
 
+def run(command):
+    lines = subprocess.run(command, check=True, stdout=subprocess.PIPE).stdout
+    return [json.loads(line) for line in lines.splitlines()]
+
+
 def cut_out(folder, beaker, photos):
-    """Writes the birds without their background to cutouts/, and notes where in the photo they were."""
+    """Writes each bird without its background to cutouts/, and notes where in the photo it was."""
     target = folder / "cutouts"
     target.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory() as made:
-        paths = [folder / photo["file"] for photo in photos]
-        command = [beaker, "cutout", "--json", "-o", made, *paths]
-        lines = subprocess.run(command, check=True, stdout=subprocess.PIPE).stdout
-        records = [json.loads(line) for line in lines.splitlines()]
-        cutouts = {Path(record["photo"]).name: record["cutout"] for record in records}
-        for photo in photos:
-            cutout = cutouts[photo["file"]]
-            image = Image.open(Path(made) / Path(cutout["file"]).name)
-            part = with_margin(cutout["bounds"], image.size)
-            left, top, width, height = part.values()
-            image = image.crop((left, top, left + width, top + height))
-            image.thumbnail((CUTOUT_SIDE, CUTOUT_SIDE), Image.Resampling.LANCZOS)
-            image.save(target / photo["file"], quality=QUALITY, method=6)
-            photo["cutout"] = part
+    paths = [folder / photo["file"] for photo in photos]
+    found = run([beaker, "detect", "--json", *paths])
+    for photo in photos:
+        photo["cutouts"] = []
+    known = {photo["file"]: photo for photo in photos}
+    for k in range(max(len(record["birds"]) for record in found)):
+        # Of several birds in a record, beaker makes only one picture.
+        records = [{**one, "birds": one["birds"][k : k + 1]} for one in found]
+        lines = [json.dumps(one) for one in records if one["birds"]]
+        with tempfile.TemporaryDirectory() as made:
+            birds = Path(made) / "birds.jsonl"
+            birds.write_text("\n".join(lines))
+            for record in run([beaker, "cutout", "--json", "-o", made, birds]):
+                photo, cutout = known[Path(record["photo"]).name], record["cutout"]
+                image = Image.open(Path(made) / Path(cutout["file"]).name)
+                part = with_margin(cutout["bounds"], image.size)
+                left, top, width, height = part.values()
+                image = image.crop((left, top, left + width, top + height))
+                image.thumbnail((CUTOUT_SIDE, CUTOUT_SIDE), Image.Resampling.LANCZOS)
+                file = photo["file"] if k == 0 else photo["file"].replace(".webp", f"-{k + 1}.webp")
+                image.save(target / file, quality=QUALITY, method=6)
+                photo["cutouts"].append(part)
 
 
 def main():

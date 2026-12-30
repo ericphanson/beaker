@@ -4,7 +4,7 @@
 //! Decoded photos take most of the memory, and WebAssembly never gives memory back. So there is one decoder, and it waits
 //! until the photos in use leave enough room. `web/worker.js` asks for a new worker when this one is idle and large.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::poll_fn;
 use std::io::Cursor;
@@ -62,8 +62,8 @@ extern "C" {
     /// Begins to download these example photos.
     #[wasm_bindgen(js_name = lookAhead)]
     fn look_ahead(paths: Vec<String>);
-    /// Which photo is being worked on, and whether it needs a lot of memory, in case that ends the worker or the page.
-    fn holds(path: Option<String>, is_large: bool);
+    /// Which photo to blame if the program stops, and which one if the browser closes the page.
+    fn holds(path: Option<String>, large: Option<String>);
     /// A file about the photos, or nothing.
     async fn load(name: &str) -> JsValue;
     /// Returns whether it was stored.
@@ -182,9 +182,6 @@ pub fn start() {
             })
             .await;
             make_picture(collection, picture).await;
-            if with(|state| state.run.is_none()) {
-                holds(None, false);
-            }
             rest_if_idle();
             // The analysis goes on when no picture is wanted.
             ring();
@@ -198,6 +195,7 @@ fn is_downloading(role: Role) -> bool {
 }
 
 fn rest_if_idle() {
+    tell_held(None);
     if with(|state| state.is_idle()) {
         rest();
     }
@@ -232,6 +230,7 @@ pub fn take_order(text: &str) {
                     options,
                     paths,
                     stop: AtomicBool::new(false),
+                    problem: RefCell::default(),
                     lines: RefCell::default(),
                     failed: RefCell::new(failed.into_iter().collect()),
                 });
@@ -434,6 +433,20 @@ fn pixels(photo: &Photo) -> u64 {
     u64::from(width) * u64::from(height)
 }
 
+/// Tells which photo is to blame if the program stops: the one that is decoded `next`, or else the largest one in use. If the
+/// browser closes the page, it is probably because of the largest one.
+fn tell_held(next: Option<(&Path, u64)>) {
+    let [held, large] = with(|state| {
+        let is_used = |(_, photo): &&(PathBuf, Rc<Photo>)| Rc::strong_count(photo) > 1;
+        let used = state.photos.iter().filter(is_used);
+        let used = used.map(|(path, photo)| (path.as_path(), pixels(photo)));
+        let largest = used.chain(next).max_by_key(|(_, size)| *size);
+        let large = largest.filter(|(_, size)| *size > LARGE);
+        [next.or(largest), large].map(|one| Some(one?.0.to_string_lossy().into_owned()))
+    });
+    holds(held, large);
+}
+
 /// A photo with all its pixels.
 async fn photo_at(path: &Path) -> Result<Rc<Photo>> {
     if let Some(photo) = with(|state| state.photo(path)) {
@@ -475,7 +488,7 @@ async fn decode(path: &Path) -> Result<Rc<Photo>> {
         (all <= most_pixels() || state.photos.is_empty()).then_some(())
     })
     .await;
-    holds(Some(name.into()), size > LARGE);
+    tell_held(Some((path, size)));
     let photo = photo::decode(&file, path);
     drop(file);
     // The path stands above the message.
@@ -675,17 +688,30 @@ struct Run {
     made_by: [String; 3],
     paths: Vec<PathBuf>,
     stop: AtomicBool,
+    /// Why it ended early, if it was not stopped by the page.
+    problem: RefCell<Option<String>>,
     /// What is known about each photo.
     lines: RefCell<Vec<Line>>,
     failed: RefCell<HashSet<usize>>,
 }
 
-/// A model with the code around it. The browser gives the memory back when it is dropped.
+/// The models for birds that were found, and which of them do not work. The browser gives the memory of a model back when it
+/// is dropped.
 #[derive(Default)]
 struct Models {
-    detector: Option<Detector>,
     namer: Option<Namer>,
     scorer: Option<Scorer>,
+    is_nameless: bool,
+    is_scoreless: bool,
+}
+
+impl Models {
+    fn has(&self, role: Role) -> bool {
+        match role {
+            Role::Identify => self.namer.is_some(),
+            _ => self.scorer.is_some(),
+        }
+    }
 }
 
 impl Run {
@@ -700,6 +726,13 @@ impl Run {
 
     fn is_stopped(&self) -> bool {
         self.stop.load(Ordering::Relaxed)
+    }
+
+    /// Stops everything because of a problem. After a stop, a failure is only that.
+    fn fail(&self, error: anyhow::Error) {
+        if !self.stop.swap(true, Ordering::Relaxed) {
+            self.problem.replace(Some(format!("{error:#}")));
+        }
     }
 
     async fn work(self: Rc<Self>, is_first: bool, may_download: bool) {
@@ -721,12 +754,10 @@ impl Run {
             let known = known.map(|(photo, line)| (photo, line.record.clone()));
             self.tell(Answer::Known(known.collect(), entries.collect(), old));
         }
-        let result = self.clone().analyze(may_download).await;
-        let result = match result {
-            // After a stop, a failure is only that.
-            Err(error) if !self.is_stopped() => Err(format!("{error:#}")),
-            _ => Ok(()),
-        };
+        if let Err(error) = self.clone().analyze(may_download).await {
+            self.fail(error);
+        }
+        let result = self.problem.take().map_or(Ok(()), Err);
         // Another run may have taken its place.
         let is_current =
             |state: &State| state.run.as_ref().is_some_and(|run| Rc::ptr_eq(run, &self));
@@ -805,71 +836,131 @@ impl Run {
         self.glance().await;
         // The photos can be read while the detector is downloaded.
         self.look_at_all(|| is_downloading(Role::Detect)).await?;
+        let mut detector = None;
         let mut models = Models::default();
-        let has_little_memory = session::has_little_memory();
-        let is_small = |count: usize| if has_little_memory { count } else { 1 };
-        let mut batch = with(|state| state.seen.len()).clamp(FIRST, 2 * FIRST);
-        let (mut has_names, mut has_scores) = (options.names, options.quality);
+        if session::has_little_memory() {
+            // Only one model is open at a time, and opening the next one takes long.
+            let mut batch = with(|state| state.seen.len()).clamp(FIRST, 2 * FIRST);
+            loop {
+                self.search(&mut detector, batch).await?;
+                batch = (2 * batch).min(MOST_IN_BATCH);
+                let is_last = self.left(|line| line.record.birds.is_none()).is_empty();
+                for role in [Role::Identify, Role::Quality] {
+                    let is_wanted = role == Role::Identify || is_last;
+                    while is_wanted && !self.describe(&mut models, &[role]).await? && is_last {
+                        self.change().await?;
+                    }
+                }
+                if is_last {
+                    return Ok(());
+                }
+            }
+        }
+        // The other models look at a photo while the detector has the next one. Each half goes on until its own end, also after
+        // a stop or a problem, because others may wait for what it is doing.
+        let is_searched = Cell::new(false);
+        let search = async {
+            if let Err(error) = self.search(&mut detector, usize::MAX).await {
+                self.fail(error);
+            }
+            is_searched.set(true);
+            ring();
+        };
+        let describe = async {
+            let roles = [Role::Identify, Role::Quality];
+            while !(self.describe(&mut models, &roles).await? && is_searched.get()) {
+                self.change().await?;
+            }
+            Ok(())
+        };
+        futures_lite::future::zip(search, describe).await.1
+    }
+
+    /// Finds the birds in the next photos.
+    async fn search(&self, detector: &mut Option<Detector>, most: usize) -> Result<()> {
+        for _ in 0..most {
+            let next = self.left(|line| line.record.birds.is_none());
+            let Some(&photo) = next.first() else {
+                break;
+            };
+            if detector.is_none() {
+                self.look(photo).await.ok();
+                *detector = Some(Detector::new(self.open(Role::Detect).await?)?);
+            }
+            self.turn().await?;
+            let detector = detector.as_ref().expect("it was just opened");
+            self.finish(photo, self.detect(photo, detector).await);
+        }
+        Ok(())
+    }
+
+    /// Names and scores the birds that were found, with the models that are here. Returns whether nothing is left to do.
+    async fn describe(&self, models: &mut Models, roles: &[Role]) -> Result<bool> {
         loop {
-            // Birds first.
-            let open = self.left(|line| line.record.birds.is_none());
-            for &photo in open.iter().take(batch) {
-                if models.detector.is_none() {
-                    self.look(photo).await.ok();
-                    models.detector = Some(Detector::new(self.open(Role::Detect).await?)?);
+            let is_left =
+                |role: &Role| !self.left(|line| self.needs(models, *role, line)).is_empty();
+            let left = Vec::from_iter(roles.iter().copied().filter(is_left));
+            let is_new = |role: &Role| !models.has(*role) && !is_downloading(*role);
+            if let Some(role) = left.iter().copied().find(is_new) {
+                self.open_for(role, models).await?;
+                continue;
+            }
+            let can = |role, line: &Line| models.has(role) && self.needs(models, role, line);
+            let next = self.left(|line| left.iter().any(|role| can(*role, line)));
+            let Some(&photo) = next.first() else {
+                return Ok(left.is_empty());
+            };
+            // Both at once, because decoding a photo again takes long.
+            for role in left {
+                let is_open = !self.failed.borrow().contains(&photo);
+                if !is_open || !can(role, &self.lines.borrow()[photo]) {
+                    continue;
                 }
                 self.turn().await?;
-                let detector = models.detector.as_ref().expect("it was just opened");
-                self.finish(photo, self.detect(photo, detector).await);
+                let result = match (role, &models.namer, &models.scorer) {
+                    (Role::Identify, Some(namer), _) => self.name(photo, namer).await,
+                    (_, _, Some(scorer)) => self.score(photo, scorer).await,
+                    _ => continue,
+                };
+                self.finish(photo, result);
             }
-            batch = is_small((2 * batch).min(MOST_IN_BATCH));
-            let is_last = self.left(|line| line.record.birds.is_none()).is_empty();
+        }
+    }
 
-            let open = self
-                .left(|line| has_names && line.record.birds.is_some() && line.needs_names(options));
-            // While a model is downloaded, there may be something else to do.
-            let is_here = |role| is_last || !is_downloading(role);
-            if !open.is_empty() && is_here(Role::Identify) {
-                if models.namer.is_none() {
-                    let namer = self.open(Role::Identify).await;
-                    match namer.and_then(|model| Namer::new(model, &options.sure)) {
-                        Ok(namer) => models.namer = Some(namer),
-                        Err(error) => {
-                            self.turn().await?;
-                            has_names = false;
-                            self.tell(Answer::Nameless(format!("{error:#}")));
-                        }
-                    }
-                }
-                if let Some(namer) = &models.namer {
-                    for photo in open {
-                        self.turn().await?;
-                        self.finish(photo, self.name(photo, namer).await);
-                    }
-                }
-            }
+    fn needs(&self, models: &Models, role: Role, line: &Line) -> bool {
+        let is_open = match role {
+            Role::Identify => !models.is_nameless && line.needs_names(&self.options),
+            _ => !models.is_scoreless && line.needs_score(&self.options),
+        };
+        is_open && line.record.birds.is_some()
+    }
 
-            // The rest, on a phone after everything else.
-            let open = self.left(|line| {
-                has_scores && line.record.birds.is_some() && line.needs_score(options)
-            });
-            if !open.is_empty() && (is_last || !has_little_memory) && is_here(Role::Quality) {
-                if models.scorer.is_none() {
-                    let scorer = self.open(Role::Quality).await;
-                    // Nothing else depends on it.
-                    models.scorer = scorer.and_then(Scorer::new).ok();
-                    has_scores = models.scorer.is_some();
-                }
-                if let Some(scorer) = &models.scorer {
-                    for photo in open {
-                        self.turn().await?;
-                        self.finish(photo, self.score(photo, scorer).await);
-                    }
+    async fn open_for(&self, role: Role, models: &mut Models) -> Result<()> {
+        let model = self.open(role).await;
+        if role == Role::Identify {
+            match model.and_then(|model| Namer::new(model, &self.options.sure)) {
+                Ok(namer) => models.namer = Some(namer),
+                Err(error) => {
+                    self.turn().await?;
+                    models.is_nameless = true;
+                    self.tell(Answer::Nameless(format!("{error:#}")));
                 }
             }
-            if is_last {
-                return Ok(());
-            }
+        } else {
+            // Nothing else depends on it.
+            models.scorer = model.and_then(Scorer::new).ok();
+            models.is_scoreless = models.scorer.is_none();
+        }
+        Ok(())
+    }
+
+    /// Waits until something has changed. Fails after a stop.
+    async fn change(&self) -> Result<()> {
+        let mut is_later = self.is_stopped();
+        until(|_| std::mem::replace(&mut is_later, true).then_some(())).await;
+        match self.is_stopped() {
+            true => Err(anyhow!("it was stopped")),
+            false => Ok(()),
         }
     }
 
@@ -911,7 +1002,7 @@ impl Run {
 
     /// Tells what became of a photo, and stores it.
     fn finish(&self, photo: usize, result: Result<()>) {
-        holds(None, false);
+        tell_held(None);
         // The decoder may wait for the memory of this one.
         ring();
         let result = match result {
@@ -1167,10 +1258,9 @@ async fn known(cut: &Cut) -> Result<Cutout> {
         }
     }
     // The examples come with theirs.
-    if let Some(example) = example(&cut.path).filter(|_| cut.index == 0) {
-        let file = format!("{}/cutouts/{}", examples::FOLDER, example.file);
+    if let Some((file, part)) = example(&cut.path).and_then(|example| example.cutout(cut.index)) {
         if let Some(file) = example_file(&file).await {
-            return Cutout::stored(&file, &example.cutout, cut.width, &cut.bird);
+            return Cutout::stored(&file, part, cut.width, &cut.bird);
         }
     }
     let photo = photo_at(&cut.path).await?;

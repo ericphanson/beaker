@@ -24,8 +24,8 @@ pub struct Example {
     pub author: String,
     pub license: String,
     pub source: String,
-    /// The part of the photo that its cutout shows.
-    pub cutout: PixelRect,
+    /// The part of the photo that the cutout of each bird shows.
+    pub cutouts: Vec<PixelRect>,
 }
 
 /// What beaker found in the photos, in the same order.
@@ -60,13 +60,19 @@ fn results() -> Results {
 pub fn birds() -> Vec<(&'static str, &'static PixelRect, Bird)> {
     let one = |(example, record): (&'static Example, Record)| {
         let [bird] = <[Bird; 1]>::try_from(record.birds?).ok()?;
-        Some((example.file.as_str(), &example.cutout, bird))
+        Some((example.file.as_str(), &example.cutouts[0], bird))
     };
     list()
         .iter()
         .zip(results().records)
         .filter_map(one)
         .collect()
+}
+
+#[cfg(test)]
+pub fn all_birds() -> Vec<Vec<Bird>> {
+    let records = results().records.into_iter();
+    records.filter_map(|record| record.birds).collect()
 }
 
 /// Decodes one of the pictures that come with beaker. They are all in WebP, so the program of the website's page does not
@@ -92,6 +98,17 @@ impl Example {
     /// The path of the smaller version, which takes a third of the time to download and a fifth to decode.
     pub fn small_path(&self) -> String {
         format!("{FOLDER}/{SMALL}/{}", self.file)
+    }
+
+    /// The path of the cutout of a bird, and the part of the photo that it shows.
+    pub fn cutout(&self, bird: usize) -> Option<(String, &PixelRect)> {
+        let stem = self.file.trim_end_matches(".webp");
+        let end = match bird {
+            0 => String::new(),
+            _ => format!("-{}", bird + 1),
+        };
+        let part = self.cutouts.get(bird)?;
+        Some((format!("{FOLDER}/cutouts/{stem}{end}.webp"), part))
     }
 }
 
