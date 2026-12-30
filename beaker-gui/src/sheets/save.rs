@@ -184,7 +184,7 @@ impl Save {
 
 /// Whether the page has one tile for each species.
 fn has_species_page(cx: &Cx) -> bool {
-    let is_list = cx.nav.place == Place::Species && cx.nav.within() == Within::Everything;
+    let is_list = cx.nav.place == Place::Species && cx.query.within == Within::Everything;
     is_list && cx.nav.photo().is_none()
 }
 

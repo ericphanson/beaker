@@ -106,6 +106,8 @@ pub struct App {
     /// What is shown, for which version of the collection and which query.
     shown: Shown,
     shown_for: Option<(u64, Query)>,
+    /// Whether it stays as it is until one leaves the page.
+    is_held: bool,
     views: Views,
     sheets: Sheets,
     open: Open,
@@ -187,6 +189,7 @@ impl App {
             passed: HashSet::new(),
             shown: Shown::default(),
             shown_for: None,
+            is_held: false,
             views: Views::default(),
             sheets: Sheets::default(),
             open: Open::default(),
@@ -336,7 +339,7 @@ impl App {
         self.dialog.take_if(|(pick, _)| *pick == Pick::Target);
         self.cutting = None;
         (self.collection, self.is_known) = (Collection::default(), false);
-        (self.shown, self.shown_for) = (Shown::default(), None);
+        (self.shown, self.shown_for, self.is_held) = (Shown::default(), None, false);
         (self.views, self.message, self.is_selecting) = (Views::default(), None, false);
         self.last_collage = None;
         self.passed.clear();
@@ -760,6 +763,14 @@ impl App {
         self.status.saved = Some(result);
     }
 
+    /// After the owner has decided something about these photos. Whoever rates or names one photo after the other goes on
+    /// in the same list, even if a photo does not belong to it anymore.
+    fn decided(&mut self, photos: &[usize]) {
+        self.write_down(photos);
+        let open = self.nav.photo();
+        self.is_held |= open.is_some_and(|item| self.shown.photos.contains(&item.photo));
+    }
+
     /// Writes what the owner decided about these photos into the diary.
     fn write_down(&mut self, photos: &[usize]) {
         let entries = kept::entries(&self.collection, photos, &self.entries);
@@ -774,7 +785,7 @@ impl App {
     fn query(&self) -> Query {
         Query {
             filter: self.filter.clone(),
-            within: self.nav.within(),
+            within: self.nav.within(&self.collection),
             kinds: self.settings.kinds,
             photos: self.settings.photos,
         }
@@ -782,7 +793,26 @@ impl App {
 
     /// Works out what is shown, if anything changed.
     fn update(&mut self) {
+        let page = (self.nav.place, self.nav.steps().to_vec());
+        if self.page != page {
+            // The next photo is on the same page.
+            let of_photo = |(place, steps): &(Place, Vec<Step>)| {
+                steps.last()?.photo()?;
+                Some((*place, steps.len()))
+            };
+            if of_photo(&page).is_none_or(|here| of_photo(&self.page) != Some(here)) {
+                self.visit += 1;
+                self.is_held = false;
+            }
+            self.page = page;
+            // "This" is another shot now.
+            let is_past = |message: &mut Message| matches!(message.act, Some((_, Action::Only(_))));
+            self.message.take_if(is_past);
+        }
         self.collection.refresh();
+        if self.is_held {
+            return;
+        }
         let now = (self.collection.version(), self.query());
         if self.shown_for.as_ref() == Some(&now) {
             return;
@@ -920,7 +950,7 @@ impl App {
                     ..Edit::default()
                 };
                 if self.collection.edit(edit) {
-                    self.write_down(&photos);
+                    self.decided(&photos);
                     // In a series, one sees what has changed, and "Undo" is a button.
                     let is_series = matches!(self.nav.steps().last(), Some(Step::Series(..)));
                     if is_series {
@@ -951,7 +981,7 @@ impl App {
                 };
                 let new = edit.names.first().cloned();
                 if self.collection.edit(edit) {
-                    self.write_down(&photos);
+                    self.decided(&photos);
                     if let Some((item, _)) = new {
                         let title = self.collection.title_of(item);
                         self.say(ctx, format!("Named {title}"), UNDO);
@@ -970,7 +1000,7 @@ impl App {
                     ..Edit::default()
                 };
                 if self.collection.edit(edit) {
-                    self.write_down(&shots);
+                    self.decided(&shots);
                 }
             }
             Action::Accept(series) => {
@@ -998,14 +1028,14 @@ impl App {
             }
             Action::Undo => {
                 if let Some(photos) = self.collection.undo() {
-                    self.write_down(&photos);
+                    self.decided(&photos);
                     self.go_to_series(&photos);
                     self.say(ctx, changed(&photos, "undone"), None);
                 }
             }
             Action::Redo => {
                 if let Some(photos) = self.collection.redo() {
-                    self.write_down(&photos);
+                    self.decided(&photos);
                     self.say(ctx, changed(&photos, "redone"), None);
                 }
             }
@@ -1128,12 +1158,14 @@ impl App {
 
     /// Goes to the photo before or after the one that is open.
     fn go_beside(&mut self, by: i32) {
-        let photos = &self.shown.photos;
+        let (photos, Some((_, query))) = (&self.shown.photos, &self.shown_for) else {
+            return;
+        };
         let here = self.nav.photo().map(|item| item.photo);
         let here = photos.iter().position(|&photo| Some(photo) == here);
         let next = here.and_then(|here| here.checked_add_signed(by as isize));
         if let Some(&photo) = next.and_then(|next| photos.get(next)) {
-            let item = self.collection.focus(&self.shown, &self.query(), photo);
+            let item = self.collection.focus(&self.shown, query, photo);
             self.nav.choose(item);
         }
     }
@@ -1156,6 +1188,7 @@ impl App {
         let here = kinds.iter().position(|kind| kind.id == id);
         let next = here.and_then(|here| kinds.get(here.checked_add_signed(by)?));
         if let Some(kind) = next {
+            self.is_held = false;
             self.nav.choose(kind.best);
         }
     }
@@ -1359,21 +1392,6 @@ impl App {
                 _ => title(&self.paths),
             }
         };
-        let page = (self.nav.place, self.nav.steps().to_vec());
-        if self.page != page {
-            // The next photo is on the same page.
-            let of_photo = |(place, steps): &(Place, Vec<Step>)| {
-                steps.last()?.photo()?;
-                Some((*place, steps.len()))
-            };
-            if of_photo(&page).is_none_or(|here| of_photo(&self.page) != Some(here)) {
-                self.visit += 1;
-            }
-            self.page = page;
-            // "This" is another shot now.
-            let is_past = |message: &mut Message| matches!(message.act, Some((_, Action::Only(_))));
-            self.message.take_if(is_past);
-        }
         let mut cx = Cx {
             frame,
             collection: &self.collection,

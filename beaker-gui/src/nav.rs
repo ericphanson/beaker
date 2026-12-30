@@ -395,10 +395,10 @@ impl Nav {
             .map(|(over, _)| *over);
     }
 
-    pub fn within(&self) -> Within {
+    pub fn within(&self, collection: &Collection) -> Within {
         let within = |step: &Step| match step {
             Step::Family(family) => Some(Within::Family(family.clone())),
-            Step::OfKind(item) => Some(Within::Kind(*item)),
+            Step::OfKind(item) => Some(Within::Kind(collection.same(*item))),
             _ => None,
         };
         self.steps()
@@ -534,12 +534,14 @@ mod tests {
         let mut nav = Nav::default();
         nav.enter(family());
         nav.enter(egret());
-        assert_eq!(nav.within(), Within::Kind(Item::bird(0, 0)));
+        let egrets = Within::Kind(collection().same(Item::bird(0, 0)));
+        assert_eq!(nav.within(&collection()), egrets);
         // The neighbor replaces the photo.
         nav.choose(Item::bird(1, 0));
         assert_eq!(nav.address(), "#species/f-Ardeidae/s-1.0");
         assert_eq!(browser_back(&mut nav), "#species/f-Ardeidae");
-        assert_eq!(nav.within(), Within::Family("Ardeidae".into()));
+        let herons = Within::Family("Ardeidae".into());
+        assert_eq!(nav.within(&collection()), herons);
         assert_eq!(up(&mut nav), "#species");
         assert!(!nav.up());
     }
@@ -573,7 +575,8 @@ mod tests {
         let mut nav = Nav::default();
         nav.enter(egret());
         nav.go(Place::Series);
-        assert_eq!((nav.within(), nav.photo()), (Within::Everything, None));
+        assert_eq!(nav.within(&collection()), Within::Everything);
+        assert_eq!(nav.photo(), None);
         nav.go(Place::Species);
         assert_eq!(nav.address(), "#species/s-0.0");
         // The button leads up, and the phone's own button to the place before.

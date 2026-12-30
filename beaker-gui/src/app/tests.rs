@@ -2981,6 +2981,76 @@ fn a_photo_stays_open_when_its_bird_gets_another_name() {
     assert_eq!(gui.state().nav.address(), "#species");
 }
 
+/// Whoever culls goes from photo to photo, and each decision must not end the list.
+#[test]
+fn a_list_stays_while_its_photos_are_decided() {
+    use crate::collection::Yours;
+    let photo = |gui: &Gui| gui.state().nav.photo().map(|item| item.photo);
+    for size in [PHONE, [1280.0, 800.0]] {
+        let mut gui = analyzed_at(size);
+        let ctx = gui.ctx.clone();
+        let filter = Filter {
+            yours: Some(Yours::Undecided),
+            ..Filter::default()
+        };
+        gui.state_mut().apply(Action::Filter(filter), &ctx);
+        gui.state_mut().apply(Action::Go(Place::Photos), &ctx);
+        step(&mut gui);
+        let all = gui.state().shown.photos.clone();
+        click_first(&mut gui, "5.jpg");
+        for (k, name) in ["1 of 7", "2 of 7", "3 of 7"].into_iter().enumerate() {
+            assert_sees(&gui, &[name]);
+            assert_eq!(photo(&gui), Some(all[k]));
+            press(&mut gui, Key::K);
+            assert_sees(&gui, &[name]);
+            press(&mut gui, Key::ArrowRight);
+        }
+        // Back to one that is decided already, and "Undo" there.
+        click(&mut gui, "Previous photo");
+        command(&mut gui, Key::Z);
+        assert_sees(&gui, &["3 of 7"]);
+        press(&mut gui, Key::ArrowLeft);
+        assert_eq!(photo(&gui), Some(all[1]));
+        press(&mut gui, Key::Escape);
+        assert_eq!(gui.state().shown.photos, all[2..]);
+        // The next list is a new one.
+        gui.state_mut().apply(Action::Go(Place::Species), &ctx);
+        step(&mut gui);
+        click_first(&mut gui, "Great Egret");
+        assert_sees(&gui, &["1 of 3"]);
+    }
+}
+
+#[test]
+fn unknown_shots_are_named_one_after_the_other() {
+    for size in [PHONE, [1280.0, 800.0]] {
+        let mut gui = analyzed_at(size);
+        let mut shots = Vec::from_iter(answers().into_iter().flatten().take(3));
+        shots
+            .iter_mut()
+            .for_each(|shot| shot.birds = Some(vec![bird(None, 10.0, 0.0)]));
+        let shots = shots.into_iter().enumerate();
+        send(&mut gui, shots.map(|(k, shot)| News::Analyzed(k, Ok(shot))));
+        click_first(&mut gui, "Unknown bird");
+        let ctx = gui.ctx.clone();
+        let magpie = crate::collection::tests::name(MAGPIE, 1.0);
+        for place in ["3 of 3", "2 of 3", "1 of 3"] {
+            gui.get_by_label(place);
+            let own = gui.state().nav.photo().unwrap();
+            let names = Action::Name(vec![(own, Some(magpie.clone()))]);
+            gui.state_mut().apply(names, &ctx);
+            step(&mut gui);
+            gui.get_by_label(place);
+            assert!(gui.query_all_by_label("Eurasian Magpie").next().is_some());
+            press(&mut gui, Key::ArrowLeft);
+        }
+        press(&mut gui, Key::Escape);
+        assert_sees(&gui, &["1 species in 7 photos"]);
+        click_first(&mut gui, "Eurasian Magpie");
+        assert_sees(&gui, &["Photo 5 of 5"]);
+    }
+}
+
 /// Beaker only knows the genus of the bird in the first photo, and nobody knows where it was taken.
 fn unsure() -> News {
     use beaker::species::{Answer, LocationSource, Rank};

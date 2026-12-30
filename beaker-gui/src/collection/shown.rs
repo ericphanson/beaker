@@ -17,8 +17,8 @@ pub enum Within {
     Everything,
     /// By the scientific name.
     Family(String),
-    /// The birds that are the same as this one, see `Collection::same`.
-    Kind(Item),
+    /// The birds for which `Collection::same` returns this.
+    Kind(usize),
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -194,7 +194,7 @@ impl Collection {
         };
         let is_shown = Vec::from_iter(self.kinds.iter().map(is_shown));
         let is_within = |item: Item, kind: usize| match query.within {
-            Within::Kind(own) => self.same(item) == self.same(own),
+            Within::Kind(own) => self.same(item) == own,
             _ => is_shown[kind],
         };
         for (item, mark, fails) in self.sift(&sieve) {

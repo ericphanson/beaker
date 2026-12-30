@@ -307,8 +307,9 @@ fn a_family_and_a_kind_have_only_their_own_birds() {
         (vec![("Eurasian Magpie", 2)], 2)
     );
     // The egret, and the bird without a name beside it.
-    assert_eq!(within(Within::Kind(Item::bird(0, 0))).photos, [2, 1, 0]);
-    assert_eq!(within(Within::Kind(Item::bird(2, 1))).photos, [2]);
+    let same = |photo, bird| Within::Kind(collection.same(Item::bird(photo, bird)));
+    assert_eq!(within(same(0, 0)).photos, [2, 1, 0]);
+    assert_eq!(within(same(2, 1)).photos, [2]);
 }
 
 /// The photos of `day`, with these birds in them.
