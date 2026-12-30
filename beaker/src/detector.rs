@@ -139,6 +139,7 @@ pub struct Bird {
 
 /// The sharpness of a bird's head, or of the whole bird if no head was found.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(from = "Measured")]
 pub struct Judged {
     pub part: Class,
     pub verdict: Verdict,
@@ -146,12 +147,48 @@ pub struct Judged {
     pub sharpness: Sharpness,
 }
 
+/// What counts in a JSON record. The verdict follows from it, so records of older versions get the words of this one.
+#[derive(Deserialize)]
+struct Measured {
+    part: Class,
+    #[serde(flatten)]
+    sharpness: Sharpness,
+}
+
+impl From<Measured> for Judged {
+    fn from(Measured { part, sharpness }: Measured) -> Self {
+        Self::new(part, sharpness)
+    }
+}
+
+impl Judged {
+    pub fn new(part: Class, sharpness: Sharpness) -> Self {
+        Self {
+            part,
+            verdict: match part {
+                Class::Head => sharpness.verdict(),
+                _ => Verdict::NoHead,
+            },
+            sharpness,
+        }
+    }
+
+    /// The verdict in words, where silence is enough if nothing is clear.
+    pub fn word(&self) -> Option<String> {
+        (self.verdict != Verdict::Uncertain).then(|| self.verdict.to_string())
+    }
+}
+
+/// `head sharp (blur 12, detail 24.3)`, `head (blur 43, detail 8.7)` or `no head to judge (blur 40)`
 impl fmt::Display for Judged {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.verdict != Verdict::NoHead {
             write!(f, "{} ", self.part.name())?;
         }
-        write!(f, "{} (blur {:.0}", self.verdict, self.sharpness.blur)?;
+        if let Some(word) = self.word() {
+            write!(f, "{word} ")?;
+        }
+        write!(f, "(blur {:.0}", self.sharpness.blur)?;
         if let Some(detail) = self.sharpness.detail {
             // Rounded down, so that a value below a limit also looks that way.
             write!(f, ", detail {:.1}", (detail * 10.0).floor() / 10.0)?;
@@ -187,17 +224,9 @@ fn judge(bird: &Bird, photo: &Photo) -> Option<Judged> {
     Some(match bird.head {
         Some(Found { bbox, .. }) => {
             let sharpness = measured(bbox.scaled(MIDDLE))?.in_head(bbox.area().sqrt());
-            Judged {
-                part: Class::Head,
-                verdict: sharpness.verdict(),
-                sharpness,
-            }
+            Judged::new(Class::Head, sharpness)
         }
-        None => Judged {
-            part: Class::Bird,
-            verdict: Verdict::NoHead,
-            sharpness: measured(bird.body.bbox)?,
-        },
+        None => Judged::new(Class::Bird, measured(bird.body.bbox)?),
     })
 }
 
@@ -251,7 +280,7 @@ fn numbers(birds: &[Bird]) -> Vec<String> {
     numbers.into_iter().map(text).collect()
 }
 
-/// A summary such as `2 birds in vegetation (1 doubtful), best head soft (blur 48, detail 8.4)`, or
+/// A summary such as `2 birds in vegetation (1 doubtful), best head (blur 48, detail 8.4)`, or
 /// `3 birds, 2 flying, 1 in water` if their poses differ.
 pub fn line(birds: &[Bird]) -> String {
     if birds.is_empty() {
@@ -1465,7 +1494,8 @@ mod tests {
         let head = judged(0.3, 5.0, Some(200.0));
         assert_eq!(head.verdict, Verdict::Blurred, "{head:?}");
         assert_eq!(head.sharpness.pixels, 120);
-        assert_eq!(judged(5.0, 0.3, Some(200.0)).verdict, Verdict::Sharp);
+        let sharp = judged(5.0, 0.3, Some(200.0));
+        assert!(sharp.sharpness.blur < 43.0, "{sharp:?}");
     }
 
     #[test]
@@ -1480,8 +1510,24 @@ mod tests {
         assert!(large.blur < small.blur - 3.0);
         let times = large.detail.unwrap() / usual.detail.unwrap();
         assert!((times - 1.8f32.sqrt()).abs() < 0.05, "{usual:?} {large:?}");
-        let words = heads.map(|head| head.verdict);
-        assert_eq!(words, [Verdict::Soft, Verdict::Soft, Verdict::Sharp]);
+    }
+
+    #[test]
+    fn records_of_older_versions_get_todays_words() {
+        let head = |detail: f32| {
+            let numbers = r#""blur":48.3,"resolved":60,"pixels":90"#;
+            let old = format!(r#"{{"part":"head","verdict":"soft",{numbers},"detail":{detail}}}"#);
+            serde_json::from_str::<Judged>(&old).unwrap()
+        };
+        let words = [2.0, 8.8, 25.0].map(|detail| head(detail).to_string());
+        let expected = [
+            "head blurred (blur 48, detail 2.0)",
+            "head (blur 48, detail 8.8)",
+            "head sharp (blur 48, detail 25.0)",
+        ];
+        assert_eq!(words, expected);
+        let uncertain = serde_json::to_value(head(8.8)).unwrap();
+        assert_eq!(uncertain["verdict"], "uncertain");
     }
 
     #[test]
@@ -1490,7 +1536,7 @@ mod tests {
         assert_eq!((bird.part, bird.verdict), (Class::Bird, Verdict::NoHead));
         assert!(bird.sharpness.blur < 40.0, "{bird:?}");
         assert!(bird.sharpness.detail.is_none());
-        let [bird, head] = [bird, judged(0.3, 0.3, Some(200.0))].map(|one| one.to_string());
+        let [bird, head] = [bird, judged(0.3, 0.3, Some(400.0))].map(|one| one.to_string());
         assert!(bird.starts_with("no head to judge (blur ") && !bird.contains("detail"));
         assert!(head.starts_with("head sharp (blur ") && head.contains(", detail "));
     }
@@ -1508,11 +1554,8 @@ mod tests {
                 detail: None,
             };
             let head = side.map(|side| measured.in_head(side));
-            Judged {
-                part: side.map_or(Class::Bird, |_| Class::Head),
-                verdict: head.map_or(Verdict::NoHead, |head| head.verdict()),
-                sharpness: head.unwrap_or(measured),
-            }
+            let part = side.map_or(Class::Bird, |_| Class::Head);
+            Judged::new(part, head.unwrap_or(measured))
         };
         let bird = |&(confidence, about): &About| Bird {
             body: found(0.0, 0.0, 900.0, 900.0, confidence),
@@ -1538,9 +1581,9 @@ mod tests {
             .map(|(side, edge): (f32, f32)| (0.9, Some((Some(side), edge))));
         let headless = (0.9, Some((None, 0.7)));
         let line = line_about(&[small, headless, large]);
-        assert!(line.starts_with("3 birds, best head soft (blur "), "{line}");
+        assert!(line.starts_with("3 birds, best head (blur "), "{line}");
         assert!(line.ends_with(", detail 10.0)"), "{line}");
-        let line = line_about(&[headless, small]);
+        let line = line_about(&[headless, (0.9, Some((Some(150.0), 0.6)))]);
         assert!(line.starts_with("2 birds, best head sharp"), "{line}");
         let line = line_about(&[headless]);
         assert_eq!(line, "1 bird, no head to judge (blur 40)");

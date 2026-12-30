@@ -7,9 +7,8 @@ use egui::{pos2, vec2, Align2, CursorIcon, Key, Pos2, Rect, Role, Sense, Ui, Wid
 
 use super::row::fade;
 use super::{focus_ring, steps, Fate};
-use crate::collection::around;
+use crate::collection::{around, MOST_DETAIL};
 use crate::frame;
-use crate::sheets::rules::MOST;
 use crate::style::{blue, bold, ink, medium, paper, pencil, rail, sans, BODY, CORNER, SMALL};
 use crate::view::Cx;
 
@@ -321,7 +320,7 @@ impl Film {
             .on_hover_and_drag_cursor(CursorIcon::ResizeVertical)
             .on_hover_text("Drag it up, and beaker keeps every shot above the line");
         let (new, is_held) = new?;
-        let new = new.round().min(MOST);
+        let new = new.round().min(MOST_DETAIL);
         let least = scale.start().max(1.0);
         Some(Did::Limit(Some(new).filter(|new| *new >= least), is_held))
     }

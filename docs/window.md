@@ -130,7 +130,7 @@ Some conventions:
 
 - Blue is reserved for the user's own choices: selection, kept photos, and the limits of filters. Red is only for errors and rejected photos.
 - Use `pressed(ui, key)` for single-letter shortcuts. It returns `false` while the user is typing or a menu is open.
-- `Tab`s of a drawer have a second title for computers, `Drawer::heading`, which says the result already: "The head is soft".
+- `Tab`s of a drawer have a second title for computers, `Drawer::heading`, which says the result already: "The head is sharp".
 - The arrow keys belong to the view and don't move the keyboard focus. Tab does.
 - The texts follow the [writing style](writing.md). Buttons say what they do.
 

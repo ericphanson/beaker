@@ -31,14 +31,20 @@ WORST, SHARED = (
     0.02,
 )  # use the blurriest direction, and add this fraction of the total energy to each
 BLACK, BLOWN_OUT = 5, 250
-SHARP, BLURRED = (
-    (0, 1.2),
-    (0, 1.9),
-)  # px; the zeros are factors for limits that grow with √side
+DETAIL = (
+    20,
+    3,
+)  # √size / edge width: a head is sharp from the first on, and blurred up to the second
+WORDS = ("sharp", "uncertain", "blurred")
 USUAL = 200  # px; in a larger head, edges may be (size / USUAL)^WIDER times as wide
 WIDER = 0.25
 MIDDLE = 0.6  # fraction of the width and height of the head's box that is measured; the corners show the background
 TIE = 0  # if the blur of two shots differs by less than this, `cull` keeps both
+# The labels of beaker 0.7, which the first two rounds of evaluation/sharpness are about
+SHARP, BLURRED = (
+    (0, 1.2),
+    (0, 1.9),
+)  # px; the zeros are factors for limits that grow with √side
 VERDICTS = ("sharp", "soft", "blurred")
 
 
@@ -158,7 +164,14 @@ def edge_width(gray, box, mask=None):
     return None if all_noise else widest
 
 
+def word(width, size):
+    """The label of a head of `size`, the square root of the area of its box"""
+    detail = size**0.5 / max(width, 1e-6)
+    return WORDS[int(detail < DETAIL[0]) + int(detail <= DETAIL[1])]
+
+
 def verdict(width, pixels):
+    """The label of beaker 0.7"""
     sharp, blurred = (max(a * pixels**0.5, least) for a, least in (SHARP, BLURRED))
     return VERDICTS[int(width > sharp) + int(width >= blurred)]
 
@@ -174,9 +187,9 @@ def blur_score(ratio):
 
 
 def measure(gray, box, mask=None, head=0):
-    """Returns `blur`, `resolved` and `verdict`. If there is a mask of zeros and ones, the box is reduced to the extent of
-    the mask. If the box is the middle of a head, `head` is the size of the whole head, which affects `blur` and
-    `verdict`."""
+    """Returns `blur`, `resolved` and the label. If there is a mask of zeros and ones, the box is reduced to the extent of
+    the mask. If the box is the middle of a head, `head` is the size of the whole head, which affects `blur`. The label
+    is only meant for heads."""
     if mask is not None:
         x, y, w, h = box
         rows, columns = np.nonzero(mask[y : y + h, x : x + w])
@@ -189,7 +202,7 @@ def measure(gray, box, mask=None, head=0):
     return (
         blur_score(usual / np.hypot(usual, 2)),
         pixels / max(width, 1e-6),
-        verdict(usual, pixels),
+        word(width, head),
     )
 
 
@@ -376,9 +389,9 @@ def test_photo(job):
                 gray = grey(seen[..., ::-1])
                 box = pixels_of(moved[0], scale, gray.shape)
                 size = scale * float(np.sqrt(np.prod(np.subtract(head[2:], head[:2]))))
-                verdict = measure(gray, box, head=size)[2]
+                said = measure(gray, box, head=size)[2]
                 blur = measure(gray, box)[0]
-                rows.append(("head", name, (scale, noise), (blur, verdict)))
+                rows.append(("head", name, (scale, noise), (blur, said)))
                 if scale == 4:
                     plain = blur_score(survival(gray, None, *box, 1)[1])
                     rows.append(("full size only", name, noise, plain))
@@ -460,9 +473,9 @@ def report(rows):
     )
 
     def shares(seen):
-        return " / ".join(f"{100 * seen.count(v) / len(seen):.0f}" for v in VERDICTS)
+        return " / ".join(f"{100 * seen.count(v) / len(seen):.0f}" for v in WORDS)
 
-    print("\nLabels of the heads, % sharp / soft / blurred, all noise levels")
+    print("\nLabels of the heads, % sharp / neither / blurred, all noise levels")
     table(
         ("Blur at CUB size", "4x", "2x", "1x"),
         [
@@ -523,7 +536,7 @@ def main():
     if args.photo:
         gray = grey(cv2.imread(str(args.photo))[..., ::-1])
         box = args.box or (0, 0, gray.shape[1], gray.shape[0])
-        print("blur {:.2f}, resolved {:.1f}, {}".format(*measure(gray, box)))
+        print("blur {:.2f}, resolved {:.1f}".format(*measure(gray, box)[:2]))
         return
     photos = list(head_boxes(args.cub))
     random.Random(0).shuffle(photos)

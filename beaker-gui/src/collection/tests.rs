@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use beaker::detector::{Found, Judged};
+use beaker::detector::{Class, Found, Judged};
 use beaker::geometry::BBox;
 use beaker::sharpness::Sharpness;
 use beaker::species::Answer;
@@ -30,13 +30,14 @@ pub fn name((scientific, english): (&str, &str), probability: f32) -> Name {
     }
 }
 
-/// A bird of 100 pixels whose head has this blur and looks in this direction.
+/// A bird of 100 pixels whose head has this blur and looks in this direction. It is sharp up to a blur of 20, and
+/// blurred from 88 on.
 pub fn bird(species: Option<(&str, &str)>, blur: f32, looks: f32) -> Bird {
     let sharpness = Sharpness {
         blur,
         resolved: 200.0 - blur,
         pixels: 200,
-        detail: Some(400.0 - 4.0 * blur),
+        detail: Some((100.0 - blur) / 4.0),
     };
     Bird {
         body: found(280.0, 180.0, 100.0),
@@ -45,11 +46,7 @@ pub fn bird(species: Option<(&str, &str)>, blur: f32, looks: f32) -> Bird {
             ..found(300.0, 200.0, 40.0)
         }),
         eyes: vec![found(318.0, 215.0, 4.0)],
-        sharpness: Some(Judged {
-            part: Class::Head,
-            verdict: sharpness.verdict(),
-            sharpness,
-        }),
+        sharpness: Some(Judged::new(Class::Head, sharpness)),
         species: Some(match species {
             Some(species) => Answer {
                 rank: Rank::Species,
@@ -171,7 +168,7 @@ fn filters_are_combined_and_each_can_be_removed() {
     let collection = day();
     let filter = Filter {
         text: "heron eg".into(),
-        blur: Some(45.0),
+        detail: Some(12.0),
         looks: Some([150.0, 210.0]),
         ..Filter::default()
     };
@@ -181,15 +178,72 @@ fn filters_are_combined_and_each_can_be_removed() {
     let texts = filter.clauses().into_iter().map(|(_, text)| text);
     assert_eq!(
         Vec::from_iter(texts),
-        ["“heron eg”", "no blurred heads", "looking left"]
+        [
+            "“heron eg”",
+            "heads with a detail of 12 or more",
+            "looking left"
+        ]
     );
     let shown = collection.shown(&with(filter.without(Clause::Looks)));
     assert_eq!(shown.photos.len(), 2);
     let all = filter
         .without(Clause::Looks)
-        .without(Clause::Blur)
+        .without(Clause::Detail)
         .without(Clause::Text);
     assert!(all.is_empty());
+}
+
+#[test]
+fn the_filter_and_the_groups_say_the_same_as_beaker_about_sharpness() {
+    let mut collection = day();
+    let mut small = bird(Some(MAGPIE), 50.0, 0.0);
+    let sharpness = small.sharpness.unwrap().sharpness;
+    let sharpness = Sharpness {
+        pixels: 20,
+        ..sharpness
+    };
+    small.sharpness = Some(Judged::new(Class::Head, sharpness));
+    for (photo, bird) in [(1, bird(Some(EGRET), 90.0, 0.0)), (3, small)] {
+        let mut record = collection.photos[photo].record.clone();
+        record.birds = Some(vec![bird]);
+        collection.note(photo, record);
+    }
+    collection.refresh();
+    let shown = collection.shown(&Query {
+        photos: PhotoOrder::Sharpness,
+        ..Query::default()
+    });
+    let groups = shown.photo_groups.iter();
+    let groups = groups.map(|group| {
+        (
+            group.title.as_str(),
+            &shown.photos[group.start..][..group.len],
+        )
+    });
+    let expected: [(&str, &[usize]); 6] = [
+        ("Sharp", &[2]),
+        ("Uncertain", &[4, 0]),
+        ("Blurred", &[1]),
+        ("Too small to judge", &[3]),
+        ("No bird", &[5]),
+        ("", &[6]),
+    ];
+    assert_eq!(Vec::from_iter(groups), expected);
+
+    let photos = |detail| {
+        let filter = Filter {
+            detail: Some(detail),
+            ..Filter::default()
+        };
+        let text = filter.clauses()[0].1.clone();
+        let mut photos = collection.shown(&with(filter)).photos;
+        photos.sort_unstable();
+        (text, photos)
+    };
+    let [sharp, blurred] = beaker::sharpness::LIMITS;
+    assert_eq!(photos(sharp), ("only sharp heads".into(), vec![2]));
+    let rest = vec![0, 2, 3, 4];
+    assert_eq!(photos(blurred), ("no blurred heads".into(), rest));
 }
 
 #[test]
@@ -210,6 +264,17 @@ fn the_search_also_finds_folders_and_files() {
 }
 
 #[test]
+fn what_is_neither_sharp_nor_blurred_is_in_the_middle_of_the_line() {
+    let [sharp, blurred] = beaker::sharpness::LIMITS.map(along);
+    assert!((sharp + blurred - 100.0).abs() < 0.1, "{sharp} {blurred}");
+    assert!((10.0..20.0).contains(&sharp), "{sharp}");
+    assert_eq!([0.0, 2.0, 30.0, 99.0].map(along), [100.0, 100.0, 0.0, 0.0]);
+    for detail in [2.5, 9.0, 29.0] {
+        assert!((detail_at(along(detail)) - detail).abs() < 0.01);
+    }
+}
+
+#[test]
 fn counts_ignore_their_own_part_of_the_filter() {
     let collection = day();
     let facets = collection.shown(&Query::default()).facets;
@@ -220,8 +285,8 @@ fn counts_ignore_their_own_part_of_the_filter() {
     let filtered = collection.shown(&with(filter)).facets;
     assert_eq!(facets.names, [5, 0, 1, 0]);
     assert_eq!(filtered.names, facets.names);
-    assert_eq!(facets.blur.iter().sum::<usize>(), 6);
-    assert_eq!(filtered.blur.iter().sum::<usize>(), 1);
+    assert_eq!(facets.detail.iter().sum::<usize>(), 6);
+    assert_eq!(filtered.detail.iter().sum::<usize>(), 1);
     // 350, 0 and 10 degrees are all about right.
     assert_eq!((facets.looks[0], facets.looks[1]), (1, 1));
     assert_eq!(facets.when[&2023][4], 5);
@@ -438,7 +503,7 @@ fn thousands_of_photos_are_filtered_between_two_frames() {
     let collection = many(3000);
     let filter = Filter {
         text: "ard".into(),
-        blur: Some(60.0),
+        detail: Some(10.0),
         ..Filter::default()
     };
     for query in [Query::default(), with(filter)] {

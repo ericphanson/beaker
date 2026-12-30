@@ -8,7 +8,7 @@ use egui::{StrokeKind, UiBuilder, WidgetInfo};
 
 use super::{Action, Aside, Cx, Drawer, Tab, Title, Tone, Verb, View};
 use crate::collection::{
-    around, direction, family_title, short, title_of, Doing, Filter, Item, Within,
+    along, around, direction, family_title, short, title_of, Doing, Filter, Item, Within,
 };
 use crate::nav::{Over, Place, Step};
 use crate::parts::{self, Parts};
@@ -532,7 +532,11 @@ fn tabs(cx: &Cx, item: Item) -> Vec<Tab> {
             _ => none(),
         },
         bird.and_then(|bird| bird.sharpness)
-            .map_or_else(none, |judged| set(capital(&judged.verdict.to_string()))),
+            .and_then(|judged| {
+                let detail = |detail: f32| format!("detail {detail:.1}");
+                judged.word().or(judged.sharpness.detail.map(detail))
+            })
+            .map_or_else(none, |text| set(capital(&text))),
         bird.and_then(|bird| bird.head?.angle_degrees)
             .map_or_else(none, |angle| set(tilt(angle))),
         bird.and_then(|bird| bird.body.pose)
@@ -560,10 +564,11 @@ fn heading(cx: &Cx, item: Item, tab: usize) -> Option<String> {
     let bird = one.birds().get(item.bird?)?;
     Some(match tab {
         0 => String::new(),
-        1 => match bird.sharpness {
-            Some(judged) if judged.part == Class::Head => format!("The head is {}", judged.verdict),
-            _ => "The head".into(),
-        },
+        1 => {
+            let judged = bird.sharpness.filter(|judged| judged.part == Class::Head);
+            let word = judged.and_then(|judged| judged.word());
+            word.map_or("The head".into(), |word| format!("The head is {word}"))
+        }
         2 => match bird.head.and_then(|head| head.angle_degrees) {
             Some(angle) => format!("It looks {}", direction(angle)),
             None => "Where it looks".into(),
@@ -724,7 +729,7 @@ fn candidate(ui: &mut Ui, title: &str, share: &str, is_chosen: bool, is_own: boo
 
 /// How sharp the head is, on a line from sharp to blurred, and on a computer the eye with all of its pixels.
 fn sharp(ui: &mut Ui, cx: &mut Cx, item: Item, bird: &Bird) {
-    let Some(judged) = bird.sharpness.filter(|judged| judged.part == Class::Head) else {
+    let Some(own) = bird.sharpness.and_then(|judged| judged.sharpness.detail) else {
         say(
             ui,
             "Beaker cannot see the head well enough to say how sharp it is.",
@@ -749,30 +754,35 @@ fn sharp(ui: &mut Ui, cx: &mut Cx, item: Item, bird: &Bird) {
         }
         ui.add_space(8.0);
     }
-    let [sharp, blurred] = sharpness::limits();
+    let [sharp, blurred] = sharpness::LIMITS.map(along);
     let size = vec2(ui.available_width(), 46.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     let painter = ui.painter();
-    let x = |blur: f32| rect.left() + rect.width() * (blur / 100.0).clamp(0.0, 1.0);
+    let x = |share: f32| rect.left() + rect.width() * share / 100.0;
     let zones = [
-        (0.0, sharp, "sharp", ink()),
-        (sharp, blurred, "soft", pencil()),
-        (blurred, 100.0, "blurred", rail()),
+        (0.0, sharp, ink()),
+        (sharp, blurred, pencil()),
+        (blurred, 100.0, rail()),
     ];
-    for (from, to, word, color) in zones {
+    for (from, to, color) in zones {
         let bar = Rect::from_min_max(
             pos2(x(from), rect.top() + 12.0),
             pos2(x(to) - 1.0, rect.top() + 20.0),
         );
         painter.rect_filled(bar, 0.0, color);
-        let at = pos2(bar.left(), bar.bottom() + 3.0);
-        painter.text(at, Align2::LEFT_TOP, word, sans(SMALL), pencil());
     }
-    let at = pos2(x(judged.sharpness.blur), rect.top() + 16.0);
+    for (x, align, word) in [
+        (rect.left(), Align2::LEFT_TOP, "sharp"),
+        (rect.right(), Align2::RIGHT_TOP, "blurred"),
+    ] {
+        let at = pos2(x, rect.top() + 23.0);
+        painter.text(at, align, word, sans(SMALL), pencil());
+    }
+    let at = pos2(x(along(own)), rect.top() + 16.0);
     let mark = Rect::from_center_size(at, vec2(4.0, 26.0));
     painter.rect_filled(mark.expand(2.0), 0.0, crate::style::ground());
     painter.rect_filled(mark, 0.0, ink());
-    let name = format!("Blur {:.0} of 100", judged.sharpness.blur);
+    let name = format!("Detail {own:.1}");
     response.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, &name));
     let detail = |photo: usize| {
         let place = cx.collection.photos[photo].best_bird()?;
@@ -783,7 +793,7 @@ fn sharp(ui: &mut Ui, cx: &mut Cx, item: Item, bird: &Bird) {
         .collection
         .series_of(item.photo)
         .filter(|series| series.len() > 1);
-    if let Some((series, own)) = series.zip(judged.sharpness.detail) {
+    if let Some(series) = series {
         let more = series
             .iter()
             .filter(|photo| detail(**photo).is_some_and(|d| d > own));

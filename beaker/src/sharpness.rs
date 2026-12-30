@@ -45,10 +45,10 @@ const SHARPEST: f32 = 0.15;
 /// The surviving share stops here, so that widths stay finite.
 const FORMLESS: f32 = 0.9999;
 
-/// A head is sharp with edges up to the first width, in pixels, and blurred from the second. These are
-/// blurs of 43 and 63. evaluation/sharpness has the heads that they were fitted to.
-const SHARP: f32 = 1.2;
-const BLURRED: f32 = 1.9;
+/// A head is sharp from the first detail on, and blurred up to the second. In between, neither is clear enough to
+/// be said. The third round of evaluation/sharpness chose the limits so that each word is right 95% of the time.
+const SHARP: f32 = 20.0;
+const BLURRED: f32 = 3.0;
 /// In a head larger than this, in pixels, edges may be wider.
 const USUAL_HEAD: f32 = 200.0;
 
@@ -72,7 +72,8 @@ pub struct Sharpness {
 #[serde(rename_all = "snake_case")]
 pub enum Verdict {
     Sharp,
-    Soft,
+    /// Neither clearly sharp nor clearly blurred, which is true of most heads. Only tables and JSON say so.
+    Uncertain,
     Blurred,
     /// Too few pixels to tell.
     TooSmall,
@@ -85,7 +86,7 @@ impl std::fmt::Display for Verdict {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Verdict::Sharp => "sharp",
-            Verdict::Soft => "soft",
+            Verdict::Uncertain => "uncertain",
             Verdict::Blurred => "blurred",
             Verdict::TooSmall => "too small to judge",
             Verdict::NoHead => "no head to judge",
@@ -130,24 +131,20 @@ impl Sharpness {
         }
     }
 
-    /// Meant for the middle of a head, after `in_head`.
+    /// Meant for the middle of a head, after `in_head`. It goes by the detail and not by the blur, because the same
+    /// edges look sharper in a larger head.
     pub fn verdict(&self) -> Verdict {
-        if self.pixels < SMALLEST {
-            Verdict::TooSmall
-        } else if self.blur <= blur_of(SHARP) {
-            Verdict::Sharp
-        } else if self.blur < blur_of(BLURRED) {
-            Verdict::Soft
-        } else {
-            Verdict::Blurred
+        match self.detail {
+            _ if self.pixels < SMALLEST => Verdict::TooSmall,
+            Some(detail) if detail >= SHARP => Verdict::Sharp,
+            Some(detail) if detail <= BLURRED => Verdict::Blurred,
+            _ => Verdict::Uncertain,
         }
     }
 }
 
-/// A head with at most the first blur is sharp, and one with at least the second is blurred.
-pub fn limits() -> [f32; 2] {
-    [SHARP, BLURRED].map(blur_of)
-}
+/// A head with at least the first detail is sharp, and one with at most the second is blurred.
+pub const LIMITS: [f32; 2] = [SHARP, BLURRED];
 
 /// From the width of the edges in pixels
 fn blur_of(edge: f32) -> f32 {
@@ -545,6 +542,10 @@ mod tests {
         measure(photo, None).unwrap()
     }
 
+    /// Limits for the blur of photos that everybody would call sharp or blurred
+    const LOW: f32 = 43.0;
+    const HIGH: f32 = 63.0;
+
     fn rect(x: u32, y: u32, width: u32, height: u32) -> PixelRect {
         PixelRect {
             x,
@@ -558,14 +559,14 @@ mod tests {
     fn more_blur_scores_higher() {
         let photo = scene(200, 160);
         let mut last = all(&photo);
-        assert_eq!(last.verdict(), Verdict::Sharp);
+        assert!(last.blur < LOW, "{last:?}");
         for sigma in [1.0, 2.0, 4.0, 8.0] {
             let next = all(&blur(&photo, sigma));
             assert!(next.blur > last.blur + 5.0, "{sigma}: {last:?} {next:?}");
             assert!(next.resolved < last.resolved / 1.3);
             last = next;
         }
-        assert_eq!(last.verdict(), Verdict::Blurred);
+        assert!(last.blur > HIGH, "{last:?}");
     }
 
     #[test]
@@ -587,11 +588,11 @@ mod tests {
     fn noise_does_not_hide_blur() {
         let photo = scene(280, 280);
         let sharp = all(&with_noise(&photo, 10.0));
-        assert_eq!(sharp.verdict(), Verdict::Sharp);
+        assert!(sharp.blur < LOW, "{sharp:?}");
         let clean = all(&blur(&photo, 6.0));
         let noisy = all(&with_noise(&blur(&photo, 6.0), 10.0));
         assert!((noisy.blur - clean.blur).abs() < 8.0, "{clean:?} {noisy:?}");
-        assert_eq!(noisy.verdict(), Verdict::Blurred);
+        assert!(noisy.blur > HIGH, "{noisy:?}");
     }
 
     #[test]
@@ -603,7 +604,7 @@ mod tests {
         });
         let moved = all(&moved);
         assert!(moved.blur > all(&photo).blur + 20.0, "{moved:?}");
-        assert_ne!(moved.verdict(), Verdict::Sharp);
+        assert!(moved.blur > LOW, "{moved:?}");
     }
 
     #[test]
@@ -611,7 +612,7 @@ mod tests {
         let stripes = RgbImage::from_fn(100, 100, |x, _| {
             Rgb([if x / 25 % 2 == 0 { 60 } else { 180 }; 3])
         });
-        assert_eq!(all(&stripes).verdict(), Verdict::Sharp);
+        assert!(all(&stripes).blur < LOW, "{:?}", all(&stripes));
     }
 
     #[test]
@@ -628,16 +629,22 @@ mod tests {
 
     #[test]
     fn the_words_change_where_the_readme_says() {
-        for (edge, blur, word) in [
-            (1.1, 39.0, Verdict::Sharp),
-            (1.2, 43.0, Verdict::Sharp),
-            (1.21, 43.0, Verdict::Soft),
-            (1.89, 63.0, Verdict::Soft),
-            (1.9, 63.0, Verdict::Blurred),
+        let head = |edge| Sharpness::new(Some(edge), rect(0, 0, 60, 60)).in_head(100.0);
+        for (edge, detail, word) in [
+            (0.5, 20.0, Verdict::Sharp),
+            (0.51, 19.6, Verdict::Uncertain),
+            (3.3, 3.03, Verdict::Uncertain),
+            (3.334, 3.0, Verdict::Blurred),
         ] {
-            let head = Sharpness::new(Some(edge), rect(0, 0, 60, 60));
-            assert_eq!((head.verdict(), head.blur.round()), (word, blur));
+            let head = head(edge);
+            assert_eq!(head.verdict(), word, "{head:?}");
+            assert!((head.detail.unwrap() - detail).abs() < 0.01, "{head:?}");
         }
+        // The same edges are sharp in a head four times as large as one where they are not.
+        let words = [100.0, 400.0].map(|size| head(1.0).in_head(size).verdict());
+        assert_eq!(words, [Verdict::Uncertain, Verdict::Sharp]);
+        let unknown = Sharpness::new(Some(0.5), rect(0, 0, 60, 60));
+        assert_eq!(unknown.verdict(), Verdict::Uncertain);
         let shapeless = Sharpness::new(None, rect(0, 0, 60, 60)).in_head(900.0);
         assert_eq!(
             (shapeless.verdict(), shapeless.blur),
@@ -693,7 +700,7 @@ mod tests {
                 *pixel = Rgb([255; 3]);
             }
         }
-        assert_eq!(all(&photo).verdict(), Verdict::Blurred, "{:?}", all(&photo));
+        assert!(all(&photo).blur > HIGH, "{:?}", all(&photo));
     }
 
     #[test]
@@ -701,7 +708,7 @@ mod tests {
         // Without a flat spot, but in focus
         let plumage = rect(848, 636, 160, 160);
         let found = measure(&example("example-2-birds.jpg"), Some(plumage)).unwrap();
-        assert_eq!(found.verdict(), Verdict::Sharp, "{found:?}");
+        assert!(found.blur < LOW, "{found:?}");
     }
 
     #[test]
@@ -731,7 +738,7 @@ mod tests {
         for photo in [with_noise(&grey, 6.0), grey] {
             let found = all(&photo);
             assert_eq!((found.blur, found.resolved), (100.0, 0.0));
-            assert_eq!(found.verdict(), Verdict::Blurred);
+            assert_eq!(found.in_head(120.0).verdict(), Verdict::Blurred);
         }
     }
 

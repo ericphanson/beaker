@@ -3,7 +3,9 @@
 use egui::{vec2, RichText, Ui};
 
 use super::{Action, Cx, Drawer, Tab, Tone};
-use crate::collection::{direction, Clause, Doing, Filter, NameClass, Yours, HABITATS};
+use crate::collection::{
+    along, detail_at, direction, Clause, Doing, Filter, NameClass, Yours, HABITATS,
+};
 use crate::nav::Over;
 use crate::style::{pencil, sans, BODY, SMALL};
 use crate::widgets::{self, Button};
@@ -43,7 +45,7 @@ impl Drawer for Filters {
         let tab = |part: Part| {
             let (name, any, clauses_of): (_, _, &[Clause]) = match part {
                 Part::Name => ("Name", "Any", &[Clause::Text, Clause::Names]),
-                Part::Sharp => ("Sharpness", "Any", &[Clause::Blur]),
+                Part::Sharp => ("Sharpness", "Any", &[Clause::Detail]),
                 Part::Doing => ("Pose", "Anything", &[Clause::Doing]),
                 Part::Looks => ("Facing", "Anywhere", &[Clause::Looks]),
                 Part::Where => ("Habitat", "Anywhere", &[Clause::Habitat]),
@@ -215,22 +217,20 @@ fn when(ui: &mut Ui, cx: &mut Cx) {
 }
 
 fn head(ui: &mut Ui, cx: &mut Cx) {
-    let mut blur = cx.query.filter.blur;
-    let [sharp, blurred] = sharpness::limits();
-    let words = [
-        (0.0, "sharp"),
-        ((sharp + blurred) / 2.0, "soft"),
-        ((blurred + 100.0) / 2.0, "blurred"),
-    ];
+    let mut end = cx.query.filter.detail.map(along);
+    let words = [(0.0, "sharp"), (100.0, "blurred")];
     let clauses = cx.query.filter.clauses();
-    let own = clauses.iter().find(|(one, _)| *one == Clause::Blur);
+    let own = clauses.iter().find(|(one, _)| *one == Clause::Detail);
     let text = own.map_or("All heads".into(), |(_, text)| super::photo::capital(text));
-    let counts = &cx.shown.facets.blur;
-    let name = "Maximum blur of the head";
-    if widgets::histogram(ui, name, counts, &mut blur, &words, &text) {
-        // The two limits of the verdicts are easy to hit.
-        let near = |limit: &f32| blur.is_some_and(|blur| (blur - limit).abs() < 2.5);
-        let blur = [sharp, blurred].into_iter().find(near).or(blur);
-        change(cx, |filter| filter.blur = blur);
+    let counts = &cx.shown.facets.detail;
+    let name = "Least sharp heads to show";
+    if widgets::histogram(ui, name, counts, &mut end, &words, &text) {
+        let detail = end.map(|end| {
+            // The two limits of the verdicts are easy to hit.
+            let near = |limit: &f32| (along(*limit) - end).abs() < 2.5;
+            let mut limits = sharpness::LIMITS.into_iter();
+            limits.find(near).unwrap_or(detail_at(end))
+        });
+        change(cx, |filter| filter.detail = detail);
     }
 }

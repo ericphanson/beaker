@@ -1,7 +1,6 @@
 //! Saves what somebody takes away: photos, birds, cutouts, names and ratings. One chooses by pictures of what one gets.
 
 use beaker::count;
-use beaker::sharpness::Verdict;
 use beaker::watch::{grouped, megabytes};
 use egui::{pos2, vec2, Color32, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo};
 
@@ -198,14 +197,16 @@ fn all_of(cx: &Cx) -> Vec<Item> {
 fn sample(cx: &Cx, items: &[Item]) -> Option<Item> {
     let few = items.iter().take(200).copied();
     let birds = few.filter(|item| item.bird.is_some());
-    let worth = |item: &Item| {
+    let detail = |item: &Item| {
         let bird = &cx.collection.photos[item.photo].birds()[item.bird.unwrap_or(0)];
-        let judged = bird.sharpness.map(|judged| judged.verdict);
-        let is_sharp = bird.head.is_some() && judged == Some(Verdict::Sharp);
-        (is_sharp, std::cmp::Reverse(item.photo))
+        bird.sharpness
+            .and_then(|judged| judged.sharpness.detail)
+            .unwrap_or(0.0)
     };
     let first = items.first().copied();
-    birds.max_by_key(worth).or(first)
+    birds
+        .max_by(|a, b| detail(a).total_cmp(&detail(b)))
+        .or(first)
 }
 
 impl Sheet for Save {

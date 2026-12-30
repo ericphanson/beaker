@@ -417,23 +417,24 @@ fn label(ui: &mut Ui, cx: &mut Cx, view: Rect, row: &Row, photo: usize, is_curre
         None if is_kept => ("beaker keeps it", ink()),
         None => ("", ink()),
     };
-    let verdict = match beaker::detector::best(one.birds()).and_then(|bird| bird.sharpness) {
-        Some(judged) if judged.verdict == Verdict::NoHead => "head hidden".into(),
-        Some(judged) => judged.verdict.to_string(),
-        None if one.is_analyzed() => "no bird".into(),
-        None => String::new(),
+    let word = match one.judged().map(|judged| judged.verdict) {
+        Some(Verdict::NoHead) => "head hidden".into(),
+        _ => one.word().unwrap_or_default(),
     };
     let number = (place(row, photo) + 1).to_string();
-    let comma = if text.is_empty() { "" } else { ", " };
+    let has_both = !word.is_empty() && !text.is_empty();
+    let first = format!("{word}{}", if has_both { ", " } else { "" });
     let layout = |text: &str, font, color| painter.layout_no_wrap(text.into(), font, color);
     let on_it = if is_current { paper() } else { ink() };
     let number_shown = layout(&number, bold(BODY), on_it);
-    let first_shown = layout(&format!("{verdict}{comma}"), medium(BODY), ink());
+    let first_shown = layout(&first, medium(BODY), ink());
     let last_shown = layout(text, bold(BODY), color);
-    let lead = number_shown.size().x + 16.0;
+    // Square if it is alone, so that a finger can hit it
+    let high = 32.0;
+    let lead = (number_shown.size().x + 16.0).max(high);
     let words = first_shown.size().x + last_shown.size().x;
     let wide = lead + if words > 0.0 { words + 18.0 } else { 0.0 };
-    let rect = Rect::from_min_size(view.min + vec2(10.0, 10.0), vec2(wide, 32.0));
+    let rect = Rect::from_min_size(view.min + vec2(10.0, 10.0), vec2(wide, high));
     let id = ui.scope_id().with(("label", photo));
     let response = ui.interact(rect.expand(6.0), id, Sense::click());
     painter.rect_filled(rect, CORNER, light());
@@ -441,15 +442,16 @@ fn label(ui: &mut Ui, cx: &mut Cx, view: Rect, row: &Row, photo: usize, is_curre
         // The same mark as in the film.
         painter.rect_filled(rect.with_max_x(rect.left() + lead), CORNER, ink());
     }
-    let up = number_shown.size().y / 2.0;
-    let corner = pos2(rect.left() + 8.0, rect.center().y - up);
+    let middle = pos2(rect.left() + lead / 2.0, rect.center().y);
+    let corner = middle - number_shown.size() / 2.0;
     painter.galley(corner, number_shown, on_it);
     let at = pos2(rect.left() + lead + 8.0, corner.y);
     let next = at + vec2(first_shown.size().x, 0.0);
     painter.galley(at, first_shown, ink());
     painter.galley(next, last_shown, color);
     widgets::focus_ring(ui, &response, rect);
-    let name = format!("Shot {number}, {verdict}{comma}{text}. Open the photo");
+    let comma = if words > 0.0 { ", " } else { "" };
+    let name = format!("Shot {number}{comma}{first}{text}. Open the photo");
     response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, &name));
     if response.on_hover_text("Open the photo").clicked() {
         let bird = cx.collection.best_bird_of_series(photo);
@@ -521,19 +523,14 @@ impl OneSeries {
                 (None, true) => "beaker keeps it",
                 (None, false) => "not kept",
             };
-            let best = beaker::detector::best(one.birds()).and_then(|bird| bird.sharpness);
+            let word = one.word().map_or(String::new(), |word| format!("{word}, "));
             Shot {
                 photo,
-                detail: best.and_then(|judged| judged.sharpness.detail),
+                detail: one.judged().and_then(|judged| judged.sharpness.detail),
                 decision,
                 is_kept,
                 is_selected: cx.collection.is_selected(photo),
-                name: format!(
-                    "Shot {} of {}, {}, {state}",
-                    k + 1,
-                    row.shots.len(),
-                    one.verdict()
-                ),
+                name: format!("Shot {} of {}, {word}{state}", k + 1, row.shots.len()),
             }
         });
         let shots = Vec::from_iter(shots);
