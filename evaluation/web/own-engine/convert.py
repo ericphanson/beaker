@@ -111,8 +111,8 @@ def steps_for(shape, order):
 
 
 def merge_dimensions(shape, all_steps, most=4):
-    """Fewer dimensions with the same numbers, exactly `most` in the end."""
-    order = sorted(range(len(shape)), key=lambda i: -all_steps[-1][i])
+    """Fewer dimensions with the same numbers, exactly `most` in the end. The last one has the smallest steps in the output."""
+    order = sorted(range(len(shape)), key=lambda i: -(all_steps[-1][i] or INFINITY))
     merged = []
     for i in order:
         n, steps = shape[i], [s[i] for s in all_steps]
@@ -160,7 +160,7 @@ class Converter:
     def __init__(self, model):
         self.steps, self.constants, self.weights = [], [], []
         self.weight_count = 0
-        self.views, self.done = {}, set()
+        self.views, self.concats, self.done = {}, {}, set()
         self.load(model)
         self.find_weights()
         self.simplify()
@@ -413,21 +413,28 @@ class Converter:
         is_gelu = nodes[3] is kinds["Mul"] and None not in constants and np.allclose(constants, [2**0.5, 1, 0.5])
         return nodes if is_gelu else None
 
-    def right_matrix(self, name, rows_first, factor=1.0):
-        """The weights of a product as (values, factors of rows, factors of columns). `rows_first` brings an array into the shape
-        of the matrix, with one column for each number of the output."""
-        if name in self.eight_bits:
-            values, factors = self.eight_bits[name]
+    def right_words(self, name, rows_first, factors):
+        """The weights of a product, with one more factor for each column. `rows_first` brings an array into the shape of the
+        matrix, with one column for each number of the output."""
+        if name not in self.eight_bits:
+            values = rows_first(self.values[name])
+            return [1, View(self.constant(values * factors), (), ()), 0, values.shape[1], 1, np.float32(1)]
+        values, scales = self.eight_bits[name]
+        scales = np.broadcast_to(scales, values.shape)
+        values, scales = rows_first(values), rows_first(scales).astype(np.float64)
+        rows = NOTHING
+        if (scales == scales[:1]).all():
+            factors = factors * scales[0]
         else:
-            # Numbers without 8-bit weights: two constants whose product is close enough do not exist, so keep them
-            return None
-        shape = [1 if n == 1 else values.shape[i] for i, n in enumerate(factors.shape)] or [1] * values.ndim
-        full = np.broadcast_to(factors.reshape(shape), values.shape)
-        values, full = rows_first(values), rows_first(full).astype(np.float64)
-        if (full == full[:1]).all():
-            return values, None, full[0] * factor
-        assert (full == full[:, :1]).all()
-        return values, full[:, 0], np.full(values.shape[1], factor)
+            assert (scales == scales[:, :1]).all()
+            rows = View(self.constant(scales[:, 0]), (), ())
+        count = len(factors)
+        padding = (0, -count % COLUMNS)
+        strips = np.pad(values, ((0, 0), padding)).reshape(len(values), -1, COLUMNS).transpose(1, 0, 2)
+        return [0, self.add_weights(strips), View(self.constant(np.pad(factors, padding)), (), ()), rows]
+
+    def bias_words(self, bias):
+        return View(self.constant(np.pad(bias, (0, -len(bias) % COLUMNS))), (), ()) if np.any(bias) else NOTHING
 
     def product(self, left, name, rows_first, bias, output_name, axis, parts, size, make_output, factor=1.0):
         """Emits a product of rows of `left` and constant weights.
@@ -435,36 +442,20 @@ class Converter:
         `size` is the number of rows, in two dimensions, and `left` has a view with these two dimensions and the numbers of a row.
         `make_output` gets the name of the output and returns its view, and the view with rows and columns.
         """
-        values = self.values[name]
-        weights = self.right_matrix(name, rows_first, factor)
-        count = rows_first(values).shape[1]
+        count = rows_first(self.values[name]).shape[1]
         bias = np.zeros(count) if bias is None else np.broadcast_to(self.values[bias].reshape(-1), count).astype(np.float64)
-        factors = weights[2] if weights else np.full(count, factor)
-        merged, after, bias, factors = self.merge_after(output_name, axis, count, bias, factors)
+        merged, after, bias, factors = self.merge_after(output_name, axis, count, bias, np.full(count, factor))
         view, output = make_output(merged)
-        whole = -(-count // COLUMNS) * COLUMNS
-        padded = lambda x: np.pad(x, (0, whole - count))
-        if weights:
-            strips = np.zeros((values.size // count, whole), np.int8)
-            strips[:, :count] = weights[0]
-            strips = strips.reshape(len(strips), -1, COLUMNS).transpose(1, 0, 2)
-            rows = NOTHING if weights[1] is None else View(self.constant(weights[1]), (), ())
-            columns = View(self.constant(padded(factors)), (), ())
-            right = [0, self.add_weights(strips), columns, rows]
-        else:
-            right = View(self.constant(rows_first(values) * factors), (), ())
-            right = [1, right, 0, count, 1, np.float32(1)]
-        has_bias = np.any(bias)
         self.step(
             0,
             [1, *size, count],
             [left, 0, left.steps[0], left.steps[1]],
             [output, 0, output.steps[0], output.steps[1]],
-            View(self.constant(padded(bias)), (), ()) if has_bias else NOTHING,
+            self.bias_words(bias),
             after.words(),
-            len(parts),
+            2 * len(parts),
             [n for part in parts for n in part],
-            right,
+            self.right_words(name, rows_first, factors),
         )
         self.views[merged] = view
 
@@ -514,7 +505,7 @@ class Converter:
             [output, batch(output), 0, output.steps[-2]],
             NOTHING,
             after.words(),
-            [1, 0, left.shape[-1]],
+            [2, 0, left.shape[-1]],
             [1, right, batch(right), right.steps[-2], right.steps[-1], np.float32(factors[0])],
         )
         self.views[name] = output
@@ -542,31 +533,78 @@ class Converter:
         top, left, bottom, right = attributes.get("pads", [0, 0, 0, 0])
         view = self.pad(self.channels_last(view), (top, left, bottom, right))
         shape = self.shapes[node.outputs[0]]
-        assert attributes.get("group", 1) == 1
-        channels = view.shape[1]
-        parts = []
-        for i in range(kernel[0]):
-            for j in range(kernel[1]):
-                start = i * dilations[0] * view.steps[2] + j * dilations[1] * view.steps[3]
-                if parts and parts[-1][0] + parts[-1][1] == start:
-                    parts[-1] = (parts[-1][0], parts[-1][1] + channels)
-                else:
-                    parts.append((start, channels))
-        rows = View(view.buffer, (*shape[2:], channels), (view.steps[2] * strides[0], view.steps[3] * strides[1], 1), view.offset)
+        points = [
+            i * dilations[0] * view.steps[2] + j * dilations[1] * view.steps[3] for i in range(kernel[0]) for j in range(kernel[1])
+        ]
+        rows = self.pixels(view, strides)
+        size, bias = shape[2:], rest[0] if rest else None
+        if attributes.get("group", 1) > 1:
+            assert values.shape[:2] == (shape[1], 1)
+            rows_first = lambda x: x.reshape(shape[1], -1).T
+            return self.per_channel(rows, w, rows_first, bias, node.outputs[0], points, size)
+        channels, parts = view.shape[1], []
+        for start in points:
+            if parts and sum(parts[-1]) == start:
+                parts[-1] = (parts[-1][0], parts[-1][1] + channels)
+            else:
+                parts.append((start, channels))
 
         def make_output(name):
-            output = self.new(shape, (0, 2, 3, 1))
-            return output, output.permuted((0, 2, 3, 1)).sliced(0, 0, 1).reshaped((*shape[2:], shape[1])) or None
+            output = self.new_photo(name)
+            return output, self.pixels(output)
 
         rows_first = lambda x: x.transpose(2, 3, 1, 0).reshape(-1, x.shape[0])
-        self.product(rows, w, rows_first, rest[0] if rest else None, node.outputs[0], 1, parts, shape[2:], make_output)
+        self.product(rows, w, rows_first, bias, node.outputs[0], 1, parts, size, make_output)
+
+    def per_channel(self, rows, name, rows_first, bias, output_name, points, size):
+        count = len(self.values[name])
+        bias = np.zeros(count) if bias is None else self.values[bias].astype(np.float64)
+        merged, after, bias, factors = self.merge_after(output_name, 1, count, bias, np.ones(count))
+        output = self.new_photo(merged)
+        pixels = self.pixels(output)
+        self.step(
+            8,
+            [*size, count],
+            [rows, *rows.steps[:2]],
+            [pixels, *pixels.steps[:2]],
+            self.bias_words(bias),
+            after.words(),
+            [len(points), *points],
+            self.right_words(name, rows_first, factors),
+        )
+        self.views[merged] = output
 
     def channels_last(self, view):
         return view if view.steps[1] == 1 else self.contiguous(view, (0, 2, 3, 1))
 
-    def pad(self, view, pads):
-        assert not any(pads), "not yet"
-        return view
+    def pad(self, view, pads, value=0.0):
+        """Copies a photo into a larger one."""
+        top, left, bottom, right = pads
+        if not any(pads):
+            return view
+        _, channels, height, width = view.shape
+        output = self.new((1, channels, height + top + bottom, width + left + right), (0, 2, 3, 1))
+        self.step(9, output, output.buffer.size, np.float32(value))
+        self.copy(view, output.sliced(2, top, height).sliced(3, left, width))
+        return output
+
+    def pixels(self, view, strides=(1, 1)):
+        """The view of a photo as rows, columns and channels."""
+        assert view.shape[0] == 1 and view.steps[1] == 1
+        _, channels, height, width = view.shape
+        return View(view.buffer, (height, width, channels), (view.steps[2] * strides[0], view.steps[3] * strides[1], 1), view.offset)
+
+    def new_photo(self, name):
+        """Where a photo is written: directly into the output of a Concat that follows."""
+        shape = self.shapes[name]
+        for node in self.users[name]:
+            if node.kind == "Concat" and node.attributes["axis"] == 1 and node.inputs.count(name) == 1:
+                target = node.outputs[0]
+                if target not in self.concats:
+                    self.concats[target] = self.new(self.shapes[target], (0, 2, 3, 1))
+                before = node.inputs[: node.inputs.index(name)]
+                return self.concats[target].sliced(1, sum(self.shapes[i][1] for i in before), shape[1])
+        return self.new(shape, (0, 2, 3, 1))
 
     MatMul = Gemm = matrix_product
 
@@ -582,12 +620,10 @@ class Converter:
         self.views[node.outputs[0]] = output
 
     def Softmax(self, node):
-        view = self.view(node.inputs[0])
+        view = self.contiguous(self.view(node.inputs[0]))
         assert node.attributes.get("axis", -1) in (-1, len(view.shape) - 1)
-        output = self.contiguous(view)
-        if output.buffer is view.buffer and len(self.users[node.inputs[0]]) > 1:
-            output = self.copy(view, self.new(view.shape))
-        self.step(5, int(np.prod(view.shape[:-1])), view.shape[-1], output)
+        output = self.new(view.shape)
+        self.step(5, int(np.prod(view.shape[:-1])), view.shape[-1], view, output)
         self.views[node.outputs[0]] = output
 
     def combine(self, node):
@@ -604,6 +640,17 @@ class Converter:
 
     Add = Sub = Mul = Div = Min = Max = Greater = combine
 
+    def BatchNormalization(self, node):
+        view = self.view(node.inputs[0])
+        scale, shift, mean, variance = (self.values[i].astype(np.float64) for i in node.inputs[1:])
+        scale = scale / np.sqrt(variance + node.attributes.get("epsilon", 1e-5))
+        output = self.new(view.shape, view.order)
+        for kind, values, source in ((2, scale, view), (0, shift - mean * scale, output)):
+            other = View(self.constant(values), (len(values), 1, 1), (1, 0, 0)).expanded(view.shape)
+            size, steps = merge_dimensions(view.shape, [source.steps, other.steps, output.steps])
+            self.step(2, kind, size, source, other, output, *steps)
+        self.views[node.outputs[0]] = output
+
     def slow_map(self, node):
         kind = {"Log": 0, "Sin": 1, "Cos": 2, "Abs": 3, "Sqrt": 4, "Exp": 5}[node.kind]
         view = self.view(node.inputs[0])
@@ -615,13 +662,146 @@ class Converter:
     Log = Sin = Cos = Abs = Sqrt = Exp = slow_map
 
     def Concat(self, node):
-        shape, axis = self.shapes[node.outputs[0]], node.attributes["axis"]
+        name, axis = node.outputs[0], node.attributes["axis"] % len(self.shapes[node.outputs[0]])
         views = [self.view(i) for i in node.inputs]
-        output = self.new(shape, max(views, key=lambda v: np.prod(v.shape)).order)
+        if len(views) == 1:
+            self.views[name] = views[0]
+            return
+        output = self.concats.get(name) or self.new(self.shapes[name], max(views, key=lambda v: np.prod(v.shape)).order)
         start = 0
         for view in views:
-            self.copy(view, output.sliced(axis, start, view.shape[axis]))
+            target = output.sliced(axis, start, view.shape[axis])
+            if (view.buffer, view.offset, view.steps) != (target.buffer, target.offset, target.steps):
+                self.copy(view, target)
             start += view.shape[axis]
+        self.views[name] = output
+
+    def activation(self, node):
+        """Relu, Clip and Sigmoid that do not follow a product"""
+        name = node.inputs[0]
+        after = After(kind=2) if node.kind == "Sigmoid" else After()
+        if node.kind == "Relu":
+            after.low = 0.0
+        if node.kind == "Clip":
+            limits = [self.scalar(i) if i else None for i in node.inputs[1:]] + [None, None]
+            after.low = -INFINITY if limits[0] is None else limits[0]
+            after.high = INFINITY if limits[1] is None else limits[1]
+        view = self.contiguous(self.view(name), self.view(name).order)
+        output = self.new(view.shape, view.order)
+        self.step(4, after.words(), view.buffer.size if view.buffer.size == output.buffer.size else output.buffer.size, view, output)
+        self.views[node.outputs[0]] = output
+
+    Relu = Clip = Sigmoid = activation
+
+    def reduce(self, node):
+        view, count = self.view(node.inputs[0]), len(self.shapes[node.inputs[0]])
+        axes = node.attributes.get("axes")
+        axes = {int(a) % count for a in (self.values[node.inputs[1]] if axes is None else axes)}
+        kept = tuple(1 if i in axes else n for i, n in enumerate(view.shape))
+        output = self.new(kept, view.sliced(0, 0, view.shape[0]).order)
+        is_max = node.kind == "ReduceMax"
+        self.step(9, output, output.buffer.size, np.float32(-INFINITY if is_max else 0))
+        wide = output.expanded(view.shape)
+        size, steps = merge_dimensions(view.shape, [wide.steps, view.steps, wide.steps])
+        self.step(2, 5 if is_max else 0, size, wide, view, wide, *steps)
+        if node.kind == "ReduceMean":
+            share = View(self.constant(np.float32(output.buffer.size / np.prod(view.shape)).reshape(1)), (), ())
+            self.step(2, 2, [1, 1, 1, output.buffer.size], output, share, output, [0, 0, 0, 1], [0] * 4, [0, 0, 0, 1])
+        self.views[node.outputs[0]] = output.reshaped(self.shapes[node.outputs[0]])
+
+    ReduceMax = ReduceSum = ReduceMean = reduce
+
+    # Photos
+
+    def Pad(self, node):
+        pads, value = self.values[node.inputs[1]], self.scalar(node.inputs[2]) if len(node.inputs) > 2 and node.inputs[2] else 0.0
+        assert node.attributes.get("mode", b"constant") == b"constant" and not any(pads[[0, 1, 4, 5]])
+        self.views[node.outputs[0]] = self.pad(self.view(node.inputs[0]), [int(pads[i]) for i in (2, 3, 6, 7)], value)
+
+    def pool(self, node):
+        view, attributes = self.channels_last(self.view(node.inputs[0])), node.attributes
+        kernel, strides = attributes["kernel_shape"], attributes.get("strides", [1, 1])
+        assert not any(attributes.get("pads", [])) and attributes.get("dilations", [1, 1]) == [1, 1]
+        points = [i * view.steps[2] + j * view.steps[3] for i in range(kernel[0]) for j in range(kernel[1])]
+        rows, output = self.pixels(view, strides), self.new_photo(node.outputs[0])
+        pixels = self.pixels(output)
+        if node.kind == "MaxPool":
+            self.step(10, pixels.shape, rows, pixels, rows.steps[:2], pixels.steps[:2], len(points), points)
+        else:
+            first = replace(rows, shape=pixels.shape)
+            for k, point in enumerate(points):
+                other = replace(first, offset=rows.offset + point)
+                size, steps = merge_dimensions(pixels.shape, [pixels.steps, other.steps, pixels.steps])
+                self.step(2, 0, size, pixels, other, pixels, *steps) if k else self.copy(other, pixels)
+            share = View(self.constant(np.float32([1 / len(points)])), (), ())
+            size, steps = merge_dimensions(pixels.shape, [pixels.steps, [0] * 3, pixels.steps])
+            self.step(2, 2, size, pixels, share, pixels, *steps)
+        self.views[node.outputs[0]] = output
+
+    MaxPool = AveragePool = pool
+
+    def Resize(self, node):
+        view, shape = self.channels_last(self.view(node.inputs[0])), self.shapes[node.outputs[0]]
+        _, channels, height, width = view.shape
+        view = self.contiguous(view, (0, 2, 3, 1))
+        output = self.new(shape, (0, 2, 3, 1))
+        if node.attributes["mode"] == b"nearest":
+            assert shape[2:] == (2 * height, 2 * width) and node.attributes["coordinate_transformation_mode"] == b"asymmetric"
+            find = lambda n: [(i // 2, i // 2, 0.0) for i in range(2 * n)]
+        else:
+            assert node.attributes["coordinate_transformation_mode"] == b"half_pixel"
+
+            def find(n):
+                all_places = np.clip((np.arange(2 * n) + 0.5) / 2 - 0.5, 0, n - 1)
+                return [(int(x), min(int(x) + 1, n - 1), x - int(x)) for x in all_places]
+
+        rows, columns = ([w for a, b, share in find(n) for w in (a, b, np.float32(share))] for n in (height, width))
+        self.step(11, view, output, [width, channels, *shape[2:]], rows, columns)
+        self.views[node.outputs[0]] = output
+
+    def DepthToSpace(self, node):
+        size, (_, channels, height, width) = node.attributes["blocksize"], self.shapes[node.inputs[0]]
+        assert node.attributes["mode"] == b"CRD"
+        view = self.view(node.inputs[0]).reshaped((channels // size**2, size, size, height, width))
+        view = view.permuted((0, 3, 1, 4, 2))
+        self.views[node.outputs[0]] = self.contiguous(view).reshaped(self.shapes[node.outputs[0]])
+
+    # Choosing
+
+    def TopK(self, node):
+        view, most = self.contiguous(self.view(node.inputs[0])), int(self.values[node.inputs[1]].reshape(-1)[0])
+        assert node.attributes.get("axis", -1) in (-1, len(view.shape) - 1)
+        values, places = (self.new(self.shapes[node.outputs[0]]) for _ in range(2))
+        lines = view.buffer.size // view.shape[-1] if view.buffer.value is None else 1
+        lines = int(np.prod(view.shape[:-1]))
+        self.step(12, [lines, view.shape[-1], most], view, values, places)
+        self.views.update(zip(node.outputs, (values, places)))
+
+    def Tile(self, node):
+        shape = self.shapes[node.outputs[0]]
+        view = self.view(node.inputs[0])
+        assert all(a in (1, b) for a, b in zip(view.shape, shape))
+        self.views[node.outputs[0]] = view.expanded(shape)
+
+    Expand = Tile
+
+    def GatherElements(self, node):
+        data, places = (self.view(i) for i in node.inputs)
+        assert node.attributes["axis"] == 1 and data.shape[0] == 1 and places.steps[2] == 0
+        data = self.contiguous(data)
+        output = self.new(places.shape)
+        self.step(13, data, data.shape[2], places, output, [places.shape[1], places.steps[1], places.shape[2]])
+        self.views[node.outputs[0]] = output
+
+    def GridSample(self, node):
+        view, places = (self.view(i) for i in node.inputs)
+        count, channels, height, width = view.shape
+        assert view.steps[1] == 1 and node.attributes["mode"] == b"bilinear" and not node.attributes["align_corners"]
+        assert node.attributes["padding_mode"] == b"zeros"
+        n = int(np.prod(places.shape[1:3]))
+        flat = places.reshaped((count, n, 2)) or self.contiguous(places).reshaped((count, n, 2))
+        output = self.new(self.shapes[node.outputs[0]], (0, 2, 3, 1))
+        self.step(14, view, view.steps[0], view.steps[2:], [height, width], flat, flat.steps, output, [count, n, channels])
         self.views[node.outputs[0]] = output
 
     # Other views of the same numbers
@@ -684,6 +864,27 @@ class Converter:
         outputs.last = len(self.steps)
         return self.write(inputs, outputs)
 
+    def reuse(self):
+        """Lets a step overwrite its input if nothing else needs that, for steps that go through both in the same order."""
+        # For each kind of step, where its inputs, its output and the steps of these through the memory are
+        kinds = {2: ((6, 7), 8, (9, 13), 17), 3: ((6,), 7, (8,), 12), 4: ((5,), 6, None, None), 5: ((3,), 4, None, None), 6: ((3,), 4, None, None)}
+        for number, step in enumerate(self.steps):
+            if step[0] not in kinds:
+                continue
+            inputs, output, steps, output_steps = kinds[step[0]]
+            new = step[output].buffer
+            for k, at in enumerate(inputs):
+                old = step[at].buffer
+                is_same = steps is None or step[steps[k] : steps[k] + 4] == step[output_steps : output_steps + 4]
+                is_free = old.value is None and not old.pinned and old.last == number and new.first == number and old is not new
+                if is_free and is_same and step[at].offset == step[output].offset == 0 and new.size <= old.size and not new.pinned:
+                    for other in self.steps:
+                        for word in other:
+                            if isinstance(word, View) and word.buffer is new:
+                                word.buffer = old
+                    old.last = new.last
+                    break
+
     def plan(self, start):
         """Gives each buffer a place that no other one uses at the same time: the largest buffers choose first."""
         buffers = {id(w.buffer): w.buffer for step in self.steps for w in step if isinstance(w, View) and w.buffer.value is None}
@@ -713,6 +914,7 @@ class Converter:
                 values.append(np.pad(buffer.value.reshape(-1), (0, size - buffer.size)).astype(kind))
                 at += size
             parts.append(np.concatenate(values) if values else np.zeros(0, kind))
+        self.reuse()
         size = self.plan(-(-at // 16) * 16)
         words = []
         for step in self.steps:

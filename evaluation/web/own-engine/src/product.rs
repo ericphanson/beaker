@@ -5,10 +5,11 @@ use crate::math::*;
 /// Strips of the second matrix have this many columns, and blocks of it this many rows. A strip of a block fits into the first
 /// cache of all processors, and stays there while it is multiplied with `ROWS` rows.
 pub const COLUMNS: usize = 16;
-const DEPTH: usize = 256;
-const ROWS: usize = 192;
+const DEPTH: usize = 384;
+const ROWS: usize = 256;
 
 /// The second matrix, of which one strip after the other is unpacked.
+#[derive(Clone, Copy)]
 pub enum Right {
     /// 8-bit weights in strips, with a factor for each column, and another for each row
     Weights { values: *const i8, columns: *const f32, rows: Option<*const f32> },
@@ -203,6 +204,59 @@ pub struct Product<'a> {
     pub after: After,
 }
 
+/// A convolution of each channel by itself. `steps` are for rows and columns of pixels, and `points` for the kernel.
+pub struct PerChannel<'a> {
+    pub input: *const f32,
+    pub right: Right,
+    pub output: *mut f32,
+    pub size: [usize; 2],
+    pub input_steps: [usize; 2],
+    pub output_steps: [usize; 2],
+    pub width: usize,
+    pub points: &'a [usize],
+    pub bias: Option<*const f32>,
+    pub after: After,
+}
+
+impl PerChannel<'_> {
+    /// Computes the rows of pixels from `first` to `last`.
+    pub unsafe fn run(&self, first: usize, last: usize, workspace: &mut Workspace) {
+        let strip = workspace.0.as_mut_ptr();
+        let depth = self.points.len();
+        let (low, high) = if let After::Limits(low, high) = self.after { (low, high) } else { (f32::NEG_INFINITY, f32::INFINITY) };
+        let (low, high) = (f32x4_splat(low), f32x4_splat(high));
+        for column in (0..self.width).step_by(COLUMNS) {
+            let width = (self.width - column).min(COLUMNS);
+            self.right.unpack(column / COLUMNS, 0, depth, depth, width, strip);
+            let bias: [v128; 4] =
+                core::array::from_fn(|j| self.bias.map_or(f32x4_splat(0.0), |bias| v128_load(bias.add(column + 4 * j).cast())));
+            for row in first..last {
+                let mut input = self.input.add(row * self.input_steps[0] + column);
+                let mut output = self.output.add(row * self.output_steps[0] + column);
+                for _ in 0..self.size[1] {
+                    for j in 0..width.div_ceil(4) {
+                        let mut sum = bias[j];
+                        for (k, &point) in self.points.iter().enumerate() {
+                            // The last channels can be less than a vector
+                            let values = load(input.add(point + 4 * j), width - 4 * j);
+                            sum = madd(values, v128_load(strip.add(k * COLUMNS + 4 * j).cast()), sum);
+                        }
+                        sum = f32x4_pmin(high, f32x4_pmax(low, sum));
+                        store(output.add(4 * j), sum, width - 4 * j);
+                    }
+                    (input, output) = (input.add(self.input_steps[1]), output.add(self.output_steps[1]));
+                }
+            }
+        }
+        if !matches!(self.after, After::Nothing | After::Limits(..)) {
+            for pixel in first * self.size[1]..last * self.size[1] {
+                let output = self.output.add(pixel / self.size[1] * self.output_steps[0] + pixel % self.size[1] * self.output_steps[1]);
+                self.after.apply(output, output, self.width);
+            }
+        }
+    }
+}
+
 /// Memory that every product needs for a while.
 #[repr(align(64))]
 pub struct Workspace([f32; COLUMNS * DEPTH]);
@@ -218,17 +272,18 @@ impl Product<'_> {
     pub unsafe fn run(&self, first: usize, last: usize, strip: &mut Workspace, has_many_registers: bool) {
         let strip = strip.0.as_mut_ptr();
         let depth: usize = self.parts.iter().map(|part| part.1).sum();
-        // Blocks of the parts, with at most DEPTH numbers each
+        // Blocks of the parts, with about the same number of rows
+        let block = depth.div_ceil(depth.div_ceil(DEPTH));
         let mut blocks: Vec<(usize, Vec<(usize, usize)>)> = vec![(0, vec![])];
         for &(mut offset, mut length) in self.parts {
             while length > 0 {
                 let used: usize = blocks.last().unwrap().1.iter().map(|part| part.1).sum();
-                if used == DEPTH {
-                    let next = blocks.last().unwrap().0 + DEPTH;
+                if used == block {
+                    let next = blocks.last().unwrap().0 + block;
                     blocks.push((next, vec![]));
                     continue;
                 }
-                let now = length.min(DEPTH - used);
+                let now = length.min(block - used);
                 blocks.last_mut().unwrap().1.push((offset, now));
                 (offset, length) = (offset + now, length - now);
             }

@@ -57,6 +57,30 @@ pub fn gelu(x: v128) -> v128 {
     madd(half, erf(f32x4_mul(x, f32x4_splat(core::f32::consts::FRAC_1_SQRT_2))), half)
 }
 
+/// The first `count` of four numbers, or all of them if it is larger
+#[inline(always)]
+pub unsafe fn load(from: *const f32, count: usize) -> v128 {
+    match count {
+        1 => v128_load32_zero(from.cast()),
+        2 => v128_load64_zero(from.cast()),
+        3 => v128_load32_lane::<2>(v128_load64_zero(from.cast()), from.add(2).cast()),
+        _ => v128_load(from.cast()),
+    }
+}
+
+#[inline(always)]
+pub unsafe fn store(to: *mut f32, value: v128, count: usize) {
+    match count {
+        1 => v128_store32_lane::<0>(value, to.cast()),
+        2 => v128_store64_lane::<0>(value, to.cast()),
+        3 => {
+            v128_store64_lane::<0>(value, to.cast());
+            v128_store32_lane::<2>(value, to.add(2).cast())
+        }
+        _ => v128_store(to.cast(), value),
+    }
+}
+
 /// Replaces each number of `to` by a function of the one in `from`.
 #[inline(always)]
 pub unsafe fn map(from: *const f32, to: *mut f32, count: usize, function: impl Fn(v128) -> v128) {
@@ -66,11 +90,7 @@ pub unsafe fn map(from: *const f32, to: *mut f32, count: usize, function: impl F
         at += 4;
     }
     if at < count {
-        let mut rest = [0f32; 4];
-        core::ptr::copy_nonoverlapping(from.add(at), rest.as_mut_ptr(), count - at);
-        let value = function(v128_load(rest.as_ptr().cast()));
-        v128_store(rest.as_mut_ptr().cast(), value);
-        core::ptr::copy_nonoverlapping(rest.as_ptr(), to.add(at), count - at);
+        store(to.add(at), function(load(from.add(at), count - at)), count - at);
     }
 }
 

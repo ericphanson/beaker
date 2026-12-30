@@ -8,7 +8,7 @@ mod ops;
 mod product;
 
 use ops::Four;
-use product::{After, Product, Right, Workspace};
+use product::{After, PerChannel, Product, Right, Workspace};
 
 pub struct Engine {
     file: Vec<u8>,
@@ -55,6 +55,19 @@ impl Reader<'_> {
     fn optional(&mut self) -> Option<*const f32> {
         let at = self.next();
         (at != NOTHING as usize).then(|| unsafe { self.memory.add(at) as *const f32 })
+    }
+    /// The second matrix of a product. If there are several, they are `batch` numbers apart.
+    fn right(&mut self, number: usize) -> Right {
+        if self.next() == 0 {
+            return Right::Weights { values: self.weights(), columns: self.place(), rows: self.optional() };
+        }
+        let (values, batch) = (self.place(), self.next());
+        let values = unsafe { values.add(number * batch) };
+        Right::Numbers { values, next_row: self.next(), next_column: self.next(), factor: self.number() }
+    }
+    fn list(&mut self) -> Vec<usize> {
+        let count = self.next();
+        (0..count).map(|_| self.next()).collect()
     }
     fn after(&mut self) -> After {
         let (kind, low, high) = (self.next(), self.number(), self.number());
@@ -143,23 +156,11 @@ unsafe fn step(reader: &mut Reader, workspace: &mut Workspace, has_many_register
             let (output, output_batch, output_steps) = (reader.place(), reader.next(), reader.array());
             let bias = reader.optional();
             let after = reader.after();
-            let count = reader.next();
-            let parts: Vec<(usize, usize)> = (0..count).map(|_| (reader.next(), reader.next())).collect();
-            let is_weights = reader.next() == 0;
-            let (mut weights, mut numbers) = (None, None);
-            if is_weights {
-                weights = Some((reader.weights(), reader.place() as *const f32, reader.optional()));
-            } else {
-                numbers = Some((reader.place() as *const f32, reader.next(), reader.next(), reader.next(), reader.number()));
-            }
+            let parts: Vec<(usize, usize)> = reader.list().chunks_exact(2).map(|part| (part[0], part[1])).collect();
+            let rest = reader.words;
             for k in 0..batch {
-                let right = match (weights, numbers) {
-                    (Some((values, columns, rows)), _) => Right::Weights { values, columns, rows },
-                    (_, Some((values, batch, next_row, next_column, factor))) => {
-                        Right::Numbers { values: values.add(k * batch), next_row, next_column, factor }
-                    }
-                    _ => unreachable!(),
-                };
+                reader.words = rest;
+                let right = reader.right(k);
                 let product = Product {
                     left: left.add(k * left_batch),
                     right,
@@ -196,9 +197,9 @@ unsafe fn step(reader: &mut Reader, workspace: &mut Workspace, has_many_register
             after.apply(from, to, count);
         }
         5 => {
-            let (lines, count, at) = (reader.next(), reader.next(), reader.place());
+            let (lines, count, from, to) = (reader.next(), reader.next(), reader.place(), reader.place());
             for line in 0..lines {
-                ops::softmax(at.add(line * count), count);
+                ops::softmax(from.add(line * count), to.add(line * count), count);
             }
         }
         6 => {
@@ -211,6 +212,66 @@ unsafe fn step(reader: &mut Reader, workspace: &mut Workspace, has_many_register
         7 => {
             let (from, to) = (reader.weights(), reader.place());
             ops::unpack(from, to, reader.array(), reader.place(), reader.array());
+        }
+        8 => {
+            let [height, columns, width] = reader.array();
+            let (input, input_steps) = (reader.place(), reader.array());
+            let (output, output_steps) = (reader.place(), reader.array());
+            let bias = reader.optional();
+            let after = reader.after();
+            let points = reader.list();
+            let right = reader.right(0);
+            let size = [height, columns];
+            let convolution = PerChannel { input, right, output, size, input_steps, output_steps, width, points: &points, bias, after };
+            convolution.run(0, height, workspace);
+        }
+        9 => {
+            let (to, count, value) = (reader.place(), reader.next(), reader.number());
+            ops::fill(to, count, value);
+        }
+        10 => {
+            let size = reader.array();
+            let (input, output) = (reader.place(), reader.place());
+            let steps = [reader.array(), reader.array()];
+            let points = reader.list();
+            ops::largest(input, output, size, steps, &points);
+        }
+        11 => {
+            let (input, output) = (reader.place(), reader.place());
+            let [columns_in, channels, height, width] = reader.array();
+            let (rows, rest) = reader.words.split_at(3 * height);
+            let (columns, rest) = rest.split_at(3 * width);
+            reader.words = rest;
+            ops::resize(input, output, columns_in, channels, rows, columns);
+        }
+        12 => {
+            let [lines, count, most] = reader.array();
+            let (input, values, places) = (reader.place(), reader.place(), reader.place());
+            for k in 0..lines {
+                let line = core::slice::from_raw_parts(input.add(k * count), count);
+                ops::largest_first(line, values.add(k * most), places.add(k * most), most);
+            }
+        }
+        13 => {
+            // Copies the rows of an array whose numbers are in another array
+            let (from, row, places, to) = (reader.place(), reader.next(), reader.place(), reader.place());
+            let [count, step, width] = reader.array();
+            for k in 0..count {
+                let place = *places.add(k * step) as usize;
+                core::ptr::copy_nonoverlapping(from.add(place * row), to.add(k * width), width);
+            }
+        }
+        14 => {
+            let (input, picture, steps, size) = (reader.place(), reader.next(), reader.array(), reader.array());
+            let (places, places_steps) = (reader.place(), reader.array::<3>());
+            let (output, [pictures, count, channels]) = (reader.place(), reader.array());
+            for i in 0..pictures {
+                for j in 0..count {
+                    let place = places.add(i * places_steps[0] + j * places_steps[1]);
+                    let (x, y) = (*place, *place.add(places_steps[2]));
+                    ops::sample(input.add(i * picture), steps, size, x, y, output.add((i * count + j) * channels), channels);
+                }
+            }
         }
         other => panic!("no step {other}"),
     }
