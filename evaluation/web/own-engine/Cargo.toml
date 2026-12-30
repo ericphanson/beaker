@@ -1,0 +1,18 @@
+[package]
+name = "own-engine"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "A prototype: runs beaker's models in a browser without ONNX Runtime"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[workspace]
