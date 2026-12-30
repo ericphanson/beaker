@@ -286,7 +286,8 @@ impl Collage {
     pub async fn add(&mut self, photo: &Photo, width: u32, height: u32) -> Answered<()> {
         let cutter = self.cutter.as_ref().expect("it has one from the start");
         let birds = photo.record.birds();
-        let cuts = cut_out_async(&photo.photo, birds, cutter).await;
+        let most = Some(width.max(height));
+        let cuts = cut_out_async(&photo.photo, birds, cutter, most).await;
         self.birds.extend(cuts.map_err(told)?.into_iter().flatten());
         save_memory(&mut self.birds, [width, height], false);
         Ok(())

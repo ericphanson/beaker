@@ -37,7 +37,7 @@ fn main() -> Result<()> {
             continue;
         };
         let photo = photo::read(Path::new(&record.photo))?;
-        let bird = cut_out(&photo, from_ref(largest), &cutter)?;
+        let bird = cut_out(&photo, from_ref(largest), &cutter, None)?;
         cut.extend(bird.into_iter().flatten());
     }
     let all = arrange(&cut, [2000, 1500], &Style::of(Layout::Packed), &|_| true)?;

@@ -51,6 +51,16 @@ impl BBox {
         .area()
     }
 
+    /// The smallest box around both.
+    pub fn joined(&self, other: &BBox) -> BBox {
+        BBox::new(
+            self.x1.min(other.x1),
+            self.y1.min(other.y1),
+            self.x2.max(other.x2),
+            self.y2.max(other.y2),
+        )
+    }
+
     /// Intersection over union: 1 for identical boxes, 0 for boxes that do not overlap.
     pub fn iou(&self, other: &BBox) -> f32 {
         let shared = self.intersection(other);
