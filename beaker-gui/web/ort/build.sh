@@ -4,7 +4,7 @@
 #   bash beaker-gui/web/ort/build.sh KIND WORK_DIR
 #
 # KIND is cpu, relaxed (the same for browsers with relaxed SIMD), jspi or asyncify (both for WebGPU). The result is in
-# WORK_DIR/KIND. It takes about half an hour on 4 cores.
+# WORK_DIR/KIND. It takes 20 to 45 minutes on 4 cores.
 set -euo pipefail
 kind=$1 work=$(realpath -m "$2") here=$(cd "$(dirname "$0")" && pwd)
 version=1.31.1

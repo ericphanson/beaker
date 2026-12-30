@@ -287,7 +287,8 @@ the same answers as the native program. The scripts are in [evaluation/web/model
 - **Without WebGPU, all models are usable on the CPU**: with 4 threads, the detector takes 0.6 to 0.9 s, the species model 0.3 s
   and the others 0.1 s.
 - **The first visit downloads 33 MB** for the detector, species and quality models, and another 2.6 MB for cutouts. The
-  compression of GitHub Pages reduces this, for example from 21.1 to 12.7 MB for the species model. ONNX Runtime adds @SMALL@ to @LARGE@ MB. Each model is only downloaded when it is needed.
+  compression of GitHub Pages reduces this, for example from 21.1 to 12.7 MB for the species model. ONNX
+  Runtime adds 1.3 to 2.6 MB. Each model is only downloaded when it is needed.
 - **The times and memory of the detector on this page are for version 2**, which browsers used until version 0.7. On an EPYC
   9575F with two threads, version 3 takes 358 instead of 1,022 ms, and 181 instead of 440 MB of memory. With WebGPU on an RTX
   3090, it takes 30.2 instead of 28.9 ms ([comparison](../detector_model/README.md#speed)).
@@ -580,21 +581,26 @@ The JavaScript comes from the npm package, without changes. A visitor downloads 
 
 | Build | For | Official | Ours |
 |---|---|---|---|
-| `relaxedsimd` | Chrome and Firefox without WebGPU | 2.64 MB | @RELAXED@ MB |
-| `simd` | WebKit without WebGPU, and older browsers | 2.64 MB | @CPU@ MB |
-| `jspi` | WebGPU, in browsers with JSPI | 3.08 MB | @JSPI@ MB |
-| `asyncify` | WebGPU, in other browsers | 4.71 MB | @ASYNCIFY@ MB |
+| `relaxedsimd` | Chrome and Firefox without WebGPU | 2.64 MB | 1.35 MB |
+| `simd` | WebKit without WebGPU, and older browsers | 2.64 MB | 1.34 MB |
+| `jspi` | WebGPU, in browsers with JSPI | 3.08 MB | 1.73 MB |
+| `asyncify` | WebGPU, in other browsers | 4.71 MB | 2.57 MB |
 
-The build `relaxedsimd` uses relaxed SIMD, which multiplies and adds with one instruction. The time in milliseconds to run a model
-with one thread, as the best of six runs, with the official build and with ours:
+The build `relaxedsimd` uses relaxed SIMD, which multiplies and adds with one instruction. This table compares the official build
+with ours, in milliseconds for one run with one thread (the best of six):
 
-@TABLE@
+| Browser and processor | Detector | Species | Cutout | Quality |
+|---|---|---|---|---|
+| Chromium, AMD EPYC of our server | 1455 → 1132 | 760 → 587 | 307 → 250 | 61 → 33 |
+| Chromium, GitHub's ARM server | 1435 → 975 | 761 → 497 | 272 → 210 | 44 → 33 |
+| Firefox, GitHub's ARM server | 1430 → 1047 | 758 → 512 | 273 → 234 | 44 → 35 |
+@MAC@
 
 With `simd` the answers are the same as those of the official build. With `relaxedsimd` they differ by at most 0.002%, because
 the instruction rounds once instead of twice. WebKit does not gain from it.
 
 To change the build, edit the files in `beaker-gui/web/ort` and open a pull request. The workflow `ort-web.yml` then compiles all
-four in about half an hour, and checks 624 sizes of matrix products (`evaluation/web/models/products.py`). Compare the speed and
+four in about 45 minutes, and checks 624 sizes of matrix products (`evaluation/web/models/products.py`). Compare the speed and
 answers with `evaluation/web/models/builds.mjs`, publish the files as a new release `onnxruntime-web-v<version>-<number>`, and
 update `files.sha256` and the name of the release in `beaker-gui/justfile`. After an update of the npm package, build again:
 the JavaScript and the WebAssembly must have the same version.
