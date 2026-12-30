@@ -13,16 +13,14 @@
 // The local server shares the line among all requests, including those of workers and of the service worker, which the
 // throttling of DevTools does not do. It opens no connections and has no slow start, so real lines are a little slower.
 
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { cpSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { serve } from '../../beaker-gui/web/serve.mjs';
-import { LINES, sleep, watchTiles } from './slow.mjs';
+import { LINES, loop, memory, playwright, sleep, watchTiles } from './slow.mjs';
 
-const playwright = createRequire(import.meta.url)('playwright');
 const SIZES = { phone: { width: 390, height: 844, density: 3 }, desktop: { width: 1440, height: 900, density: 1 } };
 const EXAMPLES = join(import.meta.dirname, '../../beaker-gui/examples');
 
@@ -94,30 +92,6 @@ const watch = () => {
       super.postMessage(message, ...others);
     }
   };
-};
-
-// How long a loop takes in the page, in milliseconds: how fast this processor is, and whether something else keeps it busy.
-const loop = page => page.evaluate(() => {
-  let start, sum = 1;
-  // The first time, the browser has yet to optimize it.
-  for (let round = 0; round < 2; round++) {
-    start = performance.now();
-    for (let k = 0; k < 2e8; k++) sum = (Math.imul(sum, 48271) + k) | 0;
-  }
-  return performance.now() - start + (sum && 0);
-});
-
-// The memory of the largest process of the browser with this profile and of all of them, in MB
-const memory = profile => {
-  const lines = execFileSync('ps', ['-eo', 'pid,ppid,rss,args'], { maxBuffer: 1e8 }).toString().split('\n').slice(1);
-  const all = lines.map(line => line.trim().match(/^(\d+) +(\d+) +(\d+) (.*)/)).filter(Boolean);
-  const ours = new Set(all.filter(([, , , , args]) => args.includes(profile)).map(([, pid]) => pid));
-  for (let count = 0; count !== ours.size;) {
-    count = ours.size;
-    for (const [, pid, parent] of all) if (ours.has(parent)) ours.add(pid);
-  }
-  const sizes = all.filter(([, pid, , , args]) => ours.has(pid) && !args.includes('--type=gpu-process')).map(([, , , size]) => size / 1024);
-  return [Math.max(0, ...sizes), sizes.reduce((sum, size) => sum + size, 0)];
 };
 
 async function run(name, size, line, slower) {
