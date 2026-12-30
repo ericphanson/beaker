@@ -3400,6 +3400,7 @@ fn the_designs_for_one_bird_are_in_sight() {
         let first = left(&gui, Kind::Rosette, 2);
         let tile = gui.get_all_by_label(Kind::Rosette.title(2)).next().unwrap();
         gui.hover_at(egui::pos2(300.0, tile.rect().center().y));
+        gui.step();
         for _ in 0..5 {
             wheel(&mut gui, -200.0);
         }
@@ -3470,6 +3471,48 @@ fn a_row_that_goes_on_is_cut_clearly() {
     assert!(count > 100, "only {count} rows go on");
 }
 
+/// On a computer, the years are in a column that scrolls, too.
+#[test]
+fn a_wheel_moves_the_years_or_the_column() {
+    let mut gui = opened([1280.0, 640.0]);
+    let app = gui.state_mut();
+    app.collection = crate::collection::tests::many(6000);
+    app.status.state = State::Idle;
+    app.nav.open(Over::Filter);
+    step(&mut gui);
+    let place = |gui: &Gui, year: i32| {
+        let year = format!("When: {year}");
+        gui.get_by_label(&year).rect().center()
+    };
+    // The column moves until the years are under the pointer, and goes on then.
+    let before = place(&gui, 2017);
+    let at = egui::pos2(before.x, 520.0);
+    gui.hover_at(at);
+    step(&mut gui);
+    let mut was_there = false;
+    for _ in 0..200 {
+        wheel(&mut gui, -10.0);
+        was_there |= (place(&gui, 2017).y - at.y).abs() < 10.0;
+    }
+    let after = place(&gui, 2017);
+    assert!(was_there && after.y < at.y - 50.0, "{before} {after}");
+    assert_eq!(after.x, before.x);
+    // Whoever moves the pointer to the years sees the others, and at their end the column moves again.
+    gui.run_steps(20);
+    gui.hover_at(after);
+    step(&mut gui);
+    wheel(&mut gui, -50.0);
+    gui.run_steps(3);
+    let years = place(&gui, 2017);
+    assert!(years.x < after.x - 20.0 && years.y == after.y, "{years}");
+    for _ in 0..60 {
+        wheel(&mut gui, 100.0);
+    }
+    gui.run_steps(20);
+    let end = place(&gui, 2017);
+    assert!(end.x == before.x && end.y > after.y, "{end}");
+}
+
 /// The chosen option can be seen, and a wheel shows the others.
 #[test]
 fn a_row_begins_at_what_is_chosen() {
@@ -3482,6 +3525,7 @@ fn a_row_begins_at_what_is_chosen() {
     assert!(left(&gui, "Where I point") > 390.0);
     let row = gui.get_by_label("As in the photo").rect().center();
     gui.hover_at(row);
+    gui.step();
     for _ in 0..3 {
         wheel(&mut gui, -200.0);
     }

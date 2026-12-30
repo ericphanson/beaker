@@ -3,6 +3,8 @@
 
 use egui::{scroll_area::State, Id, IdSalt, Rect, ScrollArea, Ui};
 
+use super::row::Wheel;
+
 /// Where the content of a `ScrollArea` is while it follows a finger or a wheel.
 #[derive(Debug, Clone, Default)]
 pub struct Follow {
@@ -19,7 +21,10 @@ impl Follow {
         let is_dragged = ui.ctx().is_being_dragged(id.with("area"));
         let by = if is_dragged {
             ui.input(|input| input.pointer.delta().y)
-        } else if ui.ctx().dragged_id().is_none() && ui.rect_contains_pointer(view) {
+        } else if ui.ctx().dragged_id().is_none()
+            && ui.rect_contains_pointer(view)
+            && !Wheel::of(ui).is_some_and(|wheel| wheel.moves(ui))
+        {
             ui.input(|input| input.smooth_scroll_delta().y)
         } else {
             0.0

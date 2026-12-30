@@ -4,7 +4,7 @@
 use egui::epaint::Mesh;
 use egui::scroll_area::{DragScroll, ScrollBarVisibility, ScrollSource};
 use egui::style::ScrollAnimation;
-use egui::{pos2, vec2, Color32, Painter, Rangef, Rect, ScrollArea, Shape, Ui, Vec2};
+use egui::{pos2, vec2, Color32, Id, Painter, Rangef, Rect, ScrollArea, Shape, Ui, Vec2};
 
 use crate::style::ground;
 
@@ -62,9 +62,31 @@ impl Row<'_> {
 struct Last {
     widths: Vec<f32>,
     chosen: Option<usize>,
-    /// Where it is, if it goes on.
-    long: Option<Rect>,
     pass: u64,
+}
+
+/// The row that gets the wheel, because the pointer was moved onto it. Whoever scrolls a page does not get stuck in a row
+/// that comes under the pointer.
+#[derive(Clone, Copy)]
+pub struct Wheel {
+    row: Id,
+    /// How far it goes on to the left and to the right.
+    more: [f32; 2],
+    pass: u64,
+}
+
+impl Wheel {
+    /// The one of the last frame.
+    pub fn of(ui: &Ui) -> Option<Self> {
+        let wheel = ui.data(|data| data.get_temp::<Self>(Id::unique("wheel")))?;
+        (wheel.pass + 1 == ui.ctx().cumulative_pass_nr()).then_some(wheel)
+    }
+
+    /// Whether the row goes on where the wheel turns. At its end, the page moves.
+    pub fn moves(self, ui: &Ui) -> bool {
+        let by = ui.input(|input| input.smooth_scroll_delta());
+        self.more[if by.x + by.y > 0.0 { 0 } else { 1 }] > 1.0
+    }
 }
 
 /// A row with about this gap between its things. If it `wraps`, it goes on in the next line instead.
@@ -96,13 +118,12 @@ pub fn row<R>(
     let last = last.unwrap_or(Last {
         widths: vec![],
         chosen: None,
-        long: None,
         pass: 0,
     });
     let room = ui.available_width();
     let used = fitting(&last.widths, gap, room);
-    // Nothing else can be meant by a wheel over a row that goes on.
-    if last.long.is_some_and(|rect| ui.rect_contains_pointer(rect)) {
+    let wheel = Wheel::of(ui).filter(|wheel| wheel.row == id);
+    if wheel.is_some_and(|wheel| wheel.moves(ui)) {
         ui.input_mut(|input| {
             let by = &mut input.smooth_scroll_delta;
             *by = vec2(by.x + by.y, 0.0);
@@ -117,7 +138,7 @@ pub fn row<R>(
             ..ScrollSource::default()
         });
     let before = last.chosen.filter(|_| last.pass + 1 == pass);
-    let output = area.show(ui, |ui| {
+    let contents = |ui: &mut Ui| {
         let line = ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             ui.add_space(EDGE);
@@ -146,15 +167,30 @@ pub fn row<R>(
             ui.scroll_with_delta_animation(vec2(by, 0.0), animation);
         }
         (result, widths, number)
+    };
+    let output = ui.scope(|ui| {
+        // Below the first screen of a page that scrolls, no height is left, and the row would seem to have none.
+        ui.set_max_height(1000.0);
+        area.show(ui, contents)
     });
+    let output = output.inner;
     let (result, widths, chosen) = output.inner;
-    let more = output.content_size.x - output.inner_rect.width();
+    let most = output.content_size.x - output.inner_rect.width();
     let offset = output.state.clamped_offset().x;
-    fade(ui.painter(), output.inner_rect, [offset, more - offset]);
+    let more = [offset, most - offset];
+    fade(ui.painter(), output.inner_rect, more);
+    let is_new = || !ui.input(|input| input.is_scrolling());
+    if ui.rect_contains_pointer(output.inner_rect) && (wheel.is_some() || is_new()) {
+        let wheel = Wheel {
+            row: id,
+            more,
+            pass,
+        };
+        ui.data_mut(|data| data.insert_temp(Id::unique("wheel"), wheel));
+    }
     let now = Last {
         widths,
         chosen,
-        long: (more > 1.0).then_some(output.inner_rect),
         pass,
     };
     ui.data_mut(|data| data.insert_temp(id, now));
