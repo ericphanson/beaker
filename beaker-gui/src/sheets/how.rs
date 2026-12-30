@@ -46,17 +46,15 @@ impl Sheet for How {
     }
 
     fn body(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        let (way, here) = match cfg!(target_arch = "wasm32") {
-            true => (
-                "Your browser downloads them when you open this page",
-                "right here on your device",
-            ),
-            false => ("They are downloaded the first time", "on this computer"),
+        let first = match cfg!(target_arch = "wasm32") {
+            true => {
+                "Beaker finds, names and cuts out birds with four small models. Your browser downloads them when you \
+                 open this page, and they run right here on your device."
+            }
+            false => "Beaker finds, names and cuts out birds with four small models, which run on this computer.",
         };
-        let text = format!(
-            "Beaker finds, names and cuts out birds with four small models. {way}, and they run {here}. Nobody else gets \
-             to see your photos, and it even works offline."
-        );
+        let text =
+            format!("{first} Nobody else gets to see your photos, and it even works offline.");
         say(ui, &text);
         section(ui, "Learning from examples");
         ui.add_space(8.0);
