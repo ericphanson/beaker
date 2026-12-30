@@ -2,7 +2,7 @@
 
 This page explains how beaker's models were made, how well their training went, and how far you can trust their results. We trained all of them for beaker. The README of each model has the details, and [Training](training/README.md) explains the decisions behind them: why we chose a network, the photos and the length of the training, what we expected, and what went wrong.
 
-| | [Detector](../detector/small/README.md) | [Poses and habitats](#poses-and-habitats) | [Species](../identify/README.md) | [Cutouts](../cutout-model/README.md) | [Quality](../quality_model/small/README.md) |
+| | [Detector](../detector_model/README.md) | [Poses and habitats](#poses-and-habitats) | [Species](../species_model/README.md) | [Cutouts](../cutout_model/README.md) | [Quality](../quality_model/README.md) |
 |---|---|---|---|---|---|
 | **Purpose** | Find birds, heads, eyes and beaks, and which way the birds are facing | Predict what each bird is doing or sitting on, and the habitat | Identify the species | Remove the background | Score the technical quality of a photo |
 | **Architecture** | D-FINE-S | Two small outputs of the detector | 8 blocks of DINOv2 ViT-S/14 and a location network | HGNetV2 b0 with a small decoder | HGNetV2 b0 |
@@ -46,7 +46,7 @@ Cutouts, collages and species are about as good as before.
 
 **Failed criteria.** We had set 14 criteria before the training, and version 3 [failed five of them](../evaluation/detector/PLAN-small.md): false positives, beaks, habitats, `beaker cull` and the speed with WebGPU. The differences are small, so beaker uses it anyway, because it is much faster on phones and on computers without a GPU.
 
-**What didn't work.** Nine [short experiments](../detector/small/README.md#what-limited-the-first-attempt) with other losses, other shares of the photos and a second network for uncertain birds improved the first attempt by less than a point.
+**What didn't work.** Nine [short experiments](../detector_model/README.md#what-limited-the-first-attempt) with other losses, other shares of the photos and a second network for uncertain birds improved the first attempt by less than a point.
 
 **Weaknesses.**
 
@@ -72,7 +72,7 @@ In the actual test, version 3 still had the thresholds of version 2 and reported
 
 **What didn't work.** For version 2, we trained two small classifiers on features of the finished detector. The features from which it predicts the bounding boxes were not well suited for predicting the pose. In cross-validation, classifiers that used them got 69% of the poses right, compared with 86% for features from [an earlier stage of the network](../evaluation/pose/RESULTS.md#what-made-a-difference).
 
-**Weaknesses.** We examined the mistakes only for version 2, from whose answers version 3 has learned. Birds on a wire, fence or post were often reported as "in vegetation", and open land as forest ([confusion matrices](../detector/README.md#pose-and-habitat)). If a bird did something unusual for its species, only 88% of the reported poses were correct. For photos from Flickr and Wikimedia Commons, it was 84%, and for poses with a confidence below 0.7, about 60%.
+**Weaknesses.** We examined the mistakes only for version 2, from whose answers version 3 has learned. Birds on a wire, fence or post were often reported as "in vegetation", and open land as forest ([confusion matrices](../archive/detector_v2/README.md#pose-and-habitat)). If a bird did something unusual for its species, only 88% of the reported poses were correct. For photos from Flickr and Wikimedia Commons, it was 84%, and for poses with a confidence below 0.7, about 60%.
 
 ## Species
 
@@ -86,17 +86,17 @@ This is version 2 of the model. Its image network is smaller than that of versio
 
 ![Accuracy and loss of version 2 during the training. On the validation photos, the small network gets 83.5% right after 0.8 million samples and 88.6% at the end. It passes the network of version 1, which has 88.4%, after 9 million samples. On the training photos, it rises to 91%, slightly more than version 1 with 90.7%. The loss for the label, the answers and the features of version 1 falls until the end.](models/species-small-training.svg)
 
-The accuracy on the validation photos hardly rose at the end, so a longer training wouldn't have helped much. For version 1, [only a part of the logs was kept](../identify/README.md#training-curves).
+The accuracy on the validation photos hardly rose at the end, so a longer training wouldn't have helped much. For version 1, [only a part of the logs was kept](../species_model/README.md#training-curves).
 
 **Results.** Version 2 identifies slightly more of the test photos correctly than version 1: 88.3% instead of 87.3% without location and date, and 94.1% instead of 93.6% with them. By default, beaker only reports a species if about 98% of such answers are correct. Otherwise, it reports the genus, the family, or no name at all. The dots in this plot are the settings for 90%, 95% and 98%. `--accuracy` offers the last two:
 
 ![Left: the more photos get a species name, the fewer of the names are correct. Without location, 98.5% of the names are correct if 66% of the photos get one, and 88% if all of them do. With location, 98.5% are correct if 84% of the photos get a name, and 94% if all do. Right: the share of photos of species that the model doesn't cover that get a wrong species name. It increases from about 10% at the default setting to 51% at the 90% setting without location, and to 99% with location.](models/species-small-thresholds.svg)
 
-At the default setting, 84% of the photos get a species name with location and date, and 66% without. The [confidence](../identify/README.md#confidence) is a good estimate of the accuracy, but only for species that the model covers.
+At the default setting, 84% of the photos get a species name with location and date, and 66% without. The [confidence](../species_model/README.md#confidence) is a good estimate of the accuracy, but only for species that the model covers.
 
 **A failed criterion.** We had set five criteria for version 2 before the test, and it [failed one of them](../evaluation/species/RESULTS.md): it gave a wrong species name to more birds of species that it doesn't cover, 12.2% instead of 9.4% without location and 16.1% instead of 11.1% with it. As planned for this case, we raised the thresholds. With the higher thresholds, it gives a wrong name to 9.5% and 11.7% of the same birds. We checked this with 3,121 new photos of such species: 8.6% instead of 9.7% without and 12.1% instead of 11.9% with location.
 
-**What didn't work.** For version 1, another network, ConvNeXt-Tiny, was one percentage point less accurate. Doing the calculations in 8 bits was 1.7 times as fast, but changed the confidences [nine times as much](../identify/README.md#design-choices) as only storing the weights in 8 bits. For version 2, two faster networks, MobileNetV4 and TinyViT, were [too far behind in short pilots](training/small-species.md#the-pilots).
+**What didn't work.** For version 1, another network, ConvNeXt-Tiny, was one percentage point less accurate. Doing the calculations in 8 bits was 1.7 times as fast, but changed the confidences [nine times as much](../species_model/README.md#design-choices) as only storing the weights in 8 bits. For version 2, two faster networks, MobileNetV4 and TinyViT, were [too far behind in short pilots](training/small-species.md#the-pilots).
 
 **Weaknesses.** The model covers only about two thirds of all bird species. For the others, beaker reports a wrong species in about 10% of the photos, or 12% with location and date. For birds smaller than 60 pixels, the accuracy is 57%, or 77% with location and date. Your own photos may be more difficult than the test photos, which only show birds that people could identify.
 
@@ -118,7 +118,7 @@ The complete log was not kept, so the plot only has nine points for each loss. A
 
 Our model fails less often than the larger ones. The times come from two different machines, so small differences between them don't mean much. We also trained a smaller model, MobileNetV4, which fails about as often, but its cutouts were less clean in a blind comparison.
 
-**What didn't work.** We trained a [second version](../cutout-model/README.md#version-2-fewer-lost-legs) to keep more of the legs. It lost a leg of 22.4% of the birds instead of 25.1%, but narrowly missed two of the criteria that we had set before the test, for failures and for leftover background. Beaker therefore still uses the first version.
+**What didn't work.** We trained a [second version](../cutout_model/README.md#version-2-fewer-lost-legs) to keep more of the legs. It lost a leg of 22.4% of the birds instead of 25.1%, but narrowly missed two of the criteria that we had set before the test, for failures and for leftover background. Beaker therefore still uses the first version.
 
 **Weaknesses.** Beaker can't tell which cutouts have an error. In 158 of the 268 test photos that fail, the detector had missed a bird. With two or more birds in the photo, 37% of the cutouts fail. One in four birds with thin legs loses at least part of a leg. The model only knows birds, so `beaker cutout --any-subject` uses BiRefNet_lite instead.
 

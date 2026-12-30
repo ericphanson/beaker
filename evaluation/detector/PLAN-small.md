@@ -8,7 +8,7 @@ the time a photo takes on a phone. **Can a network of at most 10 MB replace it, 
 
 ## Speed
 
-Untrained networks are as fast as trained ones, so we exported candidates with 8-bit weights and timed them (`detector/small/candidates.py`,
+Untrained networks are as fast as trained ones, so we exported candidates with 8-bit weights and timed them (`detector_model/candidates.py`,
 `speed.mjs`, `speed.py`, `webgpu.mjs`): onnxruntime-web 1.31.1 on an EPYC 9575F, WebGPU with graph capture in Chromium on an RTX A4500, in ms.
 [speed.csv](small/speed.csv) has all files. The last column shows how many birds the published COCO weights find ([below](#the-teacher)).
 
@@ -80,7 +80,7 @@ So we label parts and directions in close-ups. A second small network for close-
 
 | Photos | Number | Labels |
 |---|---|---|
-| Training set of the present detector (`detector/README.md`), 24.6 GB, already packed | 114,728 | birds by people for most, parts by the first teacher |
+| Training set of the present detector (`archive/detector_v2/README.md`), 24.6 GB, already packed | 114,728 | birds by people for most, parts by the first teacher |
 | More flock photos from iNaturalist, up to 1,600 pixels | 12,564 | all by the new teacher |
 
 - Validation photos stay out, and so do 57 old and 163 new flock photos by their photographers. The photographers of Open Images in `evaluation/`
@@ -173,7 +173,7 @@ We checked the plan on 28 December 2026, before anything was trained, and change
 
 # Second attempt
 
-Written on 29 December 2026, before the long training started. The first detector failed B1 and F2 on dev ([results](../../detector/small/README.md)).
+Written on 29 December 2026, before the long training started. The first detector failed B1 and F2 on dev ([results](../../detector_model/README.md)).
 **The criteria above, the table of outcomes and the use of the sealed photos stay as they are:** `test2` and the three sets of 2026 are opened once,
 if dev allows it, and `test3` stays sealed.
 
@@ -181,7 +181,7 @@ if dev allows it, and `test3` stays sealed.
 trainings with other losses, shares or a teacher changed the mean recall by at most 0.7 points, and only that one, with the present detector as
 teacher, by more than its interval. So we change what these short trainings could not test:
 
-- **Photos:** 410,000 instead of 148,000 ([DATA.md](../../detector/small/DATA.md)). 28.5% of the samples have no bird, and 40% come from photos on
+- **Photos:** 410,000 instead of 148,000 ([DATA.md](../../detector_model/DATA.md)). 28.5% of the samples have no bird, and 40% come from photos on
   which the first detector made a mistake. Fewer samples come from flocks, where it was already better than the present detector.
 - **Length:** 8.5 million samples in one schedule instead of 1.5 million, 21 passes.
 - **Teacher:** the present detector gives soft labels during the training (`--teacher --learn scores --crowd 4`), but none for birds in photos without
@@ -194,7 +194,7 @@ teacher, by more than its interval. So we change what these short trainings coul
   There are no others. For `test2` and `test3` we rely on the comparison in DATA.md.
 - **Photographers.** All authors of the Open Images photos are known now. 14 training photos were by authors of photos in `dev` (12) and `test2` (2).
   No training photo is known to be by a photographer of the second validation set, the collages or the sets of 2026. COCO names no authors.
-- **These 40 photos are left out** (`detector/small/without.txt`). They are too few to change the earlier results.
+- **These 40 photos are left out** (`detector_model/without.txt`). They are too few to change the earlier results.
 - **Labels.** In 40 random training samples with about 150 birds, after cropping and mosaics, every labeled bird was one, except for a drawing. In 20
   photos without a bird in which the teachers are sure of one, one had a bird, a tiny one in the sky.
 - **Fairness.** We judged 30 of the 226 new judgments of `judged.csv` again without seeing the answers. 28 agree.
@@ -314,7 +314,7 @@ photographers (or of places, series or photos, where the photographer is unknown
 
 - **File:** the smaller one. The larger one is not 0.3 points better on the second validation set.
 - **The packed files lose about 0.8 points on `dev`** compared to the PyTorch weights, although the second validation set shows no loss. The rule doesn't look at `dev`, so the choice stays, and we look for the reason after the test.
-- **Thresholds:** `--others 0 --birds 0.526 0.635 --thresholds 0.5 0.38 0.44 0.48`, from `detector/small/choose.py`. So the three extra classes no longer lower the score of a bird: the network has learned this difference by itself.
+- **Thresholds:** `--others 0 --birds 0.526 0.635 --thresholds 0.5 0.38 0.44 0.48`, from `detector_model/choose.py`. So the three extra classes no longer lower the score of a bird: the network has learned this difference by itself.
 - **Expected problem:** on `dev`, the raw threshold for the present detector's number of false boxes is 0.634, not 0.526. With the threshold that the plan prescribes, the small detector will therefore have more false boxes on `dev` than the
   present one, and find more birds.
 
@@ -335,7 +335,7 @@ photographers (or of places, series or photos, where the photographer is unknown
 - B1 is above −3 points, and neither the interval of F1 nor that of F2 is completely above +1. So **we open the test**, with the file and the thresholds above. All records were made by the same program on the same machine.
 - Speed passes on the CPU: 2.9 times as fast with 2 threads (1,022 and 358 ms), with 181 instead of 440 MB of memory.
 
-**Results of the test** (29 December 2026, 17:35 UTC). All numbers of the sealed photos are in [small/test.csv](small/test.csv), and speed is measured in [detector/small/results/speed-640.jsonl](../../detector/small/results/speed-640.jsonl).
+**Results of the test** (29 December 2026, 17:35 UTC). All numbers of the sealed photos are in [small/test.csv](small/test.csv), and speed is measured in [detector_model/results/speed-640.jsonl](../../detector_model/results/speed-640.jsonl).
 Differences are small minus present, with 95% intervals.
 
 | | Criterion | n | Present | Small | Difference | |

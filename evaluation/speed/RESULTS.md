@@ -317,7 +317,7 @@ additional passes, and there is a new Core ML plan. We compared both with the ol
 
 ## The small cutout model
 
-On 29 December 2026, we compared the [cutout model for birds](../../cutout-model/README.md) on the GPU, through Core ML,
+On 29 December 2026, we compared the [cutout model for birds](../../cutout_model/README.md) on the GPU, through Core ML,
 with the same model in ONNX Runtime on the CPU. Both versions are builds of commit 2635cfb of `eph/ultra-window`, one of
 them with a plan for this model, and both find the birds with the engine for the M5. The other tables of this report are
 about BiRefNet_lite, which `cutout` used before.

@@ -1009,7 +1009,7 @@ def counts():
 def trained(pack, rows, coco):
     """Looks for the photos of the list, and for other photos by the same people, among those that the
     detector learned from. Only Open Images and COCO tell where on Flickr a photo is from. `pack` is
-    train.parquet of detector/pack.py, `rows` train_rows.parquet of the photos from Open Images, `coco`
+    train.parquet of detector_model/pack.py, `rows` train_rows.parquet of the photos from Open Images, `coco`
     instances_train2017.json."""
     learned = set(pl.read_parquet(pack, columns=["id"])["id"])
     where = {}  # number on Flickr → id in the pack

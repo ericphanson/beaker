@@ -1,6 +1,6 @@
 # The small quality model
 
-`beaker quality` and the GUI show a score for the technical quality of a photo, which came from PaQ-2-PiQ until version 0.7. We trained [a small network](../../quality_model/small/README.md)
+`beaker quality` and the GUI show a score for the technical quality of a photo, which came from PaQ-2-PiQ until version 0.7. We trained [a small network](../../quality_model/README.md)
 to copy this score, because browsers download the model by default. Can it replace PaQ-2-PiQ?
 
 **Yes.** It passed all criteria. The file is a sixth of the size, and the model is about four times as fast in browsers and six times as fast natively. In browsers, it needs 35 MB

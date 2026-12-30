@@ -19,7 +19,7 @@ import onnx
 import pandas as pd
 
 HERE = Path(__file__).parent
-sys.path.insert(0, str(HERE.parents[1] / "detector"))
+sys.path.insert(0, str(HERE.parents[1] / "archive" / "detector_v2"))
 from heads import name_of  # noqa: E402
 
 SURE, SAME, SAMPLES = 0.5, 0.5, 10_000

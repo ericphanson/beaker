@@ -24,8 +24,8 @@ VERSION_2 = (0.589, 0.61, 0.464)
 
 
 def names() -> dict[str, str]:
-    """The name in beaker of each pose and habitat in the labels. detector/heads.py has them, but needs PyTorch."""
-    code = (Path(__file__).parents[3] / "detector/heads.py").read_text()
+    """The name in beaker of each pose and habitat in the labels. archive/detector_v2/heads.py has them, but needs PyTorch."""
+    code = (Path(__file__).parents[3] / "archive/detector_v2/heads.py").read_text()
     groups, renamed = (
         dict(
             re.findall(

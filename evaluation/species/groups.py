@@ -43,7 +43,7 @@ def bins(value: pl.Expr, edges: list[int], unit: str) -> pl.Expr:
 
 
 def region(lat: pl.Expr, lon: pl.Expr) -> pl.Expr:
-    """The same rectangles as in identify/evaluate.py."""
+    """The same rectangles as in species_model/evaluate.py."""
     return (
         pl.when(lat.is_null() | lat.is_nan())
         .then(pl.lit("unknown"))

@@ -6,7 +6,7 @@ photos and worse in 12, so we release `small-768`, as planned below. The results
 know any result.
 
 Beaker cuts out birds with BiRefNet_lite, which needs 46 MB, 1.7 GB of memory and 3 seconds or more per bird in a browser.
-[cutout-model/](../../cutout-model/) trains a small network on birds alone to replace it. This file sets the final test: what we
+[cutout_model/](../../cutout_model/) trains a small network on birds alone to replace it. This file sets the final test: what we
 compare, on which photos, and what counts as a pass. It was committed before anybody opened the photos. The photos, labels and
 measures are those of [PLAN.md](./PLAN.md).
 
@@ -37,7 +37,7 @@ gave the same verdict on all 76 photos that were shown twice. In 6 photos of Ope
 ## Runs
 
 All runs get the same boxes, which `beaker detect` finds; only the model differs. The program cannot give a model the box yet, so the
-cutouts come from [evaluate.py](../../cutout-model/evaluate.py), which repeats the rules of `cutout.rs`, and not from `beaker cutout` as
+cutouts come from [evaluate.py](../../cutout_model/evaluate.py), which repeats the rules of `cutout.rs`, and not from `beaker cutout` as
 the [protocol](../README.md#protocol) asks. With BiRefNet_lite on the validation photos, a script like it finds 328
 failures, and the program 327 ([MODELS.md](./MODELS.md#what-we-compared-and-how)). The program has to repeat the result on the validation photos once
 the model is built in.
@@ -71,7 +71,7 @@ On the validation photos, `small` fails on 11.1%, `small-768` on 11.1%, `lite` o
 -14.7 points (-16.4 to -13.2), and `small` minus `lite` is -2.3 (-3.4 to -1.4). It has 1.5 points more hazy photos than `lite` (0.9 to
 2.0). The ratio of the edge errors of `small` and `lite` is 0.88.
 
-The third candidate of [cutout-model/](../../cutout-model/README.md#choosing-the-network), a head on the detector's features, does not
+The third candidate of [cutout_model/](../../cutout_model/README.md#choosing-the-network), a head on the detector's features, does not
 take part. It needs another output in every version of the detector, so it would have to fail on 2 points fewer photos in the same time,
 or take half the time. On the validation photos the difference is 0.3 points (-0.4 to 0.9), and it is no faster.
 

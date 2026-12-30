@@ -317,7 +317,7 @@ We evaluate beaker's models, and the hand-written rules around them, on photos t
 - If the confidence is below 0.7, only about 65% of the poses are correct.
 - We tested some difficult cases only with the detector of beaker 0.7, from which the present one has learned the poses. For everyday photos from Flickr, only about 80% of its poses were correct (based on 47 birds), and 88% for birds that do something unusual for their species. In photos of flocks, it reported only two thirds of the flying birds as flying, mostly because it missed the smallest ones.
 
-**Species** ([evaluation](./identify/README.md#results))
+**Species** ([evaluation](./species_model/README.md#results))
 
 - The model covers 7,306 species, about two thirds of all bird species. Its training data contains hardly any pets or poultry. If a bird belongs to a species that is not covered, beaker reports a wrong species in about 10% of the cases, or 12% if the location is known. Otherwise, it falls back to a genus or a family, or leaves the bird unidentified.
 - A wrong location is worse than no location, so use `--ignore-location` if the bird is not in the wild.
@@ -347,7 +347,7 @@ We trained all of beaker's models ourselves, except for BiRefNet_lite. [docs/mod
 
 ### Detector
 
-All commands except `quality` use this model. We trained it specifically for beaker. [`detector/small/`](./detector/small/README.md) contains the training code and more details.
+All commands except `quality` use this model. We trained it specifically for beaker. [`detector_model/`](./detector_model/README.md) contains the training code and more details.
 
 - **Architecture:** [D-FINE-S](https://github.com/Peterande/D-FINE), 10M parameters, with additional outputs for the orientation of birds and heads, the pose of each bird, and the habitat
 - **Training data:** 410,000 photos from iNaturalist, Open Images, COCO, CUB-200-2011 and other public datasets. If nobody had labeled the birds in a photo, larger models did. The previous version of the detector labeled the heads, eyes, beaks, poses and habitats.
@@ -381,7 +381,7 @@ Some photos fit two habitats, so the labels include a second choice, which also 
 
 ### Species model
 
-`identify` uses this model, which we also trained for beaker. [`identify/`](./identify/README.md) contains the training code and more details.
+`identify` uses this model, which we also trained for beaker. [`species_model/`](./species_model/README.md) contains the training code and more details.
 
 - **Architecture:** 8 blocks of a [DINOv2](https://github.com/facebookresearch/dinov2) ViT-S/14 for the image (about 16M parameters), and a small network that predicts how common each species is at a given location and time of year (about 4M parameters)
 - **Training data:** 1.4 million iNaturalist photos with confirmed identifications, up to 300 per species, and 29 million observations for the location network. The model also learned from the answers of a larger one
@@ -400,7 +400,7 @@ With the default setting of `--accuracy 98`, beaker reports a species for 84% of
 
 ### Cutout model
 
-`cutout` and `collage` use a small model that we trained for beaker. [`cutout-model/`](./cutout-model/README.md) contains the training code and more details.
+`cutout` and `collage` use a small model that we trained for beaker. [`cutout_model/`](./cutout_model/README.md) contains the training code and more details.
 
 - **Architecture:** a small convolutional network with an [HGNetV2](https://github.com/huggingface/pytorch-image-models) encoder (2.3M parameters in total)
 - **Training data:** 30,000 birds from the photos that the detector was trained on, and from other public datasets. The masks come from two much larger models, BiRefNet and SAM 2.1
@@ -445,11 +445,9 @@ just ci          # all checks and tests, as in CI
 | [`beaker/`](./beaker/) | The Rust library ([architecture](./docs/architecture.md)) |
 | [`beaker-cli/`](./beaker-cli/) | The command-line tool |
 | [`beaker-gui/`](./beaker-gui/) | The GUI ([how it is built](./docs/window.md)) |
-| [`detector/`](./detector/), [`identify/`](./identify/), [`cutout-model/`](./cutout-model/) | Data preparation, training and evaluation of the detector, the species model and the cutout model |
-| [`detect_rfdetr/`](./detect_rfdetr/) | The fork of RF-DETR that adds orientations, for versions 1 and 2 of the detector, and the training code of version 1 |
-| [`quality_model/`](./quality_model/) | Training of the quality model, and export of PaQ-2-PiQ |
-| [`cutout_model/`](./cutout_model/) | Export of BiRefNet_lite |
+| [`detector_model/`](./detector_model/), [`species_model/`](./species_model/), [`cutout_model/`](./cutout_model/), [`quality_model/`](./quality_model/) | Data preparation, training and evaluation of the models |
 | [`evaluation/`](./evaluation/) | Tests of the hand-written rules |
+| [`archive/`](./archive/) | Code of the models that beaker no longer uses, and old experiments |
 
 See [`.github/copilot-instructions.md`](./.github/copilot-instructions.md) for more on the development workflow.
 
