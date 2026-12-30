@@ -11,6 +11,19 @@ pub fn madd(a: v128, b: v128, c: v128) -> v128 {
     f32x4_add(f32x4_mul(a, b), c)
 }
 
+/// Processors with 64-bit ARM have 32 registers for vectors, and others have 16. They differ from x86 in the sign of the NaN that
+/// they compute, and from 32-bit ARM in browsers in that they round only once when they multiply and add.
+pub fn has_many_registers() -> bool {
+    use core::hint::black_box;
+    let infinity = black_box(f32::INFINITY);
+    if black_box(infinity - infinity).is_sign_negative() {
+        return false;
+    }
+    let (a, minus_rounded) = (black_box(1.0 + 1.0 / 4096.0), black_box(-(1.0 + 1.0 / 2048.0)));
+    let rest = madd(f32x4_splat(a), f32x4_splat(a), f32x4_splat(minus_rounded));
+    cfg!(not(target_feature = "relaxed-simd")) || f32x4_extract_lane::<0>(rest) != 0.0
+}
+
 /// The polynomial with these factors, the one of the highest power first.
 #[inline(always)]
 fn polynomial<const N: usize>(x: v128, factors: [f32; N]) -> v128 {

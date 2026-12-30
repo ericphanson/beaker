@@ -3,10 +3,13 @@ name = "own-engine"
 version = "0.0.0"
 edition = "2021"
 publish = false
-description = "A prototype: runs beaker's models in a browser without ONNX Runtime"
+description = "Runs beaker's models in a browser, on the CPU"
 
 [lib]
-crate-type = ["cdylib", "rlib"]
+crate-type = ["cdylib"]
+
+[dependencies]
+libm = "0.2"
 
 [profile.release]
 opt-level = 3

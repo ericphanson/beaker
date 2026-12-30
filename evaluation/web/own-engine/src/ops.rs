@@ -17,12 +17,13 @@ unsafe fn lines<const N: usize>(size: Four, steps: [Four; N], mut line: impl FnM
     }
 }
 
+#[inline(never)]
 pub unsafe fn copy(from: *const f32, to: *mut f32, size: Four, steps: [Four; 2]) {
     let [from_step, to_step] = [steps[0][3], steps[1][3]];
     lines(size, steps, |[a, b]| {
         let (mut a, mut b) = (from.add(a), to.add(b));
         if from_step == 1 && to_step == 1 {
-            return core::ptr::copy_nonoverlapping(a, b, size[3]);
+            return map(a, b, size[3], |x| x);
         }
         for _ in 0..size[3] {
             *b = *a;
@@ -53,7 +54,8 @@ unsafe fn combine_with(a: *const f32, b: *const f32, to: *mut f32, size: Four, s
     })
 }
 
-pub unsafe fn combine(kind: u32, a: *const f32, b: *const f32, to: *mut f32, size: Four, steps: [Four; 3]) {
+#[inline(never)]
+pub unsafe fn combine(kind: usize, a: *const f32, b: *const f32, to: *mut f32, size: Four, steps: [Four; 3]) {
     let one = f32x4_splat(1.0);
     match kind {
         0 => combine_with(a, b, to, size, steps, |x, y| f32x4_add(x, y)),
@@ -67,14 +69,15 @@ pub unsafe fn combine(kind: u32, a: *const f32, b: *const f32, to: *mut f32, siz
 }
 
 /// Functions that are used for few numbers
-pub unsafe fn slow_map(kind: u32, from: *const f32, to: *mut f32, size: Four, steps: [Four; 2]) {
+#[inline(never)]
+pub unsafe fn slow_map(kind: usize, from: *const f32, to: *mut f32, size: Four, steps: [Four; 2]) {
     let function = match kind {
-        0 => f32::ln,
-        1 => f32::sin,
-        2 => f32::cos,
-        3 => f32::abs,
-        4 => f32::sqrt,
-        _ => f32::exp,
+        0 => libm::logf,
+        1 => libm::sinf,
+        2 => libm::cosf,
+        3 => libm::fabsf,
+        4 => libm::sqrtf,
+        _ => libm::expf,
     };
     lines(size, steps, |[a, b]| {
         for i in 0..size[3] {
@@ -84,6 +87,7 @@ pub unsafe fn slow_map(kind: u32, from: *const f32, to: *mut f32, size: Four, st
 }
 
 /// The softmax of one line
+#[inline(never)]
 pub unsafe fn softmax(from: *const f32, line: *mut f32, count: usize) {
     let mut most = f32x4_splat(f32::NEG_INFINITY);
     let whole = count / 4 * 4;
@@ -109,6 +113,7 @@ pub unsafe fn softmax(from: *const f32, line: *mut f32, count: usize) {
 }
 
 /// Layer normalization of one line, whose length is a multiple of 4
+#[inline(never)]
 pub unsafe fn normalize(from: *const f32, to: *mut f32, count: usize, scale: *const f32, bias: *const f32, epsilon: f32) {
     let mut total = f32x4_splat(0.0);
     for i in (0..count).step_by(4) {
@@ -120,7 +125,7 @@ pub unsafe fn normalize(from: *const f32, to: *mut f32, count: usize, scale: *co
         let x = f32x4_sub(v128_load(from.add(i).cast()), mean);
         squares = madd(x, x, squares);
     }
-    let factor = f32x4_splat(1.0 / (sum(squares) / count as f32 + epsilon).sqrt());
+    let factor = f32x4_splat(1.0 / libm::sqrtf(sum(squares) / count as f32 + epsilon));
     for i in (0..count).step_by(4) {
         let x = f32x4_mul(f32x4_sub(v128_load(from.add(i).cast()), mean), factor);
         let y = madd(x, v128_load(scale.add(i).cast()), v128_load(bias.add(i).cast()));
@@ -128,21 +133,23 @@ pub unsafe fn normalize(from: *const f32, to: *mut f32, count: usize, scale: *co
     }
 }
 
+#[inline(never)]
 pub unsafe fn fill(to: *mut f32, count: usize, value: f32) {
     core::slice::from_raw_parts_mut(to, count).fill(value);
 }
 
 /// The largest value of a few points around each pixel, with the channels next to each other: `points` are their offsets.
-pub unsafe fn largest(input: *const f32, output: *mut f32, size: [usize; 3], steps: [[usize; 2]; 2], points: &[usize]) {
+#[inline(never)]
+pub unsafe fn largest(input: *const f32, output: *mut f32, size: [usize; 3], steps: [[usize; 2]; 2], points: &[u32]) {
     let [height, width, channels] = size;
     for row in 0..height {
         for column in 0..width {
             let input = input.add(row * steps[0][0] + column * steps[0][1]);
             let output = output.add(row * steps[1][0] + column * steps[1][1]);
             for channel in (0..channels).step_by(4) {
-                let mut most = load(input.add(points[0] + channel), channels - channel);
+                let mut most = load(input.add(points[0] as usize + channel), channels - channel);
                 for &point in &points[1..] {
-                    most = f32x4_pmax(most, load(input.add(point + channel), channels - channel));
+                    most = f32x4_pmax(most, load(input.add(point as usize + channel), channels - channel));
                 }
                 store(output.add(channel), most, channels - channel);
             }
@@ -150,61 +157,59 @@ pub unsafe fn largest(input: *const f32, output: *mut f32, size: [usize; 3], ste
     }
 }
 
-/// a + (b - a) * share, for numbers next to each other
-unsafe fn mix(a: *const f32, b: *const f32, share: f32, to: *mut f32, count: usize) {
-    let share = f32x4_splat(share);
-    for i in (0..count).step_by(4) {
-        let (one, two) = (load(a.add(i), count - i), load(b.add(i), count - i));
-        store(to.add(i), madd(f32x4_sub(two, one), share, one), count - i);
-    }
-}
-
 /// Scales a picture with linear interpolation. `rows` and `columns` have two indices and the share of the second one for each row
 /// and column of the output.
-pub unsafe fn resize(input: *const f32, output: *mut f32, columns_in: usize, channels: usize, rows: &[u32], columns: &[u32]) {
-    let line = columns.len() / 3 * channels;
-    let mut lines = vec![0f32; 2 * line];
-    let mut known = [u32::MAX; 2];
-    for (number, row) in rows.chunks_exact(3).enumerate() {
-        for k in 0..2 {
-            if known[k] == row[k] {
-                continue;
-            }
-            if k == 0 && known[1] == row[0] {
-                lines.copy_within(line.., 0);
+#[inline(never)]
+pub unsafe fn resize(input: *const f32, mut output: *mut f32, columns_in: usize, channels: usize, rows: &[u32], columns: &[u32]) {
+    let mix = |a, b, share| madd(f32x4_sub(b, a), share, a);
+    for row in rows.chunks_exact(3) {
+        let lines = [row[0], row[1]].map(|r| input.add(r as usize * columns_in * channels));
+        let down = f32::from_bits(row[2]);
+        for column in columns.chunks_exact(3) {
+            let [a, b] = [column[0], column[1]].map(|c| c as usize * channels);
+            let across = f32::from_bits(column[2]);
+            if down == 0.0 && across == 0.0 {
+                map(lines[0].add(a), output, channels, |x| x);
             } else {
-                let from = input.add(row[k] as usize * columns_in * channels);
-                for (i, column) in columns.chunks_exact(3).enumerate() {
-                    let [a, b] = [column[0], column[1]].map(|c| from.add(c as usize * channels));
-                    mix(a, b, f32::from_bits(column[2]), lines.as_mut_ptr().add(k * line + i * channels), channels);
+                let (down, across) = (f32x4_splat(down), f32x4_splat(across));
+                for i in (0..channels).step_by(4) {
+                    let left = channels - i;
+                    let [above, below] = lines.map(|line| mix(load(line.add(a + i), left), load(line.add(b + i), left), across));
+                    store(output.add(i), mix(above, below, down), left);
                 }
             }
-            known[k] = row[k];
+            output = output.add(channels);
         }
-        mix(lines.as_ptr(), lines.as_ptr().add(line), f32::from_bits(row[2]), output.add(number * line), line);
     }
 }
 
-/// The `most` largest numbers of a line, the largest first, and their places
-pub unsafe fn largest_first(line: &[f32], values: *mut f32, places: *mut f32, most: usize) {
-    let mut order: Vec<u32> = (0..line.len() as u32).collect();
-    let compare = |a: &u32, b: &u32| line[*b as usize].total_cmp(&line[*a as usize]).then(a.cmp(b));
-    if most < order.len() {
-        order.select_nth_unstable_by(most - 1, compare);
-        order.truncate(most);
-    }
-    order.sort_unstable_by(compare);
-    for (k, &place) in order.iter().enumerate() {
-        *values.add(k) = line[place as usize];
-        *places.add(k) = place as f32;
+/// The `most` largest numbers of a line, the largest first, and their places. Of equal numbers, the first one comes first.
+#[inline(never)]
+pub unsafe fn largest_first(line: *const f32, count: usize, values: *mut f32, places: *mut f32, most: usize) {
+    let mut known = 0;
+    for place in 0..count {
+        let value = *line.add(place);
+        if known == most && !(value > *values.add(most - 1)) {
+            continue;
+        }
+        let mut at = if known == most { most - 1 } else { known };
+        known = most.min(known + 1);
+        while at > 0 && value > *values.add(at - 1) {
+            *values.add(at) = *values.add(at - 1);
+            *places.add(at) = *places.add(at - 1);
+            at -= 1;
+        }
+        *values.add(at) = value;
+        *places.add(at) = place as f32;
     }
 }
 
 /// Samples a picture of `size` rows and columns, whose channels are next to each other, at a place from -1 to 1. It is 0 outside.
+#[inline(never)]
 pub unsafe fn sample(input: *const f32, steps: [usize; 2], size: [usize; 2], x: f32, y: f32, output: *mut f32, channels: usize) {
     let x = ((x + 1.0) * size[1] as f32 - 1.0) / 2.0;
     let y = ((y + 1.0) * size[0] as f32 - 1.0) / 2.0;
-    let (left, top) = (x.floor(), y.floor());
+    let (left, top) = (libm::floorf(x), libm::floorf(y));
     let (right_share, bottom_share) = (x - left, y - top);
     fill(output, channels, 0.0);
     for (i, vertical) in [1.0 - bottom_share, bottom_share].into_iter().enumerate() {
@@ -224,6 +229,7 @@ pub unsafe fn sample(input: *const f32, steps: [usize; 2], size: [usize; 2], x: 
 }
 
 /// Copies 8-bit weights of `size` rows and columns, times a factor for each row or column.
+#[inline(never)]
 pub unsafe fn unpack(from: *const i8, to: *mut f32, size: [usize; 2], factors: *const f32, steps: [usize; 2]) {
     for i in 0..size[0] {
         for j in 0..size[1] {

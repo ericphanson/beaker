@@ -144,8 +144,7 @@ class After:
     high: float = INFINITY
 
     def words(self):
-        kind = 1 if self.kind == 0 and (self.low, self.high) != (-INFINITY, INFINITY) else self.kind
-        return [kind, np.float32(self.low), np.float32(self.high)]
+        return [self.kind, np.float32(self.low), np.float32(self.high)]
 
 
 @dataclass
@@ -376,13 +375,13 @@ class Converter:
             elif kind == "Sigmoid":
                 if (after.low, after.high) != (-INFINITY, INFINITY):
                     break
-                after.kind = 2
+                after.kind = 1
             self.done.add(id(node))
             name = node.outputs[0]
             if after.kind:
                 return name, after, bias, factors
         if (after.low, after.high) == (-INFINITY, INFINITY):
-            for find, kind in ((self.find_silu, 3), (self.find_gelu, 4)):
+            for find, kind in ((self.find_silu, 2), (self.find_gelu, 3)):
                 nodes = find(name)
                 if nodes:
                     self.done.update(id(n) for n in nodes)
@@ -679,7 +678,7 @@ class Converter:
     def activation(self, node):
         """Relu, Clip and Sigmoid that do not follow a product"""
         name = node.inputs[0]
-        after = After(kind=2) if node.kind == "Sigmoid" else After()
+        after = After(kind=1) if node.kind == "Sigmoid" else After()
         if node.kind == "Relu":
             after.low = 0.0
         if node.kind == "Clip":
@@ -918,6 +917,7 @@ class Converter:
         size = self.plan(-(-at // 16) * 16)
         words = []
         for step in self.steps:
+            step[0] |= len(step) << 8
             for word in step:
                 if isinstance(word, View):
                     words.append(word.buffer.place + word.offset)
@@ -926,7 +926,8 @@ class Converter:
                 else:
                     words.append(int(word))
         weights = b"".join(self.weights)
-        header = [MAGIC, len(words), parts[1].size, parts[0].size, len(weights), size, inputs.place, inputs.size, outputs.place, outputs.size]
+        header = [MAGIC, len(self.steps), len(words), parts[0].size, parts[1].size, len(weights), size]
+        header += [inputs.place, inputs.size, outputs.place, outputs.size, 0]
         self.summary = f"{len(self.steps)} steps, {at / 1e6:.2f} M constants, {(size - at) * 4 / 1e6:.1f} MB for the numbers of a run"
         return np.array(header + words, np.uint32).tobytes() + parts[0].tobytes() + parts[1].tobytes() + weights
 

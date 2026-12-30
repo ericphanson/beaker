@@ -1,144 +1,126 @@
 //! Runs a model that convert.py has written: a list of steps with all sizes and all places in the memory.
 //!
-//! The 8-bit weights stay in the file as they are. All other numbers are in one array, `memory`: first the constants, and then
-//! what the steps compute, in places that convert.py has chosen.
+//! The 8-bit weights stay in the file as they are. All other numbers are in one array: first the constants, and then what the
+//! steps compute, in places that convert.py has chosen. A model has its own WebAssembly memory, which engine.js makes. After the
+//! file, `open` puts there what `Model` describes.
+//!
+//! Several threads can work on the same model: all of them go through the whole list. A step has a number of tiles, and a thread
+//! takes one tile after the other until none is left. Then it waits until the others have finished theirs, and goes on with the
+//! next step. So a thread that comes late finds nothing to do in the steps that are done, and nobody has to wait for it.
+#![no_std]
 
 mod math;
 mod ops;
 mod product;
+mod steps;
 
-use ops::Four;
-use product::{After, PerChannel, Product, Right, Workspace};
+use core::arch::wasm32;
+use core::sync::atomic::{AtomicU32, Ordering::SeqCst};
 
-pub struct Engine {
-    file: Vec<u8>,
-    steps: Vec<u32>,
-    weights: usize,
-    memory: Vec<f32>,
-    inputs: usize,
-    input_count: usize,
-    outputs: usize,
-    output_count: usize,
-    workspace: Box<Workspace>,
-    has_many_registers: bool,
+const MAGIC: u32 = 0x3142_4b42;
+/// Each helper has a stack of this size. That of the first thread is set by the linker.
+const STACK: usize = 1 << 16;
+/// How often a thread looks whether the others are ready before it sleeps
+const LOOKS: usize = 4000;
+
+#[link(wasm_import_module = "env")]
+extern "C" {
+    /// Sleeps until `wake` is called with the same address, or for a second at most, unless the number there has changed already.
+    fn sleep(at: *const AtomicU32, value: u32);
+    fn wake(at: *const AtomicU32);
 }
 
-const NOTHING: u32 = u32::MAX;
+#[panic_handler]
+fn panic(_: &core::panic::PanicInfo) -> ! {
+    wasm32::unreachable()
+}
 
-/// Reads the numbers of a step.
-struct Reader<'a> {
-    words: &'a [u32],
-    memory: *mut f32,
+/// The first words of a file
+#[repr(C)]
+struct Header {
+    magic: u32,
+    /// The number of steps, and of words in all steps
+    steps: u32,
+    words: u32,
+    /// Constants with 32 bits, and after them those with 16 bits
+    floats: u32,
+    halves: u32,
+    weights: u32,
+    /// The size of the array
+    size: u32,
+    inputs: u32,
+    input_count: u32,
+    outputs: u32,
+    output_count: u32,
+    rest: u32,
+}
+
+/// How many tiles of a step have been taken, and how many are done
+#[repr(C)]
+struct Progress {
+    taken: AtomicU32,
+    done: AtomicU32,
+}
+
+#[repr(C)]
+pub struct Model {
+    header: &'static Header,
+    steps: *const u32,
     weights: *const i8,
+    numbers: *mut f32,
+    progress: *const Progress,
+    stacks: *mut u8,
+    threads: u32,
+    has_many_registers: bool,
+    /// The threads that work on the present run, and `IS_RUNNING`
+    state: AtomicU32,
+    sleepers: AtomicU32,
 }
 
-impl Reader<'_> {
-    fn next(&mut self) -> usize {
-        let word = self.words[0];
-        self.words = &self.words[1..];
-        word as usize
-    }
-    fn number(&mut self) -> f32 {
-        f32::from_bits(self.next() as u32)
-    }
-    fn array<const N: usize>(&mut self) -> [usize; N] {
-        core::array::from_fn(|_| self.next())
-    }
-    fn place(&mut self) -> *mut f32 {
-        let at = self.next();
-        unsafe { self.memory.add(at) }
-    }
-    fn weights(&mut self) -> *const i8 {
-        let at = self.next();
-        unsafe { self.weights.add(at) }
-    }
-    fn optional(&mut self) -> Option<*const f32> {
-        let at = self.next();
-        (at != NOTHING as usize).then(|| unsafe { self.memory.add(at) as *const f32 })
-    }
-    /// The second matrix of a product. If there are several, they are `batch` numbers apart.
-    fn right(&mut self, number: usize) -> Right {
-        if self.next() == 0 {
-            return Right::Weights { values: self.weights(), columns: self.place(), rows: self.optional() };
-        }
-        let (values, batch) = (self.place(), self.next());
-        let values = unsafe { values.add(number * batch) };
-        Right::Numbers { values, next_row: self.next(), next_column: self.next(), factor: self.number() }
-    }
-    fn list(&mut self) -> Vec<usize> {
-        let count = self.next();
-        (0..count).map(|_| self.next()).collect()
-    }
-    fn after(&mut self) -> After {
-        let (kind, low, high) = (self.next(), self.number(), self.number());
-        match kind {
-            0 => After::Nothing,
-            1 => After::Limits(low, high),
-            2 => After::Sigmoid,
-            3 => After::Silu,
-            _ => After::Gelu,
-        }
-    }
+const IS_RUNNING: u32 = 1 << 31;
+
+/// Makes the memory large enough, so that everything before `end` can be used.
+fn grow(end: usize) -> bool {
+    let pages = end.div_ceil(1 << 16).saturating_sub(wasm32::memory_size(0));
+    pages == 0 || wasm32::memory_grow(0, pages) != usize::MAX
 }
 
-/// Memory for at least this many numbers, at an address that is a multiple of 16
-fn zeros(count: usize) -> Vec<f32> {
-    // The allocator returns multiples of 8. One vector is enough for the rest, see Engine::memory.
-    vec![0.0; count + 4]
-}
-
-impl Engine {
-    pub fn open(file: Vec<u8>) -> Engine {
-        let word = |at: usize| u32::from_le_bytes(file[4 * at..4 * at + 4].try_into().unwrap()) as usize;
-        let [steps, halves, floats, weights, size, inputs, input_count, outputs, output_count] = core::array::from_fn(|k| word(k + 1));
-        assert!(word(0) == 0x3142_4b42, "not a model for this engine");
-        let mut memory = zeros(size);
-        let skip = Self::skip(&memory);
-        let mut at = 10;
-        let steps = (0..steps).map(|k| word(at + k) as u32).collect::<Vec<_>>();
-        at = 4 * (at + steps.len());
-        for (k, bytes) in file[at..at + 4 * floats].chunks_exact(4).enumerate() {
-            memory[skip + k] = f32::from_le_bytes(bytes.try_into().unwrap());
-        }
-        at += 4 * floats;
-        for (k, bytes) in file[at..at + 2 * halves].chunks_exact(2).enumerate() {
-            memory[skip + floats + k] = half(u16::from_le_bytes(bytes.try_into().unwrap()));
-        }
-        at += 2 * halves;
-        assert!(file.len() == at + weights);
-        Engine {
-            file,
-            steps,
-            weights: at,
-            memory,
-            inputs,
-            input_count,
-            outputs,
-            output_count,
-            workspace: Workspace::new(),
-            has_many_registers: product::has_many_registers(),
-        }
+/// Opens the model whose file is at `file`, a multiple of 64. Everything after it is free. Returns null if this is not possible.
+#[no_mangle]
+unsafe extern "C" fn open(file: *const u8, length: usize, threads: u32) -> *mut Model {
+    let header = &*(file as *const Header);
+    let [steps, words, floats, halves] = [header.steps, header.words, header.floats, header.halves].map(|n| n as usize);
+    let start = size_of::<Header>() + 4 * (words + floats) + 2 * halves;
+    if length < size_of::<Header>() || header.magic != MAGIC || length != start + header.weights as usize {
+        return core::ptr::null_mut();
     }
-
-    fn skip(memory: &[f32]) -> usize {
-        memory.as_ptr().align_offset(16)
+    let round = |at: usize| at.next_multiple_of(64);
+    let model = round(file as usize + length);
+    let progress = round(model + size_of::<Model>());
+    let numbers = round(progress + steps * size_of::<Progress>());
+    let stacks = round(numbers + 4 * header.size as usize);
+    if !grow(stacks + (threads as usize - 1) * STACK) {
+        return core::ptr::null_mut();
     }
-
-    /// The inputs of the model one after the other, and the same for the outputs
-    pub fn run(&mut self, inputs: &[f32]) -> &[f32] {
-        assert!(inputs.len() >= self.input_count);
-        let skip = Self::skip(&self.memory);
-        self.memory[skip + self.inputs..][..self.input_count].copy_from_slice(&inputs[..self.input_count]);
-        let mut reader = Reader {
-            words: &self.steps,
-            memory: unsafe { self.memory.as_mut_ptr().add(skip) },
-            weights: unsafe { self.file.as_ptr().add(self.weights).cast() },
-        };
-        while !reader.words.is_empty() {
-            unsafe { step(&mut reader, &mut self.workspace, self.has_many_registers) };
-        }
-        &self.memory[skip + self.outputs..][..self.output_count]
+    let (numbers, constants) = (numbers as *mut f32, file.add(size_of::<Header>() + 4 * words));
+    core::ptr::copy_nonoverlapping(constants as *const f32, numbers, floats);
+    for k in 0..halves {
+        *numbers.add(floats + k) = half(*(constants.add(4 * floats + 2 * k) as *const u16));
     }
+    let model = model as *mut Model;
+    model.write(Model {
+        header,
+        steps: file.add(size_of::<Header>()) as *const u32,
+        weights: file.add(start) as *const i8,
+        numbers,
+        progress: progress as *const Progress,
+        stacks: stacks as *mut u8,
+        threads,
+        has_many_registers: math::has_many_registers(),
+        state: AtomicU32::new(0),
+        sleepers: AtomicU32::new(0),
+    });
+    model
 }
 
 /// A 16-bit number
@@ -148,173 +130,173 @@ fn half(bits: u16) -> f32 {
     f32::from_bits(size.to_bits() | sign)
 }
 
-unsafe fn step(reader: &mut Reader, workspace: &mut Workspace, has_many_registers: bool) {
-    match reader.next() {
-        0 => {
-            let [batch, height, columns, width] = reader.array();
-            let (left, left_batch, left_steps) = (reader.place(), reader.next(), reader.array());
-            let (output, output_batch, output_steps) = (reader.place(), reader.next(), reader.array());
-            let bias = reader.optional();
-            let after = reader.after();
-            let parts: Vec<(usize, usize)> = reader.list().chunks_exact(2).map(|part| (part[0], part[1])).collect();
-            let rest = reader.words;
-            for k in 0..batch {
-                reader.words = rest;
-                let right = reader.right(k);
-                let product = Product {
-                    left: left.add(k * left_batch),
-                    right,
-                    output: output.add(k * output_batch),
-                    size: [height, columns],
-                    left_steps,
-                    output_steps,
-                    width,
-                    parts: &parts,
-                    bias,
-                    after,
-                };
-                product.run(0, height * columns, workspace, has_many_registers);
-            }
-        }
-        1 => {
-            let size: Four = reader.array();
-            let (from, to) = (reader.place(), reader.place());
-            ops::copy(from, to, size, [reader.array(), reader.array()]);
-        }
-        2 => {
-            let (kind, size) = (reader.next() as u32, reader.array());
-            let (a, b, to) = (reader.place(), reader.place(), reader.place());
-            ops::combine(kind, a, b, to, size, [reader.array(), reader.array(), reader.array()]);
-        }
-        3 => {
-            let (kind, size) = (reader.next() as u32, reader.array());
-            let (from, to) = (reader.place(), reader.place());
-            ops::slow_map(kind, from, to, size, [reader.array(), reader.array()]);
-        }
-        4 => {
-            let after = reader.after();
-            let (count, from, to) = (reader.next(), reader.place(), reader.place());
-            after.apply(from, to, count);
-        }
-        5 => {
-            let (lines, count, from, to) = (reader.next(), reader.next(), reader.place(), reader.place());
-            for line in 0..lines {
-                ops::softmax(from.add(line * count), to.add(line * count), count);
-            }
-        }
-        6 => {
-            let (lines, count, from, to) = (reader.next(), reader.next(), reader.place(), reader.place());
-            let (scale, bias, epsilon) = (reader.place(), reader.place(), reader.number());
-            for line in 0..lines {
-                ops::normalize(from.add(line * count), to.add(line * count), count, scale, bias, epsilon);
-            }
-        }
-        7 => {
-            let (from, to) = (reader.weights(), reader.place());
-            ops::unpack(from, to, reader.array(), reader.place(), reader.array());
-        }
-        8 => {
-            let [height, columns, width] = reader.array();
-            let (input, input_steps) = (reader.place(), reader.array());
-            let (output, output_steps) = (reader.place(), reader.array());
-            let bias = reader.optional();
-            let after = reader.after();
-            let points = reader.list();
-            let right = reader.right(0);
-            let size = [height, columns];
-            let convolution = PerChannel { input, right, output, size, input_steps, output_steps, width, points: &points, bias, after };
-            convolution.run(0, height, workspace);
-        }
-        9 => {
-            let (to, count, value) = (reader.place(), reader.next(), reader.number());
-            ops::fill(to, count, value);
-        }
-        10 => {
-            let size = reader.array();
-            let (input, output) = (reader.place(), reader.place());
-            let steps = [reader.array(), reader.array()];
-            let points = reader.list();
-            ops::largest(input, output, size, steps, &points);
-        }
-        11 => {
-            let (input, output) = (reader.place(), reader.place());
-            let [columns_in, channels, height, width] = reader.array();
-            let (rows, rest) = reader.words.split_at(3 * height);
-            let (columns, rest) = rest.split_at(3 * width);
-            reader.words = rest;
-            ops::resize(input, output, columns_in, channels, rows, columns);
-        }
-        12 => {
-            let [lines, count, most] = reader.array();
-            let (input, values, places) = (reader.place(), reader.place(), reader.place());
-            for k in 0..lines {
-                let line = core::slice::from_raw_parts(input.add(k * count), count);
-                ops::largest_first(line, values.add(k * most), places.add(k * most), most);
-            }
-        }
-        13 => {
-            // Copies the rows of an array whose numbers are in another array
-            let (from, row, places, to) = (reader.place(), reader.next(), reader.place(), reader.place());
-            let [count, step, width] = reader.array();
-            for k in 0..count {
-                let place = *places.add(k * step) as usize;
-                core::ptr::copy_nonoverlapping(from.add(place * row), to.add(k * width), width);
-            }
-        }
-        14 => {
-            let (input, picture, steps, size) = (reader.place(), reader.next(), reader.array(), reader.array());
-            let (places, places_steps) = (reader.place(), reader.array::<3>());
-            let (output, [pictures, count, channels]) = (reader.place(), reader.array());
-            for i in 0..pictures {
-                for j in 0..count {
-                    let place = places.add(i * places_steps[0] + j * places_steps[1]);
-                    let (x, y) = (*place, *place.add(places_steps[2]));
-                    ops::sample(input.add(i * picture), steps, size, x, y, output.add((i * count + j) * channels), channels);
-                }
-            }
-        }
-        other => panic!("no step {other}"),
+/// Where the inputs go before each run, one after the other
+#[no_mangle]
+unsafe extern "C" fn inputs(model: &Model) -> *mut f32 {
+    model.numbers.add(model.header.inputs as usize)
+}
+
+#[no_mangle]
+unsafe extern "C" fn outputs(model: &Model) -> *mut f32 {
+    model.numbers.add(model.header.outputs as usize)
+}
+
+#[no_mangle]
+extern "C" fn output_count(model: &Model) -> u32 {
+    model.header.output_count
+}
+
+/// The end of the stack of a helper, from 0
+#[no_mangle]
+unsafe extern "C" fn stack(model: &Model, helper: usize) -> *mut u8 {
+    model.stacks.add((helper + 1) * STACK)
+}
+
+#[no_mangle]
+unsafe extern "C" fn run(model: &Model) {
+    for k in 0..model.header.steps as usize {
+        let progress = &*model.progress.add(k);
+        progress.taken.store(0, SeqCst);
+        progress.done.store(0, SeqCst);
+    }
+    model.state.store(IS_RUNNING | 1, SeqCst);
+    go_through(model, false);
+    // The helpers have nothing left to do, but they still use `progress`
+    model.state.fetch_and(!IS_RUNNING, SeqCst);
+    model.state.fetch_sub(1, SeqCst);
+    wait_for(model, &model.state, 0, false);
+}
+
+/// Works on the present run, if there is one, with the stack that `stack` returned.
+#[no_mangle]
+unsafe extern "C" fn help(model: &Model) {
+    let join = |state| (state & IS_RUNNING != 0).then_some(state + 1);
+    if model.state.try_update(SeqCst, SeqCst, join).is_err() {
+        return;
+    }
+    go_through(model, true);
+    if model.state.fetch_sub(1, SeqCst) == 1 {
+        wake(&model.state);
     }
 }
 
-/// The functions for compare.mjs
-mod exports {
-    use super::Engine;
+/// Waits until the number is `wanted`. A helper gives up if that takes several seconds, because the first thread may be gone.
+unsafe fn wait_for(model: &Model, number: &AtomicU32, wanted: u32, is_helper: bool) -> bool {
+    for _ in 0..LOOKS {
+        if number.load(SeqCst) == wanted {
+            return true;
+        }
+        core::hint::spin_loop();
+    }
+    for second in 0.. {
+        model.sleepers.fetch_add(1, SeqCst);
+        let now = number.load(SeqCst);
+        if now != wanted {
+            sleep(number, now);
+        }
+        model.sleepers.fetch_sub(1, SeqCst);
+        if number.load(SeqCst) == wanted {
+            return true;
+        }
+        if is_helper && second > 100_000 {
+            return false;
+        }
+    }
+    false
+}
 
-    static mut ENGINE: Option<Engine> = None;
-    static mut OUTPUT: *const f32 = core::ptr::null();
+unsafe fn go_through(model: &Model, is_helper: bool) {
+    let mut words = model.steps;
+    for number in 0..model.header.steps as usize {
+        // The first word is the kind and the number of words
+        let (kind, length) = (*words & 0xff, *words >> 8);
+        let mut reader = Reader { words: words.add(1), model };
+        let progress = &*model.progress.add(number);
+        if !steps::step(kind, &mut reader, &Tiles { model, progress, is_helper }) {
+            return;
+        }
+        words = words.add(length as usize);
+    }
+}
 
-    #[link(wasm_import_module = "env")]
-    extern "C" {
-        fn say(text: *const u8, size: usize);
+/// Distributes the tiles of a step.
+pub struct Tiles<'a> {
+    pub model: &'a Model,
+    progress: &'a Progress,
+    is_helper: bool,
+}
+
+impl Tiles<'_> {
+    /// Returns false if this thread should stop.
+    #[inline(always)]
+    pub unsafe fn run(&self, count: usize, mut tile: impl FnMut(usize)) -> bool {
+        if self.model.threads == 1 {
+            (0..count).for_each(tile);
+            return true;
+        }
+        let Progress { taken, done } = self.progress;
+        let mut finished = 0;
+        while taken.load(SeqCst) < count as u32 {
+            let next = taken.fetch_add(1, SeqCst) as usize;
+            if next >= count {
+                break;
+            }
+            tile(next);
+            finished += 1;
+        }
+        if finished > 0 && done.fetch_add(finished, SeqCst) + finished == count as u32 && self.model.sleepers.load(SeqCst) > 0 {
+            wake(done);
+        }
+        wait_for(self.model, done, count as u32, self.is_helper)
     }
 
-    #[no_mangle]
-    extern "C" fn alloc(size: usize) -> *mut u8 {
-        Vec::leak(vec![0; size]).as_mut_ptr()
+    /// Divides `count` things into tiles of at least `least`, and runs `part` with the first and last one of each tile.
+    #[inline(always)]
+    pub unsafe fn split(&self, count: usize, least: usize, mut part: impl FnMut(usize, usize)) -> bool {
+        // More tiles than threads, because some threads may be slower
+        let size = if self.model.threads == 1 { count } else { count.div_ceil(4 * self.model.threads as usize).max(least) };
+        self.run(count.div_ceil(size), |tile| part(tile * size, ((tile + 1) * size).min(count)))
     }
+}
 
-    #[no_mangle]
-    unsafe extern "C" fn open(file: *mut u8, size: usize) -> usize {
-        std::panic::set_hook(Box::new(|info| {
-            let text = info.to_string();
-            say(text.as_ptr(), text.len());
-        }));
-        ENGINE = Some(Engine::open(Vec::from_raw_parts(file, size, size)));
-        0
+/// Reads the words of a step.
+pub struct Reader<'a> {
+    words: *const u32,
+    pub model: &'a Model,
+}
+
+impl Reader<'_> {
+    pub unsafe fn next(&mut self) -> usize {
+        let word = *self.words;
+        self.words = self.words.add(1);
+        word as usize
     }
-
-    #[no_mangle]
-    #[allow(static_mut_refs)]
-    unsafe extern "C" fn run(inputs: *const f32) -> usize {
-        let engine = ENGINE.as_mut().unwrap();
-        let outputs = engine.run(core::slice::from_raw_parts(inputs, engine.input_count));
-        OUTPUT = outputs.as_ptr();
-        outputs.len()
+    pub unsafe fn number(&mut self) -> f32 {
+        f32::from_bits(self.next() as u32)
     }
-
-    #[no_mangle]
-    unsafe extern "C" fn output() -> *const f32 {
-        OUTPUT
+    pub unsafe fn array<const N: usize>(&mut self) -> [usize; N] {
+        core::array::from_fn(|_| self.next())
+    }
+    pub unsafe fn place(&mut self) -> *mut f32 {
+        let at = self.next();
+        self.model.numbers.add(at)
+    }
+    pub unsafe fn weights(&mut self) -> *const i8 {
+        let at = self.next();
+        self.model.weights.add(at)
+    }
+    pub unsafe fn optional(&mut self) -> Option<*const f32> {
+        let at = self.next();
+        (at != usize::MAX).then(|| self.model.numbers.add(at) as *const f32)
+    }
+    /// Lists start with their length.
+    pub unsafe fn list(&mut self) -> &'static [u32] {
+        let count = self.next();
+        self.slice(count)
+    }
+    pub unsafe fn slice(&mut self, count: usize) -> &'static [u32] {
+        let list = core::slice::from_raw_parts(self.words, count);
+        self.words = self.words.add(count);
+        list
     }
 }
