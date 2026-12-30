@@ -2,7 +2,7 @@
 //! and messages. This is the only module that knows how large the screen is. A view returns its title, its buttons and
 //! its drawer, and this puts them where a thumb or a mouse reaches them best.
 
-use egui::{pos2, vec2, Align2, Key, Rect, Role, ScrollArea, Sense, Ui, UiBuilder, WidgetInfo};
+use egui::{pos2, vec2, Align2, Key, Rect, Role, Sense, Ui, UiBuilder, WidgetInfo};
 
 use crate::nav::{Over, Place};
 use crate::status::State;
@@ -757,22 +757,19 @@ pub fn drawer(
                 }
             }
         } else {
-            let area = ScrollArea::horizontal()
-                .auto_shrink(false)
-                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
-            area.show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.add_space(4.0);
-                    let widths = tab_widths(ui, &tabs, bar.width() - 8.0);
-                    for (k, (tab, width)) in tabs.iter().zip(widths).enumerate() {
-                        let size = vec2(width, TABS);
-                        let (place, _) = ui.allocate_exact_size(size, Sense::hover());
-                        if drawer_tab(ui, place, tab, k, open_tab == Some(k)) {
-                            *open = (open_tab != Some(k)).then_some(k);
-                        }
+            let first = tabs.first().map_or("", |tab| tab.name);
+            widgets::row(ui, first, 0.0, false, |row| {
+                let widths = tab_widths(row.ui, &tabs, bar.width() - 8.0);
+                for (k, (tab, width)) in tabs.iter().zip(widths).enumerate() {
+                    let is_open = open_tab == Some(k);
+                    let was_touched = row.item(is_open, |ui| {
+                        let (place, _) = ui.allocate_exact_size(vec2(width, TABS), Sense::hover());
+                        drawer_tab(ui, place, tab, k, is_open)
+                    });
+                    if was_touched {
+                        *open = (!is_open).then_some(k);
                     }
-                    ui.add_space(4.0);
-                });
+                }
             });
         }
     });
@@ -848,9 +845,6 @@ fn drawer_tab(ui: &mut Ui, rect: Rect, tab: &Tab, k: usize, is_open: bool) -> bo
         value => format!("{}: {value}", tab.name),
     };
     response.widget_info(|| WidgetInfo::selected(Role::Tab, true, is_open, &name));
-    if response.clicked() {
-        response.scroll_to_me(None);
-    }
     response.clicked()
 }
 

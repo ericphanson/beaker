@@ -4,9 +4,7 @@ use beaker::detector::{Bird, Class};
 use beaker::sharpness;
 use beaker::species::{LocationSource, Name, Rank};
 use egui::{pos2, vec2, Align2, Color32, Key, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2};
-use egui::{
-    scroll_area::ScrollBarVisibility, Align, ScrollArea, StrokeKind, UiBuilder, WidgetInfo,
-};
+use egui::{StrokeKind, UiBuilder, WidgetInfo};
 
 use super::{Action, Aside, Cx, Drawer, Tab, Title, Tone, Verb, View};
 use crate::collection::{
@@ -38,8 +36,6 @@ pub struct OnePhoto {
     /// The note that is open on a phone, and the one before.
     open: Option<usize>,
     before: Option<usize>,
-    /// The photo to which the row of pictures was scrolled.
-    scrolled_to: Option<usize>,
     /// How far down on a computer the title of each note is.
     notes: [Option<f32>; 6],
 }
@@ -364,31 +360,20 @@ fn faces(ui: &mut Ui, cx: &mut Cx, below: Rect, item: Item, picture: &mut Pictur
 
 impl OnePhoto {
     /// All photos of a species in a row, below the one that is open.
-    fn others(&mut self, ui: &mut Ui, cx: &mut Cx, area: Rect, open: usize) {
-        let (photos, margin) = (&cx.shown.photos, cx.frame.margin());
-        let area = area.shrink2(vec2(0.0, GAP));
-        let (side, step) = (area.height(), area.height() + GAP);
-        let builder = UiBuilder::new().max_rect(area);
-        ui.scope_builder(builder.id_salt("others"), |ui| {
-            let row = ScrollArea::horizontal().auto_shrink(false);
-            let row = row.scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden);
-            row.show_viewport(ui, |ui, seen| {
-                let min = ui.min_rect().min + vec2(margin, 0.0);
-                ui.set_width(photos.len() as f32 * step - GAP + 2.0 * margin);
-                let place = |k: usize| {
-                    let min = min + vec2(k as f32 * step, 0.0);
-                    Rect::from_min_size(min, Vec2::splat(side))
-                };
-                let here = photos.iter().position(|&photo| photo == open);
-                if let Some(here) = here.filter(|_| self.scrolled_to.replace(open) != Some(open)) {
-                    ui.scroll_to_rect(place(here), Some(Align::Center));
-                }
-                let [first, last] =
-                    [seen.left(), seen.right()].map(|x| ((x - margin) / step).max(0.0) as usize);
-                for k in first..photos.len().min(last + 1) {
-                    let (rect, photo) = (place(k), photos[k]);
+    fn others(&self, ui: &mut Ui, cx: &mut Cx, area: Rect, open: usize) {
+        let area = area.shrink2(vec2(cx.frame.margin() - 3.0, GAP));
+        let builder = UiBuilder::new().max_rect(area).id_salt("others");
+        ui.scope_builder(builder, |ui| {
+            widgets::row(ui, "others", GAP, false, |row| {
+                for (k, &photo) in cx.shown.photos.iter().enumerate() {
                     let is_open = photo == open;
-                    let response = ui.interact(rect, ui.scope_id().with(photo), Sense::click());
+                    let size = Vec2::splat(area.height());
+                    let (rect, response) =
+                        row.item(is_open, |ui| ui.allocate_exact_size(size, Sense::click()));
+                    let ui = &mut *row.ui;
+                    if !ui.is_rect_visible(rect) {
+                        continue;
+                    }
                     let item = cx.collection.focus(cx.shown, cx.query, photo);
                     let one = &cx.collection.photos[photo];
                     let bird = item.bird.map(|bird| &one.birds()[bird]);
@@ -401,7 +386,7 @@ impl OnePhoto {
                             .rect_stroke(rect, 0.0, line, StrokeKind::Inside);
                     }
                     widgets::focus_ring(ui, &response, rect);
-                    let name = format!("Photo {} of {}", k + 1, photos.len());
+                    let name = format!("Photo {} of {}", k + 1, cx.shown.photos.len());
                     response.widget_info(|| {
                         WidgetInfo::selected(egui::Role::RadioButton, true, is_open, &name)
                     });

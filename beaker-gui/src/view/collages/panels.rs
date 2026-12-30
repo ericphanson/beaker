@@ -2,10 +2,7 @@
 
 use beaker::collage::ground;
 use beaker::collage::print::Technique;
-use egui::scroll_area::ScrollBarVisibility;
-use egui::{
-    pos2, vec2, Color32, Id, Rect, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
-};
+use egui::{pos2, vec2, Color32, Id, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo};
 
 use super::choose::close_up;
 use super::film::tile;
@@ -15,7 +12,7 @@ use crate::frame::Frame;
 use crate::nav::Step;
 use crate::style::{blue, hair, ink, pencil, sans, BODY, SMALL};
 use crate::view::{Action, Cx, Drawer, Tab, Tone};
-use crate::widgets::{self, knob, Button, Turned, KNOB};
+use crate::widgets::{self, knob, row, Button, Turned, KNOB};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Panel {
@@ -123,37 +120,19 @@ impl Collages {
         } else {
             "designs"
         };
-        let tiles = |ui: &mut Ui| {
+        let gap = if cx.frame.is_desk() { 12.0 } else { 8.0 };
+        row(ui, name, gap, false, |row| {
             for kind in kinds {
-                let id = kind as u32;
-                if kind != now && self.film.is_impossible(id) {
+                let (id, is_now) = (kind as u32, kind == now);
+                if !is_now && self.film.is_impossible(id) {
                     continue;
                 }
-                if self.film.tile(ui, id, kind.title(count), side, kind == now) {
+                let title = kind.title(count);
+                if row.item(is_now, |ui| self.film.tile(ui, id, title, side, is_now)) {
                     chosen = Some(kind);
                 }
             }
-        };
-        if cx.frame.is_desk() {
-            // A wheel moves the film, because nothing else can scroll here.
-            if ui.rect_contains_pointer(ui.max_rect()) {
-                ui.input_mut(|input| {
-                    let by = &mut input.smooth_scroll_delta;
-                    *by = vec2(by.x + by.y, 0.0);
-                });
-            }
-            let area = ScrollArea::horizontal().id_salt(name).auto_shrink(false);
-            area.show(ui, |ui| {
-                ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = 12.0;
-                    ui.add_space(4.0);
-                    tiles(ui);
-                    ui.add_space(4.0);
-                });
-            });
-        } else {
-            row(ui, name, cx, 8.0, |ui, _| tiles(ui));
-        }
+        });
         if let Some(kind) = chosen {
             self.design(kind);
         }
@@ -173,7 +152,7 @@ impl Collages {
         if kind.is_from_photo() {
             first.extend([Knob::Piece, Knob::Angle]);
         }
-        let has_more = !more.is_empty();
+        let has_more = !more.is_empty() && !self.is_more;
         let mut change = None;
         let shown = first
             .into_iter()
@@ -181,6 +160,7 @@ impl Collages {
         let shown = Vec::from_iter(shown);
         // On a phone, the picker is beside the knobs, because a finger on it moves the piece, and cannot scroll to it.
         let is_beside = kind.is_from_photo() && cx.frame == Frame::Hand;
+        let is_desk = cx.frame.is_desk();
         let across = ui.available_width();
         if is_beside {
             let two = 2.0 * KNOB.x + 6.0;
@@ -190,14 +170,24 @@ impl Collages {
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                     for two in shown.chunks(2) {
-                        let turned = ui.horizontal(|ui| self.knobs(ui, two, false)).inner;
-                        change = change.take().or(turned);
+                        ui.horizontal(|ui| {
+                            for &one in two {
+                                self.knob(ui, one, &mut change);
+                            }
+                        });
                     }
                 });
             });
         } else {
-            row(ui, "knobs", cx, 8.0, |ui, _| {
-                change = self.knobs(ui, &shown, has_more);
+            row(ui, "knobs", 8.0, is_desk, |row| {
+                for one in shown {
+                    row.item(false, |ui| self.knob(ui, one, &mut change));
+                }
+                if has_more {
+                    let more = Button::new("More").look(widgets::Look::Bare);
+                    let more = row.item(false, |ui| more.height(56.0).show(ui));
+                    self.is_more = more.clicked();
+                }
             });
             if kind.is_from_photo() {
                 ui.add_space(10.0);
@@ -214,25 +204,9 @@ impl Collages {
         }
     }
 
-    /// Shows these knobs, and a button for the others. Returns what was done to one.
-    fn knobs(&mut self, ui: &mut Ui, shown: &[Knob], has_more: bool) -> Option<(Knob, Turned)> {
+    /// Shows a knob, and sets `change` if it is turned.
+    fn knob(&self, ui: &mut Ui, one: Knob, change: &mut Option<(Knob, Turned)>) {
         let kind = self.kind();
-        let mut change = None;
-        for &one in shown {
-            if let Some(turned) = self.knob(ui, one, kind) {
-                change = Some((one, turned));
-            }
-        }
-        if has_more && !self.is_more {
-            let more = Button::new("More").look(widgets::Look::Bare);
-            if more.height(56.0).show(ui).clicked() {
-                self.is_more = true;
-            }
-        }
-        change
-    }
-
-    fn knob(&self, ui: &mut Ui, one: Knob, kind: Kind) -> Option<Turned> {
         let (value, is_own) = self.knob_value(one);
         let range = one.range(kind);
         // While one is turned, the others are quiet.
@@ -243,9 +217,11 @@ impl Collages {
             }
             let text = one.text(value);
             let goes_round = one == Knob::Angle;
-            knob(ui, one.title(kind), &text, value, range, goes_round, is_own)
-        })
-        .inner
+            let turned = knob(ui, one.title(kind), &text, value, range, goes_round, is_own);
+            if let Some(turned) = turned {
+                *change = Some((one, turned));
+            }
+        });
     }
 
     /// Where the birds look.
@@ -264,9 +240,10 @@ impl Collages {
             ("Where I point", pinned),
         ];
         let mut chosen = None;
-        row(ui, "looks", cx, 6.0, |ui, _| {
+        row(ui, "looks", 6.0, cx.frame.is_desk(), |row| {
             for (text, looks) in choices {
-                if chip(ui, text, looks == now) {
+                let is_now = looks == now;
+                if row.item(is_now, |ui| chip(ui, text, is_now)) {
                     chosen = Some(looks);
                 }
             }
@@ -277,7 +254,7 @@ impl Collages {
     }
 
     fn paper(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        let kind = self.kind();
+        let (kind, is_desk) = (self.kind(), cx.frame.is_desk());
         let suiting = self.stage.arranged.as_ref();
         let suiting = suiting.map_or(Vec::new(), |arranged| arranged.colors.clone());
         let mut own = suiting.iter().copied();
@@ -290,14 +267,16 @@ impl Collages {
         let can_be_empty = self.choice.recipe.print.is_none() && !kind.is_from_photo();
         let now = self.choice.recipe.paper;
         let mut chosen = None;
-        row(ui, "papers", cx, 4.0, |ui, _| {
-            for (paper, color, name) in papers {
-                if swatch(ui, &name, Some(color), paper == now) {
+        let none = (Paper::Transparent, None, "Transparent".into());
+        let papers = papers
+            .into_iter()
+            .map(|(paper, color, name)| (paper, Some(color), name));
+        row(ui, "papers", 4.0, is_desk, |row| {
+            for (paper, color, name) in papers.chain(can_be_empty.then_some(none)) {
+                let is_now = paper == now;
+                if row.item(is_now, |ui| swatch(ui, &name, color, is_now)) {
                     chosen = Some(paper);
                 }
-            }
-            if can_be_empty && swatch(ui, "Transparent", None, now == Paper::Transparent) {
-                chosen = Some(Paper::Transparent);
             }
         });
         if let Some(paper) = chosen {
@@ -318,9 +297,10 @@ impl Collages {
             sheets.extend(colors.map(|color| (Some(color), color, "Color".into())));
             let mut chosen = None;
             ui.add_space(6.0);
-            row(ui, "sheets", cx, 4.0, |ui, _| {
+            row(ui, "sheets", 4.0, is_desk, |row| {
                 for (sheet, color, name) in sheets {
-                    if swatch(ui, &name, Some(color), sheet == now) {
+                    let is_now = sheet == now;
+                    if row.item(is_now, |ui| swatch(ui, &name, Some(color), is_now)) {
                         chosen = Some(sheet);
                     }
                 }
@@ -349,15 +329,12 @@ impl Collages {
         let now = self.choice.recipe.print;
         let side = if cx.frame.is_desk() { 80.0 } else { TILE };
         let mut chosen = None;
-        row(ui, "prints", cx, 10.0, |ui, _| {
-            if self.film.tile(ui, PRINTS, "Photo", side, now.is_none()) {
-                chosen = Some(None);
-            }
-            for (k, technique) in Technique::ALL.into_iter().enumerate() {
-                let id = PRINTS + 1 + k as u32;
-                let name = print_title(technique);
-                if self.film.tile(ui, id, name, side, now == Some(technique)) {
-                    chosen = Some(Some(technique));
+        let prints = Technique::ALL.into_iter().map(Some);
+        row(ui, "prints", 10.0, cx.frame.is_desk(), |row| {
+            for (id, print) in (PRINTS..).zip([None].into_iter().chain(prints)) {
+                let (name, is_now) = (print.map_or("Photo", print_title), print == now);
+                if row.item(is_now, |ui| self.film.tile(ui, id, name, side, is_now)) {
+                    chosen = Some(print);
                 }
             }
         });
@@ -372,7 +349,7 @@ impl Collages {
         let is_phone = !cx.frame.is_desk();
         let side = 76.0;
         let mut chosen = None;
-        row(ui, "formats", cx, 10.0, |ui, _| {
+        row(ui, "formats", 10.0, !is_phone, |row| {
             for format in Format::ALL {
                 let [width, height] = format.size(screen).map(|side| side as f32);
                 let size = vec2(width, height) * (0.74 * side / width.max(height));
@@ -381,7 +358,8 @@ impl Collages {
                     ui.painter()
                         .rect_stroke(rect, 2.0, edge, StrokeKind::Inside);
                 };
-                if tile(ui, format.title(is_phone), size, side, format == now, paint) {
+                let (name, is_now) = (format.title(is_phone), format == now);
+                if row.item(is_now, |ui| tile(ui, name, size, side, is_now, paint)) {
                     chosen = Some(format);
                 }
             }
@@ -415,10 +393,10 @@ impl Collages {
             choose(ui, cx, None);
             ui.add_space(10.0);
         }
-        row(ui, "birds", cx, 6.0, |ui, cx| {
+        row(ui, "birds", 6.0, is_desk, |row| {
             for (bird, reason, seat) in out.into_iter().chain(there) {
                 let is_held = seat.is_some() && seat == self.held;
-                if self.portrait(ui, cx, bird, reason, is_held) {
+                if row.item(is_held, |ui| self.portrait(ui, cx, bird, reason, is_held)) {
                     touched = Some((bird, seat));
                 }
             }
@@ -496,28 +474,6 @@ fn print_title(technique: Technique) -> &'static str {
         Technique::Cyanotype => "Blueprint",
         Technique::Engraving => "Engraving",
     }
-}
-
-/// Things beside each other. On a phone a finger moves them to the side, and on a computer they go on in the next line.
-pub fn row(ui: &mut Ui, name: &str, cx: &mut Cx, gap: f32, content: impl FnOnce(&mut Ui, &mut Cx)) {
-    if cx.frame.is_desk() {
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(gap, gap);
-            content(ui, cx);
-        });
-        return;
-    }
-    let area = ScrollArea::horizontal().id_salt(name);
-    let area = area.auto_shrink([false, true]);
-    let area = area.scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden);
-    area.show(ui, |ui| {
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = gap;
-            ui.add_space(3.0);
-            content(ui, cx);
-            ui.add_space(3.0);
-        });
-    });
 }
 
 /// A choice in a word or two. Returns whether it was touched.

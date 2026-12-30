@@ -5,21 +5,18 @@
 use std::collections::BTreeSet;
 
 use beaker::species::Rank;
-use egui::scroll_area::ScrollBarVisibility;
 use egui::{
-    pos2, vec2, Align, Align2, Color32, Id, Mesh, Rect, Role, ScrollArea, Sense, Ui, UiBuilder,
-    WidgetInfo,
+    pos2, vec2, Align2, Color32, Id, Mesh, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo,
 };
 
 use super::cast::{best_first, is_at_edge};
-use super::panels::row;
 use super::Collages;
 use crate::collage::Source;
 use crate::collection::{around, Group, Item, Query};
 use crate::frame::Frame;
 use crate::style::{field, hair, ink, paper, pencil, sans, serif, BODY, SMALL};
 use crate::view::{Action, Cx, Tab, Tone};
-use crate::widgets::{self, columns, Button, Did, Grid, Tile, Tiles};
+use crate::widgets::{self, columns, row, Button, Did, Grid, Tile, Tiles};
 
 /// The space between tiles, and the room for a name of two lines below them.
 const GAP: f32 = 8.0;
@@ -48,8 +45,6 @@ pub struct Chooser {
     groups: Vec<Group>,
     /// A bird to scroll to.
     pub goal: Option<Item>,
-    /// The bird whose other photos are shown.
-    held: Option<u32>,
 }
 
 impl Chooser {
@@ -160,15 +155,15 @@ impl Collages {
         let chosen = ui.scope_builder(builder, |ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
             ui.add_space((area.height() - WAYS[1]) / 2.0);
-            self.ways(ui, Some(area.width()))
+            self.ways(|_, way| way.wide(Some(area.width())).show(ui))
         });
         if let Some(source) = chosen.inner {
             self.choose(source, BTreeSet::new());
         }
     }
 
-    /// The buttons that let beaker choose, or nobody. Returns the one that was touched.
-    fn ways(&self, ui: &mut Ui, wide: Option<f32>) -> Option<Source> {
+    /// The buttons that let beaker choose, or nobody. `show` gets whether one is on. Returns the one that was touched.
+    fn ways(&self, mut show: impl FnMut(bool, Button) -> Response) -> Option<Source> {
         let is_theirs = self.choice.seats.is_none();
         let has_none = self.list().is_empty();
         let ways = [
@@ -186,8 +181,8 @@ impl Collages {
         ];
         let mut chosen = None;
         for (text, source, is_on) in ways {
-            let way = Button::new(text).on(is_on).wide(wide).font(sans(BODY));
-            if way.height(widgets::touch_height(ui)).show(ui).clicked() && !is_on {
+            let way = Button::new(text).on(is_on).font(sans(BODY));
+            if show(is_on, way).clicked() && !is_on {
                 chosen = Some(source);
             }
         }
@@ -274,7 +269,9 @@ impl Collages {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 ui.add_space(4.0);
                 if has_ways {
-                    row(ui, "ways", cx, 6.0, |ui, _| way = self.ways(ui, None));
+                    way = row(ui, "ways", 6.0, cx.frame.is_desk(), |row| {
+                        self.ways(|is_on, way| row.item(is_on, |ui| way.show(ui)))
+                    });
                     ui.add_space(12.0);
                 }
                 crate::view::heading(ui, cx);
@@ -343,8 +340,6 @@ impl Collages {
         let Some((held, others)) = self.others(cx) else {
             return;
         };
-        let is_new = self.chooser.held != self.held;
-        self.chooser.held = self.held;
         ui.spacing_mut().item_spacing.y = 0.0;
         if cx.frame.is_desk() {
             if let Some(Tab { name, value, .. }) = self.other_photos_tab(cx) {
@@ -358,53 +353,41 @@ impl Collages {
         let title = cx.collection.title_of(held);
         let count = others.len();
         let side = TILE[usize::from(!cx.frame.is_desk())];
-        let area = ScrollArea::horizontal().id_salt("other photos");
-        let area = area.auto_shrink([false, true]);
-        let area = area.scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden);
-        area.show(ui, |ui| {
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = GAP;
-                ui.add_space(3.0);
-                for (k, item) in others.into_iter().enumerate() {
-                    let is_it = item == held;
-                    let number = self.cast.known(item);
-                    let flaw = number.and_then(|number| self.cast.flaw(number));
-                    let is_at_edge = is_at_edge(cx.collection, item);
-                    let note = flaw.or(is_at_edge.then_some("At the edge")).unwrap_or("");
-                    let size = vec2(side, side + 22.0);
-                    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-                    let place = Rect::from_min_size(rect.min, vec2(side, side));
-                    if ui.is_rect_visible(rect) {
-                        let part = part_of(cx.collection, item);
-                        cx.paint(ui, place, item.photo, part);
-                        if is_it {
-                            widgets::flag(ui.painter(), place);
-                        }
-                        let text = widgets::elided(ui.painter(), note, sans(SMALL), pencil(), side);
-                        let at = pos2(place.left(), place.bottom() + 3.0);
-                        ui.painter().galley(at, text, pencil());
+        // Each bird has a row of its own, which begins at its photo.
+        row(ui, others.first(), GAP, false, |row| {
+            for (k, &item) in others.iter().enumerate() {
+                let is_it = item == held;
+                let number = self.cast.known(item);
+                let flaw = number.and_then(|number| self.cast.flaw(number));
+                let is_at_edge = is_at_edge(cx.collection, item);
+                let note = flaw.or(is_at_edge.then_some("At the edge")).unwrap_or("");
+                let size = vec2(side, side + 22.0);
+                let (rect, response) =
+                    row.item(is_it, |ui| ui.allocate_exact_size(size, Sense::click()));
+                let ui = &mut *row.ui;
+                let place = Rect::from_min_size(rect.min, vec2(side, side));
+                if ui.is_rect_visible(rect) {
+                    let part = part_of(cx.collection, item);
+                    cx.paint(ui, place, item.photo, part);
+                    if is_it {
+                        widgets::flag(ui.painter(), place);
                     }
-                    widgets::focus_ring(ui, &response, place);
-                    let mut name = format!("Photo {} of {count} of {title}", k + 1);
-                    if !note.is_empty() {
-                        name += &format!(", {}", note.to_lowercase());
-                    }
-                    response.widget_info(|| {
-                        WidgetInfo::selected(Role::RadioButton, true, is_it, &name)
-                    });
-                    if is_new && is_it {
-                        response.scroll_to_me(Some(Align::Center));
-                    }
-                    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-                    if response.clicked() && !is_it {
-                        // They stay where they are, so that the next touch finds the one that is meant.
-                        self.chooser.held = Some(self.cast.number(item));
-                        response.scroll_to_me(None);
-                        cx.act(Action::Make(crate::collage::Make::Swap(item)));
-                    }
+                    let text = widgets::elided(ui.painter(), note, sans(SMALL), pencil(), side);
+                    let at = pos2(place.left(), place.bottom() + 3.0);
+                    ui.painter().galley(at, text, pencil());
                 }
-                ui.add_space(3.0);
-            });
+                widgets::focus_ring(ui, &response, place);
+                let mut name = format!("Photo {} of {count} of {title}", k + 1);
+                if !note.is_empty() {
+                    name += &format!(", {}", note.to_lowercase());
+                }
+                response
+                    .widget_info(|| WidgetInfo::selected(Role::RadioButton, true, is_it, &name));
+                let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+                if response.clicked() && !is_it {
+                    cx.act(Action::Make(crate::collage::Make::Swap(item)));
+                }
+            }
         });
     }
 }

@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use beaker::count;
 use beaker::geometry::PixelRect;
-use egui::{pos2, vec2, Align, Color32, Key, Rect, RichText, ScrollArea, TextureId, Ui, UiBuilder};
+use egui::{pos2, vec2, Align, Color32, Key, Rect, RichText, TextureId, Ui, UiBuilder};
 
 use crate::collage::cutouts::Cut;
 use crate::collage::Make;
@@ -553,29 +553,19 @@ pub fn heading(ui: &mut Ui, cx: &mut Cx) {
     // On a phone, the open filters and the "Clear" below them say it themselves.
     let is_said = !cx.frame.is_desk() && cx.nav.over == Some(Over::Filter);
     if !clauses.is_empty() && !is_said {
-        let id = "active filters";
-        let area = ScrollArea::horizontal()
-            .id_salt(id)
-            .auto_shrink([false, true]);
-        area.scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.x = 7.0;
-                ui.horizontal(|ui| {
-                    for (clause, text) in clauses {
-                        if widgets::word(ui, &photo::capital(&text)).clicked() {
-                            cx.act(Action::Filter(cx.query.filter.without(clause)));
-                        }
-                    }
-                    if Button::new("Clear")
-                        .look(Look::Bare)
-                        .name("Remove all filters")
-                        .show(ui)
-                        .clicked()
-                    {
-                        cx.act(Action::Filter(Filter::default()));
-                    }
-                });
-            });
+        widgets::row(ui, "active filters", 7.0, cx.frame.is_desk(), |row| {
+            for (clause, text) in clauses {
+                let text = photo::capital(&text);
+                if row.item(false, |ui| widgets::word(ui, &text)).clicked() {
+                    cx.act(Action::Filter(cx.query.filter.without(clause)));
+                }
+            }
+            let clear = Button::new("Clear").look(Look::Bare);
+            let clear = clear.name("Remove all filters");
+            if row.item(false, |ui| clear.show(ui)).clicked() {
+                cx.act(Action::Filter(Filter::default()));
+            }
+        });
         ui.add_space(8.0);
     }
 }

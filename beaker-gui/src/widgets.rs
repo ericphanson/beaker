@@ -9,6 +9,7 @@ mod histogram;
 mod icon;
 mod index;
 mod knob;
+mod row;
 mod slider;
 mod stars;
 
@@ -36,6 +37,7 @@ pub use histogram::histogram;
 pub use icon::Icon;
 pub use index::Index;
 pub use knob::{knob, Turned, SIZE as KNOB};
+pub use row::row;
 pub use slider::Slider;
 pub use stars::{star, stars};
 
@@ -868,4 +870,34 @@ impl Fate {
 /// Makes a photo pale that is not kept.
 pub fn pale(painter: &Painter, tile: Rect) {
     painter.rect_filled(tile, 0.0, crate::style::ground().gamma_multiply(0.62));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui_kittest::kittest::Queryable;
+    use egui_kittest::Harness;
+
+    #[test]
+    fn a_disabled_button_takes_the_tap() {
+        let show = |ui: &mut Ui, taps: &mut usize| {
+            if ui.ctx().cumulative_pass_nr() == 0 {
+                // The fonts are there in the next pass.
+                return crate::style::apply(ui);
+            }
+            let below = ui.interact(ui.max_rect(), Id::unique("below"), Sense::click());
+            *taps += usize::from(below.clicked());
+            assert!(!Button::new("Next").enabled(false).show(ui).clicked());
+        };
+        let mut gui = Harness::new_ui_state(show, 0);
+        gui.run();
+        let button = gui.get_by_label("Next").rect();
+        for (at, taps) in [(button.center(), 0), (button.max + vec2(50.0, 50.0), 1)] {
+            gui.drag_at(at);
+            gui.step();
+            gui.drop_at(at);
+            gui.run();
+            assert_eq!(*gui.state(), taps);
+        }
+    }
 }

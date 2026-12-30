@@ -2,9 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use egui::{pos2, vec2, Align2, Role, ScrollArea, Sense, Ui, WidgetInfo};
+use egui::{pos2, vec2, Align2, Role, Sense, Ui, WidgetInfo};
 
-use super::focus_ring;
+use super::{focus_ring, row};
 use crate::collection::{When, MONTHS};
 use crate::style::{blue, bold, ink, pencil, rail, sans, SMALL};
 
@@ -44,23 +44,21 @@ pub fn calendar(
         };
         (*year, label, count)
     }));
-    let area = ScrollArea::horizontal()
-        .id_salt("years")
-        .auto_shrink([false, true]);
-    area.show(ui, |ui| {
-        ui.horizontal(|ui| {
-            let wide = (width / years.len() as f32).clamp(36.0, 90.0);
-            let most = years.iter().map(|(_, _, count)| *count).max();
-            for (year, label, count) in &years {
-                let is_own = chosen.year == Some(*year);
-                let title = format!("{name}: {year}");
-                let share = *count as f32 / most.unwrap_or(0).max(1) as f32;
-                if dot(ui, wide, &title, label, share, is_own, fits(*year, None)) {
-                    let year = (!is_own).then_some(*year);
-                    touched = Some(When { year, ..chosen });
-                }
+    let wide = (width / years.len() as f32).clamp(36.0, 90.0);
+    let most = years.iter().map(|(_, _, count)| *count).max();
+    row(ui, name, 0.0, false, |row| {
+        for (year, label, count) in &years {
+            let is_own = chosen.year == Some(*year);
+            let title = format!("{name}: {year}");
+            let share = *count as f32 / most.unwrap_or(0).max(1) as f32;
+            let is_in = fits(*year, None);
+            if row.item(is_own, |ui| {
+                dot(ui, wide, &title, label, share, is_own, is_in)
+            }) {
+                let year = (!is_own).then_some(*year);
+                touched = Some(When { year, ..chosen });
             }
-        });
+        }
     });
     ui.horizontal(|ui| {
         let of = |month: usize| -> usize {

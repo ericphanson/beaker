@@ -104,6 +104,18 @@ fn click(gui: &mut Gui, label: &str) {
     step(gui);
 }
 
+/// Turns the wheel of a mouse, which stays where it is.
+fn wheel(gui: &mut Gui, by: f32) {
+    gui.event(Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        source: egui::MouseWheelSource::Wheel,
+        delta: egui::vec2(0.0, by),
+        phase: egui::TouchPhase::Move,
+        modifiers: Modifiers::NONE,
+    });
+    gui.step();
+}
+
 /// Clicks the first of several nodes with this in their label.
 fn click_first(gui: &mut Gui, label: &str) {
     let node = gui.get_all_by_label_contains(label).next();
@@ -2196,14 +2208,7 @@ fn thousands_of_photos_are_scrolled_smoothly() {
         let mut frames = Vec::new();
         for _ in 0..60 {
             let start = Instant::now();
-            gui.event(Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Point,
-                source: egui::MouseWheelSource::Wheel,
-                delta: egui::vec2(0.0, -120.0),
-                phase: egui::TouchPhase::Move,
-                modifiers: Modifiers::NONE,
-            });
-            gui.step();
+            wheel(&mut gui, -120.0);
             frames.push(start.elapsed());
         }
         // Other tests interrupt some of the frames, but work that grows with the number of photos slows all of them down.
@@ -3150,14 +3155,7 @@ fn the_designs_for_one_bird_are_in_sight() {
         let tile = gui.get_all_by_label(Kind::Rosette.title(2)).next().unwrap();
         gui.hover_at(egui::pos2(300.0, tile.rect().center().y));
         for _ in 0..5 {
-            gui.event(Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Point,
-                source: egui::MouseWheelSource::Wheel,
-                delta: egui::vec2(-200.0, 0.0),
-                phase: egui::TouchPhase::Move,
-                modifiers: Modifiers::NONE,
-            });
-            gui.step();
+            wheel(&mut gui, -200.0);
         }
         settle(&mut gui);
         assert!(left(&gui, Kind::Rosette, 2) < first - 50.0, "nothing moved");
@@ -3170,6 +3168,94 @@ fn the_designs_for_one_bird_are_in_sight() {
         assert!(0.0 <= shown[0] && shown[0] < shown[1], "{shown:?}");
         assert!(shown[1] < size[0] / 2.0, "{shown:?}");
     }
+}
+
+/// Checks every row above the strip that goes on beyond the right side, and returns how many there are.
+fn rows_that_go_on(gui: &Gui) -> usize {
+    use egui::accesskit::Role::{Button, RadioButton, Slider, Tab};
+    let width = gui.ctx.content_rect().width();
+    let strip = gui.get_by_label("Save").rect().top();
+    let mut rows = BTreeMap::<_, Vec<egui::Rect>>::new();
+    for role in [Button, RadioButton, Slider, Tab] {
+        let rects = gui.query_all_by_role(role).map(|node| node.rect());
+        for rect in rects.filter(|rect| rect.bottom() <= strip) {
+            rows.entry((role == Tab, rect.top() as i32))
+                .or_default()
+                .push(rect);
+        }
+    }
+    let mut count = 0;
+    for ((is_tabs, _), things) in rows {
+        let end = if is_tabs { width } else { width - 14.0 };
+        if things.iter().any(|thing| thing.right() > end + 1.0) {
+            let is_cut =
+                |thing: &egui::Rect| thing.left() + 12.0 < end && thing.right() - 12.0 > end;
+            assert!(things.iter().any(is_cut), "{width}: {things:?}");
+            count += 1;
+        }
+    }
+    count
+}
+
+#[test]
+fn a_row_that_goes_on_is_cut_clearly() {
+    let mut gui = collages(PHONE);
+    let mut count = 0;
+    for design in [
+        Kind::Page,
+        Kind::Circle,
+        Kind::Heart,
+        Kind::Guide,
+        Kind::Mosaic,
+    ] {
+        gui.state_mut().views.collages.choose_design(design);
+        settle(&mut gui);
+        for tab in ["Birds", "Adjust", "Paper", "Print", "Format", "Design"] {
+            gui.get_by_role_and_label(egui::Role::Tab, tab).click();
+            for width in [360.0, 375.0, 390.0, 393.0, 402.0, 412.0, 430.0, 440.0] {
+                gui.set_size(egui::vec2(width, 740.0));
+                // Every row appears anew.
+                gui.ctx.data_mut(|data| data.clear());
+                gui.run_steps(3);
+                count += rows_that_go_on(&gui);
+            }
+        }
+    }
+    assert!(count > 100, "only {count} rows go on");
+}
+
+/// The chosen option can be seen, and a wheel shows the others.
+#[test]
+fn a_row_begins_at_what_is_chosen() {
+    let mut gui = collages([390.0, 664.0]);
+    gui.state_mut().views.collages.choose_design(Kind::Circle);
+    settle(&mut gui);
+    let left = |gui: &Gui, text| gui.get_by_label(text).rect().left();
+    click(&mut gui, "Adjust");
+    gui.run_steps(3);
+    assert!(left(&gui, "Where I point") > 390.0);
+    let row = gui.get_by_label("As in the photo").rect().center();
+    gui.hover_at(row);
+    for _ in 0..3 {
+        wheel(&mut gui, -200.0);
+    }
+    gui.run_steps(20);
+    assert!(left(&gui, "Where I point") < 300.0);
+    click(&mut gui, "Where I point");
+    settle(&mut gui);
+    for _ in 0..3 {
+        wheel(&mut gui, 200.0);
+    }
+    gui.run_steps(20);
+    assert!(left(&gui, "Where I point") > 390.0);
+    click(&mut gui, "Birds");
+    click(&mut gui, "Adjust");
+    gui.run_steps(3);
+    assert!(left(&gui, "Where I point") < 300.0);
+    // The column of a computer still begins at its top.
+    let gui = collages([1280.0, 800.0]);
+    let first = gui.get_by_label("Choose birds").rect();
+    assert!((57.0..200.0).contains(&first.top()), "{first}");
 }
 
 #[test]
