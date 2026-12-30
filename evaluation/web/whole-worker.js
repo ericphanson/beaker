@@ -35,6 +35,7 @@ onmessage = async ({ data: { names, device, size } }) => {
     const picture = { width: made.width, height: made.height, rgba: made.rgba() };
     postMessage({ culled, lap, picture, memory: memory.buffer.byteLength, device: finder.device(), missed, progress: [...progress] });
   } catch (error) {
-    postMessage({ error: String(error?.stack ?? error) });
+    // The stack does not contain the message in WebKit.
+    postMessage({ error: `${error}\n${error?.stack ?? ""}` });
   }
 };
