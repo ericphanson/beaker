@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use beaker::models::Role;
 use beaker::photo::{is_photo, real, Found, Why};
+use beaker::sort::Sort;
 use beaker::watch::{self, megabytes, Stage};
 use egui::{Event, FocusDirection, Key, Modifiers, Ui, ViewportCommand};
 
@@ -248,7 +249,7 @@ impl App {
             // Those that this browser has kept, if the examples were shown.
             #[cfg(target_arch = "wasm32")]
             paths.extend(work::own().paths);
-            paths.sort();
+            paths.order_by(Ord::cmp);
             paths.dedup();
         }
         let absolute = |path: &PathBuf| std::path::absolute(path).unwrap_or(path.clone());

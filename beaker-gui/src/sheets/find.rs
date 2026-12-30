@@ -1,5 +1,6 @@
 //! Finds species, families and photos by name.
 
+use beaker::sort::Sort;
 use egui::{pos2, vec2, Id, Rect, RichText, Ui};
 
 use super::{line, line_with, End, Sheet};
@@ -66,11 +67,11 @@ impl Sheet for Find {
         families.retain(|(family, _)| {
             !words.is_empty() && (fits(&family_title(family)) || fits(family.scientific))
         });
-        families.sort_by_key(|(family, _)| family_title(family));
+        families.order_by_key(|(family, _)| family_title(family));
         let species = kinds.iter().filter(|kind| kind.is_species());
         let mut found =
             Vec::from_iter(species.filter(|kind| fits(kind.title()) || fits(kind.key())));
-        found.sort_by_key(|kind| {
+        found.order_by_key(|kind| {
             (
                 !kind.title().to_lowercase().starts_with(&words),
                 kind.title(),

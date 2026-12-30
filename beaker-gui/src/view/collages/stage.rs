@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use beaker::collage::motion::{Motion, Pose};
 use beaker::collage::{Aiming, Bird, Flaw, Look, Place, Point};
+use beaker::sort::Sort;
 use egui::epaint::{Mesh, Vertex};
 use egui::{
     pos2, vec2, Color32, ColorImage, Context, Painter, Pos2, Rect, Shape, Stroke, TextureHandle,
@@ -416,7 +417,7 @@ impl Stage {
                 .get(&(pose.place.bird as u32))
                 .map(|hand| hand.raised)
         };
-        poses.sort_by_key(raised);
+        poses.order_by_key(raised);
         let (size, scale) = (self.size(canvas), canvas.width() / self.size(canvas).x);
         self.poses.clear();
         for mut pose in poses {

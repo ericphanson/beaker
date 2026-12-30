@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use beaker::geometry::PixelRect;
+use beaker::sort::Sort;
 use egui::{pos2, vec2, ColorImage, Rect, TextureHandle, TextureId, TextureOptions};
 
 use crate::collection::Collection;
@@ -204,7 +205,7 @@ impl Tiles {
                     .map(|(&want, texture)| (texture.shown, want)),
             );
             old.retain(|&(shown, _)| shown + 1 < self.frame);
-            old.sort_by_key(|&(shown, _)| shown);
+            old.order_by_key(|&(shown, _)| shown);
             for (_, want) in old {
                 // Some more than necessary, so that this is not done in every frame.
                 if self.bytes <= MOST_BYTES / 10 * 9 {

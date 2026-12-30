@@ -3,6 +3,7 @@
 use std::cmp::{Ordering, Reverse};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use beaker::sort::Sort;
 use beaker::species::{Family, Name, Rank};
 use chrono::{Datelike, NaiveDateTime};
 use serde::{Deserialize, Serialize};
@@ -325,14 +326,14 @@ impl Collection {
         };
         match order {
             // Photos without a date come last either way.
-            PhotoOrder::Date => photos.sort_by_key(|&photo| Reverse(taken(photo))),
+            PhotoOrder::Date => photos.order_by_key(|&photo| Reverse(taken(photo))),
             PhotoOrder::Oldest => {
-                photos.sort_by_key(|&photo| (taken(photo).is_none(), taken(photo)))
+                photos.order_by_key(|&photo| (taken(photo).is_none(), taken(photo)))
             }
-            PhotoOrder::Sharpness => photos.sort_by(by_sharpness),
+            PhotoOrder::Sharpness => photos.order_by(by_sharpness),
             PhotoOrder::Quality => {
                 let quality = |photo: usize| self.photos[photo].record.quality.unwrap_or(-1.0);
-                photos.sort_by(|&a, &b| quality(b).total_cmp(&quality(a)));
+                photos.order_by(|&a, &b| quality(b).total_cmp(&quality(a)));
             }
             PhotoOrder::File => photos.sort_by_cached_key(|&photo| self.photos[photo].file_name()),
         }
@@ -421,7 +422,7 @@ fn sort_kinds(kinds: &mut [Kind], order: KindOrder) {
         Rank::Bird if kind.is_identified => 2,
         Rank::Bird => 3,
     };
-    kinds.sort_by(|a, b| {
+    kinds.order_by(|a, b| {
         let by_order = match order {
             KindOrder::Family => position(a).cmp(&position(b)),
             KindOrder::Name => Ordering::Equal,

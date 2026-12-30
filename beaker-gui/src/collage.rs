@@ -16,6 +16,7 @@ use beaker::collage::{
     Style,
 };
 use beaker::photo::Photo;
+use beaker::sort::Sort;
 use image::RgbImage;
 use serde::{Deserialize, Serialize};
 
@@ -117,7 +118,7 @@ impl Kind {
         let mut fits = Vec::from_iter(fits);
         if count < 2 {
             // One that shows it once would not be a collage, but it is what many want.
-            fits.sort_by_key(|kind| match kind {
+            fits.order_by_key(|kind| match kind {
                 Self::Rosette => 0,
                 Self::Guide => 1,
                 Self::Wrapping => 3,
@@ -869,7 +870,7 @@ impl Choice {
             Some((*bird, *hand))
         };
         let mut hands = Vec::from_iter(birds.iter().filter_map(hand));
-        hands.sort_by_key(|(_, hand)| hand.raised);
+        hands.order_by_key(|(_, hand)| hand.raised);
         let wanted = birds.iter().filter(|(seat, _)| self.stays(*seat));
         Plan {
             wanted: wanted.map(|(_, bird)| *bird).collect(),

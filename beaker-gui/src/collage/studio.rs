@@ -28,6 +28,7 @@ use beaker::collage::{
     arrange_with, ground, Arrangement, Bird, Design, Finish, Flaw, Look, Names, Place, Point, Rect,
     Style,
 };
+use beaker::sort::Sort;
 use image::codecs::jpeg::JpegEncoder;
 use image::{DynamicImage, ImageFormat, RgbaImage};
 use serde::{Deserialize, Serialize};
@@ -752,7 +753,7 @@ impl Studio {
         let times = show.view[0] as f32 / arrangement.size[0] as f32;
         let sizes = arrangement.places.iter().map(|place| place.size * times);
         let mut sizes = Vec::from_iter(sizes);
-        sizes.sort_by(f32::total_cmp);
+        sizes.order_by(f32::total_cmp);
         let typical = *sizes.get(sizes.len() / 2)?;
         let edges = [show.plan.finish.border, show.plan.finish.shadow];
         // Where a bird has several places, all of them show the picture for the largest.

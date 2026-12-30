@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
 use beaker::collage::{About, Bird, Flaw};
+use beaker::sort::Sort;
 use beaker::species::Rank;
 use image::{Rgba, RgbaImage};
 
@@ -321,7 +322,7 @@ impl Cast {
         });
         let mut left = Vec::from_iter(left);
         // Those that can be seen already come last.
-        left.sort_by_key(|(bird, _)| self.has_picture(*bird));
+        left.order_by_key(|(bird, _)| self.has_picture(*bird));
         left
     }
 
@@ -514,7 +515,7 @@ fn proposed(cx: &Cx, source: Source) -> (Source, Vec<Vec<Item>>) {
     };
     let mut groups = Vec::from_iter(groups.into_iter().map(best));
     if by == Source::Series {
-        groups.sort();
+        groups.order_by(Ord::cmp);
     }
     let most = if cx.frame.is_desk() {
         MOST
@@ -524,7 +525,7 @@ fn proposed(cx: &Cx, source: Source) -> (Source, Vec<Vec<Item>>) {
     if groups.len() > most {
         let firsts = groups.iter().map(|group| group[0]).collect();
         let mut firsts = best_first(collection, firsts);
-        firsts.sort_by_key(|item| collection.name(*item).0 != Rank::Species);
+        firsts.order_by_key(|item| collection.name(*item).0 != Rank::Species);
         firsts.truncate(most);
         groups.retain(|group| firsts.contains(&group[0]));
     }
@@ -567,7 +568,7 @@ pub fn best_first(collection: &Collection, items: Vec<Item>) -> Vec<Item> {
         Some(((is_rejected, !is_whole), merit, item))
     });
     let mut judged = Vec::from_iter(judged);
-    judged.sort_by(|(a, better, _), (b, worse, _)| {
+    judged.order_by(|(a, better, _), (b, worse, _)| {
         let by_merit = || worse.partial_cmp(better).unwrap_or(Ordering::Equal);
         a.cmp(b).then_with(by_merit)
     });

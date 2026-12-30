@@ -1,6 +1,7 @@
 //! One series: the shots at the same place and size, with the eye always at one point, so that only what differs changes.
 
 use beaker::sharpness::Verdict;
+use beaker::sort::Sort;
 use egui::{pos2, vec2, Key, Rect, Sense, Ui, WidgetInfo};
 
 use super::photo::{controls, go_with_keys, ground, next, ways, CONTROLS};
@@ -58,7 +59,7 @@ pub fn rows(cx: &Cx) -> Vec<Row> {
     let some = several.filter(|shots| shots.iter().any(|&photo| is_shown[photo]));
     let row = |shots: &Vec<usize>| {
         let mut shots = shots.clone();
-        shots.sort_by_key(|&photo| (cx.collection.photos[photo].record.taken, photo));
+        shots.order_by_key(|&photo| (cx.collection.photos[photo].record.taken, photo));
         let first = shots.iter().copied().min().unwrap_or_default();
         Row { first, shots }
     };
