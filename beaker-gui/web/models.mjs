@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import playwright from 'playwright';
-import { answer, begin, empty, open, order, SITE } from './orders.mjs';
+import { answer, begin, empty, open, order, SITE, started } from './orders.mjs';
 import { serve } from './serve.mjs';
 
 const PHOTOS = join(import.meta.dirname, '../examples');
@@ -43,7 +43,7 @@ async function visit(context, { connection, line, name = 'chromium', isPrivate =
     };
   }, connection);
   await page.goto(`${server.address}#photos`);
-  await page.waitForFunction(() => crossOriginIsolated && window.started);
+  await started(page);
   await page.evaluate(() => document.querySelector('canvas').focus());
   // The models that were asked for, in this order
   const asked = () => log.filter(({ path }) => path.startsWith('models/')).map(({ path }) => ALL.find(name => path.includes(name)));
