@@ -1,0 +1,155 @@
+//! Explains what happens to the photos, for people who have never heard of machine learning.
+
+use beaker::models::{default_model, Role};
+use beaker::watch::megabytes;
+use egui::{OpenUrl, Ui};
+
+use super::{line, models, quiet, say, section, End, Sheet};
+use crate::style::pencil;
+use crate::view::Cx;
+
+#[derive(Default)]
+pub struct How;
+
+const MORE: &str = "https://github.com/ericphanson/beaker/blob/main/docs/models.md";
+
+/// The multiplications of each model in billions, for one photo or one bird, from `tools/operations.py`. There are about
+/// as many additions. A new model needs new numbers, so this has the names of those that were counted.
+const WORK: [(Role, &str, f64, &str); 4] = [
+    (
+        Role::Detect,
+        "bird-orientation-detector-v3.0.0",
+        12.62,
+        "photo",
+    ),
+    (Role::Identify, "bird-species-model-v2.0.0", 6.85, "bird"),
+    (Role::Cutout, "bird-cutout-768", 1.95, "bird"),
+    (Role::Quality, "quality-model-v2", 0.32, "photo"),
+];
+
+/// `0.4 seconds`, `12 seconds`
+fn seconds(time: f64) -> String {
+    match time {
+        10.0.. => format!("{time:.0} seconds"),
+        0.1.. => format!("{time:.1} seconds"),
+        _ => "less than 0.1 seconds".into(),
+    }
+}
+
+impl Sheet for How {
+    fn title(&self, _: &Cx) -> String {
+        "How it works".into()
+    }
+
+    fn is_tall(&self) -> bool {
+        true
+    }
+
+    fn body(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        let (way, here) = match cfg!(target_arch = "wasm32") {
+            true => (
+                "Your browser downloads them when you open this page",
+                "right here on your device",
+            ),
+            false => ("They are downloaded the first time", "on this computer"),
+        };
+        let text = format!(
+            "Beaker finds, names and cuts out birds with four small models. {way}, and they run {here}. Nobody else gets \
+             to see your photos, and it even works offline."
+        );
+        say(ui, &text);
+        section(ui, "Learning from examples");
+        ui.add_space(8.0);
+        say(
+            ui,
+            "You could try to write down how to recognize a magpie: black and white, long tail, and so on. But in photos, \
+             birds turn away, sit in the shade or hide behind a branch. So nobody wrote rules for this. Each model looked \
+             at many photos, up to 1.4 million of them. Whenever its answer was wrong, a computer adjusted the numbers \
+             in the model a little, until most answers were right.",
+        );
+        say(
+            ui,
+            "The result is a long list of multiplications and additions. The colors of your photo go in at one end, and \
+             an answer comes out at the other, such as where the bird is, or that it is probably a magpie.",
+        );
+        say(
+            ui,
+            "What a model has learned fits into a surprisingly small file. The one that tells 7,306 species apart has 21 \
+             MB, and the others only have 2 to 10 MB. A single photo from a good camera can be larger than that.",
+        );
+        say(
+            ui,
+            "That is all there is to it. A model does its one task and nothing else, and it doesn't learn from your \
+             photos. It can be wrong, especially with rare birds and blurry photos.",
+        );
+        section(ui, "Four small models");
+        for (role, _, billions, each) in WORK {
+            let (title, does) = models::about(role);
+            let note = format!("{does}. {billions:.1} billion multiplications per {each}");
+            let size = format!("{} MB", megabytes(default_model(role).bytes));
+            line(ui, title, &note, End::Text(&size));
+        }
+        ui.add_space(12.0);
+        // Phones differ, so there is only a time if it was measured here.
+        let text = match cx.status.speed {
+            Some(speed) => format!(
+                "Billions sound like a lot, but this device finds the birds in a photo in {}.",
+                seconds(1.0 / speed)
+            ),
+            None => "Billions sound like a lot, but a recent phone can do more than a trillion multiplications per \
+                     second."
+                .into(),
+        };
+        quiet(ui, &text, pencil());
+        section(ui, "Collages");
+        ui.add_space(8.0);
+        say(
+            ui,
+            "No model arranges the birds in a collage. Beaker calculates where each one fits, from its outline and the \
+             direction it is facing. This works like a recipe: the same birds with the same settings always result in \
+             the same collage. Shuffle only starts from a different number.",
+        );
+        section(ui, "What about generative AI?");
+        ui.add_space(8.0);
+        say(
+            ui,
+            "Beaker doesn't use it on your photos. The models behind chatbots and image generators are often thousands \
+             of times larger and run in data centers. Recognizing things in photos is an older kind of machine learning. \
+             It is good at one task at a time, and efficient enough for a phone. Nothing is made up, either: the birds \
+             in a collage are cut out of your photos, and prints are calculated from them.",
+        );
+        say(
+            ui,
+            "Generative AI did help a lot with making beaker. Claude wrote most of the code, and larger AI models \
+             labeled many of the photos that the small models learned from.",
+        );
+        let note = "How they were trained, and how often they are right";
+        if line(ui, "More about the models", note, End::Text("Open")) {
+            ui.ctx().open_url(OpenUrl::new_tab(MORE));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_numbers_belong_to_the_models_that_are_used() {
+        for (role, name, ..) in WORK {
+            assert_eq!(default_model(role).name, name, "count its operations");
+        }
+    }
+
+    #[test]
+    fn times_are_short_to_read() {
+        let texts = [0.04, 0.43, 3.0, 12.4].map(seconds);
+        let expected = [
+            "less than 0.1 seconds",
+            "0.4 seconds",
+            "3.0 seconds",
+            "12 seconds",
+        ];
+        assert_eq!(texts, expected);
+    }
+}

@@ -4,6 +4,7 @@
 
 pub mod collage;
 pub mod find;
+pub mod how;
 pub mod licenses;
 pub mod menu;
 pub mod models;
@@ -71,6 +72,7 @@ const PAD: f32 = 12.0;
 pub struct Sheets {
     pub collage: collage::Save,
     find: find::Find,
+    how: how::How,
     licenses: licenses::Licenses,
     menu: menu::Menu,
     models: models::Models,
@@ -93,6 +95,7 @@ impl Sheets {
         Some(match over {
             Over::Collage => &mut self.collage,
             Over::Find => &mut self.find,
+            Over::How => &mut self.how,
             Over::Licenses => &mut self.licenses,
             Over::Menu => &mut self.menu,
             Over::Models => &mut self.models,
