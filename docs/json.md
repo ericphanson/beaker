@@ -156,7 +156,7 @@ jq -r 'select(.birds[0]) | .photo' birds.jsonl
 # List photos with a bird that is clearly sharp
 jq -r 'select(any(.birds[]?; .sharpness.verdict == "sharp")) | .photo' birds.jsonl
 
-# List photos with a bird that isn't blurry, using the same limit as in the examples of `cull --min-detail`
+# List photos in which the head of a bird shows enough detail, with the same limit as in the examples of `cull --min-detail`
 jq -r 'select(any(.birds[]?; .sharpness.detail >= 11.5)) | .photo' birds.jsonl
 
 # List photos with a flying bird

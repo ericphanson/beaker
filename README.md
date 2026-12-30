@@ -218,7 +218,7 @@ beaker identify --json photos/ | beaker boxes -o labeled/
 # Copy the best shots of ospreys
 beaker identify --json --only osprey photos/ | beaker cull -o ospreys/
 
-# List all photos with a bird that isn't blurry
+# List all photos in which the head of a bird shows enough detail (see "Culling" for the limit)
 beaker detect --json photos/ | jq -r 'select(any(.birds[]?; .sharpness.detail >= 11.5)) | .photo'
 
 # List all photos with a flying bird
