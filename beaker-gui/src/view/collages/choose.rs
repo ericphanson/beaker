@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 
+use beaker::species::Rank;
 use egui::scroll_area::ScrollBarVisibility;
 use egui::{
     pos2, vec2, Align, Align2, Color32, Id, Mesh, Rect, Role, ScrollArea, Sense, Ui, UiBuilder,
@@ -225,7 +226,7 @@ impl Collages {
         };
         let name = |k: usize| {
             let [place, all] = places[k];
-            let title = title(collection, items[k]);
+            let title = collection.title_of(items[k]);
             let note = note(k).map_or(String::new(), |note| format!(", {}", note.to_lowercase()));
             format!("{title}, {} of {all}{note}", place + 1)
         };
@@ -257,7 +258,7 @@ impl Collages {
                     let count = 1 + (k + 1..items.len()).take_while(is_same).count();
                     let width = count as f32 * (tile.rect.width() + GAP) - GAP;
                     let rows = 1 + usize::from(count == 1 && note.is_none());
-                    let text = title(collection, item);
+                    let text = collection.title_of(item);
                     let (font, painter) = (serif(BODY), ui.painter());
                     let text = widgets::lines(painter, &text, font, ink(), width, rows, Some(LINE));
                     painter.galley(tile.rect.left_bottom() + vec2(0.0, 5.0), text, ink());
@@ -323,13 +324,16 @@ impl Collages {
     /// Says on a phone which photos `other_photos` shows.
     pub fn other_photos_tab(&self, cx: &Cx) -> Option<Tab> {
         let (held, others) = self.others(cx)?;
-        let name = cx.collection.name(held).1;
+        let is_certain = cx.collection.name(held).0 == Rank::Species;
         Some(Tab {
             name: match others.len() {
                 1 => "No other photo of",
                 _ => "Other photos of",
             },
-            value: name.map_or("this bird".into(), |_| cx.collection.title_of(held)),
+            value: match is_certain {
+                true => cx.collection.title_of(held),
+                false => "this bird".into(),
+            },
             tone: Tone::Set,
         })
     }
@@ -351,7 +355,7 @@ impl Collages {
                 ui.add_space(4.0);
             }
         }
-        let title = title(cx.collection, held);
+        let title = cx.collection.title_of(held);
         let count = others.len();
         let side = TILE[usize::from(!cx.frame.is_desk())];
         let area = ScrollArea::horizontal().id_salt("other photos");
@@ -402,14 +406,6 @@ impl Collages {
                 ui.add_space(3.0);
             });
         });
-    }
-}
-
-/// What a bird is called in the list.
-fn title(collection: &crate::collection::Collection, item: Item) -> String {
-    match collection.name(item).1 {
-        Some(_) => collection.title_of(item),
-        None => "Not identified".into(),
     }
 }
 

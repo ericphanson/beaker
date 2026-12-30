@@ -1914,6 +1914,11 @@ impl Collages {
         self.list().to_vec()
     }
 
+    pub fn items(&self) -> Vec<Item> {
+        let list = self.list().iter();
+        list.map(|&seat| self.cast.item(seat)).collect()
+    }
+
     pub fn is_cutting(&self) -> bool {
         self.cast.is_busy()
     }

@@ -158,7 +158,7 @@ pub fn justified(
     }
 }
 
-/// Puts a layout for each group below the other, with room for a heading above each.
+/// Puts a layout for each group below the other, with room for a heading above each that has a title.
 pub fn sections(
     groups: &[Group],
     heading: f32,
@@ -171,6 +171,7 @@ pub fn sections(
     let mut rows = 0;
     for group in groups {
         let part = section(group.start..group.start + group.len);
+        let heading = if group.title.is_empty() { 0.0 } else { heading };
         let down = egui::vec2(0.0, all.height + heading);
         all.cells.extend(part.cells.iter().map(|cell| Cell {
             rect: cell.rect.translate(down),

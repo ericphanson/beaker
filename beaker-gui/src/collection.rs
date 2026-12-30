@@ -159,6 +159,8 @@ pub struct Collection {
     /// Best shot first, series in the order of the photos. Photos that have not been read yet are in none.
     series: Vec<Vec<usize>>,
     places: HashMap<usize, Place>,
+    /// For each photo, the first one of its series. A photo that is in none stands for itself.
+    firsts: Vec<usize>,
     kinds: Vec<KindInfo>,
     kind_by_name: HashMap<String, usize>,
     /// Changes whenever something changes that `shown` depends on.
@@ -452,6 +454,11 @@ impl Collection {
             .iter()
             .map(|series| series.iter().map(|&(k, _)| read[k]).collect());
         self.series = series.collect();
+        self.firsts = (0..self.photos.len()).collect();
+        for series in &self.series {
+            let first = series.iter().copied().min().unwrap_or_default();
+            series.iter().for_each(|&photo| self.firsts[photo] = first);
+        }
     }
 
     pub fn series(&self) -> &[Vec<usize>] {
@@ -485,6 +492,22 @@ impl Collection {
     /// The series in which a photo is, best shot first.
     pub fn series_of(&self, photo: usize) -> Option<&Vec<usize>> {
         self.series.iter().find(|series| series.contains(&photo))
+    }
+
+    /// The first photo of the series in which a photo is.
+    pub fn first_of(&self, photo: usize) -> usize {
+        self.firsts.get(photo).copied().unwrap_or(photo)
+    }
+
+    /// A number for the birds that count as the same: all birds of a species, and otherwise those of a series. That two
+    /// birds are both gulls, or that beaker knows neither of them, does not make them the same species. The number stays
+    /// the same as long as the photos are open.
+    pub fn same(&self, item: Item) -> usize {
+        let marks = &self.photos[item.photo].marks;
+        match item.bird.and_then(|bird| marks.get(bird)) {
+            Some(mark) if self.kinds[mark.kind].rank == Rank::Species => 2 * mark.kind,
+            _ => 2 * self.first_of(item.photo) + 1,
+        }
     }
 
     pub fn can_undo(&self) -> bool {
@@ -623,10 +646,14 @@ impl Collection {
     /// What a bird is called.
     pub fn title_of(&self, item: Item) -> String {
         let (rank, name) = self.name(item);
+        title_of(rank, name, self.is_identified(item))
+    }
+
+    /// Whether beaker has tried to identify a bird, or the owner has named it.
+    pub fn is_identified(&self, item: Item) -> bool {
         let birds = self.photos[item.photo].birds();
         let bird = item.bird.and_then(|bird| birds.get(bird));
-        let is_identified = bird.is_some_and(|bird| bird.species.is_some());
-        title_of(rank, name, is_identified)
+        self.name(item).1.is_some() || bird.is_some_and(|bird| bird.species.is_some())
     }
 
     /// How many photos show a bird that may be of this species, though beaker is not sure, and what they are called.

@@ -2806,6 +2806,52 @@ fn a_selection_of_species_becomes_a_collage() {
     assert_eq!(offers(&desk)[1..], [true; 3]);
 }
 
+/// A series of an egret, of which beaker knows two shots, and four other photos of unknown birds, one with a flock.
+fn unknown_at(size: [f32; 2]) -> Gui<'static> {
+    let mut gui = analyzed_at(size);
+    let mut answers = Vec::from_iter(answers().into_iter().flatten());
+    for (photo, record) in answers.iter_mut().enumerate() {
+        let count = [1, 1, 1, 1, 1, 30][photo];
+        record.birds = Some(match photo {
+            0 | 1 => continue,
+            _ => vec![bird(None, 10.0, 0.0); count],
+        });
+    }
+    let news = answers.into_iter().enumerate();
+    send(
+        &mut gui,
+        news.map(|(photo, record)| News::Analyzed(photo, Ok(record))),
+    );
+    gui
+}
+
+#[test]
+fn unknown_birds_are_not_one_species() {
+    for size in [PHONE, [1280.0, 800.0]] {
+        let mut gui = unknown_at(size);
+        assert_sees(&gui, &["1 species in 7 photos", "Not sure of the species"]);
+        // One tile for each photo, also for a flock.
+        let tiles = |gui: &Gui| {
+            let tiles = gui.query_all_by_label_contains("Unknown bird, 1 photo");
+            tiles.count()
+        };
+        assert_eq!(tiles(&gui), 4);
+        click_first(&mut gui, "Unknown bird");
+        let photo = gui.state().nav.photo();
+        assert_eq!(photo, Some(Item::bird(2, 0)));
+        // A collage has each of them once, but not the shot that most likely shows the egret again.
+        let ctx = gui.ctx.clone();
+        gui.state_mut().apply(Action::Go(Place::Collages), &ctx);
+        step(&mut gui);
+        gui.state_mut().apply(Action::Enter(Step::Birds), &ctx);
+        step(&mut gui);
+        click(&mut gui, "One of each species");
+        let collage = &gui.state().views.collages;
+        let photos = collage.items().into_iter().map(|item| item.photo);
+        assert_eq!(Vec::from_iter(photos), [0, 3, 4, 5]);
+    }
+}
+
 #[test]
 fn back_never_leads_to_a_species_without_birds() {
     let rename = |gui: &mut Gui, birds: &[Item]| {

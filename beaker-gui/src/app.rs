@@ -798,8 +798,9 @@ impl App {
                 within: within.unwrap_or_default(),
                 ..now.1.clone()
             });
-            let here = all.kinds.iter().position(|kind| kind.key() == key);
-            let key = |k: Option<usize>| Some(all.kinds.get(k?)?.key().to_string());
+            let species = &all.kinds[..all.species];
+            let here = species.iter().position(|kind| kind.key() == key);
+            let key = |k: Option<usize>| Some(species.get(k?)?.key().to_string());
             self.neighbors = [
                 key(here.and_then(|here| here.checked_sub(1))),
                 key(here.map(|here| here + 1)),

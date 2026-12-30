@@ -67,10 +67,9 @@ impl Sheet for Find {
             !words.is_empty() && (fits(&family_title(family)) || fits(family.scientific))
         });
         families.sort_by_key(|(family, _)| family_title(family));
-        let mut found = Vec::from_iter(kinds.iter().filter(|kind| {
-            let scientific = kind.name.as_ref().map(|name| name.scientific.as_str());
-            fits(kind.title()) || scientific.is_some_and(fits)
-        }));
+        let species = kinds.iter().filter(|kind| kind.is_species());
+        let mut found =
+            Vec::from_iter(species.filter(|kind| fits(kind.title()) || fits(kind.key())));
         found.sort_by_key(|kind| {
             (
                 !kind.title().to_lowercase().starts_with(&words),
@@ -81,8 +80,7 @@ impl Sheet for Find {
         let is_done = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
         if !words.is_empty() {
             let title = format!("Show all with “{}”", self.text.trim());
-            let number = found.iter().filter(|kind| kind.is_species()).count();
-            let number = format!("{number} species");
+            let number = format!("{} species", found.len());
             if line(ui, &title, "", End::Text(&number)) || is_done && found.len() != 1 {
                 let mut filter = cx.query.filter.clone();
                 filter.text = self.text.trim().into();
@@ -103,7 +101,7 @@ impl Sheet for Find {
             }
         }
         for kind in found.iter().take(MOST) {
-            if species(ui, cx, kind) || is_done && found.len() == 1 {
+            if one(ui, cx, kind) || is_done && found.len() == 1 {
                 let step = Step::Kind(kind.key().into());
                 cx.act(Action::Visit(Place::Species, step));
             }
@@ -116,23 +114,27 @@ impl Sheet for Find {
     }
 }
 
-fn species(ui: &mut Ui, cx: &mut Cx, kind: &Kind) -> bool {
-    let scientific = kind.name.as_ref().map(|name| name.scientific.clone());
-    let note = scientific.filter(|name| name != kind.title());
-    let note = note.unwrap_or_else(|| match kind.name {
-        Some(_) => "The species is not certain".into(),
-        None => "Beaker is not sure what these are".into(),
-    });
+/// A species. Returns whether it was touched.
+fn one(ui: &mut Ui, cx: &mut Cx, kind: &Kind) -> bool {
+    let note = Some(kind.key()).filter(|name| *name != kind.title());
     let photos = kind.photos.to_string();
     let best = kind.best;
     let end = End::Text(&photos);
-    line_with(ui, kind.title(), &note, end, 40.0, |ui, rect| {
-        let rect = Rect::from_center_size(pos2(rect.center().x, rect.center().y), vec2(40.0, 40.0));
-        let one = &cx.collection.photos[best.photo];
-        let part = one
-            .size()
-            .zip(best.bird)
-            .map(|(size, bird)| around(size, &one.birds()[bird], false, 1.0, 0.8));
-        cx.paint(ui, rect, best.photo, part);
-    })
+    line_with(
+        ui,
+        kind.title(),
+        note.unwrap_or_default(),
+        end,
+        40.0,
+        |ui, rect| {
+            let rect =
+                Rect::from_center_size(pos2(rect.center().x, rect.center().y), vec2(40.0, 40.0));
+            let one = &cx.collection.photos[best.photo];
+            let part = one
+                .size()
+                .zip(best.bird)
+                .map(|(size, bird)| around(size, &one.birds()[bird], false, 1.0, 0.8));
+            cx.paint(ui, rect, best.photo, part);
+        },
+    )
 }

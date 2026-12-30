@@ -1,7 +1,7 @@
 //! What a view shows: a function of the collection, the filter, the level and the sorting.
 
 use std::cmp::{Ordering, Reverse};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use beaker::species::{Family, Name, Rank};
 use chrono::{Datelike, NaiveDateTime};
@@ -87,15 +87,15 @@ pub struct Query {
     pub photos: PhotoOrder,
 }
 
-/// All birds with the same name: a species, or a genus or family if beaker is not sure of the species, or the birds
-/// without a name.
+/// All birds of a species, or those of a series whose species is not certain. See `Collection::same`.
 #[derive(Debug, Clone)]
 pub struct Kind {
-    /// Stays the same as long as the collection is open.
+    /// What `Collection::same` returns for its birds.
     pub id: usize,
+    /// The name of the best bird. In a series, others can have a different one.
     pub rank: Rank,
     pub name: Option<Name>,
-    /// Whether beaker has tried to identify any of these birds, or the owner has named one.
+    /// Whether beaker has tried to identify the best bird, or the owner has named it.
     pub is_identified: bool,
     title: String,
     /// The birds that pass the filter.
@@ -168,7 +168,7 @@ pub const LOOKS_STEPS: usize = 20;
 
 #[derive(Debug, Clone, Default)]
 pub struct Shown {
-    /// Species first, then genera and families, then birds without a name.
+    /// Species first, then birds of which only the genus or family is certain, then those without a name.
     pub kinds: Vec<Kind>,
     /// How many of `kinds` are species.
     pub species: usize,
@@ -186,6 +186,7 @@ impl Collection {
     pub fn shown(&self, query: &Query) -> Shown {
         let sieve = Sieve::new(&query.filter);
         let mut kinds: HashMap<usize, Kind> = HashMap::new();
+        let mut counted = HashSet::new();
         let (mut photos, mut birds, mut facets) = (Vec::new(), 0, Facets::default());
         let is_within = |kind: usize| match &query.within {
             Within::Everything => true,
@@ -220,12 +221,16 @@ impl Collection {
                 }
             }
             let bird = &photo.birds()[bird];
-            let info = &self.kinds[mark.kind];
-            let kind = kinds.entry(mark.kind).or_insert_with(|| Kind {
-                id: mark.kind,
-                rank: info.rank,
-                name: info.name.clone(),
-                is_identified: info.name.is_some(),
+            // The page of a name has all birds with this name.
+            let id = match query.within {
+                Within::Kind(_) => 0,
+                _ => self.same(item),
+            };
+            let kind = kinds.entry(id).or_insert_with(|| Kind {
+                id,
+                rank: Rank::Bird,
+                name: None,
+                is_identified: false,
                 title: String::new(),
                 items: Vec::new(),
                 best: item,
@@ -236,8 +241,7 @@ impl Collection {
             });
             // Birds of one kind in the same photo follow each other, but birds of other kinds can be in between.
             let taken = photo.record.taken;
-            kind.is_identified |= bird.species.is_some();
-            kind.all_photos += usize::from(!photo.has_earlier(item, mark.kind));
+            kind.all_photos += usize::from(counted.insert((id, item.photo)));
             kind.first = [kind.first, taken].into_iter().flatten().min();
             kind.last = [kind.last, taken].into_iter().flatten().max();
             if fails != 0 {
@@ -262,7 +266,10 @@ impl Collection {
         }
         let mut kinds = Vec::from_iter(kinds.into_values().filter(|kind| !kind.items.is_empty()));
         for kind in &mut kinds {
-            kind.title = title_of(kind.rank, kind.name.as_ref(), kind.is_identified);
+            let (rank, name) = self.name(kind.best);
+            (kind.rank, kind.name) = (rank, name.cloned());
+            (kind.is_identified, kind.title) =
+                (self.is_identified(kind.best), self.title_of(kind.best));
         }
         sort_kinds(&mut kinds, query.kinds);
         let dates = self.dates();
@@ -379,14 +386,6 @@ impl Collection {
     }
 }
 
-impl super::Photo {
-    /// Whether an earlier bird of this photo is of the same kind.
-    fn has_earlier(&self, item: Item, kind: usize) -> bool {
-        let before = &self.marks[..item.bird.unwrap_or(0)];
-        before.iter().any(|mark| mark.kind == kind)
-    }
-}
-
 impl Facets {
     fn count(&mut self, fails: u8, mark: &super::Mark, taken: Option<NaiveDateTime>) {
         let passes_but_for = |clause: Clause| fails & !clause.bit() == 0;
@@ -415,7 +414,8 @@ fn sort_kinds(kinds: &mut [Kind], order: KindOrder) {
     let rank = |kind: &Kind| match kind.rank {
         Rank::Species => 0,
         Rank::Genus | Rank::Family => 1,
-        Rank::Bird => 2,
+        Rank::Bird if kind.is_identified => 2,
+        Rank::Bird => 3,
     };
     kinds.sort_by(|a, b| {
         let by_order = match order {
@@ -424,7 +424,7 @@ fn sort_kinds(kinds: &mut [Kind], order: KindOrder) {
             KindOrder::Newest => b.last.cmp(&a.last),
             KindOrder::Most => b.photos.cmp(&a.photos),
         };
-        let by_name = || a.title().cmp(b.title());
+        let by_name = || a.title().cmp(b.title()).then(a.id.cmp(&b.id));
         rank(a).cmp(&rank(b)).then(by_order).then_with(by_name)
     });
 }

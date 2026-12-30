@@ -4,7 +4,9 @@ use egui::{pos2, vec2, CursorIcon, Id, Rect, Ui};
 
 use super::welcome::{self, Welcome};
 use super::{Action, Aside, Cx, Title, Verb, View};
-use crate::collection::{family_title, portrait, short, Item, Kind, KindOrder, Within, TILE};
+use crate::collection::{
+    family_title, portrait, short, Group, Item, Kind, KindOrder, Within, TILE,
+};
 use crate::frame::Frame;
 use crate::nav::{Over, Step};
 use crate::settings::Size;
@@ -98,13 +100,26 @@ impl View for Species {
             }
             self.shown = Some(level);
         }
-        let (kinds, groups) = (cx.shown.kinds.len(), &cx.shown.kind_groups);
+        let (species, groups) = (cx.shown.species, &cx.shown.kind_groups);
+        let (families, unsure) =
+            groups.split_at(groups.partition_point(|group| group.start < species));
         // Families with many species have headings and begin a new row. Otherwise most rows would be half empty, so each
         // tile says its family.
-        let has_headings = |columns: usize| {
-            let is_family = cx.query.kinds == KindOrder::Family && groups.len() > 1;
-            is_family && 2 * kinds >= 3 * columns * groups.len()
+        let has_families = |columns: usize| {
+            let is_family = cx.query.kinds == KindOrder::Family && families.len() > 1;
+            is_family && 2 * species >= 3 * columns * families.len()
         };
+        // Birds whose species is not certain are always set apart, because their tiles are not species.
+        let all_species = families.first().map(|first| Group {
+            title: String::new(),
+            len: species,
+            ..first.clone()
+        });
+        let mut apart = Vec::from_iter(all_species.into_iter().chain(unsure.iter().cloned()));
+        if let [only] = &mut apart[..] {
+            // The first line says what they are.
+            only.title.clear();
+        }
         let wide = |width: f32, count: usize| {
             // A tile is this wide, or a little wider.
             let least = match cx.frame {
@@ -116,15 +131,19 @@ impl View for Species {
             };
             columns(count, width, least, GAP[0], 1.0 / TILE, 0.0, NAMES)
         };
-        let (grid, layout, index) = super::tiles_of(area, cx, groups.len() > 1, |width| {
+        let headed = |width: f32| {
             let one_row = wide(width, 100);
             let columns = one_row.cells.iter().take_while(|cell| cell.row == 0);
-            if has_headings(columns.count()) {
-                return sections(groups, HEADING, |range| wide(width, range.len()));
+            match has_families(columns.count()) {
+                true => groups,
+                false => &apart,
             }
-            wide(width, kinds)
+        };
+        let (grid, layout, index) = super::tiles_of(area, cx, groups.len() > 1, |width| {
+            sections(headed(width), HEADING, |range| wide(width, range.len()))
         });
-        let with_headings = layout.above > 0.0;
+        let headed = headed(grid.width());
+        let has_families = std::ptr::eq(headed, groups);
         let shown = cx.shown;
         let collection = cx.collection;
         let is_selected = |k: usize| {
@@ -150,10 +169,11 @@ impl View for Species {
                 name: &name,
             };
             let paint = |ui: &mut Ui, cx: &mut Cx, tile: Tile| {
-                if with_headings {
-                    heading(ui, cx, tile, grid);
+                let group = headed.iter().find(|group| group.start == tile.index);
+                if let Some(group) = group.filter(|group| !group.title.is_empty()) {
+                    heading(ui, cx, tile, grid, group);
                 }
-                paint(ui, cx, tile, !with_headings);
+                paint(ui, cx, tile, !has_families);
             };
             let (welcome, above) = (&mut self.welcome, cx.above);
             let mut wants_names = false;
@@ -184,8 +204,11 @@ impl View for Species {
         };
         match did.inner {
             Some(Did::Open(k)) => {
-                let key = shown.kinds[k].key().to_string();
-                cx.act(Action::Enter(Step::Kind(key)));
+                let kind = &shown.kinds[k];
+                cx.act(Action::Enter(match kind.is_species() {
+                    true => Step::Kind(kind.key().into()),
+                    false => Step::Photo(kind.best),
+                }));
             }
             Some(Did::Toggle(k)) => {
                 let own = Vec::from_iter(own(k));
@@ -273,12 +296,8 @@ fn caption(cx: &Cx, kind: &Kind, has_family: bool) -> String {
     Vec::from_iter([family, photos].into_iter().flatten()).join(", ")
 }
 
-/// The name of a family across the list, above the first of its species.
-fn heading(ui: &Ui, cx: &mut Cx, tile: Tile, grid: Rect) {
-    let groups = &cx.shown.kind_groups;
-    let Some(group) = groups.iter().find(|group| group.start == tile.index) else {
-        return;
-    };
+/// The title of a group across the list, above its first tile.
+fn heading(ui: &Ui, cx: &mut Cx, tile: Tile, grid: Rect, group: &Group) {
     let painter = ui.painter();
     let count = painter.layout_no_wrap(group.len.to_string(), sans(BODY), pencil());
     let width = grid.width() - count.size().x - 10.0;
@@ -290,7 +309,8 @@ fn heading(ui: &Ui, cx: &mut Cx, tile: Tile, grid: Rect) {
     let id = ui.scope_id().with(("family", tile.index));
     let response = widgets::painted_title(ui, place, id, &group.title);
     // A click shows only this family.
-    let family = cx.shown.kinds[tile.index].family();
+    let kind = &cx.shown.kinds[tile.index];
+    let family = kind.family().filter(|_| kind.is_species());
     if let Some(family) = family.filter(|_| cx.nav.steps().is_empty()) {
         if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
             cx.act(Action::Enter(Step::Family(family.scientific.into())));
