@@ -277,13 +277,15 @@ pub fn controls(
         pos2(area.left() + 10.0, area.bottom() - CONTROLS),
         pos2(area.right() - 10.0, area.bottom() - 10.0),
     );
-    let builder = UiBuilder::new().max_rect(line).id_salt("controls");
+    let place = line.expand(widgets::BESIDE);
+    let builder = UiBuilder::new().max_rect(place).id_salt("controls");
     ui.scope_builder(builder, |ui| {
         ui.horizontal(|ui| {
             let names = Vec::from_iter(ways.iter().map(|(_, name)| *name));
             let here = ways.iter().position(|(near, _)| *near == picture.near);
             let here = here.filter(|_| !picture.is_free()).unwrap_or(ways.len());
-            if let Some(k) = Segmented::new(&names, here).tall().show(ui) {
+            let choice = Segmented::new(&names, here).tall();
+            if let Some(k) = widgets::on_photo(ui, |ui| choice.show(ui)) {
                 picture.go(ways[k].0);
             }
             // A finger slides to the next photo, too.
@@ -297,13 +299,15 @@ pub fn controls(
                     ("→", "Next photo", 1, sides[1]),
                     ("←", "Previous photo", -1, sides[0]),
                 ];
-                for (text, name, by, photo) in ways {
-                    let button = Button::new(text).height(44.0).font(bold(NAME));
-                    let button = button.name(name).wide(Some(48.0));
-                    if button.enabled(photo.is_some()).show(ui).clicked() {
-                        cx.act(Action::Beside(by));
+                widgets::on_photo(ui, |ui| {
+                    for (text, name, by, photo) in ways {
+                        let button = Button::new(text).height(44.0).font(bold(NAME));
+                        let button = button.name(name).wide(Some(48.0));
+                        if button.enabled(photo.is_some()).show(ui).clicked() {
+                            cx.act(Action::Beside(by));
+                        }
                     }
-                }
+                });
             });
         });
     });
@@ -317,13 +321,17 @@ fn faces(ui: &mut Ui, cx: &mut Cx, below: Rect, item: Item, picture: &mut Pictur
         return;
     };
     let room = below.width() + 6.0;
-    let most = (room / (FACE + 6.0)) as usize;
+    let most = ((room / (FACE + 6.0)) as usize).max(1);
+    let place = |k: usize| {
+        let left = below.left() + k as f32 * (FACE + 6.0);
+        Rect::from_min_size(pos2(left, below.top() - FACE - 8.0), vec2(FACE, FACE))
+    };
+    let all = place(0).union(place(one.birds().len().min(most) - 1));
+    // A touch between them does not reach the photo.
+    let id = ui.scope_id().with("faces");
+    ui.interact(all.expand(widgets::BESIDE), id, Sense::CLICK);
     for (k, bird) in one.birds().iter().enumerate().take(most) {
-        let min = pos2(
-            below.left() + k as f32 * (FACE + 6.0),
-            below.top() - FACE - 8.0,
-        );
-        let rect = Rect::from_min_size(min, vec2(FACE, FACE));
+        let rect = place(k);
         let response = ui.interact(rect, ui.scope_id().with(("face", k)), Sense::click());
         let is_chosen = item.bird == Some(k);
         if is_chosen {

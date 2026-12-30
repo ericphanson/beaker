@@ -654,6 +654,7 @@ pub fn mark_with_button(ui: &mut Ui, cx: &mut Cx, area: Rect, usual: bool) {
         pos2(area.right() - 10.0, area.top() + 54.0),
     );
     let layout = egui::Layout::right_to_left(egui::Align::Center);
+    let place = place.expand(widgets::BESIDE);
     let builder = UiBuilder::new().max_rect(place).id_salt("marks");
     ui.scope_builder(builder.layout(layout), |ui| {
         let name = if is_on { "Hide boxes" } else { "Show boxes" };
@@ -664,7 +665,8 @@ pub fn mark_with_button(ui: &mut Ui, cx: &mut Cx, area: Rect, usual: bool) {
                 icon.wide(Some(44.0)).on(is_on)
             }
         };
-        if button.height(44.0).name(name).show(ui).clicked() {
+        let button = button.height(44.0).name(name);
+        if widgets::on_photo(ui, |ui| button.show(ui)).clicked() {
             cx.act(toggle_boxes(cx, usual));
         }
     });

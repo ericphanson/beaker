@@ -212,6 +212,54 @@ fn a_species_opens_its_best_photo_and_the_others_are_beside_it() {
     }
 }
 
+/// Whoever goes on tapping at the last photo does not want to zoom.
+#[test]
+fn a_touch_on_or_beside_a_button_does_not_reach_the_photo() {
+    let near = |gui: &Gui| {
+        let is_chosen = |name: &&str| {
+            let choice = gui.get_by_role_and_label(egui::Role::RadioButton, name);
+            choice.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+        };
+        ["Photo", "Bird", "Head", "Eye"].into_iter().find(is_chosen)
+    };
+    for size in [PHONE, [1280.0, 800.0]] {
+        let mut gui = analyzed_at(size);
+        click_first(&mut gui, "Great Egret");
+        click(&mut gui, "Photo 3 of 3");
+        gui.run_steps(20);
+        assert_eq!(near(&gui), Some("Photo"));
+        let touch = |gui: &mut Gui, at: egui::Pos2| {
+            for is_down in [true, false] {
+                gui.event(Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed: is_down,
+                    modifiers: Modifiers::NONE,
+                });
+                gui.step();
+            }
+            gui.run_steps(20);
+        };
+        let last = gui.get_by_label("Next photo").rect();
+        let before = gui.get_by_label("Previous photo").rect();
+        let choice = gui.get_by_role_and_label(egui::Role::RadioButton, "Eye");
+        let choice = choice.rect();
+        for at in [
+            last.center(),
+            last.center_bottom() + egui::vec2(0.0, 5.0),
+            last.left_center().lerp(before.right_center(), 0.5),
+            choice.center_top() - egui::vec2(0.0, 5.0),
+        ] {
+            touch(&mut gui, at);
+            assert_eq!(near(&gui), Some("Photo"), "{at}");
+            assert_eq!(gui.state().nav.photo(), Some(Item::bird(0, 0)));
+        }
+        // Everywhere else it goes closer.
+        touch(&mut gui, last.center_top() - egui::vec2(0.0, 40.0));
+        assert_ne!(near(&gui), Some("Photo"));
+    }
+}
+
 #[test]
 fn everything_can_be_done_with_the_keyboard() {
     let mut gui = analyzed();

@@ -463,6 +463,7 @@ fn two(ui: &mut Ui, area: Rect, has_two: bool, own: &mut Option<bool>) {
         pos2(area.right() - 130.0, area.bottom() - 54.0),
         pos2(area.right() - 10.0, area.bottom() - 10.0),
     );
+    let place = place.expand(widgets::BESIDE);
     let builder = egui::UiBuilder::new().max_rect(place).id_salt("two");
     let layout = egui::Layout::right_to_left(egui::Align::Center);
     ui.scope_builder(builder.layout(layout), |ui| {
@@ -471,7 +472,7 @@ fn two(ui: &mut Ui, area: Rect, has_two: bool, own: &mut Option<bool>) {
             false => ("Compare", "Compare with the best shot"),
         };
         let button = Button::new(text).height(44.0).name(name);
-        if button.show(ui).clicked() || widgets::pressed(ui, Key::T) {
+        if widgets::on_photo(ui, |ui| button.show(ui)).clicked() || widgets::pressed(ui, Key::T) {
             *own = Some(!has_two);
         }
     });

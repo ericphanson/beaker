@@ -292,6 +292,10 @@ impl egui::Widget for Button<'_> {
             Sense::click()
         };
         let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
+        if is_off {
+            // A click ends here, and does not reach what lies below the button.
+            ui.interact(rect, response.id.with("off"), Sense::CLICK);
+        }
         if ui.is_rect_visible(rect) {
             let is_hovered = response.hovered() && is_enabled;
             let fill = match self.look {
@@ -354,6 +358,20 @@ impl egui::Widget for Button<'_> {
         });
         response
     }
+}
+
+/// How far beside the buttons on a photo a touch still belongs to them.
+pub const BESIDE: f32 = 8.0;
+
+/// Buttons that lie on a photo, with `BESIDE` around them. A touch that misses them by a little does nothing, instead of
+/// zooming the photo.
+pub fn on_photo<R>(ui: &mut Ui, buttons: impl FnOnce(&mut Ui) -> R) -> R {
+    let builder = egui::UiBuilder::new().sense(Sense::CLICK);
+    let own = ui.scope_builder(builder, |ui| {
+        let frame = egui::Frame::NONE.inner_margin(BESIDE);
+        frame.show(ui, buttons).inner
+    });
+    own.inner
 }
 
 fn key_width(key: &Galley) -> f32 {
