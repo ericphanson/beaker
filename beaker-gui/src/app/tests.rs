@@ -209,16 +209,10 @@ fn a_species_opens_its_best_photo_and_the_others_are_beside_it() {
         assert_eq!(photo(&gui), Some(Item::bird(4, 0)));
         press(&mut gui, Key::OpenBracket);
         assert_eq!(photo(&gui), Some(Item::bird(2, 0)));
-        // The name leads to the family, and to all of the photos.
+        // The name leads to the family.
         gui.state_mut().open.view = Some(0);
         step(&mut gui);
         assert_sees(&gui, &["Ardea alba"]);
-        click(&mut gui, "All 3 photos");
-        assert_eq!(gui.state().nav.address(), "#photos");
-        assert_eq!(gui.state().shown.photos, [2, 1, 0]);
-        let ctx = gui.ctx.clone();
-        gui.state_mut().apply(Action::Go(Place::Species), &ctx);
-        step(&mut gui);
         click(&mut gui, "Herons");
         assert_eq!(gui.state().nav.address(), "#species/f-Ardeidae");
     }

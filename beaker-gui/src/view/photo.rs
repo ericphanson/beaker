@@ -8,7 +8,7 @@ use egui::{StrokeKind, UiBuilder, WidgetInfo};
 
 use super::{Action, Aside, Cx, Drawer, Tab, Title, Tone, Verb, View};
 use crate::collection::{
-    along, around, direction, family_title, short, title_of, Doing, Filter, Item, Within,
+    along, around, direction, family_title, short, title_of, Doing, Item, Within,
 };
 use crate::nav::{Over, Place, Step};
 use crate::parts::{self, Parts};
@@ -642,18 +642,6 @@ fn names(ui: &mut Ui, cx: &mut Cx, item: Item, bird: &Bird) {
                 if widgets::link(ui, &short(&family_title(family))).clicked() {
                     let step = Step::Family(family.scientific.into());
                     cx.act(Action::Visit(Place::Species, step));
-                }
-            }
-            let photos = cx.shown.photos.len();
-            let is_kind = matches!(cx.query.within, Within::Kind(_));
-            if is_kind && rank == Rank::Species && photos > 1 {
-                let all = format!("All {} photos", beaker::watch::grouped(photos as u64));
-                if widgets::link(ui, &all).clicked() {
-                    cx.act(Action::Filter(Filter {
-                        text: name.scientific.clone(),
-                        ..cx.query.filter.clone()
-                    }));
-                    cx.act(Action::Home(Place::Photos));
                 }
             }
         });

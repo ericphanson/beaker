@@ -81,7 +81,7 @@ There is no page between a grid and a photo: a touch on a tile of Species or Pho
 | `OfKind`, from the list of species | `s-12.0` | Those of the same species. If the species is not certain, those of the series |
 | `Series` | `b-12.13` | The shots of the series |
 
-The photos of a species are in the same order as under Photos, and end with its last photo. The best one is open first, and all of them are in a row below it if there is enough room. The note "Name" has the scientific name and links to the family and to all photos of the species, which are a filter under Photos. `[` and `]` go to the species before and after. Until beaker 0.7, each species had a page of its own, and addresses such as `#species/s-Pica_pica` now lead to its best photo.
+The photos of a species are in the same order as under Photos, and end with its last photo. The best one is open first, and all of them are in a row below it if there is enough room. The note "Name" has the scientific name and links to the family. `[` and `]` go to the species before and after. Until beaker 0.7, each species had a page of its own, and addresses such as `#species/s-Pica_pica` now lead to its best photo.
 
 ## Adding a view
 
