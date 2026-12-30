@@ -30,20 +30,12 @@ jobs:
       - run: |
           mkdir -p site && cp beaker-gui/web/models.md5 site && python3 scripts/pages.py models site
           mkdir -p ort/official
-          for kind in cpu relaxed; do gh run download 52842143850 -n ort-$kind -D ort/$kind; done
-          gh run download 52834467423 -n ort-relaxed -D ort/oldloop
+          for kind in cpu relaxed; do gh run download 52846213502 -n ort-$kind -D ort/$kind; done
           dist=beaker-gui/web/node_modules/onnxruntime-web/dist
           cp $dist/ort-wasm-simd-threaded.{mjs,wasm} ort/official
           for folder in ort/*; do cp $dist/ort.wasm.min.mjs $folder; done
       - run: (cd beaker-gui/web && npx playwright install --with-deps ${{ matrix.browsers }})
       - run: |
-          for folder in ort/*; do
-            name=$(basename $folder)
-            [ -e $folder/ort-wasm-relaxedsimd-threaded.wasm ] && for e in mjs wasm; do cp $folder/ort-wasm-relaxedsimd-threaded.$e $RUNNER_TEMP/ort-wasm-simd-threaded.$e; done || cp $folder/ort-wasm-simd-threaded.* $RUNNER_TEMP
-            cp $folder/ort.wasm.min.mjs $RUNNER_TEMP
-            for model in site/models/bird-*/*.onnx; do echo "node $name $(ORT="file://$RUNNER_TEMP/" LEVELS=all node evaluation/web/models/open.mjs $model 2>&1 | grep ' open ')"; done
-          done
-      - run: |
           for browser in ${{ matrix.browsers }}; do
-            node evaluation/web/models/builds.mjs $browser wasm site/models ort.wasm.min.mjs ort/official ort/oldloop ort/relaxed || true
+            node evaluation/web/models/builds.mjs $browser wasm site/models ort.wasm.min.mjs ort/official ort/cpu ort/relaxed || true
           done
