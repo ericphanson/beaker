@@ -287,8 +287,7 @@ the same answers as the native program. The scripts are in [evaluation/web/model
 - **Without WebGPU, all models are usable on the CPU**: with 4 threads, the detector takes 0.6 to 0.9 s, the species model 0.3 s
   and the others 0.1 s.
 - **The first visit downloads 33 MB** for the detector, species and quality models, and another 2.6 MB for cutouts. The
-  compression of GitHub Pages reduces this, for example from 21.1 to 12.7 MB for the species model. ONNX Runtime adds 15 to 29 MB
-  before compression. Each model is only downloaded when it is needed.
+  compression of GitHub Pages reduces this, for example from 21.1 to 12.7 MB for the species model. ONNX Runtime adds @SMALL@ to @LARGE@ MB. Each model is only downloaded when it is needed.
 - **The times and memory of the detector on this page are for version 2**, which browsers used until version 0.7. On an EPYC
   9575F with two threads, version 3 takes 358 instead of 1,022 ms, and 181 instead of 440 MB of memory. With WebGPU on an RTX
   3090, it takes 30.2 instead of 28.9 ms ([comparison](../detector_model/README.md#speed)).
@@ -313,10 +312,8 @@ answers. It is next to the released model, in `bird-species-model-v2.0.0`:
 | Species | 21.1 MB | 21.1 MB | 11.4 MB |
 | Cutout | 2.6 MB | the same file | 2.2 MB |
 | Quality | 2.0 MB | the same file | 1.7 MB |
-| ONNX Runtime Web 1.31.1 | | 14.8 MB (`wasm`, CPU only), 17.9 MB (`jspi`) or 28.7 MB (`asyncify`) | from jsDelivr 3.3 MB (`jspi`) or 6.0 MB (`asyncify`) |
 
-A visitor needs one of the three builds of ONNX Runtime: `jspi` or `asyncify` for WebGPU, depending on the browser, and
-`wasm` without it.
+A visitor also needs one of the [builds of ONNX Runtime](#our-own-build-of-onnx-runtime).
 
 To release a new model, enter its name, size and checksums into the table in `beaker/src/models.rs` and into
 `beaker-gui/web/models.md5`, and publish the file with `tools/release_model.sh`. The metadata has to contain the outputs for two
@@ -529,10 +526,10 @@ version that we built with relaxed SIMD, but with ONNX Runtime's own inner loop.
   EPYC 9575F, and the species model 39 instead of 73 to 77.
 - **It changes some answers**: compared with the 32-bit models, the detector lost 6 of 481 boxes and found 2 new ones, and 4
   of 100 birds got a different best species. So these files have to be evaluated on beaker's own test sets first.
-- **Processors in phones gain less.** On an ARM Neoverse N2, our present build with 32-bit arithmetic is faster than 8 bits: the
-  detector takes @D32@ instead of 812 ms, and the species model @S32@ instead of 582. So beaker does not use dynamic quantization.
+- **Processors in phones gain less.** On an ARM Neoverse N2, 32-bit arithmetic with fused instructions is faster than 8 bits: the
+  detector takes 726 instead of 812 ms, and the species model 381 instead of 582. So beaker does not use dynamic quantization.
 - **That build saves about another quarter in Chromium, 10% for the cutout, and next to nothing in Firefox and WebKit.** On 5
-  photos, its answers were the same. 
+  photos, its answers were the same.
 
 **On the GPU, a factor of up to 2 is possible for the matrix products.** With graph capture, 28 of the detector's 31 ms on an
 RTX 2000 Ada are spent in shaders, 70% of that in matrix products, and Transpose, Softmax and LayerNorm are 14% together. So
@@ -562,11 +559,45 @@ We recommend this order:
 
 1. Ship `gpu-f32` with graph capture and the check against stored answers, and wasm as the fallback.
 2. Run the benchmark page on real devices: a Mac, an iPhone, an Android phone and a laptop with an integrated GPU.
-3. Evaluate the dynamically quantized detector and species model on beaker's test sets. If they are good enough, use them for
-   browsers without WebGPU. Build our own ONNX Runtime Web only if phones gain from it.
+3. Do not use dynamic quantization: phones gain more from our own build of ONNX Runtime, and it keeps the answers.
 4. Train a mask head on the detector. This gives phones and CPUs a cutout, which faster kernels cannot do.
 5. Only if the detector is too slow on real devices, try hand-written shaders for matrix products, as a patch to ONNX Runtime
    and not as an engine of our own. A patch helps all models, and does not have to be rewritten for a new version of a model.
+
+### Our own build of ONNX Runtime
+
+The site uses our own build of ONNX Runtime Web. [`beaker-gui/web/ort/build.sh`](../beaker-gui/web/ort/build.sh) compiles the
+official source code with three changes:
+
+- **It only contains the operators of beaker's models**, listed in `ops.config`. `gpu_ops.py` removes the others from the WebGPU
+  backend, for which ONNX Runtime has no option.
+- **It is compiled for size**, except for the library with the inner loops.
+- **It has another inner loop for matrix products**, `products.cpp`, which take most of the time in all models. ONNX Runtime's loop
+  computes two rows and two steps at a time. That needs more registers than x86 processors have, and uses only half of those of ARM
+  processors. Ours computes two rows on x86 and four on ARM, one step at a time.
+
+The JavaScript comes from the npm package, without changes. A visitor downloads one of four builds, here with Zstandard:
+
+| Build | For | Official | Ours |
+|---|---|---|---|
+| `relaxedsimd` | Chrome and Firefox without WebGPU | 2.64 MB | @RELAXED@ MB |
+| `simd` | WebKit without WebGPU, and older browsers | 2.64 MB | @CPU@ MB |
+| `jspi` | WebGPU, in browsers with JSPI | 3.08 MB | @JSPI@ MB |
+| `asyncify` | WebGPU, in other browsers | 4.71 MB | @ASYNCIFY@ MB |
+
+The build `relaxedsimd` uses relaxed SIMD, which multiplies and adds with one instruction. The time in milliseconds to run a model
+with one thread, as the best of six runs, with the official build and with ours:
+
+@TABLE@
+
+With `simd` the answers are the same as those of the official build. With `relaxedsimd` they differ by at most 0.002%, because
+the instruction rounds once instead of twice. WebKit does not gain from it.
+
+To change the build, edit the files in `beaker-gui/web/ort` and open a pull request. The workflow `ort-web.yml` then compiles all
+four in about half an hour, and checks 624 sizes of matrix products (`evaluation/web/models/products.py`). Compare the speed and
+answers with `evaluation/web/models/builds.mjs`, publish the files as a new release `onnxruntime-web-v<version>-<number>`, and
+update `files.sha256` and the name of the release in `beaker-gui/justfile`. After an update of the npm package, build again:
+the JavaScript and the WebAssembly must have the same version.
 
 ### Hosting and caching
 
@@ -633,7 +664,7 @@ visitors wait on slow connections and slow processors.
 |---|---|
 | `index.html`, `sw.js` | `beaker-gui/web` |
 | `app-<hash>/` | the GUI, compiled to two wasm programs: `beaker-gui` for the page and `beaker-work` for its web workers |
-| `ort-<version>/` | the npm package `onnxruntime-web`, pinned in `beaker-gui/web/package-lock.json` |
+| `ort-<hash>/` | the JavaScript of the npm package `onnxruntime-web`, pinned in `beaker-gui/web/package-lock.json`, and [our own build](#our-own-build-of-onnx-runtime) of its WebAssembly |
 | `models.md5` | `beaker-gui/web`; lists the models that the page uses, as `MD5  RELEASE/FILE` |
 | `THIRD-PARTY.txt` | `just web-licenses`, which needs `cargo-about`; the licenses of everything in the site by others |
 | `models/<release>/<file>` | the releases of this repository; `scripts/pages.py` downloads them and checks the MD5 |
