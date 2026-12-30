@@ -34,10 +34,18 @@ const COUNTS = `if (globalThis.name === 'beaker model') {
     return new Memory(limits);
   };
   WebAssembly.Memory.prototype = Memory.prototype;
+  // The storage is full for a moment
+  let isFull = import.meta.url.endsWith('?full');
+  const { write } = FileSystemSyncAccessHandle.prototype;
+  FileSystemSyncAccessHandle.prototype.write = function (part, options) {
+    if (!isFull || options.at < 100_000) return write.call(this, part, options);
+    isFull = false;
+    throw new DOMException('The storage is full', 'QuotaExceededError');
+  };
 }
 `;
 const server = createServer((request, response) => {
-  const name = request.url.split('/').pop();
+  const name = request.url.split('/').pop().replace('?full', '');
   const headers = { 'Content-Type': TYPES[name.split('.').pop()] ?? 'text/html' };
   // Only pages in the directory `isolated` may use threads
   if (request.url === '/isolated/') headers['Cross-Origin-Opener-Policy'] = 'same-origin';
@@ -108,6 +116,13 @@ const tests = {
     trouble = { damage: true, once: true };
     assert.equal(await page.evaluate(score, QUALITY), 'ok');
     assert.deepEqual(requests, [0, 0]);
+  },
+  async 'a file with a gap is not used'(open) {
+    trouble = { cut: HALF, once: true };
+    assert.equal(await (await open({ isFull: true })).evaluate(score, QUALITY), 'ok');
+    assert.equal(requests.length, 2);
+    assert.equal(await (await open()).evaluate(score, QUALITY), 'ok');
+    assert.ok(requests.length === 3 && requests[2] > 0, String(requests));
   },
   async 'a missing file is an error that says so'(open) {
     const page = await open();
@@ -187,6 +202,23 @@ const tests = {
       return [await opened, await model.run([]).catch(error => error.message), model.isInMemory];
     }, SPECIES);
     assert.deepEqual(errors, ['the model was closed', 'the model was closed', false]);
+  },
+  // With little memory, models take turns
+  async 'a model that is closed at any time does not hold up the next one'(open) {
+    for (const after of [0, 30, 300]) {
+      const page = await open({ memory: 4 });
+      const both = await page.evaluate(async ([files, after]) => {
+        const [first, second] = files.map(file => new WebModel(...file, 'thread', new URL('ort/', location).href));
+        while ((await first.load()) !== undefined);
+        const opened = first.open().then(() => 'open', error => error.message);
+        await new Promise(resolve => setTimeout(resolve, after));
+        first.close();
+        const late = new Promise(resolve => setTimeout(resolve, 60_000, 'nothing happens'));
+        return Promise.all([opened, second.open().then(() => 'open', error => error.message)].map(one => Promise.race([one, late])));
+      }, [[SPECIES, QUALITY], after]);
+      assert.deepEqual(both, ['the model was closed', 'open'], `after ${after} ms`);
+      await page.close();
+    }
   },
 };
 if (process.env.GPU) {
@@ -271,14 +303,14 @@ for (const browser of browsers.split(',')) {
     const profile = mkdtempSync(join(tmpdir(), 'beaker-'));
     const context = await playwright[browser].launchPersistentContext(profile, { args: process.env.BROWSER_ARGS?.split(' ') });
     let hidden;
-    const open = async ({ memory, isPrivate, isIsolated } = {}) => {
+    const open = async ({ memory, isPrivate, isIsolated, isFull } = {}) => {
       if (isPrivate) hidden = await playwright[browser].launch();
       const page = await (isPrivate ? hidden : context).newPage();
       await page.goto(isIsolated ? `${url}isolated/` : url);
-      await page.evaluate(async memory => {
+      await page.evaluate(async ([memory, name]) => {
         if (memory) Object.defineProperty(navigator, 'deviceMemory', { value: memory });
-        Object.assign(window, await import('./session_web.js'));
-      }, memory);
+        Object.assign(window, await import(name));
+      }, [memory, `./session_web.js${isFull ? '?full' : ''}`]);
       return page;
     };
     [requests, trouble, reserved, room] = [[], null, [], Infinity];

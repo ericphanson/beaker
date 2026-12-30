@@ -44,6 +44,7 @@ class Helper {
   }
 
   ask(question, transfer = []) {
+    if (this.problem) return Promise.reject(new Error(this.problem));
     return new Promise((resolve, reject) => {
       this.waiting.push({ resolve, reject });
       this.worker.postMessage(question, transfer);
@@ -51,6 +52,7 @@ class Helper {
   }
 
   fail(message) {
+    this.problem ??= message;
     this.waiting.splice(0).forEach(({ reject }) => reject(new Error(message)));
   }
 
@@ -177,7 +179,11 @@ export class WebModel {
   giveUp(error) {
     if (this.isClosed || this.ways.length === 1) throw error;
     const failed = this.ways.shift();
-    if (LITTLE_MEMORY || (error.isMissing && !working.has(failed))) missing.add(failed);
+    if (LITTLE_MEMORY || (error.isMissing && !working.has(failed))) {
+      missing.add(failed);
+      const [last, next] = [failed, this.way].map(way => filesFor(way)[1]);
+      if (last !== next) compiled.delete(last);
+    }
     console.warn(`beaker: cannot run ${this.file.name} with ${failed}, trying ${this.way}: ${error.message}`);
   }
 
@@ -200,9 +206,12 @@ export class WebModel {
     return isNew;
   }
 
+  isStillOpen() {
+    if (this.isClosed) throw new Error('the model was closed');
+  }
+
   async start() {
     for (let tries = 0, most = MOST_MEMORY; ; ) {
-      if (this.isClosed) throw new Error('the model was closed');
       while (this.ways.length > 1 && missing.has(this.way)) this.ways.shift();
       if (this.way === 'webgpu') {
         try {
@@ -212,19 +221,22 @@ export class WebModel {
           continue;
         }
       }
+      this.isStillOpen();
       const compiling = compile(filesFor(this.way)[1], this.ort);
       while ((await this.load()) !== undefined);
+      const engine = await compiling;
+      this.isStillOpen();
       const { content } = this;
       this.content = undefined;
       const isNew = this.takeRuntime();
       try {
-        const question = ['open', this.file, content, this.way, this.ort, most, await compiling];
+        const question = ['open', this.file, content, this.way, this.ort, most, engine];
         const facts = await this.runtime.ask(question, [content.buffer]);
         working.add(this.way);
         return facts;
       } catch (error) {
         this.stop();
-        this.content = error.content;
+        this.content = error.content ?? (content.length ? content : undefined); // It is empty if the worker has it
         if (!isNew) continue; // The worker may have lost the GPU or run out of memory with the models before
         if (!/memory/i.test(error.message) || tries === RETRIES.length) {
           this.giveUp(error);
@@ -244,7 +256,9 @@ export async function fetchRuntime(ways, ort) {
   const hasGpu = ways.includes('webgpu') && await findGpu().then(() => true, () => false);
   const [script, engine] = filesFor(hasGpu ? 'webgpu' : 'thread');
   const scripts = [script, `${engine}.mjs`].map(async file => (await fetch(ort + file, { priority: 'low' })).text());
-  await Promise.all([compile(engine, ort), ...scripts]);
+  // Without a model, the result of compiling it would stay in memory
+  const program = LITTLE_MEMORY ? fetch(`${ort}${engine}.wasm`, { priority: 'low' }).then(file => file.arrayBuffer()) : compile(engine, ort);
+  await Promise.all([program, ...scripts]);
 }
 
 // The size of the part of a file that was downloaded before.
@@ -324,7 +338,7 @@ if (globalThis.name === WORKER) {
         const answer = await answers[question](...details);
         postMessage({ answer }, answer instanceof Uint8Array ? [answer.buffer] : []);
       } catch (error) {
-        if (question === 'open') await unmark(file).catch(() => {});
+        if (error?.isUnreadable) await unmark(file).catch(() => {}); // The stored file may be damaged
         const content = details.find(detail => detail instanceof Uint8Array && detail.length); // For the next attempt
         postMessage({ error: error?.message ?? String(error), isMissing: error?.isMissing, content }, content ? [content.buffer] : []);
       }
@@ -363,6 +377,14 @@ async function* download(file) {
       await sleep(100);
     }
   }
+  let isStored = !!disk;
+  const store = (part, at) => {
+    try {
+      if (isStored) isStored = disk.write(part, { at }) === part.length;
+    } catch {
+      isStored = false; // The storage is full. After a gap, the rest would be useless
+    }
+  };
   try {
     let have = disk?.read(content, { at: 0 }) ?? 0;
     if (have === bytes && await isMarked(file)) return content;
@@ -370,11 +392,12 @@ async function* download(file) {
       const before = have;
       try {
         if (have < bytes) {
-          for await (have of fetched(from, content, have, disk)) yield have;
+          for await (have of fetched(from, content, have, disk && store)) yield have;
         }
         if ((await digest(content)) === sha256) break;
         have = 0;
         disk?.truncate(0);
+        isStored = !!disk;
         throw new Error('the file is damaged');
       } catch (error) {
         if (have > before) wait = 1000;
@@ -389,7 +412,7 @@ async function* download(file) {
   } finally {
     disk?.close();
   }
-  await Promise.all([removeOthers(role, name), mark(file)]).catch(() => {});
+  await Promise.all([removeOthers(role, name), isStored && mark(file)]).catch(() => {});
   return content;
 }
 
@@ -401,10 +424,10 @@ function another(url) {
 }
 
 // Yields the number of bytes that are here, and at last all of them.
-async function* fetched(url, content, have, disk) {
+async function* fetched(url, content, have, store) {
   // Without `no-store`, the browser's cache would keep a second copy. Photos on the screen are more urgent.
   const headers = have ? { Range: `bytes=${have}-` } : {};
-  const response = await fetch(url, { headers, cache: disk ? 'no-store' : 'default', priority: 'low' });
+  const response = await fetch(url, { headers, cache: store ? 'no-store' : 'default', priority: 'low' });
   if (!response.ok) throw new Error(`the server responds with status ${response.status}`);
   if (response.status !== 206) have = 0;
   const reader = response.body.getReader();
@@ -414,11 +437,7 @@ async function* fetched(url, content, have, disk) {
     if (chunk?.done) throw new Error('the connection was interrupted');
     if (chunk) {
       content.set(chunk.value, have);
-      try {
-        disk?.write(chunk.value, { at: have });
-      } catch {
-        disk = undefined; // The storage is full
-      }
+      store?.(chunk.value, have);
       have += chunk.value.length;
       next = reader.read();
     }
@@ -468,13 +487,21 @@ function metadata(file) {
 
 const shapes = values => values.map(({ shape }) => shape);
 
+async function create(ort, content, options) {
+  try {
+    return await ort.InferenceSession.create(content, { ...options, logSeverityLevel: 3 }); // Only errors
+  } catch (error) {
+    throw Object.assign(new Error(error.message), { isUnreadable: !/memory/i.test(error.message) });
+  }
+}
+
 async function openOnCpu(content, path, way) {
   if (way === 'threads' && !crossOriginIsolated) throw missingHere('this page may not use threads');
   const ort = await import(path + filesFor(way)[0]);
   ort.env.wasm.wasmPaths = path;
   // By default half of the cores, but at most 4. WebKit sometimes crashes with more than one (evaluation/web/crashes.mjs).
   if (way === 'thread' || IS_WEBKIT) ort.env.wasm.numThreads = 1;
-  const session = await ort.InferenceSession.create(content, { executionProviders: ['wasm'], logSeverityLevel: 3 });
+  const session = await create(ort, content, { executionProviders: ['wasm'] });
   const run = async inputs => {
     const tensors = session.inputMetadata.map(({ name, shape }, i) => [name, new ort.Tensor('float32', inputs[i], shape)]);
     const outputs = await session.run(Object.fromEntries(tensors));
@@ -506,11 +533,7 @@ async function openOnGpu(content, path) {
   ort.env.wasm.wasmPaths = path;
   ort.env.wasm.numThreads = 1;
   ort.env.webgpu.powerPreference = 'high-performance';
-  const session = await ort.InferenceSession.create(content, {
-    executionProviders: ['webgpu'],
-    enableGraphCapture: true,
-    logSeverityLevel: 3, // Only errors
-  });
+  const session = await create(ort, content, { executionProviders: ['webgpu'], enableGraphCapture: true });
   const device = await ort.env.webgpu.device;
   const lost = device.lost.then(({ message }) => Promise.reject(new Error(`the GPU is gone: ${message}`)));
   lost.catch(() => {});

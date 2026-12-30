@@ -4,7 +4,7 @@
 //! Decoded photos take most of the memory, and WebAssembly never gives memory back. So there is one decoder, and it waits
 //! until the photos in use leave enough room. `web/worker.js` asks for a new worker when this one is idle and large.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::poll_fn;
 use std::io::Cursor;
@@ -182,9 +182,7 @@ pub fn start() {
             })
             .await;
             make_picture(collection, picture).await;
-            if with(|state| state.run.is_none()) {
-                holds(None, false);
-            }
+            tell_held(None);
             rest_if_idle();
             // The analysis goes on when no picture is wanted.
             ring();
@@ -434,6 +432,19 @@ fn pixels(photo: &Photo) -> u64 {
     u64::from(width) * u64::from(height)
 }
 
+/// Tells which photo is being worked on, and the largest one if there are several. `next` is the one that is decoded now.
+fn tell_held(next: Option<(&Path, u64)>) {
+    let largest = with(|state| {
+        let is_used = |(_, photo): &&(PathBuf, Rc<Photo>)| Rc::strong_count(photo) > 1;
+        let used = state.photos.iter().filter(is_used);
+        let used = used.map(|(path, photo)| (path.as_path(), pixels(photo)));
+        let largest = used.chain(next).max_by_key(|(_, size)| *size);
+        largest.map(|(path, size)| (path.to_string_lossy().into_owned(), size > LARGE))
+    });
+    let (path, is_large) = largest.unzip();
+    holds(path, is_large.unwrap_or(false));
+}
+
 /// A photo with all its pixels.
 async fn photo_at(path: &Path) -> Result<Rc<Photo>> {
     if let Some(photo) = with(|state| state.photo(path)) {
@@ -475,7 +486,7 @@ async fn decode(path: &Path) -> Result<Rc<Photo>> {
         (all <= most_pixels() || state.photos.is_empty()).then_some(())
     })
     .await;
-    holds(Some(name.into()), size > LARGE);
+    tell_held(Some((path, size)));
     let photo = photo::decode(&file, path);
     drop(file);
     // The path stands above the message.
@@ -818,14 +829,13 @@ impl Run {
         self.look_at_all(|| is_downloading(Role::Detect)).await?;
         let mut detector = None;
         let mut models = Models::default();
-        let is_searched = || self.left(|line| line.record.birds.is_none()).is_empty();
         if session::has_little_memory() {
             // Only one model is open at a time, and opening the next one takes long.
             let mut batch = with(|state| state.seen.len()).clamp(FIRST, 2 * FIRST);
             loop {
                 self.search(&mut detector, batch).await?;
                 batch = (2 * batch).min(MOST_IN_BATCH);
-                let is_last = is_searched();
+                let is_last = self.left(|line| line.record.birds.is_none()).is_empty();
                 for role in [Role::Identify, Role::Quality] {
                     let is_wanted = role == Role::Identify || is_last;
                     while is_wanted && !self.describe(&mut models, &[role]).await? && is_last {
@@ -837,22 +847,24 @@ impl Run {
                 }
             }
         }
-        // The other models look at a photo while the detector has the next one.
+        // The other models look at a photo while the detector has the next one. Each half goes on until its own end, also after
+        // a stop, because others may wait for what it is doing.
+        let is_searched = Cell::new(false);
         let search = async {
-            self.search(&mut detector, usize::MAX).await?;
+            let result = self.search(&mut detector, usize::MAX).await;
+            is_searched.set(true);
             ring();
-            Ok(())
+            result
         };
         let describe = async {
             let roles = [Role::Identify, Role::Quality];
-            while !(self.describe(&mut models, &roles).await? && is_searched()) {
+            while !(self.describe(&mut models, &roles).await? && is_searched.get()) {
                 self.change().await?;
             }
             Ok(())
         };
-        futures_lite::future::try_zip(search, describe)
-            .await
-            .map(|_| ())
+        let (searched, described) = futures_lite::future::zip(search, describe).await;
+        searched.and(described)
     }
 
     /// Finds the birds in the next photos.
@@ -981,7 +993,7 @@ impl Run {
 
     /// Tells what became of a photo, and stores it.
     fn finish(&self, photo: usize, result: Result<()>) {
-        holds(None, false);
+        tell_held(None);
         // The decoder may wait for the memory of this one.
         ring();
         let result = match result {
