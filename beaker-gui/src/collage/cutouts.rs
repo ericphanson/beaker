@@ -178,23 +178,24 @@ mod tests {
     /// Otherwise a print draws the eyes next to the birds.
     #[test]
     fn examples_have_their_eyes_on_the_bird() {
-        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/cutouts");
-        for example in examples::list() {
-            let (width, height) = image::image_dimensions(folder.join(&example.file)).unwrap();
-            let part = &example.cutout;
-            let scale = width.max(height) as f32 / part.width.max(part.height) as f32;
-            for (side, whole) in [(width, part.width), (height, part.height)] {
-                let off = side as f32 - whole as f32 * scale;
-                assert!(off.abs() < 1.0, "{}: {off}", example.file);
-            }
-        }
-        for (file, bounds, bird) in examples::birds() {
-            let cutout = std::fs::read(folder.join(file)).unwrap();
-            let cutout = Cutout::stored(&cutout, bounds, 1400, &bird).unwrap();
-            for eye in &cutout.about.eyes {
-                let at = eye.area.center();
-                let alpha = cutout.pixels.get_pixel(at.x as u32, at.y as u32).0[3];
-                assert_eq!(alpha, 255, "{file}: {at:?}");
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        for (example, birds) in examples::list().iter().zip(examples::all_birds()) {
+            assert_eq!(example.cutouts.len(), birds.len(), "{}", example.file);
+            for (k, bird) in birds.iter().enumerate() {
+                let (file, part) = example.cutout(k).unwrap();
+                let cutout = std::fs::read(folder.join(&file)).unwrap();
+                let cutout = Cutout::stored(&cutout, part, 1400, bird).unwrap();
+                let (width, height) = image::image_dimensions(folder.join(&file)).unwrap();
+                let scale = width.max(height) as f32 / part.width.max(part.height) as f32;
+                for (side, whole) in [(width, part.width), (height, part.height)] {
+                    let off = side as f32 - whole as f32 * scale;
+                    assert!(off.abs() < 1.0, "{file}: {off}");
+                }
+                for eye in &cutout.about.eyes {
+                    let at = eye.area.center();
+                    let alpha = cutout.pixels.get_pixel(at.x as u32, at.y as u32).0[3];
+                    assert_eq!(alpha, 255, "{file}: {at:?}");
+                }
             }
         }
     }

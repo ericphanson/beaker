@@ -681,6 +681,7 @@ dependencies = [
  "eframe",
  "egui",
  "egui_kittest",
+ "futures-lite",
  "image",
  "js-sys",
  "libc",

@@ -24,7 +24,8 @@ const RETRIES = [[500, MOST_MEMORY], [2000, 512 * MB], [4000, 512 * MB]];
 // How long a phone keeps ONNX Runtime for the next model, in milliseconds
 const PATIENCE = 30_000;
 
-// Models run one after the other, since they share the GPU or the CPU cores.
+// Models that share the GPU or a few CPU cores run one after the other.
+const FEW_CORES = navigator.hardwareConcurrency <= 2;
 let turn = Promise.resolve();
 const inTurn = work => (turn = turn.then(work, work));
 
@@ -60,6 +61,17 @@ class Helper {
   }
 }
 
+// Compiles a version of ONNX Runtime while it is downloaded. All workers share the result. Returns nothing if this fails, and
+// then ONNX Runtime tries it itself.
+const compiled = new Map();
+function compile(engine, ort) {
+  if (!compiled.has(engine)) {
+    const module = WebAssembly.compileStreaming(fetch(`${ort}${engine}.wasm`, { priority: 'low' }));
+    compiled.set(engine, module.catch(() => void compiled.delete(engine)));
+  }
+  return compiled.get(engine);
+}
+
 // With little memory, all models take turns in this worker, so that ONNX Runtime starts only once.
 let shared;
 // The ways that have worked, and those that no other model has to try, because this browser or this page does not have
@@ -83,6 +95,11 @@ export class WebModel {
     return this.runtime?.model === this;
   }
 
+  inTurn(work) {
+    if (LITTLE_MEMORY || FEW_CORES || this.way === 'webgpu') return inTurn(work);
+    return (this.turn = (this.turn ?? turn).then(work, work));
+  }
+
   // Downloads for about 100 ms and returns the number of bytes that are here, or undefined once the file is complete.
   async load() {
     if (this.content) return;
@@ -103,12 +120,12 @@ export class WebModel {
   // Returns JSON with the shapes of `inputs` and `outputs`, the `metadata`, and `trusted`: whether the outputs on this GPU
   // were found to be right before.
   open() {
-    return inTurn(() => this.start());
+    return this.inTurn(() => this.start());
   }
 
   // Takes and returns an array with a Float32Array for each input or output.
   run(inputs) {
-    return inTurn(async () => {
+    return this.inTurn(async () => {
       for (let again = false; ; again = true) {
         if (!this.isInMemory) await this.start();
         try {
@@ -145,6 +162,7 @@ export class WebModel {
       if (shared !== runtime || runtime.model) return;
       runtime.end();
       shared = undefined;
+      compiled.clear();
     }, PATIENCE);
   }
 
@@ -186,12 +204,22 @@ export class WebModel {
     for (let tries = 0, most = MOST_MEMORY; ; ) {
       if (this.isClosed) throw new Error('the model was closed');
       while (this.ways.length > 1 && missing.has(this.way)) this.ways.shift();
+      if (this.way === 'webgpu') {
+        try {
+          await findGpu();
+        } catch (error) {
+          this.giveUp(error);
+          continue;
+        }
+      }
+      const compiling = compile(filesFor(this.way)[1], this.ort);
       while ((await this.load()) !== undefined);
       const { content } = this;
       this.content = undefined;
       const isNew = this.takeRuntime();
       try {
-        const facts = await this.runtime.ask(['open', this.file, content, this.way, this.ort, most], [content.buffer]);
+        const question = ['open', this.file, content, this.way, this.ort, most, await compiling];
+        const facts = await this.runtime.ask(question, [content.buffer]);
         working.add(this.way);
         return facts;
       } catch (error) {
@@ -214,11 +242,9 @@ export class WebModel {
 // Downloads the files of ONNX Runtime that this browser is going to need. A service worker or the browser's cache keeps them.
 export async function fetchRuntime(ways, ort) {
   const hasGpu = ways.includes('webgpu') && await findGpu().then(() => true, () => false);
-  const [script, engine] = hasGpu ? gpuFiles() : ['ort.wasm.min.mjs', 'ort-wasm-simd-threaded'];
-  await Promise.all([script, `${engine}.mjs`, `${engine}.wasm`].map(async file => {
-    const { body } = await fetch(ort + file, { priority: 'low' });
-    await body.pipeTo(new WritableStream()); // Whoever keeps it needs all of it
-  }));
+  const [script, engine] = filesFor(hasGpu ? 'webgpu' : 'thread');
+  const scripts = [script, `${engine}.mjs`].map(async file => (await fetch(ort + file, { priority: 'low' })).text());
+  await Promise.all([compile(engine, ort), ...scripts]);
 }
 
 // The size of the part of a file that was downloaded before.
@@ -230,8 +256,8 @@ export async function stored(role, name) {
   }
 }
 
-// The browser's private file system, which belongs to the site. Each model has a directory, with its file and with an
-// empty file for each GPU that was checked.
+// The browser's private file system, which belongs to the site. Each model has a directory, with its file, an empty file
+// that says that its content is right, and an empty file for each GPU that was checked.
 async function directory(role) {
   const root = await navigator.storage.getDirectory();
   return (await root.getDirectoryHandle('beaker', { create: true })).getDirectoryHandle(role, { create: true });
@@ -241,8 +267,11 @@ async function directory(role) {
 
 if (globalThis.name === WORKER) {
   let file, loading, run, release, note;
-  let mostMemory;
-  // ONNX Runtime has no option for this
+  let mostMemory, engine;
+  // ONNX Runtime has no options for these two
+  const { instantiate } = WebAssembly;
+  WebAssembly.instantiate = async (source, imports) => (engine
+    ? { module: engine, instance: await instantiate(engine, imports) } : instantiate(source, imports));
   const { Memory } = WebAssembly;
   WebAssembly.Memory = function (limits) {
     return new Memory(limits.shared ? { ...limits, maximum: Math.min(limits.maximum, mostMemory / 65536) } : limits);
@@ -256,10 +285,13 @@ if (globalThis.name === WORKER) {
       return (await loading.next()).value;
     },
     // Takes the place of the model before.
-    async open(wanted, content, way, ort, most) {
+    async open(wanted, content, way, ort, most, module) {
       await answers.release();
       file = wanted;
       mostMemory = most;
+      engine = module;
+      const { env } = await import(ort + filesFor(way)[0]);
+      if (engine) env.wasm.wasmBinary = new ArrayBuffer(1); // So it does not download the file
       const opened = await (way === 'webgpu' ? openOnGpu(content, ort) : openOnCpu(content, ort, way));
       ({ run, release } = opened);
       const facts = { inputs: opened.inputs, outputs: opened.outputs, metadata: metadata(content), trusted: false };
@@ -292,6 +324,7 @@ if (globalThis.name === WORKER) {
         const answer = await answers[question](...details);
         postMessage({ answer }, answer instanceof Uint8Array ? [answer.buffer] : []);
       } catch (error) {
+        if (question === 'open') await unmark(file).catch(() => {});
         const content = details.find(detail => detail instanceof Uint8Array && detail.length); // For the next attempt
         postMessage({ error: error?.message ?? String(error), isMissing: error?.isMissing, content }, content ? [content.buffer] : []);
       }
@@ -306,9 +339,15 @@ async function digest(bytes) {
   return sum.reduce((text, byte) => text + byte.toString(16).padStart(2, '0'), '');
 }
 
+// Remembers that the content of a file is right, because computing its digest takes half a second on a slow phone.
+const mark = ({ role, name }) => directory(role).then(files => files.getFileHandle(`${name}.whole`, { create: true }));
+const isMarked = ({ role, name }) => directory(role).then(files => files.getFileHandle(`${name}.whole`)).then(() => true, () => false);
+const unmark = ({ role, name }) => directory(role).then(files => files.removeEntry(`${name}.whole`));
+
 // Yields the number of bytes that are here about every 100 ms, and returns the content of the file. Everything that arrives
 // is stored, so an interrupted download continues later.
-async function* download({ role, name, url, bytes, sha256 }) {
+async function* download(file) {
+  const { role, name, url, bytes, sha256 } = file;
   const content = new Uint8Array(bytes);
   let disk;
   for (let there = 0, moved = performance.now(); !disk; ) {
@@ -326,6 +365,7 @@ async function* download({ role, name, url, bytes, sha256 }) {
   }
   try {
     let have = disk?.read(content, { at: 0 }) ?? 0;
+    if (have === bytes && await isMarked(file)) return content;
     for (let wait = 1000, from = url; ; wait *= 2) {
       const before = have;
       try {
@@ -349,7 +389,7 @@ async function* download({ role, name, url, bytes, sha256 }) {
   } finally {
     disk?.close();
   }
-  await removeOthers(role, name).catch(() => {});
+  await Promise.all([removeOthers(role, name), mark(file)]).catch(() => {});
   return content;
 }
 
@@ -430,7 +470,7 @@ const shapes = values => values.map(({ shape }) => shape);
 
 async function openOnCpu(content, path, way) {
   if (way === 'threads' && !crossOriginIsolated) throw missingHere('this page may not use threads');
-  const ort = await import(`${path}ort.wasm.min.mjs`);
+  const ort = await import(path + filesFor(way)[0]);
   ort.env.wasm.wasmPaths = path;
   // By default half of the cores, but at most 4. WebKit sometimes crashes with more than one (evaluation/web/crashes.mjs).
   if (way === 'thread' || IS_WEBKIT) ort.env.wasm.numThreads = 1;
@@ -450,15 +490,19 @@ async function findGpu() {
   return adapter.info;
 }
 
-// The JSPI build is smaller and starts faster, but not all browsers support it
-const gpuFiles = () => ('Suspending' in WebAssembly
-  ? ['ort.jspi.min.mjs', 'ort-wasm-simd-threaded.jspi'] : ['ort.webgpu.min.mjs', 'ort-wasm-simd-threaded.asyncify']);
+// The JavaScript and the WebAssembly of ONNX Runtime. For the GPU, the JSPI build is smaller and starts faster, but not all
+// browsers support it.
+function filesFor(way) {
+  if (way !== 'webgpu') return ['ort.wasm.min.mjs', 'ort-wasm-simd-threaded'];
+  return 'Suspending' in WebAssembly
+    ? ['ort.jspi.min.mjs', 'ort-wasm-simd-threaded.jspi'] : ['ort.webgpu.min.mjs', 'ort-wasm-simd-threaded.asyncify'];
+}
 
 // Uses graph capture: ONNX Runtime records the GPU commands of the first run and replays them in later runs, which saves
 // much of the time. The inputs and outputs have to stay in the same buffers for that.
 async function openOnGpu(content, path) {
   const { vendor, architecture, device: model, description } = await findGpu();
-  const ort = await import(path + gpuFiles()[0]);
+  const ort = await import(path + filesFor('webgpu')[0]);
   ort.env.wasm.wasmPaths = path;
   ort.env.wasm.numThreads = 1;
   ort.env.webgpu.powerPreference = 'high-performance';
