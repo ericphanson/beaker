@@ -1,30 +1,31 @@
 // Measures every wait of a visit to the website on a phone: how long it is, when something on the screen changes for the first time
-// after somebody has done something, and the longest time in which nothing changes. In seconds.
+// after somebody has done something, and the longest time in which nothing changes, in seconds. Also how many MB have been
+// downloaded by then.
 //
-//   node waits.mjs SITE [--line poor] [--slower 4] [--shots DIRECTORY] [--json FILE]
+//   node waits.mjs SITE [--line poor] [--slower 4] [--short] [--shots DIRECTORY] [--json FILE]
 //
 // SITE is the output of `just web-build` with the models (`python3 scripts/pages.py models SITE`). The browser is Chromium,
 // which sends a picture whenever something on the screen has changed. --shots writes those of a wait after 0.5 seconds, 2.5
-// seconds, and then after each time that is twice as long. slow.py imitates the slow processor and needs python3.
+// seconds, and then after each time that is twice as long. slow.py imitates the slow processor and needs python3. --short
+// ends with the collage of the added photos. --json also writes the most memory that a process of the browser needed, in MB.
+// speed.mjs uses both.
 
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { serve } from '../../beaker-gui/web/serve.mjs';
-import { LINES, sleep, watchTiles } from './slow.mjs';
+import { LINES, loop, memory, playwright, sleep, watchTiles } from './slow.mjs';
 
-const { chromium } = createRequire(import.meta.url)('playwright');
 const EXAMPLES = join(import.meta.dirname, '../../beaker-gui/examples');
 
 const { positionals: [site], values } = parseArgs({
   allowPositionals: true,
   options: {
     line: { type: 'string', default: 'poor' }, slower: { type: 'string', default: '4' },
-    shots: { type: 'string' }, json: { type: 'string' },
+    short: { type: 'boolean' }, shots: { type: 'string' }, json: { type: 'string' },
   },
 });
 const profile = mkdtempSync(join(tmpdir(), 'waits-'));
@@ -65,15 +66,18 @@ const listen = () => {
   };
 };
 
-const connection = { ...LINES[values.line] };
-const server = await serve(() => site, 0, { line: connection });
-const context = await chromium.launchPersistentContext(profile, {
+const log = [];
+const server = await serve(() => site, 0, { line: { ...LINES[values.line] }, log });
+const context = await playwright.chromium.launchPersistentContext(profile, {
   args: ['--enable-unsafe-swiftshader', '--window-size=390,844'], viewport: null, hasTouch: true,
 });
 await context.addInitScript(listen);
 await context.addInitScript(watchTiles);
 const slower = Number(values.slower);
 const slow = slower > 1 && spawn('python3', [join(import.meta.dirname, 'slow.py'), profile, slower], { stdio: 'inherit' });
+
+let most = 0;
+const watching = setInterval(() => { most = Math.max(most, memory(profile)[0]); }, 1000);
 
 let page, pictures = [];
 const waits = [];
@@ -94,6 +98,7 @@ async function show() {
 async function wait(name, act, until, limit = 900_000) {
   pictures = [];
   const start = Date.now();
+  let failed;
   await act?.();
   for (;;) { // The page may be loaded a second time meanwhile
     try {
@@ -101,7 +106,7 @@ async function wait(name, act, until, limit = 900_000) {
       break;
     } catch (error) {
       if (!/context was destroyed|navigat/.test(error.message)) {
-        console.log(`${name}: ${error.message.split('\n')[0]}`);
+        failed = error.message.split('\n')[0];
         break;
       }
     }
@@ -111,8 +116,10 @@ async function wait(name, act, until, limit = 900_000) {
   const gaps = times.slice(1).map((time, k) => [time - times[k], times[k] - start]);
   const [still, at] = gaps.reduce((most, gap) => (gap[0] > most[0] ? gap : most));
   const seconds = ms => Math.round(ms / 10) / 100;
-  waits.push({ name, wait: seconds(end - start), first: seconds(gaps[0][0]), still: seconds(still), at: seconds(at) });
-  console.log(Object.entries(waits.at(-1)).map(([key, value]) => (key === 'name' ? value.padEnd(26) : `${key} ${value}`)).join('  '));
+  const MB = Math.round(log.reduce((sum, { bytes }) => sum + bytes, 0) / 1e4) / 100;
+  waits.push({ name, wait: seconds(end - start), first: seconds(gaps[0][0]), still: seconds(still), at: seconds(at), MB, failed });
+  const known = Object.entries(waits.at(-1)).filter(([, value]) => value !== undefined);
+  console.log(known.map(([key, value]) => (key === 'name' ? value.padEnd(26) : `${key} ${value}`)).join('  '));
   if (values.shots) {
     mkdirSync(values.shots, { recursive: true });
     for (let after = 500; start + after < end; after = after < 2500 ? 2500 : 2 * after) {
@@ -162,15 +169,19 @@ try {
   await wait('all names and scores', null, () => heard.includes('Ended'));
   await wait('first birds in a collage', go('#collages'), () => heard.includes('Layer') || heard.includes('Sticker'));
   await wait('complete collage', null, () => heard.includes('AllCut'));
-  await sleep(3000 * slower);
-  await wait('another collage', async () => { await forget(); await page.keyboard.press('s'); }, () => heard.includes('Layer'));
-  await go('#photos!save')();
-  await sleep(1000 * slower);
-  await tap(331, 287); // "Cutouts"
-  await sleep(1000 * slower);
-  await wait('six cutouts are saved', () => tap(195, 811), () => heard.includes('Saved'), 60_000);
+  if (!values.short) {
+    await sleep(3000 * slower);
+    await wait('another collage', async () => { await forget(); await page.keyboard.press('s'); }, () => heard.includes('Layer'));
+    await go('#photos!save')();
+    await sleep(1000 * slower);
+    await tap(331, 287); // "Cutouts"
+    await sleep(1000 * slower);
+    await wait('six cutouts are saved', () => tap(195, 811), () => heard.includes('Saved'), 60_000);
+  }
+  const browser = `Chromium ${context.browser().version()}`;
+  if (values.json) writeFileSync(values.json, JSON.stringify({ browser, loop: await loop(page), memory: most, waits }));
 } finally {
-  if (values.json) writeFileSync(values.json, JSON.stringify(waits));
+  clearInterval(watching);
   await context.close();
   slow?.kill?.();
   server.close();

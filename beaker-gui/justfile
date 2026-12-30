@@ -154,6 +154,11 @@ web-waits *options:
 web-visit *options:
     node evaluation/web/visit.mjs target/site {{ options }}
 
+# Measure how fast the website in target/site is, and add the result to the history in docs/web-speed.md (example: just web-speed 0.9.0)
+web-speed version *options:
+    python3 scripts/pages.py models target/site
+    node evaluation/web/speed.mjs {{ quote(version) }} {{ options }}
+
 # Test how the website in target/site loads and what it stores. Needs browsers: npx --prefix beaker-gui/web playwright install --with-deps
 web-test:
     node --test --test-concurrency=1 beaker-gui/web/test.mjs beaker-gui/web/keyboard.mjs beaker-gui/web/storage.mjs

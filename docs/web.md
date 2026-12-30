@@ -665,6 +665,9 @@ visitors wait on slow connections and slow processors.
 
 ### Fast on slow connections
 
+[web-speed.md](web-speed.md) defines how we measure the speed of the website, and has the results for each version. This section and
+the next one explain the changes, with more details.
+
 `just web-visit` opens the site twice with an empty profile and reports how long each step takes. It imitates a poor connection
 (1.6 Mbit/s, 150 ms), 4G (9 Mbit/s, 60 ms) and good Wi-Fi (50 Mbit/s, 10 ms), and processors that are 4 and 6 times slower.
 
@@ -758,7 +761,8 @@ processor 4 times slower than the test machine, with six photos and the present 
 | Switching to another collage | 1.1 s | 1.1 s | the previous collage | 0.5 s |
 | Saving six cutouts | 10 s | 10 s | "Saving 3 of 6" and a progress bar | 0.3 s |
 
-These are medians of three visits, using at most 6 cores of a server that did nothing else. The last column has the longer time of
+These are medians of three visits, using at most 6 cores of a server that did nothing else. The values in
+[web-speed.md](web-speed.md) are higher, because they were measured on 3 cores. The last column has the longer time of
 the two connections. For comparison, we ran a version from December 29, which still had the detector of beaker 0.7 (31 MB), in the
 same way on 4G: the first bird took 36 s instead of 12 s, and the first name another 39 s instead of 20 s. Before the changes that
 this section describes, the screen stood still for up to 8.9 s.
