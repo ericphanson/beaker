@@ -155,6 +155,10 @@ The options and variables for the cutout model also apply to `cutout --any-subje
 
 The model has to have the same inputs and outputs as the one it replaces, but a cutout model without the input for the bounding box works as well. [`species_model/README.md`](../species_model/README.md#onnx-file) documents them for the species model. `beaker version` shows which models and environment variables are in use, and the [JSON output](json.md) says which version, model and options each result comes from.
 
+## Upgrading from 0.7
+
+- **Sharpness:** Beaker only calls a head "sharp" or "blurred" if this is clear, and no longer calls any head "soft". The limits are new, too, and depend on the [detail](../README.md#what-the-results-mean) instead of the blur score. Most heads get neither label. In that case, the output only shows the numbers, as in `head (blur 43, detail 8.7)`, and the `verdict` in the [JSON output](json.md) is `uncertain`. The blur score, the detail, and the choices of `cull` and `collage` are the same as before. Scripts that select sharp birds by the `verdict` will find fewer of them, so use a limit for the `detail` instead, such as 11.5.
+
 ## Upgrading from 0.6
 
 The command line changed in version 0.7:

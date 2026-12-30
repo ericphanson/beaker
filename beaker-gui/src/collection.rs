@@ -7,7 +7,7 @@ mod shown;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
-use beaker::detector::{best, Bird, Class, Worth};
+use beaker::detector::{best, Bird, Judged, Worth};
 use beaker::geometry::{BBox, PixelRect};
 use beaker::photo::{Glance, Source};
 use beaker::record::Record;
@@ -15,7 +15,10 @@ pub use beaker::series::Rules;
 use beaker::series::{rank, Place, Shot};
 use beaker::species::{words, Family, Name, Rank};
 
-pub use filter::{direction, Clause, Doing, Filter, NameClass, When, Yours, HABITATS, MONTHS};
+pub use filter::{
+    along, detail_at, direction, Clause, Doing, Filter, NameClass, When, Yours, HABITATS, MONTHS,
+    MOST_DETAIL,
+};
 pub use shown::{
     family_title, merged, short, title_of, Group, Kind, KindOrder, PhotoOrder, Query, Shown, Within,
 };
@@ -56,7 +59,7 @@ pub struct Photo {
 struct Mark {
     kind: usize,
     class: NameClass,
-    blur: Option<f32>,
+    detail: Option<f32>,
     looks: Option<f32>,
     doing: Doing,
 }
@@ -100,12 +103,17 @@ impl Photo {
         self.birds().iter().position(|bird| bird == best)
     }
 
-    /// `head sharp`, `no birds`, and so on.
-    pub fn verdict(&self) -> String {
-        match best(self.birds()).and_then(|bird| bird.sharpness) {
-            Some(judged) => judged.verdict.to_string(),
-            None if self.is_analyzed() => "no birds".into(),
-            None => String::new(),
+    /// How sharp the bird is by which `beaker cull` ranks the photo.
+    pub fn judged(&self) -> Option<Judged> {
+        best(self.birds())?.sharpness
+    }
+
+    /// `sharp`, `no bird`, and so on. `None` if there is nothing to say, as for most heads, which are neither clearly
+    /// sharp nor clearly blurred.
+    pub fn word(&self) -> Option<String> {
+        match self.judged() {
+            Some(judged) => judged.word(),
+            None => self.is_analyzed().then(|| "no bird".into()),
         }
     }
 }
@@ -288,10 +296,9 @@ impl Collection {
                 Rank::Genus | Rank::Family => NameClass::Group,
                 Rank::Bird => NameClass::Unnamed,
             };
-            let judged = bird.sharpness.filter(|judged| judged.part == Class::Head);
             marks.push(Mark {
                 class,
-                blur: judged.map(|judged| judged.sharpness.blur),
+                detail: bird.sharpness.and_then(|judged| judged.sharpness.detail),
                 looks: bird.head.and_then(|head| head.angle_degrees),
                 doing: Doing::of(bird.body.pose.map(|pose| pose.name)),
                 kind: self.kind(rank, name),

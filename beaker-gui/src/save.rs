@@ -594,7 +594,7 @@ fn table(shots: &[Shot]) -> String {
     };
     // Excel reads other letters correctly only if the file begins with this mark.
     let mut table = String::from(
-        "\u{feff}Photo,Taken,Bird,Name,Scientific name,Rank,Probability,Sharpness,Stars\n",
+        "\u{feff}Photo,Taken,Bird,Name,Scientific name,Rank,Probability,Sharpness,Detail,Stars\n",
     );
     for shot in shots {
         let taken = shot
@@ -606,7 +606,7 @@ fn table(shots: &[Shot]) -> String {
             taken.map_or(String::new(), |t| t.to_string()),
         ];
         let stars = shot.stars.map_or(String::new(), |stars| stars.to_string());
-        let mut line = |cells: [String; 6]| {
+        let mut line = |cells: [String; 7]| {
             let all = [&file, &taken].into_iter().chain(&cells).chain([&stars]);
             table.push_str(&(Vec::from_iter(all.map(|text| cell(text))).join(",") + "\n"));
         };
@@ -617,6 +617,7 @@ fn table(shots: &[Shot]) -> String {
                 None => (Rank::Bird, None),
             };
             let sharpness = bird.sharpness.map(|judged| judged.verdict.to_string());
+            let detail = bird.sharpness.and_then(|judged| judged.sharpness.detail);
             line([
                 (number + 1).to_string(),
                 name.and_then(|name| name.english.clone())
@@ -626,6 +627,9 @@ fn table(shots: &[Shot]) -> String {
                 name.map(|name| format!("{:.2}", name.probability))
                     .unwrap_or_default(),
                 sharpness.unwrap_or_default(),
+                detail
+                    .map(|detail| format!("{detail:.1}"))
+                    .unwrap_or_default(),
             ]);
         }
         if shot.birds.is_empty() {

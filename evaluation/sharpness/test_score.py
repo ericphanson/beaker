@@ -17,6 +17,7 @@ import answers
 import label
 import score
 import second
+import words
 from answers import regions
 
 
@@ -502,6 +503,60 @@ def test_a_large_picture_has_two_views():
     assert (scale, pixels.shape) == ("x3", (300, 240, 3))
     [[whole, part]] = label.views([(large, (0, 0))])
     assert whole[1].shape == (300, 233, 3) and part[1].shape == (384, 384, 3)
+
+
+def heads(detail, first, second):
+    first, second = np.array(first, float), np.array(second, float)
+    return {
+        "detail": np.array(detail, float),
+        "first": first,
+        "second": second,
+        "agreed": first == second,
+        "weight": np.ones(len(first)),
+        "group": np.arange(len(first)).astype(str),
+    }
+
+
+def test_a_word_is_said_from_its_limit_on():
+    table = heads([30, 20, 19.9, 3.1, 3, 0], *[[0] * 6] * 2)
+    assert list(words.words(table)) == [0, 0, 1, 1, 2, 2]
+    assert list(words.words(table, sharp=25, blurred=2)) == [0, 1, 1, 1, 1, 2]
+
+
+def test_a_word_is_right_if_both_judges_use_it():
+    table = heads([25, 25, 25, 25, 2], [0, 0, 1, 2, 2], [0, 1, 1, 2, 2])
+    table["new"] = words.words(table)
+    told = words.right(table, "new", 0)
+    asked = score.pick(told, told["said"] & told["agreed"])
+    assert score.Weighted("right")(asked) == pytest.approx(1 / 3)
+    assert score.Weighted("opposite")(asked) == pytest.approx(1 / 3)
+    assert score.Weighted("either")(score.pick(told, told["said"])) == 0.5
+
+
+def test_the_limit_is_the_first_beyond_which_a_word_is_right_often_enough():
+    # Heads are sharp to the judges from a detail of about 15 on.
+    rng = np.random.default_rng(1)
+    detail = rng.uniform(2, 30, 4000)
+    sharp = rng.random(4000) < 1 / (1 + (15 / detail) ** 9)
+    table = heads(detail, np.where(sharp, 0, 1), np.where(sharp, 0, 1))
+    limit = words.loosest(table, 0)
+    beyond = table["detail"] >= limit
+    assert sharp[beyond].mean() == pytest.approx(0.95, abs=0.015)
+    assert words.expected(table, 0, limit - 1) < words.RIGHT
+
+
+def test_the_plan_decides_by_the_share_and_its_interval():
+    def of(n_right, n_wrong):
+        table = heads([25] * (n_right + n_wrong), *[[0] * n_right + [1] * n_wrong] * 2)
+        table["new"] = words.words(table)
+        report = words.Report()
+        words.shares(report, "both", table, ["new"])
+        return words.outcome(report, "sharp")
+
+    assert of(99, 1) == "passes"
+    assert of(18, 0) == "undecided"
+    assert of(93, 7) == "undecided"
+    assert of(88, 12) == "fails"
 
 
 if __name__ == "__main__":

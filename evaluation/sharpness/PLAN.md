@@ -1,7 +1,7 @@
 # Sharpness: plan
 
 Written before any test photo was opened and before beaker's answers were compared with any label.
-[Changes](#changes) are listed after the plan, and the [second round](#second-round), on test2, comes last. The
+[Changes](#changes) are listed after the plan, followed by the [second round](#second-round), on test2, and the [third](#third-round), about when to say nothing. The
 [protocol](../README.md) applies. The rules are in [sharpness.rs](../../beaker/src/sharpness.rs) and explained
 in [docs/blur-score](../../docs/blur-score/README.md).
 
@@ -467,3 +467,105 @@ uv run second.py report FOLDER --open
 | `score.py` ranks shots by the width of their edges instead of by `blur` | The same order as before, now that `blur` depends on the size. |
 | Found by the check: 65 of the 73 pairs from test1, and 4 of the 33 heads that decide about large ones, are by photographers whose other photos were judged in the first round | "Nothing was chosen by them", above, is true of the photos, not of their photographers. No decision was taken anew. [RESULTS.md](RESULTS.md#how-firm-that-is) has the numbers without them. |
 | `second.py after` and `check` | The tables of [RESULTS.md](RESULTS.md) on the program as it is now, and the comparison of that program with this rule. They decide nothing. `score.py check` now also runs on a part that was opened. |
+
+## Third round
+
+Written on 30 December 2026, before anybody looked at a photo or an answer of the test described below. Sections 1 and 2 were
+committed before the program ran on the test photos.
+
+Beaker's author looked at two shots of a killdeer that seem equally sharp to them. Beaker had labeled one of them "sharp" and the other
+one "soft", because their blur scores are 42.6 and 48.3, and the limit is 43. The author wants beaker to say that a head is sharp or
+blurred only if this is clear, and to say nothing in between. So "soft" goes away, and both limits have to be chosen again, for
+another goal: a word has to be right almost every time it is used, and it doesn't matter how often beaker says nothing.
+
+[words.py](words.py) has the rule and makes all numbers of this round. The program is beaker's main branch at commit 7bfdb6a, which has a
+newer detector than the first two rounds.
+
+### 1. The rule
+
+**Validation photos.** These are all heads that were labeled so far, except those in the test photos of [`cull/`](../cull/PLAN.md):
+
+- *words*: the 753 single heads of dev, test1 and test2 that the judges of the first two rounds labeled as sharp, soft or blurred. They
+  were asked to make allowance for small pictures.
+- *keep or delete*: the 225 heads that the judges of `cull/` labeled on its validation photos. They were asked whether to keep the photo,
+  by the stricter standard of beaker's author, and also for the word. Of these heads, 81 are also among the 753.
+
+A word is *right* if both judges use it, among the heads for which both use the same word.
+
+**What the words of beaker 0.7 are worth by this measure:**
+
+| | words | keep or delete |
+|---|---|---|
+| "sharp" is right | 71% (65 to 77) | 52% (43 to 61) |
+| "blurred" is right | 74% (66 to 82) | 87% (46 to 100) |
+
+Nearly all of the wrong ones are heads that both judges call soft.
+
+**The measure.** Limits on the blur score can't reach 95% for both words without falling silent almost everywhere. The detail of a head,
+√size / edge width, does better: it is what the bars of a series show in the GUI, and what `cull --min-detail` goes by. The size of the
+head matters, as in the second round, where the exponent that fitted best was 0.33 for both limits together. On its own, it is 0.29 for
+"sharp" and 0.54 for "blurred" now, and 0.83 for "sharp" by the stricter labels. The detail has ½, and no other exponent was considered for
+the rule, because beaker already has this number.
+
+**The limits.** The shares jump from limit to limit, because a few heads decide. So we fit a logistic curve to the chance that a word is
+right, and take the first limit beyond which the mean of this curve is at least 95%, in whole numbers for "sharp" and in halves for
+"blurred". The stricter of the results for the two sets of labels counts.
+
+| | By the words | By keep or delete | **Limit** |
+|---|---|---|---|
+| sharp, from a detail of | 19 | 20 | **20** |
+| blurred, up to a detail of | 3 | 4 | **3** |
+| for comparison: sharp, up to a blur of | 22 | none | |
+| for comparison: blurred, from a blur of | 89 | 70 | |
+
+| Limits 20 and 3 on the validation photos | words | keep or delete |
+|---|---|---|
+| "sharp" is right | 95% (88 to 99), n = 97 | 91% (78 to 98), n = 43 |
+| "blurred" is right | 98% (83 to 100), n = 31 | 1 head |
+| beaker says "sharp" | 12% of the heads | 13% |
+| beaker says "blurred" | 5% | 0.2% |
+| both judges say sharp, and beaker says so | 37% | 51% |
+| both judges say blurred, and beaker says so | 20% | 1% |
+
+So beaker will say nothing about five of six heads in these photos, a quarter of which are from photos that their photographers call
+blurry. "Sharp" hardly occurs for heads under 200 pixels, which can't have enough detail. We accept this: silence is not a mistake, the
+numbers are still shown, and in a series the bars compare the shots.
+
+Heads under 54 pixels remain "too small to judge", and birds without a visible head get no word, as before.
+
+### 2. The test
+
+**Is there a test set?** All four parts have been opened. Dev, test1 and test2 are the validation photos now. Test3 and the Flickr photos
+of `shoots-test` were opened by `cull/`, for another question: whether a limit of 11.5 on the detail tells photos that people would delete
+from those that they would keep. Nobody compared their labels with the words, except that "blurred" by the limit of beaker 0.7 was tested as a
+rule for deleting. But the shares of deleted and kept photos at limits from 8 to 14 have been published. So this is a test of the new
+limits on photos and photographers that did not choose them, but not on photos about which nothing was known. Other sealed sets stay
+closed, since their plans are for other questions.
+
+**Labels.** There are two sets:
+
+- *old*: the words that the two judges of `cull/` gave to its test photos. They exist, and nobody has looked at them for this question.
+- *new*: heads in photos of test3 that no judge has seen, labeled for this round with the [questions](INSTRUCTIONS.md) of the first two
+  rounds, `shows` and `sharpness` only. One AI model labels them twice, in another order and mirrored the second time, without seeing
+  beaker's answers. The two answers count like those of two judges, although they are not independent. Heads whose labels are known from
+  the first two rounds are mixed in, to compare the judge with the earlier ones.
+
+**Metric.** The share of heads for which a word is right, as above, over both sets of labels together. Each head counts the same.
+We report each set on its own, too, and also how often beaker says something.
+
+| Result for a word | then |
+|---|---|
+| **passes**: right in at least 95% by the estimate, and at least 85% by the lower end of the interval | the README says how often it is right |
+| **undecided**: anything else | the word stays, and the README gives its share and the interval |
+| **fails**: right in less than 90% by the estimate | the word stays only if it is right more often than the same word of beaker 0.7 on the same photos, by an interval above 0. The README gives its share |
+| **fails**, and is not clearly better than before | beaker no longer says this word, and shows only the numbers |
+
+The limits are not changed after the test, whatever it says.
+
+**What does not change.** `cull`, the series in the GUI and the collages go by the numbers and not by the words, so they choose the same
+shots and birds as before.
+
+**Before the judge began**, the program had run on 910 photos, and the sheets were drawn: 87 new heads, of which 45 get no word, and 24
+known ones. There are fewer than planned, because only so many of the unseen photos show a head that gets a word. The keys are not in the
+repository. Their SHA-256 are `7d8db4b365d9129e02f347f27bed0115ce68e1ed52fe0a05e659692739ffa4f6` and
+`5a83079078b035beba09f431c4eafd8d790d30ae32083152f3d1cdfe62c20d9a`.

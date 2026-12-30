@@ -20,7 +20,7 @@ Here is a record from `beaker detect`. To make it easier to read, we added line 
  "birds":[{"bbox":{"x1":359.4,"y1":379.0,"x2":1006.4,"y2":776.2},"confidence":0.99,"angle_degrees":323.6,
            "pose":{"name":"on_ground","confidence":0.99},
            "head":{"bbox":{"x1":802.1,"y1":376.9,"x2":941.7,"y2":465.1},"confidence":0.88,"angle_degrees":8.2},
-           "sharpness":{"part":"head","verdict":"soft","blur":43.3,"resolved":44.6,"pixels":54,"detail":8.7}}],
+           "sharpness":{"part":"head","verdict":"uncertain","blur":43.3,"resolved":44.6,"pixels":54,"detail":8.7}}],
  "habitat":{"name":"town_or_garden","confidence":0.84}}
 ```
 
@@ -44,7 +44,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | `birds[].pose.confidence` | Confidence from 0 to 1. For flying birds it is at least 0.72, and for the others at least 0.502 | |
 | `birds[].head`, `birds[].eyes[]`, `birds[].beak` | The detected parts, each with a `bbox` and a `confidence`. The head also has `angle_degrees`, the direction from the eye to the beak | |
 | `birds[].sharpness.part` | What the sharpness was measured on: the center of the `head`, or the whole `bird` if no head was detected | |
-| `birds[].sharpness.verdict` | `sharp`, `soft` or `blurred`. If the sharpness can't be judged, `too_small` or `no_head` | |
+| `birds[].sharpness.verdict` | `sharp` if `detail` is at least 20, `blurred` if it is at most 3, and `uncertain` in between, which is the most common case. If the sharpness can't be judged, `too_small` or `no_head`. It is ignored in the input, because beaker derives it from the other fields | |
 | `birds[].sharpness.blur` | Blur score from 0 (sharp) to 100. Heads over 200 pixels are scored as if they were scaled down to 200 pixels | |
 | `birds[].sharpness.resolved` | Length of the shorter side of the measured region divided by the width of its edges. The width of the edges in pixels is therefore `pixels / resolved`. `cull` ranks shots by the size of the head divided by this width | |
 | `birds[].sharpness.pixels` | Length of the shorter side of the measured region | |
@@ -153,8 +153,11 @@ beaker detect --json photos/ > birds.jsonl
 # List photos with birds
 jq -r 'select(.birds[0]) | .photo' birds.jsonl
 
-# List photos with a sharp bird
+# List photos with a bird that is clearly sharp
 jq -r 'select(any(.birds[]?; .sharpness.verdict == "sharp")) | .photo' birds.jsonl
+
+# List photos in which the head of a bird shows enough detail, with the same limit as in the examples of `cull --min-detail`
+jq -r 'select(any(.birds[]?; .sharpness.detail >= 11.5)) | .photo' birds.jsonl
 
 # List photos with a flying bird
 jq -r 'select(any(.birds[]?; .pose.name == "flying")) | .photo' birds.jsonl

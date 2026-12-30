@@ -10,7 +10,7 @@ comparison with simpler alternatives.
 | `detector/` | confidence thresholds, duplicate removal, tiling, close-ups, and how heads, eyes and beaks are assigned to birds, with version 2 of the detector; and whether the smaller version 3 is as good | [rules](detector/RESULTS.md), [version 3](detector/PLAN-small.md) |
 | `pose/` | the pose of each bird and the habitat of the photo, which small classifiers predicted from the features of version 2 of the detector | [results](pose/RESULTS.md), [version 3](detector/PLAN-small.md#thresholds-for-poses-and-habitats) |
 | `cutout/` | the choice of segmentation model, the margin around each bird, what to remove from a mask, opacity, edge colors | [results](./cutout/RESULTS.md) |
-| `sharpness/` | the blur score and the labels "sharp", "soft" and "blurred" | [results](sharpness/RESULTS.md) |
+| `sharpness/` | the blur score, and when beaker calls a head "sharp" or "blurred" | [results](sharpness/RESULTS.md) |
 | `series/` | which photos are grouped into a series, and which shot is kept | [results](series/RESULTS.md) |
 | `cull/` | whether blurry shots can be rejected automatically, and how the shots in a series are ranked | [results](cull/RESULTS.md) |
 | `collage/` | which birds a collage leaves out because they are cut off, hidden, blurred or too small, and which of several birds of a species it shows | [results](collage/RESULTS.md) |

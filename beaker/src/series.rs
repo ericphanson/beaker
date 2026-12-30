@@ -8,8 +8,9 @@ use std::path::{Path, PathBuf};
 use chrono::NaiveDateTime;
 use serde::{Deserialize, Serialize};
 
-use crate::detector::{best, best_first, Bird, Worth};
+use crate::detector::{best, best_first, Bird, Judged, Worth};
 use crate::photo::{parent, real};
+use crate::sharpness::Sharpness;
 
 /// How many seconds may lie between the shots of a series, and how many of them to keep, unless told
 /// otherwise.
@@ -243,9 +244,13 @@ pub fn judgement(birds: &[Bird]) -> String {
     match best(birds).and_then(|bird| bird.sharpness) {
         None if birds.is_empty() => "no birds".to_string(),
         None => "nothing to judge".to_string(),
-        Some(mut judged) => {
-            judged.sharpness.detail = most_detail(birds);
-            judged.to_string()
+        Some(judged) => {
+            let detail = most_detail(birds);
+            let sharpness = Sharpness {
+                detail,
+                ..judged.sharpness
+            };
+            Judged::new(judged.part, sharpness).to_string()
         }
     }
 }
@@ -317,9 +322,8 @@ impl Place {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::detector::{Class, Found, Judged};
+    use crate::detector::{Class, Found};
     use crate::geometry::BBox;
-    use crate::sharpness::{Sharpness, Verdict};
     use chrono::NaiveDate;
 
     fn shot(second: f64, focal_mm: f32) -> Shot {
@@ -399,11 +403,10 @@ mod tests {
         Bird {
             body: found(1000.0),
             head: head.map(found),
-            sharpness: Some(Judged {
-                part: head.map_or(Class::Bird, |_| Class::Head),
-                verdict: Verdict::Blurred,
+            sharpness: Some(Judged::new(
+                head.map_or(Class::Bird, |_| Class::Head),
                 sharpness,
-            }),
+            )),
             ..Bird::default()
         }
     }
@@ -587,7 +590,7 @@ mod tests {
         let other = [bird(Some(120.0), 1.0)];
         let places = ranked(&[(0, &other), (0, &birds)], 1, None);
         assert_eq!(places[0].0, 1);
-        let line = "series 1, 1 of 2, keep, head blurred (blur 90, detail 12.5)";
+        let line = "series 1, 1 of 2, keep, head (blur 90, detail 12.5)";
         assert_eq!(places[0].1.line(&birds), line);
     }
 
@@ -643,7 +646,7 @@ mod tests {
         let place = ranked(&[(0, &birds)], 1, Some(11.5))[0].1;
         assert!(place.keep && !place.lacks_detail);
         let judgement = place.judgement(&birds);
-        assert_eq!(judgement, "head blurred (blur 90, detail 12.5)");
+        assert_eq!(judgement, "head (blur 90, detail 12.5)");
     }
 
     #[test]
@@ -652,9 +655,9 @@ mod tests {
         let place = |limit| ranked(&[(0, &blurred)], 1, limit)[0].1;
         assert_eq!(place(Some(11.5)).stars(&blurred), Some(1));
         assert_eq!(place(None).stars(&blurred), Some(5));
-        let line = "series 1, 1 of 1, too little detail, head blurred (blur 90, detail 11.4)";
+        let line = "series 1, 1 of 1, too little detail, head (blur 90, detail 11.4)";
         assert_eq!(place(Some(11.5)).line(&blurred), line);
-        let line = "series 1, 1 of 1, keep, head blurred (blur 90, detail 11.4)";
+        let line = "series 1, 1 of 1, keep, head (blur 90, detail 11.4)";
         assert_eq!(place(None).line(&blurred), line);
     }
 
