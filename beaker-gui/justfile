@@ -51,7 +51,7 @@ icon:
     cargo run --release --bin beaker -- cutout --trim -o "$folder" beaker-gui/examples/green-backed-kingfisher-477467504.webp
     uv run scripts/icon.py "$folder"/*.png beaker-gui/assets
 
-# Pack the GUI for a release: target/beaker-gui-mac.zip, -windows.zip or -linux.tar.gz. Needs cargo-about and a network
+# Pack the GUI with its models for a release: target/beaker-gui-mac.zip, -windows.zip or -linux.tar.gz. Needs cargo-about
 gui-pack target:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -61,7 +61,12 @@ gui-pack target:
     rm -rf "$pack"
     mkdir -p "$pack"
     cp LICENSE NOTICE "$pack"
+    cp beaker-gui/assets/models.txt "$pack/MODELS.txt"
     bash scripts/licences/collect.sh gui > "$pack/THIRD-PARTY.txt"
+    models="$pack/models"
+    [[ {{ target }} == *-darwin ]] && models="$pack/Beaker.app/Contents/Resources/models"
+    "$built/beaker-gui" --download-models "$models"
+    rm "$models"/*.{lock,md5}
     case {{ target }} in
     *-darwin)
         contents="$pack/Beaker.app/Contents"

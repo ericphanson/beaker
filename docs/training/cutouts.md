@@ -1,6 +1,6 @@
 # How the cutout model was trained
 
-This page explains the decisions behind the model of `beaker cutout`. The [README of the model](../../cutout-model/README.md) describes how
+This page explains the decisions behind the model of `beaker cutout`. The [README of the model](../../cutout_model/README.md) describes how
 to train it, and [models.md](../models.md#cutouts) summarizes how well it works. Claude, an AI model, made the decisions on 28 December
 2026, except where we mention the author.
 

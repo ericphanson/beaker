@@ -1,6 +1,6 @@
 # How the small species model was trained, and why
 
-Since version 0.8, beaker has used a smaller species model. We trained it by distillation: a small network (the student) learns to reproduce the answers of a larger one (the teacher), which is the model of beaker 0.7. This chapter explains our decisions, what we expected before the test, and [what happened](#result). See the [plan](../../evaluation/PLAN-smaller-models.md#species-model) for all measurements and [`distill.py`](../../identify/distill.py) for the training code.
+Since version 0.8, beaker has used a smaller species model. We trained it by distillation: a small network (the student) learns to reproduce the answers of a larger one (the teacher), which is the model of beaker 0.7. This chapter explains our decisions, what we expected before the test, and [what happened](#result). See the [plan](../../evaluation/PLAN-smaller-models.md#species-model) for all measurements and [`distill.py`](../../species_model/distill.py) for the training code.
 
 Claude, an AI model, made these decisions on 29 December 2026. The author wanted smaller models for 0.8 where feasible. We had $8 for this one and a small quality model together.
 
@@ -127,7 +127,7 @@ Because of the pilot, the plan called S1 "within reach, but not by much".
 | Most test photos for S4 are by photographers with training photos | We also reported S4 for the 1,724 others | They show the same: 3.0 and 6.0 points more birds with a name before we raised the thresholds, and 0.5 and 0.6 afterwards |
 | The rented machine fails | A copy of the weights every 10 minutes | It ran until the end |
 
-We hadn't thought of two other risks. The small network was worse on rare species, because the new photos were mostly of common ones. We noticed this on the validation photos and [corrected it](../../identify/README.md#after-the-training) before the test. And it was more confident about species that it doesn't know, which we only noticed in the test.
+We hadn't thought of two other risks. The small network was worse on rare species, because the new photos were mostly of common ones. We noticed this on the validation photos and [corrected it](../../species_model/README.md#after-the-training) before the test. And it was more confident about species that it doesn't know, which we only noticed in the test.
 
 ## What went wrong on the way
 

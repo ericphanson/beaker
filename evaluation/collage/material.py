@@ -19,7 +19,7 @@ Between `photos` and `verdicts`, beaker runs in DIR, built with `facts.patch`:
     mkdir cutouts; facts one.jsonl cutouts > facts.jsonl    (cargo build --release -p beaker --example facts)
     material draw DIR CUTOUT
 
-TABLES has photos.parquet of `identify/table.py` and crops.parquet of `cutout-model/prepare.py`. SEEN is a text file with the
+TABLES has photos.parquet of `species_model/table.py` and crops.parquet of `cutout_model/prepare.py`. SEEN is a text file with the
 numbers of photos on iNaturalist that somebody has looked at, or that another evaluation uses. CUTOUT is the folder that
 `../cutout/fetch.py` fills.
 """

@@ -1,7 +1,7 @@
 # How the quality model was trained
 
 This page explains the decisions behind the model of `beaker quality` since version 0.8. The [README of the
-model](../../quality_model/small/README.md) describes how to train it, and [RESULTS.md](../../evaluation/quality/RESULTS.md) has the
+model](../../quality_model/README.md) describes how to train it, and [RESULTS.md](../../evaluation/quality/RESULTS.md) has the
 complete test results. Claude, an AI model, made these decisions on 29 December 2026. The author had set the goal and the overall budget.
 
 ## In short

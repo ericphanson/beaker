@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 
 HERE = Path(__file__).parent
-sys.path[:0] = [str(HERE), str(HERE.parents[1] / "detector")]
+sys.path[:0] = [str(HERE), str(HERE.parents[1] / "archive" / "detector_v2")]
 
 from heads import name_of  # noqa: E402
 from score import Rule, in_order, main_bird, summary, with_habitat  # noqa: E402

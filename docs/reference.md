@@ -140,7 +140,7 @@ The [README](../README.md#performance) has timings for a MacBook Pro and for a s
 
 ## Models
 
-`beaker models` lists the models and shows where they are stored. `beaker models --download` downloads all of them, so that you can use beaker offline. To store them in a different directory, set `ONNX_MODEL_CACHE_DIR`.
+`beaker models` lists the models and shows where they are stored. `beaker models --download` downloads all of them, so that you can use beaker offline. To store them in a different directory, set `ONNX_MODEL_CACHE_DIR`. Beaker also uses models from a directory `models` beside the program, for example if you copy both to a computer without internet.
 
 You can replace each model with your own ONNX file. `detect`, `identify`, `cull`, `cutout` and `quality` accept `--model-path`, or `--model-url` along with an optional `--model-checksum` (MD5). For `identify` and `cutout`, these options refer to the species model and the cutout model, not to the detector. You can also set environment variables, which apply to all commands:
 
@@ -153,7 +153,7 @@ You can replace each model with your own ONNX file. `detect`, `identify`, `cull`
 
 The options and variables for the cutout model also apply to `cutout --any-subject`, which otherwise uses a model of its own.
 
-The model has to have the same inputs and outputs as the one it replaces, but a cutout model without the input for the bounding box works as well. [`identify/README.md`](../identify/README.md#onnx-file) documents them for the species model. `beaker version` shows which models and environment variables are in use, and the [JSON output](json.md) says which version, model and options each result comes from.
+The model has to have the same inputs and outputs as the one it replaces, but a cutout model without the input for the bounding box works as well. [`species_model/README.md`](../species_model/README.md#onnx-file) documents them for the species model. `beaker version` shows which models and environment variables are in use, and the [JSON output](json.md) says which version, model and options each result comes from.
 
 ## Upgrading from 0.6
 

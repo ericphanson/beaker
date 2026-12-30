@@ -58,14 +58,20 @@ impl Sheet for Menu {
                 "What beaker is doing, and which photos it could not read",
                 Over::Work,
             ),
+            (
+                "How it works",
+                "What happens to your photos, and what the models do",
+                Over::How,
+            ),
+            (
+                "Sources and licenses",
+                "Example photos, fonts and models",
+                Over::Licenses,
+            ),
         ] {
             if line(ui, title, note, End::Nothing) {
                 cx.act(Action::Show(over));
             }
-        }
-        let note = "Example photos, fonts and models";
-        if line(ui, "Sources and licenses", note, End::Nothing) {
-            cx.act(Action::Show(Over::Licenses));
         }
     }
 }

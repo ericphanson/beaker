@@ -6,7 +6,7 @@ use ndarray::ArrayD;
 
 use crate::session::{image_input, Model};
 
-/// Input height and width for models that accept any size, as PaQ-2-PiQ does (quality_model/run_onnx.py).
+/// Input height and width for models that accept any size, as PaQ-2-PiQ does (archive/paq2piq/run_onnx.py).
 const SIZE: (usize, usize) = (224, 224);
 
 pub struct Scorer {
@@ -83,7 +83,7 @@ mod tests {
         let scorer = Scorer::new(model).unwrap();
         let photo = concat!(env!("CARGO_MANIFEST_DIR"), "/../example.jpg");
         let score = scorer.score(&image::open(photo).unwrap().to_rgb8());
-        // From quality_model/small/export.py. PaQ-2-PiQ gives 74.6.
+        // From quality_model/export.py. PaQ-2-PiQ gives 74.6.
         assert!((score.unwrap() - 75.1).abs() < 0.5);
     }
 }

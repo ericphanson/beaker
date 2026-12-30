@@ -166,7 +166,7 @@ classifier with 256 values 0.6 to 1.1 and 0.2 to 0.8, and arithmetic in 8 bits 1
 
 We checked this part of the plan on 29 December 2026, before the training:
 
-- **Test photos of `unlisted`** aren't all by new photographers, as claimed below and in [identify/](../identify/README.md#data). 7,530 of the 9,335 photos are by
+- **Test photos of `unlisted`** aren't all by new photographers, as claimed below and in [species_model/](../species_model/README.md#data). 7,530 of the 9,335 photos are by
   photographers who also have photos in the training set, of other species. In `natural` and `balanced`, there are none. S4 is still a fair comparison, since both
   networks were trained on photos by the same people. We also report it for the other 1,805 photos.
 - **The pilot's limit of 3 points** is too high. After the longer training, a gap of 3 points would shrink to 1.2, and coarser weights add another 0.3 to 0.4, so the
@@ -216,10 +216,10 @@ The training ended on 29 December at 12:10 UTC, after 12 million samples. We cho
 - **A correction for rare species.** The first version of the file would probably have failed S2: for species with fewer than 100 observations, it lost 2.0 points
   without location [−2.8, −1.2] and 1.0 with it [−1.6, −0.4]. We had raised the limit from 130 to 300 photos per species, but there are no more photos of
   rare species. So common species were up to 2.3 times as frequent as in the training of the present network, and the new network preferred them. We
-  subtract the logarithm of this ratio from the bias of each species ([`rebalance.py`](../identify/rebalance.py)). This undoes the change of the
+  subtract the logarithm of this ratio from the bias of each species ([`rebalance.py`](../species_model/rebalance.py)). This undoes the change of the
   frequencies and has no parameter to choose. Half of the correction helped half as much, and one and a half times as much would have helped rare species a little more,
   but we kept the exact one.
-- **Coarser weights:** 4 levels (the root mean square of the weights in rounding steps), with [`coarsen.py`](../identify/coarsen.py). This is the finest rounding
+- **Coarser weights:** 4 levels (the root mean square of the weights in rounding steps), with [`coarsen.py`](../species_model/coarsen.py). This is the finest rounding
   below the limit of 13 MB. With 3 levels (11.9 MB), the results are almost the same. The present network has 2 levels, as decided
   [above](#coarser-weights-without-training).
 - **The temperature and the thresholds** of the small network are fitted again after rounding, as in `evaluate.py`. The present network with coarser weights keeps its old ones.
@@ -247,7 +247,7 @@ So it meets S1, S2, S3 and S5 on the validation photos, and we open the test pho
 
 ### Test
 
-The test photos of [identify/](../identify/README.md#data) are `natural` (19,344), `balanced` (63,391) and `unlisted` (8,956), by observers who are in no other set. They
+The test photos of [species_model/](../species_model/README.md#data) are `natural` (19,344), `balanced` (63,391) and `unlisted` (8,956), by observers who are in no other set. They
 were used once, for the results of the present model, and not for choices. We open them once more, for the present model with coarser weights and the new network together.
 All comparisons are photo by photo with the present model, with 95% intervals over observers.
 
@@ -274,7 +274,7 @@ We wrote this section before applying the new thresholds to the test photos.
 - **Rule:** the validation photos have hardly any species that the model doesn't cover, so we simulate them. For each photo, we remove the correct species
   from the list of answers, so that every species name is wrong. We raise the threshold for the species until this happens at most as often as with the present model, for the natural and
   for the balanced photos. The thresholds for the genus and the family are chosen again for the remaining photos, as before
-  ([`unknown.py`](../identify/unknown.py)). This only uses validation photos, and the same rule applies to all six settings.
+  ([`unknown.py`](../species_model/unknown.py)). This only uses validation photos, and the same rule applies to all six settings.
 - **On the validation photos**, the simulation shows the same weakness as the test: at the default setting, the small model named 8.0% of the simulated unknown species instead of 5.8% (balanced,
   without location), and 10.4% instead of 7.0% with location. We could have found this before the test. With the new thresholds, it names 5.8% and 7.0%. The species
   names that it gives for known species are wrong in 1.6% of the cases instead of 2.0%, and 63.4% of the balanced photos get a species instead of 66.4% with the present model

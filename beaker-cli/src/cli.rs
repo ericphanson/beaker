@@ -273,7 +273,7 @@ impl ModelArgs {
                 &from_env.names[3],
             ]
             .map(String::from),
-            cache: from_env.cache,
+            ..from_env
         }
     }
 }

@@ -1859,6 +1859,7 @@ fn every_view_fits_every_size() {
             Over::Save,
             Over::Collage,
             Over::Settings,
+            Over::How,
             Over::Licenses,
         ];
         let mut steps = vec![
