@@ -193,6 +193,7 @@ async function load() {
   if (worker) send('program', module);
   hasProgram();
   beaker.wake?.();
+  file(SPECIES); // Also for somebody who is offline later
 }
 
 // The workers that make collages, by their numbers, and what they were told before they started.
@@ -329,7 +330,10 @@ const VIA = ['in', 'tab'];
 
 const address = () => location.hash || '#species';
 const via = () => Math.max(0, VIA.indexOf(history.state?.via ?? 'tab'));
-const push = (address, via) => history.pushState({ via: VIA[via] }, '', address);
+const push = (address, via) => {
+  history.pushState({ via: VIA[via] }, '', address);
+  if (/\/[ps]-/.test(address)) file(SPECIES); // The name of a bird can be corrected on the page of a photo
+};
 const replace = (address, via) => history.replaceState({ via: VIA[via] }, '', address);
 
 // ── The screen ─────────────────────────────────────────────────────────────
@@ -435,20 +439,37 @@ function store(key, text) {
   quietly(() => localStorage.setItem(key, text));
 }
 
-const cutouts = new Map();
-function cutout(name) {
-  if (!cutouts.has(name)) {
-    cutouts.set(name, undefined);
-    fetch(`${EXAMPLES}cutouts/${name}`).then(async answer => {
-      if (answer.ok) cutouts.set(name, new Uint8Array(await answer.arrayBuffer()));
-      beaker.wake();
-    }).catch(() => {}); // Then its place stays empty
+// ── Files that beaker asks for once it needs them ──────────────────────────
+
+async function bytes(url) {
+  const answer = await fetch(url);
+  if (!answer.ok) throw new Error(`the server answered ${answer.status}`);
+  return new Uint8Array(await answer.arrayBuffer());
+}
+
+const files = new Map();
+function file(url) {
+  if (!files.has(url)) {
+    files.set(url, undefined);
+    bytes(url).then(file => files.set(url, file), async () => {
+      await new Promise(resolve => setTimeout(resolve, 5000));
+      files.delete(url); // So the next frame tries it again
+    }).then(() => beaker.wake());
   }
-  return cutouts.get(name);
+  return files.get(url);
+}
+
+const SPECIES = new URL('species.txt', import.meta.url).href;
+const FONTS = ['SourceSans3', 'Literata', 'Literata-Italic'].map(name => new URL(`${name}.ttf`, import.meta.url).href);
+let letters;
+function askForLetters() {
+  letters ??= Promise.all(FONTS.map(bytes)).then(fonts => app.has_letters(...fonts), () => { letters = null; });
 }
 
 export const beaker = {
-  keep, pick, own, cutout, tile, removeOwn, address, via, push, replace, stayAwake, stored, store,
+  keep, pick, own, tile, askForLetters, removeOwn, address, via, push, replace, stayAwake, stored, store,
+  cutout: name => file(`${EXAMPLES}cutouts/${name}`),
+  species: () => file(SPECIES),
   // Loads the program of the workers.
   load,
   // Starts the worker. `program` has the functions that beaker-gui exports, once `ready` is resolved.

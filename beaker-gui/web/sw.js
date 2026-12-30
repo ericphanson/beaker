@@ -10,8 +10,9 @@
 // GitHub's CDN can answer with an old copy for ten minutes, even after a deployment, and also keeps "not found" that long.
 // Its servers switch to a new version one after the other, in about a minute. See `fresh`.
 //
-// Programs are downloaded in Zstandard, which takes a quarter to a third less than the gzip of GitHub Pages. The build adds
-// the library `fzstd` to the top of this file, because browsers do not unpack Zstandard for scripts.
+// Programs, fonts and the list of species are downloaded in Zstandard, which takes a quarter to a third less than the gzip
+// of GitHub Pages. The build adds the library `fzstd` to the top of this file, because browsers do not unpack Zstandard for
+// scripts.
 //
 // This leaves everything else alone: previews in pr/ have a service worker of their own, and the page keeps the models.
 
@@ -64,7 +65,7 @@ async function file(url, event, path) {
   const cache = await caches.open(CACHE);
   const kept = await cache.match(url);
   if (kept) return kept;
-  let answer = await (path.endsWith('.wasm') && unpacked(url)) || await fetch(url);
+  let answer = await (/\.(wasm|ttf|txt)$/.test(path) && unpacked(url)) || await fetch(url);
   for (let wait = 1000; answer.status === 404 && wait < 60_000; wait *= 2) {
     await new Promise(resolve => setTimeout(resolve, wait));
     answer = await fresh(path);

@@ -122,7 +122,7 @@ web-build:
     examples=examples-$(version "$site/examples")
     mv "$site/examples" "$site/$examples"
     sed "s|\./ort/|./$ort/|g; s|\./examples|./$examples|g" beaker-gui/web/page.js > "$site/app/page.js"
-    cp beaker-gui/web/{worker,frames,studio}.js "$site/app"
+    cp beaker-gui/web/{worker,frames,studio}.js beaker-gui/fonts/*.ttf beaker-gui/assets/species.txt "$site/app"
     app=app-$(version "$site/app")
     mv "$site/app" "$site/$app"
     session=$(cd "$site/$app" && echo snippets/*/src/session_web.js)
@@ -130,7 +130,7 @@ web-build:
     sed "s|\./app/session_web.js|./app/$session|; s|\./app/|./$app/|g; s|</html>|<!-- $ort $examples -->\n</html>|" \
         beaker-gui/web/index.html > "$site/index.html"
     cat beaker-gui/web/node_modules/fzstd/umd/index.js beaker-gui/web/sw.js > "$site/sw.js"
-    node beaker-gui/web/pack.mjs "$site"/*/*.wasm
+    node beaker-gui/web/pack.mjs "$site"/*/*.{wasm,ttf,txt}
     cp beaker-gui/web/models.md5 LICENSE NOTICE "$site"
     # For `just web-speed`
     echo "$(git show -s --format='%h %cI' --abbrev=7)$(git diff --quiet HEAD || echo ' with changes')" > "$site/commit.txt"

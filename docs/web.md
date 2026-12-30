@@ -756,16 +756,17 @@ same time on a busy server). The page's largest process still needs about 250 MB
 What makes the difference on a poor connection is the size of the page's program, because nothing else can start before it is
 there:
 
-| Transferred | Before both changes | One program | Two programs |
-|---|---|---|---|
-| Page's program | 4.97 MB (gzip) | 2.96 MB (Zstandard) | 1.85 MB |
-| Workers' program | the same | the same | 1.49 MB, after the page's |
-| Fonts in the page's program | 0.74 MB | 0.39 MB | 0.29 MB |
-| Names of functions, for debuggers | 0.25 MB | 0 | 0 |
-| Cutouts on the first page | 0.18 MB | loaded after the program | loaded after the program |
+| Transferred | Before all changes | One program | Two programs | Smaller fonts and code |
+|---|---|---|---|---|
+| Page's program | 4.97 MB (gzip) | 2.96 MB (Zstandard) | 1.86 MB | 1.60 MB |
+| Workers' program | the same | the same | 1.49 MB, after the page's | 1.49 MB |
+| Fonts in the page's program | 0.74 MB | 0.39 MB | 0.29 MB | 0.13 MB |
+| List of species in the page's program | 0.07 MB | 0.07 MB | 0.07 MB | loaded after the workers' program |
+| Names of functions, for debuggers | 0.25 MB | 0 | 0 | 0 |
+| Cutouts on the first page | 0.18 MB | loaded after the program | loaded after the program | loaded after the program |
 
 - **The programs are downloaded in Zstandard.** GitHub Pages only compresses with gzip, and at a low level. `pack.mjs` writes a
-  `.zst` file next to each `.wasm` file, and `sw.js` unpacks it with [fzstd](https://github.com/101arrowz/fzstd), 8 kB of
+  `.zst` file next to each program, font and list, and `sw.js` unpacks it with [fzstd](https://github.com/101arrowz/fzstd), 8 kB of
   JavaScript, in less than 0.1 s. Brotli would be 8% smaller, but only Firefox and new versions of Safari can unpack it in a
   script, and a decoder takes 200 kB. The models would only get 2% smaller, so they stay as they are.
 - **The first visit loads the page twice, but waits only once.** Before the reload, the page tells the service worker which files
@@ -773,6 +774,13 @@ there:
 - **The page's program only contains what the page needs.** It can decode WebP, the format of the examples, but not JPEG, RAW or
   TIFF, and it doesn't contain the fonts for collages. `image::load_from_memory` adds all decoders to a program, so the page
   must not call it.
+- **The page's program only has the most common Latin letters of the fonts** (`beaker-gui/fonts/latin`), which are enough for the names of
+  all species. The first time that a text needs another letter, for example a title in Greek, `page.js` loads the complete
+  fonts (0.26 MB). Until they arrive, the browser draws the missing letters in one of its own fonts.
+- **The list of all species is a file of its own**, `species.txt`, because only the sheet that corrects a name needs it. `page.js`
+  loads it when somebody opens a photo, or else after the workers' program.
+- **Sorting is compiled once** (`beaker/src/sort.rs`). The standard library compiles several kilobytes for each type that a
+  program sorts, which made up 5% of the page's code.
 - **The programs are compiled for size** (`[profile.web]` in `beaker-gui/Cargo.toml`), except for the parts that decode and
   scale photos, work with the outputs of the models and arrange collages. `wasm-opt` makes the file smaller, but not the download.
 - **The tiles of the examples come from smaller files** (`examples/small`), and the next three are downloaded while beaker still
@@ -782,9 +790,8 @@ What is left, with what we expect from it:
 
 | Change | Gain | Cost |
 |---|---|---|
-| Load the list of species (`species.txt`) only when somebody corrects a name | 75 kB, 0.4 s on a poor connection | the search has to wait for it |
 | Show the last version at once on later visits, and load the new `index.html` meanwhile | one round trip | a new version appears one visit later |
-| Leave out the characters of the fonts that beaker's own texts do not use | 117 kB, 0.6 s on a poor connection | names of photos and places in other alphabets become boxes |
+| Cut out code of egui's libraries that beaker never reaches: other font formats, and copying images | 110 kB, 0.55 s on a poor connection | none of the libraries has an option for it. If an update does reach the code, the page stops |
 
 ### Waiting
 
