@@ -31,7 +31,7 @@ const server = createServer(({ url }, response) => {
     input: () => input,
     'compare-worker.js': () => `${HERE}/compare-worker.js`,
   }[kind];
-  response.end(find ? readFileSync(find()) : '');
+  response.end(find ? readFileSync(find()) : '<!DOCTYPE html>');
 }).listen(0, '127.0.0.1');
 await new Promise(resolve => server.on('listening', resolve));
 

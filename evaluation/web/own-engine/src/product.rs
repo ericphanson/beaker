@@ -82,12 +82,13 @@ impl Right {
     }
 }
 
-/// What the sums start with
+/// What a block of a product adds to, and what happens after the last one. The bias comes last, because sums that start with a large
+/// number are less exact.
 #[derive(Clone, Copy)]
-enum Start {
-    Zero,
-    Bias(*const f32),
-    Output,
+struct Ends {
+    is_first: bool,
+    bias: Option<*const f32>,
+    limits: (f32, f32),
 }
 
 /// A part of the numbers of a row: how many of the first ones to leave out, and how many to use
@@ -105,31 +106,20 @@ unsafe fn multiply<const R: usize, const V: usize>(
     range: Range,
     mut strip: *const f32,
     outputs: *const *mut f32,
-    start: Start,
-    limits: (f32, f32),
+    ends: Ends,
     width: usize,
 ) {
     let mut sums = [[f32x4_splat(0.0); V]; R];
     let is_whole = width >= 4 * V;
     let mut rest = [[0f32; COLUMNS]; R];
     let output: [*mut f32; R] = core::array::from_fn(|r| if is_whole { *outputs.add(r) } else { rest[r].as_mut_ptr() });
-    match start {
-        Start::Zero => {}
-        Start::Bias(bias) => {
-            for r in 0..R {
-                for j in 0..V {
-                    sums[r][j] = v128_load(bias.add(4 * j).cast());
-                }
+    if !ends.is_first {
+        for r in 0..R {
+            if !is_whole {
+                core::ptr::copy_nonoverlapping(*outputs.add(r), output[r], width);
             }
-        }
-        Start::Output => {
-            for r in 0..R {
-                if !is_whole {
-                    core::ptr::copy_nonoverlapping(*outputs.add(r), output[r], width);
-                }
-                for j in 0..V {
-                    sums[r][j] = v128_load(output[r].add(4 * j).cast());
-                }
+            for j in 0..V {
+                sums[r][j] = v128_load(output[r].add(4 * j).cast());
             }
         }
     }
@@ -157,8 +147,16 @@ unsafe fn multiply<const R: usize, const V: usize>(
         }
         (first, count) = (0, count - here);
     }
-    if limits.0 > f32::NEG_INFINITY || limits.1 < f32::INFINITY {
-        let (low, high) = (f32x4_splat(limits.0), f32x4_splat(limits.1));
+    if let Some(bias) = ends.bias {
+        for j in 0..V {
+            let bias = v128_load(bias.add(4 * j).cast());
+            for r in 0..R {
+                sums[r][j] = f32x4_add(sums[r][j], bias);
+            }
+        }
+    }
+    if ends.limits.0 > f32::NEG_INFINITY || ends.limits.1 < f32::INFINITY {
+        let (low, high) = (f32x4_splat(ends.limits.0), f32x4_splat(ends.limits.1));
         for r in 0..R {
             for j in 0..V {
                 sums[r][j] = f32x4_pmin(high, f32x4_pmax(low, sums[r][j]));
@@ -175,7 +173,7 @@ unsafe fn multiply<const R: usize, const V: usize>(
     }
 }
 
-type Multiply = unsafe fn(*const *const f32, &[u32], Range, *const f32, *const *mut f32, Start, (f32, f32), usize);
+type Multiply = unsafe fn(*const *const f32, &[u32], Range, *const f32, *const *mut f32, Ends, usize);
 
 /// How many rows to multiply at a time, and the functions for that many rows and fewer
 fn loops(vectors: usize, has_many_registers: bool) -> (usize, &'static [Multiply; 6]) {
@@ -293,17 +291,14 @@ pub unsafe fn product(reader: &mut Reader, tiles: &Tiles) -> bool {
                 let column = strip_number * COLUMNS;
                 let here = (width - column).min(COLUMNS);
                 right.unpack(number, strip_number, first, range.count, depth, here, strip);
-                let start = match (first, bias) {
-                    (0, None) => Start::Zero,
-                    (0, Some(bias)) => Start::Bias(bias.add(column)),
-                    _ => Start::Output,
-                };
+                let bias = bias.filter(|_| is_last).map(|bias| bias.add(column));
+                let ends = Ends { is_first: first == 0, bias, limits };
                 let (most, loops) = loops(here.div_ceil(4), has_many_registers);
                 let mut row = 0;
                 while row < count {
                     let now = most.min(count - row);
                     let places: [*mut f32; 6] = core::array::from_fn(|r| if r < now { outputs[row + r].add(column) } else { core::ptr::null_mut() });
-                    loops[now - 1](lefts.as_ptr().add(row), parts, range, strip, places.as_ptr(), start, limits, here);
+                    loops[now - 1](lefts.as_ptr().add(row), parts, range, strip, places.as_ptr(), ends, here);
                     row += now;
                 }
             }
@@ -340,7 +335,7 @@ pub unsafe fn per_channel(reader: &mut Reader, tiles: &Tiles) -> bool {
                 let mut input = input.add(row * input_steps[0] + column) as *const f32;
                 let mut output = output.add(row * output_steps[0] + column);
                 for _ in 0..columns {
-                    let mut sums = bias;
+                    let mut sums = [f32x4_splat(0.0); 4];
                     let mut weights = strip as *const f32;
                     if here == COLUMNS {
                         for &point in points {
@@ -351,7 +346,7 @@ pub unsafe fn per_channel(reader: &mut Reader, tiles: &Tiles) -> bool {
                             weights = weights.add(COLUMNS);
                         }
                         for j in 0..4 {
-                            v128_store(output.add(4 * j).cast(), f32x4_pmin(high, f32x4_pmax(low, sums[j])));
+                            v128_store(output.add(4 * j).cast(), f32x4_pmin(high, f32x4_pmax(low, f32x4_add(sums[j], bias[j]))));
                         }
                     } else {
                         for j in 0..here.div_ceil(4) {
@@ -359,7 +354,7 @@ pub unsafe fn per_channel(reader: &mut Reader, tiles: &Tiles) -> bool {
                                 let values = load(input.add(point as usize + 4 * j), here - 4 * j);
                                 sums[j] = madd(values, v128_load(weights.add(k * COLUMNS + 4 * j).cast()), sums[j]);
                             }
-                            store(output.add(4 * j), f32x4_pmin(high, f32x4_pmax(low, sums[j])), here - 4 * j);
+                            store(output.add(4 * j), f32x4_pmin(high, f32x4_pmax(low, f32x4_add(sums[j], bias[j]))), here - 4 * j);
                         }
                     }
                     (input, output) = (input.add(input_steps[1]), output.add(output_steps[1]));
