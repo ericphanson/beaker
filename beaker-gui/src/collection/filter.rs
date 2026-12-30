@@ -153,6 +153,9 @@ impl Yours {
     }
 }
 
+/// The detail of a very sharp and large head, where the scales in the GUI end.
+pub const MOST_DETAIL: f32 = 30.0;
+
 /// Birds have to pass all parts that are set. Photos without birds are shown only if none is set that is about birds.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Filter {
@@ -160,8 +163,8 @@ pub struct Filter {
     pub text: String,
     /// Which classes of names to leave out.
     pub without: Vec<NameClass>,
-    /// The most blur that a head may have, from 0 to 100.
-    pub blur: Option<f32>,
+    /// The least detail that a head has to have, up to `MOST_DETAIL`.
+    pub detail: Option<f32>,
     /// The direction in which a bird looks: from the first angle clockwise to the second, in degrees. 0 is right and
     /// 90 is down.
     pub looks: Option<[f32; 2]>,
@@ -177,7 +180,7 @@ pub struct Filter {
 pub enum Clause {
     Text,
     Names,
-    Blur,
+    Detail,
     Looks,
     When,
     Doing,
@@ -225,19 +228,20 @@ impl Filter {
         if let Some(when) = self.when {
             clauses.push((Clause::When, when.text()));
         }
-        if let Some(blur) = self.blur {
-            let [sharp, blurred] = sharpness::limits();
-            let text = if blur < sharp - 0.5 {
-                "only the sharpest heads"
-            } else if blur < sharp + 0.5 {
-                "only sharp heads"
-            } else if blur < blurred + 0.5 {
-                "no blurred heads"
+        if let Some(detail) = self.detail {
+            let [sharp, blurred] = sharpness::LIMITS;
+            let text = if detail > sharp {
+                "only the sharpest heads".into()
+            } else if detail == sharp {
+                "only sharp heads".into()
+            } else if detail > blurred {
+                format!("heads with a detail of {detail:.0} or more")
+            } else if detail == blurred {
+                "no blurred heads".into()
             } else {
-                "not the most blurred heads"
+                "not the most blurred heads".into()
             };
-            let text = text.to_string();
-            clauses.push((Clause::Blur, text));
+            clauses.push((Clause::Detail, text));
         }
         if let Some([from, to]) = self.looks {
             let middle = from + (to - from).rem_euclid(360.0) / 2.0;
@@ -283,7 +287,7 @@ impl Filter {
         match clause {
             Clause::Text => filter.text.clear(),
             Clause::Names => filter.without.clear(),
-            Clause::Blur => filter.blur = None,
+            Clause::Detail => filter.detail = None,
             Clause::Looks => filter.looks = None,
             Clause::When => filter.when = None,
             Clause::Doing => filter.doing = None,
@@ -335,11 +339,11 @@ impl<'a> Sieve<'a> {
                 mark.is_some_and(|mark| !filter.without.contains(&mark.class)),
             );
         }
-        if let Some(most) = filter.blur {
+        if let Some(least) = filter.detail {
             need(
-                Clause::Blur,
-                mark.and_then(|mark| mark.blur)
-                    .is_some_and(|blur| blur <= most),
+                Clause::Detail,
+                mark.and_then(|mark| mark.detail)
+                    .is_some_and(|detail| detail >= least),
             );
         }
         if let Some(range) = filter.looks {

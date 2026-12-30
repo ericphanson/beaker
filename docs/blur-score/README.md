@@ -2,7 +2,7 @@
 
 This page describes how beaker measures the sharpness of a bird's head or of a whole photo, and shows how well the method works on synthetic blur. How well the results agree with human perception is a different question, which is covered in [evaluation/sharpness](../../evaluation/sharpness/RESULTS.md).
 
-The code is in [sharpness.rs](../../beaker/src/sharpness.rs). [regions.py](regions.py) is a Python implementation of the same method, which we used to create the tables below. It returned the same scores and labels as beaker for all 1,032 birds that we compared.
+The code is in [sharpness.rs](../../beaker/src/sharpness.rs). [regions.py](regions.py) is a Python implementation of the same method, which we used to create the tables below. It returned the same scores as beaker for all 1,032 birds that we compared.
 
 `blur` goes from 0 (sharp) to 100 (no fine detail left). What is measured depends on the command:
 
@@ -37,24 +37,28 @@ An edge of width `w` has the ratio `r = w / √(w² + 2²)`. Therefore the edge 
 
 ### Labels
 
-The label of a head depends on the edge width. We [chose](../../evaluation/sharpness/limits.py) the two limits so that the labels match those of two AI judges as well as possible on 153 heads:
+Beaker only calls a head sharp or blurred if this is clear. The label depends on the `detail` of the head, which is the square root of its size divided by the edge width `w`. The size is the square root of the area of the head's bounding box, in pixels.
 
-| Label | Edge width | Blur |
-|---|---|---|
-| Sharp | up to 1.2 px | up to 43 |
-| Soft | in between | |
-| Blurred | 1.9 px or more | 63 or more |
-| Too small | the measured region is smaller than 32 px, which means that the head is smaller than 54 px | any |
+| Label | Detail | Edge width in a head of 100 px | 400 px | 900 px |
+|---|---|---|---|---|
+| Sharp | 20 or more | up to 0.5 px | up to 1 px | up to 1.5 px |
+| None (`uncertain` in the JSON output) | in between | | | |
+| Blurred | 3 or less | 3.3 px or more | 6.7 px or more | 10 px or more |
+| Too small | the measured region is smaller than 32 px, which means that the head is smaller than 54 px | | | |
+
+We [chose](../../evaluation/sharpness/PLAN.md#third-round) the two limits on 978 labeled heads, so that each label is correct in at least 95% of the cases. In a [test](../../evaluation/sharpness/RESULTS.md#third-round-when-to-say-nothing) on other photos, it was 94% for "sharp" and 92% for "blurred".
+
+In beaker 0.7, the labels depended on the blur score instead: up to 43 was "sharp", 63 or more was "blurred", and everything in between was "soft". Only 72% of the heads that were called sharp and 64% of those that were called blurred had the right label. Two shots that look the same could also get different labels, because one had a blur of 42 and the other one of 48.
 
 ### Large heads
 
-The same edge width is less noticeable on a large head, and the judges took this into account to some extent. For heads larger than 200 px, we therefore divide `w` by (size / 200)^¼ before computing `blur` and the label. The size is the square root of the area of the head's bounding box. As a result, edges can be 1.19 times as wide on a head of 400 px, and 1.41 times as wide on one of 800 px. This doesn't affect `resolved`, so `pixels / resolved` is always the actual edge width.
+The same edge width is less noticeable on a large head, and the judges took this into account to some extent. For heads larger than 200 px, we therefore divide `w` by (size / 200)^¼ before computing `blur`. As a result, edges can be 1.19 times as wide on a head of 400 px, and 1.41 times as wide on one of 800 px, for the same `blur`. This doesn't affect `resolved` or `detail`, so `pixels / resolved` is always the actual edge width.
 
-In a test on new photos, this rule agreed better with the judges on large heads, but the evidence is [limited](../../evaluation/sharpness/RESULTS.md#how-firm-that-is). We also tried stricter limits for smaller heads, and limits that grow with the square root of the side. Neither was shown to be better.
+In a test of the labels of beaker 0.7 on new photos, this rule agreed better with the judges on large heads, but the evidence is [limited](../../evaluation/sharpness/RESULTS.md#how-firm-that-is). We also tried stricter limits for smaller heads, and limits that grow with the square root of the side. Neither was shown to be better.
 
 ## Evidence
 
-All tables in this section use 100 photos from CUB-200-2011 with synthetic blur. The bounding boxes of the heads are derived from the keypoints in the dataset. The `blur` in these tables is computed without the correction for large heads, but the labels include it.
+All tables in this section use 100 photos from CUB-200-2011 with synthetic blur. The bounding boxes of the heads are derived from the keypoints in the dataset. The `blur` in these tables is computed without the correction for large heads.
 
 ### Types of blur
 
@@ -124,12 +128,12 @@ Measuring a region of 2000×2000 px takes 55 ms on one thread and 15 ms on four 
 
 ## Limitations
 
-- The limits for the labels are based on the judgments of two AI judges. They have not been checked by a person yet.
+- The limits for the labels are based on the judgments of AI judges. They have not been checked by a person yet.
 - The labels are meant for the center of a head. The limits are not valid for whole birds or whole photos.
-- The score measures sharpness at the level of pixels. If the same bird is photographed with more but softer pixels, its label gets worse, as the last table shows.
+- The score measures sharpness at the level of pixels. If the same bird is photographed with more but softer pixels, its `blur` gets worse. The `detail` changes less, because it also increases with the size of the head.
 - A region smaller than 64 px, which corresponds to a head smaller than 107 px, can't be measured at half the size, so strong noise can still make it look sharper than it is.
-- Regions with a uniform texture are mistaken for noise. For example, the grass in `example.jpg` is in focus (`--box 594 660 100 100`), but has a `blur` of 100. We used to have an additional rule for strong textures, which resulted in a `blur` of 8 for this region, but [removed it](../../evaluation/sharpness/RESULTS.md#constants) because it didn't change a single label on 1,047 birds.
-- The edges of JPEG blocks count as detail, but this hardly matters down to quality 30. When we saved [98 heads](../../evaluation/sharpness/results/after-test2.csv) at that quality, the label changed for 3 of them, and none changed from sharp to blurred or the other way around.
+- Regions with a uniform texture are mistaken for noise. For example, the grass in `example.jpg` is in focus (`--box 594 660 100 100`), but has a `blur` of 100. We used to have an additional rule for strong textures, which resulted in a `blur` of 8 for this region, but [removed it](../../evaluation/sharpness/RESULTS.md#constants) because it didn't change a single label of beaker 0.7 on 1,047 birds.
+- The edges of JPEG blocks count as detail, but this hardly matters down to quality 30. When we saved [98 heads](../../evaluation/sharpness/results/after-test2.csv) at that quality, the label of beaker 0.7 changed for 3 of them, and none changed from sharp to blurred or the other way around.
 
 ## Reproducing the results
 

@@ -60,18 +60,18 @@ This repository has two example photos, one of a magpie and one of two parakeets
 
 ```console
 $ beaker detect example.jpg example-2-birds.jpg
-example.jpg: 1 bird on the ground, head soft (blur 43, detail 8.7), habitat: town or garden
-example-2-birds.jpg: 2 birds on the ground, best head soft (blur 44, detail 11.5), habitat: town or garden
+example.jpg: 1 bird on the ground, head (blur 43, detail 8.7), habitat: town or garden
+example-2-birds.jpg: 2 birds on the ground, best head (blur 44, detail 11.5), habitat: town or garden
 Found 3 birds in 2 of 2 photos
 ```
 
-Each line shows the number of birds and their poses, how sharp the head is that shows the most detail, and the habitat. Poses and habitats are left out if they are uncertain. [What the results mean](#what-the-results-mean) explains the poses, the label ("soft"), the blur score and the detail.
+Each line shows the number of birds and their poses, how sharp the head is that shows the most detail, and the habitat. Poses and habitats are left out if they are uncertain. If a head is clearly sharp or clearly blurred, the line says so, as in `head sharp (blur 12, detail 24.3)`. [What the results mean](#what-the-results-mean) explains the poses, these labels, the blur score and the detail.
 
 The next two commands create the pictures below. The one at the top of this page was made with `beaker boxes example.jpg`.
 
 ```console
 $ beaker crop --part head example.jpg
-example.jpg: 1 bird on the ground, head soft (blur 43, detail 8.7), saved 1 crop
+example.jpg: 1 bird on the ground, head (blur 43, detail 8.7), saved 1 crop
 $ beaker cutout --trim example.jpg
 example.jpg: 1 bird cut out, saved example_cutout.png
 ```
@@ -218,8 +218,8 @@ beaker identify --json photos/ | beaker boxes -o labeled/
 # Copy the best shots of ospreys
 beaker identify --json --only osprey photos/ | beaker cull -o ospreys/
 
-# List all photos with a sharp bird
-beaker detect --json photos/ | jq -r 'select(any(.birds[]?; .sharpness.verdict == "sharp")) | .photo'
+# List all photos with a bird that isn't blurry
+beaker detect --json photos/ | jq -r 'select(any(.birds[]?; .sharpness.detail >= 11.5)) | .photo'
 
 # List all photos with a flying bird
 beaker detect --json photos/ | jq -r 'select(any(.birds[]?; .pose.name == "flying")) | .photo'
@@ -232,8 +232,9 @@ beaker detect --json photos/ | jq -r 'select(any(.birds[]?; .pose.name == "flyin
 - **Confidence** goes from 0 to 1. Birds below 0.5 are not reported, and birds below 0.7 are marked as "doubtful". In our validation and test photos with birds, about half of the doubtful birds are false positives, compared to 5% of the others. Use `--confidence 0.7` to leave out the doubtful ones, but note that the other half are real birds. The detector is more confident than that of beaker 0.7, so about 8% of the birds are doubtful now instead of 14%.
 - **Pose** is what a bird is doing or where it is: flying, in water, on the ground, in vegetation, or on a structure such as a wire, a post or a feeder. In our tests, 93% of the birds got a pose. For the others, it was uncertain, or the bird was not detected.
 - **Habitat** describes the surroundings of the birds: open water, wetland, shore, forest, open land, rock or snow, or town or garden. It is only reported for photos with birds. About a fifth of the photos have no habitat, either because it is uncertain or because the photo only shows the sky.
-- **Blur** goes from 0 (sharp) to 100 (very blurry). It is measured at full resolution on the center of the head, and is fairly insensitive to contrast and noise. A blur of up to 43 is labeled "sharp", 63 or more "blurred", and anything in between "soft". Heads smaller than about 55 pixels get no label, and neither do birds whose head is not visible. Since the same blur is less noticeable on a large head, heads over 200 pixels are scored as if they were scaled down to 200 pixels. [How it works](./docs/blur-score/README.md)
+- **Blur** goes from 0 (sharp) to 100 (very blurry). It is measured at full resolution on the center of the head, and is fairly insensitive to contrast and noise. Since the same blur is less noticeable on a large head, heads over 200 pixels are scored as if they were scaled down to 200 pixels. [How it works](./docs/blur-score/README.md)
 - **Detail** is the square root of the head's size divided by the width of its edges, both in pixels. It is low if the head is blurry, but also if it is small. A head that is four times as large has the same detail if its edges are twice as wide. `cull --min-detail` uses it to reject blurry shots.
+- **Sharp** or **blurred** is what beaker calls a head if this is clear: sharp if the detail is at least 20, and blurred if it is at most 3. Beaker says nothing about the heads in between, which are most of them, because its label would often be wrong there. The numbers are shown for every head. For heads smaller than about 55 pixels and for birds whose head is not visible, beaker says that it can't judge the sharpness.
 - **Quality** goes from 0 to 100, where higher is better. It is a model's estimate of how people would rate the technical quality of the photo as a whole, and has nothing to do with birds.
 
 All coordinates are in pixels, after applying the EXIF orientation.
@@ -324,8 +325,10 @@ We evaluate beaker's models, and the hand-written rules around them, on photos t
 
 **Sharpness** ([evaluation](./evaluation/sharpness/RESULTS.md))
 
-- The labels are only a rough guide, and they tend to be too strict. Of 186 heads that both AI judges considered sharp, beaker labeled 37 as soft (20%) and one as blurred. This mostly affects small heads: beaker labeled 34% of the heads smaller than 200 pixels as soft, but only 9% of the larger ones. In the other direction, it labeled about 4% of the blurred heads as sharp. The numbers for large heads may be somewhat optimistic, because we chose the rule for them using the same photos.
-- Keep in mind that some birds get no label, because their head is hidden or too small. This is more common for blurry birds: it affects 7% of the birds that the judges considered sharp, 33% of the soft ones and 39% of the blurred ones.
+- When beaker calls a head sharp, this is correct in 94% of the cases (95% confidence interval: 87 to 99%, from 88 heads), and when it calls one blurred, in 92% (75 to 100%, from 26 heads). In beaker 0.7, it was 72% and 64% on the same photos. AI models labeled each head twice, and we only counted the heads that got the same label both times. No person has checked these labels.
+- All mistakes with "sharp" in this test were in heads smaller than 400 pixels, of which only 16 of 21 were correct. Strong noise and heavy sharpening can make a blurry head look sharp to beaker. In turn, it can take a head without any markings for blurred, such as a white one seen from behind.
+- For most heads, beaker says neither. In our test photos, it called 18% of the heads sharp and 5% blurred. This is about half of the heads that the judges considered sharp, and only a fifth of the blurred ones, so a missing label does not mean that a head is sharp enough. Heads smaller than 100 pixels are hardly ever called sharp, because they can't show enough detail.
+- Birds whose head is hidden or too small can't be judged at all. This is more common for blurry birds: in an earlier test, it affected 7% of the birds that the judges considered sharp, and 39% of the blurred ones.
 - When both judges agreed on which of two photos is sharper, beaker agreed with them in 78% of the cases (95% confidence interval: 68 to 86%, from 101 pairs). Ignore small differences in the blur score. In the whole evaluation, there were 58 pairs whose scores differed by less than 5, and only 35 of them were in the correct order.
 
 **Cutouts** ([evaluation](./evaluation/cutout/RESULTS.md))

@@ -39,7 +39,7 @@ WORDS = ("sharp", "blurred")
 
 # A word is given by the detail of a head: the root of its size, divided by the width of its edges. What was chosen on
 # the validation photos, committed before the test.
-SHARP, BLURRED = 20, 3
+SHARP, BLURRED = regions.DETAIL
 # The words of beaker 0.7, which go by the blur score
 BEFORE = (
     regions.blur_score(1.2 / np.hypot(1.2, 2)),

@@ -7,7 +7,7 @@ use beaker::species::{Family, Name, Rank};
 use chrono::{Datelike, NaiveDateTime};
 use serde::{Deserialize, Serialize};
 
-use super::filter::{Clause, Filter, Sieve, Yours, HABITATS};
+use super::filter::{Clause, Filter, Sieve, Yours, HABITATS, MOST_DETAIL};
 use super::{merit, Collection, Item};
 
 /// How far down one has gone from everything to one kind of bird.
@@ -149,8 +149,8 @@ pub struct Group {
 pub struct Facets {
     /// In the order of `NameClass::ALL`.
     pub names: [usize; 4],
-    /// Heads by their blur, in steps of `100 / BLUR_STEPS`.
-    pub blur: [usize; BLUR_STEPS],
+    /// Heads by their detail, in steps of `MOST_DETAIL / DETAIL_STEPS`.
+    pub detail: [usize; DETAIL_STEPS],
     /// Birds by the direction in which they look. The first step is centered on 0 degrees, and so on clockwise.
     pub looks: [usize; LOOKS_STEPS],
     /// Birds by year and month.
@@ -163,7 +163,7 @@ pub struct Facets {
     pub yours: [usize; 4],
 }
 
-pub const BLUR_STEPS: usize = 20;
+pub const DETAIL_STEPS: usize = 20;
 pub const LOOKS_STEPS: usize = 20;
 
 #[derive(Debug, Clone, Default)]
@@ -305,13 +305,15 @@ impl Collection {
         dates: &[Option<NaiveDateTime>],
     ) {
         let taken = |photo: usize| dates[photo];
-        let blur = |photo: usize| {
-            let photo = &self.photos[photo];
-            let best = photo.best_bird().map(|k| &photo.birds()[k]);
-            best.map_or(f32::INFINITY, |bird| match (bird.sharpness, bird.head) {
-                (Some(judged), Some(_)) => judged.sharpness.blur,
-                _ => 200.0,
-            })
+        // A head that is too small to judge can have as much detail as another. The groups are by verdict.
+        let by_sharpness = |&a: &usize, &b: &usize| {
+            let [a, b] = [a, b].map(|photo| {
+                let judged = self.photos[photo].judged();
+                let detail = judged.and_then(|judged| judged.sharpness.detail);
+                let verdict = judged.map(|judged| judged.verdict);
+                ((verdict.is_none(), verdict), detail.unwrap_or(0.0))
+            });
+            a.0.cmp(&b.0).then(b.1.total_cmp(&a.1))
         };
         match order {
             // Photos without a date come last either way.
@@ -319,7 +321,7 @@ impl Collection {
             PhotoOrder::Oldest => {
                 photos.sort_by_key(|&photo| (taken(photo).is_none(), taken(photo)))
             }
-            PhotoOrder::Sharpness => photos.sort_by(|&a, &b| blur(a).total_cmp(&blur(b))),
+            PhotoOrder::Sharpness => photos.sort_by(by_sharpness),
             PhotoOrder::Quality => {
                 let quality = |photo: usize| self.photos[photo].record.quality.unwrap_or(-1.0);
                 photos.sort_by(|&a, &b| quality(b).total_cmp(&quality(a)));
@@ -362,11 +364,12 @@ impl Collection {
         match order {
             PhotoOrder::Date | PhotoOrder::Oldest => same(String::new()),
             PhotoOrder::Sharpness => {
-                let mut verdict = one.verdict();
-                if let Some(first) = verdict.get_mut(..1) {
+                let verdict = one.judged().map(|judged| judged.verdict.to_string());
+                let mut title = verdict.or(one.word()).unwrap_or_default();
+                if let Some(first) = title.get_mut(..1) {
                     first.make_ascii_uppercase();
                 }
-                same(verdict)
+                same(title)
             }
             PhotoOrder::Quality => same(match one.record.quality {
                 Some(quality) => {
@@ -396,9 +399,9 @@ impl Facets {
         if passes_but_for(Clause::Doing) {
             self.doing[mark.doing as usize] += 1;
         }
-        if let Some(blur) = mark.blur.filter(|_| passes_but_for(Clause::Blur)) {
-            let step = (blur / 100.0 * BLUR_STEPS as f32) as usize;
-            self.blur[step.min(BLUR_STEPS - 1)] += 1;
+        if let Some(detail) = mark.detail.filter(|_| passes_but_for(Clause::Detail)) {
+            let step = (detail / MOST_DETAIL * DETAIL_STEPS as f32) as usize;
+            self.detail[step.min(DETAIL_STEPS - 1)] += 1;
         }
         if let Some(angle) = mark.looks.filter(|_| passes_but_for(Clause::Looks)) {
             let step = (angle.rem_euclid(360.0) / 360.0 * LOOKS_STEPS as f32).round() as usize;

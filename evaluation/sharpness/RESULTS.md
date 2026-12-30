@@ -36,7 +36,7 @@ beaker 0.7, "sharp", "soft" and "blurred", and about the measure, which is the s
 Beaker 0.7 labeled every head as "sharp", "soft" or "blurred", so two shots that look the same could get different labels if their blur was
 close to a limit. Now a head is "sharp" if its [detail](../../docs/blur-score/README.md#labels) (√size / edge width) is at least 20, and
 "blurred" if it is at most 3. The [plan](PLAN.md#third-round) says how we chose these limits on 978 labeled heads, so that each word would be
-right in 95% of the cases. A word is right if both judges use it, among the heads for which both use the same word.
+right in 95% of the cases. A word is right if both labels of the head are the same as this word. Heads with two different labels are not counted.
 
 We tested the limits [once](OPENED.md), on photos by photographers who did not contribute to the choice:
 
@@ -48,16 +48,24 @@ We tested the limits [once](OPENED.md), on photos by photographers who did not c
 | Now, with the labels from `cull/` | 94% (85 to 99), n = 70 | 3 heads |
 | Now, with the new labels | 100% (82 to 100), n = 18 | 91% (72 to 100), n = 23 |
 
-By the plan's criteria, both words are **undecided**: the estimates are just below 95%, but far above the 90% at which a word would have
-failed. So both words stay, and the README states their shares.
+By the plan's criteria, both words are **undecided**: the estimates are below 95%, but not below 90%, where a word would have failed. The
+intervals are wide enough to include both. In this case, the plan keeps the words, and the README states how often they are right.
 
-**How often beaker says something.** In the photos from `cull/`, weighted as in the original sample, it calls 18% of the heads sharp and 5%
-blurred, and says nothing about 77%. For the new photos, nearly all from iNaturalist, it says nothing about 88%. Of the heads that both judges
-call sharp, it calls about half sharp (54%), and of those that both call blurred, also about half (47%). In 0.7, it was 89% and 73%, but with
-many more mistakes.
+**How often beaker says something.** These shares are weighted, because the samples contain more of the rare heads than ordinary photos do:
+
+| | Photos from `cull/` | New photos, mostly from iNaturalist |
+|---|---|---|
+| Heads called sharp | 18% (12 to 27) | 5% (1 to 15) |
+| Heads called blurred | 5% (0 to 11) | 6% (2 to 17) |
+| Heads without a word | 77% | 88% |
+| Of the heads that are sharp to both judges, called sharp | 54% (45 to 63); beaker 0.7: 88% | 24% (6 to 55); beaker 0.7: 91% |
+| Of the heads that are blurred to both judges, called blurred | 20% (0 to 51); beaker 0.7: 81% | 27% (8 to 56); beaker 0.7: 54% |
+
+So beaker now misses most of the blurred heads and about half of the sharp ones. This is the price of fewer mistakes. The detail is still
+shown for each of them.
 
 **The size of the head matters for "sharp".** All 67 heads of 400 pixels or more that beaker called sharp were sharp to the judges, too (95 to
-100%). Of the 21 smaller ones, only 16 were. Heads under 100 pixels are never called sharp, and heads of 400 pixels or more were never called blurred.
+100%). Of the 21 smaller ones, only 16 were. No head under 100 pixels was called sharp, and none of 400 pixels or more was called blurred.
 
 **The mistakes.** Five heads were wrongly called sharp. Three of them look soft to the judges, one of which is strongly sharpened and another one
 very noisy. The other two are blurred to the judges, and this is the worst kind of mistake: one shows a dark bird with so much noise that beaker

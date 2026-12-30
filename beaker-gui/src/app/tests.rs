@@ -232,7 +232,7 @@ fn filters_are_words_that_can_be_taken_away() {
     assert_sees(&gui, &["Name", "Sharpness", "Facing", "Choice", "When"]);
     let filter = Filter {
         text: "magpie".into(),
-        blur: Some(40.0),
+        detail: Some(15.0),
         ..Filter::default()
     };
     let ctx = gui.ctx.clone();
@@ -2269,7 +2269,7 @@ fn a_limit_for_the_detail_leaves_out_a_series() {
     assert!(kept(&gui));
     let ctx = gui.ctx.clone();
     let mut settings = gui.state().settings.clone();
-    settings.rules.detail = Some(390.0);
+    settings.rules.detail = Some(24.0);
     gui.state_mut().apply(Action::Set(Box::new(settings)), &ctx);
     step(&mut gui);
     assert!(!kept(&gui));
@@ -2284,7 +2284,7 @@ fn beaker_keeps_the_best_shot_or_all_sharp_ones() {
     gui.state_mut().apply(Action::Show(Over::Rules), &ctx);
     step(&mut gui);
     assert!(!sees(&gui, "Least sharpness"));
-    click(&mut gui, "All sharp ones");
+    click(&mut gui, "All sharp enough");
     assert_eq!(gui.state().settings.rules.detail, Some(11.5));
     assert_sees(&gui, &["Least sharpness"]);
     assert_eq!(kept(&gui), [true; 3]);

@@ -32,13 +32,14 @@ const MOST_HIDDEN: f32 = 0.1;
 
 type Point = (f32, f32);
 
-/// The text next to a box, such as `Eurasian Magpie, soft`, or `0.95 soft` for a bird without a name.
+/// The text next to a box, such as `Eurasian Magpie, sharp`, or `0.95 sharp` for a bird without a name. It doesn't
+/// mention the sharpness if that is not clear.
 pub fn label(bird: &Bird) -> String {
     let (name, gap) = match bird.species.as_ref().and_then(short) {
         Some(name) => (name, ", "),
         None => (format!("{:.2}", bird.body.confidence), " "),
     };
-    let verdict = bird.sharpness.map(|judged| judged.verdict.to_string());
+    let verdict = bird.sharpness.and_then(|judged| judged.word());
     Vec::from_iter([Some(name), verdict].into_iter().flatten()).join(gap)
 }
 
@@ -265,17 +266,21 @@ mod tests {
             let bird = format!(r#"{{{bbox},"confidence":0.954{more}}}"#);
             super::label(&serde_json::from_str(&bird).unwrap())
         };
-        let soft =
-            r#","sharpness":{"part":"head","verdict":"soft","blur":50,"resolved":9,"pixels":90}"#;
+        let head = |detail: f32| {
+            let numbers = r#""blur":20,"resolved":90,"pixels":90"#;
+            format!(r#","sharpness":{{"part":"head",{numbers},"detail":{detail}}}"#)
+        };
+        let sharp = &head(25.0);
         let named = |rank: &str| {
             format!(
                 r#","species":{{"rank":"{rank}","scientific":"Pica","english":"True Magpies"}}"#
             )
         };
         assert_eq!(label(""), "0.95");
-        assert_eq!(label(soft), "0.95 soft");
+        assert_eq!(label(sharp), "0.95 sharp");
+        assert_eq!(label(&head(9.0)), "0.95");
         assert_eq!(label(&named("species")), "True Magpies");
-        assert_eq!(label(&(named("genus") + soft)), "genus Pica, soft");
+        assert_eq!(label(&(named("genus") + sharp)), "genus Pica, sharp");
     }
 
     const GRAY: Rgb<u8> = Rgb([128, 128, 128]);

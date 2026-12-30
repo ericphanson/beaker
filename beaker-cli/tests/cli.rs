@@ -814,11 +814,11 @@ fn cull_can_ask_for_a_minimum_of_detail() {
         errors(&output),
     );
     assert!(
-        told.contains("a.jpg: series 1, 1 of 1, too little detail, head soft"),
+        told.contains("a.jpg: series 1, 1 of 1, too little detail, head (blur "),
         "{told}"
     );
     assert!(
-        told.contains("b.jpg: series 2, 1 of 1, keep, head soft"),
+        told.contains("b.jpg: series 2, 1 of 1, keep, head (blur "),
         "{told}"
     );
     assert!(

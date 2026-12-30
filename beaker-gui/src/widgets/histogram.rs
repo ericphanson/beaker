@@ -58,10 +58,10 @@ pub fn histogram(
     }
     super::line(painter, bars.left(), bars.right(), bars.bottom(), ink());
     for &(value, word) in words {
-        let align = if value < 5.0 {
-            Align2::LEFT_TOP
-        } else {
-            Align2::CENTER_TOP
+        let align = match value {
+            ..5.0 => Align2::LEFT_TOP,
+            95.0.. => Align2::RIGHT_TOP,
+            _ => Align2::CENTER_TOP,
         };
         let at = pos2(x(value), bars.bottom() + 3.0);
         painter.text(at, align, word, sans(SMALL), pencil());
