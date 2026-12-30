@@ -64,6 +64,7 @@ pub fn scroll(
     }
     let mut area = ScrollArea::vertical()
         .auto_shrink(false)
+        .min_scrolled_height(0.0)
         .id_salt(id)
         .scroll_bar_visibility(if has_bar {
             VisibleWhenNeeded

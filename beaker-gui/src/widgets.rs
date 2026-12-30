@@ -20,7 +20,7 @@ use egui::{
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::frame::Frame;
+use crate::frame::{keyboard, Frame};
 use crate::style::{
     blue, bold, field, hover, ink, medium, paper, pencil, rail, raised, red, sans, serif, BODY,
     BUTTON, CORNER, SMALL, TITLE,
@@ -93,7 +93,7 @@ pub fn pressed(ui: &Ui, key: Key) -> bool {
 
 /// Whether the screen is that of a phone, where everything that can be touched needs more room and there is no keyboard.
 pub fn is_phone(ctx: &egui::Context) -> bool {
-    !Frame::of(ctx.content_rect().size()).is_desk()
+    !Frame::of(ctx).is_desk()
 }
 
 /// The least height of something to touch or click.
@@ -736,6 +736,22 @@ pub fn search(ui: &mut Ui, id: Id, text: &mut String, hint: &str, height: f32) -
         .align(egui::Align2::LEFT_CENTER);
     let inner = Rect::from_min_max(rect.min + vec2(11.0, 0.0), rect.max - vec2(40.0, 0.0));
     let mut response = ui.put(inner, edit).accessible_name(hint);
+    opens_keyboard(ui, response.interact_rect);
+    if response.has_focus() {
+        if keyboard(ui) > 0.0 && !ui.clip_rect().contains_rect(rect) {
+            let at_once = egui::style::ScrollAnimation::none();
+            ui.scroll_to_rect_animation(rect, Some(egui::Align::Center), at_once);
+        }
+        // Without this, eframe closes the keyboard of a phone. egui leaves it out while the text is outside the visible
+        // part, such as in the frame in which the keyboard appears.
+        let field = egui::output::IMEOutput {
+            purpose: egui::IMEPurpose::Normal,
+            rect,
+            cursor_rect: rect,
+            should_interrupt_composition: false,
+        };
+        ui.output_mut(|output| _ = output.ime.get_or_insert(field));
+    }
     if !text.is_empty() {
         let place = rect.with_min_x(rect.right() - 40.0);
         let clear = ui.interact(place, id.with("clear"), Sense::click());
@@ -747,6 +763,16 @@ pub fn search(ui: &mut Ui, id: Id, text: &mut String, hint: &str, height: f32) -
         }
     }
     response
+}
+
+/// Notes where a touch opens a text field, because iPhones only show the keyboard if the page answers the touch itself.
+pub fn opens_keyboard(ui: &Ui, rect: Rect) {
+    #[cfg(target_arch = "wasm32")]
+    if rect.is_positive() && ui.memory(|memory| memory.allows_interaction(ui.layer_id())) {
+        crate::web::typing(rect.left(), rect.top(), rect.right(), rect.bottom());
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (ui, rect);
 }
 
 /// Marks a tile as selected: a line around it, and a check mark at its top right corner. A click there changes the

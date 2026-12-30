@@ -163,15 +163,9 @@ impl Collages {
         let kind = self.kind();
         if kind == Kind::Word {
             let mut word = self.choice.recipe.word.clone();
-            if text_field(
-                ui,
-                "collage word",
-                &mut word,
-                "A word",
-                cx.nav.over.is_none(),
-            ) {
+            if text_field(ui, "collage word", &mut word, "A word") {
                 let word = word.chars().take(MOST_LETTERS).collect();
-                self.type_text(|recipe| &mut recipe.word, word);
+                self.type_text(ui, |recipe| &mut recipe.word, word);
             }
             ui.add_space(10.0);
         }
@@ -338,9 +332,8 @@ impl Collages {
         if kind.pattern().is_none() {
             ui.add_space(8.0);
             let mut title = self.choice.recipe.title.clone();
-            let is_free = cx.nav.over.is_none();
-            if text_field(ui, "collage title", &mut title, "Add a title", is_free) {
-                self.type_text(|recipe| &mut recipe.title, title);
+            if text_field(ui, "collage title", &mut title, "Add a title") {
+                self.type_text(ui, |recipe| &mut recipe.title, title);
             }
         }
         if kind.has_names() {
@@ -561,15 +554,6 @@ fn swatch(ui: &mut Ui, name: &str, color: Option<[u8; 3]>, is_chosen: bool) -> b
 }
 
 /// A text field. Returns whether the text has changed.
-fn text_field(ui: &mut Ui, id: &str, text: &mut String, hint: &str, is_free: bool) -> bool {
-    let response = widgets::search(ui, Id::unique(id), text, hint, 44.0);
-    // The keyboard of a phone only opens for a touch that the page knows.
-    #[cfg(target_arch = "wasm32")]
-    if is_free {
-        let rect = response.interact_rect;
-        crate::web::typing(rect.left(), rect.top(), rect.right(), rect.bottom());
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    let _ = is_free;
-    response.changed()
+fn text_field(ui: &mut Ui, id: &str, text: &mut String, hint: &str) -> bool {
+    widgets::search(ui, Id::unique(id), text, hint, 44.0).changed()
 }

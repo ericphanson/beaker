@@ -1116,7 +1116,7 @@ impl App {
             .filter(|&&shot| self.collection.keeps(shot))
             .count();
         let is_own = !self.collection.place(photo).is_some_and(is_beakers);
-        if is_own && kept > 1 && !Frame::of(ctx.viewport_rect().size()).is_desk() {
+        if is_own && kept > 1 && !Frame::of(ctx).is_desk() {
             let text = format!("{kept} of {} kept", shots.len());
             self.say(ctx, text, Some(("Only this", Action::Only(photo))));
         }
@@ -1362,7 +1362,7 @@ impl App {
     fn draw(&mut self, ui: &mut Ui) -> Vec<Action> {
         self.status.is_seen |= self.nav.over == Some(Over::Work) && !self.status.is_working();
         let area = ui.ctx().content_rect();
-        let frame = Frame::of(area.size());
+        let frame = Frame::of(ui.ctx());
         style::follow(ui.ctx(), self.settings.is_dark);
         let mut views = std::mem::take(&mut self.views);
         let mut sheets = std::mem::take(&mut self.sheets);
@@ -1468,7 +1468,19 @@ impl App {
                 DrawerSize::None
             };
             let scrolls = view.scrolls();
-            let parts = frame::parts(frame, area, scrolls, !verbs.is_empty(), drawer);
+            let keyboard = frame::keyboard(ui.ctx());
+            let has_sheet = cx.nav.over.is_some_and(|over| over != Over::Filter);
+            // Behind a sheet with a text field, nothing moves.
+            let page = area.with_max_y(area.max.y + if has_sheet { keyboard } else { 0.0 });
+            let drawer = match drawer {
+                DrawerSize::Low | DrawerSize::Open
+                    if keyboard > 0.0 && !has_sheet && !frame.is_desk() =>
+                {
+                    DrawerSize::Field
+                }
+                other => other,
+            };
+            let parts = frame::parts(frame, page, scrolls, !verbs.is_empty(), drawer);
             if scrolls {
                 cx.room = parts.line.height();
                 cx.foot = parts.strip.intersect(parts.body).height().max(0.0);
@@ -1496,14 +1508,16 @@ impl App {
             }
             let title = view.title(&cx);
             frame::line(ui, &mut cx, &parts, &title, &self.away);
-            if !verbs.is_empty() {
-                frame::strip(ui, &mut cx, parts.strip, verbs, &self.away);
+            if drawer != DrawerSize::Field {
+                if !verbs.is_empty() {
+                    frame::strip(ui, &mut cx, parts.strip, verbs, &self.away);
+                }
+                // The strip goes down behind the places.
+                frame::band(ui, &mut cx, parts.band, view.progress());
             }
-            // The strip goes down behind the places.
-            frame::band(ui, &mut cx, parts.band, view.progress());
             if has_filters {
                 let (filters, open) = (&mut views.filters, &mut self.open.filters);
-                frame::drawer(ui, &mut cx, parts.drawer, filters, open);
+                frame::drawer(ui, &mut cx, &parts, filters, open);
             } else if let Some(drawer) = view.drawer(&cx).filter(|_| drawer != DrawerSize::None) {
                 let drawer: &mut dyn Drawer = drawer;
                 let open = if is_collage {
@@ -1511,7 +1525,7 @@ impl App {
                 } else {
                     &mut self.open.view
                 };
-                frame::drawer(ui, &mut cx, parts.drawer, drawer, open);
+                frame::drawer(ui, &mut cx, &parts, drawer, open);
             }
             if let Some(message) = &self.message {
                 let place = parts.body.with_max_y(parts.body.bottom() - cx.foot);

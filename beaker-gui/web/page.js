@@ -256,20 +256,30 @@ canvas.getContext = kind => HTMLCanvasElement.prototype.getContext.call(canvas, 
 
 const probe = document.getElementById('safe');
 let safe = [0, 0, 0, 0];
+let page = [0, 0]; // The width and height without the on-screen keyboard
 
 function measure() {
   const style = getComputedStyle(probe);
   safe = ['Top', 'Right', 'Bottom', 'Left'].map(side => parseFloat(style[`padding${side}`]) || 0);
-  // Above the keyboard, the canvas is as high as what can be seen.
-  const view = visualViewport;
-  const isTyping = view && view.scale === 1 && innerHeight - view.height > 100;
-  canvas.style.height = isTyping ? `${view.height}px` : '100%';
-  if (isTyping) {
+  // The canvas goes on below the keyboard, so that beaker keeps its layout. Safari and Chrome only make the visible part
+  // of the page smaller. Some browsers make all of it smaller, so its height is the one from before.
+  const isTyping = isTouch && document.activeElement?.type === 'text';
+  if (!isTyping || innerWidth !== page[0]) page = [innerWidth, innerHeight];
+  const visible = visualViewport?.scale === 1 ? Math.min(visualViewport.height, innerHeight) : innerHeight;
+  const covered = page[1] - visible;
+  const hasKeyboard = isTyping && covered > 100;
+  canvas.style.height = hasKeyboard ? `${page[1]}px` : '100%';
+  if (hasKeyboard) {
     scrollTo(0, 0);
-    safe[2] = 0;
+    safe[2] = covered;
   }
 }
-for (const target of [window, visualViewport]) target?.addEventListener('resize', measure);
+for (const target of [window, visualViewport]) {
+  target?.addEventListener('resize', () => {
+    measure();
+    beaker.wake?.();
+  });
+}
 visualViewport?.addEventListener('scroll', () => scrollTo(0, 0));
 measure();
 

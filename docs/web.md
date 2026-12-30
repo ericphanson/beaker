@@ -265,8 +265,8 @@ thread. With 24 megapixels, each photo would stop the page for more than 0.1 s.
 Text input works: in egui 0.38, typed text, accents and a Japanese character arrived correctly in all three browsers, and
 buttons can be reached with Tab and pressed with Enter.
 
-We could not test real phones, on-screen keyboards, Safari itself, or how smoothly a GPU draws the GUI. Playwright's own
-phone emulation is misleading in Chromium: it reports a wrong size for the canvas, and everything appears 2.6 times too
+We could not test real phones, Safari itself, or how smoothly a GPU draws the GUI. Playwright has no on-screen keyboard, so
+`beaker-gui/web/keyboard.mjs` only simulates one. Its phone emulation is misleading in Chromium: it reports a wrong size for the canvas, and everything appears 2.6 times too
 large. With a real scale factor (`--force-device-scale-factor`, see `window.mjs`), the GUI looks right.
 
 ### egui or HTML?
@@ -646,7 +646,7 @@ on the CPU of a phone. If the browser closes the page for lack of memory, it say
 behind a cache, and without the headers for shared memory. You need npm and Python, and `just web-setup` installs the other
 tools: Rust's target for wasm, and wasm-bindgen in the version of `beaker-gui/Cargo.lock`.
 `just web-build` only builds, into `target/site`, and `just web-test` checks how the result loads in Chromium, Firefox and
-WebKit (`test.mjs`), and that it stores photos and decisions correctly (`storage.mjs`). `just web-visit` measures how long
+WebKit (`test.mjs`), that a phone can type (`keyboard.mjs`), and that it stores photos and decisions correctly (`storage.mjs`). `just web-visit` measures how long
 visitors wait on slow connections and slow processors.
 
 | File in the site | Comes from |

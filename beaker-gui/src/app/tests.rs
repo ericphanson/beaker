@@ -3436,3 +3436,108 @@ fn the_command_is_only_offered_if_it_does_the_same() {
     assert_sees(&gui, &["The best 3"]);
     assert!(!sees(&gui, "Copy as a command"));
 }
+
+/// Shows or hides the on-screen keyboard of a phone, as `web/page.js` reports it.
+fn cover(gui: &mut Gui, height: f32) {
+    let bottom = egui::epaint::MarginF32 {
+        bottom: height,
+        ..Default::default()
+    };
+    gui.input_mut().safe_area_insets = Some(egui::SafeAreaInsets(bottom));
+    step(gui);
+}
+
+#[test]
+fn a_phone_keeps_its_keyboard_and_its_layout_while_somebody_types() {
+    const SCREEN: [f32; 2] = [390.0, 664.0];
+    const KEYBOARD: f32 = 334.0;
+    let mut gui = collages(SCREEN);
+    click(&mut gui, "Paper");
+    settle(&mut gui);
+    let before = places(&gui);
+    let field = |gui: &Gui| gui.get_by_label("Add a title").rect();
+    let [left, right] = [field(&gui).left(), field(&gui).right()];
+    click(&mut gui, "Add a title");
+    cover(&mut gui, KEYBOARD);
+    let mut typed = String::new();
+    for letter in "heron".chars() {
+        typed.push(letter);
+        gui.event(Event::Text(letter.into()));
+        for _ in 0..3 {
+            gui.step();
+            // Without this, eframe takes the focus from its field, and the phone closes the keyboard.
+            assert!(gui.output().platform_output.ime.is_some(), "{typed}");
+        }
+        let edit = field(&gui);
+        assert!(edit.left() >= left && edit.right() <= right, "{edit}");
+        let edge = SCREEN[1] - KEYBOARD;
+        assert!(edit.top() > edge - 60.0 && edit.bottom() <= edge, "{edit}");
+    }
+    // Above it there is still the collage, which follows when the typing pauses.
+    let title = |gui: &Gui| gui.state().views.collages.shown_title().to_string();
+    assert_eq!(title(&gui), "");
+    gui.run_steps(6);
+    settle(&mut gui);
+    assert_eq!(title(&gui), "heron");
+    assert!(!sees(&gui, "Shuffle"));
+    // The check mark above the keyboard closes it. The page has lost the focus then, but egui does not know it.
+    gui.input_mut().focused = false;
+    cover(&mut gui, 0.0);
+    settle(&mut gui);
+    assert_sees(&gui, &["Shuffle", "Undo"]);
+    assert_eq!(places(&gui).len(), before.len());
+    gui.input_mut().focused = true;
+    click(&mut gui, "Undo");
+    settle(&mut gui);
+    assert_eq!(title(&gui), "", "all letters are undone at once");
+}
+
+#[test]
+fn a_print_stays_while_its_title_changes() {
+    let mut gui = collages([390.0, 664.0]);
+    click(&mut gui, "Print");
+    click(&mut gui, "Dots");
+    settle(&mut gui);
+    let has_print = |gui: &Gui| gui.state().views.collages.has_print();
+    assert!(has_print(&gui));
+    click(&mut gui, "Paper");
+    click(&mut gui, "Add a title");
+    cover(&mut gui, 334.0);
+    gui.event(Event::Text("heron".into()));
+    for _ in 0..3000 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        gui.step();
+        assert!(has_print(&gui), "the photos of the birds came back");
+        let collages = &gui.state().views.collages;
+        if collages.shown_title() == "heron" && collages.is_done() {
+            return;
+        }
+    }
+    panic!("{}", gui.state().views.collages.state());
+}
+
+#[test]
+fn a_sheet_with_a_text_field_stays_where_it_is_above_a_keyboard() {
+    let mut gui = analyzed_at(PHONE);
+    let ctx = gui.ctx.clone();
+    gui.state_mut().apply(Action::Show(Over::Find), &ctx);
+    gui.run_steps(8);
+    let field = |gui: &Gui, name: &str| gui.get_by_label(name).rect();
+    let name = "A species, a family or a file";
+    let before = field(&gui, name);
+    click(&mut gui, name);
+    cover(&mut gui, 340.0);
+    assert_eq!(field(&gui, name), before);
+    cover(&mut gui, 0.0);
+    // The place of the photos is far down in the settings.
+    gui.state_mut().apply(Action::Show(Over::Settings), &ctx);
+    gui.run_steps(8);
+    let name = "Latitude, longitude";
+    click(&mut gui, name);
+    cover(&mut gui, 340.0);
+    let place = field(&gui, name);
+    assert!(
+        place.top() > 100.0 && place.bottom() < PHONE[1] - 340.0,
+        "{place}"
+    );
+}

@@ -143,6 +143,8 @@ Everything that can be touched is at least 44 points high on a phone, and within
 
 `web/page.js` has everything that only the browser can do: files, the web worker, the history, the on-screen keyboard and the parts of the screen that a phone covers. `src/web.rs` declares its functions. Threads, `std::fs`, `rfd`, `dirs` and `Instant` compile for browsers but fail at runtime, so only use them in `work/native.rs` and `kept.rs`. Use `ui.input(|input| input.time)` to measure time while drawing.
 
+**The on-screen keyboard** covers a part of the page without changing its size. `page.js` reports that part like the edges that a phone covers, and `frame::keyboard` returns its height. `Frame` ignores the keyboard, so the layout stays the same, and while somebody types on a phone, the drawer has only its text field, right above the keyboard. eframe closes the keyboard as soon as egui stops drawing the text cursor, for example when the field is outside of the screen, so draw text fields with `widgets::search`, which prevents that. iPhones only open the keyboard while a finger is lifted, so call `widgets::opens_keyboard` for a button that leads to a text field. `web/keyboard.mjs` tests typing with a simulated keyboard.
+
 If eframe is busy when the browser wants a frame, it never draws again. This happened in WebKit when a link opened a new tab, so `page.js` wakes it up afterwards. If the screen stands still while the address changes, look for something similar.
 
 ### The web worker
