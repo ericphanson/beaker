@@ -546,7 +546,7 @@ pub fn line(ui: &mut Ui, cx: &mut Cx, parts: &Parts, title: &Title, away: &Away)
                 let left = egui::Layout::left_to_right(egui::Align::Center);
                 ui.with_layout(left, |ui| {
                     if cx.frame.is_desk() {
-                        view::path(ui, cx, &title.text);
+                        view::path(ui, cx);
                     }
                     widgets::said(ui, &title.text, &title.note);
                 });

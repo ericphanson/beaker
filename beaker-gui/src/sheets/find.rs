@@ -102,7 +102,7 @@ impl Sheet for Find {
         }
         for kind in found.iter().take(MOST) {
             if one(ui, cx, kind) || is_done && found.len() == 1 {
-                let step = Step::Kind(kind.key().into());
+                let step = Step::OfKind(kind.best);
                 cx.act(Action::Visit(Place::Species, step));
             }
         }

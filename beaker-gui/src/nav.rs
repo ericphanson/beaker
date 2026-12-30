@@ -2,7 +2,7 @@
 //! so that the back button, the back gesture and a reload work. `docs/window.md` has the grammar and the rules for the
 //! history.
 
-use crate::collection::{Collection, Item, Within};
+use crate::collection::{Collection, Item, Query, Within};
 
 #[cfg(target_arch = "wasm32")]
 use crate::web::History;
@@ -45,19 +45,28 @@ impl Place {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Step {
-    /// By the scientific name.
+    /// The species of a family, by the scientific name.
     Family(String),
-    /// A species, or a genus or family for birds that are not named more closely, by the scientific name. "" for birds
-    /// without a name.
-    Kind(String),
-    /// The page of a photo, with one of its birds in the focus.
+    /// A photo with one of its birds in the focus, among all photos.
     Photo(Item),
+    /// The same among the photos of that species, or of the series if the species is not certain.
+    OfKind(Item),
     /// A series, by its first photo, and the shot that is in front.
     Series(usize, usize),
     /// Where the birds of the collage are chosen.
     Birds,
     /// The end of all series.
     End,
+}
+
+impl Step {
+    /// The photo that is open on the page.
+    pub fn photo(&self) -> Option<Item> {
+        match self {
+            Step::Photo(item) | Step::OfKind(item) => Some(*item),
+            _ => None,
+        }
+    }
 }
 
 /// The drawer with the filters, or a sheet.
@@ -192,7 +201,10 @@ impl Nav {
     pub fn enter(&mut self, step: Step) {
         let was_over = self.over.take().is_some_and(|over| over != Over::Filter);
         let steps = self.steps_mut();
-        let is_same = |last: &Step| std::mem::discriminant(last) == std::mem::discriminant(&step);
+        let is_same = |last: &Step| {
+            let is_photo = last.photo().is_some() && step.photo().is_some();
+            is_photo || std::mem::discriminant(last) == std::mem::discriminant(&step)
+        };
         let is_beside = steps.last().is_some_and(is_same);
         if is_beside {
             steps.pop();
@@ -224,6 +236,14 @@ impl Nav {
         if self.over.is_some() {
             self.up();
         }
+    }
+
+    /// Goes to another bird on the page of a photo.
+    pub fn choose(&mut self, item: Item) {
+        self.enter(match self.steps().last() {
+            Some(Step::OfKind(_)) => Step::OfKind(item),
+            _ => Step::Photo(item),
+        });
     }
 
     /// Goes up a level. Returns whether there was one.
@@ -274,7 +294,7 @@ impl Nav {
     /// history, so `follow` opens it again.
     pub fn hide_photos(&mut self) {
         for steps in &mut self.steps {
-            steps.retain(|step| matches!(step, Step::Family(_) | Step::Kind(_)));
+            steps.retain(|step| matches!(step, Step::Family(_)));
         }
         self.known = self.address();
     }
@@ -297,7 +317,7 @@ impl Nav {
             return false;
         }
         self.read(&address, collection);
-        // Nobody goes back to a species whose birds have other names by now, but one step further.
+        // Nobody goes back to a family whose birds have other names by now, but one step further.
         let (path, _) = address.split_once('!').unwrap_or((&address, ""));
         let last = path
             .rsplit_once('/')
@@ -309,10 +329,9 @@ impl Nav {
         true
     }
 
-    /// Forgets the pages of species without birds in the places that are not open.
+    /// Forgets the pages of families without birds in the places that are not open.
     pub fn forget_empty(&mut self, collection: &Collection) {
         let is_there = |step: &Step| match step {
-            Step::Kind(key) => collection.has_kind(key),
             Step::Family(key) => collection.has_family(key),
             _ => true,
         };
@@ -331,17 +350,13 @@ impl Nav {
     }
 
     pub fn address(&self) -> String {
-        let name = |name: &str| name.replace(' ', "_");
+        let bird = |bird: Option<usize>| bird.map_or(String::new(), |bird| format!(".{bird}"));
         let mut address = format!("#{}", self.place.word());
         for step in self.steps() {
             address += &match step {
-                Step::Family(family) => format!("/f-{}", name(family)),
-                Step::Kind(kind) => format!("/s-{}", name(kind)),
-                Step::Photo(Item {
-                    photo,
-                    bird: Some(bird),
-                }) => format!("/p-{photo}.{bird}"),
-                Step::Photo(Item { photo, bird: None }) => format!("/p-{photo}"),
+                Step::Family(family) => format!("/f-{}", family.replace(' ', "_")),
+                Step::Photo(item) => format!("/p-{}{}", item.photo, bird(item.bird)),
+                Step::OfKind(item) => format!("/s-{}{}", item.photo, bird(item.bird)),
                 Step::Series(first, shot) if first == shot => format!("/b-{first}"),
                 Step::Series(first, shot) => format!("/b-{first}.{shot}"),
                 Step::Birds => "/birds".into(),
@@ -365,7 +380,13 @@ impl Nav {
             .into_iter()
             .find(|place| place.word() == first)
             .unwrap_or_default();
-        *self.steps_mut() = parts.filter_map(|part| step(part, collection)).collect();
+        let mut steps = Vec::from_iter(parts.filter_map(|part| step(part, collection)));
+        // A species had a page of its own once, and its photos were one step further: `#species/s-Ardea_alba/p-12.0`.
+        if let [.., Step::OfKind(best), Step::Photo(item)] = &mut steps[..] {
+            *best = *item;
+            steps.pop();
+        }
+        *self.steps_mut() = steps;
         self.over = Over::ALL
             .iter()
             .find(|(_, word)| *word == over)
@@ -375,7 +396,7 @@ impl Nav {
     pub fn within(&self) -> Within {
         let within = |step: &Step| match step {
             Step::Family(family) => Some(Within::Family(family.clone())),
-            Step::Kind(kind) => Some(Within::Kind(kind.clone())),
+            Step::OfKind(item) => Some(Within::Kind(*item)),
             _ => None,
         };
         self.steps()
@@ -387,10 +408,7 @@ impl Nav {
 
     /// The photo whose page is open.
     pub fn photo(&self) -> Option<Item> {
-        match self.steps().last()? {
-            Step::Photo(item) => Some(*item),
-            _ => None,
-        }
+        self.steps().last()?.photo()
     }
 }
 
@@ -404,17 +422,26 @@ fn step(part: &str, collection: &Collection) -> Option<Step> {
         Some((first.parse().ok()?, second))
     };
     let photos = &collection.photos;
+    let item = |text: &str| {
+        let (photo, bird) = numbers(text)?;
+        let birds = photos.get(photo)?.birds().len();
+        let bird = bird.filter(|&bird| bird < birds);
+        Some(Item { photo, bird })
+    };
     let (kind, rest) = part.split_once('-').unwrap_or((part, ""));
     let name = rest.replace('_', " ");
     match kind {
         "f" => collection.has_family(&name).then_some(Step::Family(name)),
-        "s" => collection.has_kind(&name).then_some(Step::Kind(name)),
-        "p" => {
-            let (photo, bird) = numbers(rest)?;
-            let birds = photos.get(photo)?.birds().len();
-            let bird = bird.filter(|&bird| bird < birds);
-            Some(Step::Photo(Item { photo, bird }))
-        }
+        "p" => item(rest).map(Step::Photo),
+        "s" => match item(rest) {
+            Some(item) => Some(Step::OfKind(item)),
+            // An address from when a species had a page of its own.
+            None => {
+                let mut kinds = collection.shown(&Query::default()).kinds.into_iter();
+                let kind = kinds.find(|kind| kind.key() == name)?;
+                Some(Step::OfKind(kind.best))
+            }
+        },
         "b" => {
             let (first, shot) = numbers(rest)?;
             let shot = shot.unwrap_or(first);
@@ -442,8 +469,12 @@ mod tests {
         collection
     }
 
-    fn kind(name: &str) -> Step {
-        Step::Kind(name.into())
+    fn family() -> Step {
+        Step::Family("Ardeidae".into())
+    }
+
+    fn egret() -> Step {
+        Step::OfKind(Item::bird(0, 0))
     }
 
     /// What the back button does. In a browser it happens outside of the program.
@@ -464,8 +495,7 @@ mod tests {
         let collection = collection();
         for address in [
             "#species",
-            "#species/f-Ardeidae/s-Ardea_alba/p-1.1!name",
-            "#species/s-",
+            "#species/f-Ardeidae/s-1.1!name",
             "#photos/p-3",
             "#photos!filter",
             "#series/b-1.2",
@@ -481,6 +511,13 @@ mod tests {
             ("", "#species"),
             ("#zoo/f-Zoo!zoo", "#species"),
             ("#species/s-Pica_pica/p-1.7", "#species/p-1"),
+            ("#species/s-1000.0", "#species"),
+            // These are from when a species had a page of its own.
+            ("#species/s-Ardea_alba", "#species/s-0.0"),
+            (
+                "#species/f-Ardeidae/s-Ardea_alba/p-1.1",
+                "#species/f-Ardeidae/s-1.1",
+            ),
             ("#photos/p-1000", "#photos"),
             ("#series/b-x", "#series"),
         ] {
@@ -493,12 +530,14 @@ mod tests {
     #[test]
     fn going_closer_and_back() {
         let mut nav = Nav::default();
-        nav.enter(kind("Ardea alba"));
-        nav.enter(Step::Photo(Item::bird(0, 0)));
+        nav.enter(family());
+        nav.enter(egret());
+        assert_eq!(nav.within(), Within::Kind(Item::bird(0, 0)));
         // The neighbor replaces the photo.
-        nav.enter(Step::Photo(Item::bird(1, 0)));
-        assert_eq!(nav.within(), Within::Kind("Ardea alba".into()));
-        assert_eq!(browser_back(&mut nav), "#species/s-Ardea_alba");
+        nav.choose(Item::bird(1, 0));
+        assert_eq!(nav.address(), "#species/f-Ardeidae/s-1.0");
+        assert_eq!(browser_back(&mut nav), "#species/f-Ardeidae");
+        assert_eq!(nav.within(), Within::Family("Ardeidae".into()));
         assert_eq!(up(&mut nav), "#species");
         assert!(!nav.up());
     }
@@ -515,12 +554,12 @@ mod tests {
         assert_eq!(browser_back(&mut nav), "#species");
         // And from a sheet to a species.
         nav.open(Over::Find);
-        nav.enter(kind("Ardea alba"));
+        nav.enter(egret());
         assert_eq!(browser_back(&mut nav), "#species");
-        // The filters stay behind the page of a species.
+        // The filters stay behind a photo.
         nav.open(Over::Filter);
-        nav.enter(kind("Ardea alba"));
-        assert_eq!(nav.address(), "#species/s-Ardea_alba");
+        nav.enter(egret());
+        assert_eq!(nav.address(), "#species/s-0.0");
         assert_eq!(browser_back(&mut nav), "#species!filter");
         nav.close();
         nav.follow(&collection());
@@ -530,28 +569,28 @@ mod tests {
     #[test]
     fn tabs_open_a_place_as_it_was_left() {
         let mut nav = Nav::default();
-        nav.enter(kind("Ardea alba"));
+        nav.enter(egret());
         nav.go(Place::Series);
         assert_eq!((nav.within(), nav.photo()), (Within::Everything, None));
         nav.go(Place::Species);
-        assert_eq!(nav.address(), "#species/s-Ardea_alba");
+        assert_eq!(nav.address(), "#species/s-0.0");
         // The button leads up, and the phone's own button to the place before.
         assert_eq!(up(&mut nav), "#species");
         assert_eq!(browser_back(&mut nav), "#series");
         nav.go(Place::Species);
         // The open tab leads to the first level, and there it does nothing.
-        nav.enter(kind("Ardea alba"));
+        nav.enter(egret());
         assert!(nav.go(Place::Species));
         assert_eq!(nav.address(), "#species");
         assert!(!nav.go(Place::Species));
-        assert_eq!(browser_back(&mut nav), "#species/s-Ardea_alba");
+        assert_eq!(browser_back(&mut nav), "#species/s-0.0");
     }
 
     #[test]
-    fn a_species_without_birds_does_not_stay_in_the_history() {
+    fn a_family_without_birds_does_not_stay_in_the_history() {
         let mut nav = Nav::default();
-        nav.enter(kind("Pica pica"));
-        nav.enter(Step::Photo(Item::bird(0, 0)));
+        nav.enter(Step::Family("Corvidae".into()));
+        nav.enter(egret());
         assert_eq!(browser_back(&mut nav), "#species");
         // Otherwise, the next "Back" would do nothing.
         assert_eq!(nav.history.here().0, "#species");
@@ -560,12 +599,12 @@ mod tests {
     #[test]
     fn a_link_leads_up_and_not_out() {
         let mut nav = Nav {
-            history: History(vec![("#species/s-Ardea_alba/p-0.0".into(), Via::Tab)]),
+            history: History(vec![("#species/f-Ardeidae/s-0.0".into(), Via::Tab)]),
             ..Nav::default()
         };
         assert!(nav.follow(&collection()));
         assert_eq!(nav.photo(), Some(Item::bird(0, 0)));
-        assert_eq!(up(&mut nav), "#species/s-Ardea_alba");
+        assert_eq!(up(&mut nav), "#species/f-Ardeidae");
         assert_eq!(up(&mut nav), "#species");
     }
 }

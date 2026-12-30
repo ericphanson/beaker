@@ -24,7 +24,7 @@ use egui::{pos2, vec2, Align, Color32, Key, Rect, RichText, ScrollArea, TextureI
 use crate::collage::cutouts::Cut;
 use crate::collage::Make;
 use crate::collection::{
-    self, short, Collection, Filter, Item, Kind, KindOrder, PhotoOrder, Query, Shown, Within,
+    self, Collection, Filter, Item, Kind, KindOrder, PhotoOrder, Query, Shown, Within,
 };
 use crate::flight::Painted;
 use crate::frame::Frame;
@@ -67,7 +67,7 @@ pub enum Action {
     /// Opens the settings at the place of the photos.
     ShowPlace,
     Close,
-    /// To the photo or species before (-1) or after (1).
+    /// To the photo before (-1) or after (1).
     Beside(i32),
     /// Another bird in the photo that is open.
     Choose(Item),
@@ -266,22 +266,6 @@ impl Cx<'_> {
             width: pixels[0],
             height: pixels[1],
         })
-    }
-
-    /// The title of a kind of bird, by its scientific name.
-    pub fn kind_title(&self, key: &str) -> String {
-        let kind = self.shown.kinds.iter().find(|kind| kind.key() == key);
-        match kind {
-            Some(kind) => kind.title().into(),
-            None => {
-                let title = self.collection.title(key);
-                title.unwrap_or(collection::title_of(
-                    beaker::species::Rank::Bird,
-                    None,
-                    false,
-                ))
-            }
-        }
     }
 
     /// What the buttons act on: the selection, or else `all`.
@@ -534,43 +518,22 @@ pub fn filter_verbs(cx: &Cx) -> Vec<Verb> {
 }
 
 /// The steps before the last one, as links, for the first line on a computer.
-pub fn path(ui: &mut Ui, cx: &mut Cx, here: &str) {
-    let steps = cx.nav.steps();
-    if steps.is_empty() {
+pub fn path(ui: &mut Ui, cx: &mut Cx) {
+    let Some((_, before)) = cx.nav.steps().split_last() else {
         return;
-    }
+    };
     if widgets::crumb(ui, cx.nav.place.title()).clicked() {
         cx.act(Action::BackTo(0, None));
     }
-    for (k, step) in steps.iter().enumerate() {
-        let is_last = k + 1 == steps.len();
-        // On the way to a species comes its family, also if one went there directly.
-        if let Step::Kind(key) = step {
-            // Its birds can have other names by now.
-            if !cx.collection.has_kind(key) {
-                continue;
-            }
-            let family = cx.collection.family(key);
-            let is_new = k == 0 || !matches!(steps[k - 1], Step::Family(_));
-            if let Some(family) = family.filter(|_| is_new && cx.nav.place == Place::Species) {
-                if widgets::crumb(ui, &short(&collection::family_title(family))).clicked() {
-                    let step = Step::Family(family.scientific.into());
-                    cx.act(Action::BackTo(k, Some(step)));
-                }
-            }
-        }
+    for (k, step) in before.iter().enumerate() {
         let title = match step {
-            _ if is_last => break,
             Step::Family(key) => title_of_family(cx, key),
-            Step::Kind(key) => cx.kind_title(key),
-            Step::Photo(item) => cx.collection.photos[item.photo].file_name(),
+            Step::Photo(item) | Step::OfKind(item) => cx.collection.photos[item.photo].file_name(),
             Step::Series(..) => "One series".into(),
             Step::Birds => "Choose birds".into(),
             Step::End => "The end".into(),
         };
-        // A photo of a species has the same title as its page.
-        let is_new = title != here;
-        if is_new && widgets::crumb(ui, &title).clicked() {
+        if widgets::crumb(ui, &title).clicked() {
             cx.act(Action::BackTo(k + 1, None));
         }
     }
@@ -727,7 +690,7 @@ pub fn empty(ui: &mut Ui, title: &str, text: &str) {
 /// added photos wants to see that they are there.
 pub fn shows_photos(cx: &Cx) -> bool {
     match cx.nav.steps().last() {
-        Some(step) => matches!(step, Step::Kind(_)),
+        Some(_) => false,
         None if cx.nav.place == Place::Species => {
             let has_name = |kind: &Kind| kind.name.is_some();
             !cx.shown.photos.is_empty() && !cx.shown.kinds.iter().any(has_name)
@@ -744,10 +707,7 @@ pub fn nothing(ui: &mut Ui, cx: &mut Cx) {
     ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
         heading(ui, cx);
         let is_filtered = !cx.query.filter.is_empty();
-        let is_gone = match &cx.query.within {
-            Within::Kind(key) | Within::Family(key) => cx.collection.had(key),
-            Within::Everything => false,
-        };
+        let is_gone = cx.query.within != Within::Everything;
         let (title, text) = if is_filtered && !cx.collection.photos.is_empty() {
             (
                 "Nothing matches these filters",
@@ -773,7 +733,7 @@ pub fn nothing(ui: &mut Ui, cx: &mut Cx) {
                 "There are no photos here",
                 "Beaker reads JPEG, PNG, WebP and TIFF files, and the previews in RAW files.",
             )
-        } else if cx.query.within == Within::Everything {
+        } else if !is_gone {
             (
                 "No birds were found in these photos",
                 "Small birds are easy to miss. There is a setting for them.",

@@ -54,7 +54,7 @@ A view implements the trait `View`. It only says what there is, and the frame de
 | `drawer` | More about what is shown, in tabs of at most 160 points in height: the filters of a list, the facts about a photo. A phone shows one tab at a time, and a computer has all of them beside the view. A single tab can take their place for a while, such as the other photos of a bird in a collage |
 | `all` | The items that the buttons act on if nothing is selected |
 | `scrolls`, `has_filters` | Whether the content scrolls, and whether there are filters. A view that scrolls has the whole area: its content also lies behind the first line and, on a phone, behind the buttons, which both go away while one scrolls down |
-| `above` | The height of a picture above the first line, such as the best photo of a species on a phone. The first line stays at the top once it gets there |
+| `above` | The height of a picture above the first line, such as the opening of the website. The first line stays at the top once it gets there |
 
 A sheet implements `Sheet`, with a `title`, a `body` and up to two buttons in `foot`. There is no "Cancel": what somebody does in a sheet happens at once. `Over` in `nav.rs` lists the sheets. On a phone, a sheet stands at the bottom, so everything in it moves when its height changes. If its content depends on what is chosen, `fixed` or `is_tall` gives it a height of its own.
 
@@ -71,7 +71,17 @@ To change something, a view calls `cx.act(Action::...)`. Its own struct only hol
 
 ## Locations and the back button
 
-Every location has an address, such as `#species/s-Pica_pica/p-12.0!settings`: a place, a path of `Step`s, and an open sheet or the filters. `Nav` pushes an entry for everything that covers what was there before, so the back button, the back gesture of a phone and Esc close the last thing that was opened. In a browser, `history.back()` takes effect later. Therefore an action must not go back and then to another location; `Nav::visit` replaces the entry of the sheet instead. A species has no page anymore once its last bird has another name: `Nav::follow` goes on to the page before it. Whoever changes an option stays on the same page, and the collage stays too, unless beaker looks for the birds in another way.
+Every location has an address, such as `#species/f-Corvidae/s-12.0!settings`: a place, a path of `Step`s, and an open sheet or the filters. `Nav` pushes an entry for everything that covers what was there before, so the back button, the back gesture of a phone and Esc close the last thing that was opened. In a browser, `history.back()` takes effect later. Therefore an action must not go back and then to another location; `Nav::visit` replaces the entry of the sheet instead. A family has no page anymore once its last bird has another name: `Nav::follow` goes on to the page before it. Whoever changes an option stays on the same page, and the collage stays too, unless beaker looks for the birds in another way.
+
+There is no page between a grid and a photo: a touch on a tile of Species or Photos opens the photo. The arrow keys, a sliding finger and the buttons go to the photos beside it, and "Back" leads to the grid again, however many photos somebody has seen in the meantime.
+
+| Step | Address | The photos beside it |
+|---|---|---|
+| `Photo` | `p-12.0` | All photos that pass the filters |
+| `OfKind`, from the list of species | `s-12.0` | Those of the same species. If the species is not certain, those of the series |
+| `Series` | `b-12.13` | The shots of the series |
+
+The photos of a species are in the same order as under Photos, and end with its last photo. The best one is open first, and all of them are in a row below it if there is enough room. The note "Name" has the scientific name and links to the family and to all photos of the species, which are a filter under Photos. `[` and `]` go to the species before and after. Until beaker 0.7, each species had a page of its own, and addresses such as `#species/s-Pica_pica` now lead to its best photo.
 
 ## Adding a view
 
@@ -236,7 +246,6 @@ cargo test --release -- --nocapture thousands
 - **Saving** in a browser makes copies at the size of the original. There is no choice of a smaller size yet, and none in the command either.
 - **Models** cannot be deleted one by one, and the settings do not say how large they are once they are downloaded.
 - **Series:** a computer has no list of the other series beside the film.
-- **The eye at 100%** is three touches away from the list of species: the species, its photo, and "Eye".
 - **Filters** have nothing for photos without birds, photos that failed, or the technical quality.
 - **In WebKit**, only touches have been tested, not sliding and pinching, because the tests cannot emulate them there.
 - **Memory on a computer** is not limited while the models run on many cores: with 3,000 photos of 12 megapixels and a collage, it took 4 GB on 16 cores.

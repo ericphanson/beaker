@@ -13,7 +13,7 @@ use beaker::photo::{Glance, Source};
 use beaker::record::Record;
 pub use beaker::series::Rules;
 use beaker::series::{rank, Place, Shot};
-use beaker::species::{words, Family, Name, Rank};
+use beaker::species::{words, Name, Rank};
 
 pub use filter::{direction, Clause, Doing, Filter, NameClass, When, Yours, HABITATS, MONTHS};
 pub use shown::{
@@ -177,10 +177,6 @@ struct KindInfo {
 }
 
 impl KindInfo {
-    fn key(&self) -> &str {
-        self.name.as_ref().map_or("", |name| &name.scientific)
-    }
-
     fn is_of(&self, family: &str) -> bool {
         let own = self.name.as_ref().and_then(Name::family);
         own.is_some_and(|own| own.scientific == family)
@@ -503,8 +499,8 @@ impl Collection {
     /// birds are both gulls, or that beaker knows neither of them, does not make them the same species. The number stays
     /// the same as long as the photos are open.
     pub fn same(&self, item: Item) -> usize {
-        let marks = &self.photos[item.photo].marks;
-        match item.bird.and_then(|bird| marks.get(bird)) {
+        let photo = self.photos.get(item.photo);
+        match photo.and_then(|photo| photo.marks.get(item.bird?)) {
             Some(mark) if self.kinds[mark.kind].rank == Rank::Species => 2 * mark.kind,
             _ => 2 * self.first_of(item.photo) + 1,
         }
@@ -633,16 +629,6 @@ impl Collection {
         }
     }
 
-    fn info(&self, key: &str) -> Option<&Name> {
-        self.kinds[*self.kind_by_name.get(key)?].name.as_ref()
-    }
-
-    /// What a kind is called that is somewhere in the collection, by the scientific name.
-    pub fn title(&self, key: &str) -> Option<String> {
-        let kind = &self.kinds[*self.kind_by_name.get(key)?];
-        Some(title_of(kind.rank, kind.name.as_ref(), true))
-    }
-
     /// What a bird is called.
     pub fn title_of(&self, item: Item) -> String {
         let (rank, name) = self.name(item);
@@ -656,48 +642,10 @@ impl Collection {
         self.name(item).1.is_some() || bird.is_some_and(|bird| bird.species.is_some())
     }
 
-    /// How many photos show a bird that may be of this species, though beaker is not sure, and what they are called.
-    pub fn candidates(&self, key: &str) -> BTreeMap<String, usize> {
-        let mut kinds = BTreeMap::new();
-        for (photo, one) in self.photos.iter().enumerate() {
-            let may_be = |k: &usize| {
-                let answer = one.birds()[*k].species.as_ref();
-                let guesses = answer.iter().flat_map(|answer| &answer.guesses);
-                let mut likely = guesses.filter(|guess| guess.probability >= 0.03);
-                let (rank, _) = self.name(Item::bird(photo, *k));
-                rank != Rank::Species && likely.any(|guess| guess.scientific == key)
-            };
-            if let Some(k) = (0..one.birds().len()).find(may_be) {
-                let (_, name) = self.name(Item::bird(photo, k));
-                let name = name.map_or(String::new(), |name| name.scientific.clone());
-                *kinds.entry(name).or_default() += 1;
-            }
-        }
-        kinds
-    }
-
-    /// Whether there are birds with this scientific name, or without a name for "".
-    pub fn has_kind(&self, key: &str) -> bool {
-        self.has(|kind| kind.key() == key)
-    }
-
-    pub fn has_family(&self, key: &str) -> bool {
-        self.has(|kind| kind.is_of(key))
-    }
-
-    fn has(&self, is_it: impl Fn(&KindInfo) -> bool) -> bool {
+    /// Whether there are birds of this family.
+    pub fn has_family(&self, family: &str) -> bool {
         let mut marks = self.photos.iter().flat_map(|photo| &photo.marks);
-        marks.any(|mark| is_it(&self.kinds[mark.kind]))
-    }
-
-    /// Whether there were birds of this species or family, although all may have other names by now.
-    pub fn had(&self, key: &str) -> bool {
-        let is_it = |kind: &KindInfo| kind.key() == key || kind.is_of(key);
-        self.kinds.iter().any(is_it)
-    }
-
-    pub fn family(&self, key: &str) -> Option<&'static Family> {
-        self.info(key)?.family()
+        marks.any(|mark| self.kinds[mark.kind].is_of(family))
     }
 
     pub fn is_selected(&self, photo: usize) -> bool {
@@ -806,23 +754,11 @@ pub const SHAPES: [f32; 2] = [0.5, 2.5];
 /// A part of a photo with this shape (width by height) around a bird, or its head, which takes up about `share` of it.
 /// Where the photo is too narrow for all of the bird, its head is in the picture.
 pub fn around(size: [u32; 2], bird: &Bird, is_head: bool, shape: f32, share: f32) -> PixelRect {
-    around_at_least(LEAST, size, bird, is_head, shape, share)
-}
-
-/// The same, but at least `least` pixels wide if the photo is.
-pub fn around_at_least(
-    least: f32,
-    size: [u32; 2],
-    bird: &Bird,
-    is_head: bool,
-    shape: f32,
-    share: f32,
-) -> PixelRect {
     let head = bird.head.as_ref().unwrap_or(&bird.body).bbox;
     let bbox = if is_head { head } else { bird.body.bbox };
     let [wide, high] = size.map(|side| side as f32);
     let own = (bbox.x2 - bbox.x1).max((bbox.y2 - bbox.y1) * shape) / share;
-    let width = own.max(least).min(wide).min(high * shape);
+    let width = own.max(LEAST).min(wide).min(high * shape);
     let width = width.max(shape.max(1.0));
     let height = width / shape;
     let place = |[from, to]: [f32; 2], [head_from, head_to]: [f32; 2], side: f32, all: f32| {

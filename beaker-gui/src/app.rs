@@ -104,7 +104,6 @@ pub struct App {
     /// What is shown, for which version of the collection and which query.
     shown: Shown,
     shown_for: Option<(u64, Query)>,
-    neighbors: [Option<String>; 2],
     views: Views,
     sheets: Sheets,
     open: Open,
@@ -186,7 +185,6 @@ impl App {
             passed: HashSet::new(),
             shown: Shown::default(),
             shown_for: None,
-            neighbors: [None, None],
             views: Views::default(),
             sheets: Sheets::default(),
             open: Open::default(),
@@ -788,24 +786,6 @@ impl App {
             return;
         }
         self.shown = self.collection.shown(&now.1);
-        self.neighbors = [None, None];
-        if let Within::Kind(key) = &now.1.within {
-            let within = self.nav.steps().iter().find_map(|step| match step {
-                Step::Family(family) => Some(Within::Family(family.clone())),
-                _ => None,
-            });
-            let all = self.collection.shown(&Query {
-                within: within.unwrap_or_default(),
-                ..now.1.clone()
-            });
-            let species = &all.kinds[..all.species];
-            let here = species.iter().position(|kind| kind.key() == key);
-            let key = |k: Option<usize>| Some(species.get(k?)?.key().to_string());
-            self.neighbors = [
-                key(here.and_then(|here| here.checked_sub(1))),
-                key(here.map(|here| here + 1)),
-            ];
-        }
         self.shown_for = Some(now);
     }
 
@@ -857,7 +837,7 @@ impl App {
             }
             Action::Close => self.nav.close(),
             Action::Beside(by) => self.go_beside(by),
-            Action::Choose(item) => self.nav.enter(Step::Photo(item)),
+            Action::Choose(item) => self.nav.choose(item),
             Action::Home(place) => {
                 self.nav.visit(place, Vec::new());
                 self.views.photos.scroll_to_top();
@@ -1144,36 +1124,37 @@ impl App {
         }
     }
 
-    /// Goes to the photo or species before or after the one that is open.
+    /// Goes to the photo before or after the one that is open.
     fn go_beside(&mut self, by: i32) {
-        match self.nav.steps().last() {
-            Some(Step::Photo(item)) => {
-                let photos = &self.shown.photos;
-                let here = photos.iter().position(|&photo| photo == item.photo);
-                let next = here.and_then(|here| here.checked_add_signed(by as isize));
-                if let Some(&photo) = next.and_then(|next| photos.get(next)) {
-                    let within = self.nav.within();
-                    // On the pages of a species, the bird of that species is in the focus.
-                    let items = self.collection.items(photo);
-                    let is_own = |item: &&crate::collection::Item| match &within {
-                        Within::Kind(key) => {
-                            let name = self.collection.name(**item).1;
-                            name.is_some_and(|name| name.scientific == *key)
-                        }
-                        _ => item.bird == self.collection.photos[photo].best_bird(),
-                    };
-                    let item = items.iter().find(is_own).or(items.first()).copied();
-                    if let Some(item) = item {
-                        self.nav.enter(Step::Photo(item));
-                    }
-                }
-            }
-            Some(Step::Kind(_)) => {
-                if let Some(key) = &self.neighbors[usize::from(by > 0)] {
-                    self.nav.enter(Step::Kind(key.clone()));
-                }
-            }
-            _ => {}
+        let photos = &self.shown.photos;
+        let here = self.nav.photo().map(|item| item.photo);
+        let here = photos.iter().position(|&photo| Some(photo) == here);
+        let next = here.and_then(|here| here.checked_add_signed(by as isize));
+        if let Some(&photo) = next.and_then(|next| photos.get(next)) {
+            let item = self.collection.focus(&self.shown, &self.query(), photo);
+            self.nav.choose(item);
+        }
+    }
+
+    /// Goes to the best photo of the species before or after the one whose photos are open.
+    fn go_to_species(&mut self, by: isize) {
+        let Some((Step::OfKind(item), before)) = self.nav.steps().split_last() else {
+            return;
+        };
+        let within = match before.last() {
+            Some(Step::Family(family)) => Within::Family(family.clone()),
+            _ => Within::Everything,
+        };
+        let query = Query {
+            within,
+            ..self.query()
+        };
+        let kinds = self.collection.shown(&query).kinds;
+        let id = self.collection.same(*item);
+        let here = kinds.iter().position(|kind| kind.id == id);
+        let next = here.and_then(|here| kinds.get(here.checked_add_signed(by)?));
+        if let Some(kind) = next {
+            self.nav.choose(kind.best);
         }
     }
 
@@ -1297,7 +1278,7 @@ impl App {
             }
             for (key, by) in [(Key::OpenBracket, -1), (Key::CloseBracket, 1)] {
                 if pressed(Modifiers::NONE, key) {
-                    self.go_beside(by);
+                    self.go_to_species(by);
                 }
             }
         }
@@ -1379,9 +1360,9 @@ impl App {
         let page = (self.nav.place, self.nav.steps().to_vec());
         if self.page != page {
             // The next photo is on the same page.
-            let of_photo = |(place, steps): &(Place, Vec<Step>)| match steps.last() {
-                Some(Step::Photo(_)) => Some((*place, steps.len())),
-                _ => None,
+            let of_photo = |(place, steps): &(Place, Vec<Step>)| {
+                steps.last()?.photo()?;
+                Some((*place, steps.len()))
             };
             if of_photo(&page).is_none_or(|here| of_photo(&self.page) != Some(here)) {
                 self.visit += 1;
@@ -1430,7 +1411,7 @@ impl App {
             let place = cx.nav.place;
             let steps = cx.nav.steps();
             let view: &mut dyn View = match (place, steps.last()) {
-                (_, Some(Step::Photo(_))) => &mut views.photo,
+                _ if cx.nav.photo().is_some() => &mut views.photo,
                 _ if view::shows_photos(&cx) => &mut views.photos,
                 (Place::Photos, _) => &mut views.photos,
                 (Place::Species, _) => &mut views.species,

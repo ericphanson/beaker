@@ -203,13 +203,7 @@ impl View for Species {
             items.filter(|item| collection.selection.contains(item))
         };
         match did.inner {
-            Some(Did::Open(k)) => {
-                let kind = &shown.kinds[k];
-                cx.act(Action::Enter(match kind.is_species() {
-                    true => Step::Kind(kind.key().into()),
-                    false => Step::Photo(kind.best),
-                }));
-            }
+            Some(Did::Open(k)) => cx.act(Action::Enter(Step::OfKind(best(k)))),
             Some(Did::Toggle(k)) => {
                 let own = Vec::from_iter(own(k));
                 cx.act(Action::Toggle(if own.is_empty() {

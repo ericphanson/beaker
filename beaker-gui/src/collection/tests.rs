@@ -149,7 +149,6 @@ fn species_are_in_taxonomic_order_and_birds_without_a_name_come_last() {
     );
     let egret = &shown.kinds[0];
     assert_eq!(egret.best, Item::bird(2, 0));
-    assert_eq!(egret.first.unwrap().to_string(), "2023-05-01 06:00:00");
 }
 
 #[test]
@@ -242,8 +241,9 @@ fn a_family_and_a_kind_have_only_their_own_birds() {
         (kinds(&shown), shown.photos.len()),
         (vec![("Eurasian Magpie", 2)], 2)
     );
-    assert_eq!(within(Within::Kind("Ardea alba".into())).photos, [2, 1, 0]);
-    assert_eq!(within(Within::Kind(String::new())).photos, [2]);
+    // The egret, and the bird without a name beside it.
+    assert_eq!(within(Within::Kind(Item::bird(0, 0))).photos, [2, 1, 0]);
+    assert_eq!(within(Within::Kind(Item::bird(2, 1))).photos, [2]);
 }
 
 /// The photos of `day`, with these birds in them.

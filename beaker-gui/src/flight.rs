@@ -24,6 +24,8 @@ pub struct Painted {
 
 struct Flight {
     from: Painted,
+    /// The photo in whose place it ends.
+    to: usize,
     start: f64,
 }
 
@@ -44,19 +46,24 @@ impl Flights {
         let is_here = |(place, steps): &(Place, Vec<Step>)| (*place, steps.as_slice()) == here;
         if !self.at.as_ref().is_some_and(is_here) {
             let old = self.at.replace((here.0, here.1.to_vec()));
-            let photo = old.filter(|(place, _)| *place == here.0);
-            let photo = photo.and_then(|(_, old)| photo_of(cx, step_between(&old, here.1)?));
+            let old = old.filter(|(place, _)| *place == here.0);
+            let ends = old.and_then(|(_, old)| ends_of(cx, step_between(&old, here.1)?));
             let press = ui.input(|input| input.pointer.interact_pos());
-            let from = photo.and_then(|photo| find(&self.before, photo, press));
-            self.flight = from
-                .filter(|from| from.picture.is_some() && !crate::is_calm())
-                .map(|from| Flight { from, start: time });
+            self.flight = ends.and_then(|(from, to)| {
+                let from = find(&self.before, from, press)?;
+                let is_there = from.picture.is_some() && !crate::is_calm();
+                is_there.then_some(Flight {
+                    from,
+                    to,
+                    start: time,
+                })
+            });
         }
         self.before = painted;
         let Some(flight) = &self.flight else {
             return;
         };
-        let to = find(&self.before, flight.from.photo, None);
+        let to = find(&self.before, flight.to, None);
         let share = ((time - flight.start) / TIME) as f32;
         let (Some(to), true) = (to, share < 1.0) else {
             self.flight = None;
@@ -65,7 +72,7 @@ impl Flights {
         let share = 1.0 - (1.0 - share).powi(3);
         let painter = ui.painter().with_clip_rect(area);
         painter.rect_filled(area, 0.0, ground().gamma_multiply(1.0 - share));
-        let is_photo = matches!(here.1.last(), Some(Step::Photo(_)));
+        let is_photo = cx.nav.photo().is_some();
         let under = match is_photo {
             true => STAGES[cx.settings.stage.min(STAGES.len() - 1)],
             false => ground(),
@@ -108,15 +115,18 @@ fn step_between<'a>(old: &'a [Step], new: &'a [Step]) -> Option<&'a Step> {
     }
 }
 
-fn photo_of(cx: &Cx, step: &Step) -> Option<usize> {
-    match step {
-        Step::Photo(item) => Some(item.photo),
-        Step::Kind(key) => {
-            let kind = cx.shown.kinds.iter().find(|kind| kind.key() == key)?;
-            Some(kind.best.photo)
+/// The photos where the flight begins and ends. The list of species shows the best photo of each, also after somebody has
+/// gone on to another one.
+fn ends_of(cx: &Cx, step: &Step) -> Option<(usize, usize)> {
+    let item = step.photo()?;
+    let to = match step {
+        Step::OfKind(_) => {
+            let id = cx.collection.same(item);
+            cx.shown.kinds.iter().find(|kind| kind.id == id)?.best
         }
-        _ => None,
-    }
+        _ => item,
+    };
+    Some((item.photo, to.photo))
 }
 
 /// The picture of a photo that was touched, or else the largest one.
@@ -147,8 +157,8 @@ mod tests {
 
     #[test]
     fn a_picture_flies_when_one_step_was_entered_or_left() {
-        let kind = |key: &str| Step::Kind(key.into());
-        let (heron, crow) = ([kind("heron")], [kind("crow")]);
+        let photo = |photo| Step::OfKind(crate::collection::Item::bird(photo, 0));
+        let (heron, crow) = ([photo(0)], [photo(1)]);
         assert_eq!(step_between(&[], &heron), Some(&heron[0]));
         assert_eq!(step_between(&heron, &[]), Some(&heron[0]));
         assert_eq!(step_between(&heron, &crow), None);

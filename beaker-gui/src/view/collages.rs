@@ -1974,10 +1974,13 @@ impl Collages {
         self.cast.round += 1;
     }
 
-    /// Narrower cutouts take the place of some, as at the end of the work, so that all birds are arranged anew.
+    /// Narrower cutouts take the place of some, but not of the bird that is held, as at the end of the work, so that all
+    /// birds are arranged anew.
     pub fn cut_anew(&mut self) {
         use beaker::collage::image::imageops::{crop_imm, resize, FilterType};
-        for (_, number) in self.ready().into_iter().take(7).skip(1) {
+        let held = self.held;
+        let others = self.ready().into_iter().skip(1);
+        for (_, number) in others.filter(|(seat, _)| Some(*seat) != held).take(6) {
             let bird = &mut self.cast.birds[number as usize];
             let (width, height) = bird.pixels.dimensions();
             let piece = crop_imm(&*bird.pixels, 0, 0, 3 * width / 4, height).to_image();
