@@ -533,10 +533,11 @@ impl Collages {
         photos.sort_unstable();
         photos.dedup();
         let photos = photos.into_iter().map(|photo| &collection.photos[photo]);
+        let in_front = |birds: &Vec<_>| beaker::collage::in_front(birds).count();
         let found = photos
             .clone()
-            .map(|photo| photo.record.birds.iter().flatten().count());
-        let has_others = birds.len() < found.sum();
+            .filter_map(|photo| photo.record.birds.as_ref());
+        let has_others = birds.len() < found.map(in_front).sum();
         let mut photos =
             Vec::from_iter(photos.map(|photo| photo.source.path.display().to_string()));
         photos.sort();
@@ -549,7 +550,10 @@ impl Collages {
                     !plan.hands.is_empty(),
                     "does not move the birds that you moved",
                 ),
-                (has_others, "adds the other birds in these photos"),
+                (
+                    has_others && plan.choices.piece.is_none(),
+                    "adds the other birds in these photos",
+                ),
             ];
             Vec::from_iter(
                 differs

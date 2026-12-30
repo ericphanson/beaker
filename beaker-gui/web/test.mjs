@@ -233,3 +233,16 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
     server.close();
   });
 }
+
+test('a browser that cannot draw says so', async () => {
+  const args = ['--disable-gpu', '--disable-software-rasterizer', '--disable-3d-apis'];
+  const browser = await playwright.chromium.launch({ args });
+  const server = await serve(() => versions[0]);
+  const page = await browser.newPage();
+  await page.goto(server.address);
+  await page.waitForFunction(() => window.started);
+  await page.waitForTimeout(500); // Longer than the text about loading stays
+  assert.match(await page.evaluate(() => document.body.innerText), /cannot start in this browser/);
+  await browser.close();
+  server.close();
+});

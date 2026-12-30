@@ -535,7 +535,8 @@ pub fn short(title: &str) -> String {
     let first = title.split(',').next().unwrap_or(title);
     let first = first.split(" and ").next().unwrap_or(first);
     // `New World and African parrots` starts with a region, and `Squirrel and Black-bellied Cuckoos` with half a name.
-    let is_name = first.ends_with('s') || !title.contains(" and ") || title.ends_with("llies");
+    let is_half = !first.ends_with('s') || first.ends_with("'s") || first.ends_with("ous");
+    let is_name = !is_half || !title.contains(" and ") || title.ends_with("llies");
     let mut first = match is_name {
         true => first,
         false => title.rsplit(' ').next().unwrap_or(title),

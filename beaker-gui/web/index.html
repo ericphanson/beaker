@@ -61,11 +61,18 @@
   };
   await isolate().catch(error => console.warn('No threads:', error));
 
+  let isBroken = false;
+  const fail = () => {
+    isBroken = true;
+    loading.textContent = 'Beaker cannot start in this browser. It needs WebAssembly and WebGL.';
+    document.body.append(loading);
+  };
   try {
     const start = performance.now();
     const compiling = WebAssembly.compileStreaming(fetch(program));
     const [{ beaker }, app] = await Promise.all([import('./app/page.js'), import('./app/beaker-gui.js')]);
     window.beaker = beaker;
+    beaker.fail = fail;
     const compiled = await compiling;
     beaker.load(); // Not before, because compiling both programs at once delays the GUI on slow processors
     const ready = app.default({ module_or_path: compiled });
@@ -73,11 +80,11 @@
     await ready;
     beaker.wake = app.wake; // It fails before
     window.started = performance.now() - start;
-    requestAnimationFrame(() => loading.remove()); // After the first picture, which beaker has asked for before
+    requestAnimationFrame(() => isBroken || loading.remove()); // After the first picture, which beaker has asked for before
     await beaker.programIsHere;
     navigator.serviceWorker?.controller?.postMessage({ started: './app/' });
   } catch (error) {
-    loading.textContent = 'Beaker cannot start in this browser. It needs WebAssembly and WebGL 2.';
+    fail();
     throw error;
   }
 </script>

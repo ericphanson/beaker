@@ -561,6 +561,9 @@ fn a_bird_of_a_known_genus_has_its_name_in_the_singular() {
         ("Rosy-Finches and Asian Mountain-Finches", "Rosy-Finch"),
         ("Topazes", "Topaz"),
         ("Squirrel and Black-bellied Cuckoos", "Cuckoo"),
+        ("Anna's and Costa's Hummingbirds", "Hummingbird"),
+        ("Rufous, Allen's, and Allied Hummingbirds", "Hummingbird"),
+        ("Melodious and Scrub Blackbirds", "Blackbird"),
         ("Grey Waxbill and allies", "Grey Waxbill"),
         ("Peafowl", "Peafowl"),
     ] {

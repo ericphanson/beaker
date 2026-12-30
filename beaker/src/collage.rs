@@ -35,6 +35,7 @@ use crate::geometry::{BBox, PixelRect};
 use crate::overlay::resized;
 use crate::photo::Photo;
 use crate::scene::Pose;
+use crate::species::Name;
 
 /// What spans less than this fraction of the bounding box of the bird is something else, such as a toy
 /// next to it.
@@ -76,14 +77,18 @@ pub async fn cut_out_async(
     Ok(cuts)
 }
 
-/// The birds, together where their boxes overlap, or all together. Those whose box has less than a
-/// fifth of the largest area are in the background and stay there. We compared this limit with others
-/// on 66 birds (evaluation/collage/RESULTS.md). None was clearly better than the old one, a quarter, so
-/// we chose the one that loses fewer birds.
-fn groups(birds: &[detector::Bird], all_together: bool) -> Vec<Vec<&detector::Bird>> {
+/// The birds that `cut_out` cuts out. Those whose box has less than a fifth of the largest area are in the background and
+/// stay there. We compared this limit with others on 66 birds (evaluation/collage/RESULTS.md). None was clearly better
+/// than the old one, a quarter, so we chose the one that loses fewer birds.
+pub fn in_front(birds: &[detector::Bird]) -> impl Iterator<Item = &detector::Bird> {
     let area = |bird: &detector::Bird| bird.body.bbox.area();
     let largest = birds.iter().map(area).fold(0.0, f32::max);
-    let birds = birds.iter().filter(|bird| area(bird) >= largest / 5.0);
+    birds.iter().filter(move |bird| area(bird) >= largest / 5.0)
+}
+
+/// The birds in front, together where their boxes overlap, or all together.
+fn groups(birds: &[detector::Bird], all_together: bool) -> Vec<Vec<&detector::Bird>> {
+    let birds = in_front(birds);
     if all_together {
         return vec![birds.collect()];
     }
@@ -234,29 +239,28 @@ fn about(birds: &[&detector::Bird], [left, top]: [f32; 2], scale: f32) -> About 
 fn names_of(birds: &[&detector::Bird]) -> Option<Names> {
     let mut birds = birds.to_vec();
     birds.sort_by(|a, b| a.body.bbox.x1.total_cmp(&b.body.bbox.x1));
-    let mut names: Option<Names> = None;
-    let mut seen = Vec::new();
+    let mut names: Vec<&Name> = Vec::new();
     for bird in birds {
         let name = bird.species.as_ref()?.name.as_ref()?;
-        if seen.contains(&&name.scientific) {
-            continue;
+        if names
+            .iter()
+            .all(|known| known.scientific != name.scientific)
+        {
+            names.push(name);
         }
-        seen.push(&name.scientific);
-        names = Some(match names {
-            Some(before) => Names {
-                english: before
-                    .english
-                    .zip(name.english.as_ref())
-                    .map(|(a, b)| format!("{a} and {b}")),
-                scientific: format!("{} and {}", before.scientific, name.scientific),
-            },
-            None => Names {
-                english: name.english.clone(),
-                scientific: name.scientific.clone(),
-            },
-        });
     }
-    names
+    // More would not fit below a bird.
+    let joined = |names: Vec<&str>| match names[..] {
+        [first, second] => format!("{first} and {second}"),
+        [first, second, ..] => format!("{first}, {second} and others"),
+        _ => names.concat(),
+    };
+    let english: Option<Vec<&str>> = names.iter().map(|name| name.english.as_deref()).collect();
+    let scientific = names.iter().map(|name| name.scientific.as_str()).collect();
+    (!names.is_empty()).then(|| Names {
+        english: english.map(joined),
+        scientific: joined(scientific),
+    })
 }
 
 /// The typical color of the place around a bird.
@@ -438,6 +442,11 @@ mod tests {
         let names = |birds: &[&detector::Bird]| Some(about(birds, [0.0; 2], 1.0).names?.scientific);
         let all = names(&[&bird, &other, &bird]);
         assert_eq!(all.unwrap(), "Corvus and Pica"); // From left to right
+        let mut third = other.clone();
+        let name = third.species.as_mut().unwrap().name.as_mut().unwrap();
+        name.scientific = "Larus".into();
+        let all = names(&[&bird, &other, &third]);
+        assert_eq!(all.unwrap(), "Corvus, Larus and others"); // Not too long for a caption
         other.species = None;
         assert_eq!(names(&[&bird, &other]), None);
         bird.body.pose = None;

@@ -243,14 +243,14 @@ for pages that are not isolated. To use more cores, read several photos in sever
 ### The GUI
 
 The GUI on the site is the same egui program as on a computer, with a layout for phones. [window.md](window.md) describes it. Of
-its 37,000 lines, about 1,000 are only for browsers (`web.rs`, `work/web.rs`) and 800 only for native programs
-(`work/native.rs`).
+its 37,000 lines, about 2,400 are only for browsers (`web.rs` and `work/web`) and 1,200 only for native programs
+(`work/native`).
 
 We chose one code base in egui over a second front end in HTML after a trial in December 2026. Everything except files, dialogs
 and background work compiled without changes, and in HTML, the filters, the views for culling and the collage maker would have to
 be written, tested and kept up to date a second time, in another language. HTML would be better at accessibility, text,
 scrolling on phones, and everything else that browsers do by themselves. It is only used for the page around the GUI: the
-progress of the download, and a message if WebAssembly or WebGL 2 is missing.
+progress of the download, and a message if WebAssembly or WebGL is missing.
 
 **Rules for the shared code:** Use threads, `std::fs`, `rfd`, `dirs` and `Instant` only in files that are compiled for native
 programs, and do everything slow behind functions that return at once and report later, as `beaker-gui/src/work.rs` does. Treat a
@@ -747,7 +747,7 @@ processor 4 times slower than the test machine, with six photos and the present 
 | Photos on the first page | 2.6 s | 2.0 s | a moving line in each empty tile | 0.8 s |
 | Photos in the list of all photos | 2.2 s | 1.1 s | a moving line in each empty tile | 0.5 s |
 | Opening an example photo, until it is at full sharpness | 2.0 s | 1.3 s | the photo with fewer pixels | 1.7 s |
-| First collage of the examples | 6.9 s | 3.0 s | "7 of 20 cut out" and a progress bar | 0.5 s |
+| First collage of the examples | 6.9 s | 3.0 s | "7 of 20 cut out" and a progress bar | 0.4 s |
 | Later visit | 1.5 s | 1.3 s | "Loading beaker" after 0.3 s | 0.7 s |
 | Adding photos, until the first one appears | 0.7 s | 0.7 s | empty tiles | 0.3 s |
 | Until the first bird is found | 68 s | 12 s | "Models 7 of 10 MB", then "Loading the models" | 0.5 s |

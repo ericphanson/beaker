@@ -545,7 +545,11 @@ pub fn ask(post: Post, pick: Pick, start: Option<PathBuf>) -> Receiver<Vec<PathB
         if let Some(start) = start {
             files = files.set_directory(start);
         }
-        let chosen = shown(&post, || match pick {
+        let advice = match pick {
+            Pick::Target => "Install zenity to save files.",
+            _ => "Install zenity, or drop your photos on this window.",
+        };
+        let chosen = shown(&post, advice, || match pick {
             Pick::Folder => files.pick_folders(),
             Pick::Files => files.pick_files(),
             Pick::Target => files.pick_folder().map(|folder| vec![folder]),
@@ -557,16 +561,14 @@ pub fn ask(post: Post, pick: Pick, start: Option<PathBuf>) -> Receiver<Vec<PathB
 }
 
 /// What was chosen in a dialog. If it is over sooner than anybody could close it, Linux had no way to show it.
-fn shown<T>(post: &Post, dialog: impl FnOnce() -> Option<T>) -> Option<T> {
+fn shown<T>(post: &Post, advice: &str, dialog: impl FnOnce() -> Option<T>) -> Option<T> {
     const TOO_SOON: Duration = Duration::from_millis(300);
     let start = Instant::now();
     let chosen = dialog();
     if cfg!(target_os = "linux") && chosen.is_none() && start.elapsed() < TOO_SOON {
-        post.send(News::Trouble(
-            "Beaker cannot show a file dialog, because this computer has neither a desktop portal nor zenity. Install \
-             zenity, or drop photos on this window to open them."
-                .into(),
-        ));
+        post.send(News::Trouble(format!(
+            "Beaker cannot show a file dialog, because this computer has neither a desktop portal nor zenity. {advice}"
+        )));
     }
     chosen
 }
@@ -708,7 +710,7 @@ pub fn give(name: String, _: &'static str, bytes: Vec<u8>, _: bool, post: Post) 
     let dialog = rfd::FileDialog::new().set_file_name(&name).save_file();
     thread::spawn(move || {
         #[cfg(not(target_os = "macos"))]
-        let dialog = shown(&post, || {
+        let dialog = shown(&post, "Install zenity to save files.", || {
             rfd::FileDialog::new().set_file_name(&name).save_file()
         });
         let Some(file) = dialog else {

@@ -36,6 +36,8 @@ extern "C" {
     pub fn remove_own(kept: Vec<String>);
     /// Sends an order to the worker. See `work::web`.
     pub fn order(text: &str);
+    /// Says that beaker cannot start here, because the browser cannot draw.
+    pub fn fail();
     /// Adds lines to a file that is stored about the photos.
     pub fn append(name: &str, text: &str);
     /// How much of the workers' program has arrived, as JSON for `work::Program`. Nothing once it is there.
@@ -208,6 +210,9 @@ pub fn start() {
             ..Default::default()
         };
         let started = runner.start(canvas, options, Box::new(app));
-        started.await.expect("the browser can draw");
+        if let Err(error) = started.await {
+            web_sys::console::error_1(&error);
+            fail();
+        }
     });
 }

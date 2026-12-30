@@ -34,6 +34,7 @@ impl Sheet for Work {
             State::Idle if status.unnamed > 0 => {
                 format!("{} not named yet", count(status.unnamed, "photo"))
             }
+            State::Idle if status.trouble.is_some() => "Something went wrong".into(),
             State::Idle => format!("Finished {photos}"),
         }
     }
@@ -46,7 +47,7 @@ impl Sheet for Work {
         let is_open =
             status.is_fetching() || status.unfetched.is_some() || status.program.is_some();
         let is_done = status.state == State::Idle && !status.has_rest() && !is_open;
-        if is_done && status.failed + status.lost.len() == 0 {
+        if is_done && status.failed + status.lost.len() == 0 && status.trouble.is_none() {
             say(
                 ui,
                 "Beaker has looked at every photo, and none of them failed.",
