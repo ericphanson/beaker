@@ -3021,6 +3021,45 @@ fn a_photo_stays_open_when_its_bird_gets_another_name() {
     assert_eq!(gui.state().nav.address(), "#species");
 }
 
+/// Whoever touches the same place twice must not choose two names.
+#[test]
+fn guesses_stay_where_they_are() {
+    // The last one is too long for a line in the large font of the title.
+    let names = [
+        EGRET,
+        HERON,
+        MAGPIE,
+        (
+            "Stelgidopteryx serripennis",
+            "Northern Rough-winged Swallow",
+        ),
+    ];
+    for size in [PHONE, [1280.0, 800.0]] {
+        for is_certain in [false, true] {
+            let mut gui = opened(size);
+            let mut record = answers().remove(0).unwrap();
+            let mut unsure = bird(is_certain.then_some(EGRET), 10.0, 0.0);
+            let guesses = names.map(|name| crate::collection::tests::name(name, 0.2));
+            unsure.species.as_mut().unwrap().guesses = guesses.into();
+            record.birds = Some(vec![unsure]);
+            send(&mut gui, [News::Analyzed(0, Ok(record))]);
+            let ctx = gui.ctx.clone();
+            let photo = Action::Enter(Step::OfKind(Item::bird(0, 0)));
+            gui.state_mut().apply(photo, &ctx);
+            gui.state_mut().open.view = Some(0);
+            step(&mut gui);
+            let rects =
+                |gui: &Gui| names.map(|(_, name)| gui.get_by_label(&format!("{name}, 20%")).rect());
+            let before = rects(&gui);
+            for (_, name) in names.into_iter().rev() {
+                click(&mut gui, &format!("{name}, 20%"));
+                assert_eq!(gui.state().collection.title_of(Item::bird(0, 0)), name);
+                assert_eq!(rects(&gui), before, "after {name}");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_flock_opens_with_its_best_bird() {
     let mut gui = opened(PHONE);

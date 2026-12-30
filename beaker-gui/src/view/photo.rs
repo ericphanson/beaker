@@ -611,19 +611,39 @@ fn note(ui: &mut Ui, cx: &mut Cx, item: Item, tab: usize) {
     }
 }
 
-/// The name, and beaker's other guesses. One touch corrects it.
+/// The name, and what else beaker thinks it can be. One touch corrects it. Everything that a touch changes is below these
+/// guesses, so that they stay where they are.
 fn names(ui: &mut Ui, cx: &mut Cx, item: Item, bird: &Bird) {
     let (rank, name) = cx.collection.name(item);
     let is_own = cx.collection.own().names.contains_key(&item);
     if cx.frame.is_desk() {
         let color = if is_own { blue() } else { ink() };
-        let title = RichText::new(cx.collection.title_of(item))
-            .font(serif(TITLE))
-            .color(color);
-        ui.add(egui::Label::new(title.line_height(Some(29.0))).wrap());
+        let title = cx.collection.title_of(item);
+        let painter = ui.painter();
+        let long = painter.layout_no_wrap(title.clone(), serif(TITLE), color);
+        // A long name is smaller and not in two lines.
+        let size = (TITLE * (ui.available_width() / long.size().x).min(1.0)).floor();
+        let title = RichText::new(title).font(serif(size)).color(color);
+        ui.add(egui::Label::new(title.line_height(Some(29.0))).truncate());
+    }
+    let known = name.map(|name| name.scientific.as_str());
+    let few = Vec::from_iter(guesses(bird).take(4));
+    let is_certain = bird.species.as_ref().map(|answer| answer.rank) == Some(Rank::Species);
+    // On a computer, the title has the only one already.
+    if !(cx.frame.is_desk() && is_certain && few.len() == 1) {
+        for guess in few {
+            let is_it = known == Some(guess.scientific.as_str());
+            let title = title_of(Rank::Species, Some(guess), true);
+            let share = percent(guess.probability);
+            if candidate(ui, &title, &share, is_it, is_own) && !is_it {
+                let mut name = guess.clone();
+                name.probability = 1.0;
+                cx.act(Action::Name(vec![(item, Some(name))]));
+            }
+        }
     }
     if let Some(name) = name {
-        // Then the links have the same middle as the text beside them.
+        // Then the link has the same middle as the text beside it.
         ui.spacing_mut().interact_size.y = widgets::touch_height(ui);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 16.0;
@@ -643,24 +663,6 @@ fn names(ui: &mut Ui, cx: &mut Cx, item: Item, bird: &Bird) {
                 }
             }
         });
-        if cx.frame.is_desk() {
-            ui.add_space(6.0);
-        }
-    }
-    let known = name.map(|name| name.scientific.as_str());
-    let others = Vec::from_iter(guesses(bird).take(4).filter(|guess| {
-        // On a computer, the name stands above them already.
-        !cx.frame.is_desk() || Some(guess.scientific.as_str()) != known
-    }));
-    for guess in &others {
-        let is_it = known == Some(guess.scientific.as_str());
-        let title = title_of(Rank::Species, Some(guess), true);
-        let share = percent(guess.probability);
-        if candidate(ui, &title, &share, is_it, is_own) && !is_it {
-            let mut name = (*guess).clone();
-            name.probability = 1.0;
-            cx.act(Action::Name(vec![(item, Some(name))]));
-        }
     }
     // The place decides between species that look alike.
     let place = cx.collection.photos[item.photo].record.location_source;
