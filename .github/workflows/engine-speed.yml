@@ -59,5 +59,6 @@ jobs:
             if [ $browser = webkit ]; then relaxed=; fi # which has no relaxed SIMD, and crashes with several threads
             if [ $browser = webkit ] && [ $threads != 1 ]; then continue; fi
             own=own/$(basename $model .onnx)
-            node evaluation/web/own-engine/compare.mjs $browser $threads 12 $own.input engines/cpu=$model $relaxed engines/ours=$own.own || true
+            node evaluation/web/own-engine/compare.mjs $browser $threads 12 $own.input engines/cpu=$model $relaxed engines/ours=$own.own || failed=1
           done; done; done
+          [ -z "$failed" ]
