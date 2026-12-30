@@ -45,7 +45,7 @@ In a browser, a model is opened by its role. `Model::open` downloads and stores 
 ```rust
 let options = session::Options {
     models: "https://example.org/beaker/models/".into(), // contains <release>/<file>
-    runtime: "https://example.org/beaker/ort-1.31.1/".into(), // contains ONNX Runtime Web
+    runtime: "https://example.org/beaker/ort/".into(), // contains ONNX Runtime Web
     ..Default::default()
 };
 let detector = Detector::new(Model::open(Role::Detect, &options, &watch).await?)?;
@@ -498,12 +498,12 @@ the detector 39, the species model 16 and the quality model 2. One thread, in bi
 | The same with relaxed SIMD (fused multiply-add) | 17.3 | 16.8 | 18.7 |
 | Our own product of 8-bit integers with relaxed SIMD | 111 | 63 | 57 |
 
-ONNX Runtime is already as fast as a bare matrix product in 32 bits, so there is nothing to gain. Arithmetic in 8 bits is 3
-to 6 times as fast, and needs no code of ours: ONNX Runtime has the operators, and `nbits.py` writes such models ("dynamic
-quantization").
+This was measured on an AMD EPYC 9575F, and we first concluded from it that 32-bit arithmetic has nothing to gain. That is wrong
+for other processors, as [our own build of ONNX Runtime](#our-own-build-of-onnx-runtime) shows. Arithmetic in 8 bits needs no code
+of ours: ONNX Runtime has the operators, and `nbits.py` writes such models ("dynamic quantization").
 
 These are the times in milliseconds on another machine, an AMD EPYC 4565P, with the released ONNX Runtime Web and with a
-version that we built with relaxed SIMD (`build_ort.sh`). Two numbers are two browsers, started at different times:
+version that we built with relaxed SIMD, but with ONNX Runtime's own inner loop. Two numbers are two browsers, started at different times:
 
 | | Threads | 8-bit weights, as released | Dynamic quantization | Dynamic quantization, our build |
 |---|---|---|---|---|
@@ -529,9 +529,10 @@ version that we built with relaxed SIMD (`build_ort.sh`). Two numbers are two br
   EPYC 9575F, and the species model 39 instead of 73 to 77.
 - **It changes some answers**: compared with the 32-bit models, the detector lost 6 of 481 boxes and found 2 new ones, and 4
   of 100 birds got a different best species. So these files have to be evaluated on beaker's own test sets first.
-- **Our build saves about another quarter in Chromium, 10% for the cutout, and next to nothing in Firefox and WebKit.** On 5
-  photos, its answers were the same. Since it only contains the operators that beaker needs, it is a download of 1.7 instead
-  of 2.4 MB with Brotli. Processors in phones may gain more or less than this one.
+- **Processors in phones gain less.** On an ARM Neoverse N2, our present build with 32-bit arithmetic is faster than 8 bits: the
+  detector takes @D32@ instead of 812 ms, and the species model @S32@ instead of 582. So beaker does not use dynamic quantization.
+- **That build saves about another quarter in Chromium, 10% for the cutout, and next to nothing in Firefox and WebKit.** On 5
+  photos, its answers were the same. 
 
 **On the GPU, a factor of up to 2 is possible for the matrix products.** With graph capture, 28 of the detector's 31 ms on an
 RTX 2000 Ada are spent in shaders, 70% of that in matrix products, and Transpose, Softmax and LayerNorm are 14% together. So

@@ -25,8 +25,7 @@ P
 cp "$here/ops.config" "$work/ops.config"
 mlas=onnxruntime/core/mlas/lib
 cp "$here/products.cpp" $mlas/wasm_simd/SgemmKernelWasmSimd.cpp
-config=Release
-case ${kind%-*} in
+case $kind in
     cpu) options=(--enable_wasm_api_exception_catching) ;;
     relaxed)
         options=(--enable_wasm_api_exception_catching --enable_wasm_relaxed_simd)
@@ -37,18 +36,14 @@ case ${kind%-*} in
     jspi) options=(--use_webgpu --enable_wasm_jspi) ;;
     asyncify) options=(--use_webgpu --enable_wasm_api_exception_catching) ;;
 esac
-case $kind in
-    *-small) # For size, except for the loops that take the time
-        config=MinSizeRel options+=(--compile_no_warning_as_error) # Eigen asks for loops with vectors
-        echo "target_compile_options(onnxruntime_mlas PRIVATE -O3)" >> cmake/onnxruntime_mlas.cmake
-        ;;
-esac
+# Everything is compiled for size, except for the loops that take the time
+echo "target_compile_options(onnxruntime_mlas PRIVATE -O3)" >> cmake/onnxruntime_mlas.cmake
 [[ " ${options[*]} " != *webgpu* ]] || python3 "$here/gpu_ops.py" . "$work/ops.config"
 node=$(echo "$PWD"/cmake/external/emsdk/node/*/bin)
-PATH=$work/.venv/bin:$node:$PATH python tools/ci_build/build.py --build_dir "$work/build-$kind" --config "$config" \
-    --skip_submodule_sync --skip_tests --parallel --cmake_generator Ninja \
+PATH=$work/.venv/bin:$node:$PATH python tools/ci_build/build.py --build_dir "$work/build-$kind" --config MinSizeRel \
+    --compile_no_warning_as_error --skip_submodule_sync --skip_tests --parallel --cmake_generator Ninja \
     --build_wasm --enable_wasm_simd --enable_wasm_threads --target onnxruntime_webassembly \
     --disable_ml_ops --disable_generation_ops --disable_types string float4 float8 optional sparsetensor \
     --include_ops_by_config "$work/ops.config" --enable_reduced_operator_type_support "${options[@]}"
-cp "$work/build-$kind/$config"/ort-wasm-*.{mjs,wasm} "$work/$kind"
+cp "$work/build-$kind/MinSizeRel"/ort-wasm-*.{mjs,wasm} "$work/$kind"
 ls -l "$work/$kind"
