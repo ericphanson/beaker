@@ -772,27 +772,27 @@ What is left, with what we expect from it:
 ### Waiting
 
 `just web-waits` goes through every step of a visit that can take a while. It measures how long each step takes, and the longest
-time in which nothing on the screen changes. We ran it on December 29, 2026, in Chromium at the size of a phone, on a simulated
-processor 4 times slower than the test machine, with six photos and the models of that day (31 MB for the detector, 30 MB for
-species). The last column compares the site before and after the changes in this section, on the poor connection.
+time in which nothing on the screen changes. We ran it on December 30, 2026, in Chromium at the size of a phone, on a simulated
+processor 4 times slower than the test machine, with six photos and the present models:
 
 | Step | Poor connection | 4G | What the screen shows | Longest time without a change |
 |---|---|---|---|---|
-| First visit, until the GUI appears | 10 s | 2.6 s | "0.8 of 1.9 MB" and a progress bar | 0.3 → 0.4 s |
-| Photos on the first page | 2.1 s | 1.2 s | a moving line in each empty tile | 1.2 → 0.6 s |
-| Later visit | 0.5 s | 0.8 s | "Loading beaker" after 0.3 s | 0.2 → 0.2 s |
-| Adding photos, until the first one appears | 0.5 s | 0.4 s | empty tiles | 0.4 → 0.3 s |
-| Until the first bird is found | 168 s | 30 s | "Models 12 of 31 MB", then "Loading the models" | 8.9 → 0.5 s |
-| Then until the first name | 132 s | 32 s | "Birds in 3 of 6", then "Models 12 of 30 MB" | 4.7 → 0.5 s |
-| Then until all photos have names and scores | 11 s | 13 s | "Names in 3 of 6" | 3.6 → 0.5 s |
-| First birds in a collage | 0.9 s | 0.9 s | an empty sheet | 0.5 → 0.5 s |
-| Then until all six are cut out | 4.4 s | 4.1 s | "3 of 6 cut out" | 0.9 → 1.1 s |
-| Switching to another collage | 0.6 s | 0.5 s | the previous collage | 0.4 → 0.4 s |
-| Saving six cutouts | 5.3 s | 5.8 s | "Saving 3 of 6" and a progress bar | 1.2 → 0.3 s (on 4G) |
+| First visit, until the GUI appears | 10 s | 2.4 s | "0.8 of 1.9 MB" and a progress bar | 0.7 s |
+| Photos on the first page | 2.6 s | 2.0 s | a moving line in each empty tile | 0.8 s |
+| Later visit | 1.5 s | 1.3 s | "Loading beaker" after 0.3 s | 0.7 s |
+| Adding photos, until the first one appears | 0.7 s | 0.7 s | empty tiles | 0.3 s |
+| Until the first bird is found | 68 s | 12 s | "Models 7 of 10 MB", then "Loading the models" | 0.5 s |
+| Then until the first name | 60 s | 20 s | "Birds in 3 of 6", then "Models 6 of 21 MB" | 0.5 s |
+| Then until all photos have names and scores | 8 s | 8 s | "Names in 3 of 6" | 0.5 s |
+| First birds in a collage | 1.7 s | 1.7 s | an empty sheet | 0.3 s |
+| Then until all six are cut out | 7.3 s | 7.3 s | "3 of 6 cut out" | 0.4 s |
+| Switching to another collage | 1.1 s | 1.1 s | the previous collage | 0.5 s |
+| Saving six cutouts | 10 s | 10 s | "Saving 3 of 6" and a progress bar | 0.3 s |
 
-These are single runs. The old and the new site ran at the same time, each on 4 threads of an otherwise idle machine. We
-measured the first row again after splitting the program, in three runs on a busy machine. The old site needed 16 and 3.6 s in
-these runs.
+These are medians of three visits, using at most 6 cores of a server that did nothing else. The last column has the longer time of
+the two connections. For comparison, we ran a version from December 29, which still had the detector of beaker 0.7 (31 MB), in the
+same way on 4G: the first bird took 36 s instead of 12 s, and the first name another 39 s instead of 20 s. Before the changes that
+this section describes, the screen stood still for up to 8.9 s.
 
 - **Models are downloaded ahead of time**, as soon as somebody opens the file dialog or drags files onto the page, so choosing
   photos and downloading happen in parallel. The detector and ONNX Runtime come first, then the models for species, cutouts and
