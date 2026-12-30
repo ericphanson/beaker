@@ -3,9 +3,8 @@
 #
 #   bash beaker-gui/web/ort/build.sh KIND WORK_DIR
 #
-# KIND is cpu, relaxed (cpu with relaxed SIMD and 8-bit arithmetic), jspi or asyncify (both for WebGPU). With -lto or -small
-# at its end, all files are optimized together, or for size. The result is in WORK_DIR/KIND. It takes about half an hour on 4
-# cores.
+# KIND is cpu, arm (the same for ARM processors), jspi or asyncify (both for WebGPU). The result is in WORK_DIR/KIND. It takes
+# about half an hour on 4 cores.
 set -euo pipefail
 kind=$1 work=$(realpath -m "$2") here=$(cd "$(dirname "$0")" && pwd)
 version=1.31.1
@@ -27,22 +26,14 @@ cp "$here/ops.config" "$work/ops.config"
 config=Release
 case ${kind%-*} in
     cpu) options=(--enable_wasm_api_exception_catching) ;;
-    relaxed)
+    arm)
         options=(--enable_wasm_api_exception_catching --enable_wasm_relaxed_simd)
-        sed -i '/^com.microsoft/ s/$/,DynamicQuantizeMatMul,MatMulIntegerToFloat,MatMulNBits/;
-            /^ai.onnx/ s/$/,ConvInteger,DequantizeLinear,DynamicQuantizeLinear,MatMulInteger,QuantizeLinear/' "$work/ops.config"
-        # ONNX Runtime multiplies and adds in two steps even with relaxed SIMD
-        sed -i '/^#elif defined(MLAS_WASM_SIMD_INTRINSICS)$/{
-            N; s/^\(.*\n\)\( *return \)wasm_f32x4_add(wasm_f32x4_mul(Vector1, Vector2), Vector3);/\1#if defined(MLAS_WASM_RELAXED_SIMD_INTRINSICS)\n\2wasm_f32x4_relaxed_madd(Vector1, Vector2, Vector3);\n#else\n&\n#endif/
-            s/\(#else\n\)#elif[^\n]*\n/\1/
-        }' onnxruntime/core/mlas/lib/mlasi.h
-        grep -q relaxed_madd onnxruntime/core/mlas/lib/mlasi.h
+        python3 "$here/faster_products.py" onnxruntime/core/mlas/lib
         ;;
     jspi) options=(--use_webgpu --enable_wasm_jspi) ;;
     asyncify) options=(--use_webgpu --enable_wasm_api_exception_catching) ;;
 esac
 case $kind in
-    *-lto) options+=(--enable_lto) ;;
     *-small) config=MinSizeRel options+=(--compile_no_warning_as_error) ;; # Eigen asks for loops with vectors
 esac
 [[ " ${options[*]} " != *webgpu* ]] || python3 "$here/gpu_ops.py" . "$work/ops.config"
