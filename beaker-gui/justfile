@@ -105,7 +105,7 @@ web-build:
     export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="-C target-feature=+simd128" # Browsers have it since 2023
     npm ci --prefix beaker-gui/web --ignore-scripts --no-audit --no-fund
     mkdir -p "$site"
-    rm -rf "${site:?}"/app* "${site:?}"/ort* "${site:?}"/examples*
+    rm -rf "${site:?}"/app* "${site:?}"/ort* "${site:?}"/examples* "${site:?}"/commit.txt
     # One program for the page and one for its web workers. They share the files in snippets/
     for program in "page beaker-gui" "workers beaker-work"; do
         read -r feature name <<< "$program"

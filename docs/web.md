@@ -762,8 +762,8 @@ processor 4 times slower than the test machine, with six photos and the present 
 | Saving six cutouts | 10 s | 10 s | "Saving 3 of 6" and a progress bar | 0.3 s |
 
 These are medians of three visits, using at most 6 cores of a server that did nothing else. Those in
-[web-speed.md](web-speed.md) were measured on 3 cores. The last column has the longer time of
-the two connections. For comparison, we ran a version from December 29, which still had the detector of beaker 0.7 (31 MB), in the
+[web-speed.md](web-speed.md) were measured on 3 cores. `just web-waits` now measures the first step until the GUI is on the screen,
+which moves about a second from the second step to the first. The last column has the longer time of the two connections. For comparison, we ran a version from December 29, which still had the detector of beaker 0.7 (31 MB), in the
 same way on 4G: the first bird took 36 s instead of 12 s, and the first name another 39 s instead of 20 s. Before the changes that
 this section describes, the screen stood still for up to 8.9 s.
 

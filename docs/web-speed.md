@@ -21,8 +21,8 @@ examples, comes back later, adds six photos, and makes a collage of them.
 
 All of these are in seconds. Open, First bird and All names matter most, because these are the waits that make people leave. First
 bird and All names include most of the time for downloading the models. The script leaves the file dialog open for 5 seconds. Since
-#105 the download begins when the dialog opens, so on 4G, about half of the detector and ONNX Runtime is there before the photos
-are chosen.
+#105 the download begins when the dialog opens. On 4G, this is about 5 MB before the photos are chosen: almost half of ONNX Runtime
+and the present detector.
 
 There are also three sizes in MB:
 
@@ -102,7 +102,8 @@ the version before.
   slowed-down processor ("Test loop"). If these change, the processor was busy or is a different one.
 - **Older versions:** the [workflow Web](https://github.com/ericphanson/beaker/actions/workflows/web.yml) stores the websites that it
   has built for 90 days as the artifact `site`. `python3 scripts/pages.py models SITE` adds the models to one, and
-  `node evaluation/web/speed.mjs NAME --site SITE` measures it.
+  `node evaluation/web/speed.mjs NAME --site SITE` measures it. Websites from before 0.9 don't say from which commit they were built,
+  so they also need `--commit COMMIT`. Those of pull requests name GitHub's temporary merge commit.
 - **Repeating:** if the values differ a lot, run the command again. The new runs are added to those before if the name and the commit
   are the same.
 - **The build has a limit for the most important size.** It fails if the page's program is larger than 2 MB when compressed

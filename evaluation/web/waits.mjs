@@ -55,7 +55,11 @@ const listen = () => {
     constructor(...details) {
       super(...details);
       const isStudio = details[1]?.name === 'beaker collages';
+      // The page starts such a worker again.
+      const fail = problem => { window.problem ??= `A worker failed: ${problem}`; };
+      this.addEventListener('error', ({ message }) => fail(message));
       this.addEventListener('message', ({ data }) => {
+        if (data.failed) fail(data.failed);
         const text = isStudio ? data[0] : data.text;
         const all = text ? JSON.parse(text) : [];
         const answer = isStudio ? all : all[1];
