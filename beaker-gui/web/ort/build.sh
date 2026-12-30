@@ -3,8 +3,8 @@
 #
 #   bash beaker-gui/web/ort/build.sh KIND WORK_DIR
 #
-# KIND is cpu, arm (the same for ARM processors), jspi or asyncify (both for WebGPU). The result is in WORK_DIR/KIND. It takes
-# about half an hour on 4 cores.
+# KIND is cpu, relaxed (the same for browsers with relaxed SIMD), jspi or asyncify (both for WebGPU). The result is in
+# WORK_DIR/KIND. It takes about half an hour on 4 cores.
 set -euo pipefail
 kind=$1 work=$(realpath -m "$2") here=$(cd "$(dirname "$0")" && pwd)
 version=1.31.1
@@ -23,12 +23,16 @@ P
 )
 (cd cmake/external/emsdk && ./emsdk install "$emscripten" && ./emsdk activate "$emscripten") > /dev/null
 cp "$here/ops.config" "$work/ops.config"
+mlas=onnxruntime/core/mlas/lib
+cp "$here/products.cpp" $mlas/wasm_simd/SgemmKernelWasmSimd.cpp
 config=Release
 case ${kind%-*} in
     cpu) options=(--enable_wasm_api_exception_catching) ;;
-    arm)
+    relaxed)
         options=(--enable_wasm_api_exception_catching --enable_wasm_relaxed_simd)
-        python3 "$here/faster_products.py" onnxruntime/core/mlas/lib
+        separate='wasm_f32x4_add(wasm_f32x4_mul(Vector1, Vector2), Vector3)'
+        grep -qF "$separate" $mlas/mlasi.h
+        sed -i "s/$separate/wasm_f32x4_relaxed_madd(Vector1, Vector2, Vector3)/" $mlas/mlasi.h
         ;;
     jspi) options=(--use_webgpu --enable_wasm_jspi) ;;
     asyncify) options=(--use_webgpu --enable_wasm_api_exception_catching) ;;
