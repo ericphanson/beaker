@@ -1,0 +1,30 @@
+name: ONNX Runtime Web
+
+on:
+  push:
+    branches: [eph/ort-build]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [cpu, int8, jspi, asyncify]
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+      - run: bash beaker-gui/web/ort/build.sh ${{ matrix.kind }} "$RUNNER_TEMP/ort"
+      - run: |
+          cd "$RUNNER_TEMP/ort/${{ matrix.kind }}"
+          for file in *.wasm; do zstd -q -19 --ultra -22 -k "$file"; done
+          ls -l
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ort-${{ matrix.kind }}
+          path: ${{ runner.temp }}/ort/${{ matrix.kind }}
