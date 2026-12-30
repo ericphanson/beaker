@@ -78,7 +78,7 @@ pub enum News {
     /// The files went through the share sheet of a phone.
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     Shared,
-    /// Something could not be written that the owner did not ask for just now.
+    /// The changes could not be written, or no dialog could be shown.
     Trouble(String),
     /// A bird for a collage, by its number. First it can be a round piece of its photo.
     Cut(u32, Result<Box<Cutout>, String>),

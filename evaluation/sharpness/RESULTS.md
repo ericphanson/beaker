@@ -61,7 +61,7 @@ intervals are wide enough to include both. In this case, the plan keeps the word
 | Of the heads that are sharp to both judges, called sharp | 54% (45 to 63); beaker 0.7: 88% | 24% (6 to 55); beaker 0.7: 91% |
 | Of the heads that are blurred to both judges, called blurred | 20% (0 to 51); beaker 0.7: 81% | 27% (8 to 56); beaker 0.7: 54% |
 
-So beaker now misses most of the blurred heads and about half of the sharp ones. This is the price of fewer mistakes. The detail is still
+So beaker now misses most of the blurred heads and at least half of the sharp ones. This is the price of fewer mistakes. The detail is still
 shown for each of them.
 
 **The size of the head matters for "sharp".** All 67 heads of 400 pixels or more that beaker called sharp were sharp to the judges, too (95 to

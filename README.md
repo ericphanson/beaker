@@ -41,7 +41,7 @@ cargo install --git https://github.com/ericphanson/beaker beaker-cli
 
 Beaker downloads each model the first time a command needs it. The detector (10 MB) is used by every command except `quality`. `identify` needs another 21 MB, `cutout` and `collage` another 3 MB (`collage` also uses the model of `identify` if it shows names), and `quality` 2 MB. To download everything in advance, run `beaker models --download`.
 
-If you are upgrading from version 0.6, note that many options have changed. [Upgrading from 0.6](./docs/reference.md#upgrading-from-06) lists the new ones.
+If you are upgrading, read what has changed since [version 0.7](./docs/reference.md#upgrading-from-07) or [version 0.6](./docs/reference.md#upgrading-from-06), where many options had other names.
 
 ## Quick start
 
@@ -65,7 +65,7 @@ example-2-birds.jpg: 2 birds on the ground, best head (blur 44, detail 11.5), ha
 Found 3 birds in 2 of 2 photos
 ```
 
-Each line shows the number of birds and their poses, how sharp the head is that shows the most detail, and the habitat. Poses and habitats are left out if they are uncertain. If a head is clearly sharp or clearly blurred, the line says so, as in `head sharp (blur 12, detail 24.3)`. [What the results mean](#what-the-results-mean) explains the poses, these labels, the blur score and the detail.
+Each line shows the number of birds and their poses, how sharp the best head is, and the habitat. Poses and habitats are left out if they are uncertain. If a head is clearly sharp or clearly blurred, the line says so, as in `head sharp (blur 12, detail 24.3)`. [What the results mean](#what-the-results-mean) explains the poses, these labels, the blur score and the detail.
 
 The next two commands create the pictures below. The one at the top of this page was made with `beaker boxes example.jpg`.
 
@@ -250,8 +250,8 @@ All coordinates are in pixels, after applying the EXIF orientation.
 It also runs as a normal program on your computer, which is faster for many photos. From version 0.8 on, you can download it from the [releases](https://github.com/ericphanson/beaker/releases/latest). The download includes the models, so it works without the internet:
 
 - **Mac with Apple silicon:** extract `beaker-gui-mac.zip` and move Beaker to your applications. Apple has not notarized it, so macOS refuses to open it the first time. In System Settings, go to "Privacy & Security" and click on "Open Anyway".
-- **Windows:** extract `beaker-gui-windows.zip` and open `Beaker.exe`. If Windows says that it protected your PC, click on "More info" and then on "Run anyway". It also needs the Visual C++ runtime, see [Installation](#installation).
-- **Linux:** extract `beaker-gui-linux.tar.gz` and run `beaker-gui`. It is for x86-64 and needs glibc 2.39 or newer. Its file dialogs need a desktop portal, which GNOME and KDE include, or `zenity`.
+- **Windows:** extract `beaker-gui-windows.zip` and open `Beaker.exe`. The folder `models` has to stay next to it. If Windows says that it protected your PC, click on "More info" and then on "Run anyway". It also needs the Visual C++ runtime, see [Installation](#installation).
+- **Linux:** extract `beaker-gui-linux.tar.gz` and run `beaker-gui/beaker-gui`. The folder `models` has to stay next to the program. It is for x86-64 and needs glibc 2.39 or newer. Its file dialogs need a desktop portal, which GNOME and KDE include, or `zenity`.
 
 Or build it with [Rust](https://rustup.rs) from a clone of this repository:
 
@@ -302,7 +302,7 @@ We evaluate beaker's models, and the hand-written rules around them, on photos t
 
 **Detection** (evaluations of [the model](./evaluation/detector/PLAN-small.md) and [the rules](./evaluation/detector/RESULTS.md))
 
-- Small birds are often missed. Of the birds that are smaller than about 5% of the photo's width, beaker finds 72% in photos of flocks, but only 49% in photos from camera traps. In everyday scenes, beaker 0.7 found 35%. We haven't measured this again.
+- Small birds are often missed. Of the birds that are smaller than about 5% of the photo's width, beaker finds 72% in photos of flocks, but only 49% in photos from camera traps. In everyday scenes, beaker 0.7 found 36%. We haven't measured this again.
 - `--small-birds` finds more of them, at the cost of more false positives. With the detector of beaker 0.7, it found about 10 percentage points more of these birds in photos from camera traps, and added 1 or 2 false positives per 10 photos, most of them marked as doubtful. For camera-trap photos without any birds, the percentage of photos with a false positive went up from 4% to 18%. We haven't repeated these measurements with the present detector. The option has no effect if the longer side of the photo is 1,150 pixels or less.
 - False positives are rare in ordinary photos without birds: they occur in fewer than 1% of everyday scenes and in 1.5% of photos of other animals. They are more common if something in the photo resembles a bird. We tested this on photos without birds in which another classifier had wrongly detected one. Beaker reports a bird in 17% of them, and in three quarters of these cases it is not marked as doubtful. A group of similar animals, such as seals on a beach, can result in dozens of false positives.
 - Large birds right in front of a camera trap are often blurred or cut off. Of 77 such birds, beaker finds 56. Beaker 0.7 found 69. In photos from camera traps, beaker also finds fewer of the birds that take up 5 to 10% of the photo's width: 77% instead of 87%.
@@ -327,7 +327,7 @@ We evaluate beaker's models, and the hand-written rules around them, on photos t
 
 - When beaker calls a head sharp, this is correct in 94% of the cases (95% confidence interval: 87 to 99%, from 88 heads), and when it calls one blurred, in 92% (75 to 100%, from 26 heads). In beaker 0.7, it was 72% and 64% on the same photos. AI models labeled each head twice, and we only counted the heads that got the same label both times. No person has checked these labels.
 - All mistakes with "sharp" in this test were in heads smaller than 400 pixels, of which only 16 of 21 were correct. Strong noise and heavy sharpening can make a blurry head look sharp to beaker. In turn, it can take a head without any markings for blurred, such as a white one seen from behind.
-- For most heads, beaker says neither. In our test photos, it called 18% of the heads sharp and 5% blurred. This is about half of the heads that the judges considered sharp, and only a fifth of the blurred ones, so a missing label does not mean that a head is sharp enough. Heads smaller than 100 pixels are hardly ever called sharp, because they can't show enough detail.
+- For most heads, beaker says neither. In our test photos, it called 5 to 18% of the heads sharp, depending on where the photos came from, and 5 to 6% blurred. This is a quarter to a half of the heads that the judges considered sharp, and a fifth to a quarter of the blurred ones, so a missing label does not mean that a head is sharp enough. Heads smaller than 100 pixels are hardly ever called sharp, because they can't show enough detail.
 - Birds whose head is hidden or too small can't be judged at all. This is more common for blurry birds: in an earlier test, it affected 7% of the birds that the judges considered sharp, and 39% of the blurred ones.
 - When both judges agreed on which of two photos is sharper, beaker agreed with them in 78% of the cases (95% confidence interval: 68 to 86%, from 101 pairs). Ignore small differences in the blur score. In the whole evaluation, there were 58 pairs whose scores differed by less than 5, and only 35 of them were in the correct order.
 

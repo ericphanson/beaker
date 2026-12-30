@@ -252,4 +252,4 @@ cargo test --release -- --nocapture thousands
 - **In WebKit**, only touches have been tested, not sliding and pinching, because the tests cannot emulate them there.
 - **Memory on a computer** is not limited while the models run on many cores: with 3,000 photos of 12 megapixels and a collage, it took 4 GB on 16 cores.
 - **WebKit sometimes crashes** if a model runs on more than one thread, so it gets only one ([web.md](web.md#how-the-library-runs-a-model)). Nobody has tested Safari.
-- Nobody has tried it on a real phone. In browsers without a GPU, it has been tested with emulated touches at 390 x 844 and 360 x 780: 200 photos of 12 megapixels, HEIC files and damaged ones, no network, a reload in the middle, and two tabs.
+- It has only been tried on a real phone now and then, never systematically. In browsers without a GPU, it has been tested with emulated touches at 390 x 844 and 360 x 780: 200 photos of 12 megapixels, HEIC files and damaged ones, no network, a reload in the middle, and two tabs.

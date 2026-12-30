@@ -752,8 +752,8 @@ pub struct Offer {
     pub name: String,
     /// The same collage in a terminal.
     pub command: String,
-    /// Whether birds were moved, enlarged or flipped by hand, which the command cannot do.
-    pub has_hands: bool,
+    /// What the command does differently.
+    pub differs: Vec<&'static str>,
 }
 
 /// Everything that determines a picture, for `studio`.

@@ -57,7 +57,7 @@ gui-pack target:
     set -euo pipefail
     cargo build --release --locked --target {{ target }} --manifest-path beaker-gui/Cargo.toml
     built="${CARGO_TARGET_DIR:-beaker-gui/target}/{{ target }}/release"
-    pack=target/gui-pack
+    pack=target/gui-pack/beaker-gui
     rm -rf "$pack"
     mkdir -p "$pack"
     cp LICENSE NOTICE "$pack"
@@ -83,11 +83,11 @@ gui-pack target:
         cp "$built/beaker-gui.exe" "$pack/Beaker.exe"
         "$pack/Beaker.exe" --version
         rm -f target/beaker-gui-windows.zip
-        (cd "$pack" && 7z a -bso0 ../beaker-gui-windows.zip .) ;;
+        (cd "$pack" && 7z a -bso0 ../../beaker-gui-windows.zip .) ;;
     *)
         cp "$built/beaker-gui" "$pack"
         "$pack/beaker-gui" --version
-        tar -czf target/beaker-gui-linux.tar.gz -C "$pack" . ;;
+        tar -czf target/beaker-gui-linux.tar.gz -C "$pack/.." beaker-gui ;;
     esac
 
 # ── Website ──────────────────────────────────────────────────

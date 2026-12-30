@@ -248,11 +248,22 @@ function handOver(isShared) {
 
 const download = (name, type, bytes) => give(new File([bytes], name, { type }));
 
+// WebKit does not go back if a download starts before it has.
+let isBack = Promise.resolve();
+
+function back() {
+  isBack = new Promise(resolve => {
+    addEventListener('popstate', resolve, { once: true });
+    setTimeout(resolve, 500);
+  });
+  history.back();
+}
+
 function give(file) {
   const link = document.createElement('a');
   link.href = URL.createObjectURL(file);
   link.download = file.name;
-  link.click();
+  isBack.then(() => link.click());
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }
 
@@ -462,7 +473,7 @@ export const beaker = {
   runtime: () => ORT,
   order: text => send('order', text),
   append: (name, lines) => send('append', name, lines),
-  back: () => history.back(),
+  back,
   hasNotches: () => hasNotches,
   report: () => frames?.report(),
   dropped: () => dropped.splice(0),

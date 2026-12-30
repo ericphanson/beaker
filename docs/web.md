@@ -9,14 +9,14 @@ it takes, and what is missing. The [last chapter](#the-site-on-github-pages) des
 **In short**
 
 - The library compiles to WebAssembly and gives the same results as the native build. It is a download of 1 MB.
-- The GUI compiles too, and today's version finds birds and proposes what to keep in Chromium, Firefox and WebKit, at
-  desktop and phone size. We recommend one egui code base for the native GUI and the site, not a second front end in HTML.
+- The GUI on the site is the same egui program as on a computer. It works in Chromium, Firefox and WebKit, at desktop and phone
+  size.
 - The library downloads, stores and runs the models by itself, on the GPU if the browser supports WebGPU. A page only needs to
   host the files.
 - Nearly all of the time is spent in the models. Without a GPU, they need several threads, and a host such as GitHub Pages
   needs a small service worker for that.
 - The GUI decodes the photos in a web worker and keeps everything in the browser (see [window.md](window.md#the-web-worker)).
-  Saving and accessibility are missing.
+  Screen readers can't read it yet.
 
 ### What to build
 
@@ -34,10 +34,9 @@ of the crate `wasm-bindgen` in `Cargo.lock` has to be exactly the version of the
 | | wasm | gzip | Brotli |
 |---|---|---|---|
 | Library with bindings | 3.8 MB | 1.4 MB | 1.0 MB |
-| Window, including the library, egui 0.30 | 6.7 MB | 2.7 MB | 2.0 MB |
 | For comparison: egui 0.38 with one text field, one button and the accessibility plugin | 4.0 MB | 1.6 MB | 1.2 MB |
 
-`wasm-opt -Oz` saves only another 1% over `-O3`.
+The two programs of the GUI have 3.4 MB together ([how they load](#how-it-loads)). `wasm-opt -Oz` saves only another 1% over `-O3`.
 
 ### How the library runs a model
 
@@ -243,67 +242,34 @@ for pages that are not isolated. To use more cores, read several photos in sever
 
 ### The GUI
 
-Today's GUI (egui 0.30) runs in a browser as a trial. You can open photos, look at them, and it finds the birds and
-proposes which photos to keep. Of its 3,800 lines, 210 are in files only for browsers (`web.rs`, `work/web.rs`) and 540 in
-the one only for native programs (`work/native.rs`); almost everything else is shared.
+The GUI on the site is the same egui program as on a computer, with a layout for phones. [window.md](window.md) describes it. Of
+its 37,000 lines, about 2,400 are only for browsers (`web.rs` and `work/web`) and 1,200 only for native programs
+(`work/native`).
 
-| | Chromium | Firefox | WebKit |
-|---|---|---|---|
-| Start, after the download | 0.04 s | 0.09 s | 0.05 s |
-| Find the birds in 8 photos, with the detector on one thread | 17 s | 16 s | 17 s |
-| Longest time without a new frame meanwhile, desktop size | 100 ms | 67 ms | 142 ms |
-| The same at phone size | 150 ms | 68 ms | 332 ms |
+We chose one code base in egui over a second front end in HTML after a trial in December 2026. Everything except files, dialogs
+and background work compiled without changes, and in HTML, the filters, the views for culling and the collage maker would have to
+be written, tested and kept up to date a second time, in another language. HTML would be better at accessibility, text,
+scrolling on phones, and everything else that browsers do by themselves. It is only used for the page around the GUI: the
+progress of the download, and a message if WebAssembly or WebGL is missing.
 
-These browsers drew without a GPU. The frames were late mainly because photos of 3 megapixels were decoded on the page's own
-thread. With 24 megapixels, each photo would stop the page for more than 0.1 s.
+**Rules for the shared code:** Use threads, `std::fs`, `rfd`, `dirs` and `Instant` only in files that are compiled for native
+programs, and do everything slow behind functions that return at once and report later, as `beaker-gui/src/work.rs` does. Treat a
+photo's path as a name: in a browser, a photo has a relative path at most, and nothing can be looked up beside it. `just
+web-check` finds what doesn't compile for browsers. `Instant`, `std::fs` and threads compile but fail when they are used, which
+only a test in a browser shows.
 
-**What does not work yet:**
+**What is missing:**
 
 - **Accessibility.** The GUI is a single canvas, and a screen reader sees only one empty text field. The crate
   [egui-web-accesskit](https://crates.io/crates/egui-web-accesskit) adds hidden HTML elements for all texts, fields and
   buttons. In a small test with egui 0.38, a script could then find the button by its name and press it, in Chromium and
   WebKit. The crate is new and has few users, so pin its version. We did not try a real screen reader.
-- **Saving, and naming birds.** Neither is written. The names only need the same few lines as the detector. For saving, only
-  Chromium can write into a folder; the other browsers can download single files or a ZIP file.
-- **Dropping photos** on the GUI does nothing in a browser, because the GUI looks for their paths. The button "Open a
-  folder…" opens a dialog, but was not tested further.
-- **Browsers without WebGL** show an empty page. The page should say what is wrong.
 - **What people expect of a web page**, such as searching or selecting its text, does not work on a canvas.
-
-Text input works: in egui 0.38, typed text, accents and a Japanese character arrived correctly in all three browsers, and
-buttons can be reached with Tab and pressed with Enter.
-
-We could not test real phones, Safari itself, or how smoothly a GPU draws the GUI. Playwright has no on-screen keyboard, so
-`beaker-gui/web/keyboard.mjs` only simulates one. Its phone emulation is misleading in Chromium: it reports a wrong size for the canvas, and everything appears 2.6 times too
-large. With a real scale factor (`--force-device-scale-factor`, see `window.mjs`), the GUI looks right.
-
-### egui or HTML?
-
-We recommend one code base in egui, with a phone layout, for these reasons:
-
-- It works. Everything except files, dialogs and background work compiled without changes.
-- The new GUI has a library, filters, a view for culling and a live collage maker. In HTML, all of this would have to be
-  written, tested and kept up to date a second time, in another language.
-- The cost is a download of 2 MB, against more than 100 MB for the three models, and a start of 0.1 s.
-
-HTML would be better at accessibility, text, scrolling on phones, and everything else that browsers do by themselves. Keep it
-for the page around the GUI: the progress of the download, a message when WebGL is missing, and the statement that photos
-stay on the computer. If the GUI turns out to be awkward on real phones, the bindings in `beaker-web` are enough for a
-small HTML page for phones, for example one that makes a collage of a few photos.
-
-### What to do next
-
-1. **Keep the GUI ready for browsers.** Use threads, `std::fs`, `rfd`, `dirs` and `Instant` only in files that are
-   compiled for native programs, and do everything slow behind functions that return at once and report later, as
-   `beaker-gui/src/work.rs` does. Treat a photo's path as a name: in a browser, a photo has a relative path at most, and
-   nothing can be looked up beside it. Run `just web-check` in CI, which finds what no longer compiles. `Instant`, `std::fs`
-   and threads compile but fail when they are used, so also open the GUI in a browser from time to time.
-2. **Split `session.rs`.** `session_web.rs` contains about 110 lines copied from it, because ONNX Runtime and the preprocessing
-   of images are in the same file. With ONNX Runtime in `engines/onnx.rs`, both versions could share `Model`, `Device` and
-   `image_input`.
-3. **Write the missing parts**: saving and the accessibility plugin.
-4. **Try it on real phones and in Safari** before adding more: text input, scrolling, memory with photos of 24 and 48
-   megapixels, and the service worker on GitHub Pages.
+- **Tests on real phones and in Safari.** Playwright has no on-screen keyboard, so `beaker-gui/web/keyboard.mjs` only simulates
+  one. Its phone emulation is misleading in Chromium: it reports a wrong size for the canvas, and everything appears 2.6 times
+  too large. With a real scale factor (`--force-device-scale-factor`, see `window.mjs`), the GUI looks right.
+- **Shared code in the library.** `session_web.rs` contains about 110 lines copied from `session.rs`, because ONNX Runtime and
+  the preprocessing of images are in the same file.
 
 ## The models
 
@@ -772,27 +738,30 @@ What is left, with what we expect from it:
 ### Waiting
 
 `just web-waits` goes through every step of a visit that can take a while. It measures how long each step takes, and the longest
-time in which nothing on the screen changes. We ran it on December 29, 2026, in Chromium at the size of a phone, on a simulated
-processor 4 times slower than the test machine, with six photos and the models of that day (31 MB for the detector, 30 MB for
-species). The last column compares the site before and after the changes in this section, on the poor connection.
+time in which nothing on the screen changes. We ran it on December 30, 2026, in Chromium at the size of a phone, on a simulated
+processor 4 times slower than the test machine, with six photos and the present models:
 
 | Step | Poor connection | 4G | What the screen shows | Longest time without a change |
 |---|---|---|---|---|
-| First visit, until the GUI appears | 10 s | 2.6 s | "0.8 of 1.9 MB" and a progress bar | 0.3 → 0.4 s |
-| Photos on the first page | 2.1 s | 1.2 s | a moving line in each empty tile | 1.2 → 0.6 s |
-| Later visit | 0.5 s | 0.8 s | "Loading beaker" after 0.3 s | 0.2 → 0.2 s |
-| Adding photos, until the first one appears | 0.5 s | 0.4 s | empty tiles | 0.4 → 0.3 s |
-| Until the first bird is found | 168 s | 30 s | "Models 12 of 31 MB", then "Loading the models" | 8.9 → 0.5 s |
-| Then until the first name | 132 s | 32 s | "Birds in 3 of 6", then "Models 12 of 30 MB" | 4.7 → 0.5 s |
-| Then until all photos have names and scores | 11 s | 13 s | "Names in 3 of 6" | 3.6 → 0.5 s |
-| First birds in a collage | 0.9 s | 0.9 s | an empty sheet | 0.5 → 0.5 s |
-| Then until all six are cut out | 4.4 s | 4.1 s | "3 of 6 cut out" | 0.9 → 1.1 s |
-| Switching to another collage | 0.6 s | 0.5 s | the previous collage | 0.4 → 0.4 s |
-| Saving six cutouts | 5.3 s | 5.8 s | "Saving 3 of 6" and a progress bar | 1.2 → 0.3 s (on 4G) |
+| First visit, until the GUI appears | 10 s | 2.4 s | "0.8 of 1.9 MB" and a progress bar | 0.7 s |
+| Photos on the first page | 2.6 s | 2.0 s | a moving line in each empty tile | 0.8 s |
+| Photos in the list of all photos | 2.2 s | 1.1 s | a moving line in each empty tile | 0.5 s |
+| Opening an example photo, until it is at full sharpness | 2.0 s | 1.3 s | the photo with fewer pixels | 1.7 s |
+| First collage of the examples | 6.9 s | 3.0 s | "7 of 20 cut out" and a progress bar | 0.4 s |
+| Later visit | 1.5 s | 1.3 s | "Loading beaker" after 0.3 s | 0.7 s |
+| Adding photos, until the first one appears | 0.7 s | 0.7 s | empty tiles | 0.3 s |
+| Until the first bird is found | 68 s | 12 s | "Models 7 of 10 MB", then "Loading the models" | 0.5 s |
+| Then until the first name | 60 s | 20 s | "Birds in 3 of 6", then "Models 6 of 21 MB" | 0.5 s |
+| Then until all photos have names and scores | 8 s | 8 s | "Names in 3 of 6" | 0.5 s |
+| First birds in a collage | 1.7 s | 1.7 s | an empty sheet | 0.3 s |
+| Then until all six are cut out | 7.3 s | 7.3 s | "3 of 6 cut out" | 0.4 s |
+| Switching to another collage | 1.1 s | 1.1 s | the previous collage | 0.5 s |
+| Saving six cutouts | 10 s | 10 s | "Saving 3 of 6" and a progress bar | 0.3 s |
 
-These are single runs. The old and the new site ran at the same time, each on 4 threads of an otherwise idle machine. We
-measured the first row again after splitting the program, in three runs on a busy machine. The old site needed 16 and 3.6 s in
-these runs.
+These are medians of three visits, using at most 6 cores of a server that did nothing else. The last column has the longer time of
+the two connections. For comparison, we ran a version from December 29, which still had the detector of beaker 0.7 (31 MB), in the
+same way on 4G: the first bird took 36 s instead of 12 s, and the first name another 39 s instead of 20 s. Before the changes that
+this section describes, the screen stood still for up to 8.9 s.
 
 - **Models are downloaded ahead of time**, as soon as somebody opens the file dialog or drags files onto the page, so choosing
   photos and downloading happen in parallel. The detector and ONNX Runtime come first, then the models for species, cutouts and

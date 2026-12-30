@@ -806,15 +806,14 @@ pub fn save(job: Job, _: Option<PathBuf>, _: Post) -> Handle {
 }
 
 /// The page's file dialog. Browsers cannot ask where to save, so `Target` never comes here.
-pub fn ask(ctx: &egui::Context, pick: Pick, _: Option<PathBuf>) -> Receiver<Vec<PathBuf>> {
+pub fn ask(post: Post, pick: Pick, _: Option<PathBuf>) -> Receiver<Vec<PathBuf>> {
     let (answer, dialog) = channel();
-    let ctx = ctx.clone();
     spawn_local(async move {
         let paths = web::pick(pick != Pick::Files).await;
         let paths = Array::from(&paths.unwrap_or_default());
         let paths = paths.iter().filter_map(|path| path.as_string());
         let _ = answer.send(paths.map(PathBuf::from).collect());
-        ctx.request_repaint();
+        post.ctx.request_repaint();
     });
     dialog
 }

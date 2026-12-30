@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
 use beaker::collage::cut_out;
@@ -537,23 +538,39 @@ fn keep_copy(id: &str, part: Option<PixelRect>, level: u32, kept: &Kept, photo: 
 }
 
 /// Opens the system's dialog for files on another thread, because it blocks.
-pub fn ask(ctx: &egui::Context, pick: Pick, start: Option<PathBuf>) -> Receiver<Vec<PathBuf>> {
+pub fn ask(post: Post, pick: Pick, start: Option<PathBuf>) -> Receiver<Vec<PathBuf>> {
     let (answer, dialog) = channel();
-    let ctx = ctx.clone();
     thread::spawn(move || {
         let mut files = rfd::FileDialog::new();
         if let Some(start) = start {
             files = files.set_directory(start);
         }
-        let chosen = match pick {
+        let advice = match pick {
+            Pick::Target => "Install zenity to save files.",
+            _ => "Install zenity, or drop your photos on this window.",
+        };
+        let chosen = shown(&post, advice, || match pick {
             Pick::Folder => files.pick_folders(),
             Pick::Files => files.pick_files(),
             Pick::Target => files.pick_folder().map(|folder| vec![folder]),
-        };
+        });
         let _ = answer.send(chosen.unwrap_or_default());
-        ctx.request_repaint();
+        post.ctx.request_repaint();
     });
     dialog
+}
+
+/// What was chosen in a dialog. If it is over sooner than anybody could close it, Linux had no way to show it.
+fn shown<T>(post: &Post, advice: &str, dialog: impl FnOnce() -> Option<T>) -> Option<T> {
+    const TOO_SOON: Duration = Duration::from_millis(300);
+    let start = Instant::now();
+    let chosen = dialog();
+    if cfg!(target_os = "linux") && chosen.is_none() && start.elapsed() < TOO_SOON {
+        post.send(News::Trouble(format!(
+            "Beaker cannot show a file dialog, because this computer has neither a desktop portal nor zenity. {advice}"
+        )));
+    }
+    chosen
 }
 
 /// Uploads a picture of a whole photo, made smaller if the graphics card needs that.
@@ -693,7 +710,9 @@ pub fn give(name: String, _: &'static str, bytes: Vec<u8>, _: bool, post: Post) 
     let dialog = rfd::FileDialog::new().set_file_name(&name).save_file();
     thread::spawn(move || {
         #[cfg(not(target_os = "macos"))]
-        let dialog = rfd::FileDialog::new().set_file_name(&name).save_file();
+        let dialog = shown(&post, "Install zenity to save files.", || {
+            rfd::FileDialog::new().set_file_name(&name).save_file()
+        });
         let Some(file) = dialog else {
             return;
         };

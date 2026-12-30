@@ -875,7 +875,7 @@ impl App {
                 self.views.photos.scroll_to_top();
             }
 
-            Action::Ask(pick) => self.ask(pick, ctx),
+            Action::Ask(pick) => self.ask(pick),
             Action::Open(paths) => self.open(paths),
             Action::StartOver => self.start_over(ctx),
             Action::Download(is_wanted) => {
@@ -1066,7 +1066,7 @@ impl App {
                 let is_folder = plan.what != What::Ratings && !cfg!(target_arch = "wasm32");
                 self.wanted = Some((*plan, items));
                 if is_folder {
-                    self.ask(Pick::Target, ctx);
+                    self.ask(Pick::Target);
                 } else {
                     self.save(None);
                 }
@@ -1213,7 +1213,7 @@ impl App {
         self.start();
     }
 
-    fn ask(&mut self, pick: Pick, ctx: &egui::Context) {
+    fn ask(&mut self, pick: Pick) {
         if self.dialog.is_none() {
             if pick != Pick::Target {
                 self.fetch();
@@ -1222,7 +1222,7 @@ impl App {
                 .paths
                 .first()
                 .and_then(|path| Some(path.parent()?.to_path_buf()));
-            self.dialog = Some((pick, work::ask(ctx, pick, start)));
+            self.dialog = Some((pick, work::ask(self.post.clone(), pick, start)));
         }
     }
 
