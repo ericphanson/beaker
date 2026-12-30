@@ -15,7 +15,9 @@ from pathlib import Path
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "tools"))  # before this directory, which has a plots.py too
+sys.path.insert(
+    0, str(HERE.parent / "tools")
+)  # before this directory, which has a plots.py too
 import plots  # noqa: E402
 from plots import AQUA, BLUE, GRAY, ORANGE, figure, label, plot, running_median  # noqa: E402
 
