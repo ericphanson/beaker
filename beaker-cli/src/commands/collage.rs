@@ -323,7 +323,7 @@ fn make(
                 (Some(_), _) => RgbaImage::new(1, 1),
                 (_, Some(backdrop)) => {
                     let canvas = backdrop.canvas(arrangement.size);
-                    arrangement.picture_on(canvas, birds, &finish)
+                    arrangement.picture_on(canvas, birds, &finish, |_| {})
                 }
                 _ => arrangement.picture(birds, &finish),
             };

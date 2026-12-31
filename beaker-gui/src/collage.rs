@@ -491,6 +491,16 @@ impl Recipe {
         })
     }
 
+    /// How many places a picture has for `expected` birds if new ones can come without moving the others, or 0. Patterns and
+    /// prints are a single picture, and names are written anew when one changes.
+    pub fn places(&self, kind: Kind, expected: usize) -> usize {
+        let is_whole = kind.pattern().is_some() || kind == Kind::Wrapping || self.print.is_some();
+        match is_whole || kind.has_names() && !self.is_nameless {
+            true => 0,
+            false => expected,
+        }
+    }
+
     pub fn tuning(&self, kind: Kind) -> Tuning {
         self.tuned.get(&kind).cloned().unwrap_or_default()
     }
@@ -778,6 +788,9 @@ pub struct Offer {
 pub struct Plan {
     /// The numbers of the birds.
     pub birds: Vec<u32>,
+    /// How many places there are if more birds are still to come. Each gets a free one, and the others do not move.
+    /// Otherwise this is 0.
+    pub places: usize,
     pub wanted: Vec<u32>,
     /// What stands below the birds, in the same order, in a design that has names. Without them, these are the names that
     /// beaker gave the birds when it cut them out.
@@ -893,6 +906,7 @@ impl Choice {
             names: Vec::new(),
             hands,
             birds: birds.iter().map(|(_, bird)| *bird).collect(),
+            places: 0,
             design,
             style,
             choices,
