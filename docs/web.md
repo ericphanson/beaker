@@ -791,7 +791,8 @@ What is left, with what we expect from it:
 | Change | Gain | Cost |
 |---|---|---|
 | Show the last version at once on later visits, and load the new `index.html` meanwhile | one round trip | a new version appears one visit later |
-| Cut out code of egui's libraries that beaker never reaches: other font formats, and copying images | 110 kB, 0.55 s on a poor connection | none of the libraries has an option for it. If an update does reach the code, the page stops |
+| Remove code from egui's dependencies that beaker never runs: other font formats, and copying images | 110 kB, 0.55 s on a poor connection | the libraries have no option for it, and if an update of egui needs the code after all, the page crashes |
+| Compile the crate `beaker-gui` with `opt-level = "z"` | 50 kB, 0.25 s on a poor connection | each frame takes about 4% longer |
 
 ### Waiting
 
