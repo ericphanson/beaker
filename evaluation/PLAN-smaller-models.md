@@ -38,7 +38,7 @@ points, and 1.0 ± 0.7 with location.
 - **All models together** are a download of 65 MB in a browser now, and 44 MB without training (20.1 + 14.9 + 6.4 for quality + 2.2 for cutouts).
 - **Speed, memory and the time to open a file don't change** in WebAssembly (measured with a coarser detector). Native ONNX Runtime runs the files. We tried neither the
   species model in WebAssembly nor any of them with WebGPU, but the graphs are the same.
-- **Fewer bits per weight** (three weights in 16 bits, as `tools/shrink.py --most` can do) are not better. The detector's file is as small to download (20.3 MB), but
+- **Fewer bits per weight** (three weights in 16 bits, as `tools/shrink.py --most` at commit da7e411 can do) are not better. The detector's file is as small to download (20.3 MB), but
   WebAssembly memory grows from 440 to 678 MB, and from 352 to 669 MB for the species model, because it doesn't shrink after the weights are unpacked. With 4 bits, the
   species model loses 3 to 4 points. The engines for Macs can't read either format.
 - **What has to change:** nothing in the browser. GitHub releases aren't compressed, so to save anything, the command would have to download a `.gz` file and unpack it,
@@ -219,7 +219,7 @@ The training ended on 29 December at 12:10 UTC, after 12 million samples. We cho
   subtract the logarithm of this ratio from the bias of each species ([`rebalance.py`](../species_model/rebalance.py)). This undoes the change of the
   frequencies and has no parameter to choose. Half of the correction helped half as much, and one and a half times as much would have helped rare species a little more,
   but we kept the exact one.
-- **Coarser weights:** 4 levels (the root mean square of the weights in rounding steps), with [`coarsen.py`](../species_model/coarsen.py). This is the finest rounding
+- **Coarser weights:** 4 levels (the root mean square of the weights in rounding steps), with `species_model/coarsen.py` (at commit da7e411). This is the finest rounding
   below the limit of 13 MB. With 3 levels (11.9 MB), the results are almost the same. The present network has 2 levels, as decided
   [above](#coarser-weights-without-training).
 - **The temperature and the thresholds** of the small network are fitted again after rounding, as in `evaluate.py`. The present network with coarser weights keeps its old ones.

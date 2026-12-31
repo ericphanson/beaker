@@ -66,8 +66,8 @@ more in quality than those of `detector/`: the standard deviation of the present
 
 ## Using it in beaker
 
-Beaker uses the small model everywhere since version 0.8. PaQ-2-PiQ needed one file for native programs and another one for browsers, while `quality-model-v2.onnx` works in
-both. It contains the scores of two photos, which beaker compares before it uses a GPU. The GUI computes saved scores again, because it stores the name of the model with them.
+Beaker uses the small model everywhere since version 0.8. PaQ-2-PiQ needed one file for native programs and another one for browsers, while the file of the small model works in
+both. Since 31 December 2026, this is `quality-model-v2.1.onnx`, which has the same weights [in fewer bits](../../docs/training/smaller-files.md). It contains the scores of two photos, which beaker compares before it uses a GPU. The GUI computes saved scores again, because it stores the name of the model with them.
 
 In ONNX Runtime Web on the CPU, the scores of 100 photos were the same as natively (to 0.00001 points).
 

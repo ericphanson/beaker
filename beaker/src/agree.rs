@@ -31,13 +31,15 @@ pub fn agree(ours: &Answer, theirs: &Answer) -> bool {
             let same = |a: &[Vec<Vec<f32>>], j: usize, b: &[Vec<Vec<f32>>], k: usize| {
                 near(&a[0][j], &b[0][k], 0.01)
                     && near(&a[1][j], &b[1][k], 0.5)
-                    && near(&a[2][j], &b[2][k], 0.1)
+                    // If each value of a pixel changes by at most 1 of 255, the directions of the boxes that count change by up
+                    // to 0.13
+                    && near(&a[2][j], &b[2][k], 0.2)
                     // For small boxes such as eyes, the pose changes by up to 0.14 if the box moves by a pixel. Errors in the
                     // shaders changed at least one row of the test image by 0.32 or more.
                     && near(&a[3][j], &b[3][k], 0.2)
             };
-            // Before the sigmoid: a confidence of 0.23. By default, beaker reports nothing below 0.38.
-            let count = |row: &[f32]| row.iter().any(|&sure| sure > -1.2 || sure.is_nan());
+            // Before the sigmoid: a confidence of 0.38. By default, beaker reports nothing below that.
+            let count = |row: &[f32]| row.iter().any(|&sure| sure > -0.49 || sure.is_nan());
             let (ours, theirs) = (rows(ours), rows(theirs));
             let all_in = |a: &[Vec<Vec<f32>>], b: &[Vec<Vec<f32>>]| {
                 (0..a[1].len())

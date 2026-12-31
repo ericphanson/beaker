@@ -1,7 +1,7 @@
 """Writes models of adapters.py as ONNX files for one bird: python models_export.py OUT_DIRECTORY NAME...
 
 The inputs are `image`, the normalized crop, and `box`, the detected bounding box in the crop as x1, y1, x2, y2: from 0
-to 1, or in pixels of the crop for EdgeTAM and SAM. The output is `opacity`. tools/shrink.py stores the weights in 8 bits.
+to 1, or in pixels of the crop for EdgeTAM and SAM. The output is `opacity`. tools/fewer_bits/quantize.py stores the weights in 8 bits.
 """
 
 import sys

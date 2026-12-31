@@ -3,7 +3,7 @@
     python export.py --checkpoint final.pth --out DIR --name bird-detector-v2 --side 576 \\
         --thresholds 0.42 0.35 0.30 0.30
 
-Writes NAME.onnx with 32-bit weights. Use `tools/shrink.py` to quantize the weights to 8 bits, and then evaluate the
+Writes NAME.onnx with 32-bit weights. Use `tools/shrink.py` (at commit da7e411) to quantize the weights to 8 bits, and then evaluate the
 quantized model with evaluate.py.
 """
 

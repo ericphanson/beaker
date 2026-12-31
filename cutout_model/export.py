@@ -1,25 +1,20 @@
-"""Export a checkpoint of train.py to ONNX, store its weights in 8 bits, and compare the files with PyTorch.
+"""Export a checkpoint of train.py to ONNX with 32-bit weights, and compare the file with PyTorch.
 
-    python export.py RUN/last.pt --out DIR --name bird-cutout-v1
+    python export.py RUN/last.pt --out bird-cutout-32-bit.onnx
 
 The inputs are `image`, [1, 3, size, size] with values from 0 to 1, and `box`, [1, 4]: x0, y0, x1 and y1 of the bird as
-fractions of the image. The output is the opacity, [1, 1, size, size].
+fractions of the image. The output is the opacity, [1, 1, size, size]. ../tools/fewer_bits/quantize.py rounds the weights.
 """
 
 import argparse
-import subprocess
-import sys
 from pathlib import Path
 
 import numpy as np
 import onnx
 import onnxslim
 import torch
-from torch import nn
-
 from model import Cutout, opacity
-
-SHRINK = Path(__file__).resolve().parent.parent / "tools" / "shrink.py"
+from torch import nn
 
 
 class Whole(nn.Module):
@@ -59,23 +54,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkpoint", type=Path)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--name", required=True)
     args = parser.parse_args()
-    args.out.mkdir(parents=True, exist_ok=True)
     kept = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
     model = Cutout(**kept["about"], pretrained=False)
     model.load_state_dict(kept["model"])
-    full, small = args.out / f"{args.name}-32-bit.onnx", args.out / f"{args.name}.onnx"
-    print(" ".join(export(model, full)))
-    subprocess.run([sys.executable, SHRINK, full, "--out", small], check=True)
+    print(" ".join(export(model, args.out)))
     rng = np.random.default_rng(0)
     size = kept["about"]["size"]
-    noise = rng.random((1, 3, size, size), np.float32), np.array([[0.1, 0.2, 0.9, 0.7]], np.float32)
+    noise = (
+        rng.random((1, 3, size, size), np.float32),
+        np.array([[0.1, 0.2, 0.9, 0.7]], np.float32),
+    )
     with torch.no_grad():
         truth = Whole(model.eval())(*map(torch.from_numpy, noise)).numpy()
-    for path in (full, small):
-        off = np.abs(answers(path, noise) - truth)
-        print(f"{path.name}: {path.stat().st_size / 1e6:.1f} MB, off by {off.max():.2g} at most, {off.mean():.2g} on average")
+    off = np.abs(answers(args.out, noise) - truth)
+    print(f"Off by {off.max():.2g} at most, {off.mean():.2g} on average")
 
 
 if __name__ == "__main__":

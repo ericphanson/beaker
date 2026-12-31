@@ -438,6 +438,13 @@ for the M5. Total time in seconds for `identify` on the large photos, as the med
   same boxes. The most likely species and the reported name were the same for all of them, and the probabilities differed by
   at most 0.005.
 
+## The smaller files of 31 December 2026
+
+The detector, species and cutout models have [new files](../../docs/training/smaller-files.md), and so new plans for Core ML. We made these on one of
+GitHub's Macs. Its GPU is virtual, and beaker's comparison with ONNX Runtime passes there, also with Core ML on the CPU. For the 25 example photos,
+`identify` gives the same names and poses for all 31 birds with Core ML as with ONNX Runtime. The boxes differ by at most 0.7 pixels, directions by 0.4°, and
+probabilities of names by 0.02. **We haven't run the new files on the GPU of a real Mac**, so their speed there is not measured.
+
 ## CPU and memory arena on the same Mac
 
 We measured `--device cpu` on 27 December 2026, on 24 large photos in 4 rounds, with the memory arena of ONNX Runtime

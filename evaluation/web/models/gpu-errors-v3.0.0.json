@@ -1,0 +1,322 @@
+{
+ "right": {
+  "tries": 1,
+  "worse": 0,
+  "refused": {
+   "0.1, 0.23 (before)": 0,
+   "0.1, 0.38": 0,
+   "0.2, 0.23": 0,
+   "0.2, 0.38 (now)": 0,
+   "0.1 if longer than 0.5, 0.38": 0,
+   "0.1 of the length, 0.38": 0
+  },
+  "missed": {
+   "0.1, 0.23 (before)": 0,
+   "0.1, 0.38": 0,
+   "0.2, 0.23": 0,
+   "0.2, 0.38 (now)": 0,
+   "0.1 if longer than 0.5, 0.38": 0,
+   "0.1 of the length, 0.38": 0
+  }
+ },
+ "small differences in the photo": {
+  "tries": 40,
+  "worse": 0,
+  "refused": {
+   "0.1, 0.23 (before)": 1,
+   "0.1, 0.38": 1,
+   "0.2, 0.23": 0,
+   "0.2, 0.38 (now)": 0,
+   "0.1 if longer than 0.5, 0.38": 0,
+   "0.1 of the length, 0.38": 1
+  },
+  "missed": {
+   "0.1, 0.23 (before)": 0,
+   "0.1, 0.38": 0,
+   "0.2, 0.23": 0,
+   "0.2, 0.38 (now)": 0,
+   "0.1 if longer than 0.5, 0.38": 0,
+   "0.1 of the length, 0.38": 0
+  }
+ },
+ "red and blue swapped": {
+  "tries": 1,
+  "worse": 0,
+  "refused": {
+   "0.1, 0.23 (before)": 1,
+   "0.1, 0.38": 1,
+   "0.2, 0.23": 1,
+   "0.2, 0.38 (now)": 1,
+   "0.1 if longer than 0.5, 0.38": 1,
+   "0.1 of the length, 0.38": 1
+  },
+  "missed": {
+   "0.1, 0.23 (before)": 0,
+   "0.1, 0.38": 0,
+   "0.2, 0.23": 0,
+   "0.2, 0.38 (now)": 0,
+   "0.1 if longer than 0.5, 0.38": 0,
+   "0.1 of the length, 0.38": 0
+  }
+ },
+ "photo upside down": {
+  "tries": 1,
+  "worse": 1,
+  "refused": {
+   "0.1, 0.23 (before)": 1,
+   "0.1, 0.38": 1,
+   "0.2, 0.23": 1,
+   "0.2, 0.38 (now)": 1,
+   "0.1 if longer than 0.5, 0.38": 1,
+   "0.1 of the length, 0.38": 1
+  },
+  "missed": {
+   "0.1, 0.23 (before)": 0,
+   "0.1, 0.38": 0,
+   "0.2, 0.23": 0,
+   "0.2, 0.38 (now)": 0,
+   "0.1 if longer than 0.5, 0.38": 0,
+   "0.1 of the length, 0.38": 0
+  }
+ },
+ "always the answer for the first photo": {
+  "tries": 1,
+  "worse": 1,
+  "refused": {
+   "0.1, 0.23 (before)": 1,
+   "0.1, 0.38": 1,
+   "0.2, 0.23": 1,
+   "0.2, 0.38 (now)": 1,
+   "0.1 if longer than 0.5, 0.38": 1,
+   "0.1 of the length, 0.38": 1
+  },
+  "missed": {
+   "0.1, 0.23 (before)": 0,
+   "0.1, 0.38": 0,
+   "0.2, 0.23": 0,
+   "0.2, 0.38 (now)": 0,
+   "0.1 if longer than 0.5, 0.38": 0,
+   "0.1 of the length, 0.38": 0
+  }
+ },
+ "boxes 10% too large": {
+  "tries": 1,
+  "worse": 1,
+  "refused": {
+   "0.1, 0.23 (before)": 1,
+   "0.1, 0.38": 1,
+   "0.2, 0.23": 1,
+   "0.2, 0.38 (now)": 1,
+   "0.1 if longer than 0.5, 0.38": 1,
+   "0.1 of the length, 0.38": 1
+  },
+  "missed": {
+   "0.1, 0.23 (before)": 0,
+   "0.1, 0.38": 0,
+   "0.2, 0.23": 0,
+   "0.2, 0.38 (now)": 0,
+   "0.1 if longer than 0.5, 0.38": 0,
+   "0.1 of the length, 0.38": 0
+  }
+ },
+ "all layers in 16 bits": {
+  "tries": 1,
+  "worse": 0,
+  "refused": {
+   "0.1, 0.23 (before)": 0,
+   "0.1, 0.38": 0,
+   "0.2, 0.23": 0,
+   "0.2, 0.38 (now)": 0,
+   "0.1 if longer than 0.5, 0.38": 0,
+   "0.1 of the length, 0.38": 0
+  },
+  "missed": {
+   "0.1, 0.23 (before)": 0,
+   "0.1, 0.38": 0,
+   "0.2, 0.23": 0,
+   "0.2, 0.38 (now)": 0,
+   "0.1 if longer than 0.5, 0.38": 0,
+   "0.1 of the length, 0.38": 0
+  }
+ },
+ "a tile of 32 \u00d7 32 values is 0": {
+  "tries": 20,
+  "worse": 2,
+  "refused": {
+   "0.1, 0.23 (before)": 8,
+   "0.1, 0.38": 8,
+   "0.2, 0.23": 6,
+   "0.2, 0.38 (now)": 6,
+   "0.1 if longer than 0.5, 0.38": 8,
+   "0.1 of the length, 0.38": 6
+  },
+  "missed": {
+   "0.1, 0.23 (before)": 0,
+   "0.1, 0.38": 0,
+   "0.2, 0.23": 0,
+   "0.2, 0.38 (now)": 0,
+   "0.1 if longer than 0.5, 0.38": 0,
+   "0.1 of the length, 0.38": 0
+  }
+ },
+ "a tile has the values of another one": {
+  "tries": 20,
+  "worse": 1,
+  "refused": {
+   "0.1, 0.23 (before)": 6,
+   "0.1, 0.38": 6,
+   "0.2, 0.23": 3,
+   "0.2, 0.38 (now)": 3,
+   "0.1 if longer than 0.5, 0.38": 6,
+   "0.1 of the length, 0.38": 4
+  },
+  "missed": {
+   "0.1, 0.23 (before)": 0,
+   "0.1, 0.38": 0,
+   "0.2, 0.23": 0,
+   "0.2, 0.38 (now)": 0,
+   "0.1 if longer than 0.5, 0.38": 0,
+   "0.1 of the length, 0.38": 0
+  }
+ },
+ "channels last, read as channels first": {
+  "tries": 20,
+  "worse": 14,
+  "refused": {
+   "0.1, 0.23 (before)": 20,
+   "0.1, 0.38": 20,
+   "0.2, 0.23": 20,
+   "0.2, 0.38 (now)": 20,
+   "0.1 if longer than 0.5, 0.38": 20,
+   "0.1 of the length, 0.38": 20
+  },
+  "missed": {
+   "0.1, 0.23 (before)": 0,
+   "0.1, 0.38": 0,
+   "0.2, 0.23": 0,
+   "0.2, 0.38 (now)": 0,
+   "0.1 if longer than 0.5, 0.38": 0,
+   "0.1 of the length, 0.38": 0
+  }
+ },
+ "16-bit floats overflow to infinity": {
+  "tries": 20,
+  "worse": 17,
+  "refused": {
+   "0.1, 0.23 (before)": 18,
+   "0.1, 0.38": 18,
+   "0.2, 0.23": 18,
+   "0.2, 0.38 (now)": 18,
+   "0.1 if longer than 0.5, 0.38": 18,
+   "0.1 of the length, 0.38": 18
+  },
+  "missed": {
+   "0.1, 0.23 (before)": 0,
+   "0.1, 0.38": 0,
+   "0.2, 0.23": 0,
+   "0.2, 0.38 (now)": 0,
+   "0.1 if longer than 0.5, 0.38": 0,
+   "0.1 of the length, 0.38": 0
+  }
+ },
+ "16-bit floats stop at the largest value": {
+  "tries": 20,
+  "worse": 0,
+  "refused": {
+   "0.1, 0.23 (before)": 3,
+   "0.1, 0.38": 3,
+   "0.2, 0.23": 2,
+   "0.2, 0.38 (now)": 2,
+   "0.1 if longer than 0.5, 0.38": 3,
+   "0.1 of the length, 0.38": 0
+  },
+  "missed": {
+   "0.1, 0.23 (before)": 0,
+   "0.1, 0.38": 0,
+   "0.2, 0.23": 0,
+   "0.2, 0.38 (now)": 0,
+   "0.1 if longer than 0.5, 0.38": 0,
+   "0.1 of the length, 0.38": 0
+  }
+ },
+ "weights without the scales of their columns": {
+  "tries": 20,
+  "worse": 5,
+  "refused": {
+   "0.1, 0.23 (before)": 19,
+   "0.1, 0.38": 19,
+   "0.2, 0.23": 17,
+   "0.2, 0.38 (now)": 17,
+   "0.1 if longer than 0.5, 0.38": 19,
+   "0.1 of the length, 0.38": 15
+  },
+  "missed": {
+   "0.1, 0.23 (before)": 0,
+   "0.1, 0.38": 0,
+   "0.2, 0.23": 0,
+   "0.2, 0.38 (now)": 0,
+   "0.1 if longer than 0.5, 0.38": 0,
+   "0.1 of the length, 0.38": 0
+  }
+ },
+ "weights twice as large": {
+  "tries": 20,
+  "worse": 7,
+  "refused": {
+   "0.1, 0.23 (before)": 15,
+   "0.1, 0.38": 15,
+   "0.2, 0.23": 12,
+   "0.2, 0.38 (now)": 12,
+   "0.1 if longer than 0.5, 0.38": 15,
+   "0.1 of the length, 0.38": 13
+  },
+  "missed": {
+   "0.1, 0.23 (before)": 0,
+   "0.1, 0.38": 0,
+   "0.2, 0.23": 0,
+   "0.2, 0.38 (now)": 0,
+   "0.1 if longer than 0.5, 0.38": 0,
+   "0.1 of the length, 0.38": 0
+  }
+ },
+ "weights 10% too large": {
+  "tries": 20,
+  "worse": 0,
+  "refused": {
+   "0.1, 0.23 (before)": 6,
+   "0.1, 0.38": 6,
+   "0.2, 0.23": 3,
+   "0.2, 0.38 (now)": 3,
+   "0.1 if longer than 0.5, 0.38": 6,
+   "0.1 of the length, 0.38": 3
+  },
+  "missed": {
+   "0.1, 0.23 (before)": 0,
+   "0.1, 0.38": 0,
+   "0.2, 0.23": 0,
+   "0.2, 0.38 (now)": 0,
+   "0.1 if longer than 0.5, 0.38": 0,
+   "0.1 of the length, 0.38": 0
+  }
+ },
+ "signed bytes read as unsigned ones": {
+  "tries": 20,
+  "worse": 19,
+  "refused": {
+   "0.1, 0.23 (before)": 19,
+   "0.1, 0.38": 19,
+   "0.2, 0.23": 19,
+   "0.2, 0.38 (now)": 19,
+   "0.1 if longer than 0.5, 0.38": 19,
+   "0.1 of the length, 0.38": 19
+  },
+  "missed": {
+   "0.1, 0.23 (before)": 0,
+   "0.1, 0.38": 0,
+   "0.2, 0.23": 0,
+   "0.2, 0.38 (now)": 0,
+   "0.1 if longer than 0.5, 0.38": 0,
+   "0.1 of the length, 0.38": 0
+  }
+ }
+}

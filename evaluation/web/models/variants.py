@@ -4,7 +4,7 @@ For each format this prints the size of the weights and the graph, uncompressed 
 variants/MODEL-FORMAT.onnx, which has the rounded weights as 32-bit floats, to compare its answers with loss.py.
 
   16           16-bit floats
-  8, 6, 5, 4   integers with one scale per row or per column, whichever has the smaller error (as in tools/shrink.py)
+  8, 6, 5, 4   integers with one scale per row or per column, whichever has the smaller error
   4b           matrices in 4 bits with a scale for every 32 weights, as MatMulNBits stores them, and the rest in 8 bits
 """
 

@@ -1,0 +1,1870 @@
+{
+ "dev: mean recall at equal false positives, evaluation photos": {
+  "released": {
+   "value": 86.75,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 87.67,
+   "change": 0.92,
+   "interval": [0.54, 1.24]
+  },
+  "e-7": {
+   "value": 87.55,
+   "change": 0.8,
+   "interval": [0.49, 1.13]
+  },
+  "e-12": {
+   "value": 87.73,
+   "change": 0.98,
+   "interval": [0.61, 1.34]
+  },
+  "e-20": {
+   "value": 87.51,
+   "change": 0.76,
+   "interval": [0.35, 1.13]
+  },
+  "e-30": {
+   "value": 87.47,
+   "change": 0.73,
+   "interval": [0.28, 0.99]
+  },
+  "e-4": {
+   "value": 87.74,
+   "change": 0.99,
+   "interval": [0.61, 1.31]
+  },
+  "g-2e-6": {
+   "value": 87.71,
+   "change": 0.96,
+   "interval": [0.58, 1.28]
+  },
+  "g-1e-5": {
+   "value": 87.4,
+   "change": 0.66,
+   "interval": [0.29, 1.08]
+  },
+  "first": {
+   "value": 87.77,
+   "change": 1.02,
+   "interval": [0.6, 1.37]
+  },
+  "e-7b": {
+   "value": 87.54,
+   "change": 0.79,
+   "interval": [0.4, 1.12]
+  },
+  "d-12": {
+   "value": 87.61,
+   "change": 0.86,
+   "interval": [0.53, 1.19]
+  }
+ },
+ "dev: birds found at 0.5, evaluation photos": {
+  "released": {
+   "value": 88.84,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 90.0,
+   "change": 1.16,
+   "interval": [0.56, 1.7]
+  },
+  "e-7": {
+   "value": 89.88,
+   "change": 1.04,
+   "interval": [0.53, 1.51]
+  },
+  "e-12": {
+   "value": 89.8,
+   "change": 0.96,
+   "interval": [0.46, 1.45]
+  },
+  "e-20": {
+   "value": 89.52,
+   "change": 0.68,
+   "interval": [0.2, 1.15]
+  },
+  "e-30": {
+   "value": 89.8,
+   "change": 0.96,
+   "interval": [0.46, 1.46]
+  },
+  "e-4": {
+   "value": 90.04,
+   "change": 1.2,
+   "interval": [0.61, 1.72]
+  },
+  "g-2e-6": {
+   "value": 89.88,
+   "change": 1.04,
+   "interval": [0.43, 1.62]
+  },
+  "g-1e-5": {
+   "value": 89.92,
+   "change": 1.08,
+   "interval": [0.41, 1.66]
+  },
+  "first": {
+   "value": 90.0,
+   "change": 1.16,
+   "interval": [0.55, 1.73]
+  },
+  "e-7b": {
+   "value": 89.8,
+   "change": 0.96,
+   "interval": [0.45, 1.43]
+  },
+  "d-12": {
+   "value": 89.72,
+   "change": 0.88,
+   "interval": [0.34, 1.34]
+  }
+ },
+ "dev: mean IoU of the boxes, evaluation photos": {
+  "released": {
+   "value": 87.75,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 87.81,
+   "change": 0.06,
+   "interval": [-0.07, 0.21]
+  },
+  "e-7": {
+   "value": 87.89,
+   "change": 0.14,
+   "interval": [0.03, 0.28]
+  },
+  "e-12": {
+   "value": 87.83,
+   "change": 0.08,
+   "interval": [-0.05, 0.26]
+  },
+  "e-20": {
+   "value": 87.76,
+   "change": 0.01,
+   "interval": [-0.14, 0.18]
+  },
+  "e-30": {
+   "value": 87.67,
+   "change": -0.07,
+   "interval": [-0.2, 0.07]
+  },
+  "e-4": {
+   "value": 87.81,
+   "change": 0.06,
+   "interval": [-0.07, 0.21]
+  },
+  "g-2e-6": {
+   "value": 87.82,
+   "change": 0.07,
+   "interval": [-0.08, 0.24]
+  },
+  "g-1e-5": {
+   "value": 87.77,
+   "change": 0.02,
+   "interval": [-0.12, 0.19]
+  },
+  "first": {
+   "value": 87.75,
+   "change": 0.01,
+   "interval": [-0.13, 0.17]
+  },
+  "e-7b": {
+   "value": 87.79,
+   "change": 0.04,
+   "interval": [-0.12, 0.2]
+  },
+  "d-12": {
+   "value": 87.72,
+   "change": -0.03,
+   "interval": [-0.16, 0.12]
+  }
+ },
+ "dev: box size within 20%, evaluation photos": {
+  "released": {
+   "value": 92.94,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 92.93,
+   "change": -0.01,
+   "interval": [-0.49, 0.48]
+  },
+  "e-7": {
+   "value": 93.14,
+   "change": 0.2,
+   "interval": [-0.22, 0.68]
+  },
+  "e-12": {
+   "value": 93.05,
+   "change": 0.11,
+   "interval": [-0.35, 0.6]
+  },
+  "e-20": {
+   "value": 93.14,
+   "change": 0.2,
+   "interval": [-0.31, 0.68]
+  },
+  "e-30": {
+   "value": 93.09,
+   "change": 0.16,
+   "interval": [-0.32, 0.69]
+  },
+  "e-4": {
+   "value": 92.98,
+   "change": 0.04,
+   "interval": [-0.42, 0.53]
+  },
+  "g-2e-6": {
+   "value": 93.07,
+   "change": 0.13,
+   "interval": [-0.34, 0.63]
+  },
+  "g-1e-5": {
+   "value": 93.22,
+   "change": 0.28,
+   "interval": [-0.23, 0.79]
+  },
+  "first": {
+   "value": 92.94,
+   "change": -0.0,
+   "interval": [-0.52, 0.54]
+  },
+  "e-7b": {
+   "value": 92.97,
+   "change": 0.03,
+   "interval": [-0.45, 0.52]
+  },
+  "d-12": {
+   "value": 92.98,
+   "change": 0.04,
+   "interval": [-0.5, 0.58]
+  }
+ },
+ "dev: mean recall at equal false positives, of these, 10% or larger": {
+  "released": {
+   "value": 94.35,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 95.03,
+   "change": 0.68,
+   "interval": [0.4, 0.98]
+  },
+  "e-7": {
+   "value": 94.96,
+   "change": 0.62,
+   "interval": [0.39, 0.94]
+  },
+  "e-12": {
+   "value": 94.99,
+   "change": 0.65,
+   "interval": [0.36, 0.97]
+  },
+  "e-20": {
+   "value": 94.81,
+   "change": 0.47,
+   "interval": [0.16, 0.81]
+  },
+  "e-30": {
+   "value": 94.85,
+   "change": 0.5,
+   "interval": [0.22, 0.8]
+  },
+  "e-4": {
+   "value": 95.08,
+   "change": 0.73,
+   "interval": [0.41, 1.03]
+  },
+  "g-2e-6": {
+   "value": 94.97,
+   "change": 0.63,
+   "interval": [0.34, 0.95]
+  },
+  "g-1e-5": {
+   "value": 94.94,
+   "change": 0.6,
+   "interval": [0.28, 0.95]
+  },
+  "first": {
+   "value": 94.98,
+   "change": 0.63,
+   "interval": [0.31, 0.93]
+  },
+  "e-7b": {
+   "value": 94.95,
+   "change": 0.61,
+   "interval": [0.28, 0.9]
+  },
+  "d-12": {
+   "value": 94.93,
+   "change": 0.59,
+   "interval": [0.31, 0.91]
+  }
+ },
+ "dev: birds found at 0.5, of these, 10% or larger": {
+  "released": {
+   "value": 95.93,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 96.4,
+   "change": 0.48,
+   "interval": [0.05, 0.94]
+  },
+  "e-7": {
+   "value": 96.46,
+   "change": 0.53,
+   "interval": [0.05, 0.97]
+  },
+  "e-12": {
+   "value": 96.46,
+   "change": 0.53,
+   "interval": [0.05, 0.96]
+  },
+  "e-20": {
+   "value": 96.24,
+   "change": 0.32,
+   "interval": [-0.11, 0.78]
+  },
+  "e-30": {
+   "value": 96.46,
+   "change": 0.53,
+   "interval": [0.05, 1.09]
+  },
+  "e-4": {
+   "value": 96.4,
+   "change": 0.48,
+   "interval": [0.0, 0.96]
+  },
+  "g-2e-6": {
+   "value": 96.35,
+   "change": 0.42,
+   "interval": [0.0, 0.9]
+  },
+  "g-1e-5": {
+   "value": 96.67,
+   "change": 0.74,
+   "interval": [0.26, 1.26]
+  },
+  "first": {
+   "value": 96.56,
+   "change": 0.63,
+   "interval": [0.11, 1.13]
+  },
+  "e-7b": {
+   "value": 96.4,
+   "change": 0.48,
+   "interval": [0.02, 0.95]
+  },
+  "d-12": {
+   "value": 96.35,
+   "change": 0.42,
+   "interval": [-0.11, 0.96]
+  }
+ },
+ "dev: mean IoU of the boxes, of these, 10% or larger": {
+  "released": {
+   "value": 89.7,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 89.77,
+   "change": 0.07,
+   "interval": [-0.07, 0.19]
+  },
+  "e-7": {
+   "value": 89.82,
+   "change": 0.12,
+   "interval": [0.0, 0.24]
+  },
+  "e-12": {
+   "value": 89.79,
+   "change": 0.09,
+   "interval": [-0.02, 0.21]
+  },
+  "e-20": {
+   "value": 89.71,
+   "change": 0.01,
+   "interval": [-0.14, 0.15]
+  },
+  "e-30": {
+   "value": 89.59,
+   "change": -0.11,
+   "interval": [-0.24, 0.01]
+  },
+  "e-4": {
+   "value": 89.79,
+   "change": 0.09,
+   "interval": [-0.04, 0.21]
+  },
+  "g-2e-6": {
+   "value": 89.79,
+   "change": 0.1,
+   "interval": [-0.03, 0.21]
+  },
+  "g-1e-5": {
+   "value": 89.72,
+   "change": 0.02,
+   "interval": [-0.12, 0.15]
+  },
+  "first": {
+   "value": 89.79,
+   "change": 0.09,
+   "interval": [-0.03, 0.21]
+  },
+  "e-7b": {
+   "value": 89.72,
+   "change": 0.02,
+   "interval": [-0.12, 0.14]
+  },
+  "d-12": {
+   "value": 89.67,
+   "change": -0.03,
+   "interval": [-0.16, 0.09]
+  }
+ },
+ "dev: box size within 20%, of these, 10% or larger": {
+  "released": {
+   "value": 95.74,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 95.83,
+   "change": 0.09,
+   "interval": [-0.45, 0.56]
+  },
+  "e-7": {
+   "value": 96.05,
+   "change": 0.3,
+   "interval": [-0.17, 0.73]
+  },
+  "e-12": {
+   "value": 95.88,
+   "change": 0.14,
+   "interval": [-0.34, 0.58]
+  },
+  "e-20": {
+   "value": 95.99,
+   "change": 0.24,
+   "interval": [-0.27, 0.69]
+  },
+  "e-30": {
+   "value": 95.94,
+   "change": 0.19,
+   "interval": [-0.29, 0.66]
+  },
+  "e-4": {
+   "value": 95.94,
+   "change": 0.19,
+   "interval": [-0.25, 0.59]
+  },
+  "g-2e-6": {
+   "value": 95.99,
+   "change": 0.25,
+   "interval": [-0.28, 0.71]
+  },
+  "g-1e-5": {
+   "value": 96.05,
+   "change": 0.3,
+   "interval": [-0.2, 0.75]
+  },
+  "first": {
+   "value": 96.04,
+   "change": 0.3,
+   "interval": [-0.23, 0.78]
+  },
+  "e-7b": {
+   "value": 95.89,
+   "change": 0.14,
+   "interval": [-0.29, 0.55]
+  },
+  "d-12": {
+   "value": 95.88,
+   "change": 0.14,
+   "interval": [-0.37, 0.56]
+  }
+ },
+ "dev: mean recall at equal false positives, flocks": {
+  "released": {
+   "value": 88.22,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 88.14,
+   "change": -0.08,
+   "interval": [-0.49, 0.42]
+  },
+  "e-7": {
+   "value": 88.03,
+   "change": -0.19,
+   "interval": [-0.59, 0.25]
+  },
+  "e-12": {
+   "value": 88.08,
+   "change": -0.13,
+   "interval": [-0.53, 0.36]
+  },
+  "e-20": {
+   "value": 88.24,
+   "change": 0.03,
+   "interval": [-0.41, 0.49]
+  },
+  "e-30": {
+   "value": 87.87,
+   "change": -0.34,
+   "interval": [-0.77, 0.23]
+  },
+  "e-4": {
+   "value": 88.18,
+   "change": -0.03,
+   "interval": [-0.47, 0.42]
+  },
+  "g-2e-6": {
+   "value": 88.13,
+   "change": -0.09,
+   "interval": [-0.5, 0.39]
+  },
+  "g-1e-5": {
+   "value": 87.14,
+   "change": -1.07,
+   "interval": [-1.62, -0.44]
+  },
+  "first": {
+   "value": 87.99,
+   "change": -0.22,
+   "interval": [-0.81, 0.29]
+  },
+  "e-7b": {
+   "value": 88.21,
+   "change": -0.01,
+   "interval": [-0.46, 0.43]
+  },
+  "d-12": {
+   "value": 88.15,
+   "change": -0.07,
+   "interval": [-0.54, 0.42]
+  }
+ },
+ "dev: birds found at 0.5, flocks": {
+  "released": {
+   "value": 90.47,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 90.65,
+   "change": 0.18,
+   "interval": [-0.27, 0.62]
+  },
+  "e-7": {
+   "value": 90.57,
+   "change": 0.1,
+   "interval": [-0.38, 0.55]
+  },
+  "e-12": {
+   "value": 90.47,
+   "change": 0.0,
+   "interval": [-0.51, 0.43]
+  },
+  "e-20": {
+   "value": 90.4,
+   "change": -0.08,
+   "interval": [-0.65, 0.41]
+  },
+  "e-30": {
+   "value": 90.65,
+   "change": 0.18,
+   "interval": [-0.42, 0.67]
+  },
+  "e-4": {
+   "value": 90.73,
+   "change": 0.25,
+   "interval": [-0.2, 0.67]
+  },
+  "g-2e-6": {
+   "value": 90.7,
+   "change": 0.23,
+   "interval": [-0.26, 0.66]
+  },
+  "g-1e-5": {
+   "value": 90.32,
+   "change": -0.15,
+   "interval": [-0.72, 0.33]
+  },
+  "first": {
+   "value": 90.15,
+   "change": -0.33,
+   "interval": [-0.88, 0.18]
+  },
+  "e-7b": {
+   "value": 90.7,
+   "change": 0.23,
+   "interval": [-0.22, 0.66]
+  },
+  "d-12": {
+   "value": 90.55,
+   "change": 0.08,
+   "interval": [-0.6, 0.58]
+  }
+ },
+ "dev: mean IoU of the boxes, flocks": {
+  "released": {
+   "value": 86.71,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 86.78,
+   "change": 0.07,
+   "interval": [-0.07, 0.21]
+  },
+  "e-7": {
+   "value": 86.67,
+   "change": -0.03,
+   "interval": [-0.17, 0.11]
+  },
+  "e-12": {
+   "value": 86.67,
+   "change": -0.04,
+   "interval": [-0.18, 0.12]
+  },
+  "e-20": {
+   "value": 86.59,
+   "change": -0.12,
+   "interval": [-0.29, 0.03]
+  },
+  "e-30": {
+   "value": 86.45,
+   "change": -0.26,
+   "interval": [-0.44, -0.07]
+  },
+  "e-4": {
+   "value": 86.72,
+   "change": 0.01,
+   "interval": [-0.14, 0.16]
+  },
+  "g-2e-6": {
+   "value": 86.72,
+   "change": 0.01,
+   "interval": [-0.12, 0.14]
+  },
+  "g-1e-5": {
+   "value": 86.75,
+   "change": 0.04,
+   "interval": [-0.1, 0.2]
+  },
+  "first": {
+   "value": 86.73,
+   "change": 0.02,
+   "interval": [-0.13, 0.17]
+  },
+  "e-7b": {
+   "value": 86.62,
+   "change": -0.09,
+   "interval": [-0.24, 0.05]
+  },
+  "d-12": {
+   "value": 86.65,
+   "change": -0.06,
+   "interval": [-0.2, 0.07]
+  }
+ },
+ "dev: box size within 20%, flocks": {
+  "released": {
+   "value": 93.8,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 93.38,
+   "change": -0.42,
+   "interval": [-1.11, 0.2]
+  },
+  "e-7": {
+   "value": 93.27,
+   "change": -0.54,
+   "interval": [-1.16, -0.01]
+  },
+  "e-12": {
+   "value": 93.13,
+   "change": -0.68,
+   "interval": [-1.4, -0.02]
+  },
+  "e-20": {
+   "value": 93.07,
+   "change": -0.74,
+   "interval": [-1.29, -0.15]
+  },
+  "e-30": {
+   "value": 92.95,
+   "change": -0.86,
+   "interval": [-1.56, -0.14]
+  },
+  "e-4": {
+   "value": 93.42,
+   "change": -0.39,
+   "interval": [-1.05, 0.3]
+  },
+  "g-2e-6": {
+   "value": 93.16,
+   "change": -0.64,
+   "interval": [-1.25, -0.09]
+  },
+  "g-1e-5": {
+   "value": 93.62,
+   "change": -0.19,
+   "interval": [-0.58, 0.26]
+  },
+  "first": {
+   "value": 93.12,
+   "change": -0.68,
+   "interval": [-1.25, -0.24]
+  },
+  "e-7b": {
+   "value": 93.06,
+   "change": -0.74,
+   "interval": [-1.49, -0.13]
+  },
+  "d-12": {
+   "value": 93.32,
+   "change": -0.49,
+   "interval": [-0.94, -0.05]
+  }
+ },
+ "dev: false boxes per 100 photos at 0.5": {
+  "released": {
+   "value": 20.26,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 20.87,
+   "change": 0.61,
+   "interval": [-1.81, 2.59]
+  },
+  "e-7": {
+   "value": 20.76,
+   "change": 0.5,
+   "interval": [-2.03, 2.65]
+  },
+  "e-12": {
+   "value": 20.06,
+   "change": -0.2,
+   "interval": [-2.82, 1.85]
+  },
+  "e-20": {
+   "value": 20.19,
+   "change": -0.07,
+   "interval": [-2.38, 2.3]
+  },
+  "e-30": {
+   "value": 20.43,
+   "change": 0.18,
+   "interval": [-2.46, 2.48]
+  },
+  "e-4": {
+   "value": 21.47,
+   "change": 1.21,
+   "interval": [-1.38, 3.25]
+  },
+  "g-2e-6": {
+   "value": 20.94,
+   "change": 0.68,
+   "interval": [-1.71, 2.78]
+  },
+  "g-1e-5": {
+   "value": 21.47,
+   "change": 1.21,
+   "interval": [-0.84, 3.38]
+  },
+  "first": {
+   "value": 20.41,
+   "change": 0.15,
+   "interval": [-2.23, 2.05]
+  },
+  "e-7b": {
+   "value": 20.54,
+   "change": 0.29,
+   "interval": [-2.22, 2.64]
+  },
+  "d-12": {
+   "value": 20.19,
+   "change": -0.07,
+   "interval": [-2.57, 2.3]
+  }
+ },
+ "CUB dev: heads, AP50": {
+  "released": {
+   "value": 99.08,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 99.12,
+   "change": 0.04,
+   "interval": [-0.0, 0.13]
+  },
+  "e-7": {
+   "value": 99.08,
+   "change": -0.0,
+   "interval": [-0.04, 0.04]
+  },
+  "e-12": {
+   "value": 99.3,
+   "change": 0.22,
+   "interval": [0.0, 0.76]
+  },
+  "e-20": {
+   "value": 99.1,
+   "change": 0.02,
+   "interval": [-0.03, 0.09]
+  },
+  "e-30": {
+   "value": 99.3,
+   "change": 0.22,
+   "interval": [0.0, 0.7]
+  },
+  "e-4": {
+   "value": 99.13,
+   "change": 0.05,
+   "interval": [-0.0, 0.18]
+  },
+  "g-2e-6": {
+   "value": 99.03,
+   "change": -0.05,
+   "interval": [-0.15, 0.0]
+  },
+  "g-1e-5": {
+   "value": 99.12,
+   "change": 0.04,
+   "interval": [-0.0, 0.13]
+  },
+  "first": {
+   "value": 98.63,
+   "change": -0.45,
+   "interval": [-1.36, 0.08]
+  },
+  "e-7b": {
+   "value": 99.1,
+   "change": 0.02,
+   "interval": [0.0, 0.05]
+  },
+  "d-12": {
+   "value": 98.67,
+   "change": -0.41,
+   "interval": [-1.19, 0.02]
+  }
+ },
+ "CUB dev: eyes within 0.1 heads": {
+  "released": {
+   "value": 98.75,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 98.75,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "e-7": {
+   "value": 98.75,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "e-12": {
+   "value": 98.25,
+   "change": -0.5,
+   "interval": [-1.4, 0.0]
+  },
+  "e-20": {
+   "value": 98.25,
+   "change": -0.5,
+   "interval": [-1.26, 0.0]
+  },
+  "e-30": {
+   "value": 98.5,
+   "change": -0.25,
+   "interval": [-0.88, 0.0]
+  },
+  "e-4": {
+   "value": 98.5,
+   "change": -0.25,
+   "interval": [-0.88, 0.0]
+  },
+  "g-2e-6": {
+   "value": 98.75,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "g-1e-5": {
+   "value": 98.0,
+   "change": -0.75,
+   "interval": [-1.98, 0.0]
+  },
+  "first": {
+   "value": 98.5,
+   "change": -0.25,
+   "interval": [-0.88, 0.0]
+  },
+  "e-7b": {
+   "value": 98.5,
+   "change": -0.25,
+   "interval": [-0.88, 0.0]
+  },
+  "d-12": {
+   "value": 98.5,
+   "change": -0.25,
+   "interval": [-0.88, 0.0]
+  }
+ },
+ "CUB dev: beaks within 0.1 heads": {
+  "released": {
+   "value": 93.1,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 93.1,
+   "change": 0.0,
+   "interval": [-0.87, 0.98]
+  },
+  "e-7": {
+   "value": 92.86,
+   "change": -0.25,
+   "interval": [-1.12, 0.74]
+  },
+  "e-12": {
+   "value": 92.61,
+   "change": -0.49,
+   "interval": [-1.48, 0.5]
+  },
+  "e-20": {
+   "value": 91.87,
+   "change": -1.23,
+   "interval": [-2.21, 0.25]
+  },
+  "e-30": {
+   "value": 90.89,
+   "change": -2.22,
+   "interval": [-3.95, -0.5]
+  },
+  "e-4": {
+   "value": 93.35,
+   "change": 0.25,
+   "interval": [-0.49, 1.24]
+  },
+  "g-2e-6": {
+   "value": 92.86,
+   "change": -0.25,
+   "interval": [-0.99, 0.87]
+  },
+  "g-1e-5": {
+   "value": 91.13,
+   "change": -1.97,
+   "interval": [-3.69, -0.36]
+  },
+  "first": {
+   "value": 91.63,
+   "change": -1.48,
+   "interval": [-2.95, 0.0]
+  },
+  "e-7b": {
+   "value": 92.36,
+   "change": -0.74,
+   "interval": [-1.72, 0.38]
+  },
+  "d-12": {
+   "value": 91.13,
+   "change": -1.97,
+   "interval": [-3.33, -0.23]
+  }
+ },
+ "CUB dev: direction of the body, median error": {
+  "released": {
+   "value": 2.93,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 2.64,
+   "change": -0.29,
+   "interval": [-0.53, 0.01]
+  },
+  "e-7": {
+   "value": 2.66,
+   "change": -0.27,
+   "interval": [-0.61, -0.11]
+  },
+  "e-12": {
+   "value": 2.76,
+   "change": -0.17,
+   "interval": [-0.49, 0.1]
+  },
+  "e-20": {
+   "value": 3.12,
+   "change": 0.19,
+   "interval": [-0.15, 0.53]
+  },
+  "e-30": {
+   "value": 2.54,
+   "change": -0.39,
+   "interval": [-0.78, -0.07]
+  },
+  "e-4": {
+   "value": 2.86,
+   "change": -0.07,
+   "interval": [-0.44, 0.27]
+  },
+  "g-2e-6": {
+   "value": 2.71,
+   "change": -0.22,
+   "interval": [-0.57, -0.01]
+  },
+  "g-1e-5": {
+   "value": 2.94,
+   "change": 0.01,
+   "interval": [-0.34, 0.27]
+  },
+  "first": {
+   "value": 2.87,
+   "change": -0.06,
+   "interval": [-0.46, 0.21]
+  },
+  "e-7b": {
+   "value": 2.86,
+   "change": -0.07,
+   "interval": [-0.51, 0.23]
+  },
+  "d-12": {
+   "value": 2.77,
+   "change": -0.16,
+   "interval": [-0.61, 0.06]
+  }
+ },
+ "CUB dev: direction of the head, median error": {
+  "released": {
+   "value": 2.87,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 2.78,
+   "change": -0.08,
+   "interval": [-0.29, 0.2]
+  },
+  "e-7": {
+   "value": 2.92,
+   "change": 0.05,
+   "interval": [-0.26, 0.31]
+  },
+  "e-12": {
+   "value": 2.99,
+   "change": 0.13,
+   "interval": [-0.17, 0.38]
+  },
+  "e-20": {
+   "value": 3.03,
+   "change": 0.16,
+   "interval": [-0.1, 0.48]
+  },
+  "e-30": {
+   "value": 3.33,
+   "change": 0.46,
+   "interval": [-0.01, 0.73]
+  },
+  "e-4": {
+   "value": 2.85,
+   "change": -0.02,
+   "interval": [-0.22, 0.23]
+  },
+  "g-2e-6": {
+   "value": 3.05,
+   "change": 0.18,
+   "interval": [-0.13, 0.34]
+  },
+  "g-1e-5": {
+   "value": 3.05,
+   "change": 0.18,
+   "interval": [-0.24, 0.45]
+  },
+  "first": {
+   "value": 2.97,
+   "change": 0.1,
+   "interval": [-0.29, 0.37]
+  },
+  "e-7b": {
+   "value": 3.12,
+   "change": 0.25,
+   "interval": [-0.1, 0.42]
+  },
+  "d-12": {
+   "value": 2.98,
+   "change": 0.12,
+   "interval": [-0.17, 0.34]
+  }
+ },
+ "CUB dev: direction of the body within 30 degrees": {
+  "released": {
+   "value": 97.59,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 97.59,
+   "change": 0.0,
+   "interval": [-0.81, 1.22]
+  },
+  "e-7": {
+   "value": 97.59,
+   "change": 0.0,
+   "interval": [-0.96, 1.35]
+  },
+  "e-12": {
+   "value": 98.13,
+   "change": 0.53,
+   "interval": [-0.27, 1.61]
+  },
+  "e-20": {
+   "value": 97.86,
+   "change": 0.27,
+   "interval": [-0.53, 1.36]
+  },
+  "e-30": {
+   "value": 97.59,
+   "change": 0.0,
+   "interval": [-0.81, 1.22]
+  },
+  "e-4": {
+   "value": 97.59,
+   "change": 0.0,
+   "interval": [-0.81, 1.22]
+  },
+  "g-2e-6": {
+   "value": 97.86,
+   "change": 0.27,
+   "interval": [-0.41, 1.48]
+  },
+  "g-1e-5": {
+   "value": 97.59,
+   "change": 0.0,
+   "interval": [-0.81, 1.09]
+  },
+  "first": {
+   "value": 97.86,
+   "change": 0.27,
+   "interval": [-0.68, 1.6]
+  },
+  "e-7b": {
+   "value": 98.13,
+   "change": 0.53,
+   "interval": [-0.27, 1.61]
+  },
+  "d-12": {
+   "value": 98.13,
+   "change": 0.53,
+   "interval": [-0.27, 1.89]
+  }
+ },
+ "CUB dev: direction of the head within 30 degrees": {
+  "released": {
+   "value": 97.99,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 97.74,
+   "change": -0.25,
+   "interval": [-0.76, 0.0]
+  },
+  "e-7": {
+   "value": 97.99,
+   "change": 0.0,
+   "interval": [-0.76, 0.76]
+  },
+  "e-12": {
+   "value": 97.49,
+   "change": -0.5,
+   "interval": [-1.25, 0.0]
+  },
+  "e-20": {
+   "value": 97.74,
+   "change": -0.25,
+   "interval": [-0.76, 0.0]
+  },
+  "e-30": {
+   "value": 98.24,
+   "change": 0.25,
+   "interval": [-0.76, 1.13]
+  },
+  "e-4": {
+   "value": 97.74,
+   "change": -0.25,
+   "interval": [-0.76, 0.0]
+  },
+  "g-2e-6": {
+   "value": 97.74,
+   "change": -0.25,
+   "interval": [-0.76, 0.0]
+  },
+  "g-1e-5": {
+   "value": 97.74,
+   "change": -0.25,
+   "interval": [-0.76, 0.0]
+  },
+  "first": {
+   "value": 97.74,
+   "change": -0.25,
+   "interval": [-0.76, 0.0]
+  },
+  "e-7b": {
+   "value": 97.74,
+   "change": -0.25,
+   "interval": [-0.75, 0.0]
+  },
+  "d-12": {
+   "value": 97.74,
+   "change": -0.25,
+   "interval": [-0.76, 0.0]
+  }
+ },
+ "val2: mean recall at equal false positives, val2 everyday": {
+  "released": {
+   "value": 96.93,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 96.99,
+   "change": 0.06,
+   "interval": [-0.26, 0.39]
+  },
+  "e-7": {
+   "value": 96.9,
+   "change": -0.03,
+   "interval": [-0.4, 0.37]
+  },
+  "e-12": {
+   "value": 96.99,
+   "change": 0.06,
+   "interval": [-0.27, 0.44]
+  },
+  "e-20": {
+   "value": 96.98,
+   "change": 0.04,
+   "interval": [-0.27, 0.51]
+  },
+  "e-30": {
+   "value": 96.83,
+   "change": -0.1,
+   "interval": [-0.43, 0.35]
+  },
+  "e-4": {
+   "value": 96.95,
+   "change": 0.01,
+   "interval": [-0.29, 0.35]
+  },
+  "g-2e-6": {
+   "value": 96.92,
+   "change": -0.01,
+   "interval": [-0.36, 0.37]
+  },
+  "g-1e-5": {
+   "value": 96.67,
+   "change": -0.27,
+   "interval": [-0.73, 0.17]
+  },
+  "first": {
+   "value": 96.85,
+   "change": -0.09,
+   "interval": [-0.5, 0.31]
+  },
+  "e-7b": {
+   "value": 96.99,
+   "change": 0.06,
+   "interval": [-0.27, 0.41]
+  },
+  "d-12": {
+   "value": 96.79,
+   "change": -0.15,
+   "interval": [-0.47, 0.22]
+  }
+ },
+ "val2: birds found at 0.5, val2 everyday": {
+  "released": {
+   "value": 94.93,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 95.64,
+   "change": 0.71,
+   "interval": [0.23, 1.23]
+  },
+  "e-7": {
+   "value": 95.75,
+   "change": 0.83,
+   "interval": [0.12, 1.54]
+  },
+  "e-12": {
+   "value": 95.64,
+   "change": 0.71,
+   "interval": [0.24, 1.26]
+  },
+  "e-20": {
+   "value": 95.52,
+   "change": 0.59,
+   "interval": [0.0, 1.21]
+  },
+  "e-30": {
+   "value": 95.64,
+   "change": 0.71,
+   "interval": [-0.06, 1.5]
+  },
+  "e-4": {
+   "value": 95.75,
+   "change": 0.83,
+   "interval": [0.24, 1.48]
+  },
+  "g-2e-6": {
+   "value": 95.4,
+   "change": 0.47,
+   "interval": [0.11, 0.92]
+  },
+  "g-1e-5": {
+   "value": 95.87,
+   "change": 0.94,
+   "interval": [0.24, 1.64]
+  },
+  "first": {
+   "value": 95.4,
+   "change": 0.47,
+   "interval": [0.11, 0.92]
+  },
+  "e-7b": {
+   "value": 95.64,
+   "change": 0.71,
+   "interval": [0.12, 1.36]
+  },
+  "d-12": {
+   "value": 95.52,
+   "change": 0.59,
+   "interval": [0.11, 1.15]
+  }
+ },
+ "val2: mean IoU of the boxes, val2 everyday": {
+  "released": {
+   "value": 89.97,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 89.88,
+   "change": -0.09,
+   "interval": [-0.33, 0.12]
+  },
+  "e-7": {
+   "value": 89.87,
+   "change": -0.1,
+   "interval": [-0.31, 0.1]
+  },
+  "e-12": {
+   "value": 89.84,
+   "change": -0.13,
+   "interval": [-0.31, 0.03]
+  },
+  "e-20": {
+   "value": 89.72,
+   "change": -0.25,
+   "interval": [-0.52, 0.0]
+  },
+  "e-30": {
+   "value": 89.87,
+   "change": -0.1,
+   "interval": [-0.27, 0.1]
+  },
+  "e-4": {
+   "value": 89.89,
+   "change": -0.08,
+   "interval": [-0.31, 0.13]
+  },
+  "g-2e-6": {
+   "value": 89.82,
+   "change": -0.14,
+   "interval": [-0.37, 0.07]
+  },
+  "g-1e-5": {
+   "value": 89.79,
+   "change": -0.18,
+   "interval": [-0.4, 0.0]
+  },
+  "first": {
+   "value": 89.83,
+   "change": -0.13,
+   "interval": [-0.32, 0.03]
+  },
+  "e-7b": {
+   "value": 89.96,
+   "change": -0.01,
+   "interval": [-0.2, 0.18]
+  },
+  "d-12": {
+   "value": 89.94,
+   "change": -0.03,
+   "interval": [-0.19, 0.1]
+  }
+ },
+ "val2: box size within 20%, val2 everyday": {
+  "released": {
+   "value": 98.28,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 97.81,
+   "change": -0.47,
+   "interval": [-1.16, 0.14]
+  },
+  "e-7": {
+   "value": 97.93,
+   "change": -0.34,
+   "interval": [-0.94, 0.15]
+  },
+  "e-12": {
+   "value": 98.05,
+   "change": -0.22,
+   "interval": [-0.84, 0.27]
+  },
+  "e-20": {
+   "value": 97.58,
+   "change": -0.7,
+   "interval": [-1.78, 0.01]
+  },
+  "e-30": {
+   "value": 98.06,
+   "change": -0.22,
+   "interval": [-0.69, 0.27]
+  },
+  "e-4": {
+   "value": 97.93,
+   "change": -0.35,
+   "interval": [-0.98, 0.15]
+  },
+  "g-2e-6": {
+   "value": 97.69,
+   "change": -0.58,
+   "interval": [-1.38, 0.02]
+  },
+  "g-1e-5": {
+   "value": 97.82,
+   "change": -0.46,
+   "interval": [-1.09, 0.02]
+  },
+  "first": {
+   "value": 97.81,
+   "change": -0.47,
+   "interval": [-1.06, -0.1]
+  },
+  "e-7b": {
+   "value": 98.06,
+   "change": -0.22,
+   "interval": [-1.03, 0.38]
+  },
+  "d-12": {
+   "value": 98.05,
+   "change": -0.23,
+   "interval": [-0.72, 0.03]
+  }
+ },
+ "val2: mean recall at equal false positives, val2 nature": {
+  "released": {
+   "value": 98.8,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 98.68,
+   "change": -0.12,
+   "interval": [-0.54, 0.2]
+  },
+  "e-7": {
+   "value": 98.8,
+   "change": 0.0,
+   "interval": [-0.49, 0.41]
+  },
+  "e-12": {
+   "value": 98.68,
+   "change": -0.12,
+   "interval": [-0.79, 0.27]
+  },
+  "e-20": {
+   "value": 98.78,
+   "change": -0.02,
+   "interval": [-0.47, 0.41]
+  },
+  "e-30": {
+   "value": 98.84,
+   "change": 0.05,
+   "interval": [-0.42, 0.62]
+  },
+  "e-4": {
+   "value": 98.71,
+   "change": -0.09,
+   "interval": [-0.73, 0.3]
+  },
+  "g-2e-6": {
+   "value": 98.73,
+   "change": -0.07,
+   "interval": [-0.52, 0.27]
+  },
+  "g-1e-5": {
+   "value": 97.99,
+   "change": -0.81,
+   "interval": [-2.6, 0.19]
+  },
+  "first": {
+   "value": 98.68,
+   "change": -0.12,
+   "interval": [-0.69, 0.28]
+  },
+  "e-7b": {
+   "value": 98.57,
+   "change": -0.23,
+   "interval": [-1.22, 0.43]
+  },
+  "d-12": {
+   "value": 98.57,
+   "change": -0.23,
+   "interval": [-1.43, 0.62]
+  }
+ },
+ "val2: birds found at 0.5, val2 nature": {
+  "released": {
+   "value": 97.04,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 97.97,
+   "change": 0.92,
+   "interval": [0.19, 1.89]
+  },
+  "e-7": {
+   "value": 98.15,
+   "change": 1.11,
+   "interval": [0.34, 2.24]
+  },
+  "e-12": {
+   "value": 97.78,
+   "change": 0.74,
+   "interval": [-0.18, 1.89]
+  },
+  "e-20": {
+   "value": 97.41,
+   "change": 0.37,
+   "interval": [-0.94, 1.72]
+  },
+  "e-30": {
+   "value": 98.15,
+   "change": 1.11,
+   "interval": [0.34, 2.18]
+  },
+  "e-4": {
+   "value": 97.78,
+   "change": 0.74,
+   "interval": [-0.53, 2.14]
+  },
+  "g-2e-6": {
+   "value": 97.97,
+   "change": 0.92,
+   "interval": [0.19, 1.89]
+  },
+  "g-1e-5": {
+   "value": 97.41,
+   "change": 0.37,
+   "interval": [-1.28, 1.79]
+  },
+  "first": {
+   "value": 97.78,
+   "change": 0.74,
+   "interval": [0.18, 1.54]
+  },
+  "e-7b": {
+   "value": 97.41,
+   "change": 0.37,
+   "interval": [-1.28, 1.79]
+  },
+  "d-12": {
+   "value": 97.78,
+   "change": 0.74,
+   "interval": [-0.53, 2.14]
+  }
+ },
+ "val2: mean IoU of the boxes, val2 nature": {
+  "released": {
+   "value": 95.51,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 95.48,
+   "change": -0.03,
+   "interval": [-0.17, 0.1]
+  },
+  "e-7": {
+   "value": 95.45,
+   "change": -0.05,
+   "interval": [-0.21, 0.09]
+  },
+  "e-12": {
+   "value": 95.29,
+   "change": -0.22,
+   "interval": [-0.47, -0.02]
+  },
+  "e-20": {
+   "value": 95.23,
+   "change": -0.27,
+   "interval": [-0.48, -0.07]
+  },
+  "e-30": {
+   "value": 94.85,
+   "change": -0.66,
+   "interval": [-0.85, -0.48]
+  },
+  "e-4": {
+   "value": 95.42,
+   "change": -0.09,
+   "interval": [-0.26, 0.05]
+  },
+  "g-2e-6": {
+   "value": 95.45,
+   "change": -0.06,
+   "interval": [-0.2, 0.09]
+  },
+  "g-1e-5": {
+   "value": 95.35,
+   "change": -0.15,
+   "interval": [-0.32, -0.01]
+  },
+  "first": {
+   "value": 95.22,
+   "change": -0.29,
+   "interval": [-0.53, -0.09]
+  },
+  "e-7b": {
+   "value": 95.41,
+   "change": -0.1,
+   "interval": [-0.31, 0.11]
+  },
+  "d-12": {
+   "value": 95.26,
+   "change": -0.25,
+   "interval": [-0.47, -0.07]
+  }
+ },
+ "val2: box size within 20%, val2 nature": {
+  "released": {
+   "value": 99.44,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 99.63,
+   "change": 0.19,
+   "interval": [-0.0, 0.57]
+  },
+  "e-7": {
+   "value": 99.44,
+   "change": -0.0,
+   "interval": [-0.56, 0.54]
+  },
+  "e-12": {
+   "value": 99.63,
+   "change": 0.19,
+   "interval": [0.0, 0.57]
+  },
+  "e-20": {
+   "value": 99.44,
+   "change": 0.0,
+   "interval": [-0.56, 0.55]
+  },
+  "e-30": {
+   "value": 99.44,
+   "change": 0.0,
+   "interval": [-0.55, 0.55]
+  },
+  "e-4": {
+   "value": 99.63,
+   "change": 0.19,
+   "interval": [-0.0, 0.57]
+  },
+  "g-2e-6": {
+   "value": 99.63,
+   "change": 0.19,
+   "interval": [-0.0, 0.57]
+  },
+  "g-1e-5": {
+   "value": 99.25,
+   "change": -0.19,
+   "interval": [-0.81, 0.37]
+  },
+  "first": {
+   "value": 99.63,
+   "change": 0.19,
+   "interval": [-0.0, 0.57]
+  },
+  "e-7b": {
+   "value": 99.44,
+   "change": -0.0,
+   "interval": [-0.56, 0.55]
+  },
+  "d-12": {
+   "value": 99.25,
+   "change": -0.19,
+   "interval": [-0.8, 0.4]
+  }
+ },
+ "val2: false boxes per 100 photos at 0.5": {
+  "released": {
+   "value": 4.01,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 5.19,
+   "change": 1.18,
+   "interval": [0.36, 1.95]
+  },
+  "e-7": {
+   "value": 5.8,
+   "change": 1.8,
+   "interval": [0.98, 2.62]
+  },
+  "e-12": {
+   "value": 4.78,
+   "change": 0.77,
+   "interval": [0.13, 1.49]
+  },
+  "e-20": {
+   "value": 4.62,
+   "change": 0.62,
+   "interval": [-0.15, 1.39]
+  },
+  "e-30": {
+   "value": 6.37,
+   "change": 2.36,
+   "interval": [1.26, 3.29]
+  },
+  "e-4": {
+   "value": 5.65,
+   "change": 1.64,
+   "interval": [0.82, 2.44]
+  },
+  "g-2e-6": {
+   "value": 5.6,
+   "change": 1.59,
+   "interval": [0.72, 2.41]
+  },
+  "g-1e-5": {
+   "value": 6.73,
+   "change": 2.72,
+   "interval": [1.69, 3.78]
+  },
+  "first": {
+   "value": 5.24,
+   "change": 1.23,
+   "interval": [0.54, 2.0]
+  },
+  "e-7b": {
+   "value": 4.98,
+   "change": 0.98,
+   "interval": [0.26, 1.67]
+  },
+  "d-12": {
+   "value": 5.29,
+   "change": 1.28,
+   "interval": [0.51, 2.11]
+  }
+ },
+ "same as released: g-2e-6": {
+  "birds": 16193,
+  "pose": 97.62,
+  "median_turn": 1.35,
+  "turn_90": 5.88,
+  "habitat": 92.68
+ },
+ "same as released: e-4": {
+  "birds": 16195,
+  "pose": 97.68,
+  "median_turn": 1.3,
+  "turn_90": 5.94,
+  "habitat": 92.91
+ },
+ "same as released: e-7": {
+  "birds": 16191,
+  "pose": 97.56,
+  "median_turn": 1.3,
+  "turn_90": 5.88,
+  "habitat": 93.02
+ },
+ "same as released: h1": {
+  "birds": 16189,
+  "pose": 97.11,
+  "median_turn": 1.7,
+  "turn_90": 6.91,
+  "habitat": 93.02
+ },
+ "same as released: g-1e-5": {
+  "birds": 16184,
+  "pose": 96.63,
+  "median_turn": 1.99,
+  "turn_90": 7.9,
+  "habitat": 92.9
+ },
+ "same as released: e-12": {
+  "birds": 16191,
+  "pose": 97.43,
+  "median_turn": 1.44,
+  "turn_90": 6.27,
+  "habitat": 92.41
+ },
+ "same as released: e-7b": {
+  "birds": 16192,
+  "pose": 97.46,
+  "median_turn": 1.43,
+  "turn_90": 5.97,
+  "habitat": 92.57
+ },
+ "same as released: d-12": {
+  "birds": 16189,
+  "pose": 97.19,
+  "median_turn": 1.73,
+  "turn_90": 6.64,
+  "habitat": 92.94
+ },
+ "same as released: e-20": {
+  "birds": 16193,
+  "pose": 97.04,
+  "median_turn": 1.61,
+  "turn_90": 6.96,
+  "habitat": 92.29
+ },
+ "same as released: e-30": {
+  "birds": 16188,
+  "pose": 96.47,
+  "median_turn": 1.89,
+  "turn_90": 7.88,
+  "habitat": 92.2
+ }
+}

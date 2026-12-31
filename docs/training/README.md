@@ -11,6 +11,8 @@
 | [Cutouts](cutouts.md) | HGNetV2 b0 | 30,000 | $2.50 |
 | [Quality](quality.md) | HGNetV2 b0 | 121,000 | $0.65 |
 
+[Smaller files](smaller-files.md) explains how we later reduced the downloads of all four models by a quarter, without training them again.
+
 The costs are estimates from running times and account balances, and each page says what they include. The detector's page also covers the classifiers for poses and habitats. Version 3 of the detector and version 2 of the species model are smaller than the versions before them, and beaker has used both since version 0.8.
 
 Claude, an AI model, made most of these decisions between 25 and 29 December 2026. The author of beaker set the goals and the budget, and changed the direction several times. The pages say where. They are based on the plans, logs and notes from that time. If we found no record of a reason, the page says so instead of making one up.

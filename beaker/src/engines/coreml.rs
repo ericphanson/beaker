@@ -85,7 +85,7 @@ struct Part {
     /// Where it belongs among Core ML's weights.
     at: usize,
     from: usize,
-    /// Where the low bytes are, if `from` only has the high ones.
+    /// Where more 8-bit numbers are, if those at `from` count 128 times as much.
     low: Option<usize>,
     r#type: Kind,
     rows: usize,
@@ -99,6 +99,8 @@ struct Part {
     scales: Option<usize>,
     #[serde(default)]
     by_column: bool,
+    /// Where more scales are, one for each number of a row.
+    across: Option<usize>,
     /// What Core ML has multiplied each row by.
     factors: Option<Vec<f32>>,
 }
@@ -109,8 +111,6 @@ enum Kind {
     I8,
     F16,
     F32,
-    /// Three numbers from -19 to 19 in two bytes, as digits with the base 40. Each row starts anew.
-    Thirds,
 }
 
 struct Plan {
@@ -420,8 +420,17 @@ impl Part {
         let count = rows * columns * depth;
         let mut values: Vec<f32> = match self.r#type {
             Kind::I8 => {
-                let values = bytes(self.from, count, 1)?.iter();
-                values.map(|&value| f32::from(value as i8)).collect()
+                let at = |from: usize| -> Result<Vec<f32>> {
+                    let values = bytes(from, count, 1)?.iter();
+                    Ok(values.map(|&value| f32::from(value as i8)).collect())
+                };
+                let mut values = at(self.from)?;
+                if let Some(low) = self.low {
+                    for (value, low) in values.iter_mut().zip(at(low)?) {
+                        *value = *value * 128.0 + low;
+                    }
+                }
+                values
             }
             Kind::F16 => {
                 let (values, _) = bytes(self.from, count, 2)?.as_chunks();
@@ -429,29 +438,20 @@ impl Part {
                 values.map(f16::to_f32).collect()
             }
             Kind::F32 => floats(self.from, count)?,
-            Kind::Thirds => {
-                let across = columns * depth;
-                let stored = across.div_ceil(3);
-                let low = self
-                    .low
-                    .context("the plan has no place for the low bytes")?;
-                let high = bytes(self.from, rows * stored, 1)?.chunks_exact(stored);
-                let low = bytes(low, rows * stored, 1)?.chunks_exact(stored);
-                let row = |(high, low): (&[u8], &[u8])| {
-                    let values = high.iter().zip(low);
-                    let values = values.map(|(&high, &low)| u16::from_be_bytes([high, low]));
-                    let digits = values.flat_map(|v| [v / 1600, v / 40 % 40, v % 40]);
-                    let digits = digits.take(across).map(|digit| f32::from(digit) - 19.0);
-                    digits.collect::<Vec<_>>()
-                };
-                high.zip(low).flat_map(row).collect()
-            }
         };
         if let Some(from) = self.scales {
             let scales = floats(from, if self.by_column { columns } else { rows })?;
             for (k, value) in values.iter_mut().enumerate() {
                 let (row, column) = (k / (columns * depth), k / depth % columns);
                 *value *= scales[if self.by_column { column } else { row }];
+            }
+        }
+        if let Some(from) = self.across {
+            let scales = floats(from, columns * depth)?;
+            for row in values.chunks_exact_mut(columns * depth) {
+                row.iter_mut()
+                    .zip(&scales)
+                    .for_each(|(value, scale)| *value *= scale);
             }
         }
         if let Some(factors) = &self.factors {
@@ -629,14 +629,12 @@ mod tests {
     }
 
     #[test]
-    fn three_numbers_can_share_two_bytes() {
-        // 2 x 2 numbers; the third of each row is only there to fill it
-        let packed = |[a, b, c]: [i16; 3]| ((a + 19) * 40 + b + 19) as u16 * 40 + (c + 19) as u16;
-        let [[a, b], [c, d]] = [[-19, 19, 0], [3, -4, 0]].map(|row| packed(row).to_be_bytes());
-        let mut file = vec![9, a, c, b, d];
-        file.extend([0.5_f32, 10.0].map(f32::to_le_bytes).concat());
-        let part = r#""type": "thirds", "low": 3, "rows": 2, "bits": 16, "scales": 5"#;
-        assert_eq!(copied_by(part, &file), [-9.5, 9.5, 30.0, -40.0]);
+    fn rows_and_columns_can_have_scales_and_numbers_two_bytes() {
+        // One byte that is something else, the high and the low parts of 2 x 2 numbers, and the scales
+        let mut file = vec![9, 1, 0, 255, 2, 3, 4, 5, 250];
+        file.extend([0.5_f32, 2.0, 1.0, 10.0].map(f32::to_le_bytes).concat());
+        let part = r#""type": "i8", "low": 5, "rows": 2, "bits": 16, "scales": 9, "across": 17"#;
+        assert_eq!(copied_by(part, &file), [65.5, 20.0, -246.0, 5000.0]);
     }
 
     #[test]

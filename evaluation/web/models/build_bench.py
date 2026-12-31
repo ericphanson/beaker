@@ -10,7 +10,7 @@ import onnxruntime as ort
 from PIL import Image
 
 sys.path.insert(0, "scripts")
-from native import NORM, SIDE
+from native import NORM, SIDE, nowhere
 
 f = json.load(open("in/facts.json"))[0]
 row = next(
@@ -55,7 +55,7 @@ def answer(model, file):
     i = q.get_inputs()
     v = {i[0].name: x}
     if len(i) > 1:
-        v[i[1].name] = np.full((1, 3), np.nan, np.float32)
+        v[i[1].name] = nowhere(q)
     return q.run(None, v)
 
 

@@ -11,6 +11,7 @@ use objc2_foundation::NSProcessInfo;
 use super::{Answer, Other};
 pub use crate::agree::agree;
 use crate::session::image_input;
+use crate::species::UNKNOWN_FACT;
 
 pub const WRONG: &str = "its answers on this Mac's GPU are not right";
 
@@ -110,7 +111,7 @@ pub fn answers(
         None => vec![None],
         Some("box") => vec![Some(Array2::from(vec![[0.27, 0.38, 0.8, 0.82]]))],
         // The second has numbers that 16 bits cannot hold
-        Some(_) => [[f32::NAN; 3], [-33.87, 151.21, 98.0]]
+        Some(_) => [[UNKNOWN_FACT; 3], [-33.87, 151.21, 98.0]]
             .map(|facts| Some(Array2::from(vec![facts])))
             .into(),
     };

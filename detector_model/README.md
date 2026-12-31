@@ -8,7 +8,7 @@ and with WebGPU. The first attempt wasn't good enough, so we never used it. On t
 
 | | Present detector | Small detector |
 |---|---|---|
-| File | `bird-orientation-detector-v2.1.0` | `bird-orientation-detector-v3.0.0` |
+| File | `bird-orientation-detector-v2.1.0` | `bird-orientation-detector-v3.0.0` (beaker now uses v3.1.0, [see below](#second-attempt)) |
 | MD5 | `1320f5f27b3682a1837531ac303c54ea` | `66be2e328a101abbcda009b87d947df4` |
 | Input | 576 × 576 pixels | 640 × 640 pixels |
 | Size, with gzip | 31.6 MB, 28.4 MB | 9.83 MB, 8.51 MB |
@@ -28,7 +28,6 @@ and with WebGPU. The first attempt wasn't good enough, so we never used it. On t
 | `pod/supervise.sh` | A training on a rented machine that nobody watches: restarts, status, final evaluation |
 | `export.py` | Export to ONNX, with the inputs, outputs and metadata of the present detector |
 | `choose.py` | Choose the thresholds of the exported file, by the rules of the plan |
-| `release.py` | Make the file that beaker downloads: thresholds for poses and habitats, and the outputs with which browsers check a GPU |
 | `plots.py` | Plot the losses and the recall of all trainings from the logs in `results/` |
 | `candidates.py`, `speed.mjs`, `speed.py`, `webgpu.mjs` | Speed of possible networks, measured before the training |
 
@@ -61,19 +60,22 @@ Mean recall at eight rates of false positives, in percent. The present detector 
 | **The file, 5 or 8 bits** | 86.7 | 88.5 | 97.9 |
 | 8 bits everywhere (10.77 MB) | 87.0 | 88.1 | 97.8 |
 
-**Export.** Most weights have 8 bits, and the 33 tensors that are least affected have about 5 (`tools/shrink.py --most 9.9`), in the same format as the file of the first attempt, with three weights in two bytes. We chose this file and not the one with 8 bits everywhere, because
+**Export.** Most weights have 8 bits, and the 33 tensors that are least affected have about 5 (`tools/shrink.py --most 9.9` at commit da7e411), in the same format as the file of the first attempt, with three weights in two bytes. We chose this file and not the one with 8 bits everywhere, because
 that one isn't better on the second validation set. On dev, both are 0.7 to 0.9 points worse than the 32-bit weights, or about 0.5 points if false positives in the flocks and the training sources don't count. The rule for the choice doesn't look at dev, and we haven't found the reason. On 60 dev photos, the 32-bit file finds
 the same 92 birds as PyTorch with the same scores. The small file finds 90 of them and one other, with a mean IoU of 0.99 and a mean difference of 0.010 in the score.
 
-**The released file.** The tested file (MD5 `804e33ce62c2341e55e71f6f4e4fd770`) stored the two bytes as one 16-bit integer. ONNX Runtime Web 1.31.1 can't open it with WebGPU, because this engine has no conversion from UINT16 to INT32. `tools/shrink.py` now writes two tensors of 8-bit
-integers instead. `release.py` then adds the thresholds for poses and habitats and the check of a GPU to the metadata. The result has the same weights, gives identical outputs on the CPU, and runs everywhere, so there is only one file for native programs and browsers. With beaker's code for browsers and an emulated
-GPU (SwiftShader), the boxes of 20 detections in four photos were the same as on the CPU to within 0.0001 of the photo's size. The commands:
+**The released file.** The tested file (MD5 `804e33ce62c2341e55e71f6f4e4fd770`) stored the two bytes as one 16-bit integer. ONNX Runtime Web 1.31.1 can't open it with WebGPU, because this engine has no conversion from UINT16 to INT32. `tools/shrink.py` then wrote two tensors of 8-bit
+integers instead. `release.py` (both at commit da7e411) added the thresholds for poses and habitats and the check of a GPU to the metadata. The result has the same weights, gives identical outputs on the CPU, and runs everywhere, so there is only one file for native programs and browsers. With beaker's code for browsers and an emulated
+GPU (SwiftShader), the boxes of 20 detections in four photos were the same as on the CPU to within 0.0001 of the photo's size. This was version 3.0.
+
+**Version 3.1** has the same 32-bit weights, but [each one has as many bits as it needs](../docs/training/smaller-files.md). With gzip, as the website sends it, the file has 6.3 MB instead of 8.5 MB. It finds about as many birds on 4,473 test photos (+0.40 points of recall, −0.19 to 0.86), but slightly fewer in flocks (−0.68, −1.49 to 0.06). The commands:
 
 ```bash
-NAME=bird-orientation-detector-v3.0.0
-python export.py --checkpoint final.pth --dfine D-FINE --side 640 --out DIR --name $NAME \
-    --others 0 --birds 0.526 0.635 --thresholds 0.5 0.38 0.44 0.48  # also runs tools/shrink.py --most 9.9
-./release.py DIR/$NAME-640.onnx --scene-thresholds 0.502 0.72 0.322 --out $NAME.onnx
+NAME=bird-orientation-detector-v3.1.0
+python export.py --checkpoint final.pth --dfine D-FINE --side 640 --out DIR --name $NAME --others 0 --birds 0.526 0.635 \
+    --thresholds 0.5 0.38 0.44 0.48 --scene-thresholds 0.502 0.72 0.322
+# Then round the weights (../tools/fewer_bits/README.md) and make the file for beaker
+../tools/finish.py detect ROUNDED.onnx --name $NAME --out DIR
 ```
 
 **Thresholds for poses and habitats.** The tested file still had those of version 2. We [chose new ones](../evaluation/detector/PLAN-small.md#thresholds-for-poses-and-habitats) on 1,475 validation photos of [evaluation/pose](../evaluation/pose/PLAN.md) with the rule of version 2.
@@ -137,7 +139,7 @@ shows something clearly worse, or clearly more false positives. It shows neither
 
 ## First attempt
 
-**Export.** The file has 9.8 MB: most weights have 8 bits, and 34 tensors that are least affected have about 5 (`tools/shrink.py --most 9.9`). On 100 dev
+**Export.** The file has 9.8 MB: most weights have 8 bits, and 34 tensors that are least affected have about 5 (`tools/shrink.py --most 9.9` at commit da7e411). On 100 dev
 photos, the 32-bit file finds the same 176 birds as PyTorch. The small file finds 174 of them, with a mean IoU of 0.98, a mean difference of
 0.015 in the score, and the same pose for 166.
 

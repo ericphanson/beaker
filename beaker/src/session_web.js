@@ -491,7 +491,9 @@ const shapes = values => values.map(({ shape }) => shape);
 
 async function create(ort, content, options) {
   try {
-    return await ort.InferenceSession.create(content, { ...options, logSeverityLevel: 3 }); // Only errors
+    // One bird at a time, because graph capture needs a fixed size. And only errors on the console
+    const same = { freeDimensionOverrides: { birds: 1 }, logSeverityLevel: 3 };
+    return await ort.InferenceSession.create(content, { ...options, ...same });
   } catch (error) {
     throw Object.assign(new Error(error.message), { isUnreadable: !/memory/i.test(error.message) });
   }
