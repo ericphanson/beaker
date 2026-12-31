@@ -269,7 +269,7 @@ impl App {
         self.start();
     }
 
-    /// Opens the photos that come with the site. Nothing has to be computed or downloaded for them but their pixels.
+    /// Opens the photos that come with the site.
     fn show_examples(&mut self) {
         if !self.paths.is_empty() {
             self.nav.restart(Place::default());
@@ -277,7 +277,7 @@ impl App {
         self.close();
         self.filter = Filter::default();
         (self.paths, self.has_examples) = (Vec::new(), true);
-        examples::open(&self.post);
+        self.start();
     }
 
     fn start_over(&mut self, ctx: &egui::Context) {
@@ -347,6 +347,10 @@ impl App {
     }
 
     fn start(&mut self) {
+        if self.has_examples && !self.settings.options.fresh_examples {
+            // Nothing has to be computed or downloaded for them but their pixels.
+            return examples::open(&self.post);
+        }
         self.status.begin();
         self.fetch();
         let may_download = self.may_download();
@@ -357,8 +361,12 @@ impl App {
             self.diary.clone(),
             self.settings.options.clone(),
         );
+        let paths = match self.has_examples {
+            true => examples::paths().collect(),
+            false => self.paths.clone(),
+        };
         self.work = Some(work::open(
-            self.paths.clone(),
+            paths,
             options,
             may_download,
             kept,
@@ -636,7 +644,10 @@ impl App {
                         self.nav.open(Over::Work);
                         State::Failed(problem)
                     }
-                    Ok(()) => State::Idle,
+                    Ok(()) => {
+                        self.status.note_time();
+                        State::Idle
+                    }
                 };
                 let is_idle = self.status.state == State::Idle;
                 if is_idle && self.is_to_ask() && self.is_unfinished() {
@@ -882,7 +893,7 @@ impl App {
             Action::Download(is_wanted) => {
                 self.nav.close();
                 self.agree(is_wanted);
-                if is_wanted && self.paths.is_empty() {
+                if is_wanted && self.paths.is_empty() && !self.is_unfinished() {
                     self.fetch();
                 } else if is_wanted {
                     self.analyze();
@@ -939,10 +950,29 @@ impl App {
                 let before = self.settings.options.clone();
                 self.set(|own| *own = *settings);
                 self.collection.set_rules(self.settings.rules);
-                if self.settings.options != before && !self.paths.is_empty() {
+                let now = &self.settings.options;
+                let is_fresh = before.fresh_examples || now.fresh_examples;
+                let is_about_these = match self.has_examples {
+                    true => is_fresh,
+                    false => !self.paths.is_empty() && now.fresh_examples == before.fresh_examples,
+                };
+                if *now != before && is_about_these {
                     // The parts that were made in the same way are kept, so this can be over at once.
                     self.reopen(&before);
+                    if self.status.needs_models && !before.fresh_examples {
+                        // Whoever wants to see the models work wants to have them.
+                        self.go_on();
+                    }
                 }
+            }
+            Action::AnalyzeAgain => self.reopen(&self.settings.options.clone()),
+            #[cfg(target_arch = "wasm32")]
+            Action::StartAnew => {
+                self.set(|settings| {
+                    (settings.agreed_to, settings.has_declined) = Default::default();
+                    settings.knows_collages = false;
+                });
+                work::start_anew(self.post.clone());
             }
 
             Action::Rate(photos, stars) => {
@@ -1207,7 +1237,9 @@ impl App {
         let [found_by, _, _] = work::made_by(before);
         // Another search for birds gives them other numbers.
         let has_same_birds = work::made_by(&self.settings.options)[0] == found_by;
-        let collage = self.collage().filter(|_| has_same_birds);
+        // Examples are analyzed here to see how long everything takes, also the cutouts.
+        let stays = has_same_birds && !self.has_examples;
+        let collage = self.collage().filter(|_| stays);
         self.close();
         self.last_collage = collage;
         self.nav.hide_photos();

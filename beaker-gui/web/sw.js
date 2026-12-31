@@ -61,11 +61,12 @@ async function page(event) {
   return response;
 }
 
+// The browser's own cache needs no second copy.
 async function file(url, event, path) {
   const cache = await caches.open(CACHE);
   const kept = await cache.match(url);
   if (kept) return kept;
-  let answer = await (/\.(wasm|ttf|txt)$/.test(path) && unpacked(url)) || await fetch(url);
+  let answer = await (/\.(wasm|ttf|txt)$/.test(path) && unpacked(url)) || await fetch(url, { cache: 'no-store' });
   for (let wait = 1000; answer.status === 404 && wait < 60_000; wait *= 2) {
     await new Promise(resolve => setTimeout(resolve, wait));
     answer = await fresh(path);
@@ -77,7 +78,7 @@ async function file(url, event, path) {
 
 // Returns nothing if the smaller file is not there. Tells the pages how much of it has arrived.
 async function unpacked(url) {
-  const answer = await fetch(`${url}.zst`).catch(() => null);
+  const answer = await fetch(`${url}.zst`, { cache: 'no-store' }).catch(() => null);
   if (!answer?.ok) return;
   const size = Number(answer.headers.get('Content-Length'));
   let zstd, bytes = 0;

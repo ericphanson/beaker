@@ -439,6 +439,32 @@ function store(key, text) {
   quietly(() => localStorage.setItem(key, text));
 }
 
+// Deletes all that beaker stores in this browser but the settings, and loads the page like on the first visit. Returns false
+// if another tab uses a file.
+async function startAnew() {
+  worker.terminate();
+  const root = await navigator.storage?.getDirectory?.().catch(() => null);
+  for (let wait = 50; root; wait *= 2) {
+    try {
+      await root.removeEntry('beaker', { recursive: true });
+      break;
+    } catch (error) {
+      if (error.name === 'NotFoundError') break;
+      if (wait > 2000) {
+        restart();
+        return false;
+      }
+      await new Promise(resolve => setTimeout(resolve, wait)); // The worker has just ended
+    }
+  }
+  store(AVOID, '[]');
+  await caches.delete(`site ${SITE.href}`); // See sw.js
+  await (await navigator.serviceWorker?.getRegistration())?.unregister();
+  history.replaceState(null, '', location.pathname + location.search);
+  location.reload();
+  return true;
+}
+
 // ── Files that beaker asks for once it needs them ──────────────────────────
 
 async function bytes(url) {
@@ -467,7 +493,7 @@ function askForLetters() {
 }
 
 export const beaker = {
-  keep, pick, own, tile, askForLetters, removeOwn, address, via, push, replace, stayAwake, stored, store,
+  keep, pick, own, tile, askForLetters, removeOwn, startAnew, address, via, push, replace, stayAwake, stored, store,
   cutout: name => file(`${EXAMPLES}cutouts/${name}`),
   species: () => file(SPECIES),
   // Loads the program of the workers.

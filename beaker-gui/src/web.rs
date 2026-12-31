@@ -36,6 +36,9 @@ extern "C" {
     pub async fn own() -> JsValue;
     #[wasm_bindgen(js_name = removeOwn)]
     pub fn remove_own(kept: Vec<String>);
+    /// Deletes everything but the settings, and loads the page again. Returns `false` if another tab uses a file.
+    #[wasm_bindgen(js_name = startAnew)]
+    pub async fn start_anew() -> JsValue;
     /// Sends an order to the worker. See `work::web`.
     pub fn order(text: &str);
     /// Says that beaker cannot start here, because the browser cannot draw.

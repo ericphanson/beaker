@@ -113,10 +113,25 @@ the version before.
 such as a model that doesn't start. `just web-waits` shows all steps of the visit. `just web-visit` measures the opening on more
 connections and processors. Its steps are defined a little differently, so only compare its results with each other.
 
+## On your own phone or computer
+
+The website itself can show how fast it is on a real device. Open its [settings](https://ericphanson.github.io/beaker/#species!settings)
+and scroll to "Speed on this device":
+
+- **Where the models run** switches between the graphics chip and the CPU. If a browser has no WebGPU, both are the CPU.
+- **Analyze the example photos here** runs all models on the 25 examples, instead of showing the results that come with the website.
+  Afterwards it says how long that took and where the models ran. "Analyze again" does it without the download.
+- **Start like a first visit** deletes the models, the website's files, all results and all added photos from the browser, and loads the
+  page again. Nothing comes from a cache then, so everything is downloaded as by a new visitor. The settings stay.
+
+The live website and all previews of pull requests share these settings and the stored models, so a preview starts with the choices
+that were made on the live website. Start each of them like a first visit to compare them.
+
 ## What this doesn't show
 
 - **Real phones and Safari.** The connection and the processor are simulated: the processor is 4 times slower than that of the
-  computer, and there is no graphics chip. The values are good for comparing versions, but a real phone can be faster or slower.
+  computer, and there is no graphics chip. The values are good for comparing versions, but a real phone can be faster or slower:
+  [try it](#on-your-own-phone-or-computer).
 - **Large photos.** The six photos are examples from the website, with 1.3 to 2 megapixels and at most 0.21 MB each. Photos from a
   camera take longer to read and to cut out.
 - **How smoothly the GUI moves**, for example when somebody scrolls. `just web-visit` counts the frames per second.

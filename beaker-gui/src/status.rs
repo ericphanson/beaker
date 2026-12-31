@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use beaker::models::Role;
+use beaker::session::Device;
 use beaker::watch::{grouped, megabytes, Event, Pace, Stage};
 use web_time::{Duration, Instant};
 
@@ -74,6 +75,12 @@ pub struct Status {
     pub fetching: Vec<Role>,
     pub unfetched: Option<String>,
     is_loading_detector: bool,
+    /// When the analysis began.
+    began: Option<Instant>,
+    /// How long the last one took, whether something was downloaded meanwhile, and where the bird detector ran.
+    pub took: Option<Duration>,
+    pub has_downloaded: bool,
+    pub device: Option<Device>,
     pace: Pace,
     /// How many photos per second beaker last searched for birds, once that is known.
     pub speed: Option<f64>,
@@ -113,6 +120,15 @@ impl Status {
     /// Models can be loaded at the same time. The bird detector is shown first, because all new photos wait for it.
     pub fn hear(&mut self, event: Event) {
         self.note_load(event);
+        match event {
+            Event::Downloading { .. } => self.has_downloaded = true,
+            Event::Opened {
+                role: Role::Detect,
+                device,
+                ..
+            } => self.device = Some(device),
+            _ => {}
+        }
         match event {
             Event::Waiting { role }
             | Event::Downloading { role, .. }
@@ -214,8 +230,15 @@ impl Status {
         }
         self.is_loading_detector = false;
         self.pace = Pace::default();
+        (self.began, self.took) = (Some(Instant::now()), None);
+        self.has_downloaded = false;
         self.is_seen = false;
         self.needs_models = false;
+    }
+
+    /// The analysis is complete.
+    pub fn note_time(&mut self) {
+        self.took = self.began.take().map(|began| began.elapsed());
     }
 
     /// How much is done, with the names. It never goes back, and stays below 1 because photos are scored at the end.
@@ -312,9 +335,24 @@ impl Status {
 
 #[cfg(test)]
 mod tests {
-    use beaker::session::Device;
-
     use super::*;
+
+    #[test]
+    fn the_time_is_known_at_the_end_and_whether_it_has_a_download() {
+        let mut status = Status::default();
+        status.begin();
+        status.note_time();
+        assert!(status.took.is_some() && !status.has_downloaded);
+        status.begin();
+        assert_eq!(status.took, None);
+        status.hear(Event::Downloading {
+            role: Role::Identify,
+            done: 1,
+            total: Some(2),
+        });
+        status.note_time();
+        assert!(status.took.is_some() && status.has_downloaded);
+    }
 
     #[test]
     fn the_line_never_goes_back_and_is_not_full_before_the_end() {

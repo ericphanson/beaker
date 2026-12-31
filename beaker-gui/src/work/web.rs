@@ -297,6 +297,16 @@ pub fn remove_own(new: &[PathBuf]) {
     web::remove_own(new.collect());
 }
 
+/// Deletes everything but the settings from this browser, also the models, and loads the page again.
+pub fn start_anew(post: Post) {
+    spawn_local(async move {
+        if !web::start_anew().await.is_truthy() {
+            let problem = "Another tab uses beaker's files. Close it and try again";
+            post.send(News::Trouble(problem.into()));
+        }
+    });
+}
+
 pub fn can_pick_folders() -> bool {
     web::can_pick_folders()
 }

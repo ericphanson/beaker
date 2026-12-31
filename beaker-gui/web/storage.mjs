@@ -30,6 +30,34 @@ for (const name of (process.env.BROWSERS ?? 'chromium,webkit').split(',')) {
       rmSync(folder, { recursive: true });
     });
 
+    test('to start anew deletes all but the settings, and downloads the site again', async t => {
+      const log = [], own = await serve(() => SITE, 0, { log });
+      t.after(() => own.close());
+      const page = await context.newPage();
+      const ready = () => page.waitForFunction(() => crossOriginIsolated && window.started && !beaker.program());
+      const programs = () => log.splice(0).filter(({ path }) => path.endsWith('.wasm.zst')).map(({ status }) => status);
+      const isKept = () => page.evaluate(async () => {
+        const beaker = await (await navigator.storage.getDirectory()).getDirectoryHandle('beaker');
+        return beaker.getDirectoryHandle('old').then(() => true, () => false);
+      });
+      await page.goto(`${own.address}#species!settings`);
+      await ready();
+      assert.deepEqual(programs(), [200, 200]);
+      await page.evaluate(async () => {
+        localStorage.setItem('beaker settings', '{"size":"Large"}');
+        const beaker = await (await navigator.storage.getDirectory()).getDirectoryHandle('beaker');
+        await beaker.getDirectoryHandle('old', { create: true });
+      });
+      assert(await isKept());
+      const loaded = page.waitForEvent('load');
+      await page.evaluate(() => { beaker.startAnew(); });
+      await loaded;
+      await ready();
+      assert(!await isKept());
+      assert.deepEqual(programs(), [200, 200]);
+      assert.equal(await page.evaluate(() => location.hash + localStorage.getItem('beaker settings')), '{"size":"Large"}');
+    });
+
     test('photos of the same name from two tabs are two photos', async () => {
       const tabs = [];
       for (let k = 0; k < 2; k++) {

@@ -1202,7 +1202,7 @@ impl Cutting {
                 return Ok(());
             };
             let cutout = if !cut.has_round {
-                known(&cut).await
+                known(&cut, &self.options).await
             } else if let Some(cutter) = &cutter {
                 self.cut(&cut, cutter).await?
             } else {
@@ -1250,7 +1250,7 @@ impl Cutting {
 }
 
 /// The best cutout that is there without a model.
-async fn known(cut: &Cut) -> Result<Cutout> {
+async fn known(cut: &Cut, options: &Options) -> Result<Cutout> {
     let stored = load(&format!("copies/{}", cutout_name(cut))).await;
     if !stored.is_undefined() {
         if let Some(cutout) = Cutout::read(&Uint8Array::new(&stored).to_vec()) {
@@ -1258,7 +1258,8 @@ async fn known(cut: &Cut) -> Result<Cutout> {
         }
     }
     // The examples come with theirs.
-    if let Some((file, part)) = example(&cut.path).and_then(|example| example.cutout(cut.index)) {
+    let example = example(&cut.path).filter(|_| !options.fresh_examples);
+    if let Some((file, part)) = example.and_then(|example| example.cutout(cut.index)) {
         if let Some(file) = example_file(&file).await {
             return Cutout::stored(&file, part, cut.width, &cut.bird);
         }
