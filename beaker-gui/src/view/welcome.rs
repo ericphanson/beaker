@@ -20,6 +20,32 @@ pub struct Welcome {
     flock: Flock,
 }
 
+const HEADING: &str = "Have fun with your bird photos";
+
+/// Everything in `words` except for the headline, on a desk.
+const BELOW: f32 = 208.0;
+
+/// The size of the headline and the height of its lines.
+fn headline(ui: &Ui, frame: Frame, room: egui::Vec2) -> (f32, f32) {
+    let small = (HEADLINE, 39.0);
+    if frame != Frame::Desk {
+        return small;
+    }
+    let (size, line) = (52.0, 58.0);
+    if lines(ui, size, room.x) * line + BELOW > room.y {
+        small
+    } else {
+        (size, line)
+    }
+}
+
+fn lines(ui: &Ui, size: f32, width: f32) -> f32 {
+    let text = ui
+        .painter()
+        .layout(HEADING.into(), serif(size), ink(), width);
+    text.rows.len() as f32
+}
+
 /// It leaves room for the first birds of the list.
 pub fn height(frame: Frame, area: Rect) -> f32 {
     match frame {
@@ -27,7 +53,8 @@ pub fn height(frame: Frame, area: Rect) -> f32 {
             let birds = 0.65 * area.width() + TOP;
             TEXT + birds.min(0.62 * area.height() - TEXT).max(150.0)
         }
-        Frame::Side => 0.8 * area.height(),
+        // At least three lines of the headline and what is below it.
+        Frame::Side => (0.8 * area.height()).max(313.0),
         Frame::Desk => (0.55 * area.height()).clamp(320.0, 540.0),
     }
 }
@@ -48,13 +75,13 @@ impl Welcome {
             )
         } else {
             let split = inner.left() + (0.36 * inner.width()).clamp(280.0, 520.0);
-            let middle = area.center().y;
+            let room = vec2(split - 24.0 - inner.left(), area.height());
+            let (size, line) = headline(ui, cx.frame, room);
+            let height = lines(ui, size, room.x) * line + BELOW;
+            let top = area.top() + ((room.y - height) / 2.0).max(0.0);
             (
                 Rect::from_min_max(pos2(split, area.top() + 12.0), inner.max - vec2(0.0, 12.0)),
-                Rect::from_min_max(
-                    pos2(inner.left(), middle - 164.0),
-                    pos2(split - 24.0, area.bottom()),
-                ),
+                Rect::from_min_max(pos2(inner.left(), top), pos2(split - 24.0, area.bottom())),
             )
         };
         let (goal, wants_names) = words(&mut ui.new_child(UiBuilder::new().max_rect(text)), cx);
@@ -75,13 +102,9 @@ impl Welcome {
 fn words(ui: &mut Ui, cx: &mut Cx) -> (egui::Pos2, bool) {
     let is_desk = cx.frame == Frame::Desk;
     ui.spacing_mut().item_spacing.y = 0.0;
-    let (size, line) = if is_desk {
-        (52.0, 58.0)
-    } else {
-        (HEADLINE, 39.0)
-    };
-    let headline = RichText::new("Have fun with your bird photos").font(serif(size));
-    ui.add(egui::Label::new(headline.line_height(Some(line))).wrap());
+    let (size, line) = headline(ui, cx.frame, ui.max_rect().size());
+    let text = RichText::new(HEADING).font(serif(size));
+    ui.add(egui::Label::new(text.line_height(Some(line))).wrap());
     ui.add_space(if is_desk { 14.0 } else { 8.0 });
     ui.horizontal(|ui| {
         let text = RichText::new("They stay on this device.").font(sans(BODY));
