@@ -391,6 +391,8 @@ These times say little about other GPUs. The following does not depend on the GP
   it, and copies the data back and forth. This happened to MaxRoiPool in PaQ-2-PiQ and to Tile on 64-bit integers in version 2 of
   the detector, and it happens to 125 small operators that compute shapes in the species model. GridSample is only supported in opsets 16
   to 19. Our cutout model only has operators that run on the GPU, so it needs no other file.
+- **Weights must be unpacked in 32 bits.** With 16 bits, the detector's answers are wrong, because the factors of its weights lose too much precision
+  ([test](../evaluation/web/models/README.md#does-the-check-of-a-gpu-notice-errors)).
 - **Large integers need two bytes.** There is no shader that converts 16-bit integers to 32-bit ones. So weights that need more than 8
   bits are stored as two separate 8-bit integers.
 - **8-bit weights are no problem, but do not help the GPU.** ONNX Runtime unpacks them to 32-bit floats when it opens the

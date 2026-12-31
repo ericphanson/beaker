@@ -253,10 +253,12 @@ def run(path: Path, out: Path) -> None:
     )
 
 
-def is_same(ours, theirs, turn=0.1, sure=-1.2, long=0.0) -> bool:
+def is_same(ours, theirs, turn=0.1, sure=-1.2, long=0.0, relative=False) -> bool:
     """`agree` in beaker/src/agree.rs: each row whose score is high enough needs one like it on the other side. Directions may differ by
-    `turn`, and do not matter if both are shorter than `long`."""
+    `turn`, or by this part of their length if they are longer than 1. They do not matter if both are shorter than `long`."""
     gaps = [abs(a[:, None] - b[None]).max(2) for a, b in zip(ours[:4], theirs[:4])]
+    if relative:
+        gaps[2] = gaps[2] / np.linalg.norm(theirs[2], axis=1).clip(1)
     short = [np.linalg.norm(x[2], axis=1) < long for x in (ours, theirs)]
     gaps[2][np.logical_and.outer(*short)] = 0
     alike = np.logical_and.reduce(
@@ -284,13 +286,13 @@ def is_worse(ours, theirs) -> bool:
 
 
 RULES = {
-    "direction 0.1, score 0.23 (before)": {},
-    "direction 0.1, score 0.38": {"sure": -0.49},
-    "direction 0.2, score 0.23": {"turn": 0.2},
-    "direction 0.2, score 0.38": {"turn": 0.2, "sure": -0.49},
-    "direction 0.1 if longer than 0.5, score 0.23": {"long": 0.5},
-    "direction 0.15, score 0.23": {"turn": 0.15},
-}
+    "0.1, 0.23 (before)": {},
+    "0.1, 0.38": {"sure": -0.49},
+    "0.2, 0.23": {"turn": 0.2},
+    "0.2, 0.38 (now)": {"turn": 0.2, "sure": -0.49},
+    "0.1 if longer than 0.5, 0.38": {"long": 0.5, "sure": -0.49},
+    "0.1 of the length, 0.38": {"relative": True, "sure": -0.49},
+}  # how much a direction may differ, and the lowest score that counts
 
 
 def report(path: Path, out: Path | None) -> None:
