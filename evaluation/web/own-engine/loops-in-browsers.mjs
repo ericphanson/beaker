@@ -17,9 +17,9 @@ for (const name of browsers) {
     const best = Array(count).fill(0);
     best.forEach((_, k) => run(k, 100));
     await new Promise(resolve => setTimeout(resolve, 2000));
-    for (let round = 0; round < 15; round++) best.forEach((_, k) => {
+    for (let round = 0; round < 8; round++) best.forEach((_, k) => {
       const start = performance.now();
-      const done = run(k, 100);
+      const done = run(k, 600); // long, because the clock of WebKit is coarse
       best[k] = Math.max(best[k], done / (performance.now() - start) / 1e6);
     });
     return best;

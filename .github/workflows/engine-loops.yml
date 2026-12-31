@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: [macos-15, ubuntu-24.04]
+        machine: [macos-15]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -26,3 +26,4 @@ jobs:
           python3 evaluation/web/own-engine/loops-plain.py loops
           node evaluation/web/own-engine/loops-in-browsers.mjs loops webkit chromium
           node evaluation/web/own-engine/loops-in-browsers.mjs loops webkit chromium
+# longer runs
