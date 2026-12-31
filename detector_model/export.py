@@ -2,24 +2,19 @@
 
     python export.py --checkpoint final.pth --dfine D-FINE --side 640 --out DIR --name NAME --thresholds BIRD HEAD EYE BEAK
 
-Writes NAME-SIDE.full (32-bit weights) and NAME-SIDE.onnx (8 bits or fewer, by ../../tools/shrink.py), with the inputs, outputs and
-metadata of the present detector.
+Writes NAME-32-bit.onnx with the inputs, outputs and metadata that beaker expects. ../tools/fewer_bits/quantize.py rounds its weights.
 """
 
 import argparse
-import subprocess
-import sys
 from pathlib import Path
 
 import numpy as np
 import onnx
 import onnxruntime
 import torch
+from data import CLASSES, MEAN, STD
 from network import build
 
-from data import CLASSES, MEAN, STD
-
-SHRINK = Path(__file__).resolve().parents[1] / "tools" / "shrink.py"
 OUTPUTS = ["boxes", "logits", "directions", "pose", "habitat"]
 SCENES = {
     "pose": "flying,in_water,on_ground,in_vegetation,on_structure,in_hand",
@@ -83,7 +78,6 @@ def main() -> None:
         default=[0.5, 0.7],
         help="the scores that become 0.5 and 0.7, beaker's limits for birds and for sure birds",
     )
-    parser.add_argument("--most", default="9.9", help="megabytes of the small file")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--name", required=True)
     parser.add_argument(
@@ -126,19 +120,17 @@ def main() -> None:
     photo = torch.randn(1, 3, args.side, args.side)
     with torch.inference_mode():
         truth = [x.numpy() for x in network(photo)]
-    full, small = (
-        args.out / f"{args.name}-{args.side}.{end}" for end in ("full", "onnx")
-    )
+    path = args.out / f"{args.name}-32-bit.onnx"
     torch.onnx.export(
         network,
         (photo,),
-        full,
+        path,
         input_names=["photo"],
         output_names=OUTPUTS,
         opset_version=17,
         dynamo=False,
     )
-    saved = onnx.load(full)
+    saved = onnx.load(path)
     facts = {
         "name": args.name,
         "classes": ",".join(CLASSES),
@@ -158,22 +150,14 @@ def main() -> None:
     )
     for key, value in facts.items():
         saved.metadata_props.add(key=f"beaker.{key}", value=value)
-    onnx.save(saved, full)
-    subprocess.run(
-        [sys.executable, SHRINK, full, "--out", small, "--most", args.most]
-        + ["--keep", "anchors"],
-        check=True,
-    )
-    for path in (full, small):
-        session = onnxruntime.InferenceSession(
-            str(path), providers=["CPUExecutionProvider"]
-        )
-        found = session.run(OUTPUTS, {"photo": photo.numpy()})
-        gaps = [
-            f"{name} {np.abs(a - b).max():.1e}"
-            for name, a, b in zip(OUTPUTS, truth, found, strict=True)
-        ]
-        print(path.name, "largest gap to the checkpoint on noise:", ", ".join(gaps))
+    onnx.save(saved, path)
+    session = onnxruntime.InferenceSession(path, providers=["CPUExecutionProvider"])
+    found = session.run(OUTPUTS, {"photo": photo.numpy()})
+    gaps = [
+        f"{name} {np.abs(a - b).max():.1e}"
+        for name, a, b in zip(OUTPUTS, truth, found, strict=True)
+    ]
+    print("Largest gap to the checkpoint on noise:", ", ".join(gaps))
 
 
 if __name__ == "__main__":
