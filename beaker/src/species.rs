@@ -16,8 +16,9 @@ use crate::detector::{certain, or_certain, or_default, Bird};
 use crate::families;
 pub use crate::families::Family;
 use crate::geometry::BBox;
+use crate::input::{numbers, shrunk, values};
 use crate::photo::{Photo, Place};
-use crate::session::{image_input, numbers, Model};
+use crate::session::Model;
 use crate::sort::Sort;
 
 /// The default target accuracy of the names, in percent.
@@ -126,6 +127,47 @@ pub struct Namer {
     facts: Facts,
 }
 
+/// How a species model sees a bird: in a square of `side` pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Frame {
+    side: u32,
+    /// Margin on each side of the bird, as a fraction of the longer side of its box.
+    margin: f64,
+    /// Color for the area outside the photo.
+    fill: [u8; 3],
+}
+
+/// The frame of the released model, for programs that search photos for birds before this model is open.
+pub const FRAME: Frame = Frame {
+    side: 280,
+    margin: 0.125,
+    fill: [124, 116, 104],
+};
+
+/// Everything that the species model needs of a photo. A program with little memory can keep this instead of the photo.
+pub struct Portraits {
+    frame: Frame,
+    birds: Vec<RgbImage>,
+    place: Option<Place>,
+}
+
+impl Portraits {
+    pub fn new(photo: &Photo, birds: &[Bird], frame: Frame) -> Result<Self> {
+        let birds = birds.iter().map(|bird| bird.body.bbox);
+        let birds = birds.map(|bird| frame.portrait(&photo.pixels, bird));
+        Ok(Self {
+            frame,
+            birds: birds.collect::<Result<_>>()?,
+            place: photo.place,
+        })
+    }
+
+    /// The memory that they take.
+    pub fn bytes(&self) -> usize {
+        self.birds.iter().map(|bird| bird.as_raw().len()).sum()
+    }
+}
+
 impl Namer {
     /// `sure` is the target accuracy in percent. The model has to contain thresholds for this value.
     pub fn new(model: Model, sure: &str) -> Result<Self> {
@@ -163,11 +205,45 @@ impl Namer {
         anywhere: bool,
     ) -> Result<LocationSource> {
         let boxes = Vec::from_iter(birds.iter().map(|bird| bird.body.bbox));
-        let own = photo.place.filter(|_| !anywhere);
+        let portraits = boxes
+            .iter()
+            .map(|&bird| self.facts.frame.portrait(&photo.pixels, bird));
+        self.name_all(portraits, photo.place, taken, birds, near, anywhere)
+            .await
+    }
+
+    /// `name_async` with the portraits of the same birds instead of the photo.
+    pub async fn name_portraits(
+        &self,
+        portraits: Portraits,
+        taken: Option<NaiveDateTime>,
+        birds: &mut [Bird],
+        near: Option<Place>,
+        anywhere: bool,
+    ) -> Result<LocationSource> {
+        ensure!(
+            portraits.frame == self.facts.frame && portraits.birds.len() == birds.len(),
+            "these portraits are not for {}",
+            self.model.run.name
+        );
+        let place = portraits.place;
+        let portraits = portraits.birds.into_iter().map(Ok);
+        self.name_all(portraits, place, taken, birds, near, anywhere)
+            .await
+    }
+
+    async fn name_all(
+        &self,
+        portraits: impl Iterator<Item = Result<RgbImage>>,
+        place: Option<Place>,
+        taken: Option<NaiveDateTime>,
+        birds: &mut [Bird],
+        near: Option<Place>,
+        anywhere: bool,
+    ) -> Result<LocationSource> {
+        let own = place.filter(|_| !anywhere);
         let day = taken.map(|time| time.ordinal());
-        let answers = self
-            .answers(&photo.pixels, &boxes, own.or(near), day)
-            .await?;
+        let answers = self.answers(portraits, own.or(near), day).await?;
         for (bird, answer) in birds.iter_mut().zip(answers) {
             bird.species = Some(answer);
         }
@@ -184,27 +260,32 @@ impl Namer {
         self.facts.only(wanted)
     }
 
+    /// The frame in which this model sees the birds.
+    pub fn frame(&self) -> Frame {
+        self.facts.frame
+    }
+
     /// `day` is the day of the year. It is only used if the location is known.
     async fn answers(
         &self,
-        pixels: &RgbImage,
-        birds: &[BBox],
+        mut portraits: impl Iterator<Item = Result<RgbImage>>,
         place: Option<Place>,
         day: Option<u32>,
     ) -> Result<Vec<Answer>> {
         let Self { model, facts } = self;
-        let size = (facts.side, facts.side);
         let here = place.map_or([UNKNOWN_FACT; 3], |place| {
             let day = day.map_or(UNKNOWN_FACT, |day| day as f32);
             [place.latitude as f32, place.longitude as f32, day]
         });
         let mut answers = Vec::new();
-        for birds in birds.chunks(BATCH) {
-            let inputs = birds.iter().map(|&bird| {
-                let square = facts.square(pixels, bird);
-                image_input(&square, None, size, facts.mean, facts.sd)
-            });
-            let inputs = inputs.collect::<Result<Vec<_>>>()?;
+        loop {
+            let birds = portraits.by_ref().take(BATCH);
+            let birds = birds.collect::<Result<Vec<_>>>()?;
+            if birds.is_empty() {
+                return Ok(answers);
+            }
+            let inputs = birds.iter().map(|bird| values(bird, facts.mean, facts.sd));
+            let inputs: Vec<_> = inputs.collect();
             let inputs: Vec<_> = inputs.iter().map(|input| input.view()).collect();
             let places = Array2::from_shape_fn((birds.len(), 3), |(_, k)| here[k]);
             let input = concatenate(Axis(0), &inputs)?;
@@ -224,7 +305,6 @@ impl Namer {
                 answers.push(facts.answer(&chances, place.is_some()));
             }
         }
-        Ok(answers)
     }
 }
 
@@ -329,11 +409,7 @@ fn describe(rank: Rank, name: &Name) -> String {
 
 /// The description of the input and output from the metadata of the model file.
 struct Facts {
-    side: usize,
-    /// Margin on each side of the bird, as a fraction of the longer side of its box.
-    margin: f64,
-    /// Color for the area outside the photo.
-    fill: [u8; 3],
+    frame: Frame,
     mean: [f32; 3],
     sd: [f32; 3],
     ranks: [(Rank, Groups); 3],
@@ -347,6 +423,37 @@ struct Groups {
     names: Vec<(String, Option<String>)>,
     /// For each species, the index of the name it belongs to.
     of: Vec<usize>,
+}
+
+impl Frame {
+    fn portrait(&self, pixels: &RgbImage, bird: BBox) -> Result<RgbImage> {
+        shrunk(&self.square(pixels, bird), self.side, self.side)
+    }
+
+    /// Crops a square centered on the bird, in the same way as `crop` in species_model/check.py.
+    fn square(&self, pixels: &RgbImage, bird: BBox) -> RgbImage {
+        let bird = bird.clipped(pixels.width(), pixels.height());
+        let [x1, y1, x2, y2] = [bird.x1, bird.y1, bird.x2, bird.y2].map(f64::from);
+        let side = (x2 - x1).max(y2 - y1) * (1.0 + 2.0 * self.margin);
+        if side > LARGEST {
+            let times = (side / LARGEST).ceil() as u32;
+            let [width, height] = [pixels.width(), pixels.height()].map(|n| n.div_ceil(times));
+            let across = width as f32 / pixels.width() as f32;
+            let down = height as f32 / pixels.height() as f32;
+            let bird = BBox::new(
+                bird.x1 * across,
+                bird.y1 * down,
+                bird.x2 * across,
+                bird.y2 * down,
+            );
+            return self.square(&imageops::thumbnail(pixels, width, height), bird);
+        }
+        let [left, top] = [x1 + x2, y1 + y2].map(|sum| ((sum - side) / 2.0).floor() as i64);
+        let side = (side.round_ties_even() as u32).max(1);
+        let mut square = RgbImage::from_pixel(side, side, Rgb(self.fill));
+        imageops::replace(&mut square, pixels, -left, -top);
+        square
+    }
 }
 
 impl Facts {
@@ -378,9 +485,11 @@ impl Facts {
             "beaker.crop_margin is {margin}, but has to be between 0 and 1"
         );
         Ok(Self {
-            side: numbers::<_, 1>(&value("input_size")?)?[0],
-            margin,
-            fill: numbers(&value("pad_rgb")?)?,
+            frame: Frame {
+                side: numbers::<_, 1>(&value("input_size")?)?[0],
+                margin,
+                fill: numbers(&value("pad_rgb")?)?,
+            },
             mean: numbers(&value("mean")?)?,
             sd: numbers(&value("std")?)?,
             least: [least("")?, least("_place")?],
@@ -396,31 +505,6 @@ impl Facts {
                 ),
             ],
         })
-    }
-
-    /// Crops a square centered on the bird, in the same way as `crop` in species_model/check.py.
-    fn square(&self, pixels: &RgbImage, bird: BBox) -> RgbImage {
-        let bird = bird.clipped(pixels.width(), pixels.height());
-        let [x1, y1, x2, y2] = [bird.x1, bird.y1, bird.x2, bird.y2].map(f64::from);
-        let side = (x2 - x1).max(y2 - y1) * (1.0 + 2.0 * self.margin);
-        if side > LARGEST {
-            let times = (side / LARGEST).ceil() as u32;
-            let [width, height] = [pixels.width(), pixels.height()].map(|n| n.div_ceil(times));
-            let across = width as f32 / pixels.width() as f32;
-            let down = height as f32 / pixels.height() as f32;
-            let bird = BBox::new(
-                bird.x1 * across,
-                bird.y1 * down,
-                bird.x2 * across,
-                bird.y2 * down,
-            );
-            return self.square(&imageops::thumbnail(pixels, width, height), bird);
-        }
-        let [left, top] = [x1 + x2, y1 + y2].map(|sum| ((sum - side) / 2.0).floor() as i64);
-        let side = (side.round_ties_even() as u32).max(1);
-        let mut square = RgbImage::from_pixel(side, side, Rgb(self.fill));
-        imageops::replace(&mut square, pixels, -left, -top);
-        square
     }
 
     fn only(&self, wanted: &[String]) -> Result<HashSet<String>> {
@@ -512,6 +596,7 @@ impl Groups {
 mod tests {
     use super::*;
     use crate::ask::now;
+    use crate::input::image_input;
     use crate::session::tests::{node, onnx, open, tensor, FLOAT};
     use crate::session::Device;
 
@@ -586,7 +671,7 @@ mod tests {
         let photo = image::open(photo).unwrap().to_rgb8();
         let facts = facts("", None).unwrap();
         for ([x1, y1, x2, y2], python) in python {
-            let square = facts.square(&photo, BBox::new(x1, y1, x2, y2));
+            let square = facts.frame.square(&photo, BBox::new(x1, y1, x2, y2));
             let input = image_input(&square, None, (5, 5), facts.mean, facts.sd).unwrap();
             let input = input.permuted_axes([0, 2, 3, 1]);
             let gaps = input.iter().zip(python);
@@ -604,7 +689,9 @@ mod tests {
         let color = |x| [Rgb([200, 0, 0]), Rgb([0, 0, 200])][usize::from(x >= 10_000)];
         let photo = RgbImage::from_fn(20_000, 100, |x, _| color(x));
         let facts = facts("", None).unwrap();
-        let square = facts.square(&photo, BBox::new(0.0, 0.0, 20_000.0, 100.0));
+        let square = facts
+            .frame
+            .square(&photo, BBox::new(0.0, 0.0, 20_000.0, 100.0));
         let side = square.width();
         assert!(side <= 8192, "{side}");
         // The bird covers the middle 80% of the width, and one row in 250.
@@ -613,11 +700,11 @@ mod tests {
         assert_eq!([at(0.11, 0.5), at(0.49, 0.5)], [color(0); 2]);
         assert_eq!([at(0.51, 0.5), at(0.89, 0.5)], [color(19_999); 2]);
         for (x, y) in [(0.09, 0.5), (0.91, 0.5), (0.5, 0.49), (0.5, 0.51)] {
-            assert_eq!(at(x, y), Rgb(facts.fill), "{x} {y}");
+            assert_eq!(at(x, y), Rgb(facts.frame.fill), "{x} {y}");
         }
         // The part of a box that is outside the photo is ignored.
         let endless = BBox::new(-5.0, 0.0, 1e30, 100.0);
-        assert!(facts.square(&photo, endless) == square);
+        assert!(facts.frame.square(&photo, endless) == square);
     }
 
     #[test]
@@ -706,7 +793,13 @@ mod tests {
             .collect();
         assert!(birds.len() > 2 * BATCH);
         let namer = namer(&steps);
-        let answers = now(namer.answers(&photo, &birds, None, None)).unwrap();
+        let portraits = |birds: &[BBox]| {
+            let portraits = birds
+                .iter()
+                .map(|&bird| namer.frame().portrait(&photo, bird));
+            portraits.collect::<Vec<_>>().into_iter()
+        };
+        let answers = now(namer.answers(portraits(&birds), None, None)).unwrap();
         for (k, answer) in answers.iter().enumerate() {
             let expected = ["Avis ruber", "Avis viridis", "Caela azul"][k % 3];
             assert_eq!(
@@ -716,7 +809,7 @@ mod tests {
             );
         }
         assert_eq!(answers.len(), birds.len());
-        assert!(now(namer.answers(&photo, &[], None, None))
+        assert!(now(namer.answers(portraits(&[]), None, None))
             .unwrap()
             .is_empty());
     }
@@ -724,10 +817,9 @@ mod tests {
     #[test]
     fn the_model_is_told_the_place_and_the_day() {
         let namer = namer(&[node("Identity", "place", "species", &[])]);
-        let photo = RgbImage::new(20, 20);
         let chances = |place, day| {
-            let birds = [BBox::new(5.0, 5.0, 9.0, 9.0)];
-            let answer = now(namer.answers(&photo, &birds, place, day))?.remove(0);
+            let birds = std::iter::once(Ok(RgbImage::new(5, 5)));
+            let answer = now(namer.answers(birds, place, day))?.remove(0);
             let guesses = answer.guesses.into_iter();
             anyhow::Ok(
                 guesses
@@ -753,8 +845,8 @@ mod tests {
     fn a_model_has_to_return_probabilities() {
         // The logarithm of a negative number is not a number
         let namer = namer(&[node("Log", "place", "species", &[])]);
-        let birds = [BBox::new(5.0, 5.0, 9.0, 9.0)];
-        let error = now(namer.answers(&RgbImage::new(20, 20), &birds, None, None)).unwrap_err();
+        let birds = std::iter::once(Ok(RgbImage::new(5, 5)));
+        let error = now(namer.answers(birds, None, None)).unwrap_err();
         assert!(error.to_string().contains("did not return probabilities"));
     }
 
@@ -889,5 +981,40 @@ mod tests {
         ]);
         let expected = ["Eurasian Magpie", "Pica pica", "Pica nuttalli"];
         assert_eq!(keywords(&birds), expected);
+    }
+
+    #[test]
+    #[ignore = "needs the model"]
+    fn the_released_model_names_birds_from_their_portraits() {
+        use crate::models::{locate, Choice, Role};
+        use crate::watch::Watch;
+
+        let watch = Watch::default();
+        let choice = Choice::from_env(Role::Identify);
+        let file = locate(Role::Identify, &choice, &watch).unwrap();
+        let model = Model::open(&file, Default::default(), &watch).unwrap();
+        let namer = Namer::new(model, SURE).unwrap();
+        assert_eq!(namer.frame(), FRAME);
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../example.jpg");
+        let photo = crate::photo::decode(&std::fs::read(path).unwrap(), path.as_ref()).unwrap();
+        let found = |x1, y1, x2, y2| {
+            let body = serde_json::json!({
+                "bbox": {"x1": x1, "y1": y1, "x2": x2, "y2": y2}, "confidence": 0.9
+            });
+            serde_json::from_value::<Bird>(body).unwrap()
+        };
+        let mut birds = [
+            found(700.4, 500.2, 1279.6, 950.7),
+            found(0.0, 0.0, 90.0, 60.5),
+        ];
+        let mut same = birds.clone();
+        let portraits = Portraits::new(&photo, &birds, FRAME).unwrap();
+        assert_eq!(portraits.bytes(), 2 * 3 * 280 * 280);
+        now(namer.name_async(&photo, None, &mut birds, None, false)).unwrap();
+        now(namer.name_portraits(portraits, None, &mut same, None, false)).unwrap();
+        assert_eq!(
+            serde_json::to_value(&birds).unwrap(),
+            serde_json::to_value(&same).unwrap()
+        );
     }
 }

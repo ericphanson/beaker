@@ -11,8 +11,9 @@ use ndarray::{Array2, ArrayView2, Axis, Ix4};
 use rayon::prelude::*;
 
 use crate::geometry::{BBox, PixelRect};
+use crate::input::{image_input, numbers};
 use crate::photo::Photo;
-use crate::session::{image_input, numbers, Model};
+use crate::session::Model;
 
 /// Margin around a bird in the input of the model, as a fraction of its longer side. The model needs some background
 /// around the bird to distinguish the two.

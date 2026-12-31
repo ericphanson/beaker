@@ -16,18 +16,18 @@ use std::task::{Poll, Waker};
 use anyhow::{anyhow, Context, Result};
 use beaker::collage::cut_out_async;
 use beaker::cutout::Cutter;
-use beaker::detector::{self, Detector};
+use beaker::detector::{self, Bird, Detector};
 use beaker::geometry::PixelRect;
 use beaker::models::Role;
 use beaker::overlay::shrunk;
 use beaker::photo::{self, glance, Photo, Place, Source, GLANCE};
-use beaker::quality::Scorer;
+use beaker::quality::{self, Scorer};
 use beaker::record::Record;
 use beaker::session::{self, Model};
-use beaker::species::Namer;
+use beaker::species::{Namer, Portraits, FRAME};
 use beaker::watch::{megabytes, Watch};
 use egui::ColorImage;
-use image::ImageReader;
+use image::{ImageReader, RgbImage};
 use js_sys::Uint8Array;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::spawn_local;
@@ -88,6 +88,8 @@ const MOST_PIXELS_WITH_LITTLE_MEMORY: u64 = 30_000_000;
 const LARGE: u64 = 20_000_000;
 /// Small copies that cannot be stored are kept in memory, up to this many bytes.
 const MOST_COPIES: usize = 60_000_000;
+/// What is kept of the photos that were searched, for the models that name and score birds, in bytes.
+const MOST_SMALL: usize = 40_000_000;
 /// How many photos are finished first, if none is on the screen. On a phone, each change of the model takes a second, so
 /// more follow in larger and larger batches.
 const FIRST: usize = 8;
@@ -233,6 +235,7 @@ pub fn take_order(text: &str) {
                     lines: RefCell::default(),
                     failed: RefCell::new(failed.into_iter().collect()),
                     taken: RefCell::default(),
+                    small: RefCell::default(),
                 });
                 state.run = Some(run.clone());
                 spawn_local(run.work(is_first, may_download));
@@ -682,6 +685,22 @@ struct Run {
     failed: RefCell<HashSet<usize>>,
     /// The photos that a model is looking at.
     taken: RefCell<HashSet<usize>>,
+    /// What the other models need of the photos that were searched, so that nobody has to decode them again.
+    small: RefCell<HashMap<usize, Small>>,
+}
+
+#[derive(Default)]
+struct Small {
+    portraits: Option<Portraits>,
+    miniature: Option<RgbImage>,
+}
+
+impl Small {
+    fn bytes(&self) -> usize {
+        let miniature = self.miniature.as_ref();
+        self.portraits.as_ref().map_or(0, Portraits::bytes)
+            + miniature.map_or(0, |pixels| pixels.as_raw().len())
+    }
 }
 
 /// The models for birds that were found, and which of them do not work. The browser gives the memory of a model back when it
@@ -906,7 +925,8 @@ impl Run {
         described.and(helped)
     }
 
-    /// Finds the birds in the next photos. Returns whether there were so many.
+    /// Finds the birds in the next photos, and decodes each one while the model looks at the photo before. Returns whether there
+    /// were so many.
     async fn search(&self, detector: &mut Option<Detector>, most: usize) -> Result<bool> {
         for _ in 0..most {
             let left = self.left(|line| line.record.birds.is_none()).into_iter();
@@ -914,8 +934,17 @@ impl Run {
             let Some(photo) = left.next() else {
                 return Ok(false);
             };
+            // The first bird does not wait for another photo.
+            let next = left.next().filter(|_| most > 1);
             self.taken.borrow_mut().insert(photo);
-            let result = self.search_one(photo, detector).await;
+            let search = self.search_one(photo, detector);
+            let read = async {
+                match next {
+                    Some(next) if self.turn().await.is_ok() => _ = self.look(next).await,
+                    _ => {}
+                }
+            };
+            let (result, ()) = futures_lite::future::zip(search, read).await;
             self.taken.borrow_mut().remove(&photo);
             result?;
         }
@@ -1163,6 +1192,7 @@ impl Run {
         let mut birds = found.birds.clone();
         self.lines.borrow_mut()[photo].record.set_detections(found);
         // Decoding the photo again for these would take much longer.
+        self.keep_small(photo, &full, &birds)?;
         birds.sort_by(|a, b| b.body.bbox.area().total_cmp(&a.body.bbox.area()));
         let level = LEVELS[usize::from(density() > 1.5)];
         for bird in birds.iter().take(PORTRAITS) {
@@ -1172,14 +1202,40 @@ impl Run {
         Ok(())
     }
 
+    fn keep_small(&self, photo: usize, full: &Photo, birds: &[Bird]) -> Result<()> {
+        let mut small = self.small.borrow_mut();
+        let used: usize = small.values().map(Small::bytes).sum();
+        let line = &self.lines.borrow()[photo];
+        let mut new = Small::default();
+        if used < MOST_SMALL && line.needs_names(&self.options) {
+            new.portraits = Some(Portraits::new(full, birds, FRAME)?);
+        }
+        if used < MOST_SMALL && line.needs_score(&self.options) {
+            new.miniature = Some(quality::miniature(&full.pixels)?);
+        }
+        small.insert(photo, new);
+        Ok(())
+    }
+
+    fn take_small<T>(
+        &self,
+        photo: usize,
+        part: impl FnOnce(&mut Small) -> &mut Option<T>,
+    ) -> Option<T> {
+        part(self.small.borrow_mut().get_mut(&photo)?).take()
+    }
+
     async fn name(&self, photo: usize, namer: &Namer) -> Result<()> {
-        let full = photo_at(&self.paths[photo]).await?;
         let near = self.options.near;
         let near = near.and_then(|[latitude, longitude]| Place::new(latitude, longitude));
         let record = self.lines.borrow()[photo].record.clone();
         let mut birds = record.birds.context("it has not been searched for birds")?;
         let anywhere = self.options.anywhere;
-        let place = namer.name_async(&full, record.taken, &mut birds, near, anywhere);
+        let portraits = match self.take_small(photo, |small| &mut small.portraits) {
+            Some(portraits) => portraits,
+            None => Portraits::new(&*photo_at(&self.paths[photo]).await?, &birds, namer.frame())?,
+        };
+        let place = namer.name_portraits(portraits, record.taken, &mut birds, near, anywhere);
         let place = place.await?;
         let line = &mut self.lines.borrow_mut()[photo];
         (line.record.birds, line.record.location_source) = (Some(birds), Some(place));
@@ -1188,8 +1244,13 @@ impl Run {
     }
 
     async fn score(&self, photo: usize, scorer: &Scorer) -> Result<()> {
-        let full = photo_at(&self.paths[photo]).await?;
-        let score = scorer.score_async(&full.pixels).await?;
+        let score = match self.take_small(photo, |small| &mut small.miniature) {
+            Some(miniature) => scorer.score_async(&miniature).await?,
+            None => {
+                let full = photo_at(&self.paths[photo]).await?;
+                scorer.score_async(&full.pixels).await?
+            }
+        };
         self.lines.borrow_mut()[photo].record.quality = Some(score);
         Ok(())
     }
