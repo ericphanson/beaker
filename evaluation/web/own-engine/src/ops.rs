@@ -240,12 +240,16 @@ pub unsafe fn sample(input: *const f32, steps: [usize; 2], size: [usize; 2], x: 
     }
 }
 
-/// Copies 8-bit weights of `size` rows and columns, times a factor for each row or column.
+/// Copies 8-bit weights with a factor for each number of the dimension in the middle, or one for all if `step` is 0.
 #[inline(never)]
-pub unsafe fn unpack(from: *const i8, to: *mut f32, size: [usize; 2], factors: *const f32, steps: [usize; 2]) {
-    for i in 0..size[0] {
-        for j in 0..size[1] {
-            *to.add(i * size[1] + j) = *from.add(i * size[1] + j) as f32 * *factors.add(i * steps[0] + j * steps[1]);
+pub unsafe fn unpack(mut from: *const i8, mut to: *mut f32, [outer, count, inner]: [usize; 3], factors: *const f32, step: usize) {
+    for _ in 0..outer {
+        for i in 0..count {
+            let factor = *factors.add(i * step);
+            for j in 0..inner {
+                *to.add(j) = *from.add(j) as f32 * factor;
+            }
+            (from, to) = (from.add(inner), to.add(inner));
         }
     }
 }

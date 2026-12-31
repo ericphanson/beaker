@@ -68,9 +68,9 @@ pub unsafe fn step(kind: u32, reader: &mut Reader, tiles: &Tiles) -> bool {
             })
         }
         7 => {
-            let (from, to) = (reader.weights(), reader.place());
-            let (size, factors, steps) = (reader.array(), reader.place(), reader.array());
-            tiles.run(1, |_| ops::unpack(from, to, size, factors, steps))
+            let (from, to) = (reader.weights().unwrap_unchecked(), reader.place());
+            let (size, factors, step) = (reader.array(), reader.place(), reader.next());
+            tiles.run(1, |_| ops::unpack(from, to, size, factors, step))
         }
         8 => per_channel(reader, tiles),
         9 => {

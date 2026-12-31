@@ -21,6 +21,7 @@ MAGIC = 0x31424B42
 NOTHING = 0xFFFFFFFF
 INFINITY = float("inf")
 COLUMNS = 16  # of a strip, see src/product.rs
+MOST = 127 * 128 + 63  # The largest weight, which is stored as two numbers with 8 bits
 
 
 @dataclass(eq=False)
@@ -196,16 +197,24 @@ class Converter:
                 self.values[name] = value
 
     def find_weights(self):
-        """Finds the 8-bit numbers that the constants were made from."""
-        self.eight_bits = {}
+        """Finds the whole numbers that constants were made from, and what they were multiplied with."""
+        self.rounded = {}
         for node in self.nodes:
-            if node.kind != "Mul" or not all(i in self.values for i in node.inputs):
+            if not all(i in self.values for i in node.inputs):
+                continue
+            if node.kind == "Identity" and node.inputs[0] in self.rounded:
+                self.rounded[node.outputs[0]] = self.rounded[node.inputs[0]]
+            if node.kind != "Mul":
                 continue
             for a, b in (node.inputs, node.inputs[::-1]):
-                a, b = self.values[a], self.values[b]
-                is_whole = a.size > 256 and np.abs(a).max() <= 127 and np.array_equal(a, np.round(a))
-                if is_whole and b.ndim in (0, a.ndim) and sum(n > 1 for n in b.shape) <= 1:
-                    self.eight_bits[node.outputs[0]] = (a.astype(np.int8), b.astype(np.float32))
+                values, factor = self.values[a], self.values[b].astype(np.float64)
+                if values.shape != self.shapes[node.outputs[0]]:
+                    continue
+                if a in self.rounded:
+                    whole, factors = self.rounded[a]
+                    self.rounded[node.outputs[0]] = whole, [*factors, factor]
+                elif values.size > 256 and np.abs(values).max() <= MOST and np.array_equal(values, np.round(values)):
+                    self.rounded[node.outputs[0]] = values.astype(int), [factor]
 
     # Simplifying the graph
 
@@ -276,20 +285,13 @@ class Converter:
         if name in self.views:
             return self.views[name]
         value = self.values[name]
-        if name in self.eight_bits:
+        whole, factors = self.rounded.get(name, (None, []))
+        if len(factors) == 1 and np.abs(whole).max() <= 127 and sum(n > 1 for n in factors[0].shape) <= 1:
             # Unpacked in each run, which is quick, to keep the file small
-            values, factors = self.eight_bits[name]
-            output = self.new(values.shape)
-            axis = next((i for i, n in enumerate(factors.shape) if n > 1), values.ndim - 1)
-            outer = int(np.prod(values.shape[:axis]))
-            inner = int(np.prod(values.shape[axis + 1 :]))
-            size, steps = ([outer, values.shape[axis] * inner], [0, 1]) if inner == 1 else (None, None)
-            if size is None:
-                assert outer == 1
-                size, steps = [values.shape[axis], inner], [1, 0]
-            if factors.size == 1:
-                steps = [0, 0]
-            self.step(7, self.add_weights(values), output, size, View(self.constant(factors), (), ()), steps)
+            output, [factors] = self.new(value.shape), factors
+            axis = next((i for i, n in enumerate(factors.shape, value.ndim - factors.ndim) if n > 1), 0)
+            size = [int(np.prod(value.shape[:axis])), value.shape[axis], int(np.prod(value.shape[axis + 1 :]))]
+            self.step(7, self.add_weights(whole), output, size, View(self.constant(factors), (), ()), int(factors.size > 1))
         else:
             buffer = self.constant(value)
             output = View(buffer, value.shape, steps_for(value.shape, range(value.ndim)))
@@ -301,6 +303,7 @@ class Converter:
         return View(Buffer(int(np.prod(shape))), shape, steps_for(shape, order or range(len(shape))))
 
     def add_weights(self, values):
+        assert np.abs(values).max() <= 127
         self.weights.append(np.ascontiguousarray(values, dtype=np.int8).tobytes())
         self.weight_count += values.size
         return self.weight_count - values.size
@@ -415,22 +418,28 @@ class Converter:
     def right_words(self, name, rows_first, factors):
         """The weights of a product, with one more factor for each column. `rows_first` brings an array into the shape of the
         matrix, with one column for each number of the output."""
-        if name not in self.eight_bits:
+        if name not in self.rounded:
             values = rows_first(self.values[name])
             return [1, View(self.constant(values * factors), (), ()), 0, values.shape[1], 1, np.float32(1)]
-        values, scales = self.eight_bits[name]
-        scales = np.broadcast_to(scales, values.shape)
-        values, scales = rows_first(values), rows_first(scales).astype(np.float64)
-        rows = NOTHING
-        if (scales == scales[:1]).all():
-            factors = factors * scales[0]
-        else:
-            assert (scales == scales[:, :1]).all()
-            rows = View(self.constant(scales[:, 0]), (), ())
-        count = len(factors)
-        padding = (0, -count % COLUMNS)
-        strips = np.pad(values, ((0, 0), padding)).reshape(len(values), -1, COLUMNS).transpose(1, 0, 2)
-        return [0, self.add_weights(strips), View(self.constant(np.pad(factors, padding)), (), ()), rows]
+        whole, others = self.rounded[name]
+        rows = 1
+        for other in others:
+            other = rows_first(np.broadcast_to(other, whole.shape))
+            if (other == other[:1]).all():
+                factors = factors * other[0]
+            else:
+                assert (other == other[:, :1]).all()
+                rows = rows * other[:, 0]
+        whole, padding = rows_first(whole), (0, -len(factors) % COLUMNS)
+        strips = np.pad(whole, ((0, 0), padding)).reshape(len(whole), -1, COLUMNS).transpose(1, 0, 2)
+        high = np.round(strips / 128).astype(int) if np.abs(whole).max() > 127 else None
+        return [
+            0,
+            self.add_weights(strips if high is None else strips - 128 * high),
+            NOTHING if high is None else self.add_weights(high),
+            View(self.constant(np.pad(factors, padding)), (), ()),
+            NOTHING if np.ndim(rows) == 0 else View(self.constant(rows), (), ()),
+        ]
 
     def bias_words(self, bias):
         return View(self.constant(np.pad(bias, (0, -len(bias) % COLUMNS))), (), ()) if np.any(bias) else NOTHING

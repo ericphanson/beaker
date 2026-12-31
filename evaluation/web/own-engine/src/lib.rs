@@ -281,9 +281,9 @@ impl Reader<'_> {
         let at = self.next();
         self.model.numbers.add(at)
     }
-    pub unsafe fn weights(&mut self) -> *const i8 {
+    pub unsafe fn weights(&mut self) -> Option<*const i8> {
         let at = self.next();
-        self.model.weights.add(at)
+        (at != usize::MAX).then(|| self.model.weights.add(at))
     }
     pub unsafe fn optional(&mut self) -> Option<*const f32> {
         let at = self.next();

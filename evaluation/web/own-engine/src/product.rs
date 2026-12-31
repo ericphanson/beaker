@@ -25,8 +25,9 @@ impl Strip {
 /// The second matrix, of which one strip after the other is unpacked
 #[derive(Clone, Copy)]
 enum Right {
-    /// 8-bit weights in strips, with a factor for each column, and another for each row
-    Weights { values: *const i8, columns: *const f32, rows: Option<*const f32> },
+    /// 8-bit weights in strips, with a factor for each column, and another for each row. Larger weights have more bits in `high`:
+    /// 128 times these is added.
+    Weights { values: *const i8, high: Option<*const i8>, columns: *const f32, rows: Option<*const f32> },
     /// Numbers that the model has computed, and one factor for all. If there are several matrices, they are `batch` numbers apart.
     Numbers { values: *const f32, batch: usize, next_row: usize, next_column: usize, factor: f32 },
 }
@@ -34,7 +35,8 @@ enum Right {
 impl Right {
     unsafe fn read(reader: &mut Reader) -> Right {
         if reader.next() == 0 {
-            return Right::Weights { values: reader.weights(), columns: reader.place(), rows: reader.optional() };
+            let (values, high) = (reader.weights().unwrap_unchecked(), reader.weights());
+            return Right::Weights { values, high, columns: reader.place(), rows: reader.optional() };
         }
         let (values, [batch, next_row, next_column]) = (reader.place(), reader.array());
         Right::Numbers { values, batch, next_row, next_column, factor: reader.number() }
@@ -44,18 +46,25 @@ impl Right {
     #[inline(never)]
     unsafe fn unpack(&self, number: usize, strip: usize, first: usize, depth: usize, all_rows: usize, width: usize, to: *mut f32) {
         match *self {
-            Right::Weights { values, columns, rows } => {
+            Right::Weights { values, high, columns, rows } => {
                 let columns = columns.add(strip * COLUMNS);
                 let columns: [v128; 4] = core::array::from_fn(|j| v128_load(columns.add(4 * j).cast()));
-                let values = values.add((strip * all_rows + first) * COLUMNS);
+                let start = (strip * all_rows + first) * COLUMNS;
                 for row in 0..depth {
-                    let bytes = v128_load(values.add(row * COLUMNS).cast());
-                    let (low, high) = (i16x8_extend_low_i8x16(bytes), i16x8_extend_high_i8x16(bytes));
+                    let read = |from: *const i8| {
+                        let bytes = v128_load(from.add(start + row * COLUMNS).cast());
+                        [i16x8_extend_low_i8x16(bytes), i16x8_extend_high_i8x16(bytes)]
+                    };
+                    let mut two = read(values);
+                    if let Some(high) = high {
+                        let high = read(high);
+                        two = core::array::from_fn(|j| i16x8_add(two[j], i16x8_shl(high[j], 7)));
+                    }
                     let four = [
-                        i32x4_extend_low_i16x8(low),
-                        i32x4_extend_high_i16x8(low),
-                        i32x4_extend_low_i16x8(high),
-                        i32x4_extend_high_i16x8(high),
+                        i32x4_extend_low_i16x8(two[0]),
+                        i32x4_extend_high_i16x8(two[0]),
+                        i32x4_extend_low_i16x8(two[1]),
+                        i32x4_extend_high_i16x8(two[1]),
                     ];
                     let factor = rows.map(|rows| v128_load32_splat(rows.add(first + row).cast()));
                     for j in 0..4 {
@@ -98,6 +107,29 @@ struct Range {
     count: usize,
 }
 
+/// The innermost loop. As a part of `multiply`, it would take 1.5 times as long in Firefox, which then keeps fewer sums in registers.
+#[inline(never)]
+unsafe fn add_products<const R: usize, const V: usize>(
+    all: &mut [[v128; V]; R],
+    mut rows: [*const f32; R],
+    mut strip: *const f32,
+    count: usize,
+) {
+    let mut sums = *all;
+    for _ in 0..count {
+        let values: [v128; V] = core::array::from_fn(|j| v128_load(strip.add(4 * j).cast()));
+        for r in 0..R {
+            let factor = v128_load32_splat(rows[r].cast());
+            for j in 0..V {
+                sums[r][j] = madd(values[j], factor, sums[r][j]);
+            }
+            rows[r] = rows[r].add(1);
+        }
+        strip = strip.add(COLUMNS);
+    }
+    *all = sums;
+}
+
 /// Adds the products of R rows and a strip of V * 4 columns. `parts` are the places of the numbers of a row: offsets and lengths.
 #[inline(never)]
 unsafe fn multiply<const R: usize, const V: usize>(
@@ -132,25 +164,10 @@ unsafe fn multiply<const R: usize, const V: usize>(
             first -= length;
             continue;
         }
-        let mut row: [*const f32; R] = core::array::from_fn(|r| (*rows.add(r)).add(offset + first));
+        let row = core::array::from_fn(|r| (*rows.add(r)).add(offset + first));
         let here = (length - first).min(count);
-        #[cfg(any(a, b, c))]
-        {
-            add_products::<R, V>(&mut sums, &row, strip, here);
-            strip = strip.add(here * COLUMNS);
-        }
-        #[cfg(not(any(a, b, c)))]
-        for _ in 0..here {
-            let values: [v128; V] = core::array::from_fn(|j| v128_load(strip.add(4 * j).cast()));
-            for r in 0..R {
-                let factor = v128_load32_splat(row[r].cast());
-                for j in 0..V {
-                    sums[r][j] = madd(values[j], factor, sums[r][j]);
-                }
-                row[r] = row[r].add(1);
-            }
-            strip = strip.add(COLUMNS);
-        }
+        add_products(&mut sums, row, strip, here);
+        strip = strip.add(here * COLUMNS);
         (first, count) = (0, count - here);
     }
     if let Some(bias) = ends.bias {
@@ -177,38 +194,6 @@ unsafe fn multiply<const R: usize, const V: usize>(
             core::ptr::copy_nonoverlapping(output[r], *outputs.add(r), width);
         }
     }
-}
-
-#[inline(never)]
-#[cfg(any(a, b, c))]
-unsafe fn add_products<const R: usize, const V: usize>(all: &mut [[v128; V]; R], rows: &[*const f32; R], mut strip: *const f32, count: usize) {
-    let mut sums = *all;
-    let mut row = *rows;
-    let far: [usize; R] = core::array::from_fn(|r| (rows[r] as usize).wrapping_sub(rows[0] as usize));
-    for k in 0..count {
-        let values: [v128; V] = core::array::from_fn(|j| v128_load(strip.add(4 * j).cast()));
-        for r in 0..R {
-            #[cfg(a)]
-            let factor = v128_load32_splat(row[r].cast());
-            #[cfg(b)]
-            let factor = v128_load32_splat(row[0].wrapping_byte_add(far[r]).cast());
-            #[cfg(c)]
-            let factor = f32x4_splat(*row[r]);
-            for j in 0..V {
-                sums[r][j] = madd(values[j], factor, sums[r][j]);
-            }
-            #[cfg(any(a, c))]
-            {
-                row[r] = row[r].add(1);
-            }
-        }
-        #[cfg(b)]
-        {
-            row[0] = row[0].add(1);
-        }
-        strip = strip.add(COLUMNS);
-    }
-    *all = sums;
 }
 
 type Multiply = unsafe fn(*const *const f32, &[u32], Range, *const f32, *const *mut f32, Ends, usize);
