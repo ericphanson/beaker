@@ -695,6 +695,9 @@ impl App {
         for (photo, record) in known.records {
             self.collection.note(photo, record);
         }
+        if self.has_examples {
+            self.collection.note_glances(examples::glances());
+        }
         self.collection.note_saved_stars(&known.stars);
         self.entries = known.diary;
         let own = kept::own(
