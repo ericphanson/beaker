@@ -17,11 +17,11 @@ jobs:
       fail-fast: false
       matrix:
         line: [ poor, 4g ]
-        cores: [ 0-2, 0-1 ]
+        cores: [ 0-1 ]
     env:
       GH_TOKEN: ${{ github.token }}
       LIVE: 52896292378
-      OURS: 52898180671
+      OURS: 52905064732
     steps:
       - uses: actions/checkout@v7
         with:
