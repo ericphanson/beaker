@@ -77,7 +77,7 @@ test('the models are downloaded while somebody still chooses photos, in the orde
   await heard('Fetched');
   assert.deepEqual(asked(), ALL);
   const first = name => log.findIndex(({ path }) => path.includes(name));
-  assert.ok(first('ort-wasm') < first('species'), 'ONNX Runtime comes with the first model');
+  assert.ok(first('ort-wasm') < first('species-model'), 'ONNX Runtime comes with the first model');
   await add();
   await heard('Ended');
   assert.deepEqual(asked(), ALL, 'nothing is downloaded twice');
