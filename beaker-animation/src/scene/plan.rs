@@ -25,6 +25,8 @@ const LARGEST: f32 = 0.27;
 const SMALLER: f32 = 0.36;
 /// The widths of all birds on the ground or on the water may add up to this part of the room that they have.
 const MOST_COVERED: f32 = 0.85;
+/// The boxes around birds that circle may cover this part of the sky.
+const FULL_SKY: f32 = 0.16;
 /// How far the feet are below the middle of the body if nothing is known about them, in units of its girth.
 const BELOW: f32 = 1.2;
 
@@ -178,7 +180,8 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
     let across = |x: f32| ((x - part.left) / part.size().x).clamp(0.0, 1.0) * width;
     let zone = |zone: Option<[f32; 2]>| {
         let [far, near] = zone?.map(on_canvas);
-        (far < 0.93 * height).then_some([far, near.min(height)])
+        // At the very top, the heads of the birds would be outside.
+        (far < 0.93 * height && near > 0.2 * height).then_some([far, near.min(height)])
     };
     let (water, ground) = (zone(stage.water), zone(stage.ground));
     let used = [
@@ -258,6 +261,24 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
             player.size *= less;
         }
     }
+    // The same for birds that circle, whose wings need a lot of room.
+    let is_on_surface = |player: &Player| !matches!(player.role, Role::Fly | Role::Perch);
+    if !players.iter().any(is_on_surface) {
+        let area = |player: &Player| {
+            let Point { x, y } = player.bounds.size();
+            x * y * player.size * player.size
+        };
+        let flying = |player: &&mut Player| player.role == Role::Fly;
+        let all = (players.iter_mut().filter(flying))
+            .map(|player| area(player))
+            .sum::<f32>();
+        let less = (FULL_SKY * width * planner.air / all.max(1.0))
+            .sqrt()
+            .min(1.0);
+        for player in players.iter_mut().filter(flying) {
+            player.size *= less;
+        }
+    }
     let of = |role: Role| {
         let has_role = |player: &&Player| player.role == role && !player.hides_feet();
         Vec::from_iter(players.iter().filter(has_role))
@@ -282,7 +303,7 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
         planner.walk(&of(Role::Walk));
         planner.wade(&of(Role::Wade));
         planner.swim(&of(Role::Swim));
-        planner.fly(&of(Role::Fly), needs);
+        planner.fly(&of(Role::Fly));
     }
     left_out.sort_unstable();
     Scene {
@@ -818,13 +839,13 @@ impl Planner<'_> {
         self.float(&still);
     }
 
-    fn fly(&mut self, players: &[&Player], needs: Needs) {
+    fn fly(&mut self, players: &[&Player]) {
         let (hovering, flying): (Vec<_>, Vec<_>) =
             (players.iter().copied()).partition(|player| player.habit.flight == Flight::Hover);
         let (coming, flying): (Vec<_>, Vec<_>) =
             (flying.into_iter()).partition(|player| player.view == View::Front);
         // In front of a wide sky, birds circle in small groups. Above others, only some do, and the others pass by.
-        let is_only_sky = !needs.water && !needs.ground;
+        let is_only_sky = self.actors.iter().all(|actor| actor.role == Role::Perch);
         let circling = match is_only_sky {
             true => flying.len().min(9),
             false => 0,
@@ -902,7 +923,7 @@ impl Planner<'_> {
         self.add(group, true, |planner, dice| {
             let Point { x: across, y: down } = planner.canvas;
             let down = if is_only_sky { down } else { planner.air };
-            let flat = dice.between(0.24, 0.34);
+            let flat = dice.between(0.30, 0.46);
             let room = (across / 2.0 - 0.8 * half * size).min(0.42 * down / flat);
             let share = if groups == 1 { 0.86 } else { 0.62 };
             let wide = dice.between(0.8, 1.0) * (share * room).max(least).min(5.2 * size.max(1.0));
