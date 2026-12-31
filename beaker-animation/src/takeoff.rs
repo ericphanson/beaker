@@ -7,7 +7,7 @@
 use beaker_collage::geometry::{elevation, Point};
 use beaker_collage::Place;
 
-use crate::flight::Flight;
+use crate::rhythm::Rhythm;
 use crate::rig::Rig;
 use crate::skin::{smooth, Pose, Skin};
 
@@ -51,7 +51,7 @@ pub struct Takeoff {
     pub speed: f32,
     pub climb: f32,
     /// How its wings beat, a while after it has left the ground.
-    pub flight: Flight,
+    pub rhythm: Rhythm,
     /// The size of the flying bird on the canvas, compared with the sitting one.
     pub size: f32,
     /// Which way the sitting bird goes in its photo, and whether the flying one has to be mirrored for that.
@@ -112,7 +112,7 @@ impl Takeoff {
         Some(Self {
             speed: 7.0,
             climb,
-            flight: Flight::of(other),
+            rhythm: Rhythm::of(other),
             size,
             goes_right: goes_right(one),
             is_mirrored: goes_right(one) != goes_right(other),
@@ -198,8 +198,8 @@ impl Takeoff {
         place.at += shoulders(&last, 0) + to_canvas(way) - shoulders(&place, 1);
         let mut pose = Pose::default();
         // The wings go down after the leap, and they go up before the landing.
-        let count = 0.25 + self.flight.beats * (time + FASTER_BEATS * CALM * slow(CALM));
-        let (turns, share) = self.flight.at(count);
+        let count = 0.25 + self.rhythm.beats * (time + FASTER_BEATS * CALM * slow(CALM));
+        let (turns, share) = self.rhythm.at(count);
         let turns = if is_back { 0.5 - turns } else { turns };
         pose.flap(turns, 1.0 + DEEPER * (1.0 - slow(CALM)));
         pose.wings = pose.wings.map(|wave| wave * share);

@@ -13,7 +13,7 @@ const ENDS: f32 = 0.45;
 
 /// A row of beats and a glide, again and again.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Flight {
+pub struct Rhythm {
     /// Beats per second.
     pub beats: f32,
     /// How many of them are in a row.
@@ -22,7 +22,7 @@ pub struct Flight {
     pub glide: f32,
 }
 
-impl Flight {
+impl Rhythm {
     pub fn of(rig: &Rig) -> Self {
         let beats = rig.beats();
         let fast = (beats - SLOWEST) / (FASTEST - SLOWEST);

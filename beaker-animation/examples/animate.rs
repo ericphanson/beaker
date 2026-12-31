@@ -458,7 +458,7 @@ fn takeoff(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
         let tips = Vec::from_iter(tips.map(|tip| shake(tip, None)));
         println!(
             "pair {row}: {:.2} beats/s, wings beat: {}, the head shakes by {:.2}% of the length, the tips by {tips:.1?}%",
-            takeoff.flight.beats,
+            takeoff.rhythm.beats,
             flying.skin.can_beat(),
             head.map_or(0.0, |head| shake(head, None)),
         );

@@ -7,10 +7,10 @@
 pub mod act;
 pub mod clip;
 pub mod draw;
-mod flight;
 pub mod gif;
 mod grid;
 pub mod limbs;
+mod rhythm;
 pub mod rig;
 pub mod scene;
 pub mod skin;
@@ -20,7 +20,7 @@ mod wings;
 
 pub use act::{Act, Moves};
 pub use clip::Clip;
-pub use flight::Flight;
+pub use rhythm::Rhythm;
 pub use rig::{Fix, Joint, Rig};
 pub use scene::Scene;
 pub use skin::{Pose, Skin};
