@@ -188,7 +188,7 @@ fn seated(task: &Task, rows: &[usize], photo: Rect) -> Result<(Vec<Place>, Vec<u
             // ones in front.
             if bird.looks_at_us() {
                 cost += 2.0 * aside + 1.0 - front;
-            } else if bird.gaze.is_none() {
+            } else if bird.hides_face() {
                 cost += 0.5 * front;
             }
             let body = bird.about.body_angle.unwrap_or(-45.0);

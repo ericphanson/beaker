@@ -102,6 +102,11 @@ impl About {
         });
         has_two_eyes || has_central_bill
     }
+
+    /// Neither an eye nor a bill was found, because the head is turned away, hidden, or small in the photo.
+    pub fn hides_face(&self) -> bool {
+        self.eyes.is_empty() && self.bill.is_none()
+    }
 }
 
 /// A part of a bird, as found by the detector.
@@ -246,6 +251,11 @@ impl Bird {
     /// See [`About::looks_at_us`].
     pub fn looks_at_us(&self) -> bool {
         self.about.looks_at_us()
+    }
+
+    /// See [`About::hides_face`].
+    pub fn hides_face(&self) -> bool {
+        self.about.hides_face()
     }
 
     /// Whether a part of the bird is apart from the rest, so that a border has to join them.
@@ -481,10 +491,8 @@ fn face(bird: &Bird) -> Vec<Point> {
 
 /// Where the bird looks, from the line between its eye and the tip of its bill.
 fn gaze(about: &About) -> Option<f32> {
-    // Without an eye and a bill, the head is turned away or tucked in, and its angle is a guess.
-    let is_guess = about.eyes.is_empty() && about.bill.is_none();
     let angle = about.head_angle.filter(|angle| angle.is_finite())?;
-    if about.head.is_none() || is_guess || about.looks_at_us() {
+    if about.head.is_none() || about.looks_at_us() {
         return None;
     }
     // Raised by up to `LEVEL`, and less for a bird that looks steeply up or down.
