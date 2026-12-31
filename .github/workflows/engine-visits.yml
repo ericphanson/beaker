@@ -1,0 +1,116 @@
+name: Visits with our engine (temporary)
+
+on:
+  push:
+    branches: [ eph/own-engine ]
+    paths: [ .github/workflows/engine-visits.yml ]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: eph/engine
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown,wasm32-wasip1-threads
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: beaker-gui/web/package-lock.json
+
+      - uses: astral-sh/setup-uv@v7
+
+      - name: Install just and wasm-bindgen
+        uses: taiki-e/install-action@v2
+        with:
+          tool: just,cargo-about,wasm-bindgen@0.2.131 # The version in beaker-gui/Cargo.lock
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: beaker-gui
+          shared-key: web
+          save-if: false
+
+      - run: just web-build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: site
+          path: target/site
+
+  visits:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      matrix:
+        line: [ 4g, wifi ]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BEFORE: 52871575964
+      AFTER: ${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: eph/engine
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: npm ci --prefix beaker-gui/web --ignore-scripts --no-audit --no-fund
+      - uses: ./.github/actions/browsers
+        with:
+          browsers: chromium
+      - uses: actions/checkout@v7
+        with:
+          path: tools
+          persist-credentials: false
+      - run: |
+          cp tools/visits/names.mjs evaluation/web/
+          for site in live stored; do
+            run=$([ $site = live ] && echo $BEFORE || echo $AFTER)
+            gh run download "$run" -n site -D $site
+            python3 scripts/pages.py models $site
+          done
+          cp -r stored opening
+          git fetch -q --depth 1 origin 82d4bbf3f6b5de33a6964f8737d8f3d79547633d
+          git show 82d4bbf3f6b5de33a6964f8737d8f3d79547633d:beaker/src/session_web.js > $(echo opening/app-*/snippets/*/src)/session_web.js
+          git show 82d4bbf3f6b5de33a6964f8737d8f3d79547633d:beaker-engine/engine.js > $(echo opening/runtime-*)/engine.js
+          lscpu | grep "Model name"
+          du -sh live opening stored
+      - run: |
+          for round in 1 2 3 4; do
+            case $((round % 3)) in 0) order="live opening stored" ;; 1) order="opening stored live" ;; *) order="stored live opening" ;; esac
+            for site in $order; do
+              echo "== $site $round"
+              taskset -c 0-2 node evaluation/web/names.mjs $site --line ${{ matrix.line }} --slower 4 --json $site-$round.json || echo "FAILED $site $round"
+            done
+          done
+      - if: always()
+        run: |
+          python3 - <<'P'
+          import glob, json, statistics
+          table = {}
+          for site in ("live", "opening", "stored"):
+              for file in sorted(glob.glob(f"{site}-?.json")):
+                  run = json.load(open(file))
+                  for wait in run["waits"]:
+                      for key in ("wait", "MB"):
+                          table.setdefault((wait["name"], key), {}).setdefault(site, []).append(wait[key])
+                  for key in ("memory", "loop"):
+                      table.setdefault((key, ""), {}).setdefault(site, []).append(run[key])
+          for (name, key), sites in table.items():
+              cells = [f"{site}: {statistics.median(v):7.2f} ({min(v):6.2f} to {max(v):6.2f})" for site, v in sites.items()]
+              print(f"TABLE {name:20} {key:5}", *cells)
+          P
