@@ -206,7 +206,7 @@ The library also has a table with typical [traits](../beaker/src/traits.rs) of e
 | Mass, length of the folded wing | [AVONET](https://doi.org/10.6084/m9.figshare.16586228.v7) (Tobias et al. 2022, CC BY 4.0). Four masses are wrong there, such as 82 g for the Band-bellied Owl, and are estimated from the wing instead |
 | Life: swimmer, diver, wader, ground, percher, flyer or mixed | The primary lifestyle in AVONET. [EltonTraits](https://doi.org/10.6084/m9.figshare.3559887.v1) (Wilman et al. 2014, CC0) tells divers from swimmers and waders from other birds on the ground |
 | Whether it is nocturnal | EltonTraits |
-| Company: the fraction of photos with more than one bird | Our detector, on the 1.5 million training photos ([`traits_photos.csv`](traits_photos.csv)) |
+| Company: the fraction of photos with more than one bird | Our detector, on the 1.5 million photos in the data for the [small model](#small-model) ([`traits_photos.csv`](traits_photos.csv)) |
 | Gait and flight, such as walks, runs or hops, and flaps, glides or soars | Entered by hand for orders, families and some genera ([`traits_moves.csv`](traits_moves.csv)). There is no source for all species that we could use |
 
 **License.** The dataset of AVONET on figshare is licensed under CC BY 4.0 according to its [metadata](https://api.figshare.com/v2/oai?verb=GetRecord&metadataPrefix=oai_datacite&identifier=oai:figshare.com:article/16586228) and its [entry at DataCite](https://api.datacite.org/dois/10.6084/m9.figshare.16586228.v7), although the `license` field in the other API of figshare is empty. The [paper](https://doi.org/10.1111/ele.13898) has the same license. [NOTICE](../NOTICE) mentions it.
