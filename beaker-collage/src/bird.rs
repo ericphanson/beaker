@@ -140,6 +140,8 @@ pub struct Bird {
     pub outline: Outline,
     /// The average color.
     pub color: [f32; 3],
+    /// It keeps the place of a bird that is still to come, and is as large as the others, however few pixels it has.
+    pub is_stand_in: bool,
     /// The fraction of the bird that is in its largest piece.
     whole: f32,
 }
@@ -172,6 +174,7 @@ impl Bird {
             is_cut: cut_sides(&pixels, about.at_edge),
             face: Vec::new(),
             color: average_color(&pixels),
+            is_stand_in: false,
             whole: largest_piece(&is_in, columns) as f32 / count,
             pixels: Arc::new(pixels),
             about,
@@ -223,6 +226,7 @@ impl Bird {
             face: all(|bird| &bird.face),
             outline,
             color: [0.0; 3],
+            is_stand_in: false,
             whole: 1.0,
         }
     }

@@ -1015,6 +1015,9 @@ impl Run {
         let mut all = Vec::new();
         for photo in self.left(|line| line.record.width.is_none()) {
             let path = &self.paths[photo];
+            if example(path).is_some() {
+                continue; // The page knows it already.
+            }
             let start = read_photo(&path.to_string_lossy(), &id(path), Some(GLANCE as f64)).await;
             if let Ok(start) = start {
                 all.push((photo, glance(&Uint8Array::new(&start).to_vec())));
