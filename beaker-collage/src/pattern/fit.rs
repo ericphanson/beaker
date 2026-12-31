@@ -1,4 +1,5 @@
-//! Birds that interlock: one to four birds, repeated so that they cover as much of the plane as possible.
+//! Birds that interlock: one to four birds, repeated as densely as possible while they keep some distance from each
+//! other.
 //!
 //! The search first tries every way in which coarse outlines touch each other, and then moves the best of
 //! them in small random steps at finer sizes. Lengths are in units of the birds, which are all of the same
@@ -9,7 +10,7 @@ use image::{Rgba, RgbaImage};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use super::{best, canvas, points, GRAIN};
+use super::{best, canvas};
 use crate::bird::{Bird, Outline};
 use crate::distance::distances;
 use crate::draw::{Finish, Sticker};
@@ -19,14 +20,15 @@ use crate::place::Place;
 
 /// The most birds in a repeat.
 const MOST: usize = 4;
-/// Parts that are thinner than this may lie on neighbors. As a fraction of the root of the area.
-const THIN: f32 = 0.3;
 /// The part of a bird that others may cover, because outlines are only known to a pixel.
 const ALLOWED: f32 = 0.002;
 /// The sizes at which outlines are compared, in pixels per unit: for one or two birds and for more, and then
-/// for polishing.
-const COARSE: [f32; 2] = [14.0, 11.0];
-const FINE: [(f32, usize); 2] = [(60.0, 5000), (120.0, 7000)];
+/// for polishing, with the number of moves.
+const COARSE: [f32; 2] = [10.0, 8.0];
+const FINE: [(f32, usize); 2] = [(30.0, 3000), (60.0, 3000)];
+/// How much it counts that different birds alternate. Without it, the densest arrangement often has a row for each
+/// bird, which looks like stripes. With twice as much, there are holes.
+const MIXED: f32 = 0.15;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Fit {
@@ -35,8 +37,21 @@ pub struct Fit {
     /// By how many degrees a bird may be turned, up to 180.
     pub turn: f32,
     pub may_mirror: bool,
-    /// Whether legs, bills and tails may lie on neighbors. They are always visible.
-    pub may_cross: bool,
+    /// The distance between the birds, as a fraction of their size. If it is negative, birds overlap by as much, and
+    /// thinner parts such as legs disappear behind neighbors.
+    pub space: f32,
+}
+
+/// Birds that stay nearly upright. `of` adds the birds.
+impl Default for Fit {
+    fn default() -> Self {
+        Self {
+            birds: Vec::new(),
+            turn: 12.0,
+            may_mirror: true,
+            space: 0.12,
+        }
+    }
 }
 
 /// How the birds are shown. It can change without a new search.
@@ -44,8 +59,6 @@ pub struct Fit {
 pub struct Look {
     /// About how many birds the picture has.
     pub count: usize,
-    /// More space between the birds, as a fraction of their distance. The range is from -0.15 to 0.5.
-    pub gap: f32,
     /// Whether the background around each bird gets a tone of its own. If there are two birds in a repeat,
     /// one is on a light tone and the other on a dark one.
     pub has_tones: bool,
@@ -54,8 +67,7 @@ pub struct Look {
 impl Default for Look {
     fn default() -> Self {
         Self {
-            count: 70,
-            gap: 0.0,
+            count: 24,
             has_tones: false,
         }
     }
@@ -68,19 +80,17 @@ pub struct Repeat {
     pub steps: [Point; 2],
     /// With one pixel per unit. The first is at the origin.
     pub places: Vec<Place>,
-    /// The fraction of the plane that is covered, if parts that lie on others count for both. Thin parts that may
-    /// cross do not count.
-    pub covered: f32,
+    /// The fraction of the plane that the birds and the space around them cover, and up to a fifth more if different
+    /// birds alternate.
+    pub merit: f32,
 }
 
 impl Fit {
-    /// The best one to three birds. They stay nearly upright.
+    /// The best one to three birds.
     pub fn of(birds: &[Bird]) -> Self {
         Self {
             birds: best(birds, 3),
-            turn: 20.0,
-            may_mirror: true,
-            may_cross: true,
+            ..Self::default()
         }
     }
 
@@ -90,19 +100,18 @@ impl Fit {
             birds: vec![bird],
             turn: 180.0,
             may_mirror: true,
-            may_cross: false,
+            space: 0.15,
         };
         let look = Look {
-            count: 24,
-            gap: 0.14,
             has_tones: true,
+            ..Look::default()
         };
         (fit, look)
     }
 
-    /// Searches for the densest arrangement. Each better one is given to `tell` together with the fraction of
-    /// the work that is done, and `tell` is also called from time to time in between. The search stops with the
-    /// best one so far if it returns `false`.
+    /// Searches for a dense arrangement in which different birds alternate. Each better one is given to `tell` together
+    /// with the fraction of the work that is done, and `tell` is also called from time to time in between. The search
+    /// stops with the best one so far if it returns `false`.
     pub fn search(
         &self,
         birds: &[Bird],
@@ -112,7 +121,7 @@ impl Fit {
         /// Arrangements that are compared at the same time. This must not depend on the number of threads.
         const AT_ONCE: usize = 8;
         const POOL: usize = 4;
-        const NUDGES: usize = 6;
+        const NUDGES: usize = 3;
         /// The fraction of the work that the first two steps are.
         const DONE: [f32; 2] = [0.6, 0.9];
         ensure!(
@@ -126,7 +135,7 @@ impl Fit {
         let bodies = self
             .birds
             .iter()
-            .map(|bird| Body::new(&birds[*bird], self.may_cross));
+            .map(|bird| Body::new(&birds[*bird], self.space));
         let bodies = Vec::from_iter(bodies);
         let mut dice = Dice::new(seed);
         let motifs = self.motifs(&mut dice);
@@ -140,13 +149,13 @@ impl Fit {
                 .par_iter()
                 .map(|motif| Rough::new(&bodies, motif, coarse));
             pool.extend(Vec::from_par_iter(rough).into_iter().flatten());
-            pool.sort_by(|a, b| b.covered.total_cmp(&a.covered));
+            pool.sort_by(|a, b| b.merit.total_cmp(&a.merit));
             pool.truncate(POOL);
             // The first of each clearly better kind is polished at once, so that there is something to see.
-            if let Some(first) = pool.first().filter(|first| first.covered > shown + 0.03) {
-                shown = first.covered;
+            if let Some(first) = pool.first().filter(|first| first.merit > shown + 0.03) {
+                shown = first.merit;
                 let polished = first.polished(&bodies, dice.fork());
-                if polished.covered > best.covered {
+                if polished.merit > best.merit {
                     best = polished;
                 }
             }
@@ -160,7 +169,7 @@ impl Fit {
             .par_iter()
             .map(|(rough, dice)| rough.polished(&bodies, dice.clone()));
         for polished in Vec::from_par_iter(polished) {
-            if polished.covered > best.covered {
+            if polished.merit > best.merit {
                 best = polished;
             }
         }
@@ -188,7 +197,7 @@ impl Fit {
                 polish(&tables, &nudged, 3500, 2.5, &mut dice)
             });
             for nudged in Vec::from_par_iter(nudged) {
-                if nudged.covered > best.covered + 0.002 {
+                if nudged.merit > best.merit + 0.002 {
                     best = nudged;
                 }
             }
@@ -260,69 +269,55 @@ impl Fit {
         let far = bodies.iter().map(|body| body.reach).fold(0.1, f32::max) * 2.0;
         let count = self.birds.len();
         let place = |k: usize| Place::new(k, Point::new(far * k as f32, 0.0), 1.0);
-        let area: f32 = bodies.iter().map(|body| body.area).sum();
         Repeat {
             steps: [Point::new(far * count as f32, 0.0), Point::new(0.0, far)],
             places: (0..count).map(place).collect(),
-            covered: area / (far * far * count as f32),
+            merit: 0.0,
         }
     }
+}
+
+/// The area of the cell of a repeat, which counts less if different birds alternate: copies of a bird are far from each
+/// other then.
+fn cost([a, b]: [Point; 2], count: usize) -> f32 {
+    let cell = (a.x * b.y - a.y * b.x).abs();
+    if count < 2 {
+        return cell;
+    }
+    cell - MIXED * nearest([a, b])
+}
+
+/// The square of the distance from a bird to the nearest copy, by Gauss's reduction of the steps.
+fn nearest([mut a, mut b]: [Point; 2]) -> f32 {
+    // Steps in use need a few rounds. Without a limit, steps of the same length could change places forever, because
+    // of rounding errors.
+    for _ in 0..10 {
+        if a.dot(a) > b.dot(b) {
+            std::mem::swap(&mut a, &mut b);
+        }
+        b = b - a * (a.dot(b) / a.dot(a)).round_ties_even();
+    }
+    a.dot(a).min(b.dot(b))
 }
 
 /// What must not overlap of a bird.
 struct Body {
     outline: Outline,
     reach: f32,
-    area: f32,
 }
 
 impl Body {
-    fn new(bird: &Bird, may_cross: bool) -> Self {
-        let outline = if may_cross {
-            without_thin_parts(bird)
-        } else {
-            bird.outline.clone()
-        };
+    fn new(bird: &Bird, space: f32) -> Self {
+        let mut outline = bird.outline.clone();
+        // Something has to be left of thin birds, or others would cover them.
+        let around = (space / 2.0).max(-outline.depth() / 3.0);
+        outline.grow(around);
         let reach = bird.outline.extremes.iter().map(|point| point.length());
-        let inside = points(bird)
-            .into_iter()
-            .filter(|point| outline.distance(*point) < 0.0);
         Self {
-            reach: reach.fold(0.1, f32::max),
-            area: inside.count() as f32 * GRAIN * GRAIN,
+            reach: reach.fold(0.1, f32::max) + around,
             outline,
         }
     }
-}
-
-/// The radius of a disc that does not fit in thin parts, in units.
-fn thin(bird: &Bird) -> f32 {
-    THIN / 2.0 * (points(bird).len() as f32).sqrt() * GRAIN
-}
-
-/// The outline of a bird without its legs, its bill and a thin tail: what a disc can reach inside of the bird.
-fn without_thin_parts(bird: &Bird) -> Outline {
-    /// Cells per unit.
-    const CELLS: f32 = 50.0;
-    let radius = thin(bird) * CELLS;
-    let bounds = Rect::around(bird.outline.extremes.iter().copied());
-    let corner = Point::new(bounds.left, bounds.top) * CELLS - Point::new(2.0, 2.0);
-    let [columns, rows] =
-        [bounds.size().x, bounds.size().y].map(|side| (side * CELLS) as usize + 5);
-    let center = |k: usize| Point::new((k % columns) as f32 + 0.5, (k / columns) as f32 + 0.5);
-    let is_in = |k: usize| bird.outline.distance((center(k) + corner) / CELLS) < 0.0;
-    let is_out = Vec::from_par_iter((0..columns * rows).into_par_iter().map(|k| !is_in(k)));
-    let depth = distances(is_out.iter().copied(), columns);
-    let core = distances(depth.iter().map(|depth| *depth > radius), columns);
-    let is_thick = Vec::from_iter(
-        core.iter()
-            .zip(&is_out)
-            .map(|(far, is_out)| *far <= radius && !is_out),
-    );
-    if !is_thick.contains(&true) || depth.iter().all(|depth| *depth <= radius) {
-        return bird.outline.clone();
-    }
-    Outline::new(&is_thick, columns, -corner, CELLS)
 }
 
 /// A turned bird on a grid, as spans of cells on each row, around its middle.
@@ -452,10 +447,16 @@ impl Table {
         border
     }
 
-    /// The pairs of steps with the smallest cells, among all pairs of steps to a touching copy. Only cells
-    /// with less than `limit` count. The result has the area of the cell and the steps, one for each first
-    /// step, or only the best of all.
-    fn lattices(&self, least: i32, limit: i32, has_all: bool) -> Vec<(i32, [[i32; 2]; 2])> {
+    /// The pairs of steps with the lowest cost for so many birds, among all pairs of steps to a touching copy. Only
+    /// those below `limit` count. The result has the cost and the steps, one for each first step, or only the best of
+    /// all.
+    fn lattices(
+        &self,
+        least: i32,
+        limit: f32,
+        count: usize,
+        has_all: bool,
+    ) -> Vec<(f32, [[i32; 2]; 2])> {
         let border = self.border();
         let mut found = Vec::new();
         let mut best = limit;
@@ -465,14 +466,20 @@ impl Table {
                 continue;
             }
             let (mut smallest, mut steps) = (if has_all { limit } else { best }, None);
+            let to_point = |x: i32, y: i32| Point::new(x as f32, y as f32);
             for [bx, by] in border.iter().copied() {
                 let cell = ax * by - ay * bx;
-                if cell < least || cell >= smallest {
+                // The square of the distance to the nearest copy is at most 1.155 times the cell.
+                if cell < least || cell as f32 * (1.0 - 1.16 * MIXED) >= smallest {
+                    continue;
+                }
+                let cost = cost([to_point(ax, ay), to_point(bx, by)], count);
+                if cost >= smallest {
                     continue;
                 }
                 let mut near = (1..=3).flat_map(|j| (-4..=4).map(move |i| (i, j)));
                 if near.all(|(i, j)| !self.is_hit(j * bx + i * ax, j * by + i * ay)) {
-                    smallest = cell;
+                    smallest = cost;
                     steps = Some([[ax, ay], [bx, by]]);
                 }
             }
@@ -481,7 +488,7 @@ impl Table {
                 best = best.min(smallest);
             }
         }
-        found.sort_by_key(|(cell, _)| *cell);
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
         found
     }
 }
@@ -617,8 +624,8 @@ struct Rough {
     /// All places are at the origin.
     motif: Vec<Place>,
     /// Steps and places in cells, the best first.
-    found: Vec<(i32, Vec<[i32; 2]>)>,
-    covered: f32,
+    found: Vec<(f32, Vec<[i32; 2]>)>,
+    merit: f32,
 }
 
 impl Rough {
@@ -629,11 +636,11 @@ impl Rough {
         let shapes = shapes(bodies, motif, fine);
         let tables = Tables::new(&shapes, fine, None);
         let origin = [0, 0];
-        let mut found: Vec<(i32, Vec<[i32; 2]>)> = Vec::new();
+        let mut found: Vec<(f32, Vec<[i32; 2]>)> = Vec::new();
         if motif.len() == 1 {
-            let lattices = tables.pairs[0].lattices(shapes[0].area, i32::MAX, true);
+            let lattices = tables.pairs[0].lattices(shapes[0].area, f32::INFINITY, 1, true);
             let lattices = lattices.into_iter().take(10);
-            found.extend(lattices.map(|(cell, [a, b])| (cell, vec![a, b, origin])));
+            found.extend(lattices.map(|(cost, [a, b])| (cost, vec![a, b, origin])));
         }
         for next in 1..motif.len() {
             let least = shapes[..=next].iter().map(|shape| shape.area).sum();
@@ -647,7 +654,7 @@ impl Rough {
             } else {
                 before.collect()
             };
-            let mut limit = i32::MAX;
+            let mut limit = f32::INFINITY;
             for places in before {
                 let pairs = places.iter().enumerate().map(|(one, at)| (one, next, *at));
                 let touching = tables.merged(&Vec::from_iter(pairs)).border();
@@ -663,10 +670,12 @@ impl Rough {
                         })
                     });
                     let group = tables.merged(&Vec::from_iter(pairs));
-                    if let Some((cell, [a, b])) = group.lattices(least, limit, false).first() {
+                    if let Some((cost, [a, b])) =
+                        group.lattices(least, limit, next + 1, false).first()
+                    {
                         let points = [*a, *b].into_iter().chain(places).collect();
-                        found.push((*cell, points));
-                        found.sort_by_key(|(cell, _)| *cell);
+                        found.push((*cost, points));
+                        found.sort_by(|a, b| a.0.total_cmp(&b.0));
                         found.truncate(KEPT);
                         if found.len() == KEPT {
                             limit = found[KEPT - 1].0;
@@ -675,9 +684,9 @@ impl Rough {
                 }
             }
         }
-        let (cell, _) = found.first()?;
+        let (cost, _) = found.first()?;
         Some(Self {
-            covered: tables.area / *cell as f32,
+            merit: tables.area / *cost,
             motif: motif.to_vec(),
             found,
             tables,
@@ -688,7 +697,7 @@ impl Rough {
     fn polished(&self, bodies: &[Body], mut dice: Dice) -> Repeat {
         const TRIED: usize = 4;
         const KEPT: [usize; 2] = [2, 1];
-        let start = |(_, points): &(i32, Vec<[i32; 2]>)| {
+        let start = |(_, points): &(f32, Vec<[i32; 2]>)| {
             let points = points.iter().map(|[x, y]| Point::new(*x as f32, *y as f32));
             let points = Vec::from_iter(points.map(|point| point / self.tables.fine));
             repeat_of(&points, &self.motif, 0.0)
@@ -701,7 +710,7 @@ impl Rough {
             for repeat in &mut list {
                 *repeat = polish(&tables, repeat, moves, fine * 0.05, &mut dice);
             }
-            list.sort_by(|a, b| b.covered.total_cmp(&a.covered));
+            list.sort_by(|a, b| b.merit.total_cmp(&a.merit));
             list.truncate(kept);
             before = Some(tables);
         }
@@ -709,7 +718,7 @@ impl Rough {
     }
 }
 
-fn repeat_of(points: &[Point], motif: &[Place], covered: f32) -> Repeat {
+fn repeat_of(points: &[Point], motif: &[Place], merit: f32) -> Repeat {
     let place = |(place, at): (&Place, &Point)| Place {
         at: *at - points[2],
         ..*place
@@ -717,11 +726,11 @@ fn repeat_of(points: &[Point], motif: &[Place], covered: f32) -> Repeat {
     Repeat {
         steps: [points[0], points[1]],
         places: motif.iter().zip(&points[2..]).map(place).collect(),
-        covered,
+        merit,
     }
 }
 
-/// Makes the cell of a repeat smaller by random moves, of which a few that make it larger are accepted at the
+/// Lowers the cost of a repeat by random moves, of which a few that raise it are accepted at the
 /// beginning (simulated annealing). `wide` is the size of the first moves, in cells.
 fn polish(tables: &Tables, start: &Repeat, moves: usize, wide: f32, dice: &mut Dice) -> Repeat {
     let places = start.places.iter().map(|place| &place.at);
@@ -738,15 +747,15 @@ fn polish(tables: &Tables, start: &Repeat, moves: usize, wide: f32, dice: &mut D
         grown += 1;
         if grown > 60 {
             return Repeat {
-                covered: 0.0,
+                merit: 0.0,
                 ..start.clone()
             };
         }
     }
-    let size = |points: &[Point]| (points[0].x * points[1].y - points[0].y * points[1].x).abs();
-    let mut cell = size(&points);
-    let mut best = (cell, points.clone());
     let count = tables.count;
+    let cost = |points: &[Point]| cost([points[0], points[1]], count);
+    let mut now = cost(&points);
+    let mut best = (now, points.clone());
     for step in 0..moves {
         let cool = 1.0 - step as f32 / moves as f32;
         let far = 0.35 + wide * cool * cool;
@@ -761,55 +770,47 @@ fn polish(tables: &Tables, start: &Repeat, moves: usize, wide: f32, dice: &mut D
             let which = if which < 2 { which } else { which + 1 };
             moved[which] += Point::new(dice.bell(), dice.bell()) * far;
         }
-        let new = size(&moved);
-        let worse = (new / cell - 1.0) / (0.004 * cool);
-        if (new <= cell || dice.roll() < libm::expf(-worse)) && tables.fits(&moved) {
+        let new = cost(&moved);
+        let worse = (new / now - 1.0) / (0.004 * cool);
+        if (new <= now || dice.roll() < libm::expf(-worse)) && tables.fits(&moved) {
             points = moved;
-            cell = new;
-            if cell < best.0 {
-                best = (cell, points.clone());
+            now = new;
+            if now < best.0 {
+                best = (now, points.clone());
             }
         }
     }
-    let (cell, points) = best;
+    let (cost, points) = best;
     let points = Vec::from_iter(points.iter().map(|point| *point / tables.fine));
-    repeat_of(&points, &start.places, tables.area / cell)
+    repeat_of(&points, &start.places, tables.area / cost)
 }
 
 /// A bird on the canvas and its tone.
 type Copy = (Place, usize);
 
 impl Repeat {
-    /// Fills a picture with copies. Thin parts lie on the neighbors, and faces on everything.
+    /// Fills a picture with copies. Faces lie on everything.
     pub fn picture(
         &self,
         birds: &[Bird],
-        size @ [width, height]: [u32; 2],
+        size: [u32; 2],
         look: &Look,
         finish: &Finish,
     ) -> RgbaImage {
         let mut picture = canvas(size, finish);
-        let [a, b] = self.steps;
-        let spread = 1.0 + look.gap.clamp(-0.15, 0.5);
-        let cell =
-            (a.x * b.y - a.y * b.x).abs() * spread * spread / self.places.len().max(1) as f32;
-        let area = width as f32 * height as f32;
-        let unit = (area / (look.count.max(1) as f32 * cell)).sqrt();
-        // Not more than can be seen.
-        let unit = unit.clamp(4.0, 4.0 * width.max(height).max(1) as f32);
+        let unit = self.unit(size, look);
         if !unit.is_finite() || self.places.iter().any(|place| place.bird >= birds.len()) {
             return picture;
         }
-        let copies = self.copies(birds, size, unit, spread);
+        let shift = self.shift(birds, size, look) * unit;
+        let copies = self.copies(birds, size, unit, shift);
         if look.has_tones {
             if let Some(first) = self.places.first() {
                 let tones = self.tones(&birds[first.bird], finish);
                 fill_gaps(&mut picture, birds, &copies, &tones);
             }
         }
-        type Part = fn(&Bird, Point) -> f32;
-        let parts: [Part; 3] = [|_, _| 1.0, |_, _| 0.0, on_face];
-        for (layer, part) in parts.iter().enumerate() {
+        for is_face in [false, true] {
             // Each bird is drawn once and then copied.
             let sticker = |place: &Place| {
                 let mut bird = birds[place.bird].clone();
@@ -820,15 +821,10 @@ impl Repeat {
                     size: unit,
                     ..*place
                 };
-                match layer {
-                    0 => {}
-                    1 => {
-                        let (thick, soft) = (without_thin_parts(&bird), 0.12 * thin(&bird));
-                        fade(&mut bird, |_, p| thick.distance(p) / soft - 0.2);
-                    }
-                    _ => fade(&mut bird, part),
+                if is_face {
+                    fade(&mut bird, on_face);
                 }
-                let finish = if layer == 0 { *finish } else { Finish::PLAIN };
+                let finish = if is_face { Finish::PLAIN } else { *finish };
                 Sticker::new(&bird, &place, unit, &finish)
             };
             let mut stickers = Vec::from_par_iter(self.places.par_iter().map(sticker));
@@ -847,6 +843,43 @@ impl Repeat {
         picture
     }
 
+    /// The size of a bird in pixels.
+    fn unit(&self, [width, height]: [u32; 2], look: &Look) -> f32 {
+        let [a, b] = self.steps;
+        let cell = (a.x * b.y - a.y * b.x).abs() / self.places.len().max(1) as f32;
+        let area = width as f32 * height as f32;
+        let unit = (area / (look.count.max(1) as f32 * cell)).sqrt();
+        // Not more than can be seen.
+        unit.clamp(4.0, 4.0 * width.max(height).max(1) as f32)
+    }
+
+    /// How far the pattern is moved, in units, so that the edge of the picture cuts as few heads as possible.
+    fn shift(&self, birds: &[Bird], [width, height]: [u32; 2], look: &Look) -> Point {
+        const TRIED: usize = 8;
+        // The screen has whole pixels, so its shape is not quite that of the file. Shapes that differ by less than about
+        // 1% are treated as the same, because the picture would jump otherwise.
+        let shape = (50.0 * libm::logf(height as f32 / width as f32)).round_ties_even() / 50.0;
+        let size = [1000, (1000.0 * libm::expf(shape)) as u32];
+        let [right, bottom] = size.map(|side| side as f32);
+        let unit = self.unit(size, look);
+        let cut = |(place, _): &Copy| {
+            let Some((center, head)) = birds[place.bird].head else {
+                return 0.0;
+            };
+            let Point { x, y } = place.frame().to_canvas(center);
+            let from_edge = x.min(right - x).min(y).min(bottom - y).abs();
+            (1.0 - from_edge / (FACE * head * unit)).max(0.0)
+        };
+        let shifts = (0..TRIED * TRIED).map(|k| {
+            let [i, j] = [k % TRIED, k / TRIED].map(|k| k as f32 / TRIED as f32);
+            let shift = self.steps[0] * i + self.steps[1] * j;
+            let copies = self.copies(birds, size, unit, shift * unit);
+            (copies.iter().map(cut).sum::<f32>(), shift)
+        });
+        let least = shifts.min_by(|a, b| a.0.total_cmp(&b.0));
+        least.map_or(Point::default(), |(_, shift)| shift)
+    }
+
     /// All birds that reach into the picture, from top to bottom. The number of a tone is that of the bird in
     /// the repeat, plus a multiple of their number if there is only one.
     fn copies(
@@ -854,9 +887,9 @@ impl Repeat {
         birds: &[Bird],
         [width, height]: [u32; 2],
         unit: f32,
-        spread: f32,
+        shift: Point,
     ) -> Vec<Copy> {
-        let [a, b] = self.steps.map(|step| step * (unit * spread));
+        let [a, b] = self.steps.map(|step| step * unit);
         let area = a.x * b.y - a.y * b.x;
         let canvas = Rect {
             left: 0.0,
@@ -877,7 +910,7 @@ impl Repeat {
         for j in from_to(range.top, range.bottom) {
             for i in from_to(range.left, range.right) {
                 for (k, place) in self.places.iter().enumerate() {
-                    let from = a * i as f32 + b * j as f32 + place.at * (unit * spread);
+                    let from = a * i as f32 + b * j as f32 + place.at * unit + shift;
                     let place = Place {
                         at: canvas.center() + from,
                         size: unit,
@@ -952,10 +985,11 @@ fn fade(bird: &mut Bird, opacity: impl Fn(&Bird, Point) -> f32) {
     bird.pixels = pixels.into();
 }
 
+/// The radius of a face, as a multiple of the size of the head.
+const FACE: f32 = 0.61;
+
 /// 1 on the face, and less at its edge.
 fn on_face(bird: &Bird, point: Point) -> f32 {
-    /// As a multiple of the size of the head.
-    const FACE: f32 = 0.61;
     let Some((center, size)) = bird.head else {
         return 0.0;
     };
@@ -1030,13 +1064,14 @@ fn fill_gaps(picture: &mut RgbaImage, birds: &[Bird], copies: &[Copy], tones: &[
 
 #[cfg(test)]
 mod tests {
+    use super::super::{points, GRAIN};
     use super::*;
     use crate::made_up;
 
     /// The fraction of the plane that some birds cover, and the fraction that more than one covers.
     fn coverage(repeat: &Repeat, birds: &[Bird]) -> [f32; 2] {
         const SIDE: u32 = 60;
-        let copies = repeat.copies(birds, [SIDE, SIDE], 20.0, 1.0);
+        let copies = repeat.copies(birds, [SIDE, SIDE], 20.0, Point::default());
         let frames = copies
             .iter()
             .map(|(place, _)| (&birds[place.bird], place.frame()));
@@ -1064,11 +1099,12 @@ mod tests {
         let fit = Fit {
             may_mirror: false,
             turn: 0.0,
+            space: 0.0,
             ..Fit::of(&birds)
         };
         let found = fit.search(&birds, 0, &mut |_, _| true).unwrap();
         // In hexagons, it is 90.7 %, and a little overlap is allowed.
-        assert!((0.89..0.95).contains(&found.covered), "{}", found.covered);
+        assert!((0.89..0.95).contains(&found.merit), "{}", found.merit);
         let [covered, twice] = coverage(&found, &birds);
         assert!(covered > 0.88 && twice < 0.04, "{covered} {twice}");
     }
@@ -1078,12 +1114,12 @@ mod tests {
         let birds = made_up::birds(2);
         let fit = Fit {
             birds: vec![0, 1],
-            may_cross: false,
+            space: 0.0,
             ..Fit::of(&birds)
         };
         let mut told = Vec::new();
         let found = fit.search(&birds, 3, &mut |done, repeat| {
-            told.push((done, repeat.covered));
+            told.push((done, repeat.merit));
             true
         });
         let found = found.unwrap();
@@ -1091,14 +1127,70 @@ mod tests {
             told.is_sorted_by(|a, b| a.0 <= b.0 && a.1 <= b.1),
             "{told:?}"
         );
-        assert!(found.covered > 0.6, "{}", found.covered);
         let [covered, twice] = coverage(&found, &birds);
-        assert!(
-            (covered - found.covered).abs() < 0.04 && twice < 0.03,
-            "{covered} {twice}"
-        );
+        assert!(covered > 0.6 && twice < 0.03, "{covered} {twice}");
+        // Because they alternate, it counts a little more.
+        let more = found.merit / covered;
+        assert!((1.02..1.25).contains(&more), "{more}");
         let stopped = fit.search(&birds, 3, &mut |_, _| false).unwrap();
-        assert!(stopped.covered < found.covered);
+        assert!(stopped.merit < found.merit);
+    }
+
+    #[test]
+    fn birds_keep_their_distance_and_alternate() {
+        let birds = made_up::birds(3);
+        let search = |space: f32| {
+            let fit = Fit {
+                space,
+                ..Fit::of(&birds)
+            };
+            fit.search(&birds, 0, &mut |_, _| true).unwrap()
+        };
+        let (far, near) = (search(0.12), search(-0.2));
+        let mut grown = birds.clone();
+        for bird in &mut grown {
+            bird.outline.grow(0.05);
+        }
+        assert!(coverage(&far, &grown)[1] < 0.02);
+        assert!(coverage(&near, &birds)[1] > 0.05);
+        let cell = |[a, b]: [Point; 2]| (a.x * b.y - a.y * b.x).abs();
+        assert!(nearest(far.steps) > 0.6 * cell(far.steps), "{far:?}");
+        // Something of each bird can be seen, however much they overlap.
+        let points = birds.iter().map(|bird| points(bird).len()).sum::<usize>();
+        let nearest = cell(search(-1.0).steps) / (points as f32 * GRAIN * GRAIN);
+        assert!(nearest > 0.4, "{nearest}");
+    }
+
+    #[test]
+    fn the_nearest_copy_is_found_with_any_steps() {
+        let steps = |a: [f32; 2], b: [f32; 2]| [a, b].map(|[x, y]| Point::new(x, y));
+        assert_eq!(nearest(steps([3.0, 0.0], [0.0, 2.0])), 4.0);
+        assert_eq!(nearest(steps([3.0, 0.0], [30.0, 2.0])), 4.0);
+        // Both are equally long, and their projections on each other are just over a half.
+        let equal = nearest(steps([1.0, 0.0], [0.500_000_1, 0.866_025_3]));
+        assert!((equal - 1.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn the_screen_shows_the_same_part_as_the_file() {
+        let birds = made_up::birds(3);
+        let fit = Fit::of(&birds);
+        let first = std::cell::Cell::new(true);
+        let found = fit.search(&birds, 0, &mut |_, _| first.replace(false));
+        let found = found.unwrap();
+        let shift = |size: [u32; 2]| found.shift(&birds, size, &Look::default());
+        for [width, height] in [[2400, 3000], [3000, 2000], [2480, 3508], [3840, 2160]] {
+            for screen in [195_u32, 360, 390, 1200] {
+                let row = (screen * height).div_euclid(width);
+                for row in [row, row + 1] {
+                    assert_eq!(
+                        shift([screen, row]),
+                        shift([width, height]),
+                        "{screen} {row}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

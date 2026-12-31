@@ -275,7 +275,7 @@ impl Knob {
             Self::Space => match kind {
                 Kind::Rosette => [-40.0, 60.0, 5.0],
                 Kind::Ribbons => [-30.0, 100.0, 5.0],
-                Kind::Puzzle => [0.0, 40.0, 2.0],
+                Kind::Puzzle => [-20.0, 40.0, 2.0],
                 _ => [-60.0, 60.0, 2.0],
             },
             Self::Copies => match kind {
@@ -505,7 +505,8 @@ impl Recipe {
             Knob::Turn => (
                 tuning.turn,
                 match kind {
-                    Kind::Puzzle | Kind::Counterchange => 20.0,
+                    Kind::Puzzle => fit::Fit::default().turn,
+                    Kind::Counterchange => 20.0,
                     _ => kind.style().max_turn,
                 },
             ),
@@ -513,6 +514,7 @@ impl Recipe {
                 tuning.space.map(|space| 100.0 * space),
                 match kind.pattern() {
                     None => 100.0 * kind.style().spacing,
+                    Some(Pattern::Fit) => 100.0 * fit::Fit::default().space,
                     Some(_) => 0.0,
                 },
             ),
@@ -1288,6 +1290,8 @@ mod tests {
         let recipe = Recipe::default();
         let copies = |kind| recipe.value(Knob::Copies, kind, [2400, 3000]).0;
         assert_eq!(copies(Kind::Puzzle), fit::Look::default().count as f32);
+        let puzzle = |knob| recipe.value(knob, Kind::Puzzle, [2400, 3000]).0;
+        assert_eq!([Knob::Space, Knob::Turn].map(puzzle), [12.0, 12.0]);
         assert_eq!(copies(Kind::Ribbons), 13.0);
     }
 
