@@ -1,0 +1,77 @@
+name: Two slow cores (temporary)
+
+on:
+  push:
+    branches: [ eph/own-engine ]
+    paths: [ .github/workflows/engine-two-even.yml ]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  visits:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        setting: [ 0-1 4 wifi, 0-1 4 4g ]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BEFORE: 52871575964
+      AFTER: 52881467797
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: eph/engine
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: npm ci --prefix beaker-gui/web --ignore-scripts --no-audit --no-fund
+      - uses: ./.github/actions/browsers
+        with:
+          browsers: chromium
+      - uses: actions/checkout@v7
+        with:
+          path: tools
+          persist-credentials: false
+      - run: |
+          cp tools/visits/names.mjs evaluation/web/
+          for site in live stored; do
+            gh run download $([ $site = live ] && echo 52896292378 || echo 52898180671) -n site -D $site
+            python3 scripts/pages.py models $site
+          done
+          lscpu | grep "Model name"
+          cp -r stored side
+          sed -i 's/^const FEW_CORES = .*/const FEW_CORES = false;/' $(echo side/app-*/snippets/*/src)/session_web.js
+          grep -h 'const FEW_CORES' */app-*/snippets/*/src/session_web.js
+          du -sh live stored side
+      - run: |
+          set -- ${{ matrix.setting }}
+          sites=(live stored side)
+          for round in 0 1 2 3; do
+            for k in 0 1 2; do
+              site=${sites[$(((k + round) % 3))]}
+              echo "== $site $round"
+              timeout 400 taskset -c $1 node evaluation/web/names.mjs $site --line $3 --slower $2 --json $site-$round.json || echo "FAILED $site $round"
+            done
+          done
+      - if: always()
+        run: |
+          python3 - <<'P'
+          import glob, json, statistics
+          runs = {}
+          for site in ("live", "stored", "side"):
+              for file in sorted(glob.glob(f"{site}-?.json")):
+                  waits = {wait["name"]: wait["wait"] for wait in json.load(open(file))["waits"]}
+                  for when in ("first", "later", "later 2"):
+                      bird = waits[f"{when}: first bird"]
+                      name = bird + waits[f"{when}: first name"]
+                      runs.setdefault(when, {}).setdefault(site, []).append((bird, name, name + waits[f"{when}: all names"]))
+          for when, sites in runs.items():
+              for site, visits in sites.items():
+                  cells = [f"{what} {statistics.median(v):6.2f} ({min(v):6.2f} to {max(v):6.2f})" for what, v in zip(("bird", "name", "all"), zip(*visits))]
+                  print(f"TABLE {when:8} {site:8} {len(visits)}", *cells)
+          P
