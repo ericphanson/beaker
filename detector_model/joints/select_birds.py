@@ -8,6 +8,7 @@ for dev and 600 for training. The photos go to PHOTOS, and a square page with ru
 """
 
 import argparse
+import io
 import json
 import time
 from pathlib import Path
@@ -97,6 +98,15 @@ def page(photo: Image.Image, box) -> tuple[Image.Image, list[float]]:
     return whole, part
 
 
+def smaller(jpeg: bytes) -> bytes:
+    """Large files with a JPEG quality of 85, which saves half of the space."""
+    if len(jpeg) < 400_000:
+        return jpeg
+    out = io.BytesIO()
+    Image.open(io.BytesIO(jpeg)).convert("RGB").save(out, "JPEG", quality=85)
+    return min(jpeg, out.getvalue(), key=len)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -131,7 +141,7 @@ def main() -> None:
     for row in chosen.itertuples():
         path = args.photos / f"{row.photo}.jpg"
         if not path.exists():
-            path.write_bytes(read(address(row, row.version)) or b"")
+            path.write_bytes(smaller(read(address(row, row.version)) or b""))
             time.sleep(0.25)
         jpeg = np.frombuffer(path.read_bytes(), "u1")
         photo = cv2.imdecode(jpeg, cv2.IMREAD_COLOR) if len(jpeg) else None
