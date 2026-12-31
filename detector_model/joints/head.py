@@ -56,7 +56,7 @@ class Head(nn.Module):
             z = z + back(F.relu(wide(norm(near(z)))))
         place = self.place(z).flatten(2)
         # What is seen at the place of the joint tells whether it is there.
-        at = torch.einsum("bjc,bfc->bjf", (place * self.heat).softmax(-1), z.flatten(2))
+        at = (place * self.heat).softmax(-1) @ z.flatten(2).transpose(1, 2)
         seen = (at * self.seen.weight).sum(-1) + self.seen.bias
         return place, seen + self.seen_from_query(F.relu(whole))
 
