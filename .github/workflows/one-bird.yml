@@ -25,10 +25,11 @@ jobs:
       - name: Build both programs
         run: |
           git worktree add ../before da7e411
+          # Each one needs a target directory of its own. In a shared one, cargo takes the sources of the other for these
           (cd ../before && cargo build --profile fast --bin beaker)
-          mv ../before/target ../target && export CARGO_TARGET_DIR=$PWD/../target
-          mv ../target/fast/beaker ../beaker-before
-          cargo build --profile fast --bin beaker && mv ../target/fast/beaker ../beaker-after
+          cargo build --profile fast --bin beaker
+          mv ../before/target/fast/beaker ../beaker-before && mv target/fast/beaker ../beaker-after
+          ../beaker-after models | grep -q bird-species-model-v2.1.0
       - name: Get the models
         run: |
           ../beaker-before models --download
