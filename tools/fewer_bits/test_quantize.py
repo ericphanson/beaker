@@ -28,6 +28,7 @@ def network(rng) -> onnx.ModelProto:
     sizes = np.geomspace(0.02, 1, 32, dtype=np.float32)
     weights = {
         "conv": values(32, 4, 3, 3) * sizes[:, None, None, None],
+        "conv.bias": values(32) * sizes,
         "matmul": values(32, 40) / sizes[:, None] / 40,
         "add": values(40),
         "gemm": values(30, 40) / 40,
@@ -35,7 +36,7 @@ def network(rng) -> onnx.ModelProto:
         "axes": np.int64([2, 3]),
     }
     nodes = [
-        helper.make_node("Conv", ["photo", "conv"], ["a"], kernel_shape=[3, 3], pads=[1] * 4),
+        helper.make_node("Conv", ["photo", "conv", "conv.bias"], ["a"], kernel_shape=[3, 3], pads=[1] * 4),
         helper.make_node("Relu", ["a"], ["b"]),
         helper.make_node("ReduceMean", ["b"], ["c"], axes=[2, 3], keepdims=0),
         helper.make_node("MatMul", ["c", "matmul"], ["d"]),
