@@ -2,7 +2,8 @@
 
     python cells.py DIR --stuff STUFF --detector detector.onnx --out CELLS [--random 1]
 
-DIR has photos.parquet and the photos of surfaces.py, and STUFF the pixel labels. The four maps of the detector are reduced to
+DIR has photos.parquet and the photos of surfaces.py, and STUFF the pixel labels. Other photos need no pixel labels, but the
+principal components from the training photos (basis.npz) in CELLS. The four maps of the detector are reduced to
 principal components and stored with 8 bits. Each training photo has one view of the whole photo, half of them mirrored, and
 random parts of it. Started again, it continues.
 """
@@ -92,10 +93,15 @@ def look(matrix: np.ndarray, photo: np.ndarray, rng=None) -> dict[str, np.ndarra
 
 
 def read(row) -> tuple[np.ndarray, np.ndarray]:
+    """The photo and its pixel labels, which are 255 (unknown) for photos without them."""
     args = Worker.this.args
-    photo = cv2.imread(str(args.dir / "photos" / f"{row.photo:012d}.jpg"))[..., ::-1]
-    path = args.stuff / f"{row.split}2017" / f"{row.photo:012d}.png"
-    return photo, cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+    photo = cv2.imread(str(args.dir / "photos" / f"{row.photo}.jpg"))[..., ::-1]
+    path = args.stuff and args.stuff / f"{row.split}2017" / f"{row.photo}.png"
+    if not path:
+        return photo, np.full(photo.shape[:2], 255, "u1")
+    pixels = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+    assert photo.shape[:2] == pixels.shape, row
+    return photo, pixels
 
 
 def sums_of(row) -> dict:
@@ -121,9 +127,10 @@ def features_of(row) -> list[tuple]:
     worker = Worker.this
     if worker.basis is None:
         worker.basis = dict(np.load(worker.args.out / "basis.npz"))
-    (photo, pixels), rng = read(row), np.random.default_rng(row.photo)
+    photo, pixels = read(row)
     matrix, views = whole(row.width, row.height), []
     if row.split == "train":
+        rng = np.random.default_rng(int(row.photo))
         flip = rng.random() < 0.5
         views.append((mirrored(matrix) if flip else matrix, None))
         views += [
@@ -162,7 +169,7 @@ def main() -> None:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("dir", type=Path)
-    parser.add_argument("--stuff", type=Path, required=True)
+    parser.add_argument("--stuff", type=Path)
     parser.add_argument("--detector", type=Path, required=True)
     parser.add_argument("--random", type=int, default=1)
     parser.add_argument("--workers", type=int, default=2, help="with one thread each")
@@ -170,6 +177,8 @@ def main() -> None:
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     table = pd.read_parquet(args.dir / "photos.parquet")
+    if table.photo.dtype.kind == "i":
+        table["photo"] = [f"{photo:012d}" for photo in table.photo]
     shapes = {
         "fine": (sum(list(MAPS.values())[:-1]), GRID, GRID),
         "coarse": (MAPS["7d0"], COARSE, COARSE),
@@ -178,7 +187,7 @@ def main() -> None:
     with multiprocessing.get_context("spawn").Pool(
         args.workers, Worker.start, [args]
     ) as pool:
-        for split in ("train", "val"):
+        for split in sorted(table.split.unique()):
             # In a random order, so that the first ones are already a fair sample.
             part = table[table.split == split].sample(frac=1, random_state=2)
             rows = [

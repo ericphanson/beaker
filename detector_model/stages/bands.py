@@ -19,6 +19,8 @@ SKY, WATER, GROUND, REST = range(4)
 FULL, MOSTLY_SKY = 0.95, 0.75
 # Bands with less than this fraction of the height have no room for birds.
 LEAST = 0.06
+# Where the horizon is, as a fraction of the way from the far edge up to the sky, and above the far edge if there is no sky.
+BETWEEN, ABOVE = 0.4, 0.2
 # The parts of the width that can be chosen.
 WIDTHS = [1.0, 0.8, 0.6]
 
@@ -91,6 +93,24 @@ def bands(kinds: np.ndarray, boxes: list, horizon: float = -1.0) -> dict:
                     },
                 )
     return best[1]
+
+
+def horizon_of(kinds: np.ndarray, boxes: list) -> float | None:
+    """The rough height of the camera's eyes. If there is sky, it is between the end of the sky and the far edge of the
+    surface, and else somewhat above the far edge. A lake with hills behind it begins at the water."""
+    hidden = covered(boxes, *kinds.shape)
+    rows, sky = len(kinds), share(kinds, hidden, SKY) >= 0.5
+    water = np.flatnonzero(share(kinds, hidden, WATER) >= 0.5)
+    ground = np.flatnonzero(share(kinds, hidden, GROUND) >= 0.5)
+    if not len(water) and not len(ground):
+        return None
+    has_sky = sky[: max(1, rows // 10)].mean() > 0.5
+    first = [each[0] for each in (water, ground) if len(each)]
+    far = (water[0] if has_sky and len(water) else min(first)) / rows
+    if not has_sky:
+        return far - ABOVE
+    end = np.flatnonzero(~sky)[0] / rows if not sky.all() else 1.0
+    return far - BETWEEN * max(0.0, far - end)
 
 
 def boxes_of(record: dict) -> list[list[float]]:
