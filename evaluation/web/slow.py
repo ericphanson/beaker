@@ -45,9 +45,13 @@ def send(pids, what):
 
 pids, looked = processes(), time.monotonic()
 while pids:
-    send(pids, signal.SIGSTOP)
-    time.sleep(PERIOD * (1 - 1 / factor))
+    began = time.monotonic()
     send(pids, signal.SIGCONT)
     time.sleep(PERIOD / factor)
-    if time.monotonic() > looked + 0.5:
-        pids, looked = processes(), time.monotonic()
+    send(pids, signal.SIGSTOP)
+    # If the processes keep all cores busy, this script wakes up late, and they have run for longer than they should.
+    stopped = time.monotonic()
+    until = stopped + (stopped - began) * (factor - 1)
+    if stopped > looked + 0.5:
+        pids, looked = processes(), stopped
+    time.sleep(max(0, until - time.monotonic()))
