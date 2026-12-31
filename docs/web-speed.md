@@ -1,8 +1,8 @@
 # How fast the website is
 
 The website should be quick to open and easy to use on a slow connection and an old phone. This page defines what we measure,
-explains how, and has the results for each version. [web.md](web.md#fast-on-slow-connections) describes what made the website faster,
-and what is left to do.
+explains how, and has the results for each version and [what is left to gain](#what-is-left-to-gain).
+[web.md](web.md#fast-on-slow-connections) describes what made the website faster.
 
 ## What we measure
 
@@ -131,6 +131,29 @@ and scroll to "Speed on this device":
 
 The live website and all previews of pull requests share these settings and the stored models, so a preview starts with the choices
 that were made on the live website. Start each of them like a first visit to compare them.
+
+## What is left to gain
+
+Most of what makes a visitor wait today is the download. A new visitor needs 1.6 MB for the page, 1.5 MB for the workers, and 17.2 MB
+for all four models, and on the slow connection each MB takes 5 seconds. The program can hardly get smaller, because most of it is the
+GUI itself. The models can only get much smaller if we train new ones. There are still ways to make people wait less. The gains are
+estimates:
+
+| Change | Gain | Cost |
+|---|---|---|
+| Show the first page as plain HTML, with the example photos, while the program is downloaded | the photos appear after about 3 instead of 13 s on the slow connection | the first page has to be written twice, and its buttons only work once the program is there |
+| Download the detector as soon as the examples are shown, on every connection | up to 30 s less until the first bird on the slow connection | 5.7 MB of data for people who only look at the examples. On fast connections, we already do it |
+| Cut out the birds after the names, before somebody opens the collages | most of the time in the column Collage | 1.4 MB, and work for the processor that may be in vain |
+| Faster programs for graphics chips | unknown | real devices are needed to measure it, and we have none that a script can use |
+| Compress the models for graphics chips with Zstandard | 1.7 MB | a second copy of each file on the server |
+| Later visits: show the stored version at once | one round trip | a new version appears one visit later |
+| Leave out code of egui that beaker never uses | 0.1 MB | a crash if egui needs it after an update |
+
+These are off the list:
+
+- **Arithmetic with 8 bits** was slower on ARM and changed some results.
+- **RTen**, another engine written in Rust, took 33 to 108% longer than ONNX Runtime.
+- **Brotli** would make the program 8% smaller, but only some browsers can unpack it in a script.
 
 ## What this doesn't show
 
