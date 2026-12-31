@@ -430,9 +430,9 @@ impl Planner<'_> {
         let seconds = self.choice.seconds;
         let seed = self.choice.seed.wrapping_mul(1000) + player.bird as u64;
         let mut dice = Dice::new(seed ^ 0x5ce4e);
-        let flies = player.role == Role::Fly && player.skin.rig.flaps;
+        let flies = player.role == Role::Fly && player.skin.can_beat();
         let flight = player.habit.flight;
-        let flap = flies.then(|| Flap::new(flight, player.skin.rig.beats(), seconds, &mut dice));
+        let flap = flies.then(|| Flap::new(flight, &player.skin.rig, seconds, &mut dice));
         let calm = match player.role {
             Role::Perch | Role::Wade => true,
             Role::Walk => player.hides_feet(),

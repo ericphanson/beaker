@@ -4,6 +4,8 @@
 use beaker_collage::geometry::{wrap, Dice, Point};
 
 use super::habit::{Flight, Gait, View};
+use crate::rhythm::Rhythm;
+use crate::rig::Rig;
 use crate::skin::{smooth, Pose, Skin};
 
 const TAU: f32 = std::f32::consts::TAU;
@@ -603,89 +605,45 @@ impl Route {
     }
 }
 
-/// When a bird in the air beats its wings: a few times, and then it glides for a while.
+/// How the wings beat on a route.
 #[derive(Debug, Clone)]
 pub(crate) struct Flap {
-    seconds: f32,
-    /// Beats in a second.
-    rate: f32,
-    /// When some beats begin, and how many they are. A bird that hovers never stops.
-    bursts: Vec<[f32; 2]>,
-    hovers: bool,
+    rhythm: Rhythm,
+    /// Where in the rhythm the loop begins, in beats.
+    first: f32,
     /// How far a small bird rises while it beats its wings and falls while it doesn't, in units.
     dip: f32,
-    phase: f32,
 }
 
 impl Flap {
-    /// `rate` is how often the wings of the bird beat in calm flight, in a second.
-    pub fn new(flight: Flight, rate: f32, seconds: f32, dice: &mut Dice) -> Self {
-        // How many beats there are, and how long it glides after them, in seconds.
-        let (least, more, glide) = match flight {
-            Flight::Soar => (2, 2, [2.4, 4.8]),
-            Flight::Row => (3, 2, [1.0, 2.0]),
-            Flight::Bound => (3, 1, [0.9, 0.9]),
-            Flight::Hover => {
-                let rate = (HOVERS * rate * seconds).round() / seconds;
-                return Self {
-                    seconds,
-                    rate,
-                    bursts: Vec::new(),
-                    hovers: true,
-                    dip: 0.0,
-                    phase: dice.roll(),
-                };
-            }
+    pub fn new(flight: Flight, rig: &Rig, seconds: f32, dice: &mut Dice) -> Self {
+        let usual = Rhythm::of(rig);
+        let rhythm = match flight {
+            Flight::Soar => Rhythm {
+                row: 2.0,
+                glide: 2.6 * usual.glide,
+                ..usual
+            },
+            Flight::Hover => Rhythm {
+                beats: HOVERS * usual.beats,
+                glide: 0.0,
+                ..usual
+            },
+            Flight::Row | Flight::Bound => usual,
         };
-        let phase = dice.roll();
-        let mut bursts = Vec::new();
-        if flight == Flight::Bound {
-            // The dips are at regular distances, or the path would not be smooth.
-            let count = (seconds / (least as f32 / rate + glide[0]))
-                .round()
-                .max(1.0);
-            let starts = (0..count as usize).map(|k| (k as f32 + phase) * seconds / count);
-            bursts.extend(starts.map(|start| [start, least as f32]));
-        } else {
-            let mut at = 0.0;
-            loop {
-                let beats = (least + dice.below(more)) as f32;
-                let pause = dice.between(glide[0], glide[1]);
-                // The last pause goes on until the loop begins again.
-                if at + beats / rate + glide[0] > seconds {
-                    break;
-                }
-                bursts.push([at, beats]);
-                at += beats / rate + pause;
-            }
-            for burst in &mut bursts {
-                burst[0] += phase * seconds;
-            }
-        }
+        let rhythm = rhythm.in_loop(seconds);
         Self {
-            seconds,
-            rate,
-            bursts,
-            hovers: false,
+            rhythm,
+            first: dice.roll() * rhythm.round(),
             dip: if flight == Flight::Bound { 0.09 } else { 0.0 },
-            phase,
         }
     }
 
     /// Beats the wings in this pose, and returns how far the bird is above its route, in units.
     pub fn beat(&self, time: f32, pose: &mut Pose) -> f32 {
-        if self.hovers {
-            pose.flap(self.rate * time + self.phase, 1.0);
-            return 0.0;
-        }
-        for &[start, beats] in &self.bursts {
-            let turns = (time - start).rem_euclid(self.seconds) * self.rate;
-            if turns < beats {
-                pose.flap(turns, smooth(turns / 0.6) * smooth((beats - turns) / 0.9));
-            }
-        }
-        let dips = self.bursts.len() as f32 * time / self.seconds - self.phase;
-        -self.dip * libm::cosf(TAU * (dips - 0.05))
+        let count = self.first + self.rhythm.beats * time;
+        self.rhythm.flap(count, 1.0, pose);
+        -self.dip * libm::cosf(TAU * (count / self.rhythm.round() - 0.05))
     }
 }
 
