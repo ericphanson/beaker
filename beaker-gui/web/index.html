@@ -51,7 +51,7 @@
     const { installing, waiting, active } = await navigator.serviceWorker.register('sw.js');
     if (wasReloaded) return; // It did not help, so go on without threads
     const worker = installing ?? waiting ?? active;
-    const soon = ['./', program, './app/page.js', './app/beaker-gui.js', './app/session_web.js', './app/worker.js'];
+    const soon = ['./', program, './app/page.js', './app/beaker-gui.js', './app/session_web.js', './app/worker.js', './runtime/models.json'];
     worker.postMessage({ soon: soon.map(file => new URL(file, location).href) });
     while (!['activated', 'redundant'].includes(worker.state)) {
       await new Promise(resolve => worker.addEventListener('statechange', resolve, { once: true }));

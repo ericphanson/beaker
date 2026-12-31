@@ -18,7 +18,7 @@ use beaker::collage::{About, Rect as Area};
 use beaker::models::{self, Role};
 use beaker::photo::{is_photo, Found, Glance, Source};
 use beaker::record::Record;
-use beaker::session;
+use beaker::session::{self, Device};
 use beaker::watch::Event;
 use egui::{pos2, vec2, Color32, ColorImage, Rect, TextureHandle, TextureOptions};
 use image::{RgbImage, RgbaImage};
@@ -146,8 +146,8 @@ struct Page {
     cutting: u32,
     /// Whether the last `Open` has ended.
     is_idle: bool,
-    /// The models that have to be downloaded.
-    missing: HashMap<Role, u64>,
+    /// The models that have to be downloaded for each device. The GPU and the CPU need different files.
+    missing: Vec<(Device, Role, u64)>,
     own: Own,
     /// Whether the worker has its program.
     has_program: bool,
@@ -196,6 +196,31 @@ impl Page {
     fn ask(&mut self, order: Order) {
         self.send(&order);
         self.unanswered.push(order);
+    }
+
+    /// A model has been downloaded, as this answer says.
+    fn is_here(&mut self, role: Role, answer: &Answer) {
+        let orders = match answer {
+            Answer::Here(_) => [&self.fetch, &self.open, &self.cuts],
+            Answer::Cutting(_) => [&self.cuts, &self.open, &self.fetch],
+            _ => [&self.open, &self.fetch, &self.cuts],
+        };
+        let device = orders.into_iter().flatten().find_map(|order| match order {
+            Order::Fetch(Some((options, _)))
+            | Order::Cut { options, .. }
+            | Order::Open { options, .. } => Some(options.device),
+            _ => None,
+        });
+        // Without a GPU it is the same file for both devices, and then it has the same size.
+        if let Some(here) = device.and_then(|device| self.missing(role, device)) {
+            self.missing
+                .retain(|&(_, other, bytes)| (other, bytes) != (role, here));
+        }
+    }
+
+    fn missing(&self, role: Role, device: Device) -> Option<u64> {
+        let mut all = self.missing.iter();
+        all.find_map(|&(on, other, bytes)| ((on, other) == (device, role)).then_some(bytes))
     }
 
     fn is_answered(&mut self, is_it: impl Fn(&Order) -> bool) {
@@ -261,10 +286,22 @@ pub async fn look() {
     });
 }
 
-async fn missing_models() -> HashMap<Role, u64> {
-    let mut missing = HashMap::new();
-    for role in [&ROLES[..], &[Role::Cutout]].concat() {
-        missing.extend(session::missing(role).await.map(|bytes| (role, bytes)));
+fn session_options(device: Device) -> session::Options {
+    session::Options {
+        device,
+        models: web::models(),
+        runtime: web::runtime(),
+    }
+}
+
+async fn missing_models() -> Vec<(Device, Role, u64)> {
+    let mut missing = Vec::new();
+    for device in [Device::Auto, Device::Cpu] {
+        let options = session_options(device);
+        for role in [&ROLES[..], &[Role::Cutout]].concat() {
+            let bytes = session::missing(role, &options).await;
+            missing.extend(bytes.map(|bytes| (device, role, bytes)));
+        }
     }
     missing
 }
@@ -312,8 +349,8 @@ pub fn can_pick_folders() -> bool {
 }
 
 /// How many bytes have to be downloaded before a model can be used.
-pub fn missing(role: Role) -> Option<u64> {
-    with(|page| page.missing.get(&role).copied())
+pub fn missing(role: Role, options: &Options) -> Option<u64> {
+    with(|page| page.missing(role, options.device))
 }
 
 /// Downloads models one after the other, while somebody still looks at something else. Photos that are opened meanwhile
@@ -590,7 +627,7 @@ pub fn hear(text: &str, pixels: Option<Uint8Array>) {
     | Answer::Doing(Event::Opened { role, .. })
     | Answer::Cutting(Event::Opened { role, .. }) = &answer
     {
-        with(|page| page.missing.remove(role));
+        with(|page| page.is_here(*role, &answer));
     }
     with(|page| {
         // Models do not belong to the photos that were open.

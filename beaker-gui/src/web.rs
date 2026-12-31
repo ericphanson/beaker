@@ -21,7 +21,7 @@ extern "C" {
     pub async fn pick(folder: bool) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(js_name = canPickFolders)]
     pub fn can_pick_folders() -> bool;
-    /// The addresses of the directories with the models and with ONNX Runtime Web.
+    /// The addresses of the directories with the models and with what runs them (`just web-runtime`).
     pub fn models() -> String;
     pub fn runtime() -> String;
 

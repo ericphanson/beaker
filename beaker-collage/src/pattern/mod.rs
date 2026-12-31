@@ -203,8 +203,8 @@ impl Pattern {
                 };
                 fit.turn = choices.max_turn.unwrap_or(fit.turn);
                 fit.may_mirror = choices.may_mirror;
+                fit.space = choices.spacing.unwrap_or(fit.space);
                 look.count = choices.copies.unwrap_or(look.count);
-                look.gap = choices.spacing.unwrap_or(look.gap);
                 let is_stopped = Cell::new(false);
                 let found = fit.search(birds, seed, &mut |done, _| {
                     is_stopped.set(!progress(done));

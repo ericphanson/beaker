@@ -374,7 +374,8 @@ impl App {
             self.post.clone(),
         ));
         if self.status.is_fetching() {
-            let missing = self.missing_models().into_iter().filter_map(work::missing);
+            let missing = self.missing_models().into_iter();
+            let missing = missing.filter_map(|role| work::missing(role, &self.settings.options));
             let text = format!("Downloading models ({} MB)", megabytes(missing.sum()));
             self.say(&self.post.ctx.clone(), text, Some(("Stop", Action::Stop)));
         }
@@ -412,14 +413,15 @@ impl App {
         !work::ASKS || !self.settings.has_declined && is_fine
     }
 
-    /// Downloads the models that are missing, also while somebody still chooses photos, unless they do not want that.
+    /// Downloads the models that are missing and what runs them, also while somebody still chooses photos, unless they do not
+    /// want that.
     fn fetch(&mut self) {
         self.has_fetched = true;
         self.fetch_only(self.missing_models());
     }
 
     fn fetch_only(&mut self, models: Vec<Role>) {
-        if work::ASKS && self.may_download() && !models.is_empty() {
+        if work::ASKS && self.may_download() {
             (self.status.fetching, self.status.unfetched) = (models.clone(), None);
             work::fetch(self.settings.options.clone(), models);
         }
@@ -457,7 +459,8 @@ impl App {
     /// How many bytes have to be downloaded for the present settings.
     fn missing(&self) -> u64 {
         let needed = self.settings.options.roles();
-        needed.into_iter().filter_map(work::missing).sum()
+        let missing = |role| work::missing(role, &self.settings.options);
+        needed.into_iter().filter_map(missing).sum()
     }
 
     /// The models that have to be downloaded, in the order in which their results are wanted. Only collages need the one for
@@ -466,7 +469,7 @@ impl App {
         let needed = self.settings.options.roles();
         let mut all = vec![Role::Detect, Role::Identify, Role::Cutout, Role::Quality];
         all.retain(|role| *role == Role::Cutout || needed.contains(role));
-        all.retain(|role| work::missing(*role).is_some());
+        all.retain(|role| work::missing(*role, &self.settings.options).is_some());
         all
     }
 

@@ -33,7 +33,6 @@ beaker identify --json --device cpu --ignore-location $(cat in/photos.txt) > ref
 | `fetch_alt.sh`, `alts.py`, `mask_head.py`, `altweb.py` | Compare other models for background removal with BiRefNet, natively and in a browser |
 | `profile.py`, `kernel.py`, `kernel/lib.rs` | Count multiply-adds, and measure how fast a browser can multiply matrices |
 | `builds.mjs` | Compare builds of ONNX Runtime Web: their times and answers in a browser |
-| `products.py`, `products.mjs` | Check 2,688 matrix products of a build |
 | `loops.py`, `loops.mjs` | Measure how fast a processor runs different inner loops for matrix products |
 | `tract_run.py`, `tract/` | Time the models in tract, an inference engine in Rust, instead of ONNX Runtime Web |
 | `cache.py` | Measure how fast browsers store and read 120 MB |

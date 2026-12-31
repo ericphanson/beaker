@@ -14,7 +14,7 @@
 // of GitHub Pages. The build adds the library `fzstd` to the top of this file, because browsers do not unpack Zstandard for
 // scripts.
 //
-// This leaves everything else alone: previews in pr/ have a service worker of their own, and the page keeps the models.
+// This leaves everything else alone: previews in pr/ have a service worker of their own, and beaker stores the models.
 
 const CACHE = `site ${registration.scope}`;
 const [NEXT, LAST] = ['next', 'last'].map(name => `${registration.scope}${name}.html`); // Beside the present index.html
@@ -34,7 +34,8 @@ addEventListener('fetch', event => {
 function find(url, event) {
   const path = url.slice(registration.scope.length);
   if (path === '' || path === 'index.html') return page(event);
-  if (/^(app|ort|examples|backgrounds)-[^/]+\//.test(path)) return file(url, event, path);
+  // Up to beaker 0.8, `runtime` was called `ort`, and a tab with such a version may still be open
+  if (/^(app|ort|runtime|examples|backgrounds)-[^/]+\/.*(?<!\.model)$/.test(path)) return file(url, event, path);
 }
 
 // On the first visit the page loads a second time, and tells before what it is going to need. So the downloads begin at
@@ -64,15 +65,17 @@ async function page(event) {
 // The browser's own cache needs no second copy.
 async function file(url, event, path) {
   const cache = await caches.open(CACHE);
-  const kept = await cache.match(url);
+  const name = registration.scope + path.replace(/\/+/g, '/'); // A retry has more slashes, see `fresh`
+  const kept = await cache.match(name);
   if (kept) return kept;
   let answer = await (/\.(wasm|ttf|txt)$/.test(path) && unpacked(url)) || await fetch(url, { cache: 'no-store' });
-  for (let wait = 1000; answer.status === 404 && wait < 60_000; wait *= 2) {
+  // beaker/src/session_web.js asks again itself for what runs the models, because the page shows that it waits
+  for (let wait = path.startsWith('runtime-') ? Infinity : 1000; answer.status === 404 && wait < 60_000; wait *= 2) {
     await new Promise(resolve => setTimeout(resolve, wait));
     answer = await fresh(path);
   }
   const response = isolated(answer);
-  if (response.ok) event.waitUntil(cache.put(url, response.clone()));
+  if (response.ok) event.waitUntil(cache.put(name, response.clone()));
   return response;
 }
 

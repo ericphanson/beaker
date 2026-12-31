@@ -12,8 +12,8 @@ use beaker::watch::{Event, Watch};
 use js_sys::Uint8Array;
 use wasm_bindgen::prelude::*;
 
-use super::super::{Answer, Saved};
-use super::{answer, breathe, failed, id, photo_at, read_photo, ring, until, web, with};
+use super::super::{session_options, Answer, Saved};
+use super::{answer, breathe, failed, id, photo_at, read_photo, ring, until, with};
 use crate::save::{Plan, Shot, What};
 use crate::work::Options;
 use crate::zip::Zip;
@@ -145,15 +145,11 @@ async fn add(
     Ok(())
 }
 
-/// Phones have no room for this model beside the others.
+/// On the GPU of a phone, there is no room for this model beside the others.
 async fn open(role: Role, options: &Options, watch: &Watch<'_>) -> Result<Cutter> {
-    if session::has_little_memory() {
+    let options = session_options(options.device);
+    if session::takes_turns(&options).await {
         until(|state| state.run.is_none().then_some(())).await;
     }
-    let options = session::Options {
-        device: options.device,
-        models: web::models(),
-        runtime: web::runtime(),
-    };
     Cutter::new(Model::open(role, &options, watch).await?)
 }

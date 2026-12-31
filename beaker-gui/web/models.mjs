@@ -1,9 +1,9 @@
 // Tests when the site downloads its models and when it does not. Needs the models, as photos.mjs does.
 
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import playwright from 'playwright';
 import { answer, begin, empty, open, order, SITE, started } from './orders.mjs';
@@ -15,14 +15,16 @@ readdirSync(PHOTOS).filter(name => name.endsWith('.webp')).slice(0, 2).forEach(n
 after(() => rmSync(folder, { recursive: true }));
 // Parts of the names of the models, in the order in which their results are wanted
 const ALL = ['detector', 'species', 'cutout', 'quality'];
+const isModel = ({ path }) => /^models\/|\.model$/.test(path);
 
-// Opens the site in a browser that says this about its connection. Safari and Firefox say nothing.
-async function visit(context, { connection, line, name = 'chromium', isPrivate = false, settings } = {}) {
+// Opens the site in a browser that says this about its connection. Safari and Firefox say nothing. `find` returns the directory
+// for a path.
+async function visit(context, { connection, line, name = 'chromium', isPrivate = false, find = () => SITE, settings } = {}) {
   const profile = mkdtempSync(join(tmpdir(), 'profile-'));
   const size = { viewport: { width: 390, height: 844 } };
   const browser = await (isPrivate ? playwright[name].launch() : playwright[name].launchPersistentContext(profile, size));
   const log = [], state = { isOffline: false };
-  const server = await serve(path => (state.isOffline && path.includes('/models/') ? null : SITE), 0, { line, log });
+  const server = await serve(path => (state.isOffline && isModel({ path }) ? null : find(path)), 0, { line, log });
   context.after(async () => {
     await browser.close();
     server.close();
@@ -47,7 +49,7 @@ async function visit(context, { connection, line, name = 'chromium', isPrivate =
   await started(page);
   await page.evaluate(() => document.querySelector('canvas').focus());
   // The models that were asked for, in this order
-  const asked = () => log.filter(({ path }) => path.startsWith('models/')).map(({ path }) => ALL.find(name => path.includes(name)));
+  const asked = () => log.filter(isModel).map(({ path }) => ALL.find(name => path.includes(name)));
   const heard = (kind, timeout = 60_000) => page.waitForFunction(
     kind => heard.find(([other]) => other === kind)?.[1], kind, { timeout },
   ).then(answer => answer.jsonValue());
@@ -66,7 +68,7 @@ async function visit(context, { connection, line, name = 'chromium', isPrivate =
 }
 
 const FAST = { effectiveType: '4g', downlink: 10, saveData: false };
-const SLOW = { bits: 20e6, trip: 50 };
+const SLOW = { bits: 10e6, trip: 50 };
 // Elements on a canvas cannot be found by their names: "Add photos" or "Find birds", and the buttons of the sheets
 const ADD = [320, 25], LEFT = [100, 811], RIGHT = [290, 811];
 
@@ -77,12 +79,18 @@ test('the models are downloaded while somebody still chooses photos, in the orde
   const add = await choose();
   await heard('Fetched');
   assert.deepEqual(asked(), ALL);
-  const first = name => log.findIndex(({ path }) => path.includes(name));
-  assert.ok(first('ort-wasm') < first('species-model'), 'ONNX Runtime comes with the first model');
+  const first = pattern => log.findIndex(({ path }) => pattern.test(path));
+  assert.ok(first(/^runtime.*\.wasm/) < first(/species-model/), 'what runs the models comes with the first one');
+  assert.equal(first(/ort|onnx/), -1, 'only a GPU needs ONNX Runtime and its files');
   await add();
   await heard('Ended');
   assert.deepEqual(asked(), ALL, 'nothing is downloaded twice');
   assert.equal(await page.evaluate(() => location.hash), '#photos', 'there is no question');
+  const cached = await page.evaluate(async () => {
+    const caches = await Promise.all((await window.caches.keys()).map(name => window.caches.open(name)));
+    return (await Promise.all(caches.map(cache => cache.keys()))).flat().map(({ url }) => url);
+  });
+  assert.ok(cached.some(url => url.endsWith('models.json')) && !cached.some(url => url.endsWith('.model')), 'beaker stores the models itself');
 });
 
 test('on a good connection the detector comes after the examples, and the others when somebody adds photos', async context => {
@@ -90,7 +98,6 @@ test('on a good connection the detector comes after the examples, and the others
   await heard('Fetched');
   await wait(4000);
   assert.deepEqual(asked(), ['detector']);
-  const isModel = ({ path }) => path.startsWith('models/');
   const small = readdirSync(join(PHOTOS, 'small')).filter(name => log.some(({ path }) => path.endsWith(`small/${name}`)));
   assert.deepEqual(small, readdirSync(join(PHOTOS, 'small')), 'so that no tile waits beside the models');
   const examples = log.filter(({ path }) => path.startsWith('examples'));
@@ -126,7 +133,7 @@ for (const connection of [{ ...FAST, saveData: true }, { ...FAST, type: 'cellula
 test('a download that somebody stops goes on only when they want it, where it was', async context => {
   const { page, log, asked, heard, choose, wait } = await visit(context, { line: SLOW });
   await choose();
-  await page.waitForFunction(() => heard.some(([kind, { Downloading }]) => kind === 'Fetching' && Downloading.done > 3e6));
+  await page.waitForFunction(() => heard.some(([kind, { Downloading }]) => kind === 'Fetching' && Downloading.done > 1e6));
   await page.evaluate(() => { location.hash = '#photos!work'; });
   await wait(1000);
   await page.mouse.click(...LEFT); // "Stop"
@@ -173,6 +180,92 @@ test('after a break, the other models follow as soon as there is a connection', 
   assert.ok((await heard('Ended')).Ok === null);
   await wait(3000);
   assert.deepEqual(asked(), ALL);
+});
+
+test('after a GPU has failed, the downloads for the CPU are shown, and the next visit downloads nothing', async context => {
+  // A GPU that ONNX Runtime cannot use
+  const broken = mkdtempSync(join(tmpdir(), 'broken-'));
+  context.after(() => rmSync(broken, { recursive: true }));
+  const replace = (pattern, change) => globSync(pattern, { cwd: SITE }).forEach(path => {
+    mkdirSync(dirname(join(broken, path)), { recursive: true });
+    writeFileSync(join(broken, path), change(readFileSync(join(SITE, path), 'utf8')));
+  });
+  replace('app-*/snippets/*/src/session_web.js', text => (
+    `Object.defineProperty(navigator, 'gpu', { value: { requestAdapter: async () => ({ info: {} }) } });\n${text}`
+  ));
+  replace('runtime-*/ort.*.mjs', () => `export const env = { wasm: {}, webgpu: {} };
+    export const InferenceSession = { create() { throw new Error('This GPU does not work'); } };`);
+  const [listed] = globSync('runtime-*/models.json', { cwd: SITE });
+  const sizes = Object.values(JSON.parse(readFileSync(join(SITE, listed)))).map(({ bytes }) => bytes);
+  const { page, log, heard, choose } = await visit(context, {
+    line: { bits: 100e6, trip: 20 },
+    find: path => (existsSync(join(broken, path.replace('/beaker/', ''))) ? broken : SITE),
+  });
+  await (await choose())();
+  assert.ok((await heard('Ended')).Ok === null);
+  const shown = await page.evaluate(() => heard.filter(([kind]) => kind === 'Doing').map(([, { Downloading }]) => Downloading?.total));
+  assert.ok(sizes.filter(size => shown.includes(size)).length >= 2, `${shown} are not ${sizes}`);
+  const files = () => log.filter(isModel).map(({ path }) => path);
+  const once = files();
+  assert.equal(new Set(once).size, once.length);
+  await page.reload();
+  await page.waitForFunction(() => window.started);
+  await (await choose())();
+  assert.ok((await heard('Ended')).Ok === null);
+  assert.deepEqual(files(), once);
+});
+
+test('while a new version lacks what runs the models, the page says so, and Stop works', async context => {
+  const next = mkdtempSync(join(tmpdir(), 'next-'));
+  context.after(() => rmSync(next, { recursive: true }));
+  const [app, runtime] = ['app-', 'runtime-'].map(start => readdirSync(SITE).find(name => name.startsWith(start)));
+  const changed = text => text.replaceAll(app, 'app-next').replaceAll(runtime, 'runtime-next');
+  for (const name of readdirSync(SITE).filter(name => ![app, 'index.html'].includes(name))) symlinkSync(resolve(SITE, name), join(next, changed(name)));
+  cpSync(join(SITE, app), join(next, 'app-next'), { recursive: true });
+  for (const name of ['index.html', `${app}/page.js`]) writeFileSync(join(next, changed(name)), changed(readFileSync(join(SITE, name), 'utf8')));
+
+  let find = () => SITE;
+  const { page, log, heard, choose, wait } = await visit(context, { find: path => find(path) });
+  const forget = () => page.evaluate(() => { heard.length = 0; });
+  await (await choose())();
+  assert.ok((await heard('Ended')).Ok === null);
+  find = path => (path.includes('runtime-next') ? folder : next);
+  await wait(5000); // See `fresh` in sw.js
+  await page.reload();
+  await page.waitForFunction(() => window.started);
+  const isAhead = () => log.some(({ path }) => path === 'runtime-next/engine.js');
+  for (let k = 0; k < 40 && !isAhead(); k++) await wait(250);
+  assert.ok(isAhead(), 'it is downloaded ahead, although the models are here');
+
+  find = () => null;
+  await page.context().setOffline(true);
+  const photo = join(folder, 'another.webp');
+  context.after(() => rmSync(photo));
+  cpSync(join(PHOTOS, readdirSync(PHOTOS).filter(name => name.endsWith('.webp'))[2]), photo);
+  await forget();
+  await (await choose())();
+  const failed = (kind, timeout) => page.waitForFunction(
+    kind => heard.some(([other, { Err }]) => other === kind && Err?.includes('there is no network connection')), kind, { timeout },
+  );
+  await failed('Fetched', 10_000);
+  await failed('Ended', 2000); // It does not wait for the same once more
+
+  find = path => (/runtime-next.(?!models.json)/.test(path) ? folder : next); // Now only the program is missing
+  await page.context().setOffline(false);
+  await forget();
+  // Presses a button of the sheet, again if the page had not drawn it yet. A click too many would press the next button.
+  const press = async (place, told) => {
+    for (let k = 0; k < 3; k++) {
+      await page.evaluate(() => { location.hash = '#photos!work'; });
+      await wait(1000);
+      await page.mouse.click(...place);
+      if (await page.waitForFunction(told, null, { timeout: 5000 }).catch(() => {})) return;
+    }
+    assert.fail(`nothing happens: ${told}`);
+  };
+  await press(RIGHT, () => heard.some(([kind]) => ['Fetching', 'Doing'].includes(kind))); // "Try again"
+  await wait(3000); // It waits for the program now
+  await press(LEFT, () => heard.some(([kind]) => kind === 'Ended')); // "Stop"
 });
 
 test('a private window that stores nothing downloads only what its photos need', async context => {

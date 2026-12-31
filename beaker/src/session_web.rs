@@ -1,5 +1,5 @@
-//! `session` for browsers. `session_web.js` downloads the models, stores them, and runs them with ONNX Runtime Web in web
-//! workers, on the GPU if possible.
+//! `session` for browsers. `session_web.js` downloads the models, stores them, and runs them in web workers: with ONNX Runtime
+//! Web on the GPU if possible, or else with beaker's own engine on the CPU.
 //!
 //! `Failed`, `ModelRun`, `numbers`, `image_input` and most of `Device` are copied from `session.rs`, where they are
 //! mixed with ONNX Runtime. Once ONNX Runtime has a file of its own in `engines`, they can be shared.
@@ -73,8 +73,8 @@ pub struct Options {
     /// The absolute URL of the directory that contains the models as `<release>/<file>`, with a slash at the end. It has to
     /// be on the same site, because GitHub does not let other sites download the files of its releases.
     pub models: String,
-    /// The absolute URL of the directory that contains ONNX Runtime Web, with a slash at the end. It needs the files that
-    /// `just web-runtime DIR` collects: the npm package has no build for relaxed SIMD.
+    /// The absolute URL of the directory with what runs the models, with a slash at the end: the files that `just web-runtime
+    /// DIR` collects.
     pub runtime: String,
 }
 
@@ -93,10 +93,14 @@ extern "C" {
         bytes: f64,
         sha256: &str,
         ways: &str,
-        ort: &str,
+        runtime: &str,
     ) -> WebModel;
     #[wasm_bindgen(method, getter)]
     fn way(this: &WebModel) -> String;
+    #[wasm_bindgen(method, getter)]
+    fn bytes(this: &WebModel) -> Option<f64>;
+    #[wasm_bindgen(method)]
+    async fn missing(this: &WebModel) -> JsValue;
     #[wasm_bindgen(method, catch)]
     async fn load(this: &WebModel) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(method, catch)]
@@ -108,10 +112,11 @@ extern "C" {
     #[wasm_bindgen(method)]
     fn close(this: &WebModel);
 
-    async fn stored(role: &str, name: &str) -> JsValue;
     #[wasm_bindgen(catch, js_name = fetchRuntime)]
-    async fn fetch_runtime(ways: &str, ort: &str) -> Result<JsValue, JsValue>;
-    /// Whether only one model is open at a time, on devices with 4 GB of memory or less.
+    async fn fetch_runtime(ways: &str, runtime: &str) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(js_name = takesTurns)]
+    async fn takes_turns_with(ways: &str) -> JsValue;
+    /// Whether the device has 4 GB of memory or less.
     #[wasm_bindgen(js_name = hasLittleMemory)]
     pub fn has_little_memory() -> bool;
 }
@@ -125,8 +130,8 @@ fn error(error: JsValue) -> anyhow::Error {
 
 fn ways(device: Device) -> &'static str {
     match device {
-        Device::Auto => "webgpu threads thread",
-        Device::Cpu => "threads thread",
+        Device::Auto => "webgpu cpu",
+        Device::Cpu => "cpu",
         Device::Webgpu => "webgpu",
     }
 }
@@ -135,14 +140,13 @@ fn ways(device: Device) -> &'static str {
 struct Engine(WebModel);
 
 impl Engine {
-    /// Downloads the file unless it is stored.
-    async fn load(role: Role, options: &Options, watch: &Watch<'_>) -> Result<Self> {
+    fn new(role: Role, options: &Options) -> Self {
         let known = default_model(role);
         let mut address = known.url.rsplit('/');
         let (file, release) = (address.next(), address.next());
-        let engine = Self(WebModel::new(
+        Self(WebModel::new(
             role.name(),
-            &file_name(role),
+            &format!("{}-{}.onnx", known.name, known.md5),
             &[
                 &options.models,
                 release.unwrap_or_default(),
@@ -154,8 +158,12 @@ impl Engine {
             known.sha256,
             ways(options.device),
             &options.runtime,
-        ));
-        while let Some(done) = engine
+        ))
+    }
+
+    /// Downloads the file unless it is stored.
+    async fn load(&self, role: Role, watch: &Watch<'_>) -> Result<()> {
+        while let Some(done) = self
             .0
             .load()
             .await
@@ -166,10 +174,10 @@ impl Engine {
             watch.tell(Event::Downloading {
                 role,
                 done: done as u64,
-                total: Some(known.bytes),
+                total: self.0.bytes().map(|bytes| bytes as u64),
             });
         }
-        Ok(engine)
+        Ok(())
     }
 }
 
@@ -196,27 +204,26 @@ struct Facts {
 
 /// The size in bytes of beaker's model for `role`, if it still has to be downloaded. On a phone, ask before you open such a
 /// model.
-pub async fn missing(role: Role) -> Option<u64> {
-    let known = default_model(role);
-    let stored = stored(role.name(), &file_name(role)).await;
-    (stored.as_f64() != Some(known.bytes as f64)).then_some(known.bytes)
+pub async fn missing(role: Role, options: &Options) -> Option<u64> {
+    let bytes = Engine::new(role, options).0.missing().await;
+    bytes.as_f64().map(|bytes| bytes as u64)
+}
+
+/// Whether only one model is open at a time, so that it takes long to change to another one: on a GPU with little memory.
+pub async fn takes_turns(options: &Options) -> bool {
+    takes_turns_with(ways(options.device)).await.is_truthy()
 }
 
 /// Downloads beaker's model for `role` without opening it, so that `Model::open` finds it in the storage of the browser.
 /// Another model can run meanwhile, and `Model::open` can wait for it. If the browser stores nothing, this has no effect.
 pub async fn download(role: Role, options: &Options, watch: &Watch<'_>) -> Result<()> {
-    Engine::load(role, options, watch).await.map(drop)
+    Engine::new(role, options).load(role, watch).await
 }
 
-/// Downloads ONNX Runtime Web for later. This only helps if a service worker or the browser's cache keeps it.
+/// Downloads the program that runs the models for later. This only helps if a service worker or the browser's cache keeps it.
 pub async fn download_runtime(options: &Options) -> Result<()> {
     let result = fetch_runtime(ways(options.device), &options.runtime).await;
     result.map(drop).map_err(error)
-}
-
-fn file_name(role: Role) -> String {
-    let known = default_model(role);
-    format!("{}-{}.onnx", known.name, known.md5)
 }
 
 impl Model {
@@ -224,7 +231,6 @@ impl Model {
     pub async fn open(role: Role, options: &Options, watch: &Watch<'_>) -> Result<Self> {
         let start = Instant::now();
         let known = default_model(role);
-        let engine = Engine::load(role, options, watch).await?;
         let failed = |e| error(e).context(format!("cannot load {}", role.title()));
         let mut model = Self {
             run: ModelRun {
@@ -233,19 +239,27 @@ impl Model {
                 device: Device::Cpu,
                 load_seconds: 0.0,
             },
-            engine,
+            engine: Engine::new(role, options),
             file: Facts::default(),
         };
+        // Again if the model does not work on the GPU, because the CPU needs another file
         loop {
+            model.engine.load(role, watch).await?;
             watch.check()?;
             watch.tell(Event::Opening { role });
             let facts = model.engine.0.open().await.map_err(failed)?;
-            model.file = serde_json::from_str(&facts.as_string().unwrap_or_default())?;
+            let Some(facts) = facts.as_string() else {
+                continue;
+            };
+            model.file = serde_json::from_str(&facts)?;
             if model.engine.0.way() != "webgpu" || model.file.trusted {
                 break;
             }
             watch.tell(Event::Preparing { role });
-            let is_right = model.is_right(role).await?;
+            let is_right = match model.is_right(role).await {
+                Err(_) if model.engine.0.way() != "webgpu" => continue,
+                is_right => is_right?,
+            };
             let judged = model.engine.0.judge(is_right).await;
             judged.map_err(failed)?;
             if is_right {

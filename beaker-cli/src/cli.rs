@@ -504,7 +504,7 @@ pub struct Collage {
     pub gaze: Option<Gaze>,
 
     /// Turn birds by at most this many degrees, from 0 to 180, to make them look there or fit together. By default,
-    /// this depends on the layout: 22 for packed, 45 for ring, 20 for fit
+    /// this depends on the layout: 22 for packed, 45 for ring, 12 for fit
     #[arg(long, value_name = "DEGREES", value_parser = turn)]
     pub max_turn: Option<f32>,
 
@@ -514,7 +514,7 @@ pub struct Collage {
 
     /// Gap between the birds, in percent of their size. With a negative number, such as -12, they
     /// overlap, but don't cover each other's faces. By default, this depends on the layout: 6 for packed,
-    /// -40 for group and class, 0 for fit
+    /// -40 for group and class, 12 for fit
     #[arg(long, value_name = "PERCENT", allow_negative_numbers = true, value_parser = spacing)]
     pub spacing: Option<f32>,
 

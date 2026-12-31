@@ -127,13 +127,14 @@ def add_models(build, site):
         parts = path.split("/")
         require(len(parts) == 2 and all(map(NAME.fullmatch, parts)), f"model {path!r}")
         target = site.joinpath("models", *parts)
-        model = target.read_bytes() if target.exists() else fetch(MODELS + path)
+        if target.exists() and hashlib.md5(target.read_bytes()).hexdigest() == md5:
+            continue
+        model = fetch(MODELS + path)
         require(
             hashlib.md5(model).hexdigest() == md5, f"wrong checksum for model {path}"
         )
-        if not target.exists():
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(model)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(model)
 
 
 def add(artifact, folder, site):

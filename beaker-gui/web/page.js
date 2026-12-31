@@ -66,7 +66,7 @@ addEventListener('drop', event => {
 
 // ── The worker ─────────────────────────────────────────────────────────────
 
-const ORT = new URL('./ort/', SITE).href;
+const RUNTIME = new URL('./runtime/', SITE).href;
 const EXAMPLES = new URL('./examples/', SITE).href;
 const BACKGROUNDS = new URL('./backgrounds/', SITE).href;
 const HOLDS = 'beaker large photo';
@@ -111,7 +111,7 @@ function startWorker() {
   worker?.terminate();
   worker = new Worker(new URL('worker.js', import.meta.url), { type: 'module', name: 'beaker photos' });
   sent = 0;
-  send('start', { models: MODELS.href, runtime: ORT, examples: EXAMPLES, density: devicePixelRatio, avoid, lines });
+  send('start', { models: MODELS.href, runtime: RUNTIME, examples: EXAMPLES, density: devicePixelRatio, avoid, lines });
   if (given.length) send('files', given);
   if (module) send('program', module);
   worker.onmessage = ({ data }) => (isRunning ? hear(data) : isReady.then(() => hear(data)));
@@ -526,7 +526,7 @@ export const beaker = {
   isCostly: () => !!connection && (connection.saveData || connection.type === 'cellular'),
   isFast: () => !!module && connection?.effectiveType === '4g' && connection.downlink >= 5 && !beaker.isCostly(),
   models: () => MODELS.href,
-  runtime: () => ORT,
+  runtime: () => RUNTIME,
   order: text => send('order', text),
   append: (name, lines) => send('append', name, lines),
   back,

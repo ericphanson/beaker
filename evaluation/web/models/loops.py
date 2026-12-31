@@ -1,4 +1,4 @@
-"""Compiles inner loops for matrix products to WebAssembly, to choose the one in beaker-gui/web/ort/products.cpp:
+"""Compiles inner loops for matrix products to WebAssembly, to choose the one in beaker-engine/src/product.rs:
 
     python3 loops.py WORK_DIR && node loops.mjs WORK_DIR
 

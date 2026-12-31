@@ -3,7 +3,6 @@
 
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, afterEach, before, beforeEach, describe, test } from 'node:test';
@@ -241,24 +240,16 @@ for (const name of (process.env.BROWSERS ?? 'chromium,webkit').split(',')) {
     });
 
     test('birds are cut out after the analysis was stopped', async t => {
-      // A slow server for the models
-      const asked = [];
-      const models = createServer((request, response) => {
-        asked.push(request.url);
-        response.writeHead(200, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' });
-        const drip = setInterval(() => response.write(Buffer.alloc(10_000)), 50);
-        response.on('close', () => clearInterval(drip));
-      });
-      await new Promise(resolve => models.listen(0, '127.0.0.1', resolve));
-      t.after(() => {
-        models.closeAllConnections();
-        models.close();
-      });
+      const [line, log] = [{ bits: 1e9, trip: 1 }, []];
+      const server = await serve(() => SITE, 0, { line, log });
+      t.after(() => server.close());
+      const asked = () => log.filter(({ path }) => path.endsWith('.model')).length;
       const page = await empty(context, server.address, { hasLittleMemory: true });
-      await begin(page, { models: `http://localhost:${models.address().port}/` });
+      await begin(page);
       await page.evaluate(async () => {
         worker.postMessage(['files', [['image.jpg', await photo('image.jpg', 'red')]]]);
       });
+      line.bits = 1e6;
       await open(page, 1, ['image.jpg'], { may_download: true });
       const until = async (is, what) => {
         for (let wait = 0; !is(); wait += 100) {
@@ -266,13 +257,13 @@ for (const name of (process.env.BROWSERS ?? 'chromium,webkit').split(',')) {
           await page.waitForTimeout(100);
         }
       };
-      await until(() => asked.length === 1, `the detector is downloaded: ${asked}`);
+      await until(() => asked() === 1, 'the detector is downloaded');
       const bird = { bbox: { x1: 50, y1: 50, x2: 250, y2: 150 }, confidence: 0.9 };
       const cut = { number: 0, path: 'image.jpg', width: 300, index: 0, bird, has_round: false };
       await order(page, 1, { Cut: { cuts: [cut], options: {} } });
       await answer(page, 1, 'Cut');
       await order(page, 1, { Stop: 1 });
-      await until(() => asked.length === 2, 'the model for cutouts is downloaded');
+      await until(() => asked() === 2, 'the model for cutouts is downloaded');
     });
 
     test('a page that nobody looks at may be closed by the phone', async () => {
