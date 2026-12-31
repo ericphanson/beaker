@@ -17,7 +17,7 @@ use super::stage::{Needs, Stage};
 use super::trip::Trip;
 use super::{Actor, Choice, Does, Plot, Scene, Sun};
 use crate::act::Act;
-use crate::skin::Skin;
+use crate::skin::{Pose, Skin};
 use crate::takeoff::Takeoff;
 
 /// How many moments of the loop are compared, and how many routes for each bird.
@@ -417,7 +417,7 @@ impl Planner<'_> {
         let mut dice = Dice::new(seed ^ 0x5ce4e);
         let flies = player.role == Role::Fly && player.skin.rig.flaps;
         let flight = player.habit.flight;
-        let flap = flies.then(|| Flap::new(flight, player.habit.size(), seconds, &mut dice));
+        let flap = flies.then(|| Flap::new(flight, player.skin.rig.beats(), seconds, &mut dice));
         let calm = match player.role {
             Role::Perch | Role::Wade => true,
             Role::Walk => player.hides_feet() || player.mood == Mood::Asleep,
@@ -654,7 +654,7 @@ impl Planner<'_> {
             return;
         };
         actor.trip = Some(Trip {
-            takeoff,
+            takeoff: takeoff.clone(),
             flying: flying.bird,
             seat: Trip::seat_of(&shown),
             leaves,
@@ -662,13 +662,13 @@ impl Planner<'_> {
             canvas: self.canvas,
         });
         let (home, goes_right) = (shown.at, shown.right.x > 0.0);
+        let seat = Trip::seat_of(&shown);
+        let up = takeoff.at(1.1, &seat, &Pose::default()).place.at;
 
-        // The nearest ones look up first.
+        // The nearest ones look up first, and most of them look after it for a while.
         let mut dice = self.dice.fork();
+        let mut nearest: Option<(f32, usize)> = None;
         for (k, other) in self.actors.iter_mut().enumerate() {
-            let Does::Idle(idle) = &mut other.does else {
-                continue;
-            };
             let Some(at) = other.route.spot(leaves, seconds, who.skin, &other.body) else {
                 continue;
             };
@@ -677,14 +677,32 @@ impl Planner<'_> {
             }
             let far = (at.at - home).length() / self.canvas.x;
             let looks_after = (at.width > 0.0) == goes_right;
+            let is_side = matches!(other.body.view, View::Side { .. });
+            let (Does::Idle(idle), false) = (&mut other.does, other.is_hidden && !is_side) else {
+                continue;
+            };
+            let away = Point::new((up.x - at.at.x).abs(), at.at.y - up.y);
+            let high = away.angle().clamp(0.0, 80.0);
             let turn = if looks_after { 3.0 } else { 16.0 };
-            if dice.roll() < 0.85 {
-                let late = 0.10 + 0.8 * far + dice.between(0.0, 0.25);
-                idle.glance(leaves + late, dice.between(1.3, 2.6), turn);
+            if dice.roll() < 0.9 {
+                let late = 0.15 + 0.7 * far + dice.between(0.0, 0.25);
+                let nod = -(7.0 + 0.22 * high);
+                idle.glance(leaves + late, dice.between(1.9, 3.2), turn, nod);
             }
             if dice.roll() < 0.45 {
                 let early = dice.between(0.1, 0.9);
-                idle.glance(lands - early, dice.between(1.0, 1.7), turn);
+                idle.glance(lands - early, dice.between(1.0, 1.7), turn, -11.0);
+            }
+            let sits = matches!(other.route, Route::Sit(_)) && is_side && !looks_after;
+            if sits && nearest.is_none_or(|(least, _)| far < least) {
+                nearest = Some((far, k));
+            }
+        }
+        // The nearest one that looks the other way turns around after it, and back when it has come home.
+        if let Some((_, k)) = nearest {
+            if let Route::Sit(sit) = &mut self.actors[k].route {
+                let back = (lands + dice.between(0.9, 1.4)).min(seconds - 0.6);
+                sit.turns = vec![leaves + dice.between(0.55, 0.8), back];
             }
         }
     }

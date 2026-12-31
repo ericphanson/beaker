@@ -3,7 +3,7 @@
 //! cargo run --profile fast -p beaker-animation --example scene -- OUT BIRDS [OPTION=VALUE ...]
 //!
 //! OUT is the name of the GIF. The sheet gets the same name with `.jpg`. BIRDS is the `birds.json` of the example `birds` of
-//! `beaker`. Options: `which=0,3,5` for some of the birds, `stage=sea`, `plot=rest`, `size=840x560`, `seconds=12`, `fps=15`,
+//! `beaker`. Options: `which=0,3,5` for some of the birds, `stage=sea`, `plot=rest`, `size=840x560`, `seconds=12`, `fps=25`,
 //! `seed=1`, `every=1.0`, `from=4` and `to=6` for the seconds between the frames of the sheet and for a part of the loop, and
 //! `gif=0` for only the sheet. `hand=contact,view` uses only these of the answers in `by_hand`, and `hand=` none. `against=view` shows
 //! the same scene above it, with only that answer.
@@ -47,7 +47,7 @@ fn main() -> Result<()> {
         return jobs(birds, &options);
     }
     // The delays of a GIF are hundredths of a second.
-    let delay = (100.0 / options.get("fps", 15.0_f32)).round();
+    let delay = (100.0 / options.get("fps", 25.0_f32)).round();
     let frames = match options.0.get("against") {
         None => film(birds, &options, &options.get("hand", ALL.to_owned()), delay)?,
         Some(other) => {

@@ -46,8 +46,8 @@ pub(crate) struct Idle {
     flicks: Vec<f32>,
     /// When it shifts its weight, and by how many degrees it leans then.
     shifts: Vec<(Spell, f32)>,
-    /// When it looks up at a bird in the air.
-    glances: Vec<(Spell, f32)>,
+    /// When it looks up at a bird in the air, and how far its head turns and nods for that.
+    glances: Vec<(Spell, [f32; 2])>,
     breaths: f32,
     phase: f32,
 }
@@ -190,16 +190,16 @@ impl Idle {
         }
     }
 
-    /// It looks up at something in the air from then on, for some seconds. `turn` is where that is, as for [`Pose::turn`].
-    pub fn glance(&mut self, from: f32, long: f32, turn: f32) {
-        let ease = [0.16, 0.45];
+    /// It looks up at something in the air from then on, for some seconds. `turn` and `nod` are as in [`Pose`].
+    pub fn glance(&mut self, from: f32, long: f32, turn: f32, nod: f32) {
+        let ease = [0.35, 0.7];
         self.glances.push((
             Spell {
                 from,
                 to: from + long,
                 ease,
             },
-            turn,
+            [turn, nod],
         ));
     }
 
@@ -220,15 +220,15 @@ impl Idle {
                 }
                 Doing::Sing => {
                     let gone = time - spell.from;
-                    pose.nod = share * (-11.0 + 2.0 * libm::sinf(gone * 5.5 * TAU));
+                    pose.nod = share * (-11.0 + 1.5 * libm::sinf(gone * 3.0 * TAU));
                     pose.reach = 0.02 * share;
-                    pose.breath = 0.01 * share * libm::sinf(gone * 5.5 * TAU);
+                    pose.breath = 0.01 * share * libm::sinf(gone * 3.0 * TAU);
                 }
                 Doing::Preen => {
                     // Small quick movements of the bill, a few at a time.
                     let gone = time - spell.from;
                     let busy = smooth(3.0 * libm::sinf(gone * 0.9 * TAU) + 1.0);
-                    pose.nod = share * (27.0 + 3.5 * busy * libm::sinf(gone * 3.4 * TAU));
+                    pose.nod = share * (27.0 + 2.5 * busy * libm::sinf(gone * 1.8 * TAU));
                     pose.turn = share * 9.0;
                     pose.reach = -0.03 * share;
                 }
@@ -240,10 +240,10 @@ impl Idle {
                 }
             }
         }
-        for (spell, turn) in &self.glances {
+        for (spell, [turn, nod]) in &self.glances {
             let share = spell.at(time);
             let to = |from: f32, to: f32| from + (to - from) * share;
-            pose.nod = to(pose.nod, -14.0);
+            pose.nod = to(pose.nod, *nod);
             pose.turn = to(pose.turn, *turn);
             pose.reach = to(pose.reach, 0.035);
             pose.lean = to(pose.lean, -2.0);

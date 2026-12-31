@@ -7,6 +7,15 @@ use super::habit::{Flight, Gait, View};
 use crate::skin::{smooth, Pose, Skin};
 
 const TAU: f32 = std::f32::consts::TAU;
+/// How much faster the wings of a bird beat that stays in one place in the air.
+const HOVERS: f32 = 1.5;
+/// Swimmers rise and fall, and lean a little, this often in a second, by so many units and degrees.
+const BOBS: f32 = 0.24;
+const BOB: f32 = 0.012;
+const LEANS: f32 = 0.17;
+const LEAN: f32 = 0.7;
+/// A bird that turns around looks like a paper figure that is turned over. It never gets narrower than this part of its width.
+const NARROW: f32 = 0.55;
 
 fn wave(turns: f32) -> f32 {
     libm::sinf(turns * TAU)
@@ -126,10 +135,17 @@ impl Circle {
 /// Turns a bird that is seen from the side to where it flies.
 fn heading(spot: &mut Spot, velocity: Point, fastest: f32, turning: f32, body: &Body) {
     let side = velocity.x / fastest.max(1e-3) / turning;
-    spot.width = side.signum() * smooth(side.abs());
+    let width = side.signum() * smooth(side.abs());
+    spot.width = turned(width);
     let climb = libm::atan2f(velocity.y, velocity.x.abs().max(0.5 * fastest)).to_degrees();
     let turn = (0.7 * climb.clamp(-25.0, 25.0) - 0.6 * body.pitch).clamp(-32.0, 32.0);
-    spot.turn = turn * spot.width;
+    spot.turn = turn * width;
+}
+
+/// How much of the width of a bird is shown when it has turned so far, from -1 to 1.
+fn turned(width: f32) -> f32 {
+    let side = if width < 0.0 { -1.0 } else { 1.0 };
+    side * (NARROW + (1.0 - NARROW) * width.abs())
 }
 
 /// From one side of the canvas to the other. Until it comes again, the bird is outside.
@@ -262,19 +278,17 @@ impl Swim {
         };
         // Birds of a pod don't paddle at the same time.
         let size = body.size * self.near;
-        let surge = [0.30, 0.10];
-        let own =
-            surge[0] * wave(2.0 * part + self.sway[0]) + surge[1] * wave(5.0 * part + self.sway[1]);
+        let own = 0.25 * wave(2.0 * part + self.sway[0]) + 0.05 * wave(3.0 * part + self.sway[1]);
         let far = whole * gone - self.outside + own * size;
         let x = if self.goes_right {
             far
         } else {
             self.across - far
         };
-        let bob = 0.018 * wave((0.42 * seconds).round() * part + self.sway[2]);
+        let bob = BOB * wave((BOBS * seconds).round() * part + self.sway[2]);
         let mut spot = Spot::new(Point::new(x, self.line + bob * size), self.near);
         spot.width = if self.goes_right { 1.0 } else { -1.0 };
-        spot.turn = 1.1 * wave((0.33 * seconds).round() * part + self.sway[1]);
+        spot.turn = LEAN * wave((LEANS * seconds).round() * part + self.sway[1]);
         if !self.stays {
             spot.speed = spot.width * whole / seconds / size;
         }
@@ -316,10 +330,10 @@ impl Paddle {
         let across = (self.at(part + step).0.x - self.at(part - step).0.x) / (2.0 * step * seconds);
         let fastest = self.wide * TAU / seconds;
         let side = across / fastest / 0.30;
-        spot.width = side.signum() * smooth(side.abs());
+        spot.width = turned(side.signum() * smooth(side.abs()));
         let size = body.size * spot.near;
-        spot.at.y += 0.018 * size * wave((0.42 * seconds).round() * part + self.sway[2]);
-        spot.turn = 1.1 * wave((0.33 * seconds).round() * part + self.sway[1]);
+        spot.at.y += BOB * size * wave((BOBS * seconds).round() * part + self.sway[2]);
+        spot.turn = LEAN * wave((LEANS * seconds).round() * part + self.sway[1]);
         spot.speed = across / size;
         spot
     }
@@ -571,7 +585,7 @@ impl Ground {
 /// Turns a bird around with a small hop, like a paper figure.
 fn around(spot: &mut Spot, part: f32, size: f32) {
     let up = 0.10 * 4.0 * part * (1.0 - part);
-    spot.width *= libm::cosf(smooth(part) * std::f32::consts::PI);
+    spot.width *= turned(libm::cosf(smooth(part) * std::f32::consts::PI));
     spot.at.y -= up * size;
     spot.air += up;
 }
@@ -621,88 +635,89 @@ impl Route {
     }
 }
 
-/// When a bird in the air beats its wings.
+/// When a bird in the air beats its wings: a few times, and then it glides for a while.
 #[derive(Debug, Clone)]
 pub(crate) struct Flap {
-    flight: Flight,
     seconds: f32,
-    /// Beats, or groups of beats with a dip after them, in the loop.
-    count: f32,
+    /// Beats in a second.
+    rate: f32,
+    /// When some beats begin, and how many they are. A bird that hovers never stops.
+    bursts: Vec<[f32; 2]>,
+    hovers: bool,
+    /// How far a small bird rises while it beats its wings and falls while it doesn't, in units.
+    dip: f32,
     phase: f32,
-    /// When some beats begin, how many they are, and how long one takes.
-    bursts: Vec<[f32; 3]>,
 }
 
-/// Quick beats of a small bird before it dips.
-const BEATS: f32 = 3.0;
-
 impl Flap {
-    pub fn new(flight: Flight, size: f32, seconds: f32, dice: &mut Dice) -> Self {
-        // Large birds beat their wings more slowly.
-        let rate = (2.1 / (size * size)).clamp(1.4, 3.6) * dice.between(0.92, 1.08);
+    /// `rate` is how often the wings of the bird beat in calm flight, in a second.
+    pub fn new(flight: Flight, rate: f32, seconds: f32, dice: &mut Dice) -> Self {
+        // How many beats there are, and how long it glides after them, in seconds.
+        let (least, more, glide) = match flight {
+            Flight::Soar => (2, 2, [2.4, 4.8]),
+            Flight::Row => (3, 2, [1.0, 2.0]),
+            Flight::Bound => (3, 1, [0.9, 0.9]),
+            Flight::Hover => {
+                let rate = (HOVERS * rate * seconds).round() / seconds;
+                return Self {
+                    seconds,
+                    rate,
+                    bursts: Vec::new(),
+                    hovers: true,
+                    dip: 0.0,
+                    phase: dice.roll(),
+                };
+            }
+        };
+        let phase = dice.roll();
         let mut bursts = Vec::new();
-        if flight == Flight::Soar {
-            let mut at = dice.between(0.3, 3.0);
+        if flight == Flight::Bound {
+            // The dips are at regular distances, or the path would not be smooth.
+            let count = (seconds / (least as f32 / rate + glide[0]))
+                .round()
+                .max(1.0);
+            let starts = (0..count as usize).map(|k| (k as f32 + phase) * seconds / count);
+            bursts.extend(starts.map(|start| [start, least as f32]));
+        } else {
+            let mut at = 0.0;
             loop {
-                let beats = (2 + dice.below(3)) as f32;
-                if at + beats / rate > seconds - 0.2 {
+                let beats = (least + dice.below(more)) as f32;
+                let pause = dice.between(glide[0], glide[1]);
+                // The last pause goes on until the loop begins again.
+                if at + beats / rate + glide[0] > seconds {
                     break;
                 }
-                bursts.push([at, beats, 1.0 / rate]);
-                at += beats / rate + dice.between(2.2, 4.8);
+                bursts.push([at, beats]);
+                at += beats / rate + pause;
+            }
+            for burst in &mut bursts {
+                burst[0] += phase * seconds;
             }
         }
-        let per_second = match flight {
-            Flight::Soar | Flight::Row => rate,
-            Flight::Bound => 1.05,
-            Flight::Hover => 5.4,
-        };
         Self {
-            flight,
             seconds,
-            count: (per_second * seconds).round().max(1.0),
-            phase: dice.roll(),
+            rate,
             bursts,
+            hovers: false,
+            dip: if flight == Flight::Bound { 0.09 } else { 0.0 },
+            phase,
         }
     }
 
     /// Beats the wings in this pose, and returns how far the bird is above its route, in units.
     pub fn beat(&self, time: f32, pose: &mut Pose) -> f32 {
-        let time = time.rem_euclid(self.seconds);
-        let part = time / self.seconds;
-        match self.flight {
-            Flight::Row => {
-                let strength = 0.88 + 0.12 * wave(2.0 * part + self.phase);
-                pose.flap(self.count * part + self.phase, strength);
-                0.0
-            }
-            Flight::Hover => {
-                pose.flap(self.count * part + self.phase, 1.0);
-                0.0
-            }
-            Flight::Soar => {
-                for &[start, beats, takes] in &self.bursts {
-                    let turns = (time - start) / takes;
-                    if (0.0..beats).contains(&turns) {
-                        let strength = smooth(turns / 0.6) * smooth((beats - turns) / 0.9);
-                        pose.flap(turns, strength);
-                    }
-                }
-                0.0
-            }
-            Flight::Bound => {
-                const BUSY: f32 = 0.62;
-                let turns = self.count * part + self.phase;
-                let within = turns - turns.floor();
-                if within < BUSY {
-                    let beats = within / BUSY * BEATS;
-                    let strength = smooth(beats / 0.5) * smooth((BEATS - beats) / 0.6);
-                    pose.flap(beats, strength);
-                }
-                // It climbs while it beats its wings, and falls a little while it doesn't.
-                -0.16 * libm::cosf(TAU * (within - 0.05))
+        if self.hovers {
+            pose.flap(self.rate * time + self.phase, 1.0);
+            return 0.0;
+        }
+        for &[start, beats] in &self.bursts {
+            let turns = (time - start).rem_euclid(self.seconds) * self.rate;
+            if turns < beats {
+                pose.flap(turns, smooth(turns / 0.6) * smooth((beats - turns) / 0.9));
             }
         }
+        let dips = self.bursts.len() as f32 * time / self.seconds - self.phase;
+        -self.dip * libm::cosf(TAU * (dips - 0.05))
     }
 }
 
