@@ -157,7 +157,7 @@ impl Rig {
     /// Whether the bird is in the air or spreads a wing.
     pub fn seems_to_fly(bird: &Bird) -> bool {
         let has_wings = || Limbs::of(bird).is_some_and(|limbs| !limbs.wings.is_empty());
-        bird.about.is_flying == Some(true) || has_wings()
+        bird.about.is_flying() || has_wings()
     }
 
     /// The joints that a person can move, and where they are. A tail that was not found has a tip nevertheless, where it
@@ -194,9 +194,7 @@ impl Rig {
         let about = &bird.about;
         let limbs = Limbs::of(bird);
         let has_wings = limbs.as_ref().is_some_and(|limbs| !limbs.wings.is_empty());
-        let is_flying = fix
-            .is_flying
-            .unwrap_or(has_wings || about.is_flying == Some(true));
+        let is_flying = fix.is_flying.unwrap_or(has_wings || about.is_flying());
         // The outline does not tell whether the wings of a bird in flight can be seen.
         let is_spread = limbs.as_ref().is_none_or(|limbs| limbs.is_spread);
         let flaps = is_flying && (has_wings || is_spread || fix.is_flying.is_some());

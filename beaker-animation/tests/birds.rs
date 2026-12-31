@@ -518,7 +518,7 @@ fn flier() -> Bird {
     let about = About {
         head: Some(part),
         body_angle: Some(-90.0),
-        is_flying: Some(true),
+        pose: Some(beaker_collage::pose::Pose::Flying),
         joints: Some(Joints {
             neck: mark(300.0, 135.0),
             tail_base: mark(300.0, 170.0),
