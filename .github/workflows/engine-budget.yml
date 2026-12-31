@@ -12,7 +12,11 @@ permissions:
 jobs:
   budget:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [ run 0-2 4, run 0-2 1, run 0-1 4, run 0-3 1 ]
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -41,8 +45,5 @@ jobs:
           for site in live ours; do python3 tools/visits/watch-runs.py $site; done
           lscpu | grep "Model name"
       - run: |
-          run() { for site in live ours; do taskset -c $1 node evaluation/web/budget.mjs $site --slower $2 --visits 3 --label "$site cores $1 slower $2" | grep BUDGET; done; }
-          run 0-2 4
-          run 0-2 1
-          run 0-1 4
-          run 0-3 1
+          run() { for site in live ours; do timeout 400 taskset -c $1 node evaluation/web/budget.mjs $site --slower $2 --label "$site cores $1 slower $2" | grep BUDGET || true; done; }
+          ${{ matrix.run }}

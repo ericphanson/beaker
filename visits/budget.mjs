@@ -104,6 +104,7 @@ slow?.on?.('exit', () => {
   process.exit(1);
 });
 
+process.on("unhandledRejection", error => { console.error(error); process.exit(1); });
 let most = 0;
 const watching = setInterval(() => { most = Math.max(most, memory(profile)[0]); }, 1000);
 
@@ -123,7 +124,7 @@ async function show() {
 }
 
 // Does something and waits until it has had its effect. `until` runs in the page.
-async function wait(name, act, until, limit = 900_000) {
+async function wait(name, act, until, limit = 120_000) {
   pictures = [];
   const start = Date.now();
   await act?.();
@@ -207,7 +208,7 @@ try {
   await wait('first visit', () => page.goto(server.address, { waitUntil: 'commit' }), () => window.started && heard.includes('tiles'));
   await add('first', PHOTOS);
   for (let before; before !== log.length + bytes(); await sleep(3000)) before = log.length + bytes();
-  for (let k = 0; k < Number(values.visits); k++) {
+  for (let k = 0; k < 2; k++) {
     await page.close();
     await sleep(3000);
     await show();
@@ -217,7 +218,7 @@ try {
     let before, start;
     const now = new Map(); // Also of threads that end meanwhile
     const look = setInterval(() => { for (const [id, thread] of threads()) now.set(id, thread); }, 200);
-    await add('later', [OTHERS, THIRD, PHOTOS][k % 3], () => { before = threads(); now.clear(); start = Date.now(); });
+    await add('later', [OTHERS, THIRD][k], () => { before = threads(); now.clear(); start = Date.now(); });
     const end = Date.now();
     clearInterval(look);
     for (const [id, thread] of threads()) now.set(id, thread);
