@@ -357,3 +357,32 @@ birds?** Written on 29 December 2026, before anybody looked at the birds below.
 - **Choice:** the rule that agrees most often. Within 2 points of it, an area is simpler than a side, and a rule closer to today's
   is better. If the interval of its difference to today's rule includes 0, we choose 1/5, because it is worse to lose a bird than to get
   one too many, which can be removed.
+
+# Birds that show neither eye nor bill
+
+The birds of a collage can look at a point, for example at the pointer. For that, the collage needs the direction in which the head points
+in the photo, which the detector predicts for every head. Since version 0.7, the collage ignores this direction if the detector found
+neither an eye nor a bill, because the head is then "turned away or tucked in, and its angle is a guess". That was never tested. The page of
+a photo shows the direction anyway, and the author of beaker noticed that it's right for small and partly hidden birds, which don't move in
+a collage. **How often is the direction right for these birds, and should a collage use it?** Written on 31 December 2026, after a look at
+the first 110 birds, all of them in the part for choosing.
+
+- **Birds:** the 90 birds of dev and the 570 of train that were labeled for finding the joints of birds, one per photo from iNaturalist,
+  without those marked as bad. An AI model (Sonnet) marked the tip of the bill on each if it can be seen or guessed. The test birds of the
+  joints aren't used.
+- **Sizes:** each photo as it is, and shrunk to 1/2, 1/4 and 15% in the middle of a blurred background of the original size, to imitate
+  birds that are far away. The detector of version 0.8 runs on all four with a threshold of 0.25 for birds.
+- **The right direction** goes from the eye, or from the middle of the head if no eye was found in the full photo, to the marked tip of the
+  bill. Birds whose bill is closer than 0.3 head sizes to that point look at us or away from us, and have no direction. They are counted
+  apart.
+- **Two parts:** we choose with dev and with the training birds up to number 299, and confirm with the others, without the birds of
+  photographers who are in the first part, too.
+- **Rules** for a head without eye and bill: no direction (today), the direction of the head, or the direction of the head only if it is
+  within 60, 90 or 120° of the direction from the tail to the head.
+- **Choice:** the direction of the head, because it's the simplest and agrees with the page of the photo, unless a limit removes at least
+  half of the birds that would point more than 90° away and keeps at least three quarters of those within 45°.
+- **Criteria** for the second part, all sizes together, with intervals from drawing the birds again: at least 70% of the birds that get a
+  direction are within 45°, and at most 20% are more than 90° away. A bird that doesn't turn is as often more than 90° away as not, so a
+  rule that misses these criteria by a little would still be better than none, but birds that look the wrong way are noticed more.
+- **Nothing else changes:** birds whose eye or bill was found keep their direction, and layouts still put birds without a visible face at
+  the back.
