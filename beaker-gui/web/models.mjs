@@ -217,10 +217,10 @@ test('the examples are analyzed and cut out here if somebody wants that', async 
   const { page, heard } = await visit(context, { settings: { options: { fresh_examples: true } } });
   const { length } = readdirSync(PHOTOS).filter(name => name.endsWith('.webp'));
   assert.deepEqual(await heard('Ended', 120_000), { Ok: null });
-  const count = kind => page.evaluate(kind => heard.filter(([other]) => other === kind).length, kind);
-  assert.equal(await count('Analyzed'), length);
-  assert.equal(await count('Cutting'), 0);
+  const all = kind => page.evaluate(kind => heard.filter(([other]) => other === kind).map(([, value]) => value), kind);
+  assert.equal(new Set((await all('Analyzed')).map(([photo]) => photo)).size, length);
+  assert.deepEqual(await all('Cutting'), []);
   await page.evaluate(() => { location.hash = '#collages'; });
   assert.deepEqual(await heard('AllCut'), { Ok: null });
-  assert.notEqual(await count('Cutting'), 0, 'the model for cutouts has worked');
+  assert.notDeepEqual(await all('Cutting'), [], 'the model for cutouts has worked');
 });
