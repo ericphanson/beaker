@@ -127,8 +127,7 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
             // Birds stand on a line. Those in flight are above it.
             let bird = task.birds[cell.place.bird];
             let bounds = cell.bounds.map(|p| p * size);
-            let is_flying = bird.about.is_flying == Some(true);
-            let up = if is_flying {
+            let up = if bird.about.is_flying() {
                 (height - bounds.size().y) / 2.0
             } else {
                 0.0
@@ -283,6 +282,7 @@ mod tests {
     use super::*;
     use crate::bird::{About, Names, Part};
     use crate::geometry::Dice;
+    use crate::pose::Pose;
     use crate::{arrange, Arrangement, Style};
 
     /// Two crossed bars, as long and as wide as the dice say, with a head at one end of the first.
@@ -315,10 +315,11 @@ mod tests {
             head: Some(part(head, 12.0)),
             bill: Some(part(head + Point::toward(angle) * 10.0, 3.0)),
             head_angle: Some(angle),
-            is_flying: Some(dice.roll() < 0.3),
+            pose: (dice.roll() < 0.3).then_some(Pose::Flying),
             names: (dice.roll() < 0.9).then(|| Names {
                 english: (dice.roll() < 0.9).then(|| word(dice)),
                 scientific: word(dice),
+                family: None,
             }),
             ..About::default()
         };

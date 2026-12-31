@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use beaker::collage::geometry::wrap;
 use beaker::collage::print::Technique;
-use beaker::collage::{Aiming, Look, Names, Point, Stance};
+use beaker::collage::{Aiming, Look, Point, Stance};
 use beaker::count;
 use beaker::sort::Sort;
 use egui::{
@@ -1787,13 +1787,7 @@ impl Collages {
             if !has_backdrop {
                 plan.without_picture();
             }
-            let names = |bird: &u32| {
-                let name = collection.name(self.cast.item(*bird)).1?;
-                Some(Names {
-                    english: name.english.clone(),
-                    scientific: name.scientific.clone(),
-                })
-            };
+            let names = |bird: &u32| Some(collection.name(self.cast.item(*bird)).1?.into());
             if kind.has_names() && plan.style.has_names {
                 plan.names = plan.birds.iter().map(names).collect();
             }

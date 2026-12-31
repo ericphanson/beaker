@@ -1305,6 +1305,7 @@ mod tests {
             bird.about.names = Some(Names {
                 english: Some(format!("Bird {number}")),
                 scientific: String::new(),
+                family: None,
             });
             studio.add(10 + number as u32, bird);
         }
@@ -1471,6 +1472,7 @@ mod tests {
             Some(Names {
                 english: Some(text.into()),
                 scientific: String::new(),
+                family: None,
             })
         };
         for (number, mut bird) in made_up::birds(4).into_iter().enumerate() {
@@ -1799,6 +1801,7 @@ mod tests {
             round.about.names = Some(Names {
                 english: None,
                 scientific: "Gallinula galeata".into(),
+                family: None,
             });
             studio.add(number, round);
         }
