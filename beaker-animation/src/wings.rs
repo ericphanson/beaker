@@ -20,6 +20,9 @@ const BODY: f32 = 0.3;
 /// How far a wing goes up or down from the middle of its beat, in degrees, and how high that middle is.
 const SWING: f32 = 32.0;
 const MIDDLE: f32 = 8.0;
+/// The same for the strongest beats. In them, a wing can pass the line of sight, where nothing of its area is left for a
+/// moment, and then we see its feathers from the other side, for which there is no photo.
+const DEEP: f32 = 58.0;
 /// The outer part of the wing goes farther than the inner one.
 const FARTHER: f32 = 1.15;
 /// While it beats, a wing takes at least this part of its area in the photo, and gets at most this many times as long.
@@ -72,6 +75,8 @@ pub struct Beat {
     parts: Vec<[Part; 2]>,
     /// The lowest and the highest angle, compared with the photo.
     range: [f32; 2],
+    /// The same for the strongest beats.
+    deep: [f32; 2],
 }
 
 impl Beat {
@@ -129,32 +134,41 @@ impl Beat {
             })
         });
         let parts = Vec::from_iter(parts);
-        let can_be = |degrees: f32| {
+        let can_be = |degrees: f32, least: f32| {
             parts.iter().flatten().all(|part| {
                 let (chord, then) = (chord(part.now, axis), part.turned(degrees));
-                cross(then, chord) / cross(part.now, chord) > LEAST_AREA
+                cross(then, chord) / cross(part.now, chord) > least
                     && then.length() < LONGEST * part.now.length()
             })
         };
-        let until = |step: f32| {
-            let steps = (1..=40).map(|k| step * k as f32);
-            let possible = steps.take_while(|angle| can_be(*angle));
+        let until = |step: f32, least: f32| {
+            let steps = (1..=60).map(|k| step * k as f32);
+            let possible = steps.take_while(|angle| can_be(*angle, least));
             possible.last().unwrap_or(0.0)
         };
-        let most = [until(-2.0), until(2.0)];
         let heights = wings.iter().map(|wing| wing.shoulder.y - wing.tip.y);
         let height = heights.sum::<f32>() / wings.len() as f32 / whole;
         let raised = libm::asinf(height.clamp(-1.0, 1.0)).to_degrees() * (1.0 - below);
-        let aim = [MIDDLE - raised - SWING, MIDDLE - raised + SWING];
-        // The photo is a part of the beat.
-        let range = [aim[0].min(0.0).max(most[0]), aim[1].max(0.0).min(most[1])];
-        Self { parts, range }
+        let range = |swing: f32, least: f32| {
+            let aim = [MIDDLE - raised - swing, MIDDLE - raised + swing];
+            // The photo is a part of the beat.
+            let [lowest, highest] = [until(-2.0, least), until(2.0, least)];
+            [aim[0].min(0.0).max(lowest), aim[1].max(0.0).min(highest)]
+        };
+        Self {
+            range: range(SWING, LEAST_AREA),
+            deep: range(DEEP, f32::NEG_INFINITY),
+            parts,
+        }
     }
 
     /// How far the wrist of each wing goes, and how far its tip goes in addition. `waves` go from -1 to 1, for the inner and
-    /// the outer part, and `share` is how much of the beat there is.
+    /// the outer part, and `share` is how much of the beat there is, up to 2 for the strongest one.
     pub fn moves(&self, waves: [f32; 2], share: f32) -> Vec<[Point; 2]> {
-        let [least, most] = self.range;
+        let deeper = (share - 1.0).clamp(0.0, 1.0);
+        let share = share.min(1.0);
+        let end = |k: usize| self.range[k] + (self.deep[k] - self.range[k]) * deeper;
+        let [least, most] = [end(0), end(1)];
         let angles = [(0, 1.0), (1, FARTHER)].map(|(k, times)| {
             let angle = (least + most) / 2.0 + (most - least) / 2.0 * waves[k] * times;
             (angle * share).clamp(least, most)
@@ -361,6 +375,7 @@ mod tests {
                 neck,
                 facing: 0.0,
                 looks_at_us: false,
+                bill: None,
             }),
             eyes: Vec::new(),
             body,

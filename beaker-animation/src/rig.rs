@@ -3,6 +3,8 @@
 //! joints. All positions are in units of the bird, so a rig stays valid if the picture is scaled. A person can correct it,
 //! because it is only data.
 
+use std::f32::consts::PI;
+
 use beaker_collage::geometry::{wrap, Point, Rect};
 use beaker_collage::{Bird, Part};
 use serde::{Deserialize, Serialize};
@@ -17,6 +19,8 @@ const SURE_EYE: f32 = 0.35;
 const CUT_AT: f32 = 1.25;
 /// A bill is thinner than this many radii of the head on each side of its middle.
 const BILL: f32 = 0.35;
+/// A crest or a bill has at most this many times the area of the head.
+const LARGE: f32 = 2.0;
 /// What is thinner than this many girths of the body can be a leg.
 const THIN: f32 = 0.42;
 /// Legs point down, or at most this many degrees to a side.
@@ -52,6 +56,8 @@ pub struct Head {
     /// which way is to its side.
     pub facing: f32,
     pub looks_at_us: bool,
+    /// The tip of the bill, if the detector has looked for joints and is certain of it.
+    pub bill: Option<Point>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -231,6 +237,7 @@ impl Rig {
                 .unwrap_or_else(|| neck(&shape, &from_body, middle, 0.9 * radius)),
             facing,
             looks_at_us: about.looks_at_us(),
+            bill: limbs.as_ref().and_then(|limbs| limbs.bill),
         });
         let mut rig = Self {
             head,
@@ -355,8 +362,15 @@ pub(crate) fn is_beyond_neck(bird: &Bird, rig: &Rig, shape: &Shape) -> Vec<bool>
     };
     let from_middle = |k: usize| (grid.center(k) - head.middle).length();
     let is_apart = |k: usize| shape.is_in[k] && from_middle(k) > CUT_AT * head.radius;
-    let (piece, _) = grid.pieces(&Vec::from_iter((0..grid.len()).map(is_apart)));
-    let body = piece[shape.nearest(rig.body)];
+    let (piece, sizes) = grid.pieces(&Vec::from_iter((0..grid.len()).map(is_apart)));
+    // The circle can also cut the body in two, or touch its middle if the head lies on the breast. What is much larger than
+    // the head is not a crest or a bill.
+    let skull = PI * head.radius * head.radius / (grid.cell * grid.cell);
+    let largest = (0..sizes.len()).max_by_key(|&number| sizes[number]);
+    let is_body = |number: usize| {
+        let is_large = sizes[number] as f32 > LARGE * skull;
+        is_large || Some(number) == largest || Some(number) == piece[shape.nearest(rig.body)]
+    };
     // A short bill may still be connected to the throat then. It is thin, and in front of the eye. A bill that points down
     // has the edge of the shoulder in front of it, so it only reaches as far as the detector has seen it.
     let seen = bird.about.bill.map(|Part { area, .. }| {
@@ -387,7 +401,7 @@ pub(crate) fn is_beyond_neck(bird: &Bird, rig: &Rig, shape: &Shape) -> Vec<bool>
         }
     }
     let is_beyond = |k: usize| {
-        let is_other = piece[k].is_some_and(|number| is_near[number]) && piece[k] != body;
+        let is_other = piece[k].is_some_and(|number| is_near[number] && !is_body(number));
         shape.is_in[k] && (from_middle(k) < head.radius || is_other || is_bill(k))
     };
     (0..grid.len()).map(is_beyond).collect()

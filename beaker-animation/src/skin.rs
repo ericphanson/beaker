@@ -46,13 +46,15 @@ pub struct Pose {
     pub breath: f32,
     /// How far the body leans forward around the feet, in degrees.
     pub lean: f32,
-    /// How far the body goes down while the feet stay, in units.
+    /// How far the body goes down while the feet stay, in units. If it is negative, the legs are stretched, at most by
+    /// [`Skin::stretch`].
     pub crouch: f32,
     /// How far the whole bird is off the ground, in units.
     pub hop: f32,
     /// Where the wings of a flying bird are, from -1 at the lowest to 1 at the highest, for the inner and the outer part.
     pub wings: [f32; 2],
-    /// How far they go from where they are in the photo to there, from 0 to 1.
+    /// How far they go from where they are in the photo to there, from 0 to 1, or up to 2 for the strong beats of a bird that
+    /// leaves the ground.
     pub beat: f32,
     /// How far each leg of [`Rig::legs`] swings forward, in degrees. The foot stays level.
     pub swing: [f32; 2],
@@ -87,6 +89,27 @@ impl Pose {
             beat: self.beat * share,
             swing: self.swing.map(|angle| angle * share),
             lift: self.lift.map(|angle| angle * share),
+        }
+    }
+
+    /// Both motions at once. If both beat the wings, only the first one does.
+    pub fn plus(self, other: &Self) -> Self {
+        let both = |a: [f32; 2], b: [f32; 2]| [a[0] + b[0], a[1] + b[1]];
+        let first = if self.beat > 0.0 { &self } else { other };
+        Self {
+            nod: self.nod + other.nod,
+            turn: self.turn + other.turn,
+            reach: self.reach + other.reach,
+            blink: self.blink.max(other.blink),
+            tail: self.tail + other.tail,
+            breath: self.breath + other.breath,
+            lean: self.lean + other.lean,
+            crouch: self.crouch + other.crouch,
+            hop: self.hop + other.hop,
+            wings: first.wings,
+            beat: first.beat,
+            swing: both(self.swing, other.swing),
+            lift: both(self.lift, other.lift),
         }
     }
 }
@@ -208,6 +231,7 @@ impl Skin {
         if can_walk {
             skin.part_legs(&distances);
         }
+        skin.sort_wings();
         let distances = skin.rest.iter().map(|p| bird.outline.distance(*p));
         let distances = Vec::from_iter(distances);
         let pose = Pose::default();
@@ -308,11 +332,51 @@ impl Skin {
         self.triangles = parts.concat();
     }
 
+    /// Puts the triangles of the far wing before those of the body, and the near wing after them, because the wings go past the
+    /// body in a strong beat. The wing that looks longer is probably the near one.
+    fn sort_wings(&mut self) {
+        let length = |k: usize| {
+            let wing = self.rig.wings.get(k);
+            wing.map_or(0.0, |wing| (wing.tip - wing.shoulder).length())
+        };
+        let near = usize::from(length(1) > length(0));
+        let weights = &self.weights;
+        let place = |triangle: &[u32; 3]| {
+            let share = |k: usize| {
+                let shares = triangle.map(|n| weights[n as usize].wings[k]);
+                let shares = shares.map(|[inner, outer]| inner.max(outer));
+                shares.into_iter().fold(0.0, f32::max)
+            };
+            match [share(near), share(1 - near)] {
+                [own, other] if own > 0.0 && own >= other => 2,
+                [_, other] if other > 0.0 => 0,
+                _ => 1,
+            }
+        };
+        self.triangles[..self.parts[0]].sort_by_key(place);
+    }
+
     /// How much of a step the legs can make, from 0 to 1. It is 0 if the bird can't walk, because fewer than two legs are
     /// known, or because they touch each other in the photo.
     pub fn stride(&self) -> f32 {
         let [.., steps] = self.free;
         steps
+    }
+
+    /// How far the body can go up until the legs are straight, in units. It is 0 without legs whose ankles are known.
+    pub fn stretch(&self) -> f32 {
+        let room = |leg: &Leg| {
+            let ankle = leg.ankle?;
+            let long = (ankle - leg.hip).length() + (leg.foot - ankle).length();
+            let line = leg.foot - leg.hip;
+            // The hip goes up, and the foot stays below it.
+            let up = (long * long - line.x * line.x).max(0.0).sqrt() - line.y;
+            Some(up.clamp(0.0, 0.25))
+        };
+        let [.., crouches, _] = self.free;
+        let least = self.rig.legs.iter().map(room);
+        let least = least.reduce(|a, b| Some(a?.min(b?))).flatten();
+        least.unwrap_or(0.0) * crouches
     }
 
     /// How much of these poses is possible without tearing the picture of the bird.
@@ -447,7 +511,7 @@ impl Skin {
         let below = around(rest.foot, middle, fold * lift * steps) - middle;
         let foot = ankle + around(below, Point::default(), swing);
         let down = Point::new(0.0, pose.crouch);
-        let bent = match pose.crouch > 0.0 {
+        let bent = match pose.crouch != 0.0 {
             true => ankle + (self.bent_ankle(rest, rest.hip + down, foot) - ankle) * crouches,
             false => ankle,
         };

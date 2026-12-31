@@ -2,7 +2,7 @@
 
 use beaker_animation::draw::Puppet;
 use beaker_animation::gif::{Colors, Film};
-use beaker_animation::{Act, Fix, Joint, Moves, Pose, Rig, Skin};
+use beaker_animation::{Act, Fix, Joint, Moves, Pose, Rig, Skin, Takeoff};
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::image::{Rgba, RgbaImage};
 use beaker_collage::joints::{Joints, Mark};
@@ -616,4 +616,141 @@ fn joints_stay_on_a_smaller_picture() {
     );
     bird.shrink(2.0);
     assert!((tip(&bird) - before).length() < 0.02);
+}
+
+/// An owl has a large head right on its body, so the middle of the body can be exactly at the edge of the head.
+#[test]
+fn a_nod_moves_only_the_head_if_it_lies_on_the_body() {
+    let part = |left, top, right, bottom| Part {
+        area: Rect {
+            left,
+            top,
+            right,
+            bottom,
+        },
+        confidence: 0.9,
+    };
+    let about = About {
+        head: Some(part(138.0, 23.0, 262.0, 147.0)),
+        eyes: vec![part(228.0, 78.0, 240.0, 90.0)],
+        head_angle: Some(0.0),
+        body_angle: Some(-90.0),
+        ..About::default()
+    };
+    for middle in [110.0, 118.0, 126.0, 134.0, 142.0, 150.0] {
+        let is_in = |x: f32, y: f32| {
+            let body = ((x - 200.0) / 70.0).powi(2) + ((y - middle) / 130.0).powi(2) < 1.0;
+            let head = (x - 200.0).powi(2) + (y - 85.0).powi(2) < 62.0 * 62.0;
+            let tail = (185.0..215.0).contains(&x) && (200.0..300.0).contains(&y);
+            (body || head || tail) && y > 23.0
+        };
+        let color = |x, y| Rgba([90, 80, 70, if is_in(x as f32, y as f32) { 255 } else { 0 }]);
+        let bird = Bird::new(RgbaImage::from_fn(400, 310, color), about.clone()).unwrap();
+        let skin = skin(&bird);
+        let nod = Pose {
+            nod: 12.0,
+            ..Pose::default()
+        };
+        let at = |x, y| bird.to_units(Point::new(x, y));
+        assert!(moved(&skin, at(250.0, 85.0), &nod).length() > 0.04);
+        let tail = moved(&skin, at(200.0, 295.0), &nod).length();
+        assert!(tail < 0.02, "body at {middle}: {tail}");
+    }
+}
+
+/// The flier from below, turned so that it flies to the left.
+fn leftward() -> Bird {
+    let bird = flier();
+    let (width, _) = bird.pixels.dimensions();
+    let turned = |p: Point| Point::new(p.y, width as f32 - p.x);
+    let mut about = bird.about.clone();
+    about.body_angle = Some(180.0);
+    about.joints = about.joints.map(|joints| joints.moved(turned));
+    about.head = about.head.map(|mut head| {
+        let corners = head.area.corners().map(turned);
+        head.area = Rect::around(corners);
+        head
+    });
+    let pixels = beaker_collage::image::imageops::rotate270(&*bird.pixels);
+    Bird::new(pixels, about).unwrap()
+}
+
+#[test]
+fn both_photos_fit_when_a_bird_leaves_the_ground() {
+    let (sitting, flying) = (skin(&wader().0), skin(&leftward()));
+    assert!(sitting.rig.faces_right && !flying.rig.faces_right);
+    assert!(Takeoff::new(&flying, &flying).is_none() && Takeoff::new(&sitting, &sitting).is_none());
+    let takeoff = Takeoff::new(&sitting, &flying).unwrap();
+    let idle = Pose {
+        nod: 5.0,
+        ..Pose::default()
+    };
+    for is_mirrored in [false, true] {
+        let seat = Place {
+            is_mirrored,
+            ..Place::new(3, Point::new(400.0, 500.0), 80.0)
+        };
+        let right = if is_mirrored { -1.0 } else { 1.0 };
+        let early = takeoff.at(-takeoff.begins(), &seat, &idle);
+        assert!(!early.is_flying && early.pose == idle && early.place == seat);
+        // The feet stay on the ground until the legs have pushed.
+        for time in [-0.3, -0.2, -0.1] {
+            let moment = takeoff.at(time, &seat, &idle);
+            assert!(!moment.is_flying && moment.place.at == seat.at);
+            assert!(moved(&sitting, sitting.rig.legs[0].foot, &moment.pose).length() < 0.03);
+        }
+        // Then the bird goes up and forward without a jump, and gets faster.
+        let neck = |time: f32, is_landing: bool| {
+            let moment = match is_landing {
+                true => takeoff.landing(time, &seat, &idle),
+                false => takeoff.at(time, &seat, &idle),
+            };
+            assert_eq!(moment.is_flying, (time > 0.0) != is_landing);
+            let rig = if moment.is_flying {
+                &flying.rig
+            } else {
+                &sitting.rig
+            };
+            let (neck, tail) = (rig.head.unwrap().neck, rig.tail.unwrap().from);
+            let back = [neck, tail].map(|p| moment.place.frame().to_canvas(p));
+            assert!((back[0].x - back[1].x) * right > 0.0, "it flies forward");
+            (back[0] * 0.7 + back[1] * 0.3, moment)
+        };
+        let ((before, _), (after, first)) = (neck(-0.001, false), neck(0.001, false));
+        assert!((after - before).length() < 2.0, "{before:?} {after:?}");
+        let (one, _) = neck(0.5, false);
+        let (two, _) = neck(0.51, false);
+        assert!(one.y < after.y && (one.x - after.x) * right > 80.0);
+        assert!((two.x - one.x) * right > 0.011 * first.velocity.x.abs());
+        // It comes back from behind, and goes down.
+        let ((before, _), (after, _)) = (neck(-0.001, true), neck(0.001, true));
+        assert!((after - before).length() < 2.0, "{before:?} {after:?}");
+        let (one, last) = neck(-0.5, true);
+        assert!(one.y < before.y && (before.x - one.x) * right > 80.0);
+        assert!(last.velocity.x * right > 0.0 && last.velocity.y > 0.0);
+        let late = takeoff.landing(takeoff.begins(), &seat, &idle);
+        assert!(late.pose == idle && late.place == seat);
+    }
+}
+
+#[test]
+fn legs_are_straight_at_the_end_of_a_push() {
+    let (bird, joints) = wader();
+    let bird = with_joints(&bird, |own| {
+        *own = joints;
+        for leg in &mut own.legs {
+            leg[1].at.x -= 20.0;
+        }
+    });
+    let skin = skin(&bird);
+    let stretch = skin.stretch();
+    assert!(stretch > 0.02);
+    let pose = Pose {
+        crouch: -stretch,
+        ..Pose::default()
+    };
+    for leg in &skin.rig.legs {
+        assert!(moved(&skin, leg.foot, &pose).length() < 0.03);
+    }
+    assert!((moved(&skin, skin.rig.body, &pose).y + stretch).abs() < 0.01);
 }

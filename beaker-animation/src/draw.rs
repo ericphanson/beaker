@@ -122,7 +122,11 @@ impl Puppet {
                 let a = 1.0 - b - c;
                 const EDGE: f32 = -1e-4;
                 if a >= EDGE && b >= EDGE && c >= EDGE {
-                    layer[y * columns + x] = self.sample(uv[0] * a + uv[1] * b + uv[2] * c);
+                    // A wing or a leg can lie on another part of the bird, which can be seen beside its feathers.
+                    let above = self.sample(uv[0] * a + uv[1] * b + uv[2] * c);
+                    let below = &mut layer[y * columns + x];
+                    let rest = 1.0 - above[3] / 255.0;
+                    *below = std::array::from_fn(|k| above[k] + below[k] * rest);
                 }
             }
         }
