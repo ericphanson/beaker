@@ -32,17 +32,12 @@ FIELDS = (
 LICENSES = {"cc0": "CC0", "cc-by": "CC-BY"}
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
-    parser.add_argument("--species", type=Path, required=True)
-    parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args()
-    family = pd.read_parquet(args.species).set_index("species").family.to_dict()
+def search(words: list[str], family: dict, pages: int = 50) -> pd.DataFrame:
+    """Photos of birds whose observation has one of the words in its description or tags, from the newest `pages` pages of
+    200 observations for each word. `family` has the family of each species."""
     rows = {}
-    for word in WORDS:
-        for page in range(1, 51):
+    for word in words:
+        for page in range(1, pages + 1):
             query = {
                 "taxon_id": 3,
                 "q": word,
@@ -81,7 +76,18 @@ def main() -> None:
             if len(results) < 200:
                 break
         print(word, len(rows), flush=True)
-    pd.DataFrame(rows.values()).to_parquet(args.out, index=False)
+    return pd.DataFrame(rows.values())
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("--species", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args()
+    family = pd.read_parquet(args.species).set_index("species").family.to_dict()
+    search(WORDS, family).to_parquet(args.out, index=False)
 
 
 if __name__ == "__main__":
