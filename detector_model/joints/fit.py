@@ -45,13 +45,20 @@ class Views:
         self.visible = self.points[..., 0].isfinite()
         self.birds = by_name
 
-    def only(self, names: list[str]) -> "Views":
-        """Only the views with these names. "random" stands for all random ones."""
+    def only(self, names: list[str] | None, random: int) -> "Views":
+        """Only the views whose first word is one of the names, and at most so many random ones for each bird."""
+
+        def is_wanted(view: str) -> bool:
+            kind, *rest = view.split()
+            if kind == "random" and int(rest[0]) >= random:
+                return False
+            return names is None or kind in names
+
         few = copy.copy(self)
-        keep = [r["view"] in names or r["view"].split()[0] in names for r in self.rows]
-        few.rows = [r for r, k in zip(self.rows, keep) if k]
+        keep = np.array([is_wanted(row["view"]) for row in self.rows])
+        few.rows = [row for row, k in zip(self.rows, keep) if k]
         for name in ("at", "queries", "boxes", "points", "visible"):
-            setattr(few, name, getattr(self, name)[np.array(keep)])
+            setattr(few, name, getattr(self, name)[keep])
         return few
 
     def on(self, device: str) -> "Views":
@@ -176,7 +183,8 @@ def options() -> argparse.ArgumentParser:
     parser.add_argument("--features", type=Path, required=True)
     parser.add_argument("--labels", type=Path, nargs="+", required=True)
     parser.add_argument("--birds", type=int, default=600)
-    parser.add_argument("--views", nargs="+", help="only these for training")
+    parser.add_argument("--views", nargs="+", help="whole, close or random")
+    parser.add_argument("--random", type=int, default=1000, help="random views")
     parser.add_argument("--width", type=int, default=64)
     parser.add_argument("--dilations", type=int, nargs="+", default=[1, 2, 4, 1])
     parser.add_argument("--batch", type=int, default=48)
@@ -210,8 +218,7 @@ def main() -> None:
     )
     dev_birds = labeled[labeled.split == "dev"]
     dev = Views(args.features, "dev", dev_birds, truth)
-    if args.views:
-        train = train.only(args.views)
+    train = train.only(args.views, args.random)
     at = centers(train.cells.shape[-1], args.room).to(args.device)
     train, dev = train.on(args.device), dev.on(args.device)
 
