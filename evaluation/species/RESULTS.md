@@ -183,6 +183,9 @@ including the interval. It is as slow as before and downloads 14.9 MB, so it wou
 
 ## The released files
 
+Since 31 December 2026, beaker uses version 2.1.0, with the same 32-bit weights and [another rounding](../../docs/training/smaller-files.md). It gives as many correct answers on
+82,756 test photos. The results on this page are for version 2.0.0:
+
 [The release](https://github.com/ericphanson/beaker/releases/tag/bird-species-model-v2.0.0) has `bird-species-model-v2.0.0.onnx` (21,143,738 bytes, MD5 `7db2d82d47cedc5852911bd2816bf9f9`) and, for browsers,
 `bird-species-model-v2.0.0-web.onnx` (21,095,227 bytes, MD5 `becfc1af0286b0212b44b2c77a2e11fa`). They have the same weights as the tested file, and only differ in the thresholds and the English names.
 

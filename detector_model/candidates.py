@@ -3,7 +3,7 @@
     python candidates.py --dfine D-FINE --out DIR [--only NAME ...]
 
 An untrained network is as fast as a trained one. D-FINE is a clone of https://github.com/Peterande/D-FINE (Apache 2.0).
-`speed.mjs` and `speed.py` measure the files. Each one is saved with 8-bit weights, as `tools/shrink.py` stores them.
+`speed.mjs` and `speed.py` measure the files. Each one is saved with 8-bit weights, as `tools/fewer_bits/quantize.py` stores them without statistics.
 """
 
 import argparse
@@ -18,7 +18,7 @@ import torch.nn.functional as F
 from torch import nn
 
 CLASSES, POSES, PLACES = 4, 6, 10
-SHRINK = Path(__file__).resolve().parents[1] / "tools" / "shrink.py"
+QUANTIZE = Path(__file__).resolve().parents[1] / "tools/fewer_bits/quantize.py"
 
 
 def conv(wide: int, out: int, side: int = 1, groups: int = 1, stride: int = 1):
@@ -233,7 +233,7 @@ def main() -> None:
                     dynamo=False,
                 )
             subprocess.run(
-                [sys.executable, SHRINK, full, "--out", path],
+                [sys.executable, QUANTIZE, full, "--out", path],
                 check=True,
                 capture_output=True,
             )

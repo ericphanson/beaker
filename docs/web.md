@@ -182,7 +182,7 @@ different machine, so the times cannot be compared directly with the table. The 
 
 **A complete visit**, measured with `evaluation/web/whole.mjs` in Chromium 161. The browser got the files from the same
 machine, so add the time for the download. The three models had 54 MB then, which take 9 s at 50 Mbit/s without compression, and
-have 33 MB now. The first two rows are the sum for the detector, the
+have 16 MB now with compression. The first two rows are the sum for the detector, the
 species model and the quality model:
 
 | | RTX 4090, WebGPU | RTX 3090, WebGPU | EPYC, 4 threads |
@@ -282,13 +282,11 @@ All four of beaker's models run in a browser with [ONNX Runtime Web](https://onn
 the same answers as the native program. The scripts are in [evaluation/web/models](../evaluation/web/models/README.md).
 
 - **With WebGPU, everything is fast enough for an app**: 32 ms for the detector, 15 ms per bird for the species, 40 ms per
-  cutout on an NVIDIA RTX A4000. The species model needs a rewritten file for this, which
-  [tools/web_models.py](../tools/web_models.py) makes.
+  cutout on an NVIDIA RTX A4000.
 - **Without WebGPU, all models are usable on the CPU**: with 4 threads, the detector takes 0.6 to 0.9 s, the species model 0.3 s
   and the others 0.1 s.
-- **The first visit downloads 33 MB** for the detector, species and quality models, and another 2.6 MB for cutouts. The
-  compression of GitHub Pages reduces this, for example from 21.1 to 12.7 MB for the species model. ONNX
-  Runtime adds 1.3 to 2.6 MB. Each model is only downloaded when it is needed.
+- **The first visit downloads 16 MB** for the detector, species and quality models, and another 1.3 MB for cutouts, compressed
+  with Zstandard. ONNX Runtime adds 1.3 to 2.6 MB. Each model is only downloaded when it is needed.
 - **The times and memory of the detector on this page are for version 2**, which browsers used until version 0.7. On an EPYC
   9575F with two threads, version 3 takes 358 instead of 1,022 ms, and 181 instead of 440 MB of memory. With WebGPU on an RTX
   3090, it takes 30.2 instead of 28.9 ms ([comparison](../detector_model/README.md#speed)).
@@ -303,23 +301,22 @@ the same answers as the native program. The scripts are in [evaluation/web/model
 
 ### The files for browsers
 
-Browsers download the same files as the command, except for the species model.
-[tools/web_models.py](../tools/web_models.py) makes its file from the released model, and checks that both give the same
-answers. It is next to the released model, in `bird-species-model-v2.0.0`:
+Browsers download the same files as the command:
 
-| | Released file | For browsers | Brotli |
-|---|---|---|---|
-| Detector | 9.8 MB | the same file | 8.3 MB |
-| Species | 21.1 MB | 21.1 MB | 11.4 MB |
-| Cutout | 2.6 MB | the same file | 2.2 MB |
-| Quality | 2.0 MB | the same file | 1.7 MB |
+| | File | gzip | Zstandard | Brotli |
+|---|---|---|---|---|
+| Detector | 13.0 MB | 6.3 MB | 5.8 MB | 5.5 MB |
+| Species | 21.1 MB | 10.3 MB | 9.3 MB | BROTLI_S MB |
+| Cutout | 2.8 MB | 1.4 MB | 1.3 MB | 1.2 MB |
+| Quality | 2.1 MB | 1.1 MB | 1.0 MB | 0.9 MB |
 
-A visitor also needs one of the [builds of ONNX Runtime](#our-own-build-of-onnx-runtime).
+[Smaller files](training/smaller-files.md) explains how we chose the number of bits for each weight. A visitor also needs one of the
+[builds of ONNX Runtime](#our-own-build-of-onnx-runtime).
 
 To release a new model, enter its name, size and checksums into the table in `beaker/src/models.rs` and into
 `beaker-gui/web/models.md5`, and publish the file with `tools/release_model.sh`. The metadata has to contain the outputs for two
-photos, with which beaker [checks each GPU](#how-the-library-runs-a-model): for the detector, `detector_model/release.py` stores
-them, and for the species model `tools/web_models.py --out DIR`. Then run `just web-compare`, and `evaluation/web/whole.mjs` on a computer with a GPU, because CI has
+photos, with which beaker [checks each GPU](#how-the-library-runs-a-model). [`tools/finish.py`](../tools/finish.py) stores them for all
+models, and checks that the file still gives the same answers. Then run `just web-compare`, and `evaluation/web/whole.mjs` on a computer with a GPU, because CI has
 none.
 
 The files store 8-bit weights and compute in 32 bits, which every GPU supports. One set of files is enough for the GPU and the
@@ -327,12 +324,8 @@ CPU. [Computing in 16 bits](#on-the-gpu) saves 12% of the time for the detector 
 browser must support `shader-f16`, and we have only compared its answers on 10 photos. Evaluate it with beaker's own test sets
 before you ship it.
 
-These are the differences from the released files. The rest of the library does not have to know about them:
-
-| Model | Difference | Handled by |
-|---|---|---|
-| Species | One bird per run | `Model::ask` runs the birds of a batch one after the other |
-| Species | Unknown values of the place are -9999 instead of NaN, which shaders cannot test for | `Model::ask` replaces them |
+The species model identifies one bird at a time, and gets −9999 for an unknown location or date, because WebGPU needs inputs of a fixed
+size and shaders cannot test for NaN.
 
 ### On the CPU
 
@@ -398,8 +391,8 @@ These times say little about other GPUs. The following does not depend on the GP
   it, and copies the data back and forth. This happened to MaxRoiPool in PaQ-2-PiQ and to Tile on 64-bit integers in version 2 of
   the detector, and it happens to 125 small operators that compute shapes in the species model. GridSample is only supported in opsets 16
   to 19. Our cutout model only has operators that run on the GPU, so it needs no other file.
-- **Weights with 5 bits need bytes.** There is no shader that converts 16-bit integers to 32-bit ones. Three weights of version 3
-  of the detector share two bytes, so the file stores these as two separate 8-bit integers.
+- **Large integers need two bytes.** There is no shader that converts 16-bit integers to 32-bit ones. So weights that need more than 8
+  bits are stored as two separate 8-bit integers.
 - **8-bit weights are no problem, but do not help the GPU.** ONNX Runtime unpacks them to 32-bit floats when it opens the
   file. They only make the download smaller.
 - **Graph capture** (`enableGraphCapture: true`) records the GPU commands of the first run and replays them. It requires that

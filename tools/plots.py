@@ -748,6 +748,71 @@ def quality_training() -> Figure:
     return fig
 
 
+# Rounding -----------------------------------------------------------------------------------------------
+
+
+def read_rounding(model: str) -> list[tuple]:
+    """The file before, those with the new rounding from the largest to the smallest, and for two models the 32-bit weights: megabytes
+    with Zstandard, result on the validation photos, and the ends of its interval."""
+    folder = ROOT / "evaluation" / "fewer-bits"
+    results = {
+        "detector": ("dev: mean recall at equal false positives, evaluation photos", "e-7 e-12 e-20 e-30 32-bit"),
+        "species": ("species right, all, without location", "s-2 s-3 s-5 s-7 32-bit"),
+        "cutouts": ("mean_change_of_255", "c-01 c-02 c-05 c-1"),
+        "quality": ("mean_difference", "q-01 q-02 q-05 q-1"),
+    }  # fmt: skip
+    measure, names = results[model]
+    with (folder / "candidates.csv").open() as file:
+        rows = [row for row in csv.DictReader(file) if row["model"] == model]
+    sizes = {row["name"]: int(row["zstandard"] or 0) / 1e6 for row in rows}
+    names = ["released", *names.split()]
+    if model in ("detector", "species"):
+        found = json.loads((folder / f"{model}-dev.json").read_text())[measure]
+        return [(sizes.get(n), found[n]["change"], found[n]["interval"]) for n in names]
+    with (folder / f"{model}.csv").open() as file:
+        found = {row["name"]: float(row[measure]) for row in csv.DictReader(file)}
+    return [(sizes[name], found[name], None) for name in names]
+
+
+@plot
+def smaller_files() -> Figure:
+    """The results of all four models against the size of the download, for more and more rounding."""
+    fig, grid = figure(2, 2, height=6.4)
+    # The last two of each are the distances of the texts from their points
+    for axes, (model, title, measure, limits, new, old) in zip(
+        grid.flat,
+        (
+            ("detector", "Detector", "Recall (points)", (0, 10, -0.2, 1.5), (18, 11), (0, 15)),
+            ("species", "Species", "Correct species (points)", (0, 14, -0.45, 0.25), (8, -14), (0, -15)),
+            ("cutouts", "Cutouts", "Change of the opacity (of 255)", (0, 2.5, 0, 0.9), (-10, -10), (0, 15)),
+            ("quality", "Quality", "Change of the score (of 100)", (0, 2, 0, 0.3), (0, 15), (0, 15)),
+        ),
+        strict=True,
+    ):  # fmt: skip
+        before, *points = read_rounding(model)
+        if points[-1][0] is None:
+            y = points.pop()[1]
+            axes.axhline(y, color=GRAY, linestyle=(0, (4, 3)), linewidth=1)
+            label(axes, 0, y, "32-bit weights", 6, 9, color=GRAY)
+        for x, _, interval in points:
+            if interval:
+                axes.plot([x, x], interval, color=LIGHT_BLUE)
+        axes.plot(*zip(*(point[:2] for point in points), strict=True), color=BLUE)
+        chosen = points.pop(1)
+        for x, y, _ in points:
+            dot(axes, x, y, BLUE, 7)
+        dot(axes, *chosen[:2], BLUE, 12)
+        dot(axes, *before[:2], ORANGE, 12)
+        label(axes, *chosen[:2], "new file", *new)
+        label(axes, *before[:2], "before", *old, ha="center")
+        axes.axis(limits)
+        axes.set_title(title)
+        axes.set_ylabel(measure)
+        axes.locator_params(axis="y", nbins=5)
+    fig.supxlabel("Download (MB)", color=GRAY, fontsize=12)
+    return fig
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
