@@ -2082,6 +2082,13 @@ impl Collages {
         at.expect("there are birds").into()
     }
 
+    /// Whether something can be shown of each bird, a cutout or a round piece of its photo.
+    pub fn has_all_pictures(&self) -> bool {
+        let seats = self.seats();
+        let is_there = |seat: &Seat| seat.shown.is_some() || seat.out.is_some();
+        !seats.is_empty() && seats.iter().all(is_there)
+    }
+
     /// Where the birds are on the screen, from back to front.
     pub fn poses(&self) -> Vec<(Pos2, beaker::collage::Place)> {
         let poses = self.stage.poses().iter();

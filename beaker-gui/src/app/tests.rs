@@ -2083,9 +2083,10 @@ fn birds_that_could_not_be_cut_out_are_tried_again() {
     gui.state_mut().show_examples();
     gui.step();
     gui.state_mut().apply(Action::Go(Place::Collages), &ctx);
-    // The first picture shows round pieces of the photos, while the birds in them are being cut out.
-    let is_there = |gui: &Gui| !gui.state().views.collages.poses().is_empty();
-    wait_until(&mut gui, is_there);
+    // The model is opened when there is a round piece of the photo for each bird, so it cannot fail before that.
+    wait_until(&mut gui, |gui| {
+        gui.state().views.collages.has_all_pictures()
+    });
     assert!(gui.state().views.collages.is_cutting());
     gui.state_mut().cutting = None;
     send(&mut gui, [News::AllCut(Err("no memory".into()))]);
