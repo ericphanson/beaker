@@ -8,7 +8,7 @@ use std::sync::{Arc, OnceLock};
 
 use beaker::detector::Bird;
 use beaker::geometry::PixelRect;
-use beaker::photo::{Found, Source};
+use beaker::photo::{Found, Glance, Source};
 use beaker::record::Record;
 use image::codecs::webp::WebPDecoder;
 use image::DynamicImage;
@@ -67,6 +67,16 @@ pub fn birds() -> Vec<(&'static str, &'static PixelRect, Bird)> {
         .zip(results().records)
         .filter_map(one)
         .collect()
+}
+
+/// The sizes and dates of the photos. Their files would have to be downloaded to find them out.
+pub fn glances() -> Vec<(usize, Glance)> {
+    let glance = |record: Record| Glance {
+        size: record.width.zip(record.height).map(<[u32; 2]>::from),
+        taken: record.taken,
+    };
+    let records = results().records.into_iter();
+    records.map(glance).enumerate().collect()
 }
 
 #[cfg(test)]
