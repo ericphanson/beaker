@@ -4,7 +4,7 @@ name: Speed of our engine
 on:
   push:
     branches: [eph/own-engine]
-    paths: [.github/workflows/engine-speed.yml, evaluation/web/own-engine/**]
+    paths: [.github/workflows/engine-speed.yml, evaluation/web/own-engine/**, "!evaluation/web/own-engine/loops*"]
 
 permissions:
   contents: read

@@ -1,0 +1,28 @@
+# Temporary: which inner loop is the fastest in WebKit
+name: Loops of our engine
+on:
+  push:
+    branches: [eph/own-engine]
+    paths: [.github/workflows/engine-loops.yml]
+permissions:
+  contents: read
+jobs:
+  loops:
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [macos-15, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: rustup update stable --no-self-update && rustup target add wasm32-unknown-unknown
+      - run: npm ci --prefix beaker-gui/web --ignore-scripts --no-audit --no-fund
+      - run: (cd beaker-gui/web && npx playwright install --with-deps webkit chromium)
+      - run: |
+          python3 evaluation/web/own-engine/loops-plain.py loops
+          node evaluation/web/own-engine/loops-in-browsers.mjs loops webkit chromium
+          node evaluation/web/own-engine/loops-in-browsers.mjs loops webkit chromium
