@@ -589,10 +589,11 @@ only follows that list. The answers are the same as those of ONNX Runtime, excep
 | Program, with Zstandard | 1.35 MB | 0.03 MB |
 | Opening the detector | 170 to 550 ms | 3 to 10 ms |
 | Memory of the detector, species, cutout and quality model | 217, 272, 87 and 35 MB | 52, 28, 35 and 5 MB |
-| Download of all four models | 25.1 MB, with the gzip of GitHub Pages | 23.8 MB, with Zstandard |
+| Download of all four models | 19.1 MB, with the gzip of GitHub Pages | 17.2 MB, with Zstandard |
 
 These are milliseconds for one run on GitHub's machines, the best of twelve rounds in which both took turns. Other programs run there at
-the same time. ONNX Runtime is our former build, with a faster inner loop than the official one:
+the same time. ONNX Runtime is our former build, with a faster inner loop than the official one. All times in this section are for the
+model files of version 0.8, which have the same layers as the present ones but are 6 MB larger:
 
 | Browser and processor | Threads | Detector | Species | Cutout | Quality |
 |---|---|---|---|---|---|
@@ -631,9 +632,9 @@ four visits in Chromium on GitHub's machines, where both versions took turns. In
   1 s for the rest. Fewer threads for the smaller models did not make it faster.
 - **Most of the time in a model is spent in matrix products**, which are not much faster than in our build of ONNX Runtime. Most of the gain comes
   from everything else: the functions between the products, and copies.
-- **The answers were the same on 85 photos**, the 25 examples and 60 others with free licenses. No bird was found by only one of the two, all 111
-  got the same species, the chances of birds differed by at most 0.000026, and on average 11 pixels in a million of the
-  cutouts by one of 255 levels. ONNX Runtime differs from itself by about half as much when its optimizations are off
+- **The answers were the same on 85 photos**, the 25 examples and 60 others with free licenses. No bird was found by only one of the two, all 110
+  got the same species, the chances of birds differed by at most 0.0001, and on average 6 pixels in a million of the
+  cutouts by one of 255 levels. ONNX Runtime differs from itself by a third to two thirds as much when its optimizations are off
   (`evaluation/web/engines/photos.py`).
 - **Relaxed SIMD is used where a browser has it**: one instruction multiplies and adds. WebKit
   27.2 has it, too, but gains little.

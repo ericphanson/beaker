@@ -68,7 +68,7 @@ async function visit(context, { connection, line, name = 'chromium', isPrivate =
 }
 
 const FAST = { effectiveType: '4g', downlink: 10, saveData: false };
-const SLOW = { bits: 20e6, trip: 50 };
+const SLOW = { bits: 10e6, trip: 50 };
 // Elements on a canvas cannot be found by their names: "Add photos" or "Find birds", and the buttons of the sheets
 const ADD = [320, 25], LEFT = [100, 811], RIGHT = [290, 811];
 
@@ -133,7 +133,7 @@ for (const connection of [{ ...FAST, saveData: true }, { ...FAST, type: 'cellula
 test('a download that somebody stops goes on only when they want it, where it was', async context => {
   const { page, log, asked, heard, choose, wait } = await visit(context, { line: SLOW });
   await choose();
-  await page.waitForFunction(() => heard.some(([kind, { Downloading }]) => kind === 'Fetching' && Downloading.done > 3e6));
+  await page.waitForFunction(() => heard.some(([kind, { Downloading }]) => kind === 'Fetching' && Downloading.done > 1e6));
   await page.evaluate(() => { location.hash = '#photos!work'; });
   await wait(1000);
   await page.mouse.click(...LEFT); // "Stop"
@@ -244,8 +244,11 @@ test('while a new version lacks what runs the models, the page says so, and Stop
   cpSync(join(PHOTOS, readdirSync(PHOTOS).filter(name => name.endsWith('.webp'))[2]), photo);
   await forget();
   await (await choose())();
-  assert.match((await heard('Fetched', 10_000)).Err, /there is no network connection/);
-  assert.match((await heard('Ended', 2000)).Err, /there is no network connection/, 'it does not wait once more');
+  const failed = (kind, timeout) => page.waitForFunction(
+    kind => heard.some(([other, { Err }]) => other === kind && Err?.includes('there is no network connection')), kind, { timeout },
+  );
+  await failed('Fetched', 10_000);
+  await failed('Ended', 2000); // It does not wait for the same once more
 
   find = path => (/runtime-next.(?!models.json)/.test(path) ? folder : next); // Now only the program is missing
   await page.context().setOffline(false);

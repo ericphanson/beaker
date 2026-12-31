@@ -24,7 +24,8 @@ ONNX Runtime by more than 0.05% of the largest number.
 
 ## How it works
 
-**The converter does whatever does not depend on the photo.** All sizes in the models are known in advance. So `convert.py` computes
+**The converter does whatever does not depend on the photo.** All sizes are known in advance, because the engine gets one bird at a
+time, also for the species model, which can take several. So `convert.py` computes
 what is constant, merges a product with the bias and the function that follow it, chooses the order of the numbers in the memory,
 and gives each array its place. What is left is a list of steps with all sizes and places, which the engine follows. Reshape,
 Transpose, Split and Slice take no step at all: they are another view of the same numbers.
