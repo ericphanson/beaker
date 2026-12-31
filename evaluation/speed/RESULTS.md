@@ -463,6 +463,7 @@ for the first run:
 | `cutout` | 1, first run | 0.905 | 0.929 | 1.03 (1.00 to 1.03) | 658 MB | 680 MB |
 
 - **The new files are about as fast as the old ones.** After the first run, a single photo takes up to 8 ms longer, and 24 photos take the same time.
+- **The Mac ran on battery**, at 72 to 58% charge. The versions took turns, so this affects both, but the times in seconds may be different when it is plugged in.
 - **Measurement error:** version 0.8.0 under a second name had ratios of 0.98 to 1.05 for one photo, and 0.99 to 1.01 for 24.
 - **Two versions of the cutout model slow each other down.** If another program has used the other version since the last run, Core ML takes 0.25 seconds to open
   the model instead of 0.02. Programs with the same version don't affect each other. `tools/bench.py` now does a run right before each measured one, and the
