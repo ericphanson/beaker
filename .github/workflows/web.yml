@@ -11,6 +11,7 @@ on:
     paths: &paths
       - 'beaker/**'
       - 'beaker-collage/**'
+      - 'beaker-engine/**'
       - 'beaker-gui/**'
       - 'Cargo.toml'
       - 'scripts/**'
@@ -51,13 +52,15 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: wasm32-unknown-unknown
+          targets: wasm32-unknown-unknown,wasm32-wasip1-threads
 
       - uses: actions/setup-node@v7
         with:
           node-version: 26
           cache: npm
           cache-dependency-path: beaker-gui/web/package-lock.json
+
+      - uses: astral-sh/setup-uv@v7
 
       - name: Install just and wasm-bindgen
         uses: taiki-e/install-action@v2

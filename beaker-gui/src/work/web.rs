@@ -18,7 +18,7 @@ use beaker::collage::{About, Rect as Area};
 use beaker::models::{self, Role};
 use beaker::photo::{is_photo, Found, Glance, Source};
 use beaker::record::Record;
-use beaker::session;
+use beaker::session::{self, Device};
 use beaker::watch::Event;
 use egui::{pos2, vec2, Color32, ColorImage, Rect, TextureHandle, TextureOptions};
 use image::{RgbImage, RgbaImage};
@@ -261,10 +261,20 @@ pub async fn look() {
     });
 }
 
+fn session_options(device: Device) -> session::Options {
+    session::Options {
+        device,
+        models: web::models(),
+        runtime: web::runtime(),
+    }
+}
+
 async fn missing_models() -> HashMap<Role, u64> {
     let mut missing = HashMap::new();
+    let options = session_options(Device::Auto);
     for role in [&ROLES[..], &[Role::Cutout]].concat() {
-        missing.extend(session::missing(role).await.map(|bytes| (role, bytes)));
+        let bytes = session::missing(role, &options).await;
+        missing.extend(bytes.map(|bytes| (role, bytes)));
     }
     missing
 }

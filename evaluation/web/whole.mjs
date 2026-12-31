@@ -2,11 +2,11 @@
 // the time goes. Each browser visits the page twice, and finds the models from the first visit in its storage the second
 // time. Exits with status 1 if the results differ by more than rounding.
 //
-//   node whole.mjs PKG_DIR MODEL_DIR ORT_DIR PHOTO_DIR NATIVE_BEAKER [HOW_MANY] [DEVICE] [BROWSERS]
+//   node whole.mjs PKG_DIR MODEL_DIR RUNTIME_DIR PHOTO_DIR NATIVE_BEAKER [HOW_MANY] [DEVICE] [BROWSERS]
 //
-// PKG_DIR is made by build.sh. MODEL_DIR contains the models for browsers as <release>/<file>, as the site does. DEVICE is
-// webgpu, threads (the default: ONNX Runtime uses half of the cores, but at most 4, and in WebKit 1) or thread. Without
-// `threads`, the server does not turn on cross-origin isolation. BROWSER_ARGS has arguments for the browsers, separated by
+// PKG_DIR is made by build.sh, and RUNTIME_DIR by `just web-runtime`. MODEL_DIR contains the ONNX files for browsers as
+// <release>/<file>, as the site does. DEVICE is webgpu, threads (the default: the CPU, with half of the cores, but at most 4, and
+// in WebKit 1) or thread. For `thread`, the server does not turn on cross-origin isolation. BROWSER_ARGS has arguments for the browsers, separated by
 // spaces: Chromium needs some for WebGPU on Linux.
 
 import { execFileSync } from 'node:child_process';
@@ -17,7 +17,7 @@ import { join } from 'node:path';
 import { serve } from './serve.mjs';
 
 const playwright = createRequire(import.meta.url)('playwright');
-const [pkg, models, ort, photos, native, count = '12', device = 'threads', browsers = 'chromium,firefox,webkit'] = process.argv.slice(2);
+const [pkg, models, runtime, photos, native, count = '12', device = 'threads', browsers = 'chromium,firefox,webkit'] = process.argv.slice(2);
 const names = readdirSync(photos).filter(name => /\.jpg$/.test(name)).sort().slice(0, Number(count));
 const paths = names.map(name => join(photos, name));
 const SIZE = [1500, 1000];
@@ -40,7 +40,7 @@ const there = records(execFileSync(native, ['cull', '--json', at('named')], opti
 timed('collage', () => execFileSync(native, ['collage', '--device', 'cpu', ...limit, '--size', SIZE.join('x'), '--layout', 'packed', '--background', 'transparent', '-o', at('collage.png'), at('birds')], options));
 
 const median = values => [...values].sort((a, b) => a - b)[values.length >> 1];
-const server = await serve({ '/': import.meta.dirname, '/pkg/': pkg, '/models/': models, '/ort/': ort, '/photos/': photos, '/out/': folder }, { isolated: device !== 'thread' });
+const server = await serve({ '/': import.meta.dirname, '/pkg/': pkg, '/models/': models, '/runtime/': runtime, '/photos/': photos, '/out/': folder }, { isolated: device !== 'thread' });
 for (const browser of browsers.split(',')) {
   const context = await playwright[browser].launchPersistentContext(at(browser), { args: process.env.BROWSER_ARGS?.split(' ') });
   for (const visit of ['first', 'second']) await compare(browser, visit, context);

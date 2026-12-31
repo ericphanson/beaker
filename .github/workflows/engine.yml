@@ -1,0 +1,57 @@
+name: Engine
+
+# Tests beaker-engine, which runs the models on the website. ARM processors use other loops than x86 processors.
+
+on:
+  push:
+    branches: [ main ]
+    paths: &paths
+      - 'beaker-engine/**'
+      - 'beaker-gui/web/models.md5'
+      - '.github/workflows/engine.yml'
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - machine: ubuntu-latest
+            browsers: chromium firefox webkit
+          - machine: ubuntu-24.04-arm
+            browsers: chromium firefox
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown,wasm32-wasip1-threads
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: beaker-gui/web/package-lock.json
+
+      - uses: astral-sh/setup-uv@v7
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just
+
+      - run: npm ci --prefix beaker-gui/web --ignore-scripts --no-audit --no-fund
+      - uses: ./.github/actions/browsers
+        with:
+          browsers: ${{ matrix.browsers }}
+
+      - run: just engine-test "${{ matrix.browsers }}"
