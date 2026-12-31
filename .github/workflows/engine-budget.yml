@@ -1,0 +1,48 @@
+name: Budget of a visit (temporary)
+
+on:
+  push:
+    branches: [ eph/own-engine ]
+    paths: [ .github/workflows/engine-budget.yml ]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  budget:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: eph/engine
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: npm ci --prefix beaker-gui/web --ignore-scripts --no-audit --no-fund
+      - uses: ./.github/actions/browsers
+        with:
+          browsers: chromium
+      - uses: actions/checkout@v7
+        with:
+          path: tools
+          persist-credentials: false
+      - run: |
+          cp tools/visits/budget.mjs evaluation/web/
+          gh run download 52871575964 -n site -D live
+          gh run download 52881467797 -n site -D ours
+          python3 scripts/pages.py models live
+          python3 scripts/pages.py models ours
+          cp beaker/src/session_web.js $(echo ours/app-*/snippets/*/src)/session_web.js
+          for site in live ours; do python3 tools/visits/watch-runs.py $site; done
+          lscpu | grep "Model name"
+      - run: |
+          run() { for site in live ours; do taskset -c $1 node evaluation/web/budget.mjs $site --slower $2 --visits 3 --label "$site cores $1 slower $2" | grep BUDGET; done; }
+          run 0-2 4
+          run 0-2 1
+          run 0-1 4
+          run 0-3 1
