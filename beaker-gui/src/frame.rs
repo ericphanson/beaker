@@ -254,7 +254,7 @@ pub fn band(ui: &mut Ui, cx: &mut Cx, rect: Rect, progress: Option<f32>) {
             });
         }
         Frame::Hand => {
-            let width = rect.width() / 5.0;
+            let width = rect.width() / 6.0;
             let (back, tabs) = rect.split_left_right_at_x(rect.left() + width);
             back_or_more(ui, cx, back);
             for (k, place) in Place::ALL.into_iter().enumerate() {
@@ -266,7 +266,7 @@ pub fn band(ui: &mut Ui, cx: &mut Cx, rect: Rect, progress: Option<f32>) {
         Frame::Side => {
             let (back, tabs) = rect.split_top_bottom_at_y(rect.top() + 52.0);
             back_or_more(ui, cx, back);
-            let height = tabs.height() / 4.0;
+            let height = tabs.height() / 5.0;
             for (k, place) in Place::ALL.into_iter().enumerate() {
                 let min = tabs.min + vec2(0.0, k as f32 * height);
                 let tab = Rect::from_min_size(min, vec2(rect.width(), height));
@@ -349,6 +349,7 @@ fn place_tab(ui: &mut Ui, cx: &mut Cx, place: Place, rect: Rect) {
         Place::Photos => Icon::Photos,
         Place::Series => Icon::Series,
         Place::Collages => Icon::Collages,
+        Place::Animation => Icon::Animation,
     };
     if cx.frame.is_desk() {
         let (font, color) = if is_open {
@@ -916,11 +917,12 @@ pub fn progress(ui: &mut Ui, share: f32) -> egui::Response {
 }
 
 /// Keys that lead back or to a place.
-pub fn keys() -> [(Key, Place); 4] {
+pub fn keys() -> [(Key, Place); 5] {
     [
         (Key::Num1, Place::Species),
         (Key::Num2, Place::Photos),
         (Key::Num3, Place::Series),
         (Key::Num4, Place::Collages),
+        (Key::Num5, Place::Animation),
     ]
 }

@@ -43,6 +43,24 @@ pub struct Pose {
     pub wings: [f32; 2],
 }
 
+impl Pose {
+    /// Only a part of the way from the photo to this pose.
+    pub fn times(self, share: f32) -> Self {
+        Self {
+            nod: self.nod * share,
+            turn: self.turn * share,
+            reach: self.reach * share,
+            blink: self.blink * share,
+            tail: self.tail * share,
+            breath: self.breath * share,
+            lean: self.lean * share,
+            crouch: self.crouch * share,
+            hop: self.hop * share,
+            wings: self.wings.map(|angle| angle * share),
+        }
+    }
+}
+
 /// How the parts of a bird are joined at a vertex.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Weights {
@@ -166,6 +184,7 @@ impl Skin {
         let (count, words) = words.split_first()?;
         let count = u32::from_le_bytes(*count);
         let (vertices, corners) = words.split_at_checked(6 * count as usize)?;
+        (self.rest, self.weights) = (Vec::new(), Vec::new());
         for vertex in vertices.as_chunks::<6>().0 {
             let [x, y, head, tail, carried, chest] = vertex.map(f32::from_le_bytes);
             self.rest.push(Point::new(x, y));

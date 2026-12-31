@@ -12,7 +12,7 @@ use beaker::sort::Sort;
 use beaker::watch::{self, megabytes, Stage};
 use egui::{Event, FocusDirection, Key, Modifiers, Ui, ViewportCommand};
 
-use crate::collage::Make;
+use crate::collage::{animation, Make};
 use crate::collection::{title, Collection, Edit, Filter, Item, Query, Shown, Within};
 use crate::examples;
 use crate::flight::Flights;
@@ -28,7 +28,8 @@ use crate::status::{State, Status};
 use crate::style::{self, ground, serif, TITLE};
 use crate::tiles::Tiles;
 use crate::view::{
-    self, collages, collages::Collages, facets::Filters, Action, Cx, Drawer, Pick, View,
+    self, collages, collages::animation::Animated, collages::Collages, facets::Filters, Action, Cx,
+    Drawer, Pick, View,
 };
 use crate::widgets;
 use crate::work::{self, Handle, Job, Known, News, Options, Post, Saved};
@@ -1135,7 +1136,8 @@ impl App {
     }
 
     fn is_collage(&self) -> bool {
-        self.nav.place == Place::Collages && matches!(self.nav.steps(), [] | [Step::Birds])
+        let is_there = matches!(self.nav.place, Place::Collages | Place::Animation);
+        is_there && matches!(self.nav.steps(), [] | [Step::Birds])
     }
 
     fn end_selecting(&mut self) {
@@ -1311,12 +1313,13 @@ impl App {
         let redo = Modifiers::COMMAND | Modifiers::SHIFT;
         // As the button "Save" does there
         let save = match self.nav.place {
-            Place::Collages => Over::Collage,
-            _ => Over::Save,
+            Place::Collages => Action::Show(Over::Collage),
+            Place::Animation => Action::Make(Make::Animate(animation::Make::Gif)),
+            _ => Action::Show(Over::Save),
         };
-        let can_save = save == Over::Save || self.views.collages.can_be_saved();
+        let can_save = !self.is_collage() || self.views.collages.can_be_saved();
         if pressed(Modifiers::COMMAND, Key::S) && can_save {
-            self.apply(Action::Show(save), ctx);
+            self.apply(save, ctx);
         }
         for (modifiers, key, action) in [(Modifiers::COMMAND, Key::O, Action::Ask(Pick::Folder))]
             .into_iter()
@@ -1468,6 +1471,7 @@ impl App {
         } else {
             let place = cx.nav.place;
             let steps = cx.nav.steps();
+            let mut animated = Animated(&mut views.collages);
             let view: &mut dyn View = match (place, steps.last()) {
                 _ if cx.nav.photo().is_some() => &mut views.photo,
                 _ if view::shows_photos(&cx) => &mut views.photos,
@@ -1476,7 +1480,8 @@ impl App {
                 (Place::Series, Some(Step::Series(..))) => &mut views.series,
                 (Place::Series, Some(Step::End)) => &mut views.end,
                 (Place::Series, _) => &mut views.all_series,
-                (Place::Collages, _) => &mut views.collages,
+                (Place::Collages, _) => &mut *animated.0,
+                (Place::Animation, _) => &mut animated,
             };
             let has_filters = cx.nav.over == Some(Over::Filter) && view.has_filters();
             let verbs = if has_filters && !frame.is_desk() {
@@ -1484,7 +1489,8 @@ impl App {
             } else {
                 view.verbs(&cx)
             };
-            let is_collage = place == Place::Collages && steps.is_empty();
+            let is_collage =
+                matches!(place, Place::Collages | Place::Animation) && steps.is_empty();
             let is_low = view.drawer(&cx).is_some_and(|drawer| drawer.is_low());
             let size = |tab: Option<usize>| match tab {
                 Some(_) if is_low => DrawerSize::Low,

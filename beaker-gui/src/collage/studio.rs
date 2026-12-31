@@ -4,6 +4,7 @@
 //! A picture of birds that move comes in parts: where the birds are, a texture for each of them, and what lies below and
 //! above them. Patterns and prints come as a whole.
 
+pub mod animation;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
 #[cfg(target_arch = "wasm32")]
@@ -65,6 +66,7 @@ pub enum Order {
         plan: Box<Plan>,
         kind: Kind,
     },
+    Animation(animation::Order),
 }
 
 /// The kind of file.
@@ -147,6 +149,7 @@ pub enum Answer {
         area: Rect,
         size: [u32; 2],
     },
+    Animation(animation::Answer),
     /// The size of a finished file, which comes beside it, or why there is none.
     Saved(u64, Result<[u32; 2], String>),
     /// The large picture does not work.
@@ -221,6 +224,7 @@ pub struct Studio {
     show: Option<Show>,
     previews: VecDeque<(u32, Plan)>,
     save: Option<(u64, Plan, Kind)>,
+    animation: animation::Work,
     /// The arrangements of the last pictures, with their numbers. Moving a bird by hand does not change them, "Undo" goes
     /// back to one of them, and a person can move a bird before the newest is on the screen.
     pictures: VecDeque<(u64, Rc<Known>)>,
@@ -372,6 +376,7 @@ impl Studio {
             }
             Order::Previews(plans) => self.previews = plans.into(),
             Order::Save { number, plan, kind } => self.save = Some((number, *plan, kind)),
+            Order::Animation(order) => self.animation.take(order),
         }
     }
 
@@ -408,7 +413,9 @@ impl Studio {
                 Err(error) => (Answer::Saved(number, Err(format!("{error:#}"))), None),
             }]);
         }
-        let (id, plan) = self.previews.pop_front()?;
+        let Some((id, plan)) = self.previews.pop_front() else {
+            return self.animate(is_wanted);
+        };
         let picture = self.picture(&plan, [PREVIEW; 2], None, is_wanted);
         let piece = self.piece.take();
         Some(vec![match picture {

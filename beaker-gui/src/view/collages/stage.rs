@@ -119,6 +119,8 @@ pub struct Wish<'a> {
     /// A point that they look at, in fractions of the canvas.
     pub pin: Option<Point>,
     pub is_transparent: bool,
+    /// Bends the picture of a bird that moves.
+    pub bend: Option<super::animation::Bend<'a>>,
 }
 
 /// For pictures that are shown smaller than they are.
@@ -318,7 +320,7 @@ impl Stage {
         Point::new(at.x, at.y)
     }
 
-    fn to_screen(&self, canvas: Rect, at: Point) -> Pos2 {
+    pub fn to_screen(&self, canvas: Rect, at: Point) -> Pos2 {
         canvas.min + vec2(at.x, at.y) / self.size(canvas) * canvas.size()
     }
 
@@ -439,6 +441,17 @@ impl Stage {
                 continue;
             };
             let frame = pose.place.frame();
+            let on_screen = |own: Point| {
+                let at = frame.to_canvas(Point::new(own.x * pose.width, own.y));
+                canvas.min + vec2(at.x, at.y) * scale
+            };
+            let bent = wish
+                .bend
+                .and_then(|bend| bend(number, texture.id(), *area, &on_screen));
+            if let Some(mesh) = bent {
+                painter.add(mesh);
+                continue;
+            }
             let mut mesh = Mesh::with_texture(texture.id());
             let [left, top, width, height] = *area;
             let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)].map(|(x, y)| {

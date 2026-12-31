@@ -1,0 +1,260 @@
+//! The page on which the birds of the collage move.
+
+use beaker::collage::Point;
+use beaker_animation::Joint;
+
+use super::*;
+use crate::collage::animation::Move;
+
+/// The page with the example photos, once all birds can move.
+fn animation(size: [f32; 2]) -> Gui<'static> {
+    let mut gui = collages_at(20.0, size);
+    go(&mut gui, Place::Animation);
+    gui
+}
+
+fn go(gui: &mut Gui, place: Place) {
+    let ctx = gui.ctx.clone();
+    gui.state_mut().apply(Action::Go(place), &ctx);
+    settle(gui);
+    if place == Place::Animation {
+        wait_until(gui, |gui| gui.state().views.collages.can_all_move());
+        // Until all have begun to move.
+        gui.run_steps(20);
+    }
+}
+
+/// The birds in the picture, wherever that is on the screen. On a computer, it is larger here than beside the designs.
+fn in_picture(gui: &Gui) -> Vec<Pose> {
+    let poses = gui.state().views.collages.poses().into_iter();
+    let pose = |(_, place): (_, beaker::collage::Place)| {
+        let at = egui::pos2(place.at.x, place.at.y);
+        (place.bird, at, place.turn, place.is_mirrored)
+    };
+    poses.map(pose).collect()
+}
+
+type Shapes = BTreeMap<u32, Vec<Point>>;
+
+fn shapes(gui: &Gui) -> Shapes {
+    gui.state().views.collages.shapes()
+}
+
+/// The birds that are not as they were.
+fn others(before: &Shapes, now: &Shapes) -> Vec<u32> {
+    assert_eq!(before.len(), now.len());
+    let has_moved = |(bird, shape): &(&u32, &Vec<Point>)| {
+        let old = before[bird].iter().zip(*shape);
+        old.map(|(a, b)| (*a - *b).length()).fold(0.0, f32::max) > 0.001
+    };
+    let moved = now.iter().filter(has_moved);
+    moved.map(|(bird, _)| *bird).collect()
+}
+
+/// Selects a bird that has a neck, and returns it. All others stay as they are.
+fn select(gui: &mut Gui) -> u32 {
+    let at = gui.state().views.collages.a_bird();
+    touch(gui, egui::TouchPhase::Start, at);
+    touch(gui, egui::TouchPhase::End, at);
+    gui.run_steps(3);
+    assert_sees(gui, &["Sitting", "Flying", "Back to beaker's joints"]);
+    gui.state().views.collages.selected().unwrap()
+}
+
+/// Drags a joint of the selected bird by some points.
+fn drag_joint(gui: &mut Gui, joint: Joint, by: [f32; 2]) {
+    use egui::TouchPhase::{End, Move, Start};
+    let joints = gui.state().views.collages.joints_on_screen();
+    let (_, at) = joints.into_iter().find(|(own, _)| *own == joint).unwrap();
+    touch(gui, Start, at);
+    for k in 1..=10 {
+        let part = k as f32 / 10.0;
+        touch(gui, Move, [at[0] + part * by[0], at[1] + part * by[1]]);
+    }
+    let to = [at[0] + by[0], at[1] + by[1]];
+    let now = gui.state().views.collages.joints_on_screen();
+    let (_, now) = now.into_iter().find(|(own, _)| *own == joint).unwrap();
+    let off = (now[0] - to[0]).hypot(now[1] - to[1]);
+    assert!(off < 0.5, "it is {off} points from the finger");
+    touch(gui, End, to);
+}
+
+#[test]
+fn the_birds_of_the_collage_move_until_they_are_paused() {
+    for size in [PHONE, [1280.0, 800.0]] {
+        let mut gui = collages_at(20.0, size);
+        let there = birds(&gui).len();
+        go(&mut gui, Place::Animation);
+        assert_sees(&gui, &["Pause", "Save GIF", "Nod", "Look around", "Hop"]);
+        let places = birds(&gui);
+        assert_eq!(places.len(), there);
+        let first = shapes(&gui);
+        assert_eq!(first.len(), there);
+        gui.run_steps(20);
+        assert!(2 * others(&first, &shapes(&gui)).len() > there);
+
+        click(&mut gui, "Pause");
+        let still = shapes(&gui);
+        gui.run_steps(60);
+        assert!(others(&still, &shapes(&gui)).is_empty());
+        // Nothing is drawn any more, either.
+        assert!(gui.try_run().is_ok());
+        click(&mut gui, "Play");
+        gui.run_steps(20);
+        assert!(2 * others(&still, &shapes(&gui)).len() > there);
+
+        // Without any motion, all are as in their photos.
+        for one in Move::ALL.into_iter().filter(|one| *one != Move::Hop) {
+            click(&mut gui, one.title());
+        }
+        let still = shapes(&gui);
+        gui.run_steps(60);
+        assert!(others(&still, &shapes(&gui)).is_empty());
+        click(&mut gui, "Undo");
+        gui.run_steps(20);
+        // The last one was "Blink".
+        assert!(!others(&still, &shapes(&gui)).is_empty());
+        assert_eq!(moved(&places, &birds(&gui)), 0, "they stay in their places");
+    }
+}
+
+#[test]
+fn what_is_changed_in_the_collage_shows_in_the_animation() {
+    let mut gui = animation([1280.0, 800.0]);
+    let first = birds(&gui).len();
+    go(&mut gui, Place::Collages);
+    click(&mut gui, "Circle");
+    rest(&mut gui);
+    let at = gui.state().views.collages.a_bird();
+    touch(&mut gui, egui::TouchPhase::Start, at);
+    touch(&mut gui, egui::TouchPhase::End, at);
+    gui.run_steps(3);
+    click(&mut gui, "Take out");
+    rest(&mut gui);
+    let places = in_picture(&gui);
+    assert_eq!(places.len(), first - 1);
+    go(&mut gui, Place::Animation);
+    assert_sees(&gui, &["Animation: "]);
+    assert_eq!(moved(&places, &in_picture(&gui)), 0);
+    // A print is one picture. The birds move without it.
+    go(&mut gui, Place::Collages);
+    gui.state_mut().views.collages.print_dots();
+    settle(&mut gui);
+    go(&mut gui, Place::Animation);
+    assert_eq!(birds(&gui).len(), first - 1);
+    // In a kaleidoscope, there are no birds that could move.
+    go(&mut gui, Place::Collages);
+    let collages = &mut gui.state_mut().views.collages;
+    collages.choose_design(Kind::Kaleidoscope);
+    let ctx = gui.ctx.clone();
+    gui.state_mut().apply(Action::Go(Place::Animation), &ctx);
+    settle(&mut gui);
+    assert!(!sees(&gui, "Save GIF"));
+    click(&mut gui, "Other designs");
+    assert_eq!(gui.state().nav.place, Place::Collages);
+}
+
+#[test]
+fn a_joint_that_is_dragged_changes_only_its_bird() {
+    for size in [PHONE, [1280.0, 800.0]] {
+        let mut gui = animation(size);
+        click(&mut gui, "Pause");
+        let before = shapes(&gui);
+        let places = birds(&gui);
+        let bird = select(&mut gui);
+        assert!(others(&before, &shapes(&gui)).is_empty());
+        let joint = gui.state().views.collages.joints_on_screen()[0].0;
+        drag_joint(&mut gui, joint, [14.0, 9.0]);
+        wait_until(&mut gui, |gui| gui.state().views.collages.can_all_move());
+        assert_eq!(moved(&places, &birds(&gui)), 0);
+        // While it is corrected, it is as in its photo.
+        let moved = |gui: &mut Gui, step: &str| {
+            click(gui, "Play");
+            gui.run_steps(20);
+            click(gui, "Pause");
+            let before = shapes(gui);
+            click(gui, step);
+            wait_until(gui, |gui| gui.state().views.collages.can_all_move());
+            gui.run_steps(3);
+            others(&before, &shapes(gui))
+        };
+        // The same moment with and without the correction.
+        assert_eq!(moved(&mut gui, "Undo"), [bird]);
+        assert!(!gui.state().views.collages.is_fixed(bird));
+        click(&mut gui, "Done");
+        assert_sees(&gui, &["Save GIF"]);
+
+        let bird = select(&mut gui);
+        drag_joint(&mut gui, joint, [-14.0, 9.0]);
+        assert_eq!(moved(&mut gui, "Back to beaker's joints"), [bird]);
+        assert!(!gui.state().views.collages.is_fixed(bird));
+        let is_flying = gui.state().views.collages.is_flying(bird);
+        click(&mut gui, if is_flying { "Sitting" } else { "Flying" });
+        wait_until(&mut gui, |gui| gui.state().views.collages.can_all_move());
+        assert_ne!(gui.state().views.collages.is_flying(bird), is_flying);
+    }
+}
+
+#[test]
+fn a_gif_has_the_birds_of_the_collage() {
+    let mut gui = animation(PHONE);
+    let number = birds(&gui).len();
+    click(&mut gui, "Save GIF");
+    assert!(!sees(&gui, "Save GIF"));
+    click(&mut gui, "Stop");
+    assert_sees(&gui, &["Save GIF"]);
+    click(&mut gui, "Save GIF");
+    // The birds move meanwhile.
+    let before = shapes(&gui);
+    gui.run_steps(10);
+    assert!(!others(&before, &shapes(&gui)).is_empty());
+    wait_until(&mut gui, |gui| gui.state().views.collages.gif().is_some());
+    assert_sees(&gui, &["Save…"]);
+    let bytes = gui.state().views.collages.gif().unwrap();
+
+    let mut options = gif::DecodeOptions::new();
+    options.set_color_output(gif::ColorOutput::RGBA);
+    let mut file = options.read_info(&bytes[..]).unwrap();
+    let [width, height] = [file.width(), file.height()].map(usize::from);
+    assert_eq!(width.max(height), 800);
+    let mut shown = vec![[0_u8; 4]; width * height];
+    let (mut first, mut has_changed) = (None, vec![false; width * height]);
+    while let Some(frame) = file.read_next_frame().unwrap() {
+        let columns = usize::from(frame.width);
+        for (k, pixel) in frame.buffer.as_chunks::<4>().0.iter().enumerate() {
+            let x = usize::from(frame.left) + k % columns;
+            let y = usize::from(frame.top) + k / columns;
+            if pixel[3] > 0 {
+                shown[y * width + x] = *pixel;
+                has_changed[y * width + x] |= first.is_some();
+            }
+        }
+        first.get_or_insert_with(|| shown.clone());
+    }
+    let first = first.unwrap();
+    assert!(first.iter().all(|pixel| pixel[3] == 255));
+    let ground = first[0];
+    let there = gui.state().views.collages.birds_in_picture();
+    assert_eq!(there.len(), number);
+    let mut moving = 0;
+    for [left, top, right, bottom] in there {
+        let row = |y: usize| {
+            let from = (left * width as f32) as usize;
+            let to = ((right * width as f32) as usize).min(width);
+            y * width + from..y * width + to
+        };
+        let rows = (top * height as f32) as usize..((bottom * height as f32) as usize).min(height);
+        let its = Vec::from_iter(rows.flat_map(row));
+        // A thin bird covers little of the box around it.
+        let covered = its.iter().filter(|&&k| first[k] != ground).count();
+        assert!(5 * covered > its.len(), "{covered} of {}", its.len());
+        let changed = its.iter().filter(|&&k| has_changed[k]).count();
+        moving += usize::from(20 * changed > its.len());
+    }
+    assert!(10 * moving > 9 * number, "{moving} of {number} move");
+
+    // A change makes the file outdated.
+    click(&mut gui, "Tail");
+    gui.run_steps(3);
+    assert_sees(&gui, &["Save GIF"]);
+}

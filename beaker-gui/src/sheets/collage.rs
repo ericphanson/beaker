@@ -112,7 +112,7 @@ impl Sheet for Save {
     }
 }
 
-fn can_share(name: &str, mime: &str) -> bool {
+pub fn can_share(name: &str, mime: &str) -> bool {
     #[cfg(target_arch = "wasm32")]
     return crate::web::can_share(name, mime);
     #[cfg(not(target_arch = "wasm32"))]

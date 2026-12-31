@@ -1,3 +1,5 @@
+mod animation;
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::net::TcpListener;
@@ -1929,6 +1931,7 @@ fn every_view_fits_every_size() {
             vec![Action::Done(0, Step::End)],
             vec![Action::Go(Place::Collages)],
             vec![Action::Enter(Step::Birds)],
+            vec![Action::Go(Place::Animation)],
             vec![Action::Go(Place::Photos), Action::Show(Over::Filter)],
         ];
         steps.extend(sheets.map(|sheet| vec![Action::Show(sheet)]));
@@ -3919,9 +3922,9 @@ fn the_knobs_are_where_their_choice_is() {
         let tabs = Vec::from_iter(tabs.filter_map(|tab| tab.accesskit_node().label()));
         let is_desk = size[0] > 1000.0;
         if !is_desk {
-            // After the four places
+            // After the five places
             let names = ["Birds", "Design", "Adjust", "Print", "Paper", "Format"];
-            assert_eq!(tabs[4..], names);
+            assert_eq!(tabs[5..], names);
             assert_sees(&gui, &["Side by side", "Circle"]);
             click(&mut gui, "Print");
         }

@@ -2,6 +2,8 @@
 //! knobs and a finger on the canvas. This module decides what is made: `cast` which birds, `panels` what can be chosen.
 //! The studio (`crate::collage::studio`) makes the pictures in the background, and `stage` shows them.
 
+#[path = "animation.rs"]
+pub mod animation;
 mod cast;
 mod choose;
 mod film;
@@ -38,7 +40,7 @@ use crate::collage::{
 };
 use crate::collection::{Collection, Item};
 use crate::frame::Frame;
-use crate::nav::{Over, Step};
+use crate::nav::{Over, Place as Page, Step};
 use crate::style::{bold, ground, hair, ink, pencil, sans, BODY, SMALL};
 use crate::view::Action;
 use crate::widgets::{self, Button, Look as Tone, Turned};
@@ -162,6 +164,7 @@ pub struct Collages {
     file_kind: Option<studio::Kind>,
     /// Which collage a browser has stopped, and how often.
     broken: Option<(Choice, u32)>,
+    animation: animation::Animation,
     /// In pixels.
     screen: [u32; 2],
     /// The size of the picture as a file, unless the birds are too small for it.
@@ -290,6 +293,9 @@ impl View for Collages {
         if is_choosing(cx) {
             self.held = None;
             self.choose_birds(ui, cx, area);
+        } else if cx.nav.place == Page::Animation {
+            let canvas = self.animate(ui, cx, area);
+            self.order(ui, cx, canvas);
         } else {
             let (canvas, film) = self.places(cx.frame, area);
             self.canvas(ui, cx, canvas);
@@ -396,6 +402,7 @@ impl Collages {
             Make::Redo => self.redo(),
             Make::Done => self.held = None,
             Make::File(kind) => self.file_kind = Some(kind),
+            Make::Animate(make) => self.make_animation(make),
             Make::TakeOut => {
                 // Whoever wants no birds at all touches "None".
                 let seat = self.held_seat().filter(|_| self.count() > 1);
@@ -736,6 +743,7 @@ impl Collages {
             *choice = Choice {
                 recipe: choice.recipe.clone(),
                 source,
+                fixes: std::mem::take(&mut choice.fixes),
                 seats: (source == Source::Nobody).then(|| birds.iter().copied().collect()),
                 wanted: birds,
                 ..Choice::default()
@@ -940,6 +948,7 @@ impl Collages {
                         file.done = Some(result.map(|size| (size, bytes)));
                     }
                 }
+                (Answer::Animation(answer), bytes) => self.animation.take(answer, bytes),
                 (told, _) if told.number().is_some_and(|number| number <= self.outdated) => {}
                 (Answer::Cutout { bird, area, size }, Some(bytes)) => {
                     if let Some(known) = self.cast.birds.get(bird as usize) {
@@ -983,6 +992,7 @@ impl Collages {
             self.film.forget();
             self.original.forget_studios();
             self.cast.forget();
+            self.animation.forget();
             let before = self.broken.take();
             let before = before.filter(|(choice, _)| *choice == self.choice);
             let times = before.map_or(1, |(_, times)| times + 1);
@@ -1117,6 +1127,7 @@ impl Collages {
             }),
             pin,
             is_transparent: self.choice.recipe.paper == Paper::Transparent,
+            bend: None,
         };
         self.stage.paint(ui, canvas, &self.cast.birds, &wish);
         if let Some(Fresh { bird, area }) = &self.fresh {
@@ -1672,7 +1683,11 @@ impl Collages {
         if !waits {
             birds = ready;
         }
-        let plan = plan(&birds);
+        let mut plan = plan(&birds);
+        if cx.nav.place == Page::Animation {
+            // A print is a single picture, in which no bird could move.
+            plan.print = None;
+        }
         let is_from_photo = plan.is_from_photo;
         if is_from_photo && !self.original.is_ready() {
             let excerpt = its.and_then(|(photo, known)| self.original.read(photo, known, time));

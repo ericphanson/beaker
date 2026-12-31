@@ -14,14 +14,16 @@ pub enum Place {
     Photos,
     Series,
     Collages,
+    Animation,
 }
 
 impl Place {
-    pub const ALL: [Place; 4] = [
+    pub const ALL: [Place; 5] = [
         Place::Species,
         Place::Photos,
         Place::Series,
         Place::Collages,
+        Place::Animation,
     ];
 
     pub fn title(self) -> &'static str {
@@ -30,6 +32,7 @@ impl Place {
             Place::Photos => "Photos",
             Place::Series => "Series",
             Place::Collages => "Collages",
+            Place::Animation => "Animation",
         }
     }
 
@@ -39,6 +42,7 @@ impl Place {
             Place::Photos => "photos",
             Place::Series => "series",
             Place::Collages => "collages",
+            Place::Animation => "animation",
         }
     }
 }
@@ -154,7 +158,7 @@ impl History {
 pub struct Nav {
     pub place: Place,
     pub over: Option<Over>,
-    steps: [Vec<Step>; 4],
+    steps: [Vec<Step>; 5],
     history: History,
     /// The address that `history` had when this was last the same.
     known: String,
