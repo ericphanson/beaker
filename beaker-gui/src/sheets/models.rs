@@ -16,7 +16,10 @@ pub fn needed(cx: &Cx) -> Vec<(Role, Option<u64>)> {
     let mut roles = Vec::from_iter(cx.settings.options.roles());
     roles.push(Role::Cutout);
     let roles = roles.into_iter();
-    roles.map(|role| (role, work::missing(role))).collect()
+    let options = &cx.settings.options;
+    roles
+        .map(|role| (role, work::missing(role, options)))
+        .collect()
 }
 
 pub fn missing(cx: &Cx) -> u64 {
@@ -47,8 +50,11 @@ impl Sheet for Models {
 
     fn body(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let needed = needed(cx);
-        let is_missing =
-            |role| needed.contains(&(role, work::missing(role))) && work::missing(role).is_some();
+        let is_missing = |wanted| {
+            needed
+                .iter()
+                .any(|(role, bytes)| *role == wanted && bytes.is_some())
+        };
         let does = match (is_missing(Role::Detect), is_missing(Role::Identify)) {
             (true, true) => "finds and names the birds",
             (true, false) => "finds the birds",

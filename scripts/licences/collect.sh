@@ -12,6 +12,7 @@ crates() {
 }
 
 case "${1:-}" in
+# beaker-engine only uses libm, which the GUI has, too
 web) crates --manifest-path beaker-gui/Cargo.toml --target wasm32-unknown-unknown ;;
 gui) crates --manifest-path beaker-gui/Cargo.toml ;;
 *) crates --manifest-path beaker-cli/Cargo.toml ;;

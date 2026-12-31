@@ -87,7 +87,10 @@ fn ways(ui: &mut Ui, cx: &mut Cx) -> egui::Pos2 {
     ui.add_space(22.0);
     let roles = [Role::Detect, Role::Identify];
     let roles = &roles[..if cx.settings.options.names { 2 } else { 1 }];
-    let missing: u64 = roles.iter().filter_map(|&role| work::missing(role)).sum();
+    let missing: u64 = roles
+        .iter()
+        .filter_map(|&role| work::missing(role, &cx.settings.options))
+        .sum();
     let mut text = String::new();
     if missing > 0 {
         let size = megabytes(missing);

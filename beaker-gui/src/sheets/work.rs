@@ -11,7 +11,7 @@ use crate::status::{Load, State, Status};
 use crate::style::{field, medium, pencil, red, sans, BODY};
 use crate::view::{Action, Cx, Verb};
 use crate::widgets::Button;
-use crate::work;
+use crate::work::{self, Options};
 
 #[derive(Default)]
 pub struct Work;
@@ -130,7 +130,7 @@ fn progress(ui: &mut Ui, cx: &mut Cx) {
         }
     }
     if status.is_working() || status.is_fetching() {
-        models(ui, status);
+        models(ui, status, &cx.settings.options);
     } else if let Some(problem) = &status.unfetched {
         failed(ui, problem);
     }
@@ -168,7 +168,7 @@ fn progress(ui: &mut Ui, cx: &mut Cx) {
 }
 
 /// The models that are on their way, and what comes after them.
-fn models(ui: &mut Ui, status: &Status) {
+fn models(ui: &mut Ui, status: &Status, options: &Options) {
     let title = |role| match role {
         Role::Detect => "Model for finding birds",
         Role::Identify => "Model for names",
@@ -183,7 +183,7 @@ fn models(ui: &mut Ui, status: &Status) {
     }
     for &role in &status.fetching {
         let is_loading = status.loads.iter().any(|load| load.role == role);
-        if let Some(bytes) = work::missing(role).filter(|_| !is_loading) {
+        if let Some(bytes) = work::missing(role, options).filter(|_| !is_loading) {
             fact(ui, title(role), &format!("{} MB", megabytes(bytes)));
         }
     }

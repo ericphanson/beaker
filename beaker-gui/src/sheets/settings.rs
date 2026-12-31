@@ -275,7 +275,7 @@ fn models(ui: &mut Ui, cx: &mut Cx) {
     let mut missing = 0;
     for role in roles {
         let (title, note) = super::models::about(role);
-        let bytes = work::missing(role);
+        let bytes = work::missing(role, &cx.settings.options);
         let load = cx.status.loads.iter().find(|load| load.role == role);
         let end = match (bytes, load) {
             (None, _) => "Downloaded".into(),

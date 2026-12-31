@@ -1,6 +1,6 @@
 // Tests a whole visit on a phone with the site in target/site: somebody adds photos, and beaker names the birds and cuts
 // them out for a collage. The browser is WebKit, which calls itself an iPhone, and as Safari does there, it does not
-// return the memory that ONNX Runtime has reserved, even after the worker has ended. Needs the models, as photos.mjs does.
+// return the memory that a model has reserved, even after its worker has ended. Needs the models, as photos.mjs does.
 //
 // ROOM is how much can be reserved in all, in GB, and SITE is another site to test.
 
@@ -24,7 +24,7 @@ if (globalThis.name === 'beaker model') {
   const { Memory } = WebAssembly;
   WebAssembly.Memory = function (limits) {
     const request = new XMLHttpRequest();
-    request.open('GET', '${address}' + (limits.shared ? limits.maximum : 0), false);
+    request.open('GET', '${address}' + (limits.maximum ?? 0), false);
     request.send();
     if (request.status !== 200) throw new RangeError('Out of memory');
     return new Memory(limits);

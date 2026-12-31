@@ -1,0 +1,23 @@
+[package]
+name = "beaker-engine"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Runs beaker's models in a browser, on the CPU"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+libm = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# Its programs are for browsers only, so it is not a part of the workspace above
+[workspace]

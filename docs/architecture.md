@@ -1,11 +1,12 @@
 # Architecture
 
-Beaker consists of four packages:
+Beaker consists of five packages:
 
 - **`beaker/`** is the library that does the actual work. It doesn't print anything, doesn't parse arguments, and its error messages don't mention command-line options.
 - **`beaker-collage/`** arranges and draws cutouts of birds. It has no models and opens no files, so the library, the command-line tool and the GUI all use it ([collage.md](collage.md)).
 - **`beaker-cli/`** is the command-line tool `beaker`. It handles arguments, text output and the progress bar, and has one file per command.
 - **`beaker-gui/`** is the GUI, which uses the same library and runs natively and in browsers. [window.md](window.md) describes how it is built.
+- **`beaker-engine/`** runs the models on the CPU in browsers, in place of ONNX Runtime ([README](../beaker-engine/README.md)).
 
 [models.md](models.md) describes the models that the library runs, how we trained them, and how accurate they are.
 
@@ -34,7 +35,7 @@ Beaker consists of four packages:
 | `watch` | Progress events with their descriptions, cancellation, speed and remaining time | names of steps and models |
 | `pipeline` | Processing several photos in parallel while keeping them in order, handling errors and cancellation | `watch` |
 | `models` | Selecting, downloading and verifying model files | `watch` |
-| `session` | Running a model on a device, with ONNX Runtime or one of the `engines`; [in a browser](web.md), with ONNX Runtime Web (`session_web.rs`) | `engines`, `watch` |
+| `session` | Running a model on a device, with ONNX Runtime or one of the `engines`; [in a browser](web.md), with ONNX Runtime Web on the GPU or [beaker-engine](../beaker-engine/README.md) on the CPU (`session_web.rs`) | `engines`, `watch` |
 | `engines` | Faster ways to run beaker's own models on Macs, and checking that their output is correct | plans created by `tools/coreml.py`, `watch` |
 | `sharpness` | Measuring the sharpness of a region, and deciding whether a head is sharp | |
 | `detector` | Detecting birds and their parts, and measuring their sharpness | `session`, `scene`, `sharpness`, types from `photo` and `species` |
