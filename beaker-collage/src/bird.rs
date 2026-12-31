@@ -181,6 +181,8 @@ pub struct Bird {
     pub color: [f32; 3],
     /// It keeps the place of a bird that is still to come, and is as large as the others, however few pixels it has.
     pub is_stand_in: bool,
+    /// It is a [`Decoration`](crate::Decoration), which looks painted on the paper and has no border.
+    pub is_decoration: bool,
     /// The fraction of the bird that is in its largest piece.
     whole: f32,
 }
@@ -214,6 +216,7 @@ impl Bird {
             face: Vec::new(),
             color: average_color(&pixels),
             is_stand_in: false,
+            is_decoration: false,
             whole: largest_piece(&is_in, columns) as f32 / count,
             pixels: Arc::new(pixels),
             about,
@@ -266,6 +269,7 @@ impl Bird {
             outline,
             color: [0.0; 3],
             is_stand_in: false,
+            is_decoration: false,
             whole: 1.0,
         }
     }

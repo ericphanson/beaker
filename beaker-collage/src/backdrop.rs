@@ -12,21 +12,22 @@ use serde::{Deserialize, Serialize};
 
 use crate::geometry::Point;
 
-macro_rules! sceneries {
-    ($($scenery:ident $name:literal),* $(,)?) => {
-        /// A picture that comes with beaker.
+/// A selection of pictures with their names, each of which is a file in a folder of this crate.
+macro_rules! pictures {
+    ($(#[$about:meta])* $kind:ident in $folder:literal: $($picture:ident $name:literal),* $(,)?) => {
+        $(#[$about])*
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
         #[serde(rename_all = "snake_case")]
-        pub enum Scenery {
-            $($scenery),*
+        pub enum $kind {
+            $($picture),*
         }
 
-        impl Scenery {
-            pub const ALL: &[Self] = &[$(Self::$scenery),*];
+        impl $kind {
+            pub const ALL: &[Self] = &[$(Self::$picture),*];
 
             pub fn name(self) -> &'static str {
                 match self {
-                    $(Self::$scenery => $name),*
+                    $(Self::$picture => $name),*
                 }
             }
 
@@ -34,13 +35,17 @@ macro_rules! sceneries {
             #[cfg(not(target_arch = "wasm32"))]
             pub fn file(self) -> &'static [u8] {
                 match self {
-                    $(Self::$scenery => include_bytes!(concat!("../backgrounds/", $name, ".webp"))),*
+                    $(Self::$picture => include_bytes!(concat!("../", $folder, "/", $name, ".webp"))),*
                 }
             }
         }
     };
 }
-sceneries![
+pub(crate) use pictures;
+
+pictures![
+    /// A picture that comes with beaker.
+    Scenery in "backgrounds":
     Sky "sky",
     Clouds "clouds",
     Dusk "dusk",
