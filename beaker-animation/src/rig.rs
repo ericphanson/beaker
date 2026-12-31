@@ -24,6 +24,8 @@ const LEAST_LEG: f32 = 0.12;
 const LEG_WIDTH: f32 = 0.40;
 /// The same for two legs that touch, if they do not point to where the tail should be.
 const LEGS_WIDTH: f32 = 0.60;
+/// The corners of a tail are shorter than this many girths, and legs are longer.
+const CORNER: f32 = 0.6;
 /// If only one thin part hangs down, exactly where the tail should be, and is longer than this many girths, it is a tail.
 const LONG_TAIL: f32 = 2.5;
 /// A tail reaches at least this many girths from the middle of the body. Otherwise the bird is seen from the front, or
@@ -326,10 +328,11 @@ pub(crate) fn legs(bird: &Bird, rig: &Rig, shape: &Shape) -> Vec<(Bone, Vec<usiz
         let is_long = (foot - hip).length() > LEAST_LEG;
         let is_low = foot.y > rig.body.y + 0.6 * rig.girth;
         let is_tail = rig.tail.is_some_and(|tail| {
-            // A wide tail has two corners.
+            // A wide tail has two corners, which are short.
+            let is_short = (foot - hip).length() < CORNER * rig.girth;
             let (line, off) = (tail.to - tail.from, hip - tail.from);
             let along = off.dot(line.unit());
-            if along > 0.0 && (off - line.unit() * along).length() < 0.8 * rig.girth {
+            if is_short && along > 0.0 && (off - line.unit() * along).length() < 0.8 * rig.girth {
                 return true;
             }
             let near = cells.iter().map(|&k| (grid.center(k) - tail.to).length());

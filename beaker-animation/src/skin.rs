@@ -265,7 +265,6 @@ fn weights(bird: &Bird, rig: &Rig, shape: &Shape, points: &[Point]) -> Vec<Weigh
     let cells = 0..grid.len();
     let from_body = grid.paths(is_in, &[shape.nearest(rig.body)]);
     // Pieces that are apart, such as the tip of a thin bill, follow the nearest part of the bird.
-    let is_in_pieces = is_in;
     let is_in = &Vec::from_iter(from_body.iter().map(|length| length.is_finite()));
 
     let head = rig.head.map(|head| {
@@ -317,23 +316,6 @@ fn weights(bird: &Bird, rig: &Rig, shape: &Shape, points: &[Point]) -> Vec<Weigh
         for k in cells {
             let from_hip = (grid.center(k) - leg.from).length();
             carried[k] = (from_hip > 0.72 * length).then_some(0.0);
-        }
-    }
-    let lowest = rig
-        .legs
-        .iter()
-        .map(|leg| leg.to.y)
-        .fold(f32::NEG_INFINITY, f32::max);
-    for k in cells.clone() {
-        // Pieces of a leg that are apart from the bird stay on the ground as well.
-        let at = grid.center(k);
-        if !rig.is_flying
-            && is_in_pieces[k]
-            && !is_in[k]
-            && at.y > rig.body.y + rig.girth
-            && at.y > lowest - 0.6
-        {
-            carried[k] = Some(0.0);
         }
     }
     let carried = grid.filled(is_in, &carried);

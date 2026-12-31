@@ -1,6 +1,7 @@
 //! Animated GIFs. All frames share one palette, and each only has the pixels that changed, so that what is still does not
 //! flicker and the file stays small.
 
+use std::collections::BTreeMap;
 use std::io::Write;
 
 use anyhow::Result;
@@ -20,14 +21,22 @@ const PATTERN: [[f32; 4]; 4] = [
 ];
 const SPREAD: f32 = 10.0;
 /// A pixel stays as it is if the new color differs by less, as the weighted mean of the squares of its channels. Plumage
-/// that moves by a fraction of a pixel would double the size of the file otherwise.
-const CLOSE: i32 = 60;
+/// that moves by a fraction of a pixel would double the size of the file otherwise. On smooth ground, the same difference
+/// would be seen as the trace of a bird, so less is allowed there.
+const CLOSE: i32 = 80;
+const CLOSE_ON_SMOOTH: i32 = 8;
+/// A pixel that differs from its neighbors by more than this is not on smooth ground.
+const SMOOTH: i32 = 30;
+/// A color with at least one in this many pixels gets its own place in the palette.
+const PLAIN: usize = 30;
 /// How much people see a difference in each channel.
 const WEIGHTS: [i32; 3] = [3, 6, 1];
 
 pub struct Colors {
     palette: Vec<u8>,
     nearest: Vec<u8>,
+    /// Colors that cover a large area, such as the paper. They are in the palette as they are, at these positions.
+    plain: Vec<([u8; 3], u8)>,
 }
 
 /// How much two colors differ.
@@ -52,9 +61,19 @@ impl Colors {
             all.step_by(step)
                 .flat_map(|p| [p.0[0], p.0[1], p.0[2], 255]),
         );
-        let found = color_quant::NeuQuant::new(4, SAME as usize, &samples);
+        let mut counts: BTreeMap<[u8; 3], usize> = BTreeMap::new();
+        for pixel in samples.chunks_exact(4) {
+            *counts.entry([pixel[0], pixel[1], pixel[2]]).or_default() += 1;
+        }
+        let mut plain = Vec::from_iter(counts.into_iter().map(|(color, count)| (count, color)));
+        plain.retain(|(count, _)| count * 4 * PLAIN > samples.len());
+        let others = SAME as usize - plain.len();
+        let found = color_quant::NeuQuant::new(4, others, &samples);
         let mut palette = found.color_map_rgb();
+        palette.truncate(3 * others);
+        palette.extend(plain.iter().flat_map(|(_, color)| color));
         palette.resize(3 * 256, 0);
+        let plain = plain.into_iter().zip(others as u8..);
         let side = 1_usize << BITS;
         let middle = |k: usize| (((k as f32 + 0.5) * 256.0 / side as f32) as u8).min(255);
         let nearest = (0..side * side * side).map(|k| {
@@ -64,12 +83,16 @@ impl Colors {
         });
         Self {
             nearest: nearest.collect(),
+            plain: plain.map(|((_, color), at)| (color, at)).collect(),
             palette,
         }
     }
 
     fn numbers(&self, frame: &RgbaImage) -> Vec<u8> {
         let number = |(x, y, pixel): (u32, u32, &beaker_collage::image::Rgba<u8>)| {
+            if let Some((_, at)) = self.plain.iter().find(|(color, _)| pixel.0[..3] == *color) {
+                return *at;
+            }
             let more = (PATTERN[y as usize % 4][x as usize % 4] / 16.0 - 0.47) * SPREAD;
             let part = |k: usize| {
                 let value = (f32::from(pixel.0[k]) + more).clamp(0.0, 255.0);
@@ -111,9 +134,19 @@ impl<W: Write> Film<W> {
     pub fn add(&mut self, frame: &RgbaImage) -> Result<()> {
         let mut numbers = self.colors.numbers(frame);
         if let Some(shown) = &self.shown {
-            for ((number, shown), pixel) in numbers.iter_mut().zip(shown).zip(frame.pixels()) {
-                let color = &self.colors.palette[3 * usize::from(*shown)..];
-                if *number != *shown && away(color, &pixel.0[..3]) < CLOSE {
+            let columns = usize::from(self.size[0]);
+            let pixels: &[u8] = frame;
+            let pixel = |k: usize| &pixels[4 * k..4 * k + 3];
+            for (k, (number, shown)) in numbers.iter_mut().zip(shown).enumerate() {
+                if *number == *shown {
+                    continue;
+                }
+                let before = [k.saturating_sub(1), k.saturating_sub(columns)];
+                let is_smooth = before
+                    .iter()
+                    .all(|&next| away(pixel(k), pixel(next)) < SMOOTH);
+                let close = if is_smooth { CLOSE_ON_SMOOTH } else { CLOSE };
+                if away(&self.colors.palette[3 * usize::from(*shown)..], pixel(k)) < close {
                     *number = *shown;
                 }
             }
