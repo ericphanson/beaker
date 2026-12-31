@@ -18,6 +18,7 @@ import cv2
 import numpy as np
 import pandas as pd
 from bands import KINDS, bands, boxes_of, covered, painted
+from surfaces import TABLE, UNKNOWN
 
 # The width of a bird at the bottom of the photo, as a fraction of the longer side, its smallest width, and its height. Of a walker,
 # the middle half touches the ground.
