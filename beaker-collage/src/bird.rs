@@ -588,6 +588,11 @@ impl Outline {
         top + (bottom - top) * down + outside
     }
 
+    /// The distance from the deepest point to the edge, in units.
+    pub(crate) fn depth(&self) -> f32 {
+        -self.distances.iter().copied().fold(0.0, f32::min)
+    }
+
     /// The direction in which the distance grows fastest.
     pub fn slope(&self, point: Point) -> Point {
         let step = 1.0 / self.scale;
