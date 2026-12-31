@@ -2557,6 +2557,37 @@ fn the_opening_is_gone_while_filtering_and_with_own_photos() {
 }
 
 #[test]
+fn the_opening_fits_above_the_list() {
+    let folder = tempfile::tempdir().unwrap();
+    let sizes = [
+        [320.0, 568.0],
+        [390.0, 844.0],
+        [430.0, 932.0],
+        [568.0, 320.0],
+        [844.0, 390.0],
+        [760.0, 600.0],
+        [900.0, 700.0],
+        [1024.0, 768.0],
+        [1280.0, 640.0],
+        [1280.0, 800.0],
+        [1440.0, 900.0],
+        [1920.0, 1080.0],
+    ];
+    for size in sizes {
+        let mut gui = gui(size, Vec::new(), folders(folder.path()));
+        gui.state_mut().show_examples();
+        wait_until(&mut gui, |gui| sees(gui, "16 species"));
+        let bottom = gui.get_by_label("Cut out birds").rect().bottom();
+        let titles = gui.query_all_by_label_contains("16 species");
+        let title = titles
+            .map(|title| title.rect().top())
+            .fold(f32::MAX, f32::min);
+        // The text of a button is smaller than its area.
+        assert!(bottom - 8.0 <= title, "{size:?}: {bottom} is below {title}");
+    }
+}
+
+#[test]
 fn the_list_ends_with_its_last_tile() {
     let folder = tempfile::tempdir().unwrap();
     let mut gui = gui([390.0, 844.0], Vec::new(), folders(folder.path()));

@@ -33,7 +33,7 @@ if (globalThis.name === 'beaker model') {
 }
 `;
 
-test('a phone that returns no memory cuts out all birds', async () => {
+test('a phone that returns no memory cuts out all birds', async context => {
   const folder = mkdtempSync(join(tmpdir(), 'phone-'));
   let reserved = 0, refused = 0;
   const memory = createServer((request, response) => {
@@ -50,6 +50,13 @@ test('a phone that returns no memory cuts out all birds', async () => {
   const server = await serve(path => (path.endsWith('/session_web.js') ? folder : SITE));
 
   const browser = await playwright.webkit.launchPersistentContext(join(folder, 'profile'), playwright.devices['iPhone 15']);
+  // Also after a failure: node does not end while a browser is open
+  context.after(async () => {
+    await browser.close();
+    server.close();
+    memory.close();
+    rmSync(folder, { recursive: true });
+  });
   const [page] = browser.pages();
   const warnings = [];
   page.on('console', message => message.type() === 'warning' && warnings.push(message.text()));
@@ -89,10 +96,6 @@ test('a phone that returns no memory cuts out all birds', async () => {
   await page.screenshot({ path: join(tmpdir(), 'phone.png') });
   // First, each bird comes as a round piece of its photo
   const [wanted, cutOut] = await page.evaluate(() => [wanted, answers.Cut.filter(([, { Ok }]) => Ok?.[2] === false).map(([bird]) => bird)]);
-  await browser.close();
-  server.close();
-  memory.close();
-  rmSync(folder, { recursive: true });
   const report = `${reserved / 2 ** 30} GB reserved, ${refused} times refused\n${warnings.join('\n')}`;
   console.log(report);
   assert.deepEqual([ended, cut], [{ Ok: null }, { Ok: null }], report);
