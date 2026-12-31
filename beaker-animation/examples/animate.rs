@@ -8,6 +8,7 @@
 //! - `rigs`: the joints that were found, and which parts of the bird follow the head, the tail and the feet.
 //! - `poses`: each bird in a row of extreme poses.
 //! - `frames`: some frames of the loop of each bird.
+//! - `walk`: a GIF in which each bird that can walk does so in a row of its own.
 //! - `tears`: the birds in which neighbors in the mesh move far apart in an extreme pose, so that the picture between them
 //!   looks torn. OUT is not used.
 //! - `json`: the joints of all birds, for comparing them with labels.
@@ -24,6 +25,7 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use beaker_animation::clip::Made;
 use beaker_animation::draw::Puppet;
+use beaker_animation::gif::{Colors, Film};
 use beaker_animation::{Act, Clip, Moves, Pose, Rig, Skin};
 use beaker_collage::geometry::{median, Point, Rect};
 use beaker_collage::image::{self, DynamicImage, Rgba, RgbaImage};
@@ -74,6 +76,7 @@ fn main() -> Result<()> {
         "json" => json(out, &birds),
         "tears" => tears(&birds),
         "speed" => speed(&birds),
+        "walk" => walk(out, &birds, &options),
         "poses" | "frames" => sheet(out, &birds, &options, what == "frames"),
         _ => anyhow::bail!("there is no `{what}`"),
     }
@@ -163,6 +166,7 @@ fn json(out: &str, birds: &[Bird]) -> Result<()> {
             "wings": Vec::from_iter(rig.wings.iter().map(|wing| [wing.shoulder, wing.wrist, wing.tip].map(at))),
             "is_flying": rig.is_flying,
             "flaps": rig.flaps,
+            "stride": Skin::new(bird, rig.clone(), &Place::new(0, Point::default(), 1.0).bounds(bird)).stride(),
         })
     };
     let rigs = Vec::from_par_iter(birds.par_iter().map(rig));
@@ -228,7 +232,7 @@ fn finish(options: &Options) -> Finish {
     }
 }
 
-fn extremes() -> [Pose; 10] {
+fn extremes() -> [Pose; 13] {
     let pose = |change: fn(&mut Pose)| {
         let mut pose = Pose::default();
         change(&mut pose);
@@ -245,6 +249,9 @@ fn extremes() -> [Pose; 10] {
         pose(|p| (p.crouch, p.lean) = (0.07, 4.0)),
         pose(|p| (p.wings, p.beat) = ([1.0, 0.8], 1.0)),
         pose(|p| (p.wings, p.beat) = ([-0.8, -1.0], 1.0)),
+        pose(|p| p.swing = [22.0, -22.0]),
+        pose(|p| (p.swing, p.lift) = ([0.0, 5.0], [0.0, 55.0])),
+        pose(|p| p.swing = [-22.0, 22.0]),
     ]
 }
 
@@ -292,6 +299,44 @@ fn sheet(out: &str, birds: &[Bird], options: &Options, is_act: bool) -> Result<(
         image::imageops::replace(&mut canvas, strip, 0, i64::from(cell) * row as i64);
     }
     Ok(DynamicImage::from(canvas).into_rgb8().save(out)?)
+}
+
+fn walk(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
+    let cell: u32 = options.get("cell", 200);
+    let (width, rate): (u32, u32) = (options.get("width", 800), options.get("fps", 20));
+    let mut walkers = Vec::new();
+    for bird in birds {
+        let place = in_cell(bird, cell as f32, Point::default());
+        let puppet = Puppet::new(bird, Rig::of(bird), place, place.size, &finish(options));
+        if puppet.skin.walk(0.0).is_some() {
+            walkers.push((puppet, place.at));
+        }
+    }
+    anyhow::ensure!(!walkers.is_empty(), "none of these birds can walk");
+    let count = (options.get("seconds", 4.0) * rate as f32) as u32;
+    let mut frames = Vec::new();
+    for number in 0..count {
+        let mut canvas = RgbaImage::from_pixel(width, cell * walkers.len() as u32, GROUND);
+        for (row, (walker, start)) in walkers.iter_mut().enumerate() {
+            let turns = options.get("turns", 1.2) * number as f32 / rate as f32;
+            let (pose, by) = walker.skin.walk(turns).unwrap_or_default();
+            // From one side to the other.
+            let side = if walker.skin.rig.faces_right {
+                0.0
+            } else {
+                (width - cell) as f32
+            };
+            let corner = Point::new(side, (row as u32 * cell) as f32);
+            walker.place.at = *start + corner + by * walker.place.size;
+            walker.draw(&mut canvas, &pose);
+        }
+        frames.push(canvas);
+    }
+    let colors = Colors::of(&Vec::from_iter(frames.iter().step_by(10).cloned()));
+    let size = [width, cell * walkers.len() as u32];
+    let mut film = Film::new(Vec::new(), size, (100 / rate) as u16, colors)?;
+    frames.iter().try_for_each(|frame| film.add(frame))?;
+    Ok(std::fs::write(out, film.finish()?)?)
 }
 
 /// Red follows the head, green the tail, and blue is held by the feet.
