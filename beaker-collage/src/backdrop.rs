@@ -10,7 +10,7 @@ use fast_image_resize::{PixelType, ResizeOptions, Resizer};
 use image::{imageops, DynamicImage, RgbImage, RgbaImage};
 use serde::{Deserialize, Serialize};
 
-use crate::geometry::Point;
+use crate::geometry::{Point, Rect};
 
 macro_rules! sceneries {
     ($($scenery:ident $name:literal),* $(,)?) => {
@@ -133,6 +133,16 @@ impl Backdrop {
         let [across, down] = [0, 1].map(|k| part[k].min(all[k]));
         let how = ResizeOptions::new().crop(left, top, across, down);
         self.resized([width, height], &how)
+    }
+
+    /// A canvas of this size, filled with a part of the picture, in fractions of its width and height.
+    pub fn part(&self, part: Rect, size: [u32; 2]) -> RgbaImage {
+        let [wide, high] = [self.pixels.width(), self.pixels.height()].map(f64::from);
+        let side = |at: f32, whole: f64| (f64::from(at) * whole).clamp(0.0, whole);
+        let (left, top) = (side(part.left, wide), side(part.top, high));
+        let (right, bottom) = (side(part.right, wide), side(part.bottom, high));
+        let how = ResizeOptions::new().crop(left, top, right - left, bottom - top);
+        self.resized(size, &how)
     }
 
     /// The same with only as many pixels as canvases up to this size need.
