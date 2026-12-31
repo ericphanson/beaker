@@ -95,6 +95,32 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
     });
 
     // Playwright's Firefox cannot draw without a screen.
+    test('"Drop to open" disappears when something is dropped', { skip: name === 'firefox' }, async () => {
+      const server = await serve(() => versions[0]); // The other one notes for the next test what is downloaded
+      const page = await (await browser.newContext()).newPage();
+      await page.goto(`${server.address}#photos`);
+      await started(page);
+      const top = async () => (await page.screenshot({ clip: { x: 0, y: 0, width: 600, height: 50 } })).toString('base64');
+      const send = type => page.dispatchEvent('canvas', type, { dataTransfer });
+      // Until the picture has been the same for a while, or is the given one
+      const settled = async (wanted, end = Date.now() + 15_000) => {
+        for (let last; ; last = await top()) {
+          await page.waitForTimeout(500);
+          const now = await top();
+          if (wanted ? now === wanted : now === last) return now;
+          assert.ok(Date.now() < end, 'the page still looks different');
+        }
+      };
+      const before = await settled();
+      const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
+      for (const type of ['dragenter', 'dragover']) await send(type);
+      assert.notEqual(await settled(), before);
+      await send('drop');
+      await settled(before);
+      await page.context().close();
+      server.close();
+    });
+
     test('more letters and the list of species arrive when they are needed', { skip: name === 'firefox', timeout: 30_000 }, async () => {
       const more = () => log.map(({ path }) => path.split('/').pop()).filter(path => /ttf|txt/.test(path)).sort();
       await page.evaluate(() => { location.hash = '#species!find'; });
