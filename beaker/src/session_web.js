@@ -369,6 +369,10 @@ export async function fetchRuntime(ways, runtime) {
 // Whether only one model is open at a time. On the CPU, a model needs at most 52 MB.
 export const takesTurns = async ways => LITTLE_MEMORY && hasGpu(ways);
 
+// Whether it is faster to open a model twice and to run both at the same time. A GPU runs one model after the other, and with
+// two cores, both are already busy.
+export const fitsTwice = async ways => navigator.hardwareConcurrency > 2 && !await hasGpu(ways);
+
 // The size of the part of a file that was downloaded before.
 async function stored({ role, name }) {
   try {

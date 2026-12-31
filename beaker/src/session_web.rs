@@ -1,17 +1,14 @@
 //! `session` for browsers. `session_web.js` downloads the models, stores them, and runs them in web workers: with ONNX Runtime
 //! Web on the GPU if possible, or else with beaker's own engine on the CPU.
 //!
-//! `Failed`, `ModelRun`, `numbers`, `image_input` and most of `Device` are copied from `session.rs`, where they are
-//! mixed with ONNX Runtime. Once ONNX Runtime has a file of its own in `engines`, they can be shared.
+//! `Failed`, `ModelRun` and most of `Device` are copied from `session.rs`, where they are mixed with ONNX Runtime. Once ONNX
+//! Runtime has a file of its own in `engines`, they can be shared.
 
 use std::collections::HashMap;
 use std::fmt;
 use std::io::Read;
-use std::str::FromStr;
 
-use anyhow::{anyhow, ensure, Context, Result};
-use fast_image_resize::images::{CroppedImage, Image, ImageRef};
-use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
+use anyhow::{anyhow, Context, Result};
 use half::f16;
 use js_sys::{Array, Float32Array};
 use ndarray::{concatenate, Array2, Array4, ArrayD, Axis};
@@ -20,7 +17,7 @@ use wasm_bindgen::prelude::*;
 use web_time::Instant;
 
 use crate::agree::agree;
-use crate::geometry::PixelRect;
+use crate::input::image_input;
 use crate::models::{default_model, Role};
 use crate::species::UNKNOWN_FACT;
 use crate::watch::{Event, Watch};
@@ -116,6 +113,8 @@ extern "C" {
     async fn fetch_runtime(ways: &str, runtime: &str) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(js_name = takesTurns)]
     async fn takes_turns_with(ways: &str) -> JsValue;
+    #[wasm_bindgen(js_name = fitsTwice)]
+    async fn fits_twice_with(ways: &str) -> JsValue;
     /// Whether the device has 4 GB of memory or less.
     #[wasm_bindgen(js_name = hasLittleMemory)]
     pub fn has_little_memory() -> bool;
@@ -212,6 +211,11 @@ pub async fn missing(role: Role, options: &Options) -> Option<u64> {
 /// Whether only one model is open at a time, so that it takes long to change to another one: on a GPU with little memory.
 pub async fn takes_turns(options: &Options) -> bool {
     takes_turns_with(ways(options.device)).await.is_truthy()
+}
+
+/// Whether it is faster to open a model twice and to run both at the same time: on a CPU with more than two cores.
+pub async fn fits_twice(options: &Options) -> bool {
+    fits_twice_with(ways(options.device)).await.is_truthy()
 }
 
 /// Downloads beaker's model for `role` without opening it, so that `Model::open` finds it in the storage of the browser.
@@ -394,70 +398,4 @@ fn floats(hex: &str) -> Result<Vec<f32>> {
     Ok(values
         .map(|pair| f16::from_le_bytes([pair[0], pair[1]]).to_f32())
         .collect())
-}
-
-/// Numbers in a model's metadata, with commas in between.
-pub fn numbers<T: FromStr, const N: usize>(text: &str) -> Result<[T; N]> {
-    let numbers: Option<Vec<T>> = text.split(',').map(|n| n.trim().parse().ok()).collect();
-    numbers
-        .and_then(|numbers| numbers.try_into().ok())
-        .with_context(|| format!("\"{text}\" should be numbers, {N} of them"))
-}
-
-/// An image squashed to `height` × `width` as `[1, 3, height, width]`, with `(value / 255 - mean) / sd`
-/// per channel.
-pub fn image_input(
-    pixels: &image::RgbImage,
-    region: Option<PixelRect>,
-    (height, width): (usize, usize),
-    mean: [f32; 3],
-    sd: [f32; 3],
-) -> Result<Array4<f32>> {
-    let small = resized(pixels, region, height as u32, width as u32)?;
-    let mut input = Array4::zeros((1, 3, height, width));
-    for (channel, mut plane) in input.axis_iter_mut(Axis(1)).enumerate() {
-        let values: [f32; 256] =
-            std::array::from_fn(|byte| (byte as f32 / 255.0 - mean[channel]) / sd[channel]);
-        let bytes = small.iter().skip(channel).step_by(3);
-        for (value, &byte) in plane.iter_mut().zip(bytes) {
-            *value = values[usize::from(byte)];
-        }
-    }
-    Ok(input)
-}
-
-fn resized(
-    pixels: &image::RgbImage,
-    region: Option<PixelRect>,
-    height: u32,
-    width: u32,
-) -> Result<Vec<u8>> {
-    let region = region.unwrap_or(PixelRect {
-        x: 0,
-        y: 0,
-        width: pixels.width(),
-        height: pixels.height(),
-    });
-    // The resizer's own check overflows, and a region that is far too wide then crashes beaker
-    let inside = |start: u32, length: u32, limit: u32| {
-        length > 0 && start.checked_add(length).is_some_and(|end| end <= limit)
-    };
-    ensure!(
-        inside(region.x, region.width, pixels.width())
-            && inside(region.y, region.height, pixels.height()),
-        "{region:?} is not in a photo of {}x{} pixels",
-        pixels.width(),
-        pixels.height()
-    );
-    let photo = ImageRef::new(
-        pixels.width(),
-        pixels.height(),
-        pixels.as_raw(),
-        PixelType::U8x3,
-    )?;
-    let crop = CroppedImage::new(&photo, region.x, region.y, region.width, region.height)?;
-    let mut small = Image::new(width, height, PixelType::U8x3);
-    let bilinear = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Bilinear));
-    Resizer::new().resize(&crop, &mut small, &bilinear)?;
-    Ok(small.into_vec())
 }
