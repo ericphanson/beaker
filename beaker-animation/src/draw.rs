@@ -7,7 +7,6 @@ use beaker_collage::{Bird, Place};
 
 use crate::rig::Rig;
 use crate::skin::{Pose, Skin};
-use crate::ways::Way;
 
 /// The picture has this many times the pixels of the canvas from side to side, so that bending does not blur it.
 const FINER: f32 = 1.5;
@@ -50,12 +49,8 @@ impl Puppet {
     }
 
     pub fn draw(&self, canvas: &mut RgbaImage, pose: &Pose) {
-        self.draw_as(canvas, pose, Way::Blended);
-    }
-
-    pub fn draw_as(&self, canvas: &mut RgbaImage, pose: &Pose, way: Way) {
         let frame = self.place.frame();
-        let points = self.skin.bent_as(way, pose);
+        let points = self.skin.bent(pose);
         let points = Vec::from_iter(points.into_iter().map(|p| frame.to_canvas(p)));
         let used = self
             .skin

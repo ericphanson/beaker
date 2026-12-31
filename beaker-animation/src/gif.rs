@@ -62,7 +62,7 @@ impl Colors {
                 .flat_map(|p| [p.0[0], p.0[1], p.0[2], 255]),
         );
         let mut counts: BTreeMap<[u8; 3], usize> = BTreeMap::new();
-        for pixel in samples.chunks_exact(4) {
+        for pixel in samples.as_chunks::<4>().0 {
             *counts.entry([pixel[0], pixel[1], pixel[2]]).or_default() += 1;
         }
         let mut plain = Vec::from_iter(counts.into_iter().map(|(color, count)| (count, color)));
@@ -75,7 +75,7 @@ impl Colors {
         palette.resize(3 * 256, 0);
         let plain = plain.into_iter().zip(others as u8..);
         let side = 1_usize << BITS;
-        let middle = |k: usize| (((k as f32 + 0.5) * 256.0 / side as f32) as u8).min(255);
+        let middle = |k: usize| ((k as f32 + 0.5) * 256.0 / side as f32) as u8;
         let nearest = (0..side * side * side).map(|k| {
             let color = [k / side / side, k / side % side, k % side].map(middle);
             let away = |at: &usize| away(&palette[3 * at..], &color);

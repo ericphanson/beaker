@@ -142,7 +142,7 @@ fn a_gif_shows_the_frames() {
     let mut delays = Vec::new();
     let expected = [&frames[0], &frames[1], &frames[3]];
     while let Some(part) = decoder.read_next_frame().unwrap() {
-        for (k, pixel) in part.buffer.chunks_exact(4).enumerate() {
+        for (k, pixel) in part.buffer.as_chunks::<4>().0.iter().enumerate() {
             let (x, y) = (
                 k as u32 % u32::from(part.width),
                 k as u32 / u32::from(part.width),

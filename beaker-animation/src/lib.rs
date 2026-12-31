@@ -10,7 +10,6 @@ pub mod gif;
 mod grid;
 pub mod rig;
 pub mod skin;
-pub mod ways;
 
 pub use act::{Act, Moves};
 pub use rig::Rig;

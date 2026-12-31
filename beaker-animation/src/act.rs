@@ -172,8 +172,8 @@ impl Act {
         pose.breath = 0.012 * moves.breathe * wave(BREATHS, 0.0);
 
         let part = |starts: &[f32], takes: f32| {
-            let parts = starts.iter().map(|start| (time - start) / takes);
-            parts.filter(|part| (0.0..1.0).contains(part)).last()
+            let mut parts = starts.iter().map(|start| (time - start) / takes);
+            parts.rfind(|part| (0.0..1.0).contains(part))
         };
         if moves.blink > 0.0 {
             // An eye closes faster than it opens.

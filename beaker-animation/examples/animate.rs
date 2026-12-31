@@ -12,7 +12,7 @@
 //!
 //! BIRDS is a file like the `birds.json` of the example of `beaker-collage`: a list of objects with a `file` and the
 //! fields of `About`. Options: `which=0,3,5`, `size=900x700`, `seconds=6`, `fps=20`, `seed=1`, `columns=6`, `cell=220`,
-//! `hop=0.8` and the other fields of `Moves`, `way=hinged` or `way=rigid`.
+//! `hop=0.8` and the other fields of `Moves`.
 
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -23,7 +23,6 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use beaker_animation::draw::Puppet;
 use beaker_animation::gif::{Colors, Film};
-use beaker_animation::ways::Way;
 use beaker_animation::{Act, Moves, Pose, Rig, Skin};
 use beaker_collage::geometry::{median, Point, Rect};
 use beaker_collage::image::{self, DynamicImage, Rgba, RgbaImage};
@@ -50,14 +49,6 @@ impl Options {
             breathe: self.get("breathe", of.breathe),
             hop: self.get("hop", of.hop),
             wings: self.get("wings", of.wings),
-        }
-    }
-
-    fn way(&self) -> Way {
-        match self.0.get("way").map(String::as_str) {
-            Some("hinged") => Way::Hinged,
-            Some("rigid") => Way::Rigid,
-            _ => Way::Blended,
         }
     }
 }
@@ -196,15 +187,14 @@ fn sheet(out: &str, birds: &[Bird], options: &Options, is_act: bool) -> Result<(
         );
         let place = in_cell(bird, cell as f32, Point::default());
         let mut puppet = Puppet::new(bird, rig, place, place.size, &finish(options));
-        for column in 0..columns {
-            let time = seconds * column as f32 / columns as f32;
-            let pose = if is_act {
-                act.pose(time)
-            } else {
-                extremes[column]
-            };
+        let time = |column: usize| seconds * column as f32 / columns as f32;
+        let poses = match is_act {
+            true => (0..columns).map(|column| act.pose(time(column))).collect(),
+            false => extremes.to_vec(),
+        };
+        for (column, pose) in poses.iter().enumerate() {
             puppet.place.at = place.at + Point::new((column as u32 * cell) as f32, 0.0);
-            puppet.draw_as(&mut canvas, &pose, options.way());
+            puppet.draw(&mut canvas, pose);
         }
         canvas
     });
@@ -361,7 +351,7 @@ fn film(
         let mut canvas = below.clone();
         for (puppet, act) in puppets.iter().zip(&acts) {
             let time = seconds * number as f32 / count as f32;
-            puppet.draw_as(&mut canvas, &act.pose(time), options.way());
+            puppet.draw(&mut canvas, &act.pose(time));
         }
         if let Some(above) = above {
             image::imageops::overlay(&mut canvas, above, 0, 0);
