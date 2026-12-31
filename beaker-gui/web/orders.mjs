@@ -4,7 +4,7 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const SITE = process.env.SITE ?? join(import.meta.dirname, '../../target/site');
-const NAMES = ['app-', 'ort-', 'examples-'].map(start => readdirSync(SITE).find(name => name.startsWith(start)));
+const NAMES = ['app-', 'runtime-', 'examples-'].map(start => readdirSync(SITE).find(name => name.startsWith(start)));
 
 // Waits until the site runs in the page, with threads. If it does not, the error says how far it came.
 export async function started(page) {

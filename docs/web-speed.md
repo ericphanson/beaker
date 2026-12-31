@@ -27,7 +27,7 @@ and the present detector.
 There are also three sizes in MB:
 
 - **MB to open** is what has been downloaded when the GUI is on the screen, compressed as it was sent.
-- **MB in all** is what has been downloaded when the collage is complete: the program, ONNX Runtime and all four models.
+- **MB in all** is what has been downloaded when the collage is complete: the program, what runs the models, and all four models.
 - **Memory** is the most that the largest process of the browser needed during the visit.
 
 ## Results

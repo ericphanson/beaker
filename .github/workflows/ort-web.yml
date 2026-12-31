@@ -2,7 +2,7 @@ name: ONNX Runtime Web
 
 on:
   pull_request:
-    paths: [.github/workflows/ort-web.yml, beaker-gui/web/ort/**, beaker-gui/web/package.json, evaluation/web/models/products.*]
+    paths: [.github/workflows/ort-web.yml, beaker-gui/web/ort/**, beaker-gui/web/package.json]
   workflow_dispatch:
 
 permissions:
@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kind: [cpu, relaxed, jspi, asyncify]
+        kind: [jspi, asyncify]
     steps:
       - uses: actions/checkout@v7
       - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
@@ -28,27 +28,3 @@ jobs:
         with:
           name: ort-${{ matrix.kind }}
           path: ${{ runner.temp }}/ort/${{ matrix.kind }}
-
-  # ARM processors use another inner loop than x86 processors
-  test:
-    needs: build
-    runs-on: ${{ matrix.machine }}
-    strategy:
-      fail-fast: false
-      matrix:
-        machine: [ubuntu-latest, ubuntu-24.04-arm]
-        kind: [cpu, relaxed]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - uses: astral-sh/setup-uv@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: ort-${{ matrix.kind }}
-          path: ort
-      - run: |
-          npm ci --prefix beaker-gui/web --ignore-scripts --no-audit --no-fund
-          uv run --with onnx --with numpy python evaluation/web/models/products.py products.onnx
-          node evaluation/web/models/products.mjs ort products.onnx

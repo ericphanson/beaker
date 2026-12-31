@@ -14,7 +14,7 @@
 // of GitHub Pages. The build adds the library `fzstd` to the top of this file, because browsers do not unpack Zstandard for
 // scripts.
 //
-// This leaves everything else alone: previews in pr/ have a service worker of their own, and the page keeps the models.
+// This leaves everything else alone: previews in pr/ have a service worker of their own, and beaker stores the models.
 
 const CACHE = `site ${registration.scope}`;
 const [NEXT, LAST] = ['next', 'last'].map(name => `${registration.scope}${name}.html`); // Beside the present index.html
@@ -34,7 +34,7 @@ addEventListener('fetch', event => {
 function find(url, event) {
   const path = url.slice(registration.scope.length);
   if (path === '' || path === 'index.html') return page(event);
-  if (/^(app|ort|examples)-[^/]+\//.test(path)) return file(url, event, path);
+  if (/^(app|runtime|examples)-[^/]+\/.*(?<!\.model)$/.test(path)) return file(url, event, path);
 }
 
 // On the first visit the page loads a second time, and tells before what it is going to need. So the downloads begin at

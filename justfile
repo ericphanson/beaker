@@ -65,8 +65,9 @@ smoke-test target="" device="auto":
     test -s example_crop-head.jpg && test -s example_boxes.jpg && test -s example_cutout.png && test -s sheet.html
     grep verdict lines.jsonl
 
-# Check that the library and both programs of the GUI compile for browsers (needs `rustup target add wasm32-unknown-unknown`)
+# Check that the engine, the library and both programs of the GUI compile for browsers (needs `rustup target add wasm32-unknown-unknown`)
 web-check:
+    cd beaker-engine && cargo fmt --check && cargo clippy --target wasm32-unknown-unknown -- -D warnings
     cd beaker-web && cargo fmt --check && cargo clippy --target wasm32-unknown-unknown -- -D warnings
     cd beaker-gui && cargo clippy --target wasm32-unknown-unknown -- -D warnings
     cd beaker-gui && cargo clippy --target wasm32-unknown-unknown --features page -- -D warnings
@@ -84,10 +85,10 @@ web-compare browsers="chromium,webkit":
     cp beaker-gui/web/models.md5 target/compare
     python3 scripts/pages.py models target/compare
     export NODE_PATH=beaker-gui/web/node_modules
-    just web-runtime target/compare/ort
-    node evaluation/web/engine.mjs target/compare/models target/compare/ort "{{ browsers }}"
+    just web-runtime target/compare/runtime
+    node evaluation/web/engine.mjs target/compare/models target/compare/runtime "{{ browsers }}"
     for device in threads thread; do
-        node evaluation/web/whole.mjs target/compare/pkg target/compare/models target/compare/ort \
+        node evaluation/web/whole.mjs target/compare/pkg target/compare/models target/compare/runtime \
             target/compare/photos "${CARGO_TARGET_DIR:-target}/release/beaker" 2 "$device" "{{ browsers }}"
     done
 

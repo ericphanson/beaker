@@ -36,13 +36,12 @@ use super::super::{
     check_part, color_image, copy, copy_name, crop, cutout_name, made_by, tile, tile_from_copy,
     Excerpt, Options, Want, LEVELS, NO_OUTLINE,
 };
-use super::{Answer, Order, BLOCK};
+use super::{session_options, Answer, Order, BLOCK};
 use crate::collage::cutouts::{Cut, Cutout, MOST};
 use crate::collage::Detail;
 use crate::collection::portrait;
 use crate::examples::{self, Example};
 use crate::kept::{id, Entry, Line};
-use crate::web;
 
 mod save;
 
@@ -336,14 +335,6 @@ impl State {
 
 // Models --------------------------------------------------------------------------------------------------------------
 
-fn model_options(options: &Options) -> session::Options {
-    session::Options {
-        device: options.device,
-        models: web::models(),
-        runtime: web::runtime(),
-    }
-}
-
 /// Downloads models that are needed later. They are only stored, because open models take a lot of memory. Without storage
 /// this would be of no use.
 fn fetch(state: &mut State, options: Options, models: Vec<Role>) {
@@ -359,7 +350,7 @@ fn fetch(state: &mut State, options: Options, models: Vec<Role>) {
         let stop = Rc::new(AtomicBool::new(false));
         state.fetching = Some(stop.clone());
         spawn_local(async move {
-            let result = fetch_all(&model_options(&options), &stop).await;
+            let result = fetch_all(&session_options(options.device), &stop).await;
             if !stop.load(Ordering::Relaxed) {
                 let collection = with(|state| {
                     state.fetching = None;
@@ -397,8 +388,8 @@ async fn fetch_all(options: &session::Options, stop: &AtomicBool) -> Result<()> 
     }
     let mut has_runtime = false;
     while let Some(role) = with(|state| state.downloading.front().copied()) {
-        if session::missing(role).await.is_some() {
-            // Nothing works without ONNX Runtime, so it comes together with the first model.
+        if session::missing(role, options).await.is_some() {
+            // Nothing works without the program that runs the models, so it comes together with the first one.
             if !std::mem::replace(&mut has_runtime, true) {
                 let options = options.clone();
                 spawn_local(async move { session::download_runtime(&options).await.unwrap_or(()) });
@@ -812,6 +803,7 @@ impl Run {
 
     async fn analyze(self: Rc<Self>, may_download: bool) -> Result<()> {
         let options = &self.options;
+        let models = session_options(options.device);
         let roles = [
             (
                 Role::Detect,
@@ -823,7 +815,7 @@ impl Run {
         let roles = Vec::from_iter(roles.iter().filter(|(_, is_needed)| *is_needed));
         if !may_download {
             for (role, _) in &roles {
-                if session::missing(*role).await.is_some() {
+                if session::missing(*role, &models).await.is_some() {
                     self.glance().await;
                     return self.look_at_all(|| true).await;
                 }
@@ -836,9 +828,10 @@ impl Run {
         self.glance().await;
         // The photos can be read while the detector is downloaded.
         self.look_at_all(|| is_downloading(Role::Detect)).await?;
+        let takes_turns = session::takes_turns(&models).await;
         let mut detector = None;
         let mut models = Models::default();
-        if session::has_little_memory() {
+        if takes_turns {
             // Only one model is open at a time, and opening the next one takes long.
             let mut batch = with(|state| state.seen.len()).clamp(FIRST, 2 * FIRST);
             loop {
@@ -984,7 +977,7 @@ impl Run {
             is_free.then_some(())
         })
         .await;
-        let options = model_options(&self.options);
+        let options = session_options(self.options.device);
         Model::open(role, &options, &self.watch(&self.teller())).await
     }
 
@@ -1207,14 +1200,15 @@ impl Cutting {
                 self.cut(&cut, cutter).await?
             } else {
                 let is_new = |cut: &Cut| !cut.has_round;
+                let options = session_options(self.options.device);
+                let takes_turns = session::takes_turns(&options).await;
                 let has_room = until(|state| {
-                    let has_room = !session::has_little_memory() || state.run.is_none();
+                    let has_room = !takes_turns || state.run.is_none();
                     let is_over = self.stop.load(Ordering::Relaxed);
                     let has_new = self.left.borrow().iter().any(is_new);
                     (has_room || is_over || has_new).then_some(has_room)
                 });
                 if has_room.await {
-                    let options = model_options(&self.options);
                     let model = Model::open(Role::Cutout, &options, &watch).await?;
                     cutter = Some(Cutter::new(model)?);
                 }

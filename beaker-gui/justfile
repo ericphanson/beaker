@@ -94,10 +94,10 @@ gui-pack target:
 
 # Install the tools that compile Rust for browsers
 web-setup:
-    rustup target add wasm32-unknown-unknown
+    rustup target add wasm32-unknown-unknown wasm32-wasip1-threads
     cargo install wasm-bindgen-cli --locked --version "$(grep -A 1 '^name = "wasm-bindgen"$' beaker-gui/Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')"
 
-# Build the website into target/site. Needs npm and the tools of web-setup
+# Build the website into target/site. Needs npm, uv, a network and the tools of web-setup
 web-build:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -105,7 +105,7 @@ web-build:
     export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="-C target-feature=+simd128" # Browsers have it since 2023
     npm ci --prefix beaker-gui/web --ignore-scripts --no-audit --no-fund
     mkdir -p "$site"
-    rm -rf "${site:?}"/app* "${site:?}"/ort* "${site:?}"/examples* "${site:?}"/commit.txt
+    rm -rf "${site:?}"/app* "${site:?}"/runtime* "${site:?}"/examples* "${site:?}"/commit.txt
     # One program for the page and one for its web workers. They share the files in snippets/
     for program in "page beaker-gui" "workers beaker-work"; do
         read -r feature name <<< "$program"
@@ -114,20 +114,20 @@ web-build:
     done
     # Directories are named after their version, because browsers and sw.js keep the files in them
     version() { find "$1" -type f | sort | xargs cat | git hash-object --stdin | cut -c1-12; }
-    just web-runtime "$site/ort"
-    ort=ort-$(version "$site/ort")
-    mv "$site/ort" "$site/$ort"
+    just web-runtime "$site/runtime"
+    runtime=runtime-$(version "$site/runtime")
+    mv "$site/runtime" "$site/$runtime"
     mkdir "$site/examples"
     cp -r beaker-gui/examples/{*.webp,small,cutouts} "$site/examples"
     examples=examples-$(version "$site/examples")
     mv "$site/examples" "$site/$examples"
-    sed "s|\./ort/|./$ort/|g; s|\./examples|./$examples|g" beaker-gui/web/page.js > "$site/app/page.js"
+    sed "s|\./runtime/|./$runtime/|g; s|\./examples|./$examples|g" beaker-gui/web/page.js > "$site/app/page.js"
     cp beaker-gui/web/{worker,frames,studio}.js beaker-gui/fonts/*.ttf beaker-gui/assets/species.txt "$site/app"
     app=app-$(version "$site/app")
     mv "$site/app" "$site/$app"
     session=$(cd "$site/$app" && echo snippets/*/src/session_web.js)
     # sw.js drops the directories that the page does not name
-    sed "s|\./app/session_web.js|./app/$session|; s|\./app/|./$app/|g; s|</html>|<!-- $ort $examples -->\n</html>|" \
+    sed "s|\./app/session_web.js|./app/$session|; s|\./app/|./$app/|g; s|\./runtime/|./$runtime/|; s|</html>|<!-- $runtime $examples -->\n</html>|" \
         beaker-gui/web/index.html > "$site/index.html"
     cat beaker-gui/web/node_modules/fzstd/umd/index.js beaker-gui/web/sw.js > "$site/sw.js"
     node beaker-gui/web/pack.mjs "$site"/*/*.{wasm,ttf,txt}
@@ -137,22 +137,41 @@ web-build:
     cp beaker-gui/assets/icon-site.png "$site/icon.png"
     du -h "$site"/*
 
-# Put ONNX Runtime Web into a directory: its JavaScript from npm, and the WebAssembly that web/ort/build.sh made
+# Put what runs the models into a directory: beaker's engine with the models converted for it, and ONNX Runtime Web for WebGPU
 web-runtime dir:
     #!/usr/bin/env bash
     set -euo pipefail
+    mkdir -p "{{ dir }}"
+    dir=$(realpath "{{ dir }}")
+    bash beaker-engine/build.sh "$dir"
+    cp beaker-engine/{engine,helper}.js "$dir"
+    cp beaker-gui/web/node_modules/fzstd/esm/index.mjs "$dir/fzstd.js"
+    built="${CARGO_TARGET_DIR:-beaker-gui/target}"
+    mkdir -p "$built/onnx"
+    cp beaker-gui/web/models.md5 "$built/onnx"
+    python3 scripts/pages.py models "$built/onnx"
+    beaker-engine/convert.py "$dir" $(awk -v kept="$built/onnx/models/" '{ print kept $2 }' beaker-gui/web/models.md5)
+
+    # The JavaScript of ONNX Runtime Web is from npm, and web/ort/build.sh made its WebAssembly
     version=$(node -p "require('./beaker-gui/web/package.json').dependencies['onnxruntime-web']")
     release=onnxruntime-web-v$version-1 files=$PWD/beaker-gui/web/ort/files.sha256
-    kept="${CARGO_TARGET_DIR:-beaker-gui/target}/$release"
-    mkdir -p "$kept" "{{ dir }}"
+    kept="$built/$release"
+    mkdir -p "$kept"
     if ! (cd "$kept" && shasum -a 256 --check --status "$files" 2> /dev/null); then
         for name in $(awk '{ print $2 }' "$files"); do
             curl -sSfL "https://github.com/ericphanson/beaker/releases/download/$release/$name" -o "$kept/$name"
         done
         (cd "$kept" && shasum -a 256 --check --quiet "$files")
     fi
-    # A visitor downloads one of four builds: for the CPU, with and without relaxed SIMD, or for WebGPU, with and without JSPI
-    cp "$kept"/* beaker-gui/web/node_modules/onnxruntime-web/dist/ort.{wasm,jspi,webgpu}.min.mjs "{{ dir }}"
+    # A visitor downloads one of the two builds, with JSPI or without
+    cp $(awk -v kept="$kept/" '{ print kept $2 }' "$files") beaker-gui/web/node_modules/onnxruntime-web/dist/ort.{jspi,webgpu}.min.mjs "$dir"
+
+# Test beaker's engine: its loops on this processor, and its threads in these browsers. Needs the same as web-build, and browsers
+engine-test browsers="chromium firefox":
+    npm ci --prefix beaker-gui/web --ignore-scripts --no-audit --no-fund
+    just web-runtime target/runtime
+    beaker-engine/test.py target/runtime
+    RUNTIME=$PWD/target/runtime BROWSERS="{{ browsers }}" node --test beaker-engine/test.mjs
 
 # Add the licenses of everything in target/site to it, as for each published version. Needs cargo-about and a network
 web-licenses:

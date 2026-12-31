@@ -10,7 +10,7 @@ runs:
     - id: image
       shell: bash
       run: |
-        echo "os=$ImageOS" >> "$GITHUB_OUTPUT"
+        echo "os=$ImageOS-$(uname -m)" >> "$GITHUB_OUTPUT"
         mkdir -p ~/browser-packages
     - uses: actions/cache@v6
       with:

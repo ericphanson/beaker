@@ -15,6 +15,7 @@ readdirSync(PHOTOS).filter(name => name.endsWith('.webp')).slice(0, 2).forEach(n
 after(() => rmSync(folder, { recursive: true }));
 // Parts of the names of the models, in the order in which their results are wanted
 const ALL = ['detector', 'species', 'cutout', 'quality'];
+const isModel = ({ path }) => /^models\/|\.model$/.test(path);
 
 // Opens the site in a browser that says this about its connection. Safari and Firefox say nothing.
 async function visit(context, { connection, line, name = 'chromium', isPrivate = false, settings } = {}) {
@@ -22,7 +23,7 @@ async function visit(context, { connection, line, name = 'chromium', isPrivate =
   const size = { viewport: { width: 390, height: 844 } };
   const browser = await (isPrivate ? playwright[name].launch() : playwright[name].launchPersistentContext(profile, size));
   const log = [], state = { isOffline: false };
-  const server = await serve(path => (state.isOffline && path.includes('/models/') ? null : SITE), 0, { line, log });
+  const server = await serve(path => (state.isOffline && isModel({ path }) ? null : SITE), 0, { line, log });
   context.after(async () => {
     await browser.close();
     server.close();
@@ -47,7 +48,7 @@ async function visit(context, { connection, line, name = 'chromium', isPrivate =
   await started(page);
   await page.evaluate(() => document.querySelector('canvas').focus());
   // The models that were asked for, in this order
-  const asked = () => log.filter(({ path }) => path.startsWith('models/')).map(({ path }) => ALL.find(name => path.includes(name)));
+  const asked = () => log.filter(isModel).map(({ path }) => ALL.find(name => path.includes(name)));
   const heard = (kind, timeout = 60_000) => page.waitForFunction(
     kind => heard.find(([other]) => other === kind)?.[1], kind, { timeout },
   ).then(answer => answer.jsonValue());
@@ -77,12 +78,18 @@ test('the models are downloaded while somebody still chooses photos, in the orde
   const add = await choose();
   await heard('Fetched');
   assert.deepEqual(asked(), ALL);
-  const first = name => log.findIndex(({ path }) => path.includes(name));
-  assert.ok(first('ort-wasm') < first('species-model'), 'ONNX Runtime comes with the first model');
+  const first = pattern => log.findIndex(({ path }) => pattern.test(path));
+  assert.ok(first(/^runtime.*\.wasm/) < first(/species-model/), 'what runs the models comes with the first one');
+  assert.equal(first(/ort|onnx/), -1, 'only a GPU needs ONNX Runtime and its files');
   await add();
   await heard('Ended');
   assert.deepEqual(asked(), ALL, 'nothing is downloaded twice');
   assert.equal(await page.evaluate(() => location.hash), '#photos', 'there is no question');
+  const cached = await page.evaluate(async () => {
+    const caches = await Promise.all((await window.caches.keys()).map(name => window.caches.open(name)));
+    return (await Promise.all(caches.map(cache => cache.keys()))).flat().map(({ url }) => url);
+  });
+  assert.ok(cached.some(url => url.endsWith('models.json')) && !cached.some(url => url.endsWith('.model')), 'beaker stores the models itself');
 });
 
 test('on a good connection the detector comes after the examples, and the others when somebody adds photos', async context => {
@@ -90,7 +97,6 @@ test('on a good connection the detector comes after the examples, and the others
   await heard('Fetched');
   await wait(4000);
   assert.deepEqual(asked(), ['detector']);
-  const isModel = ({ path }) => path.startsWith('models/');
   const small = readdirSync(join(PHOTOS, 'small')).filter(name => log.some(({ path }) => path.endsWith(`small/${name}`)));
   assert.deepEqual(small, readdirSync(join(PHOTOS, 'small')), 'so that no tile waits beside the models');
   const examples = log.filter(({ path }) => path.startsWith('examples'));
