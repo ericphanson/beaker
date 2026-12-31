@@ -430,6 +430,7 @@ impl Cast {
                 width: photo.size()?[0],
                 index: item.bird?,
                 bird: photo.birds().get(item.bird?)?.clone(),
+                habitat: photo.record.habitat.map(|habitat| habitat.name),
                 has_round: *picture == Picture::Round,
             })
         });

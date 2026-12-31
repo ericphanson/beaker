@@ -18,6 +18,7 @@ use crate::distance::{signed_distances, smoothed};
 use crate::flaw::{self, Flaw};
 use crate::geometry::{elevation, Point, Rect};
 use crate::place::Place;
+use crate::pose::{Habitat, Pose};
 
 /// Opacity that counts as part of a bird. A tenth can hardly be seen.
 const VISIBLE: u8 = 25;
@@ -72,8 +73,11 @@ pub struct About {
     pub part: Option<Rect>,
     /// The sides (left, top, right, bottom) on which the picture ends where the photo ended.
     pub at_edge: [bool; 4],
-    /// `None` until somebody or a model has looked.
-    pub is_flying: Option<bool>,
+    /// `None` if it is uncertain, or if no model has looked.
+    #[serde(flatten, with = "saved_pose")]
+    pub pose: Option<Pose>,
+    /// The habitat in the photo. `None` if it is uncertain. It isn't known to `beaker::collage::cut_out`, so set it afterward.
+    pub habitat: Option<Habitat>,
     /// How many other birds are in the picture, because they overlap in the photo.
     pub others: usize,
     /// The typical color of the place where the bird was, for prints.
@@ -84,7 +88,35 @@ pub struct About {
     pub order: Option<u32>,
 }
 
+/// Files from before `pose` only say whether the bird is flying.
+mod saved_pose {
+    use super::{Deserialize, Pose, Serialize};
+    use serde::{Deserializer, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    struct Saved {
+        pose: Option<Pose>,
+        #[serde(skip_serializing)]
+        is_flying: Option<bool>,
+    }
+
+    pub fn serialize<S: Serializer>(pose: &Option<Pose>, to: S) -> Result<S::Ok, S::Error> {
+        let (pose, is_flying) = (*pose, None);
+        Saved { pose, is_flying }.serialize(to)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Pose>, D::Error> {
+        let Saved { pose, is_flying } = Saved::deserialize(from)?;
+        let was_flying = is_flying == Some(true);
+        Ok(pose.or(was_flying.then_some(Pose::Flying)))
+    }
+}
+
 impl About {
+    pub fn is_flying(&self) -> bool {
+        self.pose == Some(Pose::Flying)
+    }
+
     /// Two eyes, or a bill in the middle of the head. The angle of such a head is arbitrary.
     pub fn looks_at_us(&self) -> bool {
         let eyes = self.eyes.iter().filter(|eye| eye.confidence >= SURE_EYE);
@@ -120,6 +152,8 @@ pub struct Part {
 pub struct Names {
     pub english: Option<String>,
     pub scientific: String,
+    /// The scientific name of its family, such as `Anatidae`.
+    pub family: Option<String>,
 }
 
 /// A bird to arrange. Use [`Bird::new`], which measures everything that layouts need. Clones share the picture,
@@ -667,4 +701,36 @@ fn spread(points: &[Point], count: usize) -> Vec<Point> {
         }
     }
     chosen
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pose_is_kept_and_older_files_can_be_read() {
+        let about = About {
+            pose: Some(Pose::InWater),
+            habitat: Some(Habitat::OpenWater),
+            detail: Some(9.7),
+            ..About::default()
+        };
+        let text = serde_json::to_string(&about).unwrap();
+        assert!(text.contains(r#""pose":"in_water""#) && !text.contains("is_flying"));
+        let read = |text: &str| serde_json::from_str::<About>(text).unwrap();
+        assert_eq!(read(&text), about);
+        for (text, pose) in [
+            ("{}", None),
+            (r#"{"pose":null,"body_angle":3}"#, None),
+            (r#"{"is_flying":false}"#, None),
+            (r#"{"is_flying":null}"#, None),
+            (r#"{"is_flying":true}"#, Some(Pose::Flying)),
+            (
+                r#"{"is_flying":false,"pose":"on_ground"}"#,
+                Some(Pose::OnGround),
+            ),
+        ] {
+            assert_eq!(read(text).pose, pose, "{text}");
+        }
+    }
 }
