@@ -14,8 +14,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
+      fail-fast: false
       matrix:
-        line: [ 4g, wifi ]
+        setting: [ 0-2 4 4g, 0-2 1 wifi, 0-1 4 wifi, 0-1 1 wifi ]
     env:
       GH_TOKEN: ${{ github.token }}
       BEFORE: 52871575964
@@ -51,29 +52,34 @@ jobs:
           sed -i 's|Math.max(1, Math.min(4, navigator.hardwareConcurrency >> 1))|Math.min(4, Math.ceil(navigator.hardwareConcurrency / 2))|' $(echo opening/app-*/snippets/*/src)/session_web.js
           grep -c 'Math.ceil(navigator.hardwareConcurrency' $(echo */app-*/snippets/*/src)/session_web.js || true
           lscpu | grep "Model name"
+          cp -r stored small1
+          sed -i 's/ : \[threads\];/ : [\/species|quality\/.test(file.name) ? 1 : threads];/' $(echo small1/app-*/snippets/*/src)/session_web.js
+          grep -h 'const how' */app-*/snippets/*/src/session_web.js
           du -sh live opening stored
       - run: |
-          for round in 1 2 3 4; do
-            case $((round % 3)) in 0) order="live opening stored" ;; 1) order="opening stored live" ;; *) order="stored live opening" ;; esac
-            for site in $order; do
+          set -- ${{ matrix.setting }}
+          sites=(live opening stored small1)
+          for round in 0 1 2 3; do
+            for k in 0 1 2 3; do
+              site=${sites[$(((k + round) % 4))]}
               echo "== $site $round"
-              taskset -c 0-2 node evaluation/web/names.mjs $site --line ${{ matrix.line }} --slower 4 --json $site-$round.json || echo "FAILED $site $round"
+              timeout 400 taskset -c $1 node evaluation/web/names.mjs $site --line $3 --slower $2 --json $site-$round.json || echo "FAILED $site $round"
             done
           done
       - if: always()
         run: |
           python3 - <<'P'
           import glob, json, statistics
-          table = {}
-          for site in ("live", "opening", "stored"):
+          runs = {}
+          for site in ("live", "opening", "stored", "small1"):
               for file in sorted(glob.glob(f"{site}-?.json")):
-                  run = json.load(open(file))
-                  for wait in run["waits"]:
-                      for key in ("wait", "MB"):
-                          table.setdefault((wait["name"], key), {}).setdefault(site, []).append(wait[key])
-                  for key in ("memory", "loop"):
-                      table.setdefault((key, ""), {}).setdefault(site, []).append(run[key])
-          for (name, key), sites in table.items():
-              cells = [f"{site}: {statistics.median(v):7.2f} ({min(v):6.2f} to {max(v):6.2f})" for site, v in sites.items()]
-              print(f"TABLE {name:20} {key:5}", *cells)
+                  waits = {wait["name"]: wait["wait"] for wait in json.load(open(file))["waits"]}
+                  for when in ("first", "later", "later 2"):
+                      bird = waits[f"{when}: first bird"]
+                      name = bird + waits[f"{when}: first name"]
+                      runs.setdefault(when, {}).setdefault(site, []).append((bird, name, name + waits[f"{when}: all names"]))
+          for when, sites in runs.items():
+              for site, visits in sites.items():
+                  cells = [f"{what} {statistics.median(v):6.2f} ({min(v):6.2f} to {max(v):6.2f})" for what, v in zip(("bird", "name", "all"), zip(*visits))]
+                  print(f"TABLE {when:8} {site:8} {len(visits)}", *cells)
           P

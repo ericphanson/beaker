@@ -123,7 +123,7 @@ async function show() {
 }
 
 // Does something and waits until it has had its effect. `until` runs in the page.
-async function wait(name, act, until, limit = 900_000) {
+async function wait(name, act, until, limit = 120_000) {
   pictures = [];
   const start = Date.now();
   await act?.();
