@@ -77,6 +77,9 @@ pub struct About {
     pub is_flying: Option<bool>,
     /// Only for animations.
     pub joints: Option<Joints>,
+    /// Which part of the bird each pixel shows. TRIAL.
+    #[serde(skip)]
+    pub parts: Option<Arc<Parts>>,
     /// How many other birds are in the picture, because they overlap in the photo.
     pub others: usize,
     /// The typical color of the place where the bird was, for prints.
@@ -85,6 +88,15 @@ pub struct About {
     pub names: Option<Names>,
     /// The position of the species in a field guide, for sorting birds by family.
     pub order: Option<u32>,
+}
+
+/// A map aligned with the picture. TRIAL.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Parts {
+    pub width: usize,
+    pub height: usize,
+    /// 0 nothing, 1 head, 2 body, 3 near wing, 4 far wing, 5 tail, 6 legs.
+    pub of: Vec<u8>,
 }
 
 impl About {
@@ -240,6 +252,21 @@ impl Bird {
     }
 
     /// Converts a point in the picture to units.
+    /// The part at a point in units. TRIAL.
+    pub fn part_at(&self, p: Point) -> u8 {
+        let Some(parts) = &self.about.parts else {
+            return 0;
+        };
+        let pixel = p * self.unit + self.middle;
+        let (width, height) = self.pixels.dimensions();
+        let x = pixel.x / width as f32 * parts.width as f32;
+        let y = pixel.y / height as f32 * parts.height as f32;
+        if x < 0.0 || y < 0.0 || x >= parts.width as f32 || y >= parts.height as f32 {
+            return 0;
+        }
+        parts.of[y as usize * parts.width + x as usize]
+    }
+
     pub fn to_units(&self, pixel: Point) -> Point {
         (pixel - self.middle) / self.unit
     }
@@ -357,6 +384,17 @@ fn trimmed(pixels: RgbaImage, mut about: About) -> Option<(RgbaImage, About)> {
         part.area = part.area.map(|p| p - corner);
     }
     about.joints = about.joints.map(|joints| joints.moved(|at| at - corner));
+    about.parts = about.parts.map(|parts| {
+        let rows = (top as usize..=bottom as usize).flat_map(|y| {
+            let row = y * parts.width;
+            parts.of[row + left as usize..=row + right as usize].to_vec()
+        });
+        Arc::new(Parts {
+            of: rows.collect(),
+            width: width as usize,
+            height: height as usize,
+        })
+    });
     let whole = Point::new(pixels.width() as f32, pixels.height() as f32);
     let part = about.part;
     let part = part.unwrap_or(Rect::of_size(whole / whole.x));

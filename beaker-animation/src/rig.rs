@@ -196,10 +196,10 @@ impl Rig {
         let has_wings = limbs.as_ref().is_some_and(|limbs| !limbs.wings.is_empty());
         let is_flying = fix
             .is_flying
-            .unwrap_or(has_wings || about.is_flying == Some(true));
+            .unwrap_or(has_wings || about.is_flying == Some(true) || crate::skin::has_two_wings(bird));
         // The outline does not tell whether the wings of a bird in flight can be seen.
         let is_spread = limbs.as_ref().is_none_or(|limbs| limbs.is_spread);
-        let flaps = is_flying && (has_wings || is_spread || fix.is_flying.is_some());
+        let flaps = is_flying && (has_wings || is_spread || fix.is_flying.is_some() || crate::skin::mode(bird) > 0);
 
         let eyes = about.eyes.iter().filter(|eye| eye.confidence >= SURE_EYE);
         let eyes = Vec::from_iter(eyes.map(|eye| Eye {
@@ -284,7 +284,10 @@ impl Rig {
             Some(limbs) if is_flying => {
                 rig.wings.clone_from(&limbs.wings);
                 if flaps {
-                    let others = wings::from_outline(bird, &rig, &limbs, &shape);
+                    let others = match crate::skin::mode(bird) {
+                        0 => wings::from_outline(bird, &rig, &limbs, &shape),
+                        _ => wings::from_parts(bird, &rig, &shape),
+                    };
                     let missing = 2 - rig.wings.len();
                     rig.wings.extend(others.into_iter().take(missing));
                 }

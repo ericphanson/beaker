@@ -108,7 +108,7 @@ use serde::{Deserialize, Serialize};
 
 pub use aim::{Aiming, Gaze, Look};
 pub use backdrop::{Backdrop, Scenery};
-pub use bird::{About, Bird, Names, Part};
+pub use bird::{About, Bird, Names, Part, Parts};
 pub use draw::{draw, Finish};
 pub use flaw::Flaw;
 pub use geometry::{Point, Rect};

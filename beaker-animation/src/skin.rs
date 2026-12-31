@@ -157,7 +157,7 @@ impl Skin {
         let points = down
             .iter()
             .flat_map(|&y| across.iter().map(move |&x| Point::new(x, y)));
-        let rest = Vec::from_iter(points);
+        let mut rest = Vec::from_iter(points);
 
         // Cells without a bird are left out, but not those with its border and its shadow.
         let bounds = crate::rig::bounds(bird);
@@ -194,9 +194,25 @@ impl Skin {
             let room = -bird.outline.distance(eye.at) / eye.radius;
             (0.92 * room).min(LIDS)
         });
-        let (weights, can_walk) = weights(bird, &rig, &shape, &rest);
+        let known = mode(bird) > 0 && !(rig.wings.is_empty() && rig.is_flying);
+        let map = known.then(|| Map::new(bird, &rig, &shape));
+        let layered = mode(bird) == 2 && !rig.wings.is_empty();
+        let (count, single) = (rest.len(), triangles.len());
+        let (weights, can_walk) = if layered {
+            let of = |layer| weights(bird, &rig, &shape, &rest, map.as_ref(), Some(layer)).0;
+            let all = [0, 1, 2].map(of).concat();
+            let first = triangles.clone();
+            for layer in 1..3 {
+                let next = first.iter();
+                triangles.extend(next.map(|t| t.map(|k| k + (layer * count) as u32)));
+            }
+            rest = rest.repeat(3);
+            (all, false)
+        } else {
+            weights(bird, &rig, &shape, &rest, map.as_ref(), None)
+        };
         let mut skin = Self {
-            parts: [triangles.len(), 0, 0],
+            parts: if layered { [single; 3] } else { [single, 0, 0] },
             free: [1.0; 5],
             lids: lids.collect(),
             weights,
@@ -209,7 +225,19 @@ impl Skin {
             skin.part_legs(&distances);
         }
         let distances = skin.rest.iter().map(|p| bird.outline.distance(*p));
-        let distances = Vec::from_iter(distances);
+        let mut distances = Vec::from_iter(distances);
+        if layered {
+            for (k, distance) in distances.iter_mut().enumerate() {
+                let layer = match bird.part_at(skin.rest[k]) {
+                    4 => 0,
+                    3 => 2,
+                    _ => 1,
+                };
+                if layer != k / count {
+                    *distance = 1.0;
+                }
+            }
+        }
         let pose = Pose::default();
         let head = [-16.0, 18.0].map(|nod| Pose { nod, ..pose });
         let turned = [-16.0, 22.0].map(|turn| Pose { turn, ..pose });
@@ -248,6 +276,10 @@ impl Skin {
             false => 0.0,
         };
         skin.free = [head, tail, wings, ankles, steps];
+        if std::env::var("SHOW").is_ok() {
+            let range = Beat::new(&skin.rig).range_();
+            eprintln!("head {head:.2} tail {tail:.2} wings {wings:.2} of {} in {range:.0?}", skin.rig.wings.len());
+        }
         skin
     }
 
@@ -330,7 +362,11 @@ impl Skin {
             };
             Vec::from_iter(edges.iter().map(more))
         });
-        (TORN / most.fold(TORN, f32::max)).min(1.0)
+        {
+            // TRIAL: TORN=0.2 loosens the limit.
+            let torn = std::env::var("TORN").ok().and_then(|text| text.parse().ok()).unwrap_or(TORN);
+            (torn / most.fold(torn, f32::max)).min(1.0)
+        }
     }
 
     /// How much each vertex follows the head and the tail, and how much it is carried by the legs, for judging a rig.
@@ -678,7 +714,14 @@ fn gap(legs: &[(Leg, Vec<usize>)], grid: &Grid) -> f32 {
 }
 
 /// The weights of these points, and whether the legs are far enough apart to walk.
-fn weights(bird: &Bird, rig: &Rig, shape: &Shape, points: &[Point]) -> (Vec<Weights>, bool) {
+fn weights(
+    bird: &Bird,
+    rig: &Rig,
+    shape: &Shape,
+    points: &[Point],
+    map: Option<&Map>,
+    layer: Option<usize>,
+) -> (Vec<Weights>, bool) {
     let Shape { grid, is_in } = shape;
     let cells = 0..grid.len();
     let from_body = grid.paths(is_in, &[shape.nearest(rig.body)]);
@@ -709,7 +752,10 @@ fn weights(bird: &Bird, rig: &Rig, shape: &Shape, points: &[Point]) -> (Vec<Weig
     };
 
     let head = rig.head.map(|head| {
-        let is_head = is_beyond_neck(bird, rig, shape);
+        let is_head = match map {
+            Some(map) => Vec::from_iter(map.of.iter().map(|part| *part == 1)),
+            None => is_beyond_neck(bird, rig, shape),
+        };
         let from_head = grid.paths(is_in, &[shape.nearest(head.middle)]);
         let distance = (rig.body - head.middle).length();
         // A long neck bends everywhere, and a short one over the size of the head.
@@ -720,6 +766,10 @@ fn weights(bird: &Bird, rig: &Rig, shape: &Shape, points: &[Point]) -> (Vec<Weig
         let fixed = cells.clone().map(|k| {
             let is_body = from_head[k] > reach;
             is_in[k].then_some(())?;
+            if let Some(map) = map.filter(|map| map.of[k] >= 3) {
+                let is_wing = map.of[k] < 5;
+                return (layer.is_none() && !map.is_edge[k] || !is_wing).then_some(0.0);
+            }
             if is_head[k] {
                 Some(1.0)
             } else {
@@ -740,6 +790,14 @@ fn weights(bird: &Bird, rig: &Rig, shape: &Shape, points: &[Point]) -> (Vec<Weig
         let along = line / length;
         let fixed = cells.clone().map(|k| {
             is_in[k].then_some(())?;
+            if let Some(map) = map {
+                let is_wing = [3, 4].contains(&map.of[k]);
+                return match map.of[k] {
+                    _ if map.is_edge[k] || is_wing && layer.is_some() => None,
+                    5 => Some(1.0),
+                    _ => Some(0.0),
+                };
+            }
             let at = grid.center(k) - from;
             let (off, aside) = (at.dot(along), (at - along * at.dot(along)).length());
             // Tails get wider toward the tip.
@@ -776,7 +834,22 @@ fn weights(bird: &Bird, rig: &Rig, shape: &Shape, points: &[Point]) -> (Vec<Weig
 
     let wings = fields(rig, shape)
         .into_iter()
-        .map(|(span, fixed)| (span, filled(fixed)));
+        .enumerate()
+        .map(|(number, (span, fixed))| {
+            let Some(map) = map else {
+                return (span, filled(fixed));
+            };
+            let own = map.wings[number];
+            if let Some(layer) = layer {
+                let is_own = layer == if own == 4 { 0 } else { 2 };
+                return (span, vec![if is_own { 1.0 } else { 0.0 }; grid.len()]);
+            }
+            let fixed = (0..grid.len()).map(|k| {
+                let is_free = !is_in[k] || map.is_edge[k];
+                (!is_free).then_some(if map.of[k] == own { 1.0 } else { 0.0 })
+            });
+            (span, filled(fixed.collect()))
+        });
     let wings = Vec::from_iter(wings);
 
     let at = |values: &Option<Vec<f32>>, p: Point| {
@@ -785,7 +858,11 @@ fn weights(bird: &Bird, rig: &Rig, shape: &Shape, points: &[Point]) -> (Vec<Weig
             .map_or(0.0, |values| smooth(grid.at(values, p)))
     };
     let weights = |p: &Point| {
-        let (head, tail, carried) = (at(&head, *p), at(&tail, *p), grid.at(&carried, *p));
+        let (mut head, mut tail) = (at(&head, *p), at(&tail, *p));
+        let carried = grid.at(&carried, *p);
+        if [Some(0), Some(2)].contains(&layer) {
+            (head, tail) = (0.0, 0.0);
+        }
         let off = (*p - rig.body).length() / (1.9 * rig.girth);
         let chest = (1.0 - off * off).max(0.0) * (1.0 - head) * (1.0 - tail) * carried;
         // There can be more than two legs if they are only known from the outline.
@@ -809,4 +886,76 @@ fn weights(bird: &Bird, rig: &Rig, shape: &Shape, points: &[Point]) -> (Vec<Weig
         }
     };
     (points.iter().map(weights).collect(), can_walk)
+}
+
+/// TRIAL: 0 uses only the joints, 1 takes the weights from the parts, and 2 also draws the wings as layers of their own.
+pub fn mode(bird: &Bird) -> u8 {
+    let mode = std::env::var("PARTS").ok().and_then(|text| text.parse().ok());
+    if bird.about.parts.is_some() {
+        mode.unwrap_or(2)
+    } else {
+        0
+    }
+}
+
+/// The part of each cell, which cells are near another part, and which part each wing of the rig is.
+struct Map {
+    of: Vec<u8>,
+    is_edge: Vec<bool>,
+    wings: Vec<u8>,
+}
+
+impl Map {
+    fn new(bird: &Bird, rig: &Rig, shape: &Shape) -> Self {
+        let grid = &shape.grid;
+        let part = |k: usize| if shape.is_in[k] { bird.part_at(grid.center(k)) } else { 0 };
+        let mut of = Vec::from_iter((0..grid.len()).map(part));
+        for _ in 0..4 {
+            let old = of.clone();
+            for k in (0..grid.len()).filter(|&k| shape.is_in[k] && old[k] == 0) {
+                of[k] = grid.touching(k).map(|k| old[k]).max().unwrap_or(0);
+            }
+        }
+        let mut is_edge = vec![false; grid.len()];
+        for k in 0..grid.len() {
+            let near = grid.touching(k).flat_map(|k| grid.touching(k));
+            is_edge[k] = of[k] > 0 && near.into_iter().any(|next| of[next] > 0 && of[next] != of[k]);
+        }
+        let near_share = |wing: &crate::limbs::Wing| near_share(bird, wing);
+        let shares = Vec::from_iter(rig.wings.iter().map(near_share));
+        let wings = match shares[..] {
+            [a, b] if a > b => vec![3, 4],
+            [_, _] => vec![4, 3],
+            [a] if a >= 0 => vec![3],
+            _ => vec![4],
+        };
+        Self { of, is_edge, wings }
+    }
+}
+
+pub(crate) fn near_share(bird: &Bird, wing: &crate::limbs::Wing) -> i32 {
+            let mut sum = 0;
+            for step in 0..20 {
+                let part = step as f32 / 20.0;
+                for p in [
+                    wing.shoulder * (1.0 - part) + wing.wrist * part,
+                    wing.wrist * (1.0 - part) + wing.tip * part,
+                ] {
+                    sum += match bird.part_at(p) {
+                        3 => 1,
+                        4 => -1,
+                        _ => 0,
+                    };
+                }
+            }
+            sum
+}
+
+/// TRIAL: a folded wing is never the far one, except for its tip.
+pub(crate) fn has_two_wings(bird: &Bird) -> bool {
+    let Some(parts) = bird.about.parts.as_ref().filter(|_| mode(bird) > 0) else {
+        return false;
+    };
+    let count = |is: fn(u8) -> bool| parts.of.iter().filter(|part| is(**part)).count() as f32;
+    count(|part| part == 4) > 0.08 * count(|part| part > 0)
 }

@@ -148,7 +148,19 @@ impl Beat {
         let aim = [MIDDLE - raised - SWING, MIDDLE - raised + SWING];
         // The photo is a part of the beat.
         let range = [aim[0].min(0.0).max(most[0]), aim[1].max(0.0).min(most[1])];
+        // TRIAL: RANGE=-80,80 sets the angles, whatever they look like.
+        let range = match std::env::var("RANGE") {
+            Ok(text) => {
+                let ends = Vec::from_iter(text.split(',').filter_map(|end| end.parse().ok()));
+                [ends[0], ends[1]]
+            }
+            Err(_) => range,
+        };
         Self { parts, range }
+    }
+
+    pub fn range_(&self) -> [f32; 2] {
+        self.range
     }
 
     /// How far the wrist of each wing goes, and how far its tip goes in addition. `waves` go from -1 to 1, for the inner and
@@ -429,5 +441,40 @@ mod tests {
         // The rear edge moves with the front edge.
         near(Point::new(0.6, 0.4), [1.0, 0.0]);
         near(Point::new(1.0, 0.4), [1.0, 0.5]);
+    }
+}
+
+/// TRIAL: a wing for each part of which the joints are not known.
+pub(crate) fn from_parts(bird: &Bird, rig: &Rig, shape: &Shape) -> Vec<Wing> {
+    let grid = &shape.grid;
+    let taken = rig.wings.iter().map(|wing| if crate::skin::near_share(bird, wing) >= 0 { 3 } else { 4 });
+    let taken = Vec::from_iter(taken);
+    let front = Trunk::new(rig).lines[1][0];
+    let wing = |part: u8| {
+        let own = Vec::from_iter((0..grid.len()).map(|k| shape.is_in[k] && bird.part_at(grid.center(k)) == part));
+        let is_trunk = |k: usize| shape.is_in[k] && [1, 2, 5].contains(&bird.part_at(grid.center(k)));
+        let root = Vec::from_iter((0..grid.len()).filter(|&k| own[k] && grid.touching(k).any(is_trunk)));
+        // The front end of the root is the shoulder.
+        let away = |k: &usize| (grid.center(*k) - front).length();
+        let shoulder = *root.iter().min_by(|a, b| away(a).total_cmp(&away(b)))?;
+        let from = grid.paths(&own, &[shoulder]);
+        let cells = (0..grid.len()).filter(|&k| from[k].is_finite());
+        let tip = cells.max_by(|&a, &b| from[a].total_cmp(&from[b]))?;
+        let mut wrist = tip;
+        while from[wrist] > INNER * from[tip] {
+            wrist = grid.touching(wrist).min_by(|&a, &b| from[a].total_cmp(&from[b]))?;
+        }
+        let [shoulder, wrist, tip] = [shoulder, wrist, tip].map(|k| grid.center(k));
+        ((tip - shoulder).length() > 0.3).then_some(Wing { shoulder, wrist, tip })
+    };
+    [3, 4].into_iter().filter(|part| !taken.contains(part)).filter_map(wing).collect()
+}
+
+/// TRIAL: whether a point is on the head, the body or the tail as far as the joints tell.
+pub(crate) fn on_trunk(rig: &Rig) -> impl Fn(Point) -> bool + '_ {
+    let trunk = Trunk::new(rig);
+    move |p| {
+        let [neck, back, tail] = trunk.lines.map(|line| from_line(p, line));
+        neck.min(back) < 1.05 * trunk.half || tail < 0.45 * trunk.half
     }
 }

@@ -76,6 +76,8 @@ fn main() -> Result<()> {
         "json" => json(out, &birds),
         "tears" => tears(&birds),
         "speed" => speed(&birds),
+        "leaks" => leaks(&birds),
+        "tilts" => tilts(&birds, &options),
         "walk" => walk(out, &birds, &options),
         "poses" | "frames" => sheet(out, &birds, &options, what == "frames"),
         _ => anyhow::bail!("there is no `{what}`"),
@@ -97,6 +99,14 @@ fn read(file: &Path, options: &Options) -> Result<Vec<Bird>> {
         let pixels = image::open(directory.join(file))?.into_rgba8();
         let mut about: About = serde_json::from_value(bird.clone())?;
         about.joints = about.joints.filter(|_| with_joints);
+        if let Some(map) = bird["parts"]["map"].as_str() {
+            let map = image::open(directory.join(map))?.into_luma8();
+            about.parts = Some(std::sync::Arc::new(beaker_collage::Parts {
+                width: map.width() as usize,
+                height: map.height() as usize,
+                of: map.into_raw(),
+            }));
+        }
         Bird::new(pixels, about).with_context(|| format!("nothing can be seen in {file}"))
     };
     numbers.iter().map(read).collect()
@@ -173,6 +183,88 @@ fn json(out: &str, birds: &[Bird]) -> Result<()> {
     Ok(std::fs::write(out, serde_json::to_string(&rigs)?)?)
 }
 
+/// TRIAL: how far the tail moves when the bird nods, in percent of the longer side, for each bird.
+fn tilts(birds: &[Bird], options: &Options) -> Result<()> {
+    for (k, bird) in birds.iter().enumerate() {
+        let place = in_cell(bird, options.get("cell", 480.0), Point::default());
+        let skin = Puppet::new(bird, Rig::of(bird), place, place.size, &finish(options)).skin;
+        let Some(tail) = bird.about.joints.map(|joints| bird.to_units(joints.tail.at)) else { continue };
+        let near = |&a: &usize, &b: &usize| (skin.rest[a] - tail).length().total_cmp(&(skin.rest[b] - tail).length());
+        let near = (0..skin.rest.len()).min_by(near).unwrap_or(0);
+        let bent = skin.bent(&Pose { nod: 18.0, ..Pose::default() });
+        let size = Place::new(0, Point::default(), 1.0).bounds(bird).size();
+        println!("{k} {:.2}", 100.0 * (bent[near] - skin.rest[near]).length() / size.x.max(size.y));
+    }
+    Ok(())
+}
+
+/// TRIAL: how far parts move that should not, and how far the wings beat, in percent of the longer side.
+fn leaks(birds: &[Bird]) -> Result<()> {
+    for bird in birds {
+        let area = Place::new(0, Point::default(), 1.0).bounds(bird);
+        let long = area.size().x.max(area.size().y);
+        let place = in_cell(bird, 480.0, Point::default());
+        let skin = Puppet::new(bird, Rig::of(bird), place, place.size, &Finish::PLAIN).skin;
+        // The motion of the picture between the vertices, on points that are 0.6% of the longer side apart.
+        let step = long * 0.006;
+        let cell = |p: Point| ((p.x / step).round() as i32, (p.y / step).round() as i32);
+        let mut points = BTreeMap::new();
+        let is_layered = beaker_animation::skin::mode(bird) == 2 && !skin.rig.wings.is_empty();
+        let mut rest = &skin.triangles[..];
+        for (layer, count) in skin.parts.into_iter().enumerate() {
+            let (own, others) = rest.split_at(count);
+            rest = others;
+            for t in own {
+                let at = t.map(|k| skin.rest[k as usize]);
+                let bounds = Rect::around(at);
+                let cross = |a: Point, b: Point| a.x * b.y - a.y * b.x;
+                let whole = cross(at[1] - at[0], at[2] - at[0]);
+                let (from, to) = (cell(Point::new(bounds.left, bounds.top)), cell(Point::new(bounds.right, bounds.bottom)));
+                for y in from.1..=to.1 {
+                    for x in from.0..=to.0 {
+                        let p = Point::new(x as f32, y as f32) * step;
+                        let part = bird.part_at(p);
+                        let wanted = if is_layered { match part { 4 => 0, 3 => 2, _ => 1 } } else { layer };
+                        let u = cross(p - at[0], at[2] - at[0]) / whole;
+                        let v = cross(at[1] - at[0], p - at[0]) / whole;
+                        if part > 0 && layer == wanted && u >= -1e-4 && v >= -1e-4 && u + v <= 1.0001 {
+                            points.insert((x, y), (part, *t, [1.0 - u - v, u, v]));
+                        }
+                    }
+                }
+            }
+        }
+        let moved = |pose: Pose, parts: &[u8]| {
+            let bent = skin.bent(&pose);
+            let own = points.values().filter(|(part, ..)| parts.contains(part));
+            let by = |t: &[u32; 3], w: &[f32; 3]| (0..3).fold(Point::default(), |sum, n| sum + (bent[t[n] as usize] - skin.rest[t[n] as usize]) * w[n]);
+            let mut all = Vec::from_iter(own.map(|(_, t, w)| 100.0 * by(t, w).length() / long));
+            all.sort_by(f32::total_cmp);
+            all.get(all.len() * 95 / 100).copied().unwrap_or(0.0)
+        };
+        let nod = Pose { nod: 18.0, ..Pose::default() };
+        let beat = |wings| Pose { wings, beat: 1.0, ..Pose::default() };
+        let (up, down) = (beat([1.0, 0.8]), beat([-0.8, -1.0]));
+        let tail = Pose { tail: 14.0, ..Pose::default() };
+        let most = |parts: &[u8]| moved(up, parts).max(moved(down, parts));
+        if std::env::var("RANGE").is_ok() {
+            // With RANGE=-80,80: the motion of both wings at each angle, and of what should stay where it is.
+            let at = |k: i32| beat([k as f32 * 0.25; 2]);
+            let all = |parts: &[u8]| Vec::from_iter((-4..=4).map(|k| moved(at(k), parts)));
+            println!("{}", serde_json::json!({"near": all(&[3]), "far": all(&[4]), "rest": all(&[1, 2, 5, 6])}));
+            continue;
+        }
+        if std::env::var("ENDS").is_ok() {
+            let ends = |parts: &[u8]| [moved(down, parts), moved(up, parts)];
+            println!("{}", serde_json::json!({"near": ends(&[3]), "far": ends(&[4])}));
+            continue;
+        }
+        println!("{}", serde_json::json!({"nod_others": moved(nod, &[3, 4, 5, 6]), "nod_head": moved(nod, &[1]), "beat_head": most(&[1]),
+            "beat_tail_legs": most(&[5, 6]), "beat_near": most(&[3]), "beat_far": most(&[4]), "tail_others": moved(tail, &[1, 3, 4, 6]), "tail": moved(tail, &[5])}));
+    }
+    Ok(())
+}
+
 fn speed(birds: &[Bird]) -> Result<()> {
     let time = |what: &str, step: &mut dyn FnMut()| {
         let start = Instant::now();
@@ -219,7 +311,8 @@ fn speed(birds: &[Bird]) -> Result<()> {
 /// A bird that fits into a cell with some room to move.
 fn in_cell(bird: &Bird, cell: f32, corner: Point) -> Place {
     let bounds = Place::new(0, Point::default(), 1.0).bounds(bird);
-    let size = 0.80 * cell / bounds.size().x.max(bounds.size().y);
+    let room = std::env::var("ROOM").ok().and_then(|text| text.parse().ok()).unwrap_or(0.80);
+    let size = room * cell / bounds.size().x.max(bounds.size().y);
     let middle = corner + Point::new(cell, cell * 1.06) / 2.0;
     Place::new(0, middle - bounds.center() * size, size)
 }
@@ -264,6 +357,15 @@ fn sheet(out: &str, birds: &[Bird], options: &Options, is_act: bool) -> Result<(
             numbers.into_iter().map(|k| extremes()[k]).collect()
         }
         None => extremes().to_vec(),
+    };
+    // TRIAL: with RANGE=-80,80, the wings at these angles.
+    let extremes = match options.0.get("angles") {
+        Some(angles) => {
+            let angles = angles.split(',').filter_map(|angle| angle.parse::<f32>().ok());
+            let pose = |angle: f32| Pose { wings: [angle / 80.0; 2], beat: 1.0, ..Pose::default() };
+            angles.map(pose).collect()
+        }
+        None => extremes,
     };
     let columns = if is_act {
         options.get("columns", 10)
