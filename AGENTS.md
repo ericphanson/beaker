@@ -76,10 +76,11 @@ When developing proposals, technical plans, or architectural changes, align with
 ## Development Workflow
 
 **CRITICAL REQUIREMENTS:**
-1. **Always use `just` commands** - Never use raw cargo/bash commands for development tasks
-2. **REQUIRED before pushing: `just ci-dev`** - Fast validation (~80s with changes, ~3s without)
-3. **REQUIRED before creating PR: `just ci`** - Full CI validation ensures changes will pass CI on first attempt
-4. The justfile is the single source of truth for all development workflows
+1. **Use `just` commands** where there is one. To run single tests, use `cargo nextest run` with a filter
+2. **Before pushing:** run `just fmt`, `just lint`, and the tests that are new or cover what you changed
+3. **Leave the full test suite to GitHub Actions**, which runs it on Linux for every pull request
+4. **After merging, check the runs on `main`**, because Macs and Windows are only tested there
+5. The justfile is the single source of truth for all development workflows
 
 **All commands, and where things are: [copilot-instructions.md](.github/copilot-instructions.md).**
 
@@ -100,11 +101,12 @@ just lint           # Format check + clippy
 just build-release  # Build release binary
 just test           # Run all tests
 
-# REQUIRED before pushing
-just ci-dev         # Fast CI: clippy + lib/bin tests (~80s with changes, ~3s without)
+# Run the tests that cover your change
+cargo nextest run --cargo-profile fast -p beaker species   # tests of beaker/ with "species" in their name
 
-# REQUIRED before creating PR
-just ci             # Full CI workflow - comprehensive validation (~3.5-7m)
+# If a change affects almost everything, or GitHub Actions isn't available
+just ci-dev         # Clippy and unit tests (~80s with changes, ~3s without)
+just ci             # Everything (~3.5-7m)
 
 # See all available commands
 just --list
@@ -112,24 +114,12 @@ just --list
 
 ### Development Workflow for Agents
 
-**During active development (iterating on changes):**
-1. Make code changes
-2. Run `just ci-dev` to validate (~80s first time, ~3s if re-validating)
-3. Fix any issues found
-4. Repeat until tests pass
+1. Make a change, and run the tests that are new or cover it until they pass
+2. Run `just fmt` and `just lint`, commit, and push
+3. Open the pull request early, and keep it small. A new commit cancels the checks of the previous one
+4. Merge it when the checks have passed. Merge `main` into the branch only if there are conflicts, or if the two change the same behavior
+5. Check the runs on `main`, and fix what Macs and Windows find. To test a branch on them before merging, start the workflow by hand: `gh workflow run beaker-ci.yml --ref BRANCH`
 
-**Before pushing changes (REQUIRED):**
-1. Run `just ci-dev` successfully
-2. Ensure all tests pass
-3. Commit your changes
-4. Push to the remote branch
-
-**Before creating a pull request (REQUIRED):**
-1. Run `just ci` successfully (full validation ~3.5-7m)
-2. Ensure all tests and integration tests pass
-3. Create the pull request
-
-**Never skip these validation steps** - they prevent CI failures and wasted time.
 ## Writing
 
 Read [docs/writing.md](docs/writing.md) before you write documentation, help texts, messages, reports or comments.
@@ -159,7 +149,7 @@ Read [docs/writing.md](docs/writing.md) before you write documentation, help tex
 - **Breaking changes are acceptable**: Don't prioritize backwards compatibility at this development stage
 - **Preserve example files**: Do not delete `example-no-bg.png`, `example_cutout.png` and the `example*.jpg` files, which the README and the tests use
 - **No test artifacts**: Do not commit test output files (crops, cutouts, JSON Lines), temporary files, or build artifacts
-- **CI validation**: Always run `just ci` before finalizing to ensure CI passes on first attempt
+- **CI validation**: All checks on GitHub have passed
 
 ### Test Environment Variable Isolation
 Environment variable functionality is tested using integration tests with subprocess execution, which avoids race conditions by setting environment variables only on subprocesses rather than modifying the global process environment.
@@ -218,4 +208,4 @@ Contact your network administrator to allowlist the required URLs.
 - **Fix commit failures**: Address pre-commit issues, then retry `report_progress`
 - **Emergency bypass**: `git commit --no-verify` only when urgent, then fix immediately
 
-Remember: **The goal is PRs that pass CI on the first attempt.**
+Remember: **The goal is small pull requests that are merged soon.**
