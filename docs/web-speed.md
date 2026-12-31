@@ -51,11 +51,7 @@ it is 4 to 4.6 times with any number (`evaluation/web/slow.py`).
 <!-- poor: written by speed.mjs -->
 | Version | Open | First page | Later visit | First bird | All names | Collage | Standstill |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 0.7.0, 2026-12-29 | 29 | 31 | 3.4 | 193 | 364 | 10 | 25 |
-| #102: smaller program, 2026-12-29 | 17 | 18 | 1.5 | 184 | 342 | 11 | 8.7 |
-| #105: smaller species model, 2026-12-29 | 17 | 18 | 1.8 | 179 | 243 | 12 | 1.6 |
-| #108: smaller detector, 2026-12-29 | 17 | 18 | 2.0 | 72 | 142 | 11 | 0.9 |
-| 0.8.0, 2026-12-30 | 11 | 13 | 2.0 | 72 | 142 | 11 | 1.6 |
+| 0.7.0, 2026-12-29 | 31 | 34 | 5.0 | 242 | 512 | 40 | 31 |
 <!-- end -->
 
 ### 4G (9 Mbit/s, 60 ms)
@@ -63,11 +59,7 @@ it is 4 to 4.6 times with any number (`evaluation/web/slow.py`).
 <!-- 4g: written by speed.mjs -->
 | Version | Open | First page | Later visit | First bird | All names | Collage | Standstill |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 0.7.0, 2026-12-29 | 8.0 | 9.0 | 2.7 | 49 | 127 | 10 | 10 |
-| #102: smaller program, 2026-12-29 | 4.3 | 5.0 | 2.0 | 51 | 124 | 10 | 9.9 |
-| #105: smaller species model, 2026-12-29 | 4.4 | 5.0 | 1.5 | 41 | 100 | 10 | 1.3 |
-| #108: smaller detector, 2026-12-29 | 4.4 | 5.1 | 1.6 | 17 | 48 | 12 | 0.8 |
-| 0.8.0, 2026-12-30 | 3.8 | 4.9 | 1.6 | 16 | 50 | 14 | 1.1 |
+| 0.7.0, 2026-12-29 | 17 | 19 | 9.2 | 102 | 357 | 51 | 34 |
 <!-- end -->
 
 ### Sizes (on the slow connection)
@@ -75,11 +67,7 @@ it is 4 to 4.6 times with any number (`evaluation/web/slow.py`).
 <!-- sizes: written by speed.mjs -->
 | Version | MB to open | MB in all | Memory |
 | --- | ---: | ---: | ---: |
-| 0.7.0, 2026-12-29 | 5.0 | 75 | 1498 |
-| #102: smaller program, 2026-12-29 | 3.0 | 66 | 1227 |
-| #105: smaller species model, 2026-12-29 | 3.0 | 51 | 1203 |
-| #108: smaller detector, 2026-12-29 | 3.0 | 31 | 993 |
-| 0.8.0, 2026-12-30 | 2.0 | 32 | 998 |
+| 0.7.0, 2026-12-29 | 5.0 | 75 | 1452 |
 <!-- end -->
 
 ## How to measure
