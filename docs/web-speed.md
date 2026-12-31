@@ -34,6 +34,10 @@ There are also three sizes in MB:
 
 These are medians of three visits, on 3 cores of a shared server with an AMD EPYC (Rome) processor.
 
+The rows up to 0.8.0 cannot be compared with later ones until they are measured again. The script that imitates a slow processor
+did not slow all versions equally then: with 2 busy threads on the 3 cores they ran 3.8 times slower, but with 6 only 2.3 times. Now
+it is 4 to 4.6 times with any number (`evaluation/web/slow.py`).
+
 | Version | What changed for the website |
 |---|---|
 | 0.7.0 | the first version. It asked before it downloaded the models. The script agrees within 3 seconds, which count for First bird |
