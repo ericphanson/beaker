@@ -152,7 +152,7 @@ fn couple(task: &Task, a: usize, b: usize) -> (f32, Couple) {
     let colors = birds[0].color.iter().zip(&birds[1].color);
     let differ = colors.map(|(a, b)| (a - b).abs()).sum::<f32>();
     cost += SAME_COLOR * HALF / (HALF + differ);
-    let [flies, too] = birds.map(|bird| bird.about.is_flying == Some(true));
+    let [flies, too] = birds.map(|bird| bird.about.is_flying());
     if flies != too {
         cost += ONLY_ONE_FLIES;
     }

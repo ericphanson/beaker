@@ -639,7 +639,8 @@ pub fn cut(cuts: Vec<Cut>, options: Options, kept: Arc<Kept>, post: Post) -> Han
 
 fn cut_all(cuts: &[Cut], options: &Options, kept: &Kept, post: &Post, watch: &Watch) -> Result<()> {
     let tell = |cut: &Cut, cutout: Result<Cutout>| {
-        let cutout = cutout.map(Box::new).map_err(|error| format!("{error:#}"));
+        let cutout = cutout.map(|cutout| Box::new(cutout.of(cut)));
+        let cutout = cutout.map_err(|error| format!("{error:#}"));
         post.send(News::Cut(cut.number, cutout));
     };
     let left = Mutex::new(Vec::new());

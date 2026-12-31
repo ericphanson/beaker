@@ -1146,7 +1146,7 @@ impl Cutting {
     }
 
     fn tell(&self, cut: &Cut, cutout: Result<Cutout>) {
-        let (cutout, problem) = split(cutout);
+        let (cutout, problem) = split(cutout.map(|cutout| cutout.of(cut)));
         let what = cutout.as_ref().map(|cutout| {
             let size = cutout.pixels.dimensions().into();
             (cutout.about.clone().into(), size, cutout.is_round)

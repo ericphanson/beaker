@@ -17,7 +17,7 @@ The crate `beaker-collage` arranges and draws birds. It has no models and opens 
 
 `Design` is a layout or a pattern, and `Design::of` is the default for a number of birds. `arrange` leaves out bad birds, calls the layout, brings covered faces to the front, and shrinks the canvas until no bird is enlarged. Only if the longer side would be less than 2,000 pixels, birds are enlarged up to twice, because a collage of a few small birds would otherwise be a stamp. `Style::covered` estimates how large the birds of a layout will be, so that birds with few pixels are left out or get smaller beforehand. If a new layout often shrinks the canvas, check that number first.
 
-Birds that the detector reports as flying have `About::is_flying`. They may be turned twice as far as others, `Plate` puts them above the line on which the others stand, and `Pairs` avoids putting them next to a bird that isn't flying.
+Birds that the detector reports as flying have this in `About::pose`. They may be turned twice as far as others, `Plate` puts them above the line on which the others stand, and `Pairs` avoids putting them next to a bird that isn't flying.
 
 ## Patterns and prints
 
