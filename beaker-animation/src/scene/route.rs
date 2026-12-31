@@ -81,7 +81,7 @@ pub(crate) enum Route {
     Hover(Hover),
     Approach(Approach),
     Float(Float),
-    Paddle(Paddle),
+    Swim(Swim),
     Ground(Ground),
     Sit(Sit),
 }
@@ -266,45 +266,51 @@ impl Float {
     }
 }
 
-/// Around and around on the water, on a long and flat loop, as a part of a pod whose birds follow each other.
+/// To one side of the water and back, together with the others of a pod. All keep their places in it, so they never swim into
+/// each other. The way back is a little farther away or nearer than the way there.
 #[derive(Debug, Clone)]
-pub(crate) struct Paddle {
+pub(crate) struct Swim {
+    /// The middle of its way.
     pub center: Point,
-    /// Half of the length of the loop, and half of its height in the picture, in pixels.
+    /// How far it goes to each side, and up and down in the picture, in pixels.
     pub wide: f32,
     pub deep: f32,
-    /// How large a bird is at the far and at the near side.
+    /// How large it is on the farther and on the nearer way.
     pub near: [f32; 2],
-    pub goes_right_in_front: bool,
     pub phase: f32,
     pub sway: [f32; 3],
 }
 
-impl Paddle {
-    fn at(&self, part: f32) -> (Point, f32) {
-        let own = 0.012 * wave(2.0 * part + self.sway[0]) + 0.005 * wave(5.0 * part + self.sway[1]);
-        let turns = part + self.phase + own;
-        let (x, front) = (wave(turns), -wave(turns + 0.25));
-        let x = if self.goes_right_in_front { -x } else { x };
-        (
-            self.center + Point::new(self.wide * x, self.deep * front),
-            front,
-        )
+impl Swim {
+    /// How sudden the turns are. A bird is narrow for a third of a second then.
+    const SHARP: f32 = 0.97;
+
+    /// Where it is, and how fast it goes to the right, at most 1.
+    fn along(turns: f32) -> (f32, f32) {
+        let (sin, cos) = (wave(turns), wave(turns + 0.25));
+        let steep = (1.0 - (Self::SHARP * sin).powi(2)).sqrt();
+        let whole = libm::asinf(Self::SHARP);
+        (libm::asinf(Self::SHARP * sin) / whole, cos / steep)
     }
 
     fn spot(&self, part: f32, seconds: f32, body: &Body) -> Spot {
-        let (at, front) = self.at(part);
+        // It falls back a little and catches up.
+        let own = 0.010 * wave(part + self.sway[0]) + 0.004 * wave(3.0 * part + self.sway[1]);
+        let turns = part + self.phase + own;
+        let (x, speed) = Self::along(turns);
+        let front = wave(turns + 0.25);
         let [far, close] = self.near;
-        let mut spot = Spot::new(at, far + (close - far) * (0.5 + 0.5 * front));
-        let step = 0.002;
-        let across = (self.at(part + step).0.x - self.at(part - step).0.x) / (2.0 * step * seconds);
-        let fastest = self.wide * TAU / seconds;
-        let side = across / fastest / 0.30;
-        spot.width = turned(side.signum() * smooth(side.abs()));
-        let size = body.size * spot.near;
-        spot.at.y += BOB * size * wave((BOBS * seconds).round() * part + self.sway[2]);
+        let near = far + (close - far) * (0.5 + 0.5 * front);
+        let size = body.size * near;
+        let bob = BOB * size * wave((BOBS * seconds).round() * part + self.sway[2]);
+        let at = self.center + Point::new(self.wide * x, self.deep * front + bob);
+        let mut spot = Spot::new(at, near);
+        /// It turns around while it is slower than this part of its speed.
+        const TURNING: f32 = 0.30;
+        spot.width = turned(speed.signum() * smooth(speed.abs() / TURNING));
         spot.turn = LEAN * wave((LEANS * seconds).round() * part + self.sway[1]);
-        spot.speed = across / size;
+        let fastest = TAU * self.wide * Self::SHARP / libm::asinf(Self::SHARP) / seconds;
+        spot.speed = speed * fastest / size;
         spot
     }
 }
@@ -598,7 +604,7 @@ impl Route {
             Self::Hover(hover) => hover.spot(part, body),
             Self::Approach(approach) => return approach.spot(time, seconds),
             Self::Float(swim) => swim.spot(part, seconds, body),
-            Self::Paddle(paddle) => paddle.spot(part, seconds, body),
+            Self::Swim(swim) => swim.spot(part, seconds, body),
             Self::Ground(ground) => ground.spot(time, skin, body),
             Self::Sit(sit) => sit.spot(time, body),
         })

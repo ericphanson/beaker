@@ -1,7 +1,5 @@
 //! Who does what in a scene, and where. Each route is the best of some random ones, so that birds rarely cover each other.
 
-use std::cmp::Ordering;
-
 use beaker_collage::geometry::{Dice, Point, Rect};
 use beaker_collage::pose::Habitat;
 use beaker_collage::setting::Wire;
@@ -10,7 +8,7 @@ use beaker_collage::Bird;
 use super::habit::{hidden_feet, Flight, Gait, Habit, Role, View};
 use super::idle::{Can, Idle};
 use super::route::{
-    pitch, Approach, Body, Circle, Flap, Float, Ground, Hover, Paddle, Pass, Route, Sit,
+    pitch, Approach, Body, Circle, Flap, Float, Ground, Hover, Pass, Route, Sit, Swim,
 };
 use super::stage::{Needs, Stage};
 use super::trip::Trip;
@@ -239,7 +237,7 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
     let usual = LARGEST * side / libm::powf(count, SMALLER);
     let usual = match planner.size_of_own() {
         // The birds in the picture show how far away it is. Specks are no fun, however.
-        Some(size) => size.clamp(0.5 * usual, usual),
+        Some(size) => size.clamp(0.65 * usual, usual),
         None => usual,
     };
     for player in &mut players {
@@ -322,11 +320,10 @@ fn find_pair(
     for one in resting {
         for (k, other) in flying.iter().enumerate() {
             let is_same = species(one).is_some() && species(one) == species(other);
-            if !is_same || other.view == View::Front || Takeoff::new(one.skin, other.skin).is_none()
-            {
+            let (true, Some(takeoff)) = (is_same, Takeoff::new(one.skin, other.skin)) else {
                 continue;
-            }
-            let is_side = matches!(other.view, View::Side { .. });
+            };
+            let is_side = takeoff.is_from_side && other.view != View::Front;
             let sharp = birds[other.bird].crisp().min(birds[one.bird].crisp());
             // A leap needs legs.
             let score = if is_side { 2.0 } else { 0.0 }
@@ -760,48 +757,64 @@ impl Planner<'_> {
         order
     }
 
-    /// A pod whose birds follow each other on a long and flat loop. It turns around before it reaches the edge of the canvas, so
-    /// that all of them stay in view.
+    /// A pod that swims to one side and back. Its birds are in two or three rows, each between two of the row in front of it, and
+    /// there is some room between them.
     fn swim(&mut self, players: &[&Player]) {
+        /// In sizes of the birds, in a second.
+        const FASTEST: f32 = 0.9;
         let Some(zone) = self.water else {
             return;
         };
         let (still, pod): (Vec<_>, Vec<_>) =
             (players.iter().copied()).partition(|player| player.view == View::Front);
-        let to_right = pod.iter().filter(|player| player.looks_right()).count();
-        let goes_right_in_front = match (2 * to_right).cmp(&pod.len()) {
-            Ordering::Greater => true,
-            Ordering::Less => false,
-            Ordering::Equal => self.dice.roll() < 0.5,
-        };
-        let long = |player: &&Player| 2.0 * player.body().half.x * player.size;
-        let all = pod.iter().map(long).sum::<f32>();
-        let longest = pod.iter().map(long).fold(0.0, f32::max);
-        // With gaps, they cover up to two thirds of the loop.
+        let middle = Self::lane(zone, 0.5);
+        let long =
+            |player: &Player| 2.0 * player.body().half.x * player.size * self.sizes.at(middle);
         let [left, right] = self.room;
-        let most = (right - left) / 2.0 - 0.55 * longest;
-        let wide = (1.4 * all / 4.0 / 0.66).max(0.2 * self.canvas.x).min(most);
-        let each = 1.4 * all / (4.0 * wide) / pod.len().max(1) as f32;
-        let each = each.min(0.9 / pod.len().max(1) as f32);
-        let slack = most - wide;
-        let middle = (left + right) / 2.0 + self.dice.between(-1.0, 1.0) * slack.max(0.0);
-        let head = self.dice.roll();
+        let room = 0.96 * (right - left);
+        let all = pod.iter().map(|player| long(player)).sum::<f32>();
+        // Birds in different rows can cover each other a little if there isn't enough room.
+        let dense = (0.7 * room / all.max(1.0)).clamp(0.5, 1.12);
+        let rows = if pod.len() > 6 { 3 } else { 2 };
+        // In a row, there is half a bird between two of them.
+        let dense = dense.max(1.5 / rows as f32);
+        let whole = dense * all;
+        let slowest = pod
+            .iter()
+            .map(|player| player.size)
+            .fold(f32::MAX, f32::min);
+        let wide = ((room - whole) / 2.0)
+            .min(FASTEST * slowest * self.choice.seconds / 4.0)
+            .max(0.0);
+        let mut aside = Vec::new();
+        let mut at = -whole / 2.0;
+        for player in &pod {
+            let own = dense * long(player);
+            aside.push(at + own / 2.0);
+            at += own;
+        }
+        let slack = (room - whole) / 2.0 - wide;
         let high = zone[1] - zone[0];
-        for (k, player) in pod.iter().enumerate() {
-            self.add(&[player], true, |planner, dice| {
-                let line = Self::lane(zone, dice.between(0.36, 0.70));
-                let deep = dice.between(0.13, 0.20) * high;
-                vec![Route::Paddle(Paddle {
-                    center: Point::new(middle, line),
-                    wide: wide * dice.between(0.90, 1.0),
+        self.add(&pod, true, |planner, dice| {
+            let center = (left + right) / 2.0 + dice.between(-1.0, 1.0) * slack.max(0.0);
+            let phase = dice.roll();
+            let first = dice.below(rows);
+            let deep = dice.between(-0.07, 0.07) * high;
+            let swim = |k: usize, dice: &mut Dice| {
+                let row = ((k + first) % rows) as f32 + dice.between(-0.22, 0.22);
+                let line = Self::lane(zone, 0.24 + 0.56 * (row + 0.5) / rows as f32);
+                Route::Swim(Swim {
+                    center: Point::new(center + aside[k], line),
+                    wide,
                     deep,
                     near: [line - deep, line + deep].map(|y| planner.sizes.at(y)),
-                    goes_right_in_front,
-                    phase: head - each * (k as f32 + dice.between(-0.2, 0.2)),
+                    // Not all turn around at the same time.
+                    phase: phase + dice.between(-0.012, 0.012),
                     sway: [dice.roll(), dice.roll(), dice.roll()],
-                })]
-            });
-        }
+                })
+            };
+            (0..pod.len()).map(|k| swim(k, dice)).collect()
+        });
         self.float(&still);
     }
 
