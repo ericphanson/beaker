@@ -34,7 +34,6 @@ use crate::detector::{self, Found};
 use crate::geometry::{BBox, PixelRect};
 use crate::overlay::resized;
 use crate::photo::Photo;
-use crate::scene::Pose;
 use crate::sort::Sort;
 use crate::species::Name;
 
@@ -229,7 +228,7 @@ fn about(birds: &[&detector::Bird], [left, top]: [f32; 2], scale: f32) -> About 
         head_angle: bird.head.as_ref().and_then(|head| head.angle_degrees),
         body_angle: bird.body.angle_degrees,
         detail: bird.sharpness.and_then(|judged| judged.sharpness.detail),
-        is_flying: bird.body.pose.map(|pose| pose.name == Pose::Flying),
+        pose: bird.body.pose.map(|pose| pose.name),
         names: names_of(birds),
         ..About::default()
     }
@@ -258,10 +257,24 @@ fn names_of(birds: &[&detector::Bird]) -> Option<Names> {
     };
     let english: Option<Vec<&str>> = names.iter().map(|name| name.english.as_deref()).collect();
     let scientific = names.iter().map(|name| name.scientific.as_str()).collect();
-    (!names.is_empty()).then(|| Names {
+    let mut families = names.iter().map(|name| Names::from(*name).family);
+    let family = families.next()?;
+    let is_same = families.all(|other| other == family);
+    Some(Names {
         english: english.map(joined),
         scientific: joined(scientific),
+        family: family.filter(|_| is_same),
     })
+}
+
+impl From<&Name> for Names {
+    fn from(name: &Name) -> Self {
+        Self {
+            english: name.english.clone(),
+            scientific: name.scientific.clone(),
+            family: name.family().map(|family| family.scientific.into()),
+        }
+    }
 }
 
 /// The typical color of the place around a bird.
@@ -430,8 +443,8 @@ mod tests {
             (Some(10.0), Some(350.0))
         );
         assert_eq!((known.eyes.len(), known.bill), (1, None));
+        assert!(known.is_flying());
         assert_eq!(known.names.unwrap().scientific, "Pica");
-        assert_eq!(known.is_flying, Some(true));
         let both = about(&[&bird, &bird], [0.0; 2], 1.0);
         assert_eq!((both.others, both.head), (1, None));
         assert_eq!(both.names.unwrap().scientific, "Pica");
@@ -443,15 +456,18 @@ mod tests {
         let names = |birds: &[&detector::Bird]| Some(about(birds, [0.0; 2], 1.0).names?.scientific);
         let all = names(&[&bird, &other, &bird]);
         assert_eq!(all.unwrap(), "Corvus and Pica"); // From left to right
+        let family = |birds: &[&detector::Bird]| about(birds, [0.0; 2], 1.0).names?.family;
+        assert_eq!(family(&[&bird, &other]).unwrap(), "Corvidae");
         let mut third = other.clone();
         let name = third.species.as_mut().unwrap().name.as_mut().unwrap();
         name.scientific = "Larus".into();
         let all = names(&[&bird, &other, &third]);
         assert_eq!(all.unwrap(), "Corvus, Larus and others"); // Not too long for a caption
+        assert_eq!(family(&[&bird, &third]), None);
         other.species = None;
         assert_eq!(names(&[&bird, &other]), None);
         bird.body.pose = None;
-        assert_eq!(about(&[&bird], [0.0; 2], 1.0).is_flying, None);
+        assert_eq!(about(&[&bird], [0.0; 2], 1.0).pose, None);
     }
 
     #[test]
