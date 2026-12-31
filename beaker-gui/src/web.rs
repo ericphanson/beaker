@@ -59,6 +59,11 @@ extern "C" {
 
     /// The file with this cutout of an example. The first call loads it, and there is a new frame when it has arrived.
     pub fn cutout(name: &str) -> Option<Vec<u8>>;
+    /// The file with this background of a collage, in the same way.
+    pub fn background(name: &str) -> Option<Vec<u8>>;
+    /// Whether this file could not be loaded. The next frame after a few seconds tries it again.
+    #[wasm_bindgen(js_name = isMissing)]
+    pub fn is_missing(name: &str) -> bool;
     /// `assets/species.txt`, in the same way.
     pub fn species() -> Option<Vec<u8>>;
     /// Loads the complete fonts for `has_letters`.

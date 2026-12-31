@@ -12,8 +12,8 @@ use beaker::collage::pattern::kaleidoscope::{Kaleidoscope, Way};
 use beaker::collage::pattern::{fit, Choices, Ground, Pattern};
 use beaker::collage::print::{Inks, Print, Technique};
 use beaker::collage::{
-    ground, part_of, text, Design, Finish, Flaw, Gaze, Layout, Names, Point, Rect, Shape, Stance,
-    Style,
+    ground, part_of, text, Design, Finish, Flaw, Gaze, Layout, Names, Point, Rect, Scenery, Shape,
+    Stance, Style,
 };
 use beaker::photo::Photo;
 use beaker::sort::Sort;
@@ -344,9 +344,18 @@ pub enum Paper {
     Auto,
     Transparent,
     Color([u8; 3]),
+    Picture(Scenery),
 }
 
 impl Paper {
+    /// The border and the shadow that birds have on it unless somebody turns the knobs.
+    fn finish(self) -> Finish {
+        match self {
+            Self::Picture(_) => Finish::on_picture(),
+            _ => Finish::default(),
+        }
+    }
+
     /// Whether flowers are cut from the photo itself, and not from the bird on a color.
     pub fn is_of_photo(self) -> bool {
         !matches!(self, Self::Color(_))
@@ -543,7 +552,7 @@ impl Recipe {
             Knob::Border => (self.border.map(|part| 100.0 * part), {
                 let has = kind.pattern().is_none();
                 if has {
-                    100.0 * Finish::default().border
+                    100.0 * self.paper.finish().border
                 } else {
                     0.0
                 }
@@ -577,6 +586,11 @@ impl Recipe {
             Knob::Inks => self.inks = count,
             Knob::Piece | Knob::Angle => {}
         }
+    }
+
+    /// Whether something can be behind the birds. The paper is a part of a print, and some patterns fill the picture.
+    pub fn has_background(&self, kind: Kind) -> bool {
+        self.print.is_none() && !kind.pattern().is_some_and(Pattern::fills_canvas)
     }
 
     /// The knobs of the print.
@@ -841,7 +855,7 @@ impl Choice {
         let choices = Choices {
             ground: match recipe.paper {
                 Paper::Auto => Ground::Suiting,
-                Paper::Transparent => Ground::Transparent,
+                Paper::Transparent | Paper::Picture(_) => Ground::Transparent,
                 Paper::Color(color) => Ground::Plain(color),
             },
             // The screen has whole pixels, so its shape is not quite that of the file, which must have as many rows.
@@ -859,15 +873,15 @@ impl Choice {
             seed: tuning.seed,
         };
         let paper = match recipe.paper {
-            // The paper is a part of the print, and flowers fill the picture.
-            Paper::Transparent if recipe.print.is_some() || kind.is_from_photo() => Paper::Auto,
+            Paper::Transparent | Paper::Picture(_) if !recipe.has_background(kind) => Paper::Auto,
             paper => paper,
         };
+        let usual = paper.finish();
         let finish = Finish {
-            border: recipe.border.unwrap_or(Finish::default().border),
-            shadow: recipe.shadow.unwrap_or(Finish::default().shadow),
+            border: recipe.border.unwrap_or(usual.border),
+            shadow: recipe.shadow.unwrap_or(usual.shadow),
             paper: recipe.sheet,
-            ..Finish::default()
+            ..usual
         };
         let print = recipe.print.map(|technique| Print {
             inks: recipe.inks.map_or(Inks::Auto, Inks::Count),
@@ -925,6 +939,14 @@ impl Plan {
     pub fn piece(&self) -> Option<Kaleidoscope> {
         let choices = &self.choices;
         Some(choices.piece?.repeated(self.is_wallpaper(), choices.copies))
+    }
+
+    /// Until the picture behind the birds is there, they are on its mean color.
+    pub fn without_picture(&mut self) {
+        if let Paper::Picture(scenery) = self.paper {
+            let color = scenery.origin().color;
+            (self.paper, self.choices.ground) = (Paper::Color(color), Ground::Plain(color));
+        }
     }
 
     /// Whether the birds of both can have the same places.
@@ -996,7 +1018,7 @@ impl Plan {
                     add("--no-names".into());
                 }
                 if self.print.is_none() {
-                    let finish = Finish::default();
+                    let finish = self.paper.finish();
                     if self.finish.border != finish.border {
                         add(format!("--border {:.1}", 100.0 * self.finish.border));
                     }
@@ -1051,6 +1073,7 @@ impl Plan {
             Paper::Auto => {}
             Paper::Transparent => add("--background transparent".into()),
             Paper::Color(ground) => add(format!("--background {}", color(ground))),
+            Paper::Picture(scenery) => add(format!("--background {}", scenery.name())),
         }
         if let Some(print) = &self.print {
             add(format!("--print {}", print.technique.name()));
@@ -1202,6 +1225,37 @@ mod tests {
                     Some(text) => assert_eq!((text.as_str(), kind), ("It's 2026", Kind::Word)),
                     None => assert_eq!(args.layout, Some(plan.design)),
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn a_picture_is_behind_the_birds_unless_the_design_fills_the_canvas() {
+        let (sea, size) = (Paper::Picture(Scenery::Sea), [3000, 2000]);
+        let mut choice = Choice::default();
+        choice.recipe.paper = sea;
+        for kind in Kind::ALL {
+            for print in [None, Some(Technique::Inks)] {
+                choice.recipe.print = print;
+                let mut plan = choice.plan(kind, &seats(0..7), size);
+                let is_full = matches!(
+                    kind,
+                    Kind::Flower | Kind::Kaleidoscope | Kind::Counterchange
+                );
+                let has_picture = print.is_none() && !is_full;
+                assert_eq!(plan.paper == sea, has_picture, "{kind:?} {print:?}");
+                let command = plan.command(&["a.jpg".into()]);
+                assert_eq!(command.contains("--background sea"), has_picture);
+                // The command has the same defaults.
+                assert!(!command.contains("--border"), "{command}");
+                assert!(Cli::try_parse_from(shell_words(&command)).is_ok());
+                let border = choice.recipe.value(Knob::Border, kind, size).0;
+                if kind.pattern().is_none() && has_picture {
+                    assert_eq!(border, 100.0 * plan.finish.border);
+                    assert!(border > 0.0 && border < 100.0 * Finish::default().border);
+                }
+                plan.without_picture();
+                assert_ne!(plan.paper, sea);
             }
         }
     }

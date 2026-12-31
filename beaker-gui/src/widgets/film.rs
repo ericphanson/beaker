@@ -249,7 +249,7 @@ impl Film {
             let one = ui.interact(own, id.with(("shot", shot.photo)), Sense::hover());
             one.widget_info(|| WidgetInfo::selected(Role::Button, true, is_current, &shot.name));
         }
-        fade(&painter, clip, [self.offset, far - self.offset]);
+        fade(&painter, clip, [self.offset, far - self.offset], 0);
         if is_desk {
             let handle = self.limit(ui, area.left() + margin, bars, scale.clone(), limit);
             did = did.or(handle);

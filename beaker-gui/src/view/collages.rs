@@ -2,6 +2,7 @@
 //! knobs and a finger on the canvas. This module decides what is made: `cast` which birds, `panels` what can be chosen.
 //! The studio (`crate::collage::studio`) makes the pictures in the background, and `stage` shows them.
 
+mod backdrops;
 mod cast;
 mod choose;
 mod film;
@@ -23,10 +24,11 @@ use egui::{
     Vec2, WidgetInfo,
 };
 
+use self::backdrops::Backdrops;
 use self::cast::{Cast, New, Seat};
 use self::choose::Chooser;
 use self::film::Film;
-pub use self::panels::DESIGNS;
+pub use self::panels::{scenery_title, DESIGNS};
 use self::piece::{Original, Place};
 use self::stage::{Stage, Wish};
 use super::{Aside, Cx, Drawer, Title, Verb, View};
@@ -161,6 +163,7 @@ pub struct Collages {
     original: Original,
     /// Whether a finger or the mouse moves the piece of it.
     is_dragging: bool,
+    backdrops: Backdrops,
     chooser: Chooser,
     /// While birds are chosen, the first one is shown as it is, and not as a pattern.
     is_first_plain: bool,
@@ -287,6 +290,8 @@ impl View for Collages {
         self.size = self.format(cx.frame).size(self.screen);
         self.hear(ui.ctx());
         self.look(cx);
+        let time = ui.input(|input| input.time);
+        self.backdrops.look(self.choice.recipe.paper, time);
         let is_over =
             |input: &egui::InputState| !input.pointer.any_down() && !input.pointer.any_released();
         if self.is_dragging && ui.input(is_over) {
@@ -562,7 +567,9 @@ impl Collages {
     /// What the sheet for saving shows.
     pub fn offer(&self, collection: &Collection) -> Offer {
         let (kinds, kind) = self.file_kinds();
-        let done = self.file.as_ref().and_then(|file| file.done.as_ref());
+        let file = self.file.as_ref();
+        let file = file.filter(|file| !self.waits_for_backdrop(&file.plan));
+        let done = file.and_then(|file| file.done.as_ref());
         let plan = self.file.as_ref().map(|file| &file.plan);
         let birds = plan.map_or(&[][..], |plan| &plan.birds);
         let mut photos = Vec::from_iter(birds.iter().map(|&bird| self.cast.item(bird).photo));
@@ -1109,6 +1116,7 @@ impl Collages {
             self.outdated = 0;
             self.film.forget();
             self.original.forget_studios();
+            self.backdrops.forget_studios();
             self.cast.forget();
             let before = self.broken.take();
             let before = before.filter(|(choice, _)| *choice == self.choice);
@@ -1544,7 +1552,9 @@ impl Collages {
     /// At most one line over the lower edge of the canvas: a problem, something to decide, or a hint.
     fn say(&mut self, ui: &mut Ui, cx: &mut Cx, canvas: Rect, pin: Option<Point>, aiming: &Aiming) {
         let time = ui.input(|input| input.time);
-        let waiting = self.ordered_at().or(self.original.since());
+        let has_background = self.choice.recipe.has_background(self.kind());
+        let backdrop = self.backdrops.since().filter(|_| has_background);
+        let waiting = self.ordered_at().or(self.original.since()).or(backdrop);
         let waiting = waiting.map(|since| time - since);
         let stopped = self.gives_up().then(|| STOPPED.into());
         if let Some(problem) = stopped.or(self.stage.problem.clone()) {
@@ -1580,6 +1590,15 @@ impl Collages {
         }
         let is_changing = self.turning.is_some() || self.touch.is_some() || self.is_dragging;
         if is_changing || self.held.is_some() || is_choosing(cx) {
+            return;
+        }
+        if has_background && self.backdrops.is_missing() {
+            pill(
+                ui,
+                canvas,
+                "The background did not load. Trying again…",
+                None,
+            );
             return;
         }
         let kind = self.kind();
@@ -1763,7 +1782,11 @@ impl Collages {
             .ordered
             .as_ref()
             .is_some_and(|(number, ..)| *number > self.stage.shown.max(self.outdated));
+        let has_backdrop = self.backdrops.since().is_none();
         let named = |mut plan: Plan, kind: Kind| {
+            if !has_backdrop {
+                plan.without_picture();
+            }
             let names = |bird: &u32| {
                 let name = collection.name(self.cast.item(*bird)).1?;
                 Some(Names {
@@ -1835,6 +1858,7 @@ impl Collages {
                 last.plan == Plan { title, ..plan }
             });
             self.original.bring(live, Place::Large, is_from_photo);
+            self.backdrops.bring(live, Place::Large);
             live.order(Order::Show {
                 number,
                 plan: asked.plan.clone().into(),
@@ -1871,6 +1895,7 @@ impl Collages {
                 self.original.bring(side, Place::Previews, true);
             }
         }
+        self.backdrops.bring(side, Place::Previews);
         let is_ready = self.original.is_ready();
         let (star, others): (Vec<_>, Vec<_>) = birds
             .iter()
@@ -1937,6 +1962,14 @@ impl Collages {
         (kinds, kind)
     }
 
+    /// Whether a plan has a color only until the picture behind the birds is there. If it cannot be downloaded, the color
+    /// has to do.
+    fn waits_for_backdrop(&self, plan: &Plan) -> bool {
+        matches!(self.choice.recipe.paper, Paper::Picture(_))
+            && matches!(plan.paper, Paper::Color(_))
+            && !self.backdrops.is_missing()
+    }
+
     /// While the sheet for saving is open, the file is made, so that it is there when the button is touched.
     fn make_files(&mut self, cx: &Cx) {
         if cx.nav.over != Some(Over::Collage) {
@@ -1951,7 +1984,8 @@ impl Collages {
                 == (kind, asked.round, asked.fits, &asked.plan)
         };
         // For a piece of a photo, more of its pixels may be on their way.
-        let has_all = self.original.has_all(&asked.plan, asked.plan.size);
+        let has_all = self.original.has_all(&asked.plan, asked.plan.size)
+            && !self.waits_for_backdrop(&asked.plan);
         if has_all && !self.file.as_ref().is_some_and(is_known) {
             let number = self.file.as_ref().map_or(0, |file| file.number) + 1;
             live.order(Order::Save {
@@ -2016,6 +2050,16 @@ impl Collages {
     /// As in the settings of somebody who has chosen it before.
     pub fn set_design(&mut self, kind: Option<Kind>) {
         self.choice.recipe.kind = kind;
+    }
+
+    pub fn set_paper(&mut self, paper: Paper) {
+        self.choice.recipe.paper = paper;
+    }
+
+    /// The color behind the birds, and whether a picture covers it.
+    pub fn shown_ground(&self) -> Option<(Option<[u8; 3]>, bool)> {
+        let arranged = self.stage.arranged.as_ref()?;
+        Some((arranged.ground, arranged.is_on_picture))
     }
 
     /// The piece of the photo that is repeated.
@@ -2151,6 +2195,11 @@ impl Collages {
     pub fn shown_title(&self) -> &str {
         let asked = self.ordered.as_ref().map(|(.., asked)| asked);
         asked.map_or("", |asked| &asked.plan.title)
+    }
+
+    pub fn shown_paper(&self) -> Option<Paper> {
+        let asked = self.ordered.as_ref().map(|(.., asked)| asked);
+        asked.map(|asked| asked.plan.paper)
     }
 
     pub fn items(&self) -> Vec<Item> {

@@ -51,7 +51,7 @@ A view implements the trait `View`. It only says what there is, and the frame de
 | `title` | The first line, such as "209 species in 3,000 photos", and what is at its other end: a button or a number |
 | `body` | The main area |
 | `verbs` | What can be done, as `Verb`s. They are at the bottom, or at the side of a phone that is held sideways |
-| `drawer` | More about what is shown, in tabs of at most 160 points in height: the filters of a list, the facts about a photo. A phone shows one tab at a time, and a computer has all of them beside the view. A single tab can take their place for a while, such as the other photos of a bird in a collage |
+| `drawer` | More about what is shown, in tabs of at most 160 points in height: the filters of a list, the facts about a photo. A phone shows one tab at a time, and a computer has all of them beside the view. A single tab can take their place for a while, such as the other photos of a bird in a collage. On a phone, the ends of a tab that scrolls fade out |
 | `all` | The items that the buttons act on if nothing is selected |
 | `scrolls`, `has_filters` | Whether the content scrolls, and whether there are filters. A view that scrolls has the whole area: its content also lies behind the first line and, on a phone, behind the buttons, which both go away while one scrolls down |
 | `above` | The height of a picture above the first line, such as the opening of the website. The first line stays at the top once it gets there |
@@ -158,7 +158,7 @@ Everything that can be touched is at least 44 points high on a phone, and within
 
 `web/page.js` has everything that only the browser can do: files, the web worker, the history, the on-screen keyboard and the parts of the screen that a phone covers. `src/web.rs` declares its functions. Threads, `std::fs`, `rfd`, `dirs` and `Instant` compile for browsers but fail at runtime, so only use them in `work/native.rs` and `kept.rs`. Use `ui.input(|input| input.time)` to measure time while drawing.
 
-**The on-screen keyboard** covers a part of the page without changing its size. `page.js` reports that part like the edges that a phone covers, and `frame::keyboard` returns its height. `Frame` ignores the keyboard, so the layout stays the same, and while somebody types on a phone, the drawer has only its text field, right above the keyboard. eframe closes the keyboard as soon as egui stops drawing the text cursor, for example when the field is outside of the screen, so draw text fields with `widgets::search`, which prevents that. iPhones only open the keyboard while a finger is lifted, so call `widgets::opens_keyboard` for a button that leads to a text field. `web/keyboard.mjs` tests typing with a simulated keyboard.
+**The on-screen keyboard** covers a part of the page without changing its size. `page.js` reports that part like the edges that a phone covers, and `frame::keyboard` returns its height. `Frame` ignores the keyboard, so the layout stays the same, and while somebody types on a phone, the drawer has only its text field, right above the keyboard. When the keyboard closes, the drawer is scrolled to where it was before (`frame::Rest`). eframe closes the keyboard as soon as egui stops drawing the text cursor, for example when the field is outside of the screen, so draw text fields with `widgets::search`, which prevents that. iPhones only open the keyboard while a finger is lifted, so call `widgets::opens_keyboard` for a button that leads to a text field. `web/keyboard.mjs` tests typing with a simulated keyboard.
 
 If eframe is busy when the browser wants a frame, it never draws again. This happened in WebKit when a link opened a new tab, so `page.js` wakes it up afterwards. If the screen stands still while the address changes, look for something similar.
 
@@ -191,7 +191,7 @@ The address with `?frames` shows how the last scroll went on any device, and cop
 
 ### The example photos
 
-The website opens with the photos in `examples/`. They are all in the public domain; `photos.json` has the source, the photographer and the license of each, and the GUI lists them under "Sources and licenses". `just examples` downloads them again and cuts out the birds. `results.json` has what beaker finds in them. The test `beaker_still_finds_the_same` fails if that changes; run it with `BEAKER_WRITE_EXAMPLES=1` to update the file.
+The website opens with the photos in `examples/`. They are all in the public domain; `photos.json` has the source, the photographer and the license of each, and the GUI lists them under "Sources and licenses". `just examples` downloads them again and cuts out the birds. `results.json` has what beaker finds in them. The test `beaker_still_finds_the_same` fails if that changes; run it with `BEAKER_WRITE_EXAMPLES=1` to update the file. The backgrounds of collages are listed there, too, and come from `beaker-collage/backgrounds/` (see [collage.md](collage.md#backgrounds)).
 
 With `Options::fresh_examples`, a setting under "Speed on this device", the examples are analyzed like the photos of a visitor, including the cutouts. `Status::took` has the time. "Start like a first visit" below it calls `startAnew` in `page.js`, which deletes everything that the website has stored except the settings. If you store something in a new place, delete it there as well.
 

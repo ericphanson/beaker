@@ -4,6 +4,7 @@
 use egui::{scroll_area::State, Id, IdSalt, Rect, ScrollArea, Ui};
 
 use super::row::Wheel;
+use crate::frame::keyboard;
 
 /// Where the content of a `ScrollArea` is while it follows a finger or a wheel.
 #[derive(Debug, Clone, Default)]
@@ -71,6 +72,8 @@ pub fn scroll(
         .auto_shrink(false)
         .min_scrolled_height(0.0)
         .id_salt(id)
+        // Above a keyboard, a field has its place at once.
+        .animated(keyboard(ui) == 0.0)
         .scroll_bar_visibility(if has_bar {
             VisibleWhenNeeded
         } else {

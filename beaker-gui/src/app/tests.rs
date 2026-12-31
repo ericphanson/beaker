@@ -6,6 +6,7 @@ use std::sync::mpsc::channel;
 use std::sync::Once;
 use std::time::{Duration, Instant};
 
+use beaker::collage::Scenery;
 use beaker::models::Role;
 use beaker::photo::Glance;
 use beaker::record::Record;
@@ -15,7 +16,7 @@ use egui_kittest::Harness;
 
 use super::*;
 use crate::collage::cutouts::Cut;
-use crate::collage::Kind;
+use crate::collage::{Kind, Paper};
 use crate::collection::tests::{bird, record, sources, EGRET, HERON, MAGPIE};
 use crate::collection::Item;
 use crate::parts::Part;
@@ -1763,6 +1764,49 @@ fn another_design_keeps_growing() {
     assert_eq!(birds(&gui).len(), 20);
     assert_eq!(gui.state().views.collages.shown_design(), Kind::Circle);
     assert!(!sees(&gui, "not in it yet"));
+}
+
+/// Without a choice, the color is only chosen for the birds at the end.
+#[test]
+fn a_chosen_background_stays_during_the_analysis_and_after_it() {
+    let sunset = Scenery::Sunset;
+    for (name, paper, color) in [
+        ("Sunset", Paper::Picture(sunset), sunset.origin().color),
+        ("White", Paper::Color([255; 3]), [255; 3]),
+    ] {
+        for is_early in [true, false] {
+            let (mut gui, records) = analyzing_at([390.0, 664.0]);
+            if is_early {
+                gui.state_mut().views.collages.set_paper(paper);
+            }
+            send(&mut gui, (0..3).map(|photo| found_in(&records, photo)));
+            let mut before = wait_for_birds(&mut gui);
+            if !is_early {
+                gui.get_by_role_and_label(egui::Role::Tab, "Paper").click();
+                step(&mut gui);
+                gui.get_by_label(name).click_accesskit();
+                step(&mut gui);
+                assert_eq!(moved(&before, &wait_for_birds(&mut gui)), 0);
+            }
+            let is_picture = matches!(paper, Paper::Picture(_));
+            let should = Some((Some(color), is_picture));
+            let ground = |gui: &Gui| gui.state().views.collages.shown_ground();
+            assert_eq!(ground(&gui), should, "{name} {is_early}");
+            for photo in 3..10 {
+                send(&mut gui, [found_in(&records, photo)]);
+                let now = wait_for_birds(&mut gui);
+                assert_eq!((ground(&gui), moved(&before, &now)), (should, 0));
+                before = now;
+            }
+            assert!(before.len() > 3 && gui.state().views.collages.free_places() > 0);
+            send(&mut gui, (10..25).map(|photo| found_in(&records, photo)));
+            send(&mut gui, [News::Ended(Ok(()))]);
+            rest(&mut gui);
+            assert_eq!(birds(&gui).len(), 20);
+            assert_eq!(ground(&gui), should, "{name} {is_early}");
+            assert_eq!(gui.state().views.collages.shown_paper(), Some(paper));
+        }
+    }
 }
 
 /// Beaker comes with the dates of the examples, so they do not change places when it analyzes them.
@@ -4382,9 +4426,19 @@ fn a_phone_keeps_its_keyboard_and_its_layout_while_somebody_types() {
     settle(&mut gui);
     let before = places(&gui);
     let field = |gui: &Gui| gui.get_by_label("Add a title").rect();
-    let [left, right] = [field(&gui).left(), field(&gui).right()];
+    let place = field(&gui);
+    let [left, right] = [place.left(), place.right()];
+    let strip = gui.get_by_label("Shuffle").rect();
+    assert!(place.bottom() < strip.top(), "{place} is cut by {strip}");
     click(&mut gui, "Add a title");
-    cover(&mut gui, KEYBOARD);
+    let insets = egui::epaint::MarginF32 {
+        bottom: KEYBOARD,
+        ..Default::default()
+    };
+    gui.input_mut().safe_area_insets = Some(egui::SafeAreaInsets(insets));
+    gui.step();
+    let first = field(&gui);
+    assert!(first.bottom() <= SCREEN[1] - KEYBOARD, "{first} at first");
     let mut typed = String::new();
     for letter in "heron".chars() {
         typed.push(letter);
@@ -4411,11 +4465,81 @@ fn a_phone_keeps_its_keyboard_and_its_layout_while_somebody_types() {
     cover(&mut gui, 0.0);
     settle(&mut gui);
     assert_sees(&gui, &["Shuffle", "Undo"]);
+    assert_eq!(field(&gui), place);
     assert_eq!(places(&gui).len(), before.len());
     gui.input_mut().focused = true;
     click(&mut gui, "Undo");
     settle(&mut gui);
     assert_eq!(title(&gui), "", "all letters are undone at once");
+}
+
+/// Some designs have a third row above the title, so one has to scroll to it.
+#[test]
+fn a_drawer_stays_where_it_was_scrolled_to_when_the_keyboard_closes() {
+    for (design, by) in [
+        (Kind::Guide, 0.0),
+        (Kind::Heart, -45.0),
+        (Kind::Class, -30.0),
+    ] {
+        let mut gui = collages([390.0, 664.0]);
+        gui.state_mut().views.collages.choose_design(design);
+        settle(&mut gui);
+        click(&mut gui, "Paper");
+        settle(&mut gui);
+        let field = |gui: &Gui| gui.get_by_label("Add a title").rect();
+        let top = field(&gui);
+        // Beside the rows, which would take the wheel.
+        gui.hover_at(egui::pos2(10.0, 480.0));
+        gui.step();
+        wheel(&mut gui, by);
+        gui.run_steps(20);
+        let place = field(&gui);
+        assert!((place.top() - top.top() - by).abs() < 1.0, "{top} {place}");
+        let strip = gui.get_by_label("Shuffle").rect();
+        let is_in_sight = place.bottom() < strip.top();
+        assert_eq!(is_in_sight, design != Kind::Class, "{design:?} {place}");
+        for _ in 0..2 {
+            click(&mut gui, "Add a title");
+            cover(&mut gui, 334.0);
+            gui.run_steps(3);
+            assert_ne!(field(&gui), place);
+            gui.input_mut().focused = false;
+            cover(&mut gui, 0.0);
+            gui.run_steps(3);
+            assert_eq!(field(&gui), place, "{design:?} {by}");
+            gui.input_mut().focused = true;
+        }
+    }
+}
+
+#[test]
+fn a_picture_can_be_behind_the_birds() {
+    for size in [PHONE, [1280.0, 800.0]] {
+        let mut gui = collages(size);
+        let paper = |gui: &Gui| gui.state().views.collages.shown_paper();
+        if size == PHONE {
+            gui.get_by_role_and_label(egui::Role::Tab, "Paper").click();
+        }
+        settle(&mut gui);
+        gui.get_by_label("Sunset").click_accesskit();
+        settle(&mut gui);
+        let sunset = Paper::Picture(Scenery::Sunset);
+        assert_eq!(paper(&gui), Some(sunset));
+        assert!(!sees(&gui, "did not load"));
+        // A flower fills the canvas, and the picture comes back after it.
+        gui.state_mut().views.collages.choose_design(Kind::Flower);
+        settle(&mut gui);
+        assert_eq!(paper(&gui), Some(Paper::Auto));
+        assert!(!sees(&gui, "Sunset") && sees(&gui, "Suits the birds"));
+        gui.state_mut().views.collages.choose_design(Kind::Circle);
+        settle(&mut gui);
+        assert_eq!(paper(&gui), Some(sunset));
+        click(&mut gui, "Undo");
+        click(&mut gui, "Undo");
+        click(&mut gui, "Undo");
+        settle(&mut gui);
+        assert_eq!(paper(&gui), Some(Paper::Auto));
+    }
 }
 
 /// The birds come first, then the design with its knobs, and the print with its own.

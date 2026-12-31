@@ -27,6 +27,9 @@
 //!    [`draw::Sticker`]), and moves them with [`motion::Motion`]. The [`Setting`] (paper, wires, captions)
 //!    does not move, so [`Setting::draw_below`] and [`Setting::draw_above`] make two more textures.
 //!
+//! A [`Backdrop`] is a picture behind the birds, for example one of the paintings in [`Scenery`].
+//! [`Backdrop::canvas`] makes a canvas for [`Arrangement::picture_on`], and [`Backdrop::under`] puts it below a pattern.
+//!
 //! # Patterns and prints
 //!
 //! A [`Pattern`] repeats a few birds. [`Pattern::picture`] chooses the birds that suit it and draws them, with a
@@ -76,6 +79,7 @@
 //! `--example speed` prints how long each step takes for 10, 40 and 100 birds.
 
 pub mod aim;
+pub mod backdrop;
 pub mod bird;
 mod distance;
 pub mod draw;
@@ -102,6 +106,7 @@ pub use image;
 use serde::{Deserialize, Serialize};
 
 pub use aim::{Aiming, Gaze, Look};
+pub use backdrop::{Backdrop, Scenery};
 pub use bird::{About, Bird, Names, Part};
 pub use draw::{draw, Finish};
 pub use flaw::Flaw;
@@ -556,20 +561,26 @@ impl Arrangement {
 
     /// Draws everything in full size.
     pub fn picture(&self, birds: &[Bird], finish: &Finish) -> RgbaImage {
-        self.picture_on(birds, finish, |_| {})
+        self.picture_on(self.canvas(finish), birds, finish, |_| {})
     }
 
-    /// The same, with something else right below the birds.
+    /// An empty canvas in full size.
+    pub fn canvas(&self, finish: &Finish) -> RgbaImage {
+        let [r, g, b] = finish.ground.unwrap_or_default();
+        let opacity = if finish.ground.is_some() { 255 } else { 0 };
+        let [width, height] = self.size;
+        RgbaImage::from_pixel(width, height, Rgba([r, g, b, opacity]))
+    }
+
+    /// Draws everything on a canvas of this size, which can have a picture, see [`Backdrop::canvas`]. The ground of `finish`
+    /// is its typical color, on which wires and names have to be visible. `draw_below` adds something right below the birds.
     pub fn picture_on(
         &self,
+        mut canvas: RgbaImage,
         birds: &[Bird],
         finish: &Finish,
         draw_below: impl FnOnce(&mut RgbaImage),
     ) -> RgbaImage {
-        let [r, g, b] = finish.ground.unwrap_or_default();
-        let opacity = if finish.ground.is_some() { 255 } else { 0 };
-        let [width, height] = self.size;
-        let mut canvas = RgbaImage::from_pixel(width, height, Rgba([r, g, b, opacity]));
         self.setting.draw_below(&mut canvas, finish);
         draw_below(&mut canvas);
         draw(&mut canvas, birds, &self.places, finish);
