@@ -25,15 +25,16 @@ use beaker::collage::pattern::kaleidoscope::{Head, Kaleidoscope, Layer, Source};
 use beaker::collage::pattern::{Ground, Pattern};
 use beaker::collage::print::{self, Scene};
 use beaker::collage::{
-    arrange_with, ground, Arrangement, Bird, Design, Finish, Flaw, Look, Names, Place, Point, Rect,
-    Style,
+    arrange_with, ground, Arrangement, Backdrop, Bird, Design, Finish, Flaw, Look, Names, Place,
+    Point, Rect, Scenery, Style,
 };
 use beaker::sort::Sort;
 use image::codecs::jpeg::JpegEncoder;
-use image::{DynamicImage, ImageFormat, RgbaImage};
+use image::{imageops, DynamicImage, ImageFormat, RgbaImage};
 use serde::{Deserialize, Serialize};
 
 use super::{Closeness, Paper, Plan};
+use crate::examples;
 
 /// Pixels of a preview from side to side.
 pub const PREVIEW: u32 = 256;
@@ -108,6 +109,8 @@ pub struct Arranged {
     /// The point around which they are arranged.
     pub center: Point,
     pub ground: Option<[u8; 3]>,
+    /// Whether the last `Answer::Backdrop` covers the ground.
+    pub is_on_picture: bool,
     /// More colors that suit the birds.
     pub colors: Vec<[u8; 3]>,
 }
@@ -116,6 +119,8 @@ pub struct Arranged {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Answer {
     Arranged(Box<Arranged>),
+    /// The picture behind birds that move, before the first arrangement that needs it.
+    Backdrop([u32; 2]),
     /// What lies below the birds, or above them. Without a picture there is nothing.
     Layer {
         number: u64,
@@ -200,6 +205,7 @@ struct Found {
 
 #[derive(Clone, Copy)]
 enum Step {
+    Backdrop,
     Arrange,
     Below,
     Above,
@@ -235,6 +241,11 @@ pub struct Studio {
     piece: Option<Kaleidoscope>,
     /// The last bird that was sent as an `Answer::Cutout`, and its version.
     told: Option<(u32, u32)>,
+    /// The files of the pictures behind birds. One of them is decoded, in as many pixels as this size needs.
+    sceneries: BTreeMap<Scenery, Vec<u8>>,
+    backdrop: Option<(Scenery, [u32; 2], Backdrop)>,
+    /// What was sent last as an `Answer::Backdrop`.
+    told_backdrop: Option<(Paper, [u32; 2])>,
 }
 
 /// The number of a bird, its version, and a color.
@@ -331,6 +342,11 @@ impl Studio {
         self.photo = Some(Photo { bird, head, layers });
     }
 
+    /// The file of a picture that is behind the birds.
+    pub fn hang(&mut self, scenery: Scenery, file: Vec<u8>) {
+        self.sceneries.insert(scenery, file);
+    }
+
     pub fn take(&mut self, order: Order) {
         match order {
             Order::Show {
@@ -358,7 +374,9 @@ impl Studio {
                     }
                     Design::Pattern(_) => vec![Step::Whole],
                     Design::Layout(_) if plan.print.is_some() => vec![Step::Arrange, Step::Whole],
-                    Design::Layout(_) => vec![Step::Arrange, Step::Below, Step::Above],
+                    Design::Layout(_) => {
+                        vec![Step::Backdrop, Step::Arrange, Step::Below, Step::Above]
+                    }
                 };
                 self.show = Some(Show {
                     number,
@@ -647,6 +665,16 @@ impl Studio {
         } = show;
         let number = *number;
         match step {
+            Step::Backdrop => {
+                if self.told_backdrop == Some((plan.paper, *view)) {
+                    return Ok(Vec::new());
+                }
+                let Some(canvas) = self.canvas(plan.paper, *view, true)? else {
+                    return Ok(Vec::new());
+                };
+                self.told_backdrop = Some((plan.paper, *view));
+                Ok(vec![(Answer::Backdrop(*view), Some(canvas.into_raw()))])
+            }
             Step::Arrange => {
                 let found = found.as_ref().context("there is no arrangement")?;
                 let (numbers, birds, found) = (&found.numbers, &found.birds, &found.arrangement);
@@ -675,6 +703,7 @@ impl Studio {
                     rows: found.setting.rows.clone(),
                     center: found.center,
                     ground,
+                    is_on_picture: matches!(plan.paper, Paper::Picture(_)),
                     colors,
                 };
                 Ok(vec![(Answer::Arranged(arranged.into()), None)])
@@ -744,6 +773,28 @@ impl Studio {
                 Ok(vec![(answer, Some(premultiplied(pixels)))])
             }
         }
+    }
+
+    /// A canvas with the picture that is behind the birds, if there is one. What is decoded for it can be kept for others.
+    fn canvas(&mut self, paper: Paper, size: [u32; 2], is_kept: bool) -> Result<Option<RgbaImage>> {
+        let Paper::Picture(scenery) = paper else {
+            return Ok(None);
+        };
+        let suffices = |(known, most, _): &&(Scenery, [u32; 2], Backdrop)| {
+            *known == scenery && most[0] >= size[0] && most[1] >= size[1]
+        };
+        if let Some((.., backdrop)) = self.backdrop.as_ref().filter(suffices) {
+            return Ok(Some(backdrop.canvas(size)));
+        }
+        let file = self.sceneries.get(&scenery);
+        let picture = file.and_then(|file| examples::picture(file));
+        let picture = picture.context("the background cannot be read")?;
+        let backdrop = scenery.backdrop(picture.into_rgb8());
+        let canvas = backdrop.canvas(size);
+        if is_kept {
+            self.backdrop = Some((scenery, size, backdrop.reduced(size)));
+        }
+        Ok(Some(canvas))
     }
 
     /// The texture of the bird that has waited longest for one that fits its place.
@@ -826,12 +877,13 @@ impl Studio {
         is_wanted: &(dyn Fn() -> bool + Sync),
     ) -> Result<(Option<Scene>, RgbaImage, [u32; 2])> {
         if let Design::Pattern(pattern) = plan.design {
-            let size = size.unwrap_or(plan.size);
-            return Ok((
-                None,
-                self.pattern(plan, pattern, size, is_wanted)?,
-                plan.size,
-            ));
+            let its = size.unwrap_or(plan.size);
+            let mut picture = self.pattern(plan, pattern, its, is_wanted)?;
+            if let Some(mut canvas) = self.canvas(plan.paper, its, size.is_some())? {
+                imageops::overlay(&mut canvas, &picture, 0, 0);
+                picture = canvas;
+            }
+            return Ok((None, picture, plan.size));
         }
         let found = self.arranged(plan, 0, stays, is_wanted)?;
         let (birds, found) = (found.birds, found.arrangement);
@@ -843,7 +895,11 @@ impl Studio {
             return Ok((Some(Scene::of(&found, &birds)), RgbaImage::new(1, 1), full));
         }
         let shown = Vec::from_iter(found.places.iter().map(|place| &birds[place.bird]));
-        let picture = found.picture(&birds, &finish(plan, &shown));
+        let finish = finish(plan, &shown);
+        let picture = match self.canvas(plan.paper, found.size, size.is_some())? {
+            Some(canvas) => found.picture_on(canvas, &birds, &finish),
+            None => found.picture(&birds, &finish),
+        };
         Ok((None, picture, full))
     }
 
@@ -980,6 +1036,7 @@ fn finish(plan: &Plan, shown: &[&Bird]) -> Finish {
             Paper::Auto => Some(ground::pale(shown)),
             Paper::Transparent => None,
             Paper::Color(color) => Some(color),
+            Paper::Picture(scenery) => Some(scenery.origin().color),
         },
         ..plan.finish
     }
@@ -1085,6 +1142,60 @@ mod tests {
                     let [middle, most] = [times[times.len() / 2], times[times.len() - 1]];
                     println!("{kind:?} {paper:?} {view:?}: {middle:.1} ms, at most {most:.1} ms");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn a_picture_is_behind_the_birds() {
+        let mut studio = Studio::default();
+        for (number, bird) in made_up::birds(4).into_iter().enumerate() {
+            studio.add(number as u32, bird);
+        }
+        let mut choice = Choice::default();
+        choice.recipe.paper = Paper::Picture(Scenery::Night);
+        let seats = Vec::from_iter((0..4).map(|bird| (bird, bird)));
+        let plan = |kind| choice.plan(kind, &seats, [600, 400]);
+        // Without its file there is no collage, and no other background in its place.
+        assert!(studio
+            .file(&plan(Design::Page), Kind::Jpeg, &|| true)
+            .is_err());
+        studio.hang(Scenery::Night, Scenery::Night.file().to_vec());
+        let mut show = |number| {
+            studio.take(Order::Show {
+                number,
+                plan: plan(Design::Page).into(),
+                view: [300, 200],
+                is_rough: false,
+                stays: None,
+            });
+            let told = std::iter::from_fn(|| studio.step(&|| true));
+            let told = told.flatten().map(|(answer, _)| match answer {
+                Answer::Backdrop(size) => {
+                    assert_eq!(size, [300, 200]);
+                    "backdrop"
+                }
+                Answer::Arranged(arranged) => {
+                    assert!(arranged.is_on_picture);
+                    assert_eq!(arranged.ground, Some(Scenery::Night.origin().color));
+                    "birds"
+                }
+                _ => "",
+            });
+            Vec::from_iter(told.filter(|told| !told.is_empty()))
+        };
+        assert_eq!(show(1), ["backdrop", "birds"]);
+        assert_eq!(show(2), ["birds"]);
+        // The corners of the file are those of the picture, in a layout and in a pattern.
+        let night = examples::picture(Scenery::Night.file()).unwrap();
+        let night = Scenery::Night.backdrop(night.into_rgb8());
+        for kind in [Design::Page, Design::Rosette] {
+            let (file, size) = studio.file(&plan(kind), Kind::Png, &|| true).unwrap();
+            let file = image::load_from_memory(&file).unwrap().into_rgb8();
+            let canvas = night.canvas(size);
+            for (x, y) in [(0, 0), (size[0] - 1, 0), (0, size[1] - 1)] {
+                let [is, should] = [&file.get_pixel(x, y).0[..], &canvas.get_pixel(x, y).0[..3]];
+                assert_eq!(is, should, "{kind:?}");
             }
         }
     }

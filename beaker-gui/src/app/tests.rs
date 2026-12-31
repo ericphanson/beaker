@@ -15,7 +15,7 @@ use egui_kittest::Harness;
 
 use super::*;
 use crate::collage::cutouts::Cut;
-use crate::collage::Kind;
+use crate::collage::{Kind, Paper};
 use crate::collection::tests::{bird, record, sources, EGRET, HERON, MAGPIE};
 use crate::collection::Item;
 
@@ -3908,6 +3908,36 @@ fn a_phone_keeps_its_keyboard_and_its_layout_while_somebody_types() {
     click(&mut gui, "Undo");
     settle(&mut gui);
     assert_eq!(title(&gui), "", "all letters are undone at once");
+}
+
+#[test]
+fn a_picture_can_be_behind_the_birds() {
+    for size in [PHONE, [1280.0, 800.0]] {
+        let mut gui = collages(size);
+        let paper = |gui: &Gui| gui.state().views.collages.shown_paper();
+        if size == PHONE {
+            gui.get_by_role_and_label(egui::Role::Tab, "Paper").click();
+        }
+        settle(&mut gui);
+        gui.get_by_label("Sunset").click_accesskit();
+        settle(&mut gui);
+        let sunset = Paper::Picture(beaker::collage::Scenery::Sunset);
+        assert_eq!(paper(&gui), Some(sunset));
+        assert!(!sees(&gui, "did not load"));
+        // A flower fills the canvas, and the picture comes back after it.
+        gui.state_mut().views.collages.choose_design(Kind::Flower);
+        settle(&mut gui);
+        assert_eq!(paper(&gui), Some(Paper::Auto));
+        assert!(!sees(&gui, "Sunset") && sees(&gui, "Suits the birds"));
+        gui.state_mut().views.collages.choose_design(Kind::Circle);
+        settle(&mut gui);
+        assert_eq!(paper(&gui), Some(sunset));
+        click(&mut gui, "Undo");
+        click(&mut gui, "Undo");
+        click(&mut gui, "Undo");
+        settle(&mut gui);
+        assert_eq!(paper(&gui), Some(Paper::Auto));
+    }
 }
 
 /// The birds come first, then the design with its knobs, and the print with its own.

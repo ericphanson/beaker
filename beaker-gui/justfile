@@ -43,6 +43,10 @@ examples:
     uv run scripts/examples.py beaker-gui/examples --beaker "${CARGO_TARGET_DIR:-target}/release/beaker"
     cd beaker-gui && BEAKER_WRITE_EXAMPLES=1 cargo test --release beaker_still_finds_the_same -- --include-ignored
 
+# Make the backgrounds of collages from the scans and photos in a folder (see scripts/backgrounds.py)
+backgrounds folder:
+    uv run scripts/backgrounds.py {{ quote(folder) }}
+
 # Make the icons of the GUI and the website from one of the example photos
 icon:
     #!/usr/bin/env bash
@@ -105,7 +109,7 @@ web-build:
     export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="-C target-feature=+simd128" # Browsers have it since 2023
     npm ci --prefix beaker-gui/web --ignore-scripts --no-audit --no-fund
     mkdir -p "$site"
-    rm -rf "${site:?}"/app* "${site:?}"/ort* "${site:?}"/examples* "${site:?}"/commit.txt
+    rm -rf "${site:?}"/app* "${site:?}"/ort* "${site:?}"/examples* "${site:?}"/backgrounds* "${site:?}"/commit.txt
     # One program for the page and one for its web workers. They share the files in snippets/
     for program in "page beaker-gui" "workers beaker-work"; do
         read -r feature name <<< "$program"
@@ -121,13 +125,17 @@ web-build:
     cp -r beaker-gui/examples/{*.webp,small,cutouts} "$site/examples"
     examples=examples-$(version "$site/examples")
     mv "$site/examples" "$site/$examples"
-    sed "s|\./ort/|./$ort/|g; s|\./examples|./$examples|g" beaker-gui/web/page.js > "$site/app/page.js"
+    mkdir "$site/backgrounds"
+    cp beaker-collage/backgrounds/*.webp "$site/backgrounds"
+    backgrounds=backgrounds-$(version "$site/backgrounds")
+    mv "$site/backgrounds" "$site/$backgrounds"
+    sed "s|\./ort/|./$ort/|g; s|\./examples|./$examples|g; s|\./backgrounds|./$backgrounds|g" beaker-gui/web/page.js > "$site/app/page.js"
     cp beaker-gui/web/{worker,frames,studio}.js beaker-gui/fonts/*.ttf beaker-gui/assets/species.txt "$site/app"
     app=app-$(version "$site/app")
     mv "$site/app" "$site/$app"
     session=$(cd "$site/$app" && echo snippets/*/src/session_web.js)
     # sw.js drops the directories that the page does not name
-    sed "s|\./app/session_web.js|./app/$session|; s|\./app/|./$app/|g; s|</html>|<!-- $ort $examples -->\n</html>|" \
+    sed "s|\./app/session_web.js|./app/$session|; s|\./app/|./$app/|g; s|</html>|<!-- $ort $examples $backgrounds -->\n</html>|" \
         beaker-gui/web/index.html > "$site/index.html"
     cat beaker-gui/web/node_modules/fzstd/umd/index.js beaker-gui/web/sw.js > "$site/sw.js"
     node beaker-gui/web/pack.mjs "$site"/*/*.{wasm,ttf,txt}

@@ -34,7 +34,7 @@ addEventListener('fetch', event => {
 function find(url, event) {
   const path = url.slice(registration.scope.length);
   if (path === '' || path === 'index.html') return page(event);
-  if (/^(app|ort|examples)-[^/]+\//.test(path)) return file(url, event, path);
+  if (/^(app|ort|examples|backgrounds)-[^/]+\//.test(path)) return file(url, event, path);
 }
 
 // On the first visit the page loads a second time, and tells before what it is going to need. So the downloads begin at

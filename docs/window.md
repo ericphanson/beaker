@@ -187,7 +187,7 @@ The address with `?frames` shows how the last scroll went on any device, and cop
 
 ### The example photos
 
-The website opens with the photos in `examples/`. They are all in the public domain; `photos.json` has the source, the photographer and the license of each, and the GUI lists them under "Sources and licenses". `just examples` downloads them again and cuts out the birds. `results.json` has what beaker finds in them. The test `beaker_still_finds_the_same` fails if that changes; run it with `BEAKER_WRITE_EXAMPLES=1` to update the file.
+The website opens with the photos in `examples/`. They are all in the public domain; `photos.json` has the source, the photographer and the license of each, and the GUI lists them under "Sources and licenses". `just examples` downloads them again and cuts out the birds. `results.json` has what beaker finds in them. The test `beaker_still_finds_the_same` fails if that changes; run it with `BEAKER_WRITE_EXAMPLES=1` to update the file. The backgrounds of collages are listed there, too, and come from `beaker-collage/backgrounds/` (see [collage.md](collage.md#backgrounds)).
 
 With `Options::fresh_examples`, a setting under "Speed on this device", the examples are analyzed like the photos of a visitor, including the cutouts. `Status::took` has the time. "Start like a first visit" below it calls `startAnew` in `page.js`, which deletes everything that the website has stored except the settings. If you store something in a new place, delete it there as well.
 

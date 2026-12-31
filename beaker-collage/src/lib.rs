@@ -27,6 +27,9 @@
 //!    [`draw::Sticker`]), and moves them with [`motion::Motion`]. The [`Setting`] (paper, wires, captions)
 //!    does not move, so [`Setting::draw_below`] and [`Setting::draw_above`] make two more textures.
 //!
+//! A [`Backdrop`] is a picture behind the birds, for example one of the paintings in [`Scenery`].
+//! [`Backdrop::canvas`] makes a canvas for [`Arrangement::picture_on`], and [`Backdrop::under`] puts it below a pattern.
+//!
 //! # Patterns and prints
 //!
 //! A [`Pattern`] repeats a few birds. [`Pattern::picture`] chooses the birds that suit it and draws them, with a
@@ -76,6 +79,7 @@
 //! `--example speed` prints how long each step takes for 10, 40 and 100 birds.
 
 pub mod aim;
+pub mod backdrop;
 pub mod bird;
 mod distance;
 pub mod draw;
@@ -102,6 +106,7 @@ pub use image;
 use serde::{Deserialize, Serialize};
 
 pub use aim::{Aiming, Gaze, Look};
+pub use backdrop::{Backdrop, Scenery};
 pub use bird::{About, Bird, Names, Part};
 pub use draw::{draw, Finish};
 pub use flaw::Flaw;
@@ -529,7 +534,13 @@ impl Arrangement {
         let [r, g, b] = finish.ground.unwrap_or_default();
         let opacity = if finish.ground.is_some() { 255 } else { 0 };
         let [width, height] = self.size;
-        let mut canvas = RgbaImage::from_pixel(width, height, Rgba([r, g, b, opacity]));
+        let canvas = RgbaImage::from_pixel(width, height, Rgba([r, g, b, opacity]));
+        self.picture_on(canvas, birds, finish)
+    }
+
+    /// The same on a canvas of this size that is not empty, such as [`Backdrop::canvas`]. The ground of `finish` is its
+    /// typical color, on which wires and names have to be visible.
+    pub fn picture_on(&self, mut canvas: RgbaImage, birds: &[Bird], finish: &Finish) -> RgbaImage {
         self.setting.draw_below(&mut canvas, finish);
         draw(&mut canvas, birds, &self.places, finish);
         self.setting.draw_above(&mut canvas, finish);

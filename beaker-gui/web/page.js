@@ -68,6 +68,7 @@ addEventListener('drop', event => {
 
 const ORT = new URL('./ort/', SITE).href;
 const EXAMPLES = new URL('./examples/', SITE).href;
+const BACKGROUNDS = new URL('./backgrounds/', SITE).href;
 const HOLDS = 'beaker large photo';
 const AVOID = 'beaker photos to avoid';
 let worker, app, isReady, isRunning = false;
@@ -473,11 +474,16 @@ async function bytes(url) {
   return new Uint8Array(await answer.arrayBuffer());
 }
 
-const files = new Map();
+const files = new Map(), missing = new Set();
 function file(url) {
   if (!files.has(url)) {
     files.set(url, undefined);
-    bytes(url).then(file => files.set(url, file), async () => {
+    bytes(url).then(file => {
+      files.set(url, file);
+      missing.delete(url);
+    }, async () => {
+      missing.add(url);
+      beaker.wake?.();
       await new Promise(resolve => setTimeout(resolve, 5000));
       files.delete(url); // So the next frame tries it again
     }).then(() => beaker.wake?.());
@@ -485,6 +491,7 @@ function file(url) {
   return files.get(url);
 }
 
+const background = name => `${BACKGROUNDS}${name}.webp`;
 const SPECIES = new URL('species.txt', import.meta.url).href;
 const FONTS = ['SourceSans3', 'Literata', 'Literata-Italic'].map(name => new URL(`${name}.ttf`, import.meta.url).href);
 let letters;
@@ -495,6 +502,8 @@ function askForLetters() {
 export const beaker = {
   keep, pick, own, tile, askForLetters, removeOwn, startAnew, address, via, push, replace, stayAwake, stored, store,
   cutout: name => file(`${EXAMPLES}cutouts/${name}`),
+  background: name => file(background(name)),
+  isMissing: name => missing.has(background(name)),
   species: () => file(SPECIES),
   // Loads the program of the workers.
   load,

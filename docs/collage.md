@@ -10,6 +10,7 @@ The crate `beaker-collage` arranges and draws birds. It has no models and opens 
 | `packing` | Growing birds on a grid of cells until there is no more room: on the canvas, in a shape, or on a tile without edges |
 | `layouts` | One module for each layout. `spread` finds the first places in a shape, and `crowd` knows what is hidden behind others |
 | `draw`, `setting`, `text`, `ground` | Stickers with borders and shadows, what else is drawn (paper, wires, mat, captions), the outlines of letters, and background colors |
+| `backdrop` | Pictures behind the birds. `Scenery` lists those that come with beaker |
 | `pattern` | Patterns that repeat a few birds. One module for each: `rosette`, `kaleidoscope` (flower and tiles), `fit` (also Escher), `mosaic`, `border` |
 | `print` | Prints of a finished picture: `scene` (its input), `color` and `press` (choosing and mixing inks), and one module for each technique |
 | `motion` | Birds that turn toward a point while it moves, and glide to a new arrangement |
@@ -24,6 +25,15 @@ Birds that the detector reports as flying have `About::is_flying`. They may be t
 - A `Kaleidoscope` is the piece that they repeat. `Choices::piece` is one that a person has chosen. Its coordinates are fractions of the width of the photo, so it stays the same with another resolution, and also on a plain color (`About::part` is the part of the photo that a cutout shows). `Source::piece` returns the piece that would be drawn. `Kaleidoscope::area` and `density` tell which part of the photo a picture needs, and how many pixels of it, so a program only has to keep that part. A `Source` can have several `Layer`s, such as the whole photo with few pixels and a small part of it with many.
 - A bird without a visible eye or bill can become a flower, too. `Head::guess` starts from the middle of its head or its body instead.
 - A print starts from a `Scene`. `Scene::of` draws an arrangement for it, with a narrow gap where birds overlap. The inks and the paper are chosen from the colors of the birds and of what was around them in the photo (`About::surroundings`, which `cut_out` fills in). `Lines` and `Spiral` can also be saved as SVG.
+
+## Backgrounds
+
+`backgrounds/` has twelve pictures that are in the public domain: paintings, Japanese prints and photographs of skies, water and land. `backgrounds.json` lists them with their sources, and `just backgrounds FOLDER` makes the WebP files from the scans in a folder, or downloads those that are missing.
+
+- **What makes a good one:** Birds are the subject, so a background needs large quiet areas and little contrast. Dark, white and colorful birds all have to stand out from it. We compared about 50 pictures behind the same birds. We left out most photographs of forests, reeds and waves, because they have as much fine detail as feathers, and pictures in the colors of the birds.
+- **`Backdrop`** fills a canvas of any shape with a picture. Its `focus` is a point that stays visible. A program decodes the file, because the crate has no decoder for WebP. `Arrangement::picture_on` draws birds on the canvas, and `Backdrop::under` puts it behind a pattern.
+- **Birds on a picture** have a white border of 0.8% instead of 2.2% (`Finish::on_picture`). Without any border, dark birds merge with each other and with dark pictures. With the usual one, they look like stickers.
+- **Prints** have no picture behind them, because the paper is a part of them. `flower`, `tiles` and `escher` have none because they fill the canvas (`Pattern::fills_canvas`).
 
 ## In a GUI
 
@@ -45,6 +55,7 @@ The page is one large picture of the user's birds. It is there as soon as Collag
 | `view/collages/cast.rs` | The birds that beaker chooses, which are left out and why, and which cutouts are missing |
 | `view/collages/choose.rs` | Choosing birds beside the collage, and the other photos of the bird that is touched |
 | `view/collages/piece.rs` | The photo that flowers and kaleidoscopes are cut from, on its way to the studio, and the picture on which a person drags the piece |
+| `view/collages/backdrops.rs` | The picture behind the birds, on its way to the studios |
 | `view/collages/stage.rs` | Moves and paints the birds, as textures on meshes |
 | `view/collages/film.rs`, `panels.rs` | The small pictures, and the tabs under the picture (on a computer, the panel beside it) |
 | `sheets/collage.rs` | Saving |
@@ -53,6 +64,7 @@ The page is one large picture of the user's birds. It is there as soon as Collag
 - **The tabs** go from what is in a collage to how it is printed: Birds, Design, Adjust, Print, Paper, Format. "Design" is open at first. The knobs of a design are under "Adjust", and those of a print are under "Print", beside its choice.
 - **While a knob turns**, patterns and prints are rough, with half as many pixels from side to side. When it is let go, a sharp one follows. `Order::Show::stays` keeps the arrangement of an earlier picture if only the cutouts have changed.
 - **Birds join.** The collage starts with round pieces of the photos and the cutouts in the cache. Each new cutout replaces its round piece where it is. When all are cut out, the birds are arranged once more. Birds that a person puts in are arranged at once. The model for this has less than 3 MB, so it is downloaded without asking.
+- **A background** is a file of its own on the website. It is downloaded when somebody chooses it, and the previews when the tab "Paper" is opened. Until it has arrived, the birds are on its mean color. If the download fails, the page says so and tries again every few seconds. The studio decodes it, keeps only as many pixels as the screen needs, and sends it once for each size of the canvas.
 - **Files** are made ahead, so that saving is quick. `Order::Save` has a number and the round of the cutouts, and an answer with an older one is ignored. If a studio breaks twice on the same choice, the page says so and does not try again until something is changed.
 - **Birds that are repeated,** as in Word and Gift wrap, cannot be moved, because their places belong to the design. The last bird cannot be taken out.
 - **Knobs** that depend on the shape of the picture, such as the rows of Ribbons, get it as `size` in `Recipe::value`. The plan contains the result, so that the screen, the file and the command agree.

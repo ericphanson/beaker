@@ -693,6 +693,8 @@ visitors wait on slow connections and slow processors.
   decoder (`tile` in `page.js`). Everything else waits, for example photos that somebody adds. The button at the top then shows
   "Beaker 0.7 of 1.5 MB". If the download fails, the button says so, and the page tries again after 1, 2, 4 and up to 30
   seconds, or as soon as the browser is online again.
+- **The backgrounds of collages** come one at a time, when somebody chooses them, and their previews (21 KB) when the tab
+  "Paper" is opened. The service worker keeps them, too, so a background that was used once also works offline.
 - **After the first visit the site also works offline**, except for the models. The service worker ignores them, because a
   model is too large to be kept without asking. The page has to keep them itself, by their path. Do not rely on the browser's
   cache: every deployment changes the ETag of all files, so browsers download them again.

@@ -161,7 +161,8 @@ impl Setting {
             let left = caption.at - Point::new(line.width * caption.size / 2.0, 0.0);
             let moved = |p: Point| left + p * caption.size;
             let edges = Vec::from_iter(line.edges.iter().map(|edge| edge.map(moved)));
-            let opacity = if caption.is_scientific { FAINT } else { 1.0 };
+            let is_faint = caption.is_scientific && !finish.is_on_picture;
+            let opacity = if is_faint { FAINT } else { 1.0 };
             fill(canvas, &edges, ink(on), opacity);
         }
     }

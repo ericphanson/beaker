@@ -1,8 +1,12 @@
 //! What can be changed about a collage: tabs on a phone, and a column on a computer.
 
-use beaker::collage::ground;
+use beaker::collage::backdrop::PREVIEWS_ACROSS;
 use beaker::collage::print::Technique;
-use egui::{pos2, vec2, Color32, Id, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo};
+use beaker::collage::{ground, Scenery};
+use egui::epaint::RectShape;
+use egui::{
+    pos2, vec2, Color32, Id, Painter, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
+};
 
 use super::choose::close_up;
 use super::film::{tile, Film};
@@ -64,6 +68,10 @@ const LEAST: f32 = 62.0;
 const TILE: f32 = 84.0;
 const TILE_ON_DESK: f32 = 96.0;
 const PORTRAIT: f32 = 56.0;
+/// The least side of a color, and that of a picture behind the birds. On a phone, the pictures are as small as the
+/// colors, so that the field for the title can be seen below both rows.
+const SWATCH: f32 = 38.0;
+const SCENERY_ON_DESK: f32 = 56.0;
 /// The height of the picture on which the piece of a photo is dragged.
 const PICKER: f32 = 156.0;
 const PICKER_ON_DESK: f32 = 220.0;
@@ -278,22 +286,54 @@ impl Collages {
         papers.extend(own.map(|color| (Paper::Color(color), color, "Color of a bird".into())));
         let fixed = PAPERS.into_iter();
         papers.extend(fixed.map(|(name, color)| (Paper::Color(color), color, name.into())));
-        // The paper is a part of a print, and some patterns fill the picture.
-        let can_be_empty = self.choice.recipe.print.is_none() && !kind.is_from_photo();
-        let now = self.choice.recipe.paper;
+        let has_background = self.choice.recipe.has_background(kind);
+        let now = match self.choice.recipe.paper {
+            Paper::Transparent | Paper::Picture(_) if !has_background => Paper::Auto,
+            paper => paper,
+        };
         let mut chosen = None;
         let none = (Paper::Transparent, None, "Transparent".into());
         let papers = papers
             .into_iter()
             .map(|(paper, color, name)| (paper, Some(color), name));
         row(ui, "papers", 4.0, is_desk, |row| {
-            for (paper, color, name) in papers.chain(can_be_empty.then_some(none)) {
+            for (paper, color, name) in papers.chain(has_background.then_some(none)) {
                 let is_now = paper == now;
-                if row.item(is_now, |ui| swatch(ui, &name, color, is_now)) {
+                if row.item(is_now, |ui| swatch(ui, &name, SWATCH, is_now, plain(color))) {
                     chosen = Some(paper);
                 }
             }
         });
+        if has_background {
+            let side = if is_desk { SCENERY_ON_DESK } else { SWATCH };
+            // On a computer, all panels are in one column, and this one may be below the edge.
+            let place = Rect::from_min_size(ui.cursor().min, vec2(1.0, side));
+            let previews = match ui.is_rect_visible(place) {
+                true => self.backdrops.previews(ui.ctx()),
+                false => None,
+            };
+            row(ui, "pictures", 4.0, is_desk, |row| {
+                for (k, &scenery) in Scenery::ALL.iter().enumerate() {
+                    let is_now = Paper::Picture(scenery) == now;
+                    let paint = |painter: &Painter, place: Rect| {
+                        plain(Some(scenery.origin().color))(painter, place);
+                        if let Some(previews) = previews {
+                            let rows = Scenery::ALL.len().div_ceil(PREVIEWS_ACROSS);
+                            let each = vec2(1.0 / PREVIEWS_ACROSS as f32, 1.0 / rows as f32);
+                            let corner =
+                                vec2((k % PREVIEWS_ACROSS) as f32, (k / PREVIEWS_ACROSS) as f32);
+                            let part = Rect::from_min_size((corner * each).to_pos2(), each);
+                            let picture = RectShape::filled(place, 6.0, Color32::WHITE);
+                            painter.add(picture.with_texture(previews.id(), part));
+                        }
+                    };
+                    let name = scenery_title(scenery);
+                    if row.item(is_now, |ui| swatch(ui, &name, side, is_now, paint)) {
+                        chosen = Some(Paper::Picture(scenery));
+                    }
+                }
+            });
+        }
         if let Some(paper) = chosen {
             self.commit(|choice| choice.recipe.paper = paper);
         }
@@ -315,7 +355,9 @@ impl Collages {
             row(ui, "sheets", 4.0, is_desk, |row| {
                 for (sheet, color, name) in sheets {
                     let is_now = sheet == now;
-                    if row.item(is_now, |ui| swatch(ui, &name, Some(color), is_now)) {
+                    if row.item(is_now, |ui| {
+                        swatch(ui, &name, SWATCH, is_now, plain(Some(color)))
+                    }) {
                         chosen = Some(sheet);
                     }
                 }
@@ -325,7 +367,7 @@ impl Collages {
             }
         }
         if kind.pattern().is_none() {
-            ui.add_space(8.0);
+            ui.add_space(if is_desk { 8.0 } else { 4.0 });
             let mut title = self.choice.recipe.title.clone();
             if text_field(ui, "collage title", &mut title, "Add a title") {
                 self.type_text(ui, |recipe| &mut recipe.title, title);
@@ -524,6 +566,12 @@ fn print_title(technique: Technique) -> &'static str {
     }
 }
 
+/// The name of a picture behind the birds, which is also its name in the command.
+pub fn scenery_title(scenery: Scenery) -> String {
+    let name = scenery.name();
+    name[..1].to_uppercase() + &name[1..]
+}
+
 /// A choice in a word or two. Returns whether it was touched.
 fn chip(ui: &mut Ui, text: &str, is_on: bool) -> bool {
     let height = widgets::touch_height(ui).min(40.0);
@@ -535,18 +583,30 @@ fn chip(ui: &mut Ui, text: &str, is_on: bool) -> bool {
         .clicked()
 }
 
-/// A color, or none. Returns whether it was touched.
-fn swatch(ui: &mut Ui, name: &str, color: Option<[u8; 3]>, is_chosen: bool) -> bool {
-    let side = widgets::touch_height(ui).max(38.0);
-    let (rect, response) = ui.allocate_exact_size(vec2(side, side + 6.0), Sense::click());
-    let place = Rect::from_center_size(rect.center(), vec2(side, side)).shrink(4.0);
-    let painter = ui.painter();
-    match color {
+/// Paints a color, or that there is none.
+fn plain(color: Option<[u8; 3]>) -> impl FnOnce(&Painter, Rect) {
+    move |painter, place| match color {
         Some([r, g, b]) => {
             painter.rect_filled(place, 6.0, Color32::from_rgb(r, g, b));
         }
         None => stage::checkers(painter, place),
     }
+}
+
+/// A paper to choose. Returns whether it was touched.
+fn swatch(
+    ui: &mut Ui,
+    name: &str,
+    side: f32,
+    is_chosen: bool,
+    paint: impl FnOnce(&Painter, Rect),
+) -> bool {
+    let side = widgets::touch_height(ui).max(side);
+    let gap = if widgets::is_phone(ui) { 0.0 } else { 6.0 };
+    let (rect, response) = ui.allocate_exact_size(vec2(side, side + gap), Sense::click());
+    let place = Rect::from_center_size(rect.center(), vec2(side, side)).shrink(4.0);
+    let painter = ui.painter();
+    paint(painter, place);
     painter.rect_stroke(place, 6.0, Stroke::new(1.0_f32, hair()), StrokeKind::Inside);
     if is_chosen {
         let ring = Stroke::new(3.0_f32, blue());

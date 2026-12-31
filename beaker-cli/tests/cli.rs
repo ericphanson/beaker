@@ -1377,6 +1377,36 @@ fn collage_has_patterns_and_prints() {
 }
 
 #[test]
+fn collage_has_a_picture_behind_the_birds() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    let green = image::Rgb([10, 200, 30]);
+    let own = image::RgbImage::from_pixel(60, 40, green);
+    own.save(folder.path("own.png")).unwrap();
+    // In a layout and in a pattern.
+    for layout in ["--layout=packed", "--layout=rosette"] {
+        let corner = |background: &str| {
+            let options = ["collage", "a.jpg", "--size=300x200", layout, background];
+            folder.json(&options);
+            let made = image::open(folder.path("collage.png")).unwrap();
+            assert_eq!(made.color(), image::ColorType::Rgb8);
+            *made.into_rgb8().get_pixel(0, 0)
+        };
+        assert_eq!(corner("--background=own.png"), green);
+        let [r, g, b] = corner("--background=night").0;
+        assert!(r < g && g < b && b < 140, "{r} {g} {b}");
+    }
+    for (wrong, status) in [
+        (&["--background=sea", "--print=inks"][..], 2),
+        (&["--background=sea", "--layout=escher"], 2),
+        (&["--background=seaside"], 2),
+        (&["--background=missing.jpg"], 1),
+    ] {
+        let told = folder.beaker(&[&["collage", "a.jpg"], wrong].concat());
+        assert_eq!(told.status.code(), Some(status), "{wrong:?}");
+    }
+}
+
+#[test]
 fn collage_repeats_a_piece_that_is_chosen_by_hand() {
     let folder = Folder::with(&[(ONE, "a.jpg"), (ONE, "b.jpg")]);
     let make = |options: &[&str]| {
