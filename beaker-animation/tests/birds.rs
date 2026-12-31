@@ -3,9 +3,9 @@
 use beaker_animation::draw::Puppet;
 use beaker_animation::gif::{Colors, Film};
 use beaker_animation::{Act, Fix, Joint, Moves, Pose, Rig, Skin};
-use beaker_collage::geometry::Point;
+use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::image::{Rgba, RgbaImage};
-use beaker_collage::{made_up, Bird, Finish, Place};
+use beaker_collage::{made_up, About, Bird, Finish, Part, Place};
 
 fn skin(bird: &Bird) -> Skin {
     let bounds = Place::new(0, Point::default(), 1.0).bounds(bird);
@@ -109,6 +109,61 @@ fn a_piece_that_is_apart_keeps_its_shape() {
             let after = (bent[a] - bent[b]).length();
             assert!((after / before - 1.0).abs() < 0.02, "{before} {after}");
         }
+    }
+}
+
+/// A pelican at rest has its bill on its breast, so the head is right beside the body.
+#[test]
+fn a_bill_on_the_breast_does_not_tear_the_picture() {
+    let is_in = |x: f32, y: f32| {
+        let body = ((x - 200.0) / 70.0).powi(2) + ((y - 290.0) / 100.0).powi(2) < 1.0;
+        let head = (x - 200.0).powi(2) + (y - 130.0).powi(2) < 45.0 * 45.0;
+        let neck = (180.0..210.0).contains(&x) && (130.0..290.0).contains(&y);
+        let bill = (228.0..243.0).contains(&x) && (130.0..300.0).contains(&y);
+        body || head || neck || bill
+    };
+    let color = |x, y| Rgba([90, 80, 70, if is_in(x as f32, y as f32) { 255 } else { 0 }]);
+    let part = |left, top, right, bottom| Part {
+        area: Rect {
+            left,
+            top,
+            right,
+            bottom,
+        },
+        confidence: 0.9,
+    };
+    let about = About {
+        head: Some(part(155.0, 85.0, 245.0, 300.0)),
+        eyes: vec![part(205.0, 115.0, 215.0, 125.0)],
+        bill: Some(part(228.0, 140.0, 243.0, 300.0)),
+        head_angle: Some(80.0),
+        body_angle: Some(270.0),
+        ..About::default()
+    };
+    let bird = Bird::new(RgbaImage::from_fn(400, 420, color), about).unwrap();
+    let skin = skin(&bird);
+    for nod in [-16.0, 18.0] {
+        let bent = skin.bent(&Pose {
+            nod,
+            ..Pose::default()
+        });
+        let edges = skin
+            .triangles
+            .iter()
+            .flat_map(|[a, b, c]| [[a, b], [b, c], [c, a]]);
+        let edges = edges.map(|edge| edge.map(|k| *k as usize));
+        let is_in = |edge: &[usize; 2]| {
+            edge.iter()
+                .all(|k| bird.outline.distance(skin.rest[*k]) < 0.0)
+        };
+        let apart = edges
+            .filter(is_in)
+            .map(|[a, b]| (bent[a] - bent[b]).length() - (skin.rest[a] - skin.rest[b]).length());
+        let apart = apart.fold(0.0, f32::max);
+        assert!(
+            (0.01..0.06).contains(&apart),
+            "{apart} units with {nod} degrees"
+        );
     }
 }
 

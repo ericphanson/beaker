@@ -21,6 +21,8 @@ cargo run --profile fast -p beaker-animation --example animate -- collage out.gi
 
 **Weights** are harmonic: 1 on the head, 0 on the body, and as smooth as possible in between, computed only inside the outline, so that the bill of a heron does not pull at its chest. What is outside gets the weight of the nearest part of the bird, so that the border and the shadow of a sticker move along. In a cutout in several pieces, each small piece moves as a whole.
 
+**No torn birds.** Where a bill lies on the breast, the mesh has the head right beside the body, and a nod would tear them apart. So `Skin::new` tries the largest motions of the head and the tail, and if neighbors in the mesh would move more than 0.05 units apart, this bird makes smaller ones. A unit is about half the length of the bird. Without this, and before the box of the bill limited what counts as bill, the picture was torn (more than 0.08 units) in 6 of the 31 example birds, 2 of the 30 dev birds, and 5 of the 40 test birds. Now it is torn in none of the dev and test birds. One example bird still has a gap of 0.09 units when it crouches, which only happens when it hops. `animate -- tears` counts them.
+
 **Turning the head toward the viewer** treats the skull as a ball. The middle of the face moves against the direction of the bill, and the bill gets shorter. This works for up to about 25 degrees, because the other side of the face is not in the photo.
 
 **Blinking** squeezes the eye to a line and stretches the skin above and below it. Eyes at the very edge of the head stay open, because closing them would dent the head.
@@ -44,7 +46,7 @@ It shows the collage of the page Collages, with the same birds, places, design a
 - **Joints.** Touching a bird shows its joints. Each one can be dragged or moved with the arrow keys, and there is a switch between "Sitting" and "Flying". Corrections are kept in `Choice::fixes`, so they can be undone. They belong to the number of the bird and not to its seat, because another photo in the same seat has other joints, and the first one gets its own back. The studio then finds the other joints again: once the tail is where it should be, the leg beside it is a leg.
 - **GIF.** It is 800 pixels wide or high, with 20 frames per second. It has a background even if the collage has none, because a GIF has no half-transparent pixels. A change to the collage or its motion stops it.
 
-FRAMES
+**Time per frame.** With 20 birds, a frame kept the page's thread busy for 3.1 ms (median; 95% took less than 4.5 ms) on a page of 390 x 844 points with two pixels per point, and for 3.3 ms (9.6 ms) on one of 1280 x 800 points. This was Chromium on a busy server without a GPU, where the drawing itself only managed 10 to 13 frames per second. We haven't measured it on a real phone or computer yet. While the animation is paused, no frames are drawn.
 
 ## Ways to bend a cutout
 
@@ -143,5 +145,18 @@ We would start with the second one. It gives the largest gain, since all poses a
 
 New code is in new files. These are all places in existing files that the branch changes:
 
-PLACES
+
+| File | Change |
+|---|---|
+| `Cargo.toml` | The crate is a member of the workspace |
+| `beaker-gui/Cargo.toml` | The crate as a dependency, `opt-level = 3` for it in the browser, and `gif` for the tests |
+| `beaker-gui/src/app.rs` | The page is shown, and Ctrl+S makes a GIF there |
+| `beaker-gui/src/nav.rs`, `frame.rs`, `widgets/icon.rs` | A fifth place with its title, address, key and icon, and tabs that are a little narrower |
+| `beaker-gui/src/collage.rs` | `Recipe::motion`, `Choice::fixes` and `Make::Animate` |
+| `beaker-gui/src/collage/studio.rs` | `Order::Animation`, `Answer::Animation`, and the work for them after everything else |
+| `beaker-gui/src/view/collages.rs` | The field `animation`, and one line each where the page is shown, where answers arrive, and where a new collage begins. No prints while the birds move |
+| `beaker-gui/src/view/collages/stage.rs` | `Wish::bend`, which returns a bent mesh for a bird. Without it, the bird is drawn as before |
+| `beaker-gui/src/sheets/collage.rs` | `can_share` is public |
+| `beaker-gui/src/app/tests.rs` | The new page in the tests of all pages |
+
 Merge `origin/main` before each larger step, and never rebase. Fixes that are useful without animation go to `main` in pull requests of their own.
