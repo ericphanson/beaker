@@ -305,7 +305,12 @@ def pack(model: onnx.ModelProto, new: dict, biases: dict) -> None:
             tensors.append(stored(name + ".h", half))
             nodes.append(helper.make_node("Cast", [name + ".h"], [name], to=FULL))
         # The detector's boxes start from its anchors, so they stay exact
-        elif is_full and values.ndim > 1 and values.size >= LARGE and not name.endswith("anchors"):
+        elif (
+            is_full
+            and values.ndim > 1
+            and values.size >= LARGE
+            and not name.endswith("anchors")
+        ):
             whole, size = in_8_bits(values)
             tensors += [stored(name + ".q", whole), stored(name + ".a", size)]
             nodes += [

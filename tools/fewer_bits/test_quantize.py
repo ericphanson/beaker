@@ -12,7 +12,6 @@ import pytest
 import torch
 from collect import Collector
 from onnx import TensorProto, helper, numpy_helper
-from quantize import entropy, in_8_bits
 
 SCRIPT = Path(__file__).with_name("quantize.py")
 SIDE = 6

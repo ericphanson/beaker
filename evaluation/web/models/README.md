@@ -17,7 +17,7 @@ beaker identify --json --device cpu --ignore-location $(cat in/photos.txt) > ref
 
 | Script | Purpose |
 |---|---|
-| `webgpu_graphs.py` | Rewrite the released models so that WebGPU supports every operator, in 32 and 16 bits. Beaker uses the files that [`tools/web_models.py`](../../../tools/web_models.py) makes, which only has the 32-bit version |
+| `webgpu_graphs.py` | Rewrite the released models so that WebGPU supports every operator, in 32 and 16 bits. Beaker uses the files that [`tools/finish.py`](../../../tools/finish.py) makes, which only has the 32-bit version |
 | `fix_quality.py` | Remove the wrong shapes from the released quality model, which otherwise does not open in a browser |
 | `nbits.py` | Write models that multiply matrices in 8 or 4 bits, which is faster on a CPU |
 | `ops_config.py` | List the operators that the models need, for [our build of ONNX Runtime Web](../../../beaker-gui/web/ort/build.sh) |

@@ -1,0 +1,236 @@
+{
+ "always one bird, 15 rounds": {
+  "x86, Linux": {
+   "1 per photo": {
+    "batches": {
+     "ms per bird": 58.5,
+     "against the first": 1.0,
+     "middle half of the rounds": [
+      1.0,
+      1.0
+     ],
+     "same names": true,
+     "largest difference of a probability": 0.0
+    },
+    "one": {
+     "ms per bird": 63.7,
+     "against the first": 1.089,
+     "middle half of the rounds": [
+      0.998,
+      1.195
+     ],
+     "same names": true,
+     "largest difference of a probability": 0.0
+    }
+   },
+   "12 per photo": {
+    "batches": {
+     "ms per bird": 55.9,
+     "against the first": 1.0,
+     "middle half of the rounds": [
+      1.0,
+      1.0
+     ],
+     "same names": true,
+     "largest difference of a probability": 0.0
+    },
+    "one": {
+     "ms per bird": 56.0,
+     "against the first": 1.002,
+     "middle half of the rounds": [
+      0.804,
+      1.233
+     ],
+     "same names": true,
+     "largest difference of a probability": 2e-07
+    }
+   }
+  },
+  "ARM, Linux": {
+   "1 per photo": {
+    "batches": {
+     "ms per bird": 97.9,
+     "against the first": 1.0,
+     "middle half of the rounds": [
+      1.0,
+      1.0
+     ],
+     "same names": true,
+     "largest difference of a probability": 0.0
+    },
+    "one": {
+     "ms per bird": 97.7,
+     "against the first": 0.999,
+     "middle half of the rounds": [
+      0.982,
+      1.013
+     ],
+     "same names": true,
+     "largest difference of a probability": 4e-08
+    }
+   },
+   "12 per photo": {
+    "batches": {
+     "ms per bird": 84.5,
+     "against the first": 1.0,
+     "middle half of the rounds": [
+      1.0,
+      1.0
+     ],
+     "same names": true,
+     "largest difference of a probability": 0.0
+    },
+    "one": {
+     "ms per bird": 95.0,
+     "against the first": 1.124,
+     "middle half of the rounds": [
+      1.097,
+      1.146
+     ],
+     "same names": true,
+     "largest difference of a probability": 2e-07
+    }
+   }
+  },
+  "ARM, macOS": {
+   "1 per photo": {
+    "batches": {
+     "ms per bird": 254.6,
+     "against the first": 1.0,
+     "middle half of the rounds": [
+      1.0,
+      1.0
+     ],
+     "same names": true,
+     "largest difference of a probability": 0.0
+    },
+    "one": {
+     "ms per bird": 238.7,
+     "against the first": 0.937,
+     "middle half of the rounds": [
+      0.937,
+      1.036
+     ],
+     "same names": true,
+     "largest difference of a probability": 1.4e-07
+    }
+   },
+   "12 per photo": {
+    "batches": {
+     "ms per bird": 248.9,
+     "against the first": 1.0,
+     "middle half of the rounds": [
+      1.0,
+      1.0
+     ],
+     "same names": true,
+     "largest difference of a probability": 0.0
+    },
+    "one": {
+     "ms per bird": 242.7,
+     "against the first": 0.975,
+     "middle half of the rounds": [
+      0.824,
+      1.048
+     ],
+     "same names": true,
+     "largest difference of a probability": 1.8e-07
+    }
+   }
+  }
+ },
+ "any number of birds, 20 rounds": {
+  "x86, Linux": {
+   "1 per photo": {
+    "batches": {
+     "ms per bird": 91.7,
+     "against the first": 1.0,
+     "middle half of the rounds": [
+      1.0,
+      1.0
+     ],
+     "same names": true,
+     "largest difference of a probability": 0.0
+    },
+    "free": {
+     "ms per bird": 92.6,
+     "against the first": 1.009,
+     "middle half of the rounds": [
+      0.997,
+      1.031
+     ],
+     "same names": true,
+     "largest difference of a probability": 0.0
+    }
+   },
+   "12 per photo": {
+    "batches": {
+     "ms per bird": 91.0,
+     "against the first": 1.0,
+     "middle half of the rounds": [
+      1.0,
+      1.0
+     ],
+     "same names": true,
+     "largest difference of a probability": 0.0
+    },
+    "free": {
+     "ms per bird": 86.9,
+     "against the first": 0.956,
+     "middle half of the rounds": [
+      0.947,
+      0.996
+     ],
+     "same names": true,
+     "largest difference of a probability": 7e-08
+    }
+   }
+  },
+  "ARM, Linux": {
+   "1 per photo": {
+    "batches": {
+     "ms per bird": 99.0,
+     "against the first": 1.0,
+     "middle half of the rounds": [
+      1.0,
+      1.0
+     ],
+     "same names": true,
+     "largest difference of a probability": 0.0
+    },
+    "free": {
+     "ms per bird": 99.3,
+     "against the first": 1.003,
+     "middle half of the rounds": [
+      0.985,
+      1.012
+     ],
+     "same names": true,
+     "largest difference of a probability": 4e-08
+    }
+   },
+   "12 per photo": {
+    "batches": {
+     "ms per bird": 87.4,
+     "against the first": 1.0,
+     "middle half of the rounds": [
+      1.0,
+      1.0
+     ],
+     "same names": true,
+     "largest difference of a probability": 0.0
+    },
+    "free": {
+     "ms per bird": 87.1,
+     "against the first": 0.997,
+     "middle half of the rounds": [
+      0.982,
+      1.023
+     ],
+     "same names": true,
+     "largest difference of a probability": 1.8e-07
+    }
+   }
+  }
+ }
+}

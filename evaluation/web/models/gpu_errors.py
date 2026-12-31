@@ -65,7 +65,11 @@ class Detector:
         options.intra_op_num_threads, options.log_severity_level = 3, 3
         options.add_session_config_entry("session.intra_op.allow_spinning", "0")
         run = onnxruntime.InferenceSession(model.SerializeToString(), options, ["CPUExecutionProvider"])  # fmt: skip
-        return [run.run(None, {"photo": normal(photo)}) for photo in photos]
+        # Copies, because the arrays of ONNX Runtime keep the memory of the session
+        return [
+            [output.copy() for output in run.run(None, {"photo": normal(photo)})]
+            for photo in photos
+        ]
 
     def shapes(self, photo):
         """Of the output of each product."""
@@ -75,7 +79,11 @@ class Detector:
         model.graph.output.extend(onnx.ValueInfoProto(name=name) for name in names)
         run = onnxruntime.InferenceSession(model.SerializeToString(), providers=["CPUExecutionProvider"])  # fmt: skip
         found = run.run(names, {"photo": normal(photo)})
-        return {k: (v.shape, float(abs(v).max())) for k, v in zip(self.products, found)}
+        return {
+            k: (v.shape, float(abs(v).max()))
+            for k, v in zip(self.products, found)
+            if v.ndim > 1
+        }
 
 
 def after(k: int, steps):
@@ -125,7 +133,7 @@ def broken_layers(detector: Detector, shapes, rng):
         chosen = rng.choice(len(items), min(LAYERS, len(items)), replace=False)
         return [items[i] for i in sorted(chosen)]
 
-    for k in some(detector.products):
+    for k in some(list(shapes)):
         shape = shapes[k][0]
         rows, columns = min(32, shape[-2]), min(32, shape[-1])
         inside = np.zeros((1,) * (len(shape) - 2) + shape[-2:], np.float32)
@@ -148,12 +156,12 @@ def broken_layers(detector: Detector, shapes, rng):
         ]
         yield "a tile has the values of another one", k, after(k, steps)
     for k in some(
-        [k for k in detector.products if len(shapes[k][0]) == 4 and shapes[k][0][2] > 1]
+        [k for k, (shape, _) in shapes.items() if len(shape) == 4 and shape[2] > 1]
     ):
         n, c, h, w = shapes[k][0]
         steps = [("Reshape", ["", np.int64([n, h, w, c])], {}), ("Transpose", [""], {"perm": [0, 3, 1, 2]})]  # fmt: skip
         yield "channels last, read as channels first", k, after(k, steps)
-    for k in some(detector.products):
+    for k in some(list(shapes)):
         # Half of the largest value would be the largest 16-bit float
         factor = np.float32(2 * 65504 / shapes[k][1])
         steps = [("Mul", ["", factor], {}), ("Cast", [""], {"to": TensorProto.FLOAT16}), ("Cast", [""], {"to": TensorProto.FLOAT}), ("Mul", ["", 1 / factor], {})]  # fmt: skip

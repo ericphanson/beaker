@@ -26,7 +26,9 @@ DETECT = {"openimages": 120, "inat17": 130, "cub": 40, "nonbirds": 40, "inat-flo
 def detect(args) -> None:
     table = pd.read_parquet(args.photos[0] / "train.parquet")
     table = table[table.split == "train"]
-    parts = [table[table.source == s].sample(n, random_state=0) for s, n in DETECT.items()]
+    parts = [
+        table[table.source == s].sample(n, random_state=0) for s, n in DETECT.items()
+    ]
     table = pd.concat(parts).sample(frac=1, random_state=0)
     table[["id", "source"]].to_csv(args.out / "list.csv", index=False)
     content = np.memmap(args.photos[0] / "train.bin", np.uint8, "r")
@@ -37,10 +39,14 @@ def detect(args) -> None:
 
 def identify(args) -> None:
     table = pd.read_parquet(args.photos[0] / "dev-crops.parquet")
-    table = table[(table.birds > 0) & (table.label >= 0) & (table["sample"] == "balanced")]
+    table = table[
+        (table.birds > 0) & (table.label >= 0) & (table["sample"] == "balanced")
+    ]
     table = table.sample(frac=1, random_state=5)[:3000].reset_index(drop=True)
     content = np.memmap(args.photos[0] / "crops.bin", np.uint8, "r")
-    crops = [content[at : at + n].tobytes() for at, n in zip(table.offset, table["size"])]
+    crops = [
+        content[at : at + n].tobytes() for at, n in zip(table.offset, table["size"])
+    ]
     table["offset"] = np.cumsum([0] + [len(crop) for crop in crops[:-1]])
     (args.out / "crops.bin").write_bytes(b"".join(crops))
     table.to_parquet(args.out / "crops.parquet")
@@ -50,7 +56,9 @@ def cutout(args, side=768, count=350) -> None:
     from crops import inside, seen, view_of, whole
 
     birds = pd.read_parquet(args.birds)
-    birds = birds[(birds.kind == 0) & (birds.score > 0.5)].sample(frac=1, random_state=0)
+    birds = birds[(birds.kind == 0) & (birds.score > 0.5)].sample(
+        frac=1, random_state=0
+    )
     views, boxes = [], []
     for bird in birds.groupby("id").head(2).itertuples():
         photo = Image.open(args.photos[0] / f"{bird.id}.jpg").convert("RGB")

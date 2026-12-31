@@ -16,7 +16,7 @@ from onnxruntime.quantization.matmul_nbits_quantizer import MatMulNBitsQuantizer
 from onnxruntime.quantization import quantize_dynamic, QuantType
 
 
-def rest(m):  # stores what the quantizer left in 8 bits, like tools/shrink.py
+def rest(m):  # stores what the quantizer left in 8 bits, with one scale per row or column
     taken = {
         i
         for n in m.graph.node

@@ -1,6 +1,6 @@
 # How we made the files smaller, and why
 
-The weights of a model are most of its file. Beaker's models compute with 32-bit weights, but the files store fewer bits. For the versions of 31 December 2026, we chose these bits anew, by how much each weight matters for the answers. With gzip, as the website sends them, the four files now need 19.1 MB instead of 24.7 MB, and with Zstandard 17.4 MB instead of 24.4 MB. The models weren't trained again. This chapter explains the method, how we chose its settings, what we measured, and what we didn't.
+The weights of a model are most of its file. Beaker's models compute with 32-bit weights, but the files store fewer bits. For the versions of 31 December 2026, we chose these bits anew, by how much each weight matters for the answers. With gzip, as the website sends them, the four files now need 19.1 MB instead of 25.1 MB, and with Zstandard 17.4 MB instead of 24.4 MB. The models weren't trained again. This chapter explains the method, how we chose its settings, what we measured, and what we didn't.
 
 Claude, an AI model, made these decisions. The author of beaker had asked for smaller downloads that nobody would notice in the results.
 
@@ -9,7 +9,7 @@ Claude, an AI model, made these decisions. The author of beaker had asked for sm
 | | Detector | Species | Cutouts | Quality |
 |---|---|---|---|---|
 | New file | `bird-orientation-detector-v3.1.0` | `bird-species-model-v2.1.0` | `beaker-cutout-model-v4.1` | `quality-model-v2.1` |
-| With gzip | 6.3 MB instead of 8.5 MB | 10.3 MB instead of 12.3 MB | 1.4 MB instead of 2.2 MB | 1.1 MB instead of 1.7 MB |
+| With gzip | 6.3 MB instead of 8.5 MB | 10.3 MB instead of 12.7 MB | 1.4 MB instead of 2.2 MB | 1.1 MB instead of 1.7 MB |
 | With Zstandard | 5.8 MB instead of 8.5 MB | 9.3 MB instead of 12.0 MB | 1.3 MB instead of 2.2 MB | 1.0 MB instead of 1.7 MB |
 | Size on disk | 13.0 MB instead of 9.8 MB | 21.1 MB as before | 2.8 MB instead of 2.6 MB | 2.1 MB instead of 2.0 MB |
 | Average bits per weight in the download | 4.6 | 3.7 | 4.6 | 4.2 |
@@ -23,8 +23,8 @@ The most important decision was to measure how much each layer of the detector r
 
 The files before had been rounded with two different methods:
 
-- For the detector, the cutouts and the quality model, `tools/shrink.py` gave each column of a matrix its own step size and stored the weights with 8 bits. The least affected tensors of the detector got about 5 bits, until the file was smaller than 9.9 MB.
-- For the species model, `coarsen.py` rounded the weights to 6 to 12 values per column on average and corrected the error of each weight with the others of its row. Its file has 8 bits per weight, but compresses well.
+- For the detector, the cutouts and the quality model, `tools/shrink.py` (at commit da7e411) gave each column of a matrix its own step size and stored the weights with 8 bits. The least affected tensors of the detector got about 5 bits, until the file was smaller than 9.9 MB.
+- For the species model, `species_model/coarsen.py` rounded the weights to 6 to 12 values per column on average and corrected the error of each weight with the others of its row. Its file has 8 bits per weight, but compresses well.
 
 Both treat the weights of a tensor alike. They also cost something. Compared with its 32-bit weights, the detector found 0.92 points fewer birds on the validation photos, and the species model named 0.11 points fewer correctly. So there was a gap to close as well as bytes to save.
 
@@ -175,7 +175,16 @@ Before, the native program and browsers had different files of the species model
 - −9999 stands for an unknown value.
 - The sizes are constants, except for the number of birds. The native program still identifies up to 8 birds at once. Browsers set the number to 1 when they open the file, as they did before.
 
-We first tried a file that always takes one bird. On a machine of GitHub with an ARM processor, naming the 12 birds of a flock took 12% longer with it (10 to 15% in the middle half of 15 rounds), so we let the number free. FREE_RESULT
+We first tried a file that always takes one bird. On a machine of GitHub with an ARM processor, naming the 12 birds of a flock took 12% longer with it (10 to 15% in the middle half of 15 rounds), so we let the number free.
+
+With the file that we chose, naming birds takes as long as before on the CPU, and the names are the same ([times](../../evaluation/fewer-bits/species-times.json), medians of 20 rounds in which both programs took turns):
+
+| | One bird in each photo | 12 birds in each photo |
+|---|---|---|
+| Machine of GitHub with an x86 processor | 1.01 times as long | 0.96 times as long |
+| Machine of GitHub with an ARM processor | 1.00 times as long | 1.00 times as long |
+
+The new file wasn't released yet, so we timed one with the same steps and the weights of version 2.0.
 
 ## What we tried and dropped
 
@@ -207,6 +216,6 @@ python quantize.py DETECTOR-32-bit.onnx --out ROUNDED.onnx --statistics STATISTI
 python ../finish.py detect ROUNDED.onnx --name bird-orientation-detector-v3.1.0 --like RELEASED.onnx --out DIR
 ```
 
-The [README of the scripts](../../tools/fewer_bits/README.md) has the commands for the other models. `quantize.py` gives the same bytes for the same statistics. `collect.py` doesn't quite, because GPUs add in varying order, so a new run makes a file of the same size and quality but with some other weights. The statistics of the released files are too large for the repository (0.2 to 0.3 GB for each model).
+The [README of the scripts](../../tools/fewer_bits/README.md) has the commands for the other models. `quantize.py` gives the same bytes for the same statistics, and `finish.py` makes the released files byte for byte from the rounded ones. We didn't keep the statistics, which had 0.2 to 0.3 GB for each model, so a new run gives files of about the same size and quality but not the same bytes. Afterwards, we simplified `quantize.py`. With statistics of 128 photos, it still gives the same weights for the detector and the species model as the version that made the files.
 
 The work took one evening and $0.18 for a rented GPU.

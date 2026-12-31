@@ -1,9 +1,9 @@
 # /// script
 # requires-python = ">=3.12"
 # ///
-"""Is it slower to name birds one at a time than in batches?
+"""How long do programs take to name birds, with one bird in each photo and with a flock?
 
-    uv run one_bird.py PHOTO DETECTOR.onnx NAME=BEAKER[,MODEL.onnx] NAME=BEAKER[,MODEL.onnx] [--rounds 15] [--out OUT.json]
+    uv run species_times.py PHOTO DETECTOR.onnx NAME=BEAKER[,MODEL.onnx] NAME=BEAKER[,MODEL.onnx] [--rounds 15] [--out OUT.json]
 
 Each BEAKER is a program, and MODEL.onnx the species model that it uses instead of its own. The programs take turns. We time
 `beaker identify` with few and with many copies of the photo and take the difference, so that the start of the program doesn't count.
