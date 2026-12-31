@@ -1,4 +1,4 @@
-# Temporary: finds out why the species model for browsers returns no probabilities on ARM
+# Temporary: finds out why beaker's species model returns no probabilities on ARM
 name: Species on ARM
 
 on:
@@ -14,54 +14,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ ubuntu-24.04, ubuntu-24.04-arm, macos-latest ]
+        os: [ ubuntu-24.04-arm, macos-latest ]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
       - run: |
-          for file in bird-species-model-v2.0.0 bird-species-model-v2.0.0-web; do
-              curl -sSfLO https://github.com/ericphanson/beaker/releases/download/bird-species-model-v2.0.0/$file.onnx
+          git worktree add ../before da7e411
+          export CARGO_TARGET_DIR=$PWD/../target
+          (cd ../before && cargo build -q --profile fast --bin beaker) && mv ../target/fast/beaker ../beaker-before
+          cargo build -q --profile fast --bin beaker && mv ../target/fast/beaker ../beaker-after
+          for file in bird-species-model-v2.0.0/bird-species-model-v2.0.0 bird-species-model-v2.0.0/bird-species-model-v2.0.0-web bird-orientation-detector-v3.0.0/bird-orientation-detector-v3.0.0; do
+              curl -sSfLO https://github.com/ericphanson/beaker/releases/download/$file.onnx
           done
-          cat > look.py <<'P'
-          import numpy as np, onnx, onnxruntime as ort
-          from onnx import helper
-          from PIL import Image
-          print(ort.__version__)
-          photo = np.asarray(Image.open("example.jpg").convert("RGB").crop((480, 380, 880, 780)).resize((280, 280)), np.float32)
-          photo = ((photo / 255 - np.float32([.485, .456, .406])) / np.float32([.229, .224, .225])).transpose(2, 0, 1)[None]
-          L = ort.GraphOptimizationLevel
-          levels = {"none": L.ORT_DISABLE_ALL, "basic": L.ORT_ENABLE_BASIC, "extended": L.ORT_ENABLE_EXTENDED, "all": L.ORT_ENABLE_ALL}
-          def ask(model, place, level="all", outputs=None):
-              o = ort.SessionOptions(); o.graph_optimization_level = levels[level]; o.log_severity_level = 3
-              s = ort.InferenceSession(model, o, ["CPUExecutionProvider"])
-              return s.run(outputs, {"photo": photo, "place": np.float32([place])})
-          first = None
-          for file, unknown in (("bird-species-model-v2.0.0.onnx", np.nan), ("bird-species-model-v2.0.0-web.onnx", -9999)):
-              for place in ([unknown] * 3, [52, 5, unknown], [52, 5, 120]):
-                  for level in levels:
-                      a = ask(file, place, level)[0]
-                      print(file, place, level, "finite" if np.isfinite(a).all() else f"{(~np.isfinite(a)).sum()} not finite", a.argmax(), a.max())
-          model = onnx.load("bird-species-model-v2.0.0-web.onnx")
-          known = {v.name for v in model.graph.output}
-          values = {v.name: v for v in onnx.shape_inference.infer_shapes(model).graph.value_info}
-          names = [n for node in model.graph.node for n in node.output if n in values and n not in known]
-          model.graph.output.extend(values[n] for n in names)
-          for level in ("none", "all"):
-              found = dict(zip(names, ask(model.SerializeToString(), [-9999] * 3, level, names)))
-              seen = 0
-              for node in model.graph.node:
-                  for n in node.output:
-                      v = found.get(n)
-                      if v is not None and v.dtype.kind == "f" and not np.isfinite(v).all() and seen < 6:
-                          seen += 1
-                          print(level, node.op_type, list(node.input), n, v.shape, "not finite", (~np.isfinite(v)).sum())
-                          for i in node.input:
-                              if i in found: print("   from", i, found[i].shape, found[i].dtype, np.nanmin(found[i]), np.nanmax(found[i]))
-              print(level, "looked at", len(found), "values")
-          P
-          for version in 1.31.0 1.32.0; do
-              uv run -q --python 3.12 --with numpy,onnx==1.24.0,onnxruntime==$version,pillow python look.py || true
+          export BEAKER_DETECT_MODEL_PATH=bird-orientation-detector-v3.0.0.onnx
+          for program in before after; do
+              for model in bird-species-model-v2.0.0.onnx bird-species-model-v2.0.0-web.onnx; do
+                  for options in "" "--threads 1" "--location 52,5"; do
+                      echo "RESULT $program $model $options: $(BEAKER_IDENTIFY_MODEL_PATH=$model ../beaker-$program identify --device cpu $options example.jpg 2>&1 | head -1)"
+                  done
+              done
           done
-      - if: always()
-        run: (lscpu || sysctl -a) | grep -i "model name\|flags\|features"
