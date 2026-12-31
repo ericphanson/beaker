@@ -1,0 +1,54 @@
+name: Several models at the same time (temporary)
+
+on:
+  push:
+    branches: [ eph/own-engine ]
+    paths: [ .github/workflows/engine-together.yml ]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  together:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      NODE_PATH: ${{ github.workspace }}/beaker-gui/web/node_modules
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: eph/engine
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown,wasm32-wasip1-threads
+      - run: npm ci --prefix beaker-gui/web --ignore-scripts --no-audit --no-fund
+      - uses: ./.github/actions/browsers
+        with:
+          browsers: chromium
+      - uses: actions/checkout@v7
+        with:
+          path: tools
+          persist-credentials: false
+      - run: |
+          gh run download 52871575964 -n site -D live
+          gh run download 52881467797 -n site -D new
+          python3 scripts/pages.py models live
+          ls live/ort-*
+          cp -r new/runtime-* look4000
+          for looks in 0 400 40000; do
+            cp -r look4000 look$looks
+            sed -i "s/^const LOOKS: usize = .*/const LOOKS: usize = $looks;/" beaker-engine/src/lib.rs
+            bash beaker-engine/build.sh $PWD/look$looks
+          done
+          lscpu | grep "Model name"
+      - run: |
+          run() { taskset -c 0-2 node tools/visits/together.mjs chromium 8 4 "$1" "$2" live/models live=$(echo $PWD/live/ort-*) l0=look0 l400=look400 l4000=look4000 l40000=look40000 | grep -v "^/"; }
+          run 1,2 orientation
+          run 1,2 species
+          run 1,2 orientation,species,quality
