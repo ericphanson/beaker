@@ -4,6 +4,7 @@
 use beaker_collage::geometry::Dice;
 use serde::{Deserialize, Serialize};
 
+use crate::flight::Flight;
 use crate::rig::Rig;
 use crate::skin::{smooth, Pose};
 
@@ -65,8 +66,8 @@ pub struct Act {
     /// Where in a breath or a beat of the wings the loop begins, from 0 to 1.
     phase: f32,
     is_flying: bool,
-    /// Beats of the wings per second, or none.
-    beats: Option<f32>,
+    /// `None` if the wings do not beat.
+    flight: Option<Flight>,
     is_cut: bool,
 }
 
@@ -135,7 +136,7 @@ impl Act {
             hops: vec![dice.between(0.15, 0.75) * seconds],
             phase: dice.roll(),
             is_flying: rig.is_flying,
-            beats: rig.flaps.then(|| rig.beats()),
+            flight: rig.flaps.then(|| Flight::of(rig).in_loop(seconds)),
             is_cut: rig.is_cut,
         }
     }
@@ -193,8 +194,9 @@ impl Act {
             if let Some(part) = part(&self.hops, HOP).filter(|_| moves.hop > 0.0) {
                 hop(&mut pose, part, moves.hop);
             }
-        } else if let Some(beats) = self.beats.filter(|_| moves.wings > 0.0) {
-            pose.flap(time * whole(beats) + self.phase, moves.wings);
+        } else if let Some(flight) = self.flight.filter(|_| moves.wings > 0.0) {
+            let count = time * flight.beats + self.phase * flight.round();
+            flight.flap(count, moves.wings, &mut pose);
         }
         if self.is_cut {
             (pose.lean, pose.crouch, pose.hop) = (0.0, 0.0, 0.0);

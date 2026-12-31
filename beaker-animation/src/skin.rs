@@ -388,8 +388,9 @@ impl Skin {
             .flat_map(|[a, b, c]| [[a, b], [b, c], [c, a]]);
         let edges = edges.map(|edge| edge.map(|k| *k as usize));
         let edges = Vec::from_iter(edges.filter(|edge| edge.iter().all(|k| distances[*k] < 0.0)));
+        let beat = Beat::new(&self.rig);
         let most = poses.iter().flat_map(|pose| {
-            let bent = self.bent(pose);
+            let bent = self.bent_with(pose, &beat);
             let more = |&[a, b]: &[usize; 2]| {
                 (bent[a] - bent[b]).length() - (self.rest[a] - self.rest[b]).length()
             };
@@ -450,7 +451,25 @@ impl Skin {
 
     /// Where each vertex is in this pose, in units.
     pub fn bent(&self, pose: &Pose) -> Vec<Point> {
-        let [head, tail, calm, strong, ..] = self.free;
+        self.bent_with(pose, &self.beat())
+    }
+
+    /// Whether its wings can beat. Some can't go far enough in the picture without looking broken, so the bird glides.
+    pub fn can_beat(&self) -> bool {
+        match self.rig.wings.is_empty() {
+            true => self.rig.flaps,
+            false => self.beat().is_visible(),
+        }
+    }
+
+    /// How the wings beat.
+    fn beat(&self) -> Beat {
+        let [_, _, calm, strong, ..] = self.free;
+        Beat::new(&self.rig).within([calm, strong])
+    }
+
+    fn bent_with(&self, pose: &Pose, beat: &Beat) -> Vec<Point> {
+        let [head, tail, ..] = self.free;
         let pose = &Pose {
             nod: pose.nod * head,
             turn: pose.turn * head,
@@ -458,7 +477,7 @@ impl Skin {
             ..*pose
         };
         let beat = match pose.beat > 0.0 {
-            true => Beat::new(&self.rig).moves(pose.wings, pose.beat, [calm, strong]),
+            true => beat.moves(pose.wings, pose.beat),
             false => Vec::new(),
         };
         let points = self.rest.iter().zip(&self.weights);

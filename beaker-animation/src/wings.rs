@@ -48,12 +48,16 @@ pub(crate) const CALM: Limits = Limits {
     torn: 0.12,
 };
 pub(crate) const STRONG: Limits = Limits {
-    swing: 58.0,
-    area: 0.3,
-    short: 0.6,
-    long: 2.0,
+    swing: 45.0,
+    area: 0.4,
+    short: 0.7,
+    long: 1.6,
     torn: 0.12,
 };
+/// How far the tip of a wing goes in the picture in a calm beat if possible, as a part of its length, and the least that is
+/// worth moving it.
+const SEEN: f32 = 0.4;
+const HARDLY_SEEN: f32 = 0.25;
 /// Seen from below, a wing gets this much shorter if it goes up, because that is away from the camera.
 const FARTHER_AWAY: f32 = 0.12;
 /// Feathers beyond the tip belong to it up to this length of the outer part.
@@ -208,14 +212,52 @@ impl Beat {
         Self { ranges, parts }
     }
 
+    /// The angles of a beat that can be made without tearing the picture. `free` is how much of a calm and of a strong beat
+    /// that is, from 0 to 1.
+    ///
+    /// Seen from below, wings hardly move in the picture, and look as if they trembled. So a calm beat of such a bird goes
+    /// further, but not beyond a strong one. If even that can't be seen, the wings hold still.
+    pub fn within(mut self, free: [f32; 2]) -> Self {
+        for (range, free) in self.ranges.iter_mut().zip(free) {
+            *range = range.map(|angle| angle * free);
+        }
+        let [calm, strong] = self.ranges;
+        if self.seen(strong) < self.seen(calm) {
+            self.ranges[1] = calm;
+        }
+        let further = |k| between(calm, self.ranges[1], k as f32 / 10.0);
+        let enough = (0..10).map(further).find(|range| self.seen(*range) >= SEEN);
+        self.ranges[0] = enough.unwrap_or(self.ranges[1]);
+        if self.seen(self.ranges[0]) < HARDLY_SEEN {
+            self.ranges = [[0.0; 2]; 2];
+        }
+        self
+    }
+
+    /// How far the tip of a wing goes in the picture between two angles, as a part of the length of the longer wing.
+    fn seen(&self, range: [f32; 2]) -> f32 {
+        let tip = |wing: &[Part; 2], degrees: f32| {
+            wing[0].turned(INNER_SHARE * degrees) + wing[1].turned(degrees)
+        };
+        let ways = self.parts.iter().map(|wing| {
+            let [low, high] = range.map(|degrees| tip(wing, degrees));
+            (high - low).length()
+        });
+        let lengths = self.parts.iter().map(|wing| tip(wing, 0.0).length());
+        ways.fold(0.0, f32::max) / lengths.fold(1e-3, f32::max)
+    }
+
+    /// Whether the wings move at all.
+    pub fn is_visible(&self) -> bool {
+        self.ranges != [[0.0; 2]; 2]
+    }
+
     /// How far the wrist of each wing goes, and how far its tip goes in addition. `waves` go from -1 to 1, for the inner and
-    /// the outer part, and `share` is how much of the beat there is, up to 2 for the strongest one. `free` is how much of a
-    /// calm and of a strong beat the wings can make without tearing the picture.
-    pub fn moves(&self, waves: [f32; 2], share: f32, free: [f32; 2]) -> Vec<[Point; 2]> {
-        let strong = (share - 1.0).clamp(0.0, 1.0);
+    /// the outer part, and `share` is how much of the beat there is, up to 2 for the strongest one.
+    pub fn moves(&self, waves: [f32; 2], share: f32) -> Vec<[Point; 2]> {
+        let [calm, strong] = self.ranges;
+        let [least, most] = between(calm, strong, (share - 1.0).clamp(0.0, 1.0));
         let share = share.min(1.0);
-        let both = |of: &dyn Fn(usize) -> f32| of(0) + (of(1) - of(0)) * strong;
-        let [least, most] = [0, 1].map(|k| both(&|kind| self.ranges[kind][k] * free[kind]));
         let angles = [INNER_SHARE, 1.0]
             .into_iter()
             .zip(waves)
@@ -226,6 +268,10 @@ impl Beat {
         let moved = |parts: &[Part; 2]| [0, 1].map(|k| parts[k].turned(angles[k]) - parts[k].now);
         self.parts.iter().map(moved).collect()
     }
+}
+
+fn between(from: [f32; 2], to: [f32; 2], share: f32) -> [f32; 2] {
+    [0, 1].map(|k| from[k] + (to[k] - from[k]) * share)
 }
 
 /// How far out on a wing a point is.
@@ -458,7 +504,7 @@ mod tests {
         ];
         let beat = beat(wings, Point::default(), Point::default());
         for (wave, is_up) in [(1.0, true), (-1.0, false)] {
-            let [right, left] = beat.moves([wave; 2], 1.0, [1.0; 2])[..] else {
+            let [right, left] = beat.moves([wave; 2], 1.0)[..] else {
                 panic!("two wings")
             };
             let [right, left] = [right, left].map(|[wrist, tip]| wrist + tip);
@@ -475,9 +521,9 @@ mod tests {
             wing([0.0, -0.1], [0.0, -0.6], [0.0, -1.4]),
         ];
         let beat = beat(wings, Point::new(0.3, 0.0), Point::new(-0.4, 0.0));
-        let nothing = beat.moves([1.0; 2], 0.0, [1.0; 2]);
+        let nothing = beat.moves([1.0; 2], 0.0);
         assert!(nothing.iter().flatten().all(|off| off.length() < 1e-5));
-        let [one, other] = beat.moves([1.0; 2], 1.0, [1.0; 2])[..] else {
+        let [one, other] = beat.moves([1.0; 2], 1.0)[..] else {
             panic!("two wings")
         };
         let [one, other] = [one, other].map(|[wrist, tip]| wrist + tip);

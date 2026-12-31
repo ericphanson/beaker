@@ -8,6 +8,8 @@
 //! - `rigs`: the joints that were found, and which parts of the bird follow the head, the tail and the feet.
 //! - `poses`: each bird in a row of extreme poses.
 //! - `frames`: some frames of the loop of each bird, or of one beat of the wings with `beat=2` as its strength.
+//! - `beats`: nine frames from the lowest to the highest place of the wings, for judging how far they can go. Frame 5 is the
+//!   photo, 3 and 7 are the ends of a calm beat, and 1 and 9 those of the strongest one. `cell=330 room=0.62`.
 //! - `walk`: a GIF in which each bird that can walk does so in a row of its own.
 //! - `takeoff`: a GIF in which birds leave the ground and come back, each in a row of its own, or with
 //!   `apart=0` one after the other from the same ground. `which` has pairs of a bird that sits and the same bird in flight.
@@ -65,7 +67,7 @@ fn main() -> Result<()> {
     let args = Vec::from_iter(std::env::args().skip(1));
     let [what, out, birds, rest @ ..] = &args[..] else {
         anyhow::bail!(
-            "usage: animate collage|grid|rigs|poses|frames|walk|takeoff|tears|json|speed OUT BIRDS [OPTION=VALUE ...]"
+            "usage: animate collage|grid|rigs|poses|frames|beats|walk|takeoff|tears|json|speed OUT BIRDS [OPTION=VALUE ...]"
         );
     };
     let pairs = rest.iter().filter_map(|pair| pair.split_once('='));
@@ -80,7 +82,7 @@ fn main() -> Result<()> {
         "speed" => speed(&birds),
         "walk" => walk(out, &birds, &options),
         "takeoff" => takeoff(out, &birds, &options),
-        "poses" | "frames" => sheet(out, &birds, &options, what == "frames"),
+        "poses" | "frames" | "beats" => sheet(out, &birds, &options, what),
         _ => anyhow::bail!("there is no `{what}`"),
     }
 }
@@ -227,10 +229,13 @@ fn speed(birds: &[Bird]) -> Result<()> {
     Ok(())
 }
 
+/// The part of a cell that a bird fills.
+const ROOM: f32 = 0.8;
+
 /// A bird that fits into a cell with some room to move.
-fn in_cell(bird: &Bird, cell: f32, corner: Point) -> Place {
+fn in_cell(bird: &Bird, cell: f32, room: f32, corner: Point) -> Place {
     let bounds = Place::new(0, Point::default(), 1.0).bounds(bird);
-    let size = 0.80 * cell / bounds.size().x.max(bounds.size().y);
+    let size = room * cell / bounds.size().x.max(bounds.size().y);
     let middle = corner + Point::new(cell, cell * 1.06) / 2.0;
     Place::new(0, middle - bounds.center() * size, size)
 }
@@ -266,9 +271,25 @@ fn extremes() -> [Pose; 13] {
     ]
 }
 
-fn sheet(out: &str, birds: &[Bird], options: &Options, is_act: bool) -> Result<()> {
+/// From the lowest to the highest place of the wings, with the photo in the middle.
+fn beats(strength: f32) -> Vec<Pose> {
+    let side = |wave: f32| {
+        [2.0, 1.5, 1.0, 0.5].map(|beat| Pose {
+            wings: [wave; 2],
+            beat: beat * strength,
+            ..Pose::default()
+        })
+    };
+    let highest = side(1.0).into_iter().rev();
+    let all = side(-1.0).into_iter().chain([Pose::default()]);
+    all.chain(highest).collect()
+}
+
+fn sheet(out: &str, birds: &[Bird], options: &Options, what: &str) -> Result<()> {
     let cell: u32 = options.get("cell", 200);
+    let is_act = what == "frames";
     let extremes = match options.0.get("poses") {
+        _ if what == "beats" => beats(options.get("wings", 1.0)),
         Some(numbers) => {
             let numbers = numbers.split(',').map(str::parse::<usize>);
             let numbers = numbers.collect::<Result<Vec<_>, _>>()?;
@@ -291,7 +312,12 @@ fn sheet(out: &str, birds: &[Bird], options: &Options, is_act: bool) -> Result<(
             seconds,
             options.get("seed", 1) + row as u64,
         );
-        let place = in_cell(bird, cell as f32, Point::default());
+        let place = in_cell(
+            bird,
+            cell as f32,
+            options.get("room", ROOM),
+            Point::default(),
+        );
         let mut puppet = Puppet::new(bird, rig, place, place.size, &finish(options));
         let time = |column: usize| seconds * column as f32 / columns as f32;
         // The strongest beat, from the highest place of the wings on.
@@ -327,7 +353,12 @@ fn walk(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
     let (width, rate): (u32, u32) = (options.get("width", 800), options.get("fps", 25));
     let mut walkers = Vec::new();
     for bird in birds {
-        let place = in_cell(bird, cell as f32, Point::default());
+        let place = in_cell(
+            bird,
+            cell as f32,
+            options.get("room", ROOM),
+            Point::default(),
+        );
         let puppet = Puppet::new(bird, Rig::of(bird), place, place.size, &finish(options));
         if puppet.skin.walk(0.0).is_some() {
             walkers.push((puppet, place.at));
@@ -426,8 +457,9 @@ fn takeoff(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
         let tips = skin.rig.wings.iter().map(|wing| vertex(wing.tip));
         let tips = Vec::from_iter(tips.map(|tip| shake(tip, None)));
         println!(
-            "pair {row}: {:.2} beats/s, the head shakes by {:.2}% of the length, the tips by {tips:.1?}%",
-            takeoff.beats,
+            "pair {row}: {:.2} beats/s, wings beat: {}, the head shakes by {:.2}% of the length, the tips by {tips:.1?}%",
+            takeoff.flight.beats,
+            flying.skin.can_beat(),
             head.map_or(0.0, |head| shake(head, None)),
         );
     }
@@ -465,7 +497,7 @@ fn rigs(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
             (k as u32 / columns * cell) as f32,
         );
         let rig = Rig::of(bird);
-        let place = in_cell(bird, cell as f32, corner);
+        let place = in_cell(bird, cell as f32, ROOM, corner);
         let puppet = Puppet::new(bird, rig.clone(), place, place.size, &Finish::PLAIN);
         puppet.draw(&mut canvas, &Pose::default());
         let frame = place.frame();
@@ -537,7 +569,7 @@ fn grid(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
     let puppets = birds.par_iter().enumerate().map(|(k, bird)| {
         let k = k as u32;
         let corner = Point::new((k % columns * cell) as f32, (k / columns * cell) as f32);
-        let place = in_cell(bird, cell as f32, corner);
+        let place = in_cell(bird, cell as f32, ROOM, corner);
         Puppet::new(bird, Rig::of(bird), place, place.size, &finish(options))
     });
     film(out, &below, None, Vec::from_par_iter(puppets), options)
