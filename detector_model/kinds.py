@@ -1,5 +1,6 @@
 """What the small detector finds. The kinds after CLASSES only teach it what is not a bird; the ONNX file leaves them out."""
 
+
 from data import CLASSES
 
 KINDS = (*CLASSES, "person", "animal", "thing")
