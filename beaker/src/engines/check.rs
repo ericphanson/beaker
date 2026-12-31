@@ -10,7 +10,7 @@ use objc2_foundation::NSProcessInfo;
 
 use super::{Answer, Other};
 pub use crate::agree::agree;
-use crate::session::image_input;
+use crate::input::image_input;
 use crate::species::UNKNOWN_FACT;
 
 pub const WRONG: &str = "its answers on this Mac's GPU are not right";
