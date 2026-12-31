@@ -738,6 +738,12 @@ fn both_photos_fit_when_a_bird_leaves_the_ground() {
     assert!(sitting.rig.faces_right && !flying.rig.faces_right);
     assert!(Takeoff::new(&flying, &flying).is_none() && Takeoff::new(&sitting, &sitting).is_none());
     let takeoff = Takeoff::new(&sitting, &flying).unwrap();
+    // This one flies up in the picture, so it would slide.
+    assert!(
+        !Takeoff::new(&sitting, &skin(&flier()))
+            .unwrap()
+            .is_from_side
+    );
     let idle = Pose {
         nod: 5.0,
         ..Pose::default()

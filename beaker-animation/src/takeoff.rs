@@ -30,6 +30,8 @@ const LATER: f32 = 25.0;
 /// How much faster and deeper the first beats are.
 const FASTER_BEATS: f32 = 0.2;
 const DEEPER: f32 = 1.0;
+/// A bird that looks shorter than this part of its length from left to right flies toward the camera or away from it.
+const SHORT: f32 = 0.74;
 
 /// How a bird looks at a moment, and in which photo.
 #[derive(Debug, Clone, Copy)]
@@ -54,6 +56,9 @@ pub struct Takeoff {
     pub rhythm: Rhythm,
     /// The size of the flying bird on the canvas, compared with the sitting one.
     pub size: f32,
+    /// Whether the second photo shows the bird from the side. If it doesn't, the bird seems to slide, so another photo is
+    /// better if there is one.
+    pub is_from_side: bool,
     /// Which way the sitting bird goes in its photo, and whether the flying one has to be mirrored for that.
     goes_right: bool,
     is_mirrored: bool,
@@ -87,6 +92,20 @@ fn lengths(rig: &Rig) -> [Option<f32>; 3] {
     [bill, back, head.map(|head| head.radius)]
 }
 
+/// Whether a flying bird looks nearly as long from left to right as it is while it sits, in radii of its head. The tail of a
+/// bird that comes toward the camera often can't be found.
+fn is_from_side(sitting: &Rig, flying: &Rig) -> bool {
+    let long = |rig: &Rig, of: fn(Point) -> f32| {
+        let (head, tail) = rig.head.zip(rig.tail)?;
+        Some(of(head.middle - tail.to) / head.radius)
+    };
+    let (whole, across) = (
+        long(sitting, Point::length),
+        long(flying, |line| line.x.abs()),
+    );
+    across.is_some_and(|across| whole.is_none_or(|whole| across > SHORT * whole))
+}
+
 /// The middle between the head and the body, where the shoulders are in most birds.
 fn shoulders(rig: &Rig) -> Point {
     let front = rig.head.map_or(rig.body, |head| head.neck);
@@ -114,6 +133,7 @@ impl Takeoff {
             climb,
             rhythm: Rhythm::of(other),
             size,
+            is_from_side: is_from_side(one, other),
             goes_right: goes_right(one),
             is_mirrored: goes_right(one) != goes_right(other),
             turned: [first, second],
