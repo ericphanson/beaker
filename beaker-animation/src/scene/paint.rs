@@ -393,8 +393,7 @@ impl Stickers {
             .zip(skins)
             .enumerate()
             .map(|(k, (bird, skin))| {
-                let actor = scene.actors.iter().find(|actor| actor.bird == k);
-                let size = actor.map_or(1.0, |actor| 1.25 * actor.body.size);
+                let size = 1.25 * scene.size_of(k);
                 Picture::new(bird, skin, size)
             });
         Self {

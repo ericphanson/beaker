@@ -23,7 +23,7 @@ use crate::act::{Act, Moves};
 use crate::skin::{Pose, Skin};
 use idle::Idle;
 use route::{Body, Flap, Route, Spot};
-use trip::Away;
+use trip::Trip;
 
 /// A bird of a scene with everything that its frames need.
 #[derive(Debug, Clone)]
@@ -37,12 +37,10 @@ pub struct Actor {
     route: Route,
     flap: Option<Flap>,
     does: Does,
-    /// When it isn't there, because another photo shows it in the air.
-    away: Option<Away>,
+    /// When it flies away and comes back, and how.
+    trip: Option<Trip>,
     /// Its feet can't be seen in the photo, so it stands behind something.
     is_hidden: bool,
-    /// The depth of a bird in the air that comes from the ground or the water.
-    depth: Option<f32>,
 }
 
 /// Small movements that go on while the bird follows its route.
@@ -154,6 +152,16 @@ impl Scene {
         plan::plan(birds, skins, choice)
     }
 
+    /// The usual size of a bird, in pixels per unit. It can be a little larger when it is near.
+    fn size_of(&self, bird: usize) -> f32 {
+        let sizes = self.actors.iter().filter_map(|actor| {
+            let trip = actor.trip.as_ref().filter(|trip| trip.flying == bird);
+            let flying = trip.map(|trip| trip.seat.size * trip.takeoff.size);
+            flying.or((actor.bird == bird).then_some(actor.body.size))
+        });
+        sizes.fold(1.0, f32::max)
+    }
+
     /// All birds that can be seen at a moment, from back to front.
     pub fn at(&self, time: f32, skins: &[Skin]) -> Vec<Shown> {
         let shown = self.actors.iter().enumerate();
@@ -186,10 +194,7 @@ impl Actor {
 
     fn at(&self, time: f32, seconds: f32, skin: &Skin) -> Option<Shown> {
         let time = time.rem_euclid(seconds);
-        if self.away.is_some_and(|away| away.is_at(time)) {
-            return None;
-        }
-        let mut spot = self.route.spot(time, seconds, skin, &self.body)?;
+        let spot = self.route.spot(time, seconds, skin, &self.body)?;
         let mut pose = match &self.does {
             Does::Act(act) => act.pose(time),
             Does::Idle(idle) => idle.pose(time),
@@ -207,12 +212,11 @@ impl Actor {
         if let Some(flap) = &self.flap {
             above = flap.beat(time, &mut pose);
         }
-        if let Some(away) = &self.away {
-            let leap = away.leap(time, &mut pose);
-            spot.at.y -= leap * self.body.size * spot.near;
-            spot.air += leap;
+        let shown = self.shown(&spot, pose, above);
+        match &self.trip {
+            Some(trip) => trip.at(time, shown),
+            None => Some(shown),
         }
-        Some(self.shown(&spot, pose, above))
     }
 
     fn shown(&self, spot: &Spot, pose: Pose, above: f32) -> Shown {
@@ -234,13 +238,9 @@ impl Actor {
         };
         let base = spot.at - Point::new(0.0, above * size);
         let at = base - right * self.base.x - down * self.base.y;
-        let is_on_ground = match &self.route {
-            Route::Trip(trip) => trip.ground.is_some(),
-            _ => self.role == Role::Walk && !self.is_hidden,
-        };
+        let is_on_ground = self.role == Role::Walk && !self.is_hidden;
         let is_in_water = matches!(self.role, Role::Swim | Role::Wade);
         let depth = match self.role {
-            Role::Fly if self.depth.is_some() => self.depth.unwrap_or_default(),
             Role::Fly => 0.1 * spot.near,
             Role::Perch => 0.2,
             // Farther down in the picture is nearer.

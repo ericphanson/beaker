@@ -14,10 +14,11 @@ use super::route::{
     pitch, Approach, Body, Circle, Flap, Ground, Hover, Paddle, Pass, Route, Sit, Swim,
 };
 use super::stage::{Needs, Stage};
-use super::trip::{Away, Trip};
+use super::trip::Trip;
 use super::{Actor, Choice, Does, Plot, Scene, Sun};
 use crate::act::Act;
 use crate::skin::Skin;
+use crate::takeoff::Takeoff;
 
 /// How many moments of the loop are compared, and how many routes for each bird.
 const MOMENTS: usize = 48;
@@ -25,6 +26,8 @@ const TRIES: usize = 40;
 /// The size of a single bird, in units of the shorter side of the canvas, and how much smaller it gets with more birds.
 const LARGEST: f32 = 0.27;
 const SMALLER: f32 = 0.36;
+/// The widths of all birds on the ground or on the water may add up to this part of the width of the canvas.
+const MOST_COVERED: f32 = 0.85;
 
 /// What is known about a bird before it has a route.
 struct Player<'a> {
@@ -187,6 +190,16 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
         let crisp = (1.4 * bird.crisp()).max(0.75 * size);
         player.size = size.min(crisp).min(1.6 * bird.unit);
     }
+    // Birds that stand or swim side by side should leave some room between them.
+    for roles in [&[Role::Walk][..], &[Role::Swim, Role::Wade]] {
+        let of_these = |player: &&mut Player| roles.contains(&player.role);
+        let wide = |player: &mut Player| player.bounds.size().x * player.size;
+        let all = players.iter_mut().filter(of_these).map(wide).sum::<f32>();
+        let less = (MOST_COVERED * width / all.max(1.0)).min(1.0);
+        for player in players.iter_mut().filter(of_these) {
+            player.size *= less;
+        }
+    }
     let of = |role: Role| {
         let has_role = |player: &&Player| player.role == role && !player.hides_feet();
         Vec::from_iter(players.iter().filter(has_role))
@@ -202,8 +215,10 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
             .map(|zone| [0.6, 1.0].map(|part| Planner::lane(zone, part)));
         planner.stand(&of(Role::Wade), shallow);
         planner.float(&of(Role::Swim));
-        if let Some((who, flying)) = pair {
-            planner.trip(birds, who, flying, &players);
+        if let Some((who, flying)) = &pair {
+            if let Some(who) = players.iter().find(|player| player.bird == *who) {
+                planner.trip(who, flying);
+            }
         }
     } else {
         planner.walk(&of(Role::Walk));
@@ -270,13 +285,18 @@ fn find_pair(
     let mut best: Option<(f32, usize, usize)> = None;
     for one in resting {
         for (k, other) in flying.iter().enumerate() {
-            if species(one).is_none() || species(one) != species(other) || other.view == View::Front
+            let is_same = species(one).is_some() && species(one) == species(other);
+            if !is_same || other.view == View::Front || Takeoff::new(one.skin, other.skin).is_none()
             {
                 continue;
             }
             let is_side = matches!(other.view, View::Side { .. });
             let sharp = birds[other.bird].crisp().min(birds[one.bird].crisp());
-            let score = if is_side { 2.0 } else { 0.0 } + (sharp / 200.0).min(1.0) + dice.roll();
+            // A leap needs legs.
+            let score = if is_side { 2.0 } else { 0.0 }
+                + if one.hides_feet() { 0.0 } else { 2.0 }
+                + (sharp / 200.0).min(1.0)
+                + dice.roll();
             if best.is_none_or(|(most, ..)| score > most) {
                 best = Some((score, one.bird, k));
             }
@@ -379,11 +399,7 @@ impl Planner<'_> {
         let seed = self.choice.seed.wrapping_mul(1000) + player.bird as u64;
         let mut dice = Dice::new(seed ^ 0x5ce4e);
         let flies = player.role == Role::Fly && player.skin.rig.flaps;
-        let mut flight = player.habit.flight;
-        if matches!(route, Route::Trip(_)) && flight != Flight::Hover {
-            // Nobody glides on the way up.
-            flight = Flight::Row;
-        }
+        let flight = player.habit.flight;
         let flap = flies.then(|| Flap::new(flight, player.habit.size(), seconds, &mut dice));
         let calm = match player.role {
             Role::Perch | Role::Wade => true,
@@ -403,9 +419,8 @@ impl Planner<'_> {
             } else {
                 Does::Act(Act::new(&player.skin.rig, self.choice.moves, seconds, seed))
             },
-            away: None,
+            trip: None,
             is_hidden: player.hides_feet(),
-            depth: None,
         }
     }
 
@@ -605,64 +620,31 @@ impl Planner<'_> {
     }
 
     /// The bird `who` flies away as `flying`, which is another photo of it, and comes back. The others look up.
-    fn trip(&mut self, birds: &[Bird], who: usize, mut flying: Player, players: &[Player]) {
+    fn trip(&mut self, who: &Player, flying: &Player) {
         let seconds = self.choice.seconds;
-        let Some(number) = self.actors.iter().position(|actor| actor.bird == who) else {
+        let [leaves, lands] =
+            [[0.29, 0.38], [0.80, 0.86]].map(|[a, b]| self.dice.between(a, b) * seconds);
+        let number = self.actors.iter().position(|actor| actor.bird == who.bird);
+        let (Some(number), Some(takeoff)) = (number, Takeoff::new(who.skin, flying.skin)) else {
             return;
-        };
-        let Some(player) = players.iter().find(|player| player.bird == who) else {
-            return;
-        };
-        let away = Away {
-            leaves: self.dice.between(0.27, 0.36) * seconds,
-            lands: self.dice.between(0.80, 0.86) * seconds,
         };
         let actor = &mut self.actors[number];
-        // It may not turn around just before it leaves.
-        let goes_right = match &mut actor.route {
-            Route::Sit(sit) => {
-                sit.turns.clear();
-                sit.goes_right
-            }
-            Route::Swim(swim) => swim.goes_right,
-            _ => return,
-        };
-        let Some(shown) = actor.at(0.0, seconds, player.skin) else {
+        if let Route::Sit(sit) = &mut actor.route {
+            // It may not turn around just before it leaves.
+            sit.turns.clear();
+        }
+        let Some(shown) = actor.at(leaves, seconds, who.skin) else {
             return;
         };
-        let home = shown.to_canvas(player.skin.rig.body);
-        actor.away = Some(away);
-        // Spread wings make a bird larger than it is with folded ones, so the photos have to be compared by the head.
-        let head = |bird: usize| birds[bird].head.map(|(_, size)| size);
-        let ratio = head(who)
-            .zip(head(flying.bird))
-            .map(|(one, other)| one / other);
-        flying.size = player.size * ratio.unwrap_or(1.3).clamp(0.85, 1.9);
-        let near = shown.size / player.size;
-        let wide = (flying.body().half.x + 0.3) * flying.size * near;
-        let to_side = if goes_right {
-            self.canvas.x - home.x
-        } else {
-            home.x
-        };
-        let speed = 4.6 * shown.size;
-        // So much that it is above most of the others when it passes them.
-        let climb = (0.75 * home.y / to_side.max(1.0)).clamp(0.25, 0.8);
-        let route = Route::Trip(Trip {
-            away,
-            home,
-            goes_right,
-            speed: speed.max(self.canvas.x / 3.2),
-            climb,
-            outside: [self.canvas.x - to_side + wide, to_side + wide],
-            ground: shown.ground.map(|(ground, _)| ground.y - home.y),
-            near,
+        actor.trip = Some(Trip {
+            takeoff,
+            flying: flying.bird,
+            seat: Trip::seat_of(&shown),
+            leaves,
+            lands,
+            canvas: self.canvas,
         });
-        let depth = shown.depth;
-        let mut actor = self.actor(&flying, route);
-        actor.depth = Some(depth);
-        actor.base = flying.skin.rig.body;
-        self.actors.push(actor);
+        let (home, goes_right) = (shown.at, shown.right.x > 0.0);
 
         // The nearest ones look up first.
         let mut dice = self.dice.fork();
@@ -670,25 +652,22 @@ impl Planner<'_> {
             let Does::Idle(idle) = &mut other.does else {
                 continue;
             };
+            let Some(at) = other.route.spot(leaves, seconds, who.skin, &other.body) else {
+                continue;
+            };
             if k == number {
                 continue;
             }
-            let Some(at) = other
-                .route
-                .spot(away.leaves, seconds, player.skin, &other.body)
-            else {
-                continue;
-            };
             let far = (at.at - home).length() / self.canvas.x;
             let looks_after = (at.width > 0.0) == goes_right;
             let turn = if looks_after { 3.0 } else { 16.0 };
             if dice.roll() < 0.85 {
                 let late = 0.10 + 0.8 * far + dice.between(0.0, 0.25);
-                idle.glance(away.leaves + late, dice.between(1.3, 2.6), turn);
+                idle.glance(leaves + late, dice.between(1.3, 2.6), turn);
             }
             if dice.roll() < 0.45 {
                 let early = dice.between(0.1, 0.9);
-                idle.glance(away.lands - early, dice.between(1.0, 1.7), turn);
+                idle.glance(lands - early, dice.between(1.0, 1.7), turn);
             }
         }
     }
@@ -956,8 +935,12 @@ impl Planner<'_> {
         let all = players.iter().map(|player| wide(player)).sum::<f32>();
         let most = if has_others { 1 } else { 4 };
         let count = ((all / (0.62 * across)).ceil() as usize).clamp(1, most);
+        // The highest birds need some room above the wire.
+        let high = (players.iter())
+            .map(|player| (player.base().y - player.bounds.top) * player.size)
+            .fold(0.0, f32::max);
         let [first, last] = match (has_others, count) {
-            (true, _) => [0.42 * self.sky, 0.42 * self.sky],
+            (true, _) => [(0.42 * self.sky).max(1.12 * high + 0.02 * down); 2],
             (_, 1) => [0.58 * down; 2],
             (_, 2) => [0.40 * down, 0.80 * down],
             _ => [0.27 * down, 0.88 * down],

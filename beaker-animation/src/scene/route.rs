@@ -4,7 +4,6 @@
 use beaker_collage::geometry::{wrap, Dice, Point};
 
 use super::habit::{Flight, Gait, View};
-use super::trip::Trip;
 use crate::skin::{smooth, Pose, Skin};
 
 const TAU: f32 = std::f32::consts::TAU;
@@ -72,7 +71,6 @@ pub(crate) enum Route {
     Pass(Pass),
     Hover(Hover),
     Approach(Approach),
-    Trip(Trip),
     Swim(Swim),
     Paddle(Paddle),
     Ground(Ground),
@@ -615,7 +613,6 @@ impl Route {
             Self::Pass(pass) => return pass.spot(time, seconds, body),
             Self::Hover(hover) => hover.spot(part, body),
             Self::Approach(approach) => return approach.spot(time, seconds),
-            Self::Trip(trip) => return trip.spot(time, body).map(|(spot, _)| spot),
             Self::Swim(swim) => swim.spot(part, seconds, body),
             Self::Paddle(paddle) => paddle.spot(part, seconds, body),
             Self::Ground(ground) => ground.spot(time, skin, body),
