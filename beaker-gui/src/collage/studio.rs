@@ -1421,42 +1421,6 @@ mod tests {
         }
     }
 
-    /// Pictures to look at, in the folder that `OPEN` names.
-    #[test]
-    #[ignore]
-    fn draw_open_designs() {
-        let folder = std::path::PathBuf::from(std::env::var("OPEN").unwrap());
-        for design in open_designs() {
-            let mut studio = studio(12);
-            for (k, count) in [1, 4, 8, 12].into_iter().enumerate() {
-                let birds = Vec::from_iter(
-                    [4, 0, 7, 2, 9, 1, 3, 5, 6, 8, 10, 11]
-                        .into_iter()
-                        .take(count),
-                );
-                let plan = Plan {
-                    places: 12,
-                    ..plan(design, &birds)
-                };
-                let start = std::time::Instant::now();
-                let (picture, _) = studio
-                    .picture(&plan, [600, 400], Some((k as u64, false)), &|| true)
-                    .unwrap();
-                let known = studio.pictures.back().unwrap().1.clone();
-                studio.remember(k as u64 + 1, known);
-                println!("{design:?} {count} {:?}", start.elapsed());
-                picture
-                    .save(folder.join(format!("{design:?}-{k}.png")))
-                    .unwrap();
-            }
-            let plan = plan(design, &(0..12).collect::<Vec<_>>());
-            let (picture, _) = studio.picture(&plan, [600, 400], None, &|| true).unwrap();
-            picture
-                .save(folder.join(format!("{design:?}-4.png")))
-                .unwrap();
-        }
-    }
-
     #[test]
     fn a_bird_that_comes_for_another_one_does_not_move_the_others() {
         for design in [Design::Page, Design::Circle, Design::Wires, Design::Group] {

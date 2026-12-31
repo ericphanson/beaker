@@ -2078,7 +2078,15 @@ fn a_collage_without_birds_because_of_filters_says_so() {
 
 #[test]
 fn birds_that_could_not_be_cut_out_are_tried_again() {
-    let mut gui = cutting_at(4.0, [390.0, 844.0], Folders::default());
+    let mut gui = gui_at(4.0, [390.0, 844.0], Vec::new(), Folders::default());
+    let ctx = gui.ctx.clone();
+    gui.state_mut().show_examples();
+    gui.step();
+    gui.state_mut().apply(Action::Go(Place::Collages), &ctx);
+    // The first picture shows round pieces of the photos, while the birds in them are being cut out.
+    let is_there = |gui: &Gui| !gui.state().views.collages.poses().is_empty();
+    wait_until(&mut gui, is_there);
+    assert!(gui.state().views.collages.is_cutting());
     gui.state_mut().cutting = None;
     send(&mut gui, [News::AllCut(Err("no memory".into()))]);
     assert_sees(&gui, &["birds could not be cut out"]);
