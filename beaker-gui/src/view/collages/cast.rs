@@ -408,7 +408,10 @@ impl Cast {
         self.takes_all = !seats.is_empty() && seats.iter().all(is_out);
         let left = self.left(seats, wanted);
         let is_new = |(bird, _): &&(u32, bool)| !self.asked.contains(bird);
-        let is_urgent = left.iter().filter(is_new).any(|(_, is_urgent)| *is_urgent);
+        // After a problem, only a bird without any picture is worth another try before a person asks for it.
+        let may_try = |bird: u32| self.problem.is_none() || !self.has_picture(bird);
+        let mut others = left.iter().filter(is_new);
+        let is_urgent = others.any(|&(bird, is_urgent)| is_urgent && may_try(bird));
         if !self.is_busy() && (left.is_empty() || self.problem.is_some()) {
             self.settled.extend(seats);
             self.round += u32::from(std::mem::take(&mut self.has_better));
@@ -794,6 +797,25 @@ mod tests {
         assert_eq!(table.cast.round, round + 1);
         assert!(table.ask().is_empty());
         assert_eq!(table.cast.round, round + 1);
+    }
+
+    /// Otherwise the work starts anew in every frame if the model cannot be loaded.
+    #[test]
+    fn after_a_problem_no_bird_is_cut_out_until_a_person_asks() {
+        let [egret, magpie] = [0, 3];
+        for wanted in [None, Some(egret)] {
+            let mut table = Table::new();
+            table.wanted.extend(wanted);
+            assert_eq!(table.ask().len(), 2);
+            assert!(table.put(egret, false, true) && table.put(magpie, false, true));
+            table.cast.end(Err("no memory".into()));
+            assert!(table.ask().is_empty(), "{wanted:?}");
+            assert!(table.cast.problem.is_some());
+            assert_eq!(table.shown(), [Some(egret), Some(magpie)]);
+            // "Try again"
+            table.cast.problem = None;
+            assert_eq!(table.ask().len(), 2);
+        }
     }
 
     #[test]
