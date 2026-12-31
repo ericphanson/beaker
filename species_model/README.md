@@ -17,6 +17,7 @@ Both combine an image classifier with a second network that predicts which speci
 | `reference.py` | Evaluate BioCLIP 2 on the same test photos, for comparison |
 | `curves.py` | Compute the accuracy at every confidence threshold from the output of `evaluate.py` |
 | `more.py`, `distill.py`, `rebalance.py`, `unknown.py`, `compare.py` | Select more photos for the [small model](#small-model), train it, correct it for rare species, raise its thresholds, and compare it with version 1 |
+| `traits.py`, `traits_moves.csv`, `traits_photos.csv` | Make the [table with the size of each species and how it lives](#size-and-way-of-life), and test it |
 | `test_identify.py` | Tests for errors that would otherwise go unnoticed |
 | `results/` | Test results and the parts of the training logs that we still have, which [`tools/plots.py`](../tools/plots.py) uses for the plots on this page |
 
@@ -190,6 +191,36 @@ Family and order are the same for 196 of them.
 | *Brachygalba salmoni*, *Notharchus hyperrhynchus*, *Notharchus tectus* | order Galbuliformes | order Piciformes (IOC) |
 
 The same differences apply to the other species of *Alcippe*, and to all jacamars and puffbirds.
+
+## Size and way of life
+
+The library also has a table with typical [traits](../beaker/src/traits.rs) of each species, so that collages and animations can draw a swan larger than a wren, and let a sandpiper run and a sparrow hop. `beaker::traits::of("Cygnus olor")` returns them. Genera and families have the median or most common values of their species. [`traits.py`](traits.py) makes the table, which has 14 kB when compressed:
+
+```sh
+./traits.py make --sources DIR   # downloads the sources into DIR
+./traits.py test --sources DIR   # compares the table with other sources
+```
+
+| Trait | Source |
+|---|---|
+| Mass, length of the folded wing | [AVONET](https://doi.org/10.6084/m9.figshare.16586228.v7) (Tobias et al. 2022, CC BY 4.0). Four masses are wrong there, such as 82 g for the Band-bellied Owl, and are estimated from the wing instead |
+| Life: swimmer, diver, wader, ground, percher, flyer or mixed | The primary lifestyle in AVONET. [EltonTraits](https://doi.org/10.6084/m9.figshare.3559887.v1) (Wilman et al. 2014, CC0) tells divers from swimmers and waders from other birds on the ground |
+| Whether it is nocturnal | EltonTraits |
+| Company: the fraction of photos with more than one bird | Our detector, on the 1.5 million training photos ([`traits_photos.csv`](traits_photos.csv)) |
+| Gait and flight, such as walks, runs or hops, and flaps, glides or soars | Entered by hand for orders, families and some genera ([`traits_moves.csv`](traits_moves.csv)). There is no source for all species that we could use |
+
+**License.** The dataset of AVONET on figshare is licensed under CC BY 4.0 according to its [metadata](https://api.figshare.com/v2/oai?verb=GetRecord&metadataPrefix=oai_datacite&identifier=oai:figshare.com:article/16586228) and its [entry at DataCite](https://api.datacite.org/dois/10.6084/m9.figshare.16586228.v7), although the `license` field in the other API of figshare is empty. The [paper](https://doi.org/10.1111/ele.13898) has the same license. [NOTICE](../NOTICE) mentions it.
+
+**Names.** AVONET has 7,034 of the 7,306 species under the same name in one of its three checklists. Another 176 have moved to a different genus since then, and the script finds them by the second word of the name within the same family. The other 96 are entered by hand in the script, most of them because they were split from another species, whose values they get.
+
+**Accuracy.**
+
+- The length of a bird, estimated only from its mass, has a standard deviation of 15% from the lengths of 453 [species of Europe](https://doi.org/10.5061/dryad.n6k3n) (Storchová and Hořák 2018, CC0). Birds with long necks or tails, such as flamingos, are much longer than estimated.
+- The wingspan, estimated from the mass and the wing, has a standard deviation of 8% from those of 115 species (Protocol S1 of [Alerstam et al. 2007](https://doi.org/10.1371/journal.pbio.0050197), CC BY). Both formulas were fitted to the same species.
+- A species counts as social if more than 13% of its photos show several birds. This limit was chosen on 169 species of Europe that live in flocks or alone outside the breeding season. On 195 other species, it is correct for 84%: it finds 81% of the 137 that live in flocks, and is wrong for 10% of the 58 solitary ones.
+- The gaits and kinds of flight have not been compared with a dataset, and they ignore differences within a genus. We looked up what Wikipedia says about the gait of about 30 kinds of birds, and corrected three entries because of it.
+
+**Drawn size.** `Traits::size` estimates how large a bird looks, in the unit in which collages measure birds. Its factors are the medians of 300 standing and 175 flying birds whose bill and tail were labeled for the [joints](../docs/training/joints.md). Flying birds vary the most, by 36%, depending on how far their wings are open. True sizes differ too much for most pictures, because a swan is ten times as large as a wren. The square root of the size keeps the order, and makes the swan three times as large.
 
 ## Training
 

@@ -612,6 +612,7 @@ dependencies = [
  "imageproc",
  "js-sys",
  "kamadak-exif",
+ "libm",
  "log",
  "lzma-rust2",
  "md5",

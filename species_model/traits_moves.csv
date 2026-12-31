@@ -129,7 +129,7 @@ Machetornis,runs,flaps
 Muscisaxicola,runs,flaps
 Muscigralla,runs,flaps
 Corythopis,walks,flaps
-Grallariidae,runs,flaps
+Grallariidae,hops,flaps
 Rhinocryptidae,runs,flaps
 Formicariidae,walks,flaps
 Geositta,runs,flaps
@@ -156,9 +156,9 @@ Climacteridae,climbs,glides
 Dasyornithidae,runs,flaps
 Cinclosomatidae,walks,flaps
 Artamidae,hops,flaps
-Artamus,barely,glides
+Artamus,hops,glides
 Gymnorhina,walks,flaps
-Strepera,walks,flaps
+Strepera,hops,flaps
 Neosittidae,climbs,bounds
 Dicruridae,barely,flaps
 Grallina,walks,flaps
