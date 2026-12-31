@@ -1440,7 +1440,7 @@ mod tests {
             .canvas([600, 400]);
         let birds = Vec::from_iter((0..6).map(made_up::stand_in));
         let style = Style::of(Layout::Packed);
-        let found = arrange_with(&birds, [600, 400], &style, 1, &|_| true).unwrap();
+        let found = beaker::collage::arrange(&birds, [600, 400], &style, &|_| true).unwrap();
         let finish = Finish {
             ground: Some(Scenery::Sunset.origin().color),
             ..Finish::on_picture()
