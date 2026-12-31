@@ -1,6 +1,8 @@
 //! What has to be drawn in a frame, as meshes: birds with their pictures, and soft shapes in plain colors for shadows, ripples
 //! and reflections. A GUI can paint them with a GPU. [`Stickers`] paints them for files.
 
+use std::collections::BTreeMap;
+
 use beaker_collage::draw::{Finish, Sticker};
 use beaker_collage::geometry::{Dice, Point, Rect};
 use beaker_collage::image::imageops::{overlay, resize, FilterType};
@@ -406,6 +408,37 @@ impl Stickers {
             pictures: pictures.collect(),
             own: Vec::new(),
         }
+    }
+
+    /// The colors of the birds, for a palette with few colors such as that of a GIF. The birds are small, and without this, most
+    /// colors would go to the background. Each bird has the same number of pixels, and rare colors, such as a green head, have
+    /// more than their share of them.
+    pub fn colors(&self, pixels: usize) -> RgbaImage {
+        const WIDTH: usize = 256;
+        let each = pixels / self.pictures.len().max(1);
+        let mut all = Vec::new();
+        for picture in &self.pictures {
+            let opaque = picture.pixels.iter().filter(|pixel| pixel[3] > 250.0);
+            let mut kinds: BTreeMap<[u8; 3], Vec<[u8; 3]>> = BTreeMap::new();
+            for &[r, g, b, _] in opaque {
+                let color = [r, g, b].map(|value| value as u8);
+                kinds
+                    .entry(color.map(|value| value >> 4))
+                    .or_default()
+                    .push(color);
+            }
+            let share = |colors: &Vec<_>| (colors.len() as f32).sqrt();
+            let whole = kinds.values().map(share).sum::<f32>().max(1.0);
+            for colors in kinds.values() {
+                let count = (each as f32 * share(colors) / whole).round() as usize;
+                all.extend((0..count).map(|k| colors[k * colors.len() / count]));
+            }
+        }
+        let rows = (all.len() / WIDTH) as u32;
+        RgbaImage::from_fn(WIDTH as u32, rows, |x, y| {
+            let [r, g, b] = all[y as usize * WIDTH + x as usize];
+            Rgba([r, g, b, 255])
+        })
     }
 
     /// Adds the cutouts of the birds that are in the picture of the stage, in the order of [`Scene::own`]. Each is as wide and as

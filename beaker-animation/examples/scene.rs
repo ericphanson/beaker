@@ -45,7 +45,7 @@ fn main() -> Result<()> {
     let options = Options(pairs.map(|(a, b)| (a.to_owned(), b.to_owned())).collect());
     // The delays of a GIF are hundredths of a second.
     let delay = (100.0 / options.get("fps", 25.0_f32)).round();
-    let frames = film(birds, &options, delay)?;
+    let (frames, colors) = film(birds, &options, delay)?;
     let part = [("from", 0.0), ("to", f32::MAX)].map(|(name, otherwise)| {
         (options.get(name, otherwise) * 100.0 / delay).min(frames.len() as f32) as usize
     });
@@ -53,7 +53,6 @@ fn main() -> Result<()> {
     sheet(shown, options.get("every", 1.0) * 100.0 / delay)
         .save(Path::new(out).with_extension("jpg"))?;
     if options.get("gif", 1) == 1 {
-        let colors = Colors::of(&frames);
         let size = [frames[0].width(), frames[0].height()];
         let mut film = Film::new(Vec::new(), size, delay as u16, colors)?;
         for frame in &frames {
@@ -130,8 +129,8 @@ fn photo(file: &str, wanted: &str, own: Option<&String>) -> Result<Set> {
     })
 }
 
-/// All frames of a scene.
-fn film(birds: &str, options: &Options, delay: f32) -> Result<Vec<RgbaImage>> {
+/// All frames of a scene, and the palette.
+fn film(birds: &str, options: &Options, delay: f32) -> Result<(Vec<RgbaImage>, Colors)> {
     let birds = read(Path::new(birds), options)?;
     let skins: Vec<Skin> = birds.par_iter().map(skin).collect();
     let wanted = options.0.get("stage");
@@ -197,7 +196,13 @@ fn film(birds: &str, options: &Options, delay: f32) -> Result<Vec<RgbaImage>> {
         scene.left_out,
     );
 
-    Ok(frames)
+    // As many pixels with the colors of the birds as with those of the scene.
+    const SAMPLES: usize = 4;
+    let some = frames.iter().step_by(frames.len().div_ceil(SAMPLES));
+    let mut samples = Vec::from_iter(some.cloned());
+    let count = samples.iter().map(|frame| frame.pixels().len()).sum();
+    samples.push(stickers.colors(count));
+    Ok((frames, Colors::of(&samples)))
 }
 
 fn read(file: &Path, options: &Options) -> Result<Vec<Bird>> {
