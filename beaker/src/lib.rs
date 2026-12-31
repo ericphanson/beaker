@@ -90,6 +90,7 @@ pub mod sidecar;
 #[doc(hidden)]
 pub mod sort;
 pub mod species;
+pub mod traits;
 pub mod watch;
 
 /// Formats a number with a noun, such as `1 bird` or `1,240 birds`.
