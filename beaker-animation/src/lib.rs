@@ -10,6 +10,7 @@ pub mod draw;
 pub mod gif;
 mod grid;
 pub mod limbs;
+mod reason;
 mod rhythm;
 pub mod rig;
 pub mod scene;
@@ -20,6 +21,7 @@ mod wings;
 
 pub use act::{Act, Moves};
 pub use clip::Clip;
+pub use reason::{Reason, Source};
 pub use rhythm::Rhythm;
 pub use rig::{Fix, Joint, Rig};
 pub use scene::Scene;
