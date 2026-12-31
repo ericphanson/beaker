@@ -18,13 +18,13 @@ const MORE: &str = "https://github.com/ericphanson/beaker/blob/main/docs/models.
 const WORK: [(Role, &str, f64, &str); 4] = [
     (
         Role::Detect,
-        "bird-orientation-detector-v3.0.0",
+        "bird-orientation-detector-v3.1.0",
         12.6,
         "photo",
     ),
-    (Role::Identify, "bird-species-model-v2.0.0", 6.9, "bird"),
+    (Role::Identify, "bird-species-model-v2.1.0", 6.9, "bird"),
     (Role::Cutout, "bird-cutout-768", 2.0, "bird"),
-    (Role::Quality, "quality-model-v2", 0.3, "photo"),
+    (Role::Quality, "quality-model-v2.1", 0.3, "photo"),
 ];
 
 /// `0.4 seconds`, `12 seconds`
@@ -77,7 +77,7 @@ impl Sheet for How {
         say(
             ui,
             "What a model has learned fits into a surprisingly small file. The one that tells 7,306 species apart has 21 \
-             MB, and the others only have 2 to 10 MB. A single photo from a good camera can be larger than that.",
+             MB, and the others only have 2 to 13 MB. A single photo from a good camera can be larger than that.",
         );
         say(
             ui,

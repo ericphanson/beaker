@@ -3,11 +3,11 @@
 # ///
 """Is it slower to name birds one at a time than in batches?
 
-    uv run one_bird.py PHOTO NAME=BEAKER[,MODEL.onnx] NAME=BEAKER[,MODEL.onnx] [--rounds 15] [--out OUT.json]
+    uv run one_bird.py PHOTO DETECTOR.onnx NAME=BEAKER[,MODEL.onnx] NAME=BEAKER[,MODEL.onnx] [--rounds 15] [--out OUT.json]
 
 Each BEAKER is a program, and MODEL.onnx the species model that it uses instead of its own. The programs take turns. We time
 `beaker identify` with few and with many copies of the photo and take the difference, so that the start of the program doesn't count.
-The detector finds one bird in PHOTO. For a flock, the script makes 11 more with other boxes."""
+All use the same detector, which finds one bird in PHOTO. For a flock, the script makes 11 more with other boxes."""
 
 import argparse
 import json
@@ -23,12 +23,14 @@ FLOCK = 12
 BIRDS = 24  # more in the long run than in the short one
 
 
-def run(program: str, *args: str) -> str:
+def run(program: str, detector: Path, *args: str) -> str:
     beaker, _, model = program.partition(",")
-    environment = os.environ | ({"BEAKER_IDENTIFY_MODEL_PATH": model} if model else {})
+    environment = os.environ | {"BEAKER_DETECT_MODEL_PATH": str(detector)}
+    if model:
+        environment["BEAKER_IDENTIFY_MODEL_PATH"] = model
     command = [beaker, *args, "--json", "--device", "cpu"]
     return subprocess.run(
-        command, env=environment, check=True, capture_output=True, text=True
+        command, env=environment, check=True, stdout=subprocess.PIPE, text=True
     ).stdout
 
 
@@ -46,6 +48,7 @@ def main() -> None:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("photo", type=Path)
+    parser.add_argument("detector", type=Path)
     parser.add_argument("programs", nargs="+", metavar="NAME=BEAKER[,MODEL]")
     parser.add_argument("--rounds", type=int, default=15)
     parser.add_argument("--out", type=Path)
@@ -55,7 +58,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as name:
         folder = Path(name)
         first = next(iter(programs.values()))
-        found = json.loads(run(first, "detect", str(args.photo)))
+        found = json.loads(run(first, args.detector, "detect", str(args.photo)))
         bird = found["birds"][0]
         inputs = {}
         for birds in (1, FLOCK):
@@ -80,7 +83,9 @@ def main() -> None:
                     took = []
                     for kind in ("few", "many"):
                         start = time.perf_counter()
-                        output = run(program, "identify", str(inputs[birds, kind]))
+                        output = run(
+                            program, args.detector, "identify", str(inputs[birds, kind])
+                        )
                         took.append(time.perf_counter() - start)
                     answers[title, birds] = [
                         (bird["species"]["scientific"], bird["species"]["probability"])
