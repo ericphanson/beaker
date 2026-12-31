@@ -69,6 +69,7 @@ pub mod detector;
 mod engines;
 mod families;
 pub mod geometry;
+pub mod joints;
 pub mod mark;
 pub mod models;
 pub mod outputs;

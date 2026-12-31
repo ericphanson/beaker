@@ -17,7 +17,7 @@ use once_cell::sync::OnceCell;
 use ort::environment::Environment;
 use ort::ep::{ExecutionProviderDispatch, CPU};
 use ort::logging::LogLevel;
-use ort::session::builder::AutoDevicePolicy;
+use ort::session::builder::{AutoDevicePolicy, SessionBuilder};
 use ort::session::{Session, SessionInputValue};
 use ort::value::{DynValue, Outlet, Tensor, TensorElementType};
 use rayon::{ThreadPool, ThreadPoolBuilder};
@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::engines::{Answer, Engine, Opened, Other, Way, WAYS};
 use crate::geometry::PixelRect;
+use crate::joints;
 use crate::models::ModelFile;
 use crate::watch::{Event, Watch};
 
@@ -131,7 +132,20 @@ impl Model {
     }
 
     fn with_onnx(file: &ModelFile, device: Device, threads: Option<usize>) -> Result<Self> {
-        let session = open_session(file, device, threads)?;
+        Self::of(open_session(file, device, threads)?, file, device)
+    }
+
+    /// Opens a model on the processor that also returns these inner values, after its own outputs.
+    pub fn with_inner(file: &ModelFile, threads: Option<usize>, names: &[&str]) -> Result<Self> {
+        let read = || -> Result<Session> {
+            let bytes = joints::with_outputs(std::fs::read(&file.path)?, names);
+            Ok(builder(None, threads)?.commit_from_memory(&bytes)?)
+        };
+        let session = read().with_context(|| cannot_open(file, Device::Cpu))?;
+        Self::of(session, file, Device::Cpu)
+    }
+
+    fn of(session: Session, file: &ModelFile, device: Device) -> Result<Self> {
         let (shape, half_input) = image_shape(&session)
             .with_context(|| format!("beaker cannot use the model {}", file.path.display()))?;
         let metadata = {
@@ -454,6 +468,13 @@ fn start(
     accelerator: Option<ExecutionProviderDispatch>,
     threads: Option<usize>,
 ) -> ort::Result<Session> {
+    builder(accelerator, threads)?.commit_from_file(path)
+}
+
+pub(crate) fn builder(
+    accelerator: Option<ExecutionProviderDispatch>,
+    threads: Option<usize>,
+) -> ort::Result<SessionBuilder> {
     let cpu = CPU::default().build();
     let providers: Vec<_> = accelerator.into_iter().chain([cpu]).collect();
     // Threads that spin while they wait use a third to a half of a model's CPU time, which the threads
@@ -466,7 +487,7 @@ fn start(
     if let Some(threads) = threads {
         builder = builder.with_intra_threads(threads)?;
     }
-    builder.commit_from_file(path)
+    Ok(builder)
 }
 
 /// ONNX Runtime for this process. Sessions keep only a weak reference to it, so it is held here.

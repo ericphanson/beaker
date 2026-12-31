@@ -176,7 +176,9 @@ fn a_joint_that_is_dragged_changes_only_its_bird() {
                 let now = shapes(gui);
                 let pairs = still.iter().zip(&now).filter(|((own, _), _)| **own == bird);
                 let points = pairs.flat_map(|((_, old), (_, new))| old.iter().zip(new));
-                points.map(|(a, b)| (*a - *b).length()).any(|away| away > 0.05)
+                points
+                    .map(|(a, b)| (*a - *b).length())
+                    .any(|away| away > 0.05)
             };
             let has_turned = (0..100).any(|_| {
                 gui.run_steps(5);

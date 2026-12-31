@@ -5,12 +5,14 @@ use std::collections::BTreeSet;
 use std::{array, fmt, mem};
 
 use anyhow::{bail, ensure, Context, Result};
+use beaker_collage::joints::Joints;
 use ndarray::ArrayD;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
 
 use crate::count;
 use crate::geometry::{BBox, PixelRect};
+use crate::joints;
 use crate::photo::Photo;
 use crate::scene::{Classes, Habitat, Label, Pose};
 use crate::session::{image_input, Model};
@@ -126,6 +128,9 @@ pub struct Bird {
     /// `None` if the bird has not been identified with a `Namer`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub species: Option<Answer>,
+    /// Only if the detector was opened by [`joints::open`](crate::joints::open). In pixels of the photo.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub joints: Option<Joints>,
     /// File names of the crops of this bird.
     #[serde(
         default,
@@ -381,18 +386,24 @@ pub struct Detections {
 pub struct Detector {
     pub model: Model,
     network: Network,
+    /// The model has [`joints::INNER`] after its own outputs then.
+    pub(crate) joints: Option<joints::Head>,
 }
 
 impl Detector {
     pub fn new(model: Model) -> Result<Self> {
         // Boxes, confidences, directions and poses, each with one row per box, and the habitat
         ensure!(
-            model.output_ranks() == [3, 3, 3, 3, 2],
+            model.output_ranks().starts_with(&[3, 3, 3, 3, 2]),
             "{} is not a compatible bird detector",
             model.run.name
         );
         let network = Network::new(model.input_size(), |key| model.metadata(key))?;
-        Ok(Self { model, network })
+        Ok(Self {
+            model,
+            network,
+            joints: None,
+        })
     }
 
     /// Detects the birds in a photo and measures their sharpness.
@@ -403,20 +414,36 @@ impl Detector {
 
     /// `find` for a browser, where running a model does not block.
     pub async fn find_async(&self, photo: &Photo, options: Options) -> Result<Detections> {
-        let Self { model, network } = self;
+        let Self {
+            model,
+            network,
+            joints,
+        } = self;
         let habitat = std::cell::OnceCell::new();
+        let known = std::cell::RefCell::new(Vec::new());
         let look = async |region: PixelRect| {
             let input = image_input(&photo.pixels, Some(region), network.input, MEAN, SD)?;
             let outputs = model.ask(input, None).await?;
             // The first region is the full photo.
             habitat.get_or_init(|| network.habitat(&outputs));
-            network.read(&outputs, region, options.confidence)
+            let (outputs, inner) = outputs.split_at(outputs.len().min(5));
+            let boxes = network.read(outputs, region, options.confidence)?;
+            if let Some(joints) = joints {
+                let birds = &boxes[BIRD];
+                let found = joints.read(&outputs[0], inner, region, birds)?;
+                let areas = birds.iter().map(|bird| bird.bbox);
+                known.borrow_mut().extend(areas.zip(found));
+            }
+            Ok(boxes)
         };
         let mut birds = search(photo.pixels.dimensions(), network.input, options, look).await?;
         let has_several = birds.len() > 1;
         for (k, bird) in birds.iter_mut().enumerate() {
             bird.number = has_several.then_some(k + 1);
             bird.sharpness = judge(bird, photo);
+            let known = known.borrow();
+            let its = known.iter().find(|(area, _)| *area == bird.body.bbox);
+            bird.joints = its.map(|(_, joints)| *joints);
         }
         // We only evaluated the habitat for photos with birds.
         let habitat = habitat.into_inner().flatten().filter(|_| !birds.is_empty());

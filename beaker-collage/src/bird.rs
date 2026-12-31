@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use crate::distance::{signed_distances, smoothed};
 use crate::flaw::{self, Flaw};
 use crate::geometry::{elevation, Point, Rect};
+use crate::joints::Joints;
 use crate::place::Place;
 
 /// Opacity that counts as part of a bird. A tenth can hardly be seen.
@@ -74,6 +75,8 @@ pub struct About {
     pub at_edge: [bool; 4],
     /// `None` until somebody or a model has looked.
     pub is_flying: Option<bool>,
+    /// Only for animations.
+    pub joints: Option<Joints>,
     /// How many other birds are in the picture, because they overlap in the photo.
     pub others: usize,
     /// The typical color of the place where the bird was, for prints.
