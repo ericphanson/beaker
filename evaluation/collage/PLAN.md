@@ -389,5 +389,7 @@ the first 110 birds, all of them in the part for choosing.
 - **Criteria** for the second part, all sizes together, with intervals from drawing the birds again: at least 70% of the birds that get a
   direction are within 45°, and at most 20% are more than 90° away. A bird that doesn't turn is as often more than 90° away as not, so a
   rule that misses these criteria by a little would still be better than none, but birds that look the wrong way are noticed more.
+- **Chosen with the first part** (488 pictures of 262 birds): the direction of the head. 14% of these birds would look more than 90° past a
+  point, compared to 32, 20 and 16% with limits of 60, 90 and 120°, and 50% today.
 - **Nothing else changes:** birds whose eye or bill was found keep their direction, and layouts still put birds without a visible face at
   the back.
