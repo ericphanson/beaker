@@ -9,7 +9,7 @@ use beaker_collage::setting::Wire;
 use beaker_collage::{Bird, Place};
 use rayon::prelude::*;
 
-use super::{Role, Scene, Shown, Sun};
+use super::{Role, Scene, Shown};
 use crate::rig::Rig;
 use crate::skin::{smooth, Skin};
 
@@ -20,8 +20,6 @@ const TAU: f32 = std::f32::consts::TAU;
 pub enum Look {
     /// The picture of a bird. The triangles are those of its [`Skin`].
     Bird(usize),
-    /// Its shape in one color, for the shadow that it casts.
-    Shape(usize, [u8; 3]),
     Plain([u8; 3]),
     /// The part of the stage that hides what is behind it. It covers the canvas and has no triangles. See [`front`].
     Front,
@@ -144,7 +142,7 @@ impl Scene {
         let points = Vec::from_iter(bent.iter().map(|p| shown.to_canvas(*p)));
         let bird = Layer::new(Look::Bird(shown.bird));
         if let Some(ground) = shown.ground {
-            self.shadow(shown, &points, ground, actor.body.half, layers);
+            layers.push(shadow(shown, ground, actor.body.half));
         }
         let Some(line) = shown.water else {
             layers.push(Layer { points, ..bird });
@@ -160,39 +158,6 @@ impl Scene {
             ..bird
         });
         layers.push(self.ripples(shown, line, hull, wades, time, true));
-    }
-
-    /// The shadow on the ground. In soft light, it is a faint spot below the bird. In hard light, it is smaller and darker, and if
-    /// the light comes from a side, the bird casts its shape.
-    fn shadow(
-        &self,
-        shown: &Shown,
-        points: &[Point],
-        (below, air): (Point, f32),
-        half: Point,
-        layers: &mut Vec<Layer>,
-    ) {
-        let Sun {
-            side,
-            toward,
-            hardness,
-        } = self.sun;
-        let hard = ((hardness - 0.35) / 0.35).clamp(0.0, 1.0);
-        let light = 1.0 / (1.0 + 3.0 * air);
-        let wide = (shown.right.length() * half.x * 0.85).max(0.3 * shown.size);
-        let spot = Point::new(wide, 0.17 * half.x * shown.size) * (1.0 - 0.6 * air).max(0.4);
-        let opacity = (0.40 + 0.18 * hard) * light;
-        layers.push(Layer::soft(below, spot * (1.0 - 0.25 * hard), opacity));
-        // How far the shadow of something as high as the bird falls to the side and toward the viewer.
-        let slant = Point::new(-0.9 * side, -0.30 * toward);
-        if hard > 0.0 && slant.length() > 0.12 {
-            let on_ground = |p: &Point| Point::new(p.x, below.y) + slant * (below.y - p.y).max(0.0);
-            layers.push(Layer {
-                points: points.iter().map(on_ground).collect(),
-                opacity: vec![0.34 * hard * light; points.len()],
-                ..Layer::new(Look::Shape(shown.bird, DARK))
-            });
-        }
     }
 
     /// The bird upside down below the water line, fainter farther down.
@@ -297,6 +262,13 @@ pub fn front(scene: &Scene, stage: &RgbaImage) -> Option<RgbaImage> {
         }
     }
     Some(front)
+}
+
+/// A faint spot on the ground below a bird. `air` is how far the bird is above it.
+fn shadow(shown: &Shown, (below, air): (Point, f32), half: Point) -> Layer {
+    let wide = (shown.right.length() * half.x * 0.85).max(0.3 * shown.size);
+    let spot = Point::new(wide, 0.17 * half.x * shown.size) * (1.0 - 0.6 * air).max(0.4);
+    Layer::soft(below, spot, 0.40 / (1.0 + 3.0 * air))
 }
 
 /// The opacity of each vertex of a bird that is partly under water.
@@ -410,61 +382,50 @@ impl Stickers {
         front: Option<&RgbaImage>,
     ) {
         for layer in layers {
-            let (bird, shade) = match layer.look {
-                Look::Bird(bird) => (bird, None),
-                Look::Shape(bird, color) => (bird, Some(color.map(f32::from))),
+            let bird = match layer.look {
+                Look::Bird(bird) => bird,
                 Look::Front => {
                     if let Some(front) = front {
                         overlay(canvas, front, 0, 0);
                     }
                     continue;
                 }
-                Look::Plain(color) => {
-                    let color = |k: [usize; 3], shares: [f32; 3]| {
+                Look::Plain([r, g, b]) => {
+                    let color = [r, g, b, 255].map(f32::from);
+                    let paint = |k: [usize; 3], shares: [f32; 3]| {
                         let all = k.into_iter().zip(shares);
-                        let alpha = all.map(|(k, share)| layer.opacity[k] * share).sum::<f32>();
-                        let [r, g, b] = color.map(|value| f32::from(value) * alpha);
-                        [r, g, b, 255.0 * alpha]
+                        let opacity = all.map(|(k, share)| layer.opacity[k] * share).sum();
+                        (color, opacity)
                     };
-                    fill(canvas, &layer.points, &layer.triangles, color);
+                    fill(canvas, &layer.points, &layer.triangles, paint);
                     continue;
                 }
             };
             let (picture, skin) = (&self.pictures[bird], &skins[bird]);
-            let color = |k: [usize; 3], [a, b, c]: [f32; 3]| {
+            let paint = |k: [usize; 3], [a, b, c]: [f32; 3]| {
                 let uv = picture.uv[k[0]] * a + picture.uv[k[1]] * b + picture.uv[k[2]] * c;
-                let mut color = picture.sample(uv);
-                if let Some(shade) = shade {
-                    let alpha = color[3] / 255.0;
-                    color = [
-                        shade[0] * alpha,
-                        shade[1] * alpha,
-                        shade[2] * alpha,
-                        color[3],
-                    ];
-                }
-                let Some(opacity) = layer.opacity.get(k[0]) else {
-                    return color;
-                };
-                let opacity = opacity * a + layer.opacity[k[1]] * b + layer.opacity[k[2]] * c;
-                color.map(|value| value * opacity)
+                let opacity = layer.opacity.get(k[0]).map_or(1.0, |first| {
+                    first * a + layer.opacity[k[1]] * b + layer.opacity[k[2]] * c
+                });
+                (picture.sample(uv), opacity)
             };
             let mut rest = &skin.triangles[..];
             for count in skin.parts {
                 let (part, others) = rest.split_at(count.min(rest.len()));
-                fill(canvas, &layer.points, part, color);
+                fill(canvas, &layer.points, part, paint);
                 rest = others;
             }
         }
     }
 }
 
-/// Fills triangles. They are drawn on a layer of their own first, because their edges would show otherwise.
+/// Fills triangles. They are drawn on a layer of their own first, because their edges would show otherwise. `paint` gives the
+/// color, multiplied by its own opacity, and the opacity of the layer there.
 fn fill(
     canvas: &mut RgbaImage,
     points: &[Point],
     triangles: &[[u32; 3]],
-    color: impl Fn([usize; 3], [f32; 3]) -> [f32; 4],
+    paint: impl Fn([usize; 3], [f32; 3]) -> ([f32; 4], f32),
 ) {
     let bounds = Rect::around(triangles.iter().flatten().map(|&k| points[k as usize]));
     let (width, height) = (canvas.width() as f32, canvas.height() as f32);
@@ -476,7 +437,7 @@ fn fill(
         return;
     }
     let columns = right - left;
-    let mut layer = vec![[0.0_f32; 4]; columns * (bottom - top)];
+    let mut layer = vec![([0.0_f32; 4], 0.0_f32); columns * (bottom - top)];
     let corner = Point::new(left as f32, top as f32);
     let cross = |a: Point, b: Point| a.x * b.y - a.y * b.x;
     for triangle in triangles {
@@ -499,12 +460,19 @@ fn fill(
                 let a = 1.0 - b - c;
                 const EDGE: f32 = -1e-4;
                 if a >= EDGE && b >= EDGE && c >= EDGE {
-                    layer[y * columns + x] = color(k, [a, b, c]);
+                    // A wing can lie on the body, which can be seen beside its feathers.
+                    let (above, opacity) = paint(k, [a, b, c]);
+                    let (below, shared) = &mut layer[y * columns + x];
+                    let rest = 1.0 - above[3] / 255.0;
+                    *below = std::array::from_fn(|k| above[k] + below[k] * rest);
+                    *shared = opacity;
                 }
             }
         }
     }
-    for (k, above) in layer.iter().enumerate().filter(|(_, above)| above[3] > 0.0) {
+    let layer = layer.iter().enumerate();
+    let layer = layer.map(|(k, (color, opacity))| (k, color.map(|value| value * opacity)));
+    for (k, above) in layer.filter(|(_, above)| above[3] > 0.0) {
         let (x, y) = (left + k % columns, top + k / columns);
         let below = canvas.get_pixel_mut(x as u32, y as u32);
         let rest = 1.0 - above[3] / 255.0;

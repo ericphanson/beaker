@@ -17,6 +17,11 @@ const LEAN: f32 = 0.7;
 /// A bird that turns around looks like a paper figure that is turned over. It never gets narrower than this part of its width.
 const NARROW: f32 = 0.55;
 
+/// Nearly the same value if it is small, and never beyond the limit. A bird that reaches it doesn't stop suddenly.
+fn within(value: f32, limit: f32) -> f32 {
+    limit * libm::tanhf(value / limit)
+}
+
 fn wave(turns: f32) -> f32 {
     libm::sinf(turns * TAU)
 }
@@ -32,8 +37,6 @@ pub(crate) struct Spot {
     pub width: f32,
     /// By how many degrees it is turned clockwise.
     pub turn: f32,
-    /// If the bird is seen from below or above: how much of the height can be seen, and the direction in which it flies.
-    pub flat: Option<(f32, f32)>,
     pub pose: Pose,
     /// How far it is above the ground, in units.
     pub air: f32,
@@ -48,7 +51,6 @@ impl Spot {
             near,
             width: 1.0,
             turn: 0.0,
-            flat: None,
             pose: Pose::default(),
             air: 0.0,
             speed: 0.0,
@@ -64,12 +66,8 @@ pub(crate) struct Body {
     pub view: View,
     /// How far the head is lower than the tail, in degrees, as if the bird looked to the right.
     pub pitch: f32,
-    /// The direction from the tail to the head in the photo.
-    pub axis: f32,
     /// Half of its width and height, in units.
     pub half: Point,
-    /// By how many degrees the photo has to be turned so that the water or the ground is level.
-    pub level: f32,
     /// Half of its width at the water line, in units.
     pub hull: f32,
 }
@@ -120,14 +118,9 @@ impl Circle {
         let velocity = (self.at(part + step).0 - self.at(part - step).0) / (2.0 * step);
         let fastest = self.wide * self.laps.abs() * TAU;
         let mut spot = Spot::new(at, 1.0 + self.deep * near);
-        if body.view == View::Flat {
-            let over = Point::new(velocity.x, velocity.y / self.flat);
-            spot.flat = Some((self.flat, over.angle()));
-        } else {
-            /// It turns around while it goes to a side more slowly than this fraction of its speed.
-            const TURNING: f32 = 0.30;
-            heading(&mut spot, velocity, fastest, TURNING, body);
-        }
+        /// It turns around while it goes to a side more slowly than this fraction of its speed.
+        const TURNING: f32 = 0.30;
+        heading(&mut spot, velocity, fastest, TURNING, body);
         spot
     }
 }
@@ -138,7 +131,7 @@ fn heading(spot: &mut Spot, velocity: Point, fastest: f32, turning: f32, body: &
     let width = side.signum() * smooth(side.abs());
     spot.width = turned(width);
     let climb = libm::atan2f(velocity.y, velocity.x.abs().max(0.5 * fastest)).to_degrees();
-    let turn = (0.7 * climb.clamp(-25.0, 25.0) - 0.6 * body.pitch).clamp(-32.0, 32.0);
+    let turn = within(0.7 * within(climb, 25.0) - 0.6 * body.pitch, 32.0);
     spot.turn = turn * width;
 }
 
@@ -189,11 +182,7 @@ impl Pass {
         let at = |by: f32| self.at(gone + by, (time + by) / seconds);
         let mut spot = Spot::new(at(0.0), self.near);
         let velocity = (at(0.02) - at(-0.02)) / 0.04;
-        if body.view == View::Flat {
-            spot.flat = Some((0.8, velocity.angle()));
-        } else {
-            heading(&mut spot, velocity, self.speed, 1.0, body);
-        }
+        heading(&mut spot, velocity, self.speed, 1.0, body);
         Some(spot)
     }
 }

@@ -14,7 +14,6 @@ use image::imageops::crop_imm;
 use image::RgbaImage;
 use serde::{Deserialize, Serialize};
 
-use crate::details::{Activity, Contact, Light, Parts, Traits, View};
 use crate::distance::{signed_distances, smoothed};
 use crate::flaw::{self, Flaw};
 use crate::geometry::{elevation, Point, Rect};
@@ -82,16 +81,6 @@ pub struct About {
     pub habitat: Option<Habitat>,
     /// Only for animations.
     pub joints: Option<Joints>,
-    /// From where the photo shows it.
-    pub view: Option<View>,
-    /// The water line, or what it stands on. `None` also for birds in the air.
-    pub contact: Option<Contact>,
-    pub activity: Option<Activity>,
-    pub light: Option<Light>,
-    /// Which part of the picture shows which part of the bird.
-    pub parts: Option<Parts>,
-    /// The size and the way of life of its species.
-    pub traits: Option<Traits>,
     /// How many other birds are in the picture, because they overlap in the photo.
     pub others: usize,
     /// The typical color of the place where the bird was, for prints.
@@ -129,21 +118,6 @@ mod saved_pose {
 impl About {
     pub fn is_flying(&self) -> bool {
         self.pose == Some(Pose::Flying)
-    }
-
-    /// Moves and scales everything that is in pixels of the picture.
-    fn moved(&mut self, to: impl Fn(Point) -> Point + Copy) {
-        let areas = [&mut self.head, &mut self.bill].into_iter().flatten();
-        for part in areas.chain(&mut self.eyes) {
-            part.area = part.area.map(to);
-        }
-        self.joints = self.joints.map(|joints| joints.moved(to));
-        if let Some(contact) = &mut self.contact {
-            contact.line = contact.line.map(|line| line.map(to));
-        }
-        if let Some(parts) = &mut self.parts {
-            parts.area = parts.area.map(to);
-        }
     }
 
     /// Two eyes, or a bill in the middle of the head. The angle of such a head is arbitrary.
@@ -374,7 +348,12 @@ impl Bird {
         self.pixels = Arc::new(resized(&self.pixels, new_width, new_height));
         self.unit *= (x * y).sqrt();
         self.middle = scaled(self.middle);
-        self.about.moved(scaled);
+        let Self { about, .. } = self;
+        let parts = [&mut about.head, &mut about.bill].into_iter().flatten();
+        for part in parts.chain(&mut about.eyes) {
+            part.area = part.area.map(scaled);
+        }
+        about.joints = about.joints.map(|joints| joints.moved(scaled));
     }
 }
 
@@ -407,7 +386,11 @@ fn trimmed(pixels: RgbaImage, mut about: About) -> Option<(RgbaImage, About)> {
         return Some((pixels, about));
     }
     let corner = Point::new(left as f32, top as f32);
-    about.moved(|at| at - corner);
+    let parts = [&mut about.head, &mut about.bill].into_iter().flatten();
+    for part in parts.chain(&mut about.eyes) {
+        part.area = part.area.map(|p| p - corner);
+    }
+    about.joints = about.joints.map(|joints| joints.moved(|at| at - corner));
     let whole = Point::new(pixels.width() as f32, pixels.height() as f32);
     let part = about.part;
     let part = part.unwrap_or(Rect::of_size(whole / whole.x));
@@ -728,39 +711,6 @@ fn spread(points: &[Point], count: usize) -> Vec<Point> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn details_can_be_read_and_move_with_the_picture() {
-        // As the answers that people have entered, some of which have nothing for a bird in the air.
-        let text = r#"{
-            "view": {"toward": 0.1, "above": -0.3, "confidence": 0.8},
-            "contact": {"kind": "wading", "line": [[-2.0, 6.0], [12.0, 7.0]]},
-            "activity": {"kind": "taking_off"},
-            "light": {"toward": 0.5, "hardness": 0.7, "from": 270.0},
-            "traits": {"mass": 1200.0, "lifestyle": "aquatic"}
-        }"#;
-        let about: About = serde_json::from_str(text).unwrap();
-        let again: About = serde_json::from_str(&serde_json::to_string(&about).unwrap()).unwrap();
-        assert_eq!(about, again);
-        assert_eq!(about.view.map(|view| view.confidence), Some(0.8));
-        let nothing: About = serde_json::from_str(r#"{"contact": null}"#).unwrap();
-        assert_eq!(nothing, About::default());
-
-        // An empty border of two pixels on each side is cut off.
-        let mut pixels = RgbaImage::new(24, 14);
-        for (_, _, pixel) in pixels
-            .enumerate_pixels_mut()
-            .filter(|(x, y, _)| (2..22).contains(x) && (2..12).contains(y))
-        {
-            pixel.0 = [90, 80, 70, 255];
-        }
-        let line = |bird: &Bird| bird.about.contact.and_then(|contact| contact.line);
-        let mut bird = Bird::new(pixels, about).unwrap();
-        let ends = [Point::new(-4.0, 4.0), Point::new(10.0, 5.0)];
-        assert_eq!(line(&bird), Some(ends));
-        bird.shrink(2.0);
-        assert_eq!(line(&bird), Some(ends.map(|end| end / 2.0)));
-    }
 
     #[test]
     fn a_pose_is_kept_and_older_files_can_be_read() {

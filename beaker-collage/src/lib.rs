@@ -81,7 +81,6 @@
 pub mod aim;
 pub mod backdrop;
 pub mod bird;
-pub mod details;
 mod distance;
 pub mod draw;
 pub mod faces;

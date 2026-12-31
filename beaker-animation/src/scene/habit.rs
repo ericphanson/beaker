@@ -1,7 +1,6 @@
 //! What a bird does in a scene. Its photo says whether it flies, swims, walks or sits, and its family says how: a duck glides
 //! over the water, a sandpiper runs and stops, and a sparrow hops.
 
-use beaker_collage::details::ContactKind;
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::pose::Pose as Seen;
 use beaker_collage::Bird;
@@ -109,10 +108,7 @@ impl Habit {
 
     pub fn of_bird(bird: &Bird) -> Self {
         let names = bird.about.names.as_ref();
-        let mut habit = Self::of(names.and_then(|names| names.family.as_deref()));
-        let mass = bird.about.traits.and_then(|traits| traits.mass);
-        habit.mass = mass.unwrap_or(habit.mass);
-        habit
+        Self::of(names.and_then(|names| names.family.as_deref()))
     }
 }
 
@@ -130,11 +126,6 @@ impl Role {
             let is_high = (bounds.bottom - rig.body.y) / rig.girth > BELLY;
             is_high || !hidden_feet(bird).is_empty() || has_legs && !Habit::of_bird(bird).swims
         };
-        match bird.about.contact.map(|contact| contact.kind) {
-            Some(ContactKind::Swimming) => return Self::Swim,
-            Some(ContactKind::Wading) => return Self::Wade,
-            _ => {}
-        }
         match bird.about.pose {
             Some(Seen::Flying) => Self::Fly,
             Some(Seen::InWater) if wades() => Self::Wade,
@@ -163,11 +154,9 @@ pub(crate) fn hidden_feet(bird: &Bird) -> Vec<Point> {
 /// From where the photo shows the bird.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum View {
-    /// It can go to the side on which its head is, or to the other one if it is mirrored.
+    /// It can go to the side on which its head is, or to the other one if it is mirrored. This is also how a bird that is seen
+    /// from below moves: if it turned freely, but wasn't really seen from below, it would fly upside down.
     Side { goes_right: bool },
-    /// From below or above with both wings spread. It can be turned in any direction. This has to be known: a bird that is seen
-    /// from the side and turned like this flies upside down.
-    Flat,
     /// From the front or the back. If it went to a side, it would seem to slide.
     Front,
 }
@@ -175,24 +164,6 @@ pub enum View {
 impl View {
     pub fn of(bird: &Bird, rig: &Rig) -> Self {
         let along = Point::toward(rig.axis);
-        if let Some(view) = bird.about.view {
-            // A bird that points at the camera, or away from it, by more than about 40 degrees.
-            const FRONT: f32 = 0.62;
-            const FLAT: f32 = 0.65;
-            if rig.is_flying && view.above.abs() > FLAT {
-                return Self::Flat;
-            }
-            if view.toward.abs() > FRONT {
-                return Self::Front;
-            }
-            return Self::Side {
-                goes_right: if along.x.abs() > 0.15 {
-                    along.x > 0.0
-                } else {
-                    rig.faces_right
-                },
-            };
-        }
         let is_level = along.x.abs() > 0.3;
         if bird.looks_at_us() && along.x.abs() < 0.6 || !is_level && bird.gaze.is_none() {
             return Self::Front;

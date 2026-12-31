@@ -103,24 +103,11 @@ pub struct Scene {
     /// Wires on which birds sit. They are behind all birds.
     pub wires: Vec<Wire>,
     pub actors: Vec<Actor>,
-    /// Where the light comes from in the photos of the birds.
-    pub sun: Sun,
     /// The height at which grass or something else of the stage hides the feet of birds behind it, in pixels. See
     /// [`paint::front`].
     pub cover: Option<f32>,
     /// Birds that the stage has no place for, or of which a part is missing.
     pub left_out: Vec<usize>,
-}
-
-/// The light that most photos agree on. Without any knowledge, it is soft and from above.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct Sun {
-    /// From -1 on the left to 1 on the right.
-    pub side: f32,
-    /// From -1 behind the birds to 1 on the side of the camera.
-    pub toward: f32,
-    /// From 0 for an overcast sky to 1 for hard shadows.
-    pub hardness: f32,
 }
 
 /// What happens in a scene.
@@ -187,11 +174,6 @@ impl Actor {
         self.base
     }
 
-    /// By how many degrees the photo is turned so that the ground or the water is level.
-    pub fn level(&self) -> f32 {
-        self.body.level
-    }
-
     fn at(&self, time: f32, seconds: f32, skin: &Skin) -> Option<Shown> {
         let time = time.rem_euclid(seconds);
         let spot = self.route.spot(time, seconds, skin, &self.body)?;
@@ -209,6 +191,10 @@ impl Actor {
         pose.lean += spot.pose.lean;
         (pose.swing, pose.lift) = (spot.pose.swing, spot.pose.lift);
         let mut above = 0.0;
+        if self.role == Role::Fly {
+            // In the air, a head that moves with each breath looks like shaking.
+            (pose.breath, pose.lean, pose.crouch) = (0.0, 0.0, 0.0);
+        }
         if let Some(flap) = &self.flap {
             above = flap.beat(time, &mut pose);
         }
@@ -221,21 +207,10 @@ impl Actor {
 
     fn shown(&self, spot: &Spot, pose: Pose, above: f32) -> Shown {
         let size = self.body.size * spot.near;
-        let (right, down) = match spot.flat {
-            Some((height, toward)) => {
-                let turned = Point::toward(toward - self.body.axis);
-                let squashed = |p: Point| Point::new(p.x, p.y * height) * size;
-                (squashed(turned), squashed(Point::new(-turned.y, turned.x)))
-            }
-            None => {
-                let goes_right = !matches!(self.body.view, View::Side { goes_right: false });
-                let width = if goes_right { spot.width } else { -spot.width };
-                let across = Point::toward(spot.turn) * size;
-                let (right, down) = (across * width, Point::new(-across.y, across.x));
-                let (sin, cos) = libm::sincosf(self.body.level.to_radians());
-                (right * cos + down * sin, down * cos - right * sin)
-            }
-        };
+        let goes_right = !matches!(self.body.view, View::Side { goes_right: false });
+        let width = if goes_right { spot.width } else { -spot.width };
+        let across = Point::toward(spot.turn) * size;
+        let (right, down) = (across * width, Point::new(-across.y, across.x));
         let base = spot.at - Point::new(0.0, above * size);
         let at = base - right * self.base.x - down * self.base.y;
         let is_on_ground = self.role == Role::Walk && !self.is_hidden;

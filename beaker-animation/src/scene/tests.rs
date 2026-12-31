@@ -1,1 +1,284 @@
+use beaker_collage::pose::Pose::{self as Seen, Flying, InVegetation, InWater, OnGround};
+use beaker_collage::{made_up, Names, Scenery};
 
+use super::paint::skin;
+use super::*;
+
+const SECONDS: f32 = 12.0;
+/// The time between two frames of a film.
+const FRAME: f32 = 0.04;
+
+const MIXED: [Seen; 10] = [
+    Flying, OnGround, InWater, Flying, OnGround, InWater, InWater, OnGround, Flying, OnGround,
+];
+
+/// Drawn birds that do these things in their photos.
+fn birds(poses: &[Seen]) -> (Vec<Bird>, Vec<Skin>) {
+    let mut birds = made_up::birds(poses.len());
+    for (bird, pose) in birds.iter_mut().zip(poses) {
+        bird.about.pose = Some(*pose);
+    }
+    let skins = birds.iter().map(skin).collect();
+    (birds, skins)
+}
+
+fn choice(seed: u64, plot: Plot) -> Choice {
+    Choice {
+        stage: None,
+        size: [840, 560],
+        seconds: SECONDS,
+        seed,
+        moves: Moves::default(),
+        plot,
+    }
+}
+
+/// Scenes of all kinds.
+fn scenes() -> Vec<(Vec<Skin>, Scene)> {
+    let sets = [
+        &MIXED[..],
+        &[Flying; 7],
+        &[InWater; 6],
+        &[OnGround; 5],
+        &[InVegetation; 8],
+        &[OnGround],
+        &[Flying],
+    ];
+    let mut scenes = Vec::new();
+    for (number, set) in (0..).zip(sets) {
+        let (birds, skins) = birds(set);
+        for plot in [Plot::Roam, Plot::Rest] {
+            let scene = Scene::new(&birds, &skins, &choice(number, plot));
+            scenes.push((skins.clone(), scene));
+        }
+    }
+    scenes
+}
+
+/// A bird in all frames, and then in the first one again.
+fn track(scene: &Scene, skins: &[Skin], actor: usize) -> Vec<Option<Shown>> {
+    let count = (scene.seconds / FRAME).round() as usize;
+    let at = |k: usize| {
+        let shown = scene.at(k as f32 * FRAME, skins);
+        shown.into_iter().find(|shown| shown.actor == actor)
+    };
+    (0..=count).map(at).collect()
+}
+
+#[test]
+fn birds_move_without_jumps_and_the_loop_closes() {
+    for (skins, scene) in scenes() {
+        let [width, height] = scene.size.map(|side| side as f32);
+        for (number, actor) in scene.actors.iter().enumerate() {
+            for (k, pair) in track(&scene, &skins, number).windows(2).enumerate() {
+                let (role, seconds) = (actor.role, k as f32 * FRAME);
+                match pair {
+                    [Some(a), Some(b)] => {
+                        let far = (a.base - b.base).length() / a.size.min(b.size);
+                        assert!(far < 0.45, "{role:?} jumps by {far} at {seconds}");
+                    }
+                    // Birds appear and disappear outside of the picture, or far away.
+                    [Some(shown), None] | [None, Some(shown)] => {
+                        let (at, reach) = (shown.at, 0.4 * shown.size);
+                        let is_in = (-reach..width + reach).contains(&at.x)
+                            && (-reach..height + reach).contains(&at.y);
+                        assert!(!is_in || shown.size < 25.0, "{role:?}: {at:?} at {seconds}");
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn only_birds_in_the_air_leave_the_picture() {
+    for (skins, scene) in scenes() {
+        let [width, height] = scene.size.map(|side| side as f32);
+        for k in 0..60 {
+            let shown = scene.at(k as f32 * SECONDS / 60.0, &skins);
+            let is_low = |shown: &&Shown| scene.actors[shown.actor].role != Role::Fly;
+            let low = Vec::from_iter(shown.iter().filter(is_low));
+            let count = (scene.actors.iter()).filter(|actor| actor.role != Role::Fly);
+            assert_eq!(low.len(), count.count());
+            for shown in low {
+                let role = scene.actors[shown.actor].role;
+                let at = shown.base;
+                assert!((0.0..=width).contains(&at.x), "{role:?} at {at:?}");
+                assert!((0.0..=1.1 * height).contains(&at.y), "{role:?} at {at:?}");
+                let is_in_water = matches!(role, Role::Swim | Role::Wade);
+                assert_eq!(shown.water.is_some(), is_in_water);
+            }
+        }
+    }
+}
+
+#[test]
+fn what_is_farther_down_is_in_front() {
+    for (skins, scene) in scenes() {
+        let shown = scene.at(3.0, &skins);
+        assert!(shown.is_sorted_by(|a, b| a.depth <= b.depth));
+        let is_low =
+            |shown: &&Shown| !matches!(scene.actors[shown.actor].role, Role::Fly | Role::Perch);
+        let low = Vec::from_iter(shown.iter().filter(is_low));
+        for pair in low.windows(2) {
+            // A bird that steps or hops is a little above its place.
+            assert!(pair[0].base.y <= pair[1].base.y + 0.2 * pair[1].size);
+        }
+    }
+}
+
+#[test]
+fn birds_rarely_cover_each_other() {
+    const MOMENTS: usize = 40;
+    for (skins, scene) in scenes() {
+        let (mut covered, mut seen) = (0, 0);
+        for k in 0..MOMENTS {
+            let shown = scene.at(k as f32 * SECONDS / MOMENTS as f32, &skins);
+            seen += shown.len();
+            for (n, a) in shown.iter().enumerate() {
+                // About half of a body is behind another one.
+                let is_near = |b: &Shown| (a.at - b.at).length() < 0.7 * a.size.min(b.size);
+                covered += usize::from(shown[n + 1..].iter().any(is_near));
+            }
+        }
+        let share = covered as f32 / seen as f32;
+        assert!(share < 0.08, "{share} of {} birds", scene.actors.len());
+    }
+}
+
+#[test]
+fn the_same_seed_gives_the_same_scene() {
+    let (birds, skins) = birds(&MIXED);
+    let at = |seed| {
+        let scene = Scene::new(&birds, &skins, &choice(seed, Plot::Roam));
+        format!("{:?}", scene.at(4.2, &skins))
+    };
+    assert_eq!(at(3), at(3));
+    assert_ne!(at(3), at(4));
+}
+
+#[test]
+fn birds_do_what_their_photos_show() {
+    let (birds, skins) = birds(&MIXED);
+    let scene = Scene::new(&birds, &skins, &choice(1, Plot::Roam));
+    assert!(scene.left_out.is_empty());
+    assert_eq!(scene.actors.len(), MIXED.len());
+    for actor in &scene.actors {
+        let is_right = match MIXED[actor.bird] {
+            Flying => actor.role == Role::Fly,
+            InWater => matches!(actor.role, Role::Swim | Role::Wade),
+            _ => actor.role == Role::Walk,
+        };
+        assert!(is_right, "{:?}", actor.role);
+    }
+    let (birds, skins) = self::birds(&[InVegetation; 3]);
+    let scene = Scene::new(&birds, &skins, &choice(1, Plot::Roam));
+    assert!(!scene.wires.is_empty());
+    assert!(scene.actors.iter().all(|actor| actor.role == Role::Perch));
+}
+
+#[test]
+fn every_stage_takes_all_birds_that_have_a_place_there() {
+    let (birds, skins) = birds(&[Flying, OnGround, InWater]);
+    for &scenery in Scenery::ALL {
+        let stage = Some(scenery);
+        let choice = Choice {
+            stage,
+            ..choice(1, Plot::Roam)
+        };
+        let scene = Scene::new(&birds, &skins, &choice);
+        let has_place = [
+            true,
+            scene.stage.ground.is_some(),
+            scene.stage.water.is_some(),
+        ];
+        for (bird, has_place) in has_place.into_iter().enumerate() {
+            let is_there = scene.actors.iter().any(|actor| actor.bird == bird);
+            assert_eq!(is_there, has_place, "{scenery:?}, {bird}");
+            assert_eq!(scene.left_out.contains(&bird), !has_place);
+        }
+    }
+}
+
+#[test]
+fn a_bird_only_leaves_if_another_photo_shows_it_in_the_air() {
+    let (mut birds, skins) = birds(&[OnGround, OnGround, Flying, OnGround]);
+    let mut name = |bird: usize, name: &str| {
+        birds[bird].about.names = Some(Names {
+            english: None,
+            scientific: name.into(),
+            family: None,
+        });
+        Scene::new(&birds, &skins, &choice(2, Plot::Rest))
+    };
+    name(0, "Grus grus");
+    name(1, "Pica pica");
+    let scene = name(2, "Ciconia ciconia");
+    assert!(scene.actors.iter().all(|actor| actor.trip.is_none()));
+
+    let scene = name(2, "Pica pica");
+    // The bird in the air is another picture of one that is there already.
+    assert_eq!(scene.actors.len(), 3);
+    let gone = scene.actors.iter().position(|actor| actor.trip.is_some());
+    let gone = gone.expect("a bird leaves");
+    assert_eq!(scene.actors[gone].bird, 1);
+    let track = track(&scene, &skins, gone);
+    let is_in_the_air = |shown: &Option<Shown>| shown.is_some_and(|shown| shown.bird == 2);
+    assert!(track.iter().any(is_in_the_air) && track.iter().any(Option::is_none));
+    // It comes back to its place.
+    let [first, last] = [0, track.len() - 1].map(|k| track[k].unwrap());
+    assert_eq!((first.bird, last.bird), (1, 1));
+    assert!((first.base - last.base).length() < 0.01 * first.size);
+}
+
+/// How far the point in the middle is from the smooth curve that fits best to all of them, a polynomial of the third degree.
+fn off_path(path: &[Point]) -> f32 {
+    let reach = (path.len() / 2) as f32;
+    let at = |k: usize| (k as f32 - reach) / reach;
+    // The odd terms are zero in the middle.
+    let sum = |power: i32| (0..path.len()).map(|k| at(k).powi(power)).sum::<f32>();
+    let (all, squares, fourth) = (sum(0), sum(2), sum(4));
+    let weight = |k: usize| (fourth - squares * at(k) * at(k)) / (all * fourth - squares * squares);
+    let points = path.iter().enumerate();
+    let smooth = points.fold(Point::default(), |sum, (k, p)| sum + *p * weight(k));
+    (path[path.len() / 2] - smooth).length()
+}
+
+#[test]
+fn heads_are_still_in_flight_and_on_the_water() {
+    /// Half a second before and after the moment.
+    const REACH: usize = 12;
+    for (skins, scene) in scenes() {
+        for (number, actor) in scene.actors.iter().enumerate() {
+            let skin = &skins[actor.bird];
+            let (Role::Fly | Role::Swim, Some(head)) = (actor.role, skin.rig.head) else {
+                continue;
+            };
+            let away = |k: &usize| (skin.rest[*k] - head.middle).length();
+            let nearest = (0..skin.rest.len()).min_by(|a, b| away(a).total_cmp(&away(b)));
+            let nearest = nearest.unwrap();
+            let long = 2.0 * actor.body.half.x.max(actor.body.half.y);
+            for part in track(&scene, &skins, number).windows(2 * REACH + 1) {
+                let Some(shown) = part.iter().copied().collect::<Option<Vec<_>>>() else {
+                    continue;
+                };
+                // A bird that turns around changes its picture on purpose.
+                let width = |shown: &Shown| shown.right.length() / shown.size;
+                let is_whole = |shown: &Shown| width(shown) > 0.98;
+                if !shown.iter().all(is_whole) {
+                    continue;
+                }
+                // It also looks somewhere on purpose, and closes its eyes.
+                let path = shown.iter().map(|shown| {
+                    let mut pose = shown.pose;
+                    (pose.nod, pose.turn) = (0.0, 0.0);
+                    (pose.reach, pose.blink) = (0.0, 0.0);
+                    shown.to_canvas(skin.bent(&pose)[nearest])
+                });
+                let off = off_path(&Vec::from_iter(path)) / (long * shown[REACH].size);
+                assert!(off < 0.005, "{:?}: {off} of its length", actor.role);
+            }
+        }
+    }
+}
