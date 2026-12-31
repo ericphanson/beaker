@@ -267,14 +267,16 @@ const tests = {
       const model = having(file, 'webgpu cpu');
       const missing = await model.missing();
       const { sizes } = await opened(model);
-      return [missing, sizes, model.way];
+      return [missing, model.way, sizes];
     };
     trouble = { wait: 300 }; // So that there is some progress
     gpu = 'fails';
-    assert.deepEqual(await (await open()).evaluate(visit, QUALITY), [QUALITY[3], [QUALITY[3], converted.bytes], 'cpu']);
-    assert.deepEqual(await (await open()).evaluate(visit, QUALITY), [undefined, [], 'cpu']);
+    assert.deepEqual(await (await open()).evaluate(visit, QUALITY), [QUALITY[3], 'cpu', [QUALITY[3], converted.bytes]]);
+    // While `load` waits for the program, it may return a size, too
+    const again = async () => (await (await open()).evaluate(visit, QUALITY)).slice(0, 2);
+    assert.deepEqual(await again(), [undefined, 'cpu']);
     gpu = '';
-    if (process.env.GPU) assert.deepEqual(await (await open()).evaluate(visit, QUALITY), [undefined, [], 'webgpu']);
+    if (process.env.GPU) assert.deepEqual(await again(), [undefined, 'webgpu']);
     assert.equal(requests.length, 2);
   },
   async 'if ONNX Runtime does not arrive, it is tried again before the CPU'(open) {
