@@ -1,0 +1,1124 @@
+{
+ "species right, all, without location": {
+  "released": {
+   "value": 87.794,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 87.901,
+   "change": 0.106,
+   "interval": [0.021, 0.197]
+  },
+  "s-2": {
+   "value": 87.756,
+   "change": -0.038,
+   "interval": [-0.134, 0.053]
+  },
+  "s-3": {
+   "value": 87.705,
+   "change": -0.089,
+   "interval": [-0.188, 0.008]
+  },
+  "s-5": {
+   "value": 87.648,
+   "change": -0.146,
+   "interval": [-0.244, -0.045]
+  },
+  "s-7": {
+   "value": 87.529,
+   "change": -0.265,
+   "interval": [-0.372, -0.152]
+  },
+  "photos": 52746
+ },
+ "species right, natural, without location": {
+  "released": {
+   "value": 88.152,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 88.271,
+   "change": 0.119,
+   "interval": [-0.017, 0.265]
+  },
+  "s-2": {
+   "value": 88.1,
+   "change": -0.052,
+   "interval": [-0.205, 0.096]
+  },
+  "s-3": {
+   "value": 88.007,
+   "change": -0.145,
+   "interval": [-0.298, 0.021]
+  },
+  "s-5": {
+   "value": 88.064,
+   "change": -0.088,
+   "interval": [-0.255, 0.071]
+  },
+  "s-7": {
+   "value": 87.919,
+   "change": -0.233,
+   "interval": [-0.413, -0.052]
+  },
+  "photos": 19345
+ },
+ "species right, balanced, without location": {
+  "released": {
+   "value": 87.587,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 87.686,
+   "change": 0.099,
+   "interval": [0.0, 0.2]
+  },
+  "s-2": {
+   "value": 87.557,
+   "change": -0.03,
+   "interval": [-0.143, 0.089]
+  },
+  "s-3": {
+   "value": 87.53,
+   "change": -0.057,
+   "interval": [-0.18, 0.06]
+  },
+  "s-5": {
+   "value": 87.408,
+   "change": -0.18,
+   "interval": [-0.314, -0.036]
+  },
+  "s-7": {
+   "value": 87.303,
+   "change": -0.284,
+   "interval": [-0.424, -0.145]
+  },
+  "photos": 33401
+ },
+ "species right, rare, without location": {
+  "released": {
+   "value": 83.758,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 84.187,
+   "change": 0.429,
+   "interval": [0.095, 0.811]
+  },
+  "s-2": {
+   "value": 83.892,
+   "change": 0.134,
+   "interval": [-0.251, 0.584]
+  },
+  "s-3": {
+   "value": 83.945,
+   "change": 0.188,
+   "interval": [-0.195, 0.626]
+  },
+  "s-5": {
+   "value": 83.731,
+   "change": -0.027,
+   "interval": [-0.447, 0.466]
+  },
+  "s-7": {
+   "value": 83.758,
+   "change": 0.0,
+   "interval": [-0.446, 0.541]
+  },
+  "photos": 3731
+ },
+ "genus right, all, without location": {
+  "released": {
+   "value": 94.176,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 94.233,
+   "change": 0.057,
+   "interval": [0.004, 0.109]
+  },
+  "s-2": {
+   "value": 94.134,
+   "change": -0.042,
+   "interval": [-0.103, 0.024]
+  },
+  "s-3": {
+   "value": 94.121,
+   "change": -0.055,
+   "interval": [-0.119, 0.013]
+  },
+  "s-5": {
+   "value": 94.092,
+   "change": -0.083,
+   "interval": [-0.151, -0.014]
+  },
+  "s-7": {
+   "value": 94.051,
+   "change": -0.125,
+   "interval": [-0.201, -0.049]
+  },
+  "photos": 52746
+ },
+ "wrong species names at 90%, natural, without location": {
+  "released": {
+   "value": 8.266,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 8.133,
+   "change": -0.133,
+   "interval": [-0.302, 0.024]
+  },
+  "s-2": {
+   "value": 8.133,
+   "change": -0.133,
+   "interval": [-0.32, 0.055]
+  },
+  "s-3": {
+   "value": 8.262,
+   "change": -0.003,
+   "interval": [-0.18, 0.179]
+  },
+  "s-5": {
+   "value": 8.25,
+   "change": -0.016,
+   "interval": [-0.189, 0.178]
+  },
+  "s-7": {
+   "value": 8.285,
+   "change": 0.02,
+   "interval": [-0.195, 0.235]
+  },
+  "photos": 19345
+ },
+ "gets a species at 90%, natural, without location": {
+  "released": {
+   "value": 94.309,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 94.324,
+   "change": 0.016,
+   "interval": [-0.145, 0.173]
+  },
+  "s-2": {
+   "value": 94.195,
+   "change": -0.114,
+   "interval": [-0.295, 0.066]
+  },
+  "s-3": {
+   "value": 94.221,
+   "change": -0.088,
+   "interval": [-0.255, 0.105]
+  },
+  "s-5": {
+   "value": 94.298,
+   "change": -0.01,
+   "interval": [-0.19, 0.164]
+  },
+  "s-7": {
+   "value": 94.148,
+   "change": -0.16,
+   "interval": [-0.366, 0.058]
+  },
+  "photos": 19345
+ },
+ "wrong species names at 90%, balanced, without location": {
+  "released": {
+   "value": 8.77,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 8.676,
+   "change": -0.095,
+   "interval": [-0.21, 0.012]
+  },
+  "s-2": {
+   "value": 8.776,
+   "change": 0.006,
+   "interval": [-0.122, 0.14]
+  },
+  "s-3": {
+   "value": 8.754,
+   "change": -0.016,
+   "interval": [-0.15, 0.106]
+  },
+  "s-5": {
+   "value": 8.887,
+   "change": 0.117,
+   "interval": [-0.041, 0.26]
+  },
+  "s-7": {
+   "value": 8.977,
+   "change": 0.206,
+   "interval": [0.05, 0.364]
+  },
+  "photos": 33401
+ },
+ "gets a species at 90%, balanced, without location": {
+  "released": {
+   "value": 94.183,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 94.177,
+   "change": -0.006,
+   "interval": [-0.123, 0.115]
+  },
+  "s-2": {
+   "value": 94.123,
+   "change": -0.06,
+   "interval": [-0.175, 0.058]
+  },
+  "s-3": {
+   "value": 94.015,
+   "change": -0.168,
+   "interval": [-0.309, -0.039]
+  },
+  "s-5": {
+   "value": 94.024,
+   "change": -0.159,
+   "interval": [-0.323, -0.017]
+  },
+  "s-7": {
+   "value": 93.952,
+   "change": -0.231,
+   "interval": [-0.4, -0.068]
+  },
+  "photos": 33401
+ },
+ "wrong species names at 95%, natural, without location": {
+  "released": {
+   "value": 3.7,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 3.602,
+   "change": -0.098,
+   "interval": [-0.207, 0.017]
+  },
+  "s-2": {
+   "value": 3.636,
+   "change": -0.064,
+   "interval": [-0.197, 0.07]
+  },
+  "s-3": {
+   "value": 3.538,
+   "change": -0.162,
+   "interval": [-0.294, -0.041]
+  },
+  "s-5": {
+   "value": 3.674,
+   "change": -0.026,
+   "interval": [-0.187, 0.123]
+  },
+  "s-7": {
+   "value": 3.747,
+   "change": 0.046,
+   "interval": [-0.094, 0.212]
+  },
+  "photos": 19345
+ },
+ "gets a species at 95%, natural, without location": {
+  "released": {
+   "value": 82.564,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 82.657,
+   "change": 0.093,
+   "interval": [-0.078, 0.274]
+  },
+  "s-2": {
+   "value": 82.45,
+   "change": -0.114,
+   "interval": [-0.326, 0.069]
+  },
+  "s-3": {
+   "value": 82.399,
+   "change": -0.165,
+   "interval": [-0.38, 0.04]
+  },
+  "s-5": {
+   "value": 82.595,
+   "change": 0.031,
+   "interval": [-0.184, 0.233]
+  },
+  "s-7": {
+   "value": 82.233,
+   "change": -0.331,
+   "interval": [-0.575, -0.101]
+  },
+  "photos": 19345
+ },
+ "wrong species names at 95%, balanced, without location": {
+  "released": {
+   "value": 4.02,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 4.004,
+   "change": -0.016,
+   "interval": [-0.094, 0.059]
+  },
+  "s-2": {
+   "value": 3.955,
+   "change": -0.066,
+   "interval": [-0.154, 0.014]
+  },
+  "s-3": {
+   "value": 4.033,
+   "change": 0.012,
+   "interval": [-0.079, 0.103]
+  },
+  "s-5": {
+   "value": 4.083,
+   "change": 0.062,
+   "interval": [-0.037, 0.169]
+  },
+  "s-7": {
+   "value": 4.096,
+   "change": 0.076,
+   "interval": [-0.044, 0.187]
+  },
+  "photos": 33401
+ },
+ "gets a species at 95%, balanced, without location": {
+  "released": {
+   "value": 81.393,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 81.351,
+   "change": -0.042,
+   "interval": [-0.182, 0.086]
+  },
+  "s-2": {
+   "value": 81.078,
+   "change": -0.314,
+   "interval": [-0.494, -0.148]
+  },
+  "s-3": {
+   "value": 81.066,
+   "change": -0.326,
+   "interval": [-0.505, -0.145]
+  },
+  "s-5": {
+   "value": 81.034,
+   "change": -0.359,
+   "interval": [-0.549, -0.169]
+  },
+  "s-7": {
+   "value": 80.989,
+   "change": -0.404,
+   "interval": [-0.604, -0.204]
+  },
+  "photos": 33401
+ },
+ "wrong species names at 98%, natural, without location": {
+  "released": {
+   "value": 1.57,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 1.598,
+   "change": 0.028,
+   "interval": [-0.018, 0.077]
+  },
+  "s-2": {
+   "value": 1.635,
+   "change": 0.065,
+   "interval": [-0.015, 0.143]
+  },
+  "s-3": {
+   "value": 1.6,
+   "change": 0.03,
+   "interval": [-0.025, 0.096]
+  },
+  "s-5": {
+   "value": 1.684,
+   "change": 0.114,
+   "interval": [0.033, 0.197]
+  },
+  "s-7": {
+   "value": 1.617,
+   "change": 0.047,
+   "interval": [-0.052, 0.149]
+  },
+  "photos": 19345
+ },
+ "gets a species at 98%, natural, without location": {
+  "released": {
+   "value": 65.841,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 65.976,
+   "change": 0.134,
+   "interval": [-0.048, 0.313]
+  },
+  "s-2": {
+   "value": 65.764,
+   "change": -0.078,
+   "interval": [-0.282, 0.12]
+  },
+  "s-3": {
+   "value": 65.567,
+   "change": -0.274,
+   "interval": [-0.507, -0.03]
+  },
+  "s-5": {
+   "value": 65.691,
+   "change": -0.15,
+   "interval": [-0.382, 0.071]
+  },
+  "s-7": {
+   "value": 65.516,
+   "change": -0.326,
+   "interval": [-0.584, -0.093]
+  },
+  "photos": 19345
+ },
+ "wrong species names at 98%, balanced, without location": {
+  "released": {
+   "value": 1.629,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 1.626,
+   "change": -0.003,
+   "interval": [-0.059, 0.052]
+  },
+  "s-2": {
+   "value": 1.655,
+   "change": 0.026,
+   "interval": [-0.03, 0.088]
+  },
+  "s-3": {
+   "value": 1.625,
+   "change": -0.004,
+   "interval": [-0.073, 0.06]
+  },
+  "s-5": {
+   "value": 1.608,
+   "change": -0.02,
+   "interval": [-0.088, 0.044]
+  },
+  "s-7": {
+   "value": 1.651,
+   "change": 0.022,
+   "interval": [-0.055, 0.109]
+  },
+  "photos": 33401
+ },
+ "gets a species at 98%, balanced, without location": {
+  "released": {
+   "value": 63.423,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 63.345,
+   "change": -0.078,
+   "interval": [-0.219, 0.075]
+  },
+  "s-2": {
+   "value": 63.142,
+   "change": -0.281,
+   "interval": [-0.446, -0.108]
+  },
+  "s-3": {
+   "value": 63.025,
+   "change": -0.398,
+   "interval": [-0.569, -0.21]
+  },
+  "s-5": {
+   "value": 62.738,
+   "change": -0.686,
+   "interval": [-0.887, -0.463]
+  },
+  "s-7": {
+   "value": 62.57,
+   "change": -0.853,
+   "interval": [-1.049, -0.638]
+  },
+  "photos": 33401
+ },
+ "species right, all, with location": {
+  "released": {
+   "value": 93.677,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 93.759,
+   "change": 0.082,
+   "interval": [0.018, 0.143]
+  },
+  "s-2": {
+   "value": 93.654,
+   "change": -0.023,
+   "interval": [-0.096, 0.047]
+  },
+  "s-3": {
+   "value": 93.609,
+   "change": -0.068,
+   "interval": [-0.148, 0.015]
+  },
+  "s-5": {
+   "value": 93.596,
+   "change": -0.082,
+   "interval": [-0.164, 0.004]
+  },
+  "s-7": {
+   "value": 93.48,
+   "change": -0.197,
+   "interval": [-0.29, -0.11]
+  },
+  "photos": 52746
+ },
+ "species right, natural, with location": {
+  "released": {
+   "value": 93.978,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 94.097,
+   "change": 0.119,
+   "interval": [0.011, 0.231]
+  },
+  "s-2": {
+   "value": 93.973,
+   "change": -0.005,
+   "interval": [-0.129, 0.133]
+  },
+  "s-3": {
+   "value": 93.905,
+   "change": -0.072,
+   "interval": [-0.205, 0.065]
+  },
+  "s-5": {
+   "value": 93.936,
+   "change": -0.041,
+   "interval": [-0.191, 0.107]
+  },
+  "s-7": {
+   "value": 93.761,
+   "change": -0.217,
+   "interval": [-0.36, -0.076]
+  },
+  "photos": 19345
+ },
+ "species right, balanced, with location": {
+  "released": {
+   "value": 93.503,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 93.563,
+   "change": 0.06,
+   "interval": [-0.01, 0.128]
+  },
+  "s-2": {
+   "value": 93.47,
+   "change": -0.033,
+   "interval": [-0.127, 0.056]
+  },
+  "s-3": {
+   "value": 93.437,
+   "change": -0.066,
+   "interval": [-0.164, 0.039]
+  },
+  "s-5": {
+   "value": 93.398,
+   "change": -0.105,
+   "interval": [-0.216, -0.009]
+  },
+  "s-7": {
+   "value": 93.318,
+   "change": -0.186,
+   "interval": [-0.301, -0.063]
+  },
+  "photos": 33401
+ },
+ "species right, rare, with location": {
+  "released": {
+   "value": 90.324,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 90.378,
+   "change": 0.054,
+   "interval": [-0.169, 0.306]
+  },
+  "s-2": {
+   "value": 90.351,
+   "change": 0.027,
+   "interval": [-0.294, 0.33]
+  },
+  "s-3": {
+   "value": 89.949,
+   "change": -0.375,
+   "interval": [-0.749, -0.033]
+  },
+  "s-5": {
+   "value": 90.298,
+   "change": -0.027,
+   "interval": [-0.395, 0.307]
+  },
+  "s-7": {
+   "value": 89.761,
+   "change": -0.563,
+   "interval": [-1.039, -0.164]
+  },
+  "photos": 3731
+ },
+ "genus right, all, with location": {
+  "released": {
+   "value": 96.127,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 96.182,
+   "change": 0.055,
+   "interval": [0.008, 0.101]
+  },
+  "s-2": {
+   "value": 96.102,
+   "change": -0.025,
+   "interval": [-0.082, 0.036]
+  },
+  "s-3": {
+   "value": 96.104,
+   "change": -0.023,
+   "interval": [-0.075, 0.031]
+  },
+  "s-5": {
+   "value": 96.085,
+   "change": -0.042,
+   "interval": [-0.112, 0.025]
+  },
+  "s-7": {
+   "value": 96.032,
+   "change": -0.095,
+   "interval": [-0.169, -0.018]
+  },
+  "photos": 52746
+ },
+ "wrong species names at 90%, natural, with location": {
+  "released": {
+   "value": 6.017,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 5.898,
+   "change": -0.119,
+   "interval": [-0.235, -0.009]
+  },
+  "s-2": {
+   "value": 6.018,
+   "change": 0.0,
+   "interval": [-0.141, 0.126]
+  },
+  "s-3": {
+   "value": 6.09,
+   "change": 0.073,
+   "interval": [-0.064, 0.208]
+  },
+  "s-5": {
+   "value": 6.059,
+   "change": 0.041,
+   "interval": [-0.106, 0.194]
+  },
+  "s-7": {
+   "value": 6.239,
+   "change": 0.222,
+   "interval": [0.082, 0.364]
+  },
+  "photos": 19345
+ },
+ "gets a species at 90%, natural, with location": {
+  "released": {
+   "value": 99.995,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 99.995,
+   "change": 0.0,
+   "interval": [-0.015, 0.015]
+  },
+  "s-2": {
+   "value": 99.99,
+   "change": -0.005,
+   "interval": [-0.022, 0.011]
+  },
+  "s-3": {
+   "value": 99.99,
+   "change": -0.005,
+   "interval": [-0.022, 0.011]
+  },
+  "s-5": {
+   "value": 99.995,
+   "change": 0.0,
+   "interval": [-0.016, 0.015]
+  },
+  "s-7": {
+   "value": 100.0,
+   "change": 0.005,
+   "interval": [0.0, 0.016]
+  },
+  "photos": 19345
+ },
+ "wrong species names at 90%, balanced, with location": {
+  "released": {
+   "value": 6.488,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 6.426,
+   "change": -0.063,
+   "interval": [-0.128, 0.006]
+  },
+  "s-2": {
+   "value": 6.527,
+   "change": 0.039,
+   "interval": [-0.052, 0.132]
+  },
+  "s-3": {
+   "value": 6.54,
+   "change": 0.052,
+   "interval": [-0.054, 0.151]
+  },
+  "s-5": {
+   "value": 6.585,
+   "change": 0.096,
+   "interval": [0.001, 0.209]
+  },
+  "s-7": {
+   "value": 6.671,
+   "change": 0.183,
+   "interval": [0.063, 0.302]
+  },
+  "photos": 33401
+ },
+ "gets a species at 90%, balanced, with location": {
+  "released": {
+   "value": 99.991,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 99.988,
+   "change": -0.003,
+   "interval": [-0.014, 0.006]
+  },
+  "s-2": {
+   "value": 99.997,
+   "change": 0.006,
+   "interval": [-0.006, 0.019]
+  },
+  "s-3": {
+   "value": 99.976,
+   "change": -0.015,
+   "interval": [-0.031, 0.0]
+  },
+  "s-5": {
+   "value": 99.982,
+   "change": -0.009,
+   "interval": [-0.023, 0.003]
+  },
+  "s-7": {
+   "value": 99.988,
+   "change": -0.003,
+   "interval": [-0.013, 0.006]
+  },
+  "photos": 33401
+ },
+ "wrong species names at 95%, natural, with location": {
+  "released": {
+   "value": 3.977,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 3.884,
+   "change": -0.093,
+   "interval": [-0.191, 0.013]
+  },
+  "s-2": {
+   "value": 3.923,
+   "change": -0.054,
+   "interval": [-0.177, 0.066]
+  },
+  "s-3": {
+   "value": 4.002,
+   "change": 0.025,
+   "interval": [-0.1, 0.158]
+  },
+  "s-5": {
+   "value": 4.007,
+   "change": 0.03,
+   "interval": [-0.111, 0.17]
+  },
+  "s-7": {
+   "value": 4.115,
+   "change": 0.138,
+   "interval": [-0.012, 0.29]
+  },
+  "photos": 19345
+ },
+ "gets a species at 95%, natural, with location": {
+  "released": {
+   "value": 96.444,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 96.49,
+   "change": 0.047,
+   "interval": [-0.077, 0.173]
+  },
+  "s-2": {
+   "value": 96.444,
+   "change": 0.0,
+   "interval": [-0.145, 0.145]
+  },
+  "s-3": {
+   "value": 96.361,
+   "change": -0.083,
+   "interval": [-0.244, 0.064]
+  },
+  "s-5": {
+   "value": 96.366,
+   "change": -0.078,
+   "interval": [-0.249, 0.089]
+  },
+  "s-7": {
+   "value": 96.232,
+   "change": -0.212,
+   "interval": [-0.393, -0.04]
+  },
+  "photos": 19345
+ },
+ "wrong species names at 95%, balanced, with location": {
+  "released": {
+   "value": 4.457,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 4.389,
+   "change": -0.068,
+   "interval": [-0.155, 0.008]
+  },
+  "s-2": {
+   "value": 4.487,
+   "change": 0.031,
+   "interval": [-0.055, 0.116]
+  },
+  "s-3": {
+   "value": 4.401,
+   "change": -0.056,
+   "interval": [-0.147, 0.038]
+  },
+  "s-5": {
+   "value": 4.477,
+   "change": 0.021,
+   "interval": [-0.082, 0.119]
+  },
+  "s-7": {
+   "value": 4.569,
+   "change": 0.112,
+   "interval": [0.008, 0.215]
+  },
+  "photos": 33401
+ },
+ "gets a species at 95%, balanced, with location": {
+  "released": {
+   "value": 96.329,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 96.314,
+   "change": -0.015,
+   "interval": [-0.11, 0.083]
+  },
+  "s-2": {
+   "value": 96.273,
+   "change": -0.057,
+   "interval": [-0.167, 0.049]
+  },
+  "s-3": {
+   "value": 96.255,
+   "change": -0.075,
+   "interval": [-0.187, 0.032]
+  },
+  "s-5": {
+   "value": 96.156,
+   "change": -0.174,
+   "interval": [-0.301, -0.054]
+  },
+  "s-7": {
+   "value": 96.138,
+   "change": -0.192,
+   "interval": [-0.316, -0.056]
+  },
+  "photos": 33401
+ },
+ "wrong species names at 98%, natural, with location": {
+  "released": {
+   "value": 1.588,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 1.594,
+   "change": 0.006,
+   "interval": [-0.035, 0.048]
+  },
+  "s-2": {
+   "value": 1.6,
+   "change": 0.013,
+   "interval": [-0.05, 0.067]
+  },
+  "s-3": {
+   "value": 1.591,
+   "change": 0.004,
+   "interval": [-0.068, 0.071]
+  },
+  "s-5": {
+   "value": 1.597,
+   "change": 0.009,
+   "interval": [-0.056, 0.072]
+  },
+  "s-7": {
+   "value": 1.636,
+   "change": 0.049,
+   "interval": [-0.028, 0.123]
+  },
+  "photos": 19345
+ },
+ "gets a species at 98%, natural, with location": {
+  "released": {
+   "value": 84.006,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 84.342,
+   "change": 0.336,
+   "interval": [0.141, 0.518]
+  },
+  "s-2": {
+   "value": 83.996,
+   "change": -0.01,
+   "interval": [-0.259, 0.214]
+  },
+  "s-3": {
+   "value": 83.81,
+   "change": -0.196,
+   "interval": [-0.426, 0.006]
+  },
+  "s-5": {
+   "value": 83.851,
+   "change": -0.155,
+   "interval": [-0.388, 0.061]
+  },
+  "s-7": {
+   "value": 83.722,
+   "change": -0.284,
+   "interval": [-0.563, -0.023]
+  },
+  "photos": 19345
+ },
+ "wrong species names at 98%, balanced, with location": {
+  "released": {
+   "value": 1.654,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 1.666,
+   "change": 0.012,
+   "interval": [-0.031, 0.055]
+  },
+  "s-2": {
+   "value": 1.685,
+   "change": 0.031,
+   "interval": [-0.024, 0.089]
+  },
+  "s-3": {
+   "value": 1.648,
+   "change": -0.006,
+   "interval": [-0.059, 0.048]
+  },
+  "s-5": {
+   "value": 1.678,
+   "change": 0.024,
+   "interval": [-0.036, 0.083]
+  },
+  "s-7": {
+   "value": 1.652,
+   "change": -0.002,
+   "interval": [-0.071, 0.067]
+  },
+  "photos": 33401
+ },
+ "gets a species at 98%, balanced, with location": {
+  "released": {
+   "value": 81.83,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 81.968,
+   "change": 0.138,
+   "interval": [-0.0, 0.271]
+  },
+  "s-2": {
+   "value": 81.755,
+   "change": -0.075,
+   "interval": [-0.22, 0.06]
+  },
+  "s-3": {
+   "value": 81.593,
+   "change": -0.237,
+   "interval": [-0.394, -0.075]
+  },
+  "s-5": {
+   "value": 81.542,
+   "change": -0.287,
+   "interval": [-0.474, -0.113]
+  },
+  "s-7": {
+   "value": 81.213,
+   "change": -0.617,
+   "interval": [-0.792, -0.43]
+  },
+  "photos": 33401
+ }
+}

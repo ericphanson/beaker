@@ -89,9 +89,9 @@ def after(k: int, steps):
         for i, (kind, more, how) in enumerate(steps, 1):
             inputs = []
             for j, item in enumerate(more):
-                if isinstance(item, np.ndarray):
+                if not isinstance(item, str):
                     graph.initializer.append(
-                        numpy_helper.from_array(item, f"broken.{i}.{j}")
+                        numpy_helper.from_array(np.asarray(item), f"broken.{i}.{j}")
                     )
                     item = f"broken.{i}.{j}"
                 inputs.append(item)
