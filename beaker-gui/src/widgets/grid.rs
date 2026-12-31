@@ -8,7 +8,7 @@ use egui::{
     WidgetInfo,
 };
 
-use super::{empty_flag, flag, flag_place, focus_ring, Follow, Index};
+use super::{empty_flag, flag, flag_place, focus_ring, Finger, Follow, Index};
 use crate::collection::Group;
 use crate::style::blue;
 use crate::view::{Action, Cx};
@@ -247,8 +247,7 @@ pub struct Grid {
     /// The corner from which tiles are being selected with the mouse, in the content.
     drag: Option<Pos2>,
     press: Option<Press>,
-    /// Whether the last touch came from a finger, not from a mouse.
-    has_finger: Option<bool>,
+    finger: Finger,
     /// The height of what is above the tiles, and how much of the view lies behind the first line and behind the strip.
     head: f32,
     room: f32,
@@ -344,7 +343,7 @@ impl Grid {
         let has_two_fingers = ui.input(|input| input.multi_touch().is_some());
         let is_sliding = |press: &Press| press.is_held || press.slid_to.is_some();
         let is_still = has_two_fingers || self.press.as_ref().is_some_and(is_sliding);
-        let has_finger = self.has_finger(ui, cx);
+        let has_finger = self.finger.follow(ui);
         let mut area = ScrollArea::vertical()
             .id_salt(id)
             .auto_shrink(false)
@@ -618,21 +617,6 @@ impl Grid {
         } else {
             Did::Open(index)
         }
-    }
-
-    /// Whether a finger touches the tiles, or did so last, before the first touch as far as the system knows.
-    fn has_finger(&mut self, ui: &Ui, cx: &Cx) -> bool {
-        let is_touch = |event: &egui::Event| matches!(event, egui::Event::Touch { .. });
-        let (is_touch, has_moved) = ui.input(|input| {
-            let is_touch = input.any_touches() || input.events.iter().any(is_touch);
-            (is_touch, input.pointer.is_moving())
-        });
-        let has_finger = self
-            .has_finger
-            .unwrap_or_else(|| !cx.frame.is_desk() || crate::has_finger());
-        let has_finger = is_touch || has_finger && !has_moved;
-        self.has_finger = Some(has_finger);
-        has_finger
     }
 
     /// The area in which tiles are being selected with the mouse, in the content.

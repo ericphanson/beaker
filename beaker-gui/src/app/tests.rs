@@ -18,6 +18,7 @@ use crate::collage::cutouts::Cut;
 use crate::collage::Kind;
 use crate::collection::tests::{bird, record, sources, EGRET, HERON, MAGPIE};
 use crate::collection::Item;
+use crate::parts::Part;
 
 type Gui<'a> = Harness<'a, App>;
 
@@ -221,19 +222,12 @@ fn a_species_opens_its_best_photo_and_the_others_are_beside_it() {
 /// Whoever goes on tapping at the last photo does not want to zoom.
 #[test]
 fn a_touch_on_or_beside_a_button_does_not_reach_the_photo() {
-    let near = |gui: &Gui| {
-        let is_chosen = |name: &&str| {
-            let choice = gui.get_by_role_and_label(egui::Role::RadioButton, name);
-            choice.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
-        };
-        ["Photo", "Bird", "Head", "Eye"].into_iter().find(is_chosen)
-    };
     for size in [PHONE, [1280.0, 800.0]] {
         let mut gui = analyzed_at(size);
         click_first(&mut gui, "Great Egret");
         click(&mut gui, "Photo 3 of 3");
         gui.run_steps(20);
-        assert_eq!(near(&gui), Some("Photo"));
+        assert_eq!(step_of(&gui), Some("Photo"));
         let touch = |gui: &mut Gui, at: egui::Pos2| {
             for is_down in [true, false] {
                 gui.event(Event::PointerButton {
@@ -257,12 +251,12 @@ fn a_touch_on_or_beside_a_button_does_not_reach_the_photo() {
             choice.center_top() - egui::vec2(0.0, 5.0),
         ] {
             touch(&mut gui, at);
-            assert_eq!(near(&gui), Some("Photo"), "{at}");
+            assert_eq!(step_of(&gui), Some("Photo"), "{at}");
             assert_eq!(gui.state().nav.photo(), Some(Item::bird(0, 0)));
         }
         // Everywhere else it goes closer.
         touch(&mut gui, last.center_top() - egui::vec2(0.0, 40.0));
-        assert_ne!(near(&gui), Some("Photo"));
+        assert_ne!(step_of(&gui), Some("Photo"));
     }
 }
 
@@ -3006,6 +3000,156 @@ fn one_button_shows_and_hides_boxes_and_directions() {
     assert_sees(&gui, &["Hide boxes"]);
     press(&mut gui, Key::B);
     assert_eq!(chosen(&gui), Some(false));
+}
+
+/// Opens a photo with an egret that looks to the left, and with a magpie at its right.
+fn with_neighbor(size: [f32; 2]) -> Gui<'static> {
+    let mut gui = analyzed_at(size);
+    let egret = bird(Some(EGRET), 5.0, 197.0);
+    let mut magpie = bird(Some(MAGPIE), 60.0, 0.0);
+    let bbox = &mut magpie.body.bbox;
+    (bbox.x1, bbox.x2) = (bbox.x1 + 150.0, bbox.x2 + 150.0);
+    magpie.head = None;
+    magpie.eyes.clear();
+    let birds = vec![egret, magpie];
+    let record = record(&sources()[2], (2023, 5, 1), 2, birds);
+    send(&mut gui, [News::Analyzed(2, Ok(record))]);
+    let ctx = gui.ctx.clone();
+    let page = Action::Visit(Place::Photos, Step::Photo(Item::bird(2, 0)));
+    gui.state_mut().apply(page, &ctx);
+    gui.run_steps(20);
+    gui
+}
+
+fn asked(gui: &Gui) -> Option<(Item, Part)> {
+    gui.state().views.photo.asked()
+}
+
+/// How close the open photo is.
+fn step_of(gui: &Gui) -> Option<&'static str> {
+    let is_chosen = |name: &&str| {
+        let choice = gui.get_by_role_and_label(egui::Role::RadioButton, name);
+        choice.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+    };
+    ["Photo", "Bird", "Head", "Eye"].into_iter().find(is_chosen)
+}
+
+/// The middle of a mark, which has a label for screen readers.
+fn mark(gui: &Gui, label: &str) -> egui::Pos2 {
+    let marks = gui.get_all_by_role_and_label(egui::Role::Label, label);
+    // The sidebar can have the same words, but it is at the right of the photo or below it.
+    let places = marks.map(|mark| mark.rect().center());
+    places.min_by(|a, b| a.x.total_cmp(&b.x)).unwrap()
+}
+
+#[test]
+fn the_pointer_asks_what_a_mark_is() {
+    let mut gui = with_neighbor([1280.0, 800.0]);
+    let (egret, magpie) = (Item::bird(2, 0), Item::bird(2, 1));
+    // For screen readers, all of them have their labels.
+    assert_sees(&gui, &["Head", "Eye", "Looks left, 17° up"]);
+    let head = mark(&gui, "Head");
+    let looks = mark(&gui, "Looks left, 17° up");
+    let other = mark(&gui, "Eurasian Magpie");
+    let point = |gui: &mut Gui, at: egui::Pos2| {
+        gui.hover_at(at);
+        step(gui);
+    };
+    assert_eq!(asked(&gui), None);
+    point(&mut gui, head + egui::vec2(0.0, 12.0));
+    assert_eq!(asked(&gui), Some((egret, Part::Head)));
+    point(&mut gui, looks);
+    assert_eq!(asked(&gui), Some((egret, Part::Looks)));
+    point(&mut gui, other);
+    assert_eq!(asked(&gui), Some((magpie, Part::Bird)));
+    // On its way across the photo, the pointer asks nothing.
+    gui.hover_at(egui::pos2(20.0, 200.0));
+    step(&mut gui);
+    assert_eq!(asked(&gui), None);
+    // Without boxes there are no labels, for nobody.
+    point(&mut gui, head);
+    press(&mut gui, Key::B);
+    assert_eq!(asked(&gui), None);
+    assert!(!sees(&gui, "Looks left, 17° up"));
+    press(&mut gui, Key::B);
+    // The next photo comes under a pointer that rests.
+    point(&mut gui, head);
+    assert!(asked(&gui).is_some());
+    press(&mut gui, Key::ArrowLeft);
+    gui.run_steps(20);
+    assert_eq!(gui.state().nav.photo(), Some(Item::bird(3, 0)));
+    assert_eq!(asked(&gui), None);
+    // A click goes closer, as everywhere on the photo.
+    press(&mut gui, Key::ArrowRight);
+    gui.run_steps(20);
+    point(&mut gui, head);
+    assert!(asked(&gui).is_some());
+    for is_down in [true, false] {
+        gui.event(button(head, is_down));
+    }
+    gui.run_steps(20);
+    assert_eq!((step_of(&gui), asked(&gui)), (Some("Head"), None));
+}
+
+#[test]
+fn a_finger_asks_what_a_mark_is_and_goes_closer_otherwise() {
+    use egui::TouchPhase::{End, Start};
+    let tap = |gui: &mut Gui, at: egui::Pos2| {
+        touch(gui, Start, at.into());
+        touch(gui, End, at.into());
+        gui.run_steps(20);
+    };
+    let egret = Item::bird(2, 0);
+    for size in [PHONE, [1280.0, 800.0]] {
+        let open = || {
+            let mut gui = with_neighbor(size);
+            if size == PHONE {
+                click(&mut gui, "Show boxes");
+                gui.run_steps(20);
+            }
+            gui
+        };
+        let mut gui = open();
+        let head = mark(&gui, "Head");
+        let looks = mark(&gui, "Looks left, 17° up");
+        tap(&mut gui, looks - egui::vec2(8.0, 0.0));
+        assert_eq!(asked(&gui), Some((egret, Part::Looks)));
+        assert_eq!(step_of(&gui), Some("Photo"));
+        // Another mark has its label instead, and the same one does not ask twice.
+        tap(&mut gui, head);
+        assert_eq!(asked(&gui), Some((egret, Part::Head)));
+        assert_eq!(step_of(&gui), Some("Photo"));
+        tap(&mut gui, head);
+        assert_eq!((step_of(&gui), asked(&gui)), (Some("Head"), None));
+        // Beside the marks, a touch goes closer at once, whether there is a label or not.
+        for has_label in [false, true] {
+            let mut gui = open();
+            if has_label {
+                tap(&mut gui, head);
+                assert!(asked(&gui).is_some());
+            }
+            tap(&mut gui, head - egui::vec2(0.0, 90.0));
+            assert_eq!((step_of(&gui), asked(&gui)), (Some("Head"), None));
+        }
+        // Another bird is chosen at once, and is in the title then.
+        let mut gui = open();
+        let other = mark(&gui, "Eurasian Magpie");
+        tap(&mut gui, other);
+        assert_eq!(gui.state().nav.photo(), Some(Item::bird(2, 1)));
+        assert_eq!(asked(&gui), None);
+        // The label of a bird goes away when another one is chosen below the photo.
+        let mut gui = open();
+        tap(&mut gui, looks);
+        assert!(asked(&gui).is_some());
+        click(&mut gui, "Bird 2: Eurasian Magpie");
+        assert_eq!(gui.state().nav.photo(), Some(Item::bird(2, 1)));
+        assert_eq!((step_of(&gui), asked(&gui)), (Some("Photo"), None));
+        // Without boxes, there is nothing to ask about.
+        let mut gui = open();
+        click(&mut gui, "Hide boxes");
+        tap(&mut gui, head);
+        assert_eq!((step_of(&gui), asked(&gui)), (Some("Head"), None));
+    }
 }
 
 /// Files that are being written.

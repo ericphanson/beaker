@@ -1,6 +1,6 @@
 //! One photo, large, with what beaker found in it.
 
-use beaker::detector::{Bird, Class};
+use beaker::detector::{Bird, Class, Found};
 use beaker::sharpness;
 use beaker::species::{LocationSource, Name, Rank};
 use egui::{pos2, vec2, Align2, Color32, Key, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2};
@@ -11,7 +11,7 @@ use crate::collection::{
     along, around, direction, family_title, short, title_of, Doing, Item, Within,
 };
 use crate::nav::{Over, Place, Step};
-use crate::parts::{self, Parts};
+use crate::parts::{self, Asked, Part, Parts};
 use crate::picture::{prepare, Near, Picture, Scene, Seen};
 use crate::style::{
     blue, bold, field, ink, italic, pencil, rail, red, sans, serif, BODY, NAME, SMALL, STAGES,
@@ -36,8 +36,8 @@ pub struct OnePhoto {
     /// The note that is open on a phone, and the one before.
     open: Option<usize>,
     before: Option<usize>,
-    /// How far down on a computer the title of each note is.
-    notes: [Option<f32>; 6],
+    /// The mark whose label is shown.
+    asked: Asked,
 }
 
 impl View for OnePhoto {
@@ -138,12 +138,25 @@ impl View for OnePhoto {
         if let Some(by) = seen.beside {
             cx.act(Action::Beside(by));
         }
+        let scale = seen.place.width() / one.size().map_or(1.0, |size| size[0] as f32);
+        let marks = self.marks(cx, item, open, &seen);
+        let painter = ui.painter().with_clip_rect(area);
+        marks.iter().for_each(|(_, mark)| mark.draw(&painter));
+        // The note that is open says already what its marks are.
+        let is_marked = super::is_marked(cx, self.is_marked(cx));
+        let about = if is_marked { marks.as_slice() } else { &[] };
+        name_marks(ui, cx, area, about);
+        self.asked.follow(ui, about, item, seen.pointer);
         if let Some(at) = seen.touched {
             let other = bird_at(one.birds(), at).filter(|bird| Some(*bird) != item.bird);
-            if let Some(bird) = other.filter(|_| self.picture.near != Near::Eye) {
+            let at = seen.place.min + at.to_vec2() * scale;
+            // Another bird is chosen, and then the title has its name.
+            let is_question = other.is_none() && self.asked.touch(about, item, at);
+            let other = other.filter(|_| self.picture.near != Near::Eye);
+            if let Some(bird) = other {
                 cx.act(Action::Choose(Item::bird(photo, bird)));
                 self.picture.go(self.picture.near.max(Near::Head));
-            } else {
+            } else if !is_question {
                 self.picture.go(next(ways, self.picture.near));
             }
         }
@@ -159,13 +172,21 @@ impl View for OnePhoto {
             prepare(ui, cx, area, &scene, self.picture.near);
         }
 
-        self.draw_parts(ui, cx, area, item, open, &seen);
-        if !one.birds().is_empty() {
-            super::mark_with_button(ui, cx, area, self.is_marked(cx));
-        }
+        let button = match one.birds().is_empty() {
+            true => Rect::NOTHING,
+            false => super::mark_with_button(ui, cx, area, self.is_marked(cx)),
+        };
         let line = controls(ui, cx, area, &mut self.picture, ways, Some(sides));
+        let mut room = area.shrink(8.0).with_max_y(line.top() - 8.0);
         if one.birds().len() > 1 {
             faces(ui, cx, line, item, &mut self.picture);
+            room.max.y -= FACE + 8.0;
+        }
+        if let Some((bird, mark)) = self.asked.now() {
+            let heads = one.birds().iter().filter_map(|bird| bird.head);
+            let heads = heads.map(|head| parts::framed(seen.place, scale, head.bbox));
+            let text = what_it_is(cx, bird, mark.part);
+            parts::label(&painter, &mark, &text, room, button, &Vec::from_iter(heads));
         }
     }
 
@@ -396,36 +417,29 @@ impl OnePhoto {
         });
     }
 
-    /// What beaker found, on the photo. A phone draws what the open note is about. On a computer, lines lead to all of
-    /// the notes.
-    fn draw_parts(
-        &self,
-        ui: &Ui,
-        cx: &Cx,
-        area: Rect,
-        item: Item,
-        open: Option<usize>,
-        seen: &Seen,
-    ) {
+    /// The bird and the part of it that has a label.
+    #[cfg(test)]
+    pub fn asked(&self) -> Option<(Item, Part)> {
+        self.asked.now().map(|(bird, mark)| (bird, mark.part))
+    }
+
+    /// What beaker found, on the photo. A phone also shows what the open note is about.
+    fn marks(&self, cx: &Cx, item: Item, open: Option<usize>, seen: &Seen) -> Vec<parts::Found> {
         let one = &cx.collection.photos[item.photo];
-        let (birds, Some(size)) = (one.birds(), one.size()) else {
-            return;
+        let Some(size) = one.size().filter(|_| seen.is_at_rest) else {
+            return Vec::new();
         };
-        if !seen.is_at_rest {
-            return;
-        }
         let is_marked = super::is_marked(cx, self.is_marked(cx));
-        // A note that is open shows what it is about.
         let what = Parts {
             body: is_marked || matches!(open, Some(0 | 3)),
             head: is_marked || open == Some(1),
             looks: is_marked || open == Some(2),
         };
         let scale = seen.place.width() / size[0] as f32;
-        let painter = ui.painter().with_clip_rect(area);
-        for (k, bird) in birds.iter().enumerate() {
-            let is_chosen = item.bird == Some(k);
-            let what = match is_chosen {
+        let mut marks = Vec::new();
+        for (k, bird) in one.birds().iter().enumerate() {
+            let own = Item::bird(item.photo, k);
+            let what = match own == item {
                 true => what,
                 // A note is not about the others, but one sees that they are there.
                 false => Parts {
@@ -434,40 +448,54 @@ impl OnePhoto {
                     looks: is_marked,
                 },
             };
-            let ends = parts::draw(&painter, seen.place, scale, bird, what);
-            if is_chosen && cx.frame.is_desk() && what == Parts::ALL {
-                self.callouts(&painter, area, ends);
-            }
+            let found = parts::marks(seen.place, scale, bird, what);
+            marks.extend(found.into_iter().map(|mark| (own, mark)));
         }
+        marks
     }
 
     /// Whether what beaker found is drawn on the photo as long as nobody has chosen.
     fn is_marked(&self, cx: &Cx) -> bool {
         cx.frame.is_desk() && self.picture.near < Near::Head && !self.picture.is_free()
     }
+}
 
-    /// Lines from the parts of the bird to the notes about them, which are at the right.
-    fn callouts(&self, painter: &egui::Painter, area: Rect, [body, head, looks]: [Pos2; 3]) {
-        for (note, from) in [(1, head), (2, looks), (3, body)] {
-            let Some(y) = self.notes[note] else {
-                continue;
-            };
-            if !area.y_range().contains(y) || !area.contains(from) {
-                continue;
-            }
-            let end = pos2(area.right(), y);
-            let turn = pos2((end.x - 60.0).max(from.x), y);
-            let points = vec![from, turn, end];
-            for (width, color) in [(3.0, Color32::from_black_alpha(110)), (1.0, Color32::WHITE)] {
-                painter.add(egui::Shape::line(points.clone(), Stroke::new(width, color)));
-            }
-            painter.circle(
-                from,
-                3.0,
-                Color32::WHITE,
-                Stroke::new(1.5, Color32::from_gray(0x12)),
-            );
+/// The marks for a screen reader, in their places.
+fn name_marks(ui: &Ui, cx: &Cx, area: Rect, marks: &[parts::Found]) {
+    for (k, (bird, mark)) in marks.iter().enumerate() {
+        let place = mark.rect().expand(1.0).intersect(area);
+        if place.is_positive() {
+            let response = ui.interact(place, ui.scope_id().with(("mark", k)), Sense::hover());
+            let text = || what_it_is(cx, *bird, mark.part);
+            response.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, text()));
         }
+    }
+}
+
+/// What a mark on a bird is.
+fn what_it_is(cx: &Cx, item: Item, part: Part) -> String {
+    let birds = cx.collection.photos[item.photo].birds();
+    let bird = item.bird.and_then(|bird| birds.get(bird));
+    let points = |found: Option<Found>| {
+        let angle = found.and_then(|found| found.angle_degrees);
+        angle.map(tilt).unwrap_or_default().to_lowercase()
+    };
+    match part {
+        Part::Bird => cx.collection.title_of(item),
+        Part::Head => "Head".into(),
+        Part::Beak => "Beak".into(),
+        Part::Eye => "Eye".into(),
+        Part::Looks => format!("Looks {}", points(bird.and_then(|bird| bird.head))),
+        Part::Points => format!("Body points {}", points(bird.map(|bird| bird.body))),
+    }
+}
+
+/// The note that has more about a mark.
+fn note_about(part: Part) -> usize {
+    match part {
+        Part::Bird => 0,
+        Part::Head | Part::Beak | Part::Eye => 1,
+        Part::Looks | Part::Points => 2,
     }
 }
 
@@ -482,9 +510,20 @@ impl Drawer for OnePhoto {
 
     fn show(&mut self, tab: usize, ui: &mut Ui, cx: &mut Cx) {
         self.open = Some(tab);
-        self.notes[tab] = Some(ui.max_rect().top() - 14.0);
-        if let Some(item) = cx.nav.photo() {
-            note(ui, cx, item, tab);
+        let Some(item) = cx.nav.photo() else {
+            return;
+        };
+        note(ui, cx, item, tab);
+        let asked = self.asked.now().filter(|(bird, _)| *bird == item);
+        if cx.frame.is_desk() && asked.is_some_and(|(_, mark)| note_about(mark.part) == tab) {
+            // A line beside the note, which begins at its title.
+            let heading = if tab == 0 { 0.0 } else { 26.0 };
+            let place = ui.min_rect();
+            let line = Rect::from_min_max(
+                pos2(place.left() - 12.0, place.top() - heading),
+                pos2(place.left() - 9.0, place.bottom()),
+            );
+            ui.painter().rect_filled(line, 0.0, ink());
         }
     }
 }

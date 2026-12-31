@@ -98,6 +98,31 @@ pub fn is_phone(ctx: &egui::Context) -> bool {
     !Frame::of(ctx).is_desk()
 }
 
+/// Whether a finger touches the screen, or did so last, and not a mouse.
+#[derive(Debug, Default)]
+pub struct Finger(Option<bool>);
+
+impl Finger {
+    /// Call it in every frame. Before the first touch, it is what the system says.
+    pub fn follow(&mut self, ctx: &egui::Context) -> bool {
+        let is_touch = |event: &egui::Event| matches!(event, egui::Event::Touch { .. });
+        let (is_touch, has_moved) = ctx.input(|input| {
+            let is_touch = input.any_touches() || input.events.iter().any(is_touch);
+            (is_touch, input.pointer.is_moving())
+        });
+        let was_last = self
+            .0
+            .unwrap_or_else(|| is_phone(ctx) || crate::has_finger());
+        let is_last = is_touch || was_last && !has_moved;
+        self.0 = Some(is_last);
+        is_last
+    }
+
+    pub fn is_last(&self) -> bool {
+        self.0 == Some(true)
+    }
+}
+
 /// The least height of something to touch or click.
 pub fn touch_height(ctx: &egui::Context) -> f32 {
     if is_phone(ctx) {
