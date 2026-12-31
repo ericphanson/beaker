@@ -1,0 +1,88 @@
+name: Visits with an even slow processor (temporary)
+
+on:
+  push:
+    branches: [ eph/own-engine ]
+    paths: [ .github/workflows/engine-even.yml ]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  visits:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        setting: [ 0-2 4 4g, 0-2 4 wifi, 0-1 4 wifi ]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BEFORE: 52871575964
+      AFTER: 52881467797
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: eph/engine
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: npm ci --prefix beaker-gui/web --ignore-scripts --no-audit --no-fund
+      - uses: ./.github/actions/browsers
+        with:
+          browsers: chromium
+      - uses: actions/checkout@v7
+        with:
+          path: tools
+          persist-credentials: false
+      - run: |
+          cp tools/visits/names.mjs evaluation/web/
+          cp tools/visits/slow-even.py evaluation/web/slow.py
+          for site in live stored; do
+            run=$([ $site = live ] && echo $BEFORE || echo $AFTER)
+            gh run download "$run" -n site -D $site
+            python3 scripts/pages.py models $site
+          done
+          cp -r stored opening
+          cp beaker/src/session_web.js $(echo stored/app-*/snippets/*/src)/session_web.js
+          git fetch -q --depth 1 origin 82d4bbf3f6b5de33a6964f8737d8f3d79547633d
+          git show 82d4bbf3f6b5de33a6964f8737d8f3d79547633d:beaker/src/session_web.js > $(echo opening/app-*/snippets/*/src)/session_web.js
+          git show 82d4bbf3f6b5de33a6964f8737d8f3d79547633d:beaker-engine/engine.js > $(echo opening/runtime-*)/engine.js
+          sed -i 's|Math.max(1, Math.min(4, navigator.hardwareConcurrency >> 1))|Math.min(4, Math.ceil(navigator.hardwareConcurrency / 2))|' $(echo opening/app-*/snippets/*/src)/session_web.js
+          grep -c 'Math.ceil(navigator.hardwareConcurrency' $(echo */app-*/snippets/*/src)/session_web.js || true
+          lscpu | grep "Model name"
+          cp -r stored small1
+          sed -i 's/ : \[threads\];/ : [\/species|quality\/.test(file.name) ? 1 : threads];/' $(echo small1/app-*/snippets/*/src)/session_web.js
+          cp -r stored one
+          sed -i 's/ : \[threads\];/ : [1];/' $(echo one/app-*/snippets/*/src)/session_web.js
+          grep -h 'const how' */app-*/snippets/*/src/session_web.js
+          du -sh live opening stored
+      - run: |
+          set -- ${{ matrix.setting }}
+          sites=(live opening stored small1 one)
+          for round in 0 1 2 3; do
+            for k in 0 1 2 3 4; do
+              site=${sites[$(((k + round) % 5))]}
+              echo "== $site $round"
+              timeout 400 taskset -c $1 node evaluation/web/names.mjs $site --line $3 --slower $2 --json $site-$round.json || echo "FAILED $site $round"
+            done
+          done
+      - if: always()
+        run: |
+          python3 - <<'P'
+          import glob, json, statistics
+          runs = {}
+          for site in ("live", "opening", "stored", "small1", "one"):
+              for file in sorted(glob.glob(f"{site}-?.json")):
+                  waits = {wait["name"]: wait["wait"] for wait in json.load(open(file))["waits"]}
+                  for when in ("first", "later", "later 2"):
+                      bird = waits[f"{when}: first bird"]
+                      name = bird + waits[f"{when}: first name"]
+                      runs.setdefault(when, {}).setdefault(site, []).append((bird, name, name + waits[f"{when}: all names"]))
+          for when, sites in runs.items():
+              for site, visits in sites.items():
+                  cells = [f"{what} {statistics.median(v):6.2f} ({min(v):6.2f} to {max(v):6.2f})" for what, v in zip(("bird", "name", "all"), zip(*visits))]
+                  print(f"TABLE {when:8} {site:8} {len(visits)}", *cells)
+          P
