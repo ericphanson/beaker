@@ -641,8 +641,8 @@ pub fn mark_with_key(ui: &Ui, cx: &mut Cx, usual: bool) {
     }
 }
 
-/// The switch for them, in the upper right corner of a large photo. It says what it will do.
-pub fn mark_with_button(ui: &mut Ui, cx: &mut Cx, area: Rect, usual: bool) {
+/// The switch for them, in the upper right corner of a large photo. It says what it will do. Returns its place.
+pub fn mark_with_button(ui: &mut Ui, cx: &mut Cx, area: Rect, usual: bool) -> Rect {
     let is_on = is_marked(cx, usual);
     let place = Rect::from_min_max(
         pos2(area.center().x, area.top() + 10.0),
@@ -661,10 +661,13 @@ pub fn mark_with_button(ui: &mut Ui, cx: &mut Cx, area: Rect, usual: bool) {
             }
         };
         let button = button.height(44.0).name(name);
-        if widgets::on_photo(ui, |ui| button.show(ui)).clicked() {
+        let response = widgets::on_photo(ui, |ui| button.show(ui));
+        if response.clicked() {
             cx.act(toggle_boxes(cx, usual));
         }
-    });
+        response.rect
+    })
+    .inner
 }
 
 /// Whether it is not known yet which photos there are.
