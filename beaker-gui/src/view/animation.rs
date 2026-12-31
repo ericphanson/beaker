@@ -166,9 +166,12 @@ fn mesh(
 fn title(joint: Joint) -> &'static str {
     match joint {
         Joint::Body => "Middle of the body",
+        Joint::Head => "Head",
+        Joint::Bill => "Tip of the bill",
         Joint::Neck => "Neck",
         Joint::TailBase => "Base of the tail",
         Joint::TailTip => "Tip of the tail",
+        Joint::Hip(_) => "Hip",
         Joint::Ankle(_) => "Ankle",
         Joint::Foot(_) => "Foot",
         Joint::Shoulder(_) => "Shoulder",
@@ -469,14 +472,9 @@ impl Collages {
         let is_new = fix.is_some_and(|fix| *fix != self.animation.actors[&bird].fix);
         let joints = skin.rig.joints().into_iter().map(|(joint, at)| {
             // The studio needs a moment to follow a finger.
-            if let Some(own) = fix.and_then(|fix| fix.get(joint)).filter(|_| is_new) {
-                return (joint, own);
-            }
-            // As far as the skin moves there.
-            let away = |k: &usize| (skin.rest[*k] - at).length();
-            let near = (0..bent.len()).min_by(|a, b| away(a).total_cmp(&away(b)));
-            let by = near.map_or(Point::default(), |k| bent[k] - skin.rest[k]);
-            (joint, at + by)
+            let own = fix.and_then(|fix| fix.get(joint)).filter(|_| is_new);
+            let own = own.or_else(|| skin.joint_in(&bent, joint));
+            (joint, own.unwrap_or(at))
         });
         joints.collect()
     }

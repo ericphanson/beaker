@@ -484,7 +484,7 @@ mod tests {
             girth: 0.3,
             axis: (neck - tail).angle(),
             faces_right: true,
-            tail: Some(crate::rig::Bone {
+            tail: Some(crate::rig::Line {
                 from: tail,
                 to: tail,
             }),
@@ -493,6 +493,7 @@ mod tests {
             is_flying: true,
             flaps: true,
             is_cut: false,
+            sources: Vec::new(),
         })
     }
 

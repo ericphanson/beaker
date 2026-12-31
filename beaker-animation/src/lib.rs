@@ -5,6 +5,7 @@
 //! explains the choices.
 
 pub mod act;
+mod bones;
 pub mod clip;
 pub mod draw;
 pub mod gif;
@@ -20,6 +21,7 @@ mod walk;
 mod wings;
 
 pub use act::{Act, Moves};
+pub use bones::{Bone, End, Limb};
 pub use clip::Clip;
 pub use reason::{Reason, Source};
 pub use rhythm::Rhythm;

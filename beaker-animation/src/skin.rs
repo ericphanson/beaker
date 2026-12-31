@@ -9,9 +9,10 @@ use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::Bird;
 use serde::{Deserialize, Serialize};
 
+use crate::bones::Pin;
 use crate::grid::Grid;
 use crate::limbs::Leg;
-use crate::rig::{is_beyond_neck, legs, Bone, Eye, Rig, Shape};
+use crate::rig::{is_beyond_neck, legs, Eye, Joint, Line, Rig, Shape};
 use crate::wings::{fields, from_line, Beat, CALM, STRONG};
 
 /// Cells of the mesh along the longer side of the picture, and across an eye.
@@ -153,6 +154,8 @@ pub struct Skin {
     free: [f32; 6],
     /// How far the skin around each eye can be stretched, in radii of the eye. The edge of the head must not move.
     lids: Vec<f32>,
+    /// Where the joints are in the mesh.
+    pub(crate) pins: Vec<(Joint, Pin)>,
 }
 
 impl Skin {
@@ -223,6 +226,7 @@ impl Skin {
             parts: [triangles.len(), 0, 0],
             free: [1.0; 6],
             lids: lids.collect(),
+            pins: Vec::new(),
             weights,
             rest,
             triangles,
@@ -233,6 +237,7 @@ impl Skin {
             skin.part_legs(&distances);
         }
         skin.sort_wings();
+        skin.pin();
         let distances = skin.rest.iter().map(|p| bird.outline.distance(*p));
         let distances = Vec::from_iter(distances);
         let pose = Pose::default();
@@ -276,6 +281,14 @@ impl Skin {
         skin
     }
 
+    /// Whether this leg goes past the other one behind it. The one that is nearer to the camera ends lower in the picture.
+    pub(crate) fn is_behind(&self, leg: usize) -> bool {
+        match self.rig.legs[..] {
+            [one, other] => (leg == 0) == (one.foot.y < other.foot.y),
+            _ => false,
+        }
+    }
+
     /// Gives each of two legs triangles of its own, so that nothing is stretched between them when they pass each other.
     /// Where they touch, they stay connected.
     fn part_legs(&mut self, distances: &[f32]) {
@@ -311,9 +324,7 @@ impl Skin {
             } else {
                 legs.into_iter().flatten().next()
             };
-            // The leg that is nearer to the camera ends lower in the picture.
-            let is_behind = |leg| (leg == 0) == (one.foot.y < other.foot.y);
-            parts[leg.map_or(0, |leg| if is_behind(leg) { 1 } else { 2 })].push(triangle);
+            parts[leg.map_or(0, |leg| if self.is_behind(leg) { 1 } else { 2 })].push(triangle);
         }
         let mut copies = Vec::from_iter(copies);
         copies.sort_by_key(|(_, copy)| *copy);
@@ -705,7 +716,7 @@ fn legs_of(bird: &Bird, rig: &Rig, shape: &Shape) -> Vec<(Leg, Vec<usize>)> {
     let from_leg = |leg: &Leg, k: usize| from_leg(leg, grid.center(k));
     let mut found = legs(bird, rig, shape);
     let mut its = Vec::from_iter(rig.legs.iter().map(|leg| {
-        let away = |one: &Bone| (one.from - leg.hip).length() + (one.to - leg.foot).length();
+        let away = |one: &Line| (one.from - leg.hip).length() + (one.to - leg.foot).length();
         // Another grid gives slightly other joints.
         if let Some(k) = found.iter().position(|(one, _)| away(one) < 0.15) {
             return (*leg, found.swap_remove(k).1);
@@ -818,7 +829,7 @@ fn weights(bird: &Bird, rig: &Rig, shape: &Shape, points: &[Point]) -> (Vec<Weig
     for k in legs.iter().flat_map(|(_, cells)| cells) {
         is_leg[*k] = true;
     }
-    let tail = rig.tail.map(|Bone { from, to }| {
+    let tail = rig.tail.map(|Line { from, to }| {
         let line = to - from;
         let length = line.length().max(1e-3);
         let along = line / length;
