@@ -143,8 +143,7 @@ impl Group<'_> {
         let usual = median(tall.iter().copied()).unwrap_or(1.0);
         let rank = |k: usize| {
             let bird = task.birds[k];
-            let is_unsure = bird.gaze.is_none() && !bird.looks_at_us();
-            tall[k] / usual + if is_unsure { 0.4 } else { 0.0 } + dice.between(-0.1, 0.1)
+            tall[k] / usual + if bird.hides_face() { 0.4 } else { 0.0 } + dice.between(-0.1, 0.1)
         };
         let rank = Vec::from_iter((0..count).map(rank));
         let mut order = Vec::from_iter(0..count);
