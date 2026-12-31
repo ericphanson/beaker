@@ -206,6 +206,32 @@ fn a_loop_ends_as_it_began_and_never_folds_a_bird() {
 }
 
 #[test]
+fn birds_that_idle_do_not_move_alike() {
+    const BIRDS: usize = 12;
+    let rig = Rig::of(&wader().0);
+    let acts = (0..BIRDS as u64).map(|seed| Act::new(&rig, Moves::default(), 6.0, seed));
+    let acts = Vec::from_iter(acts);
+    let poses = |time: f32| Vec::from_iter(acts.iter().map(|act| act.pose(time)));
+    let mut turns = [0; BIRDS];
+    for frame in 0..149 {
+        let time = frame as f32 / 25.0;
+        let (now, next) = (poses(time), poses(time + 0.04));
+        let is_turning = |k: &usize| (now[*k].turn - next[*k].turn).abs() > 1.0;
+        let turning = Vec::from_iter((0..BIRDS).filter(is_turning));
+        assert!(turning.len() <= BIRDS / 2, "{turning:?} turn at {time}");
+        turning.iter().for_each(|k| turns[*k] += 1);
+        let leans = now.iter().map(|pose| pose.lean).fold(0.0, f32::max);
+        assert!(leans < 6.0);
+    }
+    // Each of them looks around, and some do so more often than others.
+    let [least, most] = [turns.iter().min(), turns.iter().max()];
+    assert!(
+        least > Some(&0) && 2 * most.unwrap() >= 3 * least.unwrap(),
+        "{turns:?}"
+    );
+}
+
+#[test]
 fn a_gif_shows_the_frames() {
     let bird = &made_up::birds(1)[0];
     let place = Place::new(0, Point::new(100.0, 100.0), 60.0);
@@ -712,6 +738,12 @@ fn both_photos_fit_when_a_bird_leaves_the_ground() {
     assert!(sitting.rig.faces_right && !flying.rig.faces_right);
     assert!(Takeoff::new(&flying, &flying).is_none() && Takeoff::new(&sitting, &sitting).is_none());
     let takeoff = Takeoff::new(&sitting, &flying).unwrap();
+    // This one flies up in the picture, so it would slide.
+    assert!(
+        !Takeoff::new(&sitting, &skin(&flier()))
+            .unwrap()
+            .is_from_side
+    );
     let idle = Pose {
         nod: 5.0,
         ..Pose::default()
