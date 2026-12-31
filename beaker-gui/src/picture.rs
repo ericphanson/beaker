@@ -77,6 +77,8 @@ pub struct Seen {
     pub place: Rect,
     /// Where it was touched, in pixels of the photo.
     pub touched: Option<Pos2>,
+    /// Where the pointer is on the screen, if nothing is above the photo there.
+    pub pointer: Option<Pos2>,
     /// To the neighbor before (-1) or after (1).
     pub beside: Option<i32>,
     /// Whether it is at a step or flying to one, so that what lies on it can be drawn.
@@ -341,6 +343,7 @@ impl Picture {
         Seen {
             place: now,
             touched,
+            pointer: response.hover_pos(),
             beside,
             is_at_rest,
         }

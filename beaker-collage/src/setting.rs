@@ -1,6 +1,7 @@
 //! What a layout needs besides the birds: a sheet of paper in the shape of a heart, wires, names.
 
 use ab_glyph_rasterizer::{point, Rasterizer};
+use image::imageops::fast_blur;
 use image::{Rgba, RgbaImage};
 use rayon::prelude::*;
 
@@ -18,6 +19,9 @@ const SOFT: f32 = 0.02;
 const DARK: f32 = 0.3;
 /// How much of the ink there is in a scientific name.
 const FAINT: f32 = 0.65;
+/// What is around letters on a picture: its width as a fraction of their size, and its strength.
+const HALO: f32 = 0.12;
+const CLEAR: f32 = 2.2;
 /// Lines into which a wire is divided.
 const PIECES: usize = 64;
 
@@ -153,6 +157,7 @@ impl Setting {
         } else {
             finish.on()
         };
+        let is_on_picture = finish.is_on_picture && self.mat.is_none();
         for caption in &self.captions {
             let mut line = Line::new(&caption.text, Weight::Caption);
             if caption.is_scientific {
@@ -161,7 +166,11 @@ impl Setting {
             let left = caption.at - Point::new(line.width * caption.size / 2.0, 0.0);
             let moved = |p: Point| left + p * caption.size;
             let edges = Vec::from_iter(line.edges.iter().map(|edge| edge.map(moved)));
-            let opacity = if caption.is_scientific { FAINT } else { 1.0 };
+            if is_on_picture {
+                halo(canvas, &edges, ink(ink(on)), HALO * caption.size);
+            }
+            let is_faint = caption.is_scientific && !is_on_picture;
+            let opacity = if is_faint { FAINT } else { 1.0 };
             fill(canvas, &edges, ink(on), opacity);
         }
     }
@@ -179,6 +188,31 @@ fn each_pixel(canvas: &mut RgbaImage, color: impl Fn(Point, Rgba<u8>) -> Rgba<u8
             *pixel = color(Point::new(x as f32 + 0.5, y as f32 + 0.5), Rgba(*pixel)).0;
         }
     });
+}
+
+/// Makes a picture lighter or darker around letters, so that they can be read everywhere on it.
+fn halo(canvas: &mut RgbaImage, edges: &[[Point; 2]], color: [u8; 3], width: f32) {
+    let bounds = Rect::around(edges.iter().flatten().copied());
+    let margin = 3.0 * width;
+    let corner = Point::new(
+        (bounds.left - margin).floor(),
+        (bounds.top - margin).floor(),
+    );
+    let sides = [bounds.right - corner.x, bounds.bottom - corner.y].map(|side| side + margin);
+    if !sides.iter().all(|side| (1.0..=65536.0).contains(side)) {
+        return;
+    }
+    let mut letters = RgbaImage::new(sides[0] as u32, sides[1] as u32);
+    let moved = Vec::from_iter(edges.iter().map(|edge| edge.map(|p| p - corner)));
+    fill(&mut letters, &moved, color, 1.0);
+    for (x, y, soft) in fast_blur(&letters, width.max(0.5)).enumerate_pixels() {
+        // What is left of the canvas or above it becomes a large number.
+        let at = [(x, corner.x), (y, corner.y)].map(|(k, by)| (k as i32 + by as i32) as u32);
+        if let Some(pixel) = canvas.get_pixel_mut_checked(at[0], at[1]) {
+            let strength = CLEAR * f32::from(soft.0[3]) / 255.0;
+            *pixel = over(faded(color, strength), *pixel);
+        }
+    }
 }
 
 /// Fills what these edges enclose.
@@ -202,4 +236,28 @@ fn fill(canvas: &mut RgbaImage, edges: &[[Point; 2]], color: [u8; 3], opacity: f
             *pixel = over(faded(color, cover.min(1.0) * opacity), *pixel);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn letters_can_be_read_on_a_dark_part_of_a_light_picture() {
+        let mut setting = Setting::default();
+        setting.add_title("Heron", 200.0, 60.0);
+        let brightest = |is_on_picture: bool| {
+            let mut canvas = RgbaImage::from_pixel(200, 60, Rgba([60, 60, 60, 255]));
+            let finish = Finish {
+                ground: Some([200; 3]),
+                is_on_picture,
+                ..Finish::default()
+            };
+            setting.draw_above(&mut canvas, &finish);
+            assert_eq!(canvas.get_pixel(0, 0).0, [60, 60, 60, 255]);
+            canvas.pixels().map(|pixel| pixel.0[1]).max().unwrap()
+        };
+        assert_eq!(brightest(false), 60);
+        assert!(brightest(true) > 160);
+    }
 }

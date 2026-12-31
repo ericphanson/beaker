@@ -194,6 +194,7 @@ impl Aiming {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bird::About;
     use crate::made_up;
 
     fn aiming(max_turn: f32) -> Aiming {
@@ -254,6 +255,24 @@ mod tests {
             assert!(limited.place.turn.abs() <= 10.0);
             assert!(limited.miss <= aimed.place.turn.abs());
         }
+    }
+
+    /// The detector sees which way a head points even if it is too small to show an eye or a bill.
+    #[test]
+    fn birds_without_eye_and_bill_look_at_a_point_too() {
+        let seen = made_up::birds(1).remove(0);
+        let about = About {
+            eyes: Vec::new(),
+            bill: None,
+            ..seen.about.clone()
+        };
+        let far = Bird::new((*seen.pixels).clone(), about).unwrap();
+        assert!(far.hides_face() && !seen.hides_face());
+        let place = Place::new(0, Point::default(), 100.0);
+        let look = Look::At(Point::new(200.0, 300.0));
+        let [far, seen] = [&far, &seen].map(|bird| aiming(180.0).aim(bird, place, look, 0.0));
+        assert!(far.miss < 1.0, "{far:?}");
+        assert_eq!(far.place, seen.place);
     }
 
     #[test]

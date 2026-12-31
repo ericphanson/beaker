@@ -27,6 +27,9 @@
 //!    [`draw::Sticker`]), and moves them with [`motion::Motion`]. The [`Setting`] (paper, wires, captions)
 //!    does not move, so [`Setting::draw_below`] and [`Setting::draw_above`] make two more textures.
 //!
+//! A [`Backdrop`] is a picture behind the birds, for example one of the paintings in [`Scenery`].
+//! [`Backdrop::canvas`] makes a canvas for [`Arrangement::picture_on`], and [`Backdrop::under`] puts it below a pattern.
+//!
 //! # Patterns and prints
 //!
 //! A [`Pattern`] repeats a few birds. [`Pattern::picture`] chooses the birds that suit it and draws them, with a
@@ -76,6 +79,7 @@
 //! `--example speed` prints how long each step takes for 10, 40 and 100 birds.
 
 pub mod aim;
+pub mod backdrop;
 pub mod bird;
 mod distance;
 pub mod draw;
@@ -102,6 +106,7 @@ pub use image;
 use serde::{Deserialize, Serialize};
 
 pub use aim::{Aiming, Gaze, Look};
+pub use backdrop::{Backdrop, Scenery};
 pub use bird::{About, Bird, Names, Part};
 pub use draw::{draw, Finish};
 pub use flaw::Flaw;
@@ -357,13 +362,22 @@ pub fn arrange_with(
     // The usual size is what the canvas allows, or less if most birds have too few pixels for that. Then
     // the canvas shrinks.
     let room = (style.covered() * width * height / birds.len() as f32).sqrt();
-    let usual = median(birds.iter().map(|bird| bird.unit)).map_or(room, |unit| unit.min(room));
-    let crisp =
-        median(birds.iter().map(|bird| bird.crisp())).map_or(usual, |crisp| crisp.min(usual));
+    let real = birds.iter().filter(|bird| !bird.is_stand_in);
+    let unit = median(real.clone().map(|bird| bird.unit)).unwrap_or(room);
+    let sharp = median(real.clone().map(|bird| bird.crisp())).unwrap_or(unit);
+    let (usual, crisp) = (unit.min(room), sharp.min(unit.min(room)));
+    // How many pixels a bird has, and how many of them are sharp.
+    let detail = |bird: &Bird| match bird.is_stand_in {
+        true => (unit, sharp),
+        false => (bird.unit, bird.crisp()),
+    };
     // Ready cutouts may have been made without the detector.
-    let heads = birds.iter().filter(|bird| bird.head.is_some()).count();
-    let has_heads = 2 * heads > birds.len();
-    let flaw = |bird| flaw::of(bird, usual, crisp, has_heads);
+    let heads = real.clone().filter(|bird| bird.head.is_some()).count();
+    let has_heads = 2 * heads > real.clone().count();
+    let flaw = |bird: &Bird| match bird.is_stand_in {
+        true => None,
+        false => flaw::of(bird, usual, crisp, has_heads),
+    };
     let mut flaws = Vec::from_iter(birds.iter().map(flaw));
     let sides = match style.layout {
         // A bird that is cut off on one side stands at that side of the canvas.
@@ -384,9 +398,16 @@ pub fn arrange_with(
         ensure!(*special < birds.len(), "there is no bird {special}");
         flaws[*special] = None;
     }
-    let judged = flaws.iter().enumerate();
-    let judged = judged.map(|(k, flaw)| flaw.filter(|_| !wanted.contains(&k)));
-    let (chosen, left_out) = flaw::choose(&Vec::from_iter(judged));
+    // The same birds are left out as without stand-ins.
+    let judged = (0..birds.len()).filter(|&k| !birds[k].is_stand_in);
+    let judged = Vec::from_iter(judged);
+    let its = |k: &usize| flaws[*k].filter(|_| !wanted.contains(k));
+    let (_, mut left_out) = flaw::choose(&Vec::from_iter(judged.iter().map(its)));
+    for (k, _) in &mut left_out {
+        *k = judged[*k];
+    }
+    let is_chosen = |k: &usize| left_out.iter().all(|(other, _)| other != k);
+    let chosen = Vec::from_iter((0..birds.len()).filter(is_chosen));
     if let Some(special) = layout.star() {
         *special = chosen.binary_search(special).unwrap_or(0);
     }
@@ -402,14 +423,18 @@ pub fn arrange_with(
 
     // Birds with more detail can be a little larger. Those with few pixels have to be smaller.
     let weight = |&k: &usize| {
-        let detailed = libm::powf(birds[k].crisp() / crisp, 0.35).clamp(0.72, 1.12);
-        detailed.min(birds[k].unit / usual).max(flaw::SMALLEST)
+        let (unit, sharp) = detail(&birds[k]);
+        let detailed = libm::powf(sharp / crisp, 0.35).clamp(0.72, 1.12);
+        detailed.min(unit / usual).max(flaw::SMALLEST)
     };
     let enlarged = room / usual;
     let task = Task {
         birds: shown,
         weights: chosen.iter().map(weight).collect(),
-        largest: chosen.iter().map(|&k| birds[k].unit * enlarged).collect(),
+        largest: chosen
+            .iter()
+            .map(|&k| detail(&birds[k]).0 * enlarged)
+            .collect(),
         usual: room,
         sides: chosen.iter().map(|&k| sides[k]).collect(),
         canvas: Point::new(width, height),
@@ -446,13 +471,6 @@ pub fn arrange_with(
     }
     uncover(birds, &mut places);
 
-    // No bird is enlarged, except those that were not good enough in the first place. A picture that would be small on any
-    // screen is the exception: there, twice the size looks better than a sharp stamp.
-    let sound = places.iter().filter(|place| flaws[place.bird].is_none());
-    let scale = sound.map(|place| birds[place.bird].unit / place.size);
-    let scale = scale.fold(1.0, f32::min);
-    let least = (LEAST / width.max(height)).min(1.0);
-    let scale = scale.max(least.min(2.0 * scale));
     let flawed = chosen.iter().filter_map(|&k| Some((k, flaws[k]?)));
     let arrangement = Arrangement {
         size,
@@ -462,7 +480,7 @@ pub fn arrange_with(
         center,
         setting,
     };
-    Ok(arrangement.scaled(scale))
+    Ok(arrangement.fitted(birds, size))
 }
 
 /// Replaces [`Gaze::OneWay`] by the side to which more birds look.
@@ -477,6 +495,23 @@ fn one_way(gaze: Gaze, birds: &[&Bird]) -> Gaze {
 }
 
 impl Arrangement {
+    /// The same arrangement on a canvas of this size, or on a smaller one, so that no bird is enlarged, except those that were
+    /// not good enough in the first place. A picture that would be small on any screen is the exception: there, twice the
+    /// size looks better than a sharp stamp.
+    pub fn fitted(self, birds: &[Bird], size: [u32; 2]) -> Self {
+        let full = self.size[0] as f32 / size[0] as f32;
+        let is_sound = |place: &&Place| {
+            let is_flawed = self.flawed.iter().any(|(bird, _)| *bird == place.bird);
+            !is_flawed && !birds[place.bird].is_stand_in
+        };
+        let sound = self.places.iter().filter(is_sound);
+        let scale = sound.map(|place| birds[place.bird].unit * full / place.size);
+        let scale = scale.fold(1.0, f32::min);
+        let least = (LEAST / size[0].max(size[1]) as f32).min(1.0);
+        let scale = scale.max(least.min(2.0 * scale));
+        self.scaled(scale / full)
+    }
+
     /// The same arrangement on a larger or smaller canvas. [`arrange`] hardly enlarges birds, but in a print, the dots and
     /// lines hide the pixels.
     pub fn scaled(mut self, times: f32) -> Self {
@@ -526,11 +561,28 @@ impl Arrangement {
 
     /// Draws everything in full size.
     pub fn picture(&self, birds: &[Bird], finish: &Finish) -> RgbaImage {
+        self.picture_on(self.canvas(finish), birds, finish, |_| {})
+    }
+
+    /// An empty canvas in full size.
+    pub fn canvas(&self, finish: &Finish) -> RgbaImage {
         let [r, g, b] = finish.ground.unwrap_or_default();
         let opacity = if finish.ground.is_some() { 255 } else { 0 };
         let [width, height] = self.size;
-        let mut canvas = RgbaImage::from_pixel(width, height, Rgba([r, g, b, opacity]));
+        RgbaImage::from_pixel(width, height, Rgba([r, g, b, opacity]))
+    }
+
+    /// Draws everything on a canvas of this size, which can have a picture, see [`Backdrop::canvas`]. The ground of `finish`
+    /// is its typical color, on which wires and names have to be visible. `draw_below` adds something right below the birds.
+    pub fn picture_on(
+        &self,
+        mut canvas: RgbaImage,
+        birds: &[Bird],
+        finish: &Finish,
+        draw_below: impl FnOnce(&mut RgbaImage),
+    ) -> RgbaImage {
         self.setting.draw_below(&mut canvas, finish);
+        draw_below(&mut canvas);
         draw(&mut canvas, birds, &self.places, finish);
         self.setting.draw_above(&mut canvas, finish);
         canvas
@@ -714,6 +766,42 @@ mod tests {
                 [&found, &twice].map(|found| found.places[0].bounds(&birds[found.places[0].bird]));
             assert!((two.right - 2.0 * one.right).abs() < 0.1);
         }
+    }
+
+    #[test]
+    fn a_stand_in_is_as_large_as_a_bird() {
+        let real = made_up::birds(12);
+        let some = real.iter().take(7).cloned();
+        let mixed = Vec::from_iter(some.chain((0..5).map(made_up::stand_in)));
+        for layout in [Layout::Packed, Layout::Ring, Layout::Group, Layout::Plate] {
+            let style = Style::of(layout.clone());
+            let [real, mixed] = [&real, &mixed].map(|birds| arranged(birds, SIZE, &style));
+            assert!(mixed.left_out.is_empty(), "{layout:?}");
+            assert_eq!(mixed.size, real.size, "{layout:?}");
+            let usual = |found: &Arrangement, birds: std::ops::Range<usize>| {
+                let its = found
+                    .places
+                    .iter()
+                    .filter(|place| birds.contains(&place.bird));
+                median(its.map(|place| place.size)).unwrap()
+            };
+            let ratio = usual(&mixed, 7..12) / usual(&mixed, 0..7);
+            assert!((0.7..1.4).contains(&ratio), "{layout:?} {ratio}");
+        }
+    }
+
+    #[test]
+    fn a_bird_is_not_left_out_for_stand_ins() {
+        let mut birds = Vec::from_iter((0..12).map(made_up::stand_in));
+        birds[0] = made_up::birds(1).remove(0);
+        birds[0].head = None;
+        let found = arranged(&birds, SIZE, &Style::of(Layout::Packed));
+        assert!(found.left_out.is_empty());
+        // Nor is a blurred one if there would be too few without it.
+        birds.splice(0..3, made_up::birds(3));
+        birds[1].shrink(20.0);
+        let found = arranged(&birds, SIZE, &Style::of(Layout::Packed));
+        assert!(found.left_out.is_empty());
     }
 
     #[test]

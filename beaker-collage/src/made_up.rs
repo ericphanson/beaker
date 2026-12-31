@@ -1,5 +1,5 @@
-//! Birds that are drawn instead of photographed, for tests, for measuring speed, and for trying a
-//! layout without photos.
+//! Birds that are drawn instead of photographed, for tests, for measuring speed, for trying a layout
+//! without photos, and as silhouettes of birds that are still to come.
 
 use image::{Rgba, RgbaImage};
 
@@ -8,16 +8,25 @@ use crate::geometry::{Dice, Point, Rect};
 
 /// Longest side of the pictures. Birds from photos have about as many pixels on a large canvas.
 const SIDE: u32 = 400;
+/// The same for a bird of which only the outline matters.
+const SMALL: u32 = 120;
 
 /// Different birds with a round body, a head with an eye and a bill, a tail and thin legs. They look
 /// up and down like birds in photos, mostly a little down. Every eighth looks into the camera.
 pub fn birds(count: usize) -> Vec<Bird> {
-    (0..count).map(bird).collect()
+    (0..count).map(|number| bird(number, SIDE)).collect()
 }
 
-fn bird(number: usize) -> Bird {
+/// One of these birds for the place of one that is still to come. It has few pixels, so it is made quickly.
+pub fn stand_in(number: u32) -> Bird {
+    let mut bird = bird(number as usize, SMALL);
+    bird.is_stand_in = true;
+    bird
+}
+
+fn bird(number: usize, pixels: u32) -> Bird {
     let mut dice = Dice::new(number as u64);
-    let side = SIDE as f32;
+    let side = pixels as f32;
     let scaled = |x: f32, y: f32| Point::new(x, y) * side;
     let looks_right = dice.roll() < 0.5;
     // In fractions of the side, for a bird that looks right. Up is negative.
@@ -84,7 +93,7 @@ fn bird(number: usize) -> Bird {
             Point::new(side - p.x, p.y)
         }
     };
-    let pixels = RgbaImage::from_fn(SIDE, SIDE, |x, y| {
+    let pixels = RgbaImage::from_fn(pixels, pixels, |x, y| {
         // Four samples per pixel give soft edges.
         let samples = [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)];
         let color = |(dx, dy)| color_at(mirrored(Point::new(x as f32 + dx, y as f32 + dy)));

@@ -143,6 +143,11 @@ impl Pattern {
         matches!(self, Self::Flower | Self::Tiles)
     }
 
+    /// Whether the pattern leaves nothing of its background to be seen.
+    pub fn fills_canvas(self) -> bool {
+        self.is_from_photo() || self == Self::Escher
+    }
+
     /// Draws a pattern of the birds that suit it best. `progress` gets the fraction of the work that is done,
     /// and stops it by returning `false`, which is reported as an error.
     pub fn picture(

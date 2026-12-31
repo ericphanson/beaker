@@ -108,6 +108,29 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       assert.deepEqual(more(), ['Literata-Italic.ttf.zst', 'Literata.ttf.zst', 'SourceSans3.ttf.zst', 'species.txt.zst']);
     });
 
+    test('a background is downloaded when a collage needs it, and stays without a network', { skip: name === 'firefox' }, async () => {
+      const log = [];
+      const server = await serve(() => versions[0], 0, { log });
+      const page = await (await browser.newContext()).newPage();
+      await page.addInitScript(() => { localStorage['beaker settings'] = '{"collage":{"paper":{"Picture":"night"}}}'; });
+      await page.goto(server.address);
+      await complete(page);
+      const backgrounds = () => log.map(({ path }) => path).filter(path => path.startsWith('backgrounds')).map(path => path.split('/').pop());
+      assert.deepEqual(backgrounds(), []);
+      await page.evaluate(() => { location.hash = '#collages'; });
+      const isThere = () => page.waitForFunction(() => beaker.background('night'), null, { timeout: 30_000 });
+      while (!backgrounds().length) await page.waitForTimeout(50);
+      await isThere();
+      assert.deepEqual(backgrounds(), ['night.webp']);
+      server.close();
+      await page.reload();
+      await complete(page);
+      await isThere();
+      await page.waitForFunction(() => beaker.background('sea') || beaker.isMissing('sea'));
+      assert.ok(await page.evaluate(() => beaker.isMissing('sea') && !beaker.isMissing('night')));
+      await page.context().close();
+    });
+
     test('the program is found without the smaller file, too', async () => {
       const server = await serve(path => (path.endsWith('.zst') ? temporary : versions[0]));
       const page = await (await browser.newContext()).newPage();

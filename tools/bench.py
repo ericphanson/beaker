@@ -10,6 +10,7 @@
 
 For each number of photos (--counts), this prints the median time of a run in seconds, and the ratio to the first build
 with a 95% confidence interval. The builds take turns, so that changes in the load of the computer affect all of them.
+Before each measured run, the same command runs once without being measured.
 The photos are copied to a temporary directory first, so nothing is written next to them.
 
 If other programs use too much of the CPU or GPU during a run, the run is repeated. GPU usage can only be measured on
@@ -125,6 +126,9 @@ def quiet_run(args, program: list[str], command: list[str], photos: Path):
     """Repeats a run until the other programs are below the limits. Returns the result and the number of discarded runs."""
     for thrown in range(args.patience + 1):
         time.sleep(args.pause)
+        if not args.first:
+            # Core ML opens a model more slowly if another program has used a different version of it in the meantime
+            run(program, command, photos)
         found = (first_run if args.first else run)(program, command, photos)
         if found is None:
             return None, thrown

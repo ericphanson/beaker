@@ -77,6 +77,8 @@ pub struct Stage {
     motion: Motion,
     /// Where the birds were drawn last, from back to front.
     poses: Vec<Place>,
+    /// The picture behind everything. It stays when the birds go.
+    backdrop: Layer,
     below: Layer,
     above: Layer,
     /// A pattern or a print.
@@ -162,6 +164,10 @@ impl Stage {
                         false => self.whole = Layer::default(),
                     }
                 }
+            }
+            Answer::Backdrop(size) => {
+                let texture = texture("background", size, bytes);
+                self.backdrop.put(texture, time);
             }
             Answer::Layer {
                 number,
@@ -341,7 +347,10 @@ impl Stage {
                 painter.rect_filled(canvas, 0.0, paper());
             }
         }
-        if self.arranged.is_some() {
+        if let Some(arranged) = &self.arranged {
+            if arranged.is_on_picture {
+                self.backdrop.paint(&painter, canvas, 1.0);
+            }
             self.below.paint(&painter, canvas, 1.0);
             self.paint_birds(ui, &painter, canvas, birds, wish, seconds);
             self.above.paint(&painter, canvas, 1.0);

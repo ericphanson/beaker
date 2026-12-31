@@ -1,0 +1,123 @@
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["numpy", "pillow"]
+# ///
+"""Makes the pictures that a collage can have as a background, in beaker-collage/backgrounds. Run it with
+`just backgrounds FOLDER`.
+
+backgrounds.json lists them with their sources. For each one, the script cuts off frames, margins and signatures, removes
+the fold of a page, scales the picture, and writes its mean color back to the list. FOLDER keeps the scans. Those that are
+not in it are downloaded, except for the ones without a link to a scan: save the photo from its page as FOLDER/NAME.
+"""
+
+import argparse
+import io
+import json
+import re
+import urllib.request
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+SIDE = 2400
+# The bytes of one picture. One with much detail gets fewer pixels before its quality suffers.
+MOST = 360_000
+QUALITIES = range(84, 56, -4)
+SCALES = [1, 0.85, 0.72, 0.6]
+# The previews are squares in rows of four.
+PREVIEW = 176
+ACROSS = 4
+# Half of the width of the strip that hides a fold, in pixels.
+FOLD = 9
+AGENT = {"User-Agent": "beaker-tools/0.1"}
+
+
+def scan(entry, folder):
+    file = folder / entry["name"]
+    if not file.exists():
+        request = urllib.request.Request(entry["scan"], headers=AGENT)
+        with urllib.request.urlopen(request, timeout=120) as answer:
+            file.write_bytes(answer.read())
+    return Image.open(file).convert("RGB")
+
+
+def without_fold(picture, at):
+    """Fades from one side of the fold to the other, with the grain of the paper beside it."""
+    pixels = np.asarray(picture).astype(float)
+    left, right = [
+        pixels[:, k - 3 : k + 3].mean(axis=1, keepdims=True)
+        for k in (at - FOLD, at + FOLD)
+    ]
+    beside = pixels[:, at - 5 * FOLD : at - 3 * FOLD]
+    grain = (beside - beside.mean(axis=1, keepdims=True)).clip(-6, 6)
+    part = np.linspace(0, 1, 2 * FOLD)[None, :, None]
+    pixels[:, at - FOLD : at + FOLD] = left * (1 - part) + right * part + grain
+    return Image.fromarray(pixels.round().clip(0, 255).astype(np.uint8))
+
+
+def square(picture, focus):
+    side = min(picture.size)
+    corner = [
+        round(min(max(f * all - side / 2, 0), all - side))
+        for f, all in zip(focus, picture.size)
+    ]
+    box = (corner[0], corner[1], corner[0] + side, corner[1] + side)
+    return picture.crop(box).resize((PREVIEW, PREVIEW), Image.Resampling.LANCZOS)
+
+
+def webp(picture, quality):
+    file = io.BytesIO()
+    picture.save(file, "WEBP", quality=quality, method=6)
+    return file.getvalue()
+
+
+def small_enough(picture):
+    for scale in SCALES:
+        size = [round(side * scale) for side in picture.size]
+        scaled = picture.resize(size, Image.Resampling.LANCZOS)
+        for quality in QUALITIES:
+            data = webp(scaled, quality)
+            if len(data) <= MOST:
+                return data, f"{size}, quality {quality}"
+    raise ValueError("this picture has too much detail")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("scans", type=Path)
+    parser.add_argument("--to", type=Path, default=Path("beaker-collage/backgrounds"))
+    args = parser.parse_args()
+    args.scans.mkdir(parents=True, exist_ok=True)
+    file = args.to / "backgrounds.json"
+    entries = json.loads(file.read_text())
+    down = -(-len(entries) // ACROSS)
+    previews = Image.new("RGB", (ACROSS * PREVIEW, down * PREVIEW))
+    for number, entry in enumerate(entries):
+        picture = scan(entry, args.scans)
+        if fold := entry.get("fold"):
+            picture = without_fold(picture, fold)
+        sides = [picture.width, picture.height] * 2
+        picture = picture.crop(
+            [round(f * side) for f, side in zip(entry["crop"], sides)]
+        )
+        picture.thumbnail((SIDE, SIDE), Image.Resampling.LANCZOS)
+        entry["color"] = [round(c) for c in np.asarray(picture).mean(axis=(0, 1))]
+        data, how = small_enough(picture)
+        (args.to / f"{entry['name']}.webp").write_bytes(data)
+        print(f"{entry['name']}: {how}, {len(data)} bytes")
+        row, column = divmod(number, ACROSS)
+        previews.paste(
+            square(picture, entry["focus"]), (column * PREVIEW, row * PREVIEW)
+        )
+    data = webp(previews, 72)
+    (args.to / "previews.webp").write_bytes(data)
+    print(f"previews: {len(data)} bytes")
+    text = json.dumps(entries, ensure_ascii=False, indent=1)
+    # Numbers that belong together stay on one line.
+    text = re.sub(r"\[[\d\s.,]+\]", lambda found: " ".join(found[0].split()), text)
+    file.write_text(text.replace("[ ", "[").replace(" ]", "]") + "\n")
+
+
+if __name__ == "__main__":
+    main()
