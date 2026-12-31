@@ -44,7 +44,7 @@ pub struct Finish {
     /// The color of the paper in [`Layout::Shape`](crate::Layout::Shape), by default [`HEART`](crate::ground::HEART), and of the
     /// mat around a [`Layout::Class`](crate::Layout::Class), by default [`MAT`](crate::ground::MAT).
     pub paper: Option<[u8; 3]>,
-    /// Whether a picture is behind the birds, on which faint letters could not be read.
+    /// Whether a picture is behind the birds. Letters then have a halo, so that they can be read everywhere on it.
     pub is_on_picture: bool,
 }
 
