@@ -61,12 +61,16 @@ impl Puppet {
         let frame = self.place.frame();
         let points = self.skin.bent(pose);
         let points = Vec::from_iter(points.into_iter().map(|p| frame.to_canvas(p)));
-        let used = self
-            .skin
-            .triangles
-            .iter()
-            .flatten()
-            .map(|&k| points[k as usize]);
+        let mut rest = &self.skin.triangles[..];
+        for count in self.skin.parts {
+            let (part, others) = rest.split_at(count.min(rest.len()));
+            self.draw_part(canvas, &points, part);
+            rest = others;
+        }
+    }
+
+    fn draw_part(&self, canvas: &mut RgbaImage, points: &[Point], triangles: &[[u32; 3]]) {
+        let used = triangles.iter().flatten().map(|&k| points[k as usize]);
         let bounds = Rect::around(used);
         let (width, height) = (canvas.width() as f32, canvas.height() as f32);
         let left = bounds.left.floor().clamp(0.0, width) as usize;
@@ -80,7 +84,7 @@ impl Puppet {
         let columns = right - left;
         let mut layer = vec![[0.0_f32; 4]; columns * (bottom - top)];
         let corner = Point::new(left as f32, top as f32);
-        for triangle in &self.skin.triangles {
+        for triangle in triangles {
             let at = triangle.map(|k| points[k as usize] - corner);
             let uv = triangle.map(|k| self.uv[k as usize]);
             self.fill(&mut layer, columns, at, uv);

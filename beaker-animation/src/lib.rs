@@ -12,6 +12,7 @@ mod grid;
 pub mod limbs;
 pub mod rig;
 pub mod skin;
+mod walk;
 mod wings;
 
 pub use act::{Act, Moves};

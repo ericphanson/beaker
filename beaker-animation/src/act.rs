@@ -171,11 +171,8 @@ impl Act {
         pose.lean = 0.12 * pose.nod;
 
         let whole = |per_second: f32| (per_second * self.seconds).round().max(1.0) / self.seconds;
-        let wave = |per_second: f32, lag: f32| {
-            let turns = time * whole(per_second) + self.phase - lag;
-            libm::sinf(turns * std::f32::consts::TAU)
-        };
-        pose.breath = 0.012 * moves.breathe * wave(BREATHS, 0.0);
+        let breaths = (time * whole(BREATHS) + self.phase) * std::f32::consts::TAU;
+        pose.breath = 0.012 * moves.breathe * libm::sinf(breaths);
 
         let part = |starts: &[f32], takes: f32| {
             let mut parts = starts.iter().map(|start| (time - start) / takes);
@@ -197,9 +194,7 @@ impl Act {
                 hop(&mut pose, part, moves.hop);
             }
         } else if self.flaps && moves.wings > 0.0 {
-            pose.wings = [wave(BEATS, 0.0), wave(BEATS, 0.13)];
-            pose.beat = moves.wings;
-            pose.hop = -0.035 * moves.wings * wave(BEATS, 0.05);
+            pose.flap(time * whole(BEATS) + self.phase, moves.wings);
         }
         if self.is_cut {
             (pose.lean, pose.crouch, pose.hop) = (0.0, 0.0, 0.0);

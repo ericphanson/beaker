@@ -3,10 +3,13 @@
 //! Every vertex has a weight for the head, the tail and the legs, from 0 to 1. A joint does not turn the vertices between
 //! two parts by a mean of two positions, which would make the neck thinner, but by a part of its angle.
 
+use std::collections::BTreeMap;
+
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::Bird;
 use serde::{Deserialize, Serialize};
 
+use crate::grid::Grid;
 use crate::limbs::Leg;
 use crate::rig::{is_beyond_neck, legs, Bone, Eye, Rig, Shape};
 use crate::wings::{fields, from_line, Beat};
@@ -20,6 +23,11 @@ const LIDS: f32 = 1.7;
 const LEAST_LIDS: f32 = 1.1;
 /// Neighbors in the mesh move at most this far apart, in units. Farther apart, the picture between them looks torn.
 const TORN: f32 = 0.05;
+/// The longest step for which this is checked: how far a leg swings and how far its ankle bends, in degrees.
+const STEP: f32 = 25.0;
+const LIFT: f32 = 60.0;
+/// Legs that are closer than this, in cells of the grid, can't be told apart well enough to move them past each other.
+const APART: f32 = 3.0;
 
 /// How a bird deviates from its photo at a moment. All zeros is the photo.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -46,9 +54,23 @@ pub struct Pose {
     pub wings: [f32; 2],
     /// How far they go from where they are in the photo to there, from 0 to 1.
     pub beat: f32,
+    /// How far each leg of [`Rig::legs`] swings forward, in degrees. The foot stays level.
+    pub swing: [f32; 2],
+    /// How far the ankle of each leg bends, in degrees, which lifts the foot. A leg without a known ankle gets shorter.
+    pub lift: [f32; 2],
 }
 
 impl Pose {
+    /// Beats the wings. `turns` counts the beats, and can grow faster or slower over time. A bird that glides has a
+    /// `strength` of 0, and its wings are as in the photo.
+    pub fn flap(&mut self, turns: f32, strength: f32) {
+        let wave = |lag: f32| libm::sinf((turns - lag) * std::f32::consts::TAU);
+        // The outer part of the wings follows a little later, and the body goes up while the wings go down.
+        self.wings = [wave(0.0), wave(0.13)];
+        self.beat = strength;
+        self.hop = -0.035 * strength * wave(0.05);
+    }
+
     /// Only a part of the way from the photo to this pose.
     pub fn times(self, share: f32) -> Self {
         Self {
@@ -63,6 +85,8 @@ impl Pose {
             hop: self.hop * share,
             wings: self.wings,
             beat: self.beat * share,
+            swing: self.swing.map(|angle| angle * share),
+            lift: self.lift.map(|angle| angle * share),
         }
     }
 }
@@ -78,6 +102,8 @@ pub(crate) struct Weights {
     pub chest: f32,
     /// How much this moves with the ankle of each leg.
     pub ankles: [f32; 2],
+    /// The same for each foot.
+    pub feet: [f32; 2],
     /// How far out on each wing this is: up to 1 at the wrist, and more from there to 1 at the tip.
     pub wings: [[f32; 2]; 2],
 }
@@ -89,15 +115,18 @@ pub struct Skin {
     /// Where each vertex is in the photo, in units.
     #[serde(skip)]
     pub rest: Vec<Point>,
+    /// In the order in which they have to be drawn: the body, and then the legs, which can pass each other.
     #[serde(skip)]
     pub triangles: Vec<[u32; 3]>,
+    /// How many of them belong to each of these parts.
+    pub parts: [usize; 3],
     #[serde(skip)]
     pub(crate) weights: Vec<Weights>,
     /// Around this point the body leans.
     ground: Point,
-    /// How much of their motion the head, the tail, the wings and the ankles can make without tearing the picture, from 0 to
-    /// 1. A bill that lies on the breast can hardly move, for example.
-    free: [f32; 4],
+    /// How much of their motion the head, the tail, the wings, the ankles in a crouch and the legs in a step can make without
+    /// tearing the picture, from 0 to 1. A bill that lies on the breast can hardly move, for example.
+    free: [f32; 5],
     /// How far the skin around each eye can be stretched, in radii of the eye. The edge of the head must not move.
     lids: Vec<f32>,
 }
@@ -165,15 +194,22 @@ impl Skin {
             let room = -bird.outline.distance(eye.at) / eye.radius;
             (0.92 * room).min(LIDS)
         });
+        let (weights, can_walk) = weights(bird, &rig, &shape, &rest);
         let mut skin = Self {
-            free: [1.0; 4],
+            parts: [triangles.len(), 0, 0],
+            free: [1.0; 5],
             lids: lids.collect(),
-            weights: weights(bird, &rig, &shape, &rest),
+            weights,
             rest,
             triangles,
             ground,
             rig,
         };
+        if can_walk {
+            skin.part_legs(&distances);
+        }
+        let distances = skin.rest.iter().map(|p| bird.outline.distance(*p));
+        let distances = Vec::from_iter(distances);
         let pose = Pose::default();
         let head = [-16.0, 18.0].map(|nod| Pose { nod, ..pose });
         let turned = [-16.0, 22.0].map(|turn| Pose { turn, ..pose });
@@ -196,8 +232,87 @@ impl Skin {
             ..pose
         }];
         let ankles = skin.untorn(&crouch, &distances);
-        skin.free = [head, tail, wings, ankles];
+        let step = |swing, lift| Pose {
+            swing,
+            lift,
+            ..pose
+        };
+        let steps = [
+            step([STEP, -STEP], [0.0; 2]),
+            step([-STEP, STEP], [0.0; 2]),
+            step([0.0; 2], [LIFT, 0.0]),
+            step([0.0; 2], [0.0, LIFT]),
+        ];
+        let steps = match can_walk {
+            true => skin.untorn(&steps, &distances),
+            false => 0.0,
+        };
+        skin.free = [head, tail, wings, ankles, steps];
         skin
+    }
+
+    /// Gives each of two legs triangles of its own, so that nothing is stretched between them when they pass each other.
+    /// Where they touch, they stay connected.
+    fn part_legs(&mut self, distances: &[f32]) {
+        let share = |w: &Weights, leg: usize| w.ankles[leg] + w.feet[leg];
+        let leg_at = |k: u32| {
+            let w = &self.weights[k as usize];
+            let nearest = usize::from(share(w, 1) > share(w, 0));
+            (share(w, nearest) > 0.02).then_some(nearest)
+        };
+        let [one, other] = self.rig.legs[..] else {
+            return;
+        };
+        let mut parts = [const { Vec::new() }; 3];
+        let mut copies = BTreeMap::new();
+        for mut triangle in std::mem::take(&mut self.triangles) {
+            let legs = triangle.map(leg_at);
+            let is_seen =
+                |leg| (0..3).any(|k| legs[k] == Some(leg) && distances[triangle[k] as usize] < 0.0);
+            let is_between = legs.contains(&Some(0)) && legs.contains(&Some(1));
+            let leg = if is_between && !(is_seen(0) && is_seen(1)) {
+                let at = triangle.map(|k| self.rest[k as usize]);
+                let middle = (at[0] + at[1] + at[2]) / 3.0;
+                let nearest = usize::from(from_leg(&other, middle) < from_leg(&one, middle));
+                for k in triangle
+                    .iter_mut()
+                    .zip(legs)
+                    .filter(|(_, leg)| *leg == Some(1 - nearest))
+                {
+                    let count = (distances.len() + copies.len()) as u32;
+                    *k.0 = *copies.entry((*k.0, nearest)).or_insert(count);
+                }
+                Some(nearest)
+            } else {
+                legs.into_iter().flatten().next()
+            };
+            // The leg that is nearer to the camera ends lower in the picture.
+            let is_behind = |leg| (leg == 0) == (one.foot.y < other.foot.y);
+            parts[leg.map_or(0, |leg| if is_behind(leg) { 1 } else { 2 })].push(triangle);
+        }
+        let mut copies = Vec::from_iter(copies);
+        copies.sort_by_key(|(_, copy)| *copy);
+        for ((k, leg), _) in copies {
+            let at = self.rest[k as usize];
+            let [carried, ankle, foot] = shares_of([one, other][leg], at);
+            let mut weights = self.weights[k as usize];
+            (weights.ankles, weights.feet) = ([0.0; 2], [0.0; 2]);
+            (weights.ankles[leg], weights.feet[leg]) = (ankle, foot);
+            if [one, other][leg].ankle.is_some() {
+                weights.carried = carried;
+            }
+            self.rest.push(at);
+            self.weights.push(weights);
+        }
+        self.parts = parts.each_ref().map(Vec::len);
+        self.triangles = parts.concat();
+    }
+
+    /// How much of a step the legs can make, from 0 to 1. It is 0 if the bird can't walk, because fewer than two legs are
+    /// known, or because they touch each other in the photo.
+    pub fn stride(&self) -> f32 {
+        let [.., steps] = self.free;
+        steps
     }
 
     /// How much of these poses is possible without tearing the picture of the bird.
@@ -229,9 +344,9 @@ impl Skin {
         let vertices = self.rest.iter().zip(&self.weights);
         let vertices = vertices.flat_map(|(p, w)| {
             let [[a, b], [c, d]] = w.wings;
-            let [left, right] = w.ankles;
+            let ([e, f], [g, h]) = (w.ankles, w.feet);
             [
-                p.x, p.y, w.head, w.tail, w.carried, w.chest, left, right, a, b, c, d,
+                p.x, p.y, w.head, w.tail, w.carried, w.chest, a, b, c, d, e, f, g, h,
             ]
         });
         let count = self.rest.len() as u32;
@@ -246,10 +361,10 @@ impl Skin {
         let (words, _) = bytes.as_chunks::<4>();
         let (count, words) = words.split_first()?;
         let count = u32::from_le_bytes(*count);
-        let (vertices, corners) = words.split_at_checked(12 * count as usize)?;
+        let (vertices, corners) = words.split_at_checked(14 * count as usize)?;
         (self.rest, self.weights) = (Vec::new(), Vec::new());
-        for vertex in vertices.as_chunks::<12>().0 {
-            let [x, y, head, tail, carried, chest, left, right, a, b, c, d] =
+        for vertex in vertices.as_chunks::<14>().0 {
+            let [x, y, head, tail, carried, chest, a, b, c, d, e, f, g, h] =
                 vertex.map(f32::from_le_bytes);
             self.rest.push(Point::new(x, y));
             self.weights.push(Weights {
@@ -257,7 +372,8 @@ impl Skin {
                 tail,
                 carried,
                 chest,
-                ankles: [left, right],
+                ankles: [e, f],
+                feet: [g, h],
                 wings: [[a, b], [c, d]],
             });
         }
@@ -269,7 +385,7 @@ impl Skin {
 
     /// Where each vertex is in this pose, in units.
     pub fn bent(&self, pose: &Pose) -> Vec<Point> {
-        let [head, tail, wings, ankles] = self.free;
+        let [head, tail, wings, ..] = self.free;
         let pose = &Pose {
             nod: pose.nod * head,
             turn: pose.turn * head,
@@ -283,44 +399,85 @@ impl Skin {
         };
         let points = self.rest.iter().zip(&self.weights);
         let across = Point::toward(self.rig.axis + 90.0);
-        let bends = self.rig.legs.iter().map(|leg| self.bend(leg, pose.crouch));
-        let bends = Vec::from_iter(bends.map(|ankle| ankle * ankles));
+        let steps = Vec::from_iter((0..self.rig.legs.len()).map(|k| self.step(k, pose)));
         points
             .map(|(p, weights)| {
                 let mut p = self.moved(*p, weights, pose, across);
                 for ([wrist, tip], [inner, outer]) in beat.iter().zip(weights.wings) {
                     p += *wrist * inner + *tip * outer;
                 }
-                for (ankle, share) in bends.iter().zip(weights.ankles) {
-                    p += *ankle * share;
+                let shares = weights.ankles.iter().zip(weights.feet);
+                for ([ankle, foot], (at_ankle, at_foot)) in steps.iter().zip(shares) {
+                    p += *ankle * *at_ankle + *foot * at_foot;
                 }
                 p
             })
             .collect()
     }
 
-    /// Where the ankle goes if the body goes down and the foot stays, because the bones keep their lengths.
-    fn bend(&self, leg: &Leg, crouch: f32) -> Point {
-        let Some(ankle) = leg.ankle.filter(|_| crouch > 0.0) else {
-            return Point::default();
+    /// Where the foot of a leg is in this pose, in units. A bird that walks has to be placed so that the foot that carries
+    /// it stays where it is.
+    pub fn foot(&self, leg: usize, pose: &Pose) -> Option<Point> {
+        let rest = self.rig.legs.get(leg)?.foot;
+        let [_, foot] = self.step(leg, pose);
+        Some(rest + foot - Point::new(0.0, pose.hop))
+    }
+
+    /// How far the ankle and the foot of a leg move. If the body only goes down, the foot stays and the ankle bends.
+    fn step(&self, leg: usize, pose: &Pose) -> [Point; 2] {
+        let still = [Point::default(); 2];
+        let (Some(swing), Some(lift)) = (pose.swing.get(leg), pose.lift.get(leg)) else {
+            return still;
         };
-        let hip = leg.hip + Point::new(0.0, crouch);
+        if [*swing, *lift, pose.crouch] == [0.0; 3] {
+            return still;
+        }
+        let [.., crouches, steps] = self.free;
+        let rest = &self.rig.legs[leg];
+        // In birds, the ankle points back, so the foot goes forward when it bends.
+        let forward = if self.rig.faces_right { -1.0 } else { 1.0 };
+        let fold = if self.points_back(rest) {
+            forward
+        } else {
+            -forward
+        };
+        let middle = rest.ankle.unwrap_or((rest.hip + rest.foot) / 2.0);
+        let swing = forward * swing * steps;
+        let ankle = around(middle, rest.hip, swing);
+        let below = around(rest.foot, middle, fold * lift * steps) - middle;
+        let foot = ankle + around(below, Point::default(), swing);
+        let down = Point::new(0.0, pose.crouch);
+        let bent = match pose.crouch > 0.0 {
+            true => ankle + (self.bent_ankle(rest, rest.hip + down, foot) - ankle) * crouches,
+            false => ankle,
+        };
+        let ankle = rest.ankle.map_or(Point::default(), |at| bent - at);
+        [ankle, foot - rest.foot]
+    }
+
+    /// Whether the ankle of a leg is behind the line from the hip to the foot. A straight leg bends like that.
+    fn points_back(&self, leg: &Leg) -> bool {
+        let line = (leg.foot - leg.hip).unit();
+        // To the left of the picture if the foot is below the hip.
+        let left = Point::new(-line.y, line.x);
+        let off = leg.ankle.map_or(0.0, |ankle| (ankle - leg.hip).dot(left));
+        off.abs() < 0.05 * (leg.foot - leg.hip).length() || (off > 0.0) == self.rig.faces_right
+    }
+
+    /// Where the ankle is if the hip and the foot are here, because the bones keep their lengths.
+    fn bent_ankle(&self, leg: &Leg, hip: Point, foot: Point) -> Point {
+        let Some(ankle) = leg.ankle else {
+            return hip;
+        };
         let (upper, lower) = ((ankle - leg.hip).length(), (leg.foot - ankle).length());
-        let line = leg.foot - hip;
+        let line = foot - hip;
         let length = line.length().max(1e-3);
         let along = (upper * upper - lower * lower + length * length) / (2.0 * length);
         let aside = (upper * upper - along * along).max(0.0).sqrt();
-        // To the side on which it already is. A straight leg bends to the back.
-        let before = (leg.foot - leg.hip).unit();
-        let before = Point::new(-before.y, before.x);
-        let off = (ankle - leg.hip).dot(before);
-        let is_there = match off.abs() < 0.05 * length {
-            true => (before.x > 0.0) != self.rig.faces_right,
-            false => off > 0.0,
-        };
-        let aside = if is_there { aside } else { -aside };
+        let is_left = self.points_back(leg) == self.rig.faces_right;
+        let aside = if is_left { aside } else { -aside };
         let line = line / length;
-        hip + line * along + Point::new(-line.y, line.x) * aside - ankle
+        hip + line * along + Point::new(-line.y, line.x) * aside
     }
 
     /// `across` is the direction from one wing to the other. What does not move at this vertex is left out, because this
@@ -432,15 +589,36 @@ pub(crate) fn smooth(x: f32) -> f32 {
     x * x * (3.0 - 2.0 * x)
 }
 
+/// How far a point is from the line of a leg, which goes on to the toes.
+fn from_leg(leg: &Leg, at: Point) -> f32 {
+    let ankle = leg.ankle.unwrap_or(leg.hip);
+    let toes = leg.foot + (leg.foot - ankle) * 0.2;
+    from_line(at, [leg.hip, ankle]).min(from_line(at, [ankle, toes]))
+}
+
+/// How much a place on a leg moves with the body, the ankle and the foot. Together, they are 1.
+fn shares_of(leg: Leg, at: Point) -> [f32; 3] {
+    let share = |[from, to]: [Point; 2]| {
+        let line = to - from;
+        ((at - from).dot(line) / line.dot(line).max(1e-6)).clamp(0.0, 1.0)
+    };
+    let Some(ankle) = leg.ankle else {
+        let foot = share([leg.hip, leg.foot]);
+        return [1.0 - foot, 0.0, foot];
+    };
+    if from_line(at, [leg.hip, ankle]) < from_line(at, [ankle, leg.foot]) {
+        let upper = share([leg.hip, ankle]);
+        [1.0 - upper, upper, 0.0]
+    } else {
+        let foot = share([ankle, leg.foot]);
+        [0.0, 1.0 - foot, foot]
+    }
+}
+
 /// The legs of the rig with their cells. A person can have moved a foot, so that it is not at the end of a thin part.
 fn legs_of(bird: &Bird, rig: &Rig, shape: &Shape) -> Vec<(Leg, Vec<usize>)> {
     let Shape { grid, is_in } = shape;
-    let from_leg = |leg: &Leg, k: usize| {
-        let ankle = leg.ankle.unwrap_or(leg.hip);
-        let toes = leg.foot + (leg.foot - ankle) * 0.2;
-        let at = grid.center(k);
-        from_line(at, [leg.hip, ankle]).min(from_line(at, [ankle, toes]))
-    };
+    let from_leg = |leg: &Leg, k: usize| from_leg(leg, grid.center(k));
     let mut found = legs(bird, rig, shape);
     let mut its = Vec::from_iter(rig.legs.iter().map(|leg| {
         let away = |one: &Bone| (one.from - leg.hip).length() + (one.to - leg.foot).length();
@@ -482,7 +660,25 @@ fn legs_of(bird: &Bird, rig: &Rig, shape: &Shape) -> Vec<(Leg, Vec<usize>)> {
     its
 }
 
-fn weights(bird: &Bird, rig: &Rig, shape: &Shape, points: &[Point]) -> Vec<Weights> {
+/// How far apart two legs are where they are nearest, in units. They always meet at the body.
+fn gap(legs: &[(Leg, Vec<usize>)], grid: &Grid) -> f32 {
+    let [one, other] = legs else {
+        return 0.0;
+    };
+    let below = |(leg, cells): &(Leg, Vec<usize>)| {
+        let least = 0.3 * (leg.foot - leg.hip).length();
+        let at = cells.iter().map(|&k| grid.center(k));
+        Vec::from_iter(at.filter(|at| (*at - leg.hip).length() > least))
+    };
+    let others = below(other);
+    let gaps = below(one)
+        .into_iter()
+        .flat_map(|at| others.iter().map(move |other| (at - *other).length()));
+    gaps.fold(f32::INFINITY, f32::min)
+}
+
+/// The weights of these points, and whether the legs are far enough apart to walk.
+fn weights(bird: &Bird, rig: &Rig, shape: &Shape, points: &[Point]) -> (Vec<Weights>, bool) {
     let Shape { grid, is_in } = shape;
     let cells = 0..grid.len();
     let from_body = grid.paths(is_in, &[shape.nearest(rig.body)]);
@@ -558,27 +754,23 @@ fn weights(bird: &Bird, rig: &Rig, shape: &Shape, points: &[Point]) -> Vec<Weigh
     });
 
     let mut carried = Vec::from_iter(is_in.iter().map(|is_in| is_in.then_some(1.0)));
-    let mut ankles = Vec::new();
+    let can_walk = gap(&legs, grid) > APART * grid.cell;
+    let (mut ankles, mut feet) = (Vec::new(), Vec::new());
     for (leg, cells) in legs {
         let length = (leg.foot - leg.hip).length();
         let mut bends = Vec::from_iter(is_in.iter().map(|is_in| is_in.then_some(0.0)));
+        let mut steps = bends.clone();
         for k in cells {
             let at = grid.center(k);
-            let Some(ankle) = leg.ankle else {
-                carried[k] = ((at - leg.hip).length() > 0.72 * length).then_some(0.0);
-                continue;
+            let [body, ankle, foot] = shares_of(leg, at);
+            (bends[k], steps[k]) = (Some(ankle), Some(foot));
+            carried[k] = match leg.ankle {
+                Some(_) => Some(body),
+                None => ((at - leg.hip).length() > 0.72 * length).then_some(0.0),
             };
-            // The body carries the upper part, and both parts follow the ankle.
-            let share = |from: Point| {
-                let line = ankle - from;
-                ((at - from).dot(line) / line.dot(line).max(1e-6)).clamp(0.0, 1.0)
-            };
-            let is_upper = from_line(at, [leg.hip, ankle]) < from_line(at, [ankle, leg.foot]);
-            let (upper, lower) = (share(leg.hip), share(leg.foot));
-            carried[k] = Some(if is_upper { 1.0 - upper } else { 0.0 });
-            bends[k] = Some(if is_upper { upper } else { lower });
         }
         ankles.push(leg.ankle.map(|_| filled(bends)));
+        feet.push(Some(filled(steps)));
     }
     let carried = filled(carried);
 
@@ -596,10 +788,11 @@ fn weights(bird: &Bird, rig: &Rig, shape: &Shape, points: &[Point]) -> Vec<Weigh
         let (head, tail, carried) = (at(&head, *p), at(&tail, *p), grid.at(&carried, *p));
         let off = (*p - rig.body).length() / (1.9 * rig.girth);
         let chest = (1.0 - off * off).max(0.0) * (1.0 - head) * (1.0 - tail) * carried;
-        let mut bends = [0.0; 2];
-        for (own, ankle) in bends.iter_mut().zip(&ankles) {
-            *own = ankle.as_ref().map_or(0.0, |ankle| grid.at(ankle, *p));
-        }
+        // There can be more than two legs if they are only known from the outline.
+        let of_legs = |fields: &[Option<Vec<f32>>]| {
+            let at = |field: &Option<Vec<f32>>| field.as_ref().map(|field| grid.at(field, *p));
+            [0, 1].map(|leg| fields.get(leg).and_then(at).unwrap_or(0.0))
+        };
         let mut shares = [[0.0; 2]; 2];
         for (own, (span, field)) in shares.iter_mut().zip(&wings) {
             let share = smooth(grid.at(field, *p));
@@ -610,9 +803,10 @@ fn weights(bird: &Bird, rig: &Rig, shape: &Shape, points: &[Point]) -> Vec<Weigh
             tail,
             carried,
             chest,
-            ankles: bends,
+            ankles: of_legs(&ankles),
+            feet: of_legs(&feet),
             wings: shares,
         }
     };
-    points.iter().map(weights).collect()
+    (points.iter().map(weights).collect(), can_walk)
 }

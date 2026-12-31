@@ -16,6 +16,7 @@ cargo run --profile fast -p beaker-animation --example animate -- collage out.gi
 | `rig.rs` | `Rig::of` chooses the joints, and `Rig::corrected` also applies what a person has corrected (`Fix`). Head, eyes and directions come from the detector (`About`), and so do the other joints, if `About::joints` has them. A rig is only a few points in units of the bird |
 | `limbs.rs` | Decides which of the detector's joints are used |
 | `wings.rs` | How spread wings beat, and wings that are only known from the outline |
+| `walk.rs` | How a bird walks |
 | `grid.rs`, `skin.rs` | `Skin` is a mesh over the picture, in which each vertex has weights for the head, the tail, the legs and the wings. `Skin::bent` returns where the vertices are in a `Pose` |
 | `act.rs` | `Act` is a loop of poses: quick turns of the head with pauses, blinks, flicks of the tail, breaths, hops, and wing beats. A seed always gives the same loop |
 | `draw.rs` | Draws the mesh without a GPU, for files. The GUI paints the same triangles as a textured mesh |
@@ -33,9 +34,15 @@ cargo run --profile fast -p beaker-animation --example animate -- collage out.gi
 
 **Legs** bend at the ankle when the body moves down, and the foot stays where it is. The ankle goes where both parts of the leg keep their length, on the side on which it is in the photo. The toes belong to the foot.
 
+**Walking** needs two known legs that don't touch each other. Each leg swings by 20 degrees to the front and to the back, and the ankle bends while the leg goes forward. `Skin::walk` returns the pose and how far the bird has come, so that the foot that carries it stays exactly where it is. The body goes up and down a little as a result. Each leg has triangles of its own, so that the legs can pass each other, and the one that ends lower in the photo is in front.
+
+`Skin::stride` is 0 for birds that can't walk. Only 46 of the 344 standing training birds (13%) and 7 of the 61 dev birds can: often a leg is hidden or isn't found, and in photos from the side, the legs or the toes often touch. The mesh is too coarse to cut them apart. The page doesn't use walking yet. `animate -- walk` makes a GIF.
+
 **Wing beats** turn each wing around the long axis of the bird, first the inner part up to the wrist, and the outer part a little later. A photo doesn't show how far a wing points toward the camera, so we estimate it: the shorter a wing looks compared with the other one, the more its tip goes up and down, and if the body looks short, the bird flies toward the camera or away from it. The wings beat by up to 32 degrees to each side, but by less if a wing would lose more than 40% of its area, because its feathers would only be squeezed.
 
 If the joints of a wing aren't known, everything beside the body turns, as far as the outline shows it.
+
+`Pose::flap` takes the number of beats so far and their strength, which can both change over time. With a strength of 0, the bird glides with the wings of the photo. The page always beats the wings evenly.
 
 ## Joints from the detector
 
@@ -168,7 +175,7 @@ The seven errors:
 | Emu-wren | The tip of the very thin tail breaks off when the body crouches | Fixed | Fixed |
 | Woodpecker | A corner of the tail stays behind | Fixed | Fixed |
 
-A GIF with 12 birds, 800 x 600 pixels, 6 seconds and 20 frames per second has 2.9 MB. Choosing the joints takes 3 ms per bird on one core of the server, the mesh and its weights 6 ms, and a pose 0.03 ms. The joints of the detector make no difference to that.
+A GIF with 12 birds, 800 x 600 pixels, 6 seconds and 20 frames per second has 2.9 MB. Choosing the joints takes 3 ms per bird on one core of the server, the mesh and its weights 6 to 8 ms, and a pose 0.03 ms. The joints of the detector make no difference to that.
 
 ## Models and data for joints of birds
 
@@ -194,7 +201,7 @@ Instead, we labeled joints ourselves and trained a small head for beaker's detec
 - Sometimes, tail feathers or feet beside the body are taken for the second wing.
 - The joints of the detector only work with ONNX Runtime on the CPU so far, so not on the website, and not with CoreML. On the website, only the birds of the examples have them.
 - There is one joint for the neck. Long necks bend, but they don't stretch or fold.
-- Folded wings never open, and birds don't walk or take off.
+- Folded wings never open, and birds don't take off. Most birds can't walk.
 - Several birds that overlap in a photo are one cutout without a known head, so they only breathe and hop.
 - Birds that turn with their place in a collage keep their shadow, which then turns as well, as in the GUI.
 - GIFs have 255 colors for all birds together. Plumage with fine gradients shows a dot pattern.

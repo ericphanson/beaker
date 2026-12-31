@@ -433,6 +433,70 @@ fn joints_that_cannot_be_right_are_not_used() {
     assert!(rig(|own| own.neck.sure = 0.2).head.is_some());
 }
 
+#[test]
+fn a_foot_that_carries_the_bird_stays_on_the_ground() {
+    let (bird, joints) = wader();
+    let skin = |change: fn(&mut Joints)| {
+        let bird = with_joints(&bird, |own| {
+            *own = joints;
+            change(own);
+        });
+        skin(&bird)
+    };
+    let walker = skin(|_| {});
+    let at = |turns: f32| {
+        let (pose, by) = walker.walk(turns).expect("it has two legs");
+        let feet = [0, 1].map(|leg| walker.foot(leg, &pose).unwrap() + by);
+        // The vertices are where `foot` says.
+        let bent = walker.bent(&pose);
+        for (leg, foot) in feet.iter().enumerate() {
+            let rest = walker.rig.legs[leg].foot;
+            let is_near = |k: &usize| (walker.rest[*k] - rest).length() < 0.04;
+            let near = (0..bent.len()).filter(is_near);
+            let away = near.map(|k| (bent[k] - walker.rest[k] + rest + by - *foot).length());
+            assert!(away.fold(f32::INFINITY, f32::min) < 0.03, "{turns} {leg}");
+        }
+        (feet, by)
+    };
+    for half in 0..4 {
+        let carrying = half % 2;
+        let ([start, end], middle) = (
+            [0.01, 0.49].map(|part| at(half as f32 / 2.0 + part)),
+            at(half as f32 / 2.0 + 0.25),
+        );
+        for (feet, _) in [&end, &middle] {
+            assert!(
+                (feet[carrying] - start.0[carrying]).length() < 1e-3,
+                "{half}"
+            );
+        }
+        // The other one goes forward, and is higher on the way.
+        let others = [&start, &middle, &end].map(|(feet, _)| feet[1 - carrying]);
+        assert!(others[0].x + 0.2 < others[2].x);
+        assert!(others[1].y + 0.05 < others[0].y.min(others[2].y));
+        assert!(start.1.x + 0.1 < end.1.x);
+    }
+    let one_leg = skin(|own| own.legs[1][2].seen = -1.0);
+    assert!(one_leg.walk(0.0).is_none());
+    assert_eq!(one_leg.stride(), 0.0);
+}
+
+#[test]
+fn a_bird_can_glide_between_two_beats() {
+    let bird = flier();
+    let skin = skin(&bird);
+    let farthest = |strength: f32| {
+        let mut pose = Pose::default();
+        pose.flap(0.25, strength);
+        let bent = skin.bent(&pose);
+        let moved = bent.iter().zip(&skin.rest).map(|(a, b)| (*a - *b).length());
+        moved.fold(0.0, f32::max)
+    };
+    assert_eq!(farthest(0.0), 0.0);
+    assert!(farthest(0.5) > 0.05);
+    assert!(farthest(1.0) > 1.5 * farthest(0.5));
+}
+
 /// A bird that flies away from the camera, with wings to both sides.
 fn flier() -> Bird {
     let is_in = |x: f32, y: f32| {
