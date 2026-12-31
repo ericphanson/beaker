@@ -14,6 +14,9 @@ use crate::rig::{bounds, Bone};
 /// How likely the places of joints have to be. A tail in a wrong place looks worse than one that stays still.
 const SURE: f32 = 0.5;
 const SURE_TAIL: f32 = 0.6;
+/// If one wing is right, this is enough for the other one, as long as its tip can be seen. A bird that only beats one of its
+/// wings looks odd.
+const SURE_SECOND: f32 = 0.35;
 /// Joints are at most this far outside of the outline.
 const OUTSIDE: f32 = 0.05;
 /// A foot is at least this far from where the leg leaves the feathers, and at most this far.
@@ -124,19 +127,33 @@ impl Limbs {
             }
         }
 
-        let wing = |marks: [Mark; 3]| {
+        let wing = |marks: [Mark; 3], is_known: &dyn Fn([&Mark; 3]) -> bool| {
             let [shoulder, wrist, tip] = marks.map(|mark| mark.at);
             let (inner, outer) = (wrist - shoulder, tip - wrist);
             // It is stretched, and not folded back.
             let is_straight = inner.dot(outer) > 0.0;
             let is_long = away(shoulder, wrist) > WING[0] || away(wrist, tip) > WING[1];
-            let is_wing = marks.iter().all(can_be_seen) && is_straight && !is_long;
+            let is_wing = is_known(marks.each_ref()) && is_straight && !is_long;
             let is_tail = away(tip, known.tail.at) < FROM_TAIL && marks[2].sure < known.tail.sure;
             (is_wing && !is_tail).then_some(Wing {
                 shoulder,
                 wrist,
                 tip,
             })
+        };
+        let is_first = |marks: [&Mark; 3]| marks.into_iter().all(can_be_seen);
+        let is_second = |marks: [&Mark; 3]| {
+            marks[2].seen > 0.0 && marks.iter().all(|mark| is_sure(mark, SURE_SECOND))
+        };
+        let wings = known.wings.map(|marks| wing(marks, &is_first));
+        let wings = match wings {
+            [Some(first), None] | [None, Some(first)] => {
+                let other = known.wings[usize::from(wings[0].is_some())];
+                let second = wing(other, &is_second);
+                let is_other = |second: &Wing| away(first.tip, second.tip) > FROM_TAIL;
+                Vec::from_iter([first].into_iter().chain(second.filter(is_other)))
+            }
+            both => both.into_iter().flatten().collect(),
         };
         let feet = known.legs.iter().map(|[.., foot]| foot);
         let feet = feet.filter(|foot| foot.seen > UNSEEN && is_sure(foot, SURE));
@@ -151,7 +168,7 @@ impl Limbs {
                 to: known.tail.at,
             }),
             legs: legs.into_iter().map(|(_, leg)| leg).collect(),
-            wings: known.wings.into_iter().filter_map(wing).collect(),
+            wings,
             is_spread: known.wings.iter().any(|[shoulder, ..]| shoulder.seen > 0.0),
         })
     }

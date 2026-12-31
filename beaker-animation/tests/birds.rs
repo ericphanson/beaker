@@ -468,6 +468,29 @@ fn flier() -> Bird {
 }
 
 #[test]
+fn one_certain_wing_is_enough_to_believe_in_the_other() {
+    let bird = flier();
+    let known = bird.about.joints.unwrap();
+    // How many tips of wings are exactly where the detector has found them.
+    let count = |sure: [f32; 2]| {
+        let bird = with_joints(&bird, |joints| {
+            *joints = known;
+            for (wing, sure) in joints.wings.iter_mut().zip(sure) {
+                wing[1].sure = sure;
+            }
+        });
+        let found = known.wings.map(|[.., tip]| bird.to_units(tip.at));
+        let rig = Rig::of(&bird);
+        let is_found = |tip: Point| found.iter().any(|at| (*at - tip).length() < 1e-4);
+        rig.wings.iter().filter(|wing| is_found(wing.tip)).count()
+    };
+    assert_eq!(count([0.9, 0.4]), 2);
+    assert_eq!(count([0.4, 0.9]), 2);
+    assert_eq!(count([0.9, 0.3]), 1);
+    assert_eq!(count([0.4, 0.4]), 0);
+}
+
+#[test]
 fn both_wings_beat_and_the_body_stays() {
     let bird = flier();
     let known = bird.about.joints.unwrap();
