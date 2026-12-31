@@ -854,8 +854,8 @@ impl Run {
             searches.set(searches.get() - 1);
             ring();
         };
+        let roles = [Role::Identify, Role::Quality];
         let describe = async |mut models: Models| {
-            let roles = [Role::Identify, Role::Quality];
             while !(self.describe(&mut models, &roles).await? && searches.get() == 0) {
                 self.change().await?;
             }
@@ -873,42 +873,53 @@ impl Run {
             }
             ends_search();
         };
-        // On the CPU, a second worker searches every other photo, and then helps to describe them. The first bird comes before
-        // that, because somebody waits for it. If a model does not open again, the others go on without this help.
+        // On the CPU, a second worker takes what is most urgent: birds that wait for their names, and then the next photo. The
+        // first bird comes before that, because somebody waits for it. If a model does not open again, the others go on without
+        // this help.
         let help = async {
             until(|_| has_begun.get().then_some(())).await;
             let is_here = async |role| session::missing(role, &session).await.is_none();
-            let can_help = is_here(Role::Detect).await && session::has_room(&session).await;
-            if can_help {
-                self.search(&mut None, usize::MAX).await.ok();
+            let is_ready = async || {
+                (!options.names || is_here(Role::Identify).await)
+                    && (!options.quality || is_here(Role::Quality).await)
+            };
+            let mut can_help = is_here(Role::Detect).await && session::has_room(&session).await;
+            let (mut detector, mut models) = (None, None);
+            while can_help {
+                if models.is_none() && is_ready().await {
+                    models = Some(self.open_both().await);
+                }
+                if let Some(models) = &mut models {
+                    self.describe(models, &roles).await.ok();
+                }
+                let has_found = self.search(&mut detector, 1).await;
+                can_help = has_found.is_ok_and(|has_found| has_found);
             }
             ends_search();
-            if can_help && is_here(Role::Identify).await && is_here(Role::Quality).await {
-                if let Ok(models) = self.open_both().await {
-                    return describe(models).await;
-                }
+            match models {
+                Some(models) => describe(models).await,
+                None => Ok(()),
             }
-            Ok(())
         };
         let both = futures_lite::future::zip(help, describe(models));
         let (_, (helped, described)) = futures_lite::future::zip(search, both).await;
         described.and(helped)
     }
 
-    /// Finds the birds in the next photos.
-    async fn search(&self, detector: &mut Option<Detector>, most: usize) -> Result<()> {
+    /// Finds the birds in the next photos. Returns whether there were so many.
+    async fn search(&self, detector: &mut Option<Detector>, most: usize) -> Result<bool> {
         for _ in 0..most {
             let left = self.left(|line| line.record.birds.is_none()).into_iter();
             let mut left = left.filter(|photo| !self.taken.borrow().contains(photo));
             let Some(photo) = left.next() else {
-                break;
+                return Ok(false);
             };
             self.taken.borrow_mut().insert(photo);
             let result = self.search_one(photo, detector).await;
             self.taken.borrow_mut().remove(&photo);
             result?;
         }
-        Ok(())
+        Ok(true)
     }
 
     async fn search_one(&self, photo: usize, detector: &mut Option<Detector>) -> Result<()> {
@@ -973,14 +984,21 @@ impl Run {
         is_open && line.record.birds.is_some()
     }
 
-    async fn open_both(&self) -> Result<Models> {
-        let namer = Namer::new(self.open(Role::Identify).await?, &self.options.sure)?;
-        let scorer = Scorer::new(self.open(Role::Quality).await?)?;
-        Ok(Models {
-            namer: Some(namer),
-            scorer: Some(scorer),
-            ..Models::default()
-        })
+    /// Opens both models for a second worker. If one is not needed or does not open, the first worker is alone with it.
+    async fn open_both(&self) -> Models {
+        let mut models = Models::default();
+        if self.options.names {
+            let model = self.open(Role::Identify).await;
+            let namer = model.and_then(|model| Namer::new(model, &self.options.sure));
+            models.namer = namer.ok();
+        }
+        if self.options.quality {
+            let model = self.open(Role::Quality).await;
+            models.scorer = model.and_then(Scorer::new).ok();
+        }
+        models.is_nameless = models.namer.is_none();
+        models.is_scoreless = models.scorer.is_none();
+        models
     }
 
     async fn open_for(&self, role: Role, models: &mut Models) -> Result<()> {

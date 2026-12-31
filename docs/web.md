@@ -91,7 +91,11 @@ copies the latter into the package, so a page has nothing to add but the directo
 - **A download that fails is tried again** for 31 seconds, or for 3 if the browser says that there is no network and nothing has
   arrived. This is also true for the program, which is downloaded beside the model, so that the `Watch` can stop it.
 - **Models run side by side on the processor.** The GUI names and scores the birds of one photo while the detector looks at the
-  next one, also if there are only two cores. Models take turns on a GPU.
+  next one, also if there are only two cores. After the first bird, it opens each model a second time (`help` in `worker.rs`).
+  These name the birds that are waiting, or else look for birds in the next photo. On three cores of our server, the 25 example
+  photos took 34.0 instead of 45.5 s in WebKit with its single thread, and 27.3 instead of 29.4 s in Chromium with four threads
+  (means of three visits each, taken in turn). The first photo with a bird came 0.5 s later in WebKit (5.5 instead of 5.0 s) and
+  equally early in Chromium. Models take turns on a GPU, so there is only one of each.
 
 On the CPU, an open model needs at most 52 MB, and is opened in 1 to 25 ms. ONNX Runtime needs much more, so there are some rules for
 the GPU:
