@@ -48,9 +48,9 @@ jobs:
           mkdir -p own
           for model in site/models/*/*.onnx; do
             name=$(basename $model .onnx)
-            for script in "convert.py $model own/$name.own" "inputs.py $model own/$name.input example.jpg"; do
-              uv run --no-project --python 3.13 --with onnx --with onnxruntime --with pillow python evaluation/web/own-engine/$script
-            done
+            tools=evaluation/web/own-engine
+            $tools/convert.py engines/ours/one-relaxed.wasm $model own/$name.own
+            uv run --with-requirements $tools/convert.py $tools/inputs.py $model own/$name.input example.jpg
           done
       - run: (cd beaker-gui/web && npx playwright install --with-deps ${{ matrix.browsers }})
       - run: node --test evaluation/web/own-engine/test.mjs

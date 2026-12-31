@@ -1,4 +1,12 @@
-"""Converts one of beaker's models for the engine in src: python convert.py MODEL.onnx OUTPUT
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.12,<3.14"
+# dependencies = ["numpy==2.5.2", "onnx==1.24.0", "onnxruntime==1.32.0", "pillow==12.2.0"]
+# ///
+"""Converts one of beaker's models for the engine in src: convert.py ENGINE.wasm MODEL.onnx OUTPUT
+
+ENGINE.wasm is `one.wasm` or `one-relaxed.wasm` of build.sh. The script runs it in Node, and fails if the outputs differ from those of
+ONNX Runtime, or if the model has a step that the engine does not know.
 
 All sizes in beaker's models are known in advance, so this script does everything that does not depend on the photo: it computes
 what is constant, merges operators, chooses the order of the numbers in the memory, and gives each array its place. The engine
@@ -8,16 +16,23 @@ Reshape, Transpose, Slice and so on take no step: they are another view of the s
 last, so that a convolution is a matrix product with one row for each pixel.
 """
 
+import subprocess
 import sys
+import tempfile
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 
 import numpy as np
 import onnx
 import onnxruntime
+from inputs import inputs_for, write
 from onnx import helper, numpy_helper
 
 MAGIC = 0x31424B42
+HERE = Path(__file__).resolve().parent
+PHOTO = HERE.parents[2] / "example.jpg"
+LIMIT = 5e-4  # How much an output may differ, as a part of the largest one
 NOTHING = 0xFFFFFFFF
 INFINITY = float("inf")
 COLUMNS = 16  # of a strip, see src/product.rs
@@ -977,10 +992,33 @@ class Converter:
         return np.array(header + words, np.uint32).tobytes() + parts[0].tobytes() + parts[1].tobytes() + weights
 
 
+def check(engine, source, target):
+    """Compares the outputs with ONNX Runtime's, for numbers that are made up and for a photo."""
+    session = onnxruntime.InferenceSession(source, providers=["CPUExecutionProvider"])
+    has_ranks = any(node.op_type == "TopK" for node in onnx.load(source).graph.node)
+    worst = 0
+    for photo in (None, PHOTO):
+        inputs = inputs_for(session, photo)
+        with tempfile.TemporaryDirectory() as folder:
+            given, answer = Path(folder, "input"), Path(folder, "output")
+            write(given, inputs)
+            subprocess.run(["node", HERE / "run.mjs", engine, target, given, answer], check=True)
+            ours = np.fromfile(answer, np.float32)
+        for theirs in session.run(None, {entry.name: values for entry, values in zip(session.get_inputs(), inputs)}):
+            mine, ours = ours[: theirs.size].reshape(theirs.shape), ours[theirs.size :]
+            if has_ranks and theirs.ndim == 3:  # Two rows swap places if their chances are almost the same
+                mine, theirs = np.sort(mine, axis=1), np.sort(theirs, axis=1)
+            worst = max(worst, float(np.abs(mine - theirs).max() / np.abs(theirs).max()))
+        assert ours.size == 0
+    if not worst <= LIMIT:  # also if it is not a number
+        sys.exit(f"the outputs of {target} differ by {worst:.2g} from those of ONNX Runtime, as a part of the largest one")
+    return worst
+
+
 if __name__ == "__main__":
-    source, target = sys.argv[1:]
+    engine, source, target = sys.argv[1:]
     converter = Converter(onnx.load(source))
     content = converter.convert()
-    with open(target, "wb") as file:
-        file.write(content)
-    print(target, converter.summary, f"{len(content) / 1e6:.2f} MB")
+    Path(target).write_bytes(content)
+    off = check(engine, source, target)
+    print(target, converter.summary, f"{len(content) / 1e6:.2f} MB, off by at most {off:.1g}")

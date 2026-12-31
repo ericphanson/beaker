@@ -1,7 +1,4 @@
-"""Writes the inputs of a model for compare.mjs: python inputs.py MODEL.onnx OUTPUT [PHOTO]
-
-The values are made up, or the first input is the middle of a photo, scaled to the size of the model.
-"""
+"""Writes the inputs of a model for compare.mjs and run.mjs: python inputs.py MODEL.onnx OUTPUT [PHOTO]"""
 
 import sys
 
@@ -11,25 +8,28 @@ from PIL import Image
 
 MEAN, SD = np.array([[[[0.485]], [[0.456]], [[0.406]]], [[[0.229]], [[0.224]], [[0.225]]]])
 
-model, output, *photo = sys.argv[1:]
-session = onnxruntime.InferenceSession(model, providers=["CPUExecutionProvider"])
-inputs = []
-for number, entry in enumerate(session.get_inputs()):
-    values = np.sin(np.arange(np.prod(entry.shape), dtype=np.float32) * 0.37)
-    if photo and number == 0:
-        image = Image.open(photo[0]).convert("RGB")
-        side = min(image.size)
-        left, top = (image.width - side) // 2, (image.height - side) // 2
-        image = image.crop((left, top, left + side, top + side))
-        pixels = np.asarray(image.resize(entry.shape[2:]), dtype=np.float32)
-        values = pixels.transpose(2, 0, 1) / 255
-        if "box" not in [other.name for other in session.get_inputs()]:
-            values = (values - MEAN) / SD
-    elif photo:  # a place, or the box of a bird
-        values = {
-            3: np.array([40, -74, 150]),
-            4: np.array([0.2, 0.2, 0.8, 0.8]),
-        }[values.size]
-    inputs.append(values.astype(np.float32).tobytes())
-with open(output, "wb") as file:
-    file.write(b"".join(inputs))
+
+def inputs_for(session, photo=None):
+    """One array for each input of the model: made up, or the middle of a photo with a place, or with the box of a bird."""
+    entries = session.get_inputs()
+    if not photo:
+        return [np.sin(np.arange(np.prod(e.shape), dtype=np.float32) * 0.37).reshape(e.shape) for e in entries]
+    image = Image.open(photo).convert("RGB")
+    side = min(image.size)
+    left, top = (image.width - side) // 2, (image.height - side) // 2
+    image = image.crop((left, top, left + side, top + side)).resize(entries[0].shape[2:])
+    values = np.asarray(image, dtype=np.float32).transpose(2, 0, 1)[None] / 255
+    names = [e.name for e in entries]
+    values = values if "box" in names else (values - MEAN) / SD
+    others = {"place": [[40, -74, 150]], "box": [[0.2, 0.2, 0.8, 0.8]]}
+    return [np.float32(values), *(np.float32(others[name]) for name in names[1:])]
+
+
+def write(path, inputs):
+    with open(path, "wb") as file:
+        file.write(b"".join(values.tobytes() for values in inputs))
+
+
+if __name__ == "__main__":
+    model, output, *photo = sys.argv[1:]
+    write(output, inputs_for(onnxruntime.InferenceSession(model, providers=["CPUExecutionProvider"]), *photo))
