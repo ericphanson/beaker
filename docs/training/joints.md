@@ -206,8 +206,16 @@ A second labeling is 11 points better than the head (9 to 13). Most of that is f
 
 ## Limitations
 
-- The head misses more than a quarter of the legs and feet that the labelers saw. Of those of flying birds, it misses more than half on dev.
+- The head misses more than a quarter of the legs and feet that the labelers saw. Of the 37 legs and feet of flying test birds, it finds only 28%.
 - Wrists of folded wings are often more than 5% off. The labelers agree less about them, too.
-- Sometimes both wings or both feet end up in the same place. In long-legged birds that fly, the head can mistake the feet for the tail, and in silhouettes the front of the bird for its back.
+- Sometimes both sides end up in the same place. If the head finds both wrists of a test bird, that is wrong for 1 in 13 birds, and for 1 in 28 with the tips of the wings. In long-legged birds that fly, the head can mistake the feet for the tail, and in silhouettes the front of the bird for its back.
 - About 40% of the birds have at least one joint that is off by more than 10%, and 15 to 20% have one that is off by more than 20%. An animation must be able to cope with that, for example by leaving out a wing whose parts have impossible lengths.
 - The labels come from a language model. Where the head and a label disagree, the label is sometimes wrong.
+
+We looked at the ten test birds with the largest errors after the results were written down:
+
+- In five flying birds, joints of both wings are on the same wing. In three of them, the other wing is blurred, seen from its edge or partly hidden, and in two it is easy to see.
+- In four birds, the tip of a wing and the tip of the tail are mixed up, or the tip of a wing is on the body. One of these is a dead owl with a spread wing, and one is also among the five above.
+- One bird holds up a leg, and the head puts both legs on the other one.
+- In one blurred bird, both labelings have the head and the tail in the wrong places, and the head is right. We left the labels as they are.
+
