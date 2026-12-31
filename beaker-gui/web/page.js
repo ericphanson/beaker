@@ -57,6 +57,7 @@ for (const type of ['dragenter', 'dragover']) {
 addEventListener('drop', event => {
   event.preventDefault();
   event.stopImmediatePropagation(); // Or egui reads all of them into its memory
+  event.target.dispatchEvent(new DragEvent('dragleave')); // Browsers don't send one now, and "Drop to open" would stay
   const files = [...event.dataTransfer.files]; // They are only there now
   own().then(() => {
     dropped.push(...keep(files));
