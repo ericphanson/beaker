@@ -87,8 +87,11 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
                 from_photo(photo, record.birds(), pattern, args.size, &choices(args))
             };
             let cut = |cutter: &Cutter| cut_out(photo, record.birds(), cutter, most);
-            let cut = cutter.as_ref().map(cut).transpose()?;
-            Ok((cut.unwrap_or_default(), of_photo.and_then(piece)))
+            let mut cut = cutter.as_ref().map(cut).transpose()?.unwrap_or_default();
+            for bird in cut.iter_mut().flatten() {
+                bird.about.habitat = record.habitat.map(|habitat| habitat.name);
+            }
+            Ok((cut, of_photo.and_then(piece)))
         },
         |_, record, (cut, piece)| {
             let unclear = cut.iter().filter(|bird| bird.is_none()).count();
