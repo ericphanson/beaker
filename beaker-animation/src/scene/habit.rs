@@ -165,7 +165,8 @@ pub(crate) fn hidden_feet(bird: &Bird) -> Vec<Point> {
 pub enum View {
     /// It can go to the side on which its head is, or to the other one if it is mirrored.
     Side { goes_right: bool },
-    /// From below or above with both wings spread. It can be turned in any direction.
+    /// From below or above with both wings spread. It can be turned in any direction. This has to be known: a bird that is seen
+    /// from the side and turned like this flies upside down.
     Flat,
     /// From the front or the back. If it went to a side, it would seem to slide.
     Front,
@@ -192,9 +193,6 @@ impl View {
                 },
             };
         }
-        if rig.is_flying && Self::is_flat(bird, rig) {
-            return Self::Flat;
-        }
         let is_level = along.x.abs() > 0.3;
         if bird.looks_at_us() && along.x.abs() < 0.6 || !is_level && bird.gaze.is_none() {
             return Self::Front;
@@ -205,24 +203,6 @@ impl View {
             rig.faces_right
         };
         Self::Side { goes_right }
-    }
-
-    /// Whether the wings go out on both sides of the body, and about equally far.
-    fn is_flat(bird: &Bird, rig: &Rig) -> bool {
-        const LEAST: f32 = 0.7;
-        const EVEN: f32 = 0.5;
-        let across = Point::toward(rig.axis + 90.0);
-        let reach = |sides: [f32; 2]| {
-            let [a, b] = sides.map(f32::abs);
-            sides[0] * sides[1] < 0.0 && a.min(b) > LEAST && a.min(b) > EVEN * a.max(b)
-        };
-        if let [a, b] = rig.wings[..] {
-            return reach([a, b].map(|wing| (wing.tip - rig.body).dot(across)));
-        }
-        let sides = bird.outline.extremes.iter();
-        let sides = sides.map(|p| (*p - rig.body).dot(across));
-        let ends = sides.fold([0.0_f32; 2], |[low, high], at| [low.min(at), high.max(at)]);
-        rig.wings.is_empty() && reach(ends)
     }
 }
 

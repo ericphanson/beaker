@@ -124,16 +124,24 @@ fn jobs(birds: &str, options: &Options) -> Result<()> {
     let all: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(birds)?)?;
     let directory = Path::new(birds).parent().unwrap_or(Path::new("."));
     let render = |job: &Value| -> Result<()> {
-        let number = job["bird"].as_u64().context("a job has no bird")? as usize;
-        let bird = &all[number];
-        let pixels = image::open(directory.join(bird["file"].as_str().unwrap_or_default()))?;
-        let mut known = bird.clone();
-        for (name, value) in job["known"].as_object().into_iter().flatten() {
-            known[name] = value.clone();
-        }
-        let bird = Bird::new(pixels.into_rgba8(), serde_json::from_value(known)?);
-        let birds = [bird.context("nothing can be seen")?];
-        let skins = [skin(&birds[0])];
+        let numbers = match &job["bird"] {
+            Value::Array(numbers) => numbers.iter().filter_map(Value::as_u64).collect(),
+            number => Vec::from_iter(number.as_u64()),
+        };
+        let read = |number: &u64| -> Result<Bird> {
+            let mut known = all[*number as usize].clone();
+            let pixels = image::open(directory.join(known["file"].as_str().unwrap_or_default()))?;
+            // Either the same for all, or for each bird by its number.
+            for known_of in [&job["known"], &job["each"][number.to_string()]] {
+                for (name, value) in known_of.as_object().into_iter().flatten() {
+                    known[name] = value.clone();
+                }
+            }
+            let bird = Bird::new(pixels.into_rgba8(), serde_json::from_value(known)?);
+            bird.context("nothing can be seen")
+        };
+        let birds: Vec<Bird> = numbers.iter().map(read).collect::<Result<_>>()?;
+        let skins: Vec<Skin> = birds.iter().map(skin).collect();
         let choice = Choice {
             stage: job["stage"].as_str().map(stage).transpose()?,
             size: [900, 600],
@@ -152,7 +160,9 @@ fn jobs(birds: &str, options: &Options) -> Result<()> {
         let front = front(&scene, &background);
         let times = job["times"].as_array().context("a job has no times")?;
         let times = Vec::from_iter(times.iter().filter_map(|time| Some(time.as_f64()? as f32)));
-        let mut strip = RgbaImage::new(times.len() as u32 * 306, 306);
+        let is_whole = birds.len() > 1;
+        let wide = if is_whole { 450 } else { 300 };
+        let mut strip = RgbaImage::new(times.len() as u32 * (wide + 6), 306);
         for (k, time) in times.iter().enumerate() {
             let mut frame = background.clone();
             stickers.paint(
@@ -161,6 +171,11 @@ fn jobs(birds: &str, options: &Options) -> Result<()> {
                 &skins,
                 front.as_ref(),
             );
+            if is_whole {
+                let small = resize(&frame, wide, 300, FilterType::Triangle);
+                overlay(&mut strip, &small, k as i64 * i64::from(wide + 6), 0);
+                continue;
+            }
             let Some(shown) = scene.at(*time, &skins).first().copied() else {
                 continue;
             };
