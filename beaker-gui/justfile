@@ -131,7 +131,7 @@ web-build:
         beaker-gui/web/index.html > "$site/index.html"
     cat beaker-gui/web/node_modules/fzstd/umd/index.js beaker-gui/web/sw.js > "$site/sw.js"
     node beaker-gui/web/pack.mjs "$site"/*/*.{wasm,ttf,txt}
-    cp beaker-gui/web/models.md5 LICENSE NOTICE "$site"
+    cp beaker-gui/web/{models.md5,speed.html} LICENSE NOTICE "$site"
     # For `just web-speed`
     echo "$(git show -s --format='%h %cI' --abbrev=7)$(git diff --quiet HEAD || echo ' with changes')" > "$site/commit.txt"
     cp beaker-gui/assets/icon-site.png "$site/icon.png"

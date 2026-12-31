@@ -34,6 +34,7 @@ addEventListener('fetch', event => {
 function find(url, event) {
   const path = url.slice(registration.scope.length);
   if (path === '' || path === 'index.html') return page(event);
+  if (path === 'speed.html') return fetch(url).then(isolated);
   // Up to beaker 0.8, `runtime` was called `ort`, and a tab with such a version may still be open
   if (/^(app|ort|runtime|examples)-[^/]+\/.*(?<!\.model)$/.test(path)) return file(url, event, path);
 }

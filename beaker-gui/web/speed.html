@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beaker: speed on this device</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 17px/1.5 system-ui, sans-serif; max-width: 34rem; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+  h1 { font-size: 1.5rem; line-height: 1.25; }
+  h2 { font-size: 1.1rem; margin: 1.75rem 0 0.25rem; }
+  button { font: inherit; font-weight: 600; padding: 0.8rem 1.4rem; border: 0; border-radius: 0.7rem; background: #1f6f54; color: #fff; min-height: 48px; }
+  button:disabled { opacity: 0.5; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 0.35rem 0 0.35rem 0.75rem; border-bottom: 1px solid #8884; }
+  th:first-child, td:first-child { text-align: left; padding-left: 0; }
+  small, #state { color: #777; }
+</style>
+<h1>How fast are beaker’s models on this device?</h1>
+<p>This page downloads the models twice, once for the graphics chip and once for the processor (40 MB together), and runs them on
+  made-up photos. It takes about a minute. Please keep the page open until it says that it is finished.</p>
+<p><button id="go">Start</button> <button id="copy" hidden>Copy the results</button></p>
+<p id="state" role="status"></p>
+<div id="results"></div>
+<script type="module">
+const $ = id => document.getElementById(id);
+const say = text => { $('state').textContent = text; };
+
+// The program of the page has the names of the directories, which change with their content
+const index = await (await fetch('./index.html')).text();
+const [session] = index.match(/\.\/app-[^/']+\/snippets\/[^']+session_web\.js/);
+const [runtime] = index.match(/\.\/runtime-[^/']+\//);
+const RUNTIME = new URL(runtime, location).href;
+const MODELS = new URL(/\/pr\/\d+\//.test(location.pathname) ? '../../models/' : './models/', location).href;
+const KNOWN = {
+  detect: ['Detector', 'bird-orientation-detector-v3.1.0/bird-orientation-detector-v3.1.0.onnx', 13040110, 'e0f4f34a09e5bb49550cd69fc65de35a1fd0901ace54a311c9030130c8eaaf60'],
+  identify: ['Species', 'bird-species-model-v2.1.0/bird-species-model-v2.1.0.onnx', 21104861, 'e6dc4d5394db4a8c0ecd1b89752a287ebb6c77c408edf9c3119b73d0c2000671'],
+  quality: ['Quality', 'quality-model-v2.1/quality-model-v2.1.onnx', 2084630, '3ac099d9ee4f5e78b0cdb6060eefe187f525294eaae4ea7fdb5c30b6af5569bc'],
+  cutout: ['Cutout', 'beaker-cutout-model-v4.1/bird-cutout-768.onnx', 2763094, '4945aa8227361896f5946c9d07ad3726546fb64e32a0fbd3e69a301ea610c7ed'],
+};
+const WAYS = { webgpu: 'Graphics chip', cpu: 'Processor' };
+
+// A service worker adds the headers without which a page gets only one thread
+if (!crossOriginIsolated && navigator.serviceWorker) {
+  await navigator.serviceWorker.register('sw.js').catch(() => {});
+  await navigator.serviceWorker.ready;
+  if (!sessionStorage.beakerSpeedReloaded) {
+    sessionStorage.beakerSpeedReloaded = 'yes';
+    location.reload();
+    await new Promise(() => {});
+  }
+}
+
+const { WebModel, takesTurns } = await import(new URL(session, location).href);
+const report = { device: navigator.userAgent, cores: navigator.hardwareConcurrency, memory: navigator.deviceMemory, threads: crossOriginIsolated };
+const print = ms => (ms === undefined ? '–' : ms < 10 ? ms.toFixed(1) : Math.round(ms).toLocaleString('en'));
+const clock = async work => { const start = performance.now(); await work(); return performance.now() - start; };
+const median = all => [...all].sort((a, b) => a - b)[all.length >> 1];
+
+const make = (way, role) => {
+  const [, path, bytes, sha256] = KNOWN[role];
+  const model = new WebModel(role, `speed-${path.split('/').pop()}`, MODELS + path, bytes, sha256, way, RUNTIME);
+  return model;
+};
+const inputs = facts => facts.inputs.map(input => {
+  const shape = input.shape ?? input;
+  const size = shape.reduce((a, b) => a * Math.max(1, b), 1);
+  if (size < 10) return Float32Array.from({ length: size }, (_, i) => (size === 4 ? [0.2, 0.2, 0.8, 0.8][i] : 0.3));
+  return Float32Array.from({ length: size }, (_, i) => Math.sin(i / 37) + Math.cos(i / 1013));
+});
+
+async function measure(way, result) {
+  const open = {};
+  for (const role of Object.keys(KNOWN)) {
+    const row = (result.models[role] = {});
+    try {
+      const model = make(way, role);
+      say(`${WAYS[way]}: downloading the model ${KNOWN[role][0].toLowerCase()} …`);
+      await model.choose();
+      row.download = await clock(async () => { while ((await model.load()) !== undefined); });
+      say(`${WAYS[way]}: running the model ${KNOWN[role][0].toLowerCase()} …`);
+      let facts;
+      row.open = await clock(async () => { facts = JSON.parse(await model.open()); });
+      const given = inputs(facts);
+      const run = () => clock(() => model.run(given.map(input => input.slice())));
+      row.first = await run();
+      const all = [];
+      const start = performance.now();
+      do all.push(await run()); while (all.length < 7 && performance.now() - start < 8000);
+      row.run = median(all);
+      open[role] = [model, given];
+    } catch (error) {
+      row.error = String(error?.message ?? error).slice(0, 200);
+      if (way === 'webgpu' && role === 'detect') { result.error = row.error; break; }
+    }
+    show();
+  }
+  // What the website does with six photos: the detector goes through them, and the other models work on what it has found
+  const isSlow = result.models.detect?.run > 5000;
+  if (open.detect && open.identify && open.quality && !isSlow) {
+    say(`${WAYS[way]}: six photos …`);
+    const run = role => open[role][0].run(open[role][1].map(input => input.slice()));
+    const photos = [1, 2, 3, 4, 5, 6];
+    result.turns = await takesTurns(way);
+    result.six = await clock(async () => {
+      if (result.turns) { // Phones have room for one model at a time on the graphics chip
+        for (const role of ['detect', 'identify', 'quality']) for (const _ of photos) await run(role);
+        return;
+      }
+      let last = Promise.resolve();
+      for (const _ of photos) {
+        await run('detect');
+        last = last.then(() => Promise.all([run('identify'), run('quality')]));
+      }
+      await last;
+    });
+  }
+  for (const [model] of Object.values(open)) model.close();
+  return result;
+}
+
+function show() {
+  $('results').innerHTML = Object.entries(WAYS).filter(([way]) => report[way]).map(([way, name]) => {
+    const { models, six, error } = report[way];
+    const rows = Object.entries(models).map(([role, row]) => `<tr><td>${KNOWN[role][0]}<td>${row.error ? 'failed' : print(row.open)}<td>${print(row.first)}<td>${print(row.run)}`);
+    const note = error ? `<p>Not available: ${error.replace(/</g, '&lt;')}</p>` : `<table><tr><th>Model<th>Open<th>First run<th>Later runs</tr>${rows.join('')}</table>`;
+    return `<h2>${name}</h2>${note}${six ? `<p>Six photos, once everything is open: <b>${(six / 1000).toFixed(1)} s</b></p>` : ''}`;
+  }).join('') + '<small>All other times are in milliseconds.</small>';
+}
+
+$('go').onclick = async () => {
+  $('go').disabled = true;
+  const lock = await navigator.wakeLock?.request('screen').catch(() => {});
+  for (const way of Object.keys(WAYS)) {
+    report[way] = { models: {} };
+    await measure(way, report[way]);
+    show();
+  }
+  const adapter = await navigator.gpu?.requestAdapter().catch(() => null);
+  if (adapter?.info) report.gpu = `${adapter.info.vendor} ${adapter.info.architecture}`;
+  lock?.release();
+  window.report = report;
+  say('Finished. Thank you! Please copy the results, or take a screenshot.');
+  $('copy').hidden = false;
+};
+$('copy').onclick = async () => {
+  await navigator.clipboard.writeText(JSON.stringify(report, (_, value) => (typeof value === 'number' ? Math.round(value * 10) / 10 : value)));
+  say('Copied.');
+};
+say(crossOriginIsolated ? '' : 'This browser runs the models with one thread here.');
+</script>
+</html>
