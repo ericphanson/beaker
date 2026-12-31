@@ -8,6 +8,7 @@
 //! - `rigs`: the joints that were found, and which parts of the bird follow the head, the tail and the feet.
 //! - `poses`: each bird in a row of extreme poses.
 //! - `frames`: some frames of the loop of each bird.
+//! - `speed`: how long each step takes for a bird on average. OUT is not used.
 //!
 //! BIRDS is a file like the `birds.json` of the example of `beaker-collage`: a list of objects with a `file` and the
 //! fields of `About`. Options: `which=0,3,5`, `size=900x700`, `seconds=6`, `fps=20`, `seed=1`, `columns=6`, `cell=220`,
@@ -23,7 +24,7 @@ use anyhow::{Context, Result};
 use beaker_animation::draw::Puppet;
 use beaker_animation::gif::{Colors, Film};
 use beaker_animation::ways::Way;
-use beaker_animation::{Act, Moves, Pose, Rig};
+use beaker_animation::{Act, Moves, Pose, Rig, Skin};
 use beaker_collage::geometry::{median, Point, Rect};
 use beaker_collage::image::{self, DynamicImage, Rgba, RgbaImage};
 use beaker_collage::{arrange, ground, About, Bird, Finish, Layout, Place, Style};
@@ -66,7 +67,9 @@ const GROUND: Rgba<u8> = Rgba([226, 230, 224, 255]);
 fn main() -> Result<()> {
     let args = Vec::from_iter(std::env::args().skip(1));
     let [what, out, birds, rest @ ..] = &args[..] else {
-        anyhow::bail!("usage: animate collage|grid|rigs|poses|frames OUT BIRDS [OPTION=VALUE ...]");
+        anyhow::bail!(
+            "usage: animate collage|grid|rigs|poses|frames|speed OUT BIRDS [OPTION=VALUE ...]"
+        );
     };
     let pairs = rest.iter().filter_map(|pair| pair.split_once('='));
     let options = Options(pairs.map(|(a, b)| (a.to_owned(), b.to_owned())).collect());
@@ -75,6 +78,7 @@ fn main() -> Result<()> {
         "collage" => collage(out, &birds, &options),
         "grid" => grid(out, &birds, &options),
         "rigs" => rigs(out, &birds, &options),
+        "speed" => speed(&birds),
         "poses" | "frames" => sheet(out, &birds, &options, what == "frames"),
         _ => anyhow::bail!("there is no `{what}`"),
     }
@@ -95,6 +99,49 @@ fn read(file: &Path, which: Option<&String>) -> Result<Vec<Bird>> {
         Bird::new(pixels, about).with_context(|| format!("nothing can be seen in {file}"))
     };
     numbers.iter().map(read).collect()
+}
+
+fn speed(birds: &[Bird]) -> Result<()> {
+    let time = |what: &str, step: &mut dyn FnMut()| {
+        let start = Instant::now();
+        step();
+        let each = start.elapsed().as_secs_f64() * 1e3 / birds.len() as f64;
+        println!("{what}: {each:.3} ms");
+    };
+    let mut rigs = Vec::new();
+    time("joints", &mut || rigs = birds.iter().map(Rig::of).collect());
+    let mut skins = Vec::new();
+    time("mesh and weights", &mut || {
+        let area = |bird: &Bird| {
+            Place::new(0, Point::default(), 1.0)
+                .bounds(bird)
+                .grown(0.12)
+        };
+        let new = |(bird, rig): (&Bird, &Rig)| Skin::new(bird, rig.clone(), &area(bird));
+        skins = birds.iter().zip(&rigs).map(new).collect();
+    });
+    let pose = Pose {
+        nod: 10.0,
+        turn: 10.0,
+        blink: 0.5,
+        tail: 5.0,
+        breath: 0.01,
+        ..Pose::default()
+    };
+    let mut sum = 0.0;
+    time("100 poses", &mut || {
+        for skin in &skins {
+            sum += (0..100).map(|_| skin.bent(&pose)[0].x).sum::<f32>();
+        }
+    });
+    let vertices: usize = skins.iter().map(|skin| skin.rest.len()).sum();
+    let triangles: usize = skins.iter().map(|skin| skin.triangles.len()).sum();
+    println!(
+        "{} vertices and {} triangles on average ({sum:.1})",
+        vertices / skins.len(),
+        triangles / skins.len()
+    );
+    Ok(())
 }
 
 /// A bird that fits into a cell with some room to move.

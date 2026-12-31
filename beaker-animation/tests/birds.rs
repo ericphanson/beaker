@@ -1,0 +1,166 @@
+//! Birds that are drawn instead of photographed, because their joints are known.
+
+use beaker_animation::draw::Puppet;
+use beaker_animation::gif::{Colors, Film};
+use beaker_animation::{Act, Moves, Pose, Rig, Skin};
+use beaker_collage::geometry::Point;
+use beaker_collage::image::{Rgba, RgbaImage};
+use beaker_collage::{made_up, Bird, Finish, Place};
+
+fn skin(bird: &Bird) -> Skin {
+    let bounds = Place::new(0, Point::default(), 1.0).bounds(bird);
+    Skin::new(bird, Rig::of(bird), &bounds.grown(0.1))
+}
+
+/// Where a point of the bird goes.
+fn moved(skin: &Skin, from: Point, pose: &Pose) -> Point {
+    let away = |k: &usize| (skin.rest[*k] - from).length();
+    let nearest = (0..skin.rest.len()).min_by(|a, b| away(a).total_cmp(&away(b)));
+    let nearest = nearest.unwrap();
+    skin.bent(pose)[nearest] - skin.rest[nearest]
+}
+
+#[test]
+fn joints_are_where_they_were_drawn() {
+    for bird in made_up::birds(16) {
+        let rig = Rig::of(&bird);
+        let (head, size) = bird.head.unwrap();
+        let found = rig.head.unwrap();
+        assert!((found.middle - head).length() < 0.3 * size);
+        assert!((found.neck - rig.body).length() < (found.middle - rig.body).length());
+        // The tail points away from the head, and the legs point down.
+        if let Some(tail) = rig.tail {
+            assert!((tail.to - rig.body).dot(found.middle - rig.body) < 0.0);
+        }
+        assert!(rig.legs.iter().all(|leg| leg.to.y > leg.from.y));
+    }
+}
+
+#[test]
+fn without_a_pose_a_bird_is_as_in_its_photo() {
+    for bird in made_up::birds(8) {
+        let skin = skin(&bird);
+        let bent = skin.bent(&Pose::default());
+        let off = bent.iter().zip(&skin.rest).map(|(a, b)| (*a - *b).length());
+        assert!(off.fold(0.0, f32::max) < 1e-4);
+    }
+}
+
+#[test]
+fn the_head_moves_and_the_feet_stay() {
+    let mut legs = 0;
+    for bird in made_up::birds(16) {
+        let skin = skin(&bird);
+        let bill = bird
+            .about
+            .bill
+            .map(|bill| bird.to_units(bill.area.center()));
+        if let Some(bill) = bill.filter(|_| !bird.looks_at_us()) {
+            let nod = Pose {
+                nod: 12.0,
+                ..Pose::default()
+            };
+            assert!(moved(&skin, bill, &nod).length() > 0.05);
+            assert!(moved(&skin, skin.rig.body, &nod).length() < 0.03);
+        }
+        let crouch = Pose {
+            crouch: 0.1,
+            ..Pose::default()
+        };
+        for leg in &skin.rig.legs {
+            legs += 1;
+            assert!(moved(&skin, leg.to, &crouch).length() < 0.03);
+        }
+        assert!(moved(&skin, skin.rig.body, &crouch).y > 0.09);
+    }
+    assert!(legs > 8);
+}
+
+#[test]
+fn a_loop_ends_as_it_began_and_never_folds_a_bird() {
+    for (seed, bird) in made_up::birds(12).iter().enumerate() {
+        let skin = skin(bird);
+        let moves = Moves {
+            hop: 1.0,
+            ..Moves::default()
+        };
+        let act = Act::new(&skin.rig, moves, 5.0, seed as u64);
+        let (first, last) = (act.pose(0.0), act.pose(4.9999));
+        assert!((first.nod - last.nod).abs() < 0.01 && (first.breath - last.breath).abs() < 1e-3);
+        assert_eq!(
+            first,
+            Act::new(&skin.rig, moves, 5.0, seed as u64).pose(0.0)
+        );
+        // Between the head and the back, there may be folds in the air.
+        let is_on_bird = |k: &u32| bird.outline.distance(skin.rest[*k as usize]) < 0.0;
+        let on_bird = skin.triangles.iter().filter(|t| t.iter().all(is_on_bird));
+        let on_bird = Vec::from_iter(on_bird);
+        for frame in 0..50 {
+            let mut pose = act.pose(frame as f32 / 10.0);
+            // A closed eye is nearly flat.
+            pose.blink = 0.0;
+            let at = skin.bent(&pose);
+            for triangle in &on_bird {
+                let [a, b, c] = triangle.map(|k| at[k as usize]);
+                let (u, v) = (b - a, c - a);
+                assert!(
+                    u.x * v.y - u.y * v.x > 0.0,
+                    "bird {seed}, frame {frame}: {pose:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_gif_shows_the_frames() {
+    let bird = &made_up::birds(1)[0];
+    let place = Place::new(0, Point::new(100.0, 100.0), 60.0);
+    let puppet = Puppet::new(bird, Rig::of(bird), place, 60.0, &Finish::default());
+    let frame = |nod: f32| {
+        let mut canvas = RgbaImage::from_pixel(200, 200, Rgba([210, 225, 235, 255]));
+        puppet.draw(
+            &mut canvas,
+            &Pose {
+                nod,
+                ..Pose::default()
+            },
+        );
+        canvas
+    };
+    let frames = [frame(0.0), frame(10.0), frame(10.0), frame(-10.0)];
+    let mut film = Film::new(Vec::new(), [200, 200], 5, Colors::of(&frames)).unwrap();
+    for frame in &frames {
+        film.add(frame).unwrap();
+    }
+    let bytes = film.finish().unwrap();
+
+    let mut options = gif::DecodeOptions::new();
+    options.set_color_output(gif::ColorOutput::RGBA);
+    let mut decoder = options.read_info(&bytes[..]).unwrap();
+    let mut shown = RgbaImage::new(200, 200);
+    let mut delays = Vec::new();
+    let expected = [&frames[0], &frames[1], &frames[3]];
+    while let Some(part) = decoder.read_next_frame().unwrap() {
+        for (k, pixel) in part.buffer.chunks_exact(4).enumerate() {
+            let (x, y) = (
+                k as u32 % u32::from(part.width),
+                k as u32 / u32::from(part.width),
+            );
+            if pixel[3] > 0 {
+                let color = Rgba([pixel[0], pixel[1], pixel[2], 255]);
+                shown.put_pixel(u32::from(part.left) + x, u32::from(part.top) + y, color);
+            }
+        }
+        let off = shown.pixels().zip(expected[delays.len()].pixels());
+        let off = off.map(|(a, b)| {
+            (0..3)
+                .map(|k| u32::from(a.0[k].abs_diff(b.0[k])))
+                .sum::<u32>()
+        });
+        assert!(off.sum::<u32>() / (200 * 200 * 3) < 5);
+        delays.push(part.delay);
+    }
+    // Two equal frames become one that is shown for longer.
+    assert_eq!(delays, [5, 10, 5]);
+}

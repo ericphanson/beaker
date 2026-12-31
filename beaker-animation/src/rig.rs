@@ -70,6 +70,8 @@ pub struct Rig {
     /// From the body to the foot.
     pub legs: Vec<Bone>,
     pub is_flying: bool,
+    /// Whether the edge of the photo cuts off a part of the bird. The rest of it must not move away from that edge.
+    pub is_cut: bool,
 }
 
 /// The shape of a bird on a grid, for measuring it.
@@ -149,6 +151,7 @@ impl Rig {
             tail: None,
             legs: Vec::new(),
             is_flying,
+            is_cut: bird.is_cut.contains(&true),
         };
         let mut not_tail = is_beyond_neck(bird, &rig, &shape);
         if !is_flying {
@@ -323,6 +326,12 @@ pub(crate) fn legs(bird: &Bird, rig: &Rig, shape: &Shape) -> Vec<(Bone, Vec<usiz
         let is_long = (foot - hip).length() > LEAST_LEG;
         let is_low = foot.y > rig.body.y + 0.6 * rig.girth;
         let is_tail = rig.tail.is_some_and(|tail| {
+            // A wide tail has two corners.
+            let (line, off) = (tail.to - tail.from, hip - tail.from);
+            let along = off.dot(line.unit());
+            if along > 0.0 && (off - line.unit() * along).length() < 0.8 * rig.girth {
+                return true;
+            }
             let near = cells.iter().map(|&k| (grid.center(k) - tail.to).length());
             near.fold(f32::INFINITY, f32::min) < 2.0 * grid.cell
         });

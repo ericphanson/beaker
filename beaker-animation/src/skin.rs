@@ -6,13 +6,15 @@
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::Bird;
 
-use crate::rig::{is_beyond_neck, legs, Bone, Rig, Shape};
+use crate::rig::{is_beyond_neck, legs, Bone, Eye, Rig, Shape};
 
 /// Cells of the mesh along the longer side of the picture, and across an eye.
 const CELLS: f32 = 36.0;
 const EYE_CELLS: usize = 10;
 /// The skin around an eye moves within this many radii of the eye.
 const LIDS: f32 = 1.7;
+/// An eye so close to the edge of the head, in radii, is never closed, because the edge would move.
+const LEAST_LIDS: f32 = 1.1;
 
 /// How a bird deviates from its photo at a moment. All zeros is the photo.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -62,6 +64,8 @@ pub struct Skin {
     pub(crate) weights: Vec<Weights>,
     /// Around this point the body leans.
     ground: Point,
+    /// How far the skin around each eye can be stretched, in radii of the eye. The edge of the head must not move.
+    lids: Vec<f32>,
 }
 
 impl Skin {
@@ -127,7 +131,12 @@ impl Skin {
         } else {
             feet.iter().fold(Point::default(), |sum, foot| sum + *foot) / feet.len() as f32
         };
+        let lids = rig.eyes.iter().map(|eye| {
+            let room = -bird.outline.distance(eye.at) / eye.radius;
+            (0.92 * room).min(LIDS)
+        });
         Self {
+            lids: lids.collect(),
             uv: uv.collect(),
             weights: weights(bird, &rig, &shape, &rest),
             rest,
@@ -156,14 +165,10 @@ impl Skin {
         // Clockwise turns lower the bill of a bird that looks to the right.
         let side = if rig.faces_right { 1.0 } else { -1.0 };
         let mut p = rest;
-        for eye in &rig.eyes {
-            p = closed(
-                p,
-                eye.at,
-                eye.radius,
-                rig.head.map_or(0.0, |head| head.facing),
-                pose.blink,
-            );
+        let facing = rig.head.map_or(0.0, |head| head.facing);
+        let eyes = rig.eyes.iter().zip(&self.lids);
+        for (eye, lids) in eyes.filter(|(_, lids)| **lids > LEAST_LIDS) {
+            p = closed(p, eye, *lids, facing, pose.blink);
         }
         if let Some(head) = &rig.head {
             let part = weights.head;
@@ -193,7 +198,8 @@ impl Skin {
         p + Point::new(0.0, pose.crouch * weights.carried - pose.hop)
     }
 
-    /// Wings turn around the body. Seen from below or above, that makes them shorter, and moves the tips a little.
+    /// Wings turn around the body, which makes them shorter in the picture. It also moves the tips up or down, but hardly for
+    /// a bird that is seen from right below, whose wings can point up and down in the picture.
     fn flapped(&self, p: Point, [shoulder, tip]: [f32; 2]) -> Point {
         let rig = &self.rig;
         let across = Point::toward(rig.axis + 90.0);
@@ -205,8 +211,8 @@ impl Skin {
         let angle = shoulder + (tip - shoulder) * share;
         let soft = (out / (0.5 * rig.girth)).min(1.0);
         let turned = Point::toward(angle * soft);
-        let up = Point::new(0.0, -1.0);
-        p + across * (off.signum() * out * (turned.x - 1.0)) + up * (0.45 * out * turned.y)
+        let up = Point::new(0.0, -0.15 - 0.4 * across.x.abs());
+        p + across * (off.signum() * out * (turned.x - 1.0)) + up * (out * turned.y)
     }
 }
 
@@ -221,7 +227,7 @@ fn around(p: Point, joint: Point, degrees: f32) -> Point {
 }
 
 /// Pulls the skin above and below an eye over it, so that it becomes a line.
-fn closed(p: Point, eye: Point, radius: f32, facing: f32, blink: f32) -> Point {
+fn closed(p: Point, eye: &Eye, lids: f32, facing: f32, blink: f32) -> Point {
     /// The lids meet this far below the middle, in radii.
     const LINE: f32 = 0.2;
     /// How much of the eye remains visible, so that the line has the color of the eye.
@@ -229,9 +235,9 @@ fn closed(p: Point, eye: Point, radius: f32, facing: f32, blink: f32) -> Point {
     let along = Point::toward(facing);
     let along = if along.x < 0.0 { -along } else { along };
     let down = Point::new(-along.y, along.x);
-    let from = (p - eye) / radius;
+    let from = (p - eye.at) / eye.radius;
     let (x, y) = (from.dot(along), from.dot(down));
-    if x.abs() >= 1.0 || y.abs() >= LIDS {
+    if x.abs() >= 1.0 || y.abs() >= lids {
         return p;
     }
     // The upper and the lower edge of the eye above and below this place.
@@ -242,10 +248,10 @@ fn closed(p: Point, eye: Point, radius: f32, facing: f32, blink: f32) -> Point {
     let moved = if y.abs() < edge {
         shut(y)
     } else {
-        let part = (y.abs() - edge) / (LIDS - edge);
-        shut(side * edge) * (1.0 - part) + side * LIDS * part
+        let part = (y.abs() - edge) / (lids - edge);
+        shut(side * edge) * (1.0 - part) + side * lids * part
     };
-    p + down * ((moved - y) * radius)
+    p + down * ((moved - y) * eye.radius)
 }
 
 /// From 0 to 1 without a corner at either end.
@@ -294,7 +300,8 @@ fn weights(bird: &Bird, rig: &Rig, shape: &Shape, points: &[Point]) -> Vec<Weigh
             is_in[k].then_some(())?;
             let at = grid.center(k) - from;
             let (off, aside) = (at.dot(along), (at - along * at.dot(along)).length());
-            let is_near = aside < 0.9 * rig.girth && !is_leg[k];
+            // Tails get wider toward the tip.
+            let is_near = aside < 0.9 * rig.girth + 0.5 * off.max(0.0) && !is_leg[k];
             if off > 0.22 * length && is_near {
                 Some(1.0)
             } else {
@@ -320,7 +327,8 @@ fn weights(bird: &Bird, rig: &Rig, shape: &Shape, points: &[Point]) -> Vec<Weigh
     for k in cells.clone() {
         // Pieces of a leg that are apart from the bird stay on the ground as well.
         let at = grid.center(k);
-        if is_in_pieces[k]
+        if !rig.is_flying
+            && is_in_pieces[k]
             && !is_in[k]
             && at.y > rig.body.y + rig.girth
             && at.y > lowest - 0.6
