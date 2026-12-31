@@ -754,3 +754,64 @@ fn legs_are_straight_at_the_end_of_a_push() {
     }
     assert!((moved(&skin, skin.rig.body, &pose).y + stretch).abs() < 0.01);
 }
+
+/// How far each point of a path is from the middle between the ones before and after it.
+fn bends(path: &[Point]) -> f32 {
+    let off = path
+        .windows(3)
+        .map(|p| (p[1] - (p[0] + p[2]) / 2.0).length());
+    off.fold(0.0, f32::max)
+}
+
+/// A head that shakes and wings that jump are the first things one sees in a film.
+#[test]
+fn the_head_flies_smoothly_and_the_wings_beat_evenly() {
+    const FRAMES: f32 = 25.0;
+    let (sitting, flying) = (skin(&wader().0), skin(&leftward()));
+    let takeoff = Takeoff::new(&sitting, &flying).unwrap();
+    let seat = Place::new(0, Point::default(), 80.0);
+    let act = Act::new(&flying.rig, Moves::default(), 6.0, 1);
+    // About twice as long as a unit.
+    let length = 2.0 * seat.size * takeoff.size;
+    let wing = flying.rig.wings[0];
+    let in_scene = |time: f32| {
+        let moment = takeoff.at(time, &seat, &Pose::default());
+        (moment.place, moment.pose)
+    };
+    let in_place = |time: f32| {
+        (
+            Place {
+                size: seat.size * takeoff.size,
+                ..seat
+            },
+            act.pose(time),
+        )
+    };
+    let ways: [&dyn Fn(f32) -> (Place, Pose); 2] = [&in_scene, &in_place];
+    for (way, frames) in ways.into_iter().zip([50, 150]) {
+        let path = |from: Point| {
+            let at = |frame: i32| {
+                let (place, mut pose) = way(frame as f32 / FRAMES);
+                // It may look around, which is not what this is about.
+                (pose.nod, pose.turn, pose.reach) = (0.0, 0.0, 0.0);
+                place.frame().to_canvas(from + moved(&flying, from, &pose))
+            };
+            Vec::from_iter((0..frames).map(at))
+        };
+        let head = path(flying.rig.head.unwrap().middle);
+        assert!(bends(&head) < 0.005 * length, "{}", bends(&head) / length);
+        // The tip of a wing, as seen from its shoulder.
+        let (tip, shoulder) = (path(wing.tip), path(wing.shoulder));
+        let tip = Vec::from_iter(tip.iter().zip(&shoulder).map(|(a, b)| *a - *b));
+        let whole = Rect::around(tip.iter().copied()).size();
+        let whole = whole.x.max(whole.y);
+        assert!(whole > 0.3 * length, "the wing moves by {whole}");
+        let step = tip.windows(2).map(|p| (p[1] - p[0]).length());
+        let step = step.fold(0.0, f32::max);
+        // An even beat of ten frames makes steps of 31% and bends by 10% of its way.
+        assert!(
+            step < 0.33 * whole && bends(&tip) < 0.11 * whole,
+            "{step} of {whole}"
+        );
+    }
+}
