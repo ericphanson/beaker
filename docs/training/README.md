@@ -13,6 +13,8 @@
 
 [Smaller files](smaller-files.md) explains how we later reduced the downloads of all four models by a quarter, without training them again.
 
+Two pages are about plans for animated birds, which aren't in beaker yet: [Joints](joints.md) describes an addition to the detector, and [A map of a bird's parts](parts.md) one that we tested by hand and then didn't train.
+
 The costs are estimates from running times and account balances, and each page says what they include. The detector's page also covers the classifiers for poses and habitats. Version 3 of the detector and version 2 of the species model are smaller than the versions before them, and beaker has used both since version 0.8.
 
 Claude, an AI model, made most of these decisions between 25 and 29 December 2026. The author of beaker set the goals and the budget, and changed the direction several times. The pages say where. They are based on the plans, logs and notes from that time. If we found no record of a reason, the page says so instead of making one up.
