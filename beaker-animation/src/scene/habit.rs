@@ -1,6 +1,7 @@
 //! What a bird does in a scene. Its photo says whether it flies, swims, walks or sits, and its family says how: a duck glides
 //! over the water, a sandpiper runs and stops, and a sparrow hops.
 
+use beaker_collage::details::ContactKind;
 use beaker_collage::geometry::Point;
 use beaker_collage::pose::Pose as Seen;
 use beaker_collage::Bird;
@@ -41,8 +42,8 @@ pub enum Gait {
 /// How birds of a family move.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Habit {
-    /// How large it is shown compared with other birds. The real differences are much larger.
-    pub size: f32,
+    /// The mass of a typical bird, in grams.
+    pub mass: f32,
     pub flight: Flight,
     pub gait: Gait,
     /// Whether it swims, so that its feet are never seen in the water.
@@ -54,60 +55,64 @@ impl Habit {
     pub fn of(family: Option<&str>) -> Self {
         use Flight::{Bound, Hover, Row, Soar};
         use Gait::{Hop, Run, Walk};
-        let (size, flight, gait) = match family.unwrap_or_default() {
-            "" => (1.0, Row, Walk),
-            "Pelecanidae" | "Diomedeidae" | "Cathartidae" | "Ciconiidae" | "Gruidae"
-            | "Fregatidae" => (1.25, Soar, Walk),
-            "Accipitridae" | "Pandionidae" | "Threskiornithidae" | "Sulidae" => (1.15, Soar, Walk),
-            "Laridae" | "Procellariidae" | "Stercorariidae" | "Falconidae" | "Phaethontidae" => {
-                (1.0, Soar, Walk)
+        let (mass, flight, gait, swims) = match family.unwrap_or_default() {
+            "" => (400.0, Row, Walk, false),
+            "Struthionidae" | "Rheidae" | "Casuariidae" => (30e3, Row, Walk, false),
+            "Diomedeidae" | "Pelecanidae" => (6000.0, Soar, Walk, true),
+            "Cathartidae" | "Ciconiidae" | "Gruidae" => (4000.0, Soar, Walk, false),
+            "Accipitridae" | "Pandionidae" => (1500.0, Soar, Walk, false),
+            "Fregatidae" => (1300.0, Soar, Walk, false),
+            "Sulidae" => (1800.0, Soar, Walk, true),
+            "Threskiornithidae" => (1400.0, Soar, Walk, false),
+            "Laridae" | "Procellariidae" | "Stercorariidae" => (500.0, Soar, Walk, true),
+            "Falconidae" | "Phaethontidae" => (500.0, Soar, Walk, false),
+            "Spheniscidae" => (4000.0, Row, Walk, true),
+            "Phoenicopteridae" | "Otididae" | "Bucerotidae" | "Cracidae" => {
+                (2500.0, Row, Walk, false)
             }
-            "Phoenicopteridae" | "Struthionidae" | "Rheidae" | "Casuariidae" | "Spheniscidae" => {
-                (1.25, Row, Walk)
+            "Anatidae" | "Phalacrocoracidae" | "Anhingidae" => (1500.0, Row, Walk, true),
+            "Gaviidae" => (3000.0, Row, Walk, true),
+            "Ardeidae" | "Phasianidae" | "Numididae" | "Aramidae" => (1000.0, Row, Walk, false),
+            "Podicipedidae" | "Alcidae" | "Heliornithidae" => (500.0, Row, Walk, true),
+            "Haematopodidae" | "Corvidae" | "Strigidae" | "Tytonidae" | "Ramphastidae"
+            | "Cacatuidae" => (500.0, Row, Walk, false),
+            "Rallidae" => (350.0, Row, Walk, false),
+            "Columbidae" | "Odontophoridae" | "Psittacidae" | "Psittaculidae"
+            | "Recurvirostridae" | "Cuculidae" | "Jacanidae" => (200.0, Row, Walk, false),
+            "Burhinidae" => (500.0, Row, Run, false),
+            "Charadriidae" | "Scolopacidae" | "Glareolidae" => (120.0, Row, Run, false),
+            "Picidae" | "Alcedinidae" | "Trogonidae" | "Meropidae" | "Coraciidae" | "Momotidae" => {
+                (90.0, Bound, Hop, false)
             }
-            "Anatidae" | "Ardeidae" | "Phalacrocoracidae" | "Anhingidae" | "Gaviidae"
-            | "Phasianidae" | "Cracidae" | "Numididae" | "Otididae" | "Bucerotidae" => {
-                (1.15, Row, Walk)
-            }
-            "Rallidae" | "Podicipedidae" | "Alcidae" | "Haematopodidae" | "Recurvirostridae"
-            | "Columbidae" | "Corvidae" | "Psittacidae" | "Psittaculidae" | "Cacatuidae"
-            | "Strigidae" | "Tytonidae" | "Ramphastidae" | "Odontophoridae" | "Heliornithidae"
-            | "Aramidae" | "Cuculidae" => (0.95, Row, Walk),
-            "Charadriidae" | "Scolopacidae" | "Burhinidae" | "Glareolidae" => (0.85, Row, Run),
-            "Motacillidae" | "Alaudidae" => (0.75, Bound, Run),
-            "Sturnidae" | "Icteridae" => (0.8, Bound, Walk),
-            "Hirundinidae" | "Apodidae" => (0.75, Soar, Hop),
-            "Trochilidae" => (0.6, Hover, Hop),
+            "Motacillidae" | "Alaudidae" => (30.0, Bound, Run, false),
+            "Sturnidae" | "Icteridae" => (75.0, Bound, Walk, false),
+            "Turdidae" | "Mimidae" | "Pittidae" | "Ptilonorhynchidae" => (80.0, Bound, Hop, false),
+            "Hirundinidae" | "Apodidae" => (25.0, Soar, Hop, false),
+            "Trochilidae" => (6.0, Hover, Hop, false),
             // Most of the other families are songbirds.
-            _ => (0.75, Bound, Hop),
+            _ => (25.0, Bound, Hop, false),
         };
-        let swims = matches!(
-            family.unwrap_or_default(),
-            "Anatidae"
-                | "Gaviidae"
-                | "Podicipedidae"
-                | "Alcidae"
-                | "Pelecanidae"
-                | "Phalacrocoracidae"
-                | "Anhingidae"
-                | "Laridae"
-                | "Procellariidae"
-                | "Diomedeidae"
-                | "Sulidae"
-                | "Spheniscidae"
-                | "Heliornithidae"
-        );
         Self {
-            size,
+            mass,
             flight,
             gait,
             swims,
         }
     }
 
+    /// How large the bird is shown compared with others. The real differences are much larger: a crane is about six times as
+    /// long as a lark, which would hardly be seen next to it.
+    pub fn size(&self) -> f32 {
+        const LESS: f32 = 0.6;
+        libm::powf(self.mass / 400.0, LESS / 3.0).clamp(0.5, 1.6)
+    }
+
     pub fn of_bird(bird: &Bird) -> Self {
         let names = bird.about.names.as_ref();
-        Self::of(names.and_then(|names| names.family.as_deref()))
+        let mut habit = Self::of(names.and_then(|names| names.family.as_deref()));
+        let mass = bird.about.traits.and_then(|traits| traits.mass);
+        habit.mass = mass.unwrap_or(habit.mass);
+        habit
     }
 }
 
@@ -119,6 +124,11 @@ impl Role {
             (leg.foot - leg.hip).length() > 0.25
         });
         let swims = Habit::of_bird(bird).swims;
+        match bird.about.contact.map(|contact| contact.kind) {
+            Some(ContactKind::Swimming) => return Self::Swim,
+            Some(ContactKind::Wading) => return Self::Wade,
+            _ => {}
+        }
         match bird.about.pose {
             Some(Seen::Flying) => Self::Fly,
             Some(Seen::InWater) if has_feet && !swims => Self::Wade,
@@ -146,6 +156,24 @@ pub enum View {
 impl View {
     pub fn of(bird: &Bird, rig: &Rig) -> Self {
         let along = Point::toward(rig.axis);
+        if let Some(view) = bird.about.view {
+            // A bird that points at the camera, or away from it, by more than about 40 degrees.
+            const FRONT: f32 = 0.62;
+            const FLAT: f32 = 0.45;
+            if rig.is_flying && view.above.abs() > FLAT {
+                return Self::Flat;
+            }
+            if view.toward.abs() > FRONT {
+                return Self::Front;
+            }
+            return Self::Side {
+                goes_right: if along.x.abs() > 0.15 {
+                    along.x > 0.0
+                } else {
+                    rig.faces_right
+                },
+            };
+        }
         if rig.is_flying && Self::is_flat(bird, rig) {
             return Self::Flat;
         }
@@ -191,6 +219,8 @@ mod tests {
         assert_eq!(Habit::of(Some("Passerellidae")).gait, Gait::Hop);
         assert!(Habit::of(Some("Anatidae")).swims);
         let unknown = Habit::of(None);
-        assert_eq!((unknown.size, unknown.gait), (1.0, Gait::Walk));
+        assert_eq!((unknown.size(), unknown.gait), (1.0, Gait::Walk));
+        let larger = |a, b| Habit::of(Some(a)).size() > 1.8 * Habit::of(Some(b)).size();
+        assert!(larger("Gruidae", "Alaudidae") && larger("Anatidae", "Passeridae"));
     }
 }

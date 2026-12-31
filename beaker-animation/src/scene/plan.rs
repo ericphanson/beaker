@@ -1,22 +1,27 @@
 //! Who does what in a scene, and where. Each route is the best of some random ones, so that birds rarely cover each other.
 
+use std::cmp::Ordering;
+
+use beaker_collage::details::{ActivityKind, Light};
 use beaker_collage::geometry::{Dice, Point, Rect};
 use beaker_collage::pose::Habitat;
 use beaker_collage::setting::Wire;
 use beaker_collage::Bird;
 
 use super::habit::{Flight, Gait, Habit, Role, View};
-use super::idle::{Can, Idle};
-use super::route::{pitch, Approach, Body, Circle, Flap, Ground, Hover, Pass, Route, Sit, Swim};
+use super::idle::{Can, Idle, Mood};
+use super::route::{
+    pitch, Approach, Body, Circle, Flap, Ground, Hover, Paddle, Pass, Route, Sit, Swim,
+};
 use super::stage::{Needs, Stage};
 use super::trip::{Away, Trip};
-use super::{Actor, Choice, Does, Plot, Scene};
+use super::{Actor, Choice, Does, Plot, Scene, Sun};
 use crate::act::Act;
 use crate::skin::Skin;
 
 /// How many moments of the loop are compared, and how many routes for each bird.
 const MOMENTS: usize = 48;
-const TRIES: usize = 24;
+const TRIES: usize = 40;
 /// The size of a single bird, in units of the shorter side of the canvas, and how much smaller it gets with more birds.
 const LARGEST: f32 = 0.27;
 const SMALLER: f32 = 0.36;
@@ -30,6 +35,12 @@ struct Player<'a> {
     skin: &'a Skin,
     /// The box around it, in units.
     bounds: Rect,
+    /// The water line, or the edge on which it stands, in units.
+    line: Option<[Point; 2]>,
+    light: Option<Light>,
+    mood: Mood,
+    /// It holds something in its bill.
+    carries: bool,
     size: f32,
 }
 
@@ -43,6 +54,9 @@ struct Planner<'a> {
     sky: f32,
     water: Option<[f32; 2]>,
     ground: Option<[f32; 2]>,
+    /// The left and the right end of something behind which birds can stand, and where their feet are.
+    cover: Option<[f32; 3]>,
+    sun: Sun,
     dice: Dice,
     actors: Vec<Actor>,
     tracks: Vec<Track>,
@@ -61,6 +75,19 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
                 view: View::of(bird, &skin.rig),
                 skin,
                 bounds: Rect::around(bird.outline.extremes.iter().copied()),
+                line: (bird.about.contact)
+                    .and_then(|contact| contact.line)
+                    .map(|line| line.map(|end| bird.to_units(end))),
+                light: bird.about.light,
+                mood: match bird.about.activity.map(|activity| activity.kind) {
+                    Some(ActivityKind::Sleeping) => Mood::Asleep,
+                    Some(ActivityKind::Eating) => Mood::Eats,
+                    Some(ActivityKind::Preening) => Mood::Preens,
+                    Some(ActivityKind::Singing) => Mood::Sings,
+                    _ => Mood::Calm,
+                },
+                carries: (bird.about.activity)
+                    .is_some_and(|activity| activity.kind == ActivityKind::Carrying),
                 size: 0.0,
             }
         },
@@ -101,6 +128,7 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
         ground: has(&[Role::Walk]),
         sky: has(&[Role::Fly, Role::Perch]) || pair.is_some(),
     };
+    let sun = sun_of(birds, &players);
     let mut habitats: Vec<(Habitat, usize)> = Vec::new();
     for player in &players {
         if let Some(habitat) = birds[player.bird].about.habitat {
@@ -125,6 +153,11 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
         sky: on_canvas(stage.sky).clamp(0.3 * height, height),
         water: zone(stage.water),
         ground: zone(stage.ground),
+        cover: stage.cover.map(|[left, right, y]| {
+            let across = |x: f32| ((x - part.left) / part.size().x).clamp(0.0, 1.0) * width;
+            [across(left), across(right), on_canvas(y)]
+        }),
+        sun,
         dice: Dice::new(choice.seed.wrapping_mul(0x9e37).wrapping_add(17)),
         actors: Vec::new(),
         tracks: Vec::new(),
@@ -132,7 +165,7 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
     players.retain(|player| {
         let has_place = match player.role {
             Role::Swim | Role::Wade => planner.water.is_some(),
-            Role::Walk => planner.ground.is_some(),
+            Role::Walk => planner.ground.is_some() || player.hides_feet(),
             Role::Fly | Role::Perch => true,
         };
         if !has_place {
@@ -150,12 +183,17 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
     for player in &mut players {
         let bird = &birds[player.bird];
         // A blurred bird is smaller, but not by much, because the blur of dark and white birds is hard to measure.
-        let size = usual * player.habit.size;
+        let size = usual * player.habit.size();
         let crisp = (1.4 * bird.crisp()).max(0.75 * size);
         player.size = size.min(crisp).min(1.6 * bird.unit);
     }
-    let of = |role: Role| Vec::from_iter(players.iter().filter(|player| player.role == role));
+    let of = |role: Role| {
+        let has_role = |player: &&Player| player.role == role && !player.hides_feet();
+        Vec::from_iter(players.iter().filter(has_role))
+    };
+    let hidden = Vec::from_iter(players.iter().filter(|player| player.hides_feet()));
     let wires = planner.perch(&of(Role::Perch), of(Role::Perch).len() < players.len());
+    planner.hide(&hidden);
     if rests {
         planner.stand(&of(Role::Walk), planner.ground);
         // It is only shallow near the edge.
@@ -180,8 +218,37 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
         stage,
         part,
         wires,
+        cover: planner
+            .cover
+            .filter(|_| !hidden.is_empty())
+            .map(|[_, _, y]| y),
         actors: planner.actors,
+        sun,
         left_out,
+    }
+}
+
+/// The mean of the light in the photos in which it is hard, as they are.
+fn sun_of(birds: &[Bird], players: &[Player]) -> Sun {
+    let (mut sum, mut all) = (Sun::default(), 0.0);
+    let lights = players.iter().filter_map(|player| {
+        let light = birds[player.bird].about.light?;
+        // Birds on the ground and in the water show where a shadow should be.
+        let weight = if player.role == Role::Fly { 0.3 } else { 1.0 } * light.confidence;
+        Some((light, weight))
+    });
+    for (light, weight) in lights {
+        let side = light.from.map_or(0.0, |from| Point::toward(from).x);
+        sum.hardness += weight * light.hardness;
+        sum.side += weight * light.hardness * side;
+        sum.toward += weight * light.hardness * light.toward;
+        all += weight;
+    }
+    let hard = sum.hardness.max(1e-3);
+    Sun {
+        side: sum.side / hard,
+        toward: sum.toward / hard,
+        hardness: sum.hardness / all.max(1e-3_f32),
     }
 }
 
@@ -228,7 +295,44 @@ impl Player<'_> {
             pitch: pitch(axis, goes_right),
             axis,
             half: self.bounds.size() / 2.0,
+            level: self.level(),
+            hull: match self.line {
+                Some([a, b]) if matches!(self.role, Role::Swim) => {
+                    ((b - a).length() / 2.0).max(0.3)
+                }
+                _ => 0.62 * self.bounds.size().x / 2.0,
+            },
         }
+    }
+
+    /// Its feet can't be seen, although it stands on the ground.
+    fn hides_feet(&self) -> bool {
+        self.role == Role::Walk && self.skin.rig.legs.is_empty()
+    }
+
+    /// By how many degrees the photo has to be turned so that the line at the feet or at the water is level. A bird that holds on
+    /// to a steep branch is upright nevertheless, so it is turned less.
+    fn level(&self) -> f32 {
+        let Some([a, b]) = self.line else {
+            return 0.0;
+        };
+        let along = if a.x <= b.x { b - a } else { a - b };
+        let slope = along.angle();
+        match self.role {
+            Role::Swim | Role::Wade => (-slope).clamp(-14.0, 14.0),
+            Role::Walk => (-slope).clamp(-10.0, 10.0),
+            Role::Perch if slope.abs() < 20.0 => -0.7 * slope,
+            _ => 0.0,
+        }
+    }
+
+    /// The pose in which the light comes from the side of the sun, if the photo was taken in hard light from a side.
+    fn turned_to(&self, sun: Sun) -> Option<bool> {
+        let light = self.light?;
+        let side = Point::toward(light.from?).x;
+        let is_clear = light.hardness >= 0.5 && side.abs() > 0.25 && sun.side.abs() > 0.1;
+        let stays = (side > 0.0) == (sun.side > 0.0);
+        is_clear.then_some(self.looks_right() == stays)
     }
 
     fn looks_right(&self) -> bool {
@@ -242,6 +346,9 @@ impl Player<'_> {
     fn base(&self) -> Point {
         let rig = &self.skin.rig;
         let bounds = &self.bounds;
+        if let Some([a, b]) = self.line.filter(|_| self.role != Role::Fly) {
+            return (a + b) / 2.0;
+        }
         match self.role {
             Role::Fly => Point::default(),
             // The photo shows a swimmer from a little above, so its lower edge is in front of the water line.
@@ -272,8 +379,18 @@ impl Planner<'_> {
         let seed = self.choice.seed.wrapping_mul(1000) + player.bird as u64;
         let mut dice = Dice::new(seed ^ 0x5ce4e);
         let flies = player.role == Role::Fly && player.skin.rig.flaps;
-        let flap =
-            flies.then(|| Flap::new(player.habit.flight, player.habit.size, seconds, &mut dice));
+        let mut flight = player.habit.flight;
+        if matches!(route, Route::Trip(_)) && flight != Flight::Hover {
+            // Nobody glides on the way up.
+            flight = Flight::Row;
+        }
+        let flap = flies.then(|| Flap::new(flight, player.habit.size(), seconds, &mut dice));
+        let calm = match player.role {
+            Role::Perch | Role::Wade => true,
+            Role::Walk => player.hides_feet() || player.mood == Mood::Asleep,
+            Role::Fly => false,
+            Role::Swim => self.choice.plot == Plot::Rest,
+        } || self.choice.plot == Plot::Rest && !flies;
         Actor {
             bird: player.bird,
             role: player.role,
@@ -281,11 +398,13 @@ impl Planner<'_> {
             base: player.base(),
             route,
             flap,
-            does: match self.choice.plot {
-                Plot::Rest if !flies => Does::Idle(self.idle(player, &mut dice)),
-                _ => Does::Act(Act::new(&player.skin.rig, self.choice.moves, seconds, seed)),
+            does: if calm {
+                Does::Idle(self.idle(player, &mut dice))
+            } else {
+                Does::Act(Act::new(&player.skin.rig, self.choice.moves, seconds, seed))
             },
             away: None,
+            is_hidden: player.hides_feet(),
             depth: None,
         }
     }
@@ -294,8 +413,13 @@ impl Planner<'_> {
         let rig = &player.skin.rig;
         let is_side = matches!(player.view, View::Side { .. });
         let can = Can {
-            preen: is_side && rig.head.is_some_and(|head| !head.looks_at_us),
-            peck: is_side && player.role == Role::Walk,
+            preen: is_side && !player.carries && rig.head.is_some_and(|head| !head.looks_at_us),
+            peck: is_side
+                && !player.carries
+                && !player.hides_feet()
+                && (player.role == Role::Walk
+                    || player.role == Role::Wade && player.mood == Mood::Eats),
+            mood: player.mood,
             looks_at_us: rig.head.is_some_and(|head| head.looks_at_us),
         };
         Idle::new(can, self.choice.seconds, dice)
@@ -326,8 +450,9 @@ impl Planner<'_> {
                 continue;
             };
             for other in self.tracks.iter().filter_map(|other| other[k].as_ref()) {
-                let near = now.grown(0.2 * now.size().y);
-                cost += overlap(now, other) + 0.25 * overlap(&near, other);
+                let near = now.grown(0.25 * now.size().y);
+                let covered = overlap(now, other);
+                cost += covered + 3.0 * covered * covered + 0.4 * overlap(&near, other);
             }
             if stays {
                 let out = (-now.left).max(now.right - self.canvas.x).max(-now.top);
@@ -405,6 +530,30 @@ impl Planner<'_> {
         }
     }
 
+    /// Birds whose feet can't be seen in the photo. They stand behind something, or else in front of the others, where the edge of
+    /// the canvas hides their feet.
+    fn hide(&mut self, players: &[&Player]) {
+        for player in players {
+            self.add(&[player], true, |planner, dice| {
+                let high = player.bounds.size().y * player.size;
+                let (left, right, y, near) = match planner.cover {
+                    Some([left, right, y]) => (left, right, y, planner.near(y)),
+                    None => (0.0, planner.canvas.x, planner.canvas.y + 0.04 * high, 1.1),
+                };
+                let margin = player.body().half.x * player.size * near;
+                let x = dice.between(left + margin, (right - margin).max(left + margin + 1.0));
+                let is_left = x < planner.canvas.x / 2.0;
+                vec![Route::Sit(Sit {
+                    at: Point::new(x, y),
+                    goes_right: (player.turned_to(planner.sun))
+                        .unwrap_or(is_left == (dice.roll() < 0.75)),
+                    turns: Vec::new(),
+                    near,
+                })]
+            });
+        }
+    }
+
     /// Birds that stand in their places, farther ones between nearer ones.
     fn stand(&mut self, players: &[&Player], zone: Option<[f32; 2]>) {
         let Some(zone) = zone else {
@@ -423,7 +572,8 @@ impl Planner<'_> {
                 let is_left = x < planner.canvas.x / 2.0;
                 vec![Route::Sit(Sit {
                     at: Point::new(x, y),
-                    goes_right: is_left == (dice.roll() < 0.75),
+                    goes_right: (player.turned_to(planner.sun))
+                        .unwrap_or(is_left == (dice.roll() < 0.75)),
                     turns: turns.clone(),
                     near,
                 })]
@@ -560,6 +710,11 @@ impl Planner<'_> {
         };
         let room = room.clamp(-most * self.canvas.x, most * self.canvas.x);
         let wades = player.role == Role::Wade;
+        let pecks = match player.mood {
+            Mood::Eats => 0.9,
+            _ if wades || player.carries => 0.0,
+            _ => 0.5,
+        };
         let from = Point::new(from, y);
         let seconds = self.choice.seconds;
         Route::Ground(Ground::new(
@@ -567,6 +722,7 @@ impl Planner<'_> {
             near,
             gait,
             wades,
+            pecks,
             room,
             &body,
             player.skin,
@@ -583,66 +739,48 @@ impl Planner<'_> {
         order
     }
 
-    /// All in one direction, in rows one behind the other, as a loose group.
+    /// A pod whose birds follow each other on a long and flat loop. It turns around before it reaches the edge of the canvas, so
+    /// that all of them stay in view.
     fn swim(&mut self, players: &[&Player]) {
         let Some(zone) = self.water else {
             return;
         };
-        let (still, pod): (Vec<_>, Vec<_>) =
-            (players.iter().copied()).partition(|player| player.view == View::Front);
+        let (still, pod): (Vec<_>, Vec<_>) = (players.iter().copied())
+            .partition(|player| player.view == View::Front || player.mood == Mood::Asleep);
         let to_right = pod.iter().filter(|player| player.looks_right()).count();
-        let is_tie = 2 * to_right == pod.len();
-        let goes_right = if is_tie {
-            self.dice.roll() < 0.5
-        } else {
-            2 * to_right > pod.len()
+        let goes_right_in_front = match (2 * to_right).cmp(&pod.len()) {
+            Ordering::Greater => true,
+            Ordering::Less => false,
+            Ordering::Equal => self.dice.roll() < 0.5,
         };
-        let wide = |player: &Player| player.body().half.x * player.size;
-        let outside = 1.25
-            * players
-                .iter()
-                .map(|player| wide(player))
-                .fold(1.0, f32::max);
-        let whole = self.canvas.x + 2.0 * outside;
-        // They cover a part of the way, and the rest of it is outside or empty.
-        let all = pod.iter().map(|player| 2.0 * wide(player)).sum::<f32>();
-        let long = (0.75 * all / whole).clamp(0.12, 0.72);
-        let head = self.dice.between(0.55, 0.85);
-        let order = self.shuffled(pod.len());
-        let rows = pod.len().clamp(1, 5) as f32;
-        for (k, (player, lane)) in pod.iter().zip(order).enumerate() {
-            let count = pod.len() as f32;
-            self.add(&[player], false, |planner, dice| {
-                let part = (lane as f32 % rows + dice.between(0.1, 0.9)) / rows;
-                let line = Self::lane(zone, 0.22 + 0.62 * part);
-                let behind = long * (k as f32 + dice.between(-0.4, 0.4)) / count;
-                vec![Route::Swim(Swim {
-                    goes_right,
-                    across: planner.canvas.x,
-                    outside,
-                    line,
-                    ahead: (head - behind).rem_euclid(1.0),
-                    stays: false,
-                    sway: [dice.roll(), dice.roll(), dice.roll()],
-                    near: planner.near(line),
-                })]
-            });
-        }
-        for player in still {
+        let long = |player: &&Player| 2.0 * player.body().half.x * player.size;
+        let all = pod.iter().map(long).sum::<f32>();
+        let longest = pod.iter().map(long).fold(0.0, f32::max);
+        // With gaps, they cover up to two thirds of the loop.
+        let most = 0.5 * self.canvas.x - 0.55 * longest;
+        let wide = (1.4 * all / 4.0 / 0.66).max(0.2 * self.canvas.x).min(most);
+        let each = 1.4 * all / (4.0 * wide) / pod.len().max(1) as f32;
+        let each = each.min(0.9 / pod.len().max(1) as f32);
+        let slack = most - wide;
+        let middle = 0.5 * self.canvas.x + self.dice.between(-1.0, 1.0) * slack.max(0.0);
+        let head = self.dice.roll();
+        let high = zone[1] - zone[0];
+        for (k, player) in pod.iter().enumerate() {
             self.add(&[player], true, |planner, dice| {
-                let line = Self::lane(zone, dice.between(0.25, 0.85));
-                vec![Route::Swim(Swim {
-                    goes_right: true,
-                    across: planner.canvas.x,
-                    outside,
-                    line,
-                    ahead: dice.between(0.2, 0.8),
-                    stays: true,
+                let line = Self::lane(zone, dice.between(0.36, 0.70));
+                let deep = dice.between(0.13, 0.20) * high;
+                vec![Route::Paddle(Paddle {
+                    center: Point::new(middle, line),
+                    wide: wide * dice.between(0.90, 1.0),
+                    deep,
+                    near: [line - deep, line + deep].map(|y| planner.near(y)),
+                    goes_right_in_front,
+                    phase: head - each * (k as f32 + dice.between(-0.2, 0.2)),
                     sway: [dice.roll(), dice.roll(), dice.roll()],
-                    near: planner.near(line),
                 })]
             });
         }
+        self.float(&still);
     }
 
     fn fly(&mut self, players: &[&Player], needs: Needs) {
@@ -865,10 +1003,11 @@ impl Planner<'_> {
                     Point::new(x, y)
                 };
                 let middle = x + less * wide(player) / 2.0;
-                let goes_right = match self.dice.roll() < 0.75 {
+                let inward = match self.dice.roll() < 0.75 {
                     true => middle < across / 2.0,
                     false => looks_right,
                 };
+                let goes_right = own.turned_to(self.sun).unwrap_or(inward);
                 let foot = own.base().x - bounds.center().x;
                 let side = if goes_right == looks_right { 1.0 } else { -1.0 };
                 let at = on_wire(middle + side * foot * own.size);

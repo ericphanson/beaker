@@ -60,6 +60,10 @@ pub(crate) struct Body {
     pub axis: f32,
     /// Half of its width and height, in units.
     pub half: Point,
+    /// By how many degrees the photo has to be turned so that the water or the ground is level.
+    pub level: f32,
+    /// Half of its width at the water line, in units.
+    pub hull: f32,
 }
 
 #[derive(Debug, Clone)]
@@ -70,6 +74,7 @@ pub(crate) enum Route {
     Approach(Approach),
     Trip(Trip),
     Swim(Swim),
+    Paddle(Paddle),
     Ground(Ground),
     Sit(Sit),
 }
@@ -279,6 +284,49 @@ impl Swim {
     }
 }
 
+/// Around and around on the water, on a long and flat loop, as a part of a pod whose birds follow each other.
+#[derive(Debug, Clone)]
+pub(crate) struct Paddle {
+    pub center: Point,
+    /// Half of the length of the loop, and half of its height in the picture, in pixels.
+    pub wide: f32,
+    pub deep: f32,
+    /// How large a bird is at the far and at the near side.
+    pub near: [f32; 2],
+    pub goes_right_in_front: bool,
+    pub phase: f32,
+    pub sway: [f32; 3],
+}
+
+impl Paddle {
+    fn at(&self, part: f32) -> (Point, f32) {
+        let own = 0.012 * wave(2.0 * part + self.sway[0]) + 0.005 * wave(5.0 * part + self.sway[1]);
+        let turns = part + self.phase + own;
+        let (x, front) = (wave(turns), -wave(turns + 0.25));
+        let x = if self.goes_right_in_front { -x } else { x };
+        (
+            self.center + Point::new(self.wide * x, self.deep * front),
+            front,
+        )
+    }
+
+    fn spot(&self, part: f32, seconds: f32, body: &Body) -> Spot {
+        let (at, front) = self.at(part);
+        let [far, close] = self.near;
+        let mut spot = Spot::new(at, far + (close - far) * (0.5 + 0.5 * front));
+        let step = 0.002;
+        let across = (self.at(part + step).0.x - self.at(part - step).0.x) / (2.0 * step * seconds);
+        let fastest = self.wide * TAU / seconds;
+        let side = across / fastest / 0.30;
+        spot.width = side.signum() * smooth(side.abs());
+        let size = body.size * spot.near;
+        spot.at.y += 0.018 * size * wave((0.42 * seconds).round() * part + self.sway[2]);
+        spot.turn = 1.1 * wave((0.33 * seconds).round() * part + self.sway[1]);
+        spot.speed = across / size;
+        spot
+    }
+}
+
 /// What a bird on the ground does for a while.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Doing {
@@ -369,13 +417,15 @@ impl Gait {
 }
 
 impl Ground {
-    /// A plan for a loop: some steps, a pause, some more, and the same way back.
+    /// A plan for a loop: some steps, a pause, some more, and the same way back. `pecks` is how likely the bird picks something
+    /// up while it pauses.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         from: Point,
         near: f32,
         gait: Gait,
         wades: bool,
+        pecks: f32,
         room: f32,
         body: &Body,
         skin: &Skin,
@@ -439,7 +489,7 @@ impl Ground {
                 });
             };
             let pause = |dice: &mut Dice, takes: f32| {
-                let pecks = !wades && takes > 1.0 && dice.roll() < 0.55;
+                let pecks = takes > 1.0 && dice.roll() < pecks;
                 match pecks {
                     true => Doing::Peck((1 + dice.below(2)) as u8),
                     false => Doing::Look,
@@ -567,6 +617,7 @@ impl Route {
             Self::Approach(approach) => return approach.spot(time, seconds),
             Self::Trip(trip) => return trip.spot(time, body).map(|(spot, _)| spot),
             Self::Swim(swim) => swim.spot(part, seconds, body),
+            Self::Paddle(paddle) => paddle.spot(part, seconds, body),
             Self::Ground(ground) => ground.spot(time, skin, body),
             Self::Sit(sit) => sit.spot(time, body),
         })

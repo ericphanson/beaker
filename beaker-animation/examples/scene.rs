@@ -5,7 +5,8 @@
 //! OUT is the name of the GIF. The sheet gets the same name with `.jpg`. BIRDS is the `birds.json` of the example `birds` of
 //! `beaker`. Options: `which=0,3,5` for some of the birds, `stage=sea`, `plot=rest`, `size=840x560`, `seconds=12`, `fps=15`,
 //! `seed=1`, `every=1.0`, `from=4` and `to=6` for the seconds between the frames of the sheet and for a part of the loop, and
-//! `gif=0` for only the sheet.
+//! `gif=0` for only the sheet. `hand=contact,view` uses only these of the answers in `by_hand`, and `hand=` none. `against=view` shows
+//! the same scene above it, with only that answer.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -13,7 +14,7 @@ use std::time::Instant;
 
 use anyhow::{Context, Result};
 use beaker_animation::gif::{Colors, Film};
-use beaker_animation::scene::paint::{skin, Stickers};
+use beaker_animation::scene::paint::{front, skin, Stickers};
 use beaker_animation::scene::{Choice, Plot, Scene};
 use beaker_animation::{Moves, Skin};
 use beaker_collage::geometry::Point;
@@ -39,7 +40,86 @@ fn main() -> Result<()> {
     };
     let pairs = rest.iter().filter_map(|pair| pair.split_once('='));
     let options = Options(pairs.map(|(a, b)| (a.to_owned(), b.to_owned())).collect());
-    let birds = read(Path::new(birds), &options)?;
+    if out == "decisions" {
+        return decisions(birds, &options);
+    }
+    // The delays of a GIF are hundredths of a second.
+    let delay = (100.0 / options.get("fps", 15.0_f32)).round();
+    let frames = match options.0.get("against") {
+        None => film(birds, &options, &options.get("hand", ALL.to_owned()), delay)?,
+        Some(other) => {
+            let above = film(birds, &options, other, delay)?;
+            let below = film(birds, &options, &options.get("hand", ALL.to_owned()), delay)?;
+            above.iter().zip(&below).map(stacked).collect()
+        }
+    };
+    let part = [("from", 0.0), ("to", f32::MAX)].map(|(name, otherwise)| {
+        (options.get(name, otherwise) * 100.0 / delay).min(frames.len() as f32) as usize
+    });
+    let shown = &frames[part[0].min(frames.len() - 1)..part[1].max(part[0] + 1)];
+    sheet(shown, options.get("every", 1.0) * 100.0 / delay)
+        .save(Path::new(out).with_extension("jpg"))?;
+    if options.get("gif", 1) == 1 {
+        let colors = Colors::of(&frames);
+        let size = [frames[0].width(), frames[0].height()];
+        let mut film = Film::new(Vec::new(), size, delay as u16, colors)?;
+        for frame in &frames {
+            film.add(frame)?;
+        }
+        let gif = film.finish()?;
+        println!("{out}: {} kB", gif.len() / 1000);
+        std::fs::write(out, gif)?;
+    }
+    Ok(())
+}
+
+/// All answers that people have entered by hand.
+const ALL: &str = "view,contact,activity,light";
+
+/// What a scene decides about each bird without and with the answers.
+fn decisions(birds: &str, options: &Options) -> Result<()> {
+    let decide = |by_hand: &str| -> Result<Vec<Value>> {
+        let birds = read(Path::new(birds), options, by_hand)?;
+        let choice = Choice {
+            stage: None,
+            size: [900, 600],
+            seconds: 12.0,
+            seed: 1,
+            moves: Moves::default(),
+            plot: Plot::Roam,
+        };
+        let decide = |bird: &Bird| {
+            let skins = [skin(bird)];
+            let scene = Scene::new(std::slice::from_ref(bird), &skins, &choice);
+            let actor = scene.actors.first();
+            actor.map_or(Value::Null, |actor| {
+                serde_json::json!({
+                    "role": format!("{:?}", actor.role), "view": format!("{:?}", actor.view()),
+                    "base": [actor.base().x, actor.base().y], "level": actor.level(),
+                })
+            })
+        };
+        Ok(birds.par_iter().map(decide).collect())
+    };
+    println!(
+        "{}",
+        serde_json::json!({"without": decide("")?, "with": decide(ALL)?})
+    );
+    Ok(())
+}
+
+fn stacked((above, below): (&RgbaImage, &RgbaImage)) -> RgbaImage {
+    const GAP: u32 = 8;
+    let (width, height) = above.dimensions();
+    let mut both = RgbaImage::from_pixel(width, 2 * height + GAP, Rgba([255; 4]));
+    overlay(&mut both, above, 0, 0);
+    overlay(&mut both, below, 0, (height + GAP).into());
+    both
+}
+
+/// All frames of a scene. `by_hand` are the answers that are used as if a model had given them.
+fn film(birds: &str, options: &Options, by_hand: &str, delay: f32) -> Result<Vec<RgbaImage>> {
+    let birds = read(Path::new(birds), options, by_hand)?;
     let skins: Vec<Skin> = birds.par_iter().map(skin).collect();
     let name = |scenery: &Scenery| format!("{scenery:?}").to_lowercase();
     let stage = options.0.get("stage").map(|wanted| {
@@ -66,11 +146,9 @@ fn main() -> Result<()> {
     let planned = start.elapsed();
     let stickers = Stickers::new(&scene, &birds, &skins);
     let mut background = background(&scene)?;
-    stickers.paint(&mut background, &[scene.wires()], &skins);
+    stickers.paint(&mut background, &[scene.wires()], &skins, None);
+    let front = front(&scene, &background);
 
-    let fps: f32 = options.get("fps", 15.0);
-    // The delays of a GIF are hundredths of a second.
-    let delay = (100.0 / fps).round();
     let count = (choice.seconds * 100.0 / delay).round() as usize;
     let time = |k: usize| choice.seconds * k as f32 / count as f32;
     let start = Instant::now();
@@ -79,7 +157,7 @@ fn main() -> Result<()> {
     let start = Instant::now();
     let frame = |layers: &Vec<_>| {
         let mut frame = background.clone();
-        stickers.paint(&mut frame, layers, &skins);
+        stickers.paint(&mut frame, layers, &skins, front.as_ref());
         frame
     };
     let frames: Vec<RgbaImage> = layers.par_iter().map(frame).collect();
@@ -92,25 +170,10 @@ fn main() -> Result<()> {
         scene.left_out,
     );
 
-    let part = [("from", 0.0), ("to", choice.seconds)]
-        .map(|(name, otherwise)| (options.get(name, otherwise) * 100.0 / delay).round() as usize);
-    let shown = &frames[part[0].min(count - 1)..part[1].clamp(part[0] + 1, count)];
-    sheet(shown, options.get("every", 1.0) * 100.0 / delay)
-        .save(Path::new(out).with_extension("jpg"))?;
-    if options.get("gif", 1) == 1 {
-        let colors = Colors::of(&frames);
-        let mut film = Film::new(Vec::new(), scene.size, delay as u16, colors)?;
-        for frame in &frames {
-            film.add(frame)?;
-        }
-        let gif = film.finish()?;
-        println!("{out}: {} kB", gif.len() / 1000);
-        std::fs::write(out, gif)?;
-    }
-    Ok(())
+    Ok(frames)
 }
 
-fn read(file: &Path, options: &Options) -> Result<Vec<Bird>> {
+fn read(file: &Path, options: &Options, by_hand: &str) -> Result<Vec<Bird>> {
     let all: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(file)?)?;
     let numbers: Vec<usize> = match options.0.get("which") {
         Some(which) => which.split(',').map(str::parse).collect::<Result<_, _>>()?,
@@ -121,7 +184,15 @@ fn read(file: &Path, options: &Options) -> Result<Vec<Bird>> {
         let bird = all.get(*number).context("there is no such bird")?;
         let file = bird["file"].as_str().context("a bird has no file")?;
         let pixels = image::open(directory.join(file))?.into_rgba8();
-        let about: About = serde_json::from_value(bird.clone())?;
+        let mut bird = bird.clone();
+        // What somebody has entered by hand, as if a model had said it.
+        for name in by_hand.split(',').filter(|name| !name.is_empty()) {
+            let value = bird["by_hand"][name].clone();
+            if !value.is_null() {
+                bird[name] = value;
+            }
+        }
+        let about: About = serde_json::from_value(bird)?;
         Bird::new(pixels, about).with_context(|| format!("nothing can be seen in {file}"))
     };
     numbers.iter().map(read).collect()

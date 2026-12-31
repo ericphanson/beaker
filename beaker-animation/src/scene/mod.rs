@@ -39,6 +39,8 @@ pub struct Actor {
     does: Does,
     /// When it isn't there, because another photo shows it in the air.
     away: Option<Away>,
+    /// Its feet can't be seen in the photo, so it stands behind something.
+    is_hidden: bool,
     /// The depth of a bird in the air that comes from the ground or the water.
     depth: Option<f32>,
 }
@@ -61,6 +63,8 @@ pub struct Shown {
     pub at: Point,
     pub right: Point,
     pub down: Point,
+    /// The point that touches the ground, the water or the wire, on the canvas.
+    pub base: Point,
     pub pose: Pose,
     /// Pixels per unit.
     pub size: f32,
@@ -101,8 +105,24 @@ pub struct Scene {
     /// Wires on which birds sit. They are behind all birds.
     pub wires: Vec<Wire>,
     pub actors: Vec<Actor>,
+    /// Where the light comes from in the photos of the birds.
+    pub sun: Sun,
+    /// The height at which grass or something else of the stage hides the feet of birds behind it, in pixels. See
+    /// [`paint::front`].
+    pub cover: Option<f32>,
     /// Birds that the stage has no place for, or of which a part is missing.
     pub left_out: Vec<usize>,
+}
+
+/// The light that most photos agree on. Without any knowledge, it is soft and from above.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Sun {
+    /// From -1 on the left to 1 on the right.
+    pub side: f32,
+    /// From -1 behind the birds to 1 on the side of the camera.
+    pub toward: f32,
+    /// From 0 for an overcast sky to 1 for hard shadows.
+    pub hardness: f32,
 }
 
 /// What happens in a scene.
@@ -149,6 +169,21 @@ impl Scene {
 }
 
 impl Actor {
+    /// From where the photo shows the bird.
+    pub fn view(&self) -> View {
+        self.body.view
+    }
+
+    /// The point of the bird that touches the ground, the water or the wire, in units.
+    pub fn base(&self) -> Point {
+        self.base
+    }
+
+    /// By how many degrees the photo is turned so that the ground or the water is level.
+    pub fn level(&self) -> f32 {
+        self.body.level
+    }
+
     fn at(&self, time: f32, seconds: f32, skin: &Skin) -> Option<Shown> {
         let time = time.rem_euclid(seconds);
         if self.away.is_some_and(|away| away.is_at(time)) {
@@ -192,14 +227,16 @@ impl Actor {
                 let goes_right = !matches!(self.body.view, View::Side { goes_right: false });
                 let width = if goes_right { spot.width } else { -spot.width };
                 let across = Point::toward(spot.turn) * size;
-                (across * width, Point::new(-across.y, across.x))
+                let (right, down) = (across * width, Point::new(-across.y, across.x));
+                let (sin, cos) = libm::sincosf(self.body.level.to_radians());
+                (right * cos + down * sin, down * cos - right * sin)
             }
         };
-        let base = right * self.base.x + down * self.base.y;
-        let at = spot.at - Point::new(0.0, above * size) - base;
+        let base = spot.at - Point::new(0.0, above * size);
+        let at = base - right * self.base.x - down * self.base.y;
         let is_on_ground = match &self.route {
             Route::Trip(trip) => trip.ground.is_some(),
-            _ => self.role == Role::Walk,
+            _ => self.role == Role::Walk && !self.is_hidden,
         };
         let is_in_water = matches!(self.role, Role::Swim | Role::Wade);
         let depth = match self.role {
@@ -215,6 +252,7 @@ impl Actor {
             at,
             right,
             down,
+            base,
             pose,
             size,
             depth,

@@ -3,28 +3,38 @@
 
 use beaker_collage::draw::{Finish, Sticker};
 use beaker_collage::geometry::{Dice, Point, Rect};
+use beaker_collage::image::imageops::overlay;
 use beaker_collage::image::{Rgba, RgbaImage};
 use beaker_collage::setting::Wire;
 use beaker_collage::{Bird, Place};
 use rayon::prelude::*;
 
-use super::{Role, Scene, Shown};
+use super::{Role, Scene, Shown, Sun};
 use crate::rig::Rig;
-use crate::skin::Skin;
+use crate::skin::{smooth, Skin};
 
 const TAU: f32 = std::f32::consts::TAU;
 
-/// Triangles with the picture of a bird or with plain colors.
+/// What is on the triangles of a layer. Things that aren't birds, such as plants, will be another kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Look {
+    /// The picture of a bird. The triangles are those of its [`Skin`].
+    Bird(usize),
+    /// Its shape in one color, for the shadow that it casts.
+    Shape(usize, [u8; 3]),
+    Plain([u8; 3]),
+    /// The part of the stage that hides what is behind it. It covers the canvas and has no triangles. See [`front`].
+    Front,
+}
+
+/// A picture or a color on triangles.
 #[derive(Debug, Clone)]
 pub struct Layer {
-    /// The bird whose picture is on the triangles, which are those of its [`Skin`]. `None` for plain colors.
-    pub bird: Option<usize>,
+    pub look: Look,
     /// Where the vertices are on the canvas.
     pub points: Vec<Point>,
     /// The opacity of each vertex. Empty if the whole bird is opaque.
     pub opacity: Vec<f32>,
-    /// The color of a plain layer.
-    pub color: [u8; 3],
     /// The triangles of a plain layer.
     pub triangles: Vec<[u32; 3]>,
 }
@@ -33,14 +43,17 @@ const WHITE: [u8; 3] = [255; 3];
 const DARK: [u8; 3] = [24, 30, 40];
 
 impl Layer {
-    fn plain(color: [u8; 3]) -> Self {
+    fn new(look: Look) -> Self {
         Self {
-            bird: None,
+            look,
             points: Vec::new(),
             opacity: Vec::new(),
-            color,
             triangles: Vec::new(),
         }
+    }
+
+    fn plain(color: [u8; 3]) -> Self {
+        Self::new(Look::Plain(color))
     }
 
     /// An ellipse that is most opaque in its middle.
@@ -107,50 +120,83 @@ impl Scene {
 
     /// Everything that is in front of the stage and its wires at a moment, from back to front.
     pub fn layers(&self, time: f32, skins: &[Skin]) -> Vec<Layer> {
+        let shown = self.at(time, skins);
+        // Birds behind the cover have their feet at its line, and those in the air are behind it, too.
+        let is_behind = |shown: &Shown| self.cover.is_some_and(|line| shown.depth < 1.5 + line);
+        let behind = shown.iter().filter(|shown| is_behind(shown)).count();
         let mut layers = Vec::new();
-        for shown in self.at(time, skins) {
-            let actor = &self.actors[shown.actor];
-            let skin = &skins[shown.bird];
-            let bent = skin.bent(&shown.pose);
-            let points = Vec::from_iter(bent.iter().map(|p| shown.to_canvas(*p)));
-            let half = actor.body.half;
-            if let Some((below, air)) = shown.ground {
-                let wide = (shown.right.length() * half.x * 0.85).max(0.3 * shown.size);
-                let light = 1.0 / (1.0 + 3.0 * air);
-                let half =
-                    Point::new(wide, 0.17 * half.x * shown.size) * (1.0 - 0.6 * air).max(0.4);
-                layers.push(Layer::soft(below, half, 0.40 * light));
+        for (k, shown) in shown.iter().enumerate() {
+            if k == behind && self.cover.is_some() {
+                layers.push(Layer::new(Look::Front));
             }
-            let mut opacity = Vec::new();
-            if let Some(line) = shown.water {
-                let wades = actor.role == Role::Wade;
-                layers.push(self.reflection(shown.bird, &points, line, &shown, time));
-                opacity = under_water(&points, line, shown.size, wades);
-                layers.push(self.ripples(&shown, line, half.x, wades, time, false));
-            }
-            layers.push(Layer {
-                bird: Some(shown.bird),
-                points,
-                opacity,
-                ..Layer::plain(WHITE)
-            });
-            if let Some(line) = shown.water {
-                let wades = actor.role == Role::Wade;
-                layers.push(self.ripples(&shown, line, half.x, wades, time, true));
-            }
+            self.show(shown, skins, time, &mut layers);
+        }
+        if behind == shown.len() && self.cover.is_some() {
+            layers.push(Layer::new(Look::Front));
         }
         layers
     }
 
-    /// The bird upside down below the water line, fainter farther down.
-    fn reflection(
+    /// A bird with its shadow, or with its reflection and the ripples around it.
+    fn show(&self, shown: &Shown, skins: &[Skin], time: f32, layers: &mut Vec<Layer>) {
+        let actor = &self.actors[shown.actor];
+        let bent = skins[shown.bird].bent(&shown.pose);
+        let points = Vec::from_iter(bent.iter().map(|p| shown.to_canvas(*p)));
+        let bird = Layer::new(Look::Bird(shown.bird));
+        if let Some(ground) = shown.ground {
+            self.shadow(shown, &points, ground, actor.body.half, layers);
+        }
+        let Some(line) = shown.water else {
+            layers.push(Layer { points, ..bird });
+            return;
+        };
+        let wades = actor.role == Role::Wade;
+        let hull = if wades { 0.18 } else { actor.body.hull };
+        layers.push(self.reflection(&points, line, shown, time));
+        layers.push(self.ripples(shown, line, hull, wades, time, false));
+        layers.push(Layer {
+            opacity: under_water(&points, line, shown.size, wades),
+            points,
+            ..bird
+        });
+        layers.push(self.ripples(shown, line, hull, wades, time, true));
+    }
+
+    /// The shadow on the ground. In soft light, it is a faint spot below the bird. In hard light, it is smaller and darker, and if
+    /// the light comes from a side, the bird casts its shape.
+    fn shadow(
         &self,
-        bird: usize,
-        points: &[Point],
-        line: f32,
         shown: &Shown,
-        time: f32,
-    ) -> Layer {
+        points: &[Point],
+        (below, air): (Point, f32),
+        half: Point,
+        layers: &mut Vec<Layer>,
+    ) {
+        let Sun {
+            side,
+            toward,
+            hardness,
+        } = self.sun;
+        let hard = ((hardness - 0.35) / 0.35).clamp(0.0, 1.0);
+        let light = 1.0 / (1.0 + 3.0 * air);
+        let wide = (shown.right.length() * half.x * 0.85).max(0.3 * shown.size);
+        let spot = Point::new(wide, 0.17 * half.x * shown.size) * (1.0 - 0.6 * air).max(0.4);
+        let opacity = (0.40 + 0.18 * hard) * light;
+        layers.push(Layer::soft(below, spot * (1.0 - 0.25 * hard), opacity));
+        // How far the shadow of something as high as the bird falls to the side and toward the viewer.
+        let slant = Point::new(-0.9 * side, -0.30 * toward);
+        if hard > 0.0 && slant.length() > 0.12 {
+            let on_ground = |p: &Point| Point::new(p.x, below.y) + slant * (below.y - p.y).max(0.0);
+            layers.push(Layer {
+                points: points.iter().map(on_ground).collect(),
+                opacity: vec![0.34 * hard * light; points.len()],
+                ..Layer::new(Look::Shape(shown.bird, DARK))
+            });
+        }
+    }
+
+    /// The bird upside down below the water line, fainter farther down.
+    fn reflection(&self, points: &[Point], line: f32, shown: &Shown, time: f32) -> Layer {
         let size = shown.size;
         let waves = (0.5 * self.seconds).round() / self.seconds;
         let mirrored = |p: &Point| {
@@ -168,10 +214,9 @@ impl Scene {
             }
         };
         Layer {
-            bird: Some(bird),
             points: points.iter().map(mirrored).collect(),
             opacity: points.iter().map(faint).collect(),
-            ..Layer::plain(WHITE)
+            ..Layer::new(Look::Bird(shown.bird))
         }
     }
 
@@ -195,9 +240,9 @@ impl Scene {
         // Rings of a bird that stands still are smaller and slower.
         let per_second = if wades { 0.35 } else { 0.6 };
         let rate = (per_second * self.seconds).round().max(1.0) / self.seconds;
-        let own = if wades { 0.22 } else { 0.62 * half };
-        let center = shown.at.x + if wades { shown.right.x * 0.0 } else { 0.0 };
-        let center = Point::new(center, line);
+        let own = half * shown.right.length() / size;
+        // The middle of the water line, from which the bird was placed.
+        let center = Point::new(shown.base.x, line);
         for ring in 0..RINGS {
             let age = (time * rate + begins + ring as f32 / RINGS as f32).fract();
             let fade = (4.0 * age).min(1.0) * (1.0 - age);
@@ -216,6 +261,42 @@ impl Scene {
         }
         layer
     }
+}
+
+/// The part of a stage that hides the feet of birds behind it, for example the grass on a dune: everything below the sky. `stage`
+/// is the canvas without birds. `None` if nobody is behind anything.
+pub fn front(scene: &Scene, stage: &RgbaImage) -> Option<RgbaImage> {
+    /// Colors that differ this much from the sky above belong to something else.
+    const OTHER: [f32; 2] = [26.0, 60.0];
+    let line = scene.cover?;
+    let (width, height) = stage.dimensions();
+    // The lower part of the sky, from which the color can't change much until the grass begins.
+    let sky = [0.55, 0.75].map(|part| (part * line) as u32);
+    let mut front = stage.clone();
+    for x in 0..width {
+        let mut sum = [0.0; 3];
+        for y in sky[0]..sky[1] {
+            let pixel = stage.get_pixel(x, y).0;
+            sum.iter_mut()
+                .zip(pixel)
+                .for_each(|(sum, value)| *sum += f32::from(value));
+        }
+        let sky_color = sum.map(|sum| sum / (sky[1] - sky[0]).max(1) as f32);
+        for y in 0..height {
+            let pixel = &mut front.get_pixel_mut(x, y).0;
+            let off = |k: usize| f32::from(pixel[k]) - sky_color[k];
+            // Clouds are lighter or darker than the sky, and grass has another color as well.
+            let light = (off(0) + off(1) + off(2)) / 3.0;
+            let hue = (0..3).map(|k| (off(k) - light).abs()).sum::<f32>();
+            let other = 0.4 * light.abs() + 1.6 * hue;
+            let is_low = smooth((y as f32 / line - 0.75) / 0.05).max(0.0);
+            let is_ground = smooth((y as f32 / line - 1.0) / 0.03);
+            let share =
+                (is_low * smooth((other - OTHER[0]) / (OTHER[1] - OTHER[0]))).max(is_ground);
+            pixel[3] = (255.0 * share).round() as u8;
+        }
+    }
+    Some(front)
 }
 
 /// The opacity of each vertex of a bird that is partly under water.
@@ -321,23 +402,48 @@ impl Stickers {
         }
     }
 
-    /// Paints a frame onto the stage.
-    pub fn paint(&self, canvas: &mut RgbaImage, layers: &[Layer], skins: &[Skin]) {
+    /// Paints a frame onto the stage. `front` is the part of the stage that hides what is behind it.
+    pub fn paint(
+        &self,
+        canvas: &mut RgbaImage,
+        layers: &[Layer],
+        skins: &[Skin],
+        front: Option<&RgbaImage>,
+    ) {
         for layer in layers {
-            let Some(bird) = layer.bird else {
-                let [r, g, b] = layer.color.map(f32::from);
-                let color = |k: [usize; 3], [a, b_, c]: [f32; 3]| {
-                    let at = |k: usize| layer.opacity[k];
-                    let alpha = at(k[0]) * a + at(k[1]) * b_ + at(k[2]) * c;
-                    [r * alpha, g * alpha, b * alpha, 255.0 * alpha]
-                };
-                fill(canvas, &layer.points, &layer.triangles, color);
-                continue;
+            let (bird, shade) = match layer.look {
+                Look::Bird(bird) => (bird, None),
+                Look::Shape(bird, color) => (bird, Some(color.map(f32::from))),
+                Look::Front => {
+                    if let Some(front) = front {
+                        overlay(canvas, front, 0, 0);
+                    }
+                    continue;
+                }
+                Look::Plain(color) => {
+                    let color = |k: [usize; 3], shares: [f32; 3]| {
+                        let all = k.into_iter().zip(shares);
+                        let alpha = all.map(|(k, share)| layer.opacity[k] * share).sum::<f32>();
+                        let [r, g, b] = color.map(|value| f32::from(value) * alpha);
+                        [r, g, b, 255.0 * alpha]
+                    };
+                    fill(canvas, &layer.points, &layer.triangles, color);
+                    continue;
+                }
             };
             let (picture, skin) = (&self.pictures[bird], &skins[bird]);
             let color = |k: [usize; 3], [a, b, c]: [f32; 3]| {
                 let uv = picture.uv[k[0]] * a + picture.uv[k[1]] * b + picture.uv[k[2]] * c;
-                let color = picture.sample(uv);
+                let mut color = picture.sample(uv);
+                if let Some(shade) = shade {
+                    let alpha = color[3] / 255.0;
+                    color = [
+                        shade[0] * alpha,
+                        shade[1] * alpha,
+                        shade[2] * alpha,
+                        color[3],
+                    ];
+                }
                 let Some(opacity) = layer.opacity.get(k[0]) else {
                     return color;
                 };

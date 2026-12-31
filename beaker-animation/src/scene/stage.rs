@@ -16,6 +16,8 @@ pub struct Stage {
     pub water: Option<[f32; 2]>,
     /// The same for the ground on which they can walk.
     pub ground: Option<[f32; 2]>,
+    /// Something behind which birds can stand: its left and right end, and the height at which their feet are.
+    pub cover: Option<[f32; 3]>,
     /// The habitats that it looks like, the most similar one first.
     habitats: &'static [Habitat],
 }
@@ -53,6 +55,11 @@ const fn stage(
         sky,
         water,
         ground,
+        cover: match scenery {
+            // The grass on the ridge.
+            Scenery::Dunes => Some([0.05, 0.97, 0.70]),
+            _ => None,
+        },
         habitats,
     }
 }

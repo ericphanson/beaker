@@ -32,6 +32,8 @@ enum Doing {
         reach: f32,
     },
     Preen,
+    /// It raises its bill, which trembles.
+    Sing,
     /// It picks at the ground this many times.
     Peck(f32),
 }
@@ -50,11 +52,24 @@ pub(crate) struct Idle {
     phase: f32,
 }
 
+/// What the photo shows the bird doing, and what it goes on to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum Mood {
+    #[default]
+    Calm,
+    /// It holds its head still and has its eyes closed or its bill in its plumage, so it only breathes.
+    Asleep,
+    Eats,
+    Preens,
+    Sings,
+}
+
 /// What a bird can do in its place.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Can {
     pub preen: bool,
     pub peck: bool,
+    pub mood: Mood,
     /// It looks at us, and turns its head to both sides instead of up and down.
     pub looks_at_us: bool,
 }
@@ -65,9 +80,30 @@ impl Idle {
         let mut blinks = Vec::new();
         // It has done nothing for a while when the loop begins, and again when it ends.
         let mut at = dice.between(0.2, 2.6);
-        while at < seconds - 1.6 {
+        // How likely it preens and picks at the ground.
+        let [preens, pecks] = match can.mood {
+            Mood::Preens => [0.75, 0.0],
+            Mood::Eats => [0.0, 0.8],
+            _ => [0.16, 0.18],
+        };
+        let (preens, pecks) = (
+            if can.preen { preens } else { 0.0 },
+            if can.peck { pecks } else { 0.0 },
+        );
+        while at < seconds - 1.6 && can.mood != Mood::Asleep {
             let roll = dice.roll();
-            let long = if can.preen && roll < 0.16 {
+            let long = if can.mood == Mood::Sings && roll < 0.7 {
+                let long = dice.between(1.2, 2.2);
+                does.push((
+                    Spell {
+                        from: at,
+                        to: at + long,
+                        ease: [0.2, 0.3],
+                    },
+                    Doing::Sing,
+                ));
+                long
+            } else if roll < preens {
                 let long = dice.between(1.8, 3.2);
                 does.push((
                     Spell {
@@ -78,7 +114,7 @@ impl Idle {
                     Doing::Preen,
                 ));
                 long
-            } else if can.peck && roll < 0.34 {
+            } else if roll < preens + pecks {
                 let times = (1 + dice.below(2)) as f32;
                 let long = 0.75 * times + 0.1;
                 does.push((
@@ -123,7 +159,7 @@ impl Idle {
         }
         does.retain(|(spell, _)| spell.to < seconds - 0.05);
         let mut at = dice.between(0.5, 3.5);
-        while at < seconds - 0.4 {
+        while at < seconds - 0.4 && can.mood != Mood::Asleep {
             blinks.push(at);
             at += dice.between(2.2, 5.5);
         }
@@ -182,6 +218,12 @@ impl Idle {
                     (pose.nod, pose.turn, pose.reach) = (nod * share, turn * share, reach * share);
                     pose.lean += 0.1 * nod * share;
                 }
+                Doing::Sing => {
+                    let gone = time - spell.from;
+                    pose.nod = share * (-11.0 + 2.0 * libm::sinf(gone * 5.5 * TAU));
+                    pose.reach = 0.02 * share;
+                    pose.breath = 0.01 * share * libm::sinf(gone * 5.5 * TAU);
+                }
                 Doing::Preen => {
                     // Small quick movements of the bill, a few at a time.
                     let gone = time - spell.from;
@@ -225,7 +267,7 @@ impl Idle {
             false => 9.0 * smooth((1.0 - part) / 0.75),
         });
         let breaths = self.breaths * time / self.seconds + self.phase;
-        pose.breath = 0.013 * libm::sinf(breaths * TAU);
+        pose.breath += 0.013 * libm::sinf(breaths * TAU);
         pose
     }
 }
