@@ -2,7 +2,7 @@
 
 use beaker_animation::draw::Puppet;
 use beaker_animation::gif::{Colors, Film};
-use beaker_animation::{Act, Moves, Pose, Rig, Skin};
+use beaker_animation::{Act, Fix, Joint, Moves, Pose, Rig, Skin};
 use beaker_collage::geometry::Point;
 use beaker_collage::image::{Rgba, RgbaImage};
 use beaker_collage::{made_up, Bird, Finish, Place};
@@ -199,4 +199,69 @@ fn a_gif_shows_the_frames() {
     }
     // Two equal frames become one that is shown for longer.
     assert_eq!(delays, [5, 10, 5]);
+}
+
+#[test]
+fn a_skin_is_the_same_after_it_was_sent() {
+    let skin = skin(&made_up::birds(1)[0]);
+    let text = serde_json::to_string(&skin).unwrap();
+    assert!(text.len() < 5000, "{} bytes", text.len());
+    let lists = skin.lists();
+    let sent: Skin = serde_json::from_str(&text).unwrap();
+    assert!(sent.clone().with_lists(&lists[..lists.len() / 9]).is_none());
+    let sent = sent.with_lists(&lists).unwrap();
+    let pose = Pose {
+        nod: 9.0,
+        blink: 0.5,
+        lean: 2.0,
+        ..Pose::default()
+    };
+    assert_eq!(sent.bent(&pose), skin.bent(&pose));
+    assert_eq!(sent.triangles, skin.triangles);
+}
+
+#[test]
+fn a_corrected_joint_is_where_it_was_put() {
+    let mut feet = 0;
+    for bird in made_up::birds(12) {
+        let found = Rig::of(&bird);
+        assert_eq!(Rig::corrected(&bird, &Fix::default()), found);
+        for (joint, at) in found.joints() {
+            let to = match joint {
+                Joint::TailTip => found.body + (at - found.body) * 1.1,
+                _ => at + Point::new(0.05, 0.02),
+            };
+            let mut fix = Fix::default();
+            fix.set(joint, Point::default());
+            fix.set(joint, to);
+            let rig = Rig::corrected(&bird, &fix);
+            let now = rig.joints().into_iter().find(|(own, _)| *own == joint);
+            assert_eq!(now, Some((joint, to)));
+            assert_eq!(
+                (rig.head.is_some(), rig.body),
+                (found.head.is_some(), found.body)
+            );
+            if matches!(joint, Joint::Foot(_)) {
+                feet += 1;
+                // The mesh holds the foot where it is now.
+                let bounds = Place::new(0, Point::default(), 1.0).bounds(&bird);
+                let skin = Skin::new(&bird, rig, &bounds.grown(0.1));
+                let crouch = Pose {
+                    crouch: 0.1,
+                    ..Pose::default()
+                };
+                assert!(moved(&skin, to, &crouch).length() < 0.05);
+            }
+        }
+        // A tail in the body is none, and a bird in the air has neither tail nor legs that move.
+        let mut fix = Fix::default();
+        fix.set(Joint::TailTip, found.body);
+        assert_eq!(Rig::corrected(&bird, &fix).tail, None);
+        fix.is_flying = Some(true);
+        let joints = Rig::corrected(&bird, &fix).joints();
+        assert!(joints
+            .iter()
+            .all(|(one, _)| matches!(one, Joint::Neck | Joint::Body)));
+    }
+    assert!(feet > 6);
 }

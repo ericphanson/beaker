@@ -76,6 +76,38 @@ pub struct Rig {
     pub is_cut: bool,
 }
 
+/// A point of a rig that a person can move.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Joint {
+    /// The middle of the body, from which the wings go out.
+    Body,
+    Neck,
+    TailBase,
+    TailTip,
+    /// Of the leg with this number.
+    Foot(usize),
+}
+
+/// What a person has corrected about a rig.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Fix {
+    pub is_flying: Option<bool>,
+    /// Where joints are, in units of the bird.
+    pub joints: Vec<(Joint, Point)>,
+}
+
+impl Fix {
+    pub fn get(&self, joint: Joint) -> Option<Point> {
+        let found = self.joints.iter().find(|(known, _)| *known == joint);
+        found.map(|(_, at)| *at)
+    }
+
+    pub fn set(&mut self, joint: Joint, at: Point) {
+        self.joints.retain(|(known, _)| *known != joint);
+        self.joints.push((joint, at));
+    }
+}
+
 /// The shape of a bird on a grid, for measuring it.
 pub(crate) struct Shape {
     pub grid: Grid,
@@ -108,9 +140,33 @@ pub(crate) fn bounds(bird: &Bird) -> Rect {
 
 impl Rig {
     pub fn of(bird: &Bird) -> Self {
+        Self::corrected(bird, &Fix::default())
+    }
+
+    /// The joints that a person can move, and where they are. A tail that was not found has a tip nevertheless, where it
+    /// should be. Birds in flight do not move the tail or the legs.
+    pub fn joints(&self) -> Vec<(Joint, Point)> {
+        let mut joints = Vec::from_iter(self.head.map(|head| (Joint::Neck, head.neck)));
+        if self.is_flying {
+            joints.push((Joint::Body, self.body));
+            return joints;
+        }
+        joints.extend(self.tail.map(|tail| (Joint::TailBase, tail.from)));
+        let tip = self.tail.map_or_else(
+            || self.body - Point::toward(self.axis) * (LEAST_TAIL * self.girth),
+            |tail| tail.to,
+        );
+        joints.push((Joint::TailTip, tip));
+        let feet = self.legs.iter().enumerate();
+        joints.extend(feet.map(|(k, leg)| (Joint::Foot(k), leg.to)));
+        joints
+    }
+
+    /// The joints with what a person has corrected. The others follow from that: what is a tail now is not a leg any more.
+    pub fn corrected(bird: &Bird, fix: &Fix) -> Self {
         let shape = Shape::new(bird, &bounds(bird).grown(0.03));
         let about = &bird.about;
-        let is_flying = about.is_flying == Some(true);
+        let is_flying = fix.is_flying.unwrap_or(about.is_flying == Some(true));
 
         let eyes = about.eyes.iter().filter(|eye| eye.confidence >= SURE_EYE);
         let eyes = Vec::from_iter(eyes.map(|eye| Eye {
@@ -139,7 +195,9 @@ impl Rig {
         let head = skull.map(|(middle, radius)| Head {
             middle,
             radius,
-            neck: neck(&shape, &from_body, middle, 0.9 * radius),
+            neck: fix
+                .get(Joint::Neck)
+                .unwrap_or_else(|| neck(&shape, &from_body, middle, 0.9 * radius)),
             facing,
             looks_at_us: about.looks_at_us(),
         });
@@ -173,9 +231,24 @@ impl Rig {
             }
         }
         rig.tail = tail(&rig, &shape, &from_body, &not_tail);
+        if let Some(to) = fix.get(Joint::TailTip) {
+            let length = |tail: Bone| (tail.from - body).length() / (tail.to - body).length();
+            let base = rig.tail.map_or(0.55, length);
+            let from = body + (to - body) * base;
+            // Whoever drags the tip into the body says that no tail can be seen.
+            let is_tail = (to - body).length() > girth;
+            rig.tail = is_tail.then_some(Bone { from, to });
+        }
+        if let Some((tail, from)) = rig.tail.as_mut().zip(fix.get(Joint::TailBase)) {
+            tail.from = from;
+        }
         if !is_flying {
             rig.legs = Vec::from_iter(legs(bird, &rig, &shape).into_iter().map(|leg| leg.0));
         }
+        for (k, leg) in rig.legs.iter_mut().enumerate() {
+            leg.to = fix.get(Joint::Foot(k)).unwrap_or(leg.to);
+        }
+        rig.body = fix.get(Joint::Body).unwrap_or(body);
         rig
     }
 }

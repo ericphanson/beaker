@@ -15,6 +15,8 @@ const FINER: f32 = 1.5;
 pub struct Puppet {
     pub skin: Skin,
     pub place: Place,
+    /// Where each vertex is in the picture, as fractions of its size.
+    uv: Vec<Point>,
     /// The bird, with its border and its shadow if it has them. Colors are multiplied by the opacity.
     picture: Vec<[f32; 4]>,
     size: [usize; 2],
@@ -40,8 +42,15 @@ impl Puppet {
                 alpha,
             ]
         };
+        let skin = Skin::new(bird, rig, &area);
+        let whole = area.size();
+        let uv = skin.rest.iter().map(|p| {
+            let off = *p - Point::new(area.left, area.top);
+            Point::new(off.x / whole.x, off.y / whole.y)
+        });
         Self {
-            skin: Skin::new(bird, rig, &area),
+            uv: uv.collect(),
+            skin,
             place,
             picture: picture.pixels().map(premultiplied).collect(),
             size: [width as usize, height as usize],
@@ -73,7 +82,7 @@ impl Puppet {
         let corner = Point::new(left as f32, top as f32);
         for triangle in &self.skin.triangles {
             let at = triangle.map(|k| points[k as usize] - corner);
-            let uv = triangle.map(|k| self.skin.uv[k as usize]);
+            let uv = triangle.map(|k| self.uv[k as usize]);
             self.fill(&mut layer, columns, at, uv);
         }
         for (k, above) in layer.iter().enumerate().filter(|(_, above)| above[3] > 0.0) {

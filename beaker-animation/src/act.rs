@@ -22,6 +22,7 @@ const BREATHS: f32 = 0.9;
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Moves {
+    pub nod: f32,
     pub look: f32,
     pub blink: f32,
     pub tail: f32,
@@ -33,6 +34,7 @@ pub struct Moves {
 impl Default for Moves {
     fn default() -> Self {
         Self {
+            nod: 1.0,
             look: 1.0,
             blink: 1.0,
             tail: 1.0,
@@ -159,8 +161,10 @@ impl Act {
             before = *look;
         }
         // Birds in flight hold the head still.
-        let look = if self.is_flying { 0.4 } else { 1.0 } * moves.look;
-        (pose.nod, pose.turn, pose.reach) = (pose.nod * look, pose.turn * look, pose.reach * look);
+        let still = if self.is_flying { 0.4 } else { 1.0 };
+        pose.nod *= still * moves.nod;
+        pose.reach *= still * moves.nod;
+        pose.turn *= still * moves.look;
         // The body follows a little.
         pose.lean = 0.12 * pose.nod;
 

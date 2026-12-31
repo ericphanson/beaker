@@ -5,6 +5,7 @@
 //! explains the choices.
 
 pub mod act;
+pub mod clip;
 pub mod draw;
 pub mod gif;
 mod grid;
@@ -12,5 +13,6 @@ pub mod rig;
 pub mod skin;
 
 pub use act::{Act, Moves};
-pub use rig::Rig;
+pub use clip::Clip;
+pub use rig::{Fix, Joint, Rig};
 pub use skin::{Pose, Skin};

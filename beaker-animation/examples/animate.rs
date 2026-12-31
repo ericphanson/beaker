@@ -15,15 +15,13 @@
 //! `hop=0.8` and the other fields of `Moves`.
 
 use std::collections::BTreeMap;
-use std::fs::File;
-use std::io::BufWriter;
 use std::path::Path;
 use std::time::Instant;
 
 use anyhow::{Context, Result};
+use beaker_animation::clip::Made;
 use beaker_animation::draw::Puppet;
-use beaker_animation::gif::{Colors, Film};
-use beaker_animation::{Act, Moves, Pose, Rig, Skin};
+use beaker_animation::{Act, Clip, Moves, Pose, Rig, Skin};
 use beaker_collage::geometry::{median, Point, Rect};
 use beaker_collage::image::{self, DynamicImage, Rgba, RgbaImage};
 use beaker_collage::{arrange, ground, About, Bird, Finish, Layout, Place, Style};
@@ -43,6 +41,7 @@ impl Options {
     fn moves(&self) -> Moves {
         let of = Moves::default();
         Moves {
+            nod: self.get("nod", of.nod),
             look: self.get("look", of.look),
             blink: self.get("blink", of.blink),
             tail: self.get("tail", of.tail),
@@ -286,7 +285,7 @@ fn grid(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
         let place = in_cell(bird, cell as f32, corner);
         Puppet::new(bird, Rig::of(bird), place, place.size, &finish(options))
     });
-    film(out, &below, None, &Vec::from_par_iter(puppets), options)
+    film(out, &below, None, Vec::from_par_iter(puppets), options)
 }
 
 fn collage(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
@@ -321,7 +320,7 @@ fn collage(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
         out,
         &below,
         Some(&above),
-        &Vec::from_par_iter(puppets),
+        Vec::from_par_iter(puppets),
         options,
     )
 }
@@ -330,62 +329,35 @@ fn film(
     out: &str,
     below: &RgbaImage,
     above: Option<&RgbaImage>,
-    puppets: &[Puppet],
+    puppets: Vec<Puppet>,
     options: &Options,
 ) -> Result<()> {
     let start = Instant::now();
     let seconds: f32 = options.get("seconds", 6.0);
-    let delay = (100.0 / options.get("fps", 20.0_f32)).round() as u16;
-    let count = (seconds * 100.0 / f32::from(delay)).round() as usize;
     let seed: u64 = options.get("seed", 1);
-    let acts = puppets.iter().enumerate().map(|(k, puppet)| {
-        Act::new(
-            &puppet.skin.rig,
-            options.moves(),
-            seconds,
-            seed * 1000 + k as u64,
-        )
-    });
-    let acts = Vec::from_iter(acts);
-    let frame = |number: usize| {
-        let mut canvas = below.clone();
-        for (puppet, act) in puppets.iter().zip(&acts) {
-            let time = seconds * number as f32 / count as f32;
-            puppet.draw(&mut canvas, &act.pose(time));
-        }
-        if let Some(above) = above {
-            image::imageops::overlay(&mut canvas, above, 0, 0);
-        }
-        canvas
-    };
-    let some = Vec::from_iter([0, count / 3, 2 * count / 3].map(frame));
-    let size = [below.width(), below.height()];
-    let mut film = Film::new(
-        BufWriter::new(File::create(out)?),
-        size,
-        delay,
-        Colors::of(&some),
-    )?;
-    let mut drawing = std::time::Duration::ZERO;
-    let numbers = Vec::from_iter(0..count);
-    for numbers in numbers.chunks(rayon::current_num_threads()) {
-        let start = Instant::now();
-        let frames = Vec::from_par_iter(numbers.par_iter().map(|&number| frame(number)));
-        drawing += start.elapsed();
-        for frame in &frames {
-            film.add(frame)?;
-        }
+    let birds = puppets.len();
+    let mut clip = Clip::new(
+        below.clone(),
+        above.cloned(),
+        seconds,
+        options.get("fps", 20.0),
+    );
+    for (puppet, k) in puppets.into_iter().zip(0..) {
+        let act = Act::new(&puppet.skin.rig, options.moves(), seconds, seed * 1000 + k);
+        clip.add(puppet, act);
     }
-    film.finish()?;
-    let bytes = std::fs::metadata(out)?.len();
+    let bytes = loop {
+        if let Made::All(bytes) = clip.step()? {
+            break bytes;
+        }
+    };
+    std::fs::write(out, &bytes)?;
+    let [width, height] = clip.size();
     println!(
-        "{count} frames of {} x {} with {} birds: {:.1} s, {:.1} s of them for drawing, {:.2} MB",
-        size[0],
-        size[1],
-        puppets.len(),
+        "{} frames of {width} x {height} with {birds} birds: {:.1} s, {:.2} MB",
+        clip.frames(),
         start.elapsed().as_secs_f64(),
-        drawing.as_secs_f64(),
-        bytes as f64 / 1e6
+        bytes.len() as f64 / 1e6
     );
     Ok(())
 }
