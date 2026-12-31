@@ -51,16 +51,15 @@ A small model, which we call the head, reads the inner maps of the detector and 
 
 The differences are within the noise. In beaker, the head runs right after the detection, so nothing has to be kept. On 90 photos, everything else that the detector found was exactly the same, and the median time per photo went from 287 to 298 ms, about 5 ms for each bird. If the variable isn't set, beaker loads the detector as before.
 
-**Agreement with the training code.** On 1,440 joints of 90 dev birds, Rust and Python differ by 0.07% of the length of the bird at the median. The goal was that 99% are within 0.5%, and we missed it:
+**Agreement with the training code.** Rust and Python both find 698 joints in 90 dev birds. They differ by 0.07% of the length of the bird at the median. The goal was that 99% are within 0.5%, and we missed it:
 
-| Difference | Joints |
-|---|---|
-| Below 0.5% | 96.6% |
-| Below 1% | 98.1% |
-| Below 2% | 99.3% |
-| Below 2%, only joints with a likely place (`sure` of at least 0.5) | 99.9% |
+| Difference | All 698 joints | 678 joints with a likely place (`sure` of at least 0.5) |
+|---|---|---|
+| Below 0.5% | 96.6% | 97.3% |
+| Below 1% | 98.1% | 99.0% |
+| Below 2% | 99.3% | 99.9% |
 
-8 of the 1,440 are visible in one and hidden in the other. All of this comes from the resizing of the photo. With the same pixels, the joints are the same, and two resizing methods in Python differ just as much (97.0% below 0.5%). It doesn't make the joints less accurate: compared with the labels, the median error is 2.8% in both, and 92.0% (Rust) and 91.7% (Python) of the joints are within 10%.
+Two wrists and one base of a tail are more than 20% apart, but their places were so uncertain that the animation usually wouldn't use them. Among the likely ones, the largest difference is 3.1%. Of all 1,440 joints, 8 are visible in one and hidden in the other. All of this comes from the resizing of the photo. With the same pixels, the joints are the same, and two resizing methods in Python differ just as much (97.0% below 0.5%). It doesn't make the joints less accurate: compared with the labels, the median error is 2.8% in both, and 92.0% (Rust) and 91.7% (Python) of the joints are within 10%.
 
 ### Which joints are used
 
