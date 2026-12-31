@@ -1,10 +1,10 @@
 # Joints of birds
 
-**Work in progress.** A head is trained and measured on the dev birds. The test birds haven't been used yet, and beaker doesn't include the head.
+**Work in progress.** The head is trained and tested, but beaker doesn't include it yet.
 
 To move the head, the tail, the legs and the wings of a cutout, beaker has to know where they begin and end. We want to read that from the detector, instead of running another model: a small head gets the final feature of a bird's query and the detector's feature maps inside its box, and returns the joints. The detector itself stays as it is, so none of its results change.
 
-On the dev birds, the head finds 87% of the visible joints, and 92% of those are off by less than 10% of the bird's length. For each bird, it needs 1.2% of the multiplications of one run of the detector.
+On the test birds, the head finds 89% of the visible joints, and 92% of those are off by less than 10% of the bird's length. For each bird, it needs 1.2% of the multiplications of one run of the detector.
 
 ## Joints
 
@@ -145,10 +145,69 @@ There is one more condition for including the head in beaker, which doesn't need
 
 `detector_model/joints/criteria.py` checks the five criteria.
 
+## Results of the test
+
+The head passes all five criteria. 198 of the 200 test birds count: two were not usable in either labeling, and one more in only one of them. The detector found all of them, and one had no rig.
+
+| Criterion | Limit | Result | 95% interval | |
+|---|---|---|---|---|
+| 1. Found joints within 10% | at least 88% | 92.1% | 90.6 to 93.7 | passed |
+| 1. Median error | at most 3.5% | 2.4% | 2.3 to 2.6 | passed |
+| 2. Visible joints that are found | at least 82% | 88.9% | 86.9 to 90.8 | passed |
+| 2. Hidden joints that are reported | at most 13% | 10.5% | 8.8 to 12.2 | passed |
+| 3. Within 10%, flying birds | at least 84% | 92.2% | 89.8 to 94.3 | passed |
+| 3. Within 10%, birds with long legs | at least 84% | 92.6% | 87.5 to 96.7 | passed |
+| 3. Within 10%, other birds | at least 84% | 91.8% | 89.2 to 94.1 | passed |
+| 4. Tail, legs and feet, more than the rig | at least 20 points, interval above 10 | 29.2 points | 23.6 to 34.8 | passed |
+| 5. Birds with a joint more than 20% off | at most 20% | 18.5% | 13.6 to 24.0 | passed |
+
+The fifth criterion is the closest one. Its interval includes the limit, and against one of the two labelings alone the result would be 20.2%, against the other 16.8%. For the fourth one, the head finds 80% of these joints within 10% and the rig 51%. Counting the bird without a rig, the difference is 29.4 points.
+
+The columns are the same as for dev, as means over both labelings, with 95% intervals for some of them:
+
+| | Labels | Median | Below 5% | Below 10% | Found | False |
+|---|---|---|---|---|---|---|
+| Bill | 184 | 0.9 | 87% | 95% (91 to 98) | 98% (95 to 99) | 43% (19 to 69) |
+| Neck | 190 | 2.9 | 79% | 95% (92 to 98) | 99% (97 to 100) | 71% (33 to 100) |
+| Base of the tail | 173 | 3.5 | 64% | 93% (89 to 96) | 98% (96 to 100) | 72% (54 to 88) |
+| Tip of the tail | 170 | 1.8 | 82% | 91% (87 to 95) | 97% (94 to 99) | 69% (51 to 85) |
+| Leg | 116 | 2.6 | 79% | 92% (86 to 97) | 75% (66 to 84) | 4% (2 to 7) |
+| Ankle | 46 | 2.2 | 82% | 91% (82 to 98) | 83% (71 to 93) | 3% (1 to 4) |
+| Foot | 154 | 2.2 | 81% | 93% (89 to 97) | 72% (64 to 80) | 13% (8 to 18) |
+| Shoulder | 146 | 3.4 | 69% | 92% (88 to 96) | 89% (83 to 94) | 6% (3 to 9) |
+| Wrist | 230 | 3.7 | 64% | 88% (84 to 92) | 83% (78 to 88) | 15% (11 to 20) |
+| Wing tip | 256 | 1.7 | 82% | 91% (87 to 95) | 87% (83 to 91) | 13% (8 to 18) |
+| Flying (80 birds) | 757 | 2.3 | 77% | 92% (90 to 94) | 94% (93 to 96) | 10% (7 to 13) |
+| Long legs (30) | 277 | 2.4 | 78% | 93% (88 to 97) | 93% (90 to 96) | 16% (12 to 21) |
+| Other (88) | 632 | 2.6 | 75% | 92% (89 to 94) | 80% (76 to 84) | 9% (7 to 12) |
+
+The results are about the same as on dev and in the cross-validation. All joints are good enough for the animation, according to the limits above. The least accurate one is the wrist. The false rates of the bill, the neck and the tail are for only 7 to 28 birds.
+
+This table compares the head with the second labeling and the rig, for the 196 birds that all of them have. The numbers are the visible joints that were found and are within 10%. For the second labeling, it is the mean of each labeling measured against the other one.
+
+| | Labels | Second labeling | Head | Rig from the outline |
+|---|---|---|---|---|
+| All | 1661 | 93% (92 to 94) | 82% (80 to 84) | 27% (25 to 30) |
+| Bill | 183 | 97% (95 to 99) | 93% (89 to 96) | – |
+| Neck | 190 | 99% (98 to 100) | 94% (91 to 97) | 76% (70 to 82) |
+| Base of the tail | 172 | 96% (94 to 98) | 91% (87 to 95) | 59% (52 to 66) |
+| Tip of the tail | 169 | 98% (96 to 99) | 88% (83 to 93) | 66% (59 to 73) |
+| Leg | 116 | 87% (82 to 91) | 69% (60 to 78) | 44% (35 to 52) |
+| Ankle | 46 | 75% (61 to 86) | 76% (63 to 86) | – |
+| Foot | 154 | 94% (91 to 96) | 67% (58 to 75) | 30% (23 to 37) |
+| Shoulder | 146 | 90% (86 to 94) | 82% (75 to 88) | – |
+| Wrist | 230 | 87% (82 to 91) | 74% (68 to 79) | – |
+| Wing tip | 254 | 93% (90 to 96) | 80% (74 to 84) | – |
+| Flying birds (79) | 756 | 94% (92 to 96) | 87% (84 to 90) | 21% (19 to 23) |
+| Birds with long legs (30) | 277 | 92% (90 to 94) | 86% (80 to 92) | 34% (28 to 41) |
+| Other birds (87) | 628 | 92% (90 to 94) | 74% (69 to 78) | 32% (28 to 36) |
+
+A second labeling is 11 points better than the head (9 to 13). Most of that is from joints that the head doesn't find, in particular feet and legs. The head is about as good as a second labeling only for ankles, about which the labelers agree least.
+
 ## Limitations
 
-- The head misses more than a quarter of the legs and feet that the labelers saw, and more than half of those of flying birds.
+- The head misses more than a quarter of the legs and feet that the labelers saw. Of those of flying birds, it misses more than half on dev.
 - Wrists of folded wings are often more than 5% off. The labelers agree less about them, too.
 - Sometimes both wings or both feet end up in the same place. In long-legged birds that fly, the head can mistake the feet for the tail, and in silhouettes the front of the bird for its back.
-- About 40% of the dev birds have at least one joint that is off by more than 10%, and about 15% have one that is off by more than 20%. An animation must be able to cope with that, for example by leaving out a wing whose parts have impossible lengths.
+- About 40% of the birds have at least one joint that is off by more than 10%, and 15 to 20% have one that is off by more than 20%. An animation must be able to cope with that, for example by leaving out a wing whose parts have impossible lengths.
 - The labels come from a language model. Where the head and a label disagree, the label is sometimes wrong.
