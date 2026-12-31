@@ -254,12 +254,16 @@ pub fn band(ui: &mut Ui, cx: &mut Cx, rect: Rect, progress: Option<f32>) {
             });
         }
         Frame::Hand => {
-            let width = rect.width() / 6.0;
+            // The longest title gets a little more.
+            let width = rect.width() / 6.25;
             let (back, tabs) = rect.split_left_right_at_x(rect.left() + width);
             back_or_more(ui, cx, back);
             for (k, place) in Place::ALL.into_iter().enumerate() {
                 let min = tabs.min + vec2(k as f32 * width, 0.0);
-                let tab = Rect::from_min_size(min, vec2(width, rect.height()));
+                let mut tab = Rect::from_min_size(min, vec2(width, rect.height()));
+                if place == Place::Animation {
+                    tab.max.x = tabs.right();
+                }
                 place_tab(ui, cx, place, tab);
             }
         }

@@ -3,7 +3,7 @@
 //! scaled. A person can correct it, because it is only data.
 
 use beaker_collage::geometry::{wrap, Point, Rect};
-use beaker_collage::Bird;
+use beaker_collage::{Bird, Part};
 use serde::{Deserialize, Serialize};
 
 use crate::grid::Grid;
@@ -296,7 +296,19 @@ pub(crate) fn is_beyond_neck(bird: &Bird, rig: &Rig, shape: &Shape) -> Vec<bool>
     let is_apart = |k: usize| shape.is_in[k] && from_middle(k) > CUT_AT * head.radius;
     let (piece, _) = grid.pieces(&Vec::from_iter((0..grid.len()).map(is_apart)));
     let body = piece[shape.nearest(rig.body)];
-    // A short bill may still be connected to the throat then. It is thin, and in front of the eye.
+    // A short bill may still be connected to the throat then. It is thin, and in front of the eye. A bill that points down
+    // has the edge of the shoulder in front of it, so it only reaches as far as the detector has seen it.
+    let seen = bird.about.bill.map(|Part { area, .. }| {
+        let from = bird.to_units(Point::new(area.left, area.top));
+        let to = bird.to_units(Point::new(area.right, area.bottom));
+        let area = Rect {
+            left: from.x,
+            top: from.y,
+            right: to.x,
+            bottom: to.y,
+        };
+        area.grown(0.3 * head.radius)
+    });
     let front = Point::toward(head.facing);
     let is_bill = |k: usize| {
         let at = grid.center(k);
@@ -304,7 +316,8 @@ pub(crate) fn is_beyond_neck(bird: &Bird, rig: &Rig, shape: &Shape) -> Vec<bool>
         let aside = (off - front * off.dot(front)).length();
         let is_thin = -bird.outline.distance(at) < BILL * head.radius;
         let is_in_front = off.dot(front) > 0.0 && aside < 2.0 * BILL * head.radius;
-        !head.looks_at_us && is_in_front && is_thin && off.length() < 4.0 * head.radius
+        let is_seen = seen.map_or(off.length() < 4.0 * head.radius, |area| area.contains(at));
+        !head.looks_at_us && is_in_front && is_thin && is_seen
     };
     let mut is_near = vec![false; grid.len()];
     for k in (0..grid.len()).filter(|&k| from_middle(k) < CUT_AT * head.radius + 1.5 * grid.cell) {

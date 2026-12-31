@@ -8,6 +8,8 @@
 //! - `rigs`: the joints that were found, and which parts of the bird follow the head, the tail and the feet.
 //! - `poses`: each bird in a row of extreme poses.
 //! - `frames`: some frames of the loop of each bird.
+//! - `tears`: the birds in which neighbors in the mesh move far apart in an extreme pose, so that the picture between them
+//!   looks torn. OUT is not used.
 //! - `speed`: how long each step takes for a bird on average. OUT is not used.
 //!
 //! BIRDS is a file like the `birds.json` of the example of `beaker-collage`: a list of objects with a `file` and the
@@ -68,6 +70,7 @@ fn main() -> Result<()> {
         "collage" => collage(out, &birds, &options),
         "grid" => grid(out, &birds, &options),
         "rigs" => rigs(out, &birds, &options),
+        "tears" => tears(&birds),
         "speed" => speed(&birds),
         "poses" | "frames" => sheet(out, &birds, &options, what == "frames"),
         _ => anyhow::bail!("there is no `{what}`"),
@@ -89,6 +92,55 @@ fn read(file: &Path, which: Option<&String>) -> Result<Vec<Bird>> {
         Bird::new(pixels, about).with_context(|| format!("nothing can be seen in {file}"))
     };
     numbers.iter().map(read).collect()
+}
+
+/// Two neighbors in the mesh of a bird, which are at most 0.06 units apart, should not move farther apart than this.
+const TORN: f32 = 0.08;
+
+fn tears(birds: &[Bird]) -> Result<()> {
+    let worst = |bird: &Bird| {
+        let area = Place::new(0, Point::default(), 1.0)
+            .bounds(bird)
+            .grown(0.12);
+        let skin = Skin::new(bird, Rig::of(bird), &area);
+        let edges = skin
+            .triangles
+            .iter()
+            .flat_map(|&[a, b, c]| [[a, b], [b, c], [c, a]]);
+        let edges = edges.map(|edge| edge.map(|k| k as usize));
+        let is_in = |edge: &[usize; 2]| {
+            edge.iter()
+                .all(|k| bird.outline.distance(skin.rest[*k]) < 0.0)
+        };
+        let edges = Vec::from_iter(edges.filter(is_in));
+        let mut most = (0.0, 0, Point::default());
+        // The lids are meant to be stretched.
+        for (number, pose) in extremes()
+            .iter()
+            .enumerate()
+            .filter(|(_, pose)| pose.blink == 0.0)
+        {
+            let bent = skin.bent(pose);
+            for &[a, b] in &edges {
+                let more = (bent[a] - bent[b]).length() - (skin.rest[a] - skin.rest[b]).length();
+                if more > most.0 {
+                    most = (more, number, skin.rest[a]);
+                }
+            }
+        }
+        most
+    };
+    let all = Vec::from_par_iter(birds.par_iter().map(worst));
+    let torn = all.iter().enumerate().filter(|(_, most)| most.0 > TORN);
+    let torn = Vec::from_iter(torn);
+    println!("{} of {} birds are torn:", torn.len(), all.len());
+    for (k, (more, pose, at)) in torn {
+        println!(
+            "  {k}: {more:.2} units in pose {pose} at {:.1}, {:.1}",
+            at.x, at.y
+        );
+    }
+    Ok(())
 }
 
 fn speed(birds: &[Bird]) -> Result<()> {
@@ -150,14 +202,13 @@ fn finish(options: &Options) -> Finish {
     }
 }
 
-fn sheet(out: &str, birds: &[Bird], options: &Options, is_act: bool) -> Result<()> {
-    let cell: u32 = options.get("cell", 200);
+fn extremes() -> [Pose; 10] {
     let pose = |change: fn(&mut Pose)| {
         let mut pose = Pose::default();
         change(&mut pose);
         pose
     };
-    let extremes = [
+    [
         pose(|_| {}),
         pose(|p| p.nod = -16.0),
         pose(|p| p.nod = 18.0),
@@ -168,7 +219,12 @@ fn sheet(out: &str, birds: &[Bird], options: &Options, is_act: bool) -> Result<(
         pose(|p| (p.crouch, p.lean) = (0.07, 4.0)),
         pose(|p| p.wings = [35.0, 25.0]),
         pose(|p| p.wings = [-30.0, -40.0]),
-    ];
+    ]
+}
+
+fn sheet(out: &str, birds: &[Bird], options: &Options, is_act: bool) -> Result<()> {
+    let cell: u32 = options.get("cell", 200);
+    let extremes = extremes();
     let columns = if is_act {
         options.get("columns", 10)
     } else {

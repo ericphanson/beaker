@@ -16,6 +16,8 @@ const EYE_CELLS: usize = 10;
 const LIDS: f32 = 1.7;
 /// An eye so close to the edge of the head, in radii, is never closed, because the edge would move.
 const LEAST_LIDS: f32 = 1.1;
+/// Neighbors in the mesh move at most this far apart, in units. Farther apart, the picture between them looks torn.
+const TORN: f32 = 0.05;
 
 /// How a bird deviates from its photo at a moment. All zeros is the photo.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -85,6 +87,9 @@ pub struct Skin {
     pub(crate) weights: Vec<Weights>,
     /// Around this point the body leans.
     ground: Point,
+    /// How much of its motion the head and the tail can make without tearing the picture, from 0 to 1. A bill that lies on
+    /// the breast can hardly move, for example.
+    free: [f32; 2],
     /// How far the skin around each eye can be stretched, in radii of the eye. The edge of the head must not move.
     lids: Vec<f32>,
 }
@@ -124,13 +129,14 @@ impl Skin {
             (bounds.top - area.top).max(area.bottom - bounds.bottom),
         );
         let near = 0.75 * area.size().x.max(area.size().y) / CELLS + border.max(0.0);
-        let is_near = Vec::from_iter(rest.iter().map(|p| bird.outline.distance(*p) < near));
+        let distances = Vec::from_iter(rest.iter().map(|p| bird.outline.distance(*p)));
+        let is_near = |k: usize| distances[k] < near;
         let mut triangles = Vec::new();
         for y in 0..down.len() - 1 {
             for x in 0..across.len() - 1 {
                 let a = y * across.len() + x;
                 let [b, c, d] = [a + 1, a + across.len(), a + across.len() + 1];
-                if [a, b, c, d].iter().any(|&k| is_near[k]) {
+                if [a, b, c, d].iter().any(|&k| is_near(k)) {
                     let [a, b, c, d] = [a, b, c, d].map(|k| k as u32);
                     // Diagonals that alternate bend equally well in both directions.
                     if (x + y) % 2 == 0 {
@@ -151,14 +157,40 @@ impl Skin {
             let room = -bird.outline.distance(eye.at) / eye.radius;
             (0.92 * room).min(LIDS)
         });
-        Self {
+        let mut skin = Self {
+            free: [1.0; 2],
             lids: lids.collect(),
             weights: weights(bird, &rig, &shape, &rest),
             rest,
             triangles,
             ground,
             rig,
-        }
+        };
+        let pose = Pose::default();
+        let head = [-16.0, 18.0].map(|nod| Pose { nod, ..pose });
+        let turned = [-16.0, 22.0].map(|turn| Pose { turn, ..pose });
+        let head = skin.untorn(&[head, turned].concat(), &distances);
+        let tail = skin.untorn(&[Pose { tail: 14.0, ..pose }], &distances);
+        skin.free = [head, tail];
+        skin
+    }
+
+    /// How much of these poses is possible without tearing the picture of the bird.
+    fn untorn(&self, poses: &[Pose], distances: &[f32]) -> f32 {
+        let edges = self
+            .triangles
+            .iter()
+            .flat_map(|[a, b, c]| [[a, b], [b, c], [c, a]]);
+        let edges = edges.map(|edge| edge.map(|k| *k as usize));
+        let edges = Vec::from_iter(edges.filter(|edge| edge.iter().all(|k| distances[*k] < 0.0)));
+        let most = poses.iter().flat_map(|pose| {
+            let bent = self.bent(pose);
+            let more = |&[a, b]: &[usize; 2]| {
+                (bent[a] - bent[b]).length() - (self.rest[a] - self.rest[b]).length()
+            };
+            Vec::from_iter(edges.iter().map(more))
+        });
+        (TORN / most.fold(TORN, f32::max)).min(1.0)
     }
 
     /// How much each vertex follows the head and the tail, and how much it is carried by the legs, for judging a rig.
@@ -203,6 +235,13 @@ impl Skin {
 
     /// Where each vertex is in this pose, in units.
     pub fn bent(&self, pose: &Pose) -> Vec<Point> {
+        let [head, tail] = self.free;
+        let pose = &Pose {
+            nod: pose.nod * head,
+            turn: pose.turn * head,
+            tail: pose.tail * tail,
+            ..*pose
+        };
         let points = self.rest.iter().zip(&self.weights);
         let across = Point::toward(self.rig.axis + 90.0);
         points

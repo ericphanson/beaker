@@ -1,6 +1,6 @@
 # Animation
 
-The branch `eph/animation` is an experiment and may never be merged: cutouts of birds that move, in collages and GIFs. The crate `beaker-animation` finds the joints of a bird, bends its picture, and writes animated GIFs. It has no models, opens no files, and only moves pixels of the photo. There is no GUI and no command for it yet.
+The branch `eph/animation` is an experiment and may never be merged: cutouts of birds that move, in collages and GIFs. The crate `beaker-animation` finds the joints of a bird, bends its picture, and writes animated GIFs. It has no models, opens no files, and only moves pixels of the photo. The page "Animation" of the GUI shows the collage with birds that move. There is no command for it yet.
 
 ```bash
 # A GIF of a collage in which the birds move. birds.json is described in the examples of both crates
@@ -11,11 +11,11 @@ cargo run --profile fast -p beaker-animation --example animate -- collage out.gi
 
 | File in `beaker-animation/src/` | Task |
 |---|---|
-| `rig.rs` | `Rig::of` finds the joints. Head, eyes and directions come from the detector (`About`), and the neck, the tail and the legs from the outline. A rig is only a few points in units of the bird, so it can be stored and corrected by hand |
+| `rig.rs` | `Rig::of` finds the joints, and `Rig::corrected` also applies what a person has corrected (`Fix`). Head, eyes and directions come from the detector (`About`), and the neck, the tail and the legs from the outline. A rig is only a few points in units of the bird |
 | `grid.rs`, `skin.rs` | `Skin` is a mesh over the picture, in which each vertex has weights for the head, the tail and the legs. `Skin::bent` returns where the vertices are in a `Pose` |
 | `act.rs` | `Act` is a loop of poses: quick turns of the head with pauses, blinks, flicks of the tail, breaths, hops, and wing beats. A seed always gives the same loop |
-| `draw.rs` | Draws the mesh without a GPU, for files. A GUI can paint the same triangles as a textured mesh, as the page Collages already does with four corners per bird |
-| `gif.rs` | Animated GIFs with one palette, in which each frame only has the pixels that changed |
+| `draw.rs` | Draws the mesh without a GPU, for files. The GUI paints the same triangles as a textured mesh |
+| `gif.rs`, `clip.rs` | Animated GIFs with one palette, in which each frame only has the pixels that changed. `Clip` makes them in small steps, so that the GUI can show how far it is, and stop |
 
 **Joints.** The body is the largest circle that fits into the outline outside of the head. The neck is on the shortest path from the head to the body that stays inside the outline, so it also works for herons. The bill and the crest are whatever is only connected to the body through the head. Thin parts that point down are legs, unless a single long one points exactly away from the head, which is a tail. If in doubt, we choose legs, because a tail that stays still looks fine, but a bird that swings its legs does not.
 
@@ -26,6 +26,25 @@ cargo run --profile fast -p beaker-animation --example animate -- collage out.gi
 **Blinking** squeezes the eye to a line and stretches the skin above and below it. Eyes at the very edge of the head stay open, because closing them would dent the head.
 
 **Wing beats** turn everything beside the body around the long axis of the bird. In the picture, wings get shorter, and their tips move up or down, a little later than the rest. A bird that was photographed with raised wings never lowers them below its body, because the photo does not show how that looks.
+
+## The page "Animation" of the GUI
+
+It shows the collage of the page Collages, with the same birds, places, design and background. Both pages share one `Collages` with one `Choice`, so every change on one of them shows on the other, and "Undo" works across both. There are two exceptions. A print is a single picture, so the birds move without it. Patterns such as the kaleidoscope have no separate birds, and the page says that they do not move.
+
+| File in `beaker-gui/src/` | Task |
+|---|---|
+| `view/animation.rs` | The page: the clock, the meshes, the joints under a finger, and the buttons. It is a module of `view/collages.rs`, because it uses the same private state |
+| `collage/animation.rs` | What can be chosen (`Motion`, a part of the `Recipe`, so it is kept in the settings) |
+| `collage/studio/animation.rs` | What takes time: finding the joints, computing the weights, and drawing a GIF frame by frame, on a thread or in a web worker |
+| `app/tests/animation.rs` | The tests |
+
+- **Drawing.** The studio sends a `Skin` for each bird. The page bends it 30 times per second and paints it with the texture that the page Collages uses. Until the mesh of a bird is there, it stands still. If the animation is paused or all motions are off, nothing is drawn any more.
+- **Loop.** Each bird has its own loop of 6 seconds, which depends on its number, so a GIF shows what was on the screen.
+- **Less motion.** If the system asks for less motion, the animation starts paused, and all birds are as in their photos.
+- **Joints.** Touching a bird shows its joints. Each one can be dragged or moved with the arrow keys, and there is a switch between "Sitting" and "Flying". Corrections are kept in `Choice::fixes`, so they can be undone. They belong to the number of the bird and not to its seat, because another photo in the same seat has other joints, and the first one gets its own back. The studio then finds the other joints again: once the tail is where it should be, the leg beside it is a leg.
+- **GIF.** It is 800 pixels wide or high, with 20 frames per second. It has a background even if the collage has none, because a GIF has no half-transparent pixels. A change to the collage or its motion stops it.
+
+FRAMES
 
 ## Ways to bend a cutout
 
@@ -101,18 +120,28 @@ The detector gives the head, the eyes, the bill, and the directions of head and 
 - GIFs have 255 colors for all birds together. Plumage with fine gradients shows a dot pattern.
 - Neighbors in a tight layout can touch when a head or a wing moves, because `arrange` doesn't know how far they reach.
 
+## How a series could drive the motion
+
+This is a plan. Nothing of it has been built or tried.
+
+In a series, the user has photographed how the same bird moves. beaker already knows which photos belong together and when they were taken, up to fractions of a second if the camera writes them. `Collection::best_bird_of_series` finds the same bird in each shot. From the simplest to the hardest:
+
+1. **Borrow the poses.** We keep the best shot, and `Act` turns the head to where the bird looked in the other shots instead of to random angles. The detector already measures the directions of the head and the body in each shot, so this needs no other cutouts. Differences of more than 25 degrees would be left out, because the photo doesn't show the other side of the face. What moves is still a single photo, but the bird only looks where it really looked.
+2. **Change the photo while the head turns.** Birds turn their heads within a tenth of a second and then hold still, so a cut to another shot can look like such a turn. Between the cuts, each shot moves a little as now. All shots need cutouts with the same size and position: scaled by the size of the head, as in the comparison of a series, and aligned at the feet, or at the body for birds in flight. Shots with another background or exposure would also need their colors matched.
+3. **Wing beats from a burst.** With 8 or more photos per second, a slow wing beat has several real phases. Sorted by the angle of the wings, they could be a loop. This needs the tips of the wings, and therefore the joints from the detector.
+4. **Bending one shot into the next** would fill the gaps. Where a wing or a foot is hidden in one of the shots, the mesh has nothing to show there, so we would only try it between similar poses.
+
+We would start with the second one. It gives the largest gain, since all poses are real, and beaker has everything it needs except the alignment. The question for a test is in which fraction of series the cuts look like motion and not like a jump, judged on series by other photographers than those with which the rules were made. A bird that hops to another twig between two shots has to end the loop.
+
 ## Next steps
 
-1. **GUI:** a page "Animations" next to "Collages", which takes over the birds and the design. The studio already sends each bird as a texture, and `Skin::uv` and `Skin::triangles` fit it, so the page only needs new positions for each frame. Computing the weights belongs in the studio, not in the page. Start with play and pause, a switch for each motion, and GIF.
-2. **Correcting a rig:** drag the points of `Rig`, and a switch between "flying" and "sitting". This should fix three of the four remaining errors: the first pitta, the quail and the gull.
-3. **Other formats:** animated WebP has more colors and is smaller, and MP4 is what messengers expect. Neither has been tried.
-4. **Series:** going from the pose in one shot to that in the next.
+1. **Joints from the detector**, as described above.
+2. **Other formats:** animated WebP has more colors and is smaller, and MP4 is what messengers expect. Neither has been tried.
+3. **Series:** the first try, as described above.
 
 ## Keeping the branch easy to merge
 
 New code is in new files. These are all places in existing files that the branch changes:
 
-- `Cargo.toml`: `beaker-animation` in `members`
-- `Cargo.lock`: `beaker-animation`, `gif` and `color_quant`
-
+PLACES
 Merge `origin/main` before each larger step, and never rebase. Fixes that are useful without animation go to `main` in pull requests of their own.

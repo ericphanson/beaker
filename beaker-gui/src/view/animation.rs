@@ -668,6 +668,9 @@ impl Collages {
             );
             ui.add_space(8.0);
             quiet(ui, "Click a bird to correct its joints.");
+        } else {
+            ui.add_space(6.0);
+            quiet(ui, "Touch a bird to correct its joints.");
         }
     }
 
@@ -704,6 +707,9 @@ impl Collages {
                 ui,
                 "Drag a joint to where it belongs. If no tail can be seen, drag its tip into the body.",
             );
+        } else {
+            ui.add_space(6.0);
+            quiet(ui, "Drag a joint to where it belongs.");
         }
     }
 }
