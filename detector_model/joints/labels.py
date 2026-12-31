@@ -78,13 +78,13 @@ def swapped(points: np.ndarray, truth: np.ndarray) -> np.ndarray:
 
 def errors(found: dict, truth: dict, birds: pd.DataFrame) -> pd.DataFrame:
     """One row for each joint of each bird: whether both have it, and their distance in % of the bird's longer side.
-    Both are on the rulers of the pictures."""
-    rows = []
+    Both are on the rulers of the pictures. If a bird is missing in `found`, all of its joints count as not found."""
+    rows, nothing = [], np.full((len(NAMES), 2), np.nan)
     for bird in birds.itertuples():
-        if bird.name not in truth or bird.name not in found:
+        if bird.name not in truth:
             continue
         goal = truth[bird.name]
-        points = swapped(found[bird.name], goal)
+        points = swapped(found.get(bird.name, nothing), goal)
         scale = (bird.area[2] - bird.area[0]) / longer_side(bird)
         gaps = np.linalg.norm(points - goal, axis=-1) * scale
         for k, gap in enumerate(gaps):

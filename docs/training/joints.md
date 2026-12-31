@@ -125,6 +125,26 @@ For 43 of these birds, we can compare the head with the second labeling, and wit
 
 The rig has no bill, ankles or wings, and its neck begins at the head, so it isn't fair to compare all joints. For the base and the tip of the tail, the legs and the feet of the 86 dev birds for which there is a rig, the head finds 80% of the joints within 10%, and the rig 46%. The 95% interval of the difference is 26 to 43 points for seed 0.
 
+## Criteria for the test
+
+We wrote these criteria down before anyone looked at the results on the test birds. The test runs once, with seed 0, the features of the whole photo and the limit from the cross-validation. Whatever the result is, neither the head nor the limit changes afterwards. Each number is the mean over both labelings of the 200 test birds, and the criterion applies to the number itself, not to its interval.
+
+1. Of the visible joints that the head finds, at least 88% are within 10%, and their median error is at most 3.5%.
+2. The head finds at least 82% of the visible joints, and reports at most 13% of the hidden ones.
+3. For flying birds, birds with long legs, and other birds separately, at least 84% of the visible joints that the head finds are within 10%.
+4. For the base and the tip of the tail, the legs and the feet, the head finds at least 20 points more of the visible joints within 10% than the rig from the outline, and the lower end of the 95% interval of the difference is above 10 points.
+5. Of the birds that the detector finds, at most 20% have a visible joint that the head finds and places more than 20% off, because one such joint spoils the animation of the whole bird.
+
+If the detector doesn't find a bird, all of its joints count as not found, and the same applies to the rig if there is none for a bird, for example because beaker makes no cutout of it. The fourth criterion is decided on the birds that have both, and we also report it for all birds.
+
+The limits come partly from what we expect after dev and the cross-validation. So passing them mainly confirms those results, and only the comparison with the rig shows that the head is worth having.
+
+A joint that fails doesn't decide about the head, but the animation only uses joints of which at least 80% are within 10%, with a median error of at most 5%. It doesn't use the visibility of the bill, the neck and the tail.
+
+There is one more condition for including the head in beaker, which doesn't need the test birds: the outputs of the detector stay bit for bit the same, the head needs at most 2% of the detector's multiplications and 1 MB, and 99% of the joints from the engine for browsers are within 0.5% of the bird's length of those from ONNX Runtime.
+
+`detector_model/joints/criteria.py` checks the five criteria.
+
 ## Limitations
 
 - The head misses more than a quarter of the legs and feet that the labelers saw, and more than half of those of flying birds.

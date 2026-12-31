@@ -2,8 +2,8 @@
 
     python compare.py DIR LABELS.jsonl NAME=JOINTS.jsonl[,JOINTS.jsonl...] ... [--birds all|common]
 
-Several files for one name are several seeds, and the table has their means. With `common`, only the birds that all sources
-and the labels have are counted. The interval is for the difference between the first two sources, from 2,000 draws of
+Several files for one name are several seeds, and the table has their means. If a source doesn't have a bird, its joints
+count as not found. With `common`, only the birds that all sources and the labels have are counted. The interval is for the difference between the first two sources, from 2,000 draws of
 the birds.
 """
 
@@ -52,6 +52,9 @@ def main() -> None:
             *(found for each in sources.values() for found in each)
         )
     birds = birds[birds.name.isin(names)]
+    for name, each in sources.items():
+        missing = [len(names.difference(found)) for found in each]
+        print(f"{name}: birds without joints: {', '.join(map(str, missing))}")
     rows = {
         name: [errors(found, truth, birds) for found in each]
         for name, each in sources.items()
@@ -79,9 +82,6 @@ def main() -> None:
                 r if joint == "all" else r.xs(joint, level="joint", drop_level=False)
                 for r in (a, b)
             )
-            if len(x) != len(y):
-                print(f"{joint}: not the same birds, use --birds common")
-                continue
             one, other = hit(x).reset_index(drop=True), hit(y).reset_index(drop=True)
             low, high = interval(
                 one, other, x.index.get_level_values("bird").to_series()
