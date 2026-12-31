@@ -440,10 +440,42 @@ for the M5. Total time in seconds for `identify` on the large photos, as the med
 
 ## The smaller files of 31 December 2026
 
-The detector, species and cutout models have [new files](../../docs/training/smaller-files.md), and so new plans for Core ML. We made these on one of
-GitHub's Macs. Its GPU is virtual, and beaker's comparison with ONNX Runtime passes there, also with Core ML on the CPU. For the 25 example photos,
-`identify` gives the same names and poses for all 31 birds with Core ML as with ONNX Runtime. The boxes differ by at most 0.7 pixels, directions by 0.4°, and
-probabilities of names by 0.02. **We haven't run the new files on the GPU of a real Mac**, so their speed there is not measured.
+The detector, species and cutout models have [new files](../../docs/training/smaller-files.md), and so new plans for Core ML. We compared beaker with the
+new files (commit 96577a62) with version 0.8.0, on the Mac with the M5 Max. Total time in seconds and peak memory, as the median of 13 to 15 rounds, and of 7
+for the first run:
+
+| Command | Photos | 0.8.0 | New files | Ratio, 95% CI | Memory, 0.8.0 | Memory, new files |
+|---|---|---|---|---|---|---|
+| `detect` | 1 | 0.212 | 0.209 | 0.99 (0.97 to 1.01) | 190 MB | 191 MB |
+| `detect` | 24 | 0.344 | 0.342 | 1.00 (0.99 to 1.02) | 752 MB | 749 MB |
+| `cull` | 1 | 0.210 | 0.208 | 0.99 (0.98 to 1.01) | 190 MB | 191 MB |
+| `cull` | 24 | 0.345 | 0.343 | 1.00 (0.98 to 1.00) | 752 MB | 749 MB |
+| `identify` | 1 | 0.210 | 0.215 | 1.02 (0.98 to 1.05) | 280 MB | 281 MB |
+| `identify` | 24 | 0.417 | 0.409 | 0.99 (0.97 to 1.02) | 1139 MB | 1142 MB |
+| `identify` | 1, with 35 birds | 0.310 | 0.318 | 1.03 (1.02 to 1.06) | 287 MB | 288 MB |
+| `cutout` | 1 | 0.251 | 0.257 | 1.05 (1.01 to 1.06) | 321 MB | 324 MB |
+| `cutout` | 24 | 0.642 | 0.640 | 1.00 (0.99 to 1.02) | 1591 MB | 1635 MB |
+| `cutout` | 1, with 35 birds | 0.645 | 0.625 | 0.98 (0.97 to 1.00) | 304 MB | 302 MB |
+| `quality` (CPU only) | 1 | 0.058 | 0.060 | 1.04 (1.03 to 1.07) | 115 MB | 125 MB |
+| `quality` (CPU only) | 24 | 0.252 | 0.253 | 1.00 (1.00 to 1.02) | 739 MB | 747 MB |
+| `detect` | 1, first run | 0.647 | 0.647 | 0.99 (0.97 to 1.04) | 467 MB | 502 MB |
+| `identify` | 1, first run | 1.082 | 1.068 | 0.99 (0.96 to 1.00) | 601 MB | 619 MB |
+| `cutout` | 1, first run | 0.905 | 0.929 | 1.03 (1.00 to 1.03) | 658 MB | 680 MB |
+
+- **The new files are about as fast as the old ones.** After the first run, a single photo takes up to 8 ms longer, and 24 photos take the same time.
+- **The Mac ran on battery**, at 72 to 58% charge. The versions took turns, so this affects both, but the times in seconds may be different when it is plugged in.
+- **Measurement error:** version 0.8.0 under a second name had ratios of 0.98 to 1.05 for one photo, and 0.99 to 1.01 for 24.
+- **Two versions of the cutout model slow each other down.** If another program has used the other version since the last run, Core ML takes 0.25 seconds to open
+  the model instead of 0.02. Programs with the same version don't affect each other. `tools/bench.py` now does a run right before each measured one, and the
+  results for `identify` and `cutout` include this. We measured the other commands without it.
+
+We also compared Core ML on the GPU with ONNX Runtime on the CPU, both with the new files. `identify` ran on 7,090 development photos and found about 9,000
+birds:
+
+- **The boxes differ by 0.008 pixels** in the median, and by 0.26 pixels at the 99th percentile. 8 birds were only found on one of the devices.
+- **21 birds have a different reported name.** One of the two names is always a more general group that contains the other. For 14 birds the pose differs, and
+  for 7 the habitat.
+- **The cutouts are nearly the same.** In 833 photos, 0.004% of the pixels are on the other side of an opacity of one half.
 
 ## CPU and memory arena on the same Mac
 
