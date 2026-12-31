@@ -22,11 +22,13 @@ const LEG: [f32; 2] = [0.05, 0.6];
 const DOWN: f32 = 0.3;
 /// Two legs that are closer than this are the same one.
 const APART: f32 = 0.05;
-/// An ankle makes the way from the body to the foot at most this many times as long.
+/// An ankle makes the way from the body to the foot at most this many times as long, and it is at least this part of the
+/// length of the leg from both of its ends.
 const DETOUR: f32 = 1.4;
+const PART: f32 = 0.2;
 /// The longest inner and outer part of a wing.
 const WING: [f32; 2] = [0.4, 0.6];
-/// The tip of a wing that is this close to the tip of the tail is the tail.
+/// Only one of the tips of a wing and the tail can be right if they are closer than this: the more certain one.
 const FROM_TAIL: f32 = 0.1;
 
 /// The same for a wing of which only the outline is known, and for feet, even if they are probably hidden.
@@ -103,8 +105,9 @@ impl Limbs {
             let length = away(hip.at, foot.at);
             let is_down = (foot.at - hip.at).y > DOWN * length * unit;
             let is_leg = can_be_seen(&hip) && can_be_seen(&foot);
-            let detour = away(hip.at, ankle.at) + away(ankle.at, foot.at);
-            let has_ankle = can_be_seen(&ankle) && detour < DETOUR * length;
+            let (upper, lower) = (away(hip.at, ankle.at), away(ankle.at, foot.at));
+            let is_between = upper.min(lower) > PART * length && upper + lower < DETOUR * length;
+            let has_ankle = can_be_seen(&ankle) && is_between;
             let leg = Leg {
                 hip: hip.at,
                 ankle: has_ankle.then_some(ankle.at),
@@ -128,7 +131,8 @@ impl Limbs {
             let is_straight = inner.dot(outer) > 0.0;
             let is_long = away(shoulder, wrist) > WING[0] || away(wrist, tip) > WING[1];
             let is_wing = marks.iter().all(can_be_seen) && is_straight && !is_long;
-            (is_wing && away(tip, known.tail.at) > FROM_TAIL).then_some(Wing {
+            let is_tail = away(tip, known.tail.at) < FROM_TAIL && marks[2].sure < known.tail.sure;
+            (is_wing && !is_tail).then_some(Wing {
                 shoulder,
                 wrist,
                 tip,

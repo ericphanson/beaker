@@ -288,10 +288,16 @@ pub(crate) fn from_outline(bird: &Bird, rig: &Rig, limbs: &Limbs, shape: &Shape)
         0.0 => LEAST[1],
         longest => LEAST[0] * longest,
     };
+    // A shoulder is on the body, which is near both wings.
+    let outer = rig.wings.iter().map(|wing| Wing {
+        shoulder: (wing.shoulder + wing.wrist) / 2.0,
+        ..*wing
+    });
+    let outer = Vec::from_iter(outer);
     let is_free = |k: usize| {
         let at = grid.center(k);
         let away = trunk.distance(at);
-        let is_known = rig.wings.iter().any(|wing| wing.distance(at) < away);
+        let is_known = outer.iter().any(|wing| wing.distance(at) < away);
         shape.is_in[k] && !is_head[k] && away > trunk.half && !is_known
     };
     let is_free = Vec::from_iter((0..grid.len()).map(is_free));

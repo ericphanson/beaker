@@ -434,23 +434,52 @@ pub(crate) fn smooth(x: f32) -> f32 {
 
 /// The legs of the rig with their cells. A person can have moved a foot, so that it is not at the end of a thin part.
 fn legs_of(bird: &Bird, rig: &Rig, shape: &Shape) -> Vec<(Leg, Vec<usize>)> {
+    let Shape { grid, is_in } = shape;
+    let from_leg = |leg: &Leg, k: usize| {
+        let ankle = leg.ankle.unwrap_or(leg.hip);
+        let toes = leg.foot + (leg.foot - ankle) * 0.2;
+        let at = grid.center(k);
+        from_line(at, [leg.hip, ankle]).min(from_line(at, [ankle, toes]))
+    };
     let mut found = legs(bird, rig, shape);
-    let its = rig.legs.iter().map(|leg| {
+    let mut its = Vec::from_iter(rig.legs.iter().map(|leg| {
         let away = |one: &Bone| (one.from - leg.hip).length() + (one.to - leg.foot).length();
         // Another grid gives slightly other joints.
         if let Some(k) = found.iter().position(|(one, _)| away(one) < 0.15) {
             return (*leg, found.swap_remove(k).1);
         }
-        let ankle = leg.ankle.unwrap_or(leg.hip);
-        let toes = leg.foot + (leg.foot - ankle) * 0.2;
-        let is_near = |k: &usize| {
-            let at = shape.grid.center(*k);
-            let away = from_line(at, [leg.hip, ankle]).min(from_line(at, [ankle, toes]));
-            shape.is_in[*k] && away < 0.35 * rig.girth
-        };
-        (*leg, (0..shape.grid.len()).filter(is_near).collect())
-    });
-    its.collect()
+        let is_near = |k: &usize| is_in[*k] && from_leg(leg, *k) < 0.35 * rig.girth;
+        (*leg, (0..grid.len()).filter(is_near).collect())
+    }));
+
+    // Toes that are farther away are only connected to the body through the leg.
+    let mut rest = is_in.clone();
+    for k in its.iter().flat_map(|(_, cells)| cells) {
+        rest[*k] = false;
+    }
+    let (piece, sizes) = grid.pieces(&rest);
+    for (leg, cells) in &mut its {
+        let mut are_toes = vec![false; sizes.len()];
+        for next in cells.iter().flat_map(|&k| grid.around(k)) {
+            if let Some(piece) = piece[next] {
+                are_toes[piece] = true;
+            }
+        }
+        for k in 0..grid.len() {
+            let away = |from: Point| (grid.center(k) - from).length();
+            if let Some(piece) = piece[k].filter(|_| away(leg.hip) < away(leg.foot)) {
+                are_toes[piece] = false;
+            }
+        }
+        cells.extend((0..grid.len()).filter(|&k| piece[k].is_some_and(|piece| are_toes[piece])));
+    }
+
+    // Two legs can touch.
+    if let [(one, cells), (other, others)] = &mut its[..] {
+        cells.retain(|&k| !others.contains(&k) || from_leg(one, k) < from_leg(other, k));
+        others.retain(|k| !cells.contains(k));
+    }
+    its
 }
 
 fn weights(bird: &Bird, rig: &Rig, shape: &Shape, points: &[Point]) -> Vec<Weights> {
