@@ -10,7 +10,7 @@ use beaker_collage::Bird;
 use super::habit::{hidden_feet, Flight, Gait, Habit, Role, View};
 use super::idle::{Can, Idle};
 use super::route::{
-    pitch, Approach, Body, Circle, Flap, Ground, Hover, Paddle, Pass, Route, Sit, Swim,
+    pitch, Approach, Body, Circle, Flap, Float, Ground, Hover, Paddle, Pass, Route, Sit,
 };
 use super::stage::{Needs, Stage};
 use super::trip::Trip;
@@ -25,7 +25,7 @@ const TRIES: usize = 40;
 /// The size of a single bird, in units of the shorter side of the canvas, and how much smaller it gets with more birds.
 const LARGEST: f32 = 0.27;
 const SMALLER: f32 = 0.36;
-/// The widths of all birds on the ground or on the water may add up to this part of the width of the canvas.
+/// The widths of all birds on the ground or on the water may add up to this part of the room that they have.
 const MOST_COVERED: f32 = 0.85;
 /// How far the feet are below the middle of the body if nothing is known about them, in units of its girth.
 const BELOW: f32 = 1.2;
@@ -51,15 +51,62 @@ type Track = Vec<Option<Rect>>;
 struct Planner<'a> {
     choice: &'a Choice,
     canvas: Point,
-    /// Where the sky ends, and the far and the near edge of the water and of the ground, in pixels.
-    sky: f32,
+    /// Birds in the air are above this height, because others may swim or walk below it. In front of a hill or trees, they look
+    /// as good as in front of the sky.
+    air: f32,
+    /// The far and the near edge of the water and of the ground, in pixels.
     water: Option<[f32; 2]>,
     ground: Option<[f32; 2]>,
+    /// The left and the right end of both.
+    room: [f32; 2],
+    sizes: Sizes,
     /// The left and the right end of something behind which birds can stand, and where their feet are.
     cover: Option<[f32; 3]>,
     dice: Dice,
     actors: Vec<Actor>,
     tracks: Vec<Track>,
+    /// The birds that are in the picture of the stage.
+    own: Vec<Rect>,
+}
+
+/// How large birds are at a height of the water or the ground. The true size grows evenly with the distance below the horizon,
+/// but at the far edge of a lake, a duck would be a speck.
+struct Sizes {
+    /// The horizon, and a height at which birds have the size `at_edge`.
+    horizon: Option<f32>,
+    edge: f32,
+    at_edge: f32,
+    /// The true ratio of two sizes is raised to this power.
+    power: f32,
+}
+
+impl Sizes {
+    fn at(&self, y: f32) -> f32 {
+        let Some(horizon) = self.horizon else {
+            return 1.0;
+        };
+        let ratio = ((y - horizon) / (self.edge - horizon)).max(0.01);
+        self.at_edge * libm::powf(ratio, self.power)
+    }
+
+    /// `zones` are the water and the ground that are used, and `bottom` is the lower edge of the picture.
+    fn new(horizon: Option<f32>, zones: &[[f32; 2]], bottom: f32) -> Self {
+        /// The nearest birds are at most this many times as large as the farthest ones, and as large as this, unless they are far
+        /// above the bottom of the picture.
+        const MOST: f32 = 2.0;
+        const NEAREST: f32 = 1.08;
+        let far = zones.iter().map(|zone| zone[0]).fold(f32::MAX, f32::min);
+        let edge = zones.iter().map(|zone| zone[1]).fold(f32::MIN, f32::max);
+        let horizon = horizon.filter(|horizon| *horizon < far && far < edge);
+        let below = |y: f32| y - horizon.unwrap_or_default();
+        let ratio = (below(edge) / below(far).max(0.02 * below(edge))).max(1.001);
+        Self {
+            horizon,
+            edge,
+            at_edge: NEAREST * (below(edge) / below(bottom.max(edge))).sqrt(),
+            power: (libm::logf(MOST) / libm::logf(ratio)).min(1.0),
+        }
+    }
 }
 
 pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
@@ -125,25 +172,49 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
             }
         }
     }
-    let stage = choice
-        .stage
-        .map_or_else(|| Stage::choose(needs, &habitats), Stage::of);
+    let stage = (choice.stage)
+        .clone()
+        .unwrap_or_else(|| Stage::choose(needs, &habitats));
     let part = stage.part(needs, width / height);
     let on_canvas = |y: f32| (y - part.top) / part.size().y * height;
+    let across = |x: f32| ((x - part.left) / part.size().x).clamp(0.0, 1.0) * width;
     let zone = |zone: Option<[f32; 2]>| {
         let [far, near] = zone?.map(on_canvas);
         (far < 0.93 * height).then_some([far, near.min(height)])
     };
+    let (water, ground) = (zone(stage.water), zone(stage.ground));
+    let used = [
+        water.filter(|_| needs.water),
+        ground.filter(|_| needs.ground),
+    ];
+    let mut zones = Vec::from_iter(used.into_iter().flatten());
+    if zones.is_empty() {
+        zones.extend(water.into_iter().chain(ground));
+    }
+    let nearest = zones.iter().map(|zone| zone[0]).reduce(f32::max);
+    let air = nearest.unwrap_or(if stage.sky > 0.0 {
+        on_canvas(stage.sky)
+    } else {
+        height
+    });
+    let own = stage.birds.iter().map(|&[left, top, right, bottom]| Rect {
+        left: across(left),
+        top: on_canvas(top),
+        right: across(right),
+        bottom: on_canvas(bottom),
+    });
     let mut planner = Planner {
         choice,
         canvas,
-        sky: on_canvas(stage.sky).clamp(0.3 * height, height),
-        water: zone(stage.water),
-        ground: zone(stage.ground),
-        cover: stage.cover.map(|[left, right, y]| {
-            let across = |x: f32| ((x - part.left) / part.size().x).clamp(0.0, 1.0) * width;
-            [across(left), across(right), on_canvas(y)]
-        }),
+        air: air.clamp(0.4 * height, height),
+        water,
+        ground,
+        room: stage.across.map(across),
+        sizes: Sizes::new(stage.horizon.map(on_canvas), &zones, on_canvas(1.0)),
+        own: own.collect(),
+        cover: stage
+            .cover
+            .map(|[left, right, y]| [across(left), across(right), on_canvas(y)]),
         dice: Dice::new(choice.seed.wrapping_mul(0x9e37).wrapping_add(17)),
         actors: Vec::new(),
         tracks: Vec::new(),
@@ -166,6 +237,11 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
         .min(canvas.y)
         .min(0.8 * (canvas.x * canvas.y).sqrt());
     let usual = LARGEST * side / libm::powf(count, SMALLER);
+    let usual = match planner.size_of_own() {
+        // The birds in the picture show how far away it is. Specks are no fun, however.
+        Some(size) => size.clamp(0.5 * usual, usual),
+        None => usual,
+    };
     for player in &mut players {
         let bird = &birds[player.bird];
         // A blurred bird is smaller, but not by much, because the blur of dark and white birds is hard to measure.
@@ -178,7 +254,8 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
         let of_these = |player: &&mut Player| roles.contains(&player.role);
         let wide = |player: &mut Player| player.bounds.size().x * player.size;
         let all = players.iter_mut().filter(of_these).map(wide).sum::<f32>();
-        let less = (MOST_COVERED * width / all.max(1.0)).min(1.0);
+        let room = MOST_COVERED * (planner.room[1] - planner.room[0]);
+        let less = (room / all.max(1.0)).min(1.0);
         for player in players.iter_mut().filter(of_these) {
             player.size *= less;
         }
@@ -220,6 +297,7 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
             .cover
             .filter(|_| !hidden.is_empty())
             .map(|[_, _, y]| y),
+        own: planner.own,
         actors: planner.actors,
         left_out,
     }
@@ -328,6 +406,26 @@ impl Player<'_> {
 }
 
 impl Planner<'_> {
+    /// The usual size of the birds in the picture that stand or swim where others can, if they were as near as the nearest ones.
+    fn size_of_own(&self) -> Option<f32> {
+        /// The size to the eye of a typical bird, in units of the root of the area of its box.
+        const TYPICAL: f32 = 0.6;
+        let is_in =
+            |y: f32, zone: &[f32; 2]| (zone[0]..=zone[1] + 0.02 * self.canvas.y).contains(&y);
+        let zones = Vec::from_iter(self.water.into_iter().chain(self.ground));
+        let there = self
+            .own
+            .iter()
+            .filter(|own| zones.iter().any(|zone| is_in(own.bottom, zone)));
+        let size = |own: &Rect| {
+            let Point { x, y } = own.size();
+            TYPICAL * (x * y).sqrt() / self.sizes.at(own.bottom)
+        };
+        let mut sizes = Vec::from_iter(there.map(size));
+        sizes.sort_by(f32::total_cmp);
+        sizes.get(sizes.len() / 2).copied()
+    }
+
     fn actor(&mut self, player: &Player, route: Route) -> Actor {
         let seconds = self.choice.seconds;
         let seed = self.choice.seed.wrapping_mul(1000) + player.bird as u64;
@@ -398,6 +496,10 @@ impl Planner<'_> {
                 let covered = overlap(now, other);
                 cost += covered + 3.0 * covered * covered + 0.4 * overlap(&near, other);
             }
+            // It may go behind or in front of the birds in the picture, but not all the time.
+            cost += (self.own.iter())
+                .map(|own| 0.4 * overlap(now, own))
+                .sum::<f32>();
             if stays {
                 let out = (-now.left).max(now.right - self.canvas.x).max(-now.top);
                 cost += 3.0 * (out / now.size().x.max(1.0)).max(0.0);
@@ -433,13 +535,6 @@ impl Planner<'_> {
             self.actors.push(actor);
             self.tracks.push(track);
         }
-    }
-
-    /// How much larger birds are on this height of the ground or the water because they are nearer.
-    fn near(&self, y: f32) -> f32 {
-        let far = self.sky.min(0.95 * self.canvas.y);
-        let part = ((y - far) / (self.canvas.y - far)).clamp(0.0, 1.0);
-        0.62 + 0.46 * libm::powf(part, 0.8)
     }
 
     /// A height in a zone, from its far edge at 0 to its near edge at 1.
@@ -481,7 +576,7 @@ impl Planner<'_> {
             self.add(&[player], true, |planner, dice| {
                 let high = player.bounds.size().y * player.size;
                 let (left, right, y, near) = match planner.cover {
-                    Some([left, right, y]) => (left, right, y, planner.near(y)),
+                    Some([left, right, y]) => (left, right, y, planner.sizes.at(y)),
                     None => (0.0, planner.canvas.x, planner.canvas.y + 0.04 * high, 1.1),
                 };
                 let margin = player.body().half.x * player.size * near;
@@ -508,11 +603,9 @@ impl Planner<'_> {
             self.add(&[player], true, |planner, dice| {
                 let part = (lane as f32 + dice.between(0.1, 0.9)) / players.len() as f32;
                 let y = Self::lane(zone, 0.10 + 0.82 * part);
-                let near = planner.near(y);
-                let margin = player.body().half.x * player.size * near + 0.03 * planner.canvas.x;
-                let x = dice.between(margin, (planner.canvas.x - margin).max(margin + 1.0));
+                let near = planner.sizes.at(y);
                 // Most look into the scene.
-                let is_left = x < planner.canvas.x / 2.0;
+                let (x, is_left) = planner.across(player, near, dice);
                 vec![Route::Sit(Sit {
                     at: Point::new(x, y),
                     goes_right: is_left == (dice.roll() < 0.75),
@@ -531,16 +624,13 @@ impl Planner<'_> {
         for player in players {
             self.add(&[player], true, |planner, dice| {
                 let line = Self::lane(zone, dice.between(0.2, 0.9));
-                let ahead = dice.between(0.08, 0.92);
-                vec![Route::Swim(Swim {
-                    goes_right: (ahead < 0.5) == (dice.roll() < 0.75),
-                    across: planner.canvas.x,
-                    outside: 0.0,
-                    line,
-                    ahead,
-                    stays: true,
+                let near = planner.sizes.at(line);
+                let (x, is_left) = planner.across(player, near, dice);
+                vec![Route::Float(Float {
+                    at: Point::new(x, line),
+                    goes_right: is_left == (dice.roll() < 0.75),
                     sway: [dice.roll(), dice.roll(), dice.roll()],
-                    near: planner.near(line),
+                    near,
                 })]
             });
         }
@@ -617,21 +707,32 @@ impl Planner<'_> {
         }
     }
 
+    /// How far to the left and to the right a bird of this size can be on the water or on the ground.
+    fn inside(&self, player: &Player, near: f32) -> [f32; 2] {
+        let margin = player.body().half.x * player.size * near + 0.03 * self.canvas.x;
+        let [left, right] = [self.room[0] + margin, self.room[1] - margin];
+        if left < right {
+            [left, right]
+        } else {
+            [(left + right) / 2.0; 2]
+        }
+    }
+
+    /// A random place in this range, and whether it is in the left half of the canvas.
+    fn across(&self, player: &Player, near: f32, dice: &mut Dice) -> (f32, bool) {
+        let [left, right] = self.inside(player, near);
+        let x = dice.between(left, right);
+        (x, x < self.canvas.x / 2.0)
+    }
+
     /// A route that covers at most this part of the canvas.
     fn to_and_fro(&self, player: &Player, y: f32, most: f32, gait: Gait, dice: &mut Dice) -> Route {
-        let near = self.near(y);
+        let near = self.sizes.at(y);
         let body = player.body();
-        let margin = body.half.x * body.size * near + 0.02 * self.canvas.x;
-        let from = dice.between(margin, (self.canvas.x - margin).max(margin + 1.0));
-        let goes_right = match player.view {
-            View::Front => true,
-            _ => from < self.canvas.x / 2.0,
-        };
-        let room = if goes_right {
-            self.canvas.x - margin - from
-        } else {
-            margin - from
-        };
+        let (from, is_left) = self.across(player, near, dice);
+        let [left, right] = self.inside(player, near);
+        let goes_right = player.view == View::Front || is_left;
+        let room = if goes_right { right } else { left } - from;
         let room = room.clamp(-most * self.canvas.x, most * self.canvas.x);
         let wades = player.role == Role::Wade;
         let pecks = if wades { 0.0 } else { 0.5 };
@@ -677,12 +778,13 @@ impl Planner<'_> {
         let all = pod.iter().map(long).sum::<f32>();
         let longest = pod.iter().map(long).fold(0.0, f32::max);
         // With gaps, they cover up to two thirds of the loop.
-        let most = 0.5 * self.canvas.x - 0.55 * longest;
+        let [left, right] = self.room;
+        let most = (right - left) / 2.0 - 0.55 * longest;
         let wide = (1.4 * all / 4.0 / 0.66).max(0.2 * self.canvas.x).min(most);
         let each = 1.4 * all / (4.0 * wide) / pod.len().max(1) as f32;
         let each = each.min(0.9 / pod.len().max(1) as f32);
         let slack = most - wide;
-        let middle = 0.5 * self.canvas.x + self.dice.between(-1.0, 1.0) * slack.max(0.0);
+        let middle = (left + right) / 2.0 + self.dice.between(-1.0, 1.0) * slack.max(0.0);
         let head = self.dice.roll();
         let high = zone[1] - zone[0];
         for (k, player) in pod.iter().enumerate() {
@@ -693,7 +795,7 @@ impl Planner<'_> {
                     center: Point::new(middle, line),
                     wide: wide * dice.between(0.90, 1.0),
                     deep,
-                    near: [line - deep, line + deep].map(|y| planner.near(y)),
+                    near: [line - deep, line + deep].map(|y| planner.sizes.at(y)),
                     goes_right_in_front,
                     phase: head - each * (k as f32 + dice.between(-0.2, 0.2)),
                     sway: [dice.roll(), dice.roll(), dice.roll()],
@@ -741,7 +843,7 @@ impl Planner<'_> {
                 let (seconds, across) = (planner.choice.seconds, planner.canvas.x);
                 let from = Point::new(
                     dice.between(0.2, 0.8) * across,
-                    dice.between(0.5, 0.85) * planner.sky,
+                    dice.between(0.5, 0.85) * planner.air,
                 );
                 let to = Point::new(
                     from.x + dice.between(-0.3, 0.3) * across,
@@ -764,7 +866,7 @@ impl Planner<'_> {
                 let margin = Point::new(0.8 + body.half.x, 0.6 + body.half.y) * body.size;
                 let at = Point::new(
                     dice.between(margin.x, (planner.canvas.x - margin.x).max(margin.x + 1.0)),
-                    dice.between(margin.y, (0.8 * planner.sky).max(margin.y + 1.0)),
+                    dice.between(margin.y, (0.8 * planner.air).max(margin.y + 1.0)),
                 );
                 vec![Route::Hover(Hover {
                     at,
@@ -786,7 +888,7 @@ impl Planner<'_> {
         let least = size * (half + 0.9);
         self.add(group, true, |planner, dice| {
             let Point { x: across, y: down } = planner.canvas;
-            let down = if is_only_sky { down } else { planner.sky };
+            let down = if is_only_sky { down } else { planner.air };
             let flat = dice.between(0.24, 0.34);
             let room = (across / 2.0 - 0.8 * half * size).min(0.42 * down / flat);
             let share = if groups == 1 { 0.86 } else { 0.62 };
@@ -836,7 +938,7 @@ impl Planner<'_> {
         let whole = self.canvas.x + 2.0 * outside;
         let speed = (speed * size).max(1.04 * whole / seconds);
         let top = (body.half.y + 0.3) * size;
-        let low = (0.80 * self.sky - 0.5 * body.half.y * size).max(top + 1.0);
+        let low = (0.80 * self.air - 0.5 * body.half.y * size).max(top + 1.0);
         let goes_right = match dice.roll() < 0.7 {
             true => player.looks_right(),
             false => !player.looks_right(),
@@ -872,7 +974,7 @@ impl Planner<'_> {
             .map(|player| (player.base().y - player.bounds.top) * player.size)
             .fold(0.0, f32::max);
         let [first, last] = match (has_others, count) {
-            (true, _) => [(0.42 * self.sky).max(1.12 * high + 0.02 * down); 2],
+            (true, _) => [(0.42 * self.air).max(1.12 * high + 0.02 * down); 2],
             (_, 1) => [0.58 * down; 2],
             (_, 2) => [0.40 * down, 0.80 * down],
             _ => [0.27 * down, 0.88 * down],

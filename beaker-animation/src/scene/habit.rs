@@ -165,6 +165,9 @@ impl View {
     pub fn of(bird: &Bird, rig: &Rig) -> Self {
         let along = Point::toward(rig.axis);
         let is_level = along.x.abs() > 0.3;
+        if !rig.is_flying && is_short(bird) {
+            return Self::Front;
+        }
         if bird.looks_at_us() && along.x.abs() < 0.6 || !is_level && bird.gaze.is_none() {
             return Self::Front;
         }
@@ -175,6 +178,19 @@ impl View {
         };
         Self::Side { goes_right }
     }
+}
+
+/// Whether the bill and the tip of the tail are so close to each other from left to right that the bird points toward the camera
+/// or away from it. This is also the case for some birds that are only turned a little, but no harm is done if they stay in one
+/// place. `docs/training/details.md` has the numbers.
+fn is_short(bird: &Bird) -> bool {
+    const SHORT: f32 = 0.74;
+    let Some(joints) = &bird.about.joints else {
+        return false;
+    };
+    let [bill, tail] = [joints.bill, joints.tail].map(|mark| bird.to_units(mark.at));
+    let size = Rect::around(bird.outline.extremes.iter().copied()).size();
+    (bill.x - tail.x).abs() < SHORT * size.x.max(size.y)
 }
 
 #[cfg(test)]

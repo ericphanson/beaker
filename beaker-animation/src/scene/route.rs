@@ -78,7 +78,7 @@ pub(crate) enum Route {
     Pass(Pass),
     Hover(Hover),
     Approach(Approach),
-    Swim(Swim),
+    Float(Float),
     Paddle(Paddle),
     Ground(Ground),
     Sit(Sit),
@@ -242,45 +242,24 @@ impl Approach {
     }
 }
 
-/// Over the water, again and again from one side to the other, or in one place.
+/// In one place on the water, where the bird drifts a little.
 #[derive(Debug, Clone)]
-pub(crate) struct Swim {
+pub(crate) struct Float {
+    /// The height is that of the water line.
+    pub at: Point,
     pub goes_right: bool,
-    pub across: f32,
-    pub outside: f32,
-    /// The height of the water line.
-    pub line: f32,
-    /// How far it has come at the beginning of the loop, from 0 to 1. A bird that stays in one place is there.
-    pub ahead: f32,
-    pub stays: bool,
     pub sway: [f32; 3],
     pub near: f32,
 }
 
-impl Swim {
+impl Float {
     fn spot(&self, part: f32, seconds: f32, body: &Body) -> Spot {
-        let whole = self.across + 2.0 * self.outside;
-        let gone = if self.stays {
-            self.ahead
-        } else {
-            (part + self.ahead).rem_euclid(1.0)
-        };
-        // Birds of a pod don't paddle at the same time.
         let size = body.size * self.near;
-        let own = 0.25 * wave(2.0 * part + self.sway[0]) + 0.05 * wave(3.0 * part + self.sway[1]);
-        let far = whole * gone - self.outside + own * size;
-        let x = if self.goes_right {
-            far
-        } else {
-            self.across - far
-        };
+        let aside = 0.25 * wave(2.0 * part + self.sway[0]) + 0.05 * wave(3.0 * part + self.sway[1]);
         let bob = BOB * wave((BOBS * seconds).round() * part + self.sway[2]);
-        let mut spot = Spot::new(Point::new(x, self.line + bob * size), self.near);
+        let mut spot = Spot::new(self.at + Point::new(aside, bob) * size, self.near);
         spot.width = if self.goes_right { 1.0 } else { -1.0 };
         spot.turn = LEAN * wave((LEANS * seconds).round() * part + self.sway[1]);
-        if !self.stays {
-            spot.speed = spot.width * whole / seconds / size;
-        }
         spot
     }
 }
@@ -616,7 +595,7 @@ impl Route {
             Self::Pass(pass) => return pass.spot(time, seconds, body),
             Self::Hover(hover) => hover.spot(part, body),
             Self::Approach(approach) => return approach.spot(time, seconds),
-            Self::Swim(swim) => swim.spot(part, seconds, body),
+            Self::Float(swim) => swim.spot(part, seconds, body),
             Self::Paddle(paddle) => paddle.spot(part, seconds, body),
             Self::Ground(ground) => ground.spot(time, skin, body),
             Self::Sit(sit) => sit.spot(time, body),

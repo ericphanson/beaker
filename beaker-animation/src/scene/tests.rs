@@ -182,7 +182,7 @@ fn birds_do_what_their_photos_show() {
 fn every_stage_takes_all_birds_that_have_a_place_there() {
     let (birds, skins) = birds(&[Flying, OnGround, InWater]);
     for &scenery in Scenery::ALL {
-        let stage = Some(scenery);
+        let stage = Some(Stage::of(scenery));
         let choice = Choice {
             stage,
             ..choice(1, Plot::Roam)

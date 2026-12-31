@@ -6,6 +6,10 @@
 //! `beaker`. Options: `which=0,3,5` for some of the birds, `stage=sea`, `plot=rest`, `size=840x560`, `seconds=12`, `fps=25`,
 //! `seed=1`, `every=1.0`, `from=4` and `to=6` for the seconds between the frames of the sheet and for a part of the loop, and
 //! `gif=0` for only the sheet.
+//!
+//! With `photos=STAGES.json`, `stage` is the `name` of one of the photos in that file, which is a list of [`Stage`]s with the path
+//! of the `photo`. `own=BIRDS.json` has the cutouts of the birds in these photos, also from the example `birds`. Then other birds
+//! can go behind them.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -14,11 +18,11 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use beaker_animation::gif::{Colors, Film};
 use beaker_animation::scene::paint::{front, skin, Stickers};
-use beaker_animation::scene::{Choice, Plot, Scene};
+use beaker_animation::scene::{Choice, Plot, Scene, Stage};
 use beaker_animation::{Moves, Skin};
 use beaker_collage::geometry::Point;
 use beaker_collage::image::imageops::{overlay, resize, FilterType};
-use beaker_collage::image::{self, DynamicImage, Rgba, RgbaImage};
+use beaker_collage::image::{self, DynamicImage, RgbImage, Rgba, RgbaImage};
 use beaker_collage::{About, Backdrop, Bird, Scenery};
 use rayon::prelude::*;
 use serde_json::Value;
@@ -62,24 +66,88 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-fn stage(wanted: &str) -> Result<Scenery> {
+/// A stage with its picture and the cutouts of its birds.
+struct Set {
+    stage: Stage,
+    picture: RgbImage,
+    own: Vec<Option<RgbaImage>>,
+}
+
+fn scenery(wanted: &str) -> Result<Stage> {
     let name = |scenery: &Scenery| format!("{scenery:?}").to_lowercase();
     let found = Scenery::ALL.iter().find(|one| name(one) == wanted);
-    found
-        .copied()
-        .with_context(|| format!("there is no stage `{wanted}`"))
+    let found = found.with_context(|| format!("there is no stage `{wanted}`"))?;
+    Ok(Stage::of(*found))
+}
+
+fn photo(file: &str, wanted: &str, own: Option<&String>) -> Result<Set> {
+    let all: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(file)?)?;
+    let found = all.into_iter().find(|one| one["name"] == wanted);
+    let found = found.with_context(|| format!("there is no photo `{wanted}`"))?;
+    let path = Path::new(found["photo"].as_str().context("a stage has no photo")?);
+    let picture = image::open(path)?.into_rgb8();
+    let mut stage: Stage = serde_json::from_value(found.clone())?;
+    let mut cutouts = vec![None; stage.birds.len()];
+    let Some(own) = own.map(Path::new) else {
+        return Ok(Set {
+            stage,
+            picture,
+            own: cutouts,
+        });
+    };
+    let prefix = format!("{}-", path.file_stem().unwrap_or_default().display());
+    let all: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(own)?)?;
+    for bird in all {
+        let name = bird["file"].as_str().unwrap_or_default();
+        let about: About = serde_json::from_value(bird.clone())?;
+        let (true, Some(part)) = (name.starts_with(&prefix), about.part) else {
+            continue;
+        };
+        // Its place is in widths of the photo.
+        let cut = [part.left, part.top, part.right, part.bottom];
+        let cut: [f32; 4] = std::array::from_fn(|k| cut[k] * [1.0, stage.ratio][k % 2]);
+        let area = |[left, top, right, bottom]: [f32; 4]| {
+            (right - left).max(0.0) * (bottom - top).max(0.0)
+        };
+        let shared = |[left, top, right, bottom]: [f32; 4]| {
+            area([
+                left.max(cut[0]),
+                top.max(cut[1]),
+                right.min(cut[2]),
+                bottom.min(cut[3]),
+            ])
+        };
+        let is_it = |own: &[f32; 4]| shared(*own) > 0.4 * area(*own).max(area(cut));
+        if let Some(k) = stage.birds.iter().position(is_it) {
+            stage.birds[k] = cut;
+            cutouts[k] = Some(image::open(own.with_file_name(name))?.into_rgba8());
+        }
+    }
+    Ok(Set {
+        stage,
+        picture,
+        own: cutouts,
+    })
 }
 
 /// All frames of a scene.
 fn film(birds: &str, options: &Options, delay: f32) -> Result<Vec<RgbaImage>> {
     let birds = read(Path::new(birds), options)?;
     let skins: Vec<Skin> = birds.par_iter().map(skin).collect();
-    let name = |scenery: &Scenery| format!("{scenery:?}").to_lowercase();
-    let stage = options.0.get("stage").map(|wanted| stage(wanted));
+    let wanted = options.0.get("stage");
+    let photo = match (options.0.get("photos"), wanted) {
+        (Some(file), Some(wanted)) => Some(photo(file, wanted, options.0.get("own"))?),
+        _ => None,
+    };
+    let stage = match (&photo, wanted) {
+        (Some(photo), _) => Some(photo.stage.clone()),
+        (None, Some(wanted)) => Some(scenery(wanted)?),
+        _ => None,
+    };
     let size: String = options.get("size", "840x560".into());
     let (width, height) = size.split_once('x').context("a size is like 840x560")?;
     let choice = Choice {
-        stage: stage.transpose()?,
+        stage,
         size: [width.parse()?, height.parse()?],
         seconds: options.get("seconds", 12.0),
         seed: options.get("seed", 1),
@@ -92,8 +160,19 @@ fn film(birds: &str, options: &Options, delay: f32) -> Result<Vec<RgbaImage>> {
     let start = Instant::now();
     let scene = Scene::new(&birds, &skins, &choice);
     let planned = start.elapsed();
-    let stickers = Stickers::new(&scene, &birds, &skins);
-    let mut background = background(&scene)?;
+    let mut stickers = Stickers::new(&scene, &birds, &skins);
+    let picture = match photo {
+        Some(photo) => {
+            stickers = stickers.with_own(&scene, &photo.own);
+            photo.picture
+        }
+        None => {
+            let scenery = scene.stage.scenery.context("the photo is missing")?;
+            image::load_from_memory(scenery.file())?.into_rgb8()
+        }
+    };
+    // The focus isn't used for a part.
+    let mut background = Backdrop::new(picture, Point::default()).part(scene.part, scene.size);
     stickers.paint(&mut background, &[scene.wires()], &skins, None);
     let front = front(&scene, &background);
 
@@ -114,7 +193,7 @@ fn film(birds: &str, options: &Options, delay: f32) -> Result<Vec<RgbaImage>> {
     println!(
         "{} with {roles:?}, without {:?}: {planned:.0?} for the plan, {meshes:.2} ms for the meshes of a frame, \
          {painted:.1} ms for painting it here",
-        name(&scene.stage.scenery),
+        wanted.map_or_else(|| format!("{:?}", scene.stage.scenery), String::clone),
         scene.left_out,
     );
 
@@ -136,13 +215,6 @@ fn read(file: &Path, options: &Options) -> Result<Vec<Bird>> {
         Bird::new(pixels, about).with_context(|| format!("nothing can be seen in {file}"))
     };
     numbers.iter().map(read).collect()
-}
-
-fn background(scene: &Scene) -> Result<RgbaImage> {
-    let picture = image::load_from_memory(scene.stage.scenery.file())?;
-    // The focus isn't used for a part.
-    let backdrop = Backdrop::new(picture.into_rgb8(), Point::default());
-    Ok(backdrop.part(scene.part, scene.size))
 }
 
 /// Some frames side by side, with the first one again at the end.

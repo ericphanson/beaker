@@ -103,6 +103,8 @@ pub struct Scene {
     /// Wires on which birds sit. They are behind all birds.
     pub wires: Vec<Wire>,
     pub actors: Vec<Actor>,
+    /// Where the birds that are in the picture of the stage are on the canvas, in the order of [`Stage::birds`].
+    pub own: Vec<Rect>,
     /// The height at which grass or something else of the stage hides the feet of birds behind it, in pixels. See
     /// [`paint::front`].
     pub cover: Option<f32>,
@@ -122,10 +124,10 @@ pub enum Plot {
 }
 
 /// What can be chosen about a scene.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Choice {
-    /// `None` is the stage that suits the birds best.
-    pub stage: Option<beaker_collage::Scenery>,
+    /// `None` is the picture of beaker that suits the birds best.
+    pub stage: Option<Stage>,
     pub size: [u32; 2],
     pub seconds: f32,
     pub seed: u64,
