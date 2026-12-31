@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use anyhow::{ensure, Context, Result};
 use chrono::{Datelike, NaiveDateTime};
 use image::{imageops, Rgb, RgbImage};
-use ndarray::{concatenate, Array2, Axis};
+use ndarray::arr2;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
@@ -22,8 +22,8 @@ use crate::session::{image_input, numbers, Model};
 /// The default target accuracy of the names, in percent.
 pub const SURE: &str = "98";
 
-/// Number of birds per batch. Processing a large flock in one batch would need gigabytes of memory.
-const BATCH: usize = 8;
+/// Tells the model that it doesn't know the place or the day. Not NaN, because shaders cannot test for that.
+pub const UNKNOWN_FACT: f32 = -9999.0;
 const GUESSES: usize = 5;
 /// Maximum side length of the square around a bird. Larger squares, which can occur in panoramas, are cut from a
 /// downscaled copy of the photo. This is 24 times the input size of the model, so no detail is lost.
@@ -191,35 +191,27 @@ impl Namer {
     ) -> Result<Vec<Answer>> {
         let Self { model, facts } = self;
         let size = (facts.side, facts.side);
-        let here = place.map_or([f32::NAN; 3], |place| {
-            let day = day.map_or(f32::NAN, |day| day as f32);
+        let here = place.map_or([UNKNOWN_FACT; 3], |place| {
+            let day = day.map_or(UNKNOWN_FACT, |day| day as f32);
             [place.latitude as f32, place.longitude as f32, day]
         });
         let mut answers = Vec::new();
-        for birds in birds.chunks(BATCH) {
-            let inputs = birds.iter().map(|&bird| {
-                let square = facts.square(pixels, bird);
-                image_input(&square, None, size, facts.mean, facts.sd)
-            });
-            let inputs = inputs.collect::<Result<Vec<_>>>()?;
-            let inputs: Vec<_> = inputs.iter().map(|input| input.view()).collect();
-            let places = Array2::from_shape_fn((birds.len(), 3), |(_, k)| here[k]);
-            let input = concatenate(Axis(0), &inputs)?;
-            let outputs = model.ask(input, Some(places)).await?;
+        for &bird in birds {
+            let square = facts.square(pixels, bird);
+            let input = image_input(&square, None, size, facts.mean, facts.sd)?;
+            let outputs = model.ask(input, Some(arr2(&[here]))).await?;
             let species = facts.ranks[0].1.names.len();
             ensure!(
-                outputs[0].shape() == [birds.len(), species],
+                outputs[0].shape() == [1, species],
                 "the species model lists {species} species, but its output has the shape {:?}",
                 outputs[0].shape()
             );
-            for chances in outputs[0].outer_iter() {
-                let chances: Vec<f32> = chances.iter().copied().collect();
-                ensure!(
-                    chances.iter().all(|chance| chance.is_finite()),
-                    "the species model did not return probabilities"
-                );
-                answers.push(facts.answer(&chances, place.is_some()));
-            }
+            let chances = Vec::from_iter(outputs[0].iter().copied());
+            ensure!(
+                chances.iter().all(|chance| chance.is_finite()),
+                "the species model did not return probabilities"
+            );
+            answers.push(facts.answer(&chances, place.is_some()));
         }
         Ok(answers)
     }
@@ -694,7 +686,6 @@ mod tests {
         let birds: Vec<BBox> = (0..20)
             .map(|k| BBox::new(k as f32 * 20.0 + 6.0, 6.0, k as f32 * 20.0 + 14.0, 14.0))
             .collect();
-        assert!(birds.len() > 2 * BATCH);
         let namer = namer(&steps);
         let answers = now(namer.answers(&photo, &birds, None, None)).unwrap();
         for (k, answer) in answers.iter().enumerate() {
@@ -733,11 +724,19 @@ mod tests {
         ];
         let expected = expected.map(|(name, value)| (name.to_string(), value));
         assert_eq!(chances(here, Some(206)).unwrap(), expected);
-        // An unknown location is passed as NaN, which this network returns as a probability.
-        for (place, day) in [(here, None), (None, Some(206)), (None, None)] {
-            let error = chances(place, day).unwrap_err().to_string();
-            assert!(error.contains("did not return probabilities"), "{error}");
+        for (place, day, unknown) in [(here, None, 1), (None, Some(206), 3), (None, None, 3)] {
+            let chances = chances(place, day).unwrap().into_iter();
+            assert_eq!(chances.filter(|&(_, p)| p == UNKNOWN_FACT).count(), unknown);
         }
+    }
+
+    #[test]
+    fn a_model_has_to_return_probabilities() {
+        // The logarithm of a negative number is not a number
+        let namer = namer(&[node("Log", "place", "species", &[])]);
+        let birds = [BBox::new(5.0, 5.0, 9.0, 9.0)];
+        let error = now(namer.answers(&RgbImage::new(20, 20), &birds, None, None)).unwrap_err();
+        assert!(error.to_string().contains("did not return probabilities"));
     }
 
     #[test]

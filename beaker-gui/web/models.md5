@@ -1,4 +1,4 @@
-66be2e328a101abbcda009b87d947df4  bird-orientation-detector-v3.0.0/bird-orientation-detector-v3.0.0.onnx
-becfc1af0286b0212b44b2c77a2e11fa  bird-species-model-v2.0.0/bird-species-model-v2.0.0-web.onnx
-f67809ebe33d592aea3d6ba982b127a1  beaker-cutout-model-v4/bird-cutout-768.onnx
-b32cb822362984afa60a2b42c072dc73  quality-model-v2/quality-model-v2.onnx
+d1cc7b1bdc85e076bbac56bada442759  bird-orientation-detector-v3.1.0/bird-orientation-detector-v3.1.0.onnx
+d2d991d63bcfaa5a77947894d0194e71  bird-species-model-v2.1.0/bird-species-model-v2.1.0.onnx
+c74b8d111ff21e5fd80c66b67936755f  beaker-cutout-model-v4.1/bird-cutout-768.onnx
+c2f516ccc48d99a57268e27171f98bbc  quality-model-v2.1/quality-model-v2.1.onnx

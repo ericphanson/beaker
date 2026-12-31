@@ -1,245 +1,182 @@
-"""Second moments of the inputs of each layer and of the gradients at its outputs: collect.py detector|species COUNT OUT PART PARTS"""
+"""Collects what quantize.py has to know about a model: how large the inputs of each layer are and how they go together (their second
+moments), and how much the model's outputs react to each output of the layer.
 
-import os
-import sys
-import time
+    python collect.py ROLE MODEL.onnx PHOTOS --out STATISTICS.pt [--count N]
+
+ROLE is detect, identify, cutout or quality, MODEL.onnx has 32-bit weights, and PHOTOS comes from prepare.py. It needs numpy, onnx,
+torch, opencv-python-headless and pandas, and runs on a GPU if there is one.
+"""
+
+import argparse
 from pathlib import Path
 
-import cv2
-import numpy as np
 import onnx
-import pandas as pd
 import torch
 import torch.nn.functional as F
 from graph import Net
+from photos import ROLES
 
-HERE = Path(__file__).resolve().parent
-# A directory with cal/ (training photos and list.csv), sp/ (crops of birds), photos/ (validation photos), detector.onnx and species.onnx (32 bits)
-W = Path(os.environ["WEIGHTS_DATA"])
-torch.set_num_threads(int(__import__("os").environ.get("T", "1")))
-cv2.setNumThreads(1)
-MEAN, STD = np.float32([0.485, 0.456, 0.406]), np.float32([0.229, 0.224, 0.225])
-MODEL = {kind: str(W / f"{kind}.onnx") for kind in ("detector", "species")}
+GPU = "cuda" if torch.cuda.is_available() else "cpu"
+SAMPLE = 2048  # positions of a photo whose inputs count. All outputs do
+SUMS = ("H", "m", "n", "Hw", "mw", "nw", "G")
 
 
-def normal(p):
-    return ((p.astype(np.float32) / 255 - MEAN) / STD).transpose(2, 0, 1)
+def pull(role: str, outputs, rng) -> torch.Tensor:
+    """A number whose squared derivatives have the Fisher information as their mean: how much the distribution that the outputs
+    describe changes, in nats. For outputs that aren't probabilities, we chose the error that counts as one standard deviation."""
+
+    def noise(like):
+        return torch.randn(like.shape, generator=rng, device=like.device)
+
+    def drawn(chances, least=1e-9):
+        """The negative logarithm of the chance of an answer that is drawn from these chances."""
+        answer = torch.multinomial(chances.detach().clamp(min=0), 1, generator=rng)
+        return -(chances.gather(1, answer) + least).log()
+
+    if role == "quality":  # half a point, of 100
+        return (noise(outputs[0]) * outputs[0]).sum() / 0.5
+    if role == "cutout":  # an opacity of 50 of 1 for each of the 590,000 pixels
+        return (noise(outputs[0]) * outputs[0]).sum() / 50
+    if role == "identify":
+        return drawn(outputs[0], 1e-12).sum()
+    boxes, logits, directions, poses, habitat = outputs
+    logits = logits[..., :4]
+    sure = logits.sigmoid().detach()
+    here = (torch.rand(sure.shape, generator=rng, device=sure.device) < sure).float()
+    total = F.binary_cross_entropy_with_logits(logits, here, reduction="sum")
+    # 5% of the size of a box, for each box as much as the detector is sure of it
+    size = boxes.detach()[..., [2, 3, 2, 3]].clamp(min=0.01)
+    share = sure.amax(-1, keepdim=True).sqrt()
+    total = total + (share * noise(boxes) * boxes / (0.05 * size)).sum()
+    # 0.1 of the length of the direction, for birds and heads
+    share = sure[..., :2].amax(-1, keepdim=True).sqrt()
+    total = total + (share * noise(directions) * directions / 0.1).sum()
+    total = total + (sure[0, :, :1].sqrt() * drawn(poses[0])).sum()
+    return total + 2 * drawn(habitat).sum()
 
 
-def photos(kind, k=0, n=1):
-    if kind == "detector":
-        for i in pd.read_csv(W / "cal/list.csv").id[k::n]:
-            p = cv2.imread(
-                str(W / f"cal/{i}.jpg"),
-                cv2.IMREAD_COLOR | cv2.IMREAD_IGNORE_ORIENTATION,
-            )[..., ::-1]
-            m = cv2.INTER_AREA if max(p.shape) > 640 else cv2.INTER_LINEAR
-            yield {
-                "photo": torch.from_numpy(
-                    normal(cv2.resize(p, (640, 640), interpolation=m))[None]
-                )
-            }
+def rows(kind: str, how: dict, values: torch.Tensor, rng):
+    """The inputs that the weights are multiplied with, one row for each position, and which positions they are."""
+    if kind == "Conv":
+        kernel, steps = how["kernel_shape"], how.get("strides", [1, 1])
+        top, left = how.get("pads", [0] * 4)[:2]
+        if kernel == [1, 1]:
+            values = values[..., :: steps[0], :: steps[1]].flatten(2)
+        else:
+            values = F.unfold(values, kernel, padding=(top, left), stride=steps)
+        values = values.transpose(1, 2).flatten(0, 1)
     else:
-        for a in crops("cal", 4, k, n):
-            yield {"photo": a[0], "place": a[1]}
+        values = values.reshape(-1, values.shape[-1])
+    if len(values) <= SAMPLE:
+        return values, None
+    some = torch.randperm(len(values), generator=rng, device=values.device)[:SAMPLE]
+    return values[some], some
 
 
-def crops(name, batch, first=0, step=1):
-    """Like Crops and as_run in species_model/data.py."""
-    t = pd.read_parquet(W / f"sp/{name}.parquet")
-    b = np.memmap(W / f"sp/{name}.bin", np.uint8, "r")
-    pl = t[["lat", "lon"]].astype(np.float32)
-    pl["day"] = pd.to_datetime(t.day).dt.day_of_year.astype(np.float32)
-    pl = pl.to_numpy(np.float32)
-    sys.path.insert(1, str(HERE.parents[1] / "species_model"))
-    from data import as_run
+class Collector:
+    def __init__(self, model: onnx.ModelProto):
+        self.net = Net(model, GPU)
+        self.rng = torch.Generator(GPU).manual_seed(0)
+        weights, self.layers, self.sums = self.net.weights, {}, {}
+        for k, (kind, inputs, _, how) in enumerate(self.net.nodes):
+            is_layer = kind in ("Conv", "Gemm", "MatMul") and inputs[1] in weights
+            if (
+                is_layer
+                and weights[inputs[1]].numel() >= 1024
+                and how.get("group", 1) == 1
+            ):
+                self.layers[k] = kind, how
+                self.sums[k] = dict(name=inputs[1], op=kind) | dict.fromkeys(SUMS, 0)
+        self.weights = {s["name"]: weights[s["name"]] for s in self.sums.values()}
+        for tensor in self.weights.values():
+            tensor.requires_grad_()
+        self.squares = dict.fromkeys(self.weights, 0)
+        self.kept, self.photos = {}, 0
 
-    for k in range(first * batch, len(t), batch * step):
-        r = t.iloc[k : k + batch]
-        x = np.stack(
-            [
-                cv2.imdecode(b[o : o + int(n)], cv2.IMREAD_COLOR_RGB)
-                for o, n in zip(r.offset, r["size"])
-            ]
+    def before(self, k: int, inputs) -> None:
+        if k in self.layers:
+            kind, how = self.layers[k]
+            self.kept[k] = rows(kind, how, inputs[0].detach(), self.rng)
+
+    def after(self, k: int, output):
+        if k in self.layers and output.requires_grad:
+            output.register_hook(lambda gradient: self.add(k, gradient))
+        return output
+
+    def add(self, k: int, gradient) -> None:
+        sums, (values, some) = self.sums[k], self.kept.pop(k)
+        if self.layers[k][0] == "Conv":
+            gradient = gradient.flatten(2).transpose(1, 2).flatten(0, 1)
+        squares = gradient.detach().reshape(-1, gradient.shape[-1]) ** 2
+        sums["G"] = sums["G"] + squares.sum(0).double()
+        weight = squares.sum(1)
+        weight = weight if some is None else weight[some] * (len(squares) / len(some))
+        weighted = values * weight[:, None]
+        self.add_inputs(k, values)
+        sums["Hw"] = sums["Hw"] + (values.T @ weighted).double()
+        sums["mw"] = sums["mw"] + weighted.sum(0).double()
+        sums["nw"] += float(weight.sum())
+
+    def add_inputs(self, k: int, values) -> None:
+        sums = self.sums[k]
+        sums["H"] = sums["H"] + (values.T @ values).double()
+        sums["m"] = sums["m"] + values.sum(0).double()
+        sums["n"] += len(values)
+
+    def see(self, role: str, feeds: dict) -> None:
+        outputs = self.net(
+            {k: v.to(GPU) for k, v in feeds.items()}, self.before, self.after
         )
-        yield (
-            as_run(torch.from_numpy(x), 280).float(),
-            torch.from_numpy(pl[k : k + batch]),
-        )
+        pull(role, outputs, self.rng).backward()
+        for k, (values, _) in self.kept.items():  # no output depends on them this time
+            self.add_inputs(k, values)
+        self.kept.clear()
+        for name, tensor in self.weights.items():
+            if tensor.grad is not None:
+                self.squares[name] = self.squares[name] + tensor.grad.double() ** 2
+                tensor.grad = None
+
+    def result(self, photos: int) -> dict:
+        """Means instead of sums."""
+        layers = []
+        for sums in self.sums.values():
+            s = dict(sums)
+            if s["nw"] == 0:
+                s |= dict(Hw=s["H"], mw=s["m"], nw=s["n"], G=torch.zeros(1))
+            for a, b in (("H", "n"), ("m", "n"), ("Hw", "nw"), ("mw", "nw")):
+                s[a] = (s[a] / s[b]).float().cpu()
+            s["G"] = (s["G"] / photos).float().cpu()
+            layers.append(s)
+        squares = {
+            n: (torch.as_tensor(v) / photos).float().cpu()
+            for n, v in self.squares.items()
+        }
+        return dict(count=photos, layers=layers, F=squares)
 
 
-def pull(kind, out, rng):
-    """Gradients at the outputs whose squares have the Fisher information as their mean."""
-    if kind == "species":
-        p = out[0]
-        y = torch.multinomial(p.detach().clamp(min=0), 1, generator=rng)
-        return (-(p.gather(1, y) + 1e-12).log()).sum()
-    box, logit, turn, pose, hab = out
-    q = logit[..., :4].sigmoid()
-    d = q.detach()
-    w = d.amax(-1, keepdim=True)
-    n = lambda x: torch.randn(x.shape, generator=rng)
-    t = (torch.rand(d.shape, generator=rng) < d).float()
-    L = F.binary_cross_entropy_with_logits(logit[..., :4], t, reduction="sum")
-    L = (
-        L
-        + (
-            w.sqrt()
-            * n(box)
-            * box
-            / (0.05 * box.detach()[..., [2, 3, 2, 3]].clamp(min=0.01))
-        ).sum()
-        + (d[..., :2].amax(-1, keepdim=True).sqrt() * n(turn) * turn / 0.1).sum()
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    b = d[..., :1].sqrt()
-    y = torch.multinomial(pose.detach()[0], 1, generator=rng)
-    L = L - (b[0] * (pose[0].gather(1, y) + 1e-9).log()).sum()
-    y = torch.multinomial(hab.detach(), 1, generator=rng)
-    return L - 4**0.5 * (hab.gather(1, y) + 1e-9).log().sum()
-
-
-def matrix(op, w):
-    return w.reshape(len(w), -1) if op == "Conv" else w if op == "Gemm" else w.T
-
-
-def rows(op, a, x, limit, rng):
-    """The inputs that the weights are multiplied with, one row for each position, and the positions."""
-    if op != "Conv":
-        u = x.reshape(-1, x.shape[-1])
-    else:
-        k = a.get("kernel_shape")
-        p = a.get("pads", [0] * 4)
-        st = a.get("strides", [1, 1])
-        u = (
-            (
-                x[..., :: st[0], :: st[1]].flatten(2)
-                if k == [1, 1]
-                else F.unfold(x, k, padding=(p[0], p[1]), stride=st)
-            )
-            .transpose(1, 2)
-            .flatten(0, 1)
-        )
-    if len(u) <= limit:
-        return u, None
-    j = torch.randperm(len(u), generator=rng)[:limit]
-    return u[j], j
-
-
-def main():
-    kind, count, out = sys.argv[1], int(sys.argv[2]), sys.argv[3]
-    net = Net(onnx.load(MODEL[kind]))
-    rng = torch.Generator().manual_seed(0)
-    layers = {
-        k: (op, i[1], a)
-        for k, (op, i, o, a) in enumerate(net.nodes)
-        if op in ("Conv", "Gemm", "MatMul")
-        and i[1] in net.w
-        and net.w[i[1]].numel() >= 1024
-    }
-    S = {
-        k: dict(name=n, op=op, H=0, m=0, n=0, Hw=0, mw=0, nw=0, G=0)
-        for k, (op, n, a) in layers.items()
-        if op != "Conv" or a.get("group", 1) == 1
-    }
-    add = {
-        k: next(v for v in i if v in net.w and net.w[v].numel() >= 4096)
-        for k, (op, i, o, a) in enumerate(net.nodes)
-        if op == "Add" and any(v in net.w and net.w[v].numel() >= 4096 for v in i)
-    }
-    params = {
-        n: net.w[n].requires_grad_()
-        for n in {s["name"] for s in S.values()}
-        | {n for _, n, _ in layers.values()}
-        | set(add.values())
-    }
-    P = {n: 0 for n in params}
-    kept = {}
-
-    def see(k, x):
-        if k in S:
-            op, _, a = layers[k]
-            kept[k] = rows(op, a, x[0].detach(), 2048, rng)
-
-    def after(k):
-        def hook(g):
-            s = S[k]
-            u, j = kept.pop(k)
-            g = g.detach()
-            g = (
-                g.flatten(2).transpose(1, 2).flatten(0, 1)
-                if layers[k][0] == "Conv"
-                else g.reshape(-1, g.shape[-1])
-            )
-            g = g**2
-            s["G"] = s["G"] + g.sum(0).double()
-            w = g.sum(1)
-            w = w if j is None else w[j] * (len(g) / len(j))
-            v = u * w[:, None]
-            s["H"] = s["H"] + (u.T @ u).double()
-            s["m"] = s["m"] + u.sum(0).double()
-            s["n"] += len(u)
-            s["Hw"] = s["Hw"] + (u.T @ v).double()
-            s["mw"] = s["mw"] + v.sum(0).double()
-            s["nw"] += float(w.sum())
-
-        return hook
-
-    def change(k, y):
-        if k in S and y.requires_grad:
-            y.register_hook(after(k))
-        return y
-
-    t = time.time()
-    done = 0
-    for x in photos(kind, *map(int, sys.argv[4:6])):
-        for loc in [True] if kind == "detector" else [True, False]:
-            f = dict(x)
-            if not loc:
-                f["place"] = torch.full_like(f["place"], torch.nan)
-            pull(kind, net(f, see, change), rng).backward()
-            for k, (u, j) in kept.items():
-                S[k]["H"] = S[k]["H"] + (u.T @ u).double()
-                S[k]["m"] = S[k]["m"] + u.sum(0).double()
-                S[k]["n"] += len(u)
-            kept.clear()
-            for n, p in params.items():
-                if p.grad is not None:
-                    P[n] = P[n] + p.grad.double() ** 2
-                    p.grad = None
-        done += len(x["photo"])
-        if done % 16 == 0 or done == 2:
-            print(done, round(time.time() - t), flush=True)
-            save(S, P, done, out)
-        if done >= count:
+    parser.add_argument("role", choices=ROLES)
+    parser.add_argument("model", type=Path)
+    parser.add_argument("photos", type=Path)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--count", type=int, default=10**9)
+    args = parser.parse_args()
+    collector, seen = Collector(onnx.load(args.model)), 0
+    for k, feeds in enumerate(ROLES[args.role](args.photos)):
+        if seen >= args.count:
             break
-    save(S, P, done, out)
+        collector.see(args.role, feeds)
+        # Crops of birds come twice, with and without their place
+        seen += (
+            len(next(iter(feeds.values()))) if args.role != "identify" or k % 2 else 0
+        )
+        if k % 50 == 0:
+            print(seen, "photos", flush=True)
+    torch.save(collector.result(seen), args.out)
 
 
-def save(S, P, done, out):
-    torch.save(dict(S={k: s for k, s in S.items()}, P=P, done=done), out)
-
-
-def merged(files):
-    """The means from the sums of several processes."""
-    R = [torch.load(f) for f in files]
-    done = sum(r["done"] for r in R)
-    r = dict(count=done, layers=[])
-    for k, first in R[0]["S"].items():
-        s = dict(first)
-        for x in R[1:]:
-            for a in ("H", "m", "n", "Hw", "mw", "nw", "G"):
-                s[a] = s[a] + x["S"][k][a]
-        if s["nw"] == 0:
-            s["Hw"], s["mw"], s["nw"], s["G"] = s["H"], s["m"], s["n"], torch.zeros(1)
-        for a, b in (("H", "n"), ("m", "n"), ("Hw", "nw"), ("mw", "nw")):
-            s[a] = (s[a] / s[b]).float()
-        s["G"] = (s["G"] / done).float()
-        r["layers"].append(s)
-    r["F"] = {
-        n: (torch.as_tensor(sum(x["P"][n] for x in R)) / done).float()
-        for n in R[0]["P"]
-    }
-    return r
-
-
-main() if __name__ == "__main__" else None
+if __name__ == "__main__":
+    main()

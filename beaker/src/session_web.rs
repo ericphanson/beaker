@@ -14,7 +14,7 @@ use fast_image_resize::images::{CroppedImage, Image, ImageRef};
 use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
 use half::f16;
 use js_sys::{Array, Float32Array};
-use ndarray::{concatenate, Array2, Array4, ArrayD, Axis};
+use ndarray::{Array2, Array4, ArrayD, Axis};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 use web_time::Instant;
@@ -22,6 +22,7 @@ use web_time::Instant;
 use crate::agree::agree;
 use crate::geometry::PixelRect;
 use crate::models::{default_model, Role};
+use crate::species::UNKNOWN_FACT;
 use crate::watch::{Event, Watch};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -280,7 +281,7 @@ impl Model {
         // The second input: where the bird is in the photo, or where and when the photo was taken
         let places = match role {
             Role::Cutout => [[0.27, 0.38, 0.8, 0.82], [0.2, 0.1, 0.8, 0.86]].map(Vec::from),
-            _ => [[f32::NAN; 3], [-33.87, 151.21, 98.0]].map(Vec::from),
+            _ => [[UNKNOWN_FACT; 3], [-33.87, 151.21, 98.0]].map(Vec::from),
         };
         let [mean, sd] = match role {
             Role::Quality | Role::Cutout => [[0.0; 3], [1.0; 3]],
@@ -331,38 +332,21 @@ impl Model {
         self.file.metadata.get(key).cloned()
     }
 
-    /// The outputs in the model's order. `facts` is the second input, if the model has one: a row for each image.
-    pub async fn ask(&self, images: Array4<f32>, facts: Option<Array2<f32>>) -> Result<Answer> {
-        // These files take one image at a time
-        let mut answers: Vec<Answer> = Vec::new();
-        for (i, image) in images.outer_iter().enumerate() {
-            let mut inputs = vec![floats_of(image.iter())];
-            if let Some(facts) = &facts {
-                // Shaders cannot test for NaN, so these files use another number for an unknown value
-                let facts = facts.row(i);
-                inputs.push(floats_of(
-                    facts.mapv(|x| if x.is_nan() { -9999.0 } else { x }).iter(),
-                ));
-            }
-            let outputs = self.engine.0.run(inputs).await.map_err(error);
-            let outputs = outputs.with_context(|| Failed {
-                what: format!("{} failed", self.run.name),
-                device: self.run.device,
-            })?;
-            let outputs = Array::from(&outputs).into_iter().zip(&self.file.outputs);
-            let outputs = outputs.map(|(values, shape)| {
-                Ok(ArrayD::from_shape_vec(
-                    &shape[..],
-                    Float32Array::new(&values).to_vec(),
-                )?)
-            });
-            answers.push(outputs.collect::<Result<_>>()?);
-        }
-        let joined = (0..self.file.outputs.len()).map(|output| {
-            let parts: Vec<_> = answers.iter().map(|answer| answer[output].view()).collect();
-            Ok(concatenate(Axis(0), &parts)?)
+    /// The outputs in the model's order. `facts` is the second input, if the model has one.
+    pub async fn ask(&self, image: Array4<f32>, facts: Option<Array2<f32>>) -> Result<Answer> {
+        let mut inputs = vec![floats_of(image.iter())];
+        inputs.extend(facts.map(|facts| floats_of(facts.iter())));
+        let outputs = self.engine.0.run(inputs).await.map_err(error);
+        let outputs = outputs.with_context(|| Failed {
+            what: format!("{} failed", self.run.name),
+            device: self.run.device,
+        })?;
+        let outputs = Array::from(&outputs).into_iter().zip(&self.file.outputs);
+        let outputs = outputs.map(|(values, shape)| {
+            let values = Float32Array::new(&values).to_vec();
+            Ok(ArrayD::from_shape_vec(&shape[..], values)?)
         });
-        joined.collect()
+        outputs.collect()
     }
 }
 

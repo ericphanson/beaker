@@ -203,7 +203,9 @@ def answers(
     size = SHAPES[role]["photo"][2:] if role in SHAPES else first.shape[2:]
     result = []
     for k, photo in enumerate(photos):
-        pixels = Image.open(photo).convert("RGB").resize(size, Image.Resampling.BILINEAR)
+        pixels = (
+            Image.open(photo).convert("RGB").resize(size, Image.Resampling.BILINEAR)
+        )
         changes = np.random.default_rng(0).integers(-noise, noise + 1, (*size, 3))
         image = np.clip(np.asarray(pixels) + changes, 0, 255).astype(np.float32)
         image = (image / 255 - np.float32(mean)) / np.float32(sd)
@@ -211,7 +213,9 @@ def answers(
         for other in others:
             known = facts[k][None]
             is_finished = other.shape[0] == 1 and role == "identify"
-            feeds[other.name] = np.nan_to_num(known, nan=UNKNOWN) if is_finished else known
+            feeds[other.name] = (
+                np.nan_to_num(known, nan=UNKNOWN) if is_finished else known
+            )
         result.append(runs.run(None, feeds))
     return result
 
@@ -275,7 +279,9 @@ def main() -> None:
 
     first, second = stored = answers(runs, args.role, CHECK_PHOTOS)
     # The two scores of the quality model are always near each other
-    assert args.role == "quality" or not is_same(first, second), "the photos are too similar"
+    assert args.role == "quality" or not is_same(first, second), (
+        "the photos are too similar"
+    )
     # The browser decodes and resizes the photos with other code, so the last bit of a pixel may differ
     noisy = answers(runs, args.role, CHECK_PHOTOS, noise=1)
     assert all(map(is_same, noisy, stored)), "the outputs for a photo are not stable"
@@ -303,7 +309,9 @@ def main() -> None:
     most = 1e-5 if args.role == "identify" else 0  # only its steps are different
     assert max(gaps) <= most, f"the outputs differ by {max(gaps)}"
     content = file.read_bytes()
-    print(f"{file.name}: {len(content):_} bytes, outputs differ by at most {max(gaps):.1g}")
+    print(
+        f"{file.name}: {len(content):_} bytes, outputs differ by at most {max(gaps):.1g}"
+    )
     print(f"  MD5 {hashlib.md5(content).hexdigest()}")
     print(f"  SHA-256 {hashlib.sha256(content).hexdigest()}")
 
