@@ -144,7 +144,7 @@ pub fn can_pick_folders() -> bool {
 }
 
 /// How many bytes have to be downloaded before a model can be used.
-pub fn missing(role: Role) -> Option<u64> {
+pub fn missing(role: Role, _: &Options) -> Option<u64> {
     models::missing(role, &Choice::from_env(role))
 }
 

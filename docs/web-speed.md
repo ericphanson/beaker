@@ -122,7 +122,8 @@ connections and processors. Its steps are defined a little differently, so only 
 The website itself can show how fast it is on a real device. Open its [settings](https://ericphanson.github.io/beaker/#species!settings)
 and scroll to "Speed on this device":
 
-- **Where the models run** switches between the graphics chip and the CPU. If a browser has no WebGPU, both are the CPU.
+- **Where the models run** switches between the graphics chip, where ONNX Runtime runs the models, and the CPU, where
+  [our own engine](../beaker-engine/README.md) does. If a browser has no WebGPU, both are the CPU.
 - **Analyze the example photos here** runs all models on the 25 examples, instead of showing the results that come with the website.
   Afterwards it says how long that took and where the models ran. "Analyze again" does it without the download.
 - **Start like a first visit** deletes the models, the website's files, all results and all added photos from the browser, and loads the
