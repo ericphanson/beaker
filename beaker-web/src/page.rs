@@ -162,13 +162,19 @@ async fn open(
     Model::open(role, &options, &watch).await
 }
 
-/// The size in bytes of a model (`detect`, `identify`, `cutout` or `quality`) that still has to be downloaded.
+/// The size in bytes of a model (`detect`, `identify`, `cutout` or `quality`) that still has to be downloaded. `runtime` is an
+/// absolute URL: see `session::Options`.
 #[wasm_bindgen]
-pub async fn missing(role: String) -> Option<f64> {
+pub async fn missing(role: String, runtime: String) -> Option<f64> {
     let known = models::known()
         .iter()
         .find(|known| known.role.name() == role)?;
-    session::missing(known.role).await.map(|bytes| bytes as f64)
+    let options = Options {
+        runtime,
+        ..Options::default()
+    };
+    let bytes = session::missing(known.role, &options).await;
+    bytes.map(|bytes| bytes as f64)
 }
 
 #[wasm_bindgen]

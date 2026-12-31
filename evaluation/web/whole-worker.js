@@ -15,8 +15,8 @@ onmessage = async ({ data: { names, device, size } }) => {
     const { memory } = await init();
     const progress = new Set();
     onProgress(text => text && progress.add(text.replace(/:.*/, '')));
-    const open = (kind, role) => timed(`open ${role}`, () => kind.open(at('/models/'), at('/ort/'), device));
-    const missed = await missing('detect');
+    const open = (kind, role) => timed(`open ${role}`, () => kind.open(at('/models/'), at('/runtime/'), device));
+    const missed = await missing('detect', at('/runtime/'));
     const finder = await open(Finder, 'detect'), namer = await open(Names, 'identify'), scorer = await open(Quality, 'quality');
     const collage = await open(Collage, 'cutout');
     const lines = [];
