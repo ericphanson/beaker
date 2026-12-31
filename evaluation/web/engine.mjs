@@ -24,17 +24,19 @@ const TYPES = { js: 'text/javascript', mjs: 'text/javascript', wasm: 'applicatio
 // The server notes the requests for models, and `trouble` can change its answers. It also notes who asks for anything that only a
 // GPU needs.
 let requests = [], trouble = null, forGpu = [];
+// The names of other files whose first request fails
+let absent = new Set();
 // How many bytes the models may reserve in all, and what they have reserved. Like Safari on an iPhone, this does not return
 // anything after a worker has ended.
 let room = Infinity, reserved = [];
-// What to break: `share` for shared memory, `help` for other threads, `die` for such a thread while it works, `gpu` for the start
-// of ONNX Runtime, `store` for the storage, which is full for a moment
+// What to break: `share` for shared memory, `help` for other threads, `die` for such a thread while it works, `gpu` for ONNX
+// Runtime on a GPU, also if there is none here, `store` for the storage, which is full for a moment
 let broken = '';
 const PRELUDE = () => `if (globalThis.name === 'beaker model') {
   const { Memory } = WebAssembly;
   WebAssembly.Memory = function (limits) {
     if (!limits.maximum) return new Memory(limits);
-    if (limits.shared && ${broken === 'share'}) throw new RangeError('Shared memory does not work');
+    if (limits.shared && ${broken === 'share'}) throw new Error('Nothing can be shared');
     const request = new XMLHttpRequest();
     request.open('GET', '/memory?' + limits.maximum, false);
     request.send();
@@ -51,10 +53,13 @@ const PRELUDE = () => `if (globalThis.name === 'beaker model') {
     throw new DOMException('The storage is full', 'QuotaExceededError');
   };
 }
+if (${broken === 'gpu'}) Object.defineProperty(navigator, 'gpu', { value: { requestAdapter: async () => ({ info: {} }) } });
 if (globalThis.GPUAdapterInfo) Object.defineProperty(GPUAdapterInfo.prototype, 'isFallbackAdapter', { value: false });
 `;
 const DIES = `Atomics.wait = () => { throw new Error('This thread dies'); };\n`;
-const server = createServer((request, response) => {
+const FAILS = `export const env = { wasm: {}, webgpu: {} };
+export const InferenceSession = { create() { throw new Error('This GPU does not work'); } };`;
+const server = createServer(async (request, response) => {
   const name = request.url.split('/').pop();
   const headers = { 'Content-Type': TYPES[name.split('.').pop()] ?? 'text/html' };
   // Only pages in the directory `isolated` may use threads
@@ -69,9 +74,10 @@ const server = createServer((request, response) => {
     if (isThere) reserved.push(bytes);
     return response.writeHead(isThere ? 200 : 507).end();
   }
-  if (name.startsWith('ort') && broken === 'gpu') return response.writeHead(404).end();
+  if (absent.delete(name)) return response.writeHead(503).end();
+  if (name.startsWith('ort') && broken === 'gpu') return response.writeHead(200, headers).end(FAILS);
   const isOnnx = name.endsWith('.onnx');
-  if (isOnnx || name.startsWith('ort')) forGpu.push(name);
+  if ((isOnnx && broken !== 'gpu') || name.startsWith('ort')) forGpu.push(name);
   let file = readFileSync(isOnnx ? join(models, decodeURIComponent(request.url)) : join(runtime, name));
   if (!isOnnx && !name.endsWith('.model')) {
     return response.writeHead(200, headers).end(name === 'helper.js' && broken === 'die' ? DIES + file : file);
@@ -82,6 +88,7 @@ const server = createServer((request, response) => {
   if (answer?.once) trouble = null;
   if (answer?.status) return response.writeHead(answer.status).end();
   if (answer?.damage) (file = Buffer.from(file))[file.length >> 1] ^= 1;
+  if (answer?.wait) await new Promise(resolve => setTimeout(resolve, answer.wait));
   response.writeHead(from ? 206 : 200, { 'Content-Length': file.length - from });
   if (!answer?.cut) return response.end(file.subarray(from));
   response.write(file.subarray(from, from + answer.cut), () => setTimeout(() => response.destroy(), 200));
@@ -175,22 +182,36 @@ const tests = {
   async 'a file that is damaged in the storage is downloaded again'(open) {
     const page = await open();
     assert.equal(await page.evaluate(score, QUALITY), 'ok');
-    await page.evaluate(([role, name]) => new Promise((resolve, reject) => {
-      const source = `onmessage = async () => {
-        let files = await navigator.storage.getDirectory();
-        for (const name of ['beaker', '${role}']) files = await files.getDirectoryHandle(name);
-        const file = await (await files.getFileHandle('${name}')).createSyncAccessHandle();
-        file.write(new Uint8Array(1000), { at: 0 });
-        file.close();
-        postMessage('done');
-      }`;
-      const worker = new Worker(URL.createObjectURL(new Blob([source])));
-      worker.onmessage = resolve;
-      worker.onerror = reject;
-      worker.postMessage('start');
-    }), [QUALITY[0], converted.file]);
-    assert.equal(await page.evaluate(score, QUALITY), 'ok');
-    assert.deepEqual(requests, [0, 0]);
+    for (const damage of ['write(new Uint8Array(1000), { at: 0 })', 'truncate(10)']) {
+      requests = [];
+      await page.evaluate(([role, name, damage]) => new Promise((resolve, reject) => {
+        const source = `onmessage = async () => {
+          let files = await navigator.storage.getDirectory();
+          for (const name of ['beaker', '${role}']) files = await files.getDirectoryHandle(name);
+          const file = await (await files.getFileHandle('${name}')).createSyncAccessHandle();
+          file.${damage};
+          file.close();
+          postMessage('done');
+        }`;
+        const worker = new Worker(URL.createObjectURL(new Blob([source])));
+        worker.onmessage = resolve;
+        worker.onerror = reject;
+        worker.postMessage('start');
+      }), [QUALITY[0], converted.file, damage]);
+      assert.equal(await page.evaluate(score, QUALITY), 'ok', damage);
+      assert.equal(requests.at(-1), 0, damage);
+    }
+  },
+  async 'a program that does not arrive is tried again, without the model'(open) {
+    const programs = ['one.wasm', 'one-relaxed.wasm', 'engine.js'];
+    for (const names of [['models.json', 'fzstd.js', ...programs], programs]) {
+      absent = new Set(names);
+      const page = await open();
+      assert.equal(await page.evaluate(score, QUALITY), 'ok');
+      assert.equal(absent.size, 1, 'only one of the programs is needed');
+      assert.deepEqual(requests, [0]);
+      await page.close();
+    }
   },
   async 'a file with a gap is not used'(open) {
     trouble = { cut: HALF, once: true };
@@ -227,6 +248,28 @@ const tests = {
     const page = await open({ isIsolated: true });
     room = 0;
     assert.match(await page.evaluate(score, QUALITY), /out of memory/i);
+  },
+  async 'a model waits until there is memory'(open) {
+    const page = await open();
+    room = 0;
+    setTimeout(() => { room = 2 ** 30; }, 1000);
+    assert.equal(await page.evaluate(score, QUALITY), 'ok');
+    assert.equal(reserved.length, 1);
+  },
+  async 'a GPU that fails is tried again on the next visit, which downloads nothing'(open) {
+    const visit = async file => {
+      const model = having(file, 'webgpu cpu');
+      const missing = await model.missing();
+      const { sizes } = await opened(model);
+      return [missing, sizes, model.way];
+    };
+    trouble = { wait: 300 }; // So that there is some progress
+    broken = 'gpu';
+    assert.deepEqual(await (await open()).evaluate(visit, QUALITY), [QUALITY[3], [QUALITY[3], converted.bytes], 'cpu']);
+    assert.deepEqual(await (await open()).evaluate(visit, QUALITY), [undefined, [], 'cpu']);
+    broken = '';
+    if (process.env.GPU) assert.deepEqual(await (await open()).evaluate(visit, QUALITY), [undefined, [], 'webgpu']);
+    assert.equal(requests.length, 2);
   },
   async 'a model comes back after its worker has failed'(open) {
     const isSame = await (await open()).evaluate(async file => {
@@ -346,19 +389,18 @@ if (process.env.GPU) {
     assert.deepEqual(await (await open()).evaluate(visit, QUALITY), [undefined, ['cpu']]);
     assert.equal(requests.length, 2);
   };
-  tests['a GPU that fails is tried again on the next visit, which downloads nothing'] = async open => {
-    const visit = async file => {
+  tests['a GPU that fails while it is checked is an error, and then the CPU runs the model'] = async open => {
+    const [error, way, { facts }] = await (await open()).evaluate(async file => {
       const model = having(file, 'webgpu cpu');
-      const missing = await model.missing();
       await model.open();
-      return [missing, model.way];
-    };
-    broken = 'gpu';
-    assert.deepEqual(await (await open()).evaluate(visit, QUALITY), [QUALITY[3], 'cpu']);
-    assert.deepEqual(await (await open()).evaluate(visit, QUALITY), [undefined, 'cpu']);
-    broken = '';
-    assert.deepEqual(await (await open()).evaluate(visit, QUALITY), [undefined, 'webgpu']);
-    assert.equal(requests.length, 2);
+      const helper = Object.getPrototypeOf(model.helper), { ask } = helper;
+      helper.ask = function ([question, ...details], content) {
+        return question === 'run' ? Promise.reject(new Error('the GPU is gone')) : ask.call(this, [question, ...details], content);
+      };
+      const error = await model.run([]).catch(error => error.message);
+      return [error, model.way, await opened(model)];
+    }, QUALITY);
+    assert.deepEqual([error, way, facts.inputs.length], ['another file is needed', 'cpu', 1]);
   };
 } else {
   tests['without a GPU, the CPU runs the models'] = async open => {
@@ -376,8 +418,7 @@ if (process.env.GPU) {
 async function score(file) {
   try {
     const model = onCpu(file);
-    while ((await model.load()) !== undefined);
-    const { inputs, outputs, metadata } = JSON.parse(await model.open());
+    const { inputs, outputs, metadata } = (await opened(model)).facts;
     const [[score]] = await model.run(inputs.map(shape => new Float32Array(shape.reduce((a, b) => a * b)).fill(0.5)));
     model.close();
     return Number.isFinite(score) && score < 100 && outputs[0].length === 2 && metadata ? 'ok' : `score ${score}`;
@@ -402,10 +443,18 @@ for (browser of browsers.split(',')) {
         Object.assign(window, await import('./session_web.js'), { runtime });
         window.having = (file, ways) => new WebModel(...file, ways, runtime);
         window.onCpu = file => having(file, 'cpu');
+        // Like session_web.rs. `sizes` are those of the files that it has shown during the downloads.
+        window.opened = async model => {
+          for (const sizes = new Set(); ; ) {
+            while ((await model.load()) !== undefined) if (model.bytes) sizes.add(model.bytes);
+            const facts = await model.open();
+            if (facts) return { facts: JSON.parse(facts), sizes: [...sizes] };
+          }
+        };
       }, [{ deviceMemory: memory, hardwareConcurrency: cores }, url + runtime]);
       return page;
     };
-    [requests, trouble, reserved, room, broken, forGpu] = [[], null, [], Infinity, '', []];
+    [requests, trouble, absent, reserved, room, broken, forGpu] = [[], null, new Set(), [], Infinity, '', []];
     const start = performance.now();
     try {
       await test(open);

@@ -3,7 +3,7 @@
 # requires-python = ">=3.12,<3.14"
 # dependencies = ["numpy==2.5.2", "onnx==1.24.0", "onnxruntime==1.32.0", "pillow==12.2.0", "zstandard==0.25.0"]
 # ///
-"""Tests products and convolutions of many sizes on this processor: test.py ENGINE_DIR, with the output of build.sh
+"""Tests the converter, and products and convolutions of many sizes on this processor: test.py ENGINE_DIR, with the output of build.sh
 
 The loops of src/product.rs differ in the number of rows and columns, and x86 and ARM processors use different ones, so this has to run
 on both. The right results come from ONNX Runtime.
@@ -156,6 +156,24 @@ for channels, kernel, stride in itertools.product(
             channels * side * side,
         )
 
+
+# A step may only overwrite its input if it does not read that in another place
+def computed(name):
+    return add("Abs", [of_input(f"{name} of", (64, 64))], name)
+
+
+first = [constant("start", [0]), constant("end", [1]), constant("columns", [1])]
+array = computed("array 1")
+column = add("Slice", [array, *first], "its first column")
+output(add("Sub", [array, column], "array - its first column"), 64 * 64)
+array = computed("array 2")
+turned = add("Transpose", [array], "turned", perm=[1, 0])
+output(add("Add", [array, turned], "array + the same turned"), 64 * 64)
+# Infinity, which the engine cannot read with 16 bits
+limits = constant("limits", np.float32([np.inf, 65504, 1, np.inf] * 16))
+array = add("Mul", [computed("array 3"), constant("million", np.float32(1e6))], "large")
+output(add("Min", [array, limits], "infinite limits"), 64 * 64)
+
 total = sum(size for _, size in sizes)
 graph = helper.make_graph(
     [*nodes, helper.make_node("Concat", outputs, ["results"], axis=0)],
@@ -192,4 +210,62 @@ with tempfile.TemporaryDirectory() as folder:
             sep="\n  ",
         )
         has_failed |= bool(wrong)
-sys.exit(has_failed)
+
+
+def is_unknown(kind, says, *weights, **options):
+    """Whether the converter stops at an operator with these attributes and says why"""
+    photo = helper.make_tensor_value_info("x", TensorProto.FLOAT, (1, 4, 9, 9))
+    result = helper.make_empty_tensor_value_info("result")
+    weights = {f"weights {k}": np.float32(w) for k, w in enumerate(weights)}
+    node = helper.make_node(kind, ["x", *weights], ["result"], **options)
+    graph = helper.make_graph(
+        [node],
+        kind,
+        [photo],
+        [result],
+        [numpy_helper.from_array(value, name) for name, value in weights.items()],
+    )
+    model = helper.make_model(
+        graph, opset_imports=[helper.make_opsetid("", 17)], ir_version=8
+    )
+    try:
+        convert.Converter(model).convert()
+    except (AssertionError, NotImplementedError) as error:
+        text = " ".join([str(error), *getattr(error, "__notes__", [])])
+        return says in text and kind in text and "makes result" in text
+    return False
+
+
+# What the check of a detector sees: boxes and chances, with a row for each bird
+birds = [random.normal(size=(1, 300, n)) for n in (4, 2)]
+order = random.permutation(300)
+mixed = [birds[0][:, order], birds[1]]
+wide = {"kernel_shape": [21, 21], "pads": [10] * 4, "group": 4}
+tests = {
+    "birds in another order are the same": convert.compare(
+        [part[:, order] for part in birds], birds, True
+    )
+    == 0,
+    "boxes of other birds are not": convert.compare(mixed, birds, True) > 0.1,
+    "nor is a missing number": not convert.compare(
+        [birds[0] * np.nan, birds[1]], birds, True
+    )
+    <= convert.LIMIT,
+    "a larger output of a pool is unknown": is_unknown(
+        "MaxPool", "", kernel_shape=[2, 2], strides=[2, 2], ceil_mode=1
+    ),
+    "automatic pixels around a photo are unknown": is_unknown(
+        "MaxPool", "auto_pad", kernel_shape=[2, 2], auto_pad="SAME_UPPER"
+    ),
+    "a channel with too many weights is unknown": is_unknown(
+        "Conv", "", np.ones((4, 1, 21, 21)), **wide
+    ),
+    "two outputs for each channel are unknown": is_unknown(
+        "Conv", "", np.ones((8, 1, 3, 3)), group=4
+    ),
+    "a cast to whole numbers is unknown": is_unknown("Cast", "to = 7", to=7),
+    "an unknown operator has a name": is_unknown("Elu", "Elu", alpha=0.5),
+}
+for name, is_right in tests.items():
+    print(f"{name}: {'ok' if is_right else 'FAILED'}")
+sys.exit(has_failed or not all(tests.values()))

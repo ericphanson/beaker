@@ -1,7 +1,7 @@
 // Tests how the built site loads on GitHub Pages, in the browsers named in BROWSERS (default: all three of Playwright).
 
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
@@ -21,8 +21,13 @@ function assemble(title) {
     const old = readdirSync(folder).find(name => name.startsWith('app-'));
     const app = `app-${name.replace(' ', '')}`;
     renameSync(join(folder, old), join(folder, app));
-    const page = readFileSync(join(folder, 'index.html'), 'utf8').replaceAll(old, app);
-    writeFileSync(join(folder, 'index.html'), page.replace('<title>Beaker', `<title>${name}`));
+    let page = readFileSync(join(folder, 'index.html'), 'utf8').replaceAll(old, app).replace('<title>Beaker', `<title>${name}`);
+    if (title === 'one') { // Up to beaker 0.8, what runs the models was in a directory with this name
+      mkdirSync(join(folder, 'ort-one'));
+      writeFileSync(join(folder, 'ort-one/helper.js'), '');
+      page += '<!-- ort-one -->';
+    }
+    writeFileSync(join(folder, 'index.html'), page);
   }
   return site;
 }
@@ -169,6 +174,9 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
     test('a new version is there on the next visit, and the old one stays for other tabs', async () => {
       const other = await context.newPage();
       await other.goto(server.address);
+      // Another thread for the models may start late, and then needs this header
+      const runtime = () => other.evaluate(() => fetch('ort-one/helper.js').then(({ headers }) => headers.get('Cross-Origin-Embedder-Policy')));
+      assert.equal(await runtime(), 'require-corp');
       // The first request for each file reaches a server that does not have the new version yet
       const asked = new Set();
       site = path => versions[path.includes('app-two') && asked.size < asked.add(path).size ? 0 : 1];
@@ -182,6 +190,7 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       await complete(page);
       const both = ['app-one', 'app-onepreview', 'app-two', 'app-twopreview'];
       await keeps(both);
+      assert.equal(await runtime(), 'require-corp');
       await open('');
       await complete(page);
       await keeps(both);

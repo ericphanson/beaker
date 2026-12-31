@@ -41,6 +41,53 @@ NOTHING = 0xFFFFFFFF
 INFINITY = float("inf")
 COLUMNS = 16  # of a strip, see src/product.rs
 MOST = 127 * 128 + 63  # The largest weight, which is stored as two numbers with 8 bits
+DEPTH = 384  # The most rows of a strip, see src/product.rs
+
+# The attributes of each operator, with the values that the engine knows. ANY is for those that the converter reads or checks, and for
+# those that change nothing here.
+ANY = None
+POOL = {
+    **dict.fromkeys(("ceil_mode", "dilations", "kernel_shape", "pads", "strides")),
+    "auto_pad": [b"NOTSET"],
+}
+REDUCE = {"axes": ANY, "keepdims": ANY, "noop_with_empty_axes": [0]}
+ACCEPTED = {
+    "AveragePool": {**POOL, "count_include_pad": ANY},
+    "BatchNormalization": {"epsilon": ANY, "momentum": ANY, "training_mode": [0]},
+    "Cast": {"to": [onnx.TensorProto.FLOAT]},
+    "Concat": {"axis": ANY},
+    "Conv": {
+        **dict.fromkeys(("dilations", "group", "kernel_shape", "pads", "strides")),
+        "auto_pad": [b"NOTSET"],
+    },
+    "DepthToSpace": {"blocksize": ANY, "mode": ANY},
+    "Flatten": {"axis": ANY},
+    "Gather": {"axis": ANY},
+    "GatherElements": {"axis": ANY},
+    "Gemm": {"alpha": [1.0], "beta": [1.0], "transA": [0], "transB": ANY},
+    "GridSample": {
+        "align_corners": [0],
+        "mode": [b"bilinear", b"linear"],
+        "padding_mode": [b"zeros"],
+    },
+    "LayerNormalization": {"axis": [-1], "epsilon": ANY, "stash_type": ANY},
+    "MaxPool": {**POOL, "storage_order": [0]},
+    "Pad": {"mode": [b"constant"]},
+    "ReduceMax": REDUCE,
+    "ReduceMean": REDUCE,
+    "ReduceSum": REDUCE,
+    "Reshape": {"allowzero": ANY},
+    "Resize": {
+        "coordinate_transformation_mode": ANY,
+        "cubic_coeff_a": ANY,
+        "mode": [b"linear", b"nearest"],
+        "nearest_mode": [b"floor"],
+    },
+    "Softmax": {"axis": ANY},
+    "Split": {"axis": ANY, "num_outputs": ANY},
+    "TopK": {"axis": ANY, "largest": [1], "sorted": ANY},
+    "Transpose": {"perm": ANY},
+}
 
 
 @dataclass(eq=False)
@@ -153,14 +200,6 @@ def merge_dimensions(shape, all_steps, most=4):
 
 
 @dataclass
-class Weights:
-    """8-bit numbers and a factor for each index of one dimension."""
-
-    values: np.ndarray
-    factors: np.ndarray
-
-
-@dataclass
 class After:
     """What happens to a product: + bias, * scale, and a function."""
 
@@ -195,6 +234,8 @@ class Converter:
     # Reading the model
 
     def load(self, model):
+        # Before this version, some operators had their numbers in attributes, or other defaults
+        assert all(o.version >= 13 for o in model.opset_import if not o.domain)
         graph = model.graph
         self.values = {i.name: numpy_helper.to_array(i) for i in graph.initializer}
         self.inputs = [i.name for i in graph.input if i.name not in self.values]
@@ -229,12 +270,15 @@ class Converter:
         }
         names = [o.name for o in session.get_outputs()]
         self.shapes = {name: value.shape for name, value in feeds.items()}
+        self.whole = set()  # Arrays of whole numbers
         constant = set(self.values) | {""}
         for node in self.nodes:
             if node.kind == "Shape" or all(i in constant for i in node.inputs):
                 constant.update(node.outputs)
         for name, value in zip(names, session.run(names, feeds)):
             self.shapes[name] = value.shape
+            if value.dtype.kind in "iu":
+                self.whole.add(name)
             if name in constant:
                 self.values[name] = value
 
@@ -296,6 +340,8 @@ class Converter:
                 needed.update(node.inputs)
                 nodes.append(node)
         self.nodes = nodes[::-1]
+        for node in self.nodes:
+            self.check(node)
         by_output = {o: n for n in self.nodes for o in n.outputs}
         # A cast between kinds of numbers changes nothing here, because the engine has only one kind
         for node in self.nodes:
@@ -326,6 +372,20 @@ class Converter:
             n for n in self.nodes if n.kind not in ("Nothing", "Cast", "Identity")
         ]
         self.users = self.use()
+
+    def check(self, node):
+        """Stops at an attribute that would be ignored although it changes the result"""
+        problem = None
+        for name, value in node.attributes.items():
+            accepted = ACCEPTED.get(node.kind, {}).get(name, [])
+            if accepted is not ANY and value not in accepted:
+                problem = f"{name} = {value}"
+        if node.kind == "Div" and node.outputs[0] in self.whole:
+            problem = "whole numbers"
+        if problem and (hasattr(self, node.kind) or node.kind == "Cast"):
+            raise NotImplementedError(
+                f"the engine does not know the operator {node.kind} with {problem}, which makes {node.outputs[0]}"
+            )
 
     @staticmethod
     def original(name, by_output):
@@ -635,7 +695,6 @@ class Converter:
         a, b, *rest = node.inputs
         left = self.view(a)
         is_turned = node.attributes.get("transB", 0)
-        assert not node.attributes.get("transA", 0)
         shape = self.shapes[node.outputs[0]]
         if b in self.values:
             values = self.values[b]
@@ -749,7 +808,7 @@ class Converter:
         rows = self.pixels(view, strides)
         size, bias = shape[2:], rest[0] if rest else None
         if attributes.get("group", 1) > 1:
-            assert values.shape[:2] == (shape[1], 1)
+            assert values.shape[:2] == (attributes["group"], 1)
 
             def rows_first(x):
                 return x.reshape(shape[1], -1).T
@@ -776,6 +835,8 @@ class Converter:
         )
 
     def per_channel(self, rows, name, rows_first, bias, output_name, points, size):
+        # The engine unpacks all weights of a channel at once
+        assert len(points) <= DEPTH
         count = len(self.values[name])
         bias = np.zeros(count) if bias is None else self.values[bias].astype(np.float64)
         merged, after, bias, factors = self.merge_after(
@@ -891,9 +952,7 @@ class Converter:
             if len(node.inputs) > 2 and node.inputs[2]
             else 0.0,
         )
-        assert node.attributes.get("mode", b"constant") == b"constant" and not any(
-            pads[[0, 1, 4, 5]]
-        )
+        assert len(pads) == 8 and len(node.inputs) < 4 and not any(pads[[0, 1, 4, 5]])
         return [int(pads[i]) for i in (2, 3, 6, 7)], value
 
     MatMul = Gemm = matrix_product
@@ -903,7 +962,7 @@ class Converter:
     def LayerNormalization(self, node):
         view = self.contiguous(self.view(node.inputs[0]))
         count = view.shape[-1]
-        assert count % 4 == 0 and node.attributes.get("axis", -1) == -1
+        assert count % 4 == 0
         output = self.new(view.shape)
         scale, bias = (
             View(self.constant(self.values[i]), (), ()) for i in node.inputs[1:]
@@ -1032,9 +1091,7 @@ class Converter:
         self.step(
             4,
             after.words(),
-            view.buffer.size
-            if view.buffer.size == output.buffer.size
-            else output.buffer.size,
+            output.buffer.size,
             view,
             output,
         )
@@ -1092,6 +1149,8 @@ class Converter:
             node.attributes,
         )
         kernel, strides = attributes["kernel_shape"], attributes.get("strides", [1, 1])
+        size = [(n - k) // s + 1 for n, k, s in zip(view.shape[2:], kernel, strides)]
+        assert tuple(size) == self.shapes[node.outputs[0]][2:]  # Not with ceil_mode
         assert not any(attributes.get("pads", [])) and attributes.get(
             "dilations", [1, 1]
         ) == [1, 1]
@@ -1140,11 +1199,9 @@ class Converter:
         _, channels, height, width = view.shape
         view = self.contiguous(view, (0, 2, 3, 1))
         output = self.new_photo(node.outputs[0])
+        assert shape[2:] == (2 * height, 2 * width)
         if node.attributes["mode"] == b"nearest":
-            assert (
-                shape[2:] == (2 * height, 2 * width)
-                and node.attributes["coordinate_transformation_mode"] == b"asymmetric"
-            )
+            assert node.attributes["coordinate_transformation_mode"] == b"asymmetric"
 
             def find(n):
                 return [(i // 2, i // 2, 0.0) for i in range(2 * n)]
@@ -1195,7 +1252,6 @@ class Converter:
         )
         assert node.attributes.get("axis", -1) in (-1, len(view.shape) - 1)
         values, places = (self.new(self.shapes[node.outputs[0]]) for _ in range(2))
-        lines = view.buffer.size // view.shape[-1] if view.buffer.value is None else 1
         lines = int(np.prod(view.shape[:-1]))
         self.step(12, [lines, view.shape[-1], most], view, values, places)
         self.views.update(zip(node.outputs, (values, places)))
@@ -1228,12 +1284,7 @@ class Converter:
     def GridSample(self, node):
         view, places = (self.view(i) for i in node.inputs)
         count, channels, height, width = view.shape
-        assert (
-            view.steps[1] == 1
-            and node.attributes["mode"] == b"bilinear"
-            and not node.attributes["align_corners"]
-        )
-        assert node.attributes["padding_mode"] == b"zeros"
+        assert view.steps[1] == 1
         n = int(np.prod(places.shape[1:3]))
         flat = places.reshaped((count, n, 2)) or self.contiguous(places).reshaped(
             (count, n, 2)
@@ -1319,7 +1370,13 @@ class Converter:
                 raise NotImplementedError(
                     f"the engine does not know the operator {node.kind}, which makes {node.outputs[0]}"
                 )
-            getattr(self, node.kind)(node)
+            try:
+                getattr(self, node.kind)(node)
+            except Exception as error:
+                error.add_note(
+                    f"in the operator {node.kind}, which makes {node.outputs[0]}"
+                )
+                raise
         outputs = Buffer(
             sum(int(np.prod(self.shapes[name])) for name in self.outputs), pinned=True
         )
@@ -1362,6 +1419,8 @@ class Converter:
                     and old.last == number
                     and new.first == number
                     and old is not new
+                    # The step may read the same numbers again in another place
+                    and sum(step[i].buffer is old for i in inputs) == 1
                 )
                 if (
                     is_free
@@ -1402,8 +1461,8 @@ class Converter:
         return max(b.place + b.size for b in placed)
 
     def write(self, inputs, outputs):
-        def is_half(b):
-            return np.array_equal(
+        def is_half(b):  # The engine cannot read infinity with 16 bits
+            return np.isfinite(b.value).all() and np.array_equal(
                 b.value.astype(np.float16).astype(np.float32), b.value
             )
 
@@ -1494,22 +1553,28 @@ def difference(engine, source, model, inputs):
     """The largest difference between the outputs of the engine and of ONNX Runtime, as a part of the largest number in an output"""
     session = onnxruntime.InferenceSession(source, providers=["CPUExecutionProvider"])
     has_ranks = any(node.op_type == "TopK" for node in onnx.load(source).graph.node)
-    ours, worst = run(engine, model, inputs), 0.0
-    for theirs in session.run(
-        None,
-        {entry.name: values for entry, values in zip(session.get_inputs(), inputs)},
-    ):
-        mine, ours = ours[: theirs.size].reshape(theirs.shape), ours[theirs.size :]
-        if (
-            has_ranks and theirs.ndim == 3
-        ):  # Two rows swap places if their ranks are almost the same
-            mine, theirs = np.sort(mine, axis=1), np.sort(theirs, axis=1)
-        # `maximum` returns NaN if there is one
-        worst = float(
-            np.maximum(worst, np.abs(mine - theirs).max() / np.abs(theirs).max())
-        )
-    assert ours.size == 0
-    return worst
+    feeds = {entry.name: values for entry, values in zip(session.get_inputs(), inputs)}
+    theirs = session.run(None, feeds)
+    ours = np.split(run(engine, model, inputs), np.cumsum([o.size for o in theirs]))
+    assert ours.pop().size == 0
+    return compare(
+        [mine.reshape(o.shape) for mine, o in zip(ours, theirs)], theirs, has_ranks
+    )
+
+
+def compare(ours, theirs, has_ranks):
+    """The largest difference. If a TopK has chosen the rows of the outputs with three dimensions, two of them swap places when their
+    ranks are almost the same. So each row is compared with the most similar one of the other side. All these outputs are taken
+    together, because a row of each of them describes the same bird."""
+    pairs = [(a / np.abs(b).max(), b / np.abs(b).max()) for a, b in zip(ours, theirs)]
+    ranked = [pair for pair in pairs if has_ranks and pair[1].ndim == 3]
+    # `max` of numpy returns NaN if there is one
+    worst = [np.abs(a - b).max() for a, b in pairs if not has_ranks or b.ndim != 3]
+    if ranked:
+        mine, right = (np.concatenate(rows, axis=2)[0] for rows in zip(*ranked))
+        far = np.abs(mine[:, None] - right[None]).max(2)
+        worst += [far.min(0).max(), far.min(1).max()]
+    return float(np.max(worst))
 
 
 def main(folder, *sources):

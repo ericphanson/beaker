@@ -175,5 +175,5 @@ show(
     lambda a, b: count(bytes_of)(a, b) / len(a) / 768**2 * 1e6,
     cut,
 )
-judged = run("quality", [[pixels(crop, 224)] for crop in crops])
+judged = run("quality", [[pixels(crop, 224, 0, 1)] for crop in crops])
 show("  quality: largest difference, of 100", largest(lambda o: o[0]), judged)

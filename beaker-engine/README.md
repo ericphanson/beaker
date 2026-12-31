@@ -7,9 +7,9 @@ Web there, and only knows what beaker's four models need. [docs/web.md](../docs/
 |---|---|
 | `convert.py` | turns ONNX files into files for the engine, and compares the results with those of ONNX Runtime |
 | `src/` | the engine, in Rust without a standard library: `product.rs` multiplies matrices, `ops.rs` does everything else, `steps.rs` goes from one to the other, and `lib.rs` opens models and has the threads |
-| `engine.js`, `helper.js` | what a page needs: `open(file, { threads })`, `run(inputs)` and `close()`. They do not unpack the file |
+| `engine.js`, `helper.js` | what a web worker needs: `open(module, file, threads)` and `run(inputs)`, for one model in each worker. They neither download the program nor unpack the file |
 | `build.sh` | compiles the engine four times: with several threads or one, and with relaxed SIMD or without |
-| `test.py`, `test.mjs` | test the loops on this processor, and the threads in browsers (`just engine-test`) |
+| `test.py`, `test.mjs` | test the converter and the loops on this processor, and the threads in browsers (`just engine-test`) |
 
 `just web-runtime DIR` collects everything for the website in a directory.
 
@@ -18,7 +18,8 @@ the desktop GUI. `convert.py` also uses it, to check its results. The ONNX files
 engine are made of them whenever the website is built.
 
 **An operator that the engine does not know cannot break the website.** `convert.py` then stops with the names of the operator and of
-its output, so the build of the website fails, and the version before stays online. It also stops if an output differs from that of
+its output, so the build of the website fails, and the version before stays online. The same happens with an attribute, such as another
+way to resize, if `ACCEPTED` in `convert.py` does not list its value. It also stops if an output differs from that of
 ONNX Runtime by more than 0.05% of the largest number.
 
 ## How it works
@@ -30,7 +31,7 @@ Transpose, Split and Slice take no step at all: they are another view of the sam
 
 **Nearly everything is a matrix product.** Photos have their channels last, so each pixel of the output of a convolution is a row of
 a product. The weights stay in 8 bits, and are unpacked just before they are used: a strip of 16 columns and 384 rows, which fits
-into the first cache of all processors. `Right::unpack` in `product.rs` is the only place that reads them.
+into the first cache of all processors. Only `Right::unpack` in `product.rs` and `unpack` in `ops.rs` read them.
 
 **The inner loop has two forms**: 2 rows and 16 columns at a time for processors with 16 registers for vectors, and 4 rows for those
 with 32 (64-bit ARM). `math::has_many_registers` finds out which one it is, because browsers don't say.
@@ -55,15 +56,15 @@ Run `just web-runtime DIR` with the new model in `beaker-gui/web/models.md5`. Th
 
 - **It works.** The script has compared the outputs for `example.jpg` and for made-up numbers. For a larger comparison, give your
   own photos to `evaluation/web/engines/photos.py`.
-- **The build fails because the engine does not know an operator.** The converter has a method for each one, with the name that ONNX
-  gives it.
+- **The build fails because the engine does not know an operator, or one of its attributes.** The converter has a method for each
+  operator, with the name that ONNX gives it, and lists the accepted attributes in `ACCEPTED`.
   1. If the operator only moves numbers, return another view, as `Transpose` does.
   2. If it can be written with steps that exist, do that, as `BatchNormalization` does. `combine` has the arithmetic with two arrays,
      and `slow_map` the functions of one number.
   3. Otherwise write a new step: a method that calls `self.step(NUMBER, ...)`, an arm in `steps.rs` that reads the same words in the
      same order, and a function in `ops.rs`. Divide the work with `tiles.split` if it takes long.
 - **The outputs differ.** Make the end of the graph an earlier node (`onnx.utils.extract_model`) until you have found the first
-  one that is wrong. If all are a bit off, the operator may not say so: the resizing of ONNX has six ways to compute coordinates.
+  one that is wrong.
 
 Then measure it with `evaluation/web/engines/compare.mjs`. A new function of a product (`After`) or a pattern that the converter does
 not recognize costs time but no accuracy, so look at the number of steps that the converter prints.

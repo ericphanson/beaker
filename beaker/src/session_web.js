@@ -18,7 +18,7 @@ export const hasLittleMemory = () => LITTLE_MEMORY;
 // none left, because it returns those of a worker that has ended late or never. No model needs more than 450 MB.
 const MB = 2 ** 20;
 const MOST_MEMORY = 1024 * MB;
-// If there is not enough memory, try again after so many milliseconds, with a smaller reservation.
+// If there is not enough memory, try again after so many milliseconds, with a smaller reservation for ONNX Runtime.
 const RETRIES = [[500, MOST_MEMORY], [2000, 512 * MB], [4000, 512 * MB]];
 // How long a phone keeps ONNX Runtime for the next model, in milliseconds
 const PATIENCE = 30_000;
@@ -61,15 +61,39 @@ class Helper {
   }
 }
 
-// Compiles a build of ONNX Runtime while it is downloaded. All workers share the result. Returns nothing if this fails, and
-// then ONNX Runtime tries it itself.
-const compiled = new Map();
-function compile(build, runtime) {
-  if (!compiled.has(build)) {
-    const module = WebAssembly.compileStreaming(fetch(`${runtime}${build}.wasm`, { priority: 'low' }));
-    compiled.set(build, module.catch(() => void compiled.delete(build)));
+// Downloads something: `work` gets the address. If this fails, it tries again after 1, 2, 4, 8 and 16 seconds, because the
+// connection may come back. The waits start over whenever `progress` has grown.
+async function retried(url, work, progress = () => 0) {
+  for (let wait = 1000, from = url; ; wait *= 2) {
+    const before = progress();
+    try {
+      return await work(from);
+    } catch (error) {
+      if (progress() > before) wait = 1000;
+      if (wait > 16_000) throw new Error(`${url}: ${error.message}`);
+      await sleep(wait);
+      from = another(url);
+    }
   }
-  return compiled.get(build);
+}
+
+// The same address for a retry. After a deployment, GitHub's CDN can report for ten minutes that a new file does not exist,
+// but it takes a path with more slashes for another file (see `fresh` in beaker-gui/web/sw.js). Browsers also remember that a
+// script could not be imported.
+function another(url) {
+  const slashes = '/'.repeat(1 + Math.floor(Date.now() / 5000) % 121);
+  return url.replace(/[^/]*$/, name => slashes + name);
+}
+
+// Compiles a program while it is downloaded. All workers share the result.
+const compiled = new Map();
+function compile(url) {
+  if (!compiled.has(url)) {
+    const module = WebAssembly.compileStreaming(fetch(url, { priority: 'low' }));
+    module.catch(() => compiled.delete(url));
+    compiled.set(url, module);
+  }
+  return compiled.get(url);
 }
 
 // With little memory, the models take turns in this worker on the GPU, so that ONNX Runtime starts only once.
@@ -85,21 +109,20 @@ let threads = crossOriginIsolated && !IS_WEBKIT ? Math.min(4, Math.ceil(navigato
 // The file for beaker's engine that `just web-runtime` made of an ONNX file
 let converted;
 async function forEngine({ role, url }, runtime) {
-  converted ??= (async () => {
-    for (let wait = 500; ; wait *= 2) {
-      try {
-        const answer = await fetch(`${runtime}models.json`);
-        if (answer.ok) return await answer.json();
-        throw new Error(`the server responds with status ${answer.status}`);
-      } catch (error) {
-        if (wait > 16_000) throw new Error(`${runtime}models.json: ${error.message}`);
-        await sleep(wait);
-      }
-    }
-  })();
+  converted ??= retried(`${runtime}models.json`, async from => {
+    const answer = await fetch(from);
+    if (!answer.ok) throw new Error(`the server responds with status ${answer.status}`);
+    return answer.json();
+  });
   converted.catch(() => { converted = undefined; });
   const { file, bytes, sha256 } = (await converted)[url.split('/').slice(-2).join('/')];
   return { role, name: file, url: runtime + file, bytes, sha256, unpack: `${runtime}fzstd.js` };
+}
+
+// The address of the program that runs the models on the CPU
+async function engineProgram(runtime) {
+  const { program } = await retried(`${runtime}engine.js`, from => import(from));
+  return runtime + program(threads);
 }
 
 export class WebModel {
@@ -117,7 +140,7 @@ export class WebModel {
 
   // The size of the file for this way, once it is known
   get bytes() {
-    return (this.file ?? this.onnx).bytes;
+    return this.file?.bytes;
   }
 
   get isInMemory() {
@@ -151,8 +174,9 @@ export class WebModel {
 
   // How many bytes have to be downloaded before the model can run. Undefined if the file is here.
   async missing() {
-    await Promise.race([this.choose(), sleep(1000)]).catch(() => {}); // Then this is about the ONNX file, which is about as large
-    return await isMarked(this.file ?? this.onnx) ? undefined : this.bytes;
+    await Promise.race([this.choose(), sleep(1000)]).catch(() => {});
+    const file = this.file ?? this.onnx; // They are about as large
+    return await isMarked(file) ? undefined : file.bytes;
   }
 
   // Downloads for about 100 ms and returns the number of bytes that are here, or undefined once the file is complete.
@@ -175,17 +199,21 @@ export class WebModel {
   }
 
   // Returns JSON with the shapes of `inputs` and `outputs`, the `metadata`, and `trusted`: whether the outputs on this GPU
-  // were found to be right before.
+  // were found to be right before. Returns nothing if another file has to be loaded first: then call `load` and `open` again.
   async open() {
+    this.isOpening = true;
     await this.choose();
-    return this.inTurn(() => this.start());
+    const facts = await this.inTurn(() => this.start());
+    this.isOpening = !facts || (this.way === 'webgpu' && !facts.trusted); // Until `judge`
+    return facts && JSON.stringify(facts);
   }
 
-  // Takes and returns an array with a Float32Array for each input or output.
+  // Takes and returns an array with a Float32Array for each input or output. If the GPU fails before `judge` has said that it
+  // is right, this throws an error, and `open` uses the next way.
   run(inputs) {
     return this.inTurn(async () => {
       for (let again = false; ; again = true) {
-        if (!this.isInMemory) await this.start();
+        if (!this.isInMemory && !(await this.start())) throw new Error('another file is needed');
         try {
           return await this.helper.ask(['run', inputs]);
         } catch (error) {
@@ -202,6 +230,7 @@ export class WebModel {
   async judge(isRight) {
     if (this.way !== 'webgpu') return;
     await this.helper.ask(['judge', isRight]);
+    this.isOpening = !isRight;
     if (isRight) return;
     this.stop();
     this.giveUp(new Error('the outputs on this GPU are wrong'));
@@ -248,6 +277,11 @@ export class WebModel {
     if (gpuWorks || !error.isMissing) this.besides = this.onnx.name; // The next visit tries it again
     if (!error.isMissing) warn(`${this.way}, trying ${this.ways[1]}`);
     this.ways.shift();
+    this.forget();
+  }
+
+  // Then `load` chooses the file again, and downloads it if it is not here.
+  forget() {
     this.file = this.content = this.choosing = undefined;
   }
 
@@ -266,29 +300,33 @@ export class WebModel {
     if (this.isClosed) throw new Error('the model was closed');
   }
 
+  // Returns nothing if another file is needed while the model is opened, because the caller shows the progress of the download.
   async start() {
-    let most = MOST_MEMORY, wasUnreadable = false;
+    let most = MOST_MEMORY;
     for (let tries = 0; ; ) {
+      if (!this.file && this.isOpening) return;
       while ((await this.load()) !== undefined);
       this.isStillOpen();
       const { content, file, way } = this;
-      const build = way === 'webgpu' ? await compile(BUILD.wasm, this.runtime) : undefined;
+      const program = way === 'webgpu'
+        ? await compile(`${this.runtime}${BUILD.wasm}.wasm`).catch(() => {}) // Then ONNX Runtime tries it itself
+        : await retried(await engineProgram(this.runtime), compile);
       this.isStillOpen();
       this.content = undefined;
       const isNew = this.takeHelper();
       try {
-        const how = way === 'webgpu' ? [most, build] : [threads];
-        const facts = await this.helper.ask(['open', file, content, way, this.runtime, ...how], [content.buffer]);
+        const limit = way === 'webgpu' ? most : threads;
+        const facts = await this.helper.ask(['open', file, content, way, this.runtime, program, limit], [content.buffer]);
         gpuWorks ||= way === 'webgpu';
         return facts;
       } catch (error) {
         this.stop();
         this.content = error.content ?? (content.length ? content : undefined); // It is empty if the worker has it
         if (!isNew) continue; // The worker may have lost the GPU or run out of memory with the models before
-        if (way === 'cpu' && error.isUnreadable && !wasUnreadable) {
-          wasUnreadable = true;
-          this.content = undefined; // `load` checks the stored file, and downloads it again if it is damaged
-        } else if (way === 'webgpu' && /memory/i.test(error.message) && tries < RETRIES.length) {
+        if (error.isUnreadable && !this.wasUnreadable) {
+          this.wasUnreadable = true;
+          this.forget(); // `load` checks the stored file, and downloads it again if it is damaged
+        } else if (/memory/i.test(error.message) && tries < RETRIES.length) {
           console.warn(`beaker: waiting for memory to open ${file.name}: ${error.message}`);
           let wait;
           [wait, most] = RETRIES[tries++];
@@ -307,11 +345,10 @@ const hasGpu = async ways => ways.includes('webgpu') && !noGpu && findGpu().then
 export async function fetchRuntime(ways, runtime) {
   const get = async name => (await fetch(runtime + name, { priority: 'low' })).arrayBuffer();
   if (!(await hasGpu(ways))) {
-    const { program } = await import(`${runtime}engine.js`);
-    return void await Promise.all([program(threads), 'helper.js', 'fzstd.js'].map(get));
+    return void await Promise.all([compile(await engineProgram(runtime)), ...['helper.js', 'fzstd.js'].map(get)]);
   }
   // Without a model, the result of compiling it would stay in memory
-  const program = LITTLE_MEMORY ? get(`${BUILD.wasm}.wasm`) : compile(BUILD.wasm, runtime);
+  const program = LITTLE_MEMORY ? get(`${BUILD.wasm}.wasm`) : compile(`${runtime}${BUILD.wasm}.wasm`);
   await Promise.all([program, get(BUILD.script), get(`${BUILD.wasm}.mjs`)]);
 }
 
@@ -337,7 +374,7 @@ async function directory(role) {
 // The worker's side ----------------------------------------------------------------------------------------------------
 
 if (globalThis.name === WORKER) {
-  let file, loading, run, release, note;
+  let file, loading, have, run, release, note;
   let mostMemory = Infinity, build;
   // ONNX Runtime has no options for these two
   const { instantiate } = WebAssembly;
@@ -350,20 +387,24 @@ if (globalThis.name === WORKER) {
   WebAssembly.Memory.prototype = Memory.prototype;
 
   const answers = {
-    // Returns the number of bytes that are here, and at last all of them.
+    // Returns the number of bytes that are here after 100 ms, and at last all of them. If they are stored, there is no download,
+    // so it waits for them.
     async load(wanted) {
-      loading ??= download(wanted);
-      return (await loading.next()).value;
+      loading ??= download(wanted, now => { have = now; });
+      for (;;) {
+        const answer = await Promise.race([loading, sleep(100)]) ?? have;
+        if (answer !== undefined) return answer;
+      }
     },
     // Takes the place of the model before.
-    async open(wanted, content, way, runtime, ...how) {
+    async open(wanted, content, way, runtime, program, limit) {
       await answers.release();
       file = wanted;
-      if (way === 'webgpu') [mostMemory, build] = how;
-      const opened = await (way === 'webgpu' ? openOnGpu(content, runtime, build) : openOnCpu(content, runtime, ...how));
+      if (way === 'webgpu') [build, mostMemory] = [program, limit];
+      const opened = await (way === 'webgpu' ? openOnGpu(content, file, runtime, build) : openOnCpu(content, runtime, program, limit));
       ({ run, release } = opened);
       note = opened.gpu && await noteOn(opened.gpu, file, runtime);
-      return JSON.stringify({ ...opened.facts, trusted: !!note && await has(file, `${note}.right`) });
+      return { ...opened.facts, trusted: !!note && await has(file, `${note}.right`) };
     },
     run: inputs => run(inputs),
     async release() {
@@ -384,7 +425,7 @@ if (globalThis.name === WORKER) {
         const answer = await answers[question](...details);
         postMessage({ answer }, answer instanceof Uint8Array ? [answer.buffer] : []);
       } catch (error) {
-        if (error?.isUnreadable) await unmark(file).catch(() => {}); // The stored file may be damaged
+        if (error?.isUnreadable) await unmark(file).catch(() => {});
         const content = details.find(detail => detail instanceof Uint8Array && detail.length); // For the next attempt
         const { message = String(error), isMissing, isUnreadable } = error ?? {};
         postMessage({ error: message, isMissing, isUnreadable, content }, content ? [content.buffer] : []);
@@ -412,9 +453,9 @@ const mark = ({ role, name }) => directory(role).then(files => files.getFileHand
 const isMarked = file => has(file, `${file.name}.whole`);
 const unmark = ({ role, name }) => directory(role).then(files => files.removeEntry(`${name}.whole`));
 
-// Yields the number of bytes that are here about every 100 ms, and returns the content of the file. Everything that arrives
-// is stored, so an interrupted download continues later. A complete file is unpacked, and takes the place of what has arrived.
-async function* download(file) {
+// Returns the content of the file, and meanwhile tells how many bytes are here. Everything that arrives is stored, so an
+// interrupted download continues later. A complete file is unpacked, and takes the place of what has arrived.
+async function download(file, tell) {
   const { role, name, url, bytes, sha256, unpack } = file;
   let content = new Uint8Array(bytes);
   let disk;
@@ -428,11 +469,11 @@ async function* download(file) {
       const now = await stored(file);
       if (now > there) [there, moved] = [Math.min(now, bytes), performance.now()];
       if (performance.now() - moved > 60_000) break;
-      yield there;
+      tell(there);
       await sleep(100);
     }
   }
-  let isStored = !!disk;
+  let isStored = !!disk, isNew = false;
   const store = (part, at) => {
     try {
       if (isStored) isStored = disk.write(part, { at }) === part.length;
@@ -447,70 +488,49 @@ async function* download(file) {
       return content;
     }
     let have = disk?.read(content, { at: 0 }) ?? 0;
-    for (let wait = 1000, from = url; ; wait *= 2) {
-      const before = have;
-      try {
-        if (have < bytes) {
-          for await (have of fetched(from, content, have, disk && store)) yield have;
-        }
-        if ((await digest(content)) === sha256) break;
-        have = 0;
-        disk?.truncate(0);
-        isStored = !!disk;
-        throw new Error('the file is damaged');
-      } catch (error) {
-        if (have > before) wait = 1000;
-        if (wait > 16_000) throw new Error(`${url}: ${error.message}`);
-        for (let left = wait; left > 0; left -= 100) {
-          yield have;
-          await sleep(100);
-        }
-        from = another(url);
+    tell(have);
+    await retried(url, async from => {
+      if (have < bytes) {
+        isNew = true;
+        await fetchRest(from, have, bytes, !!disk, (part, at) => {
+          content.set(part, at);
+          store(part, at);
+          tell(have = at + part.length);
+        });
       }
-    }
+      if ((await digest(content)) === sha256) return;
+      have = 0;
+      disk?.truncate(0);
+      isStored = !!disk;
+      throw new Error('the file is damaged');
+    }, () => have);
     if (unpack) {
-      content = (await import(unpack)).decompress(content);
+      const { decompress } = await retried(unpack, from => import(from));
+      content = decompress(content);
       if (isStored) disk.truncate(0);
       store(content, 0);
     }
+    if (isStored) await mark(file).catch(() => {}); // Before another tab can open the file
   } finally {
     disk?.close();
   }
-  await Promise.all([removeOthers(file), isStored && mark(file)]).catch(() => {});
+  if (isNew) await removeOthers(file).catch(() => {});
   return content;
 }
 
-// The same address for a retry. After a deployment, GitHub's CDN can report for ten minutes that a new file does not exist,
-// but it takes a path with more slashes for another file (see `fresh` in beaker-gui/web/sw.js).
-function another(url) {
-  const slashes = '/'.repeat(1 + Math.floor(Date.now() / 5000) % 121);
-  return url.replace(/[^/]*$/, name => slashes + name);
-}
-
-// Yields the number of bytes that are here, and at last all of them.
-async function* fetched(url, content, have, store) {
+// Gives the parts of the file that are not here to `take`, each with its place.
+async function fetchRest(url, have, bytes, isStored, take) {
   // Without `no-store`, the browser's cache would keep a second copy. Photos on the screen are more urgent.
   const headers = have ? { Range: `bytes=${have}-` } : {};
-  const response = await fetch(url, { headers, cache: store ? 'no-store' : 'default', priority: 'low' });
+  const response = await fetch(url, { headers, cache: isStored ? 'no-store' : 'default', priority: 'low' });
   if (!response.ok) throw new Error(`the server responds with status ${response.status}`);
-  if (response.status !== 206) have = 0;
   const reader = response.body.getReader();
-  let told = performance.now();
-  for (let next = reader.read(); have < content.length; ) {
-    const chunk = await Promise.race([next, sleep(100)]);
-    if (chunk?.done) throw new Error('the connection was interrupted');
-    if (chunk) {
-      content.set(chunk.value, have);
-      store?.(chunk.value, have);
-      have += chunk.value.length;
-      next = reader.read();
-    }
-    if (performance.now() - told > 100) {
-      yield have;
-      told = performance.now();
-    }
+  for (let at = response.status === 206 ? have : 0; at < bytes; ) {
+    const { done, value } = await reader.read();
+    if (done) throw new Error('the connection was interrupted');
+    take(value, at);
+    at += value.length;
   }
-  yield have;
 }
 
 // Removes the previous versions of a model, and what was found out about them. `besides` is the name of another file to keep.
@@ -551,24 +571,23 @@ function metadata(file) {
 
 const shapes = values => values.map(({ shape }) => shape);
 
-async function create(ort, content, options) {
+async function create(ort, content, { sha256 }, options) {
   try {
     // One bird at a time, because graph capture needs a fixed size. And only errors on the console
     const same = { freeDimensionOverrides: { birds: 1 }, logSeverityLevel: 3 };
     return await ort.InferenceSession.create(content, { ...options, ...same });
   } catch (error) {
-    throw Object.assign(new Error(error.message), { isUnreadable: !/memory/i.test(error.message) });
+    // The file may be damaged. If it is not, this is about the GPU
+    throw Object.assign(new Error(error.message), { isUnreadable: (await digest(content)) !== sha256 });
   }
 }
 
-async function openOnCpu(content, runtime, threads) {
-  const { open } = await import(`${runtime}engine.js`);
+async function openOnCpu(content, runtime, program, threads) {
+  const { open } = await retried(`${runtime}engine.js`, from => import(from));
   try {
-    const { facts, run, close } = await open(content, { threads });
-    return { facts, run, release: close };
+    return await open(program, content, threads);
   } catch (error) {
-    if (error instanceof RangeError) throw new Error(`out of memory: ${error.message}`);
-    throw Object.assign(error, { isUnreadable: true });
+    throw error instanceof RangeError ? new Error(`out of memory: ${error.message}`) : error;
   }
 }
 
@@ -588,14 +607,14 @@ const BUILD = 'Suspending' in WebAssembly
 
 // Uses graph capture: ONNX Runtime records the GPU commands of the first run and replays them in later runs, which saves
 // much of the time. The inputs and outputs have to stay in the same buffers for that.
-async function openOnGpu(content, runtime, build) {
+async function openOnGpu(content, file, runtime, build) {
   const gpu = await findGpu();
   const ort = await import(runtime + BUILD.script);
   ort.env.wasm.wasmPaths = { mjs: `${runtime}${BUILD.wasm}.mjs`, wasm: `${runtime}${BUILD.wasm}.wasm` };
   if (build) ort.env.wasm.wasmBinary = new ArrayBuffer(1); // So it does not download the file
   ort.env.wasm.numThreads = 1;
   ort.env.webgpu.powerPreference = 'high-performance';
-  const session = await create(ort, content, { executionProviders: ['webgpu'], enableGraphCapture: true });
+  const session = await create(ort, content, file, { executionProviders: ['webgpu'], enableGraphCapture: true });
   const device = await ort.env.webgpu.device;
   const lost = device.lost.then(({ message }) => Promise.reject(new Error(`the GPU is gone: ${message}`)));
   lost.catch(() => {});

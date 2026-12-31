@@ -6,7 +6,7 @@ WebAssembly.Memory.prototype = Memory.prototype;
 const read = async url => new Uint8Array(await (await fetch(url)).arrayBuffer());
 
 // The detector's 300 birds and parts are sorted by a chance, and two swap places if theirs are almost the same. So each column is
-// sorted before anything is compared.
+// sorted before anything is compared. This would miss numbers in a wrong row, for which convert.py and photos.py look.
 function sorted({ data, shape: [, rows, columns, ...more] }) {
   if (!columns || more.length) return data;
   return Array.from({ length: columns }, (_, column) => data.filter((_, i) => i % columns === column).sort()).flatMap(all => [...all]);
@@ -17,11 +17,10 @@ const answers = {
   async open({ folder, wasm, model: file, threads }) {
     const [content, inputs] = [await read(file), new Float32Array((await read('/input')).buffer)];
     if (!wasm) {
-      const [{ open }, { decompress }] = await Promise.all(['engine', 'fzstd'].map(name => import(`${folder}/${name}.js`)));
-      const model = decompress(content);
-      (await open(model, { threads })).close(); // compiles the engine and starts the threads
+      const [{ open, program }, { decompress }] = await Promise.all(['engine', 'fzstd'].map(name => import(`${folder}/${name}.js`)));
+      const model = decompress(content), module = await WebAssembly.compileStreaming(fetch(`${folder}/${program(threads)}`));
       const start = performance.now();
-      const session = await open(model, { threads });
+      const session = await open(module, model, threads);
       run = async () => {
         const start = performance.now();
         const results = session.run([inputs]);
