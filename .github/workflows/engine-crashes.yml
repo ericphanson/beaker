@@ -19,6 +19,7 @@ jobs:
         machine: [ ubuntu-24.04, macos-15 ]
     env:
       GH_TOKEN: ${{ github.token }}
+      NODE_PATH: ${{ github.workspace }}/beaker-gui/web/node_modules
     steps:
       - uses: actions/checkout@v7
         with:
