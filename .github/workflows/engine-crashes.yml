@@ -32,7 +32,12 @@ jobs:
       - uses: ./.github/actions/browsers
         with:
           browsers: webkit
+      - uses: actions/checkout@v7
+        with:
+          path: tools
+          persist-credentials: false
       - run: |
           gh run download 52881467797 -n site -D site
+          for a in "1 50" "2 50" "4 0" "4 50" "4 500"; do node tools/visits/webkit.mjs $(echo $PWD/site/runtime-*) orientation $a; done
           node evaluation/web/crashes.mjs $(echo site/runtime-*) detector 1,2,4 60 webkit
           node evaluation/web/crashes.mjs $(echo site/runtime-*) species 1,4 60 webkit
