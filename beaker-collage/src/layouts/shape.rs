@@ -202,7 +202,7 @@ pub(crate) fn clearest(birds: &[&Bird]) -> usize {
             bird.is_in_pieces(),
             bird.about.others > 0,
             bird.about.bill.is_none(),
-            bird.gaze.is_none(),
+            bird.gaze.is_none() || bird.hides_face(),
         ];
         let flaws = flaws.into_iter().filter(|has| *has).count();
         flaws as f32 + (sprawl(bird) - TYPICAL).abs()

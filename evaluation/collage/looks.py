@@ -15,6 +15,7 @@ JOINTS is the folder of the labels for the joints of birds: birds.parquet, photo
 import json
 import sys
 from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -58,6 +59,11 @@ def corners(box):
     return np.array([box["x1"], box["y1"], box["x2"], box["y2"]])
 
 
+def in_photo(box, corner, size):
+    """A box in the pixels of the photo before it was shrunk."""
+    return (corners(box) - np.tile(corner, 2)) / size
+
+
 def middle(box):
     return (box[:2] + box[2:]) / 2
 
@@ -93,7 +99,7 @@ def measure(joints, out):
     labels = [
         json.loads(line)
         for split in ("dev", "train")
-        for line in open(joints / f"labels/{split}.jsonl")
+        for line in (joints / f"labels/{split}.jsonl").read_text().splitlines()
     ]
     labels = {label["photo"]: label for label in labels}
     is_first = {
@@ -103,7 +109,7 @@ def measure(joints, out):
     people = {birds.observer[name] for name, first in is_first.items() if first}
     rows, starts = [], {}
     for size in SIZES:
-        for line in open(out / f"{size}.jsonl"):
+        for line in (out / f"{size}.jsonl").read_text().splitlines():
             record = json.loads(line)
             name = Path(record["photo"]).stem
             bird, label = birds.loc[name], labels[name]
@@ -111,7 +117,7 @@ def measure(joints, out):
                 continue
             shape = np.array([record["width"], record["height"]])
             corner = (shape - np.round(shape * size)) // 2
-            whole = lambda box: (corners(box) - np.tile(corner, 2)) / size
+            whole = partial(in_photo, corner=corner, size=size)
             wanted = np.array(bird.box) * np.tile(shape, 2)
             found = max(
                 record["birds"],
