@@ -3,12 +3,28 @@
 import sys
 
 import numpy as np
+import onnx
 import onnxruntime
 from PIL import Image
 
 MEAN, SD = np.array(
     [[[[0.485]], [[0.456]], [[0.406]]], [[[0.229]], [[0.224]], [[0.225]]]]
 )
+
+
+def load(source):
+    """An ONNX model for one bird at a time: `birds`, a dimension of the species model without a number, becomes 1."""
+    model = onnx.load(source)
+    for entry in model.graph.input:
+        for dimension in entry.type.tensor_type.shape.dim:
+            dimension.dim_value = dimension.dim_value or 1
+    return model
+
+
+def session_for(source):
+    return onnxruntime.InferenceSession(
+        load(source).SerializeToString(), providers=["CPUExecutionProvider"]
+    )
 
 
 def inputs_for(session, photo=None):
@@ -44,8 +60,5 @@ if __name__ == "__main__":
     model, output, *photo = sys.argv[1:]
     write(
         output,
-        inputs_for(
-            onnxruntime.InferenceSession(model, providers=["CPUExecutionProvider"]),
-            *photo,
-        ),
+        inputs_for(session_for(model), *photo),
     )

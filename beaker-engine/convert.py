@@ -30,7 +30,7 @@ import numpy as np
 import onnx
 import onnxruntime
 import zstandard
-from inputs import inputs_for, write
+from inputs import inputs_for, load, session_for, write
 from onnx import helper, numpy_helper
 
 MAGIC = 0x31424B42
@@ -223,9 +223,10 @@ class Converter:
     def __init__(self, model):
         self.steps, self.constants, self.weights = [], [], {}
         self.views, self.concats, self.frames, self.done = {}, {}, {}, set()
-        # Beaker compares `beaker.check` only with the outputs of a GPU
+        # Beaker compares the numbers in `beaker.check` only with the outputs of a GPU, but it refuses a species model without it
         self.metadata = {
-            p.key: p.value for p in model.metadata_props if p.key != "beaker.check"
+            p.key: "" if p.key == "beaker.check" else p.value
+            for p in model.metadata_props
         }
         self.load(model)
         self.find_weights()
@@ -1551,7 +1552,7 @@ def run(engine, model, inputs):
 
 def difference(engine, source, model, inputs):
     """The largest difference between the outputs of the engine and of ONNX Runtime, as a part of the largest number in an output"""
-    session = onnxruntime.InferenceSession(source, providers=["CPUExecutionProvider"])
+    session = session_for(source)
     has_ranks = any(node.op_type == "TopK" for node in onnx.load(source).graph.node)
     feeds = {entry.name: values for entry, values in zip(session.get_inputs(), inputs)}
     theirs = session.run(None, feeds)
@@ -1581,14 +1582,12 @@ def main(folder, *sources):
     folder, index = Path(folder), {}
     engine = folder / "one.wasm"
     for source in map(Path, sources):
-        converter = Converter(onnx.load(source))
+        converter = Converter(load(source))
         content = pack(converter.convert())
         digest = hashlib.sha256(content).hexdigest()
         target = folder / f"{source.stem}-{digest[:8]}.model"
         target.write_bytes(content)
-        session = onnxruntime.InferenceSession(
-            source, providers=["CPUExecutionProvider"]
-        )
+        session = session_for(source)
         worst = float(
             np.max(
                 [
