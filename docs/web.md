@@ -88,6 +88,8 @@ copies the latter into the package, so a page has nothing to add but the directo
   ask first, for example on mobile data. `session::download` only stores a model, for example while another one runs, and
   `session::download_runtime` does the same for the program that runs the models. If two workers or tabs want the same model,
   one of them downloads it and the other one waits.
+- **A download that fails is tried again** for 31 seconds, or for 3 if the browser says that there is no network and nothing has
+  arrived. This is also true for the program, which is downloaded beside the model, so that the `Watch` can stop it.
 - **Models run side by side on the processor.** The GUI names and scores the birds of one photo while the detector looks at the
   next one, also if there are only two cores. Models take turns on a GPU.
 

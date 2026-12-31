@@ -6,7 +6,7 @@
 // RUNTIME_DIR is what `just web-runtime` made, and MODEL the name of a model there (detector). THREADS are the numbers of threads to
 // compare (1,2,4). Each attempt (20 per number) starts the browser anew. The content of the photo does not matter.
 
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,7 +15,8 @@ import { serve } from './serve.mjs';
 const playwright = createRequire(import.meta.url)('playwright');
 const [runtime, model, threads = '1,2,4', attempts = '20', name = 'webkit'] = process.argv.slice(2);
 const server = await serve({ '/': import.meta.dirname, '/runtime/': runtime }, { isolated: true });
-const file = readdirSync(runtime).find(name => name.includes(model) && name.endsWith('.model'));
+const converted = Object.values(JSON.parse(readFileSync(join(runtime, 'models.json'))));
+const { file } = converted.find(({ file }) => file.includes(model));
 const counts = new Map(threads.split(',').map(number => [Number(number), { crashes: 0, times: [] }]));
 
 for (let i = 0; i < Number(attempts); i++) for (const [number, count] of counts) {

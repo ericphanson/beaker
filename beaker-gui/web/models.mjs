@@ -1,9 +1,9 @@
 // Tests when the site downloads its models and when it does not. Needs the models, as photos.mjs does.
 
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import playwright from 'playwright';
 import { answer, begin, empty, open, order, SITE, started } from './orders.mjs';
@@ -212,6 +212,56 @@ test('after a GPU has failed, the downloads for the CPU are shown, and the next 
   await (await choose())();
   assert.ok((await heard('Ended')).Ok === null);
   assert.deepEqual(files(), once);
+});
+
+test('while a new version lacks what runs the models, the page says so, and Stop works', async context => {
+  const next = mkdtempSync(join(tmpdir(), 'next-'));
+  context.after(() => rmSync(next, { recursive: true }));
+  const [app, runtime] = ['app-', 'runtime-'].map(start => readdirSync(SITE).find(name => name.startsWith(start)));
+  const changed = text => text.replaceAll(app, 'app-next').replaceAll(runtime, 'runtime-next');
+  for (const name of readdirSync(SITE).filter(name => ![app, 'index.html'].includes(name))) symlinkSync(resolve(SITE, name), join(next, changed(name)));
+  cpSync(join(SITE, app), join(next, 'app-next'), { recursive: true });
+  for (const name of ['index.html', `${app}/page.js`]) writeFileSync(join(next, changed(name)), changed(readFileSync(join(SITE, name), 'utf8')));
+
+  let find = () => SITE;
+  const { page, log, heard, choose, wait } = await visit(context, { find: path => find(path) });
+  const forget = () => page.evaluate(() => { heard.length = 0; });
+  await (await choose())();
+  assert.ok((await heard('Ended')).Ok === null);
+  find = path => (path.includes('runtime-next') ? folder : next);
+  await wait(5000); // See `fresh` in sw.js
+  await page.reload();
+  await page.waitForFunction(() => window.started);
+  const isAhead = () => log.some(({ path }) => path === 'runtime-next/engine.js');
+  for (let k = 0; k < 40 && !isAhead(); k++) await wait(250);
+  assert.ok(isAhead(), 'it is downloaded ahead, although the models are here');
+
+  find = () => null;
+  await page.context().setOffline(true);
+  const photo = join(folder, 'another.webp');
+  context.after(() => rmSync(photo));
+  cpSync(join(PHOTOS, readdirSync(PHOTOS).filter(name => name.endsWith('.webp'))[2]), photo);
+  await forget();
+  await (await choose())();
+  assert.match((await heard('Fetched', 10_000)).Err, /there is no network connection/);
+  assert.match((await heard('Ended', 2000)).Err, /there is no network connection/, 'it does not wait once more');
+
+  find = path => (/runtime-next.(?!models.json)/.test(path) ? folder : next); // Now only the program is missing
+  await page.context().setOffline(false);
+  await forget();
+  // Presses a button of the sheet, again if the page had not drawn it yet. A click too many would press the next button.
+  const press = async (place, told) => {
+    for (let k = 0; k < 3; k++) {
+      await page.evaluate(() => { location.hash = '#photos!work'; });
+      await wait(1000);
+      await page.mouse.click(...place);
+      if (await page.waitForFunction(told, null, { timeout: 5000 }).catch(() => {})) return;
+    }
+    assert.fail(`nothing happens: ${told}`);
+  };
+  await press(RIGHT, () => heard.some(([kind]) => ['Fetching', 'Doing'].includes(kind))); // "Try again"
+  await wait(3000); // It waits for the program now
+  await press(LEFT, () => heard.some(([kind]) => kind === 'Ended')); // "Stop"
 });
 
 test('a private window that stores nothing downloads only what its photos need', async context => {

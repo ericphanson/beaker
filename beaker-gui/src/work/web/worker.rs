@@ -343,9 +343,6 @@ fn fetch(state: &mut State, options: Options, models: Vec<Role>) {
             state.downloading.push_back(role);
         }
     }
-    if state.downloading.is_empty() {
-        return answer(state.collection, &Answer::Fetched(Ok(())), None);
-    }
     if state.fetching.is_none() {
         let stop = Rc::new(AtomicBool::new(false));
         state.fetching = Some(stop.clone());
@@ -386,14 +383,12 @@ async fn fetch_all(options: &session::Options, stop: &AtomicBool) -> Result<()> 
     for file in with(|state| std::mem::take(&mut state.ahead)) {
         example_file(&file).await; // The service worker keeps it
     }
-    let mut has_runtime = false;
+    // Nothing works without the program that runs the models. A new version of the site needs another one, although the models are
+    // here.
+    let ahead = options.clone();
+    spawn_local(async move { session::download_runtime(&ahead).await.unwrap_or(()) });
     while let Some(role) = with(|state| state.downloading.front().copied()) {
         if session::missing(role, options).await.is_some() {
-            // Nothing works without the program that runs the models, so it comes together with the first one.
-            if !std::mem::replace(&mut has_runtime, true) {
-                let options = options.clone();
-                spawn_local(async move { session::download_runtime(&options).await.unwrap_or(()) });
-            }
             let watch = Watch { tell: &tell, stop };
             session::download(role, options, &watch).await?;
         }
