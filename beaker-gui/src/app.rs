@@ -412,14 +412,15 @@ impl App {
         !work::ASKS || !self.settings.has_declined && is_fine
     }
 
-    /// Downloads the models that are missing, also while somebody still chooses photos, unless they do not want that.
+    /// Downloads the models that are missing and what runs them, also while somebody still chooses photos, unless they do not
+    /// want that.
     fn fetch(&mut self) {
         self.has_fetched = true;
         self.fetch_only(self.missing_models());
     }
 
     fn fetch_only(&mut self, models: Vec<Role>) {
-        if work::ASKS && self.may_download() && !models.is_empty() {
+        if work::ASKS && self.may_download() {
             (self.status.fetching, self.status.unfetched) = (models.clone(), None);
             work::fetch(self.settings.options.clone(), models);
         }

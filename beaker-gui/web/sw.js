@@ -65,15 +65,17 @@ async function page(event) {
 // The browser's own cache needs no second copy.
 async function file(url, event, path) {
   const cache = await caches.open(CACHE);
-  const kept = await cache.match(url);
+  const name = registration.scope + path.replace(/\/+/g, '/'); // A retry has more slashes, see `fresh`
+  const kept = await cache.match(name);
   if (kept) return kept;
   let answer = await (/\.(wasm|ttf|txt)$/.test(path) && unpacked(url)) || await fetch(url, { cache: 'no-store' });
-  for (let wait = 1000; answer.status === 404 && wait < 60_000; wait *= 2) {
+  // beaker/src/session_web.js asks again itself for what runs the models, because the page shows that it waits
+  for (let wait = path.startsWith('runtime-') ? Infinity : 1000; answer.status === 404 && wait < 60_000; wait *= 2) {
     await new Promise(resolve => setTimeout(resolve, wait));
     answer = await fresh(path);
   }
   const response = isolated(answer);
-  if (response.ok) event.waitUntil(cache.put(url, response.clone()));
+  if (response.ok) event.waitUntil(cache.put(name, response.clone()));
   return response;
 }
 

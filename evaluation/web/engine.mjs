@@ -29,9 +29,11 @@ let absent = new Set();
 // How many bytes the models may reserve in all, and what they have reserved. Like Safari on an iPhone, this does not return
 // anything after a worker has ended.
 let room = Infinity, reserved = [];
-// What to break: `share` for shared memory, `help` for other threads, `die` for such a thread while it works, `gpu` for ONNX
-// Runtime on a GPU, also if there is none here, `store` for the storage, which is full for a moment
+// What to break: `share` for shared memory, `help` for other threads, `die` for such a thread while it works, `store` for the
+// storage, which is full for a moment
 let broken = '';
+// Imitates a GPU on which ONNX Runtime can open a model (`works`) or not (`fails`)
+let gpu = '';
 const PRELUDE = () => `if (globalThis.name === 'beaker model') {
   const { Memory } = WebAssembly;
   WebAssembly.Memory = function (limits) {
@@ -53,12 +55,16 @@ const PRELUDE = () => `if (globalThis.name === 'beaker model') {
     throw new DOMException('The storage is full', 'QuotaExceededError');
   };
 }
-if (${broken === 'gpu'}) Object.defineProperty(navigator, 'gpu', { value: { requestAdapter: async () => ({ info: {} }) } });
+if (${!!gpu}) Object.defineProperty(navigator, 'gpu', { value: { requestAdapter: async () => ({ info: {} }) } });
+if (${!!gpu}) globalThis.GPUBufferUsage ??= {};
 if (globalThis.GPUAdapterInfo) Object.defineProperty(GPUAdapterInfo.prototype, 'isFallbackAdapter', { value: false });
 `;
 const DIES = `Atomics.wait = () => { throw new Error('This thread dies'); };\n`;
-const FAILS = `export const env = { wasm: {}, webgpu: {} };
-export const InferenceSession = { create() { throw new Error('This GPU does not work'); } };`;
+const RUNTIME = () => `export const env = { wasm: {}, webgpu: { device: { lost: new Promise(() => {}), queue: {} } } };
+export const InferenceSession = { create() {
+  if (${gpu === 'fails'}) throw new Error('This GPU does not work');
+  return { inputMetadata: [], outputMetadata: [] };
+} };`;
 const server = createServer(async (request, response) => {
   const name = request.url.split('/').pop();
   const headers = { 'Content-Type': TYPES[name.split('.').pop()] ?? 'text/html' };
@@ -75,9 +81,9 @@ const server = createServer(async (request, response) => {
     return response.writeHead(isThere ? 200 : 507).end();
   }
   if (absent.delete(name)) return response.writeHead(503).end();
-  if (name.startsWith('ort') && broken === 'gpu') return response.writeHead(200, headers).end(FAILS);
+  if (name.startsWith('ort.') && gpu) return response.writeHead(200, headers).end(RUNTIME());
   const isOnnx = name.endsWith('.onnx');
-  if ((isOnnx && broken !== 'gpu') || name.startsWith('ort')) forGpu.push(name);
+  if (!gpu && (isOnnx || name.startsWith('ort'))) forGpu.push(name);
   let file = readFileSync(isOnnx ? join(models, decodeURIComponent(request.url)) : join(runtime, name));
   if (!isOnnx && !name.endsWith('.model')) {
     return response.writeHead(200, headers).end(name === 'helper.js' && broken === 'die' ? DIES + file : file);
@@ -264,12 +270,24 @@ const tests = {
       return [missing, sizes, model.way];
     };
     trouble = { wait: 300 }; // So that there is some progress
-    broken = 'gpu';
+    gpu = 'fails';
     assert.deepEqual(await (await open()).evaluate(visit, QUALITY), [QUALITY[3], [QUALITY[3], converted.bytes], 'cpu']);
     assert.deepEqual(await (await open()).evaluate(visit, QUALITY), [undefined, [], 'cpu']);
-    broken = '';
+    gpu = '';
     if (process.env.GPU) assert.deepEqual(await (await open()).evaluate(visit, QUALITY), [undefined, [], 'webgpu']);
     assert.equal(requests.length, 2);
+  },
+  async 'if ONNX Runtime does not arrive, it is tried again before the CPU'(open) {
+    gpu = 'works';
+    for (const name of ['ort.jspi.min.mjs', 'ort-wasm-simd-threaded.jspi.mjs', 'ort-wasm-simd-threaded.jspi.wasm']) {
+      absent.add(name).add(name.replace('.jspi.min', '.webgpu.min').replace('.jspi', '.asyncify')); // For browsers without JSPI
+    }
+    const way = await (await open()).evaluate(async file => {
+      const model = having(file, 'webgpu cpu');
+      await opened(model);
+      return model.way;
+    }, QUALITY);
+    assert.deepEqual([way, absent.size, requests], ['webgpu', 3, [0]]);
   },
   async 'a model comes back after its worker has failed'(open) {
     const isSame = await (await open()).evaluate(async file => {
@@ -454,7 +472,7 @@ for (browser of browsers.split(',')) {
       }, [{ deviceMemory: memory, hardwareConcurrency: cores }, url + runtime]);
       return page;
     };
-    [requests, trouble, absent, reserved, room, broken, forGpu] = [[], null, new Set(), [], Infinity, '', []];
+    [requests, trouble, absent, reserved, room, broken, gpu, forGpu] = [[], null, new Set(), [], Infinity, '', '', []];
     const start = performance.now();
     try {
       await test(open);
