@@ -18,6 +18,7 @@ class Head(nn.Module):
         dilations: tuple[int, ...] = (1, 2, 4, 1),
         dropout: float = 0.1,
         heat: float = 1.0,
+        judge: bool = False,
     ):
         super().__init__()
         self.first = nn.Conv2d(channels + 2, width, 1)
@@ -32,6 +33,9 @@ class Head(nn.Module):
         self.place = nn.Conv2d(width, JOINTS, 1)
         self.seen = nn.Linear(width, JOINTS)
         self.seen_from_query = nn.Linear(width, JOINTS)
+        # Another way to decide what can be seen, which compares the place with the whole bird.
+        self.judge = nn.Linear(2 * width + 1, width) if judge else None
+        self.verdict = nn.Linear(width, JOINTS) if judge else None
         self.dropout, self.heat = dropout, heat
 
     def forward(self, cells, query, box) -> tuple[torch.Tensor, torch.Tensor]:
@@ -56,9 +60,16 @@ class Head(nn.Module):
             z = z + back(F.relu(wide(norm(near(z)))))
         place = self.place(z).flatten(2)
         # What is seen at the place of the joint tells whether it is there.
-        at = (place * self.heat).softmax(-1) @ z.flatten(2).transpose(1, 2)
+        chance = (place * self.heat).softmax(-1)
+        at = chance @ z.flatten(2).transpose(1, 2)
         seen = (at * self.seen.weight).sum(-1) + self.seen.bias
-        return place, seen + self.seen_from_query(F.relu(whole))
+        seen = seen + self.seen_from_query(F.relu(whole))
+        if self.judge is not None:
+            bird = F.relu(whole)[:, None].expand_as(at)
+            peak = chance.amax(-1, keepdim=True)
+            known = F.relu(self.judge(torch.cat([at, bird, peak], -1)))
+            seen = seen + (known * self.verdict.weight).sum(-1) + self.verdict.bias
+        return place, seen
 
 
 def centers(count: int, room: float) -> torch.Tensor:
@@ -82,8 +93,43 @@ def goals(points: torch.Tensor, at: torch.Tensor, spread: float) -> torch.Tensor
     return (-gap / (2 * spread**2)).softmax(-1)
 
 
-def loss(place, seen, points, visible, at, spread=0.035, fine=2.0, weight=0.5):
-    """The better of both ways to assign the two legs, and of both ways to assign the wings."""
+def ordered(points: torch.Tensor) -> torch.Tensor:
+    """The points (birds, 16, 2) with a fixed order of the sides. The first wing is the one on the right of the line from
+    the tail to the neck, or farther to the right, and the first leg is the one farther toward the neck."""
+    points = points.clone()
+    front, back = points[:, 1], points[:, 2]
+    front = torch.where(front.isfinite(), front, points[:, 0])
+    back = torch.where(back.isfinite(), back, points[:, 3])
+    axis = front - back
+    # If one end is hidden, the order is that in the picture.
+    axis = torch.where(axis.isfinite(), axis, axis.new_tensor([1.0, 0.0]))
+    back = torch.where(back.isfinite(), back, front).nan_to_num(0.5)
+    for (one, other), across in ((LEGS, False), (WINGS, True)):
+        place = []
+        for side in (one, other):
+            away = points[:, side].nanmean(1) - back
+            if across:
+                place.append(axis[:, 0] * away[:, 1] - axis[:, 1] * away[:, 0])
+            else:
+                place.append((axis * away).sum(1))
+        first, second = place
+        both = first.isfinite() & second.isfinite()
+        # A single wing keeps its side, and a single leg is always the first one.
+        alone = first.isfinite() & (first < 0) if across else torch.zeros_like(both)
+        alone = alone | (second.isfinite() & (second >= 0 if across else True))
+        turn = torch.where(both, second > first, alone)
+        turned = points[:, other + one]
+        points[:, one + other] = torch.where(
+            turn[:, None, None], turned, points[:, one + other]
+        )
+    return points
+
+
+def loss(
+    place, seen, points, visible, at, spread=0.035, fine=2.0, weight=0.5, fixed=False
+):
+    """The better of both ways to assign the two legs, and of both ways to assign the wings, unless the sides are
+    fixed."""
     chance = place.log_softmax(-1)
 
     def cost(order: list[int], said: list[int]) -> torch.Tensor:
@@ -101,8 +147,9 @@ def loss(place, seen, points, visible, at, spread=0.035, fine=2.0, weight=0.5):
     total = cost([0, 1, 2, 3], [0, 1, 2, 3])
     for one, other in (LEGS, WINGS):
         straight = cost(one + other, one + other)
-        crossed = cost(other + one, one + other)
-        total = total + torch.minimum(straight, crossed)
+        if not fixed:
+            straight = torch.minimum(straight, cost(other + one, one + other))
+        total = total + straight
     return total.mean() / JOINTS
 
 

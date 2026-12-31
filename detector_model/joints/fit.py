@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import torch
-from head import Head, centers, decoded, loss
+from head import Head, centers, decoded, loss, ordered
 from labels import NAMES, errors, in_photo, read, table
 
 SIDE = 640
@@ -147,7 +147,12 @@ def fit(views: Views, args, look=None, log=None) -> Head:
     torch.manual_seed(args.seed)
     rng = np.random.default_rng(args.seed)
     head = Head(
-        views.cells.shape[1], args.width, args.dilations, args.dropout, args.heat
+        views.cells.shape[1],
+        args.width,
+        args.dilations,
+        args.dropout,
+        args.heat,
+        args.judge,
     ).to(args.device)
     best = torch.optim.AdamW(head.parameters(), args.rate, weight_decay=args.decay)
     at = centers(views.cells.shape[-1], args.room).to(args.device)
@@ -165,8 +170,16 @@ def fit(views: Views, args, look=None, log=None) -> Head:
                 group["lr"] = args.rate * warm * (1 + np.cos(np.pi * step / steps)) / 2
             head.train()
             place, seen = head(*views.batch(index))
+            points, visible = views.points[index], views.visible[index]
             total = loss(
-                place, seen, views.points[index], views.visible[index], at, args.spread
+                place,
+                seen,
+                points,
+                visible,
+                at,
+                args.spread,
+                weight=args.weight,
+                fixed=args.fixed,
             )
             best.zero_grad()
             total.backward()
@@ -206,6 +219,9 @@ def options() -> argparse.ArgumentParser:
     parser.add_argument("--room", type=float, default=1.15)
     parser.add_argument("--heat", type=float, default=1.0)
     parser.add_argument("--spread", type=float, default=0.035)
+    parser.add_argument("--weight", type=float, default=0.5, help="of the visibility")
+    parser.add_argument("--fixed", action="store_true", help="a fixed order of sides")
+    parser.add_argument("--judge", action="store_true", help="see head.py")
     parser.add_argument("--keep", type=float, default=0.99, help="of the mean head")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", default="cpu", help="cpu or cuda")
@@ -231,6 +247,9 @@ def main() -> None:
     train = train.only(args.views, args.random)
     at = centers(train.cells.shape[-1], args.room).to(args.device)
     train, dev = train.on(args.device), dev.on(args.device)
+    if args.fixed:
+        train.points = ordered(train.points)
+        train.visible = train.points[..., 0].isfinite()
 
     def look(head: Head) -> dict:
         found = outputs(head, dev)
