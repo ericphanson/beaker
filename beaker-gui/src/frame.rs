@@ -63,9 +63,10 @@ pub fn keyboard(ctx: &egui::Context) -> f32 {
 
 const LINE: f32 = 48.0;
 const STRIP: f32 = 54.0;
-const TABS: f32 = 54.0;
+const TABS: f32 = 48.0;
 const CONTENT: f32 = 172.0;
-const LOW: f32 = 136.0;
+/// Enough for the colors, the pictures and the field for the title under a collage.
+const LOW: f32 = 148.0;
 const FIELD: f32 = 60.0;
 /// The height of the tabs beside a view, which can be in several rows.
 const ROW: f32 = 50.0;
@@ -786,15 +787,38 @@ pub fn drawer(
     };
     let content = Rect::from_min_max(pos2(rect.left(), bar.bottom()), rect.max);
     let content = content.shrink2(vec2(14.0, 6.0));
-    within(ui, content.expand2(vec2(6.0, 0.0)), "content", |ui| {
-        widgets::scroll(ui, &format!("{name} {tab}"), None, false, |ui, _| {
+    let window = content.expand2(vec2(6.0, 0.0));
+    within(ui, window, "content", |ui| {
+        let (name, is_typing) = (format!("{name} {tab}"), !parts.has_tabs);
+        let id = ui.scope_id().with(("before typing", &name));
+        let last = ui.data(|data| data.get_temp::<Rest>(id));
+        let mut rest = last.unwrap_or_default();
+        let goal = (rest.is_typing && !is_typing).then_some(rest.scrolled);
+        rest.is_typing = is_typing;
+        let height = widgets::scroll(ui, &name, goal, false, |ui, view| {
+            if !is_typing {
+                rest.scrolled = view.top();
+            }
             let margin = egui::Margin::symmetric(6, 0);
             egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
                 ui.set_width(content.width());
                 drawer.show(tab, ui, cx);
             });
         });
+        ui.data_mut(|data| data.insert_temp(id, rest));
+        if !is_typing {
+            let below = height - window.height() - rest.scrolled;
+            widgets::fade(ui.painter(), window, [rest.scrolled, below], 1);
+        }
     });
+}
+
+/// Where the content of a drawer was before somebody typed. The keyboard leaves room only for the field, and when it has
+/// closed, everything is in its place again.
+#[derive(Debug, Clone, Copy, Default)]
+struct Rest {
+    scrolled: f32,
+    is_typing: bool,
 }
 
 /// The space beside the texts of all tabs, which is less if they only fit on a small phone so.
@@ -836,9 +860,10 @@ fn drawer_tab(ui: &mut Ui, rect: Rect, tab: &Tab, k: usize, is_open: bool) -> bo
         painter.text(rect.center(), Align2::CENTER_CENTER, tab.name, font, color);
     } else {
         let name = widgets::elided(painter, tab.name, sans(SMALL), pencil(), inner.width());
-        painter.galley(inner.min + vec2(0.0, 7.0), name, pencil());
+        let top = pos2(inner.left(), rect.center().y - 22.0);
+        painter.galley(top, name, pencil());
         let value = widgets::elided(painter, &tab.value, bold(BODY), color, inner.width() + 6.0);
-        painter.galley(inner.min + vec2(0.0, 23.0), value, color);
+        painter.galley(top + vec2(0.0, 16.0), value, color);
     }
     if is_open {
         let line = Rect::from_min_max(

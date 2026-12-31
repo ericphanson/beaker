@@ -1,11 +1,13 @@
 //! Where the example photos, the fonts and the models come from.
 
+use beaker::collage::Scenery;
 use egui::{OpenUrl, Ui};
 
 use super::{line, line_with, quiet, say, section, End, Sheet};
 use crate::collection::around;
 use crate::examples;
 use crate::style::pencil;
+use crate::view::collages::scenery_title;
 use crate::view::Cx;
 
 #[derive(Default)]
@@ -81,6 +83,21 @@ impl Sheet for Licenses {
             );
             if is_clicked {
                 open(ui, &example.source);
+            }
+        }
+        section(ui, "The backgrounds of collages");
+        ui.add_space(8.0);
+        say(
+            ui,
+            "These pictures are in the public domain. The museums and the photographer have released the scans and the photo \
+             under CC0, so you may use them for anything.",
+        );
+        for scenery in Scenery::ALL {
+            let origin = scenery.origin();
+            let note = format!("By {}, {}, {}", origin.author, origin.year, origin.license);
+            let title = format!("{}: {}", scenery_title(*scenery), origin.title);
+            if line(ui, &title, &note, End::Text("Source")) {
+                open(ui, &origin.source);
             }
         }
         section(ui, "What beaker is made of");

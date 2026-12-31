@@ -100,11 +100,11 @@ plots *names:
 
 # ── What CI runs ─────────────────────────────────────────────
 
-# Everything (REQUIRED before a pull request)
+# Everything
 ci target="" device="auto": (lint target) (build-release target) (test target) (smoke-test target device)
     @echo "✓ CI passed"
 
-# Clippy and the unit tests (REQUIRED before pushing)
+# Clippy and the unit tests
 ci-dev target="": (clippy target)
     cargo nextest run --cargo-profile fast --lib --bins --no-fail-fast --failure-output=final {{ if target != "" { "--target " + target } else { "" } }}
-    @echo "✓ Dev CI passed! Run 'just ci' before finalizing PR."
+    @echo "✓ Dev CI passed!"

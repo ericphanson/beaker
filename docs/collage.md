@@ -10,6 +10,7 @@ The crate `beaker-collage` arranges and draws birds. It has no models and opens 
 | `packing` | Growing birds on a grid of cells until there is no more room: on the canvas, in a shape, or on a tile without edges |
 | `layouts` | One module for each layout. `spread` finds the first places in a shape, and `crowd` knows what is hidden behind others |
 | `draw`, `setting`, `text`, `ground` | Stickers with borders and shadows, what else is drawn (paper, wires, mat, captions), the outlines of letters, and background colors |
+| `backdrop` | Pictures behind the birds. `Scenery` lists those that come with beaker |
 | `pattern` | Patterns that repeat a few birds. One module for each: `rosette`, `kaleidoscope` (flower and tiles), `fit` (also Escher), `mosaic`, `border` |
 | `print` | Prints of a finished picture: `scene` (its input), `color` and `press` (choosing and mixing inks), and one module for each technique |
 | `motion` | Birds that turn toward a point while it moves, and glide to a new arrangement |
@@ -25,6 +26,15 @@ Birds that the detector reports as flying have `About::is_flying`. They may be t
 - A bird without a visible eye or bill can become a flower, too. `Head::guess` starts from the middle of its head or its body instead.
 - `Fit::search` looks for the densest arrangement in which birds keep their distance (`Fit::space`). With density alone, legs and tails lie across neighbors, and the picture looks crowded, because no bird is visible as a whole. The search also prefers arrangements in which different birds alternate, because rows of the same bird look like stripes.
 - A print starts from a `Scene`. `Scene::of` draws an arrangement for it, with a narrow gap where birds overlap. The inks and the paper are chosen from the colors of the birds and of what was around them in the photo (`About::surroundings`, which `cut_out` fills in). `Lines` and `Spiral` can also be saved as SVG.
+
+## Backgrounds
+
+`backgrounds/` has twelve pictures that are in the public domain: paintings, Japanese prints and photographs of skies, water and land. `backgrounds.json` lists them with their sources, and `just backgrounds FOLDER` makes the WebP files from the scans in a folder, or downloads those that are missing.
+
+- **What makes a good one:** Birds are the subject, so a background needs large quiet areas and little contrast. Dark, white and colorful birds all have to stand out from it. We compared about 50 pictures behind the same birds. We left out most photographs of forests, reeds and waves, because they have as much fine detail as feathers, and pictures in the colors of the birds.
+- **`Backdrop`** fills a canvas of any shape with a picture. Its `focus` is a point that stays visible. A program decodes the file, because the crate has no decoder for WebP. `Arrangement::picture_on` draws birds on the canvas, and `Backdrop::under` puts it behind a pattern.
+- **Birds on a picture** have a white border of 0.8% instead of 2.2% (`Finish::on_picture`). Without any border, dark birds merge with each other and with dark pictures. With the usual one, they look like stickers. Names have a soft halo, so that they can be read on light and dark parts of the picture.
+- **Prints** have no picture behind them, because the paper is a part of them. `flower`, `tiles` and `escher` have none because they fill the canvas (`Pattern::fills_canvas`).
 
 ## In a GUI
 
@@ -46,6 +56,7 @@ The page is one large picture of the user's birds. It is there as soon as Collag
 | `view/collages/cast.rs` | The birds that beaker chooses, which are left out and why, and which cutouts are missing |
 | `view/collages/choose.rs` | Choosing birds beside the collage, and the other photos of the bird that is touched |
 | `view/collages/piece.rs` | The photo that flowers and kaleidoscopes are cut from, on its way to the studio, and the picture on which a person drags the piece |
+| `view/collages/backdrops.rs` | The picture behind the birds, on its way to the studios |
 | `view/collages/stage.rs` | Moves and paints the birds, as textures on meshes |
 | `view/collages/film.rs`, `panels.rs` | The small pictures, and the tabs under the picture (on a computer, the panel beside it) |
 | `sheets/collage.rs` | Saving |
@@ -53,7 +64,13 @@ The page is one large picture of the user's birds. It is there as soon as Collag
 - **Two studios** run at a time: `live` for the large picture and for files, and `side` for the small ones, with fewer birds and small cutouts. In browsers they start one after the other, because WebKit refuses to import the program for two workers at once.
 - **The tabs** go from what is in a collage to how it is printed: Birds, Design, Adjust, Print, Paper, Format. "Design" is open at first. The knobs of a design are under "Adjust", and those of a print are under "Print", beside its choice.
 - **While a knob turns**, patterns and prints are rough, with half as many pixels from side to side. When it is let go, a sharp one follows. `Order::Show::stays` keeps the arrangement of an earlier picture if only the cutouts have changed.
-- **Birds join.** The collage starts with round pieces of the photos and the cutouts in the cache. Each new cutout replaces its round piece where it is. When all are cut out, the birds are arranged once more. Birds that a person puts in are arranged at once. The model for this has less than 3 MB, so it is downloaded without asking.
+- **Birds join without moving the others.** As long as beaker analyzes photos or cuts out birds, the collage has a place for each bird that is still to come (`Plan::places`), and a pale silhouette is there until then. A new bird takes the free place that suits its shape and direction best (`Studio::seated`). First it is a round piece of its photo, which its cutout then replaces where it is. The design, the order of the designs and the background color stay as well, because they depend on how many birds are expected (`Collages::expected`, `planned`) and not on how many are there. In the Silhouette design, the paper has the shape of a stand-in until its bird has come.
+- **Once all photos are analyzed,** beaker makes its final choice, and arranges the birds once more, in the same way as if they had come together. For some birds, a later photo is better. The old one stays in the collage until the new ones are cut out (`New::Complete`, `Cast::complete`), so there is one change instead of many. A bird that comes in the place of another one takes its seat (`studio::successors`).
+- **A person's changes come first.** A collage that somebody saves or changes during the analysis has no places for birds that are still to come. New ones then join when they are as many as those in the collage, and at least five, or when the person touches "Add".
+- **How many birds will come** is only certain once all photos are analyzed. Until then, a collage has 12 places, then 24, and all birds the collage can take after that. Every step moves all birds, so there are few.
+- **Field guides, patterns and prints** have no free places. They begin with the first birds. While photos are being analyzed, they are only made again when there are twice as many birds, and at least five more.
+- **Birds that a person puts in** are arranged at once. The model for cutouts has less than 3 MB, so it is downloaded without asking.
+- **A background** is a file of its own on the website. It is downloaded when somebody chooses it, and the previews when the tab "Paper" is opened. Until it has arrived, the birds are on its mean color. It stays when more birds join, and a place that is still free has the colors of the picture, a little lighter or darker (`draw_free`). If the download fails, the page says so and tries again every few seconds. The studio decodes it, keeps only as many pixels as the screen needs, and sends it once for each size of the canvas.
 - **Files** are made ahead, so that saving is quick. `Order::Save` has a number and the round of the cutouts, and an answer with an older one is ignored. If a studio breaks twice on the same choice, the page says so and does not try again until something is changed.
 - **Birds that are repeated,** as in Word and Gift wrap, cannot be moved, because their places belong to the design. The last bird cannot be taken out.
 - **Knobs** that depend on the shape of the picture, such as the rows of Ribbons, get it as `size` in `Recipe::value`. The plan contains the result, so that the screen, the file and the command agree.

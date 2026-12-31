@@ -4,7 +4,7 @@
 use egui::epaint::Mesh;
 use egui::scroll_area::{DragScroll, ScrollBarVisibility, ScrollSource};
 use egui::style::ScrollAnimation;
-use egui::{pos2, vec2, Color32, Id, Painter, Rangef, Rect, ScrollArea, Shape, Ui, Vec2};
+use egui::{vec2, Color32, Id, Painter, Rangef, Rect, ScrollArea, Shape, Ui, Vec2};
 
 use crate::style::ground;
 
@@ -178,7 +178,7 @@ pub fn row<R>(
     let most = output.content_size.x - output.inner_rect.width();
     let offset = output.state.clamped_offset().x;
     let more = [offset, most - offset];
-    fade(ui.painter(), output.inner_rect, more);
+    fade(ui.painter(), output.inner_rect, more, 0);
     let is_new = || !ui.input(|input| input.is_scrolling());
     if ui.rect_contains_pointer(output.inner_rect) && (wheel.is_some() || is_new()) {
         let wheel = Wheel {
@@ -225,23 +225,24 @@ fn is_cut(widths: &[f32], gap: f32, room: f32) -> bool {
     })
 }
 
-/// Fades out the left and the right end of a row, where it goes on for this long.
-pub fn fade(painter: &Painter, rect: Rect, more: [f32; 2]) {
-    for (more, from, to) in [
-        (more[0], rect.left(), rect.left() + FADE),
-        (more[1], rect.right(), rect.right() - FADE),
-    ] {
+/// Fades out both ends of something that scrolls, where it goes on for this long. The `axis` is 0 for a row and 1 for a
+/// column.
+pub fn fade(painter: &Painter, rect: Rect, more: [f32; 2], axis: usize) {
+    let (min, max) = (rect.min[axis], rect.max[axis]);
+    for (more, from, to) in [(more[0], min, min + FADE), (more[1], max, max - FADE)] {
         let share = (more / FADE).clamp(0.0, 1.0);
         if share == 0.0 {
             continue;
         }
         let mut mesh = Mesh::default();
-        for (x, color) in [
+        for (at, color) in [
             (from, ground().gamma_multiply(share)),
             (to, Color32::TRANSPARENT),
         ] {
-            mesh.colored_vertex(pos2(x, rect.top()), color);
-            mesh.colored_vertex(pos2(x, rect.bottom()), color);
+            for mut corner in [rect.min, rect.max] {
+                corner[axis] = at;
+                mesh.colored_vertex(corner, color);
+            }
         }
         mesh.add_triangle(0, 1, 2);
         mesh.add_triangle(1, 2, 3);

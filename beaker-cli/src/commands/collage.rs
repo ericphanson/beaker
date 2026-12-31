@@ -8,8 +8,8 @@ use anyhow::{anyhow, Result};
 use beaker::collage::pattern::{Choices, Ground};
 use beaker::collage::print::{self, Inks, Print, Scene, Technique};
 use beaker::collage::{
-    arrange, cut_out, from_photo, ground, save_memory, text, Arrangement, Bird, Design, Finish,
-    Flaw, FromPhoto, Layout, Pattern, Place, Point, Shape, Style,
+    arrange, cut_out, from_photo, ground, save_memory, text, Arrangement, Backdrop, Bird, Design,
+    Finish, Flaw, FromPhoto, Layout, Pattern, Place, Point, Shape, Style,
 };
 use beaker::count;
 use beaker::cutout::Cutter;
@@ -17,7 +17,7 @@ use beaker::geometry::PixelRect;
 use beaker::mark::may_replace;
 use beaker::models::Role;
 use beaker::outputs;
-use beaker::photo::name_of;
+use beaker::photo::{self, name_of};
 use beaker::record::{InCollage, PlaceInCollage, Record};
 use beaker::species::{self, Namer};
 use beaker::watch::Event;
@@ -29,6 +29,7 @@ use crate::progress;
 
 pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
     check(args)?;
+    let backdrop = backdrop(&args.background)?;
     let found = find(&args.photos, None, standard_input())?;
     let is_single = found.photos.len() < 2 && found.input.is_none();
     let why = "--piece is a part of one photo, so give only that photo";
@@ -115,7 +116,8 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         Err(anyhow!("no birds, so there is no collage"))
     } else {
         // An interruption is an error at once, and other errors are reported after the photos.
-        Ok(make(&birds, best, args, &|| !watch.is_stopped())?)
+        let is_wanted = || !watch.is_stopped();
+        Ok(make(&birds, best, backdrop.as_ref(), args, &is_wanted)?)
     };
     let saved = made.and_then(|(picture, shown)| Ok((picture.save(&args.output)?, picture, shown)));
     let mut told = Ok(());
@@ -180,6 +182,12 @@ fn check(args: &Collage) -> Result<()> {
     let has_vectors = matches!(args.print, Some(Technique::Lines | Technique::Spiral));
     let is_from_photo =
         matches!(args.layout, Some(Design::Pattern(pattern)) if pattern.is_from_photo());
+    let fills_canvas =
+        matches!(args.layout, Some(Design::Pattern(pattern)) if pattern.fills_canvas());
+    let has_picture = matches!(
+        args.background,
+        Background::Scenery(_) | Background::File(_)
+    );
     for (is_right, why) in [
         (
             !args.output.is_jpeg() || !is_transparent,
@@ -206,8 +214,16 @@ fn check(args: &Collage) -> Result<()> {
             "a print cannot be transparent, because its paper is a part of it",
         ),
         (
+            args.print.is_none() || !has_picture,
+            "a print has paper of one color, so the --background cannot be a picture",
+        ),
+        (
             !is_from_photo || !is_transparent,
             "flowers and tiles cannot be transparent",
+        ),
+        (
+            !fills_canvas || !has_picture,
+            "flower, tiles and escher fill the canvas, so the --background cannot be a picture",
         ),
         (
             args.piece.is_none() || is_from_photo,
@@ -223,6 +239,21 @@ fn check(args: &Collage) -> Result<()> {
     let missing = String::from_iter(text::missing(args.text.as_deref().unwrap_or_default()));
     let why = format!("--text cannot have {missing}, only Latin, Greek and Cyrillic letters");
     check_usage(missing.is_empty(), &why)
+}
+
+/// The picture behind the birds, if they get one.
+fn backdrop(background: &Background) -> Result<Option<Backdrop>> {
+    Ok(match background {
+        Background::Scenery(scenery) => {
+            let picture = image::load_from_memory(scenery.file())?;
+            Some(scenery.backdrop(picture.into_rgb8()))
+        }
+        Background::File(path) => {
+            let picture = photo::read(path)?.pixels;
+            Some(Backdrop::new(picture, Point::new(0.5, 0.5)))
+        }
+        _ => None,
+    })
 }
 
 /// The finished collage, and as vector graphics if it is saved as an SVG.
@@ -256,6 +287,7 @@ enum Shown {
 fn make(
     birds: &[Bird],
     piece: Option<(usize, FromPhoto)>,
+    backdrop: Option<&Backdrop>,
     args: &Collage,
     is_wanted: &(dyn Fn() -> bool + Sync),
 ) -> Result<(Picture, Shown)> {
@@ -271,7 +303,11 @@ fn make(
         }
         (None, Design::Pattern(pattern)) => {
             let drawn = pattern.picture(birds, args.size, &choices(args), &|_| is_wanted())?;
-            (drawn.picture, None, Shown::Pattern(drawn.birds))
+            let picture = match backdrop {
+                Some(backdrop) => backdrop.under(&drawn.picture),
+                None => drawn.picture,
+            };
+            (picture, None, Shown::Pattern(drawn.birds))
         }
         (None, Design::Layout(layout)) => {
             let mut arrangement =
@@ -282,9 +318,14 @@ fn make(
                 arrangement.size = args.size;
             }
             let scene = args.print.map(|_| Scene::of(&arrangement, birds));
-            let picture = match scene {
-                Some(_) => RgbaImage::new(1, 1),
-                None => arrangement.picture(birds, &finish(birds, &arrangement, args)),
+            let finish = finish(birds, &arrangement, backdrop, args);
+            let picture = match (&scene, backdrop) {
+                (Some(_), _) => RgbaImage::new(1, 1),
+                (_, Some(backdrop)) => {
+                    let canvas = backdrop.canvas(arrangement.size);
+                    arrangement.picture_on(canvas, birds, &finish, |_| {})
+                }
+                _ => arrangement.picture(birds, &finish),
             };
             (picture, scene, Shown::Layout(arrangement.into()))
         }
@@ -349,7 +390,9 @@ fn choices(args: &Collage) -> Choices {
     Choices {
         ground: match args.background {
             Background::Plain(color) => Ground::Plain(color),
-            Background::Transparent => Ground::Transparent,
+            Background::Transparent | Background::Scenery(_) | Background::File(_) => {
+                Ground::Transparent
+            }
             // A print has paper instead.
             Background::Auto if args.print.is_some() => Ground::Transparent,
             Background::Auto => Ground::Suiting,
@@ -366,15 +409,24 @@ fn choices(args: &Collage) -> Choices {
     }
 }
 
-fn finish(birds: &[Bird], arrangement: &Arrangement, args: &Collage) -> Finish {
-    let usual = Finish::default();
+fn finish(
+    birds: &[Bird],
+    arrangement: &Arrangement,
+    backdrop: Option<&Backdrop>,
+    args: &Collage,
+) -> Finish {
+    let usual = match backdrop {
+        Some(_) => Finish::on_picture(),
+        None => Finish::default(),
+    };
     Finish {
         border: args.border.unwrap_or(usual.border),
         shadow: args.shadow.unwrap_or(usual.shadow),
-        ground: match args.background {
-            Background::Transparent => None,
-            Background::Plain(color) => Some(color),
-            Background::Auto => {
+        ground: match (&args.background, backdrop) {
+            (_, Some(backdrop)) => Some(backdrop.color()),
+            (Background::Transparent, _) => None,
+            (Background::Plain(color), _) => Some(*color),
+            _ => {
                 let shown = arrangement.places.iter();
                 Some(ground::pale(&Vec::from_iter(shown.map(|p| &birds[p.bird]))))
             }

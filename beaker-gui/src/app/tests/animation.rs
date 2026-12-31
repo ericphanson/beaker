@@ -169,8 +169,20 @@ fn a_joint_that_is_dragged_changes_only_its_bird() {
         assert_eq!(moved(&places, &birds(&gui)), 0);
         // While it is corrected, it is as in its photo.
         let moved = |gui: &mut Gui, step: &str| {
+            let still = shapes(gui);
             click(gui, "Play");
-            gui.run_steps(20);
+            // The neck only matters while the head is turned.
+            let is_turned = |gui: &mut Gui| {
+                let now = shapes(gui);
+                let pairs = still.iter().zip(&now).filter(|((own, _), _)| **own == bird);
+                let points = pairs.flat_map(|((_, old), (_, new))| old.iter().zip(new));
+                points.map(|(a, b)| (*a - *b).length()).any(|away| away > 0.05)
+            };
+            let has_turned = (0..100).any(|_| {
+                gui.run_steps(5);
+                is_turned(gui)
+            });
+            assert!(has_turned);
             click(gui, "Pause");
             let before = shapes(gui);
             click(gui, step);

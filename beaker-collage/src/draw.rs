@@ -44,6 +44,8 @@ pub struct Finish {
     /// The color of the paper in [`Layout::Shape`](crate::Layout::Shape), by default [`HEART`](crate::ground::HEART), and of the
     /// mat around a [`Layout::Class`](crate::Layout::Class), by default [`MAT`](crate::ground::MAT).
     pub paper: Option<[u8; 3]>,
+    /// Whether a picture is behind the birds. Letters then have a halo, so that they can be read everywhere on it.
+    pub is_on_picture: bool,
 }
 
 impl Default for Finish {
@@ -54,6 +56,7 @@ impl Default for Finish {
             shadow: 1.0,
             ground: Some(PAPER),
             paper: None,
+            is_on_picture: false,
         }
     }
 }
@@ -66,7 +69,18 @@ impl Finish {
         shadow: 0.0,
         ground: None,
         paper: None,
+        is_on_picture: false,
     };
+
+    /// How birds look best on a [`Backdrop`](crate::Backdrop): with a thin border, which keeps dark birds apart from each
+    /// other and from a dark picture, but does not make them look like stickers.
+    pub fn on_picture() -> Self {
+        Self {
+            border: 0.008,
+            is_on_picture: true,
+            ..Self::default()
+        }
+    }
 
     /// The background color, or white if there is none.
     pub(crate) fn on(&self) -> [u8; 3] {
@@ -131,7 +145,8 @@ impl Sticker {
         let size = place.size;
         let border = finish.border.max(0.0) * (size * typical).sqrt();
         let shadow = finish.shadow.clamp(0.0, 1.0);
-        let closed = CLOSED * border;
+        // With less than half a pixel, `around` would cover everything.
+        let closed = (CLOSED * border).max(0.5);
         let mut padding = border + closed;
         if border > 0.0 && bird.is_in_pieces() {
             padding = border + BRIDGED[2] * size;
@@ -419,6 +434,21 @@ mod tests {
         for (x, y, pixel) in birds[0].pixels.enumerate_pixels() {
             let drawn = mirrored.get_pixel(width - 1 - x, y);
             assert!(drawn == pixel || pixel.0[3] == 0, "{x}, {y}");
+        }
+    }
+
+    #[test]
+    fn a_border_thinner_than_a_pixel_stays_at_the_bird() {
+        let bird = made_up::disc(20.0);
+        let place = Place::new(0, Point::new(50.0, 50.0), bird.unit);
+        for border in [0.001, 0.008, 0.02] {
+            let finish = Finish {
+                border,
+                shadow: 1.0,
+                ..Finish::default()
+            };
+            let sticker = Sticker::new(&bird, &place, bird.unit, &finish);
+            assert_eq!(sticker.pixels.get_pixel(0, 0).0[3], 0, "{border}");
         }
     }
 

@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 
 use beaker::collage::pattern::kaleidoscope::{Head, Layer};
-use beaker::collage::{About, Rect};
+use beaker::collage::{About, Rect, Scenery};
 use image::{RgbImage, RgbaImage};
 use js_sys::Uint8Array;
 use serde::{Deserialize, Serialize};
@@ -33,6 +33,7 @@ extern "C" {
 enum Message {
     Bird(u32, Box<About>, [u32; 2]),
     Photo(u32, Head, Closeness, Rect, [u32; 2]),
+    Scenery(Scenery),
     Order(Order),
 }
 
@@ -94,6 +95,11 @@ impl Desk {
         self.send(&message, Some(Uint8Array::from(&*detail.pixels)));
     }
 
+    /// The file of a picture that is behind the birds.
+    pub fn hang(&self, scenery: Scenery, file: &[u8]) {
+        self.send(&Message::Scenery(scenery), Some(Uint8Array::from(file)));
+    }
+
     pub fn order(&self, order: Order) {
         self.send(&Message::Order(order), None);
     }
@@ -143,6 +149,10 @@ pub fn studio_take(text: &str, bytes: Option<Uint8Array>) {
             if let Some(pixels) = RgbImage::from_raw(width, height, pixels) {
                 studio.see(bird, head, closeness, Layer::new(pixels, area));
             }
+        }
+        Message::Scenery(scenery) => {
+            let file = bytes.map(|bytes| bytes.to_vec()).unwrap_or_default();
+            studio.hang(scenery, file);
         }
         Message::Order(order) => studio.take(order),
     });

@@ -161,11 +161,16 @@ impl Studio {
             let times = (LONGEST / width.max(height) as f32).min(1.0);
             let scene = found.arrangement.scaled(times);
             let shown = Vec::from_iter(scene.places.iter().map(|place| &found.birds[place.bird]));
-            // A GIF has no half-transparent pixels, so it needs a background.
             let finish = finish(&gif.plan, &shown);
-            let [r, g, b] = finish.ground.unwrap_or_else(|| ground::pale(&shown));
             let [width, height] = scene.size;
-            let mut below = RgbaImage::from_pixel(width, height, Rgba([r, g, b, 255]));
+            let mut below = match self.canvas(gif.plan.paper, scene.size, false)? {
+                Some(picture) => picture,
+                // A GIF has no half-transparent pixels, so it needs a background.
+                None => {
+                    let [r, g, b] = finish.ground.unwrap_or_else(|| ground::pale(&shown));
+                    RgbaImage::from_pixel(width, height, Rgba([r, g, b, 255]))
+                }
+            };
             scene.setting.draw_below(&mut below, &finish);
             let mut above = RgbaImage::new(width, height);
             scene.setting.draw_above(&mut above, &finish);
@@ -197,5 +202,59 @@ impl Studio {
             Made::Share(frames) => Made::Share(share(gif.count, gif.count, frames)),
             all => all,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use beaker::collage::{made_up, Scenery};
+
+    use super::*;
+    use crate::collage::{Choice, Kind, Paper};
+
+    #[test]
+    fn a_gif_has_the_picture_behind_the_birds() {
+        let mut studio = Studio::default();
+        for (number, bird) in made_up::birds(4).into_iter().enumerate() {
+            studio.add(number as u32, bird);
+        }
+        studio.hang(Scenery::Sunset, Scenery::Sunset.file().to_vec());
+        let mut choice = Choice::default();
+        choice.recipe.paper = Paper::Picture(Scenery::Sunset);
+        let seats = Vec::from_iter((0..4).map(|bird| (bird, bird)));
+        let plan = choice.plan(Kind::Page, &seats, [300, 200]);
+        studio.take(super::super::Order::Animation(Order::Gif {
+            number: 1,
+            plan: plan.into(),
+            fixes: Vec::new(),
+            moves: Moves::default(),
+        }));
+        let told = std::iter::from_fn(|| studio.step(&|| true)).flatten();
+        let (_, bytes) = told.last().unwrap();
+        let bytes = bytes.unwrap();
+        let mut options = gif::DecodeOptions::new();
+        options.set_color_output(gif::ColorOutput::RGBA);
+        let mut file = options.read_info(&bytes[..]).unwrap();
+        // The first frame shows everything.
+        let first = file.read_next_frame().unwrap().unwrap();
+        let (width, height) = (first.width.into(), first.height.into());
+        let gif = RgbaImage::from_raw(width, height, first.buffer.to_vec()).unwrap();
+        let picture = crate::examples::picture(Scenery::Sunset.file()).unwrap();
+        let backdrop = Scenery::Sunset.backdrop(picture.into_rgb8());
+        let canvas = backdrop.canvas(gif.dimensions().into());
+        // The palette changes each pixel a little, and birds cover the middle.
+        let mean = |picture: &RgbaImage, top: u32| {
+            let all = (0..12).flat_map(|x| (top..top + 12).map(move |y| (x, y)));
+            all.fold([0.0; 3], |sum: [f32; 3], (x, y)| {
+                let pixel = picture.get_pixel(x, y);
+                [0, 1, 2].map(|k| sum[k] + f32::from(pixel[k]) / 144.0)
+            })
+        };
+        for top in [0, gif.height() - 12] {
+            let [is, should] = [&gif, &canvas].map(|picture| mean(picture, top));
+            for (is, should) in is.iter().zip(should) {
+                assert!((is - should).abs() < 12.0, "{is} instead of {should}");
+            }
+        }
     }
 }

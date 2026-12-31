@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::thread;
 
 use beaker::collage::pattern::kaleidoscope::{Head, Layer};
+use beaker::collage::Scenery;
 
 use super::{Order, Studio, Told};
 use crate::collage::cutouts::Cutout;
@@ -14,6 +15,7 @@ use crate::collage::{Closeness, Detail};
 enum Message {
     Bird(u32, Box<Cutout>),
     Photo(u32, Head, Closeness, Detail),
+    Scenery(Scenery, Vec<u8>),
     Order(Order),
 }
 
@@ -68,6 +70,12 @@ impl Desk {
         let _ = self.orders.send(message);
     }
 
+    /// The file of a picture that is behind the birds.
+    pub fn hang(&self, scenery: Scenery, file: &[u8]) {
+        let message = Message::Scenery(scenery, file.to_vec());
+        let _ = self.orders.send(message);
+    }
+
     pub fn order(&self, order: Order) {
         let _ = self.orders.send(Message::Order(order));
     }
@@ -104,6 +112,7 @@ fn work(
                 Message::Photo(bird, head, closeness, Detail { pixels, area }) => {
                     studio.see(bird, head, closeness, Layer::new(pixels, area));
                 }
+                Message::Scenery(scenery, file) => studio.hang(scenery, file),
                 Message::Order(order) => studio.take(order),
             }
             message = inbox.try_recv().ok();

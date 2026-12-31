@@ -54,6 +54,20 @@ struct Member {
     known: Known,
 }
 
+/// What happens to birds that beaker finds while the collage is open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum New {
+    /// They wait until a person asks for them.
+    Wait,
+    /// They join the others, which all stay.
+    Join,
+    /// They join as well, but no more photos come. Beaker chooses among all birds again, and its choice replaces the
+    /// others once it has all pictures. See `Cast::complete`.
+    Complete,
+    /// Beaker chooses among all birds again.
+    ReplaceAll,
+}
+
 /// A place for a bird in the collage.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Seat {
@@ -75,6 +89,8 @@ pub struct Cast {
     pub birds: Vec<Bird>,
     /// The seats that beaker proposes.
     pub offered: Vec<u32>,
+    /// Those that it proposes in their place when all of these birds are cut out. Until then, nobody leaves.
+    pub coming: Option<Vec<u32>>,
     /// The birds that beaker tries for a seat, best first.
     tries: BTreeMap<u32, Vec<u32>>,
     /// In whose place a bird has come. That one is shown until there is a picture of the new one.
@@ -253,9 +269,8 @@ impl Cast {
         !self.asked.is_empty()
     }
 
-    /// Looks which birds there are. While photos are being analyzed, new birds join in groups, and once a person has
-    /// changed the collage (`is_own`), they wait until they are asked for. `seats` are those of the person.
-    pub fn look(&mut self, cx: &Cx, source: Source, seats: Option<&[u32]>, is_own: bool) {
+    /// Looks which birds there are. `seats` are those that a person has given to birds.
+    pub fn look(&mut self, cx: &Cx, source: Source, seats: Option<&[u32]>, new: New) {
         let now = (cx.collection.version(), cx.query.clone(), source);
         if self.seen.as_ref() != Some(&now) {
             if self.seen.as_ref().is_some_and(|seen| seen.2 != source) {
@@ -264,12 +279,37 @@ impl Cast {
             }
             (self.by, self.next) = proposed(cx, source);
             self.seen = Some(now);
+            self.coming = None;
         }
-        let is_growing = 2 * self.next.len() >= 3 * self.taken.len();
-        let is_time = self.offered.is_empty() || !is_own && (is_growing || !cx.status.is_working());
+        let is_time = self.offered.is_empty() || new == New::ReplaceAll;
         if is_time && self.next != self.taken {
             self.take();
         }
+        self.new = self.missing(cx, seats);
+        if matches!(new, New::Join | New::Complete) && !self.new.is_empty() {
+            self.join(cx);
+            self.new = self.missing(cx, seats);
+        }
+        match new {
+            New::Complete if self.coming.is_none() => self.coming = Some(self.propose()),
+            New::Complete => {}
+            _ => self.coming = None,
+        }
+    }
+
+    /// Takes the birds that were to come. Without the model, some can have no picture, and then those before stay.
+    pub fn complete(&mut self, wanted: &BTreeSet<u32>) {
+        self.taken.clone_from(&self.next);
+        if let Some(coming) = self.coming.take() {
+            let is_ready = |seat: Seat| seat.out.is_some() || seat.shown.is_some();
+            if self.seats(&coming, wanted).into_iter().all(is_ready) {
+                self.offered = coming;
+            }
+        }
+    }
+
+    /// The birds that beaker would propose now, but that are not there. Another photo of one that is there is not new.
+    fn missing(&self, cx: &Cx, seats: Option<&[u32]>) -> Vec<Item> {
         let there = self.offered.iter().chain(seats.into_iter().flatten());
         let group = |item: Item| match self.by {
             Source::Series => cx.collection.first_of(item.photo),
@@ -277,24 +317,52 @@ impl Cast {
         };
         let there = HashSet::<usize>::from_iter(there.map(|&bird| group(self.item(bird))));
         let first = self.next.iter().map(|tries| tries[0]);
-        self.new = first
+        first
             .filter(|item| !there.contains(&group(*item)))
-            .collect();
+            .collect()
+    }
+
+    /// Adds the birds that are missing, and changes nothing else. A bird of a species that is there already would have to
+    /// leave again, so if others have names, those without one wait for theirs.
+    fn join(&mut self, cx: &Cx) {
+        let has_name = |item: &Item| {
+            let birds = cx.collection.photos[item.photo].birds();
+            let bird = item.bird.and_then(|bird| birds.get(bird));
+            bird.is_some_and(|bird| bird.species.is_some())
+        };
+        let will_have_names = cx.status.unnamed > 0 && cx.status.nameless.is_none();
+        let waits_for_names = will_have_names && self.next.iter().any(|tries| has_name(&tries[0]));
+        let new = std::mem::take(&mut self.new).into_iter();
+        let new = new.filter(|item| !waits_for_names || has_name(item));
+        let room = most(cx).saturating_sub(self.offered.len());
+        for item in new.take(room) {
+            let tries = self.next.iter().find(|tries| tries[0] == item).cloned();
+            let tries = tries.unwrap_or_default().into_iter();
+            let tries = Vec::from_iter(tries.map(|item| self.number(item)));
+            self.offered.push(tries[0]);
+            self.tries.insert(tries[0], tries);
+        }
     }
 
     /// Proposes what there is now.
     pub fn take(&mut self) {
-        self.offered.clear();
-        for tries in self.next.clone() {
+        self.offered = self.propose();
+        self.taken.clone_from(&self.next);
+    }
+
+    /// Gives a seat to each species or series that beaker would choose now.
+    fn propose(&mut self) -> Vec<u32> {
+        let next = self.next.clone();
+        let seat = |tries: Vec<Item>| {
             let tries = Vec::from_iter(tries.into_iter().map(|item| self.number(item)));
             let seat = tries[0];
-            self.offered.push(seat);
             if self.tries.get(&seat) != Some(&tries) {
                 self.settled.remove(&seat);
                 self.tries.insert(seat, tries);
             }
-        }
-        self.taken.clone_from(&self.next);
+            seat
+        };
+        next.into_iter().map(seat).collect()
     }
 
     /// A bird comes in the place of another one.
@@ -340,7 +408,10 @@ impl Cast {
         self.takes_all = !seats.is_empty() && seats.iter().all(is_out);
         let left = self.left(seats, wanted);
         let is_new = |(bird, _): &&(u32, bool)| !self.asked.contains(bird);
-        let is_urgent = left.iter().filter(is_new).any(|(_, is_urgent)| *is_urgent);
+        // After a problem, only a bird without any picture is worth another try before a person asks for it.
+        let may_try = |bird: u32| self.problem.is_none() || !self.has_picture(bird);
+        let mut others = left.iter().filter(is_new);
+        let is_urgent = others.any(|&(bird, is_urgent)| is_urgent && may_try(bird));
         if !self.is_busy() && (left.is_empty() || self.problem.is_some()) {
             self.settled.extend(seats);
             self.round += u32::from(std::mem::take(&mut self.has_better));
@@ -430,6 +501,22 @@ impl Cast {
         }
     }
 
+    #[cfg(test)]
+    pub fn next_tries(&self) -> &[Vec<Item>] {
+        &self.next
+    }
+
+    /// As while a bird is cut out that is a round piece of its photo until then, and after it.
+    #[cfg(test)]
+    pub fn cut_out_last(&mut self, bird: u32, is_done: bool) {
+        self.members[bird as usize].picture = match is_done {
+            true => Picture::Cut,
+            false => Picture::Round,
+        };
+        self.asked = (!is_done).then_some(bird).into_iter().collect();
+        self.has_better = is_done;
+    }
+
     /// No more cutouts come.
     pub fn end(&mut self, result: Result<(), String>) {
         self.problem = result.err();
@@ -467,6 +554,7 @@ impl Cast {
         }
         self.taken.retain(|tries| !tries.is_empty());
         self.next.clone_from(&self.taken);
+        self.coming = None;
         (self.seen, self.problem) = (None, None);
         self.new.clear();
         // Nobody works on them any more.
@@ -499,6 +587,15 @@ fn nobody() -> Bird {
     bird
 }
 
+/// How many birds beaker puts into a collage.
+pub fn most(cx: &Cx) -> usize {
+    if cx.frame.is_desk() {
+        MOST
+    } else {
+        MOST_ON_PHONE
+    }
+}
+
 /// The birds that beaker would choose, each with those that it would try next.
 fn proposed(cx: &Cx, source: Source) -> (Source, Vec<Vec<Item>>) {
     let collection = cx.collection;
@@ -517,11 +614,7 @@ fn proposed(cx: &Cx, source: Source) -> (Source, Vec<Vec<Item>>) {
     if by == Source::Series {
         groups.order_by(Ord::cmp);
     }
-    let most = if cx.frame.is_desk() {
-        MOST
-    } else {
-        MOST_ON_PHONE
-    };
+    let most = most(cx);
     if groups.len() > most {
         let firsts = groups.iter().map(|group| group[0]).collect();
         let mut firsts = best_first(collection, firsts);
@@ -704,6 +797,25 @@ mod tests {
         assert_eq!(table.cast.round, round + 1);
         assert!(table.ask().is_empty());
         assert_eq!(table.cast.round, round + 1);
+    }
+
+    /// Otherwise the work starts anew in every frame if the model cannot be loaded.
+    #[test]
+    fn after_a_problem_no_bird_is_cut_out_until_a_person_asks() {
+        let [egret, magpie] = [0, 3];
+        for wanted in [None, Some(egret)] {
+            let mut table = Table::new();
+            table.wanted.extend(wanted);
+            assert_eq!(table.ask().len(), 2);
+            assert!(table.put(egret, false, true) && table.put(magpie, false, true));
+            table.cast.end(Err("no memory".into()));
+            assert!(table.ask().is_empty(), "{wanted:?}");
+            assert!(table.cast.problem.is_some());
+            assert_eq!(table.shown(), [Some(egret), Some(magpie)]);
+            // "Try again"
+            table.cast.problem = None;
+            assert_eq!(table.ask().len(), 2);
+        }
     }
 
     #[test]

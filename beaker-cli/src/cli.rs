@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use beaker::collage::pattern::kaleidoscope::{Kaleidoscope, Way};
 use beaker::collage::print::{Inks, Technique, INKS};
-use beaker::collage::{Design, Gaze, Layout, Pattern, Point, Shape};
+use beaker::collage::{Design, Gaze, Layout, Pattern, Point, Scenery, Shape};
 use beaker::detector::Class;
 use beaker::models::{Choice, Role};
 use beaker::photo::{has_extension, is_photo, is_unreadable, Place, INPUT};
@@ -531,7 +531,8 @@ pub struct Collage {
     #[arg(long, value_name = "X,Y,SIZE,ANGLE", allow_hyphen_values = true, value_parser = piece)]
     pub piece: Option<Kaleidoscope>,
 
-    /// Width of the white border around each bird, in percent of its size; 0 for none. [default: 2.2, or 0 in patterns]
+    /// Width of the white border around each bird, in percent of its size; 0 for none. [default: 2.2, 0.8 on a picture,
+    /// or 0 in patterns]
     #[arg(long, value_name = "PERCENT", value_parser = border)]
     pub border: Option<f32>,
 
@@ -540,8 +541,9 @@ pub struct Collage {
     pub shadow: Option<f32>,
 
     /// A color, such as white, "#d0e8f0" or 208,232,240, transparent, or auto for a color that suits the birds.
-    /// With --layout flower and tiles, auto is the background of the photo
-    #[arg(long, value_name = "COLOR", default_value = "auto", value_parser = background)]
+    /// With --layout flower and tiles, auto is the background of the photo. Or a picture: sky, clouds, dusk, sunset,
+    /// sea, night, river, waves, grasses, woods, dunes, mountains, or a file of your own
+    #[arg(long, value_name = "COLOR|PICTURE", default_value = "auto", value_parser = background)]
     pub background: Background,
 
     /// Color of the paper behind the birds with --layout heart, text and silhouette, and around the photo
@@ -680,19 +682,34 @@ fn place(text: &str) -> Result<Place, String> {
 }
 
 /// What is behind the birds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Background {
     /// Chosen for the birds.
     Auto,
     Transparent,
     Plain([u8; 3]),
+    Scenery(Scenery),
+    File(PathBuf),
 }
 
 fn background(text: &str) -> Result<Background, String> {
     match text.trim().to_ascii_lowercase().as_str() {
         "auto" => Ok(Background::Auto),
         "transparent" => Ok(Background::Transparent),
-        _ => color(text).map(Background::Plain),
+        name => {
+            let mut all = Scenery::ALL.iter();
+            let path = Path::new(text);
+            if let Some(scenery) = all.find(|scenery| scenery.name() == name) {
+                Ok(Background::Scenery(*scenery))
+            } else if is_photo(path) || path.is_file() {
+                Ok(Background::File(path.into()))
+            } else {
+                let or = "transparent, a picture that --help lists, or the path of a picture";
+                color(text)
+                    .map(Background::Plain)
+                    .map_err(|colors| format!("{colors}, {or}"))
+            }
+        }
     }
 }
 
@@ -1006,6 +1023,24 @@ mod tests {
         for text in ["", "#ff", "1,2", "1,2,3,4", "256,0,0", "whit", "#éé"] {
             assert!(color(text).is_err(), "{text}");
         }
+    }
+
+    #[test]
+    fn backgrounds_are_colors_or_pictures() {
+        let command = <Cli as clap::CommandFactory>::command();
+        let collage = command.find_subcommand("collage").unwrap();
+        let mut options = collage.get_arguments();
+        let option = options.find(|option| option.get_id() == "background");
+        let help = option.and_then(clap::Arg::get_help).unwrap().to_string();
+        for scenery in Scenery::ALL {
+            let name = scenery.name();
+            assert_eq!(background(name), Ok(Background::Scenery(*scenery)));
+            assert!(color(name).is_err() && help.contains(name), "{name}");
+        }
+        assert_eq!(background("White"), Ok(Background::Plain([255; 3])));
+        let own = Background::File("My sky.jpg".into());
+        assert_eq!(background("My sky.jpg"), Ok(own));
+        assert!(background("skye").unwrap_err().contains("picture"));
     }
 
     #[test]

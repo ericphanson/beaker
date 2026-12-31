@@ -16,12 +16,14 @@ just models   # download the models for the end-to-end tests, about 100 MB
 
 | Command | Description |
 |---|---|
-| `just ci-dev` | Run clippy and the unit tests. **Required before every push** |
-| `just ci` | Check the formatting, run clippy, build the release binary, run all tests, and run the binary on the example photos. **Required before a pull request** |
+| `just ci-dev` | Run clippy and the unit tests |
+| `just ci` | Check the formatting, run clippy, build the release binary, run all tests, and run the binary on the example photos |
 | `just test` | Run all tests |
 | `just fmt` | Format the code |
 | `just smoke-test` | Run the release binary on the example photos |
 | `just gui-ci` | Run the checks and tests for `beaker-gui/`, which is a separate workspace |
+
+You don't need to run all of this before a pull request. Run `just fmt`, `just lint`, and the tests that are new or cover your change, because GitHub Actions runs everything on Linux for each pull request. Macs and Windows are only tested on `main`, so check the runs there after merging.
 
 To try out a change, use the `fast` profile. It is optimized, but links within seconds:
 

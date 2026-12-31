@@ -9,7 +9,8 @@ are from 28 December 2026.
 A second test, [choosing one bird of each species](#choosing-one-bird-of-each-species), asked which of several birds a collage should
 show, and whether stricter rules for birds with missing parts are better. They did not pass, so the limits are still the same.
 
-Three smaller tests are about [eyes in prints](#eyes-in-prints).
+Three smaller tests are about [eyes in prints](#eyes-in-prints), and one about
+[birds that show neither eye nor bill](#birds-that-show-neither-eye-nor-bill).
 
 ## Summary
 
@@ -301,3 +302,35 @@ cutout of the main birds, 16 are in the background, and 14 boxes show no bird, o
 
 The judge is a copy of the model that wrote the rules, and saw the boxes, so it could guess the size. It judged each photo once. The
 answers are in [`background.csv`](background.csv), and [`background.py`](background.py) computes the table.
+
+# Birds that show neither eye nor bill
+
+Birds in a collage can look at the pointer. Birds on which the detector found neither an eye nor a bill never did, because we assumed that
+the direction of such a head is a guess. We compared it with the tip of the bill, which an AI model had marked, as described in
+[PLAN.md](PLAN.md#birds-that-show-neither-eye-nor-bill). There are four pictures of each bird, and in three of them it is shrunk to imitate
+a bird that is far away. We chose the rule with 262 birds and confirmed it once with 162 others on 31 December 2026.
+
+| Direction of a bird without eye and bill | Birds that get one | Within 45° | More than 90° off | Would look more than 90° past a point |
+|---|---|---|---|---|
+| None (before) | 0% | | | 50% |
+| **The head's direction (now)** | 100% | 75% [69%, 81%] | 17% [12%, 22%] | 17% [12%, 22%] |
+| Only if it's within 60° of the body's | 42% [35%, 49%] | 86% [79%, 93%] | 8% [3%, 14%] | 32% [28%, 36%] |
+| Only if it's within 90° of the body's | 74% [68%, 80%] | 84% [78%, 90%] | 10% [6%, 14%] | 20% [16%, 24%] |
+| Only if it's within 120° of the body's | 87% [82%, 91%] | 80% [74%, 86%] | 13% [9%, 18%] | 18% [14%, 22%] |
+
+These are the numbers of the second part. In the last column, a bird without a direction counts as half a bird that looks past the point.
+
+- **The direction is usually right, so a collage now uses it.** Both criteria are met: at least 70% within 45°, and at most 20% more than
+  90° off. But both intervals include these limits, so a larger test could still miss them narrowly. Doing nothing is worse in any case.
+- **With an eye or a bill, it is much more reliable**: 99% are within 45°, with a median error of 4° instead of 15°.
+- **The rule hit small birds most.** Of the birds with a head, 20% showed neither eye nor bill in the full photos. When the photos were shrunk to
+  15%, it was 81%.
+- **In the full photos, the old assumption was partly right.** If a large head shows neither eye nor bill, it is often turned away, and 57%
+  of 30 directions are within 45°. In the smaller sizes, it's 76 to 79%.
+- **Layouts still treat these birds as birds without a visible face.** In a group photo, for example, they stand at the back.
+
+The labels have errors, too. For 11 to 28% of the birds, depending on the batch, the marked tip is more than 6% of the picture away from
+the end of the detected bill. The
+shrunk photos aren't real photos of distant birds, which are also blurred by the air and by the camera. We didn't test the rule for birds
+that look at us, which still have no direction. The measurements are in [`looks.csv`](looks.csv), and [`looks.py`](looks.py) computes the
+table.
