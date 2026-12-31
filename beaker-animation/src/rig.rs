@@ -169,7 +169,7 @@ impl Rig {
     /// Whether the bird is in the air or spreads a wing.
     pub fn seems_to_fly(bird: &Bird) -> bool {
         let has_wings = || Limbs::of(bird).is_some_and(|limbs| !limbs.wings.is_empty());
-        bird.about.is_flying == Some(true) || has_wings()
+        bird.about.is_flying() || has_wings()
     }
 
     /// How often the wings beat in a second. Large birds beat them more slowly, and they have long wings and a small head.
@@ -221,9 +221,7 @@ impl Rig {
         let about = &bird.about;
         let limbs = Limbs::of(bird);
         let has_wings = limbs.as_ref().is_some_and(|limbs| !limbs.wings.is_empty());
-        let is_flying = fix
-            .is_flying
-            .unwrap_or(has_wings || about.is_flying == Some(true));
+        let is_flying = fix.is_flying.unwrap_or(has_wings || about.is_flying());
         // The outline does not tell whether the wings of a bird in flight can be seen.
         let is_spread = limbs.as_ref().is_none_or(|limbs| limbs.is_spread);
         let flaps = is_flying && (has_wings || is_spread || fix.is_flying.is_some());

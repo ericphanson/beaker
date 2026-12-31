@@ -97,6 +97,7 @@ pub mod motion;
 mod packing;
 pub mod pattern;
 pub mod place;
+pub mod pose;
 pub mod print;
 pub mod seats;
 pub mod setting;
@@ -593,6 +594,7 @@ impl Arrangement {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pose::Pose;
     use geometry::wrap;
 
     /// The layouts in which birds are apart and in which all have a direction to look in.
@@ -832,7 +834,7 @@ mod tests {
         };
         let standing = arranged(&birds, SIZE, &style);
         for bird in &mut birds {
-            bird.about.is_flying = Some(true);
+            bird.about.pose = Some(Pose::Flying);
         }
         let flying = arranged(&birds, SIZE, &style);
         let pairs = Vec::from_iter(standing.places.iter().map(|old| {
@@ -1010,6 +1012,7 @@ mod tests {
             Some(Names {
                 english: english.map(str::to_string),
                 scientific: scientific.to_string(),
+                family: None,
             })
         };
         birds[0].about.names = name(Some("Great Tit"), "Parus major");

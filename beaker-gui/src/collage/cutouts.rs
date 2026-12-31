@@ -8,6 +8,7 @@ use beaker::collage::{from_cutout, About, Bird, Point};
 use beaker::detector;
 use beaker::geometry::PixelRect;
 use beaker::overlay::resized;
+use beaker::scene::Habitat;
 use image::imageops::thumbnail;
 use image::{RgbImage, Rgba, RgbaImage};
 use serde::{Deserialize, Serialize};
@@ -31,6 +32,7 @@ pub struct Cut {
     /// Its position among the birds of the photo.
     pub index: usize,
     pub bird: detector::Bird,
+    pub habitat: Option<Habitat>,
     /// Whether the round piece of it is there already.
     pub has_round: bool,
 }
@@ -99,6 +101,13 @@ impl Cutout {
             Rgba([r, g, b, (inside.clamp(0.0, 1.0) * 255.0) as u8])
         });
         Some(Self::new(&from_cutout(pixels, &part, width, bird)?, true))
+    }
+
+    /// With the pose and the habitat, which a cutout from an older cache doesn't have.
+    pub fn of(mut self, cut: &Cut) -> Self {
+        self.about.pose = cut.bird.body.pose.map(|pose| pose.name);
+        self.about.habitat = cut.habitat;
+        self
     }
 
     /// A copy with at most so many pixels from side to side.

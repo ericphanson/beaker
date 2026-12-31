@@ -170,8 +170,13 @@ impl Aiming {
 
     /// The largest turn of this bird, in degrees.
     pub fn max_turn_of(&self, bird: &Bird) -> f32 {
-        let is_flying = bird.about.is_flying == Some(true);
-        (self.max_turn * if is_flying { IN_FLIGHT } else { 1.0 }).min(180.0)
+        (self.max_turn
+            * if bird.about.is_flying() {
+                IN_FLIGHT
+            } else {
+                1.0
+            })
+        .min(180.0)
     }
 
     /// How bad a result is, in degrees. On equal terms, a bird stays as it was photographed.
@@ -196,6 +201,7 @@ mod tests {
     use super::*;
     use crate::bird::About;
     use crate::made_up;
+    use crate::pose::Pose;
 
     fn aiming(max_turn: f32) -> Aiming {
         Aiming {
@@ -281,7 +287,7 @@ mod tests {
         let place = Place::new(0, Point::default(), 100.0);
         let up = |bird: &Bird| aiming(10.0).aim(bird, place, Look::Toward(-90.0), 0.0);
         let standing = up(&bird);
-        bird.about.is_flying = Some(true);
+        bird.about.pose = Some(Pose::Flying);
         let flying = up(&bird);
         assert!((standing.place.turn.abs() - 10.0).abs() < 0.01);
         assert!((flying.place.turn.abs() - 20.0).abs() < 0.01);

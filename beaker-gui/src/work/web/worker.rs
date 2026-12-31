@@ -16,18 +16,18 @@ use std::task::{Poll, Waker};
 use anyhow::{anyhow, Context, Result};
 use beaker::collage::cut_out_async;
 use beaker::cutout::Cutter;
-use beaker::detector::{self, Detector};
+use beaker::detector::{self, Bird, Detector};
 use beaker::geometry::PixelRect;
 use beaker::models::Role;
 use beaker::overlay::shrunk;
 use beaker::photo::{self, glance, Photo, Place, Source, GLANCE};
-use beaker::quality::Scorer;
+use beaker::quality::{self, Scorer};
 use beaker::record::Record;
 use beaker::session::{self, Model};
-use beaker::species::Namer;
+use beaker::species::{Namer, Portraits, FRAME};
 use beaker::watch::{megabytes, Watch};
 use egui::ColorImage;
-use image::ImageReader;
+use image::{ImageReader, RgbImage};
 use js_sys::Uint8Array;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::spawn_local;
@@ -88,6 +88,9 @@ const MOST_PIXELS_WITH_LITTLE_MEMORY: u64 = 30_000_000;
 const LARGE: u64 = 20_000_000;
 /// Small copies that cannot be stored are kept in memory, up to this many bytes.
 const MOST_COPIES: usize = 60_000_000;
+/// How many small pictures of birds (0.24 MB each) and of photos (0.15 MB) wait for the models that name and score them.
+const MOST_PORTRAITS: usize = 120;
+const MOST_MINIATURES: usize = 200;
 /// How many photos are finished first, if none is on the screen. On a phone, each change of the model takes a second, so
 /// more follow in larger and larger batches.
 const FIRST: usize = 8;
@@ -232,6 +235,10 @@ pub fn take_order(text: &str) {
                     problem: RefCell::default(),
                     lines: RefCell::default(),
                     failed: RefCell::new(failed.into_iter().collect()),
+                    taken: RefCell::default(),
+                    is_helped: Cell::default(),
+                    portraits: RefCell::default(),
+                    miniatures: RefCell::default(),
                 });
                 state.run = Some(run.clone());
                 spawn_local(run.work(is_first, may_download));
@@ -679,6 +686,30 @@ struct Run {
     /// What is known about each photo.
     lines: RefCell<Vec<Line>>,
     failed: RefCell<HashSet<usize>>,
+    /// The photos that a detector is looking at.
+    taken: RefCell<HashSet<usize>>,
+    /// Whether there is a second detector.
+    is_helped: Cell<bool>,
+    /// What the other models need of the photos that were searched, so that these don't have to be decoded again.
+    portraits: RefCell<HashMap<usize, Portraits>>,
+    miniatures: RefCell<HashMap<usize, RgbImage>>,
+}
+
+/// A photo that a detector is looking at, so that the other one takes another photo.
+struct Taken<'a> {
+    run: &'a Run,
+    photo: usize,
+}
+
+impl Drop for Taken<'_> {
+    fn drop(&mut self) {
+        self.run.taken.borrow_mut().remove(&self.photo);
+        ring();
+    }
+}
+
+fn is_new(line: &Line) -> bool {
+    line.record.birds.is_none()
 }
 
 /// The models for birds that were found, and which of them do not work. The browser gives the memory of a model back when it
@@ -798,19 +829,16 @@ impl Run {
 
     async fn analyze(self: Rc<Self>, may_download: bool) -> Result<()> {
         let options = &self.options;
-        let models = session_options(options.device);
+        let session = session_options(options.device);
         let roles = [
-            (
-                Role::Detect,
-                !self.left(|line| line.record.birds.is_none()).is_empty(),
-            ),
+            (Role::Detect, !self.left(is_new).is_empty()),
             (Role::Identify, options.names),
             (Role::Quality, options.quality),
         ];
         let roles = Vec::from_iter(roles.iter().filter(|(_, is_needed)| *is_needed));
         if !may_download {
             for (role, _) in &roles {
-                if session::missing(*role, &models).await.is_some() {
+                if session::missing(*role, &session).await.is_some() {
                     self.glance().await;
                     return self.look_at_all(|| true).await;
                 }
@@ -823,7 +851,7 @@ impl Run {
         self.glance().await;
         // The photos can be read while the detector is downloaded.
         self.look_at_all(|| is_downloading(Role::Detect)).await?;
-        let takes_turns = session::takes_turns(&models).await;
+        let takes_turns = session::takes_turns(&session).await;
         let mut detector = None;
         let mut models = Models::default();
         if takes_turns {
@@ -832,7 +860,7 @@ impl Run {
             loop {
                 self.search(&mut detector, batch).await?;
                 batch = (2 * batch).min(MOST_IN_BATCH);
-                let is_last = self.left(|line| line.record.birds.is_none()).is_empty();
+                let is_last = self.left(is_new).is_empty();
                 for role in [Role::Identify, Role::Quality] {
                     let is_wanted = role == Role::Identify || is_last;
                     while is_wanted && !self.describe(&mut models, &[role]).await? && is_last {
@@ -844,7 +872,7 @@ impl Run {
                 }
             }
         }
-        // The other models look at a photo while the detector has the next one. Each half goes on until its own end, also after
+        // The other models look at a photo while the detector has the next one. Each part goes on until its own end, also after
         // a stop or a problem, because others may wait for what it is doing.
         let is_searched = Cell::new(false);
         let search = async {
@@ -861,16 +889,35 @@ impl Run {
             }
             Ok(())
         };
-        futures_lite::future::zip(search, describe).await.1
+        let help = async {
+            // After any problem, the first detector goes on alone.
+            self.help(&session).await.ok();
+            self.is_helped.set(false);
+        };
+        let both = futures_lite::future::zip(search, help);
+        futures_lite::future::zip(both, describe).await.1
+    }
+
+    /// The most urgent photo that was not searched, unless a detector is looking at it.
+    fn take(&self) -> Option<Taken<'_>> {
+        let mut left = self.left(is_new).into_iter();
+        let photo = left.find(|photo| !self.taken.borrow().contains(photo))?;
+        self.taken.borrow_mut().insert(photo);
+        Some(Taken { run: self, photo })
     }
 
     /// Finds the birds in the next photos.
     async fn search(&self, detector: &mut Option<Detector>, most: usize) -> Result<()> {
         for _ in 0..most {
-            let next = self.left(|line| line.record.birds.is_none());
-            let Some(&photo) = next.first() else {
-                break;
+            let taken = loop {
+                match self.take() {
+                    Some(taken) => break taken,
+                    None if self.left(is_new).is_empty() => return Ok(()),
+                    // The second detector has the last photo, and may give it back.
+                    None => self.change().await?,
+                }
             };
+            let photo = taken.photo;
             if detector.is_none() {
                 self.look(photo).await.ok();
                 *detector = Some(Detector::new(self.open(Role::Detect).await?)?);
@@ -878,6 +925,44 @@ impl Run {
             self.turn().await?;
             let detector = detector.as_ref().expect("it was just opened");
             self.finish(photo, self.detect(photo, detector).await);
+        }
+        Ok(())
+    }
+
+    /// Searches photos with a second detector, because this takes longer than everything else. The results are the same without
+    /// it.
+    async fn help(&self, session: &session::Options) -> Result<()> {
+        if !session::fits_twice(session).await {
+            return Ok(());
+        }
+        // Somebody waits for the first bird and its name, so these get the whole processor.
+        let needs_name = |line: &Line| is_new(line) || line.needs_names(&self.options);
+        let count = || (self.left(is_new).len(), self.left(needs_name).len());
+        let before = count();
+        loop {
+            let now = count();
+            if now.0 < 2 {
+                return Ok(());
+            }
+            let has_name = now.1 < before.1 || is_downloading(Role::Identify);
+            if now.0 < before.0 && has_name {
+                break;
+            }
+            self.change().await?;
+        }
+        // Without storage, the detector would be downloaded again.
+        if session::missing(Role::Detect, session).await.is_some() {
+            return Ok(());
+        }
+        self.is_helped.set(true);
+        let watch = self.watch(&|_| {}); // The page shows how the first one is opened
+        let detector = Detector::new(Model::open(Role::Detect, session, &watch).await?)?;
+        while self.is_helped.get() {
+            let Some(taken) = self.take() else {
+                break;
+            };
+            self.turn().await?;
+            self.finish(taken.photo, self.detect(taken.photo, &detector).await);
         }
         Ok(())
     }
@@ -898,7 +983,7 @@ impl Run {
             let Some(&photo) = next.first() else {
                 return Ok(left.is_empty());
             };
-            // Both at once, because decoding a photo again takes long.
+            // Both at once, because the photo may have to be decoded again, which takes long.
             for role in left {
                 let is_open = !self.failed.borrow().contains(&photo);
                 if !is_open || !can(role, &self.lines.borrow()[photo]) {
@@ -973,7 +1058,14 @@ impl Run {
         })
         .await;
         let options = session_options(self.options.device);
-        Model::open(role, &options, &self.watch(&self.teller())).await
+        let tell = self.teller();
+        let watch = self.watch(&tell);
+        let result = Model::open(role, &options, &watch).await;
+        // The second detector may have taken the memory for it.
+        if result.is_err() && self.is_helped.replace(false) {
+            return Model::open(role, &options, &watch).await;
+        }
+        result
     }
 
     fn teller(&self) -> impl Fn(beaker::watch::Event) + Sync {
@@ -988,11 +1080,16 @@ impl Run {
         }
     }
 
-    /// Tells what became of a photo, and stores it.
+    /// Tells what became of a photo, and stores it. If a model fails while there are two detectors, the memory may not be enough
+    /// for both. Then the second one ends, and the photo is looked at again.
     fn finish(&self, photo: usize, result: Result<()>) {
         tell_held(None);
         // The decoder may wait for the memory of this one.
         ring();
+        let is_failed = |error: &anyhow::Error| error.is::<session::Failed>();
+        if result.as_ref().is_err_and(is_failed) && self.is_helped.replace(false) {
+            return;
+        }
         let result = match result {
             Ok(()) => Ok(self.lines.borrow()[photo].record.clone()),
             // After a stop, a failure need not be the photo's fault.
@@ -1088,6 +1185,7 @@ impl Run {
         let mut birds = found.birds.clone();
         self.lines.borrow_mut()[photo].record.set_detections(found);
         // Decoding the photo again for these would take much longer.
+        self.keep_for_others(photo, &full, &birds)?;
         birds.sort_by(|a, b| b.body.bbox.area().total_cmp(&a.body.bbox.area()));
         let level = LEVELS[usize::from(density() > 1.5)];
         for bird in birds.iter().take(PORTRAITS) {
@@ -1097,14 +1195,33 @@ impl Run {
         Ok(())
     }
 
+    /// Keeps what the other models need of a photo.
+    fn keep_for_others(&self, photo: usize, full: &Photo, birds: &[Bird]) -> Result<()> {
+        let line = &self.lines.borrow()[photo];
+        let mut portraits = self.portraits.borrow_mut();
+        let count: usize = portraits.values().map(Portraits::count).sum();
+        if line.needs_names(&self.options) && count + birds.len() <= MOST_PORTRAITS {
+            portraits.insert(photo, Portraits::new(full, birds, FRAME)?);
+        }
+        let mut miniatures = self.miniatures.borrow_mut();
+        if line.needs_score(&self.options) && miniatures.len() < MOST_MINIATURES {
+            miniatures.insert(photo, quality::miniature(&full.pixels)?);
+        }
+        Ok(())
+    }
+
     async fn name(&self, photo: usize, namer: &Namer) -> Result<()> {
-        let full = photo_at(&self.paths[photo]).await?;
         let near = self.options.near;
         let near = near.and_then(|[latitude, longitude]| Place::new(latitude, longitude));
         let record = self.lines.borrow()[photo].record.clone();
         let mut birds = record.birds.context("it has not been searched for birds")?;
         let anywhere = self.options.anywhere;
-        let place = namer.name_async(&full, record.taken, &mut birds, near, anywhere);
+        let known = self.portraits.borrow_mut().remove(&photo);
+        let portraits = match known {
+            Some(portraits) => portraits,
+            None => Portraits::new(&*photo_at(&self.paths[photo]).await?, &birds, namer.frame())?,
+        };
+        let place = namer.name_portraits(portraits, record.taken, &mut birds, near, anywhere);
         let place = place.await?;
         let line = &mut self.lines.borrow_mut()[photo];
         (line.record.birds, line.record.location_source) = (Some(birds), Some(place));
@@ -1113,8 +1230,14 @@ impl Run {
     }
 
     async fn score(&self, photo: usize, scorer: &Scorer) -> Result<()> {
-        let full = photo_at(&self.paths[photo]).await?;
-        let score = scorer.score_async(&full.pixels).await?;
+        let known = self.miniatures.borrow_mut().remove(&photo);
+        let score = match known {
+            Some(miniature) => scorer.score_async(&miniature).await?,
+            None => {
+                let full = photo_at(&self.paths[photo]).await?;
+                scorer.score_async(&full.pixels).await?
+            }
+        };
         self.lines.borrow_mut()[photo].record.quality = Some(score);
         Ok(())
     }
@@ -1146,7 +1269,7 @@ impl Cutting {
     }
 
     fn tell(&self, cut: &Cut, cutout: Result<Cutout>) {
-        let (cutout, problem) = split(cutout);
+        let (cutout, problem) = split(cutout.map(|cutout| cutout.of(cut)));
         let what = cutout.as_ref().map(|cutout| {
             let size = cutout.pixels.dimensions().into();
             (cutout.about.clone().into(), size, cutout.is_round)

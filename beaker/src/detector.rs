@@ -12,10 +12,11 @@ use serde_json::{Map, Value};
 
 use crate::count;
 use crate::geometry::{BBox, PixelRect};
+use crate::input::image_input;
 use crate::joints;
 use crate::photo::Photo;
 use crate::scene::{Classes, Habitat, Label, Pose};
-use crate::session::{image_input, Model};
+use crate::session::Model;
 use crate::sharpness::{measure, Sharpness, Verdict};
 use crate::sort::Sort;
 use crate::species::Answer;
