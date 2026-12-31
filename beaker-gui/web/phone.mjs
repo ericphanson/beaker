@@ -11,9 +11,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import playwright from 'playwright';
+import { SITE, started } from './orders.mjs';
 import { serve } from './serve.mjs';
 
-const SITE = process.env.SITE ?? join(import.meta.dirname, '../../target/site');
 const PHOTOS = join(import.meta.dirname, '../examples');
 const ROOM = Number(process.env.ROOM ?? 1.5) * 2 ** 30;
 
@@ -73,7 +73,7 @@ test('a phone that returns no memory cuts out all birds', async () => {
   });
   const heard = kind => page.waitForFunction(kind => answers[kind]?.at(-1), kind, { timeout: 120_000 }).then(answer => answer.jsonValue());
   await page.goto(`${server.address}#photos`);
-  await page.waitForFunction(() => crossOriginIsolated && window.started);
+  await started(page);
 
   const photos = readdirSync(PHOTOS).filter(name => name.endsWith('.webp')).slice(0, 8).map(name => join(PHOTOS, name));
   const { width } = page.viewportSize();

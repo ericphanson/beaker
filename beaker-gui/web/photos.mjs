@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import playwright from 'playwright';
-import { answer, begin, empty, open, order, SITE } from './orders.mjs';
+import { answer, begin, empty, open, order, SITE, started } from './orders.mjs';
 import { serve } from './serve.mjs';
 
 const PHOTOS = join(import.meta.dirname, '../examples');
@@ -49,7 +49,7 @@ for (const name of (process.env.BROWSERS ?? 'chromium,webkit').split(',')) {
     closeAfter(context, browser, server, profile);
     const [page] = browser.pages();
     await page.goto(`${server.address}#photos`);
-    await page.waitForFunction(() => crossOriginIsolated && window.started);
+    await started(page);
     await add(page, photos);
     let found = [];
     const isDone = ({ record, named_by }) => record.birds?.length === 0 || (record.birds && named_by);
@@ -88,7 +88,7 @@ test('a private window finds the birds in photos that are added later, too', asy
     };
   });
   await page.goto(`${server.address}#photos`);
-  await page.waitForFunction(() => crossOriginIsolated && window.started);
+  await started(page);
   const counts = [];
   // More than the ten crashes after which beaker gives up
   for (const some of [photos.slice(0, 6), photos.slice(6, 12)]) {

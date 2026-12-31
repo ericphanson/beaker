@@ -6,6 +6,18 @@ import { join } from 'node:path';
 export const SITE = process.env.SITE ?? join(import.meta.dirname, '../../target/site');
 const NAMES = ['app-', 'ort-', 'examples-'].map(start => readdirSync(SITE).find(name => name.startsWith(start)));
 
+// Waits until the site runs in the page, with threads. If it does not, the error says how far it came.
+export async function started(page) {
+  await page.waitForFunction(() => crossOriginIsolated && window.started).catch(async cause => {
+    const look = page.evaluate(() => ({
+      crossOriginIsolated, started: window.started, hasServiceWorker: !!navigator.serviceWorker?.controller,
+      loading: document.getElementById('loading')?.textContent,
+    }));
+    const wait = new Promise(resolve => setTimeout(resolve, 5000, 'it does not answer'));
+    throw new Error(`The site does not run: ${JSON.stringify(await Promise.race([look, wait]))}`, { cause });
+  });
+}
+
 // Opens an empty page of the site. `before` is a script that runs in the worker before anything else. A device with little
 // memory, such as a phone, runs one model at a time.
 export async function empty(context, address, { before = '', hasLittleMemory = false } = {}) {

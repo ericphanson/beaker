@@ -305,6 +305,8 @@ if (globalThis.name === WORKER) {
       mostMemory = most;
       engine = module;
       const { env } = await import(ort + filesFor(way)[0]);
+      const from = ort + filesFor(way)[1];
+      env.wasm.wasmPaths = { mjs: `${from}.mjs`, wasm: `${from}.wasm` };
       if (engine) env.wasm.wasmBinary = new ArrayBuffer(1); // So it does not download the file
       const opened = await (way === 'webgpu' ? openOnGpu(content, ort) : openOnCpu(content, ort, way));
       ({ run, release } = opened);
@@ -498,7 +500,6 @@ async function create(ort, content, options) {
 async function openOnCpu(content, path, way) {
   if (way === 'threads' && !crossOriginIsolated) throw missingHere('this page may not use threads');
   const ort = await import(path + filesFor(way)[0]);
-  ort.env.wasm.wasmPaths = path;
   // By default half of the cores, but at most 4. WebKit sometimes crashes with more than one (evaluation/web/crashes.mjs).
   if (way === 'thread' || IS_WEBKIT) ort.env.wasm.numThreads = 1;
   const session = await create(ort, content, { executionProviders: ['wasm'] });
@@ -517,10 +518,15 @@ async function findGpu() {
   return adapter.info;
 }
 
+// Whether to multiply and add with one instruction. This needs relaxed SIMD: the bytes are a function with f32x4.relaxed_madd.
+// WebKit is no faster with it.
+const IS_RELAXED = !IS_WEBKIT && WebAssembly.validate(Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0, 1, 8, 1, 96, 3, 123, 123, 123, 1, 123, 3, 2,
+  1, 0, 10, 13, 1, 11, 0, 32, 0, 32, 1, 32, 2, 253, 133, 2, 11));
+
 // The JavaScript and the WebAssembly of ONNX Runtime. For the GPU, the JSPI build is smaller and starts faster, but not all
 // browsers support it.
 function filesFor(way) {
-  if (way !== 'webgpu') return ['ort.wasm.min.mjs', 'ort-wasm-simd-threaded'];
+  if (way !== 'webgpu') return ['ort.wasm.min.mjs', `ort-wasm-${IS_RELAXED ? 'relaxed' : ''}simd-threaded`];
   return 'Suspending' in WebAssembly
     ? ['ort.jspi.min.mjs', 'ort-wasm-simd-threaded.jspi'] : ['ort.webgpu.min.mjs', 'ort-wasm-simd-threaded.asyncify'];
 }
@@ -530,7 +536,6 @@ function filesFor(way) {
 async function openOnGpu(content, path) {
   const { vendor, architecture, device: model, description } = await findGpu();
   const ort = await import(path + filesFor('webgpu')[0]);
-  ort.env.wasm.wasmPaths = path;
   ort.env.wasm.numThreads = 1;
   ort.env.webgpu.powerPreference = 'high-performance';
   const session = await create(ort, content, { executionProviders: ['webgpu'], enableGraphCapture: true });

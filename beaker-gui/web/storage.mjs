@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, afterEach, before, beforeEach, describe, test } from 'node:test';
 import playwright from 'playwright';
-import { answer, begin, empty, open, order, SITE } from './orders.mjs';
+import { answer, begin, empty, open, order, SITE, started } from './orders.mjs';
 import { serve } from './serve.mjs';
 
 const shot = path => ({
@@ -35,7 +35,7 @@ for (const name of (process.env.BROWSERS ?? 'chromium,webkit').split(',')) {
       for (let k = 0; k < 2; k++) {
         const page = await context.newPage();
         await page.goto(server.address);
-        await page.waitForFunction(() => crossOriginIsolated && window.started);
+        await started(page);
         tabs.push(page);
       }
       const paths = [];
@@ -260,7 +260,7 @@ for (const name of (process.env.BROWSERS ?? 'chromium,webkit').split(',')) {
       });
       const page = await context.newPage();
       await page.goto(server.address);
-      await page.waitForFunction(() => crossOriginIsolated && window.started);
+      await started(page);
       const noted = await page.evaluate(() => {
         const show = is => {
           Object.defineProperty(document, 'hidden', { value: !is, configurable: true });

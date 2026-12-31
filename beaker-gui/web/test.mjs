@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import playwright from 'playwright';
+import { started } from './orders.mjs';
 import { serve } from './serve.mjs';
 
 const BUILT = join(import.meta.dirname, '../../target/site');
@@ -197,7 +198,7 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
     // As in Safari and Firefox. Chromium says that the connection is good, and then the download of the models begins.
     await page.addInitScript(() => Object.defineProperty(navigator, 'connection', { value: undefined }));
     await page.goto(`${server.address}?frames#photos`);
-    await page.waitForFunction(() => crossOriginIsolated && window.started);
+    await started(page);
     await page.waitForTimeout(3000); // The first tiles
     await page.mouse.move(200, 400);
     // Down and up again, which is about 60 tiles

@@ -3,12 +3,11 @@
 // `visualViewport` then, and some other browsers make the whole page smaller.
 
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import playwright from 'playwright';
+import { SITE, started } from './orders.mjs';
 import { serve } from './serve.mjs';
 
-const SITE = process.env.SITE ?? join(import.meta.dirname, '../../target/site');
 const [WIDTH, HEIGHT, KEYBOARD] = [390, 664, 334];
 const WORD = 'heron';
 
@@ -73,7 +72,7 @@ for (const [name, resizesPage] of [['webkit', false], ['chromium', false], ['chr
     const shot = async name => process.env.SHOTS && page.screenshot({ path: `${process.env.SHOTS}/${name}.png` });
     await page.addInitScript(simulate, { keyboard: KEYBOARD, resizesPage });
     await page.goto(`${server.address}#collages`);
-    await page.waitForFunction(() => crossOriginIsolated && window.started);
+    await started(page);
     await page.waitForFunction(() => notes.titles.length, null, { timeout: 60_000 }); // The first collage
     const look = () => page.evaluate(() => {
       const input = document.querySelector('input[type=text]');
