@@ -91,7 +91,10 @@ copies the latter into the package, so a page has nothing to add but the directo
 - **A download that fails is tried again** for 31 seconds, or for 3 if the browser says that there is no network and nothing has
   arrived. This is also true for the program, which is downloaded beside the model, so that the `Watch` can stop it.
 - **Models run side by side on the processor.** The GUI names and scores the birds of one photo while the detector looks at the
-  next one, also if there are only two cores. Models take turns on a GPU.
+  next one, also if there are only two cores. The detector takes longer than the other two together, so on three or more cores, a
+  second one takes every other photo as soon as the first bird has its name (`help` in `worker.rs`). This changes the time but
+  not the results. With the 25 examples on 3 cores, it takes 25 seconds instead of 31 in WebKit, and 19 instead of 20 in
+  Chromium. The largest process of the browser needs 70 to 90 MB more. Models take turns on a GPU, so there is only one of each.
 
 On the CPU, an open model needs at most 52 MB, and is opened in 1 to 25 ms. ONNX Runtime needs much more, so there are some rules for
 the GPU:
@@ -286,8 +289,6 @@ only a test in a browser shows.
 - **Tests on real phones and in Safari.** Playwright has no on-screen keyboard, so `beaker-gui/web/keyboard.mjs` only simulates
   one. Its phone emulation is misleading in Chromium: it reports a wrong size for the canvas, and everything appears 2.6 times
   too large. With a real scale factor (`--force-device-scale-factor`, see `window.mjs`), the GUI looks right.
-- **Shared code in the library.** `session_web.rs` contains about 110 lines copied from `session.rs`, because ONNX Runtime and
-  the preprocessing of images are in the same file.
 
 ## The models
 

@@ -306,6 +306,46 @@ test('the analysis goes on after it was stopped at any time', async context => {
   await answer(page, 1, 'Tile');
 });
 
+test('a second detector changes nothing but the time, also if it fails', async context => {
+  const browser = await playwright.chromium.launch();
+  const server = await serve(() => SITE);
+  context.after(() => (browser.close(), server.close()));
+  const paths = readdirSync(PHOTOS).filter(name => name.endsWith('.webp')).slice(0, 6).map(name => `examples/${name}`);
+  // Returns how many detectors were used, and what was found in each photo.
+  const analyze = async (cores, fails) => {
+    const page = await empty(await browser.newContext(), server.address);
+    await page.route('**/session_web.js', async route => {
+      const response = await route.fetch();
+      const body = `Object.defineProperty(navigator, 'hardwareConcurrency', { value: ${cores} });
+        ${await response.text()}
+        const detectors = [], { run } = WebModel.prototype;
+        WebModel.prototype.run = async function (inputs) {
+          if (this.onnx.role === 'detect' && !detectors.includes(this)) detectors.push(this);
+          postMessage({ detectors: detectors.length });
+          if (${fails} && this === detectors[1]) throw new Error('out of memory');
+          return run.call(this, inputs);
+        };`;
+      await route.fulfill({ response, body });
+    });
+    await begin(page);
+    await open(page, 1, paths, { may_download: true, options: { device: 'cpu' } });
+    assert.deepEqual((await answer(page, 1, 'Ended', 120_000))[0], { Ok: null });
+    const result = await page.evaluate(() => {
+      const last = {};
+      for (const { answer } of told) if (answer?.Analyzed) last[answer.Analyzed[0]] = answer.Analyzed[1];
+      return [Math.max(...told.map(({ detectors }) => detectors ?? 0)), last];
+    });
+    await page.close();
+    return result;
+  };
+  const [one, results] = await analyze(2, false);
+  assert.equal(one, 1);
+  assert.equal(Object.keys(results).length, paths.length);
+  assert.ok(Object.values(results).every(({ Ok }) => Ok?.quality && Ok.birds.every(bird => bird.species)));
+  assert.deepEqual(await analyze(4, false), [2, results]);
+  assert.deepEqual(await analyze(4, true), [2, results]);
+});
+
 test('the examples are analyzed and cut out here if somebody wants that', async context => {
   const { page, heard } = await visit(context, { settings: { options: { fresh_examples: true } } });
   const { length } = readdirSync(PHOTOS).filter(name => name.endsWith('.webp'));
