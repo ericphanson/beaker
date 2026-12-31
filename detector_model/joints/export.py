@@ -1,10 +1,11 @@
 """Write a trained head as an ONNX file, and compare it with the original.
 
-    python export.py FEATURES HEAD.pt OUT.onnx [--birds 1]
+    python export.py FEATURES HEAD.pt OUT.onnx [--birds 1] [--limit 0.6]
 
 The inputs are the four maps of the detector, and for each bird the final feature of its query and its box. The outputs
-are, for each bird and joint, the map of its place, and the logit of being visible. The engine for browsers accepts
-convolutions of one bird at a time only.
+are, for each bird and joint, the logits of its place on the grid, and a score, which is the logit of being visible minus
+the limit. A joint is visible if its score is above 0. The engine for browsers accepts convolutions of one bird at a time
+only.
 """
 
 import argparse
@@ -20,15 +21,15 @@ from features import GRID, MAPS, ROOM
 from head import Head
 from torch import nn
 
-SIZES = {"653": (64, 160), "784": (256, 80), "7aa": (256, 40), "7d0": (256, 20)}
+SIZES = {"653": (64, 80), "784": (256, 80), "7aa": (256, 40), "7d0": (256, 20)}
 
 
 class Joints(nn.Module):
     """The head with the sampling of the maps and the principal components in front of it."""
 
-    def __init__(self, basis: dict, head: Head):
+    def __init__(self, basis: dict, head: Head, limit: float):
         super().__init__()
-        self.head = head
+        self.head, self.limit = head, limit
         self.parts = nn.ModuleList()
         for name in MAPS:
             rows = torch.from_numpy(basis[f"{name} rows"])
@@ -50,7 +51,9 @@ class Joints(nn.Module):
             found = part(F.grid_sample(values, places, align_corners=False))
             found = found.reshape(found.shape[1], -1, GRID, GRID).transpose(0, 1)
             cells.append(found)
-        return self.head(torch.cat(cells, 1).clamp(-4, 127 / 32), queries, boxes)
+        cells = torch.cat(cells, 1).clamp(-4, 127 / 32)
+        place, seen = self.head(cells, queries, boxes)
+        return place, seen - self.limit
 
 
 def main() -> None:
@@ -61,12 +64,14 @@ def main() -> None:
     parser.add_argument("head", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--birds", type=int, default=1)
+    parser.add_argument("--limit", type=float, default=0.0)
     args = parser.parse_args()
     saved = torch.load(args.head)
     known = saved["args"]
     head = Head(sum(MAPS.values()), known["width"], known["dilations"])
     head.load_state_dict(saved["head"])
-    joints = Joints(dict(np.load(args.features / "basis.npz")), head).eval()
+    basis = dict(np.load(args.features / "basis.npz"))
+    joints = Joints(basis, head, args.limit).eval()
     torch.manual_seed(0)
     boxes = torch.rand(args.birds, 4) * 0.4 + 0.3
     maps = [torch.randn(1, count, side, side) for count, side in SIZES.values()]

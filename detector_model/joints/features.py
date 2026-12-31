@@ -24,7 +24,7 @@ import torch
 import torch.nn.functional as F
 from labels import shared
 
-# The output of the first stage with 160 x 160 cells, and those of the encoder with 80, 40 and 20.
+# An early map of the backbone with 80 x 80 cells, and those of the encoder with 80, 40 and 20.
 MAPS = {"653": 24, "784": 80, "7aa": 80, "7d0": 24}
 QUERIES = "c30"
 SIDE, GRID, ROOM = 640, 32, 1.15  # the grid covers this many times the box

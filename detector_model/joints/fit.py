@@ -118,6 +118,16 @@ def said(place, seen, views: Views, at: torch.Tensor, limit: float = 0.0) -> dic
     return found
 
 
+def write(path: Path, found: dict) -> None:
+    """Writes joints in the form of the labels."""
+    with path.open("w") as file:
+        for name, points in found.items():
+            each = [
+                None if np.isnan(x) else [x, y] for x, y in points.round(1).tolist()
+            ]
+            file.write(json.dumps({"photo": name, **dict(zip(NAMES, each))}) + "\n")
+
+
 def summary(found_by_view: dict, truth: dict, birds: pd.DataFrame) -> dict:
     """A few numbers on dev, for the log."""
     found = {}
@@ -240,12 +250,7 @@ def main() -> None:
     results = {}
     for view, found in said(*outputs(head, dev), dev, at).items():
         rows = errors(found, truth, dev_birds)
-        with (args.out / f"dev-{view}.jsonl").open("w") as file:
-            for name, points in found.items():
-                each = [
-                    None if np.isnan(x) else [x, y] for x, y in points.round(1).tolist()
-                ]
-                file.write(json.dumps({"photo": name, **dict(zip(NAMES, each))}) + "\n")
+        write(args.out / f"dev-{view}.jsonl", found)
         print(f"\n{view}: {len(found)} of {len(dev_birds)} birds")
         print(table(rows).to_string())
         results[view] = {"all": table(rows).to_dict("index")}
