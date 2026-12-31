@@ -379,8 +379,13 @@ the first 110 birds, all of them in the part for choosing.
   photographers who are in the first part, too.
 - **Rules** for a head without eye and bill: no direction (today), the direction of the head, or the direction of the head only if it is
   within 60, 90 or 120° of the direction from the tail to the head.
-- **Choice:** the direction of the head, because it's the simplest and agrees with the page of the photo, unless a limit removes at least
-  half of the birds that would point more than 90° away and keeps at least three quarters of those within 45°.
+- **Choice:** the rule with which the fewest of these birds look more than 90° past a point in a random direction. A bird without a
+  direction doesn't turn, so it counts as half a bird that does. Within 2 points, we take the direction of the head, because it's the
+  simplest and agrees with the page of the photo.
+- **This choice was changed** on 31 December after we had seen most of the first part, and before the second part was scored. The first
+  version took a limit if it removed at least half of the birds that point more than 90° away and kept at least three quarters of those
+  within 45°. The limit of 90° just did that, but it leaves 30% of the birds without a direction. The first version ignored that half of
+  those look the wrong way, too.
 - **Criteria** for the second part, all sizes together, with intervals from drawing the birds again: at least 70% of the birds that get a
   direction are within 45°, and at most 20% are more than 90° away. A bird that doesn't turn is as often more than 90° away as not, so a
   rule that misses these criteria by a little would still be better than none, but birds that look the wrong way are noticed more.
