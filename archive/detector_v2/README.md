@@ -10,7 +10,7 @@ This directory contains the training code for version 2 of the model behind `bea
 | `model.py` | The model, and a loss that ignores missing labels |
 | `train.py` | Training loop |
 | [`metrics.py`](../../detector_model/metrics.py), `evaluate.py` | Metrics on the test set |
-| `export.py` | Export to ONNX. `tools/shrink.py` then quantizes the weights to 8 bits |
+| `export.py` | Export to ONNX. `tools/shrink.py` (at commit da7e411) then quantizes the weights to 8 bits |
 | `results/` | Training logs and test results of this version, which [`tools/plots.py`](../../tools/plots.py) uses for the plots on this page |
 
 ## Data
@@ -112,7 +112,8 @@ python train.py --data DATA --labels train-parts.parquet --init warm/final.pth -
 # Evaluate and export it
 python evaluate.py --data DATA --dev train-parts.parquet --model v2=long/final.pth --out results.json
 python export.py --checkpoint long/final.pth --out onnx --name NAME --thresholds BIRD HEAD EYE BEAK
-../tools/shrink.py onnx/NAME.onnx --out onnx/NAME-small.onnx
+git show da7e411:tools/shrink.py > shrink.py
+uv run shrink.py onnx/NAME.onnx --out onnx/NAME-small.onnx
 ```
 
 `--photos` is the number of training samples. The final run uses 6.5 times as many samples as there are photos, but the sources are weighted (see `WEIGHTS` in `data.py`), so it uses each photo from CUB-200-2011 about 24 times and each one from iNaturalist 2017 about 5 times.

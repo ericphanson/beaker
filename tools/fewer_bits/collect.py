@@ -3,8 +3,8 @@ moments), and how much the model's outputs react to each output of the layer.
 
     python collect.py ROLE MODEL.onnx PHOTOS --out STATISTICS.pt [--count N]
 
-ROLE is detect, identify, cutout or quality, MODEL.onnx has 32-bit weights, and PHOTOS comes from prepare.py. It needs numpy, onnx,
-torch, opencv-python-headless and pandas, and runs on a GPU if there is one.
+ROLE is detect, identify, cutout or quality, MODEL.onnx has 32-bit weights, and PHOTOS comes from prepare.py.
+README.md lists the packages. It runs on a GPU if there is one.
 """
 
 import argparse

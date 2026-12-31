@@ -1,4 +1,4 @@
-"""Tests for quantize.py. Run them with `uv run --with pytest,numpy,onnx,torch,zstandard pytest tools/fewer_bits`."""
+"""Tests for quantize.py. README.md has the command."""
 
 import json
 import subprocess

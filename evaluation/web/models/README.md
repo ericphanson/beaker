@@ -45,6 +45,9 @@ bash scripts/matrix.sh 4 10 chromium detect
 .venv/bin/python scripts/compare.py detect native-detect chromium-t4-detect 10
 ```
 
+`setup.sh` downloads the models of beaker 0.7. Files of the species model from [`tools/finish.py`](../../../tools/finish.py) need −9999 instead of
+NaN for an unknown location. `native.py` and `build_bench.py` recognize them, but the pages `run.html` and `benchmark.html` always pass NaN.
+
 `variants.py` reads the 32-bit models in `full/`, for example `variants.py detect full/detect.onnx`. Run it before `nbits.py` and `loss.py`.
 
 ## Does the check of a GPU notice errors?

@@ -30,7 +30,7 @@ Untrained networks are as fast as trained ones, so we exported candidates with 8
   D-FINE is under Apache 2.0.
 - **A dense head** is no faster than D-FINE-N at the same input size. It has no weights from a detection dataset, and in another project such a head
   scored large birds too low.
-- **WebGPU** runs everything except `Tile` and `Unsqueeze` of 64-bit integers in D-FINE's decoder. `tools/web_models.py` already replaces such steps
+- **WebGPU** runs everything except `Tile` and `Unsqueeze` of 64-bit integers in D-FINE's decoder. `tools/web_models.py` (at commit da7e411) already replaces such steps
   in the present model. `GridSample` runs on the GPU in opset 17.
 - **No change in Rust:** beaker accepts any number of candidate boxes, removes duplicates itself, and reads input size, classes and thresholds from
   the file. The Metal and Core ML engines only know the present network, so Macs keep it until they are ported.
@@ -158,7 +158,7 @@ We checked the plan on 28 December 2026, before anything was trained, and change
   other animals by photographers of the private development flocks: 1,870 in all. 11,992 new flock photos remain, so the data has 125,600 photos.
 - **The second test shares no photographer with the photos of other animals,** as far as we know. For 5,206 of those 21,143 photos, the
   photographer is unknown.
-- **Speed was measured on files that could not work.** `tools/shrink.py` turned the anchors of D-FINE, some of which are infinite, into 8-bit
+- **Speed was measured on files that could not work.** `tools/shrink.py` (at commit da7e411) turned the anchors of D-FINE, some of which are infinite, into 8-bit
   numbers, and every box became NaN. The files also had no directions, poses or habitats. `export.py` now keeps the anchors at 32 bits. S is
   decided with the trained file only.
 - **D4 could not pass for a good reason to fail.** Two good boxes of the same bird can lead to different species, so "the same as with the present

@@ -155,7 +155,7 @@ You can replace each model with your own ONNX file. `detect`, `identify`, `cull`
 
 The options and variables for the cutout model also apply to `cutout --any-subject`, which otherwise uses a model of its own.
 
-The model has to have the same inputs and outputs as the one it replaces, but a cutout model without the input for the bounding box works as well. [`species_model/README.md`](../species_model/README.md#onnx-file) documents them for the species model. `beaker version` shows which models and environment variables are in use, and the [JSON output](json.md) says which version, model and options each result comes from.
+The model has to have the same inputs and outputs as the one it replaces, but a cutout model without the input for the bounding box works as well. [`species_model/README.md`](../species_model/README.md#onnx-file) documents them for the species model. Beaker refuses species models that were made for version 0.8.0 or earlier, because they expect another value for an unknown location. `tools/finish.py identify OLD.onnx --name NAME --out DIR` in [beaker's repository](../tools/finish.py) converts them. `beaker version` shows which models and environment variables are in use, and the [JSON output](json.md) says which version, model and options each result comes from.
 
 ## Upgrading from 0.7
 

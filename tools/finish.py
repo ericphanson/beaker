@@ -51,8 +51,6 @@ INPUTS = {
     "cutout": (AS_IT_IS, BOXES),
     "quality": (AS_IT_IS, None),
 }
-# Sizes that are free in the 32-bit model
-SHAPES = {"identify": {"photo": [1, 3, 280, 280], "place": [1, 3]}}
 
 node = helper.make_node
 
@@ -121,16 +119,13 @@ def session_options() -> ort.SessionOptions:
     return options
 
 
-def fold(model: ModelProto, shapes: dict[str, list[int]]) -> ModelProto:
-    """Fix the sizes, and let ONNX Runtime work out what is constant.
+def fold(model: ModelProto) -> ModelProto:
+    """Fix the number of birds to 1, and let ONNX Runtime work out what is constant.
 
     It leaves everything alone that would take 4 kB or more, so weights stay in 8 bits. The browser does the rest while
     it loads the model. ONNX Runtime must not fuse steps, because that changes the weights."""
     for value in model.graph.input:
-        for dim, size in zip(
-            value.type.tensor_type.shape.dim, shapes.get(value.name, [])
-        ):
-            dim.dim_value = size
+        value.type.tensor_type.shape.dim[0].dim_value = 1
     options = session_options()
     options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
     options.add_session_config_entry(
@@ -236,7 +231,7 @@ def answers(
     pixel by at most that much, of 255."""
     (mean, sd), facts = INPUTS[role]
     first, *others = runs.get_inputs()
-    size = SHAPES[role]["photo"][2:] if role in SHAPES else first.shape[2:]
+    size = first.shape[2:]
     result = []
     for k, photo in enumerate(photos):
         pixels = (
@@ -325,7 +320,7 @@ def main() -> None:
         metadata["beaker.check"] = packed(stored)
 
     if args.role == "identify":
-        model = for_any_number(identify(fold(model, SHAPES["identify"])))
+        model = for_any_number(identify(fold(model)))
     shorten(model)
     del model.metadata_props[:]
     helper.set_model_props(model, metadata)

@@ -8,7 +8,8 @@
 
 DATA is the directory of the detector's training data (detector_model/README.md). FIRST and OTHER are names of detectors, and all changes are
 in comparison with FIRST. Recall is the mean over eight rates of false positives, as in detector_model/dev.py. The intervals come from random
-samples of the photographers."""
+samples of the photographers. Where a photographer is unknown, as for all photos of flocks, each photo counts as one of its own, so these
+intervals may be too narrow."""
 
 import argparse
 import json

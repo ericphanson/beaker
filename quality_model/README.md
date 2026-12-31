@@ -61,7 +61,8 @@ python prepare.py photos.parquet --out DATA
 python prepare.py photos.parquet --out DATA --split val2
 python train.py DATA --present quality-model-v1-web.onnx --out RUN --samples 9000000 --encoder hgnetv2_b0.ssld_stage2_ft_in1k
 python export.py RUN/last.pt --out quality-32-bit.onnx --photos DATA/val2.npy
-# Then round the weights with ../tools/fewer_bits
+# Then round the weights (../tools/fewer_bits/README.md) and make the file for beaker
+../tools/finish.py quality ROUNDED.onnx --name quality-model-v2.1 --out .
 ```
 
 ## Data and license

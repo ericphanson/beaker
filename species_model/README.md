@@ -132,10 +132,10 @@ We made these comparisons on the validation set, except for the last one, which 
 | | Name | Shape | Contents |
 |---|---|---|---|
 | Input | `photo` | birds, 3, `input_size`, `input_size` | RGB image, normalized as `(value / 255 - mean) / std`. The size is 336 px for version 1 and 280 px for version 2 |
-| Input | `place` | birds, 3 | latitude, longitude, and day of the year (1 to 366). NaN if unknown |
+| Input | `place` | birds, 3 | latitude, longitude, and day of the year (1 to 366). −9999 if unknown |
 | Output | `species` | birds, 7306 | probabilities that add up to 1, in the order of the `beaker.species` metadata |
 
-If only the day is NaN, the model still uses the location. If the latitude or longitude is NaN, the model ignores the day as well.
+If only the day is unknown, the model still uses the location. If the latitude or longitude is unknown, the model ignores the day as well. The network in PyTorch, the file that `export.py` writes, and the released files up to `bird-species-model-v2.0.0.onnx` expect NaN for an unknown value. [`tools/finish.py`](../tools/finish.py) changes this to −9999 and adds the metadata key `beaker.check`. Beaker refuses a file without this key.
 
 The input image is a square crop centered on the bounding box of the bird. Its side is `1 + 2 * crop_margin` times the longer side of the box. Areas outside the photo are filled with `pad_rgb`. The crop is then resized with an antialiased bilinear filter (see `crop` in `check.py`).
 
@@ -216,7 +216,9 @@ python train.py --data data --out fine --model $M --init main/final.pth --side 3
 python evaluate.py --data data --picture fine/final.pth --place place.pth --out eval
 python export.py --data data --picture fine/final.pth --place place.pth \
     --answer eval/answer.pt --out bird-species-32-bit.onnx
-../tools/fewer_bits/quantize.py bird-species-32-bit.onnx --out bird-species.onnx  # 8 bits for each weight
+# Store each weight in 8 bits, and make the file for beaker, which takes -9999 for an unknown location
+../tools/fewer_bits/quantize.py bird-species-32-bit.onnx --out rounded.onnx
+../tools/finish.py identify rounded.onnx --name bird-species --out .
 
 # Compute the data for the plots
 python curves.py --eval eval
@@ -288,7 +290,7 @@ The top plot shows the accuracy of the image networks alone, without the locatio
 ### After the training
 
 - **Rare species.** There were hardly any new photos of rare species, so common species were about 2.3 times as frequent as in the training of version 1, and the small network preferred them. On 4,027 validation photos of species with fewer than 100 observations, it was 2.0 points worse than version 1 without location. `rebalance.py` corrects the bias of each species by the logarithm of this ratio. With it, the small model is 0.1 points better than version 1 on these photos, and it also improves slightly on the balanced photos as a whole. In return, it is 0.7 points worse than version 1 for species with 300 to 1,000 observations if the location is unknown ([test photos](../evaluation/species/RESULTS.md#groups-of-birds)).
-- **Coarser weights.** Version 2.0 had weights with fewer different values, so that a web server could compress the file better: from 18.8 to 12.7 MB. This cost at most 0.2 points on the natural and the balanced validation photos, and 0.5 points for rare species without location. Version 2.1 has the same 32-bit weights, [rounded in a better way](../docs/training/smaller-files.md): it is a download of 9.3 MB with Zstandard and just as accurate as 2.0.
+- **Coarser weights.** Version 2.0 had weights with fewer different values, so that a web server could compress the file better: from 18.8 to 12.7 MB. This cost at most 0.2 points on the natural and the balanced validation photos, and 0.5 points for rare species without location. Version 2.1 has the same 32-bit weights, [rounded in a better way](../docs/training/smaller-files.md): with gzip, it has 10.3 MB, and it is just as accurate as 2.0 on the test photos.
 - **Temperature and thresholds** are fitted on the validation photos as for version 1, after rounding.
 - **Higher thresholds.** In the test, the small model gave a species name to more birds of species that it doesn't cover than version 1. So `unknown.py` raises the thresholds until it reports a species at most as often as version 1 if the correct species is removed from the list of answers. The [plan](../evaluation/PLAN-smaller-models.md#after-the-test-higher-thresholds) has the details. [New photos](../evaluation/species/RESULTS.md#new-photos) of such species confirm the new thresholds.
 
@@ -308,5 +310,6 @@ python unknown.py --data data --present eval-present --present-place place.pth -
     --out eval-small/answer-raised.pt
 python export.py --data data --picture balanced.pth --place place.pth --answer eval-small/answer-raised.pt \
     --version 2.1.0 --out small-32-bit.onnx
-# Then round the weights with ../tools/fewer_bits
+# Then round the weights (../tools/fewer_bits/README.md) and make the file for beaker
+../tools/finish.py identify ROUNDED.onnx --name bird-species-model-v2.1.0 --out .
 ```

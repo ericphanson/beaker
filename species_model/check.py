@@ -44,6 +44,13 @@ def crop(photo: np.ndarray, box: np.ndarray, facts: dict) -> np.ndarray:
     return pixels.transpose(2, 0, 1)[None]
 
 
+def unknown(session: onnxruntime.InferenceSession) -> float:
+    """What stands for an unknown value of the place: -9999 in files from ../tools/finish.py, which have the answers for the check
+    of a GPU, and NaN in all others."""
+    is_finished = "beaker.check" in session.get_modelmeta().custom_metadata_map
+    return -9999 if is_finished else np.nan
+
+
 def fetch(row) -> np.ndarray | None:
     url = URL.format(row.photo, row.extension).replace("large", "original")
     request = urllib.request.Request(url, headers={"User-Agent": "beaker-tools/0.1"})
@@ -73,6 +80,7 @@ def main() -> None:
             path, options, providers=["CPUExecutionProvider"]
         )
     facts = next(iter(sessions.values())).get_modelmeta().custom_metadata_map
+    nowhere = {name: unknown(session) for name, session in sessions.items()}
     found = {name: {"plain": [], "place": [], "ms": []} for name in sessions}
     kept = []
     with ThreadPoolExecutor(4) as pool:
@@ -92,6 +100,7 @@ def main() -> None:
                     ("plain", np.full_like(here, np.nan)),
                     ("place", here),
                 ):
+                    place = np.nan_to_num(place, nan=nowhere[name])
                     started = time.perf_counter()
                     chance = session.run(None, {"photo": pixels, "place": place})[0]
                     found[name]["ms"].append(1000 * (time.perf_counter() - started))

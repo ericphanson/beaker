@@ -219,29 +219,29 @@
   ]
  },
  {
-  "file": "killdeer-197056506.webp",
+  "file": "killdeer-197056520.webp",
   "title": "Killdeer",
   "author": "Chrissy McClarren and Andy Reago",
   "license": "CC0 1.0",
-  "source": "https://www.inaturalist.org/photos/197056506",
+  "source": "https://www.inaturalist.org/photos/197056520",
   "cutouts": [
    {
-    "x": 594,
-    "y": 137,
-    "width": 435,
-    "height": 325
+    "x": 507,
+    "y": 151,
+    "width": 430,
+    "height": 310
    },
    {
-    "x": 671,
-    "y": 402,
-    "width": 313,
-    "height": 300
+    "x": 666,
+    "y": 404,
+    "width": 220,
+    "height": 292
    },
    {
-    "x": 820,
-    "y": 424,
-    "width": 247,
-    "height": 266
+    "x": 828,
+    "y": 422,
+    "width": 229,
+    "height": 232
    }
   ]
  },

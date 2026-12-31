@@ -8,7 +8,7 @@ and with WebGPU. The first attempt wasn't good enough, so we never used it. On t
 
 | | Present detector | Small detector |
 |---|---|---|
-| File | `bird-orientation-detector-v2.1.0` | `bird-orientation-detector-v3.0.0` |
+| File | `bird-orientation-detector-v2.1.0` | `bird-orientation-detector-v3.0.0` (beaker now uses v3.1.0, [see below](#second-attempt)) |
 | MD5 | `1320f5f27b3682a1837531ac303c54ea` | `66be2e328a101abbcda009b87d947df4` |
 | Input | 576 × 576 pixels | 640 × 640 pixels |
 | Size, with gzip | 31.6 MB, 28.4 MB | 9.83 MB, 8.51 MB |
@@ -68,13 +68,14 @@ the same 92 birds as PyTorch with the same scores. The small file finds 90 of th
 integers instead. `release.py` (both at commit da7e411) added the thresholds for poses and habitats and the check of a GPU to the metadata. The result has the same weights, gives identical outputs on the CPU, and runs everywhere, so there is only one file for native programs and browsers. With beaker's code for browsers and an emulated
 GPU (SwiftShader), the boxes of 20 detections in four photos were the same as on the CPU to within 0.0001 of the photo's size. This was version 3.0.
 
-**Version 3.1** has the same 32-bit weights, but [each one has as many bits as it needs](../docs/training/smaller-files.md). The download is 5.8 MB instead of 8.5 MB with Zstandard, and it finds as many birds on 4,473 test photos (+0.40 points of recall, −0.19 to 0.86). The commands:
+**Version 3.1** has the same 32-bit weights, but [each one has as many bits as it needs](../docs/training/smaller-files.md). With gzip, as the website sends it, the file has 6.3 MB instead of 8.5 MB. It finds about as many birds on 4,473 test photos (+0.40 points of recall, −0.19 to 0.86), but slightly fewer in flocks (−0.68, −1.49 to 0.06). The commands:
 
 ```bash
 NAME=bird-orientation-detector-v3.1.0
 python export.py --checkpoint final.pth --dfine D-FINE --side 640 --out DIR --name $NAME --others 0 --birds 0.526 0.635 \
     --thresholds 0.5 0.38 0.44 0.48 --scene-thresholds 0.502 0.72 0.322
-# Then round the weights with ../tools/fewer_bits
+# Then round the weights (../tools/fewer_bits/README.md) and make the file for beaker
+../tools/finish.py detect ROUNDED.onnx --name $NAME --out DIR
 ```
 
 **Thresholds for poses and habitats.** The tested file still had those of version 2. We [chose new ones](../evaluation/detector/PLAN-small.md#thresholds-for-poses-and-habitats) on 1,475 validation photos of [evaluation/pose](../evaluation/pose/PLAN.md) with the rule of version 2.

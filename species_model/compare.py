@@ -4,7 +4,7 @@
     python compare.py thresholds other-thresholds.onnx --answers new.parquet --out other.parquet
     python compare.py report --present present.parquet --new new.parquet --out compare.json
 
-`run` identifies the bird in each crop from pack.py twice, without and with the location. It accepts the files for browsers as
+`run` identifies the bird in each crop from pack.py twice, without and with the location. It accepts older files for browsers as
 well, which take one bird at a time. `thresholds` applies other thresholds to the same answers. `report` computes the criteria
 of evaluation/PLAN-smaller-models.md. The intervals contain 95% of 2,000 random samples of observers.
 """
@@ -21,16 +21,15 @@ import onnx
 import onnxruntime
 import pandas as pd
 import torch
+from check import unknown
 from data import as_run, loader, read
 
 LEVELS = ("species", "genus", "family")
 KINDS = ("plain", "place")
 TARGETS = (90, 95, 98)
 RARE = 100
-# Files for browsers have a fixed batch size of one, and stand for an unknown location with this number instead of NaN.
-UNKNOWN = -9999
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-# Files for browsers identify this many birds at a time. On the CPU, each gets one thread.
+# Older files for browsers take one bird. This many of them run at a time. On the CPU, each gets one thread.
 THREADS = 6 if DEVICE == "cuda" else len(os.sched_getaffinity(0))
 
 
@@ -39,7 +38,6 @@ def answer_all(
 ) -> np.ndarray:
     if session.get_inputs()[0].shape[0] != 1:
         return session.run(None, {"photo": photos, "place": place})[0]
-    place = np.where(np.isnan(place), np.float32(UNKNOWN), place)
     feeds = (
         {"photo": photos[k : k + 1], "place": place[k : k + 1]}
         for k in range(len(photos))
@@ -78,7 +76,8 @@ def run(file: Path, data: Path, split: str, out: Path, batch: int) -> None:
     assert [n[0] for n in names] == species.scientific.sort_index().to_list()
     place = table[["lat", "lon"]].astype(np.float32)
     place["day"] = pd.to_datetime(table.day).dt.day_of_year.astype(np.float32)
-    place = place.to_numpy(np.float32)
+    nowhere = unknown(session)
+    place = np.nan_to_num(place.to_numpy(np.float32), nan=nowhere)
     own = table[["photo", "sample", "observer", "label"]].copy()
     own["rare"] = species.sightings.reindex(table.label).to_numpy() < RARE
     groups = {"genus": pd.factorize(genus), "family": pd.factorize(family)}
@@ -92,7 +91,7 @@ def run(file: Path, data: Path, split: str, out: Path, batch: int) -> None:
             where = (
                 place[chosen]
                 if kind == "place"
-                else np.full_like(place[chosen], np.nan)
+                else np.full_like(place[chosen], nowhere)
             )
             chance = torch.from_numpy(answer_all(session, photos, where))
             chance = chance.to(DEVICE)

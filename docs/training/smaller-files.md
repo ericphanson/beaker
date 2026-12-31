@@ -13,9 +13,9 @@ Claude, an AI model, made these decisions. The author of beaker had asked for sm
 | With Zstandard | 5.8 MB instead of 8.5 MB | 9.3 MB instead of 12.0 MB | 1.3 MB instead of 2.2 MB | 1.0 MB instead of 1.7 MB |
 | Size on disk | 13.0 MB instead of 9.8 MB | 21.1 MB as before | 2.8 MB instead of 2.6 MB | 2.1 MB instead of 2.0 MB |
 | Average bits per weight in the download | 4.6 | 3.7 | 4.6 | 4.2 |
-| Main result, on test photos unless noted, compared to the file before | +0.40 points of recall (−0.19 to 0.86) | −0.01 points of correct species (−0.08 to 0.06) | −0.1 points of spoiled cutouts on validation photos (−0.3 to 0.1) | not tested, scores change by 0.04 of 100 on validation photos |
+| Main result, on test photos unless noted, compared to the file before | +0.40 points of recall (−0.19 to 0.86), but −0.68 in flocks (−1.49 to 0.06) | −0.01 points of correct species (−0.08 to 0.06) | −0.1 points of spoiled cutouts on validation photos (−0.3 to 0.1) | not tested, scores change by 0.04 of 100 on validation photos |
 
-The numbers in parentheses are 95% confidence intervals. Below, "download" is the size with Zstandard.
+The numbers in parentheses are 95% confidence intervals. Below, "download" is the size with Zstandard. Visitors of the website get the files with gzip.
 
 The most important decision was to measure how much each layer of the detector really matters, instead of relying on the predictions alone. This saved about 1 MB.
 
@@ -24,15 +24,17 @@ The most important decision was to measure how much each layer of the detector r
 The files before had been rounded with two different methods:
 
 - For the detector, the cutouts and the quality model, `tools/shrink.py` (at commit da7e411) gave each column of a matrix its own step size and stored the weights with 8 bits. The least affected tensors of the detector got about 5 bits, until the file was smaller than 9.9 MB.
-- For the species model, `species_model/coarsen.py` rounded the weights to 6 to 12 values per column on average and corrected the error of each weight with the others of its row. Its file has 8 bits per weight, but compresses well.
+- For the species model, `species_model/coarsen.py` (at the same commit) rounded the weights to 6 to 12 values per column on average and corrected the error of each weight with the others of its row. Its file has 8 bits per weight, but compresses well.
 
 Both treat the weights of a tensor alike. They also cost something. Compared with its 32-bit weights, the detector found 0.92 points fewer birds on the validation photos, and the species model named 0.11 points fewer correctly. So there was a gap to close as well as bytes to save.
 
 The new files had to meet these conditions, which we set before we tested:
 
 1. The answers are at least as close to those of the 32-bit model as the answers of the file before.
-2. No result on the validation photos gets worse by an amount that the interval separates from zero, compared to the file before. (We didn't meet this one everywhere, see [below](#results).)
+2. No result on the validation photos gets worse by an amount that the interval separates from zero, compared to the file before.
 3. ONNX Runtime unpacks the weights to 32 bits when it opens the file, with operators that our [build for browsers](../web.md#our-own-build-of-onnx-runtime) contains, so the speed and memory stay the same.
+
+Some of the files that we chose [don't meet the first two conditions everywhere](#conditions-that-we-didnt-meet).
 
 ## How it works
 
@@ -60,11 +62,11 @@ where *eᵢ* is the error of row *i*, *H* the second moments of the inputs, and 
 
 | Model | Photos | Source |
 |---|---|---|
-| Detector | 400 | Training photos of all sources, a third of them with flocks |
+| Detector | 400 | Training photos of all sources, 94 of them with flocks. We chose 560 and used the first 400 |
 | Species, image network | 2,608 crops, with and without location | Validation photos, which we left out of the comparison on validation photos |
 | Species, location network | 20,000 places and days, and 6,667 without a place | Training photos |
-| Cutouts | 350 birds | The detector's 400 training photos |
-| Quality | 2,400 | The same, and 1,947 validation photos of the detector that had no part in this comparison. Half of them blurred, compressed, noisy, too bright or too dark |
+| Cutouts | 350 birds | The 560 training photos of the detector |
+| Quality | 2,400 | The same 560, and 1,947 validation photos of the detector that had no part in this comparison. Half of them blurred, compressed, noisy, too bright or too dark |
 
 We started with 64 photos for the detector. This was too few: the predicted effect of a file was a quarter of the measured one, because the layers with one input per photo or per bird saw fewer inputs than they have columns. The errors then hide where these photos have no signal. Four changes made the predictions right to within a factor of 1.5 for the whole model:
 
@@ -101,7 +103,7 @@ We chose all settings on validation photos. This table shows the candidates that
 | 5·10⁻¹⁰ | 8.7 MB | −0.15 (−0.24 to −0.04) | −0.08 (−0.16 to 0.00) | −0.69 (−0.89 to −0.46) |
 | 7·10⁻¹⁰ | 8.1 MB | −0.27 (−0.37 to −0.15) | −0.20 (−0.29 to −0.11) | −0.85 (−1.05 to −0.64) |
 
-The last column is for the balanced validation photos without location. We took the smallest file whose accuracy can't be told from the one before.
+The last column is for the balanced validation photos without location. We took the smallest file whose overall accuracy can't be told from the one before. It gives slightly fewer birds a species name, and is worse for rare species with location ([below](#conditions-that-we-didnt-meet)).
 
 **Cutouts.** We compared the opacity of each pixel on 700 validation views, and the overlap with the labels.
 
@@ -128,7 +130,7 @@ The overlap doesn't get worse down to 0.9 MB, but a small file is worth little i
 
 ## Results
 
-We opened the test photos once, after the choice. We also ran two other candidates for the detector and one for the species model on them, but the choice was final by then. All changes are in percentage points unless noted, compared to the file before.
+We ran the files on the test photos once, after the choice, but without a written plan, and the photos were not new: they had been opened for versions 3.0 of the detector and 2.0 of the species model, and those of the species model once before that. We chose none of the settings above with them. The records of the [detector](../../evaluation/detector/OPENED.md) and the [species model](../../evaluation/species/OPENED.md) list every use. We also ran two other candidates for the detector and one for the species model, but the choice was final by then. All changes are in percentage points unless noted, compared to the file before.
 
 **Detector**, on 4,473 test photos ([all measures](../../evaluation/fewer-bits/detector-test.json)):
 
@@ -146,7 +148,7 @@ We opened the test photos once, after the choice. We also ran two other candidat
 | Median error of the direction, body | 2.7° | −0.29° (−0.45 to −0.21) | −0.08° (−0.21 to 0.07) |
 | Median error of the direction, head | 2.9° | −0.08° (−0.19 to 0.04) | +0.09° (−0.10 to 0.25) |
 
-The new file behaves like the 32-bit weights: it is slightly more confident than the file before, so it finds more birds at the same threshold and has a few more false positives. In flocks, both find about as many birds at the default threshold (−0.24 points, −0.91 to 0.46), but their boxes fit a little less well. We had not expected that the old rounding was better than the original weights in flocks, and it may be chance.
+The new file behaves like the 32-bit weights: it is slightly more confident than the file before, so it finds more birds at the same threshold and has a few more false positives. In flocks, both find about as many birds at the default threshold (−0.24 points, −0.91 to 0.46), but their boxes fit a little less well. We had not expected that the old rounding was better than the original weights in flocks, and it may be chance. The intervals for flocks may also be too narrow: the script doesn't know the photographers of these photos, so it draws random samples of photos instead.
 
 97.3% of the birds keep their pose and 91.0% of the photos their habitat. With the 32-bit weights, it is 98.1% and 91.9%, so most of these changes come from the rounding of the file before. We didn't measure whether the poses and habitats became more or less accurate.
 
@@ -180,7 +182,32 @@ We looked into this because beaker's test of the collage does lose something: th
 
 **In beaker.** All four files give identical outputs with the official build of ONNX Runtime Web and with ours, in WebAssembly and in WebGPU (emulated on a CPU). In Chromium and Firefox, with one thread and with several, beaker finds the same birds, names, poses and scores in two photos as the native program does. The networks are the same as before and take the same time per photo. Opening a file takes about 0.1 s more for the detector, and 0.02 s or less for the cutout and quality models (processor time of the native program), because more weights have to be unpacked.
 
-Before beaker uses a GPU, it compares the answers for two photos with stored ones. If each value of a pixel changes by at most 1 of 255, the directions of the new detector typically change by 0.08 instead of 0.05, and by up to 0.13. The limit before was 0.1, so the check would have refused some GPUs that are right. We raised it to 0.2, and only compare boxes with a score of at least 0.38, the lowest default. The check still notices all errors that change the answers visibly, but fewer of the small ones ([study](../../evaluation/web/models/README.md#does-the-check-of-a-gpu-notice-errors)).
+Before beaker uses a GPU, it compares the answers for two photos with stored ones. If each value of a pixel changes by at most 1 of 255, the directions of the new detector typically change by 0.08 instead of 0.05, and by up to 0.13 (40 tries, boxes with a score of at least 0.38). The limit before was 0.1, so the check would have refused some GPUs that are right. We raised it to 0.2, and only compare boxes with a score of at least 0.38, the lowest default. The check still notices all errors that change the answers visibly, but fewer of the small ones ([study](../../evaluation/web/models/README.md#does-the-check-of-a-gpu-notice-errors)).
+
+### Conditions that we didn't meet
+
+**Closeness to the 32-bit model.** If the location is unknown, the new species file is further from the 32-bit model than the file before: the mean divergence of its answers is 0.0047 nats instead of 0.0034 (+0.0013, 0.0010 to 0.0016). With a location, both are about as close (0.0038 instead of 0.0040; −0.0002, −0.0013 to 0.0007). We measured this only after the choice, on 3,500 of the validation photos. The larger file (2.5·10⁻¹⁰) meets the condition: 0.0032 nats without location, instead of 0.0034, on 16,000 validation photos. We kept the smaller one, because it is right just as often on the test photos.
+
+The other new files are closer to the 32-bit model than the files before. For the detector, the difference is 6.4 nats per photo instead of 16.7 on 400 validation photos, mostly in the directions of birds and heads. For the cutouts and the quality model, the tables above have the numbers.
+
+**Validation results that got worse.** The evaluation of the detector and the species model on the validation photos has 63 results. For the files that we chose, 6 of them are better than before by an amount that the interval separates from zero, and 9 are worse. By chance alone, it would be about 2 of each. These are the 9, and one of the cutouts:
+
+| Validation photos | Before | New file |
+|---|---|---|
+| False positives of the detector per 100 photos, second validation set | 4.0 | +0.77 (0.13 to 1.49) |
+| Overlap of the boxes (IoU), nature photos of the second validation set | 95.5 | −0.22 (−0.47 to −0.02) |
+| Boxes whose size is right to within 20%, flocks | 93.8% | −0.68 (−1.40 to −0.02) |
+| Rare species with location, 3,731 photos | 90.3% | −0.38 (−0.75 to −0.03) |
+| Gets a species name at 98%, balanced photos without location | 63.4% | −0.40 (−0.57 to −0.21) |
+| Gets a species name at 98%, balanced photos with location | 81.8% | −0.24 (−0.39 to −0.08) |
+| Gets a species name at 98%, natural photos without location | 65.8% | −0.27 (−0.51 to −0.03) |
+| Gets a species name at 95%, balanced photos without location | 81.4% | −0.33 (−0.51 to −0.15) |
+| Gets a species name at 90%, balanced photos without location | 94.2% | −0.17 (−0.31 to −0.04) |
+| Error along the edge of the cutouts, in percent | 21.07 | +0.04 (0.01 to 0.07) |
+
+- **False positives:** the 32-bit weights have even more of them (+1.18, 0.36 to 1.95).
+- **Rare species:** the loss is probably smaller than it looks. The larger file (2.5·10⁻¹⁰) gains 0.03 points on these photos and the smaller one (5·10⁻¹⁰) loses only 0.03. On the test photos, the loss is 0.20 points (−0.49 to 0.07).
+- **Species names:** this is the lower confidence that the test photos also show.
 
 ## One file for the species model
 
@@ -224,12 +251,12 @@ The settings of Zstandard matter, too: a window of 128 KB and matches of at leas
 ```sh
 cd tools/fewer_bits
 python prepare.py detect PACK --out PHOTOS
-python collect.py detect DETECTOR-32-bit.onnx PHOTOS --out STATISTICS.pt      # on a GPU, 5 minutes
+python collect.py detect DETECTOR-32-bit.onnx PHOTOS --count 400 --out STATISTICS.pt  # on a GPU, 5 minutes
 python quantize.py DETECTOR-32-bit.onnx --out ROUNDED.onnx --statistics STATISTICS.pt \
     --effect 1.2e-5 --damping 0.1 --price 0.08 --layers detector-layers.json
 python ../finish.py detect ROUNDED.onnx --name bird-orientation-detector-v3.1.0 --like RELEASED.onnx --out DIR
 ```
 
-The [README of the scripts](../../tools/fewer_bits/README.md) has the commands for the other models. `quantize.py` gives the same bytes for the same statistics, and `finish.py` makes the released files byte for byte from the rounded ones. We didn't keep the statistics, which had 0.2 to 0.3 GB for each model, so a new run gives files of about the same size and quality but not the same bytes. Afterwards, we simplified `quantize.py`. With statistics of 128 photos, it still gives the same weights for the detector and the species model as the version that made the files.
+The [README of the scripts](../../tools/fewer_bits/README.md) lists the packages that they need, and has the commands for the other models. `quantize.py` gives the same bytes for the same statistics, and `finish.py` makes the released files byte for byte from the rounded ones. We didn't keep the statistics, which had 0.2 to 0.3 GB for each model, so a new run gives files of about the same size and quality but not the same bytes. Afterwards, we simplified `quantize.py`. With statistics of 128 photos, it still gives the same weights for the detector and the species model as the version that made the files.
 
 The work took one evening and $0.18 for a rented GPU.

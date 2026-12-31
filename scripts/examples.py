@@ -43,9 +43,10 @@ SINGLES = {
     54639209: 86951171,
 }
 # Shots of one Killdeer with its chicks. iNaturalist only knows the minute, so they get times one second apart, in the
-# order in which they were uploaded.
+# order in which they were uploaded. Shot 197056506 is almost the same as the last one, but in its cutout, a chick lacks
+# a part of its back.
 SERIES = 116723470
-SHOTS = [197056271, 197056456, 197056477, 197056497, 197056501, 197056506]
+SHOTS = [197056271, 197056456, 197056477, 197056497, 197056501, 197056520]
 
 SIDE = 1400
 QUALITY = 72

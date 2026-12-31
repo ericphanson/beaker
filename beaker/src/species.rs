@@ -355,6 +355,12 @@ impl Facts {
             let key = format!("beaker.{key}");
             metadata(&key).with_context(|| format!("the metadata has no {key}"))
         };
+        // Only the files that finish.py has made know `UNKNOWN_FACT`
+        ensure!(
+            metadata("beaker.check").is_some(),
+            "it has no beaker.check in its metadata, so it probably expects NaN for an unknown location, while beaker \
+             passes {UNKNOWN_FACT}. Make a new file from it with tools/finish.py in beaker's repository"
+        );
         let list = value("species")?;
         let species: Vec<Vec<&str>> = list.lines().map(|l| l.split('\t').collect()).collect();
         ensure!(
@@ -510,7 +516,8 @@ mod tests {
     use crate::session::Device;
 
     /// Three fictional species in one family. Two of them are in the same genus.
-    const METADATA: [(&str, &str); 12] = [
+    const METADATA: [(&str, &str); 13] = [
+        ("beaker.check", ""),
         ("beaker.input_size", "5"),
         ("beaker.crop_margin", "0.125"),
         ("beaker.pad_rgb", "124,116,104"),
@@ -754,6 +761,7 @@ mod tests {
     #[test]
     fn a_model_that_says_too_little_is_refused() {
         for (key, value, hint) in [
+            ("beaker.check", None, "with tools/finish.py"),
             ("beaker.species", None, "the metadata has no beaker.species"),
             ("beaker.species", Some("Avis ruber\tRed Bird"), "and family"),
             ("beaker.genus", Some("Avis\tBirds"), "no entry for Caela"),

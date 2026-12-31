@@ -44,9 +44,8 @@ def identify(args) -> None:
     ]
     table = table.sample(frac=1, random_state=5)[:3000].reset_index(drop=True)
     content = np.memmap(args.photos[0] / "crops.bin", np.uint8, "r")
-    crops = [
-        content[at : at + n].tobytes() for at, n in zip(table.offset, table["size"])
-    ]
+    sizes = table["size"].astype(int)
+    crops = [content[at : at + n].tobytes() for at, n in zip(table.offset, sizes)]
     table["offset"] = np.cumsum([0] + [len(crop) for crop in crops[:-1]])
     (args.out / "crops.bin").write_bytes(b"".join(crops))
     table.to_parquet(args.out / "crops.parquet")

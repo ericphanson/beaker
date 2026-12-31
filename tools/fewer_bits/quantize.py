@@ -347,6 +347,7 @@ def main() -> None:
     model = onnx.load(args.model)
     unfold(model.graph)
     new, biases = {}, {}
+    args.out.parent.mkdir(parents=True, exist_ok=True)
     if args.statistics:
         weights = {t.name: numpy_helper.to_array(t) for t in model.graph.initializer}
         statistics = torch.load(args.statistics)
