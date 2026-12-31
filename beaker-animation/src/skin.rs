@@ -1,0 +1,350 @@
+//! A mesh over the picture of a bird, and how it follows the joints.
+//!
+//! Every vertex has a weight for the head, the tail and the legs, from 0 to 1. A joint does not turn the vertices between
+//! two parts by a mean of two positions, which would make the neck thinner, but by a part of its angle.
+
+use beaker_collage::geometry::{Point, Rect};
+use beaker_collage::Bird;
+
+use crate::rig::{is_beyond_neck, legs, Bone, Rig, Shape};
+
+/// Cells of the mesh along the longer side of the picture, and across an eye.
+const CELLS: f32 = 36.0;
+const EYE_CELLS: usize = 10;
+/// The skin around an eye moves within this many radii of the eye.
+const LIDS: f32 = 1.7;
+
+/// How a bird deviates from its photo at a moment. All zeros is the photo.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Pose {
+    /// How far the bill goes down, in degrees.
+    pub nod: f32,
+    /// How far the head turns toward the viewer, in degrees, or to the right for a bird that looks at us.
+    pub turn: f32,
+    /// How far the head goes forward, in units.
+    pub reach: f32,
+    /// How far the eyes are closed, from 0 to 1.
+    pub blink: f32,
+    /// How far the tail goes up, in degrees.
+    pub tail: f32,
+    /// How much wider the chest is, as a fraction.
+    pub breath: f32,
+    /// How far the body leans forward around the feet, in degrees.
+    pub lean: f32,
+    /// How far the body goes down while the feet stay, in units.
+    pub crouch: f32,
+    /// How far the whole bird is off the ground, in units.
+    pub hop: f32,
+    /// How far the wings of a flying bird are above (or, below 0, under) where they are in the photo, in degrees, at the
+    /// shoulder and at the tip.
+    pub wings: [f32; 2],
+}
+
+/// How the parts of a bird are joined at a vertex.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Weights {
+    pub head: f32,
+    pub tail: f32,
+    /// 0 at the feet and 1 at the body.
+    pub carried: f32,
+    /// How much of the breath arrives here.
+    pub chest: f32,
+}
+
+#[derive(Debug, Clone)]
+pub struct Skin {
+    pub rig: Rig,
+    /// Where each vertex is in the photo, in units.
+    pub rest: Vec<Point>,
+    /// Where each vertex is in the picture, as fractions of its size.
+    pub uv: Vec<Point>,
+    pub triangles: Vec<[u32; 3]>,
+    pub(crate) weights: Vec<Weights>,
+    /// Around this point the body leans.
+    ground: Point,
+}
+
+impl Skin {
+    /// A mesh over a picture of the bird that shows this area, in units. The picture may have a border and a shadow.
+    pub fn new(bird: &Bird, rig: Rig, area: &Rect) -> Self {
+        let shape = Shape::new(bird, area);
+        let lines = |from: f32, to: f32, eye: fn(Point) -> f32| {
+            let cell = area.size().x.max(area.size().y) / CELLS;
+            let count = ((to - from) / cell).ceil().max(1.0);
+            let mut lines =
+                Vec::from_iter((0..=count as usize).map(|k| from + (to - from) * k as f32 / count));
+            for eye_ in &rig.eyes {
+                let reach = LIDS * eye_.radius;
+                let middle = eye(eye_.at);
+                let line = |k| middle - reach + 2.0 * reach * k as f32 / EYE_CELLS as f32;
+                // Lines that are too close to these would only make thin triangles.
+                lines.retain(|x| *x == from || *x == to || (x - middle).abs() > reach * 1.15);
+                lines.extend((0..=EYE_CELLS).map(line).filter(|x| *x > from && *x < to));
+            }
+            lines.sort_by(f32::total_cmp);
+            lines.dedup();
+            lines
+        };
+        let across = lines(area.left, area.right, |p| p.x);
+        let down = lines(area.top, area.bottom, |p| p.y);
+        let points = down
+            .iter()
+            .flat_map(|&y| across.iter().map(move |&x| Point::new(x, y)));
+        let rest = Vec::from_iter(points);
+
+        // Cells without a bird are left out, but not those with its border.
+        let near = 0.75 * area.size().x.max(area.size().y) / CELLS;
+        let is_near = Vec::from_iter(
+            rest.iter()
+                .map(|p| bird.outline.distance(*p) < BORDER + near),
+        );
+        let mut triangles = Vec::new();
+        for y in 0..down.len() - 1 {
+            for x in 0..across.len() - 1 {
+                let a = y * across.len() + x;
+                let [b, c, d] = [a + 1, a + across.len(), a + across.len() + 1];
+                if [a, b, c, d].iter().any(|&k| is_near[k]) {
+                    let [a, b, c, d] = [a, b, c, d].map(|k| k as u32);
+                    // Diagonals that alternate bend equally well in both directions.
+                    if (x + y) % 2 == 0 {
+                        triangles.extend([[a, b, d], [a, d, c]]);
+                    } else {
+                        triangles.extend([[a, b, c], [b, d, c]]);
+                    }
+                }
+            }
+        }
+        let size = area.size();
+        let corner = Point::new(area.left, area.top);
+        let uv = rest
+            .iter()
+            .map(|p| *p - corner)
+            .map(|p| Point::new(p.x / size.x, p.y / size.y));
+        let feet = Vec::from_iter(rig.legs.iter().map(|leg| leg.to));
+        let ground = if feet.is_empty() {
+            let bounds = crate::rig::bounds(bird);
+            Point::new(rig.body.x, bounds.bottom.min(rig.body.y + 1.3 * rig.girth))
+        } else {
+            feet.iter().fold(Point::default(), |sum, foot| sum + *foot) / feet.len() as f32
+        };
+        Self {
+            uv: uv.collect(),
+            weights: weights(bird, &rig, &shape, &rest),
+            rest,
+            triangles,
+            ground,
+            rig,
+        }
+    }
+
+    /// How much each vertex follows the head and the tail, and how much it is carried by the legs, for judging a rig.
+    pub fn shares(&self) -> impl Iterator<Item = (Point, [f32; 3])> + '_ {
+        let weights = self.weights.iter().map(|w| [w.head, w.tail, w.carried]);
+        self.rest.iter().copied().zip(weights)
+    }
+
+    /// Where each vertex is in this pose, in units.
+    pub fn bent(&self, pose: &Pose) -> Vec<Point> {
+        let points = self.rest.iter().zip(&self.weights);
+        points
+            .map(|(p, weights)| self.moved(*p, weights, pose))
+            .collect()
+    }
+
+    pub(crate) fn moved(&self, rest: Point, weights: &Weights, pose: &Pose) -> Point {
+        let rig = &self.rig;
+        // Clockwise turns lower the bill of a bird that looks to the right.
+        let side = if rig.faces_right { 1.0 } else { -1.0 };
+        let mut p = rest;
+        for eye in &rig.eyes {
+            p = closed(
+                p,
+                eye.at,
+                eye.radius,
+                rig.head.map_or(0.0, |head| head.facing),
+                pose.blink,
+            );
+        }
+        if let Some(head) = &rig.head {
+            let part = weights.head;
+            let front = match head.looks_at_us {
+                true => Point::new(1.0, 0.0),
+                false => Point::toward(head.facing),
+            };
+            // The skull is a ball. Its nearest point goes against the bill if the bird turns to the viewer.
+            let from_middle = p - head.middle;
+            let off = from_middle.length() / (1.15 * head.radius);
+            let depth = 1.15 * head.radius * (1.0 - off * off).max(0.0);
+            let turned = Point::toward(pose.turn * part);
+            let along = from_middle.dot(front);
+            let toward = if head.looks_at_us { -depth } else { depth };
+            p += front * (along * turned.x - toward * turned.y - along);
+            p = around(p, head.neck, side * pose.nod * part) + front * (pose.reach * part);
+        }
+        if let Some(tail) = &rig.tail {
+            p = around(p, tail.from, side * pose.tail * weights.tail);
+        }
+        if rig.is_flying {
+            p = self.flapped(p, pose.wings);
+        }
+        let across = Point::toward(rig.axis + 90.0);
+        p += across * ((rest - rig.body).dot(across) * pose.breath * weights.chest);
+        p = around(p, self.ground, side * pose.lean * weights.carried);
+        p + Point::new(0.0, pose.crouch * weights.carried - pose.hop)
+    }
+
+    /// Wings turn around the body. Seen from below or above, that makes them shorter, and moves the tips a little.
+    fn flapped(&self, p: Point, [shoulder, tip]: [f32; 2]) -> Point {
+        let rig = &self.rig;
+        let across = Point::toward(rig.axis + 90.0);
+        let off = (p - rig.body).dot(across);
+        let (from, reach) = (0.5 * rig.girth, 2.2);
+        let out = (off.abs() - from).max(0.0);
+        let share = (out / reach).min(1.0);
+        // The outer part of the wing follows later, so the angle changes along the wing.
+        let angle = shoulder + (tip - shoulder) * share;
+        let soft = (out / (0.5 * rig.girth)).min(1.0);
+        let turned = Point::toward(angle * soft);
+        let up = Point::new(0.0, -1.0);
+        p + across * (off.signum() * out * (turned.x - 1.0)) + up * (0.45 * out * turned.y)
+    }
+}
+
+/// The border and the shadow of a sticker reach this far, in units.
+const BORDER: f32 = 0.09;
+
+/// Turns a point around a joint by degrees.
+fn around(p: Point, joint: Point, degrees: f32) -> Point {
+    let Point { x: cos, y: sin } = Point::toward(degrees);
+    let from = p - joint;
+    joint + Point::new(cos * from.x - sin * from.y, sin * from.x + cos * from.y)
+}
+
+/// Pulls the skin above and below an eye over it, so that it becomes a line.
+fn closed(p: Point, eye: Point, radius: f32, facing: f32, blink: f32) -> Point {
+    /// The lids meet this far below the middle, in radii.
+    const LINE: f32 = 0.2;
+    /// How much of the eye remains visible, so that the line has the color of the eye.
+    const LEFT: f32 = 0.06;
+    let along = Point::toward(facing);
+    let along = if along.x < 0.0 { -along } else { along };
+    let down = Point::new(-along.y, along.x);
+    let from = (p - eye) / radius;
+    let (x, y) = (from.dot(along), from.dot(down));
+    if x.abs() >= 1.0 || y.abs() >= LIDS {
+        return p;
+    }
+    // The upper and the lower edge of the eye above and below this place.
+    let half = (1.0 - x * x).sqrt();
+    let line = LINE * half;
+    let (edge, side) = (half, y.signum());
+    let shut = |y: f32| y + (line + (y - line) * LEFT - y) * blink;
+    let moved = if y.abs() < edge {
+        shut(y)
+    } else {
+        let part = (y.abs() - edge) / (LIDS - edge);
+        shut(side * edge) * (1.0 - part) + side * LIDS * part
+    };
+    p + down * ((moved - y) * radius)
+}
+
+/// From 0 to 1 without a corner at either end.
+pub(crate) fn smooth(x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+fn weights(bird: &Bird, rig: &Rig, shape: &Shape, points: &[Point]) -> Vec<Weights> {
+    let Shape { grid, is_in } = shape;
+    let cells = 0..grid.len();
+    let from_body = grid.paths(is_in, &[shape.nearest(rig.body)]);
+    // Pieces that are apart, such as the tip of a thin bill, follow the nearest part of the bird.
+    let is_in_pieces = is_in;
+    let is_in = &Vec::from_iter(from_body.iter().map(|length| length.is_finite()));
+
+    let head = rig.head.map(|head| {
+        let is_head = is_beyond_neck(bird, rig, shape);
+        let from_head = grid.paths(is_in, &[shape.nearest(head.middle)]);
+        let distance = (rig.body - head.middle).length();
+        // A long neck bends everywhere, and a short one over the size of the head.
+        let reach = distance - head.radius - 0.6 * rig.girth;
+        let reach = head.radius + reach.clamp(0.9 * head.radius, 3.0 * head.radius);
+        let fixed = cells.clone().map(|k| {
+            let is_body = from_head[k] > reach;
+            is_in[k].then_some(())?;
+            if is_head[k] {
+                Some(1.0)
+            } else {
+                is_body.then_some(0.0)
+            }
+        });
+        grid.filled(is_in, &Vec::from_iter(fixed))
+    });
+
+    let legs = legs(bird, rig, shape);
+    let mut is_leg = vec![false; grid.len()];
+    for k in legs.iter().flat_map(|(_, cells)| cells) {
+        is_leg[*k] = true;
+    }
+    let tail = rig.tail.map(|Bone { from, to }| {
+        let line = to - from;
+        let length = line.length().max(1e-3);
+        let along = line / length;
+        let fixed = cells.clone().map(|k| {
+            is_in[k].then_some(())?;
+            let at = grid.center(k) - from;
+            let (off, aside) = (at.dot(along), (at - along * at.dot(along)).length());
+            let is_near = aside < 0.9 * rig.girth && !is_leg[k];
+            if off > 0.22 * length && is_near {
+                Some(1.0)
+            } else {
+                (off < -0.22 * length || !is_near).then_some(0.0)
+            }
+        });
+        grid.filled(is_in, &Vec::from_iter(fixed))
+    });
+
+    let mut carried = Vec::from_iter(is_in.iter().map(|is_in| is_in.then_some(1.0)));
+    for (leg, cells) in legs {
+        let length = (leg.to - leg.from).length();
+        for k in cells {
+            let from_hip = (grid.center(k) - leg.from).length();
+            carried[k] = (from_hip > 0.72 * length).then_some(0.0);
+        }
+    }
+    let lowest = rig
+        .legs
+        .iter()
+        .map(|leg| leg.to.y)
+        .fold(f32::NEG_INFINITY, f32::max);
+    for k in cells.clone() {
+        // Pieces of a leg that are apart from the bird stay on the ground as well.
+        let at = grid.center(k);
+        if is_in_pieces[k]
+            && !is_in[k]
+            && at.y > rig.body.y + rig.girth
+            && at.y > lowest - 0.6
+        {
+            carried[k] = Some(0.0);
+        }
+    }
+    let carried = grid.filled(is_in, &carried);
+
+    let at = |values: &Option<Vec<f32>>, p: Point| {
+        values
+            .as_ref()
+            .map_or(0.0, |values| smooth(grid.at(values, p)))
+    };
+    let weights = |p: &Point| {
+        let (head, tail, carried) = (at(&head, *p), at(&tail, *p), grid.at(&carried, *p));
+        let off = (*p - rig.body).length() / (1.9 * rig.girth);
+        let chest = (1.0 - off * off).max(0.0) * (1.0 - head) * (1.0 - tail) * carried;
+        Weights {
+            head,
+            tail,
+            carried,
+            chest,
+        }
+    };
+    points.iter().map(weights).collect()
+}

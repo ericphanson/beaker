@@ -1,0 +1,173 @@
+//! Animated GIFs. All frames share one palette, and each only has the pixels that changed, so that what is still does not
+//! flicker and the file stays small.
+
+use std::io::Write;
+
+use anyhow::Result;
+use beaker_collage::image::RgbaImage;
+use gif::{DisposalMethod, Encoder, Frame, Repeat};
+
+/// The position in the palette that stands for "as before".
+const SAME: u8 = 255;
+/// Bits of each color channel in the table that finds the nearest color of the palette.
+const BITS: u32 = 6;
+/// A fixed pattern that spreads the error of the palette over 4 x 4 pixels. What does not move keeps its colors.
+const PATTERN: [[f32; 4]; 4] = [
+    [0.0, 8.0, 2.0, 10.0],
+    [12.0, 4.0, 14.0, 6.0],
+    [3.0, 11.0, 1.0, 9.0],
+    [15.0, 7.0, 13.0, 5.0],
+];
+const SPREAD: f32 = 10.0;
+/// A pixel stays as it is if the new color differs by less, as the weighted mean of the squares of its channels. Plumage
+/// that moves by a fraction of a pixel would double the size of the file otherwise.
+const CLOSE: i32 = 60;
+/// How much people see a difference in each channel.
+const WEIGHTS: [i32; 3] = [3, 6, 1];
+
+pub struct Colors {
+    palette: Vec<u8>,
+    nearest: Vec<u8>,
+}
+
+/// How much two colors differ.
+fn away(a: &[u8], b: &[u8]) -> i32 {
+    let differences = a.iter().zip(b).map(|(a, b)| i32::from(*a) - i32::from(*b));
+    let weighted = differences.zip(WEIGHTS).map(|(d, weight)| weight * d * d);
+    weighted.sum::<i32>() / WEIGHTS.iter().sum::<i32>()
+}
+
+impl Colors {
+    /// Chooses the palette from a few frames, which should show everything that appears.
+    pub fn of(frames: &[RgbaImage]) -> Self {
+        /// More pixels do not improve the palette.
+        const SAMPLES: usize = 400_000;
+        let pixels = frames
+            .iter()
+            .map(|frame| frame.pixels().len())
+            .sum::<usize>();
+        let step = (pixels / SAMPLES).max(1);
+        let all = frames.iter().flat_map(|frame| frame.pixels());
+        let samples = Vec::from_iter(
+            all.step_by(step)
+                .flat_map(|p| [p.0[0], p.0[1], p.0[2], 255]),
+        );
+        let found = color_quant::NeuQuant::new(4, SAME as usize, &samples);
+        let mut palette = found.color_map_rgb();
+        palette.resize(3 * 256, 0);
+        let side = 1_usize << BITS;
+        let middle = |k: usize| (((k as f32 + 0.5) * 256.0 / side as f32) as u8).min(255);
+        let nearest = (0..side * side * side).map(|k| {
+            let color = [k / side / side, k / side % side, k % side].map(middle);
+            let away = |at: &usize| away(&palette[3 * at..], &color);
+            (0..SAME as usize).min_by_key(away).unwrap_or(0) as u8
+        });
+        Self {
+            nearest: nearest.collect(),
+            palette,
+        }
+    }
+
+    fn numbers(&self, frame: &RgbaImage) -> Vec<u8> {
+        let number = |(x, y, pixel): (u32, u32, &beaker_collage::image::Rgba<u8>)| {
+            let more = (PATTERN[y as usize % 4][x as usize % 4] / 16.0 - 0.47) * SPREAD;
+            let part = |k: usize| {
+                let value = (f32::from(pixel.0[k]) + more).clamp(0.0, 255.0);
+                (value as usize) >> (8 - BITS)
+            };
+            self.nearest[(part(0) << (2 * BITS)) | (part(1) << BITS) | part(2)]
+        };
+        frame.enumerate_pixels().map(number).collect()
+    }
+}
+
+/// Writes the frames one after the other, so that they do not have to be in memory at once.
+pub struct Film<W: Write> {
+    encoder: Encoder<W>,
+    colors: Colors,
+    size: [u16; 2],
+    shown: Option<Vec<u8>>,
+    /// A frame that waits, because the next ones may be equal to it.
+    waiting: Option<Frame<'static>>,
+    delay: u16,
+}
+
+impl<W: Write> Film<W> {
+    /// `delay` is the time between two frames in hundredths of a second. Browsers show less than 2 as 10.
+    pub fn new(out: W, [width, height]: [u32; 2], delay: u16, colors: Colors) -> Result<Self> {
+        let size = [u16::try_from(width)?, u16::try_from(height)?];
+        let mut encoder = Encoder::new(out, size[0], size[1], &colors.palette)?;
+        encoder.set_repeat(Repeat::Infinite)?;
+        Ok(Self {
+            encoder,
+            colors,
+            size,
+            shown: None,
+            waiting: None,
+            delay,
+        })
+    }
+
+    pub fn add(&mut self, frame: &RgbaImage) -> Result<()> {
+        let mut numbers = self.colors.numbers(frame);
+        if let Some(shown) = &self.shown {
+            for ((number, shown), pixel) in numbers.iter_mut().zip(shown).zip(frame.pixels()) {
+                let color = &self.colors.palette[3 * usize::from(*shown)..];
+                if *number != *shown && away(color, &pixel.0[..3]) < CLOSE {
+                    *number = *shown;
+                }
+            }
+        }
+        let columns = usize::from(self.size[0]);
+        let (mut area, mut buffer) = ([0, 0, columns, numbers.len() / columns], numbers.clone());
+        if let Some(shown) = &self.shown {
+            let changed = (0..numbers.len()).filter(|&k| numbers[k] != shown[k]);
+            let (mut least, mut most) = ([usize::MAX; 2], [0; 2]);
+            for k in changed {
+                let at = [k % columns, k / columns];
+                least = [least[0].min(at[0]), least[1].min(at[1])];
+                most = [most[0].max(at[0] + 1), most[1].max(at[1] + 1)];
+            }
+            if least[0] == usize::MAX {
+                if let Some(waiting) = &mut self.waiting {
+                    waiting.delay += self.delay;
+                }
+                return Ok(());
+            }
+            area = [least[0], least[1], most[0], most[1]];
+            let rows = area[1]..area[3];
+            let cells = rows.flat_map(|y| (area[0]..area[2]).map(move |x| y * columns + x));
+            buffer = Vec::from_iter(cells.map(|k| {
+                if numbers[k] == shown[k] {
+                    SAME
+                } else {
+                    numbers[k]
+                }
+            }));
+        }
+        let [left, top, right, bottom] = area.map(|side| side as u16);
+        let frame = Frame {
+            delay: self.delay,
+            dispose: DisposalMethod::Keep,
+            transparent: Some(SAME),
+            left,
+            top,
+            width: right - left,
+            height: bottom - top,
+            buffer: buffer.into(),
+            ..Frame::default()
+        };
+        if let Some(waiting) = self.waiting.replace(frame) {
+            self.encoder.write_frame(&waiting)?;
+        }
+        self.shown = Some(numbers);
+        Ok(())
+    }
+
+    pub fn finish(mut self) -> Result<W> {
+        if let Some(waiting) = self.waiting.take() {
+            self.encoder.write_frame(&waiting)?;
+        }
+        Ok(self.encoder.into_inner()?)
+    }
+}

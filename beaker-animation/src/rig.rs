@@ -1,0 +1,340 @@
+//! The joints of a bird, from what the detector and the outline tell: head and eyes from the detector, and the neck, the
+//! tail and the legs from the outline. All positions are in units of the bird, so a rig stays valid if the picture is
+//! scaled. A person can correct it, because it is only data.
+
+use beaker_collage::geometry::{wrap, Point, Rect};
+use beaker_collage::Bird;
+use serde::{Deserialize, Serialize};
+
+use crate::grid::Grid;
+
+/// An eye with less confidence is often a dark spot on the plumage.
+const SURE_EYE: f32 = 0.35;
+/// A circle of this many radii around the head separates the bill from the body.
+const CUT_AT: f32 = 1.25;
+/// A bill is thinner than this many radii of the head on each side of its middle.
+const BILL: f32 = 0.35;
+/// What is thinner than this many girths of the body can be a leg.
+const THIN: f32 = 0.42;
+/// Legs point down, or at most this many degrees to a side.
+const LEG_SLANT: f32 = 60.0;
+/// A leg is at least this long, in units.
+const LEAST_LEG: f32 = 0.12;
+/// Legs are thinner than this many girths of the body on average.
+const LEG_WIDTH: f32 = 0.40;
+/// The same for two legs that touch, if they do not point to where the tail should be.
+const LEGS_WIDTH: f32 = 0.60;
+/// If only one thin part hangs down, exactly where the tail should be, and is longer than this many girths, it is a tail.
+const LONG_TAIL: f32 = 2.5;
+/// A tail reaches at least this many girths from the middle of the body. Otherwise the bird is seen from the front, or
+/// something hides its tail.
+const LEAST_TAIL: f32 = 1.45;
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Bone {
+    /// The joint.
+    pub from: Point,
+    pub to: Point,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Head {
+    pub middle: Point,
+    pub radius: f32,
+    /// The joint around which the head turns.
+    pub neck: Point,
+    /// The direction from the eye to the tip of the bill, in degrees. If the bird looks into the camera, it only says
+    /// which way is to its side.
+    pub facing: f32,
+    pub looks_at_us: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Eye {
+    pub at: Point,
+    pub radius: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Rig {
+    pub head: Option<Head>,
+    pub eyes: Vec<Eye>,
+    /// The middle of the largest circle that fits into the body, and its radius.
+    pub body: Point,
+    pub girth: f32,
+    /// The direction from the tail to the head, in degrees.
+    pub axis: f32,
+    pub faces_right: bool,
+    /// From its base to its tip.
+    pub tail: Option<Bone>,
+    /// From the body to the foot.
+    pub legs: Vec<Bone>,
+    pub is_flying: bool,
+}
+
+/// The shape of a bird on a grid, for measuring it.
+pub(crate) struct Shape {
+    pub grid: Grid,
+    pub is_in: Vec<bool>,
+}
+
+impl Shape {
+    pub fn new(bird: &Bird, area: &Rect) -> Self {
+        let grid = Grid::over(area);
+        let is_in = (0..grid.len()).map(|k| bird.outline.distance(grid.center(k)) < 0.0);
+        Self {
+            is_in: is_in.collect(),
+            grid,
+        }
+    }
+
+    /// The cell of the bird that is nearest to a point.
+    pub fn nearest(&self, point: Point) -> usize {
+        let away = |k: &usize| (self.grid.center(*k) - point).length();
+        let cells = (0..self.grid.len()).filter(|&k| self.is_in[k]);
+        let nearest = cells.min_by(|a, b| away(a).total_cmp(&away(b)));
+        nearest.unwrap_or(0)
+    }
+}
+
+/// The box around what can be seen of the bird, in units.
+pub(crate) fn bounds(bird: &Bird) -> Rect {
+    Rect::around(bird.outline.extremes.iter().copied())
+}
+
+impl Rig {
+    pub fn of(bird: &Bird) -> Self {
+        let shape = Shape::new(bird, &bounds(bird).grown(0.03));
+        let about = &bird.about;
+        let is_flying = about.is_flying == Some(true);
+
+        let eyes = about.eyes.iter().filter(|eye| eye.confidence >= SURE_EYE);
+        let eyes = Vec::from_iter(eyes.map(|eye| Eye {
+            at: bird.to_units(eye.area.center()),
+            radius: eye.area.side() / 2.0 / bird.unit,
+        }));
+        let skull = about.head.map(|head| {
+            let size = head.area.size();
+            let middle = bird.to_units(head.area.center());
+            // The box contains the bill, but the eye is near the middle of the skull.
+            let seen = eyes.iter().fold(Point::default(), |sum, eye| sum + eye.at);
+            let middle = match eyes.len() {
+                0 => middle,
+                count => middle * 0.4 + seen / count as f32 * 0.6,
+            };
+            (middle, 0.46 * size.x.min(size.y) / bird.unit)
+        });
+
+        let (body, girth) = body(bird, &shape, skull);
+        let from_body = skull.map(|(middle, _)| (middle - body).angle());
+        let axis = about.body_angle.or(from_body).unwrap_or(0.0);
+        let facing = bird.gaze.or(about.head_angle).unwrap_or(axis);
+        let faces_right = Point::toward(facing).x >= 0.0;
+
+        let from_body = shape.grid.paths(&shape.is_in, &[shape.nearest(body)]);
+        let head = skull.map(|(middle, radius)| Head {
+            middle,
+            radius,
+            neck: neck(&shape, &from_body, middle, 0.9 * radius),
+            facing,
+            looks_at_us: about.looks_at_us(),
+        });
+        let mut rig = Self {
+            head,
+            eyes,
+            body,
+            girth,
+            axis,
+            faces_right,
+            tail: None,
+            legs: Vec::new(),
+            is_flying,
+        };
+        let mut not_tail = is_beyond_neck(bird, &rig, &shape);
+        if !is_flying {
+            let legs = legs(bird, &rig, &shape);
+            // What hangs down and is as thin as a leg is taken for one. If it is the tail, it does not move, but the
+            // other way round, a bird would swing its legs.
+            let are_legs = legs.iter().filter(|(leg, cells)| {
+                let line = leg.to - leg.from;
+                let (length, off) = (line.length(), wrap(line.angle() - axis - 180.0).abs());
+                let area = cells.len() as f32 * shape.grid.cell * shape.grid.cell;
+                let width = area / length / girth;
+                let is_long_tail = legs.len() == 1 && off < 12.0 && length > LONG_TAIL * girth;
+                width < LEG_WIDTH && !is_long_tail || width < LEGS_WIDTH && off > 35.0
+            });
+            for k in are_legs.flat_map(|(_, cells)| cells) {
+                not_tail[*k] = true;
+            }
+        }
+        rig.tail = tail(&rig, &shape, &from_body, &not_tail);
+        if !is_flying {
+            rig.legs = Vec::from_iter(legs(bird, &rig, &shape).into_iter().map(|leg| leg.0));
+        }
+        rig
+    }
+}
+
+/// The largest circle in the bird that is not on its head.
+fn body(bird: &Bird, shape: &Shape, skull: Option<(Point, f32)>) -> (Point, f32) {
+    let deep = |k: usize| {
+        let at = shape.grid.center(k);
+        let is_head = skull.is_some_and(|(middle, radius)| (at - middle).length() < 1.25 * radius);
+        // Of places that are equally wide, the one near the center of mass is chosen.
+        let depth = -bird.outline.distance(at) - 0.03 * at.length();
+        (at, if is_head { depth - 1.0 } else { depth })
+    };
+    let all = (0..shape.grid.len()).map(deep);
+    let deepest = all.max_by(|a, b| a.1.total_cmp(&b.1));
+    let middle = deepest.map_or(Point::default(), |(at, _)| at);
+    (middle, (-bird.outline.distance(middle)).max(0.05))
+}
+
+/// The point at this distance from the middle of the head on the shortest way to the body.
+fn neck(shape: &Shape, from_body: &[f32], middle: Point, distance: f32) -> Point {
+    let grid = &shape.grid;
+    let mut k = shape.nearest(middle);
+    if !from_body[k].is_finite() {
+        return middle;
+    }
+    while (grid.center(k) - middle).length() < distance {
+        let next = grid.around(k).filter(|&next| shape.is_in[next]);
+        let next = next.min_by(|&a, &b| from_body[a].total_cmp(&from_body[b]));
+        match next.filter(|&next| from_body[next] < from_body[k]) {
+            Some(next) => k = next,
+            None => break,
+        }
+    }
+    grid.center(k)
+}
+
+/// The cells of the head, and of what is only connected to the body through it, such as the bill.
+pub(crate) fn is_beyond_neck(bird: &Bird, rig: &Rig, shape: &Shape) -> Vec<bool> {
+    let grid = &shape.grid;
+    let Some(head) = rig.head else {
+        return vec![false; grid.len()];
+    };
+    let from_middle = |k: usize| (grid.center(k) - head.middle).length();
+    let is_apart = |k: usize| shape.is_in[k] && from_middle(k) > CUT_AT * head.radius;
+    let (piece, _) = grid.pieces(&Vec::from_iter((0..grid.len()).map(is_apart)));
+    let body = piece[shape.nearest(rig.body)];
+    // A short bill may still be connected to the throat then. It is thin, and in front of the eye.
+    let front = Point::toward(head.facing);
+    let is_bill = |k: usize| {
+        let at = grid.center(k);
+        let off = at - head.middle;
+        let aside = (off - front * off.dot(front)).length();
+        let is_thin = -bird.outline.distance(at) < BILL * head.radius;
+        let is_in_front = off.dot(front) > 0.0 && aside < 2.0 * BILL * head.radius;
+        !head.looks_at_us && is_in_front && is_thin && off.length() < 4.0 * head.radius
+    };
+    let mut is_near = vec![false; grid.len()];
+    for k in (0..grid.len()).filter(|&k| from_middle(k) < CUT_AT * head.radius + 1.5 * grid.cell) {
+        if let Some(number) = piece[k] {
+            is_near[number] = true;
+        }
+    }
+    let is_beyond = |k: usize| {
+        let is_other = piece[k].is_some_and(|number| is_near[number]) && piece[k] != body;
+        shape.is_in[k] && (from_middle(k) < head.radius || is_other || is_bill(k))
+    };
+    (0..grid.len()).map(is_beyond).collect()
+}
+
+fn tail(rig: &Rig, shape: &Shape, from_body: &[f32], not_tail: &[bool]) -> Option<Bone> {
+    let grid = &shape.grid;
+    let away = Point::toward(rig.axis + 180.0);
+    let across = Point::new(-away.y, away.x);
+    let cells = (0..grid.len()).filter(|&k| from_body[k].is_finite() && !not_tail[k]);
+    let far = |k: &usize| {
+        let at = grid.center(*k) - rig.body;
+        at.dot(away) - 0.7 * at.dot(across).abs()
+    };
+    let tip = grid.center(cells.clone().max_by(|a, b| far(a).total_cmp(&far(b)))?);
+    let line = tip - rig.body;
+    let length = line.length();
+    if length < LEAST_TAIL * rig.girth {
+        return None;
+    }
+    // The width of the bird at each place between the body and the tip.
+    const PLACES: usize = 40;
+    let (along, across) = (line.unit(), Point::new(-line.y, line.x).unit());
+    let mut widths = [0.0_f32; PLACES];
+    for k in cells {
+        let at = grid.center(k) - rig.body;
+        let place = at.dot(along) / length * PLACES as f32;
+        if place >= 0.0 && (place as usize) < PLACES && at.dot(across).abs() < 1.1 * rig.girth {
+            widths[place as usize] += grid.cell * grid.cell / (length / PLACES as f32);
+        }
+    }
+    let narrow = widths.iter().position(|width| *width < 1.0 * rig.girth);
+    let base = narrow.unwrap_or(PLACES) as f32 / PLACES as f32;
+    let from = rig.body + line * base.clamp(0.4, 0.72);
+    Some(Bone { from, to: tip })
+}
+
+/// The legs, and the cells of each.
+pub(crate) fn legs(bird: &Bird, rig: &Rig, shape: &Shape) -> Vec<(Bone, Vec<usize>)> {
+    let grid = &shape.grid;
+    let thin = THIN * rig.girth;
+    // What remains if a disc is moved around everywhere inside the bird is thick.
+    let deep =
+        Vec::from_iter((0..grid.len()).filter(|&k| -bird.outline.distance(grid.center(k)) > thin));
+    let mut is_thick = vec![false; grid.len()];
+    let reach = (thin / grid.cell).ceil() as i32;
+    for k in deep {
+        let (x, y) = ((k % grid.columns) as i32, (k / grid.columns) as i32);
+        for v in (y - reach).max(0)..=(y + reach).min(grid.rows as i32 - 1) {
+            for u in (x - reach).max(0)..=(x + reach).min(grid.columns as i32 - 1) {
+                let away = Point::new((u - x) as f32, (v - y) as f32).length() * grid.cell;
+                is_thick[v as usize * grid.columns + u as usize] |= away <= thin * 1.15;
+            }
+        }
+    }
+    let is_head = is_beyond_neck(bird, rig, shape);
+    let is_thin =
+        Vec::from_iter((0..grid.len()).map(|k| shape.is_in[k] && !is_thick[k] && !is_head[k]));
+    let (piece, sizes) = grid.pieces(&is_thin);
+    let mut found = Vec::new();
+    for number in 0..sizes.len() {
+        let cells = Vec::from_iter((0..grid.len()).filter(|&k| piece[k] == Some(number)));
+        let is_joint = |k: &usize| {
+            grid.around(*k)
+                .any(|next| is_thick[next] && shape.is_in[next])
+        };
+        let joints = Vec::from_iter(cells.iter().copied().filter(is_joint));
+        if joints.is_empty() {
+            continue;
+        }
+        let sum = joints
+            .iter()
+            .fold(Point::default(), |sum, &k| sum + grid.center(k));
+        let hip = sum / joints.len() as f32;
+        let length = |k: &usize| (grid.center(*k) - hip).length();
+        let Some(foot) = cells
+            .iter()
+            .copied()
+            .max_by(|a, b| length(a).total_cmp(&length(b)))
+        else {
+            continue;
+        };
+        let foot = grid.center(foot);
+        let slant = wrap((foot - hip).angle() - 90.0).abs();
+        let is_long = (foot - hip).length() > LEAST_LEG;
+        let is_low = foot.y > rig.body.y + 0.6 * rig.girth;
+        let is_tail = rig.tail.is_some_and(|tail| {
+            let near = cells.iter().map(|&k| (grid.center(k) - tail.to).length());
+            near.fold(f32::INFINITY, f32::min) < 2.0 * grid.cell
+        });
+        if slant < LEG_SLANT && is_long && is_low && !is_tail {
+            found.push((
+                Bone {
+                    from: hip,
+                    to: foot,
+                },
+                cells,
+            ));
+        }
+    }
+    found
+}
