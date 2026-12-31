@@ -49,33 +49,11 @@ PLANS = Path(__file__).parent.parent / "beaker/src/engines/coreml"
 CACHE = Path.home() / "Library/Caches/onnx-models"
 TARGET = ct.target.macOS15  # the first version with `scaled_dot_product_attention`
 
-# The released file, the shapes of inputs with a variable size, and the operations that need 32 bits, which are identified
-# by the name of their first output. DELICATE stands for those that `Converter.is_delicate` finds without names, because
-# tools/shrink.py may shorten the names.
-DELICATE = "delicate"
 MODELS = {
-    "detect": (
-        "bird-orientation-detector-v3.0.0-66be2e328a101abbcda009b87d947df4.onnx",
-        None,
-        DELICATE,
-    ),
-    "cutout": (
-        "bird-cutout-768-f67809ebe33d592aea3d6ba982b127a1.onnx",
-        None,
-        # The bounding box, which 16 bits would move by up to 1/5 of a pixel
-        r"^/model/(Unsqueeze|Split|Sub_[1-5]_|Min_|Mul_|Add_(1_)?output|Clip_)",
-    ),
-    "any_subject": (
-        "birefnet-lite-768-8-bit-466128ea8a8ad1c282b6338b65ef0d05.onnx",
-        None,
-        None,
-    ),
-    "identify": (
-        "bird-species-model-v2.0.0-7db2d82d47cedc5852911bd2816bf9f9.onnx",
-        {"photo": [1, 3, 280, 280], "place": [1, 3]},
-        # With 16 bits, locations change by up to 7 km, which can change the most likely species
-        r"^/place/|^/Slice|^/IsNaN",
-    ),
+    "detect": "bird-orientation-detector-v3.1.0-d1cc7b1bdc85e076bbac56bada442759.onnx",
+    "cutout": "bird-cutout-768-c74b8d111ff21e5fd80c66b67936755f.onnx",
+    "any_subject": "birefnet-lite-768-8-bit-466128ea8a8ad1c282b6338b65ef0d05.onnx",
+    "identify": "bird-species-model-v2.1.0-ff3d7dc1103528082126334e176916fe.onnx",
 }
 
 
@@ -114,9 +92,9 @@ class Converter:
         self.inputs = [v for v in graph.input if v.name not in self.weights]
         self.maker = {output: node for node in graph.node for output in node.output}
         self.chosen = set()  # names of the values that depend on a `TopK`
-        self.delicate = (
-            set()
-        )  # the first outputs of the operations for which `is_delicate`
+        # Inputs of the model that each value depends on
+        self.sources = {v.name: {v.name} for v in self.inputs}
+        self.exact = set()  # the first outputs of the operations for which `is_exact`
         self.origin = {}  # name of a Core ML operation -> first output of the ONNX operation that it comes from
 
     def program(self):
@@ -162,12 +140,20 @@ class Converter:
         self.values |= dict(zip(node.output, outputs))
         if node.op_type == "TopK" or self.chosen & set(node.input):
             self.chosen |= set(node.output)
-        if self.is_delicate(node, outputs[0], list(block.operations)[before:]):
-            self.delicate.add(node.output[0])
+        sources = set().union(*(self.sources.get(name, set()) for name in node.input))
+        self.sources |= {name: sources for name in node.output}
+        if self.is_exact(node, outputs[0], list(block.operations)[before:]):
+            self.exact.add(node.output[0])
 
-    def is_delicate(self, node, output, operations) -> bool:
-        """Whether 16 bits would noticeably change the results of a detector like D-FINE. `evaluation/speed/` has numbers."""
-        # Boxes, and everything else that is computed for the chosen queries
+    def is_exact(self, node, output, operations) -> bool:
+        """Whether 16 bits would noticeably change the results. `evaluation/speed/` has numbers."""
+        # What is only computed from the place of a photo or the box of a bird. With 16 bits, a location would move by up to
+        # 7 km, which can change the most likely species, and a box by up to 1/5 of a pixel
+        if self.sources[node.output[0]] == {v.name for v in self.inputs[1:]}:
+            return True
+        if len(self.graph.output) != 5:
+            return False
+        # The rest is for a detector like D-FINE. Boxes, and everything else that is computed for the chosen queries
         if node.output[0] in self.chosen:
             return True
         # The scores can reach 20,000, where 16-bit floats are 16 apart
@@ -678,27 +664,20 @@ def compiled(program, exact, folder: Path, package: Path) -> dict[str, bytes]:
     }
 
 
-def unpacked(high: np.ndarray, low: np.ndarray, columns: int) -> np.ndarray:
-    """The integers that `in_thirds` in tools/shrink.py has stored as digits of numbers with the base 40. Each number has
-    two bytes, which are in separate tensors."""
-    values = high.astype(np.int32) * 256 + low
-    digits = values[..., None] // [1600, 40, 1] % 40 - 19
-    return digits.reshape(len(values), -1)[:, :columns].astype(np.float32)
-
-
 def tensors(model: onnx.ModelProto, file: bytes):
-    """Returns the weights of the ONNX file and their positions. tools/shrink.py stores most of them as 8-bit integers with
-    scales, and some as three integers from -19 to 19 in two bytes."""
+    """Returns the names of the weights in the ONNX graph, their positions in the file, and their values. tools/fewer_bits/quantize.py
+    stores most of them as integers with one scale for each row and one for each number of a row. The integers have 8 bits, or 16
+    in two tensors."""
     stored = {t.name: t for t in model.graph.initializer}
-    kinds = {1: "f32", 2: "thirds", 3: "i8", 10: "f16"}
+    kinds = {1: "f32", 3: "i8", 10: "f16"}
 
     def place(name):
         raw = stored[name].raw_data
         return file.index(raw) if raw else None
 
-    uses = {}
-    makers = {name: node for node in model.graph.node for name in node.output}
+    uses, makers = {}, {}
     for node in model.graph.node:
+        makers |= {name: node for name in node.output}
         for name in node.input:
             uses.setdefault(name, []).append(node)
     for name, tensor in stored.items():
@@ -707,32 +686,46 @@ def tensors(model: onnx.ModelProto, file: bytes):
         values = numpy_helper.to_array(tensor)
         source = {"from": place(name), "type": kinds[tensor.data_type]}
         wide = values.astype(np.float32)
-        if tensor.data_type in (2, 3):
-            (times,) = uses[name]
-            if tensor.data_type == 2:
-                (join,) = uses[times.output[0]]
-                if join.op_type != "Mul":
-                    continue  # the low bytes, which are read together with the high ones
-                (times,) = uses[join.output[0]]
-                (low,) = (
-                    makers[part].input[0]
-                    for part in times.input
-                    if part != join.output[0]
-                )
+        if tensor.data_type == 3:
+            (cast,) = uses[name]
+            (step,) = uses[cast.output[0]]
+            if step.op_type == "Add":
+                continue  # the low part of 16 bits, which is read together with the high one
+            if numpy_helper.to_array(stored[step.input[1]]).tolist() == [128]:
+                (join,) = uses[step.output[0]]
+                (low,) = set(join.input) - set(step.output)
+                low = makers[low].input[0]
                 source["low"] = place(low)
-                low = numpy_helper.to_array(stored[low])
-            while times.op_type != "Mul":
-                if times.op_type == "Slice":
-                    columns = numpy_helper.to_array(stored[times.input[2]])
-                    wide = unpacked(values, low, *columns)
-                if times.op_type == "Reshape":
-                    wide = wide.reshape(numpy_helper.to_array(stored[times.input[1]]))
-                (times,) = uses[times.output[0]]
-            scale = numpy_helper.to_array(stored[times.input[1]])
+                wide = wide * 128 + numpy_helper.to_array(stored[low])
+                (step,) = uses[join.output[0]]
+            scale = numpy_helper.to_array(stored[step.input[1]])
             wide = wide * scale
-            source["scales"] = place(times.input[1])
-            source["by_column"] = scale.shape[1] > 1
-        yield source, wide
+            source["scales"] = place(step.input[1])
+            source["by_column"] = scale.shape[0] == 1 < scale.size
+            (name,) = step.output
+            for step in uses[name]:
+                if step.op_type == "Mul" and step.input[1] in stored:
+                    source["across"] = place(step.input[1])
+                    wide = wide * numpy_helper.to_array(stored[step.input[1]])
+                    (name,) = step.output
+        elif tensor.data_type == 10:
+            name = next(node.output[0] for node in uses[name])
+        yield name, source, wide
+
+
+def unpacked(model: onnx.ModelProto, known) -> onnx.ModelProto:
+    """The model with 32-bit weights. onnxsim would multiply the scales in another order, which changes the last bit."""
+    made = {name for node in model.graph.node for name in node.output}
+    weights = {name: wide for name, _, wide in known if name in made}
+    nodes = [node for node in model.graph.node if node.output[0] not in weights]
+    result = onnx.ModelProto()
+    result.CopyFrom(model)
+    del result.graph.node[:]
+    result.graph.node.extend(nodes)
+    result.graph.initializer.extend(
+        numpy_helper.from_array(wide, name) for name, wide in weights.items()
+    )
+    return result
 
 
 def normalisations(graph: onnx.GraphProto):
@@ -765,9 +758,7 @@ def scaled(piece: bytes, sources, factors):
     return None
 
 
-def recipe(
-    weights: bytes, model: onnx.ModelProto, simple: onnx.ModelProto, file: bytes
-):
+def recipe(weights: bytes, stored, simple: onnx.ModelProto):
     """Splits the Core ML weights into parts that can be computed from the ONNX file and the remaining bytes. Also returns
     the weights that result from combining both."""
     weights = bytearray(weights)
@@ -777,7 +768,7 @@ def recipe(
     def digest(values):
         return hashlib.md5(values.tobytes()).digest()
 
-    for source, wide in tensors(model, file):
+    for _, source, wide in stored:
         rows = wide.shape[0]
         columns = int(np.prod(wide.shape[1:2]))
         source |= {
@@ -839,11 +830,16 @@ def main() -> None:
     parser.add_argument("--package", type=Path)
     parser.add_argument("--out", type=Path, default=PLANS)
     args = parser.parse_args()
-    released, shapes, exact = MODELS[args.name]
-    file = (args.model or CACHE / released).read_bytes()
+    file = (args.model or CACHE / MODELS[args.name]).read_bytes()
     model = onnx.load_from_string(file)
+    stored = list(tensors(model, file))
+    # One bird at a time
+    shapes = {
+        value.name: [dim.dim_value or 1 for dim in value.type.tensor_type.shape.dim]
+        for value in model.graph.input
+    }
     simple, _ = simplify(
-        model,
+        unpacked(model, stored),
         overwrite_input_shapes=shapes,
         skipped_optimizers=["fuse_matmul_add_bias_into_gemm"],
     )
@@ -852,18 +848,14 @@ def main() -> None:
 
     def is_exact(step) -> bool:
         origin = converter.origin.get(step.name, step.name)
-        if step.name.startswith("exact_"):
-            return True
-        if exact == DELICATE:
-            return origin in converter.delicate
-        return bool(exact and re.search(exact, origin))
+        return step.name.startswith("exact_") or origin in converter.exact
 
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
         package = (args.package or folder) / f"{args.name}.mlpackage"
         files = compiled(program, is_exact, folder, package)
     weights = files.pop("weights/weight.bin")
-    parts, literal, weights = recipe(weights, model, simple, file)
+    parts, literal, weights = recipe(weights, stored, simple)
 
     def ranks(values):
         return [[v.name, len(v.type.tensor_type.shape.dim)] for v in values]

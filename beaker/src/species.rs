@@ -25,6 +25,8 @@ pub const SURE: &str = "98";
 
 /// Number of birds per batch. Processing a large flock in one batch would need gigabytes of memory.
 const BATCH: usize = 8;
+/// Tells the model that it doesn't know the place or the day. Not NaN, because shaders cannot test for that.
+pub const UNKNOWN_FACT: f32 = -9999.0;
 const GUESSES: usize = 5;
 /// Maximum side length of the square around a bird. Larger squares, which can occur in panoramas, are cut from a
 /// downscaled copy of the photo. This is 24 times the input size of the model, so no detail is lost.
@@ -192,8 +194,8 @@ impl Namer {
     ) -> Result<Vec<Answer>> {
         let Self { model, facts } = self;
         let size = (facts.side, facts.side);
-        let here = place.map_or([f32::NAN; 3], |place| {
-            let day = day.map_or(f32::NAN, |day| day as f32);
+        let here = place.map_or([UNKNOWN_FACT; 3], |place| {
+            let day = day.map_or(UNKNOWN_FACT, |day| day as f32);
             [place.latitude as f32, place.longitude as f32, day]
         });
         let mut answers = Vec::new();
@@ -734,11 +736,19 @@ mod tests {
         ];
         let expected = expected.map(|(name, value)| (name.to_string(), value));
         assert_eq!(chances(here, Some(206)).unwrap(), expected);
-        // An unknown location is passed as NaN, which this network returns as a probability.
-        for (place, day) in [(here, None), (None, Some(206)), (None, None)] {
-            let error = chances(place, day).unwrap_err().to_string();
-            assert!(error.contains("did not return probabilities"), "{error}");
+        for (place, day, unknown) in [(here, None, 1), (None, Some(206), 3), (None, None, 3)] {
+            let chances = chances(place, day).unwrap().into_iter();
+            assert_eq!(chances.filter(|&(_, p)| p == UNKNOWN_FACT).count(), unknown);
         }
+    }
+
+    #[test]
+    fn a_model_has_to_return_probabilities() {
+        // The logarithm of a negative number is not a number
+        let namer = namer(&[node("Log", "place", "species", &[])]);
+        let birds = [BBox::new(5.0, 5.0, 9.0, 9.0)];
+        let error = now(namer.answers(&RgbImage::new(20, 20), &birds, None, None)).unwrap_err();
+        assert!(error.to_string().contains("did not return probabilities"));
     }
 
     #[test]

@@ -13,52 +13,41 @@ use serde::{Deserialize, Serialize};
 
 use crate::watch::{Event, Watch, WAKE};
 
-/// The models that beaker can download. The first one of each role is the default. They are the same everywhere, but browsers
-/// need the species model in another file, which `tools/web_models.py` makes.
+/// The models that beaker can download. The first one of each role is the default. They are the same everywhere.
 const KNOWN: &[Known] = &[
     Known {
         role: Role::Detect,
-        name: "bird-orientation-detector-v3.0.0",
-        url: "https://github.com/ericphanson/beaker/releases/download/bird-orientation-detector-v3.0.0/bird-orientation-detector-v3.0.0.onnx",
-        md5: "66be2e328a101abbcda009b87d947df4",
-        sha256: "795898ebb79ddd19eaa7331791ae92171aba015b0d22301b94cafd965b235245",
-        bytes: 9_834_725,
+        name: "bird-orientation-detector-v3.1.0",
+        url: "https://github.com/ericphanson/beaker/releases/download/bird-orientation-detector-v3.1.0/bird-orientation-detector-v3.1.0.onnx",
+        md5: "d1cc7b1bdc85e076bbac56bada442759",
+        sha256: "e0f4f34a09e5bb49550cd69fc65de35a1fd0901ace54a311c9030130c8eaaf60",
+        bytes: 13_040_110,
     },
     Known {
         role: Role::Cutout,
         name: "bird-cutout-768",
-        url: "https://github.com/ericphanson/beaker/releases/download/beaker-cutout-model-v4/bird-cutout-768.onnx",
-        md5: "f67809ebe33d592aea3d6ba982b127a1",
-        sha256: "1edea4a002e62fddfa534e847f8c9c632b51645f282c490a848788dbfee9bbbc",
-        bytes: 2_556_792,
+        url: "https://github.com/ericphanson/beaker/releases/download/beaker-cutout-model-v4.1/bird-cutout-768.onnx",
+        md5: "c74b8d111ff21e5fd80c66b67936755f",
+        sha256: "4945aa8227361896f5946c9d07ad3726546fb64e32a0fbd3e69a301ea610c7ed",
+        bytes: 2_763_094,
     },
     #[cfg(not(target_arch = "wasm32"))]
     ANY_SUBJECT,
     Known {
         role: Role::Quality,
-        name: "quality-model-v2",
-        url: "https://github.com/ericphanson/beaker/releases/download/quality-model-v2/quality-model-v2.onnx",
-        md5: "b32cb822362984afa60a2b42c072dc73",
-        sha256: "6b895f6760225f3aff2096998413bc4623a7617e2af9f76a5ff0e795346847a8",
-        bytes: 1_982_558,
+        name: "quality-model-v2.1",
+        url: "https://github.com/ericphanson/beaker/releases/download/quality-model-v2.1/quality-model-v2.1.onnx",
+        md5: "c2f516ccc48d99a57268e27171f98bbc",
+        sha256: "3ac099d9ee4f5e78b0cdb6060eefe187f525294eaae4ea7fdb5c30b6af5569bc",
+        bytes: 2_084_630,
     },
-    #[cfg(not(target_arch = "wasm32"))]
     Known {
         role: Role::Identify,
-        name: "bird-species-model-v2.0.0",
-        url: "https://github.com/ericphanson/beaker/releases/download/bird-species-model-v2.0.0/bird-species-model-v2.0.0.onnx",
-        md5: "7db2d82d47cedc5852911bd2816bf9f9",
-        sha256: "085eda94de66e055882a95a7d201b26846cbb127559b2b0788098a022509c085",
-        bytes: 21_143_738,
-    },
-    #[cfg(target_arch = "wasm32")]
-    Known {
-        role: Role::Identify,
-        name: "bird-species-model-v2.0.0-web",
-        url: "https://github.com/ericphanson/beaker/releases/download/bird-species-model-v2.0.0/bird-species-model-v2.0.0-web.onnx",
-        md5: "becfc1af0286b0212b44b2c77a2e11fa",
-        sha256: "3e272a9faa4e48e9207e1121d5a2bc9b84c5f5b5ce8bc0ca6a92ae568ad88269",
-        bytes: 21_095_227,
+        name: "bird-species-model-v2.1.0",
+        url: "https://github.com/ericphanson/beaker/releases/download/bird-species-model-v2.1.0/bird-species-model-v2.1.0.onnx",
+        md5: "ff3d7dc1103528082126334e176916fe",
+        sha256: "e6dc4d5394db4a8c0ecd1b89752a287ebb6c77c408edf9c3119b73d0c2000671",
+        bytes: 21_104_861,
     },
 ];
 
@@ -792,7 +781,7 @@ mod tests {
     #[test]
     fn existing_caches_stay_valid() {
         let file = Remote::known(default_model(Role::Quality), Path::new("cache")).path;
-        let name = "quality-model-v2-b32cb822362984afa60a2b42c072dc73.onnx";
+        let name = "quality-model-v2.1-c2f516ccc48d99a57268e27171f98bbc.onnx";
         assert_eq!(file, Path::new("cache").join(name));
     }
 

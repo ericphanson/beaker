@@ -7,16 +7,16 @@
   "source": "https://www.inaturalist.org/photos/464715792",
   "cutouts": [
    {
-    "x": 364,
-    "y": 182,
-    "width": 496,
-    "height": 380
-   },
-   {
     "x": 751,
     "y": 145,
     "width": 464,
     "height": 390
+   },
+   {
+    "x": 364,
+    "y": 182,
+    "width": 497,
+    "height": 380
    }
   ]
  },
@@ -28,10 +28,10 @@
   "source": "https://www.inaturalist.org/photos/336495148",
   "cutouts": [
    {
-    "x": 510,
+    "x": 511,
     "y": 349,
-    "width": 342,
-    "height": 323
+    "width": 340,
+    "height": 324
    }
   ]
  },
@@ -75,8 +75,8 @@
    {
     "x": 401,
     "y": 45,
-    "width": 552,
-    "height": 1146
+    "width": 551,
+    "height": 1144
    }
   ]
  },
@@ -88,10 +88,10 @@
   "source": "https://www.inaturalist.org/photos/356713273",
   "cutouts": [
    {
-    "x": 135,
-    "y": 417,
+    "x": 134,
+    "y": 416,
     "width": 656,
-    "height": 679
+    "height": 685
    }
   ]
  },
@@ -103,9 +103,9 @@
   "source": "https://www.inaturalist.org/photos/477467504",
   "cutouts": [
    {
-    "x": 226,
+    "x": 227,
     "y": 165,
-    "width": 682,
+    "width": 681,
     "height": 872
    }
   ]
@@ -118,9 +118,9 @@
   "source": "https://www.inaturalist.org/photos/740805620",
   "cutouts": [
    {
-    "x": 272,
+    "x": 273,
     "y": 315,
-    "width": 519,
+    "width": 518,
     "height": 328
    }
   ]
@@ -133,10 +133,16 @@
   "source": "https://www.inaturalist.org/photos/197056271",
   "cutouts": [
    {
-    "x": 337,
-    "y": 292,
-    "width": 407,
-    "height": 433
+    "x": 339,
+    "y": 291,
+    "width": 409,
+    "height": 428
+   },
+   {
+    "x": 564,
+    "y": 431,
+    "width": 178,
+    "height": 290
    }
   ]
  },
@@ -148,10 +154,10 @@
   "source": "https://www.inaturalist.org/photos/197056456",
   "cutouts": [
    {
-    "x": 507,
-    "y": 285,
-    "width": 526,
-    "height": 543
+    "x": 506,
+    "y": 284,
+    "width": 527,
+    "height": 541
    }
   ]
  },
@@ -163,10 +169,10 @@
   "source": "https://www.inaturalist.org/photos/197056477",
   "cutouts": [
    {
-    "x": 352,
+    "x": 354,
     "y": 310,
     "width": 455,
-    "height": 464
+    "height": 467
    }
   ]
  },
@@ -180,8 +186,8 @@
    {
     "x": 346,
     "y": 290,
-    "width": 372,
-    "height": 414
+    "width": 370,
+    "height": 415
    }
   ]
  },
@@ -193,22 +199,22 @@
   "source": "https://www.inaturalist.org/photos/197056501",
   "cutouts": [
    {
-    "x": 164,
+    "x": 168,
     "y": 272,
-    "width": 607,
-    "height": 370
+    "width": 603,
+    "height": 365
    },
    {
     "x": 404,
     "y": 541,
     "width": 202,
-    "height": 252
+    "height": 253
    },
    {
-    "x": 534,
-    "y": 587,
-    "width": 256,
-    "height": 200
+    "x": 532,
+    "y": 590,
+    "width": 259,
+    "height": 209
    }
   ]
  },
@@ -226,9 +232,9 @@
     "height": 325
    },
    {
-    "x": 669,
+    "x": 671,
     "y": 402,
-    "width": 324,
+    "width": 313,
     "height": 300
    },
    {
@@ -247,10 +253,10 @@
   "source": "https://www.inaturalist.org/photos/174568487",
   "cutouts": [
    {
-    "x": 469,
-    "y": 137,
-    "width": 446,
-    "height": 756
+    "x": 470,
+    "y": 138,
+    "width": 445,
+    "height": 755
    }
   ]
  },
@@ -277,10 +283,10 @@
   "source": "https://www.inaturalist.org/photos/452184974",
   "cutouts": [
    {
-    "x": 455,
+    "x": 456,
     "y": 112,
-    "width": 707,
-    "height": 767
+    "width": 706,
+    "height": 765
    }
   ]
  },
@@ -292,10 +298,10 @@
   "source": "https://www.inaturalist.org/photos/7682348",
   "cutouts": [
    {
-    "x": 243,
+    "x": 254,
     "y": 83,
-    "width": 719,
-    "height": 1083
+    "width": 740,
+    "height": 1082
    }
   ]
  },
@@ -323,7 +329,7 @@
   "cutouts": [
    {
     "x": 471,
-    "y": 137,
+    "y": 136,
     "width": 417,
     "height": 608
    }
@@ -353,9 +359,9 @@
   "cutouts": [
    {
     "x": 285,
-    "y": 235,
-    "width": 723,
-    "height": 467
+    "y": 233,
+    "width": 722,
+    "height": 471
    }
   ]
  },
@@ -367,9 +373,9 @@
   "source": "https://www.inaturalist.org/photos/715111857",
   "cutouts": [
    {
-    "x": 127,
+    "x": 126,
     "y": 49,
-    "width": 1171,
+    "width": 1172,
     "height": 1048
    }
   ]

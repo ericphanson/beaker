@@ -22,6 +22,7 @@ use web_time::Instant;
 use crate::agree::agree;
 use crate::geometry::PixelRect;
 use crate::models::{default_model, Role};
+use crate::species::UNKNOWN_FACT;
 use crate::watch::{Event, Watch};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -280,7 +281,7 @@ impl Model {
         // The second input: where the bird is in the photo, or where and when the photo was taken
         let places = match role {
             Role::Cutout => [[0.27, 0.38, 0.8, 0.82], [0.2, 0.1, 0.8, 0.86]].map(Vec::from),
-            _ => [[f32::NAN; 3], [-33.87, 151.21, 98.0]].map(Vec::from),
+            _ => [[UNKNOWN_FACT; 3], [-33.87, 151.21, 98.0]].map(Vec::from),
         };
         let [mean, sd] = match role {
             Role::Quality | Role::Cutout => [[0.0; 3], [1.0; 3]],
@@ -333,16 +334,12 @@ impl Model {
 
     /// The outputs in the model's order. `facts` is the second input, if the model has one: a row for each image.
     pub async fn ask(&self, images: Array4<f32>, facts: Option<Array2<f32>>) -> Result<Answer> {
-        // These files take one image at a time
+        // These sessions take one image at a time
         let mut answers: Vec<Answer> = Vec::new();
         for (i, image) in images.outer_iter().enumerate() {
             let mut inputs = vec![floats_of(image.iter())];
             if let Some(facts) = &facts {
-                // Shaders cannot test for NaN, so these files use another number for an unknown value
-                let facts = facts.row(i);
-                inputs.push(floats_of(
-                    facts.mapv(|x| if x.is_nan() { -9999.0 } else { x }).iter(),
-                ));
+                inputs.push(floats_of(facts.row(i).iter()));
             }
             let outputs = self.engine.0.run(inputs).await.map_err(error);
             let outputs = outputs.with_context(|| Failed {

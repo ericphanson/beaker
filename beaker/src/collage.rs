@@ -493,8 +493,12 @@ mod tests {
             birds.into_iter().flatten().next().unwrap()
         });
         let longest = |bird: &Bird| bird.pixels.width().max(bird.pixels.height());
-        assert!(longest(&large) > 1800, "{}", longest(&large));
-        assert!((650..=715).contains(&longest(&small)));
+        assert!(longest(&large) > 1750, "{}", longest(&large));
+        assert!(
+            (625..=715).contains(&longest(&small)),
+            "{}",
+            longest(&small)
+        );
         let [(a, b), (c, d)] = [large.head.unwrap(), small.head.unwrap()];
         assert!((a - c).length() < 0.02 && (b - d).abs() < 0.02);
         let sides = |bird: &Bird| {
