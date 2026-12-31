@@ -319,6 +319,7 @@ impl Bird {
         for part in parts.chain(&mut about.eyes) {
             part.area = part.area.map(scaled);
         }
+        about.joints = about.joints.map(|joints| joints.moved(scaled));
     }
 }
 
@@ -355,6 +356,7 @@ fn trimmed(pixels: RgbaImage, mut about: About) -> Option<(RgbaImage, About)> {
     for part in parts.chain(&mut about.eyes) {
         part.area = part.area.map(|p| p - corner);
     }
+    about.joints = about.joints.map(|joints| joints.moved(|at| at - corner));
     let whole = Point::new(pixels.width() as f32, pixels.height() as f32);
     let part = about.part;
     let part = part.unwrap_or(Rect::of_size(whole / whole.x));

@@ -10,11 +10,12 @@
 //! - `frames`: some frames of the loop of each bird.
 //! - `tears`: the birds in which neighbors in the mesh move far apart in an extreme pose, so that the picture between them
 //!   looks torn. OUT is not used.
+//! - `json`: the joints of all birds, for comparing them with labels.
 //! - `speed`: how long each step takes for a bird on average. OUT is not used.
 //!
 //! BIRDS is a file like the `birds.json` of the example of `beaker-collage`: a list of objects with a `file` and the
 //! fields of `About`. Options: `which=0,3,5`, `size=900x700`, `seconds=6`, `fps=20`, `seed=1`, `columns=6`, `cell=220`,
-//! `hop=0.8` and the other fields of `Moves`.
+//! `poses=0,8,9`, `hop=0.8` and the other fields of `Moves`, and `joints=0` to use only the outline.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -65,11 +66,12 @@ fn main() -> Result<()> {
     };
     let pairs = rest.iter().filter_map(|pair| pair.split_once('='));
     let options = Options(pairs.map(|(a, b)| (a.to_owned(), b.to_owned())).collect());
-    let birds = read(Path::new(birds), options.0.get("which"))?;
+    let birds = read(Path::new(birds), &options)?;
     match what.as_str() {
         "collage" => collage(out, &birds, &options),
         "grid" => grid(out, &birds, &options),
         "rigs" => rigs(out, &birds, &options),
+        "json" => json(out, &birds),
         "tears" => tears(&birds),
         "speed" => speed(&birds),
         "poses" | "frames" => sheet(out, &birds, &options, what == "frames"),
@@ -77,7 +79,9 @@ fn main() -> Result<()> {
     }
 }
 
-fn read(file: &Path, which: Option<&String>) -> Result<Vec<Bird>> {
+fn read(file: &Path, options: &Options) -> Result<Vec<Bird>> {
+    let which = options.0.get("which");
+    let with_joints = options.get("joints", 1) == 1;
     let all: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(file)?)?;
     let numbers: Vec<usize> = match which {
         Some(which) => which.split(',').map(str::parse).collect::<Result<_, _>>()?,
@@ -88,7 +92,8 @@ fn read(file: &Path, which: Option<&String>) -> Result<Vec<Bird>> {
         let bird = all.get(*number).context("there is no such bird")?;
         let file = bird["file"].as_str().context("a bird has no file")?;
         let pixels = image::open(directory.join(file))?.into_rgba8();
-        let about: About = serde_json::from_value(bird.clone())?;
+        let mut about: About = serde_json::from_value(bird.clone())?;
+        about.joints = about.joints.filter(|_| with_joints);
         Bird::new(pixels, about).with_context(|| format!("nothing can be seen in {file}"))
     };
     numbers.iter().map(read).collect()
@@ -141,6 +146,27 @@ fn tears(birds: &[Bird]) -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// The rigs, with positions in pixels of the cutout.
+fn json(out: &str, birds: &[Bird]) -> Result<()> {
+    let rig = |bird: &Bird| {
+        let rig = Rig::of(bird);
+        let at = |p: Point| {
+            let p = p * bird.unit + bird.middle;
+            serde_json::json!([p.x, p.y])
+        };
+        serde_json::json!({
+            "neck": rig.head.map(|head| at(head.neck)),
+            "tail": rig.tail.map(|tail| [at(tail.from), at(tail.to)]),
+            "legs": Vec::from_iter(rig.legs.iter().map(|leg| [Some(at(leg.hip)), leg.ankle.map(at), Some(at(leg.foot))])),
+            "wings": Vec::from_iter(rig.wings.iter().map(|wing| [wing.shoulder, wing.wrist, wing.tip].map(at))),
+            "is_flying": rig.is_flying,
+            "flaps": rig.flaps,
+        })
+    };
+    let rigs = Vec::from_par_iter(birds.par_iter().map(rig));
+    Ok(std::fs::write(out, serde_json::to_string(&rigs)?)?)
 }
 
 fn speed(birds: &[Bird]) -> Result<()> {
@@ -217,14 +243,21 @@ fn extremes() -> [Pose; 10] {
         pose(|p| p.blink = 1.0),
         pose(|p| p.tail = 14.0),
         pose(|p| (p.crouch, p.lean) = (0.07, 4.0)),
-        pose(|p| p.wings = [35.0, 25.0]),
-        pose(|p| p.wings = [-30.0, -40.0]),
+        pose(|p| (p.wings, p.beat) = ([1.0, 0.8], 1.0)),
+        pose(|p| (p.wings, p.beat) = ([-0.8, -1.0], 1.0)),
     ]
 }
 
 fn sheet(out: &str, birds: &[Bird], options: &Options, is_act: bool) -> Result<()> {
     let cell: u32 = options.get("cell", 200);
-    let extremes = extremes();
+    let extremes = match options.0.get("poses") {
+        Some(numbers) => {
+            let numbers = numbers.split(',').map(str::parse::<usize>);
+            let numbers = numbers.collect::<Result<Vec<_>, _>>()?;
+            numbers.into_iter().map(|k| extremes()[k]).collect()
+        }
+        None => extremes().to_vec(),
+    };
     let columns = if is_act {
         options.get("columns", 10)
     } else {
@@ -245,7 +278,7 @@ fn sheet(out: &str, birds: &[Bird], options: &Options, is_act: bool) -> Result<(
         let time = |column: usize| seconds * column as f32 / columns as f32;
         let poses = match is_act {
             true => (0..columns).map(|column| act.pose(time(column))).collect(),
-            false => extremes.to_vec(),
+            false => extremes.clone(),
         };
         for (column, pose) in poses.iter().enumerate() {
             puppet.place.at = place.at + Point::new((column as u32 * cell) as f32, 0.0);
@@ -311,7 +344,13 @@ fn rigs(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
             line(tail.from, tail.to, Rgba([0, 255, 0, 255]));
         }
         for leg in &rig.legs {
-            line(leg.from, leg.to, Rgba([0, 200, 255, 255]));
+            let ankle = leg.ankle.unwrap_or(leg.foot);
+            line(leg.hip, ankle, Rgba([0, 200, 255, 255]));
+            line(ankle, leg.foot, Rgba([0, 200, 255, 255]));
+        }
+        for wing in &rig.wings {
+            line(wing.shoulder, wing.wrist, Rgba([255, 140, 0, 255]));
+            line(wing.wrist, wing.tip, Rgba([255, 0, 200, 255]));
         }
     }
     Ok(DynamicImage::from(canvas).into_rgb8().save(out)?)

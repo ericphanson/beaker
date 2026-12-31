@@ -5,6 +5,7 @@ use beaker_animation::gif::{Colors, Film};
 use beaker_animation::{Act, Fix, Joint, Moves, Pose, Rig, Skin};
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::image::{Rgba, RgbaImage};
+use beaker_collage::joints::{Joints, Mark};
 use beaker_collage::{made_up, About, Bird, Finish, Part, Place};
 
 fn skin(bird: &Bird) -> Skin {
@@ -32,7 +33,7 @@ fn joints_are_where_they_were_drawn() {
         if let Some(tail) = rig.tail {
             assert!((tail.to - rig.body).dot(found.middle - rig.body) < 0.0);
         }
-        assert!(rig.legs.iter().all(|leg| leg.to.y > leg.from.y));
+        assert!(rig.legs.iter().all(|leg| leg.foot.y > leg.hip.y));
     }
 }
 
@@ -69,7 +70,7 @@ fn the_head_moves_and_the_feet_stay() {
         };
         for leg in &skin.rig.legs {
             legs += 1;
-            assert!(moved(&skin, leg.to, &crouch).length() < 0.03);
+            assert!(moved(&skin, leg.foot, &crouch).length() < 0.03);
         }
         assert!(moved(&skin, skin.rig.body, &crouch).y > 0.09);
     }
@@ -169,7 +170,8 @@ fn a_bill_on_the_breast_does_not_tear_the_picture() {
 
 #[test]
 fn a_loop_ends_as_it_began_and_never_folds_a_bird() {
-    for (seed, bird) in made_up::birds(12).iter().enumerate() {
+    let birds = [made_up::birds(12), vec![wader().0, flier()]].concat();
+    for (seed, bird) in birds.iter().enumerate() {
         let skin = skin(bird);
         let moves = Moves {
             hop: 1.0,
@@ -258,21 +260,26 @@ fn a_gif_shows_the_frames() {
 
 #[test]
 fn a_skin_is_the_same_after_it_was_sent() {
-    let skin = skin(&made_up::birds(1)[0]);
-    let text = serde_json::to_string(&skin).unwrap();
-    assert!(text.len() < 5000, "{} bytes", text.len());
-    let lists = skin.lists();
-    let sent: Skin = serde_json::from_str(&text).unwrap();
-    assert!(sent.clone().with_lists(&lists[..lists.len() / 9]).is_none());
-    let sent = sent.with_lists(&lists).unwrap();
-    let pose = Pose {
-        nod: 9.0,
-        blink: 0.5,
-        lean: 2.0,
-        ..Pose::default()
-    };
-    assert_eq!(sent.bent(&pose), skin.bent(&pose));
-    assert_eq!(sent.triangles, skin.triangles);
+    for bird in [&made_up::birds(1)[0], &wader().0, &flier()] {
+        let skin = skin(bird);
+        let text = serde_json::to_string(&skin).unwrap();
+        assert!(text.len() < 5000, "{} bytes", text.len());
+        let lists = skin.lists();
+        let sent: Skin = serde_json::from_str(&text).unwrap();
+        assert!(sent.clone().with_lists(&lists[..lists.len() / 9]).is_none());
+        let sent = sent.with_lists(&lists).unwrap();
+        let pose = Pose {
+            nod: 9.0,
+            blink: 0.5,
+            lean: 2.0,
+            crouch: 0.05,
+            wings: [0.8, 0.4],
+            beat: 0.9,
+            ..Pose::default()
+        };
+        assert_eq!(sent.bent(&pose), skin.bent(&pose));
+        assert_eq!(sent.triangles, skin.triangles);
+    }
 }
 
 #[test]
@@ -319,4 +326,207 @@ fn a_corrected_joint_is_where_it_was_put() {
             .all(|(one, _)| matches!(one, Joint::Neck | Joint::Body)));
     }
     assert!(feet > 6);
+}
+
+fn mark(x: f32, y: f32) -> Mark {
+    Mark {
+        at: Point::new(x, y),
+        seen: 1.0,
+        sure: 0.9,
+    }
+}
+
+/// The bird with joints at these places of its picture.
+fn with_joints(bird: &Bird, change: impl Fn(&mut Joints)) -> Bird {
+    let mut bird = bird.clone();
+    let mut joints = Joints::default();
+    change(&mut joints);
+    bird.about.joints = Some(joints);
+    bird
+}
+
+/// A wader on two long legs.
+fn wader() -> (Bird, Joints) {
+    let is_in = |x: f32, y: f32| {
+        let body = ((x - 200.0) / 110.0).powi(2) + ((y - 120.0) / 60.0).powi(2) < 1.0;
+        let head = (x - 320.0).powi(2) + (y - 60.0).powi(2) < 30.0 * 30.0;
+        let tail = (40.0..110.0).contains(&x) && (110.0..135.0).contains(&y);
+        let legs = [180.0, 230.0].map(|leg| (x - leg).abs() < 7.0 && (120.0..350.0).contains(&y));
+        body || head || tail || legs.contains(&true)
+    };
+    let color = |x, y| Rgba([90, 80, 70, if is_in(x as f32, y as f32) { 255 } else { 0 }]);
+    let part = |left, top, right, bottom| Part {
+        area: Rect {
+            left,
+            top,
+            right,
+            bottom,
+        },
+        confidence: 0.9,
+    };
+    let about = About {
+        head: Some(part(290.0, 30.0, 350.0, 90.0)),
+        eyes: vec![part(323.0, 50.0, 331.0, 58.0)],
+        head_angle: Some(0.0),
+        body_angle: Some(-10.0),
+        joints: Some(Joints {
+            bill: mark(350.0, 60.0),
+            neck: mark(290.0, 90.0),
+            tail_base: mark(105.0, 122.0),
+            tail: mark(42.0, 122.0),
+            legs: [180.0, 230.0].map(|x| [180.0, 260.0, 345.0].map(|y| mark(x, y))),
+            wings: Default::default(),
+        }),
+        ..About::default()
+    };
+    let bird = Bird::new(RgbaImage::from_fn(400, 360, color), about).unwrap();
+    let joints = bird.about.joints.unwrap();
+    (bird, joints)
+}
+
+#[test]
+fn legs_bend_at_the_ankles() {
+    let (bird, joints) = wader();
+    let skin = skin(&bird);
+    let rig = &skin.rig;
+    assert_eq!(rig.head.unwrap().neck, bird.to_units(joints.neck.at));
+    assert_eq!(rig.tail.unwrap().to, bird.to_units(joints.tail.at));
+    assert_eq!(rig.legs.len(), 2);
+    let crouch = Pose {
+        crouch: 0.07,
+        ..Pose::default()
+    };
+    for leg in &rig.legs {
+        let ankle = moved(&skin, leg.ankle.unwrap(), &crouch);
+        assert!(ankle.x < -0.05, "backward: {ankle:?}");
+        assert!(moved(&skin, leg.foot, &crouch).length() < 0.03);
+        assert!((moved(&skin, leg.hip, &crouch).y - 0.07).abs() < 0.02);
+    }
+}
+
+#[test]
+fn joints_that_cannot_be_right_are_not_used() {
+    let (bird, joints) = wader();
+    let rig = |change: fn(&mut Joints)| {
+        let bird = with_joints(&bird, |own| {
+            *own = joints;
+            change(own);
+        });
+        Rig::of(&bird)
+    };
+    assert_eq!(rig(|_| {}).legs.len(), 2);
+    let is_apart = |rig: Rig| match &rig.legs[..] {
+        [one, other] => (one.foot - other.foot).length() > 0.2,
+        _ => false,
+    };
+    // Both legs in one place. The outline shows where the other one is only if its foot was seen, too.
+    assert_eq!(rig(|own| own.legs[1] = own.legs[0]).legs.len(), 1);
+    // The foot is known, and the place where the leg begins is not.
+    assert!(is_apart(rig(|own| own.legs[1][0].seen = -1.0)));
+    assert_eq!(rig(|own| own.legs[1][2].seen = -1.0).legs.len(), 1);
+    assert_eq!(rig(|own| own.legs[1][2].at.y = 700.0).legs.len(), 1);
+    let ankles = rig(|own| own.legs[1][1].at.x = 40.0).legs;
+    let ankles = Vec::from_iter(ankles.iter().map(|leg| leg.ankle.is_some()));
+    assert_eq!(ankles, [true, false]);
+    assert_eq!(rig(|own| own.tail.sure = 0.5).tail, None);
+    // The neck is always somewhere.
+    assert!(rig(|own| own.neck.sure = 0.2).head.is_some());
+}
+
+/// A bird that flies away from the camera, with wings to both sides.
+fn flier() -> Bird {
+    let is_in = |x: f32, y: f32| {
+        let body = ((x - 300.0) / 40.0).powi(2) + ((y - 150.0) / 45.0).powi(2) < 1.0;
+        let wings = (y - 140.0).abs() < 22.0 * (1.0 - ((x - 300.0) / 290.0).powi(4));
+        body || wings
+    };
+    let color = |x, y| Rgba([90, 80, 70, if is_in(x as f32, y as f32) { 255 } else { 0 }]);
+    let part = Part {
+        area: Rect {
+            left: 280.0,
+            top: 100.0,
+            right: 320.0,
+            bottom: 140.0,
+        },
+        confidence: 0.9,
+    };
+    let wing = |side: f32| [40.0, 150.0, 280.0].map(|x| mark(300.0 + side * x, 140.0));
+    let about = About {
+        head: Some(part),
+        body_angle: Some(-90.0),
+        is_flying: Some(true),
+        joints: Some(Joints {
+            neck: mark(300.0, 135.0),
+            tail_base: mark(300.0, 170.0),
+            tail: mark(300.0, 192.0),
+            wings: [wing(-1.0), wing(1.0)],
+            ..Joints::default()
+        }),
+        ..About::default()
+    };
+    Bird::new(RgbaImage::from_fn(600, 260, color), about).unwrap()
+}
+
+#[test]
+fn both_wings_beat_and_the_body_stays() {
+    let bird = flier();
+    let known = bird.about.joints.unwrap();
+    // The outline shows where the other wing is.
+    let one = with_joints(&bird, |own| {
+        *own = known;
+        own.wings[1][1].sure = 0.1;
+    });
+    let none = with_joints(&one, |own| {
+        *own = one.about.joints.unwrap();
+        own.wings[0][2].sure = 0.1;
+    });
+    for bird in [&bird, &one, &none] {
+        let skin = skin(bird);
+        assert!(skin.rig.is_flying && skin.rig.flaps && skin.rig.wings.len() == 2);
+        for (wave, is_up) in [(1.0, true), (-1.0, false)] {
+            let pose = Pose {
+                wings: [wave; 2],
+                beat: 1.0,
+                ..Pose::default()
+            };
+            for wing in &skin.rig.wings {
+                let tip = moved(&skin, wing.tip, &pose);
+                assert!(tip.y.abs() > 0.3 && (tip.y < 0.0) == is_up, "{tip:?}");
+                let wrist = moved(&skin, wing.wrist, &pose);
+                assert!((wrist.y < 0.0) == is_up && wrist.length() < 0.7 * tip.length());
+            }
+            assert!(moved(&skin, skin.rig.body, &pose).length() < 0.03);
+        }
+    }
+    // Wings that are hidden do not beat.
+    let hidden = with_joints(&bird, |own| {
+        *own = known;
+        for wing in &mut own.wings {
+            wing[0].seen = -3.0;
+        }
+    });
+    let rig = Rig::of(&hidden);
+    assert!(rig.is_flying && !rig.flaps);
+    let act = Act::new(&rig, Moves::default(), 4.0, 1);
+    assert!((0..40).all(|k| act.pose(k as f32 / 10.0).beat == 0.0));
+}
+
+#[test]
+fn joints_stay_on_a_smaller_picture() {
+    let mut bird = flier();
+    let tip = |bird: &Bird| bird.to_units(bird.about.joints.unwrap().wings[1][2].at);
+    let before = tip(&bird);
+    assert!(
+        (before.x
+            - bird
+                .outline
+                .extremes
+                .iter()
+                .map(|p| p.x)
+                .fold(0.0, f32::max))
+        .abs()
+            < 0.1
+    );
+    bird.shrink(2.0);
+    assert!((tip(&bird) - before).length() < 0.02);
 }

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, bail, Context, Result};
 use beaker::collage::cut_out;
 use beaker::cutout::Cutter;
-use beaker::detector::{self, Detector};
+use beaker::detector;
 use beaker::geometry::PixelRect;
 use beaker::joints;
 use beaker::models::{self, Choice, Role};

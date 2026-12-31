@@ -1,12 +1,15 @@
-//! The joints of a bird, from what the detector and the outline tell: head and eyes from the detector, and the neck, the
-//! tail and the legs from the outline. All positions are in units of the bird, so a rig stays valid if the picture is
-//! scaled. A person can correct it, because it is only data.
+//! The joints of a bird. The head and the eyes are from the detector, and so are the neck, the tail, the legs and the wings
+//! if it has looked for joints. Otherwise, the outline tells where the neck, the tail and the legs are, and the wings have no
+//! joints. All positions are in units of the bird, so a rig stays valid if the picture is scaled. A person can correct it,
+//! because it is only data.
 
 use beaker_collage::geometry::{wrap, Point, Rect};
 use beaker_collage::{Bird, Part};
 use serde::{Deserialize, Serialize};
 
 use crate::grid::Grid;
+use crate::limbs::{Leg, Limbs, Wing};
+use crate::wings;
 
 /// An eye with less confidence is often a dark spot on the plumage.
 const SURE_EYE: f32 = 0.35;
@@ -69,15 +72,18 @@ pub struct Rig {
     pub faces_right: bool,
     /// From its base to its tip.
     pub tail: Option<Bone>,
-    /// From the body to the foot.
-    pub legs: Vec<Bone>,
+    pub legs: Vec<Leg>,
+    /// Only spread wings. If there are none although the bird flaps, nobody knows where their joints are.
+    pub wings: Vec<Wing>,
     pub is_flying: bool,
+    /// Whether the wings can beat. Those of a bird in flight may be hidden or folded.
+    pub flaps: bool,
     /// Whether the edge of the photo cuts off a part of the bird. The rest of it must not move away from that edge.
     pub is_cut: bool,
 }
 
 /// A point of a rig that a person can move.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Joint {
     /// The middle of the body, from which the wings go out.
     Body,
@@ -85,7 +91,12 @@ pub enum Joint {
     TailBase,
     TailTip,
     /// Of the leg with this number.
+    Ankle(usize),
     Foot(usize),
+    /// Of the wing with this number.
+    Shoulder(usize),
+    Wrist(usize),
+    WingTip(usize),
 }
 
 /// What a person has corrected about a rig.
@@ -143,12 +154,25 @@ impl Rig {
         Self::corrected(bird, &Fix::default())
     }
 
+    /// Whether the bird is in the air or spreads a wing.
+    pub fn seems_to_fly(bird: &Bird) -> bool {
+        let has_wings = || Limbs::of(bird).is_some_and(|limbs| !limbs.wings.is_empty());
+        bird.about.is_flying == Some(true) || has_wings()
+    }
+
     /// The joints that a person can move, and where they are. A tail that was not found has a tip nevertheless, where it
     /// should be. Birds in flight do not move the tail or the legs.
     pub fn joints(&self) -> Vec<(Joint, Point)> {
         let mut joints = Vec::from_iter(self.head.map(|head| (Joint::Neck, head.neck)));
+        for (k, wing) in self.wings.iter().enumerate() {
+            joints.push((Joint::Shoulder(k), wing.shoulder));
+            joints.push((Joint::Wrist(k), wing.wrist));
+            joints.push((Joint::WingTip(k), wing.tip));
+        }
         if self.is_flying {
-            joints.push((Joint::Body, self.body));
+            if self.flaps && self.wings.is_empty() {
+                joints.push((Joint::Body, self.body));
+            }
             return joints;
         }
         joints.extend(self.tail.map(|tail| (Joint::TailBase, tail.from)));
@@ -157,8 +181,10 @@ impl Rig {
             |tail| tail.to,
         );
         joints.push((Joint::TailTip, tip));
-        let feet = self.legs.iter().enumerate();
-        joints.extend(feet.map(|(k, leg)| (Joint::Foot(k), leg.to)));
+        for (k, leg) in self.legs.iter().enumerate() {
+            joints.extend(leg.ankle.map(|ankle| (Joint::Ankle(k), ankle)));
+            joints.push((Joint::Foot(k), leg.foot));
+        }
         joints
     }
 
@@ -166,7 +192,14 @@ impl Rig {
     pub fn corrected(bird: &Bird, fix: &Fix) -> Self {
         let shape = Shape::new(bird, &bounds(bird).grown(0.03));
         let about = &bird.about;
-        let is_flying = fix.is_flying.unwrap_or(about.is_flying == Some(true));
+        let limbs = Limbs::of(bird);
+        let has_wings = limbs.as_ref().is_some_and(|limbs| !limbs.wings.is_empty());
+        let is_flying = fix
+            .is_flying
+            .unwrap_or(has_wings || about.is_flying == Some(true));
+        // The outline does not tell whether the wings of a bird in flight can be seen.
+        let is_spread = limbs.as_ref().is_none_or(|limbs| limbs.is_spread);
+        let flaps = is_flying && (has_wings || is_spread || fix.is_flying.is_some());
 
         let eyes = about.eyes.iter().filter(|eye| eye.confidence >= SURE_EYE);
         let eyes = Vec::from_iter(eyes.map(|eye| Eye {
@@ -195,8 +228,8 @@ impl Rig {
         let head = skull.map(|(middle, radius)| Head {
             middle,
             radius,
-            neck: fix
-                .get(Joint::Neck)
+            neck: (fix.get(Joint::Neck))
+                .or(limbs.as_ref().and_then(|limbs| limbs.neck))
                 .unwrap_or_else(|| neck(&shape, &from_body, middle, 0.9 * radius)),
             facing,
             looks_at_us: about.looks_at_us(),
@@ -210,7 +243,9 @@ impl Rig {
             faces_right,
             tail: None,
             legs: Vec::new(),
+            wings: Vec::new(),
             is_flying,
+            flaps,
             is_cut: bird.is_cut.contains(&true),
         };
         let mut not_tail = is_beyond_neck(bird, &rig, &shape);
@@ -230,7 +265,10 @@ impl Rig {
                 not_tail[*k] = true;
             }
         }
-        rig.tail = tail(&rig, &shape, &from_body, &not_tail);
+        rig.tail = match &limbs {
+            Some(limbs) => limbs.tail,
+            None => tail(&rig, &shape, &from_body, &not_tail),
+        };
         if let Some(to) = fix.get(Joint::TailTip) {
             let length = |tail: Bone| (tail.from - body).length() / (tail.to - body).length();
             let base = rig.tail.map_or(0.55, length);
@@ -242,11 +280,36 @@ impl Rig {
         if let Some((tail, from)) = rig.tail.as_mut().zip(fix.get(Joint::TailBase)) {
             tail.from = from;
         }
-        if !is_flying {
-            rig.legs = Vec::from_iter(legs(bird, &rig, &shape).into_iter().map(|leg| leg.0));
+        match limbs {
+            Some(limbs) if is_flying => {
+                rig.wings.clone_from(&limbs.wings);
+                if flaps {
+                    let others = wings::from_outline(bird, &rig, &limbs, &shape);
+                    let missing = 2 - rig.wings.len();
+                    rig.wings.extend(others.into_iter().take(missing));
+                }
+            }
+            None if is_flying => {}
+            limbs => {
+                let found = legs(bird, &rig, &shape);
+                let found = found.into_iter().map(|(bone, _)| Leg::from(bone));
+                rig.legs = match limbs {
+                    Some(mut limbs) => {
+                        limbs.add_legs(found);
+                        limbs.legs
+                    }
+                    None => found.collect(),
+                };
+            }
         }
         for (k, leg) in rig.legs.iter_mut().enumerate() {
-            leg.to = fix.get(Joint::Foot(k)).unwrap_or(leg.to);
+            leg.ankle = leg.ankle.map(|at| fix.get(Joint::Ankle(k)).unwrap_or(at));
+            leg.foot = fix.get(Joint::Foot(k)).unwrap_or(leg.foot);
+        }
+        for (k, wing) in rig.wings.iter_mut().enumerate() {
+            wing.shoulder = fix.get(Joint::Shoulder(k)).unwrap_or(wing.shoulder);
+            wing.wrist = fix.get(Joint::Wrist(k)).unwrap_or(wing.wrist);
+            wing.tip = fix.get(Joint::WingTip(k)).unwrap_or(wing.tip);
         }
         rig.body = fix.get(Joint::Body).unwrap_or(body);
         rig

@@ -66,6 +66,7 @@ pub struct Act {
     /// Where in a breath or a beat of the wings the loop begins, from 0 to 1.
     phase: f32,
     is_flying: bool,
+    flaps: bool,
     is_cut: bool,
 }
 
@@ -134,6 +135,7 @@ impl Act {
             hops: vec![dice.between(0.15, 0.75) * seconds],
             phase: dice.roll(),
             is_flying: rig.is_flying,
+            flaps: rig.flaps,
             is_cut: rig.is_cut,
         }
     }
@@ -194,9 +196,9 @@ impl Act {
             if let Some(part) = part(&self.hops, HOP).filter(|_| moves.hop > 0.0) {
                 hop(&mut pose, part, moves.hop);
             }
-        } else if moves.wings > 0.0 {
-            let angle = |lag: f32| moves.wings * (36.0 * wave(BEATS, lag) - 4.0);
-            pose.wings = [angle(0.0), angle(0.13)];
+        } else if self.flaps && moves.wings > 0.0 {
+            pose.wings = [wave(BEATS, 0.0), wave(BEATS, 0.13)];
+            pose.beat = moves.wings;
             pose.hop = -0.035 * moves.wings * wave(BEATS, 0.05);
         }
         if self.is_cut {

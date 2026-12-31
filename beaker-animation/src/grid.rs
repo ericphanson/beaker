@@ -45,7 +45,7 @@ impl Grid {
     }
 
     /// All eight cells around one.
-    fn touching(&self, k: usize) -> impl Iterator<Item = usize> + '_ {
+    pub fn touching(&self, k: usize) -> impl Iterator<Item = usize> + '_ {
         let (x, y) = (k % self.columns, k / self.columns);
         let rows = y.saturating_sub(1)..=(y + 1).min(self.rows - 1);
         let all = rows.flat_map(move |v| {

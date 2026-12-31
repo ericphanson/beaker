@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use beaker::collage::{Bird, Place, Point};
 use beaker::count;
-use beaker_animation::{Fix, Joint, Moves, Pose, Skin};
+use beaker_animation::{Fix, Joint, Moves, Pose, Rig, Skin};
 use egui::epaint::{Mesh, Vertex};
 use egui::{
     pos2, vec2, Color32, Key, Pos2, Rect, Response, Role, Sense, Stroke, TextureId, Ui, WidgetInfo,
@@ -169,7 +169,11 @@ fn title(joint: Joint) -> &'static str {
         Joint::Neck => "Neck",
         Joint::TailBase => "Base of the tail",
         Joint::TailTip => "Tip of the tail",
+        Joint::Ankle(_) => "Ankle",
         Joint::Foot(_) => "Foot",
+        Joint::Shoulder(_) => "Shoulder",
+        Joint::Wrist(_) => "Wrist of the wing",
+        Joint::WingTip(_) => "Tip of the wing",
     }
 }
 
@@ -531,11 +535,7 @@ impl Collages {
     /// Joints can also be reached with the keyboard, and moved with its arrows.
     fn press_joints(&mut self, ui: &Ui, bird: u32, joints: &[(Joint, Pos2)]) {
         for (joint, at) in joints {
-            let foot = match joint {
-                Joint::Foot(k) => *k,
-                _ => 0,
-            };
-            let id = ui.scope_id().with((bird, title(*joint), foot));
+            let id = ui.scope_id().with((bird, joint));
             let place = Rect::from_center_size(*at, vec2(26.0, 26.0));
             let response = ui.interact(place, id, Sense::focusable_noninteractive());
             response.widget_info(|| WidgetInfo::labeled(Role::Slider, true, title(*joint)));
@@ -592,8 +592,15 @@ impl Collages {
             bones.push((Some(body), get(Joint::TailBase)));
             bones.push((get(Joint::TailBase), get(Joint::TailTip)));
         }
-        for (k, leg) in rig.legs.iter().enumerate().filter(|_| !rig.is_flying) {
-            bones.push((Some(on_screen(leg.from)), get(Joint::Foot(k))));
+        for (k, leg) in rig.legs.iter().enumerate() {
+            let hip = Some(on_screen(leg.hip));
+            let ankle = get(Joint::Ankle(k));
+            bones.push((hip, ankle));
+            bones.push((ankle.or(hip), get(Joint::Foot(k))));
+        }
+        for k in 0..rig.wings.len() {
+            bones.push((get(Joint::Shoulder(k)), get(Joint::Wrist(k))));
+            bones.push((get(Joint::Wrist(k)), get(Joint::WingTip(k))));
         }
         let painter = ui.painter().with_clip_rect(canvas.expand(8.0));
         let bones = Vec::from_iter(bones.into_iter().filter_map(|(a, b)| Some([a?, b?])));
@@ -677,7 +684,7 @@ impl Collages {
     /// What can be corrected about a bird, apart from its joints.
     fn show_fix(&mut self, ui: &mut Ui, cx: &mut Cx, bird: u32) {
         let known = self.cast.birds.get(bird as usize);
-        let found = known.is_some_and(|bird| bird.about.is_flying == Some(true));
+        let found = known.is_some_and(Rig::seems_to_fly);
         let fix = self.choice.fixes.get(&bird);
         let is_flying = fix.and_then(|fix| fix.is_flying).unwrap_or(found);
         let width = ui.available_width();

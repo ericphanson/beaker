@@ -9,8 +9,10 @@ pub mod clip;
 pub mod draw;
 pub mod gif;
 mod grid;
+pub mod limbs;
 pub mod rig;
 pub mod skin;
+mod wings;
 
 pub use act::{Act, Moves};
 pub use clip::Clip;
