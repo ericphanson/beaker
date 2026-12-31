@@ -103,25 +103,30 @@ function once(key, work) {
   if (known.has(key)) return known.get(key);
   const promise = work();
   known.set(key, promise);
-  promise.catch(() => setTimeout(() => known.get(key) === promise && known.delete(key), 1000));
+  promise.catch(() => setTimeout(() => known.get(key) === promise && known.delete(key), 400));
   return promise;
 }
 
-// Compiles a program while it is downloaded.
-const compile = url => once(url, () => WebAssembly.compileStreaming(get(url)));
+const compile = (url, answer) => once(url, () => WebAssembly.compileStreaming(answer ?? get(url)));
 
 // Downloads what runs the models in this way. Returns the addresses of the program and of its scripts.
 const fetchProgram = (way, runtime) => once(way + threads, async () => {
   const read = async url => (await get(url)).arrayBuffer();
+  // Compiles the program while it is downloaded. This can take much longer, so nobody waits for it here.
+  const readAndCompile = async url => {
+    const answer = await get(url), copy = answer.clone();
+    compile(url, answer);
+    await copy.arrayBuffer();
+  };
   const fetched = (name, work = read) => retried(runtime + name, async from => (await work(from), from));
   if (way === 'webgpu') {
     // Without a model, the result of compiling it would stay in memory
-    const program = fetched(`${BUILD.wasm}.wasm`, LITTLE_MEMORY ? read : compile);
+    const program = fetched(`${BUILD.wasm}.wasm`, LITTLE_MEMORY ? read : readAndCompile);
     return Promise.all([program, fetched(BUILD.script), fetched(`${BUILD.wasm}.mjs`)]);
   }
   const count = threads, scripts = await Promise.all(['engine.js', 'helper.js', 'fzstd.js'].map(name => fetched(name)));
   const { program } = await import(scripts[0]);
-  return [await fetched(program(count), compile), ...scripts];
+  return [await fetched(program(count), readAndCompile), ...scripts];
 });
 
 // With little memory, the models take turns in this worker on the GPU, so that ONNX Runtime starts only once.
