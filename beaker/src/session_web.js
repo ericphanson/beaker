@@ -369,6 +369,8 @@ export async function fetchRuntime(ways, runtime) {
 // Whether only one model is open at a time. On the CPU, a model needs at most 52 MB.
 export const takesTurns = async ways => LITTLE_MEMORY && hasGpu(ways);
 
+export const hasRoom = async ways => !await hasGpu(ways);
+
 // The size of the part of a file that was downloaded before.
 async function stored({ role, name }) {
   try {

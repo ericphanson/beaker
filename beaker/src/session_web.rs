@@ -116,6 +116,8 @@ extern "C" {
     async fn fetch_runtime(ways: &str, runtime: &str) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(js_name = takesTurns)]
     async fn takes_turns_with(ways: &str) -> JsValue;
+    #[wasm_bindgen(js_name = hasRoom)]
+    async fn has_room_with(ways: &str) -> JsValue;
     /// Whether the device has 4 GB of memory or less.
     #[wasm_bindgen(js_name = hasLittleMemory)]
     pub fn has_little_memory() -> bool;
@@ -212,6 +214,11 @@ pub async fn missing(role: Role, options: &Options) -> Option<u64> {
 /// Whether only one model is open at a time, so that it takes long to change to another one: on a GPU with little memory.
 pub async fn takes_turns(options: &Options) -> bool {
     takes_turns_with(ways(options.device)).await.is_truthy()
+}
+
+/// Whether it is faster to open a model twice and to run both at the same time: on the CPU.
+pub async fn has_room(options: &Options) -> bool {
+    has_room_with(ways(options.device)).await.is_truthy()
 }
 
 /// Downloads beaker's model for `role` without opening it, so that `Model::open` finds it in the storage of the browser.

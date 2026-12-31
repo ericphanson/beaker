@@ -232,6 +232,7 @@ pub fn take_order(text: &str) {
                     problem: RefCell::default(),
                     lines: RefCell::default(),
                     failed: RefCell::new(failed.into_iter().collect()),
+                    taken: RefCell::default(),
                 });
                 state.run = Some(run.clone());
                 spawn_local(run.work(is_first, may_download));
@@ -679,6 +680,8 @@ struct Run {
     /// What is known about each photo.
     lines: RefCell<Vec<Line>>,
     failed: RefCell<HashSet<usize>>,
+    /// The photos that a model is looking at.
+    taken: RefCell<HashSet<usize>>,
 }
 
 /// The models for birds that were found, and which of them do not work. The browser gives the memory of a model back when it
@@ -798,7 +801,7 @@ impl Run {
 
     async fn analyze(self: Rc<Self>, may_download: bool) -> Result<()> {
         let options = &self.options;
-        let models = session_options(options.device);
+        let session = session_options(options.device);
         let roles = [
             (
                 Role::Detect,
@@ -810,7 +813,7 @@ impl Run {
         let roles = Vec::from_iter(roles.iter().filter(|(_, is_needed)| *is_needed));
         if !may_download {
             for (role, _) in &roles {
-                if session::missing(*role, &models).await.is_some() {
+                if session::missing(*role, &session).await.is_some() {
                     self.glance().await;
                     return self.look_at_all(|| true).await;
                 }
@@ -823,7 +826,7 @@ impl Run {
         self.glance().await;
         // The photos can be read while the detector is downloaded.
         self.look_at_all(|| is_downloading(Role::Detect)).await?;
-        let takes_turns = session::takes_turns(&models).await;
+        let takes_turns = session::takes_turns(&session).await;
         let mut detector = None;
         let mut models = Models::default();
         if takes_turns {
@@ -844,41 +847,78 @@ impl Run {
                 }
             }
         }
-        // The other models look at a photo while the detector has the next one. Each half goes on until its own end, also after
+        // The other models look at a photo while the detector has the next one. Each part goes on until its own end, also after
         // a stop or a problem, because others may wait for what it is doing.
-        let is_searched = Cell::new(false);
-        let search = async {
-            if let Err(error) = self.search(&mut detector, usize::MAX).await {
-                self.fail(error);
-            }
-            is_searched.set(true);
+        let (has_begun, searches) = (Cell::new(false), Cell::new(2));
+        let ends_search = || {
+            searches.set(searches.get() - 1);
             ring();
         };
-        let describe = async {
+        let describe = async |mut models: Models| {
             let roles = [Role::Identify, Role::Quality];
-            while !(self.describe(&mut models, &roles).await? && is_searched.get()) {
+            while !(self.describe(&mut models, &roles).await? && searches.get() == 0) {
                 self.change().await?;
             }
             Ok(())
         };
-        futures_lite::future::zip(search, describe).await.1
+        let search = async {
+            let mut result = self.search(&mut detector, 1).await;
+            has_begun.set(true);
+            ring();
+            if result.is_ok() {
+                result = self.search(&mut detector, usize::MAX).await;
+            }
+            if let Err(error) = result {
+                self.fail(error);
+            }
+            ends_search();
+        };
+        // On the CPU, a second worker searches every other photo, and then helps to describe them. The first bird comes before
+        // that, because somebody waits for it. If a model does not open again, the others go on without this help.
+        let help = async {
+            until(|_| has_begun.get().then_some(())).await;
+            let is_here = async |role| session::missing(role, &session).await.is_none();
+            let can_help = is_here(Role::Detect).await && session::has_room(&session).await;
+            if can_help {
+                self.search(&mut None, usize::MAX).await.ok();
+            }
+            ends_search();
+            if can_help && is_here(Role::Identify).await && is_here(Role::Quality).await {
+                if let Ok(models) = self.open_both().await {
+                    return describe(models).await;
+                }
+            }
+            Ok(())
+        };
+        let both = futures_lite::future::zip(help, describe(models));
+        let (_, (helped, described)) = futures_lite::future::zip(search, both).await;
+        described.and(helped)
     }
 
     /// Finds the birds in the next photos.
     async fn search(&self, detector: &mut Option<Detector>, most: usize) -> Result<()> {
         for _ in 0..most {
-            let next = self.left(|line| line.record.birds.is_none());
-            let Some(&photo) = next.first() else {
+            let left = self.left(|line| line.record.birds.is_none()).into_iter();
+            let mut left = left.filter(|photo| !self.taken.borrow().contains(photo));
+            let Some(photo) = left.next() else {
                 break;
             };
-            if detector.is_none() {
-                self.look(photo).await.ok();
-                *detector = Some(Detector::new(self.open(Role::Detect).await?)?);
-            }
-            self.turn().await?;
-            let detector = detector.as_ref().expect("it was just opened");
-            self.finish(photo, self.detect(photo, detector).await);
+            self.taken.borrow_mut().insert(photo);
+            let result = self.search_one(photo, detector).await;
+            self.taken.borrow_mut().remove(&photo);
+            result?;
         }
+        Ok(())
+    }
+
+    async fn search_one(&self, photo: usize, detector: &mut Option<Detector>) -> Result<()> {
+        if detector.is_none() {
+            self.look(photo).await.ok();
+            *detector = Some(Detector::new(self.open(Role::Detect).await?)?);
+        }
+        self.turn().await?;
+        let detector = detector.as_ref().expect("it was just opened");
+        self.finish(photo, self.detect(photo, detector).await);
         Ok(())
     }
 
@@ -895,23 +935,33 @@ impl Run {
             }
             let can = |role, line: &Line| models.has(role) && self.needs(models, role, line);
             let next = self.left(|line| left.iter().any(|role| can(*role, line)));
-            let Some(&photo) = next.first() else {
+            let mut next = next
+                .into_iter()
+                .filter(|photo| !self.taken.borrow().contains(photo));
+            let Some(photo) = next.next() else {
                 return Ok(left.is_empty());
             };
+            self.taken.borrow_mut().insert(photo);
             // Both at once, because decoding a photo again takes long.
-            for role in left {
-                let is_open = !self.failed.borrow().contains(&photo);
-                if !is_open || !can(role, &self.lines.borrow()[photo]) {
-                    continue;
+            let result = async {
+                for role in left {
+                    let is_open = !self.failed.borrow().contains(&photo);
+                    if !is_open || !can(role, &self.lines.borrow()[photo]) {
+                        continue;
+                    }
+                    self.turn().await?;
+                    let result = match (role, &models.namer, &models.scorer) {
+                        (Role::Identify, Some(namer), _) => self.name(photo, namer).await,
+                        (_, _, Some(scorer)) => self.score(photo, scorer).await,
+                        _ => continue,
+                    };
+                    self.finish(photo, result);
                 }
-                self.turn().await?;
-                let result = match (role, &models.namer, &models.scorer) {
-                    (Role::Identify, Some(namer), _) => self.name(photo, namer).await,
-                    (_, _, Some(scorer)) => self.score(photo, scorer).await,
-                    _ => continue,
-                };
-                self.finish(photo, result);
-            }
+                anyhow::Ok(())
+            };
+            let result = result.await;
+            self.taken.borrow_mut().remove(&photo);
+            result?;
         }
     }
 
@@ -921,6 +971,16 @@ impl Run {
             _ => !models.is_scoreless && line.needs_score(&self.options),
         };
         is_open && line.record.birds.is_some()
+    }
+
+    async fn open_both(&self) -> Result<Models> {
+        let namer = Namer::new(self.open(Role::Identify).await?, &self.options.sure)?;
+        let scorer = Scorer::new(self.open(Role::Quality).await?)?;
+        Ok(Models {
+            namer: Some(namer),
+            scorer: Some(scorer),
+            ..Models::default()
+        })
     }
 
     async fn open_for(&self, role: Role, models: &mut Models) -> Result<()> {
