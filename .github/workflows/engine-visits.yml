@@ -10,47 +10,7 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: eph/engine
-          persist-credentials: false
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown,wasm32-wasip1-threads
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-          cache: npm
-          cache-dependency-path: beaker-gui/web/package-lock.json
-
-      - uses: astral-sh/setup-uv@v7
-
-      - name: Install just and wasm-bindgen
-        uses: taiki-e/install-action@v2
-        with:
-          tool: just,cargo-about,wasm-bindgen@0.2.131 # The version in beaker-gui/Cargo.lock
-
-      - name: Cache Rust dependencies
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: beaker-gui
-          shared-key: web
-          save-if: false
-
-      - run: just web-build
-      - uses: actions/upload-artifact@v7
-        with:
-          name: site
-          path: target/site
-
   visits:
-    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -59,7 +19,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       BEFORE: 52871575964
-      AFTER: ${{ github.run_id }}
+      AFTER: 52881467797
     steps:
       - uses: actions/checkout@v7
         with:
@@ -84,9 +44,12 @@ jobs:
             python3 scripts/pages.py models $site
           done
           cp -r stored opening
+          cp beaker/src/session_web.js $(echo stored/app-*/snippets/*/src)/session_web.js
           git fetch -q --depth 1 origin 82d4bbf3f6b5de33a6964f8737d8f3d79547633d
           git show 82d4bbf3f6b5de33a6964f8737d8f3d79547633d:beaker/src/session_web.js > $(echo opening/app-*/snippets/*/src)/session_web.js
           git show 82d4bbf3f6b5de33a6964f8737d8f3d79547633d:beaker-engine/engine.js > $(echo opening/runtime-*)/engine.js
+          sed -i 's|Math.max(1, Math.min(4, navigator.hardwareConcurrency >> 1))|Math.min(4, Math.ceil(navigator.hardwareConcurrency / 2))|' $(echo opening/app-*/snippets/*/src)/session_web.js
+          grep -c 'Math.ceil(navigator.hardwareConcurrency' $(echo */app-*/snippets/*/src)/session_web.js || true
           lscpu | grep "Model name"
           du -sh live opening stored
       - run: |
