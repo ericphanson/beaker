@@ -5,7 +5,8 @@ use beaker::collage::print::Technique;
 use beaker::collage::{ground, Scenery};
 use egui::epaint::RectShape;
 use egui::{
-    pos2, vec2, Color32, Id, Painter, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
+    pos2, vec2, Align, Color32, Id, Layout, Painter, Rect, Role, Sense, Stroke, StrokeKind, Ui,
+    WidgetInfo,
 };
 
 use super::choose::close_up;
@@ -91,13 +92,17 @@ impl Drawer for Collages {
 
     fn show(&mut self, tab: usize, ui: &mut Ui, cx: &mut Cx) {
         ui.spacing_mut().item_spacing.y = 0.0;
-        ui.add_space(3.0);
         if self.shows_others(cx) {
+            ui.add_space(3.0);
             return self.other_photos(ui, cx);
         }
         let Some(panel) = Panel::all(cx).nth(tab) else {
             return;
         };
+        // For the line around what is chosen. Papers have room for it.
+        if panel != Panel::Paper {
+            ui.add_space(3.0);
+        }
         match panel {
             Panel::Birds => self.members(ui, cx),
             Panel::Design => self.designs(ui, cx),
@@ -366,19 +371,40 @@ impl Collages {
                 self.commit(|choice| choice.recipe.sheet = sheet);
             }
         }
-        if kind.pattern().is_none() {
-            ui.add_space(if is_desk { 8.0 } else { 4.0 });
-            let mut title = self.choice.recipe.title.clone();
-            if text_field(ui, "collage title", &mut title, "Add a title") {
-                self.type_text(ui, |recipe| &mut recipe.title, title);
-            }
+        if kind.pattern().is_some() {
+            return;
         }
-        if kind.has_names() {
+        ui.add_space(if is_desk { 8.0 } else { 4.0 });
+        if !kind.has_names() {
+            self.title_field(ui);
+        } else if cx.frame == Frame::Hand {
+            // Below each other, they would be too high for a phone.
+            let size = vec2(ui.available_width(), widgets::touch_height(ui));
+            let beside = Layout::right_to_left(Align::Center);
+            ui.allocate_ui_with_layout(size, beside, |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                self.names_chip(ui);
+                self.title_field(ui);
+            });
+        } else {
+            self.title_field(ui);
             ui.add_space(8.0);
-            let is_nameless = self.choice.recipe.is_nameless;
-            if chip(ui, "Names of the birds", !is_nameless) {
-                self.commit(|choice| choice.recipe.is_nameless = !is_nameless);
-            }
+            self.names_chip(ui);
+        }
+    }
+
+    fn title_field(&mut self, ui: &mut Ui) {
+        let mut title = self.choice.recipe.title.clone();
+        if text_field(ui, "collage title", &mut title, "Add a title") {
+            self.type_text(ui, |recipe| &mut recipe.title, title);
+        }
+    }
+
+    /// Whether the names are below the birds.
+    fn names_chip(&mut self, ui: &mut Ui) {
+        let is_nameless = self.choice.recipe.is_nameless;
+        if chip(ui, "Names of the birds", !is_nameless) {
+            self.commit(|choice| choice.recipe.is_nameless = !is_nameless);
         }
     }
 
@@ -498,8 +524,7 @@ impl Collages {
             None => {}
         }
         if !is_desk {
-            // There is just enough room for it.
-            ui.add_space(1.0);
+            ui.add_space(8.0);
             choose(ui, cx, Some(ui.available_width()));
         }
         if let Some(problem) = &self.cast.problem {

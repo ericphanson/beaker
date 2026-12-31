@@ -37,7 +37,7 @@ pub use histogram::histogram;
 pub use icon::Icon;
 pub use index::Index;
 pub use knob::{knob, Turned, SIZE as KNOB};
-pub use row::row;
+pub use row::{fade, row};
 pub use slider::Slider;
 pub use stars::{star, stars};
 
@@ -765,6 +765,8 @@ pub fn search(ui: &mut Ui, id: Id, text: &mut String, hint: &str, height: f32) -
         if keyboard(ui) > 0.0 && !ui.clip_rect().contains_rect(rect) {
             let at_once = egui::style::ScrollAnimation::none();
             ui.scroll_to_rect_animation(rect, Some(egui::Align::Center), at_once);
+            // Then nobody sees this frame, which shows what is above the field.
+            ui.ctx().request_discard("a field above the keyboard");
         }
         // Without this, eframe closes the keyboard of a phone. egui leaves it out while the text is outside the visible
         // part, such as in the frame in which the keyboard appears.

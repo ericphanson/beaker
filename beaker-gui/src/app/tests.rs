@@ -3874,9 +3874,19 @@ fn a_phone_keeps_its_keyboard_and_its_layout_while_somebody_types() {
     settle(&mut gui);
     let before = places(&gui);
     let field = |gui: &Gui| gui.get_by_label("Add a title").rect();
-    let [left, right] = [field(&gui).left(), field(&gui).right()];
+    let place = field(&gui);
+    let [left, right] = [place.left(), place.right()];
+    let strip = gui.get_by_label("Shuffle").rect();
+    assert!(place.bottom() < strip.top(), "{place} is cut by {strip}");
     click(&mut gui, "Add a title");
-    cover(&mut gui, KEYBOARD);
+    let insets = egui::epaint::MarginF32 {
+        bottom: KEYBOARD,
+        ..Default::default()
+    };
+    gui.input_mut().safe_area_insets = Some(egui::SafeAreaInsets(insets));
+    gui.step();
+    let first = field(&gui);
+    assert!(first.bottom() <= SCREEN[1] - KEYBOARD, "{first} at first");
     let mut typed = String::new();
     for letter in "heron".chars() {
         typed.push(letter);
@@ -3903,11 +3913,51 @@ fn a_phone_keeps_its_keyboard_and_its_layout_while_somebody_types() {
     cover(&mut gui, 0.0);
     settle(&mut gui);
     assert_sees(&gui, &["Shuffle", "Undo"]);
+    assert_eq!(field(&gui), place);
     assert_eq!(places(&gui).len(), before.len());
     gui.input_mut().focused = true;
     click(&mut gui, "Undo");
     settle(&mut gui);
     assert_eq!(title(&gui), "", "all letters are undone at once");
+}
+
+/// Some designs have a third row above the title, so one has to scroll to it.
+#[test]
+fn a_drawer_stays_where_it_was_scrolled_to_when_the_keyboard_closes() {
+    for (design, by) in [
+        (Kind::Guide, 0.0),
+        (Kind::Heart, -45.0),
+        (Kind::Class, -30.0),
+    ] {
+        let mut gui = collages([390.0, 664.0]);
+        gui.state_mut().views.collages.choose_design(design);
+        settle(&mut gui);
+        click(&mut gui, "Paper");
+        settle(&mut gui);
+        let field = |gui: &Gui| gui.get_by_label("Add a title").rect();
+        let top = field(&gui);
+        // Beside the rows, which would take the wheel.
+        gui.hover_at(egui::pos2(10.0, 480.0));
+        gui.step();
+        wheel(&mut gui, by);
+        gui.run_steps(20);
+        let place = field(&gui);
+        assert!((place.top() - top.top() - by).abs() < 1.0, "{top} {place}");
+        let strip = gui.get_by_label("Shuffle").rect();
+        let is_in_sight = place.bottom() < strip.top();
+        assert_eq!(is_in_sight, design != Kind::Class, "{design:?} {place}");
+        for _ in 0..2 {
+            click(&mut gui, "Add a title");
+            cover(&mut gui, 334.0);
+            gui.run_steps(3);
+            assert_ne!(field(&gui), place);
+            gui.input_mut().focused = false;
+            cover(&mut gui, 0.0);
+            gui.run_steps(3);
+            assert_eq!(field(&gui), place, "{design:?} {by}");
+            gui.input_mut().focused = true;
+        }
+    }
 }
 
 #[test]
