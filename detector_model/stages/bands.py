@@ -83,7 +83,12 @@ def bands(kinds: np.ndarray, boxes: list, horizon: float = -1.0) -> dict:
                 across = [left / columns, (left + count) / columns]
                 best = (
                     area,
-                    dict(sky=sky, water=found[0], ground=found[1], across=across),
+                    {
+                        "sky": sky,
+                        "water": found[0],
+                        "ground": found[1],
+                        "across": across,
+                    },
                 )
     return best[1]
 
