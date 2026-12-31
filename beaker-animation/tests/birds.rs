@@ -498,6 +498,37 @@ fn a_bird_can_glide_between_two_beats() {
 }
 
 /// A bird that flies away from the camera, with wings to both sides.
+#[test]
+fn wings_beat_a_few_times_and_then_hold_still() {
+    let rig = Rig::of(&flier());
+    let still = |act: &Act| {
+        let frames = (0..150).map(|frame| act.pose(act.seconds * frame as f32 / 150.0));
+        frames.filter(|pose| pose.wings == [0.0; 2]).count() as f32 / 150.0
+    };
+    for seed in 0..4 {
+        let act = Act::new(&rig, Moves::default(), 6.0, seed);
+        assert!((0.1..0.6).contains(&still(&act)), "{}", still(&act));
+        let [first, last] = [0.0, 5.9999].map(|time| act.pose(time).wings);
+        assert!((first[0] - last[0]).abs() < 0.01 && (first[1] - last[1]).abs() < 0.01);
+    }
+    // There is no time for a glide in a short loop.
+    let short = Act::new(&rig, Moves::default(), 1.5, 1);
+    assert_eq!(still(&short), 0.0);
+}
+
+#[test]
+fn wings_hold_still_if_another_bird_overlaps_them() {
+    let bird = flier();
+    let mut about = bird.about.clone();
+    about.others = 1;
+    let bird = Bird::new(bird.pixels.as_ref().clone(), about).unwrap();
+    let skin = skin(&bird);
+    let mut pose = Pose::default();
+    pose.flap(0.25, 1.0);
+    assert!(skin.rig.is_flying && !skin.can_beat());
+    assert_eq!(skin.bent(&pose), skin.rest);
+}
+
 fn flier() -> Bird {
     let is_in = |x: f32, y: f32| {
         let body = ((x - 300.0) / 40.0).powi(2) + ((y - 150.0) / 45.0).powi(2) < 1.0;

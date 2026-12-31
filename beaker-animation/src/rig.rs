@@ -41,8 +41,8 @@ const LEAST_TAIL: f32 = 1.45;
 
 /// Beats of the wings per second, for wings that are this many times as long as the radius of the head: those of larks, ducks
 /// and parrots, and those of eagles, cranes and vultures.
-const FASTEST: f32 = 2.1;
-const SLOWEST: f32 = 1.4;
+pub(crate) const FASTEST: f32 = 2.1;
+pub(crate) const SLOWEST: f32 = 1.4;
 const WINGS: [f32; 2] = [8.0, 15.0];
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -224,7 +224,9 @@ impl Rig {
         let is_flying = fix.is_flying.unwrap_or(has_wings || about.is_flying());
         // The outline does not tell whether the wings of a bird in flight can be seen.
         let is_spread = limbs.as_ref().is_none_or(|limbs| limbs.is_spread);
-        let flaps = is_flying && (has_wings || is_spread || fix.is_flying.is_some());
+        // Wings must not pull along another bird that overlaps this one in the photo.
+        let is_alone = about.others == 0;
+        let flaps = is_flying && is_alone && (has_wings || is_spread || fix.is_flying.is_some());
 
         let eyes = about.eyes.iter().filter(|eye| eye.confidence >= SURE_EYE);
         let eyes = Vec::from_iter(eyes.map(|eye| Eye {
@@ -307,15 +309,13 @@ impl Rig {
             tail.from = from;
         }
         match limbs {
-            Some(limbs) if is_flying => {
+            Some(limbs) if flaps => {
                 rig.wings.clone_from(&limbs.wings);
-                if flaps {
-                    let others = wings::from_outline(bird, &rig, &limbs, &shape);
-                    let missing = 2 - rig.wings.len();
-                    rig.wings.extend(others.into_iter().take(missing));
-                }
+                let others = wings::from_outline(bird, &rig, &limbs, &shape);
+                let missing = 2 - rig.wings.len();
+                rig.wings.extend(others.into_iter().take(missing));
             }
-            None if is_flying => {}
+            _ if is_flying => {}
             limbs => {
                 let found = legs(bird, &rig, &shape);
                 let found = found.into_iter().map(|(bone, _)| Leg::from(bone));
