@@ -4,10 +4,17 @@ use anyhow::{ensure, Context, Result};
 use image::RgbImage;
 use ndarray::ArrayD;
 
-use crate::session::{image_input, Model};
+use crate::input::{image_input, shrunk};
+use crate::session::Model;
 
 /// Input height and width for models that accept any size, as PaQ-2-PiQ does (archive/paq2piq/run_onnx.py).
 const SIZE: (usize, usize) = (224, 224);
+
+/// The photo as the released model sees it. `score_async` gives it the same score as the photo, so a program with little
+/// memory can keep this instead.
+pub fn miniature(pixels: &RgbImage) -> Result<RgbImage> {
+    shrunk(pixels, SIZE.1 as u32, SIZE.0 as u32)
+}
 
 pub struct Scorer {
     pub model: Model,
@@ -82,8 +89,10 @@ mod tests {
         let model = Model::open(&file, Default::default(), &watch).unwrap();
         let scorer = Scorer::new(model).unwrap();
         let photo = concat!(env!("CARGO_MANIFEST_DIR"), "/../example.jpg");
-        let score = scorer.score(&image::open(photo).unwrap().to_rgb8());
+        let photo = image::open(photo).unwrap().to_rgb8();
+        let score = scorer.score(&photo).unwrap();
         // From quality_model/export.py. PaQ-2-PiQ gives 74.6.
-        assert!((score.unwrap() - 75.1).abs() < 0.5);
+        assert!((score - 75.1).abs() < 0.5);
+        assert_eq!(scorer.score(&miniature(&photo).unwrap()).unwrap(), score);
     }
 }
