@@ -265,8 +265,7 @@ test('a browser that cannot draw says so', async () => {
   const page = await browser.newPage();
   await page.goto(server.address);
   await page.waitForFunction(() => window.started);
-  await page.waitForTimeout(500); // Longer than the text about loading stays
-  assert.match(await page.evaluate(() => document.body.innerText), /cannot start in this browser/);
+  await page.waitForFunction(() => /cannot start in this browser/.test(document.body.innerText));
   await browser.close();
   server.close();
 });
