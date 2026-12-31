@@ -1,7 +1,7 @@
 //! The settings, the files that are kept, and the list of keys. Every change applies at once.
 
+use beaker::count;
 use beaker::models::Role;
-#[cfg(not(target_arch = "wasm32"))]
 use beaker::session::Device;
 use beaker::watch::megabytes;
 use egui::{Color32, RichText, Sense, Ui};
@@ -63,6 +63,9 @@ pub struct Page {
     near: Option<String>,
     /// Whether to begin there.
     pub wants_place: bool,
+    /// Whether somebody has heard that their photos would be removed.
+    #[cfg(target_arch = "wasm32")]
+    is_warned: bool,
 }
 
 fn change(cx: &mut Cx, change: impl FnOnce(&mut crate::settings::Settings)) {
@@ -114,6 +117,8 @@ impl Sheet for Page {
         let color: Color32 = STAGES[cx.settings.stage.min(STAGES.len() - 1)];
         ui.painter().rect_filled(rect, 3.0, color);
         models(ui, cx);
+        #[cfg(target_arch = "wasm32")]
+        self.first_visit(ui, cx);
         self.files(ui, cx);
         if cx.frame.is_desk() {
             keys(ui);
@@ -296,17 +301,23 @@ fn models(ui: &mut Ui, cx: &mut Cx) {
             cx.act(Action::Download(true));
         }
     }
+    if work::HAS_EXAMPLES {
+        section(ui, "Speed on this device");
+    }
+    let devices = devices();
+    let own = devices
+        .iter()
+        .position(|(device, _)| *device == cx.settings.options.device);
+    let texts = Vec::from_iter(devices.iter().map(|(_, text)| *text));
+    let title = "Where the models run";
+    if let Some(k) = choice(ui, title, &texts, own.unwrap_or(usize::MAX)) {
+        change(cx, |settings| settings.options.device = devices[k].0);
+    }
+    if work::HAS_EXAMPLES {
+        fresh_examples(ui, cx);
+    }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let devices = devices();
-        let own = devices
-            .iter()
-            .position(|(device, _)| *device == cx.settings.options.device);
-        let texts = Vec::from_iter(devices.iter().map(|(_, text)| *text));
-        let title = "Where they run";
-        if let Some(k) = choice(ui, title, &texts, own.unwrap_or(usize::MAX)) {
-            change(cx, |settings| settings.options.device = devices[k].0);
-        }
         let own = THREADS
             .iter()
             .position(|(count, _)| *count == cx.settings.options.threads);
@@ -319,16 +330,97 @@ fn models(ui: &mut Ui, cx: &mut Cx) {
 }
 
 /// Those that this kind of computer can have.
-#[cfg(not(target_arch = "wasm32"))]
 fn devices() -> Vec<(Device, &'static str)> {
-    let mut devices = vec![(Device::Auto, "The fastest"), (Device::Cpu, "CPU")];
-    if cfg!(target_os = "macos") {
-        devices.push((Device::Coreml, "CoreML"));
+    let fastest = match cfg!(target_arch = "wasm32") {
+        true => "GPU if possible",
+        false => "The fastest",
+    };
+    Vec::from([
+        (Device::Auto, fastest),
+        (Device::Cpu, "CPU"),
+        #[cfg(target_os = "macos")]
+        (Device::Coreml, "CoreML"),
+    ])
+}
+
+/// The website comes with the results for its examples. Whoever wants to see how fast the models are on their device can
+/// have them analyzed again.
+fn fresh_examples(ui: &mut Ui, cx: &mut Cx) {
+    let is_on = cx.settings.options.fresh_examples;
+    let note = match cx.has_examples {
+        true => "Otherwise you see results that come with the website.",
+        false => "They are back after \"Start over\" in the menu.",
+    };
+    ui.add_space(8.0);
+    let title = "Analyze the example photos here";
+    let set: fn(&mut Options, bool) = |options, on| options.fresh_examples = on;
+    switches(ui, cx, &[(title, note, is_on, set)]);
+    if !is_on || !cx.has_examples {
+        return;
     }
-    devices
+    ui.add_space(8.0);
+    let status = cx.status;
+    if status.is_working() {
+        let text = status.short().unwrap_or_else(|| status.short_numbers());
+        return quiet(ui, &text, pencil());
+    }
+    let text = match status.took.zip(status.device) {
+        Some((took, device)) if !status.has_rest() => {
+            let (photos, seconds) = (count(status.all, "photo"), took.as_secs_f32());
+            let place = if device == Device::Cpu { "CPU" } else { "GPU" };
+            let download = match status.has_downloaded {
+                true => ", with the download of the models",
+                false => "",
+            };
+            format!("{photos} took {seconds:.1} seconds on the {place}{download}.")
+        }
+        _ => "Not all photos are analyzed.".into(),
+    };
+    quiet(ui, &text, pencil());
+    ui.add_space(6.0);
+    if Button::new("Analyze again")
+        .fill(field())
+        .show(ui)
+        .clicked()
+    {
+        cx.act(Action::AnalyzeAgain);
+    }
 }
 
 impl Page {
+    /// Without this, what earlier visits have stored would make every comparison unfair.
+    #[cfg(target_arch = "wasm32")]
+    fn first_visit(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        let photos = work::own().paths.len();
+        ui.add_space(16.0);
+        let (text, note, color) = match self.is_warned {
+            true => (
+                "Remove them and start",
+                format!(
+                    "This also removes {} and your choices from this browser. The files stay where they are.",
+                    count(photos, "photo")
+                ),
+                red(),
+            ),
+            false => (
+                "Start like a first visit",
+                "Deletes everything that beaker has stored in this browser, such as the models, and loads the page \
+                 again. The settings stay."
+                    .into(),
+                pencil(),
+            ),
+        };
+        quiet(ui, &note, color);
+        ui.add_space(6.0);
+        if Button::new(text).fill(field()).show(ui).clicked() {
+            if photos > 0 && !self.is_warned {
+                self.is_warned = true;
+            } else {
+                cx.act(Action::StartAnew);
+            }
+        }
+    }
+
     fn files(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let Some(folder) = cx.kept.folder() else {
             return;

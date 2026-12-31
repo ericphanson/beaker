@@ -189,6 +189,8 @@ The address with `?frames` shows how the last scroll went on any device, and cop
 
 The website opens with the photos in `examples/`. They are all in the public domain; `photos.json` has the source, the photographer and the license of each, and the GUI lists them under "Sources and licenses". `just examples` downloads them again and cuts out the birds. `results.json` has what beaker finds in them. The test `beaker_still_finds_the_same` fails if that changes; run it with `BEAKER_WRITE_EXAMPLES=1` to update the file.
 
+With `Options::fresh_examples`, a setting under "Speed on this device", the examples are analyzed like the photos of a visitor, including the cutouts. `Status::took` has the time. "Start like a first visit" below it calls `startAnew` in `page.js`, which deletes everything that the website has stored except the settings. If you store something in a new place, delete it there as well.
+
 ## Saving
 
 `save.rs` knows nothing of the screen: a `Plan` says what to save (photos, birds, heads, cutouts, boxes, names, ratings or data) and how. `Plan::names` returns the names of all files before anything is written, with the same functions as the command, `Plan::bytes` estimates their size, and `Plan::command` returns the command that does the same, if there is one. `sheets/save.rs` shows this, and `Save::begin` chooses the defaults for each page. `Part` says whether to save all photos, the best or the others; names, ratings and data are for all, unless somebody has chosen. To add something to save, add a variant to `What`, and handle it in `save.rs`, `work/native/save.rs` and `work/web/worker/save.rs`.

@@ -17,7 +17,7 @@ after(() => rmSync(folder, { recursive: true }));
 const ALL = ['detector', 'species', 'cutout', 'quality'];
 
 // Opens the site in a browser that says this about its connection. Safari and Firefox say nothing.
-async function visit(context, { connection, line, name = 'chromium', isPrivate = false } = {}) {
+async function visit(context, { connection, line, name = 'chromium', isPrivate = false, settings } = {}) {
   const profile = mkdtempSync(join(tmpdir(), 'profile-'));
   const size = { viewport: { width: 390, height: 844 } };
   const browser = await (isPrivate ? playwright[name].launch() : playwright[name].launchPersistentContext(profile, size));
@@ -29,8 +29,9 @@ async function visit(context, { connection, line, name = 'chromium', isPrivate =
     rmSync(profile, { recursive: true });
   });
   const page = isPrivate ? await browser.newPage(size) : browser.pages()[0];
-  await page.addInitScript(connection => {
+  await page.addInitScript(([connection, settings]) => {
     Object.defineProperty(navigator, 'connection', { value: connection });
+    if (settings) localStorage['beaker settings'] ??= JSON.stringify(settings);
     window.heard = [];
     const Real = Worker;
     window.Worker = class extends Real {
@@ -41,7 +42,7 @@ async function visit(context, { connection, line, name = 'chromium', isPrivate =
         });
       }
     };
-  }, connection);
+  }, [connection, settings]);
   await page.goto(`${server.address}#photos`);
   await started(page);
   await page.evaluate(() => document.querySelector('canvas').focus());
@@ -210,4 +211,16 @@ test('the analysis goes on after it was stopped at any time', async context => {
   await has(paths.length);
   await order(page, 1, { Tiles: { wants: [[{ photo: 0, part: null, width: 100, height: 100 }, paths[0]]], seen: [] } });
   await answer(page, 1, 'Tile');
+});
+
+test('the examples are analyzed and cut out here if somebody wants that', async context => {
+  const { page, heard } = await visit(context, { settings: { options: { fresh_examples: true } } });
+  const { length } = readdirSync(PHOTOS).filter(name => name.endsWith('.webp'));
+  assert.deepEqual(await heard('Ended', 120_000), { Ok: null });
+  const all = kind => page.evaluate(kind => heard.filter(([other]) => other === kind).map(([, value]) => value), kind);
+  assert.equal(new Set((await all('Analyzed')).map(([photo]) => photo)).size, length);
+  assert.deepEqual(await all('Cutting'), []);
+  await page.evaluate(() => { location.hash = '#collages'; });
+  assert.deepEqual(await heard('AllCut'), { Ok: null });
+  assert.notDeepEqual(await all('Cutting'), [], 'the model for cutouts has worked');
 });

@@ -42,8 +42,8 @@ pub use native::*;
 #[cfg(target_arch = "wasm32")]
 pub use web::{
     analyze, ask, can_pick_folders, cut, excerpt, fetch, give, is_costly, is_fast, keep,
-    look_ahead, make_tiles, missing, open, own, program, read, remove_own, save, stop_fetching,
-    Cutting, Full, Handle, Queue, ADDS, ASKS, HAS_EXAMPLES,
+    look_ahead, make_tiles, missing, open, own, program, read, remove_own, save, start_anew,
+    stop_fetching, Cutting, Full, Handle, Queue, ADDS, ASKS, HAS_EXAMPLES,
 };
 
 pub enum News {
@@ -182,6 +182,8 @@ pub struct Options {
     pub quality: bool,
     pub device: Device,
     pub threads: Option<usize>,
+    /// Analyze the website's example photos as well, instead of showing the results that come with it.
+    pub fresh_examples: bool,
 }
 
 impl Default for Options {
@@ -198,6 +200,7 @@ impl Default for Options {
             quality: cfg!(target_arch = "wasm32"),
             device: Device::Auto,
             threads: None,
+            fresh_examples: false,
         }
     }
 }

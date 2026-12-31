@@ -130,10 +130,15 @@ pub fn small_part(part: PixelRect) -> PixelRect {
     }
 }
 
+pub fn paths() -> impl Iterator<Item = PathBuf> {
+    let files = list().iter().map(|example| &example.file);
+    files.map(|file| Path::new(FOLDER).join(file))
+}
+
 /// Opens the photos with everything that is known about them.
 pub fn open(post: &Post) {
-    let photos = list().iter().map(|example| Source {
-        path: PathBuf::from(FOLDER).join(&example.file),
+    let photos = list().iter().zip(paths()).map(|(example, path)| Source {
+        path,
         relative: example.file.clone().into(),
     });
     post.send(News::Found(Arc::new(Found {

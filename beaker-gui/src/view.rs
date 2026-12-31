@@ -83,6 +83,11 @@ pub enum Action {
     Download(bool),
     Stop,
     GoOn,
+    /// Forgets what was found in the examples.
+    AnalyzeAgain,
+    /// Deletes everything but the settings, and loads the page again.
+    #[cfg(target_arch = "wasm32")]
+    StartAnew,
     /// Analyzes the photos that failed again.
     TryAgain,
 

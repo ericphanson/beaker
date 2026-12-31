@@ -45,17 +45,18 @@
       else line.removeAttribute('value'); // Now it starts, and nobody knows how long that takes, so the line only moves
       numbers.textContent = loaded < size ? `${megabytes(loaded)} of ${megabytes(size)} MB` : 'Starting';
     };
-    const reloaded = `reloaded ${location.pathname}`;
-    if (crossOriginIsolated) return sessionStorage.removeItem(reloaded);
+    // Chromium can still have an old value of `sessionStorage` after `startAnew`, but not of this
+    const { wasReloaded, ...state } = history.state ?? {};
+    if (crossOriginIsolated) return history.replaceState(state, '');
     const { installing, waiting, active } = await navigator.serviceWorker.register('sw.js');
-    if (sessionStorage.getItem(reloaded)) return; // It did not help, so go on without threads
+    if (wasReloaded) return; // It did not help, so go on without threads
     const worker = installing ?? waiting ?? active;
     const soon = ['./', program, './app/page.js', './app/beaker-gui.js', './app/session_web.js', './app/worker.js'];
     worker.postMessage({ soon: soon.map(file => new URL(file, location).href) });
     while (!['activated', 'redundant'].includes(worker.state)) {
       await new Promise(resolve => worker.addEventListener('statechange', resolve, { once: true }));
     }
-    sessionStorage.setItem(reloaded, 'yes');
+    history.replaceState({ ...state, wasReloaded: true }, '');
     location.reload();
     await new Promise(() => {}); // Nothing may start before that
   };
