@@ -23,6 +23,7 @@ import pandas as pd
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 from gather import read
+from labels import area, shared
 
 # Photographers who joined iNaturalist later than this are not in iNaturalist 2017, which only has their names.
 JOINED_LATER = 1_000_000
@@ -107,16 +108,6 @@ class Detector:
                     }
                 )
         return sorted(found, key=lambda bird: -area(bird["box"]))
-
-
-def area(box) -> float:
-    return max(0, box[2] - box[0]) * max(0, box[3] - box[1])
-
-
-def shared(a, b) -> float:
-    """Intersection over union."""
-    both = area([max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])])
-    return both / (area(a) + area(b) - both + 1e-12)
 
 
 def main() -> None:

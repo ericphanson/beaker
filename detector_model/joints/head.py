@@ -39,12 +39,12 @@ class Head(nn.Module):
         input. Returns the logarithms of the maps, and the logits of being visible."""
         rows, columns = cells.shape[2:]
         y = (
-            torch.linspace(-1, 1, rows)
+            torch.linspace(-1, 1, rows, device=cells.device)
             .view(1, 1, -1, 1)
             .expand(len(cells), 1, -1, columns)
         )
         x = (
-            torch.linspace(-1, 1, columns)
+            torch.linspace(-1, 1, columns, device=cells.device)
             .view(1, 1, 1, -1)
             .expand(len(cells), 1, rows, -1)
         )

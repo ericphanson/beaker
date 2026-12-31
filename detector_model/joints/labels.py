@@ -42,6 +42,16 @@ def in_photo(points: np.ndarray, bird) -> np.ndarray:
     return np.array([x0, y0]) + points / 100 * [x1 - x0, y1 - y0]
 
 
+def area(box) -> float:
+    return max(0, box[2] - box[0]) * max(0, box[3] - box[1])
+
+
+def shared(a, b) -> float:
+    """Intersection over union."""
+    both = area([max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])])
+    return both / (area(a) + area(b) - both + 1e-12)
+
+
 def longer_side(bird) -> float:
     """Of the bird, in pixels of the photo."""
     x0, y0, x1, y1 = np.array(bird.box) * [*bird.size, *bird.size]

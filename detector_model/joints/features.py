@@ -22,7 +22,7 @@ import onnxruntime
 import pandas as pd
 import torch
 import torch.nn.functional as F
-from screen import shared
+from labels import shared
 
 # The output of the first stage with 160 x 160 cells, and those of the encoder with 80, 40 and 20.
 MAPS = {"653": 24, "784": 80, "7aa": 80, "7d0": 24}
@@ -37,16 +37,20 @@ Bird = namedtuple("Bird", ["name", "split", "photo", "box", "size"])
 class Detector:
     """The released file, with its inner maps as additional outputs."""
 
-    def __init__(self, path: Path, threads: int):
+    def __init__(self, path: Path, threads: int, device: str = "cpu"):
         model = onnx.load(path)
         for name in [*MAPS, QUERIES]:
             model.graph.output.append(onnx.ValueInfoProto(name=name))
         options = onnxruntime.SessionOptions()
         options.intra_op_num_threads = threads
         options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+        provider = {"cpu": "CPUExecutionProvider", "cuda": "CUDAExecutionProvider"}
+        if device == "cuda":
+            onnxruntime.preload_dlls()
         self.session = onnxruntime.InferenceSession(
-            model.SerializeToString(), options, providers=["CPUExecutionProvider"]
+            model.SerializeToString(), options, providers=[provider[device]]
         )
+        assert self.session.get_providers()[0] == provider[device]
         self.names = ["boxes", "logits", "directions", "pose", QUERIES, *MAPS]
 
     def __call__(self, seen: np.ndarray) -> dict:
@@ -164,7 +168,7 @@ class Worker:
     def __init__(self, args):
         torch.set_num_threads(1)
         cv2.setNumThreads(1)
-        self.args, self.detector = args, Detector(args.detector, 1)
+        self.args, self.detector = args, Detector(args.detector, 1, args.device)
 
     @staticmethod
     def start(args) -> None:
@@ -300,6 +304,7 @@ def main() -> None:
     parser.add_argument("--detector", type=Path, required=True)
     parser.add_argument("--augmented", type=int, default=12)
     parser.add_argument("--workers", type=int, default=3, help="with one thread each")
+    parser.add_argument("--device", default="cpu", help="cpu or cuda")
     parser.add_argument("--splits", nargs="+", default=["dev", "train"])
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()

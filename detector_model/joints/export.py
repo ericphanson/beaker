@@ -64,7 +64,7 @@ def main() -> None:
     args = parser.parse_args()
     saved = torch.load(args.head)
     known = saved["args"]
-    head = Head(sum(MAPS.values()), int(known["width"]), heat=float(known["heat"]))
+    head = Head(sum(MAPS.values()), known["width"], known["dilations"])
     head.load_state_dict(saved["head"])
     joints = Joints(dict(np.load(args.features / "basis.npz")), head).eval()
     torch.manual_seed(0)
