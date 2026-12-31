@@ -187,10 +187,25 @@ pub fn italic(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("Italic".into()))
 }
 
-fn fonts() -> FontDefinitions {
-    let sans: &[u8] = include_bytes!("../fonts/SourceSans3.ttf");
-    let serif: &[u8] = include_bytes!("../fonts/Literata.ttf");
-    let italic: &[u8] = include_bytes!("../fonts/Literata-Italic.ttf");
+/// The files of Source Sans, Literata and the italic of Literata.
+type Files = [&'static [u8]; 3];
+
+#[cfg(any(test, not(target_arch = "wasm32")))]
+const ALL_LETTERS: Files = [
+    include_bytes!("../fonts/SourceSans3.ttf"),
+    include_bytes!("../fonts/Literata.ttf"),
+    include_bytes!("../fonts/Literata-Italic.ttf"),
+];
+
+/// Only the Latin letters. Visitors of the website wait for the program, and few of them need the others.
+#[cfg(any(test, target_arch = "wasm32"))]
+const LATIN: Files = [
+    include_bytes!("../fonts/latin/SourceSans3.ttf"),
+    include_bytes!("../fonts/latin/Literata.ttf"),
+    include_bytes!("../fonts/latin/Literata-Italic.ttf"),
+];
+
+fn fonts([sans, serif, italic]: Files) -> FontDefinitions {
     let faces = [
         ("Sans", sans, "wght", 400.0),
         ("Medium", sans, "wght", 500.0),
@@ -221,8 +236,17 @@ fn fonts() -> FontDefinitions {
     fonts
 }
 
+/// Replaces the Latin letters by the complete fonts, whose files arrive the first time that a text needs another one.
+#[cfg(target_arch = "wasm32")]
+pub fn add_letters(ctx: &egui::Context, files: [Vec<u8>; 3]) {
+    ctx.set_fonts(fonts(files.map(|file| &*file.leak())));
+}
+
 pub fn apply(ctx: &egui::Context) {
-    ctx.set_fonts(fonts());
+    #[cfg(not(target_arch = "wasm32"))]
+    ctx.set_fonts(fonts(ALL_LETTERS));
+    #[cfg(target_arch = "wasm32")]
+    ctx.set_fonts(fonts(LATIN));
     ctx.options_mut(|options| {
         options.theme_preference = ThemePreference::System;
         options.fallback_theme = Theme::Light;
@@ -279,4 +303,34 @@ fn dress(style: &mut egui::Style, colors: &Palette) {
         state.expansion = 0.0;
     }
     widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, colors.hair);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::epaint::text::{Fonts, TextOptions};
+
+    /// The website shows the names of all birds in the same way as the desktop app, without waiting for more letters.
+    #[test]
+    fn the_latin_letters_are_enough_for_the_names_of_birds() {
+        let mut both =
+            [ALL_LETTERS, LATIN].map(|files| Fonts::new(TextOptions::default(), fonts(files)));
+        for font in [
+            sans(SMALL),
+            medium(BODY),
+            bold(BODY),
+            serif(NAME),
+            italic(NAME),
+        ] {
+            for line in include_str!("../assets/species.txt").lines() {
+                let [all, latin] = both.each_mut().map(|fonts| {
+                    assert!(fonts.has_glyphs(&font, &line.replace('\t', "")), "{line}");
+                    let mut fonts = fonts.with_pixels_per_point(2.0);
+                    let text = fonts.layout_no_wrap(line.into(), font.clone(), Color32::BLACK);
+                    text.size()
+                });
+                assert_eq!(all, latin, "{line}");
+            }
+        }
+    }
 }

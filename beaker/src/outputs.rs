@@ -17,6 +17,7 @@ use image::{DynamicImage, ImageEncoder};
 
 use crate::mark::{is_free, made_from, Origin};
 use crate::photo::{is_photo, is_raw, is_unreadable, or_here, parent, real, Photo, Source, INPUT};
+use crate::sort::Sort;
 
 const JPEG_QUALITY: u8 = 95;
 
@@ -288,7 +289,7 @@ fn choose_names(places: &mut [Place]) -> HashSet<String> {
             .filter(|photos| photos.len() > 1)
         {
             // Sorted, so that the result does not depend on the order of the input.
-            photos.sort_by(|&a, &b| places[a].photo.cmp(&places[b].photo));
+            photos.order_by(|&a, &b| places[a].photo.cmp(&places[b].photo));
             // A name with an extension goes to the first photo that chose it. A name without an extension goes to the
             // only photo that is not a RAW file, if there is exactly one.
             let mut plain = photos.iter().filter(|&&i| !is_raw(&places[i].photo));
@@ -617,7 +618,7 @@ fn raw_twins(path: &Path) -> Vec<PathBuf> {
         .filter(|other| other.file_stem() == path.file_stem())
         .filter(|other| other.file_name() != path.file_name())
         .collect();
-    twins.sort();
+    twins.order_by(Ord::cmp);
     twins
 }
 

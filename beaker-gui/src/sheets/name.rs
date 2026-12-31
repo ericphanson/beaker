@@ -5,7 +5,7 @@ use egui::{Id, Ui};
 
 use super::{line, quiet, End, Sheet};
 use crate::collection::Item;
-use crate::names::{relatives, search};
+use crate::names::{are_here, relatives, search};
 use crate::style::pencil;
 use crate::view::photo::percent;
 use crate::view::{Action, Cx};
@@ -49,6 +49,7 @@ impl Sheet for Names {
             .and_then(|bird| cx.collection.photos[item.photo].birds().get(bird));
         let guesses = bird.and_then(|bird| bird.species.as_ref());
         let guesses = guesses.map_or(&[][..], |answer| &answer.guesses);
+        let loading = || (!are_here()).then_some("Loading the names of all species");
         let typed = self.text.trim();
         if typed.is_empty() {
             for guess in guesses {
@@ -68,6 +69,9 @@ impl Sheet for Names {
             for name in Vec::from_iter(near.take(MOST)) {
                 choose(ui, cx, item, name, "", false);
             }
+            if let Some(note) = loading() {
+                quiet(ui, note, pencil());
+            }
             return;
         }
         let found = search(typed, MOST + 1);
@@ -78,7 +82,9 @@ impl Sheet for Names {
             let note = known.map_or(String::new(), |guess| percent(guess.probability));
             choose(ui, cx, item, name, &note, is_done && k == 0);
         }
-        if found.len() > MOST {
+        if let Some(note) = loading() {
+            quiet(ui, note, pencil());
+        } else if found.len() > MOST {
             ui.add_space(10.0);
             quiet(ui, "There are more. Type another word.", pencil());
         }
@@ -89,7 +95,7 @@ impl Sheet for Names {
             probability: 1.0,
         };
         let title = format!("Use “{typed}”");
-        let is_only = found.is_empty() && is_done;
+        let is_only = are_here() && found.is_empty() && is_done;
         if line(ui, &title, "As you typed it", End::Nothing) || is_only {
             give(cx, item, own);
         }

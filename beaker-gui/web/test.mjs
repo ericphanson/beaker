@@ -89,6 +89,20 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       await page.waitForFunction(() => !location.hash.includes('!'), null, { timeout: 5000 });
     });
 
+    // Playwright's Firefox cannot draw without a screen.
+    test('more letters and the list of species arrive when they are needed', { skip: name === 'firefox', timeout: 30_000 }, async () => {
+      const more = () => log.map(({ path }) => path.split('/').pop()).filter(path => /ttf|txt/.test(path)).sort();
+      await page.evaluate(() => { location.hash = '#species!find'; });
+      await page.waitForTimeout(500);
+      await page.keyboard.type('Café');
+      await page.waitForTimeout(500);
+      while (!more().length) await page.waitForTimeout(50);
+      assert.deepEqual(more(), ['species.txt.zst']);
+      await page.keyboard.type(' Ωμέγα');
+      while (more().length < 4) await page.waitForTimeout(50);
+      assert.deepEqual(more(), ['Literata-Italic.ttf.zst', 'Literata.ttf.zst', 'SourceSans3.ttf.zst', 'species.txt.zst']);
+    });
+
     test('the program is found without the smaller file, too', async () => {
       const server = await serve(path => (path.endsWith('.zst') ? temporary : versions[0]));
       const page = await (await browser.newContext()).newPage();

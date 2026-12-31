@@ -1,8 +1,9 @@
 //! The names of all species that beaker knows, to correct a name with one of them. `assets/species.txt` has the first two
 //! columns of the list in the species model, whose README says where they come from.
 
-use std::sync::LazyLock;
+use std::sync::OnceLock;
 
+use beaker::sort::Sort;
 use beaker::species::{words, Name};
 
 struct Species {
@@ -13,9 +14,30 @@ struct Species {
     position: usize,
 }
 
-static SPECIES: LazyLock<Vec<Species>> = LazyLock::new(|| {
-    let lines = include_str!("../assets/species.txt").lines();
-    let lines = lines.filter_map(|line| line.split_once('\t'));
+#[cfg(not(target_arch = "wasm32"))]
+fn file() -> Option<Vec<u8>> {
+    Some(include_bytes!("../assets/species.txt").to_vec())
+}
+#[cfg(target_arch = "wasm32")]
+use crate::web::species as file;
+
+/// Nothing if the website has not loaded the list yet.
+fn all() -> Option<&'static [Species]> {
+    static SPECIES: OnceLock<Vec<Species>> = OnceLock::new();
+    if SPECIES.get().is_none() {
+        let text = String::from_utf8(file()?).expect("the list is text");
+        SPECIES.get_or_init(|| read(&text));
+    }
+    SPECIES.get().map(Vec::as_slice)
+}
+
+/// Whether `search` and `relatives` can find anything.
+pub fn are_here() -> bool {
+    all().is_some()
+}
+
+fn read(text: &str) -> Vec<Species> {
+    let lines = text.lines().filter_map(|line| line.split_once('\t'));
     let mut all = Vec::from_iter(lines.map(|(scientific, english)| {
         let english = Some(english).filter(|english| !english.is_empty());
         let name = Name {
@@ -31,9 +53,9 @@ static SPECIES: LazyLock<Vec<Species>> = LazyLock::new(|| {
             name,
         }
     }));
-    all.sort_by_key(|species| species.position);
+    all.order_by_key(|species| species.position);
     all
-});
+}
 
 /// The species whose names have words that begin with those of `text`, best matches first.
 pub fn search(text: &str, most: usize) -> Vec<&'static Name> {
@@ -59,8 +81,8 @@ pub fn search(text: &str, most: usize) -> Vec<&'static Name> {
         let begins = own.first().is_some_and(|own| own.starts_with(&wanted[0]));
         (!(is_whole && is_kind), !begins, !is_kind)
     };
-    let mut found = Vec::from_iter(SPECIES.iter().filter(fits));
-    found.sort_by_key(rank);
+    let mut found = Vec::from_iter(all().unwrap_or_default().iter().filter(fits));
+    found.order_by_key(rank);
     found
         .into_iter()
         .take(most)
@@ -75,7 +97,7 @@ pub fn relatives(scientific: &str) -> Vec<&'static Name> {
         let own = species.name.scientific.split(' ').next();
         own == Some(genus) && species.name.scientific != scientific
     };
-    let near = SPECIES.iter().filter(is_near);
+    let near = all().unwrap_or_default().iter().filter(is_near);
     near.map(|species| &species.name).collect()
 }
 
@@ -85,10 +107,9 @@ mod tests {
 
     #[test]
     fn every_species_has_a_family() {
-        assert_eq!(SPECIES.len(), 7306);
-        assert!(SPECIES
-            .iter()
-            .all(|species| species.name.family().is_some()));
+        let all = all().unwrap();
+        assert_eq!(all.len(), 7306);
+        assert!(all.iter().all(|species| species.name.family().is_some()));
     }
 
     #[test]

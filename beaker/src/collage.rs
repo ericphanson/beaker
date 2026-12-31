@@ -35,6 +35,7 @@ use crate::geometry::{BBox, PixelRect};
 use crate::overlay::resized;
 use crate::photo::Photo;
 use crate::scene::Pose;
+use crate::sort::Sort;
 use crate::species::Name;
 
 /// What spans less than this fraction of the bounding box of the bird is something else, such as a toy
@@ -238,7 +239,7 @@ fn about(birds: &[&detector::Bird], [left, top]: [f32; 2], scale: f32) -> About 
 /// them has no name.
 fn names_of(birds: &[&detector::Bird]) -> Option<Names> {
     let mut birds = birds.to_vec();
-    birds.sort_by(|a, b| a.body.bbox.x1.total_cmp(&b.body.bbox.x1));
+    birds.order_by(|a, b| a.body.bbox.x1.total_cmp(&b.body.bbox.x1));
     let mut names: Vec<&Name> = Vec::new();
     for bird in birds {
         let name = bird.species.as_ref()?.name.as_ref()?;

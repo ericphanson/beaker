@@ -15,6 +15,7 @@ use beaker::detector::Bird;
 use beaker::geometry::BBox;
 use beaker::photo::{real, Source};
 use beaker::record::Record;
+use beaker::sort::Sort;
 use beaker::species::Name;
 use chrono::NaiveDateTime;
 use serde::de::DeserializeOwned;
@@ -226,7 +227,7 @@ impl Kept {
     pub fn shrink(&self, most: u64) {
         let mut files = self.files();
         let mut bytes: u64 = files.iter().map(|(_, bytes, _)| bytes).sum();
-        files.sort_by_key(|&(_, _, time)| time);
+        files.order_by_key(|&(_, _, time)| time);
         for (path, size, _) in files {
             if bytes <= most {
                 break;

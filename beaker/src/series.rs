@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::detector::{best, best_first, Bird, Judged, Worth};
 use crate::photo::{parent, real};
 use crate::sharpness::Sharpness;
+use crate::sort::Sort;
 
 /// How many seconds may lie between the shots of a series, and how many of them to keep, unless told
 /// otherwise.
@@ -163,7 +164,7 @@ impl Posture {
 /// series in the order of their first shots.
 fn group(shots: &[&Shot], gap: f64) -> Vec<Vec<usize>> {
     let mut order: Vec<usize> = (0..shots.len()).collect();
-    order.sort_by(|&a, &b| {
+    order.order_by(|&a, &b| {
         let key = |i: usize| (&shots[i].folder, shots[i].taken);
         key(a).cmp(&key(b))
     });
@@ -174,7 +175,7 @@ fn group(shots: &[&Shot], gap: f64) -> Vec<Vec<usize>> {
             _ => series.push(vec![i]),
         }
     }
-    series.sort_by_key(|series| series.iter().min().copied());
+    series.order_by_key(|series| series.iter().min().copied());
     series
 }
 
@@ -193,7 +194,7 @@ fn poses(shots: &[&Shot], series: &[usize]) -> Vec<Vec<usize>> {
     }
     poses[0].extend(blank);
     let place = |i: &usize| (shots[*i].taken, *i);
-    poses.iter_mut().for_each(|pose| pose.sort_by_key(place));
+    poses.iter_mut().for_each(|pose| pose.order_by_key(place));
     poses
 }
 
@@ -267,7 +268,7 @@ pub fn rank(shots: &[&Shot], rules: &Rules) -> Vec<Vec<(usize, Place)>> {
     let mut ranked = Vec::new();
     for mut series in all {
         // Stable, so among equals the earlier shot wins.
-        series.sort_by(|&a, &b| best_first(shots[a].worth, shots[b].worth));
+        series.order_by(|&a, &b| best_first(shots[a].worth, shots[b].worth));
         let mut left = rules.keep;
         let place = |(k, &i): (usize, &usize)| {
             let detail = shots[i].detail;

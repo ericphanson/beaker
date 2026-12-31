@@ -15,6 +15,7 @@ use crate::photo::Photo;
 use crate::scene::{Classes, Habitat, Label, Pose};
 use crate::session::{image_input, Model};
 use crate::sharpness::{measure, Sharpness, Verdict};
+use crate::sort::Sort;
 use crate::species::Answer;
 
 /// Birds with a lower confidence are reported as doubtful. In photos with birds, about half of the detections below this
@@ -294,7 +295,7 @@ pub fn line(birds: &[Bird]) -> String {
             None => poses.push((pose.name, 1)),
         }
     }
-    poses.sort_by_key(|&(_, number)| Reverse(number));
+    poses.order_by_key(|&(_, number)| Reverse(number));
     if let [(pose, number)] = poses[..] {
         if number == birds.len() {
             line += &format!(" {pose}");
@@ -579,7 +580,7 @@ fn degrees((x, y): (f32, f32)) -> Option<f32> {
 fn distinct(mut boxes: Boxes) -> Boxes {
     for (boxes, same) in boxes.iter_mut().zip(SAME) {
         let mut all = mem::take(boxes);
-        all.sort_by(|a, b| b.confidence.total_cmp(&a.confidence));
+        all.order_by(|a, b| b.confidence.total_cmp(&a.confidence));
         for found in all {
             if !(boxes.iter()).any(|better| better.bbox.iou(&found.bbox) > same) {
                 boxes.push(found);
@@ -613,14 +614,14 @@ async fn search(
 
     let size = |i: &usize| birds[*i].body.bbox.area();
     let mut largest: Vec<usize> = (0..birds.len()).collect();
-    largest.sort_by(|a, b| size(b).total_cmp(&size(a)));
+    largest.order_by(|a, b| size(b).total_cmp(&size(a)));
     for i in largest.into_iter().take(options.close_ups) {
         if let Some(region) = close_up(birds[i].body.bbox, &regions, (width, height)) {
             let closer = attach(look(region).await?);
             refine(&mut birds, i, closer);
         }
     }
-    birds.sort_by(|a, b| b.body.confidence.total_cmp(&a.body.confidence));
+    birds.order_by(|a, b| b.body.confidence.total_cmp(&a.body.confidence));
     settle(&mut birds);
     Ok(birds)
 }
@@ -783,7 +784,7 @@ fn assign(
         .map(|(i, place)| (score(&parts[i], place), i, place))
         .filter(|fit| fit.0 > 0.0)
         .collect();
-    fits.sort_by(|a, b| b.0.total_cmp(&a.0));
+    fits.order_by(|a, b| b.0.total_cmp(&a.0));
     let (mut given, mut taken) = (vec![false; parts.len()], vec![false; places]);
     let mut pairs = Vec::new();
     for (_, i, place) in fits {

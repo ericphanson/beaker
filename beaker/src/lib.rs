@@ -86,6 +86,8 @@ pub mod session;
 pub mod session;
 pub mod sharpness;
 pub mod sidecar;
+#[doc(hidden)]
+pub mod sort;
 pub mod species;
 pub mod watch;
 

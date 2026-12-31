@@ -17,6 +17,7 @@ use beaker::photo::Source;
 use beaker::record::Record;
 use beaker::series::{GAP, KEEP};
 use beaker::sidecar::Sidecar;
+use beaker::sort::Sort;
 use beaker::species::{keywords, Rank, SURE};
 use image::{DynamicImage, GrayImage};
 use serde::{Deserialize, Serialize};
@@ -231,7 +232,7 @@ pub fn shots(collection: &Collection, items: &[Item], plan: &Plan) -> Vec<Shot> 
                 bird.species = Some(answer);
             }
         }
-        birds.sort_unstable();
+        birds.order_by(Ord::cmp);
         let best = one.best_bird().filter(|best| birds.contains(best));
         let best = best.or(birds.first().copied());
         let species = best.map(|bird| collection.title_of(Item::bird(photo, bird)));

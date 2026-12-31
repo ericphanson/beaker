@@ -18,6 +18,7 @@ pub use crate::families::Family;
 use crate::geometry::BBox;
 use crate::photo::{Photo, Place};
 use crate::session::{image_input, numbers, Model};
+use crate::sort::Sort;
 
 /// The default target accuracy of the names, in percent.
 pub const SURE: &str = "98";
@@ -265,7 +266,7 @@ pub fn short(answer: &Answer) -> Option<String> {
 fn by_sureness(birds: &[Bird]) -> Vec<&Answer> {
     let mut answers = Vec::from_iter(birds.iter().filter_map(|bird| bird.species.as_ref()));
     let sureness = |answer: &Answer| answer.name.as_ref().map_or(0.0, |name| name.probability);
-    answers.sort_by(|a, b| sureness(b).total_cmp(&sureness(a)));
+    answers.order_by(|a, b| sureness(b).total_cmp(&sureness(a)));
     answers
 }
 
@@ -489,7 +490,7 @@ impl Groups {
             sums[group] += chance;
         }
         let mut order: Vec<usize> = (0..sums.len()).collect();
-        order.sort_by(|&a, &b| sums[b].total_cmp(&sums[a]));
+        order.order_by(|&a, &b| sums[b].total_cmp(&sums[a]));
         let name = |k: usize| Name {
             scientific: self.names[k].0.clone(),
             english: self.names[k].1.clone(),

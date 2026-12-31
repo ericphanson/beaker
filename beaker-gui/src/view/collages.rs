@@ -17,6 +17,7 @@ use beaker::collage::geometry::wrap;
 use beaker::collage::print::Technique;
 use beaker::collage::{Aiming, Look, Names, Point, Stance};
 use beaker::count;
+use beaker::sort::Sort;
 use egui::{
     pos2, vec2, Align2, Context, CursorIcon, Key, Pos2, Rect, RichText, Role, Sense, Ui, UiBuilder,
     Vec2, WidgetInfo,
@@ -530,7 +531,7 @@ impl Collages {
         let plan = self.file.as_ref().map(|file| &file.plan);
         let birds = plan.map_or(&[][..], |plan| &plan.birds);
         let mut photos = Vec::from_iter(birds.iter().map(|&bird| self.cast.item(bird).photo));
-        photos.sort_unstable();
+        photos.order_by(Ord::cmp);
         photos.dedup();
         let photos = photos.into_iter().map(|photo| &collection.photos[photo]);
         let in_front = |birds: &Vec<_>| beaker::collage::in_front(birds).count();
@@ -540,7 +541,7 @@ impl Collages {
         let has_others = birds.len() < found.map(in_front).sum();
         let mut photos =
             Vec::from_iter(photos.map(|photo| photo.source.path.display().to_string()));
-        photos.sort();
+        photos.order_by(Ord::cmp);
         let own = &collection.own().names;
         let is_own = |number: &u32| own.contains_key(&self.cast.item(*number));
         let differs = |plan: &Plan| {

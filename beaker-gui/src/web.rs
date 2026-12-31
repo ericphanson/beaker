@@ -3,7 +3,9 @@
 
 use std::cell::RefCell;
 use std::path::PathBuf;
+use std::sync::Arc;
 
+use egui::epaint::text::FallbackRequest;
 use egui::{Event, MouseWheelUnit};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::spawn_local;
@@ -54,6 +56,11 @@ extern "C" {
 
     /// The file with this cutout of an example. The first call loads it, and there is a new frame when it has arrived.
     pub fn cutout(name: &str) -> Option<Vec<u8>>;
+    /// `assets/species.txt`, in the same way.
+    pub fn species() -> Option<Vec<u8>>;
+    /// Loads the complete fonts for `has_letters`.
+    #[wasm_bindgen(js_name = askForLetters)]
+    fn ask_for_letters();
 
     /// Keeps the screen on, or no longer.
     #[wasm_bindgen(js_name = stayAwake)]
@@ -183,6 +190,17 @@ pub fn wake() {
     });
 }
 
+/// The complete files of the fonts, which `ask_for_letters` has loaded.
+#[cfg_attr(not(feature = "workers"), wasm_bindgen)]
+pub fn has_letters(sans: Vec<u8>, serif: Vec<u8>, italic: Vec<u8>) {
+    CTX.with_borrow(|ctx| {
+        if let Some(ctx) = ctx {
+            crate::style::add_letters(ctx, [sans, serif, italic]);
+            ctx.request_repaint();
+        }
+    });
+}
+
 pub fn start() {
     console_error_panic_hook::set_once();
     // Alone, a program does not have the code of the other one.
@@ -197,6 +215,12 @@ pub fn start() {
         work::look().await;
         let app = |cc: &eframe::CreationContext| -> Result<Box<dyn eframe::App>, _> {
             CTX.set(Some(cc.egui_ctx.clone()));
+            // egui asks for the first letter that the fonts lack. Until they have it, the browser draws it in its own font.
+            let ask = |_: &FallbackRequest| {
+                ask_for_letters();
+                None
+            };
+            cc.egui_ctx.add_font_provider(Arc::new(ask));
             Ok(Box::new(App::new(
                 &cc.egui_ctx,
                 work::own().paths,
