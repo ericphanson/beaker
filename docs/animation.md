@@ -19,7 +19,7 @@ cargo run --profile fast -p beaker-animation --example animate -- collage out.gi
 
 **Joints.** The body is the largest circle that fits into the outline outside of the head. The neck is on the shortest path from the head to the body that stays inside the outline, so it also works for herons. The bill and the crest are whatever is only connected to the body through the head. Thin parts that point down are legs, unless a single long one points exactly away from the head, which is a tail. If in doubt, we choose legs, because a tail that stays still looks fine, but a bird that swings its legs does not.
 
-**Weights** are harmonic: 1 on the head, 0 on the body, and as smooth as possible in between, computed only inside the outline, so that the bill of a heron does not pull at its chest. What is outside gets the weight of the nearest part of the bird, so that the border and the shadow of a sticker move along.
+**Weights** are harmonic: 1 on the head, 0 on the body, and as smooth as possible in between, computed only inside the outline, so that the bill of a heron does not pull at its chest. What is outside gets the weight of the nearest part of the bird, so that the border and the shadow of a sticker move along. In a cutout in several pieces, each small piece moves as a whole.
 
 **Turning the head toward the viewer** treats the skull as a ball. The middle of the face moves against the direction of the bill, and the bill gets shorter. This works for up to about 25 degrees, because the other side of the face is not in the photo.
 
@@ -43,7 +43,7 @@ Generative models that turn a photo into a video were not an option, because bea
 
 ## Which motions look good
 
-We chose the rules on the 31 example cutouts of the GUI and 30 birds from CC0 photos of iNaturalist, and then looked once at 40 other CC0 birds in extreme poses. They are by other photographers than the 30. Three are also among the examples, so we don't count them, and two are by photographers of examples. In 30 of the other 37 birds (81%, 95% confidence interval 65% to 92%), nothing moved that shouldn't. The judgment was made by eye by one AI agent on still frames, so it only shows roughly where the rules fail. Afterwards, we fixed three of the seven errors, which means that these birds are no longer a clean test.
+We chose the rules on the 31 example cutouts of the GUI and 30 birds from CC0 photos of iNaturalist, and then looked once at 40 other CC0 birds in extreme poses. They are by other photographers than the 30. Three are also among the examples, so we don't count them, and two are by photographers of examples. In 30 of the other 37 birds (81%, 95% confidence interval 65% to 92%), nothing moved that shouldn't. The judgment was made by eye by one AI agent on still frames, so it only shows roughly where the rules fail. We didn't count two small flaws, an odd blink in a dark mask and a kingfisher whose legs and tail are mixed up a little. With them, it would be 28 of 37. Afterwards, we changed the rules for tails and separate pieces with these birds in view, so they are no longer a clean test. That fixed three of the seven errors, and the other four remain.
 
 | Motion | Verdict |
 |---|---|
@@ -55,9 +55,18 @@ We chose the rules on the 31 example cutouts of the GUI and 30 birds from CC0 ph
 | Breathing | Hardly visible, but a still bird looks less like a picture |
 | Hops | They look like a sticker that jumps, because the legs do not push. They are off by default |
 
-The seven errors: a landing gull whose wing was taken for its tail, two birds whose feet swung with the tail, a tail with a corner that stayed behind, two birds in which a piece of the wing or the tail stayed where it was when the body moved, and a bird behind a twig that rocks as a whole instead of moving its head. In four of the seven, the cutout was in pieces.
+The seven errors:
 
-A GIF with 12 birds, 800 x 600 pixels, 6 seconds and 20 frames per second has 2.9 MB. Finding the joints and computing the weights takes about 45 ms per bird on the server, once, and a pose 0.3 to 0.4 ms (measured while other programs were running).
+| Bird | Error | Now |
+|---|---|---|
+| Pitta, wood-quail | The tail is taken for a leg and a leg for the tail, so the leg swings when the tail should | Remains |
+| Landing gull | Not recognized as flying, and a wing is taken for the tail | Remains |
+| Pitta behind a twig | The body rocks along when the head should move | Remains |
+| Tanager in five pieces | A piece is distorted when the body crouches | Fixed |
+| Emu-wren | The tip of the very thin tail breaks off when the body crouches | Fixed |
+| Woodpecker | A corner of the tail stays behind | Fixed |
+
+A GIF with 12 birds, 800 x 600 pixels, 6 seconds and 20 frames per second has 2.9 MB. Finding the joints and computing the weights takes 35 to 65 ms per bird on the server, once, and a pose 0.3 to 0.4 ms (measured while other programs were running).
 
 ## Models and data for joints of birds
 
@@ -66,14 +75,14 @@ The detector gives the head, the eyes, the bill, and the directions of head and 
 | Source | Points on birds | License |
 |---|---|---|
 | [CUB-200-2011](https://www.vision.caltech.edu/datasets/cub_200_2011/), 11,788 photos | 15: among them tail, both wings, both legs, nape, back, breast. No feet and no wing tips | Images for non-commercial research and education |
-| [NABirds](https://dl.allaboutbirds.org/nabirds), 48,562 photos | 11, similar to CUB | Non-commercial research, and [no products of any kind](https://dl.allaboutbirds.org/merlin-computer-vision-terms-of-use) without written permission, so we can't use it |
+| [NABirds](https://dl.allaboutbirds.org/nabirds), about 48,000 photos | Not checked, because the terms rule it out | Non-commercial research, and [no products of any kind](https://dl.allaboutbirds.org/merlin-computer-vision-terms-of-use) without written permission, so we can't use it |
 | [Animal Kingdom](https://github.com/sutdcv/Animal-Kingdom), frames of videos with many kinds of animals | 23 for all animals | On request with a form. The repository has no license |
-| [APT-36K](https://github.com/pandorgan/APT-36K), [AP-10K](https://github.com/AlexTheBad/AP-10K) | None that we know of, both were made for mammals | MIT (code of APT-36K) |
+| [APT-36K](https://github.com/pandorgan/APT-36K), [AP-10K](https://github.com/AlexTheBad/AP-10K) | Animals in general. We did not check whether birds are among them | MIT (APT-36K), CC BY 4.0 (AP-10K) |
 | [SuperAnimal-Bird](https://huggingface.co/DeepLabCut/DeepLabCutModelZoo-SuperAnimal-Bird) of DeepLabCut, a ResNet-50 (about 100 MB) | 42: among them wrists, elbows and tips of the wings, both sides of the tail, tibia and feet | The model card has no license |
 
 SuperAnimal-Bird has exactly the points that we would need, but it is too large for beaker, and without a license we can neither ship it nor use it to label photos. Someone could ask the authors.
 
-**A small model is not necessary for a first version.** Most of the errors come from cutouts in pieces and from birds whose pose is unknown, and a person can correct both faster than a model would learn it. A model would help with what the outline doesn't show: which thin part is a leg and which is the tail, where the feet of an upright bird are, and where the wings begin. It would need:
+**A small model is not necessary for a first version.** Head, blinks, breaths, and the wings of soaring birds work without one. The error that matters most, a leg taken for the tail, can be corrected by hand by moving a point, and a cutout in pieces looks wrong with any joints. A model would help with what the outline doesn't show: which thin part is a leg and which is the tail, where the feet of an upright bird are, and where the wings begin. It would need:
 
 - **Points:** base and tip of the tail, both feet, and the shoulder, wrist and tip of each wing, each with a flag for hidden points.
 - **Data:** tails and legs from CUB, and about 2,000 photos with our own labels for feet and wings, a third of them of flying birds, from CC0 and CC BY photos. Because of CUB, the model could only be used for non-commercial purposes, like our other models. With our own labels alone it would be free. Corrections that people make by hand in the GUI stay on their devices, so they are not a source.
@@ -82,8 +91,8 @@ SuperAnimal-Bird has exactly the points that we would need, but it is too large 
 
 ## Limitations
 
-- Wings of a bird only move if the detector is sure that the bird is flying. In 3 of the 40 test photos, it was not.
-- If tail and legs are side by side, as in an upright bird seen from the front, the tail can be taken for a leg. Then it stays still.
+- Wings of a bird only move if the detector is sure that the bird is flying. It missed 3 of the 12 flying birds in the test photos.
+- If tail and legs are side by side, as in an upright bird seen from the front, the tail can be taken for a leg. Then it stays still, and in the worst case, a leg swings in its place.
 - There is one joint for the neck. Long necks bend, but they don't stretch or fold.
 - Folded wings never open, and birds don't walk or take off.
 - Several birds that overlap in a photo are one cutout without a known head, so they only breathe and hop.
@@ -94,7 +103,7 @@ SuperAnimal-Bird has exactly the points that we would need, but it is too large 
 ## Next steps
 
 1. **GUI:** a page "Animations" next to "Collages", which takes over the birds and the design. The studio already sends each bird as a texture, and `Skin::uv` and `Skin::triangles` fit it, so the page only needs new positions for each frame. Computing the weights belongs in the studio, not in the page. Start with play and pause, a switch for each motion, and GIF.
-2. **Correcting a rig:** drag the points of `Rig`, and a switch between "flying" and "sitting", which would fix most of the errors above.
+2. **Correcting a rig:** drag the points of `Rig`, and a switch between "flying" and "sitting". This should fix three of the four remaining errors: the first pitta, the quail and the gull.
 3. **Other formats:** animated WebP has more colors and is smaller, and MP4 is what messengers expect. Neither has been tried.
 4. **Series:** going from the pose in one shot to that in the next.
 

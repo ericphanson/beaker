@@ -265,7 +265,30 @@ fn weights(bird: &Bird, rig: &Rig, shape: &Shape, points: &[Point]) -> Vec<Weigh
     let cells = 0..grid.len();
     let from_body = grid.paths(is_in, &[shape.nearest(rig.body)]);
     // Pieces that are apart, such as the tip of a thin bill, follow the nearest part of the bird.
-    let is_in = &Vec::from_iter(from_body.iter().map(|length| length.is_finite()));
+    let (is_any, is_in) = (
+        is_in,
+        &Vec::from_iter(from_body.iter().map(|length| length.is_finite())),
+    );
+    let (piece, sizes) = grid.pieces(is_any);
+    // Each of them moves as a whole. Otherwise, a foot between a leg and the body would be stretched.
+    let filled = |fixed: Vec<Option<f32>>| {
+        let values = grid.filled(is_in, &fixed);
+        let mut sums = vec![0.0; sizes.len()];
+        for k in cells.clone() {
+            if let Some(piece) = piece[k] {
+                sums[piece] += values[k];
+            }
+        }
+        let fixed = cells.clone().map(|k| {
+            let mean = piece[k].map(|piece| sums[piece] / sizes[piece] as f32);
+            if is_in[k] {
+                Some(values[k])
+            } else {
+                mean
+            }
+        });
+        grid.filled(is_any, &Vec::from_iter(fixed))
+    };
 
     let head = rig.head.map(|head| {
         let is_head = is_beyond_neck(bird, rig, shape);
@@ -283,7 +306,7 @@ fn weights(bird: &Bird, rig: &Rig, shape: &Shape, points: &[Point]) -> Vec<Weigh
                 is_body.then_some(0.0)
             }
         });
-        grid.filled(is_in, &Vec::from_iter(fixed))
+        filled(Vec::from_iter(fixed))
     });
 
     let legs = legs(bird, rig, shape);
@@ -307,7 +330,7 @@ fn weights(bird: &Bird, rig: &Rig, shape: &Shape, points: &[Point]) -> Vec<Weigh
                 (off < -0.22 * length || !is_near).then_some(0.0)
             }
         });
-        grid.filled(is_in, &Vec::from_iter(fixed))
+        filled(Vec::from_iter(fixed))
     });
 
     let mut carried = Vec::from_iter(is_in.iter().map(|is_in| is_in.then_some(1.0)));
@@ -318,7 +341,7 @@ fn weights(bird: &Bird, rig: &Rig, shape: &Shape, points: &[Point]) -> Vec<Weigh
             carried[k] = (from_hip > 0.72 * length).then_some(0.0);
         }
     }
-    let carried = grid.filled(is_in, &carried);
+    let carried = filled(carried);
 
     let at = |values: &Option<Vec<f32>>, p: Point| {
         values

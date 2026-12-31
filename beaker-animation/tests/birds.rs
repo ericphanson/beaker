@@ -77,6 +77,42 @@ fn the_head_moves_and_the_feet_stay() {
 }
 
 #[test]
+fn a_piece_that_is_apart_keeps_its_shape() {
+    for bird in made_up::birds(8) {
+        // A foot below the bird, without the leg in between.
+        let (width, height) = bird.pixels.dimensions();
+        let (left, top) = (width / 3, height + height / 10);
+        let (wide, high) = (width / 3, height / 6);
+        let mut pixels = RgbaImage::new(width, top + high);
+        for (x, y, pixel) in bird.pixels.enumerate_pixels() {
+            pixels.put_pixel(x, y, *pixel);
+        }
+        for (x, y) in (0..wide).flat_map(|x| (0..high).map(move |y| (x, y))) {
+            pixels.put_pixel(left + x, top + y, Rgba([90, 70, 60, 255]));
+        }
+        let bird = Bird::new(pixels, bird.about.clone()).unwrap();
+        let skin = skin(&bird);
+        let corner = |x: u32, y: u32| bird.to_units(Point::new(x as f32, y as f32));
+        let (from, to) = (corner(left, top), corner(left + wide, top + high));
+        let is_foot = |p: &Point| (from.x..to.x).contains(&p.x) && (from.y..to.y).contains(&p.y);
+        let foot = Vec::from_iter((0..skin.rest.len()).filter(|&k| is_foot(&skin.rest[k])));
+        assert!(foot.len() > 8);
+        let bent = skin.bent(&Pose {
+            nod: 12.0,
+            tail: 14.0,
+            crouch: 0.07,
+            lean: 4.0,
+            ..Pose::default()
+        });
+        for (&a, &b) in foot.iter().zip(&foot[1..]) {
+            let before = (skin.rest[a] - skin.rest[b]).length();
+            let after = (bent[a] - bent[b]).length();
+            assert!((after / before - 1.0).abs() < 0.02, "{before} {after}");
+        }
+    }
+}
+
+#[test]
 fn a_loop_ends_as_it_began_and_never_folds_a_bird() {
     for (seed, bird) in made_up::birds(12).iter().enumerate() {
         let skin = skin(bird);
