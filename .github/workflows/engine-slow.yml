@@ -1,0 +1,30 @@
+name: Is slow.py even (temporary)
+
+on:
+  push:
+    branches: [ eph/own-engine ]
+    paths: [ .github/workflows/engine-slow.yml ]
+
+permissions:
+  contents: read
+
+jobs:
+  slow:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: eph/engine
+          path: engine
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          path: tools
+          persist-credentials: false
+      - run: |
+          for n in 1 2 3 4 6 9; do
+            for script in engine/evaluation/web/slow.py tools/visits/slow-even.py; do
+              taskset -c 0-2 python3 tools/visits/slow-test.py $script $n 4
+            done
+          done
