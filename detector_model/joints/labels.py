@@ -55,7 +55,7 @@ def swapped(points: np.ndarray, truth: np.ndarray) -> np.ndarray:
     for one, other in (LEGS, WINGS):
         there, back = one + other, other + one
 
-        def cost(order):
+        def cost(order, there=there):
             gaps = np.linalg.norm(points[order] - truth[there], axis=-1)
             only_one = np.isnan(points[order][:, 0]) != np.isnan(truth[there][:, 0])
             # A joint that only one of them has counts like an error of a quarter of the picture.

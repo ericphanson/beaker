@@ -3,14 +3,16 @@
     python features.py DIR --photos PHOTOS --detector detector.onnx --out FEATURES [--augmented 4]
 
 For each bird and view, it samples four maps of the released ONNX file on a grid over the box that the detector found, and
-keeps the final feature of its query. The maps have 832 channels, which are reduced to the 144 principal components of
-the training birds and stored with 8 bits. The views are the whole photo, a close-up as `beaker detect --close-ups` makes
+keeps the final feature of its query. The maps have 832 channels, which are reduced to 208 principal components of the
+training birds and stored with 8 bits. The views are the whole photo, a close-up as `beaker detect --close-ups` makes
 it, and for training birds the mirror images of both and random crops.
 """
 
 import argparse
 import json
+import multiprocessing
 import time
+from collections import namedtuple
 from pathlib import Path
 
 import cv2
@@ -23,11 +25,13 @@ import torch.nn.functional as F
 from screen import shared
 
 # The output of the first stage with 160 x 160 cells, and those of the encoder with 80, 40 and 20.
-MAPS = {"653": 16, "784": 56, "7aa": 56, "7d0": 16}
+MAPS = {"653": 24, "784": 80, "7aa": 80, "7d0": 24}
 QUERIES = "c30"
-SIDE, GRID, ROOM = 640, 24, 1.15  # the grid covers this many times the box
+SIDE, GRID, ROOM = 640, 32, 1.15  # the grid covers this many times the box
 MARGIN = 0.125  # of close-ups, as in beaker
 MEAN, STD = np.array([0.485, 0.456, 0.406]), np.array([0.229, 0.224, 0.225])
+
+Bird = namedtuple("Bird", ["name", "split", "photo", "box", "size"])
 
 
 class Detector:
@@ -152,6 +156,141 @@ def views(bird, augmented: int, rng) -> list[tuple[str, np.ndarray, bool]]:
     return found
 
 
+class Worker:
+    """One process with its own detector. It returns the features of all views of a bird."""
+
+    this = None
+
+    def __init__(self, args):
+        torch.set_num_threads(1)
+        cv2.setNumThreads(1)
+        self.args, self.detector = args, Detector(args.detector, 1)
+
+    @staticmethod
+    def start(args) -> None:
+        Worker.this = Worker(args)
+
+    def look(self, bird, photo: np.ndarray, matrix: np.ndarray, rng):
+        out = self.detector(seen_through(photo, matrix, rng))
+        width, height = bird.size
+        x0, y0, x1, y1 = np.array(bird.box) * [width, height, width, height]
+        corners = np.array([[x0, y0, 1], [x1, y0, 1], [x1, y1, 1], [x0, y1, 1]])
+        corners = corners @ matrix.T / SIDE
+        low, high = corners.min(0), corners.max(0)
+        if matrix[0, 1] != 0:
+            # The box around a turned box is larger than the bird, so its sides count, too.
+            middles = (corners + np.roll(corners, 1, 0)) / 2
+            low, high = (low + middles.min(0)) / 2, (high + middles.max(0)) / 2
+        return out, matched(out, [*low, *high])
+
+
+def photo_of(bird, photos: Path) -> np.ndarray:
+    return cv2.imread(str(photos / f"{bird.photo}.jpg"))[..., ::-1]
+
+
+def sums_of(bird) -> list[list[tuple]]:
+    """For the principal components: the number of cells, and the sums of their values and products, for each map."""
+    worker, found = Worker.this, []
+    photo = photo_of(bird, worker.args.photos)
+    for _, matrix, _ in views(bird, 0, None):
+        out, k = worker.look(bird, photo, matrix, None)
+        if k is not None:
+            maps = [v.flatten(1).double() for v in sampled(out, out["boxes"][0, k])]
+            found.append(
+                [(x.shape[1], x.sum(1).numpy(), (x @ x.T).numpy()) for x in maps]
+            )
+    return found
+
+
+def features_of(bird) -> tuple[list[dict], list[np.ndarray], list[np.ndarray]]:
+    """The rows of all views of a bird, and the cells and the queries of those in which the detector found it."""
+    worker = Worker.this
+    basis = {
+        k: torch.from_numpy(v)
+        for k, v in np.load(worker.args.out / "basis.npz").items()
+    }
+    photo, rng = (
+        photo_of(bird, worker.args.photos),
+        np.random.default_rng(int(bird.photo)),
+    )
+    rows, cells, queries = [], [], []
+    for name, matrix, is_random in views(bird, worker.args.augmented, rng):
+        out, k = worker.look(bird, photo, matrix, rng if is_random else None)
+        row = {"bird": bird.name, "view": name, "matrix": matrix.ravel().tolist()}
+        rows.append(row | {"found": k is not None})
+        if k is None:
+            continue
+        box = out["boxes"][0, k]
+        parts = [
+            torch.einsum(
+                "rc,cyx->ryx",
+                basis[f"{key} rows"],
+                values - basis[f"{key} mean"][:, None, None],
+            )
+            for key, values in zip(MAPS, sampled(out, box))
+        ]
+        # From -4 to 4 deviations with 8 bits
+        packed = (torch.cat(parts) * 32).round().clamp(-128, 127)
+        cells.append(packed.numpy().astype("i1"))
+        queries.append(out[QUERIES][0, k].astype("f2"))
+        rows[-1] |= {"box": box.tolist()}
+        rows[-1] |= {
+            name: out[name][0, k].tolist() for name in ("directions", "logits")
+        }
+    return rows, cells, queries
+
+
+def components(birds: list, pool, out: Path) -> None:
+    """Write the principal components of each map, over the boxes of some training birds."""
+    few = [bird for bird in birds if bird.split == "train"][::4][:150]
+    found = [each for part in pool.imap(sums_of, few) for each in part]
+    basis = {}
+    for m, (name, count) in enumerate(MAPS.items()):
+        n, total, products = (sum(each[m][part] for each in found) for part in range(3))
+        mean = total / n
+        power, vectors = np.linalg.eigh(products / n - np.outer(mean, mean))
+        best = np.argsort(-power)[:count]
+        share = power[best].sum() / power.sum()
+        print(name, f"{share:.3f} of the variance", flush=True)
+        basis[f"{name} mean"] = mean.astype("f4")
+        # Each component has the same spread as the first one, but at most ten times its own.
+        spread = np.maximum(np.sqrt(power[best]), 0.1 * np.sqrt(power[best[0]]))
+        basis[f"{name} rows"] = (vectors[:, best] / spread).T.astype("f4")
+    np.savez(out, **basis)
+
+
+def extract(args, split: str, birds: list, pool) -> None:
+    """Store the features of all views. Started again, it continues after the last complete bird."""
+    listed = args.out / f"{split}.jsonl"
+    rows = [json.loads(line) for line in listed.open()] if listed.exists() else []
+    done, at = {row["bird"] for row in rows}, sum(row["found"] for row in rows)
+    most = sum(len(views(bird, args.augmented, np.random)) for bird in birds)
+
+    def stored(name: str, shape: tuple, kind: str) -> np.memmap:
+        path = args.out / f"{split}-{name}.npy"
+        if path.exists() and done:
+            return np.load(path, "r+")
+        return np.lib.format.open_memmap(path, "w+", kind, (most, *shape))
+
+    cells = stored("cells", (sum(MAPS.values()), GRID, GRID), "i1")
+    queries = stored("queries", (256,), "f2")
+    left, start = [bird for bird in birds if bird.name not in done], time.time()
+    for n, (lines, its_cells, its_queries) in enumerate(
+        pool.imap(features_of, left), 1
+    ):
+        places = iter(range(at, at + len(its_cells)))
+        for each, query in zip(its_cells, its_queries):
+            cells[at], queries[at], at = each, query, at + 1
+        lines = [row | ({"at": next(places)} if row["found"] else {}) for row in lines]
+        with listed.open("a") as file:
+            file.write("".join(json.dumps(row) + "\n" for row in lines))
+        rows += lines
+        if n % 25 == 0:
+            pace = (time.time() - start) / n
+            print(split, len(done) + n, f"{pace:.2f} s per bird", flush=True)
+    print(split, len(rows), "views, not found:", sum(not r["found"] for r in rows))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -159,109 +298,22 @@ def main() -> None:
     parser.add_argument("dir", type=Path)
     parser.add_argument("--photos", type=Path, required=True)
     parser.add_argument("--detector", type=Path, required=True)
-    parser.add_argument("--augmented", type=int, default=4)
-    parser.add_argument("--threads", type=int, default=3)
+    parser.add_argument("--augmented", type=int, default=12)
+    parser.add_argument("--workers", type=int, default=3, help="with one thread each")
     parser.add_argument("--splits", nargs="+", default=["dev", "train"])
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    torch.set_num_threads(1)
-    cv2.setNumThreads(1)
     args.out.mkdir(parents=True, exist_ok=True)
     birds = pd.read_parquet(args.dir / "birds.parquet")
-    detector = Detector(args.detector, args.threads)
-
-    def photo_of(bird):
-        return cv2.imread(str(args.photos / f"{bird.photo}.jpg"))[..., ::-1]
-
-    def look(bird, matrix, rng):
-        out = detector(seen_through(photo_of(bird), matrix, rng))
-        width, height = bird.size
-        x0, y0, x1, y1 = np.array(bird.box) * [width, height, width, height]
-        corners = np.array([[x0, y0, 1], [x1, y0, 1], [x1, y1, 1], [x0, y1, 1]])
-        corners = corners @ matrix.T / SIDE
-        # The box around a turned box is larger than the bird, so its sides count, too.
-        low, high = corners.min(0), corners.max(0)
-        middles = (corners + np.roll(corners, 1, 0)) / 2
-        low, high = (low + middles.min(0)) / 2, (high + middles.max(0)) / 2
-        if matrix[0, 1] == 0:
-            low, high = corners.min(0), corners.max(0)
-        return out, matched(out, [*low, *high])
-
-    basis_file = args.out / "basis.npz"
-    if not basis_file.exists():
-        few = birds[birds.split == "train"].iloc[::4].head(150)
-        sums = {name: [0, 0, 0] for name in MAPS}
-        for bird in few.itertuples():
-            for _, matrix, _ in views(bird, 0, None):
-                out, k = look(bird, matrix, None)
-                if k is None:
-                    continue
-                for name, values in zip(MAPS, sampled(out, out["boxes"][0, k])):
-                    x = values.flatten(1).double().numpy()
-                    s = sums[name]
-                    s[0], s[1], s[2] = (
-                        s[0] + x.shape[1],
-                        s[1] + x.sum(1),
-                        s[2] + x @ x.T,
-                    )
-        basis = {}
-        for name, count in MAPS.items():
-            n, total, products = sums[name]
-            mean = total / n
-            power, vectors = np.linalg.eigh(products / n - np.outer(mean, mean))
-            best = np.argsort(-power)[:count]
-            print(name, f"{power[best].sum() / power.sum():.3f} of the variance")
-            basis[f"{name} mean"] = mean.astype("f4")
-            # Each component has the same spread as the first one, but at most ten times its own.
-            spread = np.maximum(np.sqrt(power[best]), 0.1 * np.sqrt(power[best[0]]))
-            basis[f"{name} rows"] = (vectors[:, best] / spread).T.astype("f4")
-        np.savez(basis_file, **basis)
-    basis = {k: torch.from_numpy(v) for k, v in np.load(basis_file).items()}
-
-    for split in args.splits:
-        few = birds[birds.split == split]
-        rows, cells, queries, start = [], [], [], time.time()
-        for n, bird in enumerate(few.itertuples()):
-            rng = np.random.default_rng(int(bird.photo))
-            for name, matrix, is_random in views(bird, args.augmented, rng):
-                out, k = look(bird, matrix, rng if is_random else None)
-                row = {
-                    "bird": bird.name,
-                    "view": name,
-                    "matrix": matrix.ravel().tolist(),
-                }
-                rows.append({**row, "found": k is not None})
-                if k is None:
-                    continue
-                box = out["boxes"][0, k]
-                parts = [
-                    torch.einsum(
-                        "rc,cyx->ryx",
-                        basis[f"{key} rows"],
-                        values - basis[f"{key} mean"][:, None, None],
-                    )
-                    for key, values in zip(MAPS, sampled(out, box))
-                ]
-                # From -4 to 4 deviations with 8 bits
-                packed = (torch.cat(parts) * 32).round().clamp(-128, 127)
-                cells.append(packed.numpy().astype("i1"))
-                queries.append(out[QUERIES][0, k].astype("f2"))
-                direction, logits = out["directions"][0, k], out["logits"][0, k]
-                rows[-1] |= {"box": box.tolist(), "direction": direction.tolist()}
-                rows[-1] |= {"logits": logits.tolist(), "at": len(cells) - 1}
-            if n % 50 == 49:
-                print(
-                    split,
-                    n + 1,
-                    f"{(time.time() - start) / (n + 1):.1f} s per bird",
-                    flush=True,
-                )
-        np.save(args.out / f"{split}-cells.npy", np.stack(cells))
-        np.save(args.out / f"{split}-queries.npy", np.stack(queries))
-        (args.out / f"{split}.jsonl").write_text(
-            "\n".join(map(json.dumps, rows)) + "\n"
-        )
-        print(split, len(rows), "views, not found:", sum(not r["found"] for r in rows))
+    columns = ["name", "split", "photo", "box", "size"]
+    rows = [Bird(*each) for each in birds[columns].itertuples(index=False, name=None)]
+    with multiprocessing.get_context("spawn").Pool(
+        args.workers, Worker.start, [args]
+    ) as pool:
+        if not (args.out / "basis.npz").exists():
+            components(rows, pool, args.out / "basis.npz")
+        for split in args.splits:
+            extract(args, split, [b for b in rows if b.split == split], pool)
 
 
 if __name__ == "__main__":

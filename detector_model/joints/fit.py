@@ -1,8 +1,10 @@
 """Train the head for the joints on the stored features, and measure it on dev.
 
-    python fit.py DIR --features FEATURES --labels LABELS.jsonl... --out head.pt [--birds 600] [--log log.jsonl]
+    python fit.py DIR --features FEATURES --labels LABELS.jsonl... --out RUN [--birds 600] [--seed 0]
 
-It prints the errors on dev for the whole photo and for a close-up.
+It writes RUN/log.jsonl with the losses and the errors on dev after every few epochs, RUN/head.pt, the joints that it finds on dev
+as RUN/dev-whole.jsonl and RUN/dev-close.jsonl, in the form of the labels, and the errors by joint and by kind of bird as
+RUN/dev.json.
 """
 
 import argparse
@@ -15,7 +17,7 @@ import numpy as np
 import pandas as pd
 import torch
 from head import Head, centers, decoded, loss
-from labels import errors, in_photo, read, table
+from labels import NAMES, errors, in_photo, read, table
 
 SIDE = 640
 
@@ -28,7 +30,9 @@ class Views:
         by_name = {bird.name: bird for bird in birds.itertuples()}
         self.rows = [r for r in rows if r["found"] and r["bird"] in by_name]
         at = [r["at"] for r in self.rows]
-        self.cells = torch.from_numpy(np.load(features / f"{split}-cells.npy", "r")[at])
+        # The cells stay in the file, so that several runs share the memory for them.
+        self.at = np.array(at)
+        self.cells = np.load(features / f"{split}-cells.npy", "r")
         queries = np.load(features / f"{split}-queries.npy")[at]
         self.queries = torch.from_numpy(queries.astype("f4"))
         self.boxes = torch.tensor([r["box"] for r in self.rows], dtype=torch.float32)
@@ -41,8 +45,18 @@ class Views:
         self.visible = self.points[..., 0].isfinite()
         self.birds = by_name
 
+    def only(self, names: list[str]) -> "Views":
+        """Only the views with these names. "random" stands for all random ones."""
+        few = copy.copy(self)
+        keep = [r["view"] in names or r["view"].split()[0] in names for r in self.rows]
+        few.rows = [r for r, k in zip(self.rows, keep) if k]
+        for name in ("at", "queries", "boxes", "points", "visible"):
+            setattr(few, name, getattr(self, name)[np.array(keep)])
+        return few
+
     def batch(self, index):
-        return self.cells[index].float() / 32, self.queries[index], self.boxes[index]
+        cells = torch.from_numpy(self.cells[self.at[index.numpy()]]).float() / 32
+        return cells, self.queries[index], self.boxes[index]
 
 
 def to_box(points: np.ndarray, row: dict) -> np.ndarray:
@@ -61,65 +75,76 @@ def to_rulers(points: np.ndarray, row: dict, bird) -> np.ndarray:
 
 
 @torch.inference_mode()
-def said(head: Head, views: Views, at: torch.Tensor, limit: float = 0.0) -> dict:
-    """The joints by view and bird, on the rulers. Those that the head takes for hidden are NaN."""
+def outputs(head: Head, views: Views) -> tuple[torch.Tensor, torch.Tensor]:
     head.eval()
+    parts = torch.arange(len(views.rows)).split(64)
+    found = [head(*views.batch(index)) for index in parts]
+    return torch.cat([place for place, _ in found]), torch.cat([s for _, s in found])
+
+
+def said(place, seen, views: Views, at: torch.Tensor, limit: float = 0.0) -> dict:
+    """The joints by view and bird, on the rulers. Those that the head takes for hidden are NaN."""
     found: dict = {}
-    for index in torch.arange(len(views.rows)).split(128):
-        place, seen = head(*views.batch(index))
-        points = decoded(place, at).numpy().astype(float)
-        points[seen.numpy() < limit] = np.nan
-        for k, each in zip(index.tolist(), points):
-            row = views.rows[k]
-            points_there = to_rulers(each, row, views.birds[row["bird"]])
-            found.setdefault(row["view"], {})[row["bird"]] = points_there
+    points = decoded(place, at).numpy().astype(float)
+    points[seen.numpy() < limit] = np.nan
+    for row, each in zip(views.rows, points):
+        joints = to_rulers(each, row, views.birds[row["bird"]])
+        found.setdefault(row["view"], {})[row["bird"]] = joints
     return found
 
 
-def fit(views: Views, args, dev=None, log=None) -> Head:
+def summary(found_by_view: dict, truth: dict, birds: pd.DataFrame) -> dict:
+    """A few numbers on dev, for the log."""
+    found = {}
+    for view, joints in found_by_view.items():
+        rows = errors(joints, truth, birds)
+        there = rows[rows.visible & rows.said].gap
+        found[view] = {
+            "median": round(float(there.median()), 2),
+            "<10%": round(100 * float((there < 10).mean()), 1),
+            "right": round(100 * float((rows.said == rows.visible).mean()), 1),
+        }
+    return found
+
+
+def fit(views: Views, args, look=None, log=None) -> Head:
+    """`look` returns numbers for the log from a head."""
     torch.manual_seed(args.seed)
     rng = np.random.default_rng(args.seed)
-    head = Head(views.cells.shape[1], args.width, dropout=args.dropout)
+    head = Head(views.cells.shape[1], args.width, dropout=args.dropout, heat=args.heat)
     best = torch.optim.AdamW(head.parameters(), args.rate, weight_decay=args.decay)
     at = centers(views.cells.shape[-1], args.room)
     names = np.array([r["bird"] for r in views.rows])
     groups = [np.flatnonzero(names == name) for name in np.unique(names)]
-    steps = args.steps
-    mean = copy.deepcopy(head)
-    totals, start, step = [], time.time(), 0
-    while step < steps:
-        # Each bird once in every round, in one of its views.
-        order = rng.permutation(len(groups))
-        for part in np.array_split(order, max(1, len(order) // args.batch)):
-            if step >= steps:
-                break
+    parts = max(1, round(len(groups) / args.batch))
+    steps, mean, start, step = args.epochs * parts, copy.deepcopy(head), time.time(), 0
+    for epoch in range(1, args.epochs + 1):
+        # Each bird once in every epoch, in one of its views.
+        totals = []
+        for part in np.array_split(rng.permutation(len(groups)), parts):
             index = torch.tensor([rng.choice(groups[g]) for g in part])
             for group in best.param_groups:
                 warm = min(1, (step + 1) / 50)
                 group["lr"] = args.rate * warm * (1 + np.cos(np.pi * step / steps)) / 2
             head.train()
             place, seen = head(*views.batch(index))
-            total = loss(place, seen, views.points[index], views.visible[index], at)
+            total = loss(
+                place, seen, views.points[index], views.visible[index], at, args.spread
+            )
             best.zero_grad()
             total.backward()
             torch.nn.utils.clip_grad_norm_(head.parameters(), 1.0)
             best.step()
-            totals.append(float(total))
-            keep = min(0.99, (step + 1) / (step + 10))
+            totals.append(float(total.detach()))
+            keep = min(args.keep, (step + 1) / (step + 10))
             with torch.no_grad():
                 for a, b in zip(mean.state_dict().values(), head.state_dict().values()):
                     a.copy_(a * keep + b * (1 - keep) if a.is_floating_point() else b)
             step += 1
-            if log and (step % 100 == 0 or step == steps):
-                line = {"step": step, "loss": round(float(np.mean(totals[-100:])), 4)}
-                line["seconds"] = round(time.time() - start)
-                if dev:
-                    mean.eval()
-                    with torch.inference_mode():
-                        place, seen = mean(*dev.batch(torch.arange(len(dev.rows))))
-                        gap = loss(place, seen, dev.points, dev.visible, at)
-                    line["dev"] = round(float(gap), 4)
-                print(json.dumps(line), file=log, flush=True)
+        if log and (epoch % args.every == 0 or epoch in (1, args.epochs)):
+            line = {"epoch": epoch, "step": step, "loss": round(np.mean(totals), 4)}
+            line["seconds"] = round(time.time() - start, 1)
+            print(json.dumps(line | (look(mean) if look else {})), file=log, flush=True)
     return mean.eval()
 
 
@@ -134,15 +159,18 @@ def options() -> argparse.ArgumentParser:
     parser.add_argument("--views", nargs="+", help="only these for training")
     parser.add_argument("--width", type=int, default=64)
     parser.add_argument("--batch", type=int, default=48)
-    parser.add_argument("--steps", type=int, default=1500)
+    parser.add_argument("--epochs", type=int, default=125)
+    parser.add_argument("--every", type=int, default=4, help="epochs between results")
     parser.add_argument("--rate", type=float, default=3e-3)
     parser.add_argument("--decay", type=float, default=0.05)
     parser.add_argument("--dropout", type=float, default=0.1)
     parser.add_argument("--room", type=float, default=1.15)
+    parser.add_argument("--heat", type=float, default=1.0)
+    parser.add_argument("--spread", type=float, default=0.035)
+    parser.add_argument("--keep", type=float, default=0.99, help="of the mean head")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--threads", type=int, default=3)
-    parser.add_argument("--log", type=Path)
-    parser.add_argument("--out", type=Path)
+    parser.add_argument("--out", type=Path, required=True)
     return parser
 
 
@@ -160,17 +188,39 @@ def main() -> None:
     )
     dev_birds = labeled[labeled.split == "dev"]
     dev = Views(args.features, "dev", dev_birds, truth)
-    log = args.log.open("w") if args.log else None
-    head = fit(train, args, dev, log)
-    if args.out:
-        torch.save({"head": head.state_dict(), "args": vars(args)}, args.out)
+    if args.views:
+        train = train.only(args.views)
     at = centers(train.cells.shape[-1], args.room)
-    for view, found in said(head, dev, at).items():
+
+    def look(head: Head) -> dict:
+        found = outputs(head, dev)
+        gap = loss(*found, dev.points, dev.visible, at, args.spread)
+        joints = said(*found, dev, at)
+        return {"dev": round(float(gap), 4), **summary(joints, truth, dev_birds)}
+
+    args.out.mkdir(parents=True, exist_ok=True)
+    kept = {key: str(value) for key, value in vars(args).items()}
+    print(len({r["bird"] for r in train.rows}), "birds,", len(train.rows), "views")
+    with (args.out / "log.jsonl").open("w") as log:
+        print(json.dumps(kept), file=log)
+        head = fit(train, args, look, log)
+    torch.save({"head": head.state_dict(), "args": kept}, args.out / "head.pt")
+    results = {}
+    for view, found in said(*outputs(head, dev), dev, at).items():
         rows = errors(found, truth, dev_birds)
+        with (args.out / f"dev-{view}.jsonl").open("w") as file:
+            for name, points in found.items():
+                each = [
+                    None if np.isnan(x) else [x, y] for x, y in points.round(1).tolist()
+                ]
+                file.write(json.dumps({"photo": name, **dict(zip(NAMES, each))}) + "\n")
         print(f"\n{view}: {len(found)} of {len(dev_birds)} birds")
         print(table(rows).to_string())
+        results[view] = {"all": table(rows).to_dict("index")}
         for kind, group in rows.groupby("kind"):
             print(f"{kind:10}", table(group).loc["all"].to_dict())
+            results[view][kind] = table(group).to_dict("index")
+    (args.out / "dev.json").write_text(json.dumps(results, indent=1) + "\n")
 
 
 if __name__ == "__main__":
