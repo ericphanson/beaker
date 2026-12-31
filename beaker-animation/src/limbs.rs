@@ -74,6 +74,8 @@ pub struct Wing {
 /// The limbs of a bird that can be right.
 #[derive(Debug, Clone, Default)]
 pub struct Limbs {
+    /// The tip of the bill.
+    pub bill: Option<Point>,
     pub neck: Option<Point>,
     pub tail: Option<Bone>,
     pub legs: Vec<Leg>,
@@ -100,6 +102,7 @@ impl Limbs {
         let is_sure = |mark: &Mark, least: f32| mark.sure >= least && is_on_bird(mark);
         let can_be_seen = |mark: &Mark| mark.seen > 0.0 && is_sure(mark, SURE);
 
+        let bill = Some(known.bill).filter(|bill| is_sure(bill, SURE));
         let neck = Some(known.neck).filter(|neck| is_sure(neck, SURE));
         let tail = [known.tail_base, known.tail];
         let is_tail = tail.iter().all(|mark| is_sure(mark, SURE_TAIL));
@@ -162,6 +165,7 @@ impl Limbs {
             feet: seen.map(|[.., foot]| foot.at).collect(),
             others: feet.chain([&known.tail]).map(|mark| mark.at).collect(),
             unit,
+            bill: bill.map(|bill| bill.at),
             neck: neck.map(|neck| neck.at),
             tail: is_tail.then_some(Bone {
                 from: known.tail_base.at,

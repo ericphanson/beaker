@@ -7,8 +7,10 @@
 //! - `grid`: a GIF with the birds side by side.
 //! - `rigs`: the joints that were found, and which parts of the bird follow the head, the tail and the feet.
 //! - `poses`: each bird in a row of extreme poses.
-//! - `frames`: some frames of the loop of each bird.
+//! - `frames`: some frames of the loop of each bird, or of one beat of the wings with `beat=2` as its strength.
 //! - `walk`: a GIF in which each bird that can walk does so in a row of its own.
+//! - `takeoff`: a GIF in which birds leave the ground and come back, each in a row of its own. `which` has pairs of a bird that
+//!   sits and the same bird in flight.
 //! - `tears`: the birds in which neighbors in the mesh move far apart in an extreme pose, so that the picture between them
 //!   looks torn. OUT is not used.
 //! - `json`: the joints of all birds, for comparing them with labels.
@@ -26,7 +28,7 @@ use anyhow::{Context, Result};
 use beaker_animation::clip::Made;
 use beaker_animation::draw::Puppet;
 use beaker_animation::gif::{Colors, Film};
-use beaker_animation::{Act, Clip, Moves, Pose, Rig, Skin};
+use beaker_animation::{Act, Clip, Moves, Pose, Rig, Skin, Takeoff};
 use beaker_collage::geometry::{median, Point, Rect};
 use beaker_collage::image::{self, DynamicImage, Rgba, RgbaImage};
 use beaker_collage::{arrange, ground, About, Bird, Finish, Layout, Place, Style};
@@ -63,7 +65,7 @@ fn main() -> Result<()> {
     let args = Vec::from_iter(std::env::args().skip(1));
     let [what, out, birds, rest @ ..] = &args[..] else {
         anyhow::bail!(
-            "usage: animate collage|grid|rigs|poses|frames|speed OUT BIRDS [OPTION=VALUE ...]"
+            "usage: animate collage|grid|rigs|poses|frames|walk|takeoff|tears|json|speed OUT BIRDS [OPTION=VALUE ...]"
         );
     };
     let pairs = rest.iter().filter_map(|pair| pair.split_once('='));
@@ -77,6 +79,7 @@ fn main() -> Result<()> {
         "tears" => tears(&birds),
         "speed" => speed(&birds),
         "walk" => walk(out, &birds, &options),
+        "takeoff" => takeoff(out, &birds, &options),
         "poses" | "frames" => sheet(out, &birds, &options, what == "frames"),
         _ => anyhow::bail!("there is no `{what}`"),
     }
@@ -283,7 +286,17 @@ fn sheet(out: &str, birds: &[Bird], options: &Options, is_act: bool) -> Result<(
         let place = in_cell(bird, cell as f32, Point::default());
         let mut puppet = Puppet::new(bird, rig, place, place.size, &finish(options));
         let time = |column: usize| seconds * column as f32 / columns as f32;
+        // The strongest beat, from the highest place of the wings on.
+        let beat = |column: usize| {
+            let mut pose = Pose::default();
+            pose.flap(
+                0.25 + column as f32 / columns as f32,
+                options.get("beat", 0.0),
+            );
+            pose
+        };
         let poses = match is_act {
+            true if options.get("beat", 0.0) > 0.0 => (0..columns).map(beat).collect(),
             true => (0..columns).map(|column| act.pose(time(column))).collect(),
             false => extremes.clone(),
         };
@@ -332,11 +345,70 @@ fn walk(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
         }
         frames.push(canvas);
     }
+    save(out, &frames, rate)
+}
+
+fn save(out: &str, frames: &[RgbaImage], rate: u32) -> Result<()> {
     let colors = Colors::of(&Vec::from_iter(frames.iter().step_by(10).cloned()));
-    let size = [width, cell * walkers.len() as u32];
+    let size = frames[0].dimensions().into();
     let mut film = Film::new(Vec::new(), size, (100 / rate) as u16, colors)?;
     frames.iter().try_for_each(|frame| film.add(frame))?;
     Ok(std::fs::write(out, film.finish()?)?)
+}
+
+fn takeoff(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
+    let (width, height): (u32, u32) = (options.get("width", 900), options.get("height", 420));
+    let (size, rate): (f32, u32) = (options.get("size", 55.0), options.get("fps", 20));
+    let (leaves, lands) = (options.get("leaves", 1.5), options.get("lands", 5.0));
+    let seconds: f32 = options.get("seconds", 7.0);
+    let mut rows = Vec::new();
+    for (row, pair) in birds.as_chunks::<2>().0.iter().enumerate() {
+        let puppet = |bird: &Bird, size: f32| {
+            let place = Place::new(0, Point::default(), size);
+            Puppet::new(bird, Rig::of(bird), place, size, &finish(options))
+        };
+        let [sitting, flying] = pair.each_ref().map(|bird| puppet(bird, size));
+        let Some(takeoff) = Takeoff::new(&sitting.skin, &flying.skin) else {
+            println!("pair {row} can't be used");
+            continue;
+        };
+        println!("pair {row}: {takeoff:?}");
+        let flying = puppet(&pair[1], size * takeoff.size);
+        let bottom = sitting.place.bounds(&pair[0]).bottom;
+        let side = if sitting.skin.rig.faces_right {
+            0.3
+        } else {
+            0.7
+        };
+        let seat = Place::new(
+            0,
+            Point::new(side * width as f32, height as f32 - 0.4 * size - bottom),
+            size,
+        );
+        let act = Act::new(&sitting.skin.rig, options.moves(), seconds, row as u64);
+        rows.push((sitting, flying, takeoff, seat, act));
+    }
+    anyhow::ensure!(!rows.is_empty(), "there is no pair");
+    let mut frames = Vec::new();
+    for number in 0..(seconds * rate as f32) as u32 {
+        let time = number as f32 / rate as f32;
+        let mut canvas = RgbaImage::new(width, height * rows.len() as u32);
+        for (k, (sitting, flying, takeoff, seat, act)) in rows.iter_mut().enumerate() {
+            let mut strip = RgbaImage::from_pixel(width, height, GROUND);
+            let idle = act.pose(time);
+            let moment = if time < (leaves + lands) / 2.0 {
+                takeoff.at(time - leaves, seat, &idle)
+            } else {
+                takeoff.landing(time - lands, seat, &idle)
+            };
+            let puppet = if moment.is_flying { flying } else { sitting };
+            puppet.place = moment.place;
+            puppet.draw(&mut strip, &moment.pose);
+            image::imageops::replace(&mut canvas, &strip, 0, i64::from(height) * k as i64);
+        }
+        frames.push(canvas);
+    }
+    save(out, &frames, rate)
 }
 
 /// Red follows the head, green the tail, and blue is held by the feet.

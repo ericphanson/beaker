@@ -12,6 +12,7 @@ mod grid;
 pub mod limbs;
 pub mod rig;
 pub mod skin;
+mod takeoff;
 mod walk;
 mod wings;
 
@@ -19,3 +20,4 @@ pub use act::{Act, Moves};
 pub use clip::Clip;
 pub use rig::{Fix, Joint, Rig};
 pub use skin::{Pose, Skin};
+pub use takeoff::{Moment, Takeoff};
