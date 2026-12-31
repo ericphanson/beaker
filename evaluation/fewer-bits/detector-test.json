@@ -1,0 +1,356 @@
+{
+ "test: mean recall at equal false positives, evaluation photos": {
+  "released": {
+   "value": 89.44,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 89.73,
+   "change": 0.29,
+   "interval": [-0.28, 0.81]
+  },
+  "e-12": {
+   "value": 89.84,
+   "change": 0.4,
+   "interval": [-0.19, 0.86]
+  }
+ },
+ "test: birds found at 0.5, evaluation photos": {
+  "released": {
+   "value": 89.98,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 90.84,
+   "change": 0.86,
+   "interval": [0.29, 1.45]
+  },
+  "e-12": {
+   "value": 90.99,
+   "change": 1.02,
+   "interval": [0.29, 1.71]
+  }
+ },
+ "test: mean IoU of the boxes, evaluation photos": {
+  "released": {
+   "value": 87.05,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 87.24,
+   "change": 0.19,
+   "interval": [0.03, 0.37]
+  },
+  "e-12": {
+   "value": 87.18,
+   "change": 0.13,
+   "interval": [-0.06, 0.32]
+  }
+ },
+ "test: box size within 20%, evaluation photos": {
+  "released": {
+   "value": 92.25,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 93.06,
+   "change": 0.81,
+   "interval": [0.23, 1.35]
+  },
+  "e-12": {
+   "value": 93.04,
+   "change": 0.8,
+   "interval": [0.02, 1.6]
+  }
+ },
+ "test: mean recall at equal false positives, of these, 10% or larger": {
+  "released": {
+   "value": 96.28,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 96.8,
+   "change": 0.52,
+   "interval": [0.17, 0.92]
+  },
+  "e-12": {
+   "value": 96.73,
+   "change": 0.45,
+   "interval": [0.13, 0.85]
+  }
+ },
+ "test: birds found at 0.5, of these, 10% or larger": {
+  "released": {
+   "value": 96.53,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 97.5,
+   "change": 0.98,
+   "interval": [0.35, 1.69]
+  },
+  "e-12": {
+   "value": 97.72,
+   "change": 1.19,
+   "interval": [0.45, 2.04]
+  }
+ },
+ "test: mean IoU of the boxes, of these, 10% or larger": {
+  "released": {
+   "value": 89.65,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 89.77,
+   "change": 0.11,
+   "interval": [-0.02, 0.29]
+  },
+  "e-12": {
+   "value": 89.66,
+   "change": 0.01,
+   "interval": [-0.13, 0.19]
+  }
+ },
+ "test: box size within 20%, of these, 10% or larger": {
+  "released": {
+   "value": 95.55,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 95.91,
+   "change": 0.36,
+   "interval": [-0.08, 0.84]
+  },
+  "e-12": {
+   "value": 95.58,
+   "change": 0.03,
+   "interval": [-0.42, 0.47]
+  }
+ },
+ "test: mean recall at equal false positives, flocks of the pack": {
+  "released": {
+   "value": 82.36,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 81.45,
+   "change": -0.91,
+   "interval": [-1.54, -0.13]
+  },
+  "e-12": {
+   "value": 81.68,
+   "change": -0.68,
+   "interval": [-1.49, 0.06]
+  }
+ },
+ "test: birds found at 0.5, flocks of the pack": {
+  "released": {
+   "value": 83.05,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 83.34,
+   "change": 0.29,
+   "interval": [-0.2, 0.81]
+  },
+  "e-12": {
+   "value": 82.8,
+   "change": -0.24,
+   "interval": [-0.91, 0.46]
+  }
+ },
+ "test: mean IoU of the boxes, flocks of the pack": {
+  "released": {
+   "value": 88.13,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 87.86,
+   "change": -0.27,
+   "interval": [-0.46, -0.1]
+  },
+  "e-12": {
+   "value": 87.88,
+   "change": -0.24,
+   "interval": [-0.46, -0.05]
+  }
+ },
+ "test: box size within 20%, flocks of the pack": {
+  "released": {
+   "value": 96.25,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 96.28,
+   "change": 0.03,
+   "interval": [-0.46, 0.48]
+  },
+  "e-12": {
+   "value": 96.34,
+   "change": 0.09,
+   "interval": [-0.45, 0.58]
+  }
+ },
+ "test: false boxes per 100 photos at 0.5": {
+  "released": {
+   "value": 15.0,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 16.35,
+   "change": 1.35,
+   "interval": [0.48, 2.19]
+  },
+  "e-12": {
+   "value": 15.86,
+   "change": 0.86,
+   "interval": [-0.01, 1.79]
+  }
+ },
+ "CUB test: heads, AP50": {
+  "released": {
+   "value": 98.88,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 98.94,
+   "change": 0.06,
+   "interval": [-0.19, 0.24]
+  },
+  "e-12": {
+   "value": 99.07,
+   "change": 0.19,
+   "interval": [0.02, 0.43]
+  }
+ },
+ "CUB test: eyes within 0.1 heads": {
+  "released": {
+   "value": 96.68,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 96.82,
+   "change": 0.14,
+   "interval": [-0.11, 0.32]
+  },
+  "e-12": {
+   "value": 96.4,
+   "change": -0.28,
+   "interval": [-0.6, 0.0]
+  }
+ },
+ "CUB test: beaks within 0.1 heads": {
+  "released": {
+   "value": 94.74,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 94.88,
+   "change": 0.14,
+   "interval": [-0.16, 0.52]
+  },
+  "e-12": {
+   "value": 94.53,
+   "change": -0.21,
+   "interval": [-0.87, 0.31]
+  }
+ },
+ "CUB test: direction of the body, median error": {
+  "released": {
+   "value": 2.73,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 2.44,
+   "change": -0.29,
+   "interval": [-0.45, -0.21]
+  },
+  "e-12": {
+   "value": 2.65,
+   "change": -0.08,
+   "interval": [-0.21, 0.07]
+  }
+ },
+ "CUB test: direction of the head, median error": {
+  "released": {
+   "value": 2.88,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 2.8,
+   "change": -0.08,
+   "interval": [-0.19, 0.04]
+  },
+  "e-12": {
+   "value": 2.97,
+   "change": 0.09,
+   "interval": [-0.1, 0.25]
+  }
+ },
+ "CUB test: direction of the body within 30 degrees": {
+  "released": {
+   "value": 98.8,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 98.8,
+   "change": 0.0,
+   "interval": [-0.25, 0.3]
+  },
+  "e-12": {
+   "value": 98.72,
+   "change": -0.08,
+   "interval": [-0.45, 0.11]
+  }
+ },
+ "CUB test: direction of the head within 30 degrees": {
+  "released": {
+   "value": 98.37,
+   "change": 0.0,
+   "interval": [0.0, 0.0]
+  },
+  "32-bit": {
+   "value": 98.44,
+   "change": 0.07,
+   "interval": [-0.27, 0.45]
+  },
+  "e-12": {
+   "value": 98.3,
+   "change": -0.07,
+   "interval": [-0.35, 0.21]
+  }
+ },
+ "same as released: e-12": {
+  "birds": 10753,
+  "pose": 97.32,
+  "median_turn": 1.95,
+  "turn_90": 8.71,
+  "habitat": 90.95
+ },
+ "same as released: 32-bit": {
+  "birds": 10756,
+  "pose": 98.12,
+  "median_turn": 1.54,
+  "turn_90": 7.11,
+  "habitat": 91.91
+ }
+}

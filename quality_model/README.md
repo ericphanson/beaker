@@ -60,7 +60,8 @@ Downloading and preparing the photos took 9 minutes, and run 2 took 75 minutes o
 python prepare.py photos.parquet --out DATA
 python prepare.py photos.parquet --out DATA --split val2
 python train.py DATA --present quality-model-v1-web.onnx --out RUN --samples 9000000 --encoder hgnetv2_b0.ssld_stage2_ft_in1k
-python export.py RUN/last.pt --out quality-model-v2.onnx --photos DATA/val2.npy
+python export.py RUN/last.pt --out quality-32-bit.onnx --photos DATA/val2.npy
+# Then round the weights with ../tools/fewer_bits
 ```
 
 ## Data and license

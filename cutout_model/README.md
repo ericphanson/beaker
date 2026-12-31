@@ -205,7 +205,8 @@ of the detector, and a new cutout model whenever the detector changes.
 
 ## How beaker uses it
 
-The file is `bird-cutout-768.onnx` (2,556,792 bytes, MD5 `f67809ebe33d592aea3d6ba982b127a1`) in the release `beaker-cutout-model-v4`. The
+The file is `bird-cutout-768.onnx` (2,763,094 bytes, MD5 `c74b8d111ff21e5fd80c66b67936755f`) in the release `beaker-cutout-model-v4.1`. It
+has the weights of the second version, [stored in fewer bytes](../docs/training/smaller-files.md) than in release `beaker-cutout-model-v4`. The
 same file works for the command and in browsers, on the CPU and with WebGPU.
 
 - **`Cutter` in `beaker/src/cutout.rs`** passes the second input, `box`: the bounding box in whole pixels as a fraction of the view, which
@@ -213,8 +214,8 @@ same file works for the command and in browsers, on the CPU and with WebGPU.
   bounding box is removed, and the views are joined. The output needs no sharpening.
 - **`--any-subject`** still uses BiRefNet_lite, because this model only knows birds. If you pass the whole photo as the bounding box, it often
   finds a bird, but it also leaves pieces of the background.
-- **New versions:** enter the name, size and checksums in both tables of `beaker/src/models.rs` and in `beaker-gui/web/models.md5`, and run
-  `tools/web_models.py --out DIR masks`, which saves the masks that beaker compares the output of a GPU with. Then run `just web-compare`.
+- **New versions:** round the weights with `tools/fewer_bits`, and make the file with `tools/finish.py cutout`, which also saves the masks that
+  beaker compares the output of a GPU with. Enter the name, size and checksums in `beaker/src/models.rs` and in `beaker-gui/web/models.md5`. Then run `just web-compare`.
   For the GPU of a Mac, change the file name in `tools/coreml.py` and run `tools/coreml.py cutout`.
 
 ## What is left to do

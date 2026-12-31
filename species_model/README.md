@@ -16,7 +16,7 @@ Both combine an image classifier with a second network that predicts which speci
 | `export.py`, `check.py` | Export to ONNX, and check the complete pipeline on full-size photos on the CPU |
 | `reference.py` | Evaluate BioCLIP 2 on the same test photos, for comparison |
 | `curves.py` | Compute the accuracy at every confidence threshold from the output of `evaluate.py` |
-| `more.py`, `distill.py`, `rebalance.py`, `coarsen.py`, `unknown.py`, `compare.py` | Select more photos for the [small model](#small-model), train it, correct it for rare species, round its weights, raise its thresholds, and compare it with version 1 |
+| `more.py`, `distill.py`, `rebalance.py`, `unknown.py`, `compare.py` | Select more photos for the [small model](#small-model), train it, correct it for rare species, raise its thresholds, and compare it with version 1 |
 | `test_identify.py` | Tests for errors that would otherwise go unnoticed |
 | `results/` | Test results and the parts of the training logs that we still have, which [`tools/plots.py`](../tools/plots.py) uses for the plots on this page |
 
@@ -216,7 +216,7 @@ python train.py --data data --out fine --model $M --init main/final.pth --side 3
 python evaluate.py --data data --picture fine/final.pth --place place.pth --out eval
 python export.py --data data --picture fine/final.pth --place place.pth \
     --answer eval/answer.pt --out bird-species-32-bit.onnx
-../tools/shrink.py bird-species-32-bit.onnx --out bird-species.onnx
+../tools/fewer_bits/quantize.py bird-species-32-bit.onnx --out bird-species.onnx  # 8 bits for each weight
 
 # Compute the data for the plots
 python curves.py --eval eval
@@ -288,7 +288,7 @@ The top plot shows the accuracy of the image networks alone, without the locatio
 ### After the training
 
 - **Rare species.** There were hardly any new photos of rare species, so common species were about 2.3 times as frequent as in the training of version 1, and the small network preferred them. On 4,027 validation photos of species with fewer than 100 observations, it was 2.0 points worse than version 1 without location. `rebalance.py` corrects the bias of each species by the logarithm of this ratio. With it, the small model is 0.1 points better than version 1 on these photos, and it also improves slightly on the balanced photos as a whole. In return, it is 0.7 points worse than version 1 for species with 300 to 1,000 observations if the location is unknown ([test photos](../evaluation/species/RESULTS.md#groups-of-birds)).
-- **Coarser weights.** `coarsen.py` rounds the weights to fewer different values, so that a web server can compress the file better: from 18.8 to 12.7 MB. It corrects the rounding errors with 768 validation photos (GPTQ). This costs at most 0.2 points on the natural and the balanced validation photos, and 0.5 points for rare species without location.
+- **Coarser weights.** Version 2.0 had weights with fewer different values, so that a web server could compress the file better: from 18.8 to 12.7 MB. This cost at most 0.2 points on the natural and the balanced validation photos, and 0.5 points for rare species without location. Version 2.1 has the same 32-bit weights, [rounded in a better way](../docs/training/smaller-files.md): it is a download of 9.3 MB with Zstandard and just as accurate as 2.0.
 - **Temperature and thresholds** are fitted on the validation photos as for version 1, after rounding.
 - **Higher thresholds.** In the test, the small model gave a species name to more birds of species that it doesn't cover than version 1. So `unknown.py` raises the thresholds until it reports a species at most as often as version 1 if the correct species is removed from the list of answers. The [plan](../evaluation/PLAN-smaller-models.md#after-the-test-higher-thresholds) has the details. [New photos](../evaluation/species/RESULTS.md#new-photos) of such species confirm the new thresholds.
 
@@ -303,13 +303,10 @@ python distill.py --data both --teacher picture-336.pth --out small --model teac
 
 python rebalance.py apply small/final.pth --photos results/small/photos-per-species.csv --out balanced.pth
 python evaluate.py --dev-only --data data --picture balanced.pth --place place.pth --out eval-small
-python coarsen.py round --data data --picture balanced.pth --place place.pth --answer eval-small/answer.pt --levels 4 --out coarse
-python evaluate.py --dev-only --data data --picture coarse/picture.pth --place coarse/place.pth --out coarse
 python evaluate.py --dev-only --data data --picture picture-336.pth --place place.pth --out eval-present
-python unknown.py --data data --present eval-present --present-place place.pth --new coarse --new-place coarse/place.pth \
-    --out coarse/answer-raised.pt
-python export.py --data data --picture coarse/picture.pth --place coarse/place.pth --answer coarse/answer-raised.pt \
-    --version 2.0.0 --out small-32-bit.onnx
-../tools/shrink.py small-32-bit.onnx --out small-8-bit.onnx
-python coarsen.py store small-8-bit.onnx --steps coarse/steps.pt --out bird-species-model-v2.0.0.onnx
+python unknown.py --data data --present eval-present --present-place place.pth --new eval-small --new-place place.pth \
+    --out eval-small/answer-raised.pt
+python export.py --data data --picture balanced.pth --place place.pth --answer eval-small/answer-raised.pt \
+    --version 2.1.0 --out small-32-bit.onnx
+# Then round the weights with ../tools/fewer_bits
 ```

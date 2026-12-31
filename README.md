@@ -39,7 +39,7 @@ You can also build it from source with [Rust](https://rustup.rs) 1.93 or newer:
 cargo install --git https://github.com/ericphanson/beaker beaker-cli
 ```
 
-Beaker downloads each model the first time a command needs it. The detector (10 MB) is used by every command except `quality`. `identify` needs another 21 MB, `cutout` and `collage` another 3 MB (`collage` also uses the model of `identify` if it shows names), and `quality` 2 MB. To download everything in advance, run `beaker models --download`.
+Beaker downloads each model the first time a command needs it. The detector (13 MB) is used by every command except `quality`. `identify` needs another 21 MB, `cutout` and `collage` another 3 MB (`collage` also uses the model of `identify` if it shows names), and `quality` 2 MB. To download everything in advance, run `beaker models --download`.
 
 If you are upgrading, read what has changed since [version 0.7](./docs/reference.md#upgrading-from-07) or [version 0.6](./docs/reference.md#upgrading-from-06), where many options had other names.
 
@@ -357,7 +357,7 @@ All commands except `quality` use this model. We trained it specifically for bea
 - **Classes:** 4 (bird, head, eye, beak)
 - **Input size:** 640x640 pixels
 - **Poses and habitats:** 5 poses and 7 habitats
-- **File size:** 9.8 MB, with weights quantized to 8 bits, and some of them to about 5
+- **File size:** 13 MB, or 6.3 MB compressed. [Weights that matter less have fewer bits](./docs/training/smaller-files.md)
 
 These are the results of `beaker detect` with its default settings on [906 test photos](./evaluation/detector/PLAN-small.md) with 1,277 birds, which were not used for training. The numbers in parentheses are 95% confidence intervals.
 
@@ -371,7 +371,7 @@ These are the results of `beaker detect` with its default settings on [906 test 
 
 The precision for birds was measured only on photos that contain birds. The model also predicts an orientation: from the tail to the head for a bird, and from the eye to the beak for a head. The median error is 2.8° for both, measured on CUB-200-2011.
 
-This is version 3 of the detector. Its file has a third of the size of version 2, which beaker 0.7 used, and it is almost three times as fast in browsers without WebGPU. It finds about as many birds on the same photos (89.7% instead of 89.1%), and more in photos of flocks (85% instead of 82%). Some things got worse, though: it finds fewer beaks (86.5% instead of 90.0%), and more of the birds that it is confident about are false positives (7.6% instead of 3.4%). It failed 5 of the 14 criteria that we had set before the training. [`docs/models.md`](./docs/models.md#detector) has the comparison.
+This is version 3 of the detector. Its file has a third of the size of version 2, which beaker 0.7 used, and it is almost three times as fast in browsers without WebGPU. It finds about as many birds on the same photos (89.7% instead of 89.1%), and more in photos of flocks (85% instead of 82%). Some things got worse, though: it finds fewer beaks (86.5% instead of 90.0%), and more of the birds that it is confident about are false positives (7.6% instead of 3.4%). It failed 5 of the 14 criteria that we had set before the training. [`docs/models.md`](./docs/models.md#detector) has the comparison. We measured these numbers with the file of version 3.0. Version 3.1 has the same weights, [stored in fewer bytes](./docs/training/smaller-files.md#results), and finds as many birds on another 4,473 test photos.
 
 We tested the poses and habitats on 1,525 other iNaturalist photos:
 
@@ -390,7 +390,7 @@ Some photos fit two habitats, so the labels include a second choice, which also 
 - **Training data:** 1.4 million iNaturalist photos with confirmed identifications, up to 300 per species, and 29 million observations for the location network. The model also learned from the answers of a larger one
 - **Classes:** 7,306 species, with their genera and families
 - **Input size:** 280x280 pixels, cropped around the bird
-- **File size:** 21 MB, with weights quantized to 8 bits
+- **File size:** 21 MB, or 10.3 MB compressed
 
 The test photos are a random sample of 19,343 iNaturalist photos, by people whose photos were not used for training:
 
@@ -408,7 +408,7 @@ With the default setting of `--accuracy 98`, beaker reports a species for 84% of
 - **Architecture:** a small convolutional network with an [HGNetV2](https://github.com/huggingface/pytorch-image-models) encoder (2.3M parameters in total)
 - **Training data:** 30,000 birds from the photos that the detector was trained on, and from other public datasets. The masks come from two much larger models, BiRefNet and SAM 2.1
 - **Input:** 768x768 pixels, cropped around the bird, and the bounding box of the bird
-- **File size:** 2.6 MB, with weights quantized to 8 bits
+- **File size:** 2.8 MB, or 1.4 MB compressed
 
 On 1,340 test photos, 20.0% of the cutouts have a serious error (17.6 to 22.5%), as defined under [Limitations](#limitations). In more than half of these photos, the detector missed a bird. On the same photos, the error rate is 25.1% with [BiRefNet_lite](https://github.com/ZhengPeng7/BiRefNet), a much larger off-the-shelf model, and 40.4% with ISNet, which beaker 0.6 used.
 
@@ -419,7 +419,7 @@ On 1,340 test photos, 20.0% of the cutouts have a serious error (17.6 to 22.5%),
 - **Architecture:** HGNetV2 b0
 - **Training data:** 121,000 photos of birds and other subjects, with scores from [PaQ-2-PiQ](https://github.com/baidut/paq2piq), a larger off-the-shelf model that beaker used until version 0.7
 - **Input:** The whole photo, resized to 224x224 pixels
-- **File size:** 2.0 MB, with weights quantized to 8 bits
+- **File size:** 2.1 MB, or 1.1 MB compressed
 
 The model gives nearly the same scores as PaQ-2-PiQ: on 2,921 test photos, the mean difference is 0.6 points (rank correlation 0.978). On 10,794 photos with ratings by people, both agree about equally well with the ratings. We haven't tested how well either of them rates photos of birds.
 
