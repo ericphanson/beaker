@@ -39,6 +39,12 @@ const LONG_TAIL: f32 = 2.5;
 /// something hides its tail.
 const LEAST_TAIL: f32 = 1.45;
 
+/// Beats of the wings per second, for wings that are this many times as long as the radius of the head: those of larks, ducks
+/// and parrots, and those of eagles, cranes and vultures.
+const FASTEST: f32 = 2.1;
+const SLOWEST: f32 = 1.4;
+const WINGS: [f32; 2] = [8.0, 15.0];
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Bone {
     /// The joint.
@@ -164,6 +170,21 @@ impl Rig {
     pub fn seems_to_fly(bird: &Bird) -> bool {
         let has_wings = || Limbs::of(bird).is_some_and(|limbs| !limbs.wings.is_empty());
         bird.about.is_flying() || has_wings()
+    }
+
+    /// How often the wings beat in a second. Large birds beat them more slowly, and they have long wings and a small head.
+    /// It is slower than in nature, so that a film has at least ten frames for a beat.
+    pub fn beats(&self) -> f32 {
+        let length =
+            |wing: &Wing| (wing.wrist - wing.shoulder).length() + (wing.tip - wing.wrist).length();
+        let longest = self.wings.iter().map(length).fold(0.0, f32::max);
+        let heads = self.head.map_or(0.0, |head| longest / head.radius);
+        if heads == 0.0 {
+            return (SLOWEST + FASTEST) / 2.0;
+        }
+        let [short, long] = WINGS;
+        let share = ((heads - short) / (long - short)).clamp(0.0, 1.0);
+        FASTEST + (SLOWEST - FASTEST) * share
     }
 
     /// The joints that a person can move, and where they are. A tail that was not found has a tip nevertheless, where it

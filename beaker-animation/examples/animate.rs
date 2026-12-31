@@ -9,15 +9,15 @@
 //! - `poses`: each bird in a row of extreme poses.
 //! - `frames`: some frames of the loop of each bird, or of one beat of the wings with `beat=2` as its strength.
 //! - `walk`: a GIF in which each bird that can walk does so in a row of its own.
-//! - `takeoff`: a GIF in which birds leave the ground and come back, each in a row of its own. `which` has pairs of a bird that
-//!   sits and the same bird in flight.
+//! - `takeoff`: a GIF in which birds leave the ground and come back, each in a row of its own, or with
+//!   `apart=0` one after the other from the same ground. `which` has pairs of a bird that sits and the same bird in flight.
 //! - `tears`: the birds in which neighbors in the mesh move far apart in an extreme pose, so that the picture between them
 //!   looks torn. OUT is not used.
 //! - `json`: the joints of all birds, for comparing them with labels.
 //! - `speed`: how long each step takes for a bird on average. OUT is not used.
 //!
 //! BIRDS is a file like the `birds.json` of the example of `beaker-collage`: a list of objects with a `file` and the
-//! fields of `About`. Options: `which=0,3,5`, `size=900x700`, `seconds=6`, `fps=20`, `seed=1`, `columns=6`, `cell=220`,
+//! fields of `About`. Options: `which=0,3,5`, `size=900x700`, `seconds=6`, `fps=25`, `seed=1`, `columns=6`, `cell=220`,
 //! `poses=0,8,9`, `hop=0.8` and the other fields of `Moves`, and `joints=0` to use only the outline.
 
 use std::collections::BTreeMap;
@@ -105,8 +105,10 @@ fn read(file: &Path, options: &Options) -> Result<Vec<Bird>> {
     numbers.iter().map(read).collect()
 }
 
-/// Two neighbors in the mesh of a bird, which are at most 0.06 units apart, should not move farther apart than this.
+/// Two neighbors in the mesh of a bird, which are at most 0.06 units apart, should not move farther apart than this. Wings
+/// hide more, because they are stretched between the feathers and the body.
 const TORN: f32 = 0.08;
+const TORN_WING: f32 = 0.13;
 
 fn tears(birds: &[Bird]) -> Result<()> {
     let worst = |bird: &Bird| {
@@ -132,8 +134,14 @@ fn tears(birds: &[Bird]) -> Result<()> {
             .filter(|(_, pose)| pose.blink == 0.0)
         {
             let bent = skin.bent(pose);
+            let usual = if pose.beat > 0.0 {
+                TORN / TORN_WING
+            } else {
+                1.0
+            };
             for &[a, b] in &edges {
                 let more = (bent[a] - bent[b]).length() - (skin.rest[a] - skin.rest[b]).length();
+                let more = more * usual;
                 if more > most.0 {
                     most = (more, number, skin.rest[a]);
                 }
@@ -316,7 +324,7 @@ fn sheet(out: &str, birds: &[Bird], options: &Options, is_act: bool) -> Result<(
 
 fn walk(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
     let cell: u32 = options.get("cell", 200);
-    let (width, rate): (u32, u32) = (options.get("width", 800), options.get("fps", 20));
+    let (width, rate): (u32, u32) = (options.get("width", 800), options.get("fps", 25));
     let mut walkers = Vec::new();
     for bird in birds {
         let place = in_cell(bird, cell as f32, Point::default());
@@ -358,9 +366,10 @@ fn save(out: &str, frames: &[RgbaImage], rate: u32) -> Result<()> {
 
 fn takeoff(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
     let (width, height): (u32, u32) = (options.get("width", 900), options.get("height", 420));
-    let (size, rate): (f32, u32) = (options.get("size", 55.0), options.get("fps", 20));
+    let (size, rate): (f32, u32) = (options.get("size", 55.0), options.get("fps", 25));
     let (leaves, lands) = (options.get("leaves", 1.5), options.get("lands", 5.0));
     let seconds: f32 = options.get("seconds", 7.0);
+    let apart = options.get("apart", 1) == 1;
     let mut rows = Vec::new();
     for (row, pair) in birds.as_chunks::<2>().0.iter().enumerate() {
         let puppet = |bird: &Bird, size: f32| {
@@ -375,26 +384,61 @@ fn takeoff(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
         println!("pair {row}: {takeoff:?}");
         let flying = puppet(&pair[1], size * takeoff.size);
         let bottom = sitting.place.bounds(&pair[0]).bottom;
-        let side = if sitting.skin.rig.faces_right {
-            0.3
-        } else {
-            0.7
+        let side = match (apart, sitting.skin.rig.faces_right) {
+            (false, _) => (row as f32 + 0.5) / (birds.len() / 2) as f32,
+            (true, true) => 0.3,
+            (true, false) => 0.7,
         };
-        let seat = Place::new(
-            0,
-            Point::new(side * width as f32, height as f32 - 0.4 * size - bottom),
-            size,
-        );
+        let strip = if apart { row as f32 + 1.0 } else { 1.0 };
+        let ground = strip * height as f32 - 0.4 * size - bottom;
+        let seat = Place::new(0, Point::new(side * width as f32, ground), size);
         let act = Act::new(&sitting.skin.rig, options.moves(), seconds, row as u64);
         rows.push((sitting, flying, takeoff, seat, act));
     }
     anyhow::ensure!(!rows.is_empty(), "there is no pair");
+    for (row, (_, flying, takeoff, seat, _)) in rows.iter().enumerate() {
+        let at = |time: f32, point: &dyn Fn(&[Point]) -> Point| {
+            let moment = takeoff.at(time, seat, &Pose::default());
+            let bent = flying.skin.bent(&moment.pose);
+            moment.place.frame().to_canvas(point(&bent))
+        };
+        let skin = &flying.skin;
+        let vertex = |p: Point| {
+            let away = |k: &usize| (skin.rest[*k] - p).length();
+            let nearest = (0..skin.rest.len()).min_by(|a, b| away(a).total_cmp(&away(b)));
+            nearest.unwrap_or(0)
+        };
+        let length = 2.0 * size * takeoff.size;
+        // How far a point is from the middle of the line between where it was before and where it is after a frame.
+        let shake = |k: usize, from: Option<usize>| {
+            let path = (0..rate).map(|n| {
+                at(n as f32 / rate as f32, &|bent| {
+                    bent[k] - from.map_or(Point::default(), |from| bent[from])
+                })
+            });
+            let path = Vec::from_iter(path);
+            let off = path
+                .windows(3)
+                .map(|p| (p[1] - (p[0] + p[2]) / 2.0).length());
+            100.0 * off.fold(0.0, f32::max) / length
+        };
+        let head = skin.rig.head.map(|head| vertex(head.middle));
+        let tips = skin.rig.wings.iter().map(|wing| vertex(wing.tip));
+        let tips = Vec::from_iter(tips.map(|tip| shake(tip, None)));
+        println!(
+            "pair {row}: {:.2} beats/s, the head shakes by {:.2}% of the length, the tips by {tips:.1?}%",
+            takeoff.beats,
+            head.map_or(0.0, |head| shake(head, None)),
+        );
+    }
     let mut frames = Vec::new();
     for number in 0..(seconds * rate as f32) as u32 {
         let time = number as f32 / rate as f32;
-        let mut canvas = RgbaImage::new(width, height * rows.len() as u32);
+        let strips = if apart { rows.len() as u32 } else { 1 };
+        let mut canvas = RgbaImage::from_pixel(width, height * strips, GROUND);
         for (k, (sitting, flying, takeoff, seat, act)) in rows.iter_mut().enumerate() {
-            let mut strip = RgbaImage::from_pixel(width, height, GROUND);
+            // Birds on the same ground leave one after the other.
+            let time = if apart { time } else { time - 1.1 * k as f32 };
             let idle = act.pose(time);
             let moment = if time < (leaves + lands) / 2.0 {
                 takeoff.at(time - leaves, seat, &idle)
@@ -403,8 +447,7 @@ fn takeoff(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
             };
             let puppet = if moment.is_flying { flying } else { sitting };
             puppet.place = moment.place;
-            puppet.draw(&mut strip, &moment.pose);
-            image::imageops::replace(&mut canvas, &strip, 0, i64::from(height) * k as i64);
+            puppet.draw(&mut canvas, &moment.pose);
         }
         frames.push(canvas);
     }
@@ -552,7 +595,7 @@ fn film(
         below.clone(),
         above.cloned(),
         seconds,
-        options.get("fps", 20.0),
+        options.get("fps", 25.0),
     );
     for (puppet, k) in puppets.into_iter().zip(0..) {
         let act = Act::new(&puppet.skin.rig, options.moves(), seconds, seed * 1000 + k);

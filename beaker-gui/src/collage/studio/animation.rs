@@ -16,7 +16,7 @@ use crate::collage::animation::{act, SECONDS};
 
 /// The longer side of a GIF in pixels, and its frames per second. More would make the file too large to send.
 const LONGEST: f32 = 800.0;
-const FRAMES: f32 = 20.0;
+const FRAMES: f32 = 25.0;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Order {

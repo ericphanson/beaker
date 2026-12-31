@@ -14,8 +14,7 @@ const FLICK: f32 = 0.42;
 const HOP: f32 = 0.62;
 /// How long a bird holds its head still, in seconds.
 const HOLD: [f32; 2] = [0.45, 1.5];
-/// Beats of the wings and breaths per second.
-const BEATS: f32 = 2.2;
+/// Breaths per second.
 const BREATHS: f32 = 0.9;
 
 /// How much of each motion a bird shows. 1 is natural, and 0 is none.
@@ -66,7 +65,8 @@ pub struct Act {
     /// Where in a breath or a beat of the wings the loop begins, from 0 to 1.
     phase: f32,
     is_flying: bool,
-    flaps: bool,
+    /// Beats of the wings per second, or none.
+    beats: Option<f32>,
     is_cut: bool,
 }
 
@@ -135,7 +135,7 @@ impl Act {
             hops: vec![dice.between(0.15, 0.75) * seconds],
             phase: dice.roll(),
             is_flying: rig.is_flying,
-            flaps: rig.flaps,
+            beats: rig.flaps.then(|| rig.beats()),
             is_cut: rig.is_cut,
         }
     }
@@ -193,8 +193,8 @@ impl Act {
             if let Some(part) = part(&self.hops, HOP).filter(|_| moves.hop > 0.0) {
                 hop(&mut pose, part, moves.hop);
             }
-        } else if self.flaps && moves.wings > 0.0 {
-            pose.flap(time * whole(BEATS) + self.phase, moves.wings);
+        } else if let Some(beats) = self.beats.filter(|_| moves.wings > 0.0) {
+            pose.flap(time * whole(beats) + self.phase, moves.wings);
         }
         if self.is_cut {
             (pose.lean, pose.crouch, pose.hop) = (0.0, 0.0, 0.0);

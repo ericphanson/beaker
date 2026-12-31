@@ -17,18 +17,43 @@ const LONGER: [f32; 2] = [1.15, 1.08];
 /// The body from the neck to the base of the tail in lengths of a wing. If it looks shorter, the bird flies toward the
 /// camera or away. It is the lower quartile of labeled birds, because many of them are turned a little.
 const BODY: f32 = 0.3;
-/// How far a wing goes up or down from the middle of its beat, in degrees, and how high that middle is.
-const SWING: f32 = 32.0;
+/// How high the middle of a beat is, in degrees.
 const MIDDLE: f32 = 8.0;
-/// The same for the strongest beats. In them, a wing can pass the line of sight, where nothing of its area is left for a
-/// moment, and then we see its feathers from the other side, for which there is no photo.
-const DEEP: f32 = 58.0;
-/// The outer part of the wing goes farther than the inner one.
-const FARTHER: f32 = 1.15;
-/// While it beats, a wing takes at least this part of its area in the photo, and gets at most this many times as long.
-/// Otherwise, its feathers would become a line, or blurred.
-const LEAST_AREA: f32 = 0.6;
-const LONGEST: f32 = 1.3;
+/// The inner part of a wing does not go as far as the outer one.
+const INNER_SHARE: f32 = 0.85;
+
+/// How far wings can go before they look broken. The limits were chosen with the answers of people and models who judged
+/// frames of birds from the training photos (`docs/animation.md`).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Limits {
+    /// How far a wing goes up or down from the middle of its beat, in degrees.
+    swing: f32,
+    /// It keeps at least this part of its area in the photo. Where nothing is left of it, it would turn over, and we would
+    /// have to show its other side.
+    area: f32,
+    /// It never looks shorter than this part of the longer wing in the photo.
+    short: f32,
+    /// Its parts get at most this many times as long, because the feathers would be blurred.
+    long: f32,
+    /// Neighbors in the mesh move at most this far apart, in units.
+    pub torn: f32,
+}
+
+/// For a beat that goes on for a long time, and for the first ones of a bird that leaves the ground.
+pub(crate) const CALM: Limits = Limits {
+    swing: 32.0,
+    area: 0.4,
+    short: 0.6,
+    long: 1.3,
+    torn: 0.12,
+};
+pub(crate) const STRONG: Limits = Limits {
+    swing: 58.0,
+    area: 0.3,
+    short: 0.6,
+    long: 2.0,
+    torn: 0.12,
+};
 /// Seen from below, a wing gets this much shorter if it goes up, because that is away from the camera.
 const FARTHER_AWAY: f32 = 0.12;
 /// Feathers beyond the tip belong to it up to this length of the outer part.
@@ -39,6 +64,10 @@ const BEYOND: f32 = 1.2;
 const LEAST: [f32; 2] = [0.4, 0.5];
 /// Its wrist is this far from the body, as a part of its length.
 const INNER: f32 = 0.4;
+/// It is a tail instead if it begins this far back on the body, as a part of its length, and goes straight on. The second
+/// number is the cosine of 18 degrees.
+const BEHIND: f32 = 0.7;
+const STRAIGHT: f32 = 0.95;
 
 /// The direction in which the feathers of a part of a wing point: along the body if that is possible.
 fn chord(part: Point, axis: Point) -> Point {
@@ -73,10 +102,8 @@ impl Part {
 #[derive(Debug, Clone, Default)]
 pub struct Beat {
     parts: Vec<[Part; 2]>,
-    /// The lowest and the highest angle, compared with the photo.
-    range: [f32; 2],
-    /// The same for the strongest beats.
-    deep: [f32; 2],
+    /// The lowest and the highest angle, compared with the photo, for calm and for strong beats.
+    ranges: [[f32; 2]; 2],
 }
 
 impl Beat {
@@ -134,45 +161,68 @@ impl Beat {
             })
         });
         let parts = Vec::from_iter(parts);
-        let can_be = |degrees: f32, least: f32| {
-            parts.iter().flatten().all(|part| {
-                let (chord, then) = (chord(part.now, axis), part.turned(degrees));
-                cross(then, chord) / cross(part.now, chord) > least
-                    && then.length() < LONGEST * part.now.length()
-            })
+        // The part of its area that each part of a wing has at an angle.
+        let area = |part: &Part, degrees: f32| {
+            let chord = chord(part.now, axis);
+            cross(part.turned(degrees), chord) / cross(part.now, chord)
         };
-        let until = |step: f32, least: f32| {
+        let least_area = |degrees: f32| {
+            let areas = parts.iter().flatten().map(|part| area(part, degrees));
+            areas.fold(f32::INFINITY, f32::min)
+        };
+        let length = |wing: &[Part; 2], degrees: f32| {
+            (wing[0].turned(degrees) + wing[1].turned(degrees)).length()
+        };
+        let longest = parts
+            .iter()
+            .map(|wing| length(wing, 0.0))
+            .fold(0.0, f32::max);
+        let can_be = |degrees: f32, limits: &Limits| {
+            let is_long =
+                |part: &Part| part.turned(degrees).length() > limits.long * part.now.length();
+            // A wing that is shorter in the photo must not get much shorter.
+            let is_short = |wing: &[Part; 2]| {
+                length(wing, degrees) < (limits.short * longest).min(0.9 * length(wing, 0.0))
+            };
+            least_area(degrees) > limits.area
+                && !parts.iter().any(is_short)
+                && !parts.iter().flatten().any(is_long)
+        };
+        let until = |step: f32, limits: &Limits| {
             let steps = (1..=60).map(|k| step * k as f32);
-            let possible = steps.take_while(|angle| can_be(*angle, least));
+            let possible = steps.take_while(|angle| can_be(*angle, limits));
             possible.last().unwrap_or(0.0)
         };
         let heights = wings.iter().map(|wing| wing.shoulder.y - wing.tip.y);
         let height = heights.sum::<f32>() / wings.len() as f32 / whole;
         let raised = libm::asinf(height.clamp(-1.0, 1.0)).to_degrees() * (1.0 - below);
-        let range = |swing: f32, least: f32| {
-            let aim = [MIDDLE - raised - swing, MIDDLE - raised + swing];
+        let ranges = [CALM, STRONG].map(|limits| {
+            let aim = [
+                MIDDLE - raised - limits.swing,
+                MIDDLE - raised + limits.swing,
+            ];
             // The photo is a part of the beat.
-            let [lowest, highest] = [until(-2.0, least), until(2.0, least)];
+            let [lowest, highest] = [until(-2.0, &limits), until(2.0, &limits)];
             [aim[0].min(0.0).max(lowest), aim[1].max(0.0).min(highest)]
-        };
-        Self {
-            range: range(SWING, LEAST_AREA),
-            deep: range(DEEP, f32::NEG_INFINITY),
-            parts,
-        }
+        });
+        Self { ranges, parts }
     }
 
     /// How far the wrist of each wing goes, and how far its tip goes in addition. `waves` go from -1 to 1, for the inner and
-    /// the outer part, and `share` is how much of the beat there is, up to 2 for the strongest one.
-    pub fn moves(&self, waves: [f32; 2], share: f32) -> Vec<[Point; 2]> {
-        let deeper = (share - 1.0).clamp(0.0, 1.0);
+    /// the outer part, and `share` is how much of the beat there is, up to 2 for the strongest one. `free` is how much of a
+    /// calm and of a strong beat the wings can make without tearing the picture.
+    pub fn moves(&self, waves: [f32; 2], share: f32, free: [f32; 2]) -> Vec<[Point; 2]> {
+        let strong = (share - 1.0).clamp(0.0, 1.0);
         let share = share.min(1.0);
-        let end = |k: usize| self.range[k] + (self.deep[k] - self.range[k]) * deeper;
-        let [least, most] = [end(0), end(1)];
-        let angles = [(0, 1.0), (1, FARTHER)].map(|(k, times)| {
-            let angle = (least + most) / 2.0 + (most - least) / 2.0 * waves[k] * times;
-            (angle * share).clamp(least, most)
-        });
+        let both = |of: &dyn Fn(usize) -> f32| of(0) + (of(1) - of(0)) * strong;
+        let [least, most] = [0, 1].map(|k| both(&|kind| self.ranges[kind][k] * free[kind]));
+        let angles = [INNER_SHARE, 1.0]
+            .into_iter()
+            .zip(waves)
+            .map(|(part, wave)| {
+                share * ((least + most) / 2.0 + (most - least) / 2.0 * wave * part)
+            });
+        let angles = Vec::from_iter(angles);
         let moved = |parts: &[Part; 2]| [0, 1].map(|k| parts[k].turned(angles[k]) - parts[k].now);
         self.parts.iter().map(moved).collect()
     }
@@ -265,8 +315,9 @@ impl Trunk {
     }
 }
 
-/// For each wing where its feathers are, and which cells of the grid certainly belong to it (1) or not (0).
-pub(crate) fn fields(rig: &Rig, shape: &Shape) -> Vec<(Span, Vec<Option<f32>>)> {
+/// For each wing where its feathers are, and which cells of the grid certainly belong to it (1) or not (0). A wing that is
+/// beside the head or the bill in the picture must not pull it along.
+pub(crate) fn fields(rig: &Rig, shape: &Shape, is_head: &[bool]) -> Vec<(Span, Vec<Option<f32>>)> {
     let trunk = Trunk::new(rig);
     let [front, base] = trunk.lines[1];
     let field = |(number, wing): (usize, &Wing)| {
@@ -276,7 +327,7 @@ pub(crate) fn fields(rig: &Rig, shape: &Shape) -> Vec<(Span, Vec<Option<f32>>)> 
             let at = shape.grid.center(k);
             let (own, body) = (wing.distance(at), trunk.distance(at));
             let is_other = other.is_some_and(|(_, other)| other.distance(at) < 0.6 * own);
-            if is_other || body < trunk.half {
+            if is_other || body < trunk.half || is_head[k] {
                 return Some(0.0);
             }
             (own < 0.6 * body).then_some(1.0)
@@ -293,6 +344,7 @@ pub(crate) fn fields(rig: &Rig, shape: &Shape) -> Vec<(Span, Vec<Option<f32>>)> 
 pub(crate) fn from_outline(bird: &Bird, rig: &Rig, limbs: &Limbs, shape: &Shape) -> Vec<Wing> {
     let grid = &shape.grid;
     let trunk = Trunk::new(rig);
+    let [front, base] = trunk.lines[1];
     let is_head = is_beyond_neck(bird, rig, shape);
     let known = rig
         .wings
@@ -338,7 +390,11 @@ pub(crate) fn from_outline(bird: &Bird, rig: &Rig, limbs: &Limbs, shape: &Shape)
             }
         }
         let [shoulder, wrist, tip] = [k, wrist, tip].map(|k| grid.center(k));
-        let is_wing = length > least && !limbs.is_other_tip(tip);
+        // A long tail goes on where the body ends.
+        let back = base - front;
+        let is_behind = (shoulder - front).dot(back) > BEHIND * back.dot(back);
+        let is_tail = is_behind && (tip - shoulder).unit().dot(back.unit()) > STRAIGHT;
+        let is_wing = length > least && !limbs.is_other_tip(tip) && !is_tail;
         is_wing.then_some((
             length,
             Wing {
@@ -402,7 +458,7 @@ mod tests {
         ];
         let beat = beat(wings, Point::default(), Point::default());
         for (wave, is_up) in [(1.0, true), (-1.0, false)] {
-            let [right, left] = beat.moves([wave; 2], 1.0)[..] else {
+            let [right, left] = beat.moves([wave; 2], 1.0, [1.0; 2])[..] else {
                 panic!("two wings")
             };
             let [right, left] = [right, left].map(|[wrist, tip]| wrist + tip);
@@ -419,9 +475,9 @@ mod tests {
             wing([0.0, -0.1], [0.0, -0.6], [0.0, -1.4]),
         ];
         let beat = beat(wings, Point::new(0.3, 0.0), Point::new(-0.4, 0.0));
-        let nothing = beat.moves([1.0; 2], 0.0);
+        let nothing = beat.moves([1.0; 2], 0.0, [1.0; 2]);
         assert!(nothing.iter().flatten().all(|off| off.length() < 1e-5));
-        let [one, other] = beat.moves([1.0; 2], 1.0)[..] else {
+        let [one, other] = beat.moves([1.0; 2], 1.0, [1.0; 2])[..] else {
             panic!("two wings")
         };
         let [one, other] = [one, other].map(|[wrist, tip]| wrist + tip);

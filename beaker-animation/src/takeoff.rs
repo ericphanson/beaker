@@ -26,9 +26,8 @@ const CALM: f32 = 0.9;
 /// How far each photo is turned at most so that they fit, and how far the second one remains turned.
 const TURNS: [f32; 2] = [16.0, 50.0];
 const LATER: f32 = 25.0;
-/// Beats per second, and how much faster and deeper the first ones are.
-const BEATS: f32 = 2.4;
-const FASTER_BEATS: f32 = 0.7;
+/// How much faster and deeper the first beats are.
+const FASTER_BEATS: f32 = 0.2;
 const DEEPER: f32 = 1.0;
 
 /// How a bird looks at a moment, and in which photo.
@@ -50,6 +49,8 @@ pub struct Takeoff {
     /// The speed that it gets to, in units per second, and how steeply it climbs then, in degrees.
     pub speed: f32,
     pub climb: f32,
+    /// Beats of its wings per second, a while after it has left the ground.
+    pub beats: f32,
     /// The size of the flying bird on the canvas, compared with the sitting one.
     pub size: f32,
     /// Which way the sitting bird goes in its photo, and whether the flying one has to be mirrored for that.
@@ -108,8 +109,9 @@ impl Takeoff {
         let second = (from + first - to).clamp(-TURNS[1], TURNS[1]);
         let climb = 16.0;
         Some(Self {
-            speed: 8.0,
+            speed: 7.0,
             climb,
+            beats: other.beats(),
             size,
             goes_right: goes_right(one),
             is_mirrored: goes_right(one) != goes_right(other),
@@ -194,7 +196,7 @@ impl Takeoff {
         let shoulders = |place: &Place, k: usize| place.frame().to_canvas(self.joined[k]);
         place.at += shoulders(&last, 0) + to_canvas(way) - shoulders(&place, 1);
         let mut pose = Pose::default();
-        let beats = 0.25 + BEATS * (time + FASTER_BEATS * CALM * slow(CALM));
+        let beats = 0.25 + self.beats * (time + FASTER_BEATS * CALM * slow(CALM));
         // The wings go down after the leap, and they go up before the landing.
         let beats = if is_back { 0.5 - beats } else { beats };
         pose.flap(beats, 1.0 + DEEPER * (1.0 - slow(CALM)));

@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::grid::Grid;
 use crate::limbs::Leg;
 use crate::rig::{is_beyond_neck, legs, Bone, Eye, Rig, Shape};
-use crate::wings::{fields, from_line, Beat};
+use crate::wings::{fields, from_line, Beat, CALM, STRONG};
 
 /// Cells of the mesh along the longer side of the picture, and across an eye.
 const CELLS: f32 = 36.0;
@@ -67,10 +67,10 @@ impl Pose {
     /// `strength` of 0, and its wings are as in the photo.
     pub fn flap(&mut self, turns: f32, strength: f32) {
         let wave = |lag: f32| libm::sinf((turns - lag) * std::f32::consts::TAU);
-        // The outer part of the wings follows a little later, and the body goes up while the wings go down.
+        // The outer part of the wings follows a little later. The body does not go up and down, because birds hold the head
+        // still in flight, and a head that shakes with each beat is the first thing one sees.
         self.wings = [wave(0.0), wave(0.13)];
         self.beat = strength;
-        self.hop = -0.035 * strength * wave(0.05);
     }
 
     /// Only a part of the way from the photo to this pose.
@@ -147,9 +147,10 @@ pub struct Skin {
     pub(crate) weights: Vec<Weights>,
     /// Around this point the body leans.
     ground: Point,
-    /// How much of their motion the head, the tail, the wings, the ankles in a crouch and the legs in a step can make without
-    /// tearing the picture, from 0 to 1. A bill that lies on the breast can hardly move, for example.
-    free: [f32; 5],
+    /// How much of their motion the head, the tail, the wings in a calm and in a strong beat, the ankles in a crouch and the
+    /// legs in a step can make without tearing the picture, from 0 to 1. A bill that lies on the breast can hardly move, for
+    /// example.
+    free: [f32; 6],
     /// How far the skin around each eye can be stretched, in radii of the eye. The edge of the head must not move.
     lids: Vec<f32>,
 }
@@ -220,7 +221,7 @@ impl Skin {
         let (weights, can_walk) = weights(bird, &rig, &shape, &rest);
         let mut skin = Self {
             parts: [triangles.len(), 0, 0],
-            free: [1.0; 5],
+            free: [1.0; 6],
             lids: lids.collect(),
             weights,
             rest,
@@ -237,25 +238,25 @@ impl Skin {
         let pose = Pose::default();
         let head = [-16.0, 18.0].map(|nod| Pose { nod, ..pose });
         let turned = [-16.0, 22.0].map(|turn| Pose { turn, ..pose });
-        let head = skin.untorn(&[head, turned].concat(), &distances);
-        let tail = skin.untorn(&[Pose { tail: 14.0, ..pose }], &distances);
+        let head = skin.untorn(&[head, turned].concat(), TORN, &distances);
+        let tail = skin.untorn(&[Pose { tail: 14.0, ..pose }], TORN, &distances);
         let ends = [[1.0, 1.0], [-1.0, -1.0], [1.0, 0.5], [-1.0, -0.5]];
-        let wings = match skin.rig.wings.is_empty() {
-            true => 1.0,
-            false => skin.untorn(
-                &ends.map(|wings| Pose {
-                    wings,
-                    beat: 1.0,
-                    ..pose
-                }),
-                &distances,
-            ),
-        };
+        let [calm, strong] = [(1.0, CALM.torn), (2.0, STRONG.torn)].map(|(beat, torn)| {
+            let poses = ends.map(|wings| Pose {
+                wings,
+                beat,
+                ..pose
+            });
+            match skin.rig.wings.is_empty() {
+                true => 1.0,
+                false => skin.untorn(&poses, torn, &distances),
+            }
+        });
         let crouch = [Pose {
             crouch: 0.07,
             ..pose
         }];
-        let ankles = skin.untorn(&crouch, &distances);
+        let ankles = skin.untorn(&crouch, TORN, &distances);
         let step = |swing, lift| Pose {
             swing,
             lift,
@@ -268,10 +269,10 @@ impl Skin {
             step([0.0; 2], [0.0, LIFT]),
         ];
         let steps = match can_walk {
-            true => skin.untorn(&steps, &distances),
+            true => skin.untorn(&steps, TORN, &distances),
             false => 0.0,
         };
-        skin.free = [head, tail, wings, ankles, steps];
+        skin.free = [head, tail, calm, strong, ankles, steps];
         skin
     }
 
@@ -380,7 +381,7 @@ impl Skin {
     }
 
     /// How much of these poses is possible without tearing the picture of the bird.
-    fn untorn(&self, poses: &[Pose], distances: &[f32]) -> f32 {
+    fn untorn(&self, poses: &[Pose], torn: f32, distances: &[f32]) -> f32 {
         let edges = self
             .triangles
             .iter()
@@ -394,7 +395,7 @@ impl Skin {
             };
             Vec::from_iter(edges.iter().map(more))
         });
-        (TORN / most.fold(TORN, f32::max)).min(1.0)
+        (torn / most.fold(torn, f32::max)).min(1.0)
     }
 
     /// How much each vertex follows the head and the tail, and how much it is carried by the legs, for judging a rig.
@@ -449,16 +450,15 @@ impl Skin {
 
     /// Where each vertex is in this pose, in units.
     pub fn bent(&self, pose: &Pose) -> Vec<Point> {
-        let [head, tail, wings, ..] = self.free;
+        let [head, tail, calm, strong, ..] = self.free;
         let pose = &Pose {
             nod: pose.nod * head,
             turn: pose.turn * head,
             tail: pose.tail * tail,
-            beat: pose.beat * wings,
             ..*pose
         };
         let beat = match pose.beat > 0.0 {
-            true => Beat::new(&self.rig).moves(pose.wings, pose.beat),
+            true => Beat::new(&self.rig).moves(pose.wings, pose.beat, [calm, strong]),
             false => Vec::new(),
         };
         let points = self.rest.iter().zip(&self.weights);
@@ -580,7 +580,8 @@ impl Skin {
         if rig.flaps && rig.wings.is_empty() && pose.beat > 0.0 {
             p = self.flapped(
                 p,
-                pose.wings.map(|wave| pose.beat * (36.0 * wave - 4.0)),
+                pose.wings
+                    .map(|wave| pose.beat.min(1.0) * (36.0 * wave - 4.0)),
                 across,
             );
         }
@@ -772,8 +773,8 @@ fn weights(bird: &Bird, rig: &Rig, shape: &Shape, points: &[Point]) -> (Vec<Weig
         grid.filled(is_any, &Vec::from_iter(fixed))
     };
 
+    let is_head = is_beyond_neck(bird, rig, shape);
     let head = rig.head.map(|head| {
-        let is_head = is_beyond_neck(bird, rig, shape);
         let from_head = grid.paths(is_in, &[shape.nearest(head.middle)]);
         let distance = (rig.body - head.middle).length();
         // A long neck bends everywhere, and a short one over the size of the head.
@@ -838,7 +839,7 @@ fn weights(bird: &Bird, rig: &Rig, shape: &Shape, points: &[Point]) -> (Vec<Weig
     }
     let carried = filled(carried);
 
-    let wings = fields(rig, shape)
+    let wings = fields(rig, shape, &is_head)
         .into_iter()
         .map(|(span, fixed)| (span, filled(fixed)));
     let wings = Vec::from_iter(wings);
