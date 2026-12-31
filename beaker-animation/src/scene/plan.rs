@@ -8,7 +8,7 @@ use beaker_collage::pose::Habitat;
 use beaker_collage::setting::Wire;
 use beaker_collage::Bird;
 
-use super::habit::{Flight, Gait, Habit, Role, View};
+use super::habit::{hidden_feet, Flight, Gait, Habit, Role, View};
 use super::idle::{Can, Idle, Mood};
 use super::route::{
     pitch, Approach, Body, Circle, Flap, Ground, Hover, Paddle, Pass, Route, Sit, Swim,
@@ -28,8 +28,11 @@ const LARGEST: f32 = 0.27;
 const SMALLER: f32 = 0.36;
 /// The widths of all birds on the ground or on the water may add up to this part of the width of the canvas.
 const MOST_COVERED: f32 = 0.85;
+/// How far the feet are below the middle of the body if nothing is known about them, in units of its girth.
+const BELOW: f32 = 1.2;
 
 /// What is known about a bird before it has a route.
+#[derive(Clone)]
 struct Player<'a> {
     bird: usize,
     role: Role,
@@ -40,6 +43,8 @@ struct Player<'a> {
     bounds: Rect,
     /// The water line, or the edge on which it stands, in units.
     line: Option<[Point; 2]>,
+    /// Where its feet probably are, even if they can't be seen, in units.
+    feet: Vec<Point>,
     light: Option<Light>,
     mood: Mood,
     /// It holds something in its bill.
@@ -81,6 +86,7 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
                 line: (bird.about.contact)
                     .and_then(|contact| contact.line)
                     .map(|line| line.map(|end| bird.to_units(end))),
+                feet: hidden_feet(bird),
                 light: bird.about.light,
                 mood: match bird.about.activity.map(|activity| activity.kind) {
                     Some(ActivityKind::Sleeping) => Mood::Asleep,
@@ -372,11 +378,22 @@ impl Player<'_> {
         match self.role {
             Role::Fly => Point::default(),
             // The photo shows a swimmer from a little above, so its lower edge is in front of the water line.
-            Role::Swim => Point::new(rig.body.x, bounds.bottom - 0.10 * bounds.size().y),
+            Role::Swim => Point::new(rig.body.x, bounds.bottom - 0.08 * bounds.size().y),
             _ => {
-                let feet = Vec::from_iter(rig.legs.iter().map(|leg| leg.foot));
+                let mut feet = Vec::from_iter(rig.legs.iter().map(|leg| leg.foot));
                 if feet.is_empty() {
-                    return Point::new(rig.body.x, bounds.bottom);
+                    feet.clone_from(&self.feet);
+                }
+                // The toes of a bird that wades are under water.
+                let shallow = bounds.bottom - 0.03 * bounds.size().y;
+                if feet.is_empty() {
+                    // The tail can reach far below the feet.
+                    let below = rig.body.y + BELOW * rig.girth;
+                    let down = match self.role {
+                        Role::Wade => shallow,
+                        _ => below.min(bounds.bottom),
+                    };
+                    return Point::new(rig.body.x, down);
                 }
                 let sum = feet.iter().fold(Point::default(), |sum, foot| sum + *foot);
                 let middle = sum / feet.len() as f32;
@@ -384,7 +401,7 @@ impl Player<'_> {
                 let down = match self.role {
                     // The toes are in front of the foot.
                     Role::Walk => (lowest + 0.05).max(bounds.bottom - 0.10).min(bounds.bottom),
-                    Role::Wade => lowest - 0.10,
+                    Role::Wade => shallow,
                     _ => middle.y,
                 };
                 Point::new(middle.x, down)
@@ -975,7 +992,7 @@ impl Planner<'_> {
                 x += gap * share;
                 let own = Player {
                     size: less * player.size,
-                    ..**player
+                    ..(*player).clone()
                 };
                 let bounds = own.bounds;
                 let looks_right = own.looks_right();

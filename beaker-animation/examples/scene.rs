@@ -43,6 +43,9 @@ fn main() -> Result<()> {
     if out == "decisions" {
         return decisions(birds, &options);
     }
+    if out == "jobs" {
+        return jobs(birds, &options);
+    }
     // The delays of a GIF are hundredths of a second.
     let delay = (100.0 / options.get("fps", 15.0_f32)).round();
     let frames = match options.0.get("against") {
@@ -96,6 +99,11 @@ fn decisions(birds: &str, options: &Options) -> Result<()> {
                 serde_json::json!({
                     "role": format!("{:?}", actor.role), "view": format!("{:?}", actor.view()),
                     "base": [actor.base().x, actor.base().y], "level": actor.level(),
+                    "x": {"legs": skins[0].rig.legs.iter().map(|l| [l.hip.x, l.hip.y, l.foot.x, l.foot.y]).collect::<Vec<_>>(),
+                        "body": [skins[0].rig.body.x, skins[0].rig.body.y, skins[0].rig.girth],
+                        "line": bird.about.contact.and_then(|c| c.line).map(|l| l.map(|p| { let p = bird.to_units(p); [p.x, p.y] })),
+                        "outline": bird.outline.extremes.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(),
+                        "feet": bird.about.joints.map(|j| j.legs.map(|l| { let p = bird.to_units(l[2].at); [p.x, p.y, l[2].seen, l[2].sure] }))},
                 })
             })
         };
@@ -106,6 +114,77 @@ fn decisions(birds: &str, options: &Options) -> Result<()> {
         serde_json::json!({"without": decide("")?, "with": decide(ALL)?})
     );
     Ok(())
+}
+
+/// Renders single birds in small pictures, to compare variants of what is known about them. `jobs=FILE` is a list of objects with
+/// `out`, `bird`, `known` (the answers), `stage`, `plot`, `seed` and `times`: the moments that are shown side by side.
+fn jobs(birds: &str, options: &Options) -> Result<()> {
+    let jobs = options.0.get("jobs").context("there is no list of jobs")?;
+    let jobs: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(jobs)?)?;
+    let all: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(birds)?)?;
+    let directory = Path::new(birds).parent().unwrap_or(Path::new("."));
+    let render = |job: &Value| -> Result<()> {
+        let number = job["bird"].as_u64().context("a job has no bird")? as usize;
+        let bird = &all[number];
+        let pixels = image::open(directory.join(bird["file"].as_str().unwrap_or_default()))?;
+        let mut known = bird.clone();
+        for (name, value) in job["known"].as_object().into_iter().flatten() {
+            known[name] = value.clone();
+        }
+        let bird = Bird::new(pixels.into_rgba8(), serde_json::from_value(known)?);
+        let birds = [bird.context("nothing can be seen")?];
+        let skins = [skin(&birds[0])];
+        let choice = Choice {
+            stage: job["stage"].as_str().map(stage).transpose()?,
+            size: [900, 600],
+            seconds: 12.0,
+            seed: job["seed"].as_u64().unwrap_or(1),
+            moves: Moves::default(),
+            plot: match job["plot"].as_str() {
+                Some("rest") => Plot::Rest,
+                _ => Plot::Roam,
+            },
+        };
+        let scene = Scene::new(&birds, &skins, &choice);
+        let stickers = Stickers::new(&scene, &birds, &skins);
+        let mut background = background(&scene)?;
+        stickers.paint(&mut background, &[scene.wires()], &skins, None);
+        let front = front(&scene, &background);
+        let times = job["times"].as_array().context("a job has no times")?;
+        let times = Vec::from_iter(times.iter().filter_map(|time| Some(time.as_f64()? as f32)));
+        let mut strip = RgbaImage::new(times.len() as u32 * 306, 306);
+        for (k, time) in times.iter().enumerate() {
+            let mut frame = background.clone();
+            stickers.paint(
+                &mut frame,
+                &scene.layers(*time, &skins),
+                &skins,
+                front.as_ref(),
+            );
+            let Some(shown) = scene.at(*time, &skins).first().copied() else {
+                continue;
+            };
+            let side = job["side"].as_u64().unwrap_or(420) as u32;
+            let middle = shown.to_canvas(Point::default());
+            let left = (middle.x - side as f32 / 2.0).clamp(0.0, (900 - side) as f32) as u32;
+            let top = (middle.y - side as f32 / 2.0).clamp(0.0, (600 - side) as f32) as u32;
+            let part = image::imageops::crop_imm(&frame, left, top, side, side).to_image();
+            let small = resize(&part, 300, 300, FilterType::Triangle);
+            overlay(&mut strip, &small, k as i64 * 306, 0);
+        }
+        let out = job["out"].as_str().context("a job has no name")?;
+        DynamicImage::ImageRgba8(strip).into_rgb8().save(out)?;
+        Ok(())
+    };
+    jobs.par_iter().try_for_each(render)
+}
+
+fn stage(wanted: &str) -> Result<Scenery> {
+    let name = |scenery: &Scenery| format!("{scenery:?}").to_lowercase();
+    let found = Scenery::ALL.iter().find(|one| name(one) == wanted);
+    found
+        .copied()
+        .with_context(|| format!("there is no stage `{wanted}`"))
 }
 
 fn stacked((above, below): (&RgbaImage, &RgbaImage)) -> RgbaImage {
@@ -122,12 +201,7 @@ fn film(birds: &str, options: &Options, by_hand: &str, delay: f32) -> Result<Vec
     let birds = read(Path::new(birds), options, by_hand)?;
     let skins: Vec<Skin> = birds.par_iter().map(skin).collect();
     let name = |scenery: &Scenery| format!("{scenery:?}").to_lowercase();
-    let stage = options.0.get("stage").map(|wanted| {
-        let found = Scenery::ALL.iter().find(|one| name(one) == *wanted);
-        found
-            .copied()
-            .with_context(|| format!("there is no stage `{wanted}`"))
-    });
+    let stage = options.0.get("stage").map(|wanted| stage(wanted));
     let size: String = options.get("size", "840x560".into());
     let (width, height) = size.split_once('x').context("a size is like 840x560")?;
     let choice = Choice {

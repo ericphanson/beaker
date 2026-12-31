@@ -2,7 +2,7 @@
 //! over the water, a sandpiper runs and stops, and a sparrow hops.
 
 use beaker_collage::details::ContactKind;
-use beaker_collage::geometry::Point;
+use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::pose::Pose as Seen;
 use beaker_collage::Bird;
 
@@ -119,11 +119,17 @@ impl Habit {
 impl Role {
     /// What the photo shows. If the model isn't sure, the bird gets a part that suits what can be seen of it.
     pub fn of(bird: &Bird, rig: &Rig) -> Self {
-        let has_feet = rig.legs.iter().any(|leg| {
+        let has_legs = rig.legs.iter().any(|leg| {
             // Short legs can also be the edge of the belly in the water.
             (leg.foot - leg.hip).length() > 0.25
         });
-        let swims = Habit::of_bird(bird).swims;
+        let wades = || {
+            /// The belly of a swimmer is about this far below the middle of its body, in units of its girth.
+            const BELLY: f32 = 1.7;
+            let bounds = Rect::around(bird.outline.extremes.iter().copied());
+            let is_high = (bounds.bottom - rig.body.y) / rig.girth > BELLY;
+            is_high || !hidden_feet(bird).is_empty() || has_legs && !Habit::of_bird(bird).swims
+        };
         match bird.about.contact.map(|contact| contact.kind) {
             Some(ContactKind::Swimming) => return Self::Swim,
             Some(ContactKind::Wading) => return Self::Wade,
@@ -131,15 +137,27 @@ impl Role {
         }
         match bird.about.pose {
             Some(Seen::Flying) => Self::Fly,
-            Some(Seen::InWater) if has_feet && !swims => Self::Wade,
+            Some(Seen::InWater) if wades() => Self::Wade,
             Some(Seen::InWater) => Self::Swim,
             Some(Seen::OnGround) => Self::Walk,
             Some(Seen::InVegetation | Seen::OnStructure) => Self::Perch,
             None if rig.is_flying => Self::Fly,
-            None if has_feet => Self::Walk,
+            None if has_legs => Self::Walk,
             None => Self::Perch,
         }
     }
+}
+
+/// Where the detector believes the feet to be, also if feathers, leaves or a branch hide them, in units. The feet of a bird that
+/// swims are so unlikely to be seen that they aren't among them. The limits are those of `limbs.rs`.
+pub(crate) fn hidden_feet(bird: &Bird) -> Vec<Point> {
+    const UNSEEN: f32 = -2.0;
+    const SURE: f32 = 0.5;
+    let legs = bird.about.joints.iter().flat_map(|joints| joints.legs);
+    legs.map(|[.., foot]| foot)
+        .filter(|foot| foot.seen > UNSEEN && foot.sure > SURE)
+        .map(|foot| bird.to_units(foot.at))
+        .collect()
 }
 
 /// From where the photo shows the bird.
@@ -159,7 +177,7 @@ impl View {
         if let Some(view) = bird.about.view {
             // A bird that points at the camera, or away from it, by more than about 40 degrees.
             const FRONT: f32 = 0.62;
-            const FLAT: f32 = 0.45;
+            const FLAT: f32 = 0.65;
             if rig.is_flying && view.above.abs() > FLAT {
                 return Self::Flat;
             }
