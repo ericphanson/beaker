@@ -29,7 +29,8 @@ def inputs_for(session, photo=None):
     )
     values = np.asarray(image, dtype=np.float32).transpose(2, 0, 1)[None] / 255
     names = [e.name for e in entries]
-    values = values if "box" in names else (values - MEAN) / SD
+    if names[0] == "photo":  # The other models expect numbers from 0 to 1
+        values = (values - MEAN) / SD
     others = {"place": [[40, -74, 150]], "box": [[0.2, 0.2, 0.8, 0.8]]}
     return [np.float32(values), *(np.float32(others[name]) for name in names[1:])]
 

@@ -42,8 +42,9 @@ process.exit();
 // In the page: the times of the runs after the first one, in milliseconds
 async function runs({ number, file }) {
   const code = `onmessage = async ({ data: { number, file, base } }) => {
-    const [{ open }, { decompress }] = await Promise.all(['engine', 'fzstd'].map(name => import(base + name + '.js')));
-    const model = await open(decompress(new Uint8Array(await (await fetch(base + file)).arrayBuffer())), { threads: number });
+    const [{ open, program }, { decompress }] = await Promise.all(['engine', 'fzstd'].map(name => import(base + name + '.js')));
+    const module = await WebAssembly.compileStreaming(fetch(base + program(number)));
+    const model = await open(module, decompress(new Uint8Array(await (await fetch(base + file)).arrayBuffer())), number);
     const inputs = model.facts.inputs.map(shape => Float32Array.from({ length: shape.reduce((a, b) => a * b) }, (_, i) => Math.sin(i / 50)));
     const times = [];
     for (let i = 0; i < 5; i++) {

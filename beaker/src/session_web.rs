@@ -98,7 +98,7 @@ extern "C" {
     #[wasm_bindgen(method, getter)]
     fn way(this: &WebModel) -> String;
     #[wasm_bindgen(method, getter)]
-    fn bytes(this: &WebModel) -> f64;
+    fn bytes(this: &WebModel) -> Option<f64>;
     #[wasm_bindgen(method)]
     async fn missing(this: &WebModel) -> JsValue;
     #[wasm_bindgen(method, catch)]
@@ -162,9 +162,8 @@ impl Engine {
     }
 
     /// Downloads the file unless it is stored.
-    async fn load(role: Role, options: &Options, watch: &Watch<'_>) -> Result<Self> {
-        let engine = Self::new(role, options);
-        while let Some(done) = engine
+    async fn load(&self, role: Role, watch: &Watch<'_>) -> Result<()> {
+        while let Some(done) = self
             .0
             .load()
             .await
@@ -175,10 +174,10 @@ impl Engine {
             watch.tell(Event::Downloading {
                 role,
                 done: done as u64,
-                total: Some(engine.0.bytes() as u64),
+                total: self.0.bytes().map(|bytes| bytes as u64),
             });
         }
-        Ok(engine)
+        Ok(())
     }
 }
 
@@ -218,7 +217,7 @@ pub async fn takes_turns(options: &Options) -> bool {
 /// Downloads beaker's model for `role` without opening it, so that `Model::open` finds it in the storage of the browser.
 /// Another model can run meanwhile, and `Model::open` can wait for it. If the browser stores nothing, this has no effect.
 pub async fn download(role: Role, options: &Options, watch: &Watch<'_>) -> Result<()> {
-    Engine::load(role, options, watch).await.map(drop)
+    Engine::new(role, options).load(role, watch).await
 }
 
 /// Downloads the program that runs the models for later. This only helps if a service worker or the browser's cache keeps it.
@@ -232,7 +231,6 @@ impl Model {
     pub async fn open(role: Role, options: &Options, watch: &Watch<'_>) -> Result<Self> {
         let start = Instant::now();
         let known = default_model(role);
-        let engine = Engine::load(role, options, watch).await?;
         let failed = |e| error(e).context(format!("cannot load {}", role.title()));
         let mut model = Self {
             run: ModelRun {
@@ -241,19 +239,27 @@ impl Model {
                 device: Device::Cpu,
                 load_seconds: 0.0,
             },
-            engine,
+            engine: Engine::new(role, options),
             file: Facts::default(),
         };
+        // Again if the model does not work on the GPU, because the CPU needs another file
         loop {
+            model.engine.load(role, watch).await?;
             watch.check()?;
             watch.tell(Event::Opening { role });
             let facts = model.engine.0.open().await.map_err(failed)?;
-            model.file = serde_json::from_str(&facts.as_string().unwrap_or_default())?;
+            let Some(facts) = facts.as_string() else {
+                continue;
+            };
+            model.file = serde_json::from_str(&facts)?;
             if model.engine.0.way() != "webgpu" || model.file.trusted {
                 break;
             }
             watch.tell(Event::Preparing { role });
-            let is_right = model.is_right(role).await?;
+            let is_right = match model.is_right(role).await {
+                Err(_) if model.engine.0.way() != "webgpu" => continue,
+                is_right => is_right?,
+            };
             let judged = model.engine.0.judge(is_right).await;
             judged.map_err(failed)?;
             if is_right {

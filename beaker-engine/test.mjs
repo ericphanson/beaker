@@ -2,7 +2,7 @@
 //
 // BROWSERS are chromium firefox webkit (default: chromium firefox).
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { extname, join } from 'node:path';
@@ -10,14 +10,22 @@ import { after, before, describe, test } from 'node:test';
 
 const playwright = createRequire(new URL('../beaker-gui/web/', import.meta.url))('playwright');
 const { RUNTIME, BROWSERS = 'chromium firefox' } = process.env;
-const MODEL = readdirSync(RUNTIME).find(name => /^quality.*\.model$/.test(name));
+const MODELS = Object.values(JSON.parse(readFileSync(join(RUNTIME, 'models.json')))).map(({ file }) => file);
+const QUALITY = MODELS.find(name => name.startsWith('quality')); // The smallest one
 const TYPES = { '.js': 'text/javascript', '.wasm': 'application/wasm' };
 // Does what the page says, in a worker: the page sends the source of a function.
-const WORKER = `import { open } from '/engine.js';
+const WORKER = `import { open, program } from '/engine.js';
   import { decompress } from '/fzstd.js';
-  const model = decompress(new Uint8Array(await (await fetch('/${MODEL}')).arrayBuffer()));
-  const inputs = [Float32Array.from({ length: 3 * 224 * 224 }, (_, i) => Math.sin(i / 50))];
-  onmessage = async ({ data }) => postMessage({ result: await (0, eval)(data)({ open, model, inputs, tell: text => postMessage(text) }) });
+  onmessage = async ({ data: { source, name, threads, rounds } }) => {
+    const file = decompress(new Uint8Array(await (await fetch('/' + name)).arrayBuffer()));
+    const module = await WebAssembly.compileStreaming(fetch('/' + program(threads)));
+    const inputs = shapes => shapes.map(shape => Float32Array.from({ length: shape.reduce((a, b) => a * b) }, (_, i) => Math.sin(i / 50)));
+    const start = async () => {
+      const { facts, run } = await open(module, file, threads);
+      return () => run(inputs(facts.inputs));
+    };
+    postMessage({ result: await (0, eval)(source)({ start, open: file => open(module, file, threads), file, rounds, tell: postMessage }) });
+  };
   postMessage('ready');`;
 
 const server = createServer(({ url }, response) => {
@@ -37,19 +45,20 @@ for (const name of BROWSERS.split(' ')) {
     before(async () => { browser = await playwright[name].launch(); });
     after(() => browser.close());
     /** Runs the function in a new worker, and returns its result, or `null` if it says "stop": then the worker is ended. */
-    const run = async work => {
+    const run = async (work, { name = QUALITY, threads = most, rounds } = {}) => {
+      await page?.close();
       page = await browser.newPage();
       page.on('pageerror', error => console.log(error));
       await page.goto(`http://127.0.0.1:${server.address().port}/`);
-      return page.evaluate(source => new Promise((resolve, reject) => {
+      return page.evaluate(order => new Promise((resolve, reject) => {
         const worker = new Worker('/worker.js', { type: 'module' });
         worker.onerror = event => reject(new Error(event.message));
         worker.onmessage = ({ data }) => {
-          if (data === 'ready') return worker.postMessage(source);
+          if (data === 'ready') return worker.postMessage(order);
           if (data === 'stop') setTimeout(() => { worker.terminate(); resolve(null); }, 20);
           else resolve(data.result);
         };
-      }), `(${work})`.replaceAll('MOST', most));
+      }), { source: `(${work})`, name, threads, rounds });
     };
     /** The share of a processor that the page and its workers use */
     const use = async () => {
@@ -64,65 +73,49 @@ for (const name of BROWSERS.split(' ')) {
       return (await spent() - start) / 2;
     };
 
-    test('every number of threads gives the same outputs, again and again', { timeout: 120_000 }, async () => {
-      const all = await run(async ({ open, model, inputs }) => {
+    for (const name of MODELS) {
+      test(`every number of threads gives the same outputs of ${name}, again and again`, { timeout: 120_000 }, async () => {
         const all = [];
-        for (let threads = 1; threads <= MOST; threads++) {
-          const session = await open(model, { threads });
-          for (let round = 0; round < 40; round++) all.push(session.run(inputs).join());
-          session.close();
+        for (let threads = 1; threads <= most; threads++) {
+          all.push(...await run(async ({ start, rounds }) => {
+            const once = await start(), all = [];
+            for (let round = 0; round < rounds; round++) {
+              const outputs = new Blob(once());
+              all.push([outputs.size, ...new Uint8Array(await crypto.subtle.digest('SHA-256', await outputs.arrayBuffer()))].join());
+            }
+            return all;
+          }, { name, threads, rounds: name === QUALITY ? 40 : 3 }));
         }
-        return [...new Set(all)];
+        assert.equal(new Set(all).size, 1);
+        assert.ok(parseInt(all[0]) > 0);
       });
-      assert.equal(all.length, 1);
-      assert.ok(all[0].length > 0);
-    });
-
-    test('models can be opened, closed and used in turns', { timeout: 120_000 }, async () => {
-      const all = await run(async ({ open, model, inputs }) => {
-        const all = new Set(), sessions = [];
-        for (let round = 0; round < 30; round++) {
-          sessions.push(await open(model, { threads: 1 + round % MOST }));
-          if (sessions.length > 3) sessions.shift().close();
-          for (const session of sessions) all.add(session.run(inputs).join());
-        }
-        return all.size;
-      });
-      assert.equal(all, 1);
-    });
+    }
 
     test('a file that is not a model is an error', async () => {
-      const text = await run(async ({ open, model }) => {
-        const texts = [];
-        for (const file of [new Uint8Array(100), new Uint8Array(100).fill(255), model.slice(0, 1000)]) {
-          await open(file, { threads: MOST }).catch(error => texts.push(error.message));
-        }
-        return texts;
+      const errors = await run(async ({ open, file }) => {
+        const broken = file.slice().fill(0, file.length - 9); // Its facts are not JSON
+        const files = [new Uint8Array(10), new Uint8Array(100), new Uint8Array(100).fill(255), file.slice(0, 1000), broken];
+        return Promise.all(files.map(file => open(file).then(() => 'open', ({ isUnreadable, message }) => `${isUnreadable} ${message}`)));
       });
-      assert.equal(text.length, 3);
-      text.forEach(message => assert.match(message, /not a model/));
+      assert.deepEqual(errors, Array(5).fill('true this file is not a model for this engine'));
     });
 
     if (name === 'chromium') {
       test('the threads rest between the runs', async () => {
-        const isRight = await run(async ({ open, model, inputs }) => {
-          self.session = await open(model, { threads: MOST });
-          return session.run(inputs).length > 0;
-        });
+        const isRight = await run(async ({ start }) => (await start())().length > 0);
         assert.ok(isRight);
         assert.ok(await use() < 0.05);
       });
 
       test('nothing is left when a worker is ended in the middle of a run', async () => {
         for (let round = 0; round < 3; round++) {
-          await run(async ({ open, model, inputs, tell }) => {
-            const session = await open(model, { threads: MOST });
+          await run(async ({ start, tell }) => {
+            const once = await start();
             tell('stop');
-            for (;;) session.run(inputs);
+            for (;;) once();
           });
           await page.waitForTimeout(2500); // Chromium lets a busy worker go on for two seconds
           assert.ok(await use() < 0.05);
-          await page.close();
         }
       });
     }

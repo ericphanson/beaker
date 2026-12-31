@@ -630,10 +630,11 @@ four visits in Chromium on GitHub's machines, where both versions took turns. In
 - **Most of the time in a model is spent in matrix products**, which are not much faster than in our build of ONNX Runtime. Most of the gain comes
   from everything else: the functions between the products, and copies.
 - **The answers were the same on 85 photos**, the 25 examples and 60 others with free licenses. No bird was found by only one of the two, all 111
-  got the same species, the chances of birds differed by at most 0.000026, and at most 11 pixels in a million of the
-  cutouts by one of 255 levels. ONNX Runtime differs from itself as much when its optimizations are off
+  got the same species, the chances of birds differed by at most 0.000026, and on average 11 pixels in a million of the
+  cutouts by one of 255 levels. ONNX Runtime differs from itself by about half as much when its optimizations are off
   (`evaluation/web/engines/photos.py`).
-- **Relaxed SIMD is used where a browser has it**: one instruction multiplies and adds. WebKit does not have it.
+- **Relaxed SIMD is used where a browser has it**: one instruction multiplies and adds. WebKit
+  27.2 has it, too, but gains little.
 - **What we tried and dropped**: Winograd's method for convolutions of 3 × 3 would save at most 11% of the detector's
   multiplications, and another order of the weights does not make the files smaller.
 

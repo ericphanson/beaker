@@ -1,9 +1,9 @@
 // Tests when the site downloads its models and when it does not. Needs the models, as photos.mjs does.
 
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import playwright from 'playwright';
 import { answer, begin, empty, open, order, SITE, started } from './orders.mjs';
@@ -17,13 +17,14 @@ after(() => rmSync(folder, { recursive: true }));
 const ALL = ['detector', 'species', 'cutout', 'quality'];
 const isModel = ({ path }) => /^models\/|\.model$/.test(path);
 
-// Opens the site in a browser that says this about its connection. Safari and Firefox say nothing.
-async function visit(context, { connection, line, name = 'chromium', isPrivate = false } = {}) {
+// Opens the site in a browser that says this about its connection. Safari and Firefox say nothing. `find` returns the directory
+// for a path.
+async function visit(context, { connection, line, name = 'chromium', isPrivate = false, find = () => SITE } = {}) {
   const profile = mkdtempSync(join(tmpdir(), 'profile-'));
   const size = { viewport: { width: 390, height: 844 } };
   const browser = await (isPrivate ? playwright[name].launch() : playwright[name].launchPersistentContext(profile, size));
   const log = [], state = { isOffline: false };
-  const server = await serve(path => (state.isOffline && isModel({ path }) ? null : SITE), 0, { line, log });
+  const server = await serve(path => (state.isOffline && isModel({ path }) ? null : find(path)), 0, { line, log });
   context.after(async () => {
     await browser.close();
     server.close();
@@ -178,6 +179,39 @@ test('after a break, the other models follow as soon as there is a connection', 
   assert.ok((await heard('Ended')).Ok === null);
   await wait(3000);
   assert.deepEqual(asked(), ALL);
+});
+
+test('after a GPU has failed, the downloads for the CPU are shown, and the next visit downloads nothing', async context => {
+  // A GPU that ONNX Runtime cannot use
+  const broken = mkdtempSync(join(tmpdir(), 'broken-'));
+  context.after(() => rmSync(broken, { recursive: true }));
+  const replace = (pattern, change) => globSync(pattern, { cwd: SITE }).forEach(path => {
+    mkdirSync(dirname(join(broken, path)), { recursive: true });
+    writeFileSync(join(broken, path), change(readFileSync(join(SITE, path), 'utf8')));
+  });
+  replace('app-*/snippets/*/src/session_web.js', text => (
+    `Object.defineProperty(navigator, 'gpu', { value: { requestAdapter: async () => ({ info: {} }) } });\n${text}`
+  ));
+  replace('runtime-*/ort.*.mjs', () => `export const env = { wasm: {}, webgpu: {} };
+    export const InferenceSession = { create() { throw new Error('This GPU does not work'); } };`);
+  const [listed] = globSync('runtime-*/models.json', { cwd: SITE });
+  const sizes = Object.values(JSON.parse(readFileSync(join(SITE, listed)))).map(({ bytes }) => bytes);
+  const { page, log, heard, choose } = await visit(context, {
+    line: { bits: 100e6, trip: 20 },
+    find: path => (existsSync(join(broken, path.replace('/beaker/', ''))) ? broken : SITE),
+  });
+  await (await choose())();
+  assert.ok((await heard('Ended')).Ok === null);
+  const shown = await page.evaluate(() => heard.filter(([kind]) => kind === 'Doing').map(([, { Downloading }]) => Downloading?.total));
+  assert.ok(sizes.filter(size => shown.includes(size)).length >= 2, `${shown} are not ${sizes}`);
+  const files = () => log.filter(isModel).map(({ path }) => path);
+  const once = files();
+  assert.equal(new Set(once).size, once.length);
+  await page.reload();
+  await page.waitForFunction(() => window.started);
+  await (await choose())();
+  assert.ok((await heard('Ended')).Ok === null);
+  assert.deepEqual(files(), once);
 });
 
 test('a private window that stores nothing downloads only what its photos need', async context => {
