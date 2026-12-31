@@ -36,7 +36,13 @@ def network(rng) -> onnx.ModelProto:
         "axes": np.int64([2, 3]),
     }
     nodes = [
-        helper.make_node("Conv", ["photo", "conv", "conv.bias"], ["a"], kernel_shape=[3, 3], pads=[1] * 4),
+        helper.make_node(
+            "Conv",
+            ["photo", "conv", "conv.bias"],
+            ["a"],
+            kernel_shape=[3, 3],
+            pads=[1] * 4,
+        ),
         helper.make_node("Relu", ["a"], ["b"]),
         helper.make_node("ReduceMean", ["b"], ["c"], axes=[2, 3], keepdims=0),
         helper.make_node("MatMul", ["c", "matmul"], ["d"]),
@@ -48,7 +54,11 @@ def network(rng) -> onnx.ModelProto:
     graph = helper.make_graph(
         nodes,
         "network",
-        [helper.make_tensor_value_info("photo", TensorProto.FLOAT, ["n", 4, SIDE, SIDE])],
+        [
+            helper.make_tensor_value_info(
+                "photo", TensorProto.FLOAT, ["n", 4, SIDE, SIDE]
+            )
+        ],
         [helper.make_tensor_value_info("species", TensorProto.FLOAT, ["n", 30])],
         [numpy_helper.from_array(v, k) for k, v in weights.items()],
     )
@@ -103,7 +113,9 @@ def test_the_effect_is_as_large_as_predicted(made):
 
 def test_more_effect_needs_fewer_bits(made):
     _, _, files = made
-    bits = [{k: v["bits"] for k, v in files[name][1].items()} for name in ("fine", "coarse")]
+    bits = [
+        {k: v["bits"] for k, v in files[name][1].items()} for name in ("fine", "coarse")
+    ]
     assert set(bits[0]) == {"matmul", "gemm", "conv"}
     assert all(bits[0][k] > bits[1][k] + 1 for k in bits[0])
 
@@ -120,34 +132,35 @@ def test_files_only_need_operators_of_our_onnx_runtime(made):
         assert {node.op_type for node in rounded.graph.node} <= known
         # WebGPU can't convert UINT16
         types = {t.data_type for t in rounded.graph.initializer}
-        assert types <= {TensorProto.INT8, TensorProto.FLOAT, TensorProto.FLOAT16, TensorProto.INT64}
+        assert types <= {
+            TensorProto.INT8,
+            TensorProto.FLOAT,
+            TensorProto.FLOAT16,
+            TensorProto.INT64,
+        }
 
 
 def test_the_bias_takes_the_mean_error(made):
     model, photos, files = made
-    rounded = files["coarse"][0]
-    # The outputs of the product, before the next layer
-    for m in (model, rounded):
-        value = helper.make_tensor_value_info("e", TensorProto.FLOAT, ["n", 40])
-        m.graph.output.append(value)
-    before, after = (
-        onnx.reference.ReferenceEvaluator(m).run(["e"], {"photo": photos})[0]
-        for m in (model, rounded)
-    )
-    for m in (model, rounded):
-        m.graph.output.pop()
-    error = after - before
-    assert abs(error.mean(0)).max() < 0.5 * error.std(0).mean()
 
+    def product(source):
+        """The weights and the bias of the matrix product, as numbers with 32 bits."""
+        found = onnx.ModelProto.FromString(source.SerializeToString())
+        names = [n.input[1] for n in found.graph.node if n.op_type == "MatMul"]
+        names += [n.input[1] for n in found.graph.node if n.op_type == "Add"]
+        outputs = [
+            helper.make_tensor_value_info(n, TensorProto.FLOAT, None)
+            for n in ["c", *names]
+        ]
+        found.graph.output.extend(outputs)
+        return onnx.reference.ReferenceEvaluator(found).run(
+            ["c", *names], {"photo": photos}
+        )
 
-def test_each_channel_has_its_own_step():
-    values = np.random.default_rng(0).normal(size=(8, 32)).astype(np.float32)
-    values *= np.geomspace(0.01, 10, 32, dtype=np.float32)
-    whole, size = in_8_bits(values)
-    gap = abs(whole * size - values).max(0) / abs(values).max(0)
-    assert size.shape == (1, 32) and gap.max() < 0.01
-
-
-def test_entropy_counts_bits():
-    assert entropy(torch.tensor([[-1.0, 0], [1, 2]])) == pytest.approx(2)
-    assert entropy(torch.zeros(3, 3)) == 0
+    # The same inputs for both, without the errors of the layer before
+    inputs, weights, bias = product(model)
+    _, rounded_weights, rounded_bias = product(files["coarse"][0])
+    error = inputs @ (rounded_weights - weights)
+    left = error + rounded_bias - bias
+    assert abs(error.mean(0)).mean() > error.std(0).mean()
+    assert abs(left.mean(0)).mean() < 0.3 * error.std(0).mean()

@@ -357,7 +357,7 @@ All commands except `quality` use this model. We trained it specifically for bea
 - **Classes:** 4 (bird, head, eye, beak)
 - **Input size:** 640x640 pixels
 - **Poses and habitats:** 5 poses and 7 habitats
-- **File size:** 13 MB, or 5.8 MB compressed. [Weights that matter less have fewer bits](./docs/training/smaller-files.md)
+- **File size:** 13 MB, or 6.3 MB compressed. [Weights that matter less have fewer bits](./docs/training/smaller-files.md)
 
 These are the results of `beaker detect` with its default settings on [906 test photos](./evaluation/detector/PLAN-small.md) with 1,277 birds, which were not used for training. The numbers in parentheses are 95% confidence intervals.
 
@@ -390,7 +390,7 @@ Some photos fit two habitats, so the labels include a second choice, which also 
 - **Training data:** 1.4 million iNaturalist photos with confirmed identifications, up to 300 per species, and 29 million observations for the location network. The model also learned from the answers of a larger one
 - **Classes:** 7,306 species, with their genera and families
 - **Input size:** 280x280 pixels, cropped around the bird
-- **File size:** 21 MB, or 9.3 MB compressed
+- **File size:** 21 MB, or 10.3 MB compressed
 
 The test photos are a random sample of 19,343 iNaturalist photos, by people whose photos were not used for training:
 
@@ -408,7 +408,7 @@ With the default setting of `--accuracy 98`, beaker reports a species for 84% of
 - **Architecture:** a small convolutional network with an [HGNetV2](https://github.com/huggingface/pytorch-image-models) encoder (2.3M parameters in total)
 - **Training data:** 30,000 birds from the photos that the detector was trained on, and from other public datasets. The masks come from two much larger models, BiRefNet and SAM 2.1
 - **Input:** 768x768 pixels, cropped around the bird, and the bounding box of the bird
-- **File size:** 2.8 MB, or 1.3 MB compressed
+- **File size:** 2.8 MB, or 1.4 MB compressed
 
 On 1,340 test photos, 20.0% of the cutouts have a serious error (17.6 to 22.5%), as defined under [Limitations](#limitations). In more than half of these photos, the detector missed a bird. On the same photos, the error rate is 25.1% with [BiRefNet_lite](https://github.com/ZhengPeng7/BiRefNet), a much larger off-the-shelf model, and 40.4% with ISNet, which beaker 0.6 used.
 
@@ -419,7 +419,7 @@ On 1,340 test photos, 20.0% of the cutouts have a serious error (17.6 to 22.5%),
 - **Architecture:** HGNetV2 b0
 - **Training data:** 121,000 photos of birds and other subjects, with scores from [PaQ-2-PiQ](https://github.com/baidut/paq2piq), a larger off-the-shelf model that beaker used until version 0.7
 - **Input:** The whole photo, resized to 224x224 pixels
-- **File size:** 2.1 MB, or 1.0 MB compressed
+- **File size:** 2.1 MB, or 1.1 MB compressed
 
 The model gives nearly the same scores as PaQ-2-PiQ: on 2,921 test photos, the mean difference is 0.6 points (rank correlation 0.978). On 10,794 photos with ratings by people, both agree about equally well with the ratings. We haven't tested how well either of them rates photos of birds.
 

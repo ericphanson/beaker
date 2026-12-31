@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ ubuntu-24.04, ubuntu-24.04-arm, macos-latest ]
+        os: [ ubuntu-24.04, ubuntu-24.04-arm ]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -34,11 +34,12 @@ jobs:
         run: |
           ../beaker-before models --download
           curl -sSfLO https://github.com/ericphanson/beaker/releases/download/bird-orientation-detector-v3.0.0/bird-orientation-detector-v3.0.0.onnx
-          # The same steps as in the new file, with the weights of the file for browsers
-          curl -sSfLO https://github.com/ericphanson/beaker/releases/download/bird-species-model-v2.0.0/bird-species-model-v2.0.0-web.onnx
+          # The new file isn't released yet. This makes one with the same steps from the weights of the released one
+          curl -sSfLO https://github.com/ericphanson/beaker/releases/download/bird-species-model-v2.0.0/bird-species-model-v2.0.0.onnx
+          uv run tools/finish.py identify bird-species-model-v2.0.0.onnx --name free --out .
       - name: Time them
         run: |
           uv run evaluation/species/one_bird.py example.jpg bird-orientation-detector-v3.0.0.onnx \
               batches=../beaker-before \
-              one=../beaker-after,bird-species-model-v2.0.0-web.onnx --rounds 15 --out one-bird-${{ matrix.os }}.json
+              free=../beaker-after,free.onnx --rounds 20 --out one-bird-${{ matrix.os }}.json
       - run: cat one-bird-*.json

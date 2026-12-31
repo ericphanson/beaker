@@ -68,7 +68,7 @@ the same 92 birds as PyTorch with the same scores. The small file finds 90 of th
 integers instead. `release.py` (both at commit da7e411) added the thresholds for poses and habitats and the check of a GPU to the metadata. The result has the same weights, gives identical outputs on the CPU, and runs everywhere, so there is only one file for native programs and browsers. With beaker's code for browsers and an emulated
 GPU (SwiftShader), the boxes of 20 detections in four photos were the same as on the CPU to within 0.0001 of the photo's size. This was version 3.0.
 
-**Version 3.1** has the same 32-bit weights, but [each one has as many bits as it needs](../docs/training/smaller-files.md). The download is 5.8 MB instead of 8.5 MB, and it finds as many birds on 4,473 test photos (+0.40 points of recall, −0.19 to 0.86). The commands:
+**Version 3.1** has the same 32-bit weights, but [each one has as many bits as it needs](../docs/training/smaller-files.md). The download is 5.8 MB instead of 8.5 MB with Zstandard, and it finds as many birds on 4,473 test photos (+0.40 points of recall, −0.19 to 0.86). The commands:
 
 ```bash
 NAME=bird-orientation-detector-v3.1.0

@@ -34,7 +34,7 @@ for (const [k, model] of models.entries()) {
       ort.env.wasm.numThreads = 1;
       const content = new Uint8Array(await (await fetch(model)).arrayBuffer());
       const isGpu = provider === 'webgpu';
-      const options = { executionProviders: [provider], enableGraphCapture: isGpu, logSeverityLevel: 3 };
+      const options = { executionProviders: [provider], enableGraphCapture: isGpu, freeDimensionOverrides: { birds: 1 }, logSeverityLevel: 3 };
       if (isGpu) options.preferredOutputLocation = 'gpu-buffer';
       const opened = [], runs = [];
       let session;

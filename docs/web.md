@@ -182,7 +182,7 @@ different machine, so the times cannot be compared directly with the table. The 
 
 **A complete visit**, measured with `evaluation/web/whole.mjs` in Chromium 161. The browser got the files from the same
 machine, so add the time for the download. The three models had 54 MB then, which take 9 s at 50 Mbit/s without compression, and
-have 16 MB now with compression. The first two rows are the sum for the detector, the
+have 18 MB now with gzip. The first two rows are the sum for the detector, the
 species model and the quality model:
 
 | | RTX 4090, WebGPU | RTX 3090, WebGPU | EPYC, 4 threads |
@@ -285,8 +285,8 @@ the same answers as the native program. The scripts are in [evaluation/web/model
   cutout on an NVIDIA RTX A4000.
 - **Without WebGPU, all models are usable on the CPU**: with 4 threads, the detector takes 0.6 to 0.9 s, the species model 0.3 s
   and the others 0.1 s.
-- **The first visit downloads 16 MB** for the detector, species and quality models, and another 1.3 MB for cutouts, compressed
-  with Zstandard. ONNX Runtime adds 1.3 to 2.6 MB. Each model is only downloaded when it is needed.
+- **The first visit downloads 18 MB** for the detector, species and quality models, and another 1.4 MB for cutouts, with the gzip
+  compression of GitHub Pages. ONNX Runtime adds 1.3 to 2.6 MB. Each model is only downloaded when it is needed.
 - **The times and memory of the detector on this page are for version 2**, which browsers used until version 0.7. On an EPYC
   9575F with two threads, version 3 takes 358 instead of 1,022 ms, and 181 instead of 440 MB of memory. With WebGPU on an RTX
   3090, it takes 30.2 instead of 28.9 ms ([comparison](../detector_model/README.md#speed)).
@@ -306,7 +306,7 @@ Browsers download the same files as the command:
 | | File | gzip | Zstandard | Brotli |
 |---|---|---|---|---|
 | Detector | 13.0 MB | 6.3 MB | 5.8 MB | 5.5 MB |
-| Species | 21.1 MB | 10.3 MB | 9.3 MB | BROTLI_S MB |
+| Species | 21.1 MB | 10.3 MB | 9.3 MB | 8.7 MB |
 | Cutout | 2.8 MB | 1.4 MB | 1.3 MB | 1.2 MB |
 | Quality | 2.1 MB | 1.1 MB | 1.0 MB | 0.9 MB |
 
@@ -324,8 +324,8 @@ CPU. [Computing in 16 bits](#on-the-gpu) saves 12% of the time for the detector 
 browser must support `shader-f16`, and we have only compared its answers on 10 photos. Evaluate it with beaker's own test sets
 before you ship it.
 
-The species model identifies one bird at a time, and gets −9999 for an unknown location or date, because WebGPU needs inputs of a fixed
-size and shaders cannot test for NaN.
+The species model can identify several birds at once, but beaker fixes this number to 1 when it opens the file in a browser, because
+WebGPU needs inputs of a fixed size. The model gets −9999 for an unknown location or date, because shaders cannot test for NaN.
 
 ### On the CPU
 

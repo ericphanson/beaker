@@ -45,9 +45,9 @@ const KNOWN: &[Known] = &[
         role: Role::Identify,
         name: "bird-species-model-v2.1.0",
         url: "https://github.com/ericphanson/beaker/releases/download/bird-species-model-v2.1.0/bird-species-model-v2.1.0.onnx",
-        md5: "d2d991d63bcfaa5a77947894d0194e71",
-        sha256: "ddee48018ab8c0cf57c94b5467fef679ac1735c50d4f81431da9f9da66c17e64",
-        bytes: 21_104_771,
+        md5: "ff3d7dc1103528082126334e176916fe",
+        sha256: "e6dc4d5394db4a8c0ecd1b89752a287ebb6c77c408edf9c3119b73d0c2000671",
+        bytes: 21_104_861,
     },
 ];
 

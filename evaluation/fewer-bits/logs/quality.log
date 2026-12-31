@@ -1,0 +1,29 @@
+weights 1811712 H0 bits 3.742 H0 MB 0.847 predicted effect 0.00854
+onnx::Conv_588                         4608 H0 9.38 effect 0.000001 rel 0.0000 bias 1 rho 3.29 zeros 0.00
+onnx::Conv_594                         2304 H0 9.72 effect 0.000001 rel 0.0000 bias 1 rho 3.82 zeros 0.00
+onnx::Conv_597                         2304 H0 10.00 effect 0.000001 rel 0.0000 bias 1 rho 14.39 zeros 0.00
+onnx::Conv_600                         2304 H0 9.74 effect 0.000001 rel 0.0000 bias 1 rho 21.45 zeros 0.00
+onnx::Conv_603                         2048 H0 10.32 effect 0.000001 rel 0.0000 bias 1 rho 16.23 zeros 0.00
+onnx::Conv_606                         2048 H0 10.59 effect 0.000000 rel 0.0000 bias 1 rho 14.37 zeros 0.00
+onnx::Conv_612                        18432 H0 5.52 effect 0.000128 rel 0.0009 bias 1 rho 3.11 zeros 0.05
+onnx::Conv_615                         9216 H0 6.33 effect 0.000072 rel 0.0003 bias 1 rho 5.36 zeros 0.03
+onnx::Conv_618                         9216 H0 6.13 effect 0.000071 rel 0.0004 bias 1 rho 8.18 zeros 0.03
+onnx::Conv_621                        20480 H0 7.42 effect 0.000152 rel 0.0001 bias 1 rho 16.80 zeros 0.01
+onnx::Conv_624                        32768 H0 6.04 effect 0.000198 rel 0.0004 bias 1 rho 3.80 zeros 0.03
+onnx::Conv_630                        16384 H0 5.18 effect 0.000122 rel 0.0014 bias 1 rho 2.99 zeros 0.06
+onnx::Conv_636                         4096 H0 8.41 effect 0.000001 rel 0.0000 bias 1 rho 5.53 zeros 0.00
+onnx::Conv_642                         4096 H0 7.82 effect 0.000001 rel 0.0000 bias 1 rho 5.62 zeros 0.01
+onnx::Conv_648                       114688 H0 5.08 effect 0.000889 rel 0.0017 bias 1 rho 7.86 zeros 0.06
+onnx::Conv_651                       131072 H0 4.97 effect 0.000937 rel 0.0020 bias 1 rho 11.90 zeros 0.07
+onnx::Conv_654                        32768 H0 4.10 effect 0.000233 rel 0.0086 bias 1 rho 2.90 zeros 0.12
+onnx::Conv_660                         4096 H0 8.34 effect 0.000001 rel 0.0000 bias 1 rho 3.93 zeros 0.01
+onnx::Conv_666                         4096 H0 8.05 effect 0.000001 rel 0.0000 bias 1 rho 4.09 zeros 0.01
+onnx::Conv_672                       180224 H0 3.45 effect 0.001132 rel 0.0211 bias 1 rho 3.59 zeros 0.21
+onnx::Conv_675                       131072 H0 4.14 effect 0.000845 rel 0.0065 bias 1 rho 5.31 zeros 0.15
+onnx::Conv_681                        65536 H0 3.72 effect 0.000485 rel 0.0177 bias 1 rho 2.36 zeros 0.18
+onnx::Conv_687                        16384 H0 5.28 effect 0.000114 rel 0.0022 bias 1 rho 6.57 zeros 0.07
+onnx::Conv_693                        16384 H0 5.07 effect 0.000119 rel 0.0029 bias 1 rho 10.41 zeros 0.07
+onnx::Conv_699                       458752 H0 2.35 effect 0.002895 rel 0.1461 bias 1 rho 5.65 zeros 0.44
+onnx::Conv_702                       524288 H0 3.45 effect 0.000138 rel 0.0149 bias 1 rho 3.50 zeros 0.24
+score.weight                           2048 H0 3.94 effect 0.000000 rel 0.0001 bias 1 rho 1.00 zeros 0.02
+q-02.onnx raw 2084588 gzip5 1060938 zstd 994330

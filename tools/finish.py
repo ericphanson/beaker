@@ -14,9 +14,9 @@ What changes:
 - The metadata comes from RELEASED.onnx if there is one. `--set` changes single values, for example `--set version=2.1.0`.
 - `beaker.check` has the outputs for the two photos in `beaker/src/engines/`. In a browser, beaker compares them with its own before it
   uses a GPU. For the cutout model, they are in `beaker/src/engines/check-masks.png` instead, which is part of beaker.
-- The species model identifies one bird at a time, and an unknown value of the place is -9999 instead of NaN. ONNX Runtime Web has no
-  WebGPU shaders for the other steps: it would run them on the CPU and copy the data back and forth. A graph that stays on the GPU can
-  also be recorded once and replayed ("graph capture"), which is the fastest way to run it.
+- In the species model, an unknown value of the place is -9999 instead of NaN, and no step computes a shape. ONNX Runtime Web has no
+  WebGPU shaders for these steps: it would run them on the CPU and copy the data back and forth. A graph that stays on the GPU can
+  also be recorded once and replayed ("graph capture"), which is the fastest way to run it. The number of birds stays free.
 
 At the end, the script compares the outputs of the new file with those of ROUNDED.onnx, on these photos and on the example photos.
 """
@@ -186,6 +186,38 @@ def identify(model: ModelProto) -> ModelProto:
     )
 
 
+def for_any_number(model: ModelProto) -> ModelProto:
+    """Let the first dimension free, which `fold` had set to 1, without steps that compute shapes."""
+    graph, weights = model.graph, constants(model)
+    # Zero for each bird, which gives the constant tokens a copy for each of them
+    zero = [
+        node("Mul", ["both", add_constant(model, "zero", np.float32(0))], ["none"]),
+        node(
+            "Unsqueeze",
+            ["none", add_constant(model, "last", np.int64([1, 2]))],
+            ["zeros"],
+        ),
+    ]
+    changed, varying = [], {value.name for value in graph.input}
+    for step in graph.node:
+        tokens = [name for name in step.input if name not in varying]
+        if len(tokens) < len(step.input):
+            varying.update(step.output)
+        if step.op_type == "Reshape":
+            shape = weights[step.input[1]].copy()
+            assert shape[0] == 1
+            shape[0] = 0  # as in the input
+            step.input[1] = add_constant(model, f"{step.output[0]}.shape", shape)
+        elif step.op_type == "Concat" and tokens:
+            changed += [node("Add", [t, "zeros"], [f"{t}.each"]) for t in tokens]
+            inputs = [f"{t}.each" if t in tokens else t for t in step.input]
+            changed.append(node("Concat", inputs, step.output, axis=1))
+    model = replace(model, *zero, *changed)
+    for value in [*graph.input, *graph.output]:
+        value.type.tensor_type.shape.dim[0].dim_param = "birds"
+    return model
+
+
 # Answers --------------------------------------------------------------------------------------------------------------
 
 
@@ -194,7 +226,11 @@ def session(path: Path) -> ort.InferenceSession:
 
 
 def answers(
-    runs: ort.InferenceSession, role: str, photos: list[Path], noise: int = 0
+    runs: ort.InferenceSession,
+    role: str,
+    photos: list[Path],
+    noise: int = 0,
+    unknown: float = np.nan,
 ) -> list[list[np.ndarray]]:
     """The outputs for each photo, with the first box or place for the first photo and so on. `noise` changes each value of a
     pixel by at most that much, of 255."""
@@ -211,11 +247,7 @@ def answers(
         image = (image / 255 - np.float32(mean)) / np.float32(sd)
         feeds = {first.name: image.transpose(2, 0, 1)[None]}
         for other in others:
-            known = facts[k][None]
-            is_finished = other.shape[0] == 1 and role == "identify"
-            feeds[other.name] = (
-                np.nan_to_num(known, nan=UNKNOWN) if is_finished else known
-            )
+            feeds[other.name] = np.nan_to_num(facts[k][None], nan=unknown)
         result.append(runs.run(None, feeds))
     return result
 
@@ -293,7 +325,7 @@ def main() -> None:
         metadata["beaker.check"] = packed(stored)
 
     if args.role == "identify":
-        model = identify(fold(model, SHAPES["identify"]))
+        model = for_any_number(identify(fold(model, SHAPES["identify"])))
     shorten(model)
     del model.metadata_props[:]
     helper.set_model_props(model, metadata)
@@ -304,7 +336,8 @@ def main() -> None:
 
     finished, gaps = session(file), []
     for photos in (CHECK_PHOTOS, EXAMPLES):
-        ours, theirs = (answers(s, args.role, photos) for s in (finished, runs))
+        ours = answers(finished, args.role, photos, unknown=UNKNOWN)
+        theirs = answers(runs, args.role, photos)
         gaps += [abs(a - b).max() for x, y in zip(ours, theirs) for a, b in zip(x, y)]
     most = 1e-5 if args.role == "identify" else 0  # only its steps are different
     assert max(gaps) <= most, f"the outputs differ by {max(gaps)}"

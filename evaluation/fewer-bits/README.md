@@ -1,0 +1,16 @@
+# Files with fewer bits
+
+The measurements behind [Smaller files](../../docs/training/smaller-files.md), which explains the method and discusses the results. `released` is
+always the file before, and `32-bit` the model with its original weights. [`tools/fewer_bits`](../../tools/fewer_bits/README.md) makes the files.
+
+| File | Contents |
+|---|---|
+| `candidates.csv` | The settings and sizes of all files that we tried. `effect` is the option `--effect`, and `unweighted` the share of the inputs' moments that comes from all positions alike |
+| `detector-dev.json`, `detector-test.json` | The detector on validation and test photos: value, change from the released file, and its 95% interval. Made by `detect.py` and `compare_detectors.py` |
+| `species-dev.json`, `species-test.json` | The same for the species model. The answers were computed as in `compare.py run` of [`species_model`](../../species_model), for several files at once |
+| `cutouts.csv`, `quality.csv` | The cutout and quality models on validation photos, made by `small_models.py` |
+| `logs/detector.log`, `species.log`, `cutouts.log`, `quality.log` | The output of `quantize.py` for the four released files. For each layer: the number of weights, the bits per weight (H0, the entropy), the predicted effect in nats, and the relative squared error of the weights |
+| `logs/detector-layers.log`, `species-layers.log` | The output of `layers.py`: for each layer, the predicted and the measured effect if only this layer is rounded |
+
+The final species file is 0.06 MB larger than `s-3`, because it also contains the names of the species and the answers with which beaker
+checks a GPU.

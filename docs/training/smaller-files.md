@@ -1,6 +1,6 @@
 # How we made the files smaller, and why
 
-The weights of a model are most of its file. Beaker's models compute with 32-bit weights, but the files store fewer bits. For the versions of 31 December 2026, we chose these bits anew, by how much each weight matters for the answers. The four files now need 17.3 MB as a download with Zstandard instead of 24.4 MB, and the models weren't trained again. This chapter explains the method, how we chose its settings, what we measured, and what we didn't.
+The weights of a model are most of its file. Beaker's models compute with 32-bit weights, but the files store fewer bits. For the versions of 31 December 2026, we chose these bits anew, by how much each weight matters for the answers. With gzip, as the website sends them, the four files now need 19.1 MB instead of 24.7 MB, and with Zstandard 17.4 MB instead of 24.4 MB. The models weren't trained again. This chapter explains the method, how we chose its settings, what we measured, and what we didn't.
 
 Claude, an AI model, made these decisions. The author of beaker had asked for smaller downloads that nobody would notice in the results.
 
@@ -9,13 +9,13 @@ Claude, an AI model, made these decisions. The author of beaker had asked for sm
 | | Detector | Species | Cutouts | Quality |
 |---|---|---|---|---|
 | New file | `bird-orientation-detector-v3.1.0` | `bird-species-model-v2.1.0` | `beaker-cutout-model-v4.1` | `quality-model-v2.1` |
-| Download before | 8.5 MB | 12.0 MB | 2.2 MB | 1.7 MB |
-| Download now | 5.8 MB | 9.3 MB | 1.3 MB | 1.0 MB |
+| With gzip | 6.3 MB instead of 8.5 MB | 10.3 MB instead of 12.3 MB | 1.4 MB instead of 2.2 MB | 1.1 MB instead of 1.7 MB |
+| With Zstandard | 5.8 MB instead of 8.5 MB | 9.3 MB instead of 12.0 MB | 1.3 MB instead of 2.2 MB | 1.0 MB instead of 1.7 MB |
 | Size on disk | 13.0 MB instead of 9.8 MB | 21.1 MB as before | 2.8 MB instead of 2.6 MB | 2.1 MB instead of 2.0 MB |
 | Average bits per weight in the download | 4.6 | 3.7 | 4.6 | 4.2 |
 | Main result on test photos, compared to the file before | +0.40 points of recall (−0.19 to 0.86) | −0.01 points of correct species (−0.08 to 0.06) | not tested, +0.02 points of overlap on validation photos (−0.02 to 0.07) | not tested, scores change by 0.04 of 100 on validation photos |
 
-The numbers in parentheses are 95% confidence intervals. "Download" is the size with Zstandard, which the website uses. Programs that download the uncompressed files from GitHub get 39.0 MB for all four instead of 35.5 MB.
+The numbers in parentheses are 95% confidence intervals. Below, "download" is the size with Zstandard. The command line and the desktop program download the files without compression, 39.0 MB for all four instead of 35.5 MB.
 
 The most important decision was to measure how much each layer of the detector really matters, instead of relying on the predictions alone. This saved about 1 MB.
 
@@ -162,7 +162,7 @@ The new file behaves like the 32-bit weights: it is slightly more confident than
 | Gets a species name at 98%, natural photos with location | 84.0% | +0.20 (0.02 to 0.36) | −0.16 (−0.38 to 0.05) |
 | Gets a species name at 98%, balanced photos without location | 62.6% | −0.02 (−0.12 to 0.08) | −0.38 (−0.52 to −0.24) |
 
-So the new file is right just as often, but a little less confident, and about 1 in 400 photos gets a genus instead of a species at the default setting. We didn't adjust the thresholds.
+So the new file is right just as often, but a little less confident, and between 1 in 600 and 1 in 260 photos get a genus instead of a species at the default setting. We didn't adjust the thresholds.
 
 **Cutouts and quality.** We didn't open test photos for these two, because their outputs hardly change. RESULT_CUTOUT_EVALUATION
 
@@ -170,7 +170,12 @@ So the new file is right just as often, but a little less confident, and about 1
 
 ## One file for the species model
 
-Before, the native program and browsers had different files of the species model. The one for the native program took several birds at once and NaN for an unknown location, and WebGPU supports neither. Now, all platforms use the same file, which identifies one bird at a time and takes −9999 for an unknown value. ONE_FILE_RESULT
+Before, the native program and browsers had different files of the species model. The one for the native program took several birds at once, NaN for an unknown location, and computed the sizes of its tensors while it ran. WebGPU supports none of this. Now, all platforms use the same file:
+
+- −9999 stands for an unknown value.
+- The sizes are constants, except for the number of birds. The native program still identifies up to 8 birds at once. Browsers set the number to 1 when they open the file, as they did before.
+
+We first tried a file that always takes one bird. On a machine of GitHub with an ARM processor, naming the 12 birds of a flock took 12% longer with it (10 to 15% in the middle half of 15 rounds), so we let the number free. FREE_RESULT
 
 ## What we tried and dropped
 
@@ -180,7 +185,7 @@ Before, the native program and browsers had different files of the species model
 - **A higher price for bits.** Between 0 and 0.1, files with the same effect have the same size to within 1%.
 - **8-bit arithmetic.** We didn't try it. It would change the speed as well, but WebGPU doesn't support it.
 
-The settings of Zstandard matter more than we expected: a window of 128 KB and matches of at least 7 bytes make these files 1 to 4% smaller than level 19, because shorter matches are chance.
+The settings of Zstandard matter, too: a window of 128 KB and matches of at least 7 bytes make these files 1 to 3% smaller than level 19, because shorter matches are chance.
 
 ## What we didn't test
 
@@ -202,6 +207,6 @@ python quantize.py DETECTOR-32-bit.onnx --out ROUNDED.onnx --statistics STATISTI
 python ../finish.py detect ROUNDED.onnx --name bird-orientation-detector-v3.1.0 --like RELEASED.onnx --out DIR
 ```
 
-The [README of the scripts](../../tools/fewer_bits/README.md) has the commands for the other models. `quantize.py` gives the same bytes for the same statistics. `collect.py` doesn't quite, because GPUs add in varying order, so a new run makes a file of the same size and quality but with some other weights. We didn't keep the statistics of the released files, which had 0.2 to 0.3 GB for each model.
+The [README of the scripts](../../tools/fewer_bits/README.md) has the commands for the other models. `quantize.py` gives the same bytes for the same statistics. `collect.py` doesn't quite, because GPUs add in varying order, so a new run makes a file of the same size and quality but with some other weights. The statistics of the released files are too large for the repository (0.2 to 0.3 GB for each model).
 
 The work took one evening and $0.18 for a rented GPU.

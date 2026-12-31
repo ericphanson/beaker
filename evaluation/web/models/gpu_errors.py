@@ -22,7 +22,7 @@ from PIL import Image
 
 PHOTOS = Path(__file__).resolve().parents[3] / "beaker/src/engines"
 MEAN, SPREAD = np.float32([0.485, 0.456, 0.406]), np.float32([0.229, 0.224, 0.225])
-LAYERS = 30  # for each kind of error
+LAYERS = 20  # for each kind of error
 SMALL = "small differences in the photo"
 
 

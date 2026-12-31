@@ -11,7 +11,7 @@
 | [Cutouts](cutouts.md) | HGNetV2 b0 | 30,000 | $2.50 |
 | [Quality](quality.md) | HGNetV2 b0 | 121,000 | $0.65 |
 
-[Smaller files](smaller-files.md) explains how we later reduced the downloads of all four models by 29%, without training them again.
+[Smaller files](smaller-files.md) explains how we later reduced the downloads of all four models by a quarter, without training them again.
 
 The costs are estimates from running times and account balances, and each page says what they include. The detector's page also covers the classifiers for poses and habitats. Version 3 of the detector and version 2 of the species model are smaller than the versions before them, and beaker has used both since version 0.8.
 

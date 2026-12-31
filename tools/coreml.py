@@ -53,7 +53,7 @@ MODELS = {
     "detect": "bird-orientation-detector-v3.1.0-d1cc7b1bdc85e076bbac56bada442759.onnx",
     "cutout": "bird-cutout-768-c74b8d111ff21e5fd80c66b67936755f.onnx",
     "any_subject": "birefnet-lite-768-8-bit-466128ea8a8ad1c282b6338b65ef0d05.onnx",
-    "identify": "bird-species-model-v2.1.0-d2d991d63bcfaa5a77947894d0194e71.onnx",
+    "identify": "bird-species-model-v2.1.0-ff3d7dc1103528082126334e176916fe.onnx",
 }
 
 
@@ -833,8 +833,15 @@ def main() -> None:
     file = (args.model or CACHE / MODELS[args.name]).read_bytes()
     model = onnx.load_from_string(file)
     stored = list(tensors(model, file))
+    # One bird at a time
+    shapes = {
+        value.name: [dim.dim_value or 1 for dim in value.type.tensor_type.shape.dim]
+        for value in model.graph.input
+    }
     simple, _ = simplify(
-        unpacked(model, stored), skipped_optimizers=["fuse_matmul_add_bias_into_gemm"]
+        unpacked(model, stored),
+        overwrite_input_shapes=shapes,
+        skipped_optimizers=["fuse_matmul_add_bias_into_gemm"],
     )
     converter = Converter(simple.graph)
     program = converter.program()

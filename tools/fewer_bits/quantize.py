@@ -34,7 +34,7 @@ FULL = TensorProto.FLOAT
 
 
 def packed(content: bytes) -> bytes:
-    """Zstandard with the settings of beaker-gui/web/pack.mjs. Coarse weights only repeat by chance, so long matches are best."""
+    """Zstandard with settings for coarse weights, which only repeat by chance, so that short matches don't pay."""
     settings = zstandard.ZstdCompressionParameters(
         window_log=17,
         chain_log=18,
