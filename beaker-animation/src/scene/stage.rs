@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use beaker_collage::credit;
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::image::RgbaImage;
 use beaker_collage::perch::Kind;
@@ -475,6 +476,12 @@ impl Stage {
             .next()
             .expect("birds can move in this picture")
             .into()
+    }
+
+    /// Whether plants from old prints look good in front of it. In front of a photo, only somebody who chooses a plant gets it.
+    pub fn suits_plants(&self) -> bool {
+        let kind = self.scenery.map(|scenery| scenery.origin().kind);
+        kind.is_some_and(|kind| kind != credit::Kind::Photo)
     }
 
     /// Only what a person can correct, for a file that describes a photo. Beaker finds the rest itself.

@@ -6,7 +6,7 @@
 //! OUT is the name of the GIF. The sheet gets the same name with `.jpg`. BIRDS is the `birds.json` of the example `birds` of
 //! `beaker`. Options: `which=0,3,5` for some of the birds, `stage=sea`, `plot=rest`, `size=840x560`, `seconds=12`, `seed=1`,
 //! `most=20`, `often=1`, `much=1`, `speed=1`, `wind=1`, `explain=1`, `every=1.0` for the seconds between the frames of the
-//! sheet, `gif=0` for only the sheet, and `raw=FILE` for all frames as RGB pixels, for a program that makes a video.
+//! sheet, `still=2.5` for nothing but a PNG of this second, `plants=ardisia,log` or `plants=auto` for plants in front, `gif=0` for only the sheet, and `raw=FILE` for all frames as RGB pixels, for a program that makes a video.
 //!
 //! With `layout=ring`, or another name of a layout in capital letters or not, the birds of a collage move in their places.
 //!
@@ -33,7 +33,9 @@ use beaker_collage::backdrop::WIND;
 use beaker_collage::geometry::median;
 use beaker_collage::image::imageops::{overlay, resize, FilterType};
 use beaker_collage::image::{self, DynamicImage, RgbImage, Rgba, RgbaImage};
-use beaker_collage::{arrange, Bird, Finish, Layout, Place, Scenery, Style};
+use beaker_collage::{
+    arrange, bough, Bird, Decoration, Finish, Layout, Place, Point, Scenery, Style,
+};
 use rayon::prelude::*;
 
 use cutouts::{bird, list, lively, read, skin, Options};
@@ -66,11 +68,25 @@ fn main() -> Result<()> {
         }
         _ => (None, None, Vec::new()),
     };
+    let size = size(&options)?;
+    let wanted_plants = options.find("plants").unwrap_or_default();
+    let plants = match wanted_plants {
+        "auto" => vec![bough::suiting(
+            &Vec::from_iter(&birds),
+            options.get("seed", 1),
+        )],
+        names => Decoration::ALL
+            .iter()
+            .filter(|one| names.split(',').any(|name| name == one.name()))
+            .copied()
+            .collect(),
+    };
+    let canvas = Point::new(size[0] as f32, size[1] as f32);
     let choice = Choice {
         keys: Vec::new(),
         changes: Changes::default(),
         stage,
-        size: size(&options)?,
+        size,
         seconds: options.get("seconds", 12.0),
         seed: options.get("seed", 1),
         lively: lively(&options),
@@ -84,6 +100,7 @@ fn main() -> Result<()> {
         most: options.get("most", 20),
         there: Vec::new(),
         wanted: Vec::new(),
+        plants: bough::stand(&plants, canvas, options.get("seed", 1)),
         shots: Vec::new(),
     };
     let start = Instant::now();
@@ -97,7 +114,13 @@ fn main() -> Result<()> {
         }
     };
     let air = Air::new(&scene, &image::load_from_memory(WIND)?.into_rgb8());
-    let mut reel = Reel::new(
+    let plants = scene.plants.iter().map(|plant| {
+        let plant = plant.planted.decoration;
+        let picture = image::load_from_memory(plant.file())?;
+        Ok(plant.cutout(picture.into_rgba8()))
+    });
+    let plants = plants.collect::<Result<Vec<_>>>()?;
+    let reel = Reel::new(
         Arc::clone(&scene),
         &birds,
         Arc::clone(&skins),
@@ -106,6 +129,7 @@ fn main() -> Result<()> {
         air,
         FRAMES,
     );
+    let mut reel = reel.with_plants(&plants);
     if options.get("explain", 0) == 1 {
         reel = reel.explained();
         say("The scene", &scene.reasons);
@@ -125,6 +149,13 @@ fn main() -> Result<()> {
         scene.layers(choice.seconds * k as f32 / count as f32, &skins, None);
     }
     let meshes = start.elapsed().as_secs_f32() * 1e3 / count as f32;
+    if let Some(moment) = options.find("still") {
+        let moment: f32 = moment.parse()?;
+        let frame = (moment * FRAMES) as usize % reel.frames();
+        return Ok(reel
+            .frame(frame)
+            .save(Path::new(out).with_extension("png"))?);
+    }
     let every = options.get("every", 1.0) * FRAMES;
     sheet(|k| reel.frame(k), reel.frames(), every).save(Path::new(out).with_extension("jpg"))?;
     raw(|k| reel.frame(k), reel.frames(), &options)?;

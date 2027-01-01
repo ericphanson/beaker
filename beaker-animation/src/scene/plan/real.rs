@@ -210,9 +210,12 @@ impl Player<'_> {
 
     /// A bird that sits in its photo stands on the ground if everything in the picture is too thin for it, or so far away that
     /// nobody would see it there.
-    pub fn go_down(&mut self, stage: &Stage, canvas: f32) {
+    pub fn go_down(&mut self, stage: &Stage, plants: &[Perch], canvas: f32) {
         let can_stand = stage.ground.is_some() && !self.skin.rig.legs.is_empty();
         if self.role != Role::Perch || !can_stand || stage.perches.is_empty() {
+            return;
+        }
+        if self.is_held(plants) {
             return;
         }
         let name = name_of(&stage.perches);

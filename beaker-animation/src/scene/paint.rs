@@ -11,7 +11,7 @@ use beaker_collage::{Backdrop, Bird, Place};
 use rayon::prelude::*;
 
 use super::air::Air;
-use super::{Light, Role, Scene, Shown};
+use super::{Light, Plant, Role, Scene, Shown, IN_FRONT};
 use crate::rig::{Fix, Rig};
 use crate::skin::{smooth, Skin};
 
@@ -23,6 +23,8 @@ pub enum Look {
     /// The picture of a bird. The triangles are those of its [`Skin`].
     Bird(usize),
     Plain([u8; 3]),
+    /// The picture of a plant, by its position in [`Scene::plants`]. The four vertices are its corners, from the top left one on.
+    Plant(usize),
     /// One of the birds in the picture of the stage, by its position in [`Stage::birds`](super::Stage::birds). The four vertices are
     /// the corners of its box. It is drawn again, because another bird is behind it.
     Own(usize),
@@ -160,6 +162,8 @@ impl Scene {
         let mut own = own.into_iter().peekable();
         let mut layers: Vec<Layer> = Vec::new();
         let mut before_wires = 0;
+        let before_plants =
+            (shown.iter().position(|shown| shown.depth >= IN_FRONT)).unwrap_or(shown.len());
         for k in 0..=shown.len() {
             if k == behind {
                 let front = Layer::new(Look::Front);
@@ -184,6 +188,9 @@ impl Scene {
                     });
                 }
             }
+            if k == before_plants {
+                layers.extend(self.standing());
+            }
             if let Some(next) = next {
                 self.show(next, skins, time, &mut layers);
             }
@@ -193,6 +200,19 @@ impl Scene {
             layers.insert(before_wires, wires);
         }
         layers
+    }
+
+    /// The plants. All of them are behind all birds on them, so that no leaf hides a head.
+    fn standing(&self) -> impl Iterator<Item = Layer> + '_ {
+        self.plants.iter().enumerate().filter_map(|(k, plant)| {
+            let planted = &plant.planted;
+            let bough = planted.decoration.origin().bough.as_ref()?;
+            Some(Layer {
+                points: planted.corners(bough).into(),
+                triangles: vec![[0, 1, 2], [0, 2, 3]],
+                ..Layer::new(Look::Plant(k))
+            })
+        })
     }
 
     /// Whether a bird in the picture stands or swims, so that others can be behind it.
@@ -368,6 +388,8 @@ pub struct Stickers {
     pictures: Vec<Option<Picture>>,
     /// Those that are in the picture of the stage, as large as on the canvas, and where they are.
     own: Vec<Option<(RgbaImage, [i64; 2])>>,
+    /// The plants as they are on the canvas, and where their top left corners are.
+    plants: Vec<(RgbaImage, [i64; 2])>,
 }
 
 /// The mesh of a bird for a scene, in which birds have no border and no shadow around them.
@@ -460,6 +482,7 @@ impl Stickers {
         Self {
             pictures: pictures.collect(),
             own: Vec::new(),
+            plants: Vec::new(),
         }
     }
 
@@ -515,6 +538,19 @@ impl Stickers {
         self
     }
 
+    /// Adds the cutouts of [`Scene::plants`], in the same order.
+    pub fn with_plants(mut self, scene: &Scene, cutouts: &[Bird]) -> Self {
+        let drawn = |(plant, cutout): (&Plant, &Bird)| {
+            let place = plant.planted.place(0, cutout);
+            let sticker = Sticker::new(cutout, &place, place.size, &Finish::PLAIN);
+            let mut picture = sticker.picture();
+            scene.light.shine(&mut picture);
+            (picture, sticker.corner.map(Into::into))
+        };
+        self.plants = scene.plants.iter().zip(cutouts).map(drawn).collect();
+        self
+    }
+
     /// Paints a frame onto the stage. `front` is the part of the stage that hides what is behind it.
     pub fn paint(
         &self,
@@ -535,6 +571,12 @@ impl Stickers {
                 Look::Own(number) => {
                     if let Some(Some((cutout, [x, y]))) = self.own.get(number) {
                         overlay(canvas, cutout, *x, *y);
+                    }
+                    continue;
+                }
+                Look::Plant(number) => {
+                    if let Some((plant, [x, y])) = self.plants.get(number) {
+                        overlay(canvas, plant, *x, *y);
                     }
                     continue;
                 }

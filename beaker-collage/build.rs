@@ -109,9 +109,12 @@ fn bough(value: &Value) -> Option<String> {
     let number = |value: &Value| Some(format!("{:?}", value.as_f64()?));
     let point = |value: &Value| list(value, number);
     let perch = |value: &Value| {
+        let name = value.get("name")?.as_str()?;
         let holds = number(value.get("holds")?)?;
         let line = list(value.get("line")?, point)?;
-        Some(format!("Twig {{ holds: {holds}, line: &{line} }}"))
+        Some(format!(
+            "Twig {{ name: {name:?}, holds: {holds}, line: &{line} }}"
+        ))
     };
     let stand = value.get("stand")?;
     Some(format!(

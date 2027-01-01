@@ -11,14 +11,27 @@ const CELLS: f32 = 96.0;
 const SURE: f32 = 0.5;
 const UNSEEN: f32 = -2.0;
 
-/// The point with which a bird holds on, in units.
-pub fn foot(bird: &Bird) -> Point {
+/// The feet that the detector has found, in units.
+fn feet(bird: &Bird) -> Vec<Point> {
     let legs = bird.about.joints.iter().flat_map(|joints| joints.legs);
     let feet = legs
         .map(|[.., foot]| foot)
         .filter(|foot| foot.seen > UNSEEN && foot.sure > SURE)
         .map(|foot| bird.to_units(foot.at));
-    let feet = Vec::from_iter(feet);
+    feet.collect()
+}
+
+/// How far apart a bird's feet are from left to right, in units. 0 if only one is known.
+pub(super) fn stance(bird: &Bird) -> f32 {
+    match feet(bird)[..] {
+        [one, other] => (one.x - other.x).abs(),
+        _ => 0.0,
+    }
+}
+
+/// The point with which a bird holds on, in units.
+pub fn foot(bird: &Bird) -> Point {
+    let feet = feet(bird);
     if feet.is_empty() {
         return lowest(bird);
     }

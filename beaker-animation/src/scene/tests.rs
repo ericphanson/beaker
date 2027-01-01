@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
 use beaker_collage::backdrop::WIND;
+use beaker_collage::bough::{self, Planted};
+use beaker_collage::decor::Decoration;
 use beaker_collage::pose::Pose::{self as Seen, Flying, InVegetation, InWater, OnGround};
 use beaker_collage::text::missing;
 use beaker_collage::traits::{Flight, Gait, Life, Traits};
@@ -74,6 +76,7 @@ fn choice(seed: u64, plot: Plot) -> Choice {
         most: 20,
         there: Vec::new(),
         wanted: Vec::new(),
+        plants: Vec::new(),
         shots: Vec::new(),
     }
 }
@@ -1508,6 +1511,97 @@ fn birds_sit_on_what_is_in_the_picture() {
     }
 }
 
+/// Birds and plants in front of the sky. The lake has ground as well, and birds that don't sit are there.
+fn among(plants: &[Decoration], poses: &[Seen], seed: u64) -> (Vec<Skin>, Scene, Vec<Planted>) {
+    let (birds, skins) = birds(poses);
+    let canvas = Point::new(840.0, 560.0);
+    let choice = Choice {
+        plants: bough::stand(plants, canvas, seed),
+        ..choice(seed, Plot::Rest)
+    };
+    let scene = Scene::new(&birds, &skins, &choice);
+    (skins, scene, choice.plants)
+}
+
+#[test]
+fn birds_sit_on_plants_and_in_front_of_them() {
+    let all = Decoration::ALL
+        .iter()
+        .filter(|plant| plant.origin().bough.is_some());
+    let all = Vec::from_iter(all.copied());
+    let poses = [InVegetation, OnGround, InVegetation, InWater];
+    for (k, plant) in all.iter().enumerate() {
+        let (skins, scene, planted) = among(&[*plant], &poses, k as u64);
+        let [only] = &scene.plants[..] else {
+            panic!("{}", plant.name())
+        };
+        assert_eq!(only.planted, planted[0]);
+        let sits = |actor: &&Actor| actor.role == Role::Perch;
+        let sitting = Vec::from_iter(scene.actors.iter().filter(sits));
+        assert!(sitting.len() >= 2, "{}", plant.name());
+        for actor in sitting {
+            let perch = &scene.perches[actor.perch.expect("there is a plant")];
+            let name = perch.name.as_deref().unwrap();
+            let begin = format!("{}/", plant.name());
+            assert!(name.starts_with(&begin) && !perch.is_drawn, "{name}");
+            let shown = actor.at(0.0, scene.long(), &skins[actor.bird]).unwrap();
+            let near = (0..=100).map(|k| perch.at(perch.length() * k as f32 / 100.0));
+            let off = near.map(|at| (at - shown.base).length());
+            let off = off.fold(f32::MAX, f32::min) / shown.size;
+            // The joints of the feet can be a little beside the point on which the bird sits.
+            assert!(off < 0.3, "{name}: {off}");
+        }
+        let looks = scene.layers(0.0, &skins, None).into_iter();
+        let looks = Vec::from_iter(looks.map(|layer| layer.look));
+        let before = looks.iter().position(|look| *look == Look::Plant(0));
+        let (behind, front) = looks.split_at(before.expect("the plant is drawn"));
+        for actor in &scene.actors {
+            let (is_there, side) = match actor.role {
+                Role::Perch => ("in front", front),
+                _ => ("behind", behind),
+            };
+            let bird = Look::Bird(actor.bird);
+            assert!(side.contains(&bird), "{} isn't {is_there}", actor.bird);
+        }
+    }
+    // No plant is there without a bird.
+    let (_, scene, _) = among(&[Decoration::Log], &[Flying, InWater], 1);
+    assert!(scene.plants.is_empty() && !scene.actors.is_empty());
+    let two = [Decoration::Log, Decoration::Larch];
+    let (_, scene, planted) = among(&two, &[InVegetation], 1);
+    let plants = Vec::from_iter(scene.plants.iter().map(|plant| plant.planted));
+    assert_eq!(plants, planted[..1]);
+    let of_others = |perch: &Perch| !perch.name.as_deref().unwrap_or("log/").starts_with("log/");
+    assert!(!scene.perches.iter().any(of_others));
+    // Birds in the air don't stay behind a plant.
+    let (_, scene, _) = among(&[Decoration::Larch], &[InVegetation, Flying, Flying], 1);
+    let ways = Vec::from_iter(scene.actors.iter().map(|actor| actor.way));
+    assert_eq!(ways, [Way::Sit, Way::Pass, Way::Pass]);
+}
+
+#[test]
+fn plants_are_not_crowded() {
+    let sitting = |scene: &Scene| {
+        let sits = |actor: &&Actor| actor.role == Role::Perch;
+        scene.actors.iter().filter(sits).count()
+    };
+    for seed in 0..6 {
+        let (_, scene, planted) = among(&[Decoration::Ardisia], &[InVegetation; 12], seed);
+        let room = bough::room(&planted);
+        assert_eq!(sitting(&scene), room);
+        assert_eq!(scene.left_out.len(), 12 - room);
+        // Birds that belong on the ground are there as well before the scene is empty.
+        let (birds, skins) = birds(&[OnGround; 3]);
+        let choice = Choice {
+            stage: None,
+            plants: planted,
+            ..choice(seed, Plot::Rest)
+        };
+        let scene = Scene::new(&birds, &skins, &choice);
+        assert!(!scene.actors.is_empty(), "{seed}");
+    }
+}
+
 #[test]
 fn birds_sit_in_uneven_groups() {
     let (mut close, mut alone, mut lopsided) = (0, 0, 0);
@@ -1999,6 +2093,20 @@ fn birds_on_a_twig_go_with_it() {
         }
     }
     assert!(most > 2.0, "{most}");
+}
+
+#[test]
+fn birds_on_a_plant_in_front_stay_when_the_grass_behind_it_moves() {
+    let choice = Choice {
+        plants: bough::stand(&[Decoration::Log], Point::new(840.0, 560.0), 1),
+        ..choice(1, Plot::Rest)
+    };
+    let (scene, skins, air) = windy(Scenery::Grasses, choice);
+    assert!(scene.actors.iter().any(|actor| actor.is_in_front) && air.is_some());
+    let without = scene.at(3.0, &skins);
+    for (with, without) in scene.seen(3.0, &skins, air.as_ref()).iter().zip(without) {
+        assert_eq!((with.at, with.base), (without.at, without.base));
+    }
 }
 
 #[test]

@@ -48,7 +48,7 @@ impl Planner<'_> {
         for place in free {
             let perch = &self.perches[place.perch];
             let (own, route) = self.sits(&player, perch, place, Vec::new());
-            let actor = self.actor(&own, route, &Self::why_sits(&self.perches, perch));
+            let actor = self.actor(&own, route, &self.why_sits(&self.perches, place.perch));
             let cost = self.cost(&self.track(&actor, &own), true) + dice.between(0.0, CHANCE);
             if best.as_ref().is_none_or(|(least, _)| cost < *least) {
                 best = Some((cost, place));
@@ -66,7 +66,7 @@ impl Planner<'_> {
         let turns = turns.into_iter().next().unwrap_or_default();
         let perch = &self.perches[place.perch];
         let (own, route) = self.sits(&player, perch, place, turns);
-        let why = Self::why_sits(&self.perches, perch).of(&own);
+        let why = self.why_sits(&self.perches, place.perch).of(&own);
         self.add(&[&own], true, why, |_, _| vec![route.clone()]);
     }
 

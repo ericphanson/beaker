@@ -311,7 +311,7 @@ impl Style {
 
     /// The fraction of the canvas that birds usually cover, for estimating their size before they are arranged. In
     /// a class, most of each bird is behind others.
-    fn covered(&self) -> f32 {
+    pub(crate) fn covered(&self) -> f32 {
         match self.layout {
             Layout::Class => 1.5,
             Layout::Group => 0.75,

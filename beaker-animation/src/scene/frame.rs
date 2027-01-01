@@ -64,6 +64,7 @@ pub fn write(layers: &[Layer]) -> Vec<u8> {
             Look::Bones(bird) => (4, bird as u32),
             Look::Tag(text) => (5, text as u32),
             Look::Stage => (6, 0),
+            Look::Plant(number) => (7, number as u32),
         };
         let counts = [
             layer.points.len(),
@@ -108,6 +109,7 @@ pub fn read(bytes: &[u8]) -> Option<Vec<Layer>> {
             4 => Look::Bones(number),
             5 => Look::Tag(number),
             6 => Look::Stage,
+            7 => Look::Plant(which as usize),
             _ => return None,
         };
         let pairs = points.as_chunks::<2>().0.iter();

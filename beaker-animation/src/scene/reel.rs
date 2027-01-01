@@ -82,6 +82,12 @@ impl Reel {
         }
     }
 
+    /// With the cutouts of [`Scene::plants`], in the same order.
+    pub fn with_plants(mut self, cutouts: &[Bird]) -> Self {
+        self.stickers = self.stickers.with_plants(&self.scene, cutouts);
+        self
+    }
+
     /// Also shows how it is made: the bones of the birds, why each one does what it does, where the water and the ground are, and
     /// the routes.
     pub fn explained(mut self) -> Self {

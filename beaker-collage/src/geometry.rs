@@ -254,7 +254,7 @@ impl Dice {
     }
 
     /// A seed for other dice.
-    pub(crate) fn seed(&mut self) -> u64 {
+    pub fn seed(&mut self) -> u64 {
         self.next()
     }
 
