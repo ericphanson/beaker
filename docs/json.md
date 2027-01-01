@@ -72,7 +72,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | `collage.file` | Path of the collage | `collage` |
 | `collage.background` | The picture behind the birds if it is one of beaker's, such as `river`, also if beaker chose it (`--background picture`) | |
 | `collage.decorations[]` | What is around the birds if you used `--decorations`, in the order in which it got its place. It's the same for all photos of a collage | |
-| `collage.credits[]` | Where the background, the decorations and the font of the title come from. Each one has the fields of a line of [`beaker pictures --json`](#pictures) that are known, except `group` and `habitats`. It's the same for all photos of a collage | |
+| `collage.credits[]` | Where the background, the decorations and the font of the title come from. `role`, `name`, `kind`, `short`, `title`, `author`, `year`, `technique`, `museum`, `license` and `source` as in a line of [`beaker pictures --json`](#pictures), as far as they are known. It's the same for all photos of a collage | |
 | `collage.main[]` | Which of the birds of `--main` are from this photo, counted from 1, if you used the option | |
 | `collage.places[]` | Where the birds from this photo are in the collage, as `x`, `y`, `width` and `height`. Birds that overlap in the photo share one entry. In a pattern (`--layout repeat`), a bird can have several | |
 | `collage.places[].turned_degrees` | How far the bird is turned clockwise | |
@@ -81,7 +81,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | `collage.left_out[]` | Why other birds from this photo are not in the collage. Patterns such as `--layout rosette` have no `places`, and most use only one to three birds | |
 | `animation.file` | Path of the animation. Omitted if it couldn't be made, for example because no bird has a place in the scene | `animate` |
 | `animation.background` | Name of the picture behind the birds, or the path of your own photo. Omitted if the background is one color | |
-| `animation.credits[]` | Where the background comes from. Each one has the fields of a line of [`beaker pictures --json`](#pictures) that are known, except `group` and `habitats` | |
+| `animation.credits[]` | Where the background comes from. `role`, `name`, `kind`, `short`, `title`, `author`, `year`, `technique`, `museum`, `license` and `source` as in a line of [`beaker pictures --json`](#pictures), as far as they are known | |
 | `animation.stage` | Where the `sky`, the `water`, the `ground` and the `horizon` are in your own photo, and how far the water and the ground go `across` it, in the format of [`--stage`](#your-own-photo-as-the-background-of-a-scene) | |
 | `animation.birds[]` | The birds from this photo that move. Birds that overlap in the photo share one entry | |
 | `animation.birds[].name` | The name that `identify` found, in English if there is one. Omitted if even the family is uncertain | |
