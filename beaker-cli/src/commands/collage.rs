@@ -333,6 +333,10 @@ fn make(
                 arrange(birds, args.size, &style(args, layout), &|_| is_wanted())?;
             let finish = finish(birds, &arrangement, backdrop, args);
             let mut birds = birds.to_vec();
+            let scenery = match args.background {
+                Background::Scenery(scenery) => Some(scenery),
+                _ => None,
+            };
             let (decorations, are_some) = match &args.decorations {
                 None => (Vec::new(), false),
                 Some(Decorations::These(these)) => (these.clone(), false),
@@ -341,10 +345,6 @@ fn make(
                     let is_shown = |k: usize| places.iter().any(|place| place.bird == k);
                     let shown = birds.iter().enumerate().filter(|(k, _)| is_shown(*k));
                     let shown = Vec::from_iter(shown.map(|(_, bird)| bird));
-                    let scenery = match args.background {
-                        Background::Scenery(scenery) => Some(scenery),
-                        _ => None,
-                    };
                     (decor::some(&shown, scenery, args.seed), true)
                 }
             };
@@ -353,7 +353,7 @@ fn make(
                 let picture = picture.expect("the file is part of beaker");
                 (decoration, decoration.cutout(picture.into_rgba8()))
             });
-            let horizon = backdrop.and_then(|backdrop| backdrop.horizon(arrangement.size));
+            let horizon = scenery.and_then(|scenery| scenery.horizon(arrangement.size));
             let decorations =
                 decor::decorate(cutouts, are_some, &mut birds, &mut arrangement, horizon);
             if args.print.is_some() {

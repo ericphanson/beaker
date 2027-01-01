@@ -6,7 +6,6 @@
 //! the cutouts after its birds, and their places to those of an [`Arrangement`].
 
 use std::fmt;
-use std::sync::LazyLock;
 
 use image::RgbaImage;
 use serde::{Deserialize, Serialize};
@@ -50,8 +49,7 @@ pub const PREVIEWS: &[u8] = include_bytes!("../decorations/previews.webp");
 pub const PREVIEWS_ACROSS: usize = 5;
 
 /// Where a decoration belongs in a picture.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Site {
     /// On the surface of the water.
     InWater,
@@ -79,8 +77,7 @@ impl Site {
 }
 
 /// How a decoration moves in a scene, around its [pivot](Origin::pivot).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Motion {
     Still,
     /// Its base stays where it is.
@@ -92,18 +89,18 @@ pub enum Motion {
 }
 
 /// Where a decoration comes from, and where it suits.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug)]
 pub struct Origin {
     pub name: Decoration,
     /// The painting or print from which it was cut out.
-    pub title: String,
-    pub author: String,
-    pub year: String,
-    pub license: String,
+    pub title: &'static str,
+    pub author: &'static str,
+    pub year: &'static str,
+    pub license: &'static str,
     /// The page of the museum.
-    pub source: String,
+    pub source: &'static str,
     /// Birds of these habitats have it around them.
-    pub habitats: Vec<Habitat>,
+    pub habitats: &'static [Habitat],
     pub site: Site,
     /// The real height of what the picture shows, in meters. `None` if it can be of any size.
     pub height: Option<f32>,
@@ -113,14 +110,6 @@ pub struct Origin {
 }
 
 impl Decoration {
-    pub fn origin(self) -> &'static Origin {
-        static ORIGINS: LazyLock<Vec<Origin>> = LazyLock::new(|| {
-            let text = include_str!("../decorations/decorations.json");
-            serde_json::from_str(text).expect("the file is part of beaker")
-        });
-        &ORIGINS[self as usize]
-    }
-
     fn is_in_sky(&self) -> bool {
         self.origin().site == Site::Sky
     }
@@ -190,7 +179,7 @@ pub fn suiting(birds: &[&Bird], behind: Option<Scenery>) -> Vec<(Decoration, f32
                 Site::InWater | Site::WaterEdge => 0.3 * in_water,
                 _ => 0.0,
             };
-        let shown = behind.map_or(&[][..], |origin| &origin.habitats);
+        let shown = behind.map_or(&[][..], |origin| origin.habitats);
         match (decoration, site) {
             // The habitats don't tell deserts from meadows.
             (Decoration::Cactus, _) => 0.0,
@@ -456,7 +445,7 @@ impl Room {
 
 /// Finds a place for a decoration where it belongs and where there is room. It hides at most the feet of birds. `cutout` is
 /// its position in `birds`, which also has the birds and other decorations of the arrangement. What belongs in the sky is
-/// in the upper half, and above the [`horizon`](crate::Backdrop::horizon) of the picture behind them.
+/// in the upper half, and above the [`horizon`](crate::Scenery::horizon) of the picture behind them.
 pub fn spot(
     decoration: Decoration,
     cutout: usize,
@@ -653,7 +642,7 @@ mod tests {
         for decoration in Decoration::ALL {
             let origin = decoration.origin();
             assert_eq!(origin.name, *decoration);
-            assert!(["CC0 1.0", "Public domain"].contains(&&*origin.license));
+            assert!(["CC0 1.0", "Public domain"].contains(&origin.license));
             assert!(origin.source.starts_with("https://"));
             for text in [&origin.title, &origin.author, &origin.year] {
                 assert!(!text.is_empty(), "{decoration:?}");

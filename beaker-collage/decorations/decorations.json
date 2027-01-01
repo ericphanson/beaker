@@ -191,6 +191,7 @@
   "scan": "https://ids.si.edu/ids/deliveryService?id=SAAM-1970.355.607_2&max=3000",
   "habitats": ["forest", "rock_or_snow"],
   "site": "above",
+  "height": null,
   "motion": "swings",
   "pivot": [1, 0.1]
  },
@@ -204,6 +205,7 @@
   "scan": "https://ids.si.edu/ids/deliveryService?id=SAAM-1970.355.558_2&max=3000",
   "habitats": ["town_or_garden", "forest"],
   "site": "above",
+  "height": null,
   "motion": "swings",
   "pivot": [0.98, 0.06]
  },
@@ -217,6 +219,7 @@
   "scan": "https://ids.si.edu/ids/deliveryService?id=SAAM-1970.355.394_2&max=3000",
   "habitats": ["forest", "wetland", "town_or_garden"],
   "site": "side",
+  "height": null,
   "motion": "sways",
   "pivot": [0.5, 1]
  },
@@ -230,6 +233,7 @@
   "scan": "https://ids.si.edu/ids/deliveryService?id=SAAM-1970.355.751_2&max=3000",
   "habitats": ["forest", "town_or_garden"],
   "site": "anywhere",
+  "height": null,
   "motion": "drifts",
   "pivot": [0.8, 0.43]
  },
@@ -243,6 +247,7 @@
   "scan": "https://images.metmuseum.org/CRDImages/as/original/DP114908.jpg",
   "habitats": ["shore", "open_land", "town_or_garden"],
   "site": "sky",
+  "height": null,
   "motion": "drifts",
   "pivot": [1, 1]
  },
@@ -270,6 +275,7 @@
   "scan": "https://api.nga.gov/iiif/4780743b-a830-48bb-be3b-68e9097018a3/full/!3600,3600/0/default.jpg",
   "habitats": ["open_water", "shore", "open_land"],
   "site": "sky",
+  "height": null,
   "motion": "still",
   "pivot": [0.5, 0.5]
  }

@@ -39,7 +39,7 @@ Birds that the detector reports as flying have this in `About::pose`. They may b
 
 ## Decorations
 
-`decorations/` has 20 plants and other things that were cut out of old paintings, prints and photographs. `decorations.json` lists them with their sources, and `just decorations FOLDER` cuts them out of the scans in a folder, or downloads those that are missing. No collage has decorations unless somebody asks for them.
+`decorations/` has 20 plants and other things that were cut out of old paintings, prints and photographs. `decorations.json` lists them with their sources, and `just decorations FOLDER` cuts them out of the scans in a folder, or downloads those that are missing. `build.rs` turns this list and the one of the backgrounds into Rust, so that the website's program needs no code to read them. No collage has decorations unless somebody asks for them.
 
 | Name | From | Artist | Museum |
 |---|---|---|---|
@@ -68,7 +68,7 @@ The museums have released their scans under CC0, or list the works as public dom
 
 - **A decoration is a `Bird`** without a head (`Decoration::cutout`), so everything that places, turns and draws birds also works for it. A program adds the cutouts after its birds and calls `decor::spot` and `Arrangement::add` for each. `Bird::is_decoration` tells them apart, because decorations are never counted, named or used to choose a color. They have no border and no shadow. We compared both with several strengths: a border fills the gaps between leaves, and a shadow blurs them.
 - **`decor::spot`** finds a place where the decoration belongs and where there is room. Plants stand on the lower edge of the canvas, branches reach in from a side or from above, and what flies is in the sky. Behind birds, at least half of a plant is visible. In front of them, it can only cover the lowest fifth of a bird, and never a head or a bill. This hides feet that are missing because the bird stood in grass or water. Names, the paper of a heart and other decorations stay free, too. If there is no room, a decoration gets smaller, down to 42% of its usual size.
-- **The sky:** the moon, the kite and the balloon are in the upper half, and above the horizon of the background (`Backdrop::horizon`, for which `backgrounds.json` has the height). Somebody who names the moon gets it even where there is no sky, as high up as possible.
+- **The sky:** the moon, the kite and the balloon are in the upper half, and above the horizon of the background (`Scenery::horizon`, for which `backgrounds.json` has the height). Somebody who names the moon gets it even where there is no sky, as high up as possible.
 - **`decor::some`** chooses up to four decorations for `--decorations auto`: something low, something high, and so on, but only one thing in the sky. With more birds, there are fewer. The seed of the collage also changes them.
   - `decor::suiting` scores them by the habitats of the birds in their photos, or by their poses if the habitats are unknown, and by what the background shows, which counts more. What gets at most half of the best score is left out, so one of four birds is not enough to add a pine.
   - The moon is only on the night background or on a plain color. Nothing stands or lies on a background that is all sky or open sea, and no plants are below flying birds if nobody knows where they were. Shells and water lilies are never together. A cactus is never chosen, because the habitats don't tell deserts from meadows.
