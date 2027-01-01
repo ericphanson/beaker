@@ -219,13 +219,16 @@ fn bones_tags_and_reasons_show_how_the_birds_are_moved() {
         assert!(shown(&gui) && gui.state().settings.boxes.is_none());
         gui.run_steps(3);
         let (tags, heads) = gui.state().views.collages.tags();
-        assert!(4 * tags.len() > birds(&gui).len(), "{} tags", tags.len());
-        for tag in &tags {
-            assert!(!tag.text.is_empty() && tag.place.max.x < size[0]);
-            assert!(
-                !heads.iter().any(|head| head.intersects(tag.place)),
-                "{tag:?}"
-            );
+        // There is less room on a phone.
+        let least = if size == PHONE {
+            2
+        } else {
+            birds(&gui).len() / 2
+        };
+        assert!(tags.len() >= least, "{} tags", tags.len());
+        for (text, place) in &tags {
+            assert!(!text.is_empty() && place.max.x < size[0]);
+            assert!(!heads.iter().any(|head| head.intersects(*place)), "{text}");
         }
         // The birds move, and the tags don't.
         let before = shapes(&gui);

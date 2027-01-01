@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use beaker::count;
 use beaker::geometry::PixelRect;
-use egui::{pos2, vec2, Align, Color32, Key, Rect, Response, RichText, TextureId, Ui, UiBuilder};
+use egui::{pos2, vec2, Align, Color32, Key, Rect, RichText, TextureId, Ui, UiBuilder};
 
 use crate::collage::cutouts::Cut;
 use crate::collage::Make;
@@ -315,6 +315,8 @@ pub enum Verb {
         /// A blue number behind the text, if it is not 0.
         count: usize,
         icon: Option<widgets::Icon>,
+        /// On a phone, there is only the icon, and this is whether it is on.
+        is_symbol: Option<bool>,
         /// On a phone, it is as wide as the others leave room for.
         fills: bool,
     },
@@ -336,6 +338,7 @@ impl Verb {
             key: None,
             count: 0,
             icon: None,
+            is_symbol: None,
             fills: false,
         }
     }
@@ -343,6 +346,17 @@ impl Verb {
     pub fn icon(mut self, new: widgets::Icon) -> Self {
         if let Self::Do { icon, .. } = &mut self {
             *icon = Some(new);
+        }
+        self
+    }
+
+    /// On a phone, it is only this icon, which is dark while `is_on`.
+    pub fn symbol(mut self, new: widgets::Icon, is_on: bool) -> Self {
+        if let Self::Do {
+            icon, is_symbol, ..
+        } = &mut self
+        {
+            (*icon, *is_symbol) = (Some(new), Some(is_on));
         }
         self
     }
@@ -641,23 +655,6 @@ pub fn mark_with_key(ui: &Ui, cx: &mut Cx, usual: bool) {
     }
 }
 
-/// The switch for them. Returns its place.
-pub fn mark_with_button(ui: &mut Ui, cx: &mut Cx, area: Rect, usual: bool) -> Rect {
-    let is_on = is_marked(cx, usual);
-    let response = mark_button(
-        ui,
-        cx,
-        area,
-        is_on,
-        ["Show boxes", "Hide boxes"],
-        Icon::Boxes,
-    );
-    if response.clicked() {
-        cx.act(toggle_boxes(cx, usual));
-    }
-    response.rect
-}
-
 /// Shows or hides how the animation is made.
 pub fn toggle_bones(cx: &Cx) -> Action {
     let mut settings = cx.settings.clone();
@@ -665,15 +662,9 @@ pub fn toggle_bones(cx: &Cx) -> Action {
     Action::Set(Box::new(settings))
 }
 
-/// The switch for what is drawn on a picture, in its upper right corner. It says what it will do.
-pub fn mark_button(
-    ui: &mut Ui,
-    cx: &Cx,
-    area: Rect,
-    is_on: bool,
-    [show, hide]: [&str; 2],
-    icon: Icon,
-) -> Response {
+/// The switch for them, in the upper right corner of a large photo. It says what it will do. Returns its place.
+pub fn mark_with_button(ui: &mut Ui, cx: &mut Cx, area: Rect, usual: bool) -> Rect {
+    let is_on = is_marked(cx, usual);
     let place = Rect::from_min_max(
         pos2(area.center().x, area.top() + 10.0),
         pos2(area.right() - 10.0, area.top() + 54.0),
@@ -682,16 +673,20 @@ pub fn mark_button(
     let place = place.expand(widgets::BESIDE);
     let builder = UiBuilder::new().max_rect(place).id_salt("marks");
     ui.scope_builder(builder.layout(layout), |ui| {
-        let name = if is_on { hide } else { show };
+        let name = if is_on { "Hide boxes" } else { "Show boxes" };
         let button = match cx.frame.is_desk() {
             true => Button::new(name).key("B"),
             false => {
-                let icon = Button::new("").icon(Some(icon));
+                let icon = Button::new("").icon(Some(Icon::Boxes));
                 icon.wide(Some(44.0)).on(is_on)
             }
         };
         let button = button.height(44.0).name(name);
-        widgets::on_photo(ui, |ui| button.show(ui))
+        let response = widgets::on_photo(ui, |ui| button.show(ui));
+        if response.clicked() {
+            cx.act(toggle_boxes(cx, usual));
+        }
+        response.rect
     })
     .inner
 }
