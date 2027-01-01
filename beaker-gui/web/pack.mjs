@@ -9,7 +9,7 @@ import { constants, zstdCompress } from 'node:zlib';
 const params = { [constants.ZSTD_c_compressionLevel]: 19, [constants.ZSTD_c_windowLog]: 22 };
 
 // On a slow connection, nobody can do anything before the page has its program. See docs/web-speed.md.
-const MOST = { 'beaker-gui_bg.wasm': 1_675_000 };
+const MOST = { 'beaker-gui_bg.wasm': 1_705_000 };
 
 await Promise.all(process.argv.slice(2).map(async file => {
   const small = await promisify(zstdCompress)(await readFile(file), { params });

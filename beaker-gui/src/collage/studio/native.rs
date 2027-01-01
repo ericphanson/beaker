@@ -18,6 +18,7 @@ enum Message {
     Photo(u32, Head, Closeness, Detail),
     Scenery(Scenery, Vec<u8>),
     Decoration(u32, Decoration, Vec<u8>),
+    Plant(Option<Decoration>, Vec<u8>),
     Background(u32, RgbImage),
     Order(Order),
 }
@@ -85,6 +86,11 @@ impl Desk {
         let _ = self.orders.send(message);
     }
 
+    /// The file of a plant on which birds sit, or that with small versions of all decorations.
+    pub fn plant(&self, plant: Option<Decoration>, file: &[u8]) {
+        let _ = self.orders.send(Message::Plant(plant, file.to_vec()));
+    }
+
     /// The pixels of a person's own photo, which is behind a scene.
     pub fn put_behind(&self, photo: u32, pixels: RgbImage) {
         let _ = self.orders.send(Message::Background(photo, pixels));
@@ -133,6 +139,7 @@ fn work(
                 Message::Decoration(number, decoration, file) => {
                     studio.lend(number, decoration, &file);
                 }
+                Message::Plant(plant, file) => studio.plant(plant, &file),
                 Message::Background(photo, pixels) => studio.put_behind(photo, pixels),
                 Message::Order(order) => studio.take(order),
             }

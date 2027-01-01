@@ -85,7 +85,8 @@ fn main() -> Result<()> {
     });
     found.plant(&mut birds, |plant| {
         let picture = image::load_from_memory(plant.file());
-        plant.cutout(picture.expect("the file is part of beaker").into_rgba8())
+        let picture = picture.expect("the file is part of beaker");
+        Some(plant.cutout(picture.into_rgba8()))
     });
     // A number is the seed for decorations that suit the birds.
     let (decorations, are_some) = match changes.get("decorations") {

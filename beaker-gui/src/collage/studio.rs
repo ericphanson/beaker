@@ -16,6 +16,7 @@ pub use native::Desk;
 #[cfg(target_arch = "wasm32")]
 pub use web::Desk;
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::Cursor;
 use std::rc::Rc;
@@ -24,7 +25,7 @@ use std::sync::Arc;
 use anyhow::{ensure, Context, Result};
 use beaker::collage::decor::{self, Site, Spot};
 use beaker::collage::dial::Dial;
-use beaker::collage::draw::Sticker;
+use beaker::collage::draw::{draw, Sticker};
 use beaker::collage::faces::{hidden, uncover};
 use beaker::collage::joints::Joints;
 use beaker::collage::pattern::fit::Search;
@@ -32,8 +33,9 @@ use beaker::collage::pattern::kaleidoscope::{Head, Kaleidoscope, Layer, Source};
 use beaker::collage::pattern::{Choices, Ground, Pattern};
 use beaker::collage::print::{self, Scene};
 use beaker::collage::{
-    arrange_near, arrange_with, ground, left_out, made_up, Arrangement, Backdrop, Bird, Decoration,
-    Design, Dials, Finish, Flaw, Layout, Look, Names, Place, Point, Rect, Scenery, Shape, Style,
+    arrange_near, arrange_with, foot, ground, left_out, made_up, Arrangement, Backdrop, Bird,
+    Decoration, Design, Dials, Finish, Flaw, Layout, Look, Names, Place, Point, Rect, Scenery,
+    Shape, Style,
 };
 use beaker::sort::Sort;
 use image::codecs::jpeg::JpegEncoder;
@@ -59,7 +61,12 @@ const COLORS: usize = 4;
 const HIDDEN: f32 = 0.25;
 /// Numbers from here on belong to birds that stand in for those that are still to come.
 const STAND_INS: u32 = 1 << 31;
-/// How many different ones there are.
+/// Numbers from here on belong to plants on which birds sit. A plant can also be beside the birds, with another number.
+const PLANTS: u32 = 1 << 30;
+/// On a branch, there is only room for some birds. While the others are still to come, so many of those that are there are
+/// among them.
+const FIRST: usize = 3;
+/// How many different stand-ins there are.
 const SHAPES: u32 = 7;
 /// A bird takes the free place that costs least. If it is smaller there by some fraction, the square of that costs so many
 /// square degrees by which it looks in another direction.
@@ -131,6 +138,8 @@ pub struct Arranged {
     pub places: Vec<Place>,
     /// The numbers of the decorations, and whether they are in front of the birds.
     pub decorations: Vec<(u32, bool)>,
+    /// The plants on which the birds sit.
+    pub plants: Vec<Decoration>,
     /// The birds in the order of the list from which they were arranged. It is another one than in the plan if birds have
     /// taken free places.
     pub order: Vec<u32>,
@@ -218,8 +227,37 @@ pub type Told = (Answer, Option<Vec<u8>>);
 
 struct Member {
     bird: Bird,
+    /// The bird without [loose pieces](Bird::without_loose_pieces), and with what it holds on.
+    sitting: OnceCell<(Bird, Point)>,
     /// Goes up when another cutout takes its place.
     version: u32,
+}
+
+impl Member {
+    fn new(bird: Bird, version: u32) -> Self {
+        let sitting = OnceCell::new();
+        Self {
+            bird,
+            sitting,
+            version,
+        }
+    }
+
+    fn sitting(&self) -> &(Bird, Point) {
+        self.sitting.get_or_init(|| {
+            let bird = self.bird.clone().without_loose_pieces();
+            let foot = foot(&bird);
+            (bird, foot)
+        })
+    }
+
+    /// The bird in this layout. On a branch, a piece of its old perch beside it would hang in the air.
+    fn on(&self, layout: &Layout) -> &Bird {
+        match layout {
+            Layout::Branch => &self.sitting().0,
+            _ => &self.bird,
+        }
+    }
 }
 
 /// The picture that is shown.
@@ -268,6 +306,8 @@ struct Made {
     version: u32,
     size: f32,
     edges: [f32; 2],
+    /// Whether it lacks some loose pieces.
+    is_tidy: bool,
 }
 
 #[derive(Default)]
@@ -300,6 +340,8 @@ pub struct Studio {
     searches: VecDeque<(Puzzle, Search)>,
     /// The last bird that was sent as an `Answer::Cutout`, and its version.
     told: Option<(u32, u32)>,
+    /// Small versions of all decorations.
+    small: Option<RgbaImage>,
     /// The files of the pictures behind birds. One of them is decoded, in as many pixels as this size needs.
     sceneries: BTreeMap<Scenery, Vec<u8>>,
     backdrop: Option<(Scenery, [u32; 2], Backdrop)>,
@@ -337,6 +379,12 @@ struct Known {
 }
 
 impl Known {
+    /// Whether the others look good without some birds, although the gaps stay open. On a branch there are gaps anyway.
+    fn is_fine_without(&self, gone: &[usize]) -> bool {
+        let mut places = self.arrangement.places.iter();
+        self.task.style.layout == Layout::Branch && places.any(|place| !gone.contains(&place.bird))
+    }
+
     /// Without some birds, by their places in the list. The others stay where they are.
     fn without(&self, gone: &[usize]) -> Self {
         let Self {
@@ -348,6 +396,9 @@ impl Known {
         task.birds = left.iter().map(|&k| task.birds[k]).collect();
         task.versions = left.iter().map(|&k| task.versions[k]).collect();
         task.names = left.iter().map(|&k| task.names[k].clone()).collect();
+        if !task.feet.is_empty() {
+            task.feet = left.iter().map(|&k| task.feet[k]).collect();
+        }
         task.wanted.retain(|bird| task.birds.contains(bird));
         let has = |bird: &mut usize| {
             let now = left.iter().position(|k| k == bird);
@@ -356,6 +407,7 @@ impl Known {
         };
         arrangement.places.retain_mut(|place| has(&mut place.bird));
         arrangement.left_out.retain_mut(|(bird, _)| has(bird));
+        arrangement.spare.retain_mut(has);
         arrangement.flawed.retain_mut(|(bird, _)| has(bird));
         let captions = &mut arrangement.setting.captions;
         captions.retain_mut(|caption| caption.bird.as_mut().is_none_or(has));
@@ -431,6 +483,8 @@ struct Task {
     /// Which cutout there is of each bird.
     versions: Vec<u32>,
     names: Vec<Option<Names>>,
+    /// With what the birds hold on, if they do. Beaker finds their joints later than the birds.
+    feet: Vec<Point>,
     wanted: Vec<u32>,
     style: Style,
     size: [u32; 2],
@@ -442,7 +496,7 @@ impl Studio {
     /// A bird, or a better cutout of it.
     pub fn add(&mut self, number: u32, bird: Bird) {
         let version = self.birds.get(&number).map_or(0, |known| known.version + 1);
-        self.birds.insert(number, Member { bird, version });
+        self.birds.insert(number, Member::new(bird, version));
     }
 
     /// The pixels of a person's own photo, which is behind a scene.
@@ -455,6 +509,31 @@ impl Studio {
         if let Some(picture) = examples::picture(file) {
             self.add(number, decoration.cutout(picture.into_rgba8()));
         }
+    }
+
+    /// The file of a plant on which birds sit, or that with small versions of all decorations.
+    pub fn plant(&mut self, plant: Option<Decoration>, file: &[u8]) {
+        match plant {
+            Some(plant) => self.lend(PLANTS + plant as u32, plant, file),
+            None => self.small = examples::picture(file).map(DynamicImage::into_rgba8),
+        }
+    }
+
+    /// The cutout of a plant, which is a small one until its file is there.
+    fn cutout_of(&self, plant: Decoration) -> Option<Bird> {
+        match self.birds.get(&(PLANTS + plant as u32)) {
+            Some(large) => Some(large.bird.clone()),
+            None => Some(plant.preview(self.small.as_ref()?)),
+        }
+    }
+
+    /// Draws what is behind the birds: wires, paper or plants.
+    fn draw_below(&self, canvas: &mut RgbaImage, found: &Arrangement, finish: &Finish) {
+        found.setting.draw_below(canvas, finish);
+        let (mut plants, mut cutouts) = (found.clone(), Vec::new());
+        plants.places.clear();
+        plants.plant(&mut cutouts, |plant| self.cutout_of(plant));
+        draw(canvas, &cutouts, &plants.places, finish);
     }
 
     /// Pixels of the photo of a bird. They replace those of another bird.
@@ -514,8 +593,9 @@ impl Studio {
             Order::Previews(plans) => self.previews = plans.into(),
             Order::Save { number, plan, kind } => self.save = Some((number, *plan, kind)),
             Order::Joints(number, joints) => {
-                if let Some(Member { bird, .. }) = self.birds.get_mut(&number) {
+                if let Some(Member { bird, sitting, .. }) = self.birds.get_mut(&number) {
                     bird.about.joints = joints_on(&bird.about, bird.pixels.width(), *joints);
+                    sitting.take();
                     self.scene.outdate(number);
                 }
             }
@@ -636,7 +716,7 @@ impl Studio {
     fn birds_of(&self, plan: &Plan) -> (Vec<u32>, Vec<Bird>) {
         let known = plan.birds.iter().enumerate();
         let known = known.filter_map(|(k, number)| {
-            let mut bird = self.birds.get(number)?.bird.clone();
+            let mut bird = self.birds.get(number)?.on(&plan.style.layout).clone();
             if let Some(name) = plan.names.get(k) {
                 bird.about.names = name.as_ref().map(Names::from);
             }
@@ -663,10 +743,8 @@ impl Studio {
             let shown = pictures.find(|(number, _)| Some(*number) == stays.map(|(shown, _)| shown));
             let shown = shown.map(|(_, known)| known.clone());
             numbers = self.seated(numbers, plan.places, &mut style, size, shown.as_deref());
-            birds = numbers
-                .iter()
-                .map(|number| self.birds[number].bird.clone())
-                .collect();
+            let bird = |number| self.birds[number].on(&plan.style.layout).clone();
+            birds = numbers.iter().map(bird).collect();
         }
         let task = Task {
             birds: numbers.clone(),
@@ -675,6 +753,13 @@ impl Studio {
                 .map(|number| self.birds[number].version)
                 .collect(),
             names: birds.iter().map(|bird| bird.about.names.clone()).collect(),
+            feet: match style.layout {
+                Layout::Branch | Layout::Wires => numbers
+                    .iter()
+                    .map(|number| self.birds[number].sitting().1)
+                    .collect(),
+                _ => Vec::new(),
+            },
             wanted: plan.wanted.clone(),
             style,
             size,
@@ -684,7 +769,11 @@ impl Studio {
         let known = match self.known(&task, &birds, stays) {
             Some(known) => known,
             None => {
-                let wanted = Vec::from_iter(plan.wanted.iter().filter_map(position));
+                let mut wanted = Vec::from_iter(plan.wanted.iter().filter_map(position));
+                if wanted.is_empty() && task.is_open && task.style.layout == Layout::Branch {
+                    let known = numbers.iter().filter(|number| **number < STAND_INS);
+                    wanted = known.take(FIRST).filter_map(position).collect();
+                }
                 let progress = |_: f32| is_wanted();
                 let (size, style) = (task.size, &task.style);
                 // At the end of the analysis, the birds move as little as possible.
@@ -929,10 +1018,9 @@ impl Studio {
         let taken = seats.len() as u32;
         seats.extend((taken..places as u32).map(|k| STAND_INS + k));
         for seat in seats.iter().filter(|seat| **seat >= STAND_INS) {
-            self.birds.entry(*seat).or_insert_with(|| Member {
-                bird: made_up::stand_in((seat - STAND_INS) % SHAPES),
-                version: 0,
-            });
+            let stand_in = || made_up::stand_in((seat - STAND_INS) % SHAPES);
+            let entry = self.birds.entry(*seat);
+            entry.or_insert_with(|| Member::new(stand_in(), 0));
         }
         if let Some(star) = star_of(&mut style.layout) {
             let chosen = chosen.and_then(|bird| seats.iter().position(|seat| *seat == bird));
@@ -966,7 +1054,8 @@ impl Studio {
                 !left_out(birds, &wanted, task.size, &task.style).is_empty()
             };
             let may_move = may_have_gaps != Some(true);
-            if may_move && (!gaps.is_empty() || is_complete && has_flaws()) {
+            let has_gaps = !gaps.is_empty() && !shown.is_fine_without(&gaps);
+            if may_move && (has_gaps || is_complete && has_flaws()) {
                 return None;
             }
             let (first, mut arrangement) = self.changed(shown, &gaps, task, birds)?;
@@ -1058,10 +1147,14 @@ impl Studio {
         if !is_similar || !others.values().all(is_new) {
             return None;
         }
+        let is_wanted = |k: &usize| task.wanted.contains(&task.birds[*k]);
+        if arrangement.spare.iter().any(is_wanted) {
+            return None;
+        }
         // A bird that was left out has no place that another one could take. A stand-in needs none.
         let gets_place = |(k, _): &(usize, Flaw)| {
             let other = others.get(k).filter(|(_, new)| *new < STAND_INS);
-            other.is_some() || task.wanted.contains(&task.birds[*k])
+            other.is_some() || is_wanted(k)
         };
         let loses_place = |(k, _): &(usize, Flaw)| {
             old.wanted.contains(&old.birds[*k]) && !task.wanted.contains(&task.birds[*k])
@@ -1075,18 +1168,23 @@ impl Studio {
         if has_captions && old.names != task.names {
             return None;
         }
-        let stands = has_captions || !setting.wires.is_empty();
+        let layout = &task.style.layout;
+        let holds_on = !task.feet.is_empty();
         for place in &mut arrangement.places {
-            let Some((before, _)) = others.get(&place.bird) else {
-                continue;
-            };
-            let (before, after) = (&self.birds.get(before)?.bird, &birds[place.bird]);
-            let new = in_place_of(before, after, *place, &task.style, stands);
-            let push = into_picture(place.bounds(before), new.bounds(after), arrangement.size);
-            *place = Place {
-                at: new.at + push,
-                ..new
-            };
+            let (k, old_place) = (place.bird, *place);
+            if let Some((before, _)) = others.get(&k) {
+                let (before, after) = (self.birds.get(before)?.on(layout), &birds[k]);
+                let stands = has_captions || holds_on;
+                *place = in_place_of(before, after, *place, &task.style, stands);
+                if !holds_on {
+                    let (old, new) = (old_place.bounds(before), place.bounds(after));
+                    place.at += into_picture(old, new, arrangement.size);
+                }
+            }
+            if holds_on {
+                let foot = |place: &Place, feet: &[Point]| place.frame().to_canvas(feet[k]);
+                place.at += foot(&old_place, &old.feet) - foot(place, &task.feet);
+            }
         }
         Some(arrangement)
     }
@@ -1139,8 +1237,10 @@ impl Studio {
                 let known = numbers.iter().zip(birds);
                 let known =
                     known.filter(|(number, bird)| **number < STAND_INS && !bird.is_decoration);
+                let plants = found.setting.boughs.iter();
                 let arranged = Arranged {
                     number,
+                    plants: plants.map(|plant| plant.decoration).collect(),
                     size: found.size,
                     places: places.collect(),
                     decorations: decorations.collect(),
@@ -1166,7 +1266,10 @@ impl Studio {
                 let is_empty = if is_above {
                     setting.mat.is_none() && setting.captions.is_empty()
                 } else {
-                    setting.paper.is_none() && setting.wires.is_empty() && free.is_empty()
+                    let has_any = setting.paper.is_some()
+                        || !setting.wires.is_empty()
+                        || !setting.boughs.is_empty();
+                    !has_any && free.is_empty()
                 };
                 let layer = |size| Answer::Layer {
                     number,
@@ -1183,7 +1286,7 @@ impl Studio {
                 if is_above {
                     found.setting.draw_above(&mut canvas, &finish);
                 } else {
-                    found.setting.draw_below(&mut canvas, &finish);
+                    self.draw_below(&mut canvas, &found, &finish);
                     if !free.is_empty() {
                         let behind = self.canvas(plan.paper, canvas.dimensions().into(), true)?;
                         draw_free(
@@ -1227,7 +1330,7 @@ impl Studio {
                     .birds
                     .first()
                     .and_then(|bird| self.birds.get_key_value(bird));
-                let (&number, Member { bird, version }) = bird.context("there is no bird")?;
+                let (&number, Member { bird, version, .. }) = bird.context("there is no bird")?;
                 if self.told.replace((number, *version)) == Some((number, *version)) {
                     return Ok(Vec::new());
                 }
@@ -1275,6 +1378,7 @@ impl Studio {
         sizes.order_by(f32::total_cmp);
         let typical = *sizes.get(sizes.len() / 2)?;
         let edges = [show.plan.finish.border, show.plan.finish.shadow];
+        let layout = &show.plan.style.layout;
         // Where a bird has several places, all of them show the picture for the largest.
         let mut largest = BTreeMap::new();
         for place in &arrangement.places {
@@ -1282,15 +1386,16 @@ impl Studio {
             *size = size.max(place.size);
         }
         let stale = largest.into_iter().filter_map(|(number, size)| {
+            let member = self.birds.get(&number)?;
             let new = Made {
-                version: self.birds.get(&number)?.version,
+                version: member.version,
                 size: size * times,
                 edges,
+                is_tidy: !Arc::ptr_eq(&member.bird.pixels, &member.on(layout).pixels),
             };
             let is_fine = self.made.get(&number).is_some_and(|old| {
                 let ratio = old.size / new.size;
-                old.version == new.version
-                    && old.edges == new.edges
+                (old.version, old.edges, old.is_tidy) == (new.version, new.edges, new.is_tidy)
                     && (1.0 / STALE..STALE).contains(&ratio)
             });
             (!is_fine).then_some((self.made.contains_key(&number), number, new))
@@ -1299,7 +1404,7 @@ impl Studio {
         let (_, number, new) = stale.min_by_key(|(has_one, ..)| *has_one)?;
         // So the others have their turn before it is made again.
         self.made.insert(number, new);
-        let bird = &self.birds.get(&number)?.bird;
+        let bird = self.birds.get(&number)?.on(layout);
         let place = Place::new(0, Point::default(), new.size.max(1.0));
         let sticker = Sticker::new(bird, &place, typical, &show.plan.finish);
         let picture = sticker.picture();
@@ -1355,12 +1460,13 @@ impl Studio {
         }
         let found = self.arranged(plan, 0, stays, is_wanted)?;
         let finish = finish(plan, &found.shown());
-        let (birds, free, found) = (found.birds, found.free, found.arrangement);
+        let (mut birds, free, found) = (found.birds, found.free, found.arrangement);
         let full = if plan.is_exact { plan.size } else { found.size };
         let wide = size.map_or(full[0], |size| size[0]);
         let times = wide as f32 / found.size[0] as f32;
         let mut found = found.scaled(times);
         found.size = size.unwrap_or(full);
+        found.plant(&mut birds, |plant| self.cutout_of(plant));
         if plan.print.is_some() {
             return Ok((Some(Scene::of(&found, &birds)), RgbaImage::new(1, 1), full));
         }
@@ -1630,6 +1736,7 @@ fn premultiplied(mut picture: RgbaImage) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    use beaker::collage::joints::Mark;
     use beaker::collage::pattern::kaleidoscope::Way;
     use beaker::collage::print::Technique;
     use beaker::collage::{made_up, title};
@@ -1960,6 +2067,8 @@ mod tests {
         Design::ALL
             .into_iter()
             .filter(move |design| recipe.places(*design, 12) > 0)
+            // It shows only some of its birds.
+            .filter(|design| *design != Design::Branch)
     }
 
     #[test]
@@ -2089,7 +2198,13 @@ mod tests {
 
     #[test]
     fn a_bird_that_comes_for_another_one_does_not_move_the_others() {
-        for design in [Design::Page, Design::Circle, Design::Wires, Design::Group] {
+        for design in [
+            Design::Page,
+            Design::Circle,
+            Design::Wires,
+            Design::Branch,
+            Design::Group,
+        ] {
             let mut studio = studio(9);
             let before = places(&mut studio, &plan(design, &[0, 1, 2, 3, 4, 5]), true);
             let mut swapped = plan(design, &[0, 1, 8, 3, 4, 5]);
@@ -2117,7 +2232,9 @@ mod tests {
             }
             // When all are arranged anew, nothing of this is left.
             let new = places(&mut studio, &swapped, false);
-            assert_ne!(others(&new), others(&after), "{design:?}");
+            // On a branch, the other one can get the same place as the one before it.
+            let is_new = others(&new) != others(&after);
+            assert!(is_new || design == Design::Branch, "{design:?}");
         }
     }
 
@@ -2185,6 +2302,120 @@ mod tests {
         assert!([0, 2, 4]
             .iter()
             .any(|bird| others[bird].at != before[bird].at));
+    }
+
+    #[test]
+    fn birds_hold_on_to_their_branch() {
+        let mut studio = studio(9);
+        let held = |studio: &mut Studio, birds: &[u32]| {
+            let found = arranged(studio, &plan(Design::Branch, birds), true);
+            let places = found.arrangement.places.iter();
+            let held = places.map(|place| {
+                let number = found.numbers[place.bird];
+                let (_, foot) = studio.birds[&number].sitting();
+                (number, place.frame().to_canvas(*foot))
+            });
+            BTreeMap::from_iter(held)
+        };
+        let is_same = |a: Point, b: Point| (a - b).length() < 0.1;
+        let before = held(&mut studio, &[0, 1, 2, 3]);
+        // Another photo.
+        let after = held(&mut studio, &[0, 1, 8, 3]);
+        assert!(is_same(before[&2], after[&8]), "{before:?} {after:?}");
+        assert!(is_same(before[&0], after[&0]));
+        // Its feet are somewhere else than beaker thought.
+        let member = studio.birds.get_mut(&0).unwrap();
+        let foot = Mark {
+            at: member.bird.middle,
+            seen: 1.0,
+            sure: 1.0,
+        };
+        member.bird.about.joints = Some(Joints {
+            legs: [[foot; 3]; 2],
+            ..Joints::default()
+        });
+        let old = member.sitting.take().unwrap().1;
+        assert!(!is_same(old, member.sitting().1));
+        let after = held(&mut studio, &[0, 1, 2, 3]);
+        assert!(is_same(before[&0], after[&0]), "{before:?} {after:?}");
+        // The others stay when one is taken out.
+        let after = held(&mut studio, &[0, 1, 3]);
+        assert!(after.iter().all(|(bird, at)| is_same(before[bird], *at)));
+        assert_eq!(after.len(), 3);
+    }
+
+    #[test]
+    fn birds_that_join_on_a_branch_take_the_free_places() {
+        let mut studio = studio(12);
+        let (mut before, mut room) = (BTreeMap::new(), 0);
+        for there in [&[4][..], &[4, 0], &[4, 7, 2, 0], &[0, 2, 4, 7, 9, 1, 3]] {
+            let plan = Plan {
+                places: 12,
+                ..plan(Design::Branch, there)
+            };
+            let last = studio.pictures.back().map_or(0, |(number, _)| *number);
+            let stays = Some((last, false));
+            let found = studio.arranged(&plan, last + 1, stays, &|| true).unwrap();
+            let free = found.free.len();
+            let now = by_number(found);
+            assert!((2..=4).contains(&(now.len() + free)));
+            assert!(before.is_empty() || now.len() + free == room);
+            assert!(now.len() == there.len() || free == 0);
+            assert_stay(&before, &now, Design::Branch);
+            (before, room) = (now.clone(), now.len() + free);
+        }
+    }
+
+    #[test]
+    fn plants_are_below_the_birds_at_first_as_small_pictures() {
+        // Without the painting, for which this studio has no file.
+        let on_plain = |birds: &[u32]| Plan {
+            paper: Paper::Auto,
+            ..plan(Design::Branch, birds)
+        };
+        let mut studio = studio(3);
+        let mut number = 0;
+        let mut below = |studio: &mut Studio| {
+            number += 1;
+            studio.take(Order::Show {
+                number,
+                plan: on_plain(&[0, 1, 2]).into(),
+                view: [300, 200],
+                is_rough: false,
+                stays: None,
+            });
+            let told = std::iter::from_fn(|| studio.step(&|| true)).flatten();
+            let (mut plants, mut below) = (Vec::new(), None);
+            for (answer, picture) in told {
+                match answer {
+                    Answer::Arranged(arranged) => plants = arranged.plants,
+                    Answer::Layer {
+                        is_above: false, ..
+                    } => below = picture,
+                    _ => {}
+                }
+            }
+            (plants, below.expect("plants are below the birds"))
+        };
+        let has_any = |picture: &[u8]| picture.iter().any(|byte| *byte > 0);
+        let (plants, nothing) = below(&mut studio);
+        assert!(!plants.is_empty() && !has_any(&nothing));
+        studio.plant(None, decor::PREVIEWS);
+        let (_, small) = below(&mut studio);
+        assert!(has_any(&small));
+        for plant in &plants {
+            studio.plant(Some(*plant), plant.file());
+        }
+        let (again, large) = below(&mut studio);
+        assert_eq!(again, plants);
+        assert!(has_any(&large) && large != small);
+        // A file has them, too.
+        let plan = on_plain(&[0, 1, 2]);
+        let file = |studio: &mut Studio| {
+            let (_, picture, _) = studio.unprinted(&plan, None, None, &|| true).unwrap();
+            picture
+        };
+        assert!(file(&mut studio) != file(&mut self::studio(3)));
     }
 
     #[test]

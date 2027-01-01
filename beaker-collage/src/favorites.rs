@@ -2,7 +2,7 @@
 
 use crate::bird::Bird;
 use crate::geometry::median;
-use crate::layouts::{shape, stare};
+use crate::layouts::{branch, shape, stare};
 use crate::pattern::mosaic::Mosaic;
 use crate::pattern::{best, first_head, Pattern};
 use crate::{flaw, Design, Layout, Shape};
@@ -24,8 +24,16 @@ impl<'a> Favorites<'a> {
         Self { birds, ranked }
     }
 
+    /// The positions of those that sit on a branch, if there are so many birds `in_all`.
+    pub fn on_branch(&self, in_all: usize, seed: u64) -> Vec<usize> {
+        let sound = self.sound();
+        let shown = Vec::from_iter(sound.iter().map(|bird| (&self.birds[*bird], false)));
+        let some = branch::some(&shown, in_all, seed).into_iter();
+        some.map(|bird| sound[bird]).collect()
+    }
+
     /// Positions in the list, the best first. A pattern that repeats a few birds takes as many of them as it needs. Empty if this
-    /// design has no special bird, or if there are no birds.
+    /// design has no special bird, or if there are no birds. See [`Self::on_branch`] for a branch.
     pub fn of(&self, design: &Design) -> Vec<usize> {
         if self.birds.is_empty() {
             return Vec::new();
@@ -60,8 +68,8 @@ impl<'a> Favorites<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::made_up;
     use crate::pattern::Choices;
+    use crate::{arrange, made_up, Style};
 
     #[test]
     fn a_design_draws_the_same_with_its_favorites_as_without() {
@@ -88,6 +96,26 @@ mod tests {
                 }
             };
             assert!(is_same, "{}", pattern.name());
+        }
+    }
+
+    #[test]
+    fn a_branch_has_its_favorites() {
+        let birds = made_up::birds(12);
+        for seed in 0..4 {
+            let own = Favorites::among(&birds).on_branch(12, seed);
+            let style = Style {
+                seed,
+                ..Style::of(Layout::Branch)
+            };
+            let found = arrange(&birds, [600, 400], &style, &|_| true).unwrap();
+            let mut usual = Vec::from_iter(found.places.iter().map(|place| place.bird));
+            usual.sort_unstable();
+            assert_eq!(own, usual);
+            // There is room for five, but not for the others that are still to come.
+            let first = Favorites::among(&birds[..5]);
+            assert!(first.on_branch(12, seed).len() < 5);
+            assert_eq!(first.on_branch(5, seed).len(), 5);
         }
     }
 

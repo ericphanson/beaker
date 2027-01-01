@@ -73,8 +73,9 @@ impl Original {
         let mut own = choice.pieces.values().map(|(bird, _)| *bird);
         let bird_of = |seat: u32| birds.iter().find(|one| one.0 == seat).map(|one| one.1);
         let special = || {
-            let seats = choice.special(Kind::Flower, size, |seat| bird_of(seat).is_some());
-            seats.first().and_then(|seat| bird_of(*seat))
+            let seats = Vec::from_iter(birds.iter().map(|(seat, _)| *seat));
+            let special = choice.special(Kind::Flower, size, &seats);
+            special.first().and_then(|seat| bird_of(*seat))
         };
         let bird = own.find(is_there).or_else(special);
         if bird != self.bird {

@@ -6,10 +6,11 @@ use std::collections::BTreeMap;
 use beaker::collage::{decor, Bird, Decoration, Scenery};
 use beaker::sort::Sort;
 use egui::{Color32, Context, Painter, Pos2, Rect, Role, Stroke, TextureHandle, Ui, Vec2};
-use image::{imageops, RgbaImage};
+use image::RgbaImage;
 
 use super::backdrops::{background, is_missing, part, texture, DECORATIONS};
 use super::panels::{chip, swatch, title};
+use super::piece::Place;
 use super::{quiet, Collages};
 use crate::collage::studio::Desk;
 use crate::collage::{Decorated, Hand, Make, Paper};
@@ -104,7 +105,7 @@ impl Collages {
     pub fn surroundings(&self) -> (Vec<&Bird>, Option<Scenery>) {
         let birds = self.ready().into_iter();
         let birds = birds.map(|(_, bird)| &self.cast.birds[bird as usize]);
-        let scenery = match self.choice.recipe.paper {
+        let scenery = match self.choice.recipe.behind(self.kind()) {
             Paper::Picture(scenery) => Some(scenery),
             _ => None,
         };
@@ -181,8 +182,22 @@ impl Collages {
         all.into_iter().map(|(decoration, _)| decoration).collect()
     }
 
+    /// The plants on which the birds sit.
+    pub fn plants(&self) -> &[Decoration] {
+        let arranged = self.stage.arranged.as_ref();
+        arranged.map_or(&[], |arranged| &arranged.plants)
+    }
+
+    /// The decorations whose files the picture needs.
+    pub fn needed(&self) -> Vec<Decoration> {
+        let around = self.choice.decorations.iter().map(|one| one.what);
+        let around = around.filter(|_| self.can_move());
+        around.chain(self.plants().iter().copied()).collect()
+    }
+
     /// Asks for the files of the decorations, and for what a finger can touch of them.
     pub fn look_at_decorations(&mut self, ctx: &Context, time: f64) {
+        self.decor.look(&self.needed(), time);
         if !self.can_move() {
             return;
         }
@@ -190,7 +205,6 @@ impl Collages {
             self.decorate_for_me();
         }
         self.forget_those_without_room();
-        self.decor.look(&self.choice.decorations, time);
         for &Decorated { what, number, .. } in &self.choice.decorations {
             let is_there = self.cast.birds[number as usize].is_decoration;
             let outline = (!is_there).then(|| self.decor.outline(ctx, what));
@@ -263,18 +277,27 @@ fn turning(painter: &Painter, middle: Pos2) {
     painter.line((0..=15).map(at).collect(), stroke);
 }
 
-/// The file of a decoration that somebody has chosen.
+/// The file of a decoration that is in the picture.
 struct Chosen {
     since: f64,
     file: Option<Vec<u8>>,
-    /// Whether the studio has it.
-    is_there: bool,
+    /// Whether the studio has it: beside the birds, and as a plant on which they sit.
+    are_there: [bool; 2],
 }
 
 #[derive(Default)]
 pub struct Decor {
     chosen: BTreeMap<Decoration, Chosen>,
     previews: Option<(TextureHandle, RgbaImage)>,
+    /// Whether each studio has the small pictures of plants.
+    are_small_there: [bool; 2],
+    /// How many pictures of plants the studio for the large picture has got.
+    pub planted: u32,
+}
+
+/// The file with small pictures of all of them.
+fn previews() -> String {
+    format!("{DECORATIONS}previews")
 }
 
 impl Decor {
@@ -283,12 +306,12 @@ impl Decor {
     }
 
     /// Asks for the files of these decorations.
-    pub fn look(&mut self, decorations: &[Decorated], time: f64) {
-        for Decorated { what, .. } in decorations {
+    pub fn look(&mut self, decorations: &[Decoration], time: f64) {
+        for what in decorations {
             let chosen = self.chosen.entry(*what).or_insert(Chosen {
                 since: time,
                 file: None,
-                is_there: false,
+                are_there: [false; 2],
             });
             if chosen.file.is_none() {
                 chosen.file = background(&Self::name(*what));
@@ -303,18 +326,16 @@ impl Decor {
     }
 
     /// Since when somebody waits for one of these.
-    pub fn since(&self, decorations: &[Decorated]) -> Option<f64> {
-        let chosen = decorations
-            .iter()
-            .filter_map(|one| self.chosen.get(&one.what));
+    pub fn since(&self, decorations: &[Decoration]) -> Option<f64> {
+        let chosen = decorations.iter().filter_map(|what| self.chosen.get(what));
         let waiting = chosen.filter(|chosen| chosen.file.is_none());
         waiting.map(|chosen| chosen.since).min_by(f64::total_cmp)
     }
 
     /// Whether the last download of one of these has failed. It is tried again a few seconds later.
-    pub fn is_missing(&self, decorations: &[Decorated]) -> bool {
-        let mut waiting = decorations.iter().filter(|one| !self.has(one.what));
-        waiting.any(|one| is_missing(&Self::name(one.what)))
+    pub fn is_missing(&self, decorations: &[Decoration]) -> bool {
+        let mut waiting = decorations.iter().filter(|what| !self.has(**what));
+        waiting.any(|what| is_missing(&Self::name(*what)))
     }
 
     /// Before the studio makes the large picture: gives it the files that it needs. Previews of designs have no decorations.
@@ -323,24 +344,56 @@ impl Decor {
             let Some(chosen) = self.chosen.get_mut(what) else {
                 continue;
             };
-            if let Some(file) = chosen.file.as_ref().filter(|_| !chosen.is_there) {
+            let [is_there, _] = &mut chosen.are_there;
+            if let Some(file) = chosen.file.as_ref().filter(|_| !*is_there) {
                 desk.lend(*number, *what, file);
-                chosen.is_there = true;
+                *is_there = true;
             }
         }
     }
 
-    /// The studio was opened again.
-    pub fn forget_studio(&mut self) {
+    /// Gives the studio for the large picture the files of the plants on which birds sit, as soon as they are there.
+    pub fn plant(&mut self, desk: &Desk, plants: &[Decoration]) {
+        for plant in plants {
+            let Some(chosen) = self.chosen.get_mut(plant) else {
+                continue;
+            };
+            let [_, is_there] = &mut chosen.are_there;
+            if let Some(file) = chosen.file.as_ref().filter(|_| !*is_there) {
+                desk.plant(Some(*plant), file);
+                *is_there = true;
+                self.planted += 1;
+            }
+        }
+    }
+
+    /// Gives a studio the small pictures of all plants, which it shows until their files are there. Returns `false` while
+    /// they are still to come.
+    pub fn plant_small(&mut self, desk: &Desk, place: Place) -> bool {
+        let is_there = &mut self.are_small_there[place as usize];
+        if !*is_there {
+            let Some(file) = background(&previews()) else {
+                return is_missing(&previews());
+            };
+            desk.plant(None, &file);
+            *is_there = true;
+            self.planted += 1;
+        }
+        true
+    }
+
+    /// The studios were opened again.
+    pub fn forget_studios(&mut self) {
+        self.are_small_there = Default::default();
         for chosen in self.chosen.values_mut() {
-            chosen.is_there = false;
+            chosen.are_there = Default::default();
         }
     }
 
     /// All of them side by side, in the order of `Decoration::ALL`.
     pub fn previews(&mut self, ctx: &Context) -> Option<&TextureHandle> {
         if self.previews.is_none() {
-            let file = background(&format!("{DECORATIONS}previews"))?;
+            let file = background(&previews())?;
             let picture = examples::picture(&file)?.into_rgba8();
             self.previews = Some((texture(ctx, "decorations", &picture), picture));
         }
@@ -351,11 +404,7 @@ impl Decor {
     pub fn outline(&mut self, ctx: &Context, decoration: Decoration) -> Option<Bird> {
         self.previews(ctx)?;
         let (_, picture) = self.previews.as_ref()?;
-        let side = picture.width() / decor::PREVIEWS_ACROSS as u32;
-        let (number, across) = (decoration as u32, decor::PREVIEWS_ACROSS as u32);
-        let [x, y] = [number % across, number / across].map(|k| k * side);
-        let picture = imageops::crop_imm(picture, x, y, side, side).to_image();
-        Some(decoration.cutout(picture))
+        Some(decoration.preview(picture))
     }
 }
 

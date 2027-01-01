@@ -337,7 +337,7 @@ fn cutout(cut: &Cut, is_round: bool) -> Cutout {
 
 /// The designs in which beaker decides something different each: those with and without places for birds that come later, with a
 /// large bird, a bird in the middle, or a few birds that are repeated.
-const DESIGNS: [Option<Kind>; 9] = [
+const DESIGNS: [Option<Kind>; 10] = [
     None,
     Some(Kind::Mosaic),
     Some(Kind::Star),
@@ -345,6 +345,7 @@ const DESIGNS: [Option<Kind>; 9] = [
     Some(Kind::Puzzle),
     Some(Kind::Ribbons),
     Some(Kind::Counterchange),
+    Some(Kind::Branch),
     Some(Kind::Class),
     Some(Kind::Guide),
 ];
@@ -372,6 +373,8 @@ fn the_speed_of_the_cutouts_changes_nothing() {
                     true => replay.analyze(0..8),
                     false => (0..8).for_each(|photo| replay.analyze([photo])),
                 }
+                // Once the analysis is over, beaker chooses among all birds if it has not decided yet.
+                replay.pass(2 * FRAMES);
                 replay.end();
                 let first = replay.first();
                 firsts.push((speed, first.design, first.special.clone(), first.ground));

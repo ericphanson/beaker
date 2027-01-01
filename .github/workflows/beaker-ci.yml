@@ -24,10 +24,11 @@ on:
     paths: *paths
   workflow_dispatch:
 
-# Cancel old runs when new commits are pushed to the same PR/branch
+# A new commit cancels the old run of a pull request. On main, a run finishes, and the newest commit waits for it:
+# otherwise frequent merges cancel every run before Macs and Windows are tested.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   CARGO_TERM_COLOR: always
