@@ -2245,6 +2245,40 @@ fn a_finger_on_a_knob_changes_the_collage_once() {
     assert!(gui.state().views.collages.is_new());
 }
 
+/// Around one bird, the small pictures of the birds are above the knobs, and together they are too high for the panel.
+#[test]
+fn a_finger_that_moves_up_on_a_knob_scrolls_the_panel() {
+    use egui::TouchPhase::{End, Move, Start};
+    let mut gui = collages([390.0, 660.0]);
+    gui.state_mut().views.collages.choose_design(Kind::Star);
+    settle(&mut gui);
+    click(&mut gui, "Adjust");
+    settle(&mut gui);
+    let knob = |gui: &Gui| {
+        let knobs = gui.get_all_by_role(egui::Role::Slider);
+        knobs.map(|knob| knob.rect()).next().expect("it has knobs")
+    };
+    let (first, label) = (knob(&gui), all(&gui));
+    // Up, and back again.
+    for by in [-80.0, 80.0] {
+        let from = knob(&gui).center();
+        let at = |share: f32| (from + egui::vec2(0.2, 1.0) * by * share).into();
+        touch(&mut gui, Start, at(0.0));
+        for k in 1..=8 {
+            touch(&mut gui, Move, at(k as f32 / 8.0));
+        }
+        touch(&mut gui, End, at(1.0));
+        settle(&mut gui);
+        let moved = knob(&gui).top() - first.top();
+        let most = if by < 0.0 { -20.0 } else { 0.5 };
+        assert!(
+            moved < most && (by < 0.0 || moved > -0.5),
+            "{moved} after {by}"
+        );
+    }
+    assert_eq!(all(&gui), label);
+}
+
 /// A flower of the examples, with the knobs and the photo.
 fn flower(size: [f32; 2]) -> Gui<'static> {
     let mut gui = collages(size);

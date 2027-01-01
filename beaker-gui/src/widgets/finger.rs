@@ -209,6 +209,10 @@ pub mod tests {
     type Shown = (Page, [Rect; 5], f32, f32);
 
     fn show(ui: &mut Ui, (page, places, top, left): &mut Shown) {
+        if ui.ctx().cumulative_pass_nr() == 0 {
+            // The fonts are there in the next frame.
+            return crate::style::apply(ui.ctx());
+        }
         scroll(ui, "page", None, true, |ui, visible| {
             *top = visible.top();
             ui.add_space(200.0);
@@ -282,6 +286,13 @@ pub mod tests {
         gui.step();
     }
 
+    /// Lets go after a rest, so that nothing goes on moving.
+    fn lift(gui: &mut Harness<Shown>, at: Pos2) {
+        gui.run_steps(12);
+        touch(gui, TouchPhase::End, at.into());
+        gui.run_steps(3);
+    }
+
     #[test]
     fn a_finger_scrolls_wherever_it_was_put_down() {
         for k in [SLIDER, TURNED, LIMIT, DIAL, ROW] {
@@ -289,16 +300,14 @@ pub mod tests {
                 let (mut gui, before) = page();
                 // Something to scroll back to.
                 swipe(&mut gui, pos2(200.0, 150.0), vec2(0.0, -60.0));
-                touch(&mut gui, TouchPhase::End, [200.0, 90.0]);
-                gui.run();
+                lift(&mut gui, pos2(200.0, 90.0));
                 let (top, at) = (gui.state().2, gui.state().1[k].center());
                 assert!(top > 0.0);
                 swipe(&mut gui, at, by);
                 let moved = top - gui.state().2;
                 let clear = by.y - CLEAR.copysign(by.y);
                 assert!((moved - clear).abs() < 1.0, "{k}: {moved} by {by}");
-                touch(&mut gui, TouchPhase::End, (at + by).into());
-                gui.run();
+                lift(&mut gui, at + by);
                 assert_eq!(gui.state().0, before, "{k} by {by}");
             }
         }
@@ -321,8 +330,7 @@ pub mod tests {
                 // Then it can go anywhere.
                 let end = at + by + vec2(0.0, 50.0);
                 touch(&mut gui, TouchPhase::Move, end.into());
-                touch(&mut gui, TouchPhase::End, end.into());
-                gui.run();
+                lift(&mut gui, end);
                 let (after, _, top, now) = gui.state();
                 assert_eq!(*top, 0.0, "{k} by {by}");
                 let is_near = |from: f32, to: f32| (to - from - far).abs() < 2.0;
@@ -341,10 +349,11 @@ pub mod tests {
                         assert!(is_near(0.5 * place.width(), to), "{after:?}");
                     }
                     DIAL => assert!(after.range.is_some()),
-                    _ => assert!((now - left).signum() == by.x.signum() || by.x > 0.0),
-                }
-                if k == ROW {
-                    assert_eq!(*after, before);
+                    _ => {
+                        // It is at its beginning.
+                        assert!(by.x > 0.0 || now - left < -50.0, "{now} from {left}");
+                        assert_eq!(*after, before);
+                    }
                 }
             }
         }
