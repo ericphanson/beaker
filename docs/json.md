@@ -53,6 +53,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | `birds[].species.scientific`, `birds[].species.english` | The name at that rank. Some genera have no English name | |
 | `birds[].species.probability` | Probability of that name, from 0 to 1 | |
 | `birds[].species.family` | Family of that species or genus, with its `scientific` and `english` name and its `order`, such as `Strigiformes`. Omitted if the `rank` is `bird`. It is ignored in the input, because beaker looks it up by the scientific name | |
+| `birds[].species.traits` | What is typical of that species, genus or family: `mass_grams`, `wing_mm` (length of the folded wing), `life` (where it spends most of its time: `swimmer`, `diver`, `wader`, `ground`, `percher`, `flyer` or `mixed`), `gait` (`walks`, `runs`, `hops`, `climbs` or `barely`), `flight` (`flaps`, `bounds`, `glides`, `soars`, `hovers` or `never`), `social` (often seen in groups) and `nocturnal`. These values come from a [table](../species_model/README.md#size-and-way-of-life), not from the photo. Omitted if the `rank` is `bird`, and ignored in the input | |
 | `birds[].species.guesses[]` | The five most likely species, regardless of how certain they are, each with `scientific`, `english` and `probability` | |
 | `habitat.name` | The surroundings: `open_water` (sea, lake or river), `wetland` (marsh, reedbed or flooded trees), `shore`, `forest`, `open_land` (scrub, grassland, farmland or desert), `rock_or_snow`, or `town_or_garden` (also parks and feeders). If it is uncertain, if the photo only shows the sky, or if no bird was detected, the record has no `habitat` | all but `quality` |
 | `habitat.confidence` | Confidence from 0 to 1, at least 0.322 | |
@@ -181,6 +182,9 @@ jq -r '.birds[]?.species | select(.rank == "species") | .english' names.jsonl | 
 
 # Only cull photos of owls
 jq -c 'select(any(.birds[]?; .species.family.order == "Strigiformes"))' names.jsonl | beaker cull
+
+# List the species from the smallest to the largest, with their mass in grams
+jq -r '.birds[]?.species | select(.rank == "species") | [.traits.mass_grams, .english] | @tsv' names.jsonl | sort -n | uniq
 
 # Try photos that failed again
 jq -c 'select(.error) | {photo}' names.jsonl | beaker identify --json
