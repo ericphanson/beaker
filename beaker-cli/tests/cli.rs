@@ -1664,7 +1664,7 @@ fn the_documentation_lists_exactly_the_fields_that_are_printed() {
         &["boxes"],
         &["cull"],
         &["cutout", "--mask"],
-        &["collage"],
+        &["collage", "--decorations=moon"],
         &["collage", "many"],
         &["quality"],
     ] {
