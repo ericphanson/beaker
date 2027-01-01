@@ -1,6 +1,6 @@
 # Animation
 
-The branch `eph/animation` is an experiment and may never be merged: cutouts of birds that move, in collages and GIFs. The crate `beaker-animation` finds the joints of a bird, bends its picture, and writes animated GIFs. It has no models, opens no files, and only moves pixels of the photo. The page "Animation" of the GUI shows the collage with birds that move, and `beaker animate --layout` saves it. Without `--layout`, `beaker animate` lets the birds move through a scene, which [scenes.md](scenes.md) describes.
+The branch `eph/animation` is an experiment and may never be merged: cutouts of birds that move, in collages and GIFs. The crate `beaker-animation` finds the joints of a bird, bends its picture, and writes animated GIFs. It has no models, opens no files, and only moves pixels of the photo. The page "Animation" of the GUI and `beaker animate` let birds move through a scene, which [scenes.md](scenes.md) describes, or in their places in a collage ("Collage" on the page, and `--layout` in the command).
 
 The joints come from the detector, with a small additional model that isn't part of beaker yet ([joints.md](training/joints.md)). Set `BEAKER_JOINTS_MODEL_PATH` to its file to use it for your own photos. Without it, beaker guesses the joints from the outline. The example photos of the GUI don't need it, because their joints are in `beaker-gui/examples/joints.json`.
 
@@ -119,7 +119,7 @@ We looked at the 40 birds only once, after everything else was finished. One was
 
 ## The page "Animation" of the GUI
 
-It shows the collage of the page Collages, with the same birds, places, design and background. Both pages share one `Collages` with one `Choice`, so every change on one of them shows on the other, and "Undo" works across both. There are two exceptions. A print is a single picture, so the birds move without it. Patterns such as the kaleidoscope have no separate birds, and the page says that they do not move.
+Scenes are described in [scenes.md](scenes.md#in-the-gui). With "Collage", the page shows the collage of the page Collages, with the same birds, places, design and background. Both pages share one `Collages` with one `Choice`, so every change on one of them shows on the other, and "Undo" works across both. There are two exceptions. A print is a single picture, so the birds move without it. Patterns such as the kaleidoscope have no separate birds, and the page says that they do not move.
 
 | File in `beaker-gui/src/` | Task |
 |---|---|

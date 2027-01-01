@@ -20,6 +20,7 @@ Three rules decided most of what follows:
 | `trip.rs` | A bird that flies away and comes back, with two photos |
 | `paint.rs` | `Scene::layers` returns everything that is in front of the stage as textured meshes, from back to front. `Stickers` paints them without a GPU, for files |
 | `explain.rs`, `text.rs` | The tags beside the birds, the marks on the stage, and their letters |
+| `frame.rs` | `Scene::frame` returns everything that a program has to draw at a moment, and `write` and `read` turn it into bytes and back, for a program that computes frames in one place and draws them in another |
 | `reel.rs` | A GIF of a scene, made in steps, so that a program can show how far it is |
 
 `Scene::new` needs the cutouts (`Bird`), their meshes (`paint::skin`) and a `Choice` with the size, the length, the seed, the plot and optionally a stage. Everything that beaker knows about a bird comes from `Bird::about`: the pose, the habitat, the joints, the name and the traits of its species. Each of them can be missing, and each use has a default that moves less.
@@ -57,6 +58,8 @@ Such a bird is no longer complete, though. If a dropped piece was at the tail or
 | larger than 1% of the largest piece | 34 | 7 |
 
 We chose the rule with the same pieces, so these numbers are a little too good.
+
+**Unclear birds.** Sometimes beaker knows neither the pose of a bird nor where its legs are. It would sit on a wire, which can contradict the photo: in one of our examples, this was a pelican that swims. It is left out if there are at least three others. Of 331 birds in our scenes, 105 would sit on a wire, and 15 of these are unclear. 13 of the 15 are left out anyway, because they overlap another bird.
 
 **Open wings.** A bird that holds its wings open in the photo would sit on its wire like that for the whole scene. It is left out if there are others. The feathers of a closed wing hide the shoulder, so beaker looks at how clearly the detector sees a shoulder. The detector is certain above 0, but it is often too careful, so the limit is -1. We chose it with the photos of our own scenes. Of 314 sitting birds from CUB-200, the rule finds four: a crow, a hummingbird and a warbler with open wings, and a woodpecker whose wings are closed.
 
@@ -131,6 +134,21 @@ A picture that somebody chooses can lack a place for some birds. These are left 
 
 With `--explain` (`Reel::explained`), a scene shows how it is made: the bones that bend each bird, its route as dots, the edges of the water and of the ground, and a tag beside each bird with what it does and the most important reason, such as "Swims · In water 97%". Up to six birds also have their names there. Each of these reasons is written down where the decision is made, as a `Reason` in the same branch of the code: what is known, where that comes from (the photo, the outline, the species, the stage, a person or chance), how sure the model is, and what follows from it. It is never worked out again for the screen, because such an explanation could differ from what the program did. Whoever adds a rule also adds its reason. What was random says so, and the places of water and ground in beaker's own pictures were measured by hand, so nothing claims that a model found them. The tag of a bird that flies away changes together with its picture, for example from "Sits · In vegetation 84%" to "Flies away · Flying 94%", because the other photo decides what it does there. The tags stay on one side of their birds, follow them slowly, and fade when they would cover another bird or tag. `beaker animate --json` prints all reasons, also for birds that were left out. In a collage whose birds move in their places (`--layout`), the tags have the two most important reasons, and either all birds have one or none, because there is often not enough room.
 
+## In the GUI
+
+The page Animation shows a scene while it is made. It has three choices: "On the move" and "At rest" are the two kinds of scene (`Plot`), and "Collage" is the collage whose birds move in their places ([animation.md](animation.md#the-page-animation-of-the-gui)). The scene has the birds that beaker has chosen for the collage, at most 12 of them, and the shape of the collage. Shuffle changes the seed. A bird can be taken out or replaced with another photo, and it then does what that photo shows.
+
+| File in `beaker-gui/src/` | Task |
+|---|---|
+| `collage/studio/scene.rs` | Plans the scene, and computes its pictures, frames and GIFs, in a thread or in a web worker. The step for each bird, frame or GIF frame is short, so that a new order never waits long |
+| `view/scene.rs` | Orders all of this and draws it |
+
+- **The studio computes every frame, and the page only draws them.** The page gets 30 frames per second as triangles. Between two frames, every point moves in a straight line, so the motion is as smooth as the screen. The page doesn't need to contain the code that plans scenes and bends birds, which would make the website's first download 75 kB larger, and a slow phone can use a second processor core for it.
+- **Frames are ordered ahead of time,** 16 at most, so nobody notices one that takes long. If there is none left, the scene stands still until 8 are there, and goes on from the same moment. It never skips anything.
+- **Still birds come first.** While photos are analyzed, the first scene appears as soon as five birds are cut out. It doesn't change until all photos are done, and then there is one new scene with all birds, which fades in. If the system asks for reduced motion, the scene stands still until somebody presses Play, and nothing fades.
+- **Show bones** is the same as `--explain`. Point at a bird or tap it to see all of its reasons, and the column beside the scene has those for the picture.
+- **Frames per second:** with `?fps` in the address of the website, a small text shows how many pictures the screen gets, how many frames are ready, and how often one was late.
+
 ## Would more answers from the detector help?
 
 We considered four more outputs for the detector: the view, the line of the water or the ground, the activity, and the direction of the light. Before training anything, we entered the answers for our birds by hand, and judged 104 pairs of scenes with and without them, without knowing which was which. Only the view helped visibly, and it follows from the joints well enough, so none of the four was trained. [details.md](training/details.md) has the numbers.
@@ -148,7 +166,7 @@ Measured on a server without a GPU, with three threads and a canvas of 800 x 580
 | 20 birds that roam | 13 ms | 0.7 ms | 2.3 ms |
 | 20 birds that rest | | 0.6 ms | 3.1 ms |
 
-A GUI only needs the meshes, so 20 birds stay well below 4 ms per frame. Making a mesh for a bird takes longer, and happens once. A GIF of 12 seconds is ready in about five seconds after the birds are cut out.
+The GUI only needs the meshes. Making a mesh for a bird takes longer, and happens once. A GIF of 12 seconds is ready in about five seconds after the birds are cut out.
 
 ## Limits
 
@@ -156,6 +174,7 @@ A GUI only needs the meshes, so 20 birds stay well below 4 ms per frame. Making 
 - Birds have no shadows on each other, and their light is that of their photos.
 - The rule for swimming and standing fails for some birds that sit high on the water, such as coots, and for wading birds whose legs are under water.
 - The pose of a bird can be wrong. Then it does the wrong thing, and with `--explain`, you can see why.
+- No bird is too heavy for a wire. Of the 105 birds on wires, 4 weigh more than a kilogram and clearly perch in their photos, such as a cormorant and a vulture.
 - GIFs have 256 colors, and a scene with much sky shows that. A film of 12 seconds has 3 to 8 MB. WebP or a video would be smaller and smoother. Whether the GUI should save them is an open question.
 - Nocturnal birds and birds that like company are known (`traits`), but scenes don't use that yet. Owls could prefer the night, and only social birds could fly in groups.
 - Scenes have no plants or other decorations. Those of collages would fit, if they stand still and birds go in front of or behind them depending on where their feet are. `Layer` has room for another kind of picture.
