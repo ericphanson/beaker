@@ -44,6 +44,45 @@ impl Size {
     }
 }
 
+/// A part of what beaker found, drawn on photos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Layer {
+    Boxes,
+    Outline,
+    /// The arrows for where head and body point.
+    Facing,
+}
+
+impl Layer {
+    pub const ALL: [Self; 3] = [Self::Boxes, Self::Outline, Self::Facing];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Layer::Boxes => "Boxes",
+            Layer::Outline => "Outline",
+            Layer::Facing => "Facing",
+        }
+    }
+}
+
+/// The layers that are on, with a bit for each one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Layers(u8);
+
+impl Default for Layers {
+    /// Without the outline, which comes from a slow model, so it has to be asked for.
+    fn default() -> Self {
+        Self(1 << Layer::Boxes as u8 | 1 << Layer::Facing as u8)
+    }
+}
+
+impl Layers {
+    pub fn has(self, layer: Layer) -> bool {
+        self.0 & 1 << layer as u8 != 0
+    }
+}
+
 /// Fields that a file from another version lacks get their defaults.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -64,6 +103,8 @@ pub struct Settings {
     /// Whether boxes around birds and heads, and arrows for where they point, are drawn on photos. Until somebody has
     /// chosen, only a single photo on a computer has them.
     pub boxes: Option<bool>,
+    /// What is drawn then.
+    pub layers: Layers,
     /// Whether the GUI is always light (`false`) or dark, or follows the system.
     pub is_dark: Option<bool>,
     /// Which gray is behind single photos, an index into `style::STAGES`.
@@ -83,6 +124,17 @@ pub struct Settings {
 const KEY: &str = "beaker settings";
 
 impl Settings {
+    /// Switches a layer on or off. Without the last one, nothing is drawn on photos, and it comes back when they are shown
+    /// again.
+    pub fn switch(&mut self, layer: Layer) {
+        let layers = Layers(self.layers.0 ^ 1 << layer as u8);
+        if Layer::ALL.into_iter().any(|layer| layers.has(layer)) {
+            self.layers = layers;
+        } else {
+            self.boxes = Some(false);
+        }
+    }
+
     /// The defaults if there is no file, or if it cannot be understood.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn load(file: Option<PathBuf>) -> Self {

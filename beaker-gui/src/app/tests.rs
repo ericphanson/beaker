@@ -15,10 +15,11 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
 
 use super::*;
-use crate::collage::cutouts::Cut;
+use crate::collage::cutouts::{Cut, Cutout};
 use crate::collage::{Kind, Paper};
 use crate::collection::tests::{bird, record, sources, EGRET, HERON, MAGPIE};
 use crate::collection::Item;
+use crate::outline::Outlines;
 use crate::parts::Part;
 
 type Gui<'a> = Harness<'a, App>;
@@ -3085,9 +3086,9 @@ fn one_button_shows_and_hides_boxes_and_directions() {
     open_a_bird(&mut gui);
     let chosen = |gui: &Gui| gui.state().settings.boxes;
     assert_eq!(chosen(&gui), None);
-    click(&mut gui, "Show boxes");
+    click(&mut gui, "Show marks");
     assert_eq!(chosen(&gui), Some(true));
-    click(&mut gui, "Hide boxes");
+    click(&mut gui, "Hide marks");
     assert_eq!(chosen(&gui), Some(false));
     // On a computer, a single photo has them until somebody hides them.
     let mut gui = analyzed();
@@ -3095,7 +3096,7 @@ fn one_button_shows_and_hides_boxes_and_directions() {
     gui.state_mut().apply(Action::Go(Place::Photos), &ctx);
     step(&mut gui);
     open_a_bird(&mut gui);
-    assert_sees(&gui, &["Hide boxes"]);
+    assert_sees(&gui, &["Hide marks"]);
     press(&mut gui, Key::B);
     assert_eq!(chosen(&gui), Some(false));
 }
@@ -3108,6 +3109,7 @@ fn with_neighbor(size: [f32; 2]) -> Gui<'static> {
     let bbox = &mut magpie.body.bbox;
     (bbox.x1, bbox.x2) = (bbox.x1 + 150.0, bbox.x2 + 150.0);
     magpie.head = None;
+    magpie.body.angle_degrees = Some(0.0);
     magpie.eyes.clear();
     let birds = vec![egret, magpie];
     let record = record(&sources()[2], (2023, 5, 1), 2, birds);
@@ -3158,7 +3160,8 @@ fn the_pointer_asks_what_a_mark_is() {
     assert_eq!(asked(&gui), Some((egret, Part::Head)));
     point(&mut gui, looks);
     assert_eq!(asked(&gui), Some((egret, Part::Looks)));
-    point(&mut gui, other);
+    // Not on the arrow in the middle
+    point(&mut gui, other + egui::vec2(0.0, 20.0));
     assert_eq!(asked(&gui), Some((magpie, Part::Bird)));
     // On its way across the photo, the pointer asks nothing.
     gui.hover_at(egui::pos2(20.0, 200.0));
@@ -3202,7 +3205,7 @@ fn a_finger_asks_what_a_mark_is_and_goes_closer_otherwise() {
         let open = || {
             let mut gui = with_neighbor(size);
             if size == PHONE {
-                click(&mut gui, "Show boxes");
+                click(&mut gui, "Show marks");
                 gui.run_steps(20);
             }
             gui
@@ -3244,10 +3247,94 @@ fn a_finger_asks_what_a_mark_is_and_goes_closer_otherwise() {
         assert_eq!((step_of(&gui), asked(&gui)), (Some("Photo"), None));
         // Without boxes, there is nothing to ask about.
         let mut gui = open();
-        click(&mut gui, "Hide boxes");
+        click(&mut gui, "Hide marks");
         tap(&mut gui, head);
         assert_eq!((step_of(&gui), asked(&gui)), (Some("Head"), None));
     }
+}
+
+#[test]
+fn switches_choose_what_is_drawn_on_a_photo() {
+    for size in [PHONE, [1280.0, 800.0]] {
+        let mut gui = with_neighbor(size);
+        if size == PHONE {
+            click(&mut gui, "Show marks");
+        }
+        let looks = "Looks left, 17° up";
+        let has = |gui: &Gui, label: &str| {
+            let marks = gui.query_all_by_role_and_label(egui::Role::Label, label);
+            marks.count() > 0
+        };
+        assert!(has(&gui, "Eye") && has(&gui, looks));
+        let switch = |gui: &mut Gui, label: &str| {
+            let button = gui.get_by_role_and_label(egui::Role::Button, label);
+            button.click();
+            gui.run_steps(5);
+        };
+        // The small neighbor has no room for a box and an arrow on a phone.
+        let neighbor = "Body points right";
+        assert_eq!(has(&gui, neighbor), size != PHONE);
+        switch(&mut gui, "Boxes");
+        assert!(!has(&gui, "Eye") && has(&gui, looks) && has(&gui, neighbor));
+        // After the last one, the photo is as it was taken, and all comes back with the next touch.
+        switch(&mut gui, "Facing");
+        assert_sees(&gui, &["Show marks"]);
+        assert!(!has(&gui, looks) && !sees(&gui, "Outline"));
+        click(&mut gui, "Show marks");
+        assert!(!has(&gui, "Eye") && has(&gui, looks));
+    }
+}
+
+#[test]
+fn a_photo_shows_the_outline_of_its_birds() {
+    let mut gui = with_neighbor([1280.0, 800.0]);
+    let (file, part, _) = examples::birds().remove(0);
+    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("examples/cutouts")
+        .join(file);
+    let file = std::fs::read(file).unwrap();
+    click(&mut gui, "Outline");
+    let collection = &gui.state().collection;
+    let egret = collection.photos[2].birds()[0].clone();
+    let cutout = Cutout::stored(&file, part, 1400, &egret).unwrap();
+    // The egret was asked for first.
+    let number = 1 << 31;
+    assert!(Outlines::is_own(number) && !Outlines::is_own(number - 1));
+    send(&mut gui, [News::Cut(number, Ok(Box::new(cutout)))]);
+    let app = gui.state();
+    let outline = |bird| {
+        app.views
+            .photo
+            .outlines
+            .get(&app.collection, Item::bird(2, bird))
+    };
+    assert!(matches!(outline(0), Some(Ok(lines)) if !lines.is_empty()));
+    assert!(!sees(&gui, "Looking for the outline…"));
+    // The magpie has none, because its photo is not there.
+    let start = std::time::Instant::now();
+    while !matches!(
+        gui.state()
+            .views
+            .photo
+            .outlines
+            .get(&gui.state().collection, Item::bird(2, 1)),
+        Some(Err(_))
+    ) {
+        assert!(start.elapsed().as_secs() < 20, "nobody cuts out the magpie");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        gui.step();
+    }
+}
+
+#[test]
+fn a_photo_says_what_is_typical_of_the_species() {
+    let gui = with_neighbor([1280.0, 800.0]);
+    let expected = [
+        "Typical of the species",
+        "Wades in shallow water",
+        "From a table about all species, not from this photo.",
+    ];
+    assert_sees(&gui, &expected);
 }
 
 /// Files that are being written.

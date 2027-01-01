@@ -6,13 +6,18 @@ use beaker::species::{LocationSource, Name, Rank};
 use egui::{pos2, vec2, Align2, Color32, Key, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2};
 use egui::{StrokeKind, UiBuilder, WidgetInfo};
 
+mod layers;
+mod typical;
+
 use super::{Action, Aside, Cx, Drawer, Tab, Title, Tone, Verb, View};
 use crate::collection::{
     along, around, direction, family_title, short, title_of, Doing, Item, Within,
 };
 use crate::nav::{Over, Place, Step};
+use crate::outline::Outlines;
 use crate::parts::{self, Asked, Part, Parts};
 use crate::picture::{prepare, Near, Picture, Scene, Seen};
+use crate::settings::Layer;
 use crate::style::{
     blue, bold, field, ink, italic, pencil, rail, red, sans, serif, BODY, NAME, SMALL, STAGES,
     TITLE,
@@ -27,8 +32,13 @@ const FACE: f32 = 48.0;
 /// The space between and around the pictures of a species below one of them.
 const GAP: f32 = 4.0;
 
+/// Smaller birds have no room for both a box and arrows on the screen, in a flock on a phone for example.
+const CLEAR: f32 = 72.0;
+
 /// The notes about a photo, in the order of the tabs.
-const NOTES: [&str; 6] = ["Name", "Head", "Facing", "Pose", "Photo", "Stars"];
+const NOTES: [&str; 7] = [
+    "Name", "Head", "Facing", "Pose", "Species", "Photo", "Stars",
+];
 
 #[derive(Default)]
 pub struct OnePhoto {
@@ -38,6 +48,7 @@ pub struct OnePhoto {
     before: Option<usize>,
     /// The mark whose label is shown.
     asked: Asked,
+    pub outlines: Outlines,
 }
 
 impl View for OnePhoto {
@@ -101,7 +112,7 @@ impl View for OnePhoto {
             match open {
                 Some(0 | 2 | 3) => self.picture.go(Near::Bird),
                 Some(1) => self.picture.go(Near::Head),
-                Some(4) => self.picture.go(Near::Photo),
+                Some(5) => self.picture.go(Near::Photo),
                 _ => {}
             }
         }
@@ -141,9 +152,20 @@ impl View for OnePhoto {
         let scale = seen.place.width() / one.size().map_or(1.0, |size| size[0] as f32);
         let marks = self.marks(cx, item, open, &seen);
         let painter = ui.painter().with_clip_rect(area);
+        let is_marked = super::is_marked(cx, self.is_marked(cx));
+        let has_outline =
+            is_marked && cx.settings.layers.has(Layer::Outline) && item.bird.is_some();
+        if has_outline {
+            let cuts = self.outlines.ask(cx.collection, item);
+            if !cuts.is_empty() {
+                cx.act(Action::Cut(cuts));
+            }
+            if seen.is_at_rest {
+                layers::outlines(&painter, cx, &self.outlines, item, seen.place);
+            }
+        }
         marks.iter().for_each(|(_, mark)| mark.draw(&painter));
         // The note that is open says already what its marks are.
-        let is_marked = super::is_marked(cx, self.is_marked(cx));
         let about = if is_marked { marks.as_slice() } else { &[] };
         name_marks(ui, cx, area, about);
         self.asked.follow(ui, about, item, seen.pointer);
@@ -172,12 +194,18 @@ impl View for OnePhoto {
             prepare(ui, cx, area, &scene, self.picture.near);
         }
 
-        let button = match one.birds().is_empty() {
-            true => Rect::NOTHING,
-            false => super::mark_with_button(ui, cx, area, self.is_marked(cx)),
-        };
+        if !one.birds().is_empty() {
+            let button = super::mark_with_button(ui, cx, area, self.is_marked(cx));
+            if is_marked {
+                layers::switches(ui, cx, area, button);
+            }
+            if has_outline {
+                layers::say_why_not(ui, cx, &self.outlines, item, area);
+            }
+        }
         let line = controls(ui, cx, area, &mut self.picture, ways, Some(sides));
         let mut room = area.shrink(8.0).with_max_y(line.top() - 8.0);
+        room.min.y = area.top() + layers::ROOM + 8.0;
         if one.birds().len() > 1 {
             faces(ui, cx, line, item, &mut self.picture);
             room.max.y -= FACE + 8.0;
@@ -185,8 +213,8 @@ impl View for OnePhoto {
         if let Some((bird, mark)) = self.asked.now() {
             let heads = one.birds().iter().filter_map(|bird| bird.head);
             let heads = heads.map(|head| parts::framed(seen.place, scale, head.bbox));
-            let text = what_it_is(cx, bird, mark.part);
-            parts::label(&painter, &mark, &text, room, button, &Vec::from_iter(heads));
+            let text = what_it_is(cx, bird, mark.part) + &how_sure(cx, bird, mark.part);
+            parts::label(&painter, &mark, &text, room, &Vec::from_iter(heads));
         }
     }
 
@@ -430,22 +458,27 @@ impl OnePhoto {
             return Vec::new();
         };
         let is_marked = super::is_marked(cx, self.is_marked(cx));
+        let layers = match is_marked {
+            true => Parts::of(cx.settings.layers),
+            false => Parts::default(),
+        };
         let what = Parts {
-            body: is_marked || matches!(open, Some(0 | 3)),
-            head: is_marked || open == Some(1),
-            looks: is_marked || open == Some(2),
+            body: layers.body || matches!(open, Some(0 | 3)),
+            head: layers.head || open == Some(1),
+            looks: layers.looks || open == Some(2),
         };
         let scale = seen.place.width() / size[0] as f32;
         let mut marks = Vec::new();
         for (k, bird) in one.birds().iter().enumerate() {
             let own = Item::bird(item.photo, k);
+            let box_of = || parts::framed(seen.place, scale, bird.body.bbox);
             let what = match own == item {
                 true => what,
                 // A note is not about the others, but one sees that they are there.
                 false => Parts {
-                    body: what != Parts::default(),
+                    body: layers.body || !is_marked && what != Parts::default(),
                     head: false,
-                    looks: is_marked,
+                    looks: layers.looks && (!layers.body || box_of().size().max_elem() >= CLEAR),
                 },
             };
             let found = parts::marks(seen.place, scale, bird, what);
@@ -488,6 +521,22 @@ fn what_it_is(cx: &Cx, item: Item, part: Part) -> String {
         Part::Looks => format!("Looks {}", points(bird.and_then(|bird| bird.head))),
         Part::Points => format!("Body points {}", points(bird.map(|bird| bird.body))),
     }
+}
+
+/// How sure beaker is that a part is there. The title of a bird has the name, and how sure that is stands beside it.
+fn how_sure(cx: &Cx, item: Item, part: Part) -> String {
+    let birds = cx.collection.photos[item.photo].birds();
+    let Some(bird) = item.bird.and_then(|bird| birds.get(bird)) else {
+        return String::new();
+    };
+    let found = match part {
+        Part::Head => bird.head,
+        Part::Beak => bird.beak,
+        Part::Eye => bird.eyes.first().copied(),
+        Part::Bird | Part::Looks | Part::Points => None,
+    };
+    let text = found.map(|found| format!(", {} sure", percent(found.confidence)));
+    text.unwrap_or_default()
 }
 
 /// The note that has more about a mark.
@@ -578,6 +627,7 @@ fn tabs(cx: &Cx, item: Item) -> Vec<Tab> {
             .map_or_else(none, |angle| set(tilt(angle))),
         bird.and_then(|bird| bird.body.pose)
             .map_or_else(none, |pose| set(Doing::of(Some(pose.name)).title().into())),
+        typical::of(cx.collection, item).map_or_else(none, |traits| set(typical::weight(&traits))),
         one.record
             .taken
             .map_or_else(none, |taken| set(taken.format("%-d %b %Y").to_string())),
@@ -614,7 +664,8 @@ fn heading(cx: &Cx, item: Item, tab: usize) -> Option<String> {
             Some(pose) => format!("It is {}", pose.name),
             None => "What it is doing".into(),
         },
-        4 => "The photo".into(),
+        4 => typical::title(cx.collection, item).into(),
+        5 => "The photo".into(),
         _ => "Stars".into(),
     })
 }
@@ -640,12 +691,13 @@ fn note(ui: &mut Ui, cx: &mut Cx, item: Item, tab: usize) {
             };
             say(ui, text, pencil());
         }
-        (1..=3, None) => {}
+        (1..=4, None) => {}
         (0, Some(bird)) => names(ui, cx, item, bird),
         (1, Some(bird)) => sharp(ui, cx, item, bird),
         (2, Some(bird)) => looks(ui, cx, bird),
         (3, Some(bird)) => doing(ui, cx, item, bird),
-        (4, _) => about(ui, cx, item),
+        (4, Some(_)) => species(ui, cx, item),
+        (5, _) => about(ui, cx, item),
         _ => rating(ui, cx, item),
     }
 }
@@ -898,28 +950,58 @@ fn looks(ui: &mut Ui, cx: &mut Cx, bird: &Bird) {
 
 fn doing(ui: &mut Ui, cx: &Cx, item: Item, bird: &Bird) {
     let sure = |confidence: f32| format!("{} sure", percent(confidence));
-    let habitat = cx.collection.photos[item.photo].record.habitat;
-    if cx.frame.is_desk() {
-        // What it is doing is in the heading.
-        let mut text = match bird.body.pose {
-            Some(pose) => format!("Beaker is {}.", sure(pose.confidence)),
-            None => "Beaker cannot tell.".into(),
-        };
-        if let Some(habitat) = habitat {
-            text += &format!(" Habitat: {}.", habitat.name);
-        }
-        say(ui, &text, ink());
-        return;
-    }
+    // On a computer, the heading says what it is doing.
     let text = match bird.body.pose {
+        Some(pose) if cx.frame.is_desk() => format!("Beaker is {}.", sure(pose.confidence)),
         Some(pose) => format!("The bird is {} ({}).", pose.name, sure(pose.confidence)),
         None => "Beaker cannot tell.".into(),
     };
     say(ui, &text, ink());
-    if let Some(habitat) = habitat {
+    if let Some(habitat) = cx.collection.photos[item.photo].record.habitat {
         let text = format!("Habitat: {} ({}).", habitat.name, sure(habitat.confidence));
         say(ui, &text, ink());
     }
+    let photo = &cx.collection.photos[item.photo];
+    let own = item.bird.zip(photo.size());
+    if let Some(text) = own.and_then(|(own, size)| missing(photo.birds(), own, size)) {
+        say(ui, text, ink());
+    }
+}
+
+/// Why a part of this one of the birds may be missing.
+fn missing(birds: &[Bird], own: usize, size: [u32; 2]) -> Option<&'static str> {
+    /// It touches the edge if less than this fraction of the photo is between them, like `EDGE` in `view/collages/cast.rs`.
+    const EDGE: f32 = 0.005;
+    /// Birds may hide each other if this fraction of the box is also in that of another one.
+    const SHARED: f32 = 0.1;
+    let (bbox, [width, height]) = (birds[own].body.bbox, size.map(|side| side as f32));
+    let room = [bbox.x1, bbox.y1, width - bbox.x2, height - bbox.y2];
+    if room.iter().any(|room| *room < EDGE * width.max(height)) {
+        return Some("It touches the edge of the photo, so a part of it may be missing.");
+    }
+    let mut others = birds.iter().enumerate().filter(|(k, _)| *k != own);
+    others
+        .any(|(_, other)| other.body.bbox.intersection(&bbox) > SHARED * bbox.area())
+        .then_some("Another bird is so close that it may hide a part of this one.")
+}
+
+/// What is typical of the species, which the photo may not show.
+fn species(ui: &mut Ui, cx: &Cx, item: Item) {
+    let Some(traits) = typical::of(cx.collection, item) else {
+        say(ui, "Beaker does not know which species it is.", pencil());
+        return;
+    };
+    let size = format!(
+        "About {}, wingspan {:.0} cm",
+        typical::weight(&traits),
+        traits.wingspan()
+    );
+    say(ui, &size, ink());
+    for line in typical::lines(&traits) {
+        say(ui, line, ink());
+    }
+    let source = "From a table about all species, not from this photo.";
+    ui.label(RichText::new(source).font(sans(SMALL)).color(pencil()));
 }
 
 fn about(ui: &mut Ui, cx: &Cx, item: Item) {
@@ -1000,5 +1082,26 @@ mod tests {
             "Right, 10° up",
         ];
         assert_eq!(all, expected);
+    }
+
+    #[test]
+    fn birds_at_the_edge_or_behind_others_may_miss_a_part() {
+        let at = |x: f32, y: f32| {
+            let mut bird = crate::collection::tests::bird(None, 10.0, 0.0);
+            bird.body.bbox = beaker::geometry::BBox::new(x, y, x + 100.0, y + 100.0);
+            bird
+        };
+        let size = [600, 400];
+        let says = |birds: &[Bird], word: &str| {
+            missing(birds, 0, size).is_some_and(|text| text.contains(word))
+        };
+        assert_eq!(
+            missing(&[at(200.0, 200.0), at(310.0, 200.0)], 0, size),
+            None
+        );
+        assert!(says(&[at(200.0, 200.0), at(280.0, 200.0)], "Another bird"));
+        for (x, y) in [(1.0, 200.0), (200.0, 2.0), (498.0, 200.0), (200.0, 300.0)] {
+            assert!(says(&[at(x, y)], "edge"));
+        }
     }
 }

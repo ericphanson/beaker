@@ -48,7 +48,7 @@ impl Sheet for Arrange {
         }
         ui.add_space(8.0);
         let is_on = is_marked(cx, false);
-        if line(ui, "Boxes and directions of birds", "", End::Check(is_on)) {
+        if line(ui, "Marks on birds", "", End::Check(is_on)) {
             cx.act(toggle_boxes(cx, false));
         }
         if cx.frame.is_desk() {

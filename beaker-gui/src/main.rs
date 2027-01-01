@@ -25,6 +25,7 @@ mod full;
 mod kept;
 mod names;
 mod nav;
+mod outline;
 mod parts;
 mod picture;
 mod recent;
