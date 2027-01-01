@@ -2,6 +2,7 @@
 
 mod join;
 mod perch;
+mod place;
 mod real;
 
 use std::collections::BTreeMap;
@@ -18,7 +19,7 @@ use super::route::{
 };
 use super::stage::{name_of, Needs, Stage};
 use super::trip::Trip;
-use super::{Actor, Changes, Choice, Plot, Scene, Zones};
+use super::{Actor, Changes, Choice, Plot, Scene, Where, Zones};
 use crate::act::Moves;
 use crate::dice::{distinct, For, Own, PICTURE};
 use crate::idle::{deal, Can, Idle, Member, Notices, Stand};
@@ -31,6 +32,7 @@ use crate::skin::{Pose, Skin};
 use crate::takeoff::Takeoff;
 use crate::wind::Wind;
 use perch::MARGIN;
+use place::Fixed;
 use real::Larger;
 
 /// How many moments of the loop are compared, and how many routes for each bird.
@@ -101,6 +103,9 @@ struct Player<'a> {
     ways: Vec<Way>,
     /// What somebody wants of it, as far as that is possible.
     wish: Wish,
+    /// Where somebody wants it to be, and that place on the canvas if it was chosen exactly.
+    place: Option<&'a Where>,
+    fixed: Option<Fixed>,
     /// On which perch of the scene it sits.
     perch: Option<usize>,
     /// The photo shows it on the ground, and here it stands on a wall or something else. `role` is [`Role::Perch`] then.
@@ -304,6 +309,8 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
                 why_size: None,
                 ways: Vec::new(),
                 wish: wish(choice, k),
+                place: choice.places.get(&k),
+                fixed: None,
                 perch: None,
                 is_up: false,
                 is_flat: false,
@@ -311,6 +318,7 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
         },
     ));
     for player in &mut players {
+        player.go_on();
         player.ways = player.ways(choice.plot);
         // If there is only one, nobody has to choose it. Whether a bird from the ground can sit on something depends on the stage.
         let is_open = |way: &Way| player.role == Role::Walk && *way == Way::Sit;
@@ -440,15 +448,22 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
         perched: needs.perched + players.iter().filter(goes_up).count(),
         ..needs
     };
-    let part = stage.part(needs, width / height);
+    let part = match choice.part {
+        Some(part) => stage.framed(part, width / height),
+        None => place::part(&stage, &players, needs, width / height),
+    };
     let on_canvas = |y: f32| (y - part.top) / part.size().y * height;
     let across = |x: f32| ((x - part.left) / part.size().x).clamp(0.0, 1.0) * width;
-    let zone = |zone: Option<[f32; 2]>| {
+    let zone = |zone: Option<[f32; 2]>, name: &str| {
         let [far, near] = zone?.map(on_canvas);
         // At the very top, the heads of the birds would be outside.
-        (far < 0.93 * height && near > 0.2 * height).then_some([far.max(0.0), near.min(height)])
+        let has_room = far < 0.93 * height && near > 0.2 * height;
+        let is_used = players
+            .iter()
+            .any(|player| player.is_placed() && player.on() == Some(name));
+        (has_room || is_used).then_some([far.max(0.0), near.min(height)])
     };
-    let (water, ground) = (zone(stage.water), zone(stage.ground));
+    let (water, ground) = (zone(stage.water, "water"), zone(stage.ground, "ground"));
     // Above beaker's own pictures, wires look good everywhere.
     let sky = match stage.scenery {
         Some(_) => Some(height),
@@ -462,7 +477,8 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
         Point::new(x * width, on_canvas(at.y))
     };
     let places = places.filter_map(|perch| {
-        let margin = MARGIN * width;
+        let is_wanted = (players.iter()).any(|player| player.on() == Some(perch.called()));
+        let margin = if is_wanted { 0.0 } else { MARGIN * width };
         let mut perch = perch.mapped(place).between(margin, width - margin)?;
         let of_ground = || {
             perch
@@ -471,7 +487,7 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
         };
         perch.meter = perch.meter.or_else(|| of_ground().map(|meter| [meter; 2]));
         let is_seen = |at: &Point| (0.1..=0.97).contains(&(at.y / height));
-        perch.line.iter().all(is_seen).then_some(perch)
+        (is_wanted || perch.line.iter().all(is_seen)).then_some(perch)
     });
     let places = Vec::from_iter(places);
     // If nobody sits there, somebody who comes later can.
@@ -580,6 +596,17 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
         perches: Vec::new(),
         smaller: 1.0,
     };
+    players.retain_mut(|player| {
+        let at = player.place.and_then(|chosen| chosen.point(&stage));
+        player.fixed = at.and_then(|at| planner.fixed(player, place(at)));
+        let is_seen = !player.is_placed() || player.fixed.is_some();
+        if !is_seen {
+            let known = "Outside of the part of the background that is shown";
+            let why = Reason::new(known, Source::Person, LEFT_OUT);
+            left_out.push((player.bird, why.because("its place can't be seen")));
+        }
+        is_seen
+    });
     let has = Has {
         sky: planner.sky.is_some(),
         perches: &planner.places,
@@ -696,6 +723,12 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
             Role::Fly => air,
             _ => canvas.y,
         };
+        if let Some(scale) = player.place.and_then(|place| place.scale) {
+            let (usual, so) = planner.usual_size(player, usual);
+            player.size = scale * usual;
+            player.why_size = Some(self::chosen(&format!("{scale} times as large as {so}")));
+            return times;
+        }
         let size = usual
             .min(WIDEST * canvas.x / (wide * near))
             .min(HIGHEST * room / (high * near));
@@ -722,7 +755,9 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
     let mut smaller = Vec::new();
     for roles in [&[Role::Walk][..], &[Role::Swim, Role::Wade]] {
         // Those behind the grass don't stand between the others.
-        let of_these = |player: &&mut Player| roles.contains(&player.role) && !player.hides_feet();
+        let of_these = |player: &&mut Player| {
+            roles.contains(&player.role) && !player.hides_feet() && !player.is_placed()
+        };
         let wide =
             |player: &mut Player| player.bounds.size().x * player.size * planner.near_of(player);
         let all = players.iter_mut().filter(of_these).map(wide).sum::<f32>();
@@ -1149,6 +1184,11 @@ fn drop_misfits(players: &mut Vec<Player>, plot: Plot, has: Has) -> Vec<(usize, 
     let mut left_out = Vec::new();
     players.retain(|player| {
         let why = match player.role {
+            Role::Fly if player.on().is_some() => {
+                let why = Reason::new("In the air in its photo", Source::Photo, LEFT_OUT);
+                Some(why.because("it flies in your photo"))
+            }
+            _ if player.is_placed() => None,
             Role::Perch if !has_wires => Some(has.lacks("No", "sky")),
             _ => fault(player),
         };
@@ -1313,7 +1353,7 @@ impl Player<'_> {
 
     /// Its feet can't be seen, although it stands on the ground.
     fn hides_feet(&self) -> bool {
-        self.role == Role::Walk && self.skin.rig.legs.is_empty()
+        self.role == Role::Walk && self.skin.rig.legs.is_empty() && !self.is_placed()
     }
 
     /// Whether its photo shows it going to the right. A bird that is seen from the front counts as one that does, so if it
@@ -1401,12 +1441,17 @@ impl Planner<'_> {
         let wish = player.wish;
         let lively = self.choice.lively.possible();
         let (first, others) = player.reasons.split_first().expect("a role has a reason");
-        let is_chosen = wish.way == Some(why.way);
+        let is_chosen = wish.way == Some(why.way) || player.on().is_some();
         let first = match is_chosen {
             true => first.clone(),
             false => first.clone().so(why.so.as_str()),
         };
         let first = match is_chosen || first.known == "On the ground" && why.so == ON_GROUND {
+            // What it does in its photo says nothing about a place that somebody has chosen.
+            true if player.on().is_some() => Reason {
+                text: None,
+                ..first
+            },
             true => first.same_in_photo(),
             false => first,
         };
@@ -1478,12 +1523,17 @@ impl Planner<'_> {
     /// Gives birds their places and something to do there, and makes a wind that suits them.
     fn settle(&mut self, players: &[Player], rests: bool) -> Wind {
         let of = |role: Role| {
-            let has_role = |player: &&Player| player.role == role && !player.hides_feet();
+            let has_role = |player: &&Player| {
+                player.role == role && !player.hides_feet() && !player.is_placed()
+            };
             Vec::from_iter(players.iter().filter(has_role))
         };
         let hidden = Vec::from_iter(players.iter().filter(|player| player.hides_feet()));
         let sit = of(Role::Perch);
         let has_others = sit.len() < players.len() || self.has_others();
+        for player in players {
+            self.put(player);
+        }
         if !rests {
             self.hover(&of(Role::Fly));
         }
@@ -2045,7 +2095,7 @@ impl Planner<'_> {
                 let is_left = x < planner.canvas.x / 2.0;
                 vec![Route::Sit(Sit {
                     at: Point::new(x, y),
-                    goes_right: is_left == (dice.roll() < 0.75),
+                    goes_right: player.faces_right(is_left == (dice.roll() < 0.75)),
                     turns: Vec::new(),
                     near,
                 })]
@@ -2059,7 +2109,7 @@ impl Planner<'_> {
             return;
         };
         let order = lanes(players);
-        let turns = self.times(players, TURNS, 0, 0.0, |player| player.view != View::Front);
+        let turns = self.times(players, TURNS, 0, 0.0, |player| player.can_turn());
         for ((player, lane), turns) in players.iter().zip(order).zip(turns) {
             let why = match player.role {
                 Role::Wade => {
@@ -2079,7 +2129,7 @@ impl Planner<'_> {
                 let (x, is_left) = planner.across(player, near, dice);
                 vec![Route::Sit(Sit {
                     at: Point::new(x, y),
-                    goes_right: is_left == (dice.roll() < 0.75),
+                    goes_right: player.faces_right(is_left == (dice.roll() < 0.75)),
                     turns: turns.clone(),
                     near,
                 })]
@@ -2104,7 +2154,7 @@ impl Planner<'_> {
                 let (x, is_left) = planner.across(player, near, dice);
                 vec![Route::Float(Float {
                     at: Point::new(x, line),
-                    goes_right: is_left == (dice.roll() < 0.75),
+                    goes_right: player.faces_right(is_left == (dice.roll() < 0.75)),
                     sway: [dice.roll(), dice.roll(), dice.roll()],
                     near,
                 })]
@@ -2120,7 +2170,8 @@ impl Planner<'_> {
         const EACH: f32 = 0.005;
         let [leaves, lands] = self.trip;
         let mut best: Option<(f32, Actor, Trip)> = None;
-        for turns in [false, true] {
+        let can_turn = who.place.is_none_or(|place| place.faces.is_none());
+        for turns in [false, true].into_iter().filter(|turns| can_turn || !turns) {
             let mut actor = self.actors[number].clone();
             if let Route::Sit(Sit { goes_right, .. }) | Route::Float(Float { goes_right, .. }) =
                 &mut actor.route

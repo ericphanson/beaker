@@ -12,7 +12,7 @@ use beaker::animation::draw::Puppet;
 use beaker::animation::scene::air::Air;
 use beaker::animation::scene::explain::label;
 use beaker::animation::scene::paint::skin;
-use beaker::animation::scene::{self, Actor, Changes, Choice, Reel, Stage};
+use beaker::animation::scene::{self, Actor, Brief, Changes, Choice, Reel, Stage};
 use beaker::animation::{
     key, Act, Clip, Lively, Moves, Part, Reason, Rig, Scene, Skin, Source, Way, Wish,
 };
@@ -118,7 +118,7 @@ pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
     } else if let Some(layout) = &args.layout {
         in_places(&cast, layout, args, &watch)
     } else {
-        in_scene(&cast, &named, set, args, &watch)
+        in_scene(&cast, brief, &named, set, args, &watch)
     };
     // An interruption is an error at once, and other errors are reported after the photos.
     watch.check()?;
@@ -235,6 +235,15 @@ fn wishes(cast: &Cast, named: &Named, args: &Animate) -> BTreeMap<usize, Wish> {
         }
     }
     wishes
+}
+
+/// A plan is followed, or it has to change. With `--permissive`, this only prints what isn't followed.
+fn follows(unmet: &[String], args: &Animate) -> Result<()> {
+    if !(unmet.is_empty() || args.photos.permissive) {
+        bail!(unmet.join("; "));
+    }
+    unmet.iter().for_each(|text| log::warn!("{text}"));
+    Ok(())
 }
 
 /// What the scene doesn't follow, and what else is possible.
@@ -501,6 +510,7 @@ fn series_of(photos: &[Told]) -> Vec<usize> {
 /// The birds move through a scene.
 fn in_scene(
     cast: &Cast,
+    brief: &Brief,
     named: &Named,
     set: Option<Set>,
     args: &Animate,
@@ -534,6 +544,8 @@ fn in_scene(
     let there = (0..birds.len()).filter(|&bird| Some(shots[bird].series) == own);
     let there = there.collect();
     let wishes = wishes(cast, named, args);
+    let (places, wrong) = plan::places(brief, named, birds.len(), stage.as_ref());
+    follows(&wrong, args)?;
     let mut keys = cast.keys();
     for (&bird, (name, _)) in named {
         // Another photo of this bird doesn't change what chance decides about it.
@@ -542,6 +554,8 @@ fn in_scene(
     let choice = Choice {
         keys,
         changes: Changes::default(),
+        places,
+        part: brief.part.map(plan::part).transpose()?,
         stage,
         size: args.size,
         seconds: args.seconds,
@@ -558,12 +572,12 @@ fn in_scene(
         shots,
     };
     let scene = Arc::new(Scene::new(birds, &skins, &choice));
-    let unmet = unmet(cast, named, &scene, &choice.wishes);
-    // A plan is followed, or it has to change.
-    if !(unmet.is_empty() || named.is_empty() || args.photos.permissive) {
-        bail!(Vec::from_iter(unmet).join("; "));
+    let unmet = Vec::from_iter(unmet(cast, named, &scene, &choice.wishes));
+    if named.is_empty() {
+        unmet.iter().for_each(|text| log::warn!("{text}"));
+    } else {
+        follows(&unmet, args)?;
     }
-    unmet.iter().for_each(|text| log::warn!("{text}"));
     let (picture, own, from) = match set {
         Some(Set { photo, own, .. }) => {
             let credit = Credit::of(credit::Role::Background, name_of(&photo.path));

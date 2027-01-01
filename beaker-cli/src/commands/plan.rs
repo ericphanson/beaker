@@ -5,7 +5,8 @@ use std::iter::repeat_n;
 use std::path::Path;
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
-use beaker::animation::scene::{Brief, Who};
+use beaker::animation::scene::{Brief, Stage, Where, Who};
+use beaker::collage::geometry::Rect;
 use beaker::collage::Bird;
 use beaker::count;
 use beaker::photo::{name_of, real, Found, INPUT};
@@ -92,6 +93,14 @@ fn follow(args: &mut Animate, mut brief: Brief, folder: &Path) -> Result<Brief> 
         }
         args.stage = brief.stage.as_ref().map(|stage| folder.join(stage));
     }
+    if let Some(edges) = brief.part {
+        part(edges)?;
+    }
+    let scale = |name: &str, scale: Option<f32>| {
+        let scale = scale.map(|scale| valid(name, scale, cli::scale));
+        scale.transpose()
+    };
+    scale("scale", brief.scale)?;
     for (name, who) in &mut brief.birds {
         for (times, parse) in [
             (who.often, cli::often as fn(&_) -> _),
@@ -99,6 +108,7 @@ fn follow(args: &mut Animate, mut brief: Brief, folder: &Path) -> Result<Brief> 
         ] {
             times.map(|times| valid(name, times, parse)).transpose()?;
         }
+        scale(name, who.scale)?;
         who.photo = folder.join(&who.photo);
         let photo = who.photo.display();
         ensure!(who.photo.is_file(), "{name}: no such photo: {photo}");
@@ -111,6 +121,52 @@ fn follow(args: &mut Animate, mut brief: Brief, folder: &Path) -> Result<Brief> 
         args.birds = others.max(most as u8);
     }
     Ok(brief)
+}
+
+/// The part of the background that a plan wants to show.
+pub fn part([left, top, right, bottom]: [f32; 4]) -> Result<Rect> {
+    let is_part = 0.0 <= left && left < right && right <= 1.0;
+    ensure!(
+        is_part && 0.0 <= top && top < bottom && bottom <= 1.0,
+        "part: expected the left, top, right and bottom edge in fractions of the background, such as [0.1,0.3,0.6,1]"
+    );
+    Ok(Rect {
+        left,
+        top,
+        right,
+        bottom,
+    })
+}
+
+/// Where the plan wants each of the birds to be in front of this background, which is `None` if beaker chooses it. The second value
+/// says what is impossible.
+pub fn places(
+    brief: &Brief,
+    named: &Named,
+    birds: usize,
+    stage: Option<&Stage>,
+) -> (BTreeMap<usize, Where>, Vec<String>) {
+    let mut wrong = Vec::new();
+    let place = |bird| {
+        let who = named.get(&bird).copied();
+        let mut place = brief.place(who.map(|(_, who)| who));
+        let has_both =
+            |(_, who): (_, &Who)| who.at.is_some() && (who.way.is_some() || who.side.is_some());
+        let mistake = match who.is_some_and(has_both) {
+            true => Some("it stays \"at\" its place, so leave out \"way\" and \"side\"".into()),
+            false => place.mistake(stage),
+        };
+        if let Some((why, (name, _))) = mistake.zip(who) {
+            wrong.push(format!("{name}: {why}"));
+            (place.on, place.at) = (None, None);
+        }
+        (bird, place)
+    };
+    let places = (0..birds).map(place);
+    let places = places
+        .filter(|(_, place)| *place != Where::default())
+        .collect();
+    (places, wrong)
 }
 
 /// Leaves out the photos that the plan doesn't name, unless somebody has asked for more birds. Records of them still tell what is

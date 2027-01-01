@@ -26,7 +26,7 @@ use beaker_collage::{Bird, Perch};
 use serde::{Deserialize, Serialize};
 
 use air::Air;
-pub use brief::{Brief, Who};
+pub use brief::{At, Brief, Where, Who};
 pub use habit::{Role, View};
 pub use light::Light;
 pub use plan::MARKED;
@@ -185,6 +185,11 @@ pub struct Choice {
     pub wind: f32,
     /// What somebody wants of single birds, by their positions in the list.
     pub wishes: BTreeMap<usize, Wish>,
+    /// Where somebody wants single birds to be. Nothing may be [wrong](Where::mistake) about it.
+    pub places: BTreeMap<usize, Where>,
+    /// A part of the stage's picture, in fractions, that somebody wants to see. The canvas shows as little more as possible.
+    /// `None` is the part that suits the birds.
+    pub part: Option<Rect>,
     pub plot: Plot,
     /// How much of the [light of the place](Stage::light) is on the birds, from 0 to 1. With 0, they look as in their photos.
     pub light: f32,

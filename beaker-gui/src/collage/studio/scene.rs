@@ -398,6 +398,8 @@ impl Studio {
             lively: wish.lively,
             wind: 1.0,
             wishes: BTreeMap::new(),
+            places: BTreeMap::new(),
+            part: None,
             plot: wish.plot,
             light: 1.0,
             most: wish.most,

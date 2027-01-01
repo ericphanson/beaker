@@ -1997,12 +1997,48 @@ fn animate_follows_a_plan() {
             json!({"seconds": 2, "birds": {"it": {"photo": "../a.jpg", "way": "circle"}}}),
             "it can't circle: in this scene, the bird can only walk or stay",
         ),
+        (
+            json!({"part": [0.5, 0.0, 0.1, 1.0]}),
+            "part: expected the left, top, right and bottom edge",
+        ),
+        (
+            json!({"birds": {"it": {"photo": "../a.jpg", "scale": 9}}}),
+            "it: expected a number from 0.2 to 5",
+        ),
+        (
+            json!({"background": "farm", "birds": {"it": {"photo": "../a.jpg", "on": "bough"}}}),
+            "it: nothing in the background is called \"bough\", only \"ridge\", \"ground\"",
+        ),
     ] {
         plan(&wrong);
         let told = folder.beaker(&follow);
         assert!(errors(&told).contains(hint), "{}", errors(&told));
         assert!(!told.status.success(), "{wrong}");
     }
+}
+
+#[test]
+fn a_plan_says_where_the_birds_are() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    let animate = |plan: &Value| {
+        let plan = plan.to_string();
+        let told = fed(&folder, &["animate", "--plan=-", "--json"], plan.as_bytes());
+        assert!(told.status.success(), "{}", errors(&told));
+        lines(&told)[0]["animation"]["birds"].clone()
+    };
+    let mut plan = json!({
+        "size": [240, 320], "seconds": 2, "background": "farm", "part": [0.5, 0.1, 0.9, 0.9],
+        "birds": {
+            "low": {"photo": "a.jpg", "on": "ground", "at": [0.7, 0.8], "faces": "left"},
+            "high": {"photo": "a.jpg", "on": "ridge", "at": 0.7, "scale": 1.5},
+        }
+    });
+    let birds = animate(&plan);
+    assert_eq!([&birds[0]["way"], &birds[1]["way"]], ["sit", "stay"]);
+    let film = fs::read(folder.path("animation.gif")).unwrap();
+    plan["birds"]["low"]["at"] = json!([0.6, 0.8]);
+    animate(&plan);
+    assert!(film != fs::read(folder.path("animation.gif")).unwrap());
 }
 
 #[test]

@@ -17,7 +17,6 @@ use crate::pace::{Side, Way, TURNS};
 use crate::reason::{capitalized, number, Reason, Source};
 use crate::scene::habit::Role;
 use crate::scene::route::{Route, Sit};
-use crate::scene::View;
 
 /// The largest group of birds that sit close together.
 const GROUP: usize = 4;
@@ -111,7 +110,7 @@ impl Planner<'_> {
             .iter_mut()
             .filter(|player| player.role == Role::Walk)
         {
-            if !player.can_go_up(&self.places) {
+            if player.on().is_some() || !player.can_go_up(&self.places) {
                 player.wish.way = player.wish.way.filter(|way| *way != Way::Sit);
                 continue;
             }
@@ -509,6 +508,7 @@ impl Planner<'_> {
             let mut row = Vec::new();
             for player in group {
                 let goes_right = together == (player.own.dice(For::Faces).roll() < SAME);
+                let goes_right = player.faces_right(goes_right);
                 row.push(Seat {
                     player,
                     goes_right,
@@ -616,7 +616,7 @@ impl Planner<'_> {
             let [left, right] = [along - far, along + far];
             let is_free = (k == 0 || areas[k - 1][1] <= left)
                 && areas.get(k + 1).is_none_or(|next| right <= next[0]);
-            if is_free && seat.player.view != View::Front {
+            if is_free && seat.player.can_turn() {
                 areas[k] = [left, right];
                 can.push(seat.player.bird);
             }

@@ -220,6 +220,8 @@ Every field of a plan is optional. Beaker follows those that are there, and deci
 | size | Width and height in pixels, such as `[840,560]` |
 | seconds, seed, plot, often, much, speed, wind, light | Like the options with these names |
 | background, stage | Like the options with these names. If one of them is on the command line, neither of these fields has an effect |
+| part | The left, top, right and bottom edge of the part of the background that you want to see, in fractions, such as `[0.4,0,0.8,0.9]`. If it doesn't have the same shape as the animation, one sees a little more of the background |
+| scale | How many times as large as usual all birds are, from 0.2 to 5 |
 | birds | The birds in the scene, each under a name of your choice |
 
 An option on the command line has priority over the plan. A name in `birds` is only a label, and messages use it. Each bird has these fields:
@@ -229,10 +231,14 @@ An option on the command line has priority over the plan. A name in `birds` is o
 | photo | Path of the photo that shows it. This is the only required field. Birds with different names can come from the same photo |
 | bird | A point on the bird, if the photo shows several: fractions of its width and height from the top left. Birds that overlap in the photo stay together |
 | way, side, often, much | Like the options with these names, but for this bird |
+| on | What it is on: `ground`, `water`, or the name of something in the background, such as `ridge` in `farm`. If the name is wrong, the error lists the right ones |
+| at | Its place there, if you don't want to leave that to beaker. On the ground or the water, this is a point as fractions of the width and height of the background, such as `[0.5,0.77]`, and on everything else a number from 0 at the left end to 1 at the right end. The bird stays there, so it can't have `way` or `side` |
+| faces | `left` or `right`: the side to which it looks |
+| scale | Like the field `scale` of the plan, but for this bird |
 
 Only the birds in the plan are in the scene, unless you ask for more: with `beaker animate --plan plan.json --birds 12 photos/`, beaker adds birds from `photos/` until there are 12. Paths are relative to the directory of the plan, or to the current directory if the plan is piped.
 
-If beaker can't follow the plan, for example because a bird stands on the ground in its photo and should circle, it says why and doesn't make an animation. With `--permissive`, it only prints a warning if a bird can't be or do what the plan says.
+If beaker can't follow the plan, for example because a bird stands on the ground in its photo and should circle, or because there is no water on which it could swim, it says why and doesn't make an animation. With `--permissive`, it only prints a warning if a bird can't be or do what the plan says.
 
 ## Your own photo as the background of a scene
 

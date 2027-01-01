@@ -62,6 +62,8 @@ fn choice(seed: u64, plot: Plot) -> Choice {
     Choice {
         keys: Vec::new(),
         changes: Changes::default(),
+        places: BTreeMap::new(),
+        part: None,
         stage: None,
         size: [840, 560],
         seconds: SECONDS,
@@ -1596,6 +1598,139 @@ fn birds_in_a_place_have_their_true_size() {
         // Ten times the mass is 2.15 times the length.
         let ratio = mean(&cranes) / mean(&crows);
         assert!((ratio / 2.154 - 1.0).abs() < 0.05, "{scenery:?}: {ratio}");
+    }
+}
+
+#[test]
+fn birds_are_where_somebody_wants_them() {
+    let wanted = |on: &str, at: Option<At>, faces: Option<Side>| Where {
+        on: Some(on.into()),
+        at,
+        faces,
+        scale: None,
+    };
+    let places = BTreeMap::from([
+        (0, wanted("ridge", Some(At::Along(0.5)), Some(Side::Left))),
+        (
+            1,
+            wanted("ground", Some(At::Point([0.6, 0.8])), Some(Side::Right)),
+        ),
+        (2, wanted("ridge", None, Some(Side::Left))),
+        (3, wanted("ground", Some(At::Point([0.3, 0.9])), None)),
+    ]);
+    let stage = Stage::of(Scenery::Farm);
+    for place in places.values() {
+        assert_eq!(place.mistake(Some(&stage)), None);
+    }
+    let (birds, skins) = birds(&[OnGround, InVegetation, OnGround, Flying, OnGround, OnGround]);
+    for (seed, size) in (0..12).zip([[1200, 800], [560, 840]].into_iter().cycle()) {
+        for plot in [Plot::Roam, Plot::Rest] {
+            let choice = Choice {
+                stage: Some(stage.clone()),
+                places: places.clone(),
+                size,
+                ..choice(seed, plot)
+            };
+            let scene = Scene::new(&birds, &skins, &choice);
+            let of = |bird: usize| scene.actors.iter().find(|actor| actor.bird == bird);
+            // Somebody who flies in the photo can't stand on the ground.
+            let why = scene.left_out.iter().find(|(bird, _)| *bird == 3);
+            let why = why.unwrap().1.text.as_ref().unwrap();
+            assert!(why.contains("because it flies in your photo"), "{why}");
+            for time in [0.0, 11.0, 29.0] {
+                let shown = scene.at(time, &skins);
+                for bird in [0, 1] {
+                    let shown = shown.iter().find(|shown| shown.bird == bird).unwrap();
+                    let at = places[&bird].point(&stage).unwrap();
+                    let whole = scene.part.size();
+                    let at = Point::new(
+                        (at.x - scene.part.left) / whole.x * size[0] as f32,
+                        (at.y - scene.part.top) / whole.y * size[1] as f32,
+                    );
+                    let off = (shown.base - at).length() / size[1] as f32;
+                    assert!(off < 0.01, "bird {bird} of {seed}: {off}");
+                }
+            }
+            let side = |bird: usize| match &of(bird).unwrap().route {
+                Route::Sit(sit) => (sit.goes_right, sit.turns.len()),
+                other => panic!("{other:?}"),
+            };
+            assert_eq!([0, 1, 2].map(side), [(false, 0), (true, 0), (false, 0)]);
+            let on = of(2).unwrap().perch.unwrap();
+            assert_eq!(scene.perches[on].called(), "ridge");
+        }
+    }
+}
+
+#[test]
+fn a_chosen_part_is_shown() {
+    let (birds, skins) = birds(&[OnGround, Flying]);
+    let part = Rect::around([Point::new(0.4, 0.1), Point::new(0.7, 0.8)]);
+    for size in [[1200, 800], [560, 840], [300, 1200]] {
+        let choice = Choice {
+            stage: Some(Stage::of(Scenery::Park)),
+            part: Some(part),
+            size,
+            ..choice(1, Plot::Rest)
+        };
+        let scene = Scene::new(&birds, &skins, &choice);
+        let (shown, ratio) = (scene.part.size(), size[0] as f32 / size[1] as f32);
+        let off = shown.x * scene.stage.ratio / shown.y / ratio - 1.0;
+        assert!(off.abs() < 1e-3, "{size:?} is stretched");
+        let has = |x: f32, y: f32| scene.part.contains(Point::new(x, y));
+        if size[0] > 300 {
+            assert!(has(0.401, 0.101) && has(0.699, 0.799), "{:?}", scene.part);
+        }
+    }
+}
+
+#[test]
+fn a_wrong_place_is_an_error_that_helps() {
+    let farm = Stage::of(Scenery::Farm);
+    let mistake = |on: Option<&str>, at: Option<At>, stage: Option<&Stage>| {
+        let on = on.map(String::from);
+        Where {
+            on,
+            at,
+            ..Where::default()
+        }
+        .mistake(stage)
+    };
+    let [along, point] = [At::Along(0.4), At::Point([0.4, 0.8])].map(Some);
+    for (on, at, stage, wanted) in [
+        (Some("ridge"), along, Some(&farm), None),
+        (Some("ground"), point, Some(&farm), None),
+        (Some("ground"), None, None, None),
+        (None, None, None, None),
+        (None, along, Some(&farm), Some("\"at\" needs \"on\"")),
+        (Some("ridge"), None, None, Some("needs a \"background\"")),
+        (
+            Some("bough"),
+            None,
+            Some(&farm),
+            Some("only \"ridge\", \"ground\""),
+        ),
+        (
+            Some("ridge"),
+            point,
+            Some(&farm),
+            Some("a number from 0 to 1"),
+        ),
+        (Some("ground"), along, Some(&farm), Some("a point [x, y]")),
+        (
+            Some("ground"),
+            Some(At::Point([0.4, 0.2])),
+            Some(&farm),
+            Some("above the horizon"),
+        ),
+    ] {
+        let why = mistake(on, at, stage);
+        let is_right = match (wanted, &why) {
+            (None, None) => true,
+            (Some(wanted), Some(why)) => why.contains(wanted),
+            _ => false,
+        };
+        assert!(is_right, "{on:?} {at:?}: {why:?} instead of {wanted:?}");
     }
 }
 
