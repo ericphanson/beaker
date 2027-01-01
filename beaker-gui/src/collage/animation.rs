@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 /// After so many seconds, everything begins again. Tests do not wait for the whole film.
 pub const SECONDS: f32 = if cfg!(test) {
-    6.0
+    12.0
 } else {
     beaker_animation::SECONDS
 };

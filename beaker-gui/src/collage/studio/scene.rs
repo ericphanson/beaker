@@ -36,6 +36,8 @@ pub struct Wish {
     pub lively: Lively,
     /// How many birds there are at most.
     pub most: usize,
+    /// Those that a person has put in.
+    pub wanted: Vec<u32>,
     pub seed: u64,
     pub size: [u32; 2],
 }
@@ -366,6 +368,11 @@ impl Studio {
             Some(photo) => (Some(photo.stage), photo.there),
             None => (wish.scenery.map(Stage::of), Vec::new()),
         };
+        let of = |some: &[u32]| {
+            let all = numbers.iter().enumerate();
+            let some = all.filter(|(_, number)| some.contains(number));
+            Vec::from_iter(some.map(|(k, _)| k))
+        };
         let choice = Choice {
             stage,
             size: wish.size,
@@ -375,10 +382,8 @@ impl Studio {
             wishes: BTreeMap::new(),
             plot: wish.plot,
             most: wish.most,
-            there: (0..numbers.len())
-                .filter(|k| there.contains(&numbers[*k]))
-                .collect(),
-            wanted: Vec::new(),
+            there: of(&there),
+            wanted: of(&wish.wanted),
             // The collage has only one photo of each series, unless a person wants more.
             shots: Vec::new(),
         };

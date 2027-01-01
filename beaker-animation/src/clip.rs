@@ -23,7 +23,6 @@ pub struct Clip {
     above: Option<RgbaImage>,
     cast: Vec<(Puppet, Act)>,
     seconds: f32,
-    /// How fast the birds are, where 1 is natural.
     /// The time of a frame in hundredths of a second.
     delay: u16,
     frames: usize,

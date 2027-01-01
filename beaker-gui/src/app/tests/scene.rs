@@ -4,8 +4,9 @@ use std::sync::Mutex;
 
 use beaker_animation::scene::paint::{Layer, Look};
 
+use super::animation::turn;
 use super::*;
-use crate::collage::animation::Way;
+use crate::collage::animation::{Way, SECONDS};
 
 fn at_scene(frames: f32, size: [f32; 2]) -> Gui<'static> {
     let mut gui = collages_at(frames, size);
@@ -209,7 +210,7 @@ fn a_bird_has_no_name_once_its_photo_is_closed() {
     let (bird, at) = gui.state().views.collages.birds_in_scene()[0];
     gui.hover_at(at.into());
     gui.run_steps(20);
-    assert_sees(&gui, &["from "]);
+    assert_sees(&gui, &[" your photo"]);
     // Other photos are opened, and the scene is still on the screen.
     let photo = gui.state().views.collages.photo_of(bird);
     let photos = gui.state().collection.photos.iter().enumerate();
@@ -416,7 +417,7 @@ fn a_scene_shows_how_it_is_made() {
     let (_, at) = gui.state().views.collages.birds_in_scene()[0];
     gui.hover_at(at.into());
     gui.run_steps(20);
-    assert_sees(&gui, &["from "]);
+    assert_sees(&gui, &[" your photo"]);
     click(&mut gui, "Show why");
     gui.run_steps(20);
     assert!(!has(&gui, bones));
@@ -433,8 +434,8 @@ fn a_gif_of_a_scene_is_as_long_as_the_scene() {
     click(&mut gui, "Save GIF");
     // The birds move meanwhile.
     let before = places(&gui);
-    gui.run_steps(10);
-    assert_ne!(places(&gui), before);
+    wait_until(&mut gui, |gui| places(gui) != before);
+    assert!(gui.state().views.collages.gif().is_none());
     wait_until(&mut gui, |gui| gui.state().views.collages.gif().is_some());
     assert_sees(&gui, &["Save…"]);
     let bytes = gui.state().views.collages.gif().unwrap();
@@ -444,11 +445,48 @@ fn a_gif_of_a_scene_is_as_long_as_the_scene() {
     while let Some(frame) = file.next_frame_info().unwrap() {
         hundredths += u32::from(frame.delay);
     }
-    assert_eq!(hundredths, 1200);
+    assert_eq!(hundredths, (100.0 * SECONDS) as u32);
     // Another scene makes it outdated.
     click(&mut gui, "At rest");
     wait(&mut gui);
     assert_sees(&gui, &["Save GIF"]);
+}
+
+#[test]
+fn a_scene_is_as_lively_as_somebody_wants() {
+    for size in [PHONE, [1280.0, 800.0]] {
+        let mut gui = at_scene(30.0, size);
+        let wish = |gui: &Gui| gui.state().views.collages.wish_of_scene();
+        let first = wish(&gui);
+        if size == PHONE {
+            open_tab(&mut gui, "Motion");
+        }
+        // While a finger is on the knob, the scene stays.
+        let knob = gui.get_by_role_and_label(egui::Role::Slider, "How often");
+        let [x, y]: [f32; 2] = knob.rect().center().into();
+        touch(&mut gui, egui::TouchPhase::Start, [x, y]);
+        for k in 1..=10 {
+            touch(&mut gui, egui::TouchPhase::Move, [x + 8.0 * k as f32, y]);
+        }
+        assert!(gui.state().views.collages.is_scene_done());
+        touch(&mut gui, egui::TouchPhase::End, [x + 80.0, y]);
+        wait(&mut gui);
+        let second = wish(&gui);
+        assert!(second.lively.often > 1.5, "{:?}", second.lively);
+        assert_eq!(second.seed, first.seed);
+        if size == PHONE {
+            open_tab(&mut gui, "Birds");
+        }
+        assert!(who(&gui).len() > 5);
+        turn(&mut gui, "How many", -7);
+        wait(&mut gui);
+        assert!(wish(&gui).most <= 5 && gui.state().views.collages.count_in_scene() <= 5);
+        for _ in 0..8 {
+            click(&mut gui, "Undo");
+        }
+        wait(&mut gui);
+        assert!(wish(&gui) == first);
+    }
 }
 
 #[test]

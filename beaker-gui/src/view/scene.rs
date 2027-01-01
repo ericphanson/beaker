@@ -1003,6 +1003,10 @@ impl Collages {
             plot: motion.way.plot(),
             lively: motion.lively,
             most: motion.most,
+            wanted: (ready.iter())
+                .filter(|(seat, _)| self.choice.stays(*seat))
+                .map(|(_, bird)| *bird)
+                .collect(),
             seed: motion.seed,
             size: [width, height].map(|side| (side as f32 * times).round() as u32),
         };
@@ -1032,7 +1036,7 @@ impl Collages {
                 let is_gone = old.birds.iter().any(|(bird, _)| !is_ready(bird));
                 is_chosen
                     || is_gone
-                    || !is_open && old.birds != wish.birds
+                    || !is_open && (&old.birds, &old.wanted) != (&wish.birds, &wish.wanted)
                     || old
                         .fixes
                         .iter()
@@ -1091,6 +1095,15 @@ impl Collages {
         let has_all = shown.is_some_and(|set| set.frames.is_full());
         let is_last = self.scenes.since().is_none() && self.cast.joined().is_none();
         is_last && self.scenes.share == 1.0 && has_all
+    }
+
+    /// What the scene on the screen depends on.
+    pub fn wish_of_scene(&self) -> Wish {
+        self.scenes.shown.as_ref().unwrap().wish.clone()
+    }
+
+    pub fn count_in_scene(&self) -> usize {
+        self.scenes.count()
     }
 
     pub fn seed(&self) -> u64 {

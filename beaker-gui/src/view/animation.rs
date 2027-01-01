@@ -1441,6 +1441,10 @@ impl Collages {
         animation.due == 0 && birds.peek().is_some() && birds.all(can_move)
     }
 
+    pub fn round_on_screen(&self) -> Option<u32> {
+        self.animation.shown
+    }
+
     /// The birds as they are bent now.
     pub fn shapes(&self) -> BTreeMap<u32, Vec<Point>> {
         let shape = |place: &Place| {
@@ -1510,5 +1514,31 @@ impl Collages {
     pub fn print_dots(&mut self) {
         let dots = beaker::collage::print::Technique::Inks;
         self.commit(|choice| choice.recipe.print = Some(dots));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dial_has_round_values_up_to_what_the_library_allows() {
+        for dial in &DIALS {
+            let of = |mut lively: Lively| *(dial.part)(&mut lively);
+            let last = dial.marks.len() - 1;
+            assert_eq!(dial.marks[0], of(Lively::LEAST), "{}", dial.name);
+            assert_eq!(dial.marks[last], of(Lively::MOST), "{}", dial.name);
+            assert!(dial.marks.contains(&of(Lively::default())));
+            // Each key goes on, in both directions.
+            for (from, by) in [(0.0, 0.1), (last as f32, -0.1)] {
+                let mut place = from;
+                let mut value = dial.value(from);
+                while (0.0..last as f32).contains(&(place + by)) {
+                    let next = dial.value(place + by);
+                    assert!((next - value) * by > 0.0, "{}: {value}, {next}", dial.name);
+                    (place, value) = (dial.place(next), next);
+                }
+            }
+        }
     }
 }

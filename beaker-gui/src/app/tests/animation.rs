@@ -103,7 +103,9 @@ fn the_birds_of_the_collage_move_until_they_are_paused() {
         go(&mut gui, Place::Animation);
         assert_sees(&gui, &["Pause", "Save GIF"]);
         show(&mut gui, "Motion");
-        assert_sees(&gui, &["How much", "Speed", "Nod", "Look around", "Hop"]);
+        let knobs = ["How often", "How much", "Speed"];
+        assert_sees(&gui, &knobs);
+        assert_sees(&gui, &["Nod", "Look around", "Hop"]);
         let places = birds(&gui);
         assert_eq!(places.len(), there);
         let first = shapes(&gui);
@@ -254,22 +256,16 @@ fn bones_and_reasons_show_how_the_birds_are_moved() {
         assert!(shown(&gui) && gui.state().settings.boxes.is_none());
         let bird = select(&mut gui);
         let is_flying = gui.state().views.collages.is_flying(bird);
-        let so = if is_flying {
-            "Stays in the air"
-        } else {
-            "Stays where its feet are"
-        };
         show(&mut gui, "Why");
-        assert_sees(&gui, &[so]);
+        assert_sees(&gui, &["your photo"]);
         show(&mut gui, "Joints");
         // What somebody has chosen is the reason now.
         click(&mut gui, if is_flying { "Sitting" } else { "Flying" });
         wait_until(&mut gui, |gui| gui.state().views.collages.can_all_move());
         show(&mut gui, "Why");
-        assert_sees(&gui, &["your choice"]);
-        assert!(!sees(&gui, so));
+        assert_sees(&gui, &["because you chose"]);
         click(&mut gui, "Show why");
-        assert!(!sees(&gui, "your choice"));
+        assert!(!sees(&gui, "because you chose"));
     }
     let mut gui = animation([1280.0, 800.0]);
     press(&mut gui, Key::B);
@@ -278,7 +274,7 @@ fn bones_and_reasons_show_how_the_birds_are_moved() {
     let at = gui.state().views.collages.a_bird();
     gui.hover_at(at.into());
     gui.run_steps(20);
-    assert_sees(&gui, &["from the photo"]);
+    assert_sees(&gui, &[" your photo"]);
     assert_eq!(gui.state().views.collages.selected(), None);
 }
 
@@ -431,21 +427,79 @@ fn no_tab_of_the_animation_has_to_be_scrolled_on_a_phone() {
 }
 
 #[test]
-fn hints_go_away_by_themselves() {
+fn a_hint_is_shown_once() {
     let mut gui = animation(PHONE);
-    for hint in [
-        "Touch a bird to see why",
-        "Touch a bird to correct its joints",
-    ] {
+    assert_sees(&gui, &["Touch a bird to change it"]);
+    gui.run_steps(300);
+    for place in [Place::Collages, Place::Animation] {
+        go(&mut gui, place);
+    }
+    for tab in ["Motion", "Birds", "Scene"] {
+        open_tab(&mut gui, tab);
+        assert!(!sees(&gui, "Touch a bird"), "{tab}");
+    }
+    for is_first in [true, false] {
         click(&mut gui, "Show why");
-        assert_sees(&gui, &[hint]);
-        gui.run_steps(400);
+        assert_eq!(sees(&gui, "Touch a bird to see why"), is_first);
+        gui.run_steps(300);
+        click(&mut gui, "Show why");
         assert!(!sees(&gui, "Touch a bird"));
     }
     // Whoever has touched one knows it.
+    let mut gui = animation(PHONE);
     select(&mut gui);
     click(&mut gui, "Done");
     assert!(!sees(&gui, "Touch a bird"));
+}
+
+/// Turns the knob with this name by so many steps.
+pub(super) fn turn(gui: &mut Gui, name: &str, steps: i32) {
+    gui.get_by_role_and_label(egui::Role::Slider, name).focus();
+    gui.run_steps(2);
+    let key = match steps > 0 {
+        true => Key::ArrowRight,
+        false => Key::ArrowLeft,
+    };
+    for _ in 0..steps.abs() {
+        press(gui, key);
+    }
+}
+
+#[test]
+fn birds_do_not_jump_when_they_move_in_another_way() {
+    let mut gui = animation([1280.0, 800.0]);
+    let furthest = |a: &Shapes, b: &Shapes| {
+        let pairs = a
+            .iter()
+            .flat_map(|(bird, shape)| shape.iter().zip(&b[bird]));
+        pairs.map(|(a, b)| (*a - *b).length()).fold(0.0, f32::max)
+    };
+    let round = |gui: &Gui| gui.state().views.collages.round_on_screen();
+    let mut far = 0.0_f32;
+    for (knob, steps) in [
+        ("Speed", 9),
+        ("How much", 9),
+        ("How often", 9),
+        ("Speed", -9),
+    ] {
+        turn(&mut gui, knob, steps);
+        let (mut last, before) = (shapes(&gui), round(&gui));
+        wait_until(&mut gui, |gui| gui.state().views.collages.can_all_move());
+        for _ in 0..40 {
+            if round(&gui) != before {
+                break;
+            }
+            last = shapes(&gui);
+            gui.step();
+        }
+        assert_ne!(round(&gui), before, "{knob}");
+        let first = shapes(&gui);
+        let jump = furthest(&last, &first);
+        assert!(jump < 0.03, "{knob}: {jump}");
+        watch(&mut gui, 40);
+        far = far.max(furthest(&first, &shapes(&gui)));
+    }
+    assert!(far > 0.05, "nothing has moved: {far}");
 }
 
 #[test]
