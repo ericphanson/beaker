@@ -130,9 +130,8 @@ impl Planner<'_> {
             let these = players.iter().filter(|player| is_one(player.role));
             median(these.map(|player| self.looks(player)))
         };
-        let larger = |middle: f32, seen: f32| {
-            libm::powf(seen * side / middle, 0.8).clamp(1.0, LARGER)
-        };
+        let larger =
+            |middle: f32, seen: f32| libm::powf(seen * side / middle, 0.8).clamp(1.0, LARGER);
         let sit = of(|role| role == Role::Perch).map(|middle| larger(middle, SEEN[1]));
         let stand = of(|role| !matches!(role, Role::Perch | Role::Fly));
         let stand = stand.map(|middle| larger(middle, SEEN[0]));

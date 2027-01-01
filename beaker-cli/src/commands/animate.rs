@@ -517,6 +517,7 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
     let there = there.collect();
     let wishes = wishes(cast, args);
     let choice = Choice {
+        keys: cast.keys(),
         changes: Changes::default(),
         stage,
         size: args.size,
@@ -635,7 +636,9 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
     };
     let puppets: Vec<_> = places.par_iter().map(puppet).collect();
     let wishes = wishes(cast, args);
+    let keys = cast.keys();
     let parts = Vec::from_iter(puppets.iter().map(|puppet| Part {
+        key: keys[puppet.place.bird],
         skin: &puppet.skin,
         place: puppet.place,
         wish: wishes.get(&puppet.place.bird).copied().unwrap_or_default(),

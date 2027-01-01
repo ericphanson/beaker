@@ -4,12 +4,15 @@
 //! gap, and somewhere one sits alone. So birds come in groups here, and all distances are random. The only rules are what anybody
 //! would see as a mistake otherwise: the feet are on the thing, and nobody is in front of somebody's head.
 
+use std::cmp::Ordering;
+
 use beaker_collage::geometry::{Dice, Point};
 use beaker_collage::perch::Kind;
 use beaker_collage::traits::{Flight, Life};
 use beaker_collage::Perch;
 
 use super::{Planner, Player, Why, TOGETHER};
+use crate::dice::{shuffle, For};
 use crate::pace::{Side, Way, TURNS};
 use crate::reason::{capitalized, number, Reason, Source};
 use crate::scene::habit::Role;
@@ -119,7 +122,7 @@ impl Planner<'_> {
                     ("No ground in the background", Source::Stage, why)
                 }
                 (_, Some(Way::Sit)) => ("Your choice", Source::Person, "you chose it"),
-                (_, None) if left > 0 && self.dice.roll() < UP => {
+                (_, None) if left > 0 && player.own.dice(For::Up).roll() < UP => {
                     left -= 1;
                     let why = "birds are in such places now and then";
                     ("Chance", Source::Chance, why)
@@ -184,9 +187,10 @@ impl Planner<'_> {
             let same_species = a.habit.name().is_some() && a.habit.name() == b.habit.name();
             same_species || photo(a).is_some() && photo(a) == photo(b)
         };
-        let order = self.shuffled(players.len());
+        let mut players = players.to_vec();
+        shuffle(&mut players, For::Group, |player| player.own);
         let mut groups: Vec<Group> = Vec::new();
-        for player in order.into_iter().map(|k| players[k]) {
+        for player in players {
             let joins = |group: &Group| {
                 if group.len() >= GROUP || group[0].wish.side != player.wish.side {
                     return false;
@@ -195,7 +199,8 @@ impl Planner<'_> {
                 let is_same = group.iter().any(|one| belongs(one, player));
                 // Three are less likely than two.
                 let chance = if is_same { same } else { other } / (group.len() as f32).sqrt();
-                self.dice.roll() < chance
+                let mut dice = player.own.with(group[0].own).dice(For::Group);
+                dice.roll() < chance
             };
             match groups.iter().position(joins) {
                 Some(group) => groups[group].push(player),
@@ -241,7 +246,8 @@ impl Planner<'_> {
                     .filter(|k| !places[*k].is_point())
                     .max_by(most),
                 false => {
-                    let mut left = self.dice.roll() * can.iter().map(|k| free[*k]).sum::<f32>();
+                    let roll = group[0].own.dice(For::Perch).roll();
+                    let mut left = roll * can.iter().map(|k| free[*k]).sum::<f32>();
                     let is_it = |k: &&usize| {
                         left -= free[**k];
                         left <= 0.0
@@ -314,11 +320,12 @@ impl Planner<'_> {
         let margin = (room - less * high(count)) / (count + 1 + usize::from(has_others)) as f32;
         let margin = if self.sky.is_some() { margin } else { 0.0 };
 
+        let mut dice = self.all.dice(For::Wires);
         let mut top = margin;
         let wires = reaches(count).into_iter().map(|[high, low]| {
             let y = top + less * high;
             top = y + less * low + margin;
-            self.wire(y)
+            self.wire(y, &mut dice)
         });
         let wires = Vec::from_iter(wires);
         self.line_up(on_wires(count), &wires, less);
@@ -326,10 +333,10 @@ impl Planner<'_> {
     }
 
     /// A wire whose ends are at about this height.
-    pub fn wire(&mut self, y: f32) -> Perch {
+    pub fn wire(&self, y: f32, dice: &mut Dice) -> Perch {
         let Point { x: across, y: down } = self.canvas;
-        let sag = self.dice.between(0.012, 0.025) * down;
-        let tilt = self.dice.between(-0.015, 0.015) * down;
+        let sag = dice.between(0.012, 0.025) * down;
+        let tilt = dice.between(-0.015, 0.015) * down;
         Perch::wire([
             Point::new(0.0, y - tilt),
             Point::new(across / 2.0, y + 2.0 * sag),
@@ -362,9 +369,10 @@ impl Planner<'_> {
         /// So many random rows are compared if they aren't as wanted.
         const ROWS: usize = 40;
         let count = rows.iter().flatten().map(Vec::len).sum::<usize>();
-        let is_empty = self.dice.roll() < EMPTY;
+        let mut dice = self.all.dice(For::Full);
+        let is_empty = dice.roll() < EMPTY;
         let full = if is_empty { LESS_FULL } else { FULL };
-        let full = self.dice.between(full[0], full[1]);
+        let full = dice.between(full[0], full[1]);
         let mut all = Vec::new();
         for (groups, perch) in rows.into_iter().zip(perches) {
             let groups = self.seats(groups);
@@ -397,9 +405,8 @@ impl Planner<'_> {
         for ((groups, gaps), perch) in all.iter().zip(perches) {
             let mut best: Option<(usize, Vec<f32>)> = None;
             let aside = if is_empty { 8.0 } else { 1.0 };
-            for _ in 0..ROWS {
-                let mut dice = self.dice.fork();
-                let along = self.row(groups, gaps, perch, [less, aside], &mut dice);
+            for k in 0..ROWS {
+                let along = self.row(groups, gaps, perch, [less, aside], k);
                 let wrong = self.wrong(groups, perch, &along);
                 if best.as_ref().is_none_or(|(least, _)| wrong < *least) {
                     best = Some((wrong, along));
@@ -479,14 +486,11 @@ impl Planner<'_> {
     }
 
     /// Puts the groups of a perch in a random order, and decides where each bird looks.
-    fn seats<'a, 'b>(&mut self, mut groups: Vec<Group<'a, 'b>>) -> Vec<Vec<Seat<'a, 'b>>> {
+    fn seats<'a, 'b>(&self, mut groups: Vec<Group<'a, 'b>>) -> Vec<Vec<Seat<'a, 'b>>> {
         /// Most birds look into the picture, and most of a group look to the same side.
         const INWARD: f32 = 0.75;
         const SAME: f32 = 0.78;
-        if groups.len() > 1 {
-            let first = self.dice.below(groups.len());
-            groups.rotate_left(first);
-        }
+        shuffle(&mut groups, For::Order, |group| group[0].own);
         groups.sort_by_key(|group| match group[0].wish.side {
             Some(Side::Left) => 0,
             None => 1,
@@ -495,14 +499,16 @@ impl Planner<'_> {
         let count = groups.len();
         let mut rows = Vec::new();
         for (k, group) in groups.into_iter().enumerate() {
-            let is_left = match 2 * k + 1 == count {
-                true => self.dice.roll() < 0.5,
-                false => 2 * k < count,
+            let mut dice = group[0].own.dice(For::Order);
+            let is_left = match (2 * k + 1).cmp(&count) {
+                Ordering::Less => true,
+                Ordering::Equal => dice.roll() < 0.5,
+                Ordering::Greater => false,
             };
-            let together = is_left == (self.dice.roll() < INWARD);
+            let together = is_left == (dice.roll() < INWARD);
             let mut row = Vec::new();
             for player in group {
-                let goes_right = together == (self.dice.roll() < SAME);
+                let goes_right = together == (player.own.dice(For::Faces).roll() < SAME);
                 row.push(Seat {
                     player,
                     goes_right,
@@ -516,7 +522,7 @@ impl Planner<'_> {
 
     /// The least distance before each bird, and after the last one. If the perch is full, the groups are closer together. `less` is
     /// the factor for the size of the birds.
-    fn gaps(&mut self, groups: &[Vec<Seat>], perch: &Perch, less: f32) -> Vec<f32> {
+    fn gaps(&self, groups: &[Vec<Seat>], perch: &Perch, less: f32) -> Vec<f32> {
         let seats = || groups.iter().flatten();
         let birds = seats().map(Seat::wide).sum::<f32>();
         let usual = birds / seats().count().max(1) as f32;
@@ -528,7 +534,10 @@ impl Planner<'_> {
         let mut gaps = Vec::new();
         for (k, group) in groups.iter().enumerate() {
             gaps.push(if k == 0 { 0.0 } else { apart * usual });
-            let close = (1..group.len()).map(|_| self.dice.between(CLOSE[0], CLOSE[1]) * usual);
+            let close = group[1..].iter().map(|seat| {
+                let mut dice = seat.player.own.dice(For::Gap);
+                dice.between(CLOSE[0], CLOSE[1]) * usual
+            });
             gaps.extend(close);
         }
         gaps.push(0.0);
@@ -543,7 +552,7 @@ impl Planner<'_> {
         gaps: &[f32],
         perch: &Perch,
         [less, aside]: [f32; 2],
-        dice: &mut Dice,
+        number: usize,
     ) -> Vec<f32> {
         /// How much larger the gap is between birds that somebody wants on one side and the others.
         const ASIDE: f32 = 6.0;
@@ -553,11 +562,15 @@ impl Planner<'_> {
         };
         // How the room that is left is distributed over the gaps: very unevenly, but not within a group.
         let mut shares = Vec::new();
+        let share = |dice: &mut Dice| -libm::logf(dice.roll().max(1e-3));
         for group in groups {
-            shares.push(-libm::logf(dice.roll().max(1e-3)));
+            let own = group[0].player.own.again(number);
+            shares.push(share(&mut own.dice(For::Row)));
             shares.extend((1..group.len()).map(|_| 0.0));
         }
-        shares.push(-libm::logf(dice.roll().max(1e-3)));
+        let all = self.all.with(first.player.own).again(number);
+        let mut dice = all.dice(For::Row);
+        shares.push(share(&mut dice));
         let count = seats().count();
         shares[if dice.roll() < 0.5 { 0 } else { count }] *= aside;
         for (side, is_left) in [(Side::Left, true), (Side::Right, false)] {

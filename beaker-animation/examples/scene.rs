@@ -66,6 +66,7 @@ fn main() -> Result<()> {
         _ => (None, None, Vec::new()),
     };
     let choice = Choice {
+        keys: Vec::new(),
         changes: Changes::default(),
         stage,
         size: size(&options)?,
@@ -220,6 +221,7 @@ fn collage(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
 
 fn acts(puppets: &[Puppet], seconds: f32, seed: u64, options: &Options) -> Vec<Act> {
     let parts = puppets.iter().map(|puppet| Part {
+        key: puppet.place.bird as u64,
         skin: &puppet.skin,
         place: puppet.place,
         wish: Wish::default(),

@@ -58,6 +58,7 @@ fn magpie() -> Names {
 
 fn choice(seed: u64, plot: Plot) -> Choice {
     Choice {
+        keys: Vec::new(),
         changes: Changes::default(),
         stage: None,
         size: [840, 560],

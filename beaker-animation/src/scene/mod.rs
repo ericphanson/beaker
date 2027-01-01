@@ -188,6 +188,9 @@ pub struct Choice {
     /// Which photo each bird is from. Only one photo of each series is used, because the others show the same birds. Empty if
     /// there is only one of each.
     pub shots: Vec<Shot>,
+    /// The [key](crate::key) of each bird. What chance decides about a bird depends on the seed and on its key. Without keys, it
+    /// depends on the positions in the list.
+    pub keys: Vec<u64>,
     pub changes: Changes,
 }
 

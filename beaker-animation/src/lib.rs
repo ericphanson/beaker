@@ -7,6 +7,7 @@
 pub mod act;
 mod bones;
 pub mod clip;
+mod dice;
 pub mod draw;
 mod fill;
 pub mod gif;
@@ -29,6 +30,7 @@ mod wings;
 pub use act::{Act, Moves, Part};
 pub use bones::{Bone, End, Limb};
 pub use clip::Clip;
+pub use dice::key;
 pub use pace::{Lively, Side, Way, Wish, SECONDS};
 pub use reason::{sentences, Reason, Sentence, Source};
 pub use rhythm::Rhythm;

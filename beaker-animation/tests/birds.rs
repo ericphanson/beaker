@@ -220,6 +220,7 @@ fn begins(acts: &[Act]) -> Vec<Vec<usize>> {
 fn waders(count: usize, lively: Lively, wish: Wish, seconds: f32, seed: u64) -> Vec<Act> {
     let skin = skin(&wader().0);
     let part = |k: usize| Member {
+        key: k as u64,
         skin: &skin,
         place: Place::new(k, Point::new(4.0 * k as f32, 0.0), 1.0),
         wish: if k == 0 { wish } else { Wish::default() },

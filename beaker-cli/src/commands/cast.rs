@@ -119,6 +119,16 @@ pub struct Told {
 }
 
 impl Cast {
+    /// What chance decides about a bird in an animation depends on its photo, and not on the other ones.
+    pub fn keys(&self) -> Vec<u64> {
+        let photos = self.photos.iter();
+        let keys = photos.flat_map(|told| {
+            let name = &told.record.photo;
+            (0..told.birds.len()).map(move |bird| beaker_animation::key(name, bird))
+        });
+        keys.collect()
+    }
+
     pub fn add(&mut self, record: Record, cut: Vec<Option<Bird>>) {
         let (first, all) = (self.birds.len(), cut.len());
         self.birds.extend(cut.into_iter().flatten());

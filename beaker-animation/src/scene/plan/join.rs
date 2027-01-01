@@ -1,10 +1,11 @@
 //! Birds that come later: when somebody puts one in or wants more of them, all others keep their places.
 
-use beaker_collage::geometry::{Dice, Rect};
+use beaker_collage::geometry::Rect;
 use beaker_collage::Perch;
 
 use super::perch::{Place, MARGIN};
 use super::{Planner, Player};
+use crate::dice::For;
 use crate::pace::{Side, TURNS};
 use crate::scene::habit::Role;
 use crate::scene::View;
@@ -17,11 +18,10 @@ const APART: f32 = 0.03;
 impl Planner<'_> {
     /// Gives a bird a free place, and something to do there. Returns whether there is one.
     pub fn join(&mut self, player: Player, rests: bool) -> bool {
-        // It gets the same dice whoever else comes.
-        let own = (player.bird as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        self.dice = Dice::new(self.choice.seed ^ own);
-        self.times = self.dice.fork();
-        self.moments = self.usual.of_one_more(player.wish, &mut self.times);
+        // What was decided for all is decided for this bird alone now.
+        self.all = player.own;
+        let mut dice = player.own.dice(For::Moments);
+        self.moments = self.usual.of_one_more(player.wish, &mut dice);
         self.count = 1;
         let count = self.actors.len();
         self.settle(&[player], rests);
@@ -42,12 +42,13 @@ impl Planner<'_> {
             self.perches.extend(wire);
             free = self.free(&player);
         }
+        let mut dice = player.own.dice(For::Perch);
         let mut best: Option<(f32, Place)> = None;
         for place in free {
             let perch = &self.perches[place.perch];
             let (own, route) = self.sits(&player, perch, place, Vec::new());
             let actor = self.actor(&own, route, &Self::why_sits(&self.perches, perch));
-            let cost = self.cost(&self.track(&actor, &own), true) + self.dice.between(0.0, CHANCE);
+            let cost = self.cost(&self.track(&actor, &own), true) + dice.between(0.0, CHANCE);
             if best.as_ref().is_none_or(|(least, _)| cost < *least) {
                 best = Some((cost, place));
             }
@@ -69,11 +70,12 @@ impl Planner<'_> {
     }
 
     /// Places on all perches where this bird covers nobody.
-    fn free(&mut self, player: &Player) -> Vec<Place> {
+    fn free(&self, player: &Player) -> Vec<Place> {
         /// So many places are tried on each perch.
         const PLACES: usize = 64;
         /// Most birds look into the picture.
         const INWARD: f32 = 0.75;
+        let mut dice = player.own.dice(For::Faces);
         let mut free = Vec::new();
         for perch in 0..self.perches.len() {
             if !player.fits(&self.perches[perch]) {
@@ -86,7 +88,7 @@ impl Planner<'_> {
                 let place = Place {
                     perch,
                     along,
-                    goes_right: is_left == (self.dice.roll() < INWARD),
+                    goes_right: is_left == (dice.roll() < INWARD),
                 };
                 free.extend(Some(place).filter(|place| self.is_free(player, *place)));
             }
@@ -122,7 +124,7 @@ impl Planner<'_> {
     }
 
     /// One more wire, in the middle of the largest gap above, between or below the others that is high enough for this bird.
-    fn another_wire(&mut self, player: &Player, has_others: bool) -> Option<Perch> {
+    fn another_wire(&self, player: &Player, has_others: bool) -> Option<Perch> {
         /// So many wires are in front of a sky, and above others.
         const MOST: [usize; 2] = [4, 3];
         let is_full = self.perches.len() >= MOST[usize::from(has_others)];
@@ -162,7 +164,10 @@ impl Planner<'_> {
         let low = (player.bounds.bottom - player.base().y) * player.size;
         let free = to - from - high - low - 2.0 * APART * down;
         // Wires sag a little.
-        (free > 0.0).then(|| self.wire(from + APART * down + high + 0.4 * free))
+        (free > 0.0).then(|| {
+            let y = from + APART * down + high + 0.4 * free;
+            self.wire(y, &mut player.own.dice(For::Wires))
+        })
     }
 
     /// Whether somebody is there who doesn't sit on a perch.
