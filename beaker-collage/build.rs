@@ -32,7 +32,7 @@ const IN_BOTH: [&str; 11] = [
     "group",
 ];
 /// What only the scripts need.
-const LEFT_OUT: [&str; 3] = ["scan", "crop", "fold"];
+const LEFT_OUT: [&str; 4] = ["scan", "crop", "fold", "soft"];
 
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");

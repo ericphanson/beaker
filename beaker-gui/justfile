@@ -43,9 +43,9 @@ examples:
     uv run scripts/examples.py beaker-gui/examples --beaker "${CARGO_TARGET_DIR:-target}/release/beaker"
     cd beaker-gui && BEAKER_WRITE_EXAMPLES=1 cargo test --release beaker_still_finds_the_same -- --include-ignored
 
-# Make the backgrounds of collages from the scans and photos in a folder (see scripts/backgrounds.py)
-backgrounds folder:
-    uv run scripts/backgrounds.py {{ quote(folder) }}
+# Make the backgrounds of collages from the scans and photos in a folder, all or some of them (see scripts/backgrounds.py)
+backgrounds folder *names:
+    uv run scripts/backgrounds.py {{ quote(folder) }} {{ names }}
 
 # Make the maps that say what moves in these backgrounds (see scripts/wind.py)
 wind:

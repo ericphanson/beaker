@@ -9,6 +9,7 @@ use crate::pose::Pose;
 
 /// What is typical of a species, or of the species in a genus or family.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Traits {
     /// The mass in grams, as the mean of both sexes.
     pub mass: f32,

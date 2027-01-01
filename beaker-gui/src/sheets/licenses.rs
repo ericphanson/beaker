@@ -95,7 +95,7 @@ impl Sheet for Licenses {
         ui.add_space(8.0);
         say(
             ui,
-            "These pictures are in the public domain. The museums and the photographer have released the scans and the photo \
+            "These pictures are in the public domain. The museums and the photographers have released the scans and the photos \
              under CC0, so you may use them for anything.",
         );
         for scenery in Scenery::ALL {
