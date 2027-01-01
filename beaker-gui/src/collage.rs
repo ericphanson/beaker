@@ -22,11 +22,11 @@ use beaker::collage::{
 use beaker::photo::Photo;
 use beaker::sort::Sort;
 use beaker::species::Name;
-use beaker_animation::Fix;
+use beaker_animation::{Fix, Wish as OfBird};
 use image::RgbImage;
 use serde::{Deserialize, Serialize};
 
-use self::studio::scene::Wish;
+use self::studio::scene::{Other, Wish};
 use crate::collection::Item;
 
 /// The designs, by what somebody sees. Most are layouts of `beaker::collage`, and the others are patterns.
@@ -944,6 +944,8 @@ pub struct Choice {
     /// What the person has corrected about the joints of birds. By the number of the bird, not of its seat, because another
     /// photo has other joints.
     pub fixes: BTreeMap<u32, Fix>,
+    /// What the person wants a bird to do, and how often and how much it moves, by the number of the bird.
+    pub wishes: BTreeMap<u32, OfBird>,
     /// The person's own photo behind a scene, by its number in the `Cast`. Without one, there is a picture of beaker.
     pub background: Option<u32>,
     /// The photos that were chosen for that, and where birds have a place in them.
@@ -958,6 +960,28 @@ pub struct Base {
     pub wish: Box<Wish>,
     /// How many birds there are at most now.
     pub most: usize,
+    pub others: Vec<Other>,
+}
+
+impl Base {
+    /// A bird does something else now. `since` is as in [`Other`].
+    pub fn change(&mut self, bird: u32, wish: OfBird, since: usize) {
+        // If nobody has come or changed since then, its last place doesn't matter any more.
+        while (self.others.last()).is_some_and(|last| last.bird == bird && last.since == since) {
+            self.others.pop();
+        }
+        let before = self.others.iter().rfind(|other| other.bird == bird);
+        let is_same = match before {
+            Some(other) => other.is_at(&wish),
+            None => {
+                let place = self.wish.wishes.get(&bird).copied().unwrap_or_default();
+                (place.way, place.side) == (wish.way, wish.side)
+            }
+        };
+        if !is_same {
+            self.others.push(Other { bird, wish, since });
+        }
+    }
 }
 
 impl Choice {
@@ -979,6 +1003,17 @@ impl Choice {
         let plot = self.recipe.motion.way.plot();
         let is_same = self.stage() == before.stage();
         self.base.take_if(|base| !is_same || base.wish.plot != plot);
+    }
+
+    /// Changes what the person wants of a bird.
+    pub fn ask_of(&mut self, bird: u32, change: impl FnOnce(&mut OfBird)) -> OfBird {
+        let wish = self.wishes.entry(bird).or_default();
+        change(wish);
+        let wish = *wish;
+        if wish == OfBird::default() {
+            self.wishes.remove(&bird);
+        }
+        wish
     }
 
     /// Gives a seat to another bird, with everything that was done to the one before.
@@ -1027,10 +1062,12 @@ impl Choice {
             seats.retain(|seat| !gone.contains(seat));
         }
         self.fixes.retain(|bird, _| !gone.contains(bird));
+        self.wishes.retain(|bird, _| !gone.contains(bird));
         self.background = self.background.filter(|photo| !gone.contains(photo));
-        if let Some(Base { wish, .. }) = &mut self.base {
+        if let Some(Base { wish, others, .. }) = &mut self.base {
             wish.birds.retain(|one| !gone.contains(&one.bird));
             wish.wanted.retain(|bird| !gone.contains(bird));
+            others.retain(|one| !gone.contains(&one.bird));
         }
         self.bands.retain(|photo, _| !gone.contains(photo));
     }

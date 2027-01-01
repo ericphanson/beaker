@@ -1025,6 +1025,7 @@ impl Collages {
                 decorations: choice.decorations.clone(),
                 source,
                 fixes: std::mem::take(&mut choice.fixes),
+                wishes: std::mem::take(&mut choice.wishes),
                 seats: (source == Source::Nobody).then(|| birds.iter().copied().collect()),
                 wanted: birds,
                 ..Choice::default()
@@ -1046,9 +1047,9 @@ impl Collages {
                 let gone = there.iter().filter(is_gone).count();
                 let come = choice.wanted.difference(&before.wanted);
                 let come = come.filter(|seat| !there.contains(seat)).count();
-                choice.base = base.map(|Base { wish, most }| Base {
-                    wish,
-                    most: (most + come).saturating_sub(gone).clamp(1, IN_SCENE),
+                choice.base = base.map(|base| Base {
+                    most: (base.most + come).saturating_sub(gone).clamp(1, IN_SCENE),
+                    ..base
                 });
             }
             if choice.seats.as_ref().is_some_and(|all| all.len() != count) {

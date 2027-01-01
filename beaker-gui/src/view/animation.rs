@@ -12,7 +12,7 @@ use beaker::count;
 use beaker_animation::scene::explain::{beside_all, texts, Still, Tag};
 use beaker_animation::scene::frame::read;
 use beaker_animation::scene::paint::{Layer, Look as Of};
-use beaker_animation::{Bone, Fix, Joint, Lively, Reason, Source};
+use beaker_animation::{self as moving, Bone, Fix, Joint, Lively, Reason, Side, Source};
 use egui::epaint::{Mesh, Vertex};
 use egui::{
     pos2, vec2, Color32, CursorIcon, Key, Pos2, Rect, Response, RichText, Role, Sense, Shape,
@@ -105,23 +105,29 @@ struct Dial {
     /// Its marks are at the same distance from each other.
     marks: &'static [f32],
     part: fn(&mut Lively) -> &mut f32,
+    /// The same of a single bird, compared with the others.
+    its: Option<fn(&mut moving::Wish) -> &mut f32>,
 }
 
+const OFTEN: &str = "How often";
 const DIALS: [Dial; 3] = [
     Dial {
-        name: "How often",
+        name: OFTEN,
         marks: &[0.0, 0.5, 1.0, 2.0, 5.0, 10.0],
         part: |lively| &mut lively.often,
+        its: Some(|wish| &mut wish.often),
     },
     Dial {
         name: "How much",
         marks: &[0.0, 0.5, 1.0, 1.5],
         part: |lively| &mut lively.much,
+        its: Some(|wish| &mut wish.much),
     },
     Dial {
         name: "Speed",
         marks: &[0.25, 0.5, 1.0, 2.0],
         part: |lively| &mut lively.speed,
+        its: None,
     },
 ];
 
@@ -131,6 +137,14 @@ impl Dial {
         let pairs = self.marks.windows(2);
         let part = |pair: &[f32]| ((value - pair[0]) / (pair[1] - pair[0])).clamp(0.0, 1.0);
         pairs.map(part).sum()
+    }
+
+    /// A knob for a value of this kind.
+    fn knob(&self, ui: &mut Ui, value: f32, usual: f32) -> Option<Turned> {
+        let text = format!("{:.0}%", 100.0 * value);
+        let range = [0.0, self.marks.len() as f32 - 1.0, 0.1];
+        let (place, is_own) = (self.place(value), value != usual);
+        knob(ui, KNOB.x, self.name, &text, place, range, false, is_own)
     }
 
     /// The round value at a place.
@@ -145,6 +159,28 @@ impl Dial {
         };
         (value * parts).round() / parts
     }
+}
+
+/// What a bird in a scene can do, in a word or two.
+pub fn name_of(way: moving::Way) -> &'static str {
+    use moving::Way;
+    match way {
+        Way::Circle => "Circle",
+        Way::Pass => "Fly past",
+        Way::Hover => "Hover",
+        Way::Approach => "Fly toward you",
+        Way::Swim => "Swim",
+        Way::Drift => "Float",
+        Way::Walk => "Walk",
+        Way::Stay => "Stand",
+        Way::Sit => "Sit",
+    }
+}
+
+/// In the air, only the wings of a bird move.
+fn flies(way: moving::Way) -> bool {
+    use moving::Way;
+    matches!(way, Way::Circle | Way::Pass | Way::Hover | Way::Approach)
 }
 
 struct Tags {
@@ -708,11 +744,11 @@ impl Animated<'_> {
             // somebody who has asked for the reasons.
             (true, true) => {
                 let photos = has_others.then_some(Panel::Photos);
-                let bird = self.0.held_bird();
-                let without_place = self.0.scenes.without_place();
-                match shows_why || without_place.iter().any(|(out, _)| Some(*out) == bird) {
-                    true => [Some(Panel::Why), photos, None],
-                    false => [photos, Some(Panel::Why), None],
+                let acting = self.0.held_bird().and_then(|bird| self.0.acting(bird));
+                let motion = acting.map(|_| Panel::Motion);
+                match shows_why || motion.is_none() {
+                    true => [Some(Panel::Why), motion, photos],
+                    false => [motion, photos, Some(Panel::Why)],
                 }
             }
             (true, false) if shows_why => [Some(Panel::Why), Some(Panel::Joints), None],
@@ -744,7 +780,8 @@ impl Drawer for Animated<'_> {
         let bird = self.0.held_bird();
         match (panel, bird) {
             (Panel::Scene, _) => self.0.show_ways(ui, cx),
-            (Panel::Motion, _) => self.0.show_motion(ui, cx),
+            (Panel::Motion, None) => self.0.show_motion(ui, cx),
+            (Panel::Motion, Some(bird)) => self.0.show_motion_of(ui, cx, bird),
             (Panel::Birds, _) => self.0.show_birds(ui, cx),
             (Panel::Photos, _) => self.0.other_photos(ui, cx),
             (Panel::Joints, Some(bird)) => self.0.show_fix(ui, cx, bird),
@@ -1334,10 +1371,7 @@ impl Collages {
             for dial in &DIALS {
                 let value = *(dial.part)(&mut self.choice.recipe.motion.lively);
                 let usual = *(dial.part)(&mut Lively::default());
-                let (text, is_own) = (format!("{:.0}%", 100.0 * value), value != usual);
-                let range = [0.0, dial.marks.len() as f32 - 1.0, 0.1];
-                let place = dial.place(value);
-                let turned = knob(ui, KNOB.x, dial.name, &text, place, range, false, is_own);
+                let turned = dial.knob(ui, value, usual);
                 self.turn_motion(turned, |choice, place| {
                     let lively = &mut choice.recipe.motion.lively;
                     *(dial.part)(lively) = place.map_or(usual, |at| dial.value(at));
@@ -1368,6 +1402,72 @@ impl Collages {
         if is_desk {
             ui.add_space(10.0);
             quiet(ui, "Birds that fly in their photo beat their wings. The others flick their tails, and can hop.");
+        }
+    }
+
+    /// What a bird does in a scene, on which side, and how often and how much it moves.
+    fn show_motion_of(&mut self, ui: &mut Ui, cx: &Cx, bird: u32) {
+        let Some(acting) = self.acting(bird) else {
+            return;
+        };
+        // The other one is a photo of it in flight.
+        let bird = acting.birds.first().copied().unwrap_or(bird);
+        let (now, ways) = (acting.way, acting.ways.clone());
+        let mut wish = self.choice.wishes.get(&bird).copied().unwrap_or_default();
+        // There may be no room for what a person has chosen.
+        let is_coming = self.scenes.since().is_some();
+        let way = wish.way.filter(|way| is_coming || *way == now);
+        let has_side = way.unwrap_or(now).has_side();
+        let is_desk = cx.frame.is_desk();
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            for dial in &DIALS {
+                let Some(its) = dial.its.filter(|_| !flies(now) || dial.name == OFTEN) else {
+                    continue;
+                };
+                let usual = *its(&mut moving::Wish::default());
+                let turned = dial.knob(ui, *its(&mut wish), usual);
+                self.turn_motion(turned, |choice, place| {
+                    let value = place.map_or(usual, |at| dial.value(at));
+                    choice.ask_of(bird, |wish| *its(wish) = value);
+                });
+            }
+            if has_side {
+                let sides = [Some(Side::Left), None, Some(Side::Right)];
+                let now = sides.iter().position(|side| *side == wish.side);
+                let width = ui.available_width().min(200.0);
+                let names = ["Left", "Auto", "Right"];
+                let sides_of = Segmented::new(&names, now.unwrap_or(1)).fill(width);
+                let new = ui.vertical(|ui| {
+                    ui.add_space(10.0);
+                    sides_of.tall().show(ui)
+                });
+                if let Some(new) = new.inner.filter(|new| Some(*new) != now) {
+                    self.ask_of(bird, |wish| wish.side = sides[new]);
+                }
+            }
+        });
+        ui.add_space(if is_desk { 10.0 } else { 6.0 });
+        if let [only] = ways[..] {
+            let text = format!(
+                "In this scene, it can only {}.",
+                name_of(only).to_lowercase()
+            );
+            quiet(ui, &text);
+            return;
+        }
+        let mut touched = None;
+        row(ui, "ways", 6.0, is_desk, |row| {
+            let all = ways.iter().map(|way| Some(*way));
+            for one in [None].into_iter().chain(all) {
+                let title = one.map_or("Auto", name_of);
+                if row.item(one == way, |ui| chip(ui, title, one == way)) {
+                    touched = Some(one);
+                }
+            }
+        });
+        if let Some(way) = touched {
+            self.ask_of(bird, |wish| wish.way = way);
         }
     }
 

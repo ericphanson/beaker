@@ -1735,6 +1735,81 @@ fn a_bird_that_is_put_in_finds_a_place_between_the_others() {
 }
 
 #[test]
+fn a_bird_that_does_something_else_changes_nothing_for_the_others() {
+    let (mut done, mut all) = (0, 0);
+    for (birds, skins, choice) in with_others() {
+        let with = |others: &[(usize, Wish)]| {
+            let others = others.iter().map(|&(bird, wish)| Other {
+                bird,
+                wish,
+                since: 0,
+            });
+            let changes = Changes {
+                others: others.collect(),
+                ..Changes::default()
+            };
+            let choice = Choice {
+                changes,
+                ..choice.clone()
+            };
+            Scene::new(&birds, &skins, &choice)
+        };
+        let before = with(&[]);
+        let order = |scene: &Scene| Vec::from_iter(scene.actors.iter().map(|actor| actor.bird));
+        // The others look after a bird that flies away, and its flight is a new one if it is somewhere else.
+        let stay = |before: &Scene, after: &Scene, bird: usize| {
+            assert_eq!(order(before), order(after));
+            let (mut before, mut after) = (before.clone(), after.clone());
+            let is_gone = |actor: &Actor| actor.bird == bird;
+            let leaves = before
+                .actors
+                .iter()
+                .any(|one| is_gone(one) && one.trip.is_some());
+            for scene in [&mut before, &mut after] {
+                scene.actors.retain(|actor| !is_gone(actor));
+            }
+            if leaves {
+                let places = |scene: &Scene| {
+                    let bodies = scene.actors.iter();
+                    Vec::from_iter(bodies.map(|one| format!("{:?} {:?}", one.route, one.body)))
+                };
+                assert_eq!(places(&before), places(&after));
+            } else {
+                assert_others_stay(&before, &after);
+            }
+        };
+        let mut last: Option<(usize, Wish)> = None;
+        for actor in &before.actors {
+            let ways = actor.ways.iter().filter(|way| **way != actor.way);
+            let ways = ways.map(|way| (Some(*way), None));
+            let sides = [Side::Left, Side::Right].map(|side| (None, Some(side)));
+            let sides = sides.into_iter().filter(|_| actor.way.has_side());
+            for (way, side) in ways.chain(sides) {
+                let wish = Wish {
+                    way,
+                    side,
+                    ..Wish::default()
+                };
+                let after = with(&[(actor.bird, wish)]);
+                stay(&before, &after, actor.bird);
+                let now = after.actors.iter().find(|one| one.bird == actor.bird);
+                let why = &now.unwrap().reasons;
+                all += 1;
+                done += usize::from(why.iter().any(|why| why.from == Source::Person));
+                // The place that somebody has chosen for another bird before is taken.
+                if let Some(first) = last.filter(|(bird, _)| *bird != actor.bird) {
+                    let both = with(&[first, (actor.bird, wish)]);
+                    stay(&with(&[first]), &both, actor.bird);
+                }
+                last = Some((actor.bird, wish));
+            }
+        }
+    }
+    println!("{done} of {all} found a place");
+    assert!(10 * done > 9 * all, "{done} of {all}");
+}
+
+#[test]
 fn how_a_bird_blinks_does_not_depend_on_the_list() {
     let (birds, skins) = birds(&[OnGround; 5]);
     // Nobody does more than blinking and breathing here, because the rest also depends on where the others are.

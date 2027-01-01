@@ -14,7 +14,7 @@ use beaker::sort::Sort;
 use beaker_animation::scene::frame::read;
 use beaker_animation::scene::paint::{Layer, Look};
 use beaker_animation::scene::{Stage, MARKED};
-use beaker_animation::{Bone, Reason};
+use beaker_animation::{Bone, Reason, Wish as OfBird};
 use egui::epaint::{Mesh, RectShape, Vertex, WHITE_UV};
 use egui::{
     pos2, vec2, Align2, Color32, ColorImage, Context, Painter, Pos2, Rect, Role, Sense, Stroke,
@@ -30,7 +30,7 @@ use super::stage::SMOOTH;
 use super::{busy, pill, Collages, PATIENCE};
 use crate::collage::animation::Way;
 use crate::collage::studio::scene::{
-    Answer, Background, Candidate, Explained, Order, Planned, Wish,
+    Acting, Answer, Background, Candidate, Explained, Order, Planned, Wish,
 };
 use crate::collage::studio::{Desk, Order as Any};
 use crate::collage::{Base, Detail};
@@ -212,6 +212,22 @@ impl Set {
                 painter.extend(picture(stage, behind, |_| opacity, &to_screen));
             }
             None => whole(painter, canvas, &behind.texture, opacity),
+        }
+    }
+
+    /// Draws dots where a bird goes.
+    fn paint_path(&self, painter: &Painter, canvas: Rect, bird: u32, opacity: f32) {
+        let to_screen = self.to_screen(canvas);
+        let path = self.acting(bird).map(|k| &self.plan.actors[k].path);
+        // White on dark is legible on any picture.
+        for (radius, color) in [
+            (2.4_f32, Color32::from_black_alpha(90)),
+            (1.5, Color32::WHITE),
+        ] {
+            for at in path.into_iter().flatten() {
+                let color = color.gamma_multiply(opacity);
+                painter.circle_filled(to_screen(*at), radius, color);
+            }
         }
     }
 
@@ -815,6 +831,11 @@ impl Collages {
         if !blends {
             paint_stage();
         }
+        // With the explanation, all paths can be seen.
+        let held = self.held_bird().filter(|_| !is_explained);
+        if let Some((set, bird)) = shown.as_ref().zip(held) {
+            set.paint_path(&painter, canvas, bird, share);
+        }
         let other = before.as_ref().filter(|_| blends);
         let layers = shown
             .as_ref()
@@ -1132,18 +1153,43 @@ impl Collages {
     /// The scene to which birds come now, or from which some go.
     pub(super) fn base_of_scene(&self) -> Option<Base> {
         let last = &self.scenes.asked.as_ref()?.wish;
-        let Base { wish, most } = match &self.choice.base {
+        let mut base = match &self.choice.base {
             Some(base) => base.clone(),
             None => {
                 let wish = Box::new(self.last_base(&self.movers())?.clone());
-                let most = wish.most;
-                Base { wish, most }
+                let (most, others) = (wish.most, Vec::new());
+                Base { wish, most, others }
             }
         };
         // There may be no place for so many.
-        let is_shown = self.scenes.since().is_none() && !self.is_open() && last.most == most;
-        let most = if is_shown { self.scenes.count() } else { most };
-        Some(Base { wish, most })
+        let is_shown = self.scenes.since().is_none() && !self.is_open() && last.most == base.most;
+        if is_shown {
+            base.most = self.scenes.count();
+        }
+        Some(base)
+    }
+
+    /// What a bird of the scene on the screen does, and everything that it can do there.
+    pub fn acting(&self, bird: u32) -> Option<&Acting> {
+        let set = self.scenes.shown.as_ref()?;
+        set.acting(bird).map(|k| &set.plan.actors[k])
+    }
+
+    /// Changes what a person wants of a bird. The others keep their places.
+    pub(super) fn ask_of(&mut self, bird: u32, change: impl FnOnce(&mut OfBird)) {
+        let base = self.base_of_scene();
+        let all = self.scenes.asked.iter().flat_map(|asked| {
+            let is_new = |one: &&Candidate| !asked.wish.base().has(one.bird);
+            asked.wish.birds.iter().filter(is_new)
+        });
+        let since = all.count();
+        self.commit(|choice| {
+            let wish = choice.ask_of(bird, change);
+            if let Some(mut base) = base {
+                base.change(bird, wish, since);
+                choice.base = Some(base);
+            }
+        });
     }
 
     /// The seats of the birds that are in the scene on the screen.
@@ -1264,10 +1310,17 @@ impl Collages {
                 .collect(),
             seed: motion.seed,
             size: [width, height].map(|side| (side as f32 * times).round() as u32),
+            wishes: (settled.wishes.iter())
+                .filter(|(bird, _)| is_ready(bird))
+                .map(|(bird, wish)| (*bird, *wish))
+                .collect(),
             base: base.cloned().map(Box::new),
+            others: (settled.base.iter())
+                .flat_map(|base| base.others.iter().copied())
+                .collect(),
         };
         let birds = |wish: &Wish| (wish.birds.clone(), wish.most, wish.wanted.clone());
-        if base.is_some_and(|base| birds(base) == birds(&wish)) {
+        if wish.others.is_empty() && base.is_some_and(|base| birds(base) == birds(&wish)) {
             // Nobody has come or gone.
             wish.base = None;
         }
@@ -1284,7 +1337,8 @@ impl Collages {
             };
             let is_chosen = chosen(old) != chosen(&wish)
                 || place_of(&old.photo) != place_of(&wish.photo)
-                || old.wanted != wish.wanted;
+                || (&old.wanted, &old.wishes, &old.others)
+                    != (&wish.wanted, &wish.wishes, &wish.others);
             let is_other = |one: &Candidate| {
                 !is_ready(&one.bird) || old.fixes.get(&one.bird) != wish.fixes.get(&one.bird)
             };

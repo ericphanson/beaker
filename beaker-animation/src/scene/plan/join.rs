@@ -7,6 +7,7 @@ use super::perch::{Place, MARGIN};
 use super::{Planner, Player};
 use crate::dice::For;
 use crate::pace::{Side, TURNS};
+use crate::reason::{Reason, Source};
 use crate::scene::habit::Role;
 use crate::scene::View;
 
@@ -27,6 +28,27 @@ impl Planner<'_> {
         // The wind stays as it is.
         _ = self.settle(&[player], rests);
         self.actors.len() > count
+    }
+
+    /// Gives a bird another place, where it does what somebody has chosen for it. If there is none, it goes on as before.
+    pub fn again<'a>(&mut self, players: &mut [Player<'a>], player: Player<'a>, rests: bool) {
+        let known = players.iter_mut().find(|one| one.bird == player.bird);
+        let number = self.actors.iter().position(|one| one.bird == player.bird);
+        let (Some(known), Some(number)) = (known, number) else {
+            return;
+        };
+        let (mut actor, mut track) = (self.actors.remove(number), self.tracks.remove(number));
+        if self.join(player.clone(), rests) {
+            let new = self.actors.pop().zip(self.tracks.pop());
+            (actor, track) = new.unwrap_or((actor, track));
+            *known = player;
+        } else {
+            let why = Reason::new("No room elsewhere", Source::Stage, "Goes on as before");
+            let why = why.because("there is no room for what you chose between the others");
+            actor.reasons.insert(0, why);
+        }
+        self.actors.insert(number, actor);
+        self.tracks.insert(number, track);
     }
 
     /// Gives a bird a place between those that sit already, or on another wire if there is none. Without one, it isn't there.

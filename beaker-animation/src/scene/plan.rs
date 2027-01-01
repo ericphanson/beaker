@@ -101,6 +101,8 @@ struct Player<'a> {
     ways: Vec<Way>,
     /// What somebody wants of it, as far as that is possible.
     wish: Wish,
+    /// Somebody has chosen that when the others had their places already, and when so many new birds had come.
+    since: Option<usize>,
     /// On which perch of the scene it sits.
     perch: Option<usize>,
     /// The photo shows it on the ground, and here it stands on a wall or something else. `role` is [`Role::Perch`] then.
@@ -303,7 +305,8 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
                 reasons,
                 why_size: None,
                 ways: Vec::new(),
-                wish: wish(choice, k),
+                wish: Wish::default(),
+                since: None,
                 perch: None,
                 is_up: false,
                 is_flat: false,
@@ -312,12 +315,17 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
     ));
     for player in &mut players {
         player.ways = player.ways(choice.plot);
-        // If there is only one, nobody has to choose it. Whether a bird from the ground can sit on something depends on the stage.
-        let is_open = |way: &Way| player.role == Role::Walk && *way == Way::Sit;
-        let can = |way: &Way| player.ways.len() > 1 && player.ways.contains(way) || is_open(way);
-        player.wish.way = player.wish.way.filter(can);
+        let wish = choice.wishes.get(&player.bird).copied();
+        player.wants(choice.lively.allow(wish.unwrap_or_default()));
     }
     let changes = &choice.changes;
+    let again = changes.others.iter().filter_map(|other| {
+        let mut player = (players.iter().find(|player| player.bird == other.bird)?).clone();
+        player.wants(choice.lively.allow(other.wish));
+        player.since = Some(other.since);
+        Some(player)
+    });
+    let again = Vec::from_iter(again);
     let asked = changes.wanted.iter().filter_map(|bird| {
         let player = players.iter().find(|player| player.bird == *bird)?;
         let is_there = choice.there.contains(bird);
@@ -631,6 +639,8 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
             Some(player).filter(|player| why.is_none() && !(rests && player.role == Role::Fly)),
         );
     }
+    let changed = Vec::from_iter(again.iter().map(|player| player.bird));
+    later.extend(again);
     for player in &mut later {
         player.go_down(&stage, width / height);
     }
@@ -643,8 +653,8 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
         ..has
     };
     later.retain(|player| {
-        let mut all = players.clone();
-        all.push(player.clone());
+        let others = players.iter().filter(|other| other.bird != player.bird);
+        let mut all = Vec::from_iter(others.chain([player]).cloned());
         drop_misfits(&mut all, choice.plot, has);
         all.iter().any(|one| one.bird == player.bird)
     });
@@ -800,6 +810,7 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
     let wind = planner.settle(&players, rests);
     if let Some((who, flying)) = &pair {
         match players.iter().find(|player| player.bird == *who) {
+            Some(who) if changed.contains(&who.bird) => {}
             Some(who) => planner.trip(who, flying),
             None => left_out.push(flying.not_at_rest()),
         }
@@ -808,6 +819,9 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
     let mut hides = players.iter().any(Player::hides_feet);
 
     // So many more birds come, and then those that somebody has put in.
+    let (again, later): (Vec<_>, Vec<_>) =
+        (later.into_iter()).partition(|player| player.since.is_some());
+    let mut again = again.into_iter().peekable();
     let is_out = |bird: &usize| changes.out.contains(bird);
     let is_asked = |player: &Player| changes.wanted.contains(&player.bird);
     let asked = later
@@ -817,14 +831,28 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
     let mut more = now.saturating_sub(there.count() + asked.count());
     for player in later {
         let (bird, is_hidden) = (player.bird, player.hides_feet());
+        let since = changes.new.iter().position(|new| *new == bird);
+        while let Some(player) = again.next_if(|one| since.is_some() && one.since <= since) {
+            planner.again(&mut players, player, rests);
+        }
         if !is_asked(&player) && more == 0 {
             continue;
         }
         let is_usual = !is_asked(&player) && !is_out(&bird);
-        if planner.join(player, rests) {
+        if planner.join(player.clone(), rests) {
+            players.push(player);
             hides |= is_hidden;
             more -= usize::from(is_usual);
             left_out.retain(|(other, _)| *other != bird);
+        }
+    }
+    for player in again {
+        planner.again(&mut players, player, rests);
+    }
+    if let Some((who, flying)) = pair.filter(|(who, _)| changed.contains(who)) {
+        match players.iter().find(|player| player.bird == who) {
+            Some(who) => planner.trip(who, &flying),
+            None => left_out.push(flying.not_at_rest()),
         }
     }
     // Or some leave, and those that somebody has put in last.
@@ -909,11 +937,6 @@ fn half([left, right]: [f32; 2], side: Option<Side>) -> [f32; 2] {
 /// The reason for what somebody has chosen.
 fn chosen(so: &str) -> Reason {
     Reason::new("Your choice", Source::Person, so).because("you chose it")
-}
-
-fn wish(choice: &Choice, bird: usize) -> Wish {
-    let wish = choice.wishes.get(&bird).copied();
-    choice.lively.allow(wish.unwrap_or_default())
 }
 
 /// `Stage::cover` on the canvas.
@@ -1238,6 +1261,16 @@ fn find_pair(birds: &[Bird], resting: &[Player], flying: &[Player]) -> Option<(u
 }
 
 impl Player<'_> {
+    /// Takes what somebody wants of it, as far as that is possible.
+    fn wants(&mut self, wish: Wish) {
+        // If there is only one way, nobody has to choose it. Whether a bird from the ground can sit on something depends on the
+        // stage.
+        let is_open = |way: &Way| self.role == Role::Walk && *way == Way::Sit;
+        let can = |way: &Way| self.ways.len() > 1 && self.ways.contains(way) || is_open(way);
+        let way = wish.way.filter(can);
+        self.wish = Wish { way, ..wish };
+    }
+
     /// What its photo and its species allow. Nobody goes anywhere in a scene at rest.
     fn ways(&self, plot: Plot) -> Vec<Way> {
         let is_side = self.view != View::Front;

@@ -207,7 +207,7 @@ pub struct Choice {
 }
 
 /// What somebody has changed since the birds got their places. All others stay where they are.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Changes {
     /// Birds that were taken out. Nobody gets their places.
     pub out: Vec<usize>,
@@ -217,6 +217,18 @@ pub struct Changes {
     pub new: Vec<usize>,
     /// How many birds there are at most now, if not as many as before.
     pub most: Option<usize>,
+    /// What somebody has chosen for single birds since then, in this order. A bird gets another place for that, or goes on as
+    /// before if there is none.
+    pub others: Vec<Other>,
+}
+
+/// Something else for a bird to do, or the other side.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Other {
+    pub bird: usize,
+    pub wish: Wish,
+    /// How many of the [new](Changes::new) birds had come before.
+    pub since: usize,
 }
 
 /// The number of a photo, and of its series.

@@ -10,8 +10,8 @@ use beaker_animation::clip::Made;
 use beaker_animation::scene::air::{finer, Air};
 use beaker_animation::scene::explain::Tags;
 use beaker_animation::scene::paint::{self, Layer, Look};
-use beaker_animation::scene::{frame, Changes, Choice, Light, Plot, Reel, Stage};
-use beaker_animation::{Bone, Fix, Lively, Reason, Scene, Skin};
+use beaker_animation::scene::{self, frame, Changes, Choice, Light, Plot, Reel, Stage};
+use beaker_animation::{Bone, Fix, Lively, Reason, Scene, Skin, Way, Wish as OfBird};
 use image::RgbImage;
 use serde::{Deserialize, Serialize};
 
@@ -39,10 +39,29 @@ pub struct Wish {
     pub to_come: usize,
     /// Those that a person has put in.
     pub wanted: Vec<u32>,
+    /// What a person wants of single birds.
+    pub wishes: BTreeMap<u32, OfBird>,
     pub seed: u64,
     pub size: [u32; 2],
     /// The scene to which birds have come since then, or from which some have gone. All others keep their places.
     pub base: Option<Box<Wish>>,
+    /// The ways and sides that a person has chosen since then, in this order.
+    pub others: Vec<Other>,
+}
+
+/// Another way or side for a bird when all birds had their places already.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Other {
+    pub bird: u32,
+    pub wish: OfBird,
+    /// How many birds were there by then that aren't in the base.
+    pub since: usize,
+}
+
+impl Other {
+    pub fn is_at(&self, wish: &OfBird) -> bool {
+        (self.wish.way, self.wish.side) == (wish.way, wish.side)
+    }
 }
 
 impl Wish {
@@ -61,9 +80,28 @@ impl Wish {
             (wish.plot, wish.seed, wish.size, wish.scenery, photo)
         }
         fn birds(wish: &Wish) -> impl PartialEq + '_ {
-            (&wish.birds, wish.most, &wish.wanted, wish.to_come)
+            let ways = wish.wishes.iter();
+            let ways = ways.map(|(bird, one)| (*bird, one.way, one.side));
+            let ways = ways.filter(|(_, way, side)| way.is_some() || side.is_some());
+            let ways = Vec::from_iter(ways);
+            (&wish.birds, wish.most, &wish.wanted, wish.to_come, ways)
         }
         stage(self) == stage(other) && birds(self.base()) == birds(other.base())
+    }
+
+    /// Whether this bird can be in the scene.
+    pub fn has(&self, bird: u32) -> bool {
+        self.birds.iter().any(|one| one.bird == bird)
+    }
+
+    /// How a person wants a bird to move now, in this place.
+    fn of(&self, bird: u32, place: &OfBird) -> OfBird {
+        let now = self.wishes.get(&bird).copied().unwrap_or_default();
+        OfBird {
+            way: place.way,
+            side: place.side,
+            ..now
+        }
     }
 
     /// The birds of the base, and those that have come since then.
@@ -170,6 +208,11 @@ pub struct Planned {
 pub struct Acting {
     /// What it looks like most of the time, and while it is away.
     pub birds: Vec<u32>,
+    /// What it does, and everything that a person can choose for it.
+    pub way: Way,
+    pub ways: Vec<Way>,
+    /// Where it goes during the loop, as points at even distances. Empty if it stays in its place.
+    pub path: Vec<Point>,
     pub reasons: Vec<Reason>,
 }
 
@@ -429,13 +472,27 @@ impl Studio {
             Vec::from_iter(some.map(|(k, _)| k))
         };
         let base = wish.base();
-        let is_in = |all: &[Candidate], bird| all.iter().any(|one| one.bird == bird);
         let changes = Changes {
-            out: those(&|bird| !is_in(&wish.birds, bird)),
-            new: those(&|bird| !is_in(&base.birds, bird)),
+            out: those(&|bird| !wish.has(bird)),
+            new: those(&|bird| !base.has(bird)),
             wanted: those(&|bird| wish.wanted.contains(&bird) && !base.wanted.contains(&bird)),
             most: Some(wish.most),
+            others: (wish.others.iter())
+                .filter_map(|other| {
+                    let bird = numbers.iter().position(|number| *number == other.bird)?;
+                    let (wish, since) = (wish.of(other.bird, &other.wish), other.since);
+                    Some(scene::Other { bird, wish, since })
+                })
+                .collect(),
         };
+        // Whoever was there before, or has another way since then, got a place without that.
+        let wishes = numbers.iter().enumerate().map(|(k, number)| {
+            let has_place =
+                base.has(*number) || wish.others.iter().any(|other| other.bird == *number);
+            let from = if has_place { base } else { &wish };
+            let place = from.wishes.get(number).copied().unwrap_or_default();
+            (k, wish.of(*number, &place))
+        });
         let choice = Choice {
             stage,
             size: wish.size,
@@ -443,7 +500,7 @@ impl Studio {
             seed: wish.seed,
             lively: wish.lively,
             wind: 1.0,
-            wishes: BTreeMap::new(),
+            wishes: wishes.collect(),
             plot: wish.plot,
             light: 1.0,
             most: base.most,
@@ -494,13 +551,16 @@ impl Studio {
             scenery: scene.stage.scenery,
             has_front: scene.cover.is_some(),
             birds: versions,
-            actors: (scene.actors.iter())
-                .map(|actor| Acting {
+            actors: (scene.actors.iter().zip(scene.routes(&skins)))
+                .map(|(actor, path)| Acting {
                     birds: [Some(actor.bird), actor.in_flight().map(|(bird, _)| bird)]
                         .into_iter()
                         .flatten()
                         .map(number_of)
                         .collect(),
+                    way: actor.way,
+                    ways: actor.ways.clone(),
+                    path,
                     reasons: actor.reasons.clone(),
                 })
                 .collect(),

@@ -7,6 +7,8 @@ use beaker_animation::scene::paint::{Layer, Look};
 use super::animation::{go, knob, turn};
 use super::*;
 use crate::collage::animation::{Way, SECONDS};
+use crate::collage::studio::scene::Acting;
+use crate::view::collages::animation::name_of;
 
 fn at_scene(frames: f32, size: [f32; 2]) -> Gui<'static> {
     let mut gui = collages_at(frames, size);
@@ -206,6 +208,60 @@ fn the_others_stay_when_birds_come_or_go() {
         }
         wait(&mut gui);
         assert!(shapes(&gui) == all);
+    }
+}
+
+#[test]
+fn a_bird_does_what_a_person_wants_while_the_others_stay() {
+    for size in [PHONE, [1280.0, 1000.0]] {
+        let mut gui = at_scene(30.0, size);
+        click(&mut gui, "Pause");
+        let shapes = |gui: &Gui| gui.state().views.collages.shapes_in_scene();
+        let others = |gui: &Gui, bird: u32| {
+            let mut all = shapes(gui);
+            all.remove(&bird);
+            all
+        };
+        let acting = |gui: &Gui, bird: u32| {
+            let acting = gui.state().views.collages.acting(bird).cloned();
+            acting.expect("it is in the scene")
+        };
+        let first = shapes(&gui);
+        let birds = gui.state().views.collages.birds_in_scene();
+        // One after the other gets another way, and all are still there at the end.
+        let mut before = first.clone();
+        let mut steps = 0;
+        for (bird, at) in birds {
+            let Acting { way, ways, .. } = acting(&gui, bird);
+            let Some(other) = ways.into_iter().find(|one| *one != way) else {
+                continue;
+            };
+            touch(&mut gui, egui::TouchPhase::Start, at);
+            touch(&mut gui, egui::TouchPhase::End, at);
+            gui.run_steps(3);
+            if gui.state().views.collages.selected() != Some(bird) {
+                // Another one has come in front of it.
+                continue;
+            }
+            assert_sees(&gui, &["How often", "Auto"]);
+            choose_in_row(&mut gui, name_of(other));
+            wait(&mut gui);
+            steps += 1;
+            assert_eq!(others(&gui, bird), {
+                before.remove(&bird);
+                before
+            });
+            let why = acting(&gui, bird).reasons.remove(0);
+            let is_done = acting(&gui, bird).way == other;
+            assert!(is_done || why.known == "No room elsewhere", "{why:?}");
+            before = shapes(&gui);
+        }
+        assert!(steps > 1);
+        for _ in 0..steps {
+            click(&mut gui, "Undo");
+        }
+        wait(&mut gui);
+        assert!(shapes(&gui) == first);
     }
 }
 
