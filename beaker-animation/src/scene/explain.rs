@@ -601,7 +601,10 @@ impl Scene {
             }
         }
         if let Some(horizon) = self.zones.horizon {
-            let wires = self.wires.iter().map(|wire| wire.0[1].y);
+            let wires = self
+                .perches
+                .iter()
+                .map(|wire| wire.at(wire.length() / 2.0).y);
             let mut others = lines.iter().map(|line| line.0).chain(wires);
             let is_clear = others.all(|y| (y - horizon).abs() > 0.05 * height);
             if horizon > 0.06 * height && horizon < height && is_clear {

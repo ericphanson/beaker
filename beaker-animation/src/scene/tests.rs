@@ -252,7 +252,11 @@ fn birds_on_wires_have_room_also_when_they_turn_around() {
         let (birds, skins) = birds(&vec![InVegetation; count]);
         for seed in 0..6 {
             let scene = Scene::new(&birds, &skins, &choice(seed, Plot::Rest));
-            assert!(wires.contains(&scene.wires.len()), "{}", scene.wires.len());
+            assert!(
+                wires.contains(&scene.perches.len()),
+                "{}",
+                scene.perches.len()
+            );
             for k in 0..24 {
                 let areas = areas(&scene, &birds, &skins, k as f32 * SECONDS / 24.0);
                 assert_eq!(areas.len(), count);
@@ -391,7 +395,7 @@ fn birds_do_what_their_photos_show() {
     }
     let (birds, skins) = self::birds(&[InVegetation; 3]);
     let scene = Scene::new(&birds, &skins, &choice(1, Plot::Roam));
-    assert!(!scene.wires.is_empty());
+    assert!(!scene.perches.is_empty());
     assert!(scene.actors.iter().all(|actor| actor.role == Role::Perch));
 }
 
@@ -914,24 +918,24 @@ fn wires_need_sky() {
         Scene::new(&birds, &skins, &choice)
     };
     let lowest = |scene: &Scene| {
-        let ends = scene.wires.iter().flat_map(|wire| wire.0);
+        let ends = scene.perches.iter().flat_map(|wire| &wire.line);
         ends.map(|end| end.y).fold(0.0, f32::max)
     };
     let many = [[InVegetation; 8], [OnGround; 8]].concat();
     let under_sky = scene(&many, 0.5);
-    assert!(under_sky.left_out.is_empty() && !under_sky.wires.is_empty());
+    assert!(under_sky.left_out.is_empty() && !under_sky.perches.is_empty());
     let end = (0.5 - under_sky.part.top) / under_sky.part.size().y * 560.0;
     assert!(lowest(&under_sky) < end);
     // A narrow strip is not enough.
     let (none, little) = ("No sky marked", "Too little sky marked");
     for (sky, known) in [(0.0, none), (0.05, little)] {
         let without = scene(&many, sky);
-        assert!(without.wires.is_empty() && without.left_out.len() == 8);
+        assert!(without.perches.is_empty() && without.left_out.len() == 8);
         assert_eq!(without.left_out[0].1.known, known);
     }
     // One wire is better than an empty picture.
     let few = scene(&many[..9], 0.0);
-    assert_eq!(few.wires.len(), 1);
+    assert_eq!(few.perches.len(), 1);
     assert!(lowest(&few) < 0.45 * 560.0, "{}", lowest(&few));
 }
 

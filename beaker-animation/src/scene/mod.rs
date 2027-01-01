@@ -18,8 +18,7 @@ mod trip;
 use std::collections::BTreeMap;
 
 use beaker_collage::geometry::{Point, Rect};
-use beaker_collage::setting::Wire;
-use beaker_collage::Bird;
+use beaker_collage::{Bird, Perch};
 use serde::{Deserialize, Serialize};
 
 pub use habit::{Role, View};
@@ -118,8 +117,8 @@ pub struct Scene {
     pub stage: Stage,
     /// The part of the stage's picture that is behind the birds, in fractions of the picture.
     pub part: Rect,
-    /// Wires on which birds sit. They are behind all birds.
-    pub wires: Vec<Wire>,
+    /// The wires on which birds sit. They are behind all birds.
+    pub perches: Vec<Perch>,
     pub actors: Vec<Actor>,
     /// Where the birds that are in the picture of the stage are on the canvas, in the order of [`Stage::birds`].
     pub own: Vec<Rect>,
