@@ -11,6 +11,7 @@ The crate `beaker-collage` arranges and draws birds. It has no models and opens 
 | `layouts` | One module for each layout. `spread` finds the first places in a shape, and `crowd` knows what is hidden behind others |
 | `draw`, `setting`, `text`, `ground` | Stickers with borders and shadows, what else is drawn (paper, wires, mat, captions), the outlines of letters, and background colors |
 | `backdrop` | Pictures behind the birds. `Scenery` lists those that come with beaker |
+| `decor` | Plants and other things around the birds. `Decoration` lists those that come with beaker |
 | `pattern` | Patterns that repeat a few birds. One module for each: `rosette`, `kaleidoscope` (flower and tiles), `fit` (also Escher), `mosaic`, `border` |
 | `print` | Prints of a finished picture: `scene` (its input), `color` and `press` (choosing and mixing inks), and one module for each technique |
 | `motion` | Birds that turn toward a point while it moves, and glide to a new arrangement |
@@ -35,6 +36,41 @@ Birds that the detector reports as flying have this in `About::pose`. They may b
 - **`Backdrop`** fills a canvas of any shape with a picture. Its `focus` is a point that stays visible. A program decodes the file, because the crate has no decoder for WebP. `Arrangement::picture_on` draws birds on the canvas, and `Backdrop::under` puts it behind a pattern.
 - **Birds on a picture** have a white border of 0.8% instead of 2.2% (`Finish::on_picture`). Without any border, dark birds merge with each other and with dark pictures. With the usual one, they look like stickers. Names have a soft halo, so that they can be read on light and dark parts of the picture.
 - **Prints** have no picture behind them, because the paper is a part of them. `flower`, `tiles` and `escher` have none because they fill the canvas (`Pattern::fills_canvas`).
+
+## Decorations
+
+`decorations/` has 20 plants and other things that were cut out of old paintings, prints and photographs. `decorations.json` lists them with their sources, and `just decorations FOLDER` cuts them out of the scans in a folder, or downloads those that are missing. No collage has decorations unless somebody asks for them.
+
+| Name | From | Artist | Museum |
+|---|---|---|---|
+| `lilies` | Common American Swan, 1838 | Robert Havell after John James Audubon | [National Gallery of Art](https://www.nga.gov/artworks/32552) |
+| `reeds` | Yellow-breasted Rail, 1836 | Robert Havell after John James Audubon | [National Gallery of Art](https://www.nga.gov/artworks/32470) |
+| `marigold` | Marsh Marigold (Caltha palustris), 1924 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26116) |
+| `grass` | The Large Piece of Turf, 1503 | Albrecht Dürer | [Albertina, via Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Albrecht_D%C3%BCrer_-_The_Large_Piece_of_Turf,_1503_-_Google_Art_Project.jpg) |
+| `phlox` | Prairie Titlark, 1830 | Robert Havell after John James Audubon | [National Gallery of Art](https://www.nga.gov/artworks/30599) |
+| `mushrooms` | Untitled (Study of Mushrooms), 1880 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26503) |
+| `campion` | Moss Campion (Silene acaulis), 1924 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26134) |
+| `poppies` | Mexican Poppy (Eschscholtzia mexicana), 1927 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26125) |
+| `thistle` | Thistle (Cirsium arizonica), 1938 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26392) |
+| `cactus` | Lloyd's Strawberry Cactus (Echinocereus lloydii), 1925 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26108) |
+| `fern` | Three fern fronds, 19th century | Unknown artist | [Wellcome Collection](https://wellcomecollection.org/works/ccfgcanx) |
+| `pine` | Ponderosa pine, about 1857 | Unknown artist | [Wellcome Collection](https://wellcomecollection.org/works/v9ynte87) |
+| `shells` | Snails, about 1575 | Joris Hoefnagel | [National Gallery of Art](https://www.nga.gov/artworks/69870) |
+| `larch` | Western Larch (Larix occidentalis), 1923 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26546) |
+| `jessamine` | Carolina Jessamine (Gelsemium sempervirens), 1926 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=25934) |
+| `winterberry` | Winterberry (Ilex verticillata), 1920 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26577) |
+| `maple` | Untitled (Autumn Leaves), 1877 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26507) |
+| `kite` | Kite Flying, about 1766 | Suzuki Harunobu | [The Metropolitan Museum of Art](https://www.metmuseum.org/art/collection/search/54541) |
+| `balloon` | Aerostation, about 1785 | Unknown artist | [Smithsonian Libraries](https://library.si.edu/digital-library/book/scrapbookofearly00upco) |
+| `moon` | Full Moon, 1864 | Lewis M. Rutherfurd | [National Gallery of Art](https://www.nga.gov/artworks/213437) |
+
+The museums have released their scans under CC0, or list the works as public domain.
+
+- **A decoration is a `Bird`** without a head (`Decoration::cutout`), so everything that places, turns and draws birds also works for it. A program adds the cutouts after its birds and calls `decor::spot` and `Arrangement::add` for each. `Bird::is_decoration` tells them apart, because decorations are never counted, named or used to choose a color. They have no border and no shadow. We compared both with several strengths: a border fills the gaps between leaves, and a shadow blurs them.
+- **`decor::spot`** finds a place where the decoration belongs and where there is room. Plants stand on the lower edge of the canvas, branches reach in from a side or from above, and what flies is in the sky. Behind birds, at least half of a plant is visible. In front of them, it can only cover the lowest fifth of a bird, and never a head or a bill. This hides feet that are missing because the bird stood in grass or water. Names, the paper of a heart and other decorations stay free, too. If there is no room, a decoration gets smaller, down to 42% of its usual size.
+- **What makes a good one:** It has a clear shape and few holes, and nothing from the rest of the picture is attached to it. Where the edge of the plate cuts off a branch, the decoration has a place at the edge of the canvas (`Site::Above`), and plants with a soft lower edge stand on it.
+- **`Origin`** also has the habitats that a decoration suits, where it belongs (`Site`), how high it really is, and how it moves in a scene (`Motion`) around its `pivot`.
+- **Patterns** and the seamless tile of `repeat` have no decorations. Prints do.
 
 ## In a GUI
 

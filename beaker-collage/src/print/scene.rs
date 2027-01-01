@@ -84,16 +84,19 @@ impl Scene {
         let places = &arrangement.places;
         let mut pixels = RgbaImage::new(width, height);
         draw_apart(&mut pixels, birds, places, GAP * breadth([width, height]));
+        let of_birds = places.iter();
+        let of_birds = of_birds.filter(|place| !birds[place.bird].is_decoration);
+        let of_birds = Vec::from_iter(of_birds.copied());
         let long = |place: &Place| {
             let size = place.bounds(&birds[place.bird]).size();
             size.x.max(size.y)
         };
-        let surroundings = places
+        let surroundings = of_birds
             .iter()
             .filter_map(|p| birds[p.bird].about.surroundings);
         let surroundings = Palette::from_colors(surroundings).typical();
         let mut scene = Self {
-            length: median(places.iter().map(long)).unwrap_or(1.0),
+            length: median(of_birds.iter().map(long)).unwrap_or(1.0),
             eyes: eyes(birds, places),
             surroundings: surroundings.map(super::color::rgb),
             setting: Setting {
@@ -103,7 +106,7 @@ impl Scene {
             },
             ..Self::new(pixels, arrangement.center)
         };
-        if let [place] = &places[..] {
+        if let [place] = &of_birds[..] {
             let bird = &birds[place.bird];
             let head = bird.head.map(|(head, _)| place.frame().to_canvas(head));
             let eye = scene.eyes.first().map(|eye| eye.at);

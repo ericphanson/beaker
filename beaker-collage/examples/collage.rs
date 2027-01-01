@@ -14,7 +14,10 @@ use anyhow::{Context, Result};
 use beaker_collage::image::{self, DynamicImage};
 use beaker_collage::pattern::{Choices, Drawn, Pattern};
 use beaker_collage::print::{self, Print, Scene, INKS};
-use beaker_collage::{arrange, ground, made_up, About, Arrangement, Bird, Finish, Layout, Style};
+use beaker_collage::{
+    arrange, decor, ground, made_up, About, Arrangement, Bird, Decoration, Finish, Layout, Scenery,
+    Style,
+};
 use serde_json::{json, Value};
 
 fn main() -> Result<()> {
@@ -51,7 +54,7 @@ fn main() -> Result<()> {
         for (key, value) in changes.as_object().context("the style is not an object")? {
             match key.as_str() {
                 "size" => size = serde_json::from_value(value.clone())?,
-                "print" => {}
+                "print" | "decorations" | "background" => {}
                 _ => style[key] = value.clone(),
             }
         }
@@ -61,11 +64,21 @@ fn main() -> Result<()> {
     let time = |what: &str, start: Instant| {
         println!("{what}: {:.1} ms", start.elapsed().as_secs_f64() * 1e3);
     };
-    let birds = birds(rest.get(1), count)?;
+    let mut birds = birds(rest.get(1), count)?;
     time("birds", start);
     let start = Instant::now();
-    let found = arrange(&birds, size, &style, &|_| true)?;
+    let mut found = arrange(&birds, size, &style, &|_| true)?;
     time("arrange", start);
+    let start = Instant::now();
+    let decorations = changes.get("decorations").cloned().unwrap_or(json!([]));
+    let count = birds.len();
+    for decoration in serde_json::from_value::<Vec<Decoration>>(decorations)? {
+        let picture = image::load_from_memory(decoration.file())?;
+        birds.push(decoration.cutout(picture.into_rgba8()));
+        let spot = decor::spot(decoration, birds.len() - 1, &birds, &found);
+        found.add(spot);
+    }
+    time("decorate", start);
     if let Some(changes) = changes.get("print") {
         let start = Instant::now();
         let times = size[0] as f32 / found.size[0] as f32;
@@ -96,14 +109,32 @@ fn main() -> Result<()> {
         return Ok(());
     }
     let start = Instant::now();
-    let shown = Vec::from_iter(found.places.iter().map(|place| &birds[place.bird]));
-    let finish = Finish {
-        ground: Some(ground::pale(&shown)),
-        ..Finish::default()
+    let shown = Vec::from_iter(birds[..count].iter());
+    let background = changes.get("background").cloned();
+    let scenery = background
+        .map(serde_json::from_value::<Scenery>)
+        .transpose()?;
+    let picture = scenery.map(|scenery| {
+        let picture = image::load_from_memory(scenery.file())?;
+        anyhow::Ok(scenery.backdrop(picture.into_rgb8()))
+    });
+    let picture = picture.transpose()?;
+    let finish = match &picture {
+        Some(picture) => Finish {
+            ground: Some(picture.color()),
+            ..Finish::on_picture()
+        },
+        None => Finish {
+            ground: Some(ground::pale(&shown)),
+            ..Finish::default()
+        },
     };
     time("ground", start);
     let start = Instant::now();
-    let canvas = found.picture(&birds, &finish);
+    let canvas = match &picture {
+        Some(picture) => found.picture_on(picture.canvas(found.size), &birds, &finish, |_| {}),
+        None => found.picture(&birds, &finish),
+    };
     time("draw", start);
     println!("{}", quality(&birds, &found));
     DynamicImage::from(canvas).into_rgb8().save(out)?;

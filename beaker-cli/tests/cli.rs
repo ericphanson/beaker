@@ -1407,6 +1407,40 @@ fn collage_has_a_picture_behind_the_birds() {
 }
 
 #[test]
+fn collage_has_decorations_that_are_no_birds() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    // A pale color is chosen for the birds, not for the decorations.
+    let make = |options: &[&str]| {
+        let all = [&["collage", "a.jpg", "--size=600x400"], options].concat();
+        let told = folder.json(&all);
+        let made = image::open(folder.path("collage.png")).unwrap();
+        (told[0]["collage"].clone(), made.into_rgb8())
+    };
+    let (of_bird, plain) = make(&["--layout=packed"]);
+    let (told, decorated) = make(&["--decorations=reeds,moon"]);
+    assert_eq!(told, of_bird);
+    let pairs = plain.pixels().zip(decorated.pixels());
+    let changed = pairs.filter(|(a, b)| a != b).count();
+    assert!((5_000..90_000).contains(&changed), "{changed}");
+    let words = folder.beaker(&[
+        "collage",
+        "a.jpg",
+        "--decorations=Kite",
+        "--print=cyanotype",
+    ]);
+    let words = String::from_utf8(words.stdout).unwrap();
+    assert!(words.contains("1 bird on"), "{words}");
+    for wrong in [
+        &["--decorations=palm"][..],
+        &["--decorations=moon", "--layout=escher"],
+        &["--decorations=moon", "--layout=repeat"],
+    ] {
+        let told = folder.beaker(&[&["collage", "a.jpg"], wrong].concat());
+        assert_eq!(told.status.code(), Some(2), "{wrong:?}");
+    }
+}
+
+#[test]
 fn collage_repeats_a_piece_that_is_chosen_by_hand() {
     let folder = Folder::with(&[(ONE, "a.jpg"), (ONE, "b.jpg")]);
     let make = |options: &[&str]| {

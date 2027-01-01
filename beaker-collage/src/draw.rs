@@ -90,7 +90,10 @@ impl Finish {
 
 /// Draws birds on what is already on the canvas. `places` is ordered from back to front.
 pub fn draw(canvas: &mut RgbaImage, birds: &[Bird], places: &[Place], finish: &Finish) {
-    let typical = median(places.iter().map(|place| place.size)).unwrap_or(1.0);
+    let of_birds = places
+        .iter()
+        .filter(|place| !birds[place.bird].is_decoration);
+    let typical = median(of_birds.map(|place| place.size)).unwrap_or(1.0);
     for places in places.chunks(rayon::current_num_threads()) {
         let stickers = places
             .par_iter()
@@ -143,8 +146,12 @@ impl Sticker {
     /// thinner than those of large ones.
     pub fn new(bird: &Bird, place: &Place, typical: f32, finish: &Finish) -> Self {
         let size = place.size;
-        let border = finish.border.max(0.0) * (size * typical).sqrt();
-        let shadow = finish.shadow.clamp(0.0, 1.0);
+        let (border, shadow) = match bird.is_decoration {
+            true => (0.0, 0.0),
+            false => (finish.border, finish.shadow),
+        };
+        let border = border.max(0.0) * (size * typical).sqrt();
+        let shadow = shadow.clamp(0.0, 1.0);
         // With less than half a pixel, `around` would cover everything.
         let closed = (CLOSED * border).max(0.5);
         let mut padding = border + closed;
