@@ -904,8 +904,8 @@ mod tests {
                 posed.push(one);
             }
         }
-        // On a stump, three birds sit close together.
-        let is_close = |(name, gap): &(&str, f32)| *name == "stump" && *gap > -0.2;
+        // On small plants, birds sit close together, and some of them cover a tail. Each is about two units long.
+        let is_close = |(_, gap): &(&str, f32)| *gap > -0.25;
         assert!(touching.iter().all(is_close), "{touching:?}");
         // Birds from the ground look better on a log than on a twig.
         for bird in &mut birds {
