@@ -244,13 +244,31 @@ impl Collages {
         if seats.len() < 2 {
             return;
         }
-        super::quiet(ui, question);
-        ui.add_space(6.0);
+        // A phone has no room for a line above the birds, or the knobs below them would be cut off.
+        let is_hand = cx.frame == Frame::Hand;
+        if !is_hand {
+            super::quiet(ui, question);
+            ui.add_space(6.0);
+        }
         let has = |star: &u32| seats.iter().any(|seat| seat.id == *star);
         let now = self.choice.star.filter(has);
         let mut chosen = None;
         row(ui, "special", 6.0, false, |row| {
-            if row.item(now.is_none(), |ui| chip(ui, "Auto", now.is_none())) {
+            // In the middle beside the portraits, which have some space below them.
+            let beside = |ui: &mut Ui, high: f32| ui.add_space((PORTRAIT - high) / 2.0);
+            if is_hand {
+                row.item(false, |ui| {
+                    ui.vertical(|ui| {
+                        beside(ui, SMALL * 1.3);
+                        super::quiet(ui, question);
+                    })
+                });
+            }
+            let auto = |ui: &mut Ui| {
+                beside(ui, widgets::touch_height(ui).min(40.0));
+                chip(ui, "Auto", now.is_none())
+            };
+            if row.item(now.is_none(), |ui| ui.vertical(auto).inner) {
                 chosen = Some(None);
             }
             for seat in seats {
@@ -264,7 +282,7 @@ impl Collages {
         if let Some(star) = chosen {
             self.make_special(star);
         }
-        ui.add_space(10.0);
+        ui.add_space(if is_hand { 6.0 } else { 10.0 });
     }
 
     /// Shows a knob, and sets `change` if it is turned.

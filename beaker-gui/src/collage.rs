@@ -189,13 +189,13 @@ impl Kind {
         })
     }
 
-    /// What the [special](Self::star) bird is, above the birds from which it is chosen.
+    /// What the [special](Self::star) bird is, beside the birds from which it is chosen.
     pub fn which(self) -> Option<&'static str> {
         Some(match self {
-            Self::Star => "The bird in the middle",
-            Self::Silhouette => "The bird that lends its shape",
-            Self::Mosaic => "The large bird",
-            kind if kind.is_of_one() => "The bird to repeat",
+            Self::Star => "In the middle",
+            Self::Silhouette => "Its outline",
+            Self::Mosaic => "The large one",
+            kind if kind.is_of_one() => "Bird",
             _ => return None,
         })
     }

@@ -2031,9 +2031,9 @@ fn the_special_bird_of_a_design_is_chosen_under_adjust() {
             click(&mut gui, "Adjust");
         }
         for (kind, question) in [
-            (Kind::Mosaic, "The large bird"),
-            (Kind::Star, "The bird in the middle"),
-            (Kind::Rosette, "The bird to repeat"),
+            (Kind::Mosaic, "The large one"),
+            (Kind::Star, "In the middle"),
+            (Kind::Rosette, "Bird"),
             (Kind::Page, ""),
         ] {
             gui.state_mut().views.collages.choose_design(kind);
