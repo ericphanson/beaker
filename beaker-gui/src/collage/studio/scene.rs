@@ -15,13 +15,11 @@ use image::RgbImage;
 use serde::{Deserialize, Serialize};
 
 use super::{animation, premultiplied, Member, Studio, Told, STALE};
-use crate::collage::animation::SECONDS;
+use crate::collage::animation::{OF_GIF, SECONDS};
 use crate::examples;
 
 /// How many frames the page gets for each second. It draws more if the screen can show more.
 pub const FRAMES: f32 = 30.0;
-/// Frames per second of a GIF.
-const OF_GIF: f32 = 25.0;
 
 /// What a scene depends on.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

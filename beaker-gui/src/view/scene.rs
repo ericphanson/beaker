@@ -1002,7 +1002,7 @@ impl Collages {
             lively: motion.lively,
             most: motion.most,
             wanted: (ready.iter())
-                .filter(|(seat, _)| self.choice.stays(*seat))
+                .filter(|(seat, _)| self.choice.wanted.contains(seat))
                 .map(|(_, bird)| *bird)
                 .collect(),
             seed: motion.seed,

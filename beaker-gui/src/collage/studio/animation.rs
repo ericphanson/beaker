@@ -16,11 +16,10 @@ use serde::{Deserialize, Serialize};
 
 use super::scene::FRAMES;
 use super::{finish, Plan, Studio, Told};
-use crate::collage::animation::{acts, How, Motion, Move, SECONDS};
+use crate::collage::animation::{acts, How, Motion, Move, OF_GIF, SECONDS};
 
-/// The longer side of a GIF in pixels, and its frames per second. More would make the file too large to send.
+/// The longer side of a GIF in pixels. More would make the file too large to send.
 const LONGEST: f32 = 800.0;
-const OF_GIF: f32 = 25.0;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Order {

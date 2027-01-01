@@ -73,6 +73,9 @@ fn select(gui: &mut Gui) -> u32 {
     touch(gui, egui::TouchPhase::Start, at);
     touch(gui, egui::TouchPhase::End, at);
     gui.run_steps(3);
+    if !sees(gui, "Sitting") {
+        show(gui, "Joints");
+    }
     assert_sees(gui, &["Sitting", "Flying", "Back to beaker's joints"]);
     gui.state().views.collages.selected().unwrap()
 }

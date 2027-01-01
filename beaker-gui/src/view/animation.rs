@@ -673,17 +673,19 @@ impl Animated<'_> {
             // The birds of a pattern do not move, but those of a scene do.
             (_, false) if !self.0.has_birds() => [Some(Panel::Scene), None, None],
             (false, _) => [Panel::Scene, Panel::Motion, Panel::Birds].map(Some),
-            // There is always something to read about a bird, and about one that is left out, that is the first question.
+            // There is always something to read about a bird. About one that is left out, that is the first question, and also for
+            // somebody who has asked for the reasons.
             (true, true) => {
                 let photos = has_others.then_some(Panel::Photos);
                 let bird = self.0.held_bird();
                 let without_place = self.0.scenes.without_place();
-                match without_place.iter().any(|(out, _)| Some(*out) == bird) {
+                match shows_why || without_place.iter().any(|(out, _)| Some(*out) == bird) {
                     true => [Some(Panel::Why), photos, None],
                     false => [photos, Some(Panel::Why), None],
                 }
             }
-            (true, false) => [Some(Panel::Joints), shows_why.then_some(Panel::Why), None],
+            (true, false) if shows_why => [Some(Panel::Why), Some(Panel::Joints), None],
+            (true, false) => [Some(Panel::Joints), None, None],
         };
         panels.into_iter().flatten().collect()
     }

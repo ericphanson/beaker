@@ -7,12 +7,14 @@ use beaker_animation::scene::{Plot, Stage};
 use beaker_animation::{Act, Lively, Moves, Part};
 use serde::{Deserialize, Serialize};
 
-/// After so many seconds, everything begins again. Tests do not wait for the whole film.
+/// After so many seconds, everything begins again. Tests make shorter films with fewer frames.
 pub const SECONDS: f32 = if cfg!(test) {
     12.0
 } else {
     beaker_animation::SECONDS
 };
+/// Frames per second of a GIF. More would make the file too large to send.
+pub const OF_GIF: f32 = if cfg!(test) { 10.0 } else { 25.0 };
 /// How many birds a scene can have, and how many it has unless a person wants others. More would be too many to watch.
 pub const MOST: usize = 20;
 const USUAL: usize = 12;

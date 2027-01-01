@@ -667,13 +667,16 @@ fn a_bird_that_is_left_out_of_a_scene_says_why() {
     let left_out = gui.state().views.collages.left_out_of_scene();
     assert!(left_out.len() > 5 && left_out.iter().all(|(_, why)| !why.is_empty()));
     let labels = gui.get_all_by_label_contains(", left out: ").count();
-    assert_eq!(labels, left_out.len());
+    assert_eq!(labels, left_out.len(), "{left_out:?}, {}", all(&gui));
     click_first(&mut gui, ", left out: ");
     gui.run_steps(5);
     // It has a place among the birds, so it isn't put in, but selected.
     assert_sees(&gui, &["which are clearer or of other species", "Done"]);
-    let count = gui.state().views.collages.birds_in_scene().len();
+    let count = gui.state().views.collages.count_in_scene();
     click(&mut gui, "Take out");
     wait(&mut gui);
-    assert_eq!(gui.state().views.collages.birds_in_scene().len(), count);
+    // The others stay as beaker has chosen them. None of them was put in by hand.
+    let collages = &gui.state().views.collages;
+    assert_eq!(collages.count_in_scene(), count);
+    assert!(collages.wish_of_scene().wanted.is_empty());
 }
