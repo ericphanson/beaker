@@ -81,6 +81,8 @@ pub struct Limbs {
     pub legs: Vec<Leg>,
     /// Only spread wings.
     pub wings: Vec<Wing>,
+    /// How likely the place of their least certain joint is.
+    pub sure: f32,
     /// Feet that can be seen, also those of legs that are not certain.
     feet: Vec<Point>,
     /// Where the tail and the feet probably end.
@@ -138,22 +140,25 @@ impl Limbs {
             let is_long = away(shoulder, wrist) > WING[0] || away(wrist, tip) > WING[1];
             let is_wing = is_known(marks.each_ref()) && is_straight && !is_long;
             let is_tail = away(tip, known.tail.at) < FROM_TAIL && marks[2].sure < known.tail.sure;
-            (is_wing && !is_tail).then_some(Wing {
+            let sure = marks.iter().map(|mark| mark.sure).fold(1.0, f32::min);
+            let wing = Wing {
                 shoulder,
                 wrist,
                 tip,
-            })
+            };
+            (is_wing && !is_tail).then_some((sure, wing))
         };
         let is_first = |marks: [&Mark; 3]| marks.into_iter().all(can_be_seen);
         let is_second = |marks: [&Mark; 3]| {
             marks[2].seen > 0.0 && marks.iter().all(|mark| is_sure(mark, SURE_SECOND))
         };
         let wings = known.wings.map(|marks| wing(marks, &is_first));
-        let wings = match wings {
+        let wings: Vec<(f32, Wing)> = match wings {
             [Some(first), None] | [None, Some(first)] => {
                 let other = known.wings[usize::from(wings[0].is_some())];
                 let second = wing(other, &is_second);
-                let is_other = |second: &Wing| away(first.tip, second.tip) > FROM_TAIL;
+                let is_other =
+                    |(_, second): &(f32, Wing)| away(first.1.tip, second.tip) > FROM_TAIL;
                 Vec::from_iter([first].into_iter().chain(second.filter(is_other)))
             }
             both => both.into_iter().flatten().collect(),
@@ -172,7 +177,8 @@ impl Limbs {
                 to: known.tail.at,
             }),
             legs: legs.into_iter().map(|(_, leg)| leg).collect(),
-            wings,
+            sure: wings.iter().map(|(sure, _)| *sure).fold(1.0, f32::min),
+            wings: wings.into_iter().map(|(_, wing)| wing).collect(),
             is_spread: known.wings.iter().any(|[shoulder, ..]| shoulder.seen > 0.0),
         })
     }
