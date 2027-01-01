@@ -24,19 +24,29 @@ pub(crate) struct Trip {
     pub canvas: Point,
 }
 
+/// A bird leaves and lands more slowly than it could, because that is the quickest thing in a scene.
+const SLOWER: f32 = 0.7;
+
 impl Trip {
+    /// How long before it leaves the ground it begins to crouch. It needs the same time to settle after the landing.
+    pub fn begins(&self) -> f32 {
+        self.takeoff.begins() / SLOWER
+    }
+
     /// Where the bird is, and in which photo, from the moment at which it crouches until it has settled again. `shown` is
     /// how it would sit otherwise. `None` if it can't be seen.
     pub fn at(&self, time: f32, shown: Shown) -> Option<Shown> {
-        let begins = self.takeoff.begins();
+        let begins = self.begins();
         if time < self.leaves - begins || time > self.lands + begins {
             return Some(shown);
         }
         let idle = &shown.pose;
         let moment = if time < (self.leaves + self.lands) / 2.0 {
-            self.takeoff.at(time - self.leaves, &self.seat, idle)
+            self.takeoff
+                .at(SLOWER * (time - self.leaves), &self.seat, idle)
         } else {
-            self.takeoff.landing(time - self.lands, &self.seat, idle)
+            self.takeoff
+                .landing(SLOWER * (time - self.lands), &self.seat, idle)
         };
         let place = moment.place;
         let far = 2.5 * place.size;

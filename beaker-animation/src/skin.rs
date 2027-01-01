@@ -673,6 +673,12 @@ pub(crate) fn smooth(x: f32) -> f32 {
     x * x * (3.0 - 2.0 * x)
 }
 
+/// The same, but it also begins and ends softly.
+pub(crate) fn soft(x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * x * (10.0 - 15.0 * x + 6.0 * x * x)
+}
+
 /// How far a point is from the line of a leg, which goes on to the toes.
 fn from_leg(leg: &Leg, at: Point) -> f32 {
     let ankle = leg.ankle.unwrap_or(leg.hip);

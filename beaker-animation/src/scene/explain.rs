@@ -633,11 +633,11 @@ impl Scene {
         let route = |actor: &Actor| {
             let skin = &skins[actor.bird];
             let mut points: Vec<Point> = Vec::new();
-            let count = (self.seconds * 25.0) as usize;
+            let count = (self.long() * 25.0) as usize;
             for k in 0..count {
                 let time = k as f32 / 25.0;
-                let spot = actor.route.spot(time, self.seconds, skin, &actor.body);
-                let at = match (spot, actor.at(time, self.seconds, skin)) {
+                let spot = actor.route.spot(time, self.long(), skin, &actor.body);
+                let at = match (spot, actor.at(time, self.long(), skin)) {
                     (_, Some(shown)) if shown.bird != actor.bird => shown.at,
                     // Steps and hops don't belong to the route.
                     (Some(spot), Some(_)) => {

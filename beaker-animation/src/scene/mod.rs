@@ -7,7 +7,6 @@
 pub mod explain;
 pub mod frame;
 mod habit;
-mod idle;
 pub mod paint;
 mod plan;
 mod reel;
@@ -16,6 +15,8 @@ mod stage;
 mod surfaces;
 mod text;
 mod trip;
+
+use std::collections::BTreeMap;
 
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::setting::Wire;
@@ -28,10 +29,10 @@ pub use reel::Reel;
 pub use stage::{Needs, Stage};
 pub use surfaces::CELLS;
 
-use crate::act::{Act, Moves};
+use crate::idle::Idle;
+use crate::pace::{Lively, Wish};
 use crate::reason::Reason;
 use crate::skin::{Pose, Skin};
-use idle::Idle;
 use route::{Body, Flap, Route, Spot};
 use trip::Trip;
 
@@ -54,18 +55,11 @@ pub struct Actor {
     base: Point,
     route: Route,
     flap: Option<Flap>,
-    does: Does,
+    idle: Idle,
     /// When it flies away and comes back, and how.
     trip: Option<Trip>,
     /// Its feet can't be seen in the photo, so it stands behind something.
     is_hidden: bool,
-}
-
-/// Small movements that go on while the bird follows its route.
-#[derive(Debug, Clone)]
-enum Does {
-    Act(Act),
-    Idle(Idle),
 }
 
 /// Where a bird is at a moment, and how it looks.
@@ -115,6 +109,8 @@ pub struct Scene {
     pub size: [u32; 2],
     /// How long the loop is.
     pub seconds: f32,
+    /// How much faster the time of the birds goes, so their loop is longer by this factor.
+    speed: f32,
     /// The moment of the routes at which it begins.
     begin: f32,
     pub stage: Stage,
@@ -167,7 +163,9 @@ pub struct Choice {
     pub size: [u32; 2],
     pub seconds: f32,
     pub seed: u64,
-    pub moves: Moves,
+    pub lively: Lively,
+    /// What somebody wants of single birds, by their positions in the list.
+    pub wishes: BTreeMap<usize, Wish>,
     pub plot: Plot,
     /// At most this many birds. If there are more, the scene has the clearest ones, of as many species as possible.
     pub most: usize,
@@ -201,12 +199,17 @@ impl Scene {
         Some(1.25 * sizes.reduce(f32::max)?)
     }
 
+    /// The length of the loop for the birds.
+    fn long(&self) -> f32 {
+        self.seconds * self.speed
+    }
+
     /// All birds that can be seen at a moment, from back to front.
     pub fn at(&self, time: f32, skins: &[Skin]) -> Vec<Shown> {
         let shown = self.actors.iter().enumerate();
         let shown = shown.filter_map(|(k, actor)| {
             let skin = &skins[actor.bird];
-            let mut shown = actor.at(self.begin + time, self.seconds, skin)?;
+            let mut shown = actor.at(self.begin + time * self.speed, self.long(), skin)?;
             // Wires go past in front of the grass, and birds with hidden feet are behind it.
             match self.cover {
                 Some(line) if actor.role == Role::Perch => shown.depth = 2.0 + line,
@@ -241,18 +244,7 @@ impl Actor {
     fn at(&self, time: f32, seconds: f32, skin: &Skin) -> Option<Shown> {
         let time = time.rem_euclid(seconds);
         let spot = self.route.spot(time, seconds, skin, &self.body)?;
-        let mut pose = match &self.does {
-            Does::Act(act) => act.pose(time),
-            Does::Idle(idle) => idle.pose(time),
-        };
-        // The scene moves the whole bird, and beats its wings.
-        (pose.hop, pose.beat, pose.wings) = (0.0, 0.0, [0.0; 2]);
-        let is_busy = spot.pose.nod != 0.0;
-        if is_busy {
-            pose = pose.times(0.3);
-        }
-        pose.nod += spot.pose.nod;
-        pose.lean += spot.pose.lean;
+        let mut pose = self.idle.pose(time);
         (pose.swing, pose.lift) = (spot.pose.swing, spot.pose.lift);
         let mut above = 0.0;
         if self.role == Role::Fly {
