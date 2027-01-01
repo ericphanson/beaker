@@ -318,7 +318,7 @@ fn sheet(out: &str, birds: &[Bird], options: &Options, what: &str) -> Result<()>
             options.get("room", ROOM),
             Point::default(),
         );
-        let mut puppet = Puppet::new(bird, rig, place, place.size, &finish(options));
+        let mut puppet = puppet(bird, rig, place, place.size, options);
         let time = |column: usize| seconds * column as f32 / columns as f32;
         // The strongest beat, from the highest place of the wings on.
         let beat = |column: usize| {
@@ -359,7 +359,7 @@ fn walk(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
             options.get("room", ROOM),
             Point::default(),
         );
-        let puppet = Puppet::new(bird, Rig::of(bird), place, place.size, &finish(options));
+        let puppet = puppet(bird, Rig::of(bird), place, place.size, options);
         if puppet.skin.walk(0.0).is_some() {
             walkers.push((puppet, place.at));
         }
@@ -403,17 +403,17 @@ fn takeoff(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
     let apart = options.get("apart", 1) == 1;
     let mut rows = Vec::new();
     for (row, pair) in birds.as_chunks::<2>().0.iter().enumerate() {
-        let puppet = |bird: &Bird, size: f32| {
+        let in_size = |bird: &Bird, size: f32| {
             let place = Place::new(0, Point::default(), size);
-            Puppet::new(bird, Rig::of(bird), place, size, &finish(options))
+            puppet(bird, Rig::of(bird), place, size, options)
         };
-        let [sitting, flying] = pair.each_ref().map(|bird| puppet(bird, size));
+        let [sitting, flying] = pair.each_ref().map(|bird| in_size(bird, size));
         let Some(takeoff) = Takeoff::new(&sitting.skin, &flying.skin) else {
             println!("pair {row} can't be used");
             continue;
         };
         println!("pair {row}: {takeoff:?}");
-        let flying = puppet(&pair[1], size * takeoff.size);
+        let flying = in_size(&pair[1], size * takeoff.size);
         let bottom = sitting.place.bounds(&pair[0]).bottom;
         let side = match (apart, sitting.skin.rig.faces_right) {
             (false, _) => (row as f32 + 0.5) / (birds.len() / 2) as f32,
@@ -561,6 +561,13 @@ fn dot(canvas: &mut RgbaImage, at: Point, radius: f32, color: Rgba<u8>) {
     }
 }
 
+/// With bones if the option `bones` tells how wide their lines are.
+fn puppet(bird: &Bird, rig: Rig, place: Place, typical: f32, options: &Options) -> Puppet {
+    let mut puppet = Puppet::new(bird, rig, place, typical, &finish(options));
+    puppet.bones = Some(options.get("bones", 0.0)).filter(|width| *width > 0.0);
+    puppet
+}
+
 fn grid(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
     let (cell, columns): (u32, u32) = (options.get("cell", 220), options.get("columns", 6));
     let columns = columns.min(birds.len() as u32);
@@ -570,7 +577,7 @@ fn grid(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
         let k = k as u32;
         let corner = Point::new((k % columns * cell) as f32, (k / columns * cell) as f32);
         let place = in_cell(bird, cell as f32, ROOM, corner);
-        Puppet::new(bird, Rig::of(bird), place, place.size, &finish(options))
+        puppet(bird, Rig::of(bird), place, place.size, options)
     });
     film(out, &below, None, Vec::from_par_iter(puppets), options)
 }
