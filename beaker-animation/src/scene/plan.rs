@@ -94,7 +94,14 @@ impl Why {
 }
 
 /// Where a bird is at some moments of the loop.
-type Track = Vec<Option<Rect>>;
+type Track = Vec<Option<Spot>>;
+
+/// A bird at a moment: the boxes around it and around its head, and its [`Shown::depth`](super::Shown::depth).
+struct Spot {
+    area: Rect,
+    head: Option<Rect>,
+    depth: f32,
+}
 
 struct Planner<'a> {
     choice: &'a Choice,
@@ -826,11 +833,10 @@ impl Player<'_> {
 
     fn body(&self) -> Body {
         let axis = self.skin.rig.axis;
-        let goes_right = !matches!(self.view, View::Side { goes_right: false });
         Body {
             size: self.size,
             view: self.view,
-            pitch: pitch(axis, goes_right),
+            pitch: pitch(axis, self.looks_right()),
             half: self.bounds.size() / 2.0,
             hull: 0.62 * self.bounds.size().x / 2.0,
         }
@@ -841,11 +847,10 @@ impl Player<'_> {
         self.role == Role::Walk && self.skin.rig.legs.is_empty()
     }
 
+    /// Whether its photo shows it going to the right. A bird that is seen from the front counts as one that does, so if it
+    /// goes to the left, it is mirrored.
     fn looks_right(&self) -> bool {
-        match self.view {
-            View::Side { goes_right } => goes_right,
-            _ => self.skin.rig.faces_right,
-        }
+        !matches!(self.view, View::Side { goes_right: false })
     }
 
     /// The point that is on the ground, the water line or the wire.
@@ -983,7 +988,15 @@ impl Planner<'_> {
         let at = |k: usize| {
             let time = seconds * k as f32 / MOMENTS as f32;
             let shown = actor.at(time, seconds, player.skin)?;
-            Some(shown.bounds(half, middle))
+            let head = player.skin.rig.head.map(|head| {
+                let (at, reach) = (shown.to_canvas(head.middle), head.radius * shown.size);
+                Rect::around([at]).grown(reach)
+            });
+            Some(Spot {
+                area: shown.bounds(half, middle),
+                head,
+                depth: shown.depth,
+            })
         };
         (0..MOMENTS).map(at).collect()
     }
@@ -993,7 +1006,8 @@ impl Planner<'_> {
     fn begin(&self) -> f32 {
         let canvas = Rect::around([Point::default(), self.canvas]);
         let seen = |k: usize| {
-            let birds = Vec::from_iter(self.tracks.iter().filter_map(|track| track[k].as_ref()));
+            let birds = self.tracks.iter().filter_map(|track| track[k].as_ref());
+            let birds = Vec::from_iter(birds.map(|spot| &spot.area));
             let alone = birds.iter().enumerate().map(|(number, bird)| {
                 let covered = birds[..number].iter().map(|other| shared(bird, other));
                 shared(bird, &canvas) - covered.sum::<f32>()
@@ -1023,15 +1037,25 @@ impl Planner<'_> {
         const RARELY: f32 = 0.35;
         /// Birds that are closer together than this part of the canvas look like a crowd, unless they belong together.
         const CROWD: f32 = 0.3;
+        /// What it costs if a bird is in front of the head of another one.
+        const HEAD: f32 = 10.0;
         let size = self.canvas;
         let mut cost = 0.0;
         let mut hidden = 0;
-        for (k, now) in track.iter().enumerate() {
-            let Some(now) = now else {
+        for (k, spot) in track.iter().enumerate() {
+            let Some(spot) = spot else {
                 continue;
             };
+            let now = &spot.area;
             let mut is_hidden = false;
-            for other in self.tracks.iter().filter_map(|other| other[k].as_ref()) {
+            for theirs in self.tracks.iter().filter_map(|other| other[k].as_ref()) {
+                let (behind, before) = match spot.depth < theirs.depth {
+                    true => (spot, theirs),
+                    false => (theirs, spot),
+                };
+                let head = behind.head.as_ref();
+                cost += HEAD * head.map_or(0.0, |head| shared(head, &before.area));
+                let other = &theirs.area;
                 let near = now.grown(0.25 * now.size().y);
                 let covered = overlap(now, other);
                 cost += covered + 3.0 * covered * covered + 0.4 * overlap(&near, other);
