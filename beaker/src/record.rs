@@ -7,6 +7,7 @@ use std::io::{self, BufReader, Cursor, Read};
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{anyhow, ensure, Error, Result};
+use beaker_animation::scene::Stage;
 use beaker_animation::Reason;
 use chrono::NaiveDateTime;
 use serde::de::Error as _;
@@ -177,6 +178,9 @@ pub struct InAnimation {
     /// The name of the picture behind the birds, or the path of a photo. `None` for a plain color.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub background: Option<String>,
+    /// Where the sky, the water and the ground are, if the background is a photo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<Stage>,
     /// The birds of this photo that move. Birds that overlap are cut out together and move together.
     pub birds: Vec<Moving>,
     /// Why other birds of this photo are left out.
