@@ -112,7 +112,7 @@ pub(super) fn spread(
             let misfit = direction.map_or(0.0, |direction| aiming.misfit(bird, direction));
             let enlarged = (usual * weight * task.weights[k] / task.largest[k]).max(1.0);
             let blurred = HALF_THE_PIXELS * libm::log2f(enlarged);
-            misfit + blurred * blurred
+            misfit + blurred * blurred + task.away(k, *p)
         };
         Vec::from_iter(task.birds.iter().enumerate().map(cost))
     });

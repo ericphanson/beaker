@@ -17,7 +17,8 @@ const MOST: usize = 6;
 
 struct Picture {
     plan: Plan,
-    round: u32,
+    /// How many of its birds were cut out.
+    cut: usize,
     /// `None` if there can be none.
     texture: Option<TextureHandle>,
 }
@@ -26,7 +27,7 @@ struct Picture {
 pub struct Film {
     pictures: HashMap<u32, Picture>,
     /// What the studio works on.
-    ordered: Vec<(u32, Plan, u32)>,
+    ordered: Vec<(u32, Plan, usize)>,
     /// What was on the screen in this frame.
     seen: BTreeSet<u32>,
 }
@@ -39,7 +40,7 @@ impl Film {
         let Some(k) = self.ordered.iter().position(|(ordered, ..)| *ordered == id) else {
             return;
         };
-        let (_, mut plan, round) = self.ordered.remove(k);
+        let (_, mut plan, cut) = self.ordered.remove(k);
         if let Some(piece) = piece {
             original.find(&mut plan, piece);
         }
@@ -48,11 +49,7 @@ impl Film {
             let image = ColorImage::from_rgba_premultiplied(size, &bytes);
             ctx.load_texture("preview", image, egui::TextureOptions::LINEAR)
         });
-        let picture = Picture {
-            plan,
-            round,
-            texture,
-        };
+        let picture = Picture { plan, cut, texture };
         self.pictures.insert(id, picture);
     }
 
@@ -68,13 +65,26 @@ impl Film {
             .is_some_and(|picture| picture.texture.is_none())
     }
 
+    /// What the pictures show that are there.
+    #[cfg(test)]
+    pub fn plans(&self) -> impl Iterator<Item = (u32, &Plan)> {
+        let all = self.pictures.iter();
+        let all = all.filter(|(_, picture)| picture.texture.is_some());
+        all.map(|(id, picture)| (*id, &picture.plan))
+    }
+
+    #[cfg(test)]
+    pub fn is_drawing(&self) -> bool {
+        !self.ordered.is_empty()
+    }
+
     /// Whether a picture is on the screen.
     pub fn shows(&self, id: u32) -> bool {
         self.seen.contains(&id)
     }
 
     /// Orders the pictures that are on the screen and out of date. There can be no plan yet.
-    pub fn order(&mut self, desk: &Desk, round: u32, plan: impl Fn(u32) -> Option<Plan>) {
+    pub fn order(&mut self, desk: &Desk, cut: usize, plan: impl Fn(u32) -> Option<Plan>) {
         let seen = std::mem::take(&mut self.seen);
         if !self.ordered.is_empty() {
             return;
@@ -86,9 +96,9 @@ impl Film {
             let is_fine = self
                 .pictures
                 .get(&id)
-                .is_some_and(|picture| picture.round == round && picture.plan == plan);
+                .is_some_and(|picture| picture.cut == cut && picture.plan == plan);
             if !is_fine && self.ordered.len() < MOST {
-                self.ordered.push((id, plan, round));
+                self.ordered.push((id, plan, cut));
             }
         }
         if !self.ordered.is_empty() {

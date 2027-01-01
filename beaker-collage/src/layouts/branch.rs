@@ -73,12 +73,12 @@ pub(crate) fn usual(count: usize, wanted: usize) -> f32 {
     count.min(FEW) as f32 + 0.5 * more
 }
 
-/// The positions of the birds for which there is room. Those that were photographed on a branch come first more often than
-/// others, and all that somebody wants, for which it says `true`, are there.
-pub(crate) fn some(birds: &[(&Bird, bool)], seed: u64) -> Vec<usize> {
+/// The positions of the birds for which there is room, if there are so many birds `in_all`. Those that were photographed on a
+/// branch come first more often than others, and all that somebody wants, for which it says `true`, are there.
+pub(crate) fn some(birds: &[(&Bird, bool)], in_all: usize, seed: u64) -> Vec<usize> {
     let mut dice = Dice::new(seed.wrapping_mul(0x5bd1_e995));
     let wanted = birds.iter().filter(|(_, is_wanted)| *is_wanted).count();
-    let count = match birds.len() {
+    let count = match in_all {
         count if count <= MOST => count,
         _ => SOME[dice.below(SOME.len())].max(wanted),
     };
@@ -276,6 +276,7 @@ pub fn seats(
         usual: 1.0,
         sides: vec![None; count],
         canvas,
+        near: None,
         style: Style::of(Layout::Branch),
         progress: &|_| Ok(()),
         birds,

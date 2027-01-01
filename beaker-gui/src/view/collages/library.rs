@@ -372,20 +372,20 @@ impl Collages {
         }
     }
 
-    /// Everything, from what suits the birds best.
+    /// Everything, from what suits the birds best. The order is made once and stays, until `decide` takes other birds.
     fn suiting_things(&mut self, shelf: Shelf) -> Vec<What> {
         match shelf {
             Shelf::Backgrounds => {
-                if self.sceneries.is_empty() || !self.is_open() {
-                    // While birds are still to come, the order stays.
+                if self.sceneries.is_empty() {
                     self.sceneries = self.suiting_sceneries();
                 }
                 let all = self.sceneries.iter().copied();
                 all.map(What::Background).collect()
             }
             Shelf::Decorations => {
-                if self.offered.is_empty() || !self.is_open() {
-                    self.offered = self.suiting();
+                let scenery = self.surroundings().1;
+                if self.offered.is_empty() || self.offered_on != scenery {
+                    (self.offered, self.offered_on) = (self.suiting(), scenery);
                 }
                 let all = self.offered.iter().copied();
                 all.map(What::Decoration).collect()

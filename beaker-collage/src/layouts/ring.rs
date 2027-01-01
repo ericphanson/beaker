@@ -373,10 +373,14 @@ impl Ring<'_> {
             self.lower = if is_out { -step } else { *step };
             let costs = Vec::from_iter((0..count).map(|k| {
                 let direction = self.wanted(k);
-                let misfit = |bird: &&Bird| {
-                    direction.map_or(0.0, |direction| self.aiming.misfit(bird, direction))
+                let Oval { radii, .. } = self.oval_of(k);
+                let edge = Point::toward(self.angles[k]);
+                let at = self.center + Point::new(radii.x * edge.x, radii.y * edge.y);
+                let misfit = |(k, bird): (usize, &&Bird)| {
+                    let misfit = |direction| self.aiming.misfit(bird, direction);
+                    direction.map_or(0.0, misfit) + self.task.away(k, at)
                 };
-                Vec::from_iter(self.task.birds.iter().map(misfit))
+                Vec::from_iter(self.task.birds.iter().enumerate().map(misfit))
             }));
             let seats = assign(&costs);
             let sum = seats.iter().zip(&costs).map(|(seat, costs)| costs[*seat]);

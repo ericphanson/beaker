@@ -12,7 +12,7 @@ use beaker::collage::dial::{Dial, Dials, Scale, SWITCH};
 use beaker::collage::pattern::border::Borders;
 use beaker::collage::pattern::kaleidoscope::{Kaleidoscope, Way};
 use beaker::collage::pattern::mosaic::Mosaic;
-use beaker::collage::pattern::{fit, Choices, Ground, Pattern};
+use beaker::collage::pattern::{fit, rosette, Choices, Ground, Pattern};
 use beaker::collage::print::{Inks, Print, Technique};
 use beaker::collage::title::{Edge, Spot, Title};
 use beaker::collage::{
@@ -122,11 +122,21 @@ impl Kind {
         }
     }
 
-    /// The designs for this many birds, the best first. A single bird is repeated.
-    pub fn suiting(count: usize) -> Vec<Self> {
+    /// The design for this many birds if nobody has chosen one.
+    fn usual(count: usize) -> Self {
+        match count {
+            0 | 1 => Self::Rosette,
+            2 => Self::Pairs,
+            _ => Self::Page,
+        }
+    }
+
+    /// The designs for this many birds, the best first. A single bird is repeated, so they have another order if there was only
+    /// one `at_first`.
+    pub fn suiting(count: usize, at_first: usize) -> Vec<Self> {
         let fits = Self::ALL.into_iter().filter(|kind| kind.least() <= count);
         let mut fits = Vec::from_iter(fits);
-        if count < 2 {
+        if at_first < 2 {
             // One that shows it once would not be a collage, but it is what many want.
             fits.order_by_key(|kind| match kind {
                 Self::Rosette => 0,
@@ -176,6 +186,14 @@ impl Kind {
         }
     }
 
+    /// The design in which nobody has chosen a special bird.
+    pub fn design(self) -> Design {
+        match self.pattern() {
+            Some(pattern) => Design::Pattern(pattern),
+            None => Design::Layout(self.layout(WORD, None)),
+        }
+    }
+
     pub fn style(self) -> Style {
         Style::of(self.layout(WORD, None))
     }
@@ -216,6 +234,11 @@ impl Kind {
             kind if kind.is_of_one() => "Bird",
             _ => return None,
         })
+    }
+
+    /// Whether somebody has to choose special birds for this design if there are so many. A few birds all have room on a branch.
+    pub fn has_special(self, count: usize) -> bool {
+        self.which().is_some() && (self != Self::Branch || count > bough::MOST)
     }
 
     /// Whether the birds that beaker likes best make all of the picture, or those that a person has chosen.
@@ -604,15 +627,6 @@ impl Default for Recipe {
 }
 
 impl Recipe {
-    pub fn kind(&self, count: usize) -> Kind {
-        let known = self.kind.filter(|kind| kind.least() <= count);
-        known.unwrap_or(match count {
-            0 | 1 => Kind::Rosette,
-            2 => Kind::Pairs,
-            _ => Kind::Page,
-        })
-    }
-
     /// How many places a picture has for `expected` birds if new ones can come without moving the others, or 0. Patterns and
     /// prints are a single picture, and names are written anew when one changes.
     pub fn places(&self, kind: Kind, expected: usize) -> usize {
@@ -930,6 +944,22 @@ pub enum Source {
     Nobody,
 }
 
+/// What beaker has decided about a collage by itself. It decides early and only once, because a person looks at the collage while
+/// more birds come, and nothing may change under their eyes. `view::collages::decide` says when it does, and what a person
+/// has chosen always comes first.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Decided {
+    /// The seats of the best photos of all birds, which Shuffle takes. Otherwise the birds are those that came one after the other.
+    pub seats: Option<Vec<u32>>,
+    /// For how many birds the design was chosen. 0 if it is not decided yet, or if a person has put birds in or taken some out.
+    pub count: usize,
+    /// Colors that suit the birds: first the one for layouts, which is pale. Empty if they are not decided yet.
+    pub colors: Vec<[u8; 3]>,
+    /// The seats of the special birds of each design that has any, the best first. Patterns that repeat a few birds take as
+    /// many as they [need](Choice::usual_stars). Empty if they are not decided yet.
+    pub stars: BTreeMap<Kind, Vec<u32>>,
+}
+
 /// A collage as far as it can be undone. Birds are numbers, which stay the same as long as the photos are open.
 ///
 /// Every bird has a seat with the number of the bird that was meant for it first. If beaker chose it, and it turns out to
@@ -957,10 +987,12 @@ pub struct Choice {
     pub tried: Vec<Decoration>,
     /// The seats of the birds that the person has chosen in Adjust, in this order: the one in the middle, or those that a
     /// pattern repeats. A design uses as many of them as it [can](Self::most_stars). Without any, beaker chooses, and its own
-    /// choice never gets in here.
+    /// choice never gets in here, but in [`Decided::stars`].
     pub stars: Vec<u32>,
     /// The pieces of a photo that the person has chosen, and the number of the bird in that photo.
     pub pieces: BTreeMap<Kind, (u32, Kaleidoscope)>,
+    /// What beaker has decided, for everything that the person has left open.
+    pub decided: Decided,
     /// What the person has corrected about the joints of birds. By the number of the bird, not of its seat, because another
     /// photo has other joints.
     pub fixes: BTreeMap<u32, Fix>,
@@ -988,10 +1020,14 @@ impl Choice {
                 let stance = None;
                 self.hands.insert(bird, Hand { stance, ..hand });
             }
-            self.stars.retain(|star| *star != bird);
-            let stars = self.stars.iter_mut();
-            for star in stars.filter(|star| **star == seat) {
-                *star = bird;
+            for stars in [&mut self.stars]
+                .into_iter()
+                .chain(self.decided.stars.values_mut())
+            {
+                stars.retain(|star| *star != bird);
+                for star in stars.iter_mut().filter(|star| **star == seat) {
+                    *star = bird;
+                }
             }
         }
     }
@@ -1006,8 +1042,12 @@ impl Choice {
         }
         self.empty.retain(|bird, _| !gone.contains(bird));
         self.hands.retain(|bird, _| !gone.contains(bird));
-        self.stars.retain(|star| !gone.contains(star));
         self.pieces.retain(|_, (bird, _)| !gone.contains(bird));
+        let decided = &mut self.decided;
+        let lists = decided.stars.values_mut().chain(&mut decided.seats);
+        for seats in lists.chain([&mut self.stars]) {
+            seats.retain(|seat| !gone.contains(seat));
+        }
         self.fixes.retain(|bird, _| !gone.contains(bird));
         self.background = self.background.filter(|photo| !gone.contains(photo));
         if matches!(self.recipe.paper, Paper::Photo(photo) if gone.contains(&photo)) {
@@ -1125,6 +1165,7 @@ pub struct Plan {
     /// The size at which it is arranged and saved, in pixels.
     pub size: [u32; 2],
     pub paper: Paper,
+    /// Its color is the one that beaker has decided on for `Paper::Auto`. Without any, it depends on the birds.
     pub finish: Finish,
     pub print: Option<Print>,
     /// Without text, there is none.
@@ -1150,6 +1191,27 @@ impl Choice {
         hand
     }
 
+    /// The design of a collage of so many birds: the person's or beaker's, which stays as long as it is possible.
+    pub fn kind(&self, count: usize) -> Kind {
+        let usual = Kind::usual(self.first_count(count));
+        let mut all = self.recipe.kind.into_iter().chain([usual]);
+        let known = all.find(|kind| kind.least() <= count);
+        known.unwrap_or(Kind::usual(count))
+    }
+
+    /// The designs for so many birds, in an order that stays when others come.
+    pub fn kinds(&self, count: usize) -> Vec<Kind> {
+        Kind::suiting(count, self.first_count(count))
+    }
+
+    /// For how many birds beaker has decided, or would decide now.
+    fn first_count(&self, count: usize) -> usize {
+        match self.decided.count {
+            0 => count,
+            first => first,
+        }
+    }
+
     /// How many birds a person can choose in Adjust for a picture of this size.
     pub fn most_stars(&self, kind: Kind, size: [u32; 2]) -> usize {
         let copies = self.recipe.tuning(kind).copies;
@@ -1160,22 +1222,63 @@ impl Choice {
         }
     }
 
+    /// How many special birds a design has if nobody has chosen them.
+    fn usual_stars(&self, kind: Kind, size: [u32; 2]) -> usize {
+        let dials = self.recipe.tuning(kind).dials;
+        match kind {
+            Kind::Rosette => dials.count(Dial::Rings).unwrap_or(rosette::BIRDS),
+            Kind::Puzzle => dials.count(Dial::Birds).unwrap_or(fit::BIRDS),
+            Kind::Ribbons | Kind::Branch => self.most_stars(kind, size),
+            _ => 1,
+        }
+    }
+
+    /// The places that a design keeps for the birds of these seats if so many are expected. If it only shows special birds, no
+    /// others come.
+    pub fn places(&self, kind: Kind, size: [u32; 2], expected: usize, seats: &[u32]) -> usize {
+        let has_own = kind.is_of_one() && !self.special(kind, size, seats).is_empty();
+        match has_own {
+            true => 0,
+            false => self.recipe.places(kind, expected),
+        }
+    }
+
+    /// The seats of the birds that are special in a design: those that the person has chosen, or beaker, as far as they are
+    /// among these.
+    pub fn special(&self, kind: Kind, size: [u32; 2], seats: &[u32]) -> Vec<u32> {
+        let there = |some: &[u32], most: usize| {
+            let there = some.iter().copied().filter(|seat| seats.contains(seat));
+            Vec::from_iter(there.take(most))
+        };
+        let chosen = there(&self.stars, self.most_stars(kind, size));
+        if !chosen.is_empty() {
+            return chosen;
+        }
+        let decided = self.decided.stars.get(&kind);
+        decided.map_or(Vec::new(), |some| there(some, self.usual_stars(kind, size)))
+    }
+
     /// The picture of these birds in a design, which is not always the chosen one. The birds come with their seats.
     pub fn plan(&self, kind: Kind, birds: &[(u32, u32)], size: [u32; 2]) -> Plan {
         let recipe = &self.recipe;
         let tuning = recipe.tuning(kind);
         let own = self.pieces.get(&kind);
         let its = own.and_then(|(own, _)| birds.iter().position(|(_, bird)| bird == own));
-        let place = |star: &u32| birds.iter().position(|(seat, _)| seat == star);
+        let place = |star: u32| birds.iter().position(|(seat, _)| *seat == star);
         let mut stars = match its {
             Some(its) => vec![its],
-            None => self.stars.iter().filter_map(place).collect(),
+            None => {
+                let seats = Vec::from_iter(birds.iter().map(|(seat, _)| *seat));
+                let stars = self.special(kind, size, &seats);
+                stars.into_iter().filter_map(place).collect()
+            }
         };
-        stars.truncate(self.most_stars(kind, size));
-        let chosen = Vec::from_iter(stars.iter().map(|star| birds[*star]));
-        let birds = if kind.is_of_one() && !chosen.is_empty() {
-            stars = (0..chosen.len()).collect();
-            &chosen
+        let is_own = its.is_some() || self.stars.iter().any(|star| place(*star).is_some());
+        let few = Vec::from_iter(stars.iter().map(|star| birds[*star]));
+        let birds = if kind.is_of_one() && !few.is_empty() {
+            // The pattern arranges birds that a person has chosen in their order, and others as it likes.
+            stars = (0..few.len()).filter(|_| is_own).collect();
+            &few
         } else {
             birds
         };
@@ -1191,9 +1294,9 @@ impl Choice {
             seed: tuning.seed,
             ..usual
         };
-        let design = match kind.pattern() {
-            Some(pattern) => Design::Pattern(pattern),
-            None => Design::Layout(layout),
+        let design = match kind.design() {
+            Design::Layout(_) => Design::Layout(layout),
+            pattern => pattern,
         };
         let choices = Choices {
             ground: match recipe.paper {
@@ -1227,6 +1330,7 @@ impl Choice {
             border: recipe.border.unwrap_or(usual.border),
             shadow: recipe.shadow.unwrap_or(usual.shadow),
             paper: recipe.sheet,
+            ground: self.decided.colors.first().copied(),
             ..usual
         };
         let print = recipe.print.map(|technique| Print {
@@ -1253,7 +1357,7 @@ impl Choice {
         });
         // Of many birds, only a few have room on a branch.
         let is_wanted = |(seat, _): &&(u32, u32)| match kind {
-            Kind::Branch => !chosen.is_empty(),
+            Kind::Branch => !few.is_empty(),
             _ => self.stays(*seat),
         };
         let wanted = birds.iter().filter(is_wanted);
@@ -1326,7 +1430,7 @@ impl Plan {
         };
     }
 
-    /// Whether the birds of both can have the same places.
+    /// Whether both are the same collage, apart from birds that are not in both, and from the background and the title.
     pub fn is_like(&self, other: &Self) -> bool {
         let key = |plan: &Self| {
             let mut style = plan.style.clone();
@@ -1334,15 +1438,30 @@ impl Plan {
                 .layout
                 .star()
                 .map(|star| plan.birds.get(std::mem::take(star)).copied());
-            (style, star, plan.size)
+            let is_pattern = matches!(plan.design, Design::Pattern(_));
+            (
+                style,
+                star,
+                plan.size,
+                is_pattern.then(|| plan.own()),
+                plan.print.is_some(),
+            )
         };
         key(self) == key(other)
     }
 
+    /// What a person, and not a bird that has come, can change about a pattern.
+    fn own(&self) -> (Design, Choices, Vec<u32>) {
+        let choices = Choices {
+            stars: Vec::new(),
+            ..self.choices.clone()
+        };
+        (self.design.clone(), choices, self.stars())
+    }
+
     /// Whether a person has chosen something else since they chose this pattern. More birds for the same one don't count.
     pub fn is_replaced_by(&self, newer: &Self) -> bool {
-        let key = |plan: &Self| (plan.design.clone(), plan.choices.clone(), plan.stars());
-        matches!(self.design, Design::Pattern(_)) && key(self) != key(newer)
+        matches!(self.design, Design::Pattern(_)) && self.own() != newer.own()
     }
 
     /// Until a font is there, the title or the word is in the usual one.
@@ -1492,7 +1611,13 @@ impl Plan {
             add("--no-mirror".into());
         }
         match self.paper {
-            Paper::Auto => {}
+            Paper::Auto => {
+                // Beaker chose it when the first birds came, and would choose another one for all of them.
+                let is_layout = matches!(self.design, Design::Layout(_)) && self.print.is_none();
+                if let Some(ground) = self.finish.ground.filter(|_| is_layout) {
+                    add(format!("--background {}", color(ground)));
+                }
+            }
             Paper::Transparent => add("--background transparent".into()),
             Paper::Color(ground) => add(format!("--background {}", color(ground))),
             Paper::Picture(scenery) => add(format!("--background {}", scenery.name())),
@@ -1768,9 +1893,9 @@ mod tests {
 
     #[test]
     fn a_single_bird_is_a_pattern_or_plain() {
-        let first = Vec::from_iter(Kind::suiting(1).into_iter().take(2));
+        let first = Vec::from_iter(Kind::suiting(1, 1).into_iter().take(2));
         assert_eq!(first, [Kind::Rosette, Kind::Guide]);
-        assert_eq!(first[0], Recipe::default().kind(1));
+        assert_eq!(first[0], Choice::default().kind(1));
         assert_eq!(
             [1, 2].map(|count| first[1].title(count)),
             ["One bird", "Field guide"]

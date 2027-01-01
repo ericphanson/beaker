@@ -526,7 +526,8 @@ fn a_gif_of_a_scene_is_as_long_as_the_scene() {
 
 #[test]
 fn a_scene_is_as_lively_as_somebody_wants() {
-    for size in [PHONE, [1280.0, 800.0]] {
+    // In a low window, the knobs are below the edge, where a finger doesn't reach them.
+    for size in [PHONE, [1280.0, 1200.0]] {
         let mut gui = at_scene(30.0, size);
         let wish = |gui: &Gui| gui.state().views.collages.wish_of_scene();
         let first = wish(&gui);

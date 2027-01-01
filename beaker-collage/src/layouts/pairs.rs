@@ -53,6 +53,7 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
         usual: task.usual,
         sides: vec![None; couples.len()],
         canvas: task.canvas,
+        near: None,
         style: task.style.clone(),
         progress: task.progress,
     };

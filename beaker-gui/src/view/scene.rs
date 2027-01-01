@@ -21,10 +21,11 @@ use egui::{
 };
 
 use super::backdrops::{is_missing, part};
+use super::decide::ENOUGH;
 use super::frames::Frames;
 use super::panels::{chip, plain as colored, swatch, title, RADIO};
 use super::stage::SMOOTH;
-use super::{busy, pill, Collages, FIRST, PATIENCE};
+use super::{busy, pill, Collages, PATIENCE};
 use crate::collage::animation::Way;
 use crate::collage::studio::scene::{Answer, Candidate, Explained, Order, Planned, Wish};
 use crate::collage::studio::{Desk, Order as Any};
@@ -87,8 +88,9 @@ struct Asked {
     since: f64,
     wish: Wish,
     view: [u32; 2],
+    /// How many birds were cut out.
+    cut: usize,
     /// As in `super::Asked`.
-    round: u32,
     fits: u32,
     joints: u32,
 }
@@ -1212,12 +1214,13 @@ impl Collages {
         let pixels = ui.pixels_per_point();
         let view = [canvas.width(), canvas.height()];
         let view = view.map(|side| ((side * pixels).round() as u32).max(16));
-        let (round, fits) = (self.cast.round, self.cast.fits);
+        let cut = ready.iter().filter(|(_, bird)| self.cast.is_cut(*bird));
+        let (cut, fits) = (cut.count(), self.cast.fits);
         let joints = self.cast.joints;
         let (is_open, since) = (self.is_open(), self.scenes.since());
         let is_due = match &self.scenes.asked {
-            None if self.is_growing => ready.len() >= FIRST,
-            None => !is_open || ready.len() >= FIRST.min(self.present()),
+            None if self.is_growing => ready.len() >= ENOUGH,
+            None => !is_open || ready.len() >= ENOUGH.min(self.present()),
             Some(asked) => {
                 let old = &asked.wish;
                 let chosen = |wish: &Wish| {
@@ -1231,8 +1234,8 @@ impl Collages {
                 };
                 let is_chosen =
                     has_others || chosen(old) != chosen(&wish) || stage(old) != stage(&wish);
-                let is_other = (round, fits, joints, view)
-                    != (asked.round, asked.fits, asked.joints, asked.view);
+                let is_other =
+                    (cut, fits, joints, view) != (asked.cut, asked.fits, asked.joints, asked.view);
                 // While photos are analyzed, birds that are new wait until all are there.
                 let is_gone = old.birds.iter().any(|one| !is_ready(&one.bird));
                 is_chosen
@@ -1268,7 +1271,7 @@ impl Collages {
             since: ui.input(|input| input.time),
             wish,
             view,
-            round,
+            cut,
             fits,
             joints,
         });

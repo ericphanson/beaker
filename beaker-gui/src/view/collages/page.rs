@@ -160,7 +160,12 @@ impl Collages {
             of: Box::new(Contents {
                 sitters: plan.birds.iter().map(sitting).collect(),
                 plan: plan.clone(),
-                version: [asked.round, asked.fits, self.cast.joints, asked.planted],
+                version: [
+                    asked.cut as u32,
+                    asked.fits,
+                    self.cast.joints,
+                    asked.planted,
+                ],
             }),
             words: Words {
                 title,

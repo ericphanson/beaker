@@ -6,7 +6,7 @@ use super::packed::fill;
 use super::{Arranged, Task};
 use crate::bird::Bird;
 use crate::geometry::Point;
-use crate::packing::{pack, Room};
+use crate::packing::{pack, settle, Room};
 use crate::place::{Place, Posed};
 use crate::setting::Setting;
 use crate::traits::drawn_sizes;
@@ -44,7 +44,11 @@ pub(crate) fn arrange(task: &Task, star: Option<usize>) -> Result<Arranged> {
     let areas = weights.iter().map(|weight| weight * weight).sum::<f32>();
     let size = (COVERED * task.canvas.x * task.canvas.y / areas).sqrt() * larger;
     let (head, _) = task.birds[star].head.unwrap_or_default();
-    let mut face = Place::new(star, middle, size).frame().to_canvas(head);
+    let first = match &task.near {
+        Some(near) => near[star],
+        None => Place::new(star, middle, size),
+    };
+    let mut face = first.frame().to_canvas(head);
     let packed = Task {
         birds,
         weights,
@@ -53,7 +57,11 @@ pub(crate) fn arrange(task: &Task, star: Option<usize>) -> Result<Arranged> {
     let mut places = Vec::new();
     for _ in 0..ROUNDS {
         let look = |at: Point| task.look(face, (at - face).angle() + 90.0);
-        places = pack(&packed, Room::Around(middle), &look)?;
+        let room = Room::Around(middle);
+        places = match &task.near {
+            Some(near) => settle(&packed, room, &look, near)?,
+            None => pack(&packed, room, &look)?,
+        };
         // Only now it is known where the face is.
         let place = places[star];
         let moved = place.frame().to_canvas(head) - face;
@@ -91,7 +99,7 @@ pub(crate) fn arrange(task: &Task, star: Option<usize>) -> Result<Arranged> {
 }
 
 /// A bird that looks at us, and of several the one with the most detail.
-fn most_striking(birds: &[&Bird]) -> usize {
+pub(crate) fn most_striking(birds: &[&Bird]) -> usize {
     let looks = |k: &usize| (birds[*k].looks_at_us(), birds[*k].crisp());
     let compare = |a: &usize, b: &usize| {
         let ((a, sharp), (b, sharper)) = (looks(a), looks(b));

@@ -4,7 +4,6 @@
 use std::collections::{BTreeMap, HashMap};
 
 use beaker::collage::geometry::wrap;
-use beaker::collage::pattern::best_head;
 use beaker::collage::pattern::kaleidoscope::{Head, Kaleidoscope};
 use beaker::collage::{Bird, Point, Rect as Area};
 use beaker::overlay::shrunk;
@@ -36,8 +35,6 @@ const PICTURE: u32 = 900;
 pub struct Original {
     /// The number of its bird.
     bird: Option<u32>,
-    /// Among which birds it was chosen.
-    of: Vec<u32>,
     head: Option<Head>,
     /// Its size in widths of the photo, and its width in pixels.
     size: Point,
@@ -70,27 +67,20 @@ pub enum Place {
 }
 
 impl Original {
-    /// Chooses the bird: the one from which a person has cut a piece, the one that they want to use, or the best one.
-    /// While more birds are coming, it stays the same.
-    pub fn choose(&mut self, choice: &Choice, birds: &[(u32, u32)], known: &[Bird], stays: bool) {
-        let is_there = |own: u32| birds.iter().any(|(_, bird)| *bird == own);
+    /// Takes the bird from which a person has cut a piece, or else the special one. There is none as long as that is not decided.
+    pub fn choose(&mut self, choice: &Choice, birds: &[(u32, u32)], size: [u32; 2]) {
+        let is_there = |own: &u32| birds.iter().any(|(_, bird)| bird == own);
         let mut own = choice.pieces.values().map(|(bird, _)| *bird);
-        let star = |star: &u32| birds.iter().find(|(seat, _)| seat == star);
-        let star = choice.stars.iter().find_map(star).map(|(_, bird)| *bird);
-        let all = Vec::from_iter(birds.iter().map(|(_, bird)| *bird));
-        let bird = own.find(|own| is_there(*own)).or(star).or_else(|| {
-            let last = self.bird.filter(|last| is_there(*last));
-            if last.is_some() && (stays || self.of == all) {
-                return last;
-            }
-            let birds = Vec::from_iter(all.iter().map(|bird| known[*bird as usize].clone()));
-            (!birds.is_empty()).then(|| all[best_head(&birds)])
-        });
-        self.of = all;
+        let bird_of = |seat: u32| birds.iter().find(|one| one.0 == seat).map(|one| one.1);
+        let special = || {
+            let seats = Vec::from_iter(birds.iter().map(|(seat, _)| *seat));
+            let special = choice.special(Kind::Flower, size, &seats);
+            special.first().and_then(|seat| bird_of(*seat))
+        };
+        let bird = own.find(is_there).or_else(special);
         if bird != self.bird {
             *self = Self {
                 bird,
-                of: std::mem::take(&mut self.of),
                 found: std::mem::take(&mut self.found),
                 ..Self::default()
             };
@@ -430,7 +420,7 @@ impl Collages {
         } else if let Some((_, texture, area)) = own {
             let [r, g, b] = match paper {
                 Paper::Color(color) => color,
-                _ => self.stage.color(),
+                _ => self.paper_color(),
             };
             let color = Color32::from_rgb(r, g, b);
             painter.rect_filled(rect, 0.0, color * dark);

@@ -3,7 +3,6 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use beaker::collage::ground::PAPER;
 use beaker::collage::motion::{Motion, Pose};
 use beaker::collage::{Aiming, Bird, Flaw, Look, Place, Point};
 use beaker::sort::{gather, Sort};
@@ -20,8 +19,9 @@ use crate::style::{blue, hair, paper, rail};
 
 /// Birds that are so close to a finger or a pointer are touched, in points.
 const REACH: f32 = 8.0;
-/// How long a picture takes to fade in, in seconds.
+/// How long a picture takes to fade in, in seconds, and how long if nobody has asked for it.
 const FADE: f64 = 0.22;
+const SLOW_FADE: f64 = 1.2;
 /// Birds move on a canvas whose sides have this product, so that a picture with more pixels changes nothing.
 const AREA: f32 = 1000.0 * 1000.0;
 /// The handle that turns a bird: how far it is from the bird, and its radius, in points.
@@ -40,6 +40,7 @@ struct Layer {
     now: Option<TextureHandle>,
     before: Option<TextureHandle>,
     since: f64,
+    is_slow: bool,
 }
 
 impl Layer {
@@ -50,7 +51,8 @@ impl Layer {
 
     fn paint(&self, painter: &Painter, canvas: Rect, share: f32) {
         let time = painter.ctx().input(|input| input.time);
-        let there = ((time - self.since) / FADE).clamp(0.0, 1.0) as f32;
+        let fade = if self.is_slow { SLOW_FADE } else { FADE };
+        let there = ((time - self.since) / fade).clamp(0.0, 1.0) as f32;
         let there = if crate::is_calm() { 1.0 } else { there };
         if there < 1.0 {
             painter.ctx().request_repaint();
@@ -75,7 +77,7 @@ impl Layer {
 #[derive(Default)]
 pub struct Stage {
     pub arranged: Option<Arranged>,
-    /// The colors that suit the birds in the picture, best first.
+    /// The colors that suit the birds in a pattern, best first.
     pub colors: Vec<[u8; 3]>,
     stickers: HashMap<u32, Sticker>,
     motion: Motion,
@@ -96,6 +98,8 @@ pub struct Stage {
     pub ring: Option<(usize, f32)>,
     /// Whether a print stays until the next one is drawn, instead of the birds without it.
     pub keeps_print: bool,
+    /// Whether the next picture comes slowly, because nobody has asked for it.
+    pub is_slow: bool,
     /// How much of `whole` is there. A print goes away while something in it is moved.
     cover: f32,
     /// The size of the picture that would be saved.
@@ -170,8 +174,8 @@ impl Stage {
                 }
                 arranged.center = arranged.center * scale;
                 self.in_front.extend(arranged.decorations.iter().copied());
+                self.motion.is_slow = self.is_slow;
                 self.motion.go(&arranged.places);
-                self.colors.clone_from(&arranged.colors);
                 self.arranged = Some(*arranged);
                 if self.is_whole && !self.keeps_print {
                     self.is_whole = false;
@@ -220,6 +224,7 @@ impl Stage {
                 self.full = Some(full);
                 // One rough picture follows the other without a pause.
                 let since = if is_rough { f64::NEG_INFINITY } else { time };
+                self.whole.is_slow = self.is_slow;
                 self.whole.put(texture("collage", size, bytes), since);
                 (self.is_whole, self.cover) = (true, 1.0);
             }
@@ -229,11 +234,6 @@ impl Stage {
             }
             _ => {}
         }
-    }
-
-    /// The color that suits the birds best.
-    pub fn color(&self) -> [u8; 3] {
-        self.colors.first().copied().unwrap_or(PAPER)
     }
 
     /// Patterns have no birds that could move.
