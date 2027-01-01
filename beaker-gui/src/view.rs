@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use beaker::count;
 use beaker::geometry::PixelRect;
-use egui::{pos2, vec2, Align, Color32, Key, Rect, RichText, TextureId, Ui, UiBuilder};
+use egui::{pos2, vec2, Align, Color32, Key, Rect, Response, RichText, TextureId, Ui, UiBuilder};
 
 use crate::collage::cutouts::Cut;
 use crate::collage::Make;
@@ -641,9 +641,39 @@ pub fn mark_with_key(ui: &Ui, cx: &mut Cx, usual: bool) {
     }
 }
 
-/// The switch for them, in the upper right corner of a large photo. It says what it will do. Returns its place.
+/// The switch for them. Returns its place.
 pub fn mark_with_button(ui: &mut Ui, cx: &mut Cx, area: Rect, usual: bool) -> Rect {
     let is_on = is_marked(cx, usual);
+    let response = mark_button(
+        ui,
+        cx,
+        area,
+        is_on,
+        ["Show boxes", "Hide boxes"],
+        Icon::Boxes,
+    );
+    if response.clicked() {
+        cx.act(toggle_boxes(cx, usual));
+    }
+    response.rect
+}
+
+/// Shows or hides how the animation is made.
+pub fn toggle_bones(cx: &Cx) -> Action {
+    let mut settings = cx.settings.clone();
+    settings.shows_bones = !settings.shows_bones;
+    Action::Set(Box::new(settings))
+}
+
+/// The switch for what is drawn on a picture, in its upper right corner. It says what it will do.
+pub fn mark_button(
+    ui: &mut Ui,
+    cx: &Cx,
+    area: Rect,
+    is_on: bool,
+    [show, hide]: [&str; 2],
+    icon: Icon,
+) -> Response {
     let place = Rect::from_min_max(
         pos2(area.center().x, area.top() + 10.0),
         pos2(area.right() - 10.0, area.top() + 54.0),
@@ -652,20 +682,16 @@ pub fn mark_with_button(ui: &mut Ui, cx: &mut Cx, area: Rect, usual: bool) -> Re
     let place = place.expand(widgets::BESIDE);
     let builder = UiBuilder::new().max_rect(place).id_salt("marks");
     ui.scope_builder(builder.layout(layout), |ui| {
-        let name = if is_on { "Hide boxes" } else { "Show boxes" };
+        let name = if is_on { hide } else { show };
         let button = match cx.frame.is_desk() {
             true => Button::new(name).key("B"),
             false => {
-                let icon = Button::new("").icon(Some(Icon::Boxes));
+                let icon = Button::new("").icon(Some(icon));
                 icon.wide(Some(44.0)).on(is_on)
             }
         };
         let button = button.height(44.0).name(name);
-        let response = widgets::on_photo(ui, |ui| button.show(ui));
-        if response.clicked() {
-            cx.act(toggle_boxes(cx, usual));
-        }
-        response.rect
+        widgets::on_photo(ui, |ui| button.show(ui))
     })
     .inner
 }

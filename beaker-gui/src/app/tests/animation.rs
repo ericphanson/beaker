@@ -210,6 +210,56 @@ fn a_joint_that_is_dragged_changes_only_its_bird() {
 }
 
 #[test]
+fn bones_tags_and_reasons_show_how_the_birds_are_moved() {
+    for size in [PHONE, [1280.0, 800.0]] {
+        let mut gui = animation(size);
+        let shown = |gui: &Gui| gui.state().settings.shows_bones;
+        assert!(!shown(&gui));
+        click(&mut gui, "Show bones");
+        assert!(shown(&gui) && gui.state().settings.boxes.is_none());
+        gui.run_steps(3);
+        let (tags, heads) = gui.state().views.collages.tags();
+        assert!(4 * tags.len() > birds(&gui).len(), "{} tags", tags.len());
+        for tag in &tags {
+            assert!(!tag.text.is_empty() && tag.place.max.x < size[0]);
+            assert!(
+                !heads.iter().any(|head| head.intersects(tag.place)),
+                "{tag:?}"
+            );
+        }
+        // The birds move, and the tags don't.
+        let before = shapes(&gui);
+        gui.run_steps(60);
+        assert!(!others(&before, &shapes(&gui)).is_empty());
+        assert_eq!(gui.state().views.collages.tags().0, tags);
+
+        // The list begins with what the bird does.
+        let bird = select(&mut gui);
+        let is_flying = gui.state().views.collages.is_flying(bird);
+        let so = if is_flying {
+            "Stays in the air"
+        } else {
+            "Stays where its feet are"
+        };
+        assert_sees(&gui, &[so]);
+        // What somebody has chosen is the reason now.
+        click(&mut gui, if is_flying { "Sitting" } else { "Flying" });
+        wait_until(&mut gui, |gui| gui.state().views.collages.can_all_move());
+        assert_sees(&gui, &["your choice"]);
+        assert!(!sees(&gui, so));
+        click(&mut gui, "Hide bones");
+        gui.run_steps(3);
+        assert!(!sees(&gui, "your choice"));
+    }
+    let mut gui = animation([1280.0, 800.0]);
+    press(&mut gui, Key::B);
+    assert_sees(
+        &gui,
+        &["Hide bones", "Filled points were found in the photo"],
+    );
+}
+
+#[test]
 fn a_gif_has_the_birds_of_the_collage() {
     let mut gui = animation(PHONE);
     let number = birds(&gui).len();

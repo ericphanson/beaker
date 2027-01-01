@@ -249,6 +249,19 @@ impl Stage {
         Some(hit.bird as u32)
     }
 
+    /// Whether a point of the canvas is on another bird than this one.
+    pub fn is_on_other(&self, birds: &[Bird], number: u32, canvas: Rect, at: Pos2) -> bool {
+        let at = self.to_canvas(canvas, at);
+        let mut others = self
+            .poses
+            .iter()
+            .filter(|place| place.bird != number as usize);
+        others.any(|place| {
+            let own = place.frame().to_bird(at);
+            birds[place.bird].outline.distance(own) < 0.0
+        })
+    }
+
     /// The box around a bird, on the screen.
     pub fn area_of(&self, birds: &[Bird], number: u32) -> Option<Rect> {
         let (canvas, place) = (self.canvas?, self.place(number)?);
@@ -302,6 +315,11 @@ impl Stage {
     pub fn home(&self, number: u32) -> Option<Place> {
         let mut places = self.arranged.iter().flat_map(|arranged| &arranged.places);
         places.find(|place| place.bird == number as usize).copied()
+    }
+
+    /// Where the birds are now.
+    pub fn places(&self) -> &[Place] {
+        &self.poses
     }
 
     #[cfg(test)]
