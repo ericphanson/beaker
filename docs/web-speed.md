@@ -56,6 +56,8 @@ it is 4 to 4.6 times with any number (`evaluation/web/slow.py`).
 | #105: smaller species model, 2026-12-29 | 17 | 18 | 1.8 | 179 | 243 | 12 | 1.6 |
 | #108: smaller detector, 2026-12-29 | 17 | 18 | 2.0 | 72 | 142 | 11 | 0.9 |
 | 0.8.0, 2026-12-30 | 11 | 13 | 2.0 | 72 | 142 | 11 | 1.6 |
+| #166: true sizes, 2027-01-01 (AMD EPYC-Genoa Processor, Chromium 161.0.8219.4) | 11 | 14 | 2.6 | 31 | 94 | 14 | 2.2 |
+| #168: smaller page, 2027-01-01 (AMD EPYC-Genoa Processor, Chromium 161.0.8219.4) | 11 | 14 | 3.7 | 32 | 95 | 16 | 2.1 |
 <!-- end -->
 
 ### 4G (9 Mbit/s, 60 ms)
@@ -68,6 +70,8 @@ it is 4 to 4.6 times with any number (`evaluation/web/slow.py`).
 | #105: smaller species model, 2026-12-29 | 4.4 | 5.0 | 1.5 | 41 | 100 | 10 | 1.3 |
 | #108: smaller detector, 2026-12-29 | 4.4 | 5.1 | 1.6 | 17 | 48 | 12 | 0.8 |
 | 0.8.0, 2026-12-30 | 3.8 | 4.9 | 1.6 | 16 | 50 | 14 | 1.1 |
+| #166: true sizes, 2027-01-01 (AMD EPYC-Genoa Processor, Chromium 161.0.8219.4) | 3.6 | 4.8 | 1.8 | 9.1 | 28 | 9.6 | 1.3 |
+| #168: smaller page, 2027-01-01 (AMD EPYC-Genoa Processor, Chromium 161.0.8219.4) | 3.6 | 4.9 | 1.9 | 8.6 | 28 | 9.4 | 1.2 |
 <!-- end -->
 
 ### Sizes (on the slow connection)
@@ -80,6 +84,8 @@ it is 4 to 4.6 times with any number (`evaluation/web/slow.py`).
 | #105: smaller species model, 2026-12-29 | 3.0 | 51 | 1203 |
 | #108: smaller detector, 2026-12-29 | 3.0 | 31 | 993 |
 | 0.8.0, 2026-12-30 | 2.0 | 32 | 998 |
+| #166: true sizes, 2027-01-01 (AMD EPYC-Genoa Processor, Chromium 161.0.8219.4) | 2.0 | 22 | 454 |
+| #168: smaller page, 2027-01-01 (AMD EPYC-Genoa Processor, Chromium 161.0.8219.4) | 2.0 | 22 | 457 |
 <!-- end -->
 
 ## How to measure
