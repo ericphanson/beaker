@@ -309,6 +309,11 @@ impl Search {
 
 #[derive(Args, Debug, Clone)]
 pub struct Detect {
+    /// Also find the joints of each bird, such as its neck, feet and wing tips, for --json. This takes about as long as finding
+    /// the birds
+    #[arg(long)]
+    pub joints: bool,
+
     #[command(flatten)]
     pub search: Search,
 

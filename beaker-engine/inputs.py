@@ -1,5 +1,6 @@
 """Writes the inputs of a model for compare.mjs and run.mjs: python inputs.py MODEL.onnx OUTPUT [PHOTO]"""
 
+import hashlib
 import sys
 from pathlib import Path
 
@@ -18,12 +19,17 @@ def base_of(source):
     facts = {p.key.split(".")[-1]: p.value for p in onnx.load(source).metadata_props}
     if "base" not in facts:
         return None
-    return next(Path(source).resolve().parents[1].glob(f"*/{facts['base']}.onnx"))
+    base = next(Path(source).resolve().parents[1].glob(f"*/{facts['base']}.onnx"))
+    if hashlib.md5(base.read_bytes()).hexdigest() != facts["base_md5"]:
+        sys.exit(f"{source} was made for another {base.name}: run tools/add_on.py")
+    return base
 
 
 def load(source):
     """An ONNX model for one bird at a time: `birds`, a dimension of the species model without a number, becomes 1."""
     files = [file for file in (base_of(source), source) if file]
+    # If a Protocol Buffers message has a field twice, readers add the lists of the second one to those of the first. An ONNX file is such a
+    # message, so the two files in a row are a model with the steps, weights and outputs of both.
     model = onnx.load_from_string(b"".join(Path(f).read_bytes() for f in files))
     # Of an add-on, only its own outputs count
     for _ in range(len(model.graph.output) - len(onnx.load(source).graph.output)):
@@ -61,7 +67,7 @@ def inputs_for(session, photo=None):
     if names[0] == "photo":  # The other models expect numbers from 0 to 1
         values = (values - MEAN) / SD
     box = [0.2, 0.2, 0.8, 0.8]
-    others = {"place": [[40, -74, 150]], "box": [box], "birds": [[box] * 8]}
+    others = {"place": [[40, -74, 150]], "box": [box], "birds": [box * 8]}
     return [np.float32(values), *(np.float32(others[name]) for name in names[1:])]
 
 

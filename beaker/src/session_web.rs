@@ -18,6 +18,7 @@ use web_time::Instant;
 
 use crate::agree::agree;
 use crate::input::image_input;
+use crate::joints;
 use crate::models::{default_model, Role};
 use crate::species::UNKNOWN_FACT;
 use crate::watch::{Event, Watch};
@@ -91,6 +92,7 @@ extern "C" {
         sha256: &str,
         ways: &str,
         runtime: &str,
+        base: Option<&WebModel>,
     ) -> WebModel;
     #[wasm_bindgen(method, getter)]
     fn way(this: &WebModel) -> String;
@@ -143,6 +145,7 @@ impl Engine {
         let known = default_model(role);
         let mut address = known.url.rsplit('/');
         let (file, release) = (address.next(), address.next());
+        let base = role.base().map(|base| Self::new(base, options));
         Self(WebModel::new(
             role.name(),
             &format!("{}-{}.onnx", known.name, known.md5),
@@ -157,6 +160,7 @@ impl Engine {
             known.sha256,
             ways(options.device),
             &options.runtime,
+            base.as_ref().map(|base| &base.0),
         ))
     }
 
@@ -300,7 +304,7 @@ impl Model {
         let boxes = [[0.27, 0.38, 0.8, 0.82], [0.2, 0.1, 0.8, 0.86]];
         let places = match role {
             Role::Cutout => boxes.map(Vec::from),
-            Role::Joints => boxes.map(|bird| bird.repeat(8)),
+            Role::Joints => boxes.map(|bird| bird.repeat(joints::BIRDS)),
             _ => [[UNKNOWN_FACT; 3], [-33.87, 151.21, 98.0]].map(Vec::from),
         };
         let [mean, sd] = match role {
@@ -312,7 +316,8 @@ impl Model {
             let masks = image::load_from_memory(include_bytes!("engines/check-masks.png"))?;
             Vec::from_iter(masks.into_luma8().iter().map(|&v| f32::from(v) / 255.0))
         } else {
-            let expected = self.metadata("beaker.check");
+            let whose = role.base().map_or("beaker", |_| role.name());
+            let expected = self.metadata(&format!("{whose}.check"));
             floats(&expected.context("it has no outputs to compare with")?)?
         }
         .into_iter();

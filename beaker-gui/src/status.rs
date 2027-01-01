@@ -58,7 +58,7 @@ impl Load {
         self.is_downloading() && self.moved.elapsed() > PATIENCE
     }
 
-    fn is_downloading(&self) -> bool {
+    pub fn is_downloading(&self) -> bool {
         self.total.is_some_and(|all| self.done < all)
     }
 }

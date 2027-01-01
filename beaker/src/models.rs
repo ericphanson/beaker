@@ -49,25 +49,14 @@ const KNOWN: &[Known] = &[
         sha256: "e6dc4d5394db4a8c0ecd1b89752a287ebb6c77c408edf9c3119b73d0c2000671",
         bytes: 21_104_861,
     },
-    // Only the head, which needs the inner maps of the detector
-    #[cfg(not(target_arch = "wasm32"))]
+    // An add-on for the detector, see `Role::base`
     Known {
         role: Role::Joints,
-        name: "bird-joints-head-v1.0.0",
-        url: "https://github.com/ericphanson/beaker/releases/download/bird-joints-model-v1.0.0/bird-joints-head-v1.0.0.onnx",
-        md5: "515fefa31a1e02a89876286d8dff0afb",
-        sha256: "002509a3d0157ce74aabf86f4bf4949e6a800cb7b1f1429852ed6d5d8af6ae7d",
-        bytes: 740_482,
-    },
-    // The detector and the head in one file, which `tools/with_joints.py` makes
-    #[cfg(target_arch = "wasm32")]
-    Known {
-        role: Role::Joints,
-        name: "bird-joints-model-v1.0.0",
-        url: "https://github.com/ericphanson/beaker/releases/download/bird-joints-model-v1.0.0/bird-joints-model-v1.0.0.onnx",
-        md5: "56385084ddb24c5e29646dda4437f59b",
-        sha256: "5711790103620de0bb036a77e160cdcb335d608945ec8ed409dbbcf54bd28e7d",
-        bytes: 13_762_265,
+        name: "bird-joints-v1.0.0",
+        url: "https://github.com/ericphanson/beaker/releases/download/bird-joints-v1.0.0/bird-joints-v1.0.0.onnx",
+        md5: "40895d18a479f0c3c54ad0e719a55d47",
+        sha256: "cd3d4f63f81922426fe2c44444dd464fced891e5836aa1256be1ec93f1c46450",
+        bytes: 785_399,
     },
 ];
 
@@ -98,6 +87,12 @@ pub enum Role {
 }
 
 impl Role {
+    /// The model that an add-on extends. An add-on is a small file with a head that reads the inner maps of this model, and only works
+    /// with exactly this one. `tools/add_on.py` makes it.
+    pub fn base(self) -> Option<Role> {
+        (self == Role::Joints).then_some(Role::Detect)
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Role::Detect => "detect",
@@ -788,7 +783,8 @@ mod tests {
 
     #[test]
     fn known_models_are_well_formed() {
-        for role in [Role::Detect, Role::Cutout, Role::Quality, Role::Identify] {
+        let roles = [Role::Detect, Role::Cutout, Role::Quality, Role::Identify];
+        for role in roles.into_iter().chain([Role::Joints]) {
             assert_eq!(default_model(role).role, role);
         }
         for known in known() {
@@ -799,6 +795,17 @@ mod tests {
             let twins = KNOWN.iter().filter(|other| other.md5 == known.md5);
             assert_eq!(twins.count(), 1, "{}", known.name);
         }
+    }
+
+    /// An add-on reads inner maps by their names, and has learned what is in them.
+    #[test]
+    fn add_ons_belong_to_this_detector() {
+        let made_for = "d1cc7b1bdc85e076bbac56bada442759";
+        assert_eq!(
+            default_model(Role::Detect).md5,
+            made_for,
+            "the detector has changed: make the add-ons again with tools/add_on.py"
+        );
     }
 
     #[test]

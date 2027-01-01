@@ -690,6 +690,7 @@ fn cutouts() -> Folders {
             bird: bird.clone(),
             habitat: photo.record.habitat.map(|habitat| habitat.name),
             has_round: true,
+            with_joints: false,
         });
         let (news, told) = channel();
         let post = Post {

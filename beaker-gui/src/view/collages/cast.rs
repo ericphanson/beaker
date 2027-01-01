@@ -451,6 +451,7 @@ impl Cast {
                 bird: photo.birds().get(item.bird?)?.clone(),
                 habitat: photo.record.habitat.map(|habitat| habitat.name),
                 has_round: *picture == Picture::Round,
+                with_joints: false,
             })
         });
         let cuts = Vec::from_iter(cuts);

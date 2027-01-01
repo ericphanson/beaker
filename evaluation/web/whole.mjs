@@ -1,4 +1,4 @@
-// Runs detect, identify, quality, cull and collage in browsers and with the native program, compares the results, and shows where
+// Runs detect --joints, identify, quality, cull and collage in browsers and with the native program, compares the results, and shows where
 // the time goes. Each browser visits the page twice, and finds the models from the first visit in its storage the second
 // time. Exits with status 1 if the results differ by more than rounding.
 //
@@ -33,12 +33,13 @@ const timed = (step, work) => {
 const folder = mkdtempSync(join(tmpdir(), 'beaker-'));
 const at = name => join(folder, name);
 const limit = ['--threads', device === 'thread' ? '1' : '4'];
-writeFileSync(at('birds'), timed('detect', () => execFileSync(native, ['detect', '--json', '--device', 'cpu', ...limit, ...paths], options)));
+writeFileSync(at('birds'), timed('detect', () => execFileSync(native, ['detect', '--json', '--joints', '--device', 'cpu', ...limit, ...paths], options)));
 writeFileSync(at('named'), timed('identify', () => execFileSync(native, ['identify', '--json', '--device', 'cpu', ...limit, at('birds')], options)));
 const scores = records(timed('quality', () => execFileSync(native, ['quality', '--json', '--device', 'cpu', ...limit, ...paths], options)));
 const there = records(execFileSync(native, ['cull', '--json', at('named')], options));
 timed('collage', () => execFileSync(native, ['collage', '--device', 'cpu', ...limit, '--size', SIZE.join('x'), '--layout', 'packed', '--background', 'transparent', '-o', at('collage.png'), at('birds')], options));
 
+const chance = logit => 1 / (1 + Math.exp(-logit));
 const median = values => [...values].sort((a, b) => a - b)[values.length >> 1];
 const server = await serve({ '/': import.meta.dirname, '/pkg/': pkg, '/models/': models, '/runtime/': runtime, '/photos/': photos, '/out/': folder }, { isolated: device !== 'thread' });
 for (const browser of browsers.split(',')) {
@@ -92,7 +93,7 @@ async function compare(browser, visit, context) {
 
   const here = records(result.culled);
   const by = Object.fromEntries(here.map(record => [record.photo.split('/').pop(), record]));
-  const all = { photos: names.length, sameNumberOfBirds: 0, sameHabitat: 0, birds: 0, sameName: 0, samePose: 0, sameVerdict: 0, sameKeep: 0, boxPixels: 0, confidence: 0, quality: 0 };
+  const all = { photos: names.length, sameNumberOfBirds: 0, sameHabitat: 0, birds: 0, sameName: 0, samePose: 0, sameVerdict: 0, sameKeep: 0, sameJoints: 0, boxPixels: 0, confidence: 0, quality: 0, joints: { away: 0, seen: 0, sure: 0 } };
   for (const [i, record] of there.entries()) {
     const other = by[record.photo.split('/').pop()];
     all.quality = Math.max(all.quality, Math.abs(scores[i].quality - other.quality));
@@ -108,6 +109,18 @@ async function compare(browser, visit, context) {
       all.sameName += bird.species.scientific === twin.species.scientific;
       all.sameVerdict += bird.sharpness?.verdict === twin.sharpness?.verdict;
       all.samePose += bird.pose?.name === twin.pose?.name;
+      all.sameJoints += !!bird.joints === !!twin.joints;
+      // Where nobody knows the place, a small difference can move it far
+      const length = Math.max(bird.bbox.x2 - bird.bbox.x1, bird.bbox.y2 - bird.bbox.y1);
+      const [marks, others] = [bird, twin].map(({ joints }) => joints ? Object.values(joints).flat(2) : []);
+      marks.forEach(({ at, seen, sure }, k) => {
+        const other = others[k], most = (what, value) => { all.joints[what] = Math.max(all.joints[what], value); };
+        if (!other) return;
+        most('sure', Math.abs(sure - other.sure));
+        if (Math.max(seen, other.seen) < 0) return;
+        most('seen', Math.abs(chance(seen) - chance(other.seen)));
+        if (sure > 0.5) most('away', Math.hypot(at.x - other.at.x, at.y - other.at.y) / length);
+      });
     });
   }
   console.log(`${browser} ${context.browser()?.version() ?? ''}, ${visit} visit, on ${result.device}, ${Math.round(result.memory / 1e6)} MB of beaker's memory`);
@@ -115,7 +128,8 @@ async function compare(browser, visit, context) {
   console.log('  compared with native:', JSON.stringify(all));
   const birds = there.reduce((sum, record) => sum + record.birds.length, 0);
   const isSame = all.sameNumberOfBirds === names.length && all.sameKeep === names.length && all.sameHabitat === names.length && all.birds === birds
-    && all.sameName === birds && all.sameVerdict === birds && all.samePose === birds && all.boxPixels < 2 && all.confidence < 0.02 && all.quality < 1
+    && all.sameName === birds && all.sameVerdict === birds && all.samePose === birds
+    && all.sameJoints === birds && Math.max(...Object.values(all.joints)) < 0.05 && all.boxPixels < 2 && all.confidence < 0.02 && all.quality < 1
     && !(result.picture?.far > 0.1);
   if (!isSame) process.exitCode = 1;
   console.log(isSame ? '  the same' : '  DIFFERENT');

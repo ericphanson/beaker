@@ -8,8 +8,9 @@ use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
 use anyhow::{ensure, Result};
+use beaker::collage::joints::Joints;
 use beaker::collage::Rect;
-use beaker::geometry::PixelRect;
+use beaker::geometry::{BBox, PixelRect};
 use beaker::models::Role;
 use beaker::overlay::resized;
 use beaker::photo::{Found, Glance, Source};
@@ -290,6 +291,26 @@ fn cutout_name(cut: &Cut) -> String {
     let model = model_name(Role::Cutout);
     let model = &model[..model.len().min(8)];
     format!("{}-{}-4-{model}", crate::kept::id(&cut.path), cut.index)
+}
+
+/// The name under which the joints of a bird are kept.
+fn joints_name(cut: &Cut) -> String {
+    let (id, bird, model) = (
+        crate::kept::id(&cut.path),
+        cut.index,
+        model_name(Role::Joints),
+    );
+    format!("{id}-{bird}-joints-{}", &model[..model.len().min(8)])
+}
+
+/// The joints of a bird for the cache. The next analysis of a photo can find another bird in its place.
+fn joints_file(cut: &Cut, joints: Option<Joints>) -> Option<Vec<u8>> {
+    serde_json::to_vec(&(cut.bird.body.bbox, joints)).ok()
+}
+
+fn read_joints(cut: &Cut, file: &[u8]) -> Option<Option<Joints>> {
+    let (area, joints): (BBox, _) = serde_json::from_slice(file).ok()?;
+    (area == cut.bird.body.bbox).then_some(joints)
 }
 
 /// Makes a picture from a copy that was kept as JPEG.

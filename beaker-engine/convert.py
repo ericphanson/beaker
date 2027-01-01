@@ -230,7 +230,7 @@ class Converter:
         self.views, self.concats, self.frames, self.done = {}, {}, {}, set()
         # Beaker compares the numbers in `beaker.check` only with the outputs of a GPU, but it refuses a species model without it
         self.metadata = {
-            p.key: "" if p.key == "beaker.check" else p.value
+            p.key: "" if p.key.endswith(".check") else p.value
             for p in model.metadata_props
         }
         self.load(model)
@@ -1550,7 +1550,15 @@ def run(engine, model, inputs, base=None):
         given, answer = Path(folder, "input"), Path(folder, "output")
         write(given, inputs)
         subprocess.run(
-            ["node", HERE / "run.mjs", engine, model, given, answer, *filter(None, [base])],
+            [
+                "node",
+                HERE / "run.mjs",
+                engine,
+                model,
+                given,
+                answer,
+                *filter(None, [base]),
+            ],
             check=True,
         )
         return np.fromfile(answer, np.float32)
@@ -1562,7 +1570,9 @@ def difference(engine, source, model, inputs, base=None):
     has_ranks = any(node.op_type == "TopK" for node in onnx.load(source).graph.node)
     feeds = {entry.name: values for entry, values in zip(session.get_inputs(), inputs)}
     theirs = session.run(None, feeds)
-    ours = np.split(run(engine, model, inputs, base), np.cumsum([o.size for o in theirs]))
+    ours = np.split(
+        run(engine, model, inputs, base), np.cumsum([o.size for o in theirs])
+    )
     assert ours.pop().size == 0
     return compare(
         [mine.reshape(o.shape) for mine, o in zip(ours, theirs)], theirs, has_ranks
@@ -1598,9 +1608,7 @@ def main(folder, *sources):
         worst = float(
             np.max(
                 [
-                    difference(
-                        engine, source, target, inputs_for(session, photo), its
-                    )
+                    difference(engine, source, target, inputs_for(session, photo), its)
                     for photo in (None, PHOTO)
                 ]
             )

@@ -130,6 +130,25 @@ fn detect_finds_a_bird_and_its_parts() {
 }
 
 #[test]
+fn detect_finds_joints_on_request() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    let plain = folder.json(&["detect", "a.jpg"]).remove(0);
+    assert!(plain["birds"][0].get("joints").is_none());
+    let mut found = folder.json(&["detect", "a.jpg", "--joints"]).remove(0);
+    let joints = found["birds"][0]["joints"].take();
+    let (bill, beak) = (&joints["bill"]["at"], &plain["birds"][0]["beak"]["bbox"]);
+    for (side, low, high) in [("x", "x1", "x2"), ("y", "y1", "y2")] {
+        let [at, low, high] = [&bill[side], &beak[low], &beak[high]].map(|n| n.as_f64().unwrap());
+        assert!((low - 20.0..high + 20.0).contains(&at), "{joints}");
+    }
+    assert!(joints["legs"][0][2]["sure"].as_f64().unwrap() > 0.5);
+    // Everything else stays the same
+    let birds = found["birds"][0].as_object_mut().unwrap();
+    birds.remove("joints");
+    assert_eq!(found["birds"], plain["birds"]);
+}
+
+#[test]
 fn crops_are_square_and_each_bird_has_its_own() {
     let folder = Folder::new();
     save_two_birds(&folder.path("two.jpg"));

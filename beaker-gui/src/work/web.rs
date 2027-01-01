@@ -299,7 +299,7 @@ fn session_options(device: Device) -> session::Options {
 async fn missing_models() -> Vec<(Device, Role, u64)> {
     let mut asked = Vec::new();
     for device in [Device::Auto, Device::Cpu] {
-        for role in [&ROLES[..], &[Role::Cutout]].concat() {
+        for role in [&ROLES[..], &[Role::Cutout, Role::Joints]].concat() {
             let bytes = async move {
                 let bytes = session::missing(role, &session_options(device)).await;
                 Ok(bytes.map(|bytes| bytes as f64).into())

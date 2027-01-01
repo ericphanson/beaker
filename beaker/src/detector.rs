@@ -129,7 +129,7 @@ pub struct Bird {
     /// `None` if the bird has not been identified with a `Namer`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub species: Option<Answer>,
-    /// Only if the detector was opened by [`joints::open`](crate::joints::open). In pixels of the photo.
+    /// Only if [`Detector::joints`] finds them. In pixels of the photo.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub joints: Option<Joints>,
     /// File names of the crops of this bird.
@@ -387,8 +387,8 @@ pub struct Detections {
 pub struct Detector {
     pub model: Model,
     network: Network,
-    /// The model has [`joints::INNER`] after its own outputs then.
-    pub(crate) joints: Option<joints::Head>,
+    /// What also looks for the joints of each bird, if somebody needs them. It takes as long as finding the birds.
+    pub joints: Option<joints::Finder>,
 }
 
 impl Detector {
@@ -421,47 +421,29 @@ impl Detector {
             joints,
         } = self;
         let habitat = std::cell::OnceCell::new();
-        let known = std::cell::RefCell::new(Vec::new());
         let look = async |region: PixelRect| {
             let input = image_input(&photo.pixels, Some(region), network.input, MEAN, SD)?;
             let outputs = model.ask(input, None).await?;
             // The first region is the full photo.
             habitat.get_or_init(|| network.habitat(&outputs));
-            let (outputs, inner) = outputs.split_at(outputs.len().min(5));
-            let boxes = network.read(outputs, region, options.confidence)?;
-            if let Some(joints) = joints {
-                let areas = Vec::from_iter(boxes[BIRD].iter().map(|bird| bird.bbox));
-                let found = joints.read(&outputs[0], inner, region, &areas)?;
-                known.borrow_mut().extend(areas.into_iter().zip(found));
-            }
-            Ok(boxes)
+            network.read(&outputs, region, options.confidence)
         };
         let mut birds = search(photo.pixels.dimensions(), network.input, options, look).await?;
         let has_several = birds.len() > 1;
         for (k, bird) in birds.iter_mut().enumerate() {
             bird.number = has_several.then_some(k + 1);
             bird.sharpness = judge(bird, photo);
-            let known = known.borrow();
-            let its = known.iter().find(|(area, _)| *area == bird.body.bbox);
-            bird.joints = its.and_then(|(_, joints)| *joints);
+        }
+        if let Some(joints) = joints.as_ref().filter(|_| !birds.is_empty()) {
+            let boxes = Vec::from_iter(birds.iter().map(|bird| bird.body.bbox));
+            let found = joints.find_async(photo, &boxes).await?;
+            for (bird, joints) in birds.iter_mut().zip(found) {
+                bird.joints = joints;
+            }
         }
         // We only evaluated the habitat for photos with birds.
         let habitat = habitat.into_inner().flatten().filter(|_| !birds.is_empty());
         Ok(Detections { birds, habitat })
-    }
-
-    /// Looks at a region of the photo again, for the joints of these birds.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) async fn joints_in(
-        &self,
-        photo: &Photo,
-        region: PixelRect,
-        birds: &[BBox],
-    ) -> Result<Vec<Option<Joints>>> {
-        let joints = self.joints.as_ref().context("it has no head for joints")?;
-        let input = image_input(&photo.pixels, Some(region), self.network.input, MEAN, SD)?;
-        let outputs = self.model.ask(input, None).await?;
-        joints.read(&outputs[0], &outputs[5..], region, birds)
     }
 }
 

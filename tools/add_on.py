@@ -11,10 +11,10 @@
 An add-on is the part of an ONNX file that comes after the file of the detector: `cat DETECTOR.onnx ADD_ON.onnx` is a model with the
 outputs of the detector and those of the head. This works because an ONNX file is a Protocol Buffers message, and if a message
 comes twice, readers append the lists of the second one to those of the first. So the detector's file stays as it is, and nobody
-has to download its weights again. The head only works with this detector, and the add-on has its name.
+has to download its weights again. The head only works with this detector, so the add-on has its name and its MD5, which beaker compares.
 
-`joints` finds the joints of up to eight birds at a time. Its input `birds` has the boxes that the detector has found: left, top, right
-and bottom, as fractions of the photo. For fewer birds, a box is repeated. The outputs for the 16 joints of each bird are `joints`,
+`joints` finds the joints of eight birds at a time. Its input `birds` has the boxes that the detector has found, in one row: left, top,
+right and bottom of each, as fractions of the photo. For fewer birds, a box is repeated. The outputs for the 16 joints of each bird are `joints`,
 with x, y (fractions of the photo) and how sure the place is, and `seen`, the chance that the joint can be seen. If the detector
 has no such box, nothing is sure.
 
@@ -96,6 +96,7 @@ def heads(graph, head, its_query, its_box):
 def joints(head):
     """The graph that finds the joints."""
     g = Graph()
+    birds = g.add("Reshape", "birds", [1, BIRDS, 4])
 
     # The query of the detector from which each box comes. Boxes of birds end at the edge of the photo.
     middle, size = g.part("boxes", 2, 0, 2), g.part("boxes", 2, 2, 4)
@@ -104,7 +105,7 @@ def joints(head):
         g.add("Clip", g.add(kind, middle, half), 0.0, 1.0) for kind in ("Sub", "Add")
     ]
     sides = g.add("Unsqueeze", g.add("Concat", *sides, axis=2), [1])
-    away = g.add("Abs", g.add("Sub", sides, g.add("Unsqueeze", "birds", [2])))
+    away = g.add("Abs", g.add("Sub", sides, g.add("Unsqueeze", birds, [2])))
     away = g.add("ReduceSum", away, [3], keepdims=0)
     nearest, query = g.add("TopK", g.add("Mul", away, -1.0), [1], outputs=2, axis=-1)
     rows = lambda values, count: g.add(
@@ -141,7 +142,7 @@ def joints(head):
         g.add("Mul", at, each(g.part(its_box, 2, 2, 4))),
         each(g.part(its_box, 2, 0, 2)),
     )
-    span = g.add("Sub", g.part("birds", 2, 2, 4), g.part("birds", 2, 0, 2))
+    span = g.add("Sub", g.part(birds, 2, 2, 4), g.part(birds, 2, 0, 2))
     least = g.add("Mul", g.add("ReduceSum", span, [2], keepdims=1), -SAME)
     is_same = g.add("Cast", g.add("Greater", nearest, least), to=TensorProto.FLOAT)
     sure = g.add("Mul", g.add("Reshape", sure, [1, BIRDS, JOINTS, 1]), each(is_same))
@@ -161,7 +162,7 @@ def joints(head):
     return helper.make_graph(
         g.nodes,
         "joints",
-        [value("birds", [1, BIRDS, 4])],
+        [value("birds", [1, BIRDS * 4])],
         [value("joints", [1, BIRDS, JOINTS, 3]), value("seen", [1, BIRDS, JOINTS])],
         [*g.constants.values(), *weights],
     )
@@ -238,7 +239,7 @@ def one_after_the_other(kind, base, head, photo):
         [boxes[:, :2] - boxes[:, 2:] / 2, boxes[:, :2] + boxes[:, 2:] / 2], 1
     )
     found = [np.reshape(joints, (1, BIRDS, JOINTS, 3)), np.array([seen])]
-    return np.float32([sides.clip(0, 1)]), found
+    return np.float32([sides.clip(0, 1).ravel()]), found
 
 
 def main():
@@ -262,7 +263,9 @@ def main():
     metadata = {
         "name": args.name,
         "base": facts["beaker.name"],
+        "base_md5": hashlib.md5(base).hexdigest(),
         "license": facts["beaker.license"],
+        "outputs": ",".join(output.name for output in graph.output),
     }
 
     def content(metadata):
@@ -280,7 +283,7 @@ def main():
         return [outputs[len(detector.graph.output) :] for outputs in given]
 
     # Where the bird is in the two photos
-    boxes = np.repeat(BOXES[:, None], BIRDS, axis=1)
+    boxes = np.tile(BOXES, BIRDS)
     first, second = check = found(content(metadata), CHECK_PHOTOS, boxes)
     assert not is_same(first, second), "the photos are too similar"
     noisy = found(content(metadata), CHECK_PHOTOS, boxes, noise=1)
