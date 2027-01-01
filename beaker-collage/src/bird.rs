@@ -20,6 +20,7 @@ use crate::geometry::{elevation, Point, Rect};
 use crate::joints::Joints;
 use crate::place::Place;
 use crate::pose::{Habitat, Pose};
+use crate::traits::Traits;
 
 /// Opacity that counts as part of a bird. A tenth can hardly be seen.
 const VISIBLE: u8 = 25;
@@ -154,12 +155,14 @@ pub struct Part {
     pub confidence: f32,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Names {
     pub english: Option<String>,
     pub scientific: String,
     /// The scientific name of its family, such as `Anatidae`.
     pub family: Option<String>,
+    /// What is typical of the species. `None` if the picture shows several species.
+    pub traits: Option<Traits>,
 }
 
 /// A bird to arrange. Use [`Bird::new`], which measures everything that layouts need. Clones share the picture,
