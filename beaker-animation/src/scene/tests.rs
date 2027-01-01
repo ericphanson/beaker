@@ -378,16 +378,34 @@ fn the_same_seed_gives_the_same_scene() {
 /// Somebody who turns a knob for the motion wants to see the same birds in the same places.
 #[test]
 fn how_lively_birds_are_does_not_change_their_places() {
-    let (birds, skins) = birds(&[&MIXED[..], &[InVegetation; 4]].concat());
+    let (mut birds, skins) = birds(&[&MIXED[..], &[InVegetation; 4]].concat());
+    birds[3].about.names = Some(Names {
+        traits: Some(Traits {
+            flight: Flight::Hovers,
+            ..SPARROW
+        }),
+        ..magpie()
+    });
     let places = |choice: &Choice| {
         let scene = Scene::new(&birds, &skins, choice);
         let shown = scene.at(0.0, &skins).into_iter();
-        let place = |shown: Shown| (scene.actors[shown.actor].bird, (shown.base, shown.size));
-        BTreeMap::from_iter(shown.map(place))
+        let place = |shown: Shown| {
+            let actor = &scene.actors[shown.actor];
+            let at = match (&actor.route, choice.plot) {
+                // It sways around this point.
+                (Route::Hover(hover), _) => hover.at,
+                (Route::Sit(_), _) | (_, Plot::Rest) => shown.base,
+                // The others can be anywhere on their ways.
+                _ => return None,
+            };
+            Some((actor.bird, (at, shown.size)))
+        };
+        BTreeMap::from_iter(shown.filter_map(place))
     };
-    for seed in 0..6 {
-        let usual = choice(seed, Plot::Rest);
+    for (seed, plot) in (0..6).flat_map(|seed| [(seed, Plot::Rest), (seed, Plot::Roam)]) {
+        let usual = choice(seed, plot);
         let before = places(&usual);
+        assert!(before.len() >= 5, "{plot:?}: {before:?}");
         let change = |change: &dyn Fn(&mut Choice)| {
             let mut choice = usual.clone();
             change(&mut choice);
@@ -412,7 +430,10 @@ fn how_lively_birds_are_does_not_change_their_places() {
             for (bird, (at, size)) in after {
                 let far = (at - before[&bird].0).length() / size;
                 let (lively, wishes) = (other.lively, &other.wishes);
-                assert!(far < 0.5, "{seed} {bird} {lively:?} {wishes:?}: {far}");
+                assert!(
+                    far < 0.5,
+                    "{plot:?} {seed} {bird} {lively:?} {wishes:?}: {far}"
+                );
             }
         }
     }
