@@ -1125,7 +1125,7 @@ const LAYOUTS: [(&str, &str, Layout); 13] = [
     ),
     (
         "silhouette",
-        "In the outline of a bird, which you can choose with --main",
+        "In the outline of a bird",
         Layout::Shape(Shape::Bird(None)),
     ),
     (
@@ -1285,6 +1285,22 @@ mod tests {
     #[test]
     fn the_command_line_is_consistent() {
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn help_texts_only_mention_options_that_exist() {
+        let mut all = Cli::command();
+        all.build();
+        for command in all.get_subcommands_mut() {
+            let help = command.render_long_help().to_string();
+            let is_end = |letter: char| !letter.is_ascii_alphabetic() && letter != '-';
+            let words = help.split(is_end).filter(|word| word.starts_with("--"));
+            for option in words.filter_map(|word| word.strip_prefix("--")) {
+                let mut known = command.get_arguments().filter_map(|arg| arg.get_long());
+                let name = command.get_name();
+                assert!(known.any(|known| known == option), "{name}: --{option}");
+            }
+        }
     }
 
     #[test]

@@ -193,7 +193,7 @@ impl Scene {
     pub fn largest(&self, bird: usize) -> Option<f32> {
         let sizes = self.actors.iter().filter_map(|actor| {
             let trip = actor.trip.as_ref().filter(|trip| trip.flying == bird);
-            let flying = trip.map(|trip| trip.seat.size * trip.takeoff.size);
+            let flying = trip.map(|trip| actor.body.size * trip.takeoff.size);
             flying.or((actor.bird == bird).then_some(actor.body.size))
         });
         Some(1.25 * sizes.reduce(f32::max)?)

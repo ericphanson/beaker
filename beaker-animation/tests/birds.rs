@@ -596,7 +596,7 @@ fn what_is_known_about_a_bird_changes_its_motion_and_the_reason() {
             false,
         ),
         (
-            "In water",
+            "In the water",
             &none,
             |about| {
                 about.pose = Some(beaker_collage::pose::Pose::InWater);

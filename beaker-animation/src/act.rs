@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::idle::{deal, Can, Idle, Member, SLOWLY};
 use crate::pace::{Lively, Moments, Wish};
 use crate::reason::{Reason, Source};
-use crate::rig::{beats, Joint, Rig};
+use crate::rig::{beats, Joint, Rig, WINGS_STILL};
 use crate::skin::{Pose, Skin};
 
 /// How much of each motion a bird shows. 1 is natural, and 0 is none.
@@ -221,33 +221,38 @@ fn reasons(rig: &Rig, moves: Moves, can: &Can, room: f32) -> Vec<Reason> {
     let mut reasons = Vec::new();
     if can.look && can.looks_at_us {
         let so = "Turns its head to both sides";
-        reasons.push(Reason::new("Looks at the camera", Source::Photo, so));
+        let reason = Reason::new("Looks at the camera", Source::Photo, so);
+        reasons.push(reason.because("it looks at the camera in your photo"));
     }
     if rig.is_cut {
-        let so = "Its body doesn't move, so that the edge stays straight";
         let known = "Cut off by the edge of the photo";
-        reasons.push(Reason::new(known, Source::Photo, so));
+        let reason = Reason::new(known, Source::Photo, "Keeps its body still");
+        reasons.push(reason.because("the edge of your photo cuts it off"));
     }
     if can.flick {
-        let (from, so) = (rig.source(Joint::TailTip), "Flicks it now and then");
-        reasons.push(Reason::new("Tail visible", from, so));
+        let from = rig.source(Joint::TailTip);
+        reasons.push(Reason::new("Tail visible", from, "Flicks its tail"));
     }
     if rig.flaps && moves.wings == 0.0 {
         let known = "Motion of wings switched off";
-        reasons.push(Reason::new(known, Source::Person, "Glides"));
+        let reason = Reason::new(known, Source::Person, WINGS_STILL);
+        reasons.push(reason.because("you switched off the wing beats"));
     }
     if rig.flaps && moves.wings > 0.0 && room < 1.0 {
         let so = match room > 0.0 {
-            true => "Its wings go less far, so that they don't cover it",
-            false => "Holds its wings still, so that they don't cover it",
+            true => "Beats its wings only a little",
+            false => WINGS_STILL,
         };
         let known = "The head of another bird beside it";
-        reasons.push(Reason::new(known, Source::Outline, so));
+        let reason = Reason::new(known, Source::Outline, so);
+        reasons.push(reason.because("they would cover the head of another bird"));
     }
     if can.beat.is_some() {
         let (rate, reason) = rig.pace();
-        let so = beats(SLOWLY * rate) + ", and holds them still in between";
-        reasons.push(Reason { so, ..reason });
+        reasons.push(match &reason.text {
+            Some(_) => reason,
+            None => reason.so(beats(SLOWLY * rate)),
+        });
     }
     reasons
 }

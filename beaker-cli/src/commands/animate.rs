@@ -1,6 +1,6 @@
 //! `beaker animate`
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::iter::repeat_n;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -16,6 +16,7 @@ use beaker::animation::{Act, Clip, Lively, Moves, Part, Reason, Rig, Scene, Skin
 use beaker::collage::geometry::median;
 use beaker::collage::{arrange, backdrop, save_memory, Bird, Design, Layout, Place, Shape};
 use beaker::count;
+use beaker::detector::whole;
 use beaker::mark::may_replace;
 use beaker::outputs::{marked_gif, save_bytes};
 use beaker::photo::{self, name_of, Photo};
@@ -58,12 +59,18 @@ pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
     let told = job.each(
         |_, photo, record| {
             let cut = scissors.cut(photo, record, most)?;
-            let tidy = |bird: Option<Bird>| match &args.layout {
-                // It keeps the places that it has in the collage.
-                Some(_) => bird,
-                None => bird.map(Bird::without_loose_pieces),
+            let tidy = |mut bird: Bird| {
+                if args.no_names {
+                    // The input may have names from `beaker identify`.
+                    bird.about.names = None;
+                }
+                match &args.layout {
+                    // It keeps the places that it has in the collage.
+                    Some(_) => bird,
+                    None => bird.without_loose_pieces(),
+                }
             };
-            Ok(Vec::from_iter(cut.into_iter().map(tidy)))
+            Ok(Vec::from_iter(cut.into_iter().map(|bird| bird.map(tidy))))
         },
         |_, record, cut| {
             cast.add(record, cut);
@@ -88,15 +95,21 @@ pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
     };
     // An interruption is an error at once, and other errors are reported after the photos.
     watch.check()?;
-    let saved =
-        film.and_then(|film| Ok((save(&args.output, film.gif)?, film.of_photos, film.birds)));
-    let (saved, of_photos) = match saved {
-        Ok((saved, of_photos, birds)) => (Ok((saved, birds)), of_photos),
+    let (saved, of_photos) = match film {
+        Ok(film) => {
+            let saved = film.gif.and_then(|gif| save(&args.output, gif));
+            (saved.map(|saved| (saved, film.birds)), film.of_photos)
+        }
         Err(error) => (Err(error), Vec::new()),
     };
     let mut of_photos = of_photos.into_iter();
     let mut told = Ok(());
-    for Told { mut record, .. } in cast.photos {
+    for photo in cast.photos {
+        let found = match photo.birds.len() + photo.unclear {
+            0 => "no birds".into(),
+            birds => count(birds, "bird"),
+        };
+        let mut record = photo.record;
         record.animation = of_photos.next().flatten();
         // Without names, no bird has been identified.
         let nameless = if args.no_names {
@@ -105,7 +118,7 @@ pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
             "unidentified bird"
         };
         let line = |its| line(its, nameless);
-        let line = record.animation.as_ref().map_or("no birds".into(), line);
+        let line = record.animation.as_ref().map_or(found, line);
         if let (Some(its), Ok(((name, _), _))) = (&mut record.animation, &saved) {
             its.file.clone_from(name);
             if let Some(cutter) = &scissors.cutter {
@@ -185,11 +198,14 @@ fn line(its: &InAnimation, nameless: &str) -> String {
         let does = bird.verb.iter().map(|verb| {
             let why = bird.reasons.first().map(|why| {
                 // Nothing is certain.
-                let sure = |sure: f32| format!(", {:.0}%", (100.0 * sure).min(99.0));
+                let sure = |sure: f32| format!(", {:.0}% sure", (100.0 * sure).min(99.0));
                 let sure = why.sure.map(sure).unwrap_or_default();
                 format!(" ({}{sure})", why.known.to_lowercase())
             });
-            let flaw = bird.flaw.iter().map(|flaw| format!(", although {flaw}"));
+            let flaw = bird
+                .flaw
+                .iter()
+                .map(|flaw| format!(", but {}", flaw.to_lowercase()));
             let flaw = String::from_iter(flaw);
             format!("{verb}{}{flaw}", why.unwrap_or_default())
         });
@@ -275,7 +291,8 @@ fn with_birds(stage: Stage, photo: Photo, scissors: &Scissors, most: Option<u32>
 
 /// A finished animation.
 struct Film {
-    gif: Vec<u8>,
+    /// An error if no bird has a place in it.
+    gif: Result<Vec<u8>>,
     /// What the birds of each photo do. `None` if it has no birds.
     of_photos: Vec<Option<InAnimation>>,
     /// How many birds there are.
@@ -306,7 +323,7 @@ fn of_photos(cast: &Cast, of_photo: impl Fn(&Told) -> InAnimation) -> Vec<Option
 }
 
 fn left_out(why: impl Into<String>) -> Reason {
-    Reason::new(why, Source::Photo, "Left out")
+    Reason::new(why, Source::Photo, "Not in the animation")
 }
 
 /// The number of the series of each photo.
@@ -333,8 +350,11 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
         _ => None,
     };
     let series = series_of(&cast.photos);
+    let mut first = HashMap::new();
     let shots = cast.photos.iter().zip(&series).enumerate();
-    let shots = shots.flat_map(|(photo, (told, &series))| {
+    let shots = shots.flat_map(|(number, (told, &series))| {
+        // Crops of one photo show different birds of it.
+        let photo = *first.entry(whole(&told.record.photo)).or_insert(number);
         repeat_n(scene::Shot { photo, series }, told.birds.len())
     });
     let shots = Vec::from_iter(shots);
@@ -362,11 +382,6 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
         shots,
     };
     let scene = Arc::new(Scene::new(birds, &skins, &choice));
-    if scene.actors.is_empty() {
-        let why = scene.left_out.first();
-        let why = why.map_or("no birds".into(), |(_, why)| why.known.to_lowercase());
-        return Err(anyhow!("no bird has a place in the scene: {why}"));
-    }
     let (picture, own, background) = match set {
         Some(Set { photo, own, .. }) => (photo.pixels, own, name_of(&photo.path)),
         None => {
@@ -375,12 +390,19 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
             (picture, Vec::new(), scenery.name().to_string())
         }
     };
-    let mut reel = Reel::new(Arc::clone(&scene), birds, skins, picture, &own, FRAMES);
-    if args.explain {
-        reel = reel.explained();
-    }
-    let frames = reel.frames();
-    let gif = drawn(|| reel.step(), frames, watch)?;
+    let gif = if scene.actors.is_empty() {
+        let why = scene.left_out.iter();
+        let why = BTreeSet::from_iter(why.map(|(_, why)| why.known.to_lowercase()));
+        let why = Vec::from_iter(why).join(", ");
+        Err(anyhow!("no bird has a place in the scene: {why}"))
+    } else {
+        let mut reel = Reel::new(Arc::clone(&scene), birds, skins, picture, &own, FRAMES);
+        if args.explain {
+            reel = reel.explained();
+        }
+        let frames = reel.frames();
+        Ok(drawn(|| reel.step(), frames, watch)?)
+    };
 
     let moving = |bird: usize| {
         let moving = |actor: &Actor, verb: &str, reasons: &[Reason]| Moving {
@@ -403,7 +425,7 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
         let others = scene.left_out.iter();
         let others = others.filter(|(bird, _)| photo.birds.contains(bird));
         let others = others.map(|(_, why)| why.clone());
-        let unclear = left_out("It does not stand out from the background");
+        let unclear = left_out(HIDDEN);
         InAnimation {
             file: String::new(),
             background: Some(background.clone()),
@@ -469,7 +491,7 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
         // In some layouts, birds have several places.
         let its = &mut reasons[puppet.place.bird];
         *its = [puppet.skin.reasons(), act.reasons.clone()].concat();
-        its.sort_by_key(|why| why.from == Source::Chance);
+        its.sort_by_key(|why| why.text.is_none());
     }
     if args.explain {
         let cast = puppets
@@ -515,7 +537,7 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
     };
     Ok(Film {
         of_photos: of_photos(cast, of_photo),
-        gif,
+        gif: Ok(gif),
         birds: reasons.iter().filter(|its| !its.is_empty()).count(),
     })
 }

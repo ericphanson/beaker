@@ -9,7 +9,7 @@ use super::frame::{between, read, write};
 use super::paint::{skin, Layer, Look};
 use super::*;
 use crate::pace::SECONDS;
-use crate::reason::Source;
+use crate::reason::{sentences, Source};
 
 /// The time between two frames of a film.
 const FRAME: f32 = 0.04;
@@ -437,13 +437,13 @@ fn a_bird_only_leaves_if_another_photo_shows_it_in_the_air() {
     let tags = Tags::new(&scene, &skins, |_| Point::new(90.0, 20.0));
     for (k, shown) in track.iter().enumerate() {
         let verb = match shown {
-            Some(shown) if shown.bird == 2 => "Flies away",
-            _ => "Stands",
+            Some(shown) if shown.bird == 2 => "→ flies away",
+            _ => "→ stands",
         };
         let tags = tags.at(k as f32 * FRAME);
         let mut tags = tags.iter().filter(|tag| tag.actor == gone);
         // Its text changes up to a moment earlier or later than its picture.
-        let is_right = tags.all(|tag| tag.lines[1].starts_with(verb));
+        let is_right = tags.all(|tag| tag.lines[1].ends_with(verb));
         let near = [k.saturating_sub(4), (k + 4).min(track.len() - 1)];
         let changes = is_in_the_air(&track[near[0]]) != is_in_the_air(&track[near[1]]);
         assert!(is_right || changes, "{k}");
@@ -452,6 +452,91 @@ fn a_bird_only_leaves_if_another_photo_shows_it_in_the_air() {
     let [first, last] = [0, track.len() - 1].map(|k| track[k].unwrap());
     assert_eq!((first.bird, last.bird), (1, 1));
     assert!((first.base - last.base).length() < 0.01 * first.size);
+}
+
+#[test]
+fn a_bird_that_flies_away_leaves_the_picture_and_never_jumps() {
+    for pose in [OnGround, InWater] {
+        for count in [3, 11] {
+            let mut poses = vec![pose; count];
+            poses.push(Flying);
+            let (mut birds, skins) = birds(&poses);
+            for bird in &mut birds {
+                bird.about.names = Some(Names {
+                    english: None,
+                    scientific: "Pica pica".into(),
+                    family: None,
+                    traits: None,
+                });
+            }
+            for size in [[840, 560], [640, 800], [450, 800], [800, 267]] {
+                for seed in 0..6 {
+                    let choice = Choice {
+                        size,
+                        ..choice(seed, Plot::Rest)
+                    };
+                    let scene = Scene::new(&birds, &skins, &choice);
+                    let case = format!("{count} {pose:?} {size:?} {seed}");
+                    let mut gone = scene.actors.iter().filter(|actor| actor.trip.is_some());
+                    let actor = gone.next().expect(&case);
+                    let trip = actor.trip.as_ref().unwrap();
+                    let at = |time: f32| actor.at(time, SECONDS, &skins[actor.bird]);
+                    let [width, height] = size.map(|side| side as f32);
+                    let is_in =
+                        |at: Point| (0.0..width).contains(&at.x) && (0.0..height).contains(&at.y);
+                    let count = (SECONDS / FRAME) as usize;
+                    let times = (0..=count).map(|k| k as f32 * FRAME);
+                    let track = Vec::from_iter(times.map(at));
+                    for pair in track.windows(2) {
+                        if let [Some(shown), None] | [None, Some(shown)] = pair {
+                            assert!(!is_in(shown.at), "{case}: disappears at {:?}", shown.at);
+                        }
+                    }
+                    assert!(at(trip.farthest()).is_none(), "{case}");
+                    let begins = trip.begins();
+                    for time in [trip.leaves - begins, trip.lands + begins] {
+                        let [a, b] = [-0.001, 0.001].map(|by| at(time + by).unwrap());
+                        let far = (a.at - b.at).length() / a.size;
+                        assert!(far < 0.01, "{case}: jumps by {far} at {time}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn heads_of_circling_birds_stay_in_the_picture() {
+    for count in [1, 2, 3, 5, 9] {
+        let (birds, skins) = birds(&vec![Flying; count]);
+        for size in [[640, 800], [450, 800], [800, 800], [840, 560], [800, 267]] {
+            for seed in 0..12 {
+                let choice = Choice {
+                    size,
+                    ..choice(seed, Plot::Roam)
+                };
+                let scene = Scene::new(&birds, &skins, &choice);
+                let [width, height] = size.map(|side| side as f32);
+                let circles = |actor: &Actor| matches!(actor.route, Route::Circle(_));
+                for actor in scene.actors.iter().filter(|actor| circles(actor)) {
+                    let skin = &skins[actor.bird];
+                    let head = skin.rig.head.unwrap();
+                    for k in 0..120 {
+                        let shown = actor.at(k as f32 * 0.1, SECONDS, skin).unwrap();
+                        let at = shown.to_canvas(head.middle);
+                        // Three quarters of it are in the picture at least.
+                        let far = 0.5 * head.radius * shown.size;
+                        let is_in = (far..width - far).contains(&at.x)
+                            && (far..height - far).contains(&at.y);
+                        assert!(
+                            is_in,
+                            "{count} birds, {size:?}, {seed}: a head is at {at:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// How far the point in the middle is from the smooth curve that fits best to all of them, a polynomial of the third degree.
@@ -516,7 +601,7 @@ fn a_role_changes_together_with_its_reason() {
     let known = [
         (OnGround, Role::Walk, "On the ground"),
         (Flying, Role::Fly, "Flying"),
-        (InVegetation, Role::Perch, "In vegetation"),
+        (InVegetation, Role::Perch, "In a tree or bush"),
     ];
     for (pose, expected, why) in known {
         assert_eq!(
@@ -526,10 +611,10 @@ fn a_role_changes_together_with_its_reason() {
     }
     let (in_water, why, _) = role(Some(InWater), None);
     assert!(matches!(in_water, Role::Swim | Role::Wade));
-    assert_eq!(why, "In water");
+    assert_eq!(why, "In the water");
     // The detector doesn't know it, and nothing else may be claimed.
     let (_, why, sure) = role(None, None);
-    assert!(why.starts_with("Pose unclear") && sure.is_none(), "{why}");
+    assert!(why == "Visible legs" && sure.is_none(), "{why}");
 }
 
 #[test]
@@ -539,14 +624,26 @@ fn everything_has_a_reason() {
         let scene = Scene::new(birds, &skins, &choice(1, plot));
         for actor in &scene.actors {
             let (_, role) = Role::of(&birds[actor.bird], &skins[actor.bird].rig);
-            assert!(actor.reasons.starts_with(&role), "{:?}", actor.reasons);
+            assert_eq!(actor.reasons[0].known, role[0].known);
+            for why in &actor.reasons {
+                let text = why.text.as_ref();
+                assert!(text.is_none_or(|text| text.starts_with(&why.so) && text.ends_with('.')));
+            }
+            // People read the first ones.
+            let read = sentences(&actor.reasons);
+            assert!(
+                (1..=3).contains(&read.len()) && actor.reasons[0].sentence().unwrap() == read[0]
+            );
             let from = |source: Source| actor.reasons.iter().any(|why| why.from == source);
             // Its size, its place, and what is random about it.
             assert!([Source::Species, Source::Chance].into_iter().all(from));
             assert!(!actor.verb.is_empty() && actor.tag().contains(&role[0].known));
         }
         for (bird, why) in &scene.left_out {
-            assert!(why.so.starts_with("Left out"), "{bird}: {why:?}");
+            let text = why.text.as_ref();
+            let says_why = text.is_some_and(|text| text.starts_with("Not in the scene, because "));
+            // The GUI writes it below a small picture.
+            assert!(says_why && why.known.len() < 27, "{bird}: {why:?}");
         }
         assert!(!scene.reasons.is_empty());
         assert_eq!(scene.actors.len() + scene.left_out.len(), birds.len());
@@ -681,8 +778,8 @@ fn others_take_the_places_of_birds_that_dont_fit_into_a_chosen_picture() {
     let (birds, skins) = birds(&poses);
     // No ground at all, and a strip that is too narrow.
     for (ground, known) in [
-        (None, "No ground in the picture"),
-        (Some([0.97, 1.0]), "Too little ground in the picture"),
+        (None, "No ground in this scene"),
+        (Some([0.97, 1.0]), "Too little ground in this scene"),
     ] {
         let stage = Stage {
             water: Some([0.5, 0.97]),
@@ -728,10 +825,7 @@ fn wires_need_sky() {
     let end = (0.5 - under_sky.part.top) / under_sky.part.size().y * 560.0;
     assert!(lowest(&under_sky) < end);
     // A narrow strip is not enough.
-    let (none, little) = (
-        "No sky marked in the photo",
-        "Too little sky marked in the photo",
-    );
+    let (none, little) = ("No sky marked", "Too little sky marked");
     for (sky, known) in [(0.0, none), (0.05, little)] {
         let without = scene(&many, sky);
         assert!(without.wires.is_empty() && without.left_out.len() == 8);
@@ -830,17 +924,12 @@ fn birds_with_a_missing_part_are_left_out_if_there_are_others() {
     let choice = choice(1, Plot::Roam);
     let scene = Scene::new(&birds, &skins, &choice);
     let why = Vec::from_iter(scene.left_out.iter().map(|(_, why)| why.known.as_str()));
-    assert_eq!(
-        why,
-        [
-            "Cut off by the edge of the photo",
-            "Its head cannot be seen",
-            "It overlaps another bird in its photo"
-        ]
-    );
+    assert_eq!(why, ["Cut off", "Hidden head", "Overlaps another bird"]);
     let scene = Scene::new(&birds[..1], &skins[..1], &choice);
     let flaw = scene.actors[0].flaw.as_deref();
-    assert_eq!(flaw, Some("cut off by the edge of the photo"));
+    assert_eq!(flaw, Some("Cut off"));
+    let why = sentences(&scene.actors[0].reasons);
+    assert_eq!(why[1].bold, "Cut off");
 }
 
 #[test]
@@ -856,7 +945,7 @@ fn birds_without_the_end_of_a_tail_are_there_if_there_are_few_others() {
         shown.sort();
         shown
     };
-    let lost = (0, Some("partly hidden in the photo".to_string()));
+    let lost = (0, Some("Partly hidden".to_string()));
     // Nobody else, one bird that lacks more, two others, and three.
     assert_eq!(shown(1), std::slice::from_ref(&lost));
     assert_eq!(shown(2), std::slice::from_ref(&lost));
@@ -873,7 +962,7 @@ fn birds_with_open_wings_do_not_sit_if_there_are_others() {
     }
     let scene = Scene::new(&birds, &skins, &choice(1, Plot::Roam));
     let why = Vec::from_iter((scene.left_out.iter()).map(|(bird, why)| (*bird, &*why.known)));
-    assert_eq!(why, [(0, "Its wings are open")]);
+    assert_eq!(why, [(0, "Open wings")]);
 }
 
 #[test]

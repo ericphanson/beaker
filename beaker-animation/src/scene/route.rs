@@ -110,14 +110,18 @@ pub(crate) struct Circle {
     pub rise: f32,
     /// Where in their own slow waves the speed, the radius and the height begin.
     pub sway: [f32; 3],
-    /// How much larger it is in front than in the middle.
+    /// Its size in the middle, compared with the usual one, and how much larger it is in front.
+    pub near: f32,
     pub deep: f32,
 }
+
+/// How much the radius of a [`Circle`] changes.
+pub(crate) const SWAY: f32 = 0.07;
 
 impl Circle {
     fn at(&self, part: f32) -> (Point, f32) {
         let turns = self.laps * part + self.phase + 0.035 * wave(part + self.sway[0]);
-        let radius = self.wide * (1.0 + 0.07 * wave(part + self.sway[1]));
+        let radius = self.wide * (1.0 + SWAY * wave(part + self.sway[1]));
         let (x, near) = (wave(turns + 0.25), wave(turns));
         // What is nearer is higher in the air above us.
         let up = self.flat * radius * near + self.rise * wave(2.0 * part + self.sway[2]);
@@ -129,7 +133,7 @@ impl Circle {
         let step = 0.002;
         let velocity = (self.at(part + step).0 - self.at(part - step).0) / (2.0 * step);
         let fastest = self.wide * self.laps.abs() * TAU;
-        let mut spot = Spot::new(at, 1.0 + self.deep * near);
+        let mut spot = Spot::new(at, self.near * (1.0 + self.deep * near));
         /// It turns around while it goes to a side more slowly than this fraction of its speed.
         const TURNING: f32 = 0.30;
         heading(&mut spot, velocity, fastest, TURNING, body);
@@ -651,7 +655,6 @@ impl Route {
 /// How the wings beat on a route.
 #[derive(Debug, Clone)]
 pub(crate) struct Flap {
-    usual: Rhythm,
     rows: Rows,
     /// How far a small bird rises while it beats its wings and falls while it doesn't, in units.
     dip: f32,
@@ -682,23 +685,12 @@ impl Flap {
             glide: glide * usual.glide,
         };
         Self {
-            usual,
             rows: Rows::new(usual, seconds, dice),
             dip: if flight == Some(Flight::Bounds) {
                 0.09
             } else {
                 0.0
             },
-        }
-    }
-
-    /// What the wings do.
-    pub fn so(&self) -> String {
-        let Rhythm { beats, row, glide } = self.usual;
-        if glide > 0.0 {
-            format!("Beats its wings about {row:.0} times, and glides for about {glide:.0} seconds")
-        } else {
-            format!("Beats its wings {beats:.1} times a second")
         }
     }
 

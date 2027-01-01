@@ -71,6 +71,8 @@ impl<'a> Scissors<'a> {
         record: &mut Record,
         most: Option<u32>,
     ) -> Result<Vec<Option<Bird>>> {
+        // The time of the year helps to identify them.
+        record.note(photo);
         self.finder.find(photo, record)?;
         if let (Some(namer), Some(birds)) = (&self.namer, &mut record.birds) {
             // The input may have names from `beaker identify`.
