@@ -3,7 +3,8 @@
 use beaker::collage::backdrop::PREVIEWS_ACROSS;
 use beaker::collage::dial::Dial;
 use beaker::collage::print::Technique;
-use beaker::collage::{ground, Scenery, Typeface};
+use beaker::collage::{backdrop, ground, Scenery, Typeface};
+use beaker::sort::Sort;
 use egui::epaint::RectShape;
 use egui::{
     pos2, vec2, Color32, Id, Painter, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
@@ -84,9 +85,10 @@ const ON_PHONE: usize = 5;
 const TILE: f32 = 84.0;
 const TILE_ON_DESK: f32 = 96.0;
 const PORTRAIT: f32 = 56.0;
-/// The least side of a color, and that of a picture behind the birds.
+/// The least side of a color, and that of a picture behind the birds. On a phone, the pictures are as small as the colors
+/// if there is a third row.
 pub const SWATCH: f32 = 38.0;
-const SCENERY_ON_DESK: f32 = 56.0;
+const SCENERY: f32 = 56.0;
 /// The same on a phone if there is another row between them and the knobs.
 const SMALL_PORTRAIT: f32 = 44.0;
 /// Only one of them can be chosen.
@@ -474,6 +476,14 @@ impl Collages {
         }
     }
 
+    /// All pictures, from the one that suits the birds best.
+    fn suiting_sceneries(&self) -> Vec<Scenery> {
+        let (birds, _) = self.surroundings();
+        let mut all = backdrop::suiting(&birds);
+        all.order_by(|a, b| b.1.total_cmp(&a.1));
+        all.into_iter().map(|(scenery, _)| scenery).collect()
+    }
+
     fn paper(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let (kind, is_desk) = (self.kind(), cx.frame.is_desk());
         let suiting = self.stage.arranged.as_ref();
@@ -485,6 +495,7 @@ impl Collages {
         let fixed = PAPERS.into_iter();
         papers.extend(fixed.map(|(name, color)| (Paper::Color(color), color, name.into())));
         let has_background = self.choice.recipe.has_background(kind);
+        let has_sheet = kind.has_sheet() && self.choice.recipe.print.is_none();
         let now = match self.choice.recipe.paper {
             Paper::Transparent | Paper::Picture(_) if !has_background => Paper::Auto,
             paper => paper,
@@ -504,7 +515,12 @@ impl Collages {
             }
         });
         if has_background {
-            let side = if is_desk { SCENERY_ON_DESK } else { SWATCH };
+            if self.sceneries.is_empty() || !self.is_open() {
+                // While birds are still to come, the order stays.
+                self.sceneries = self.suiting_sceneries();
+            }
+            let has_room = is_desk || !has_sheet;
+            let side = if has_room { SCENERY } else { SWATCH };
             // On a computer, all panels are in one column, and this one may be below the edge.
             let place = Rect::everything_below(ui.cursor().top());
             let previews = match ui.is_rect_visible(place) {
@@ -512,11 +528,12 @@ impl Collages {
                 false => None,
             };
             row(ui, "pictures", 4.0, is_desk, |row| {
-                for (k, &scenery) in Scenery::ALL.iter().enumerate() {
+                for &scenery in &self.sceneries {
                     let is_now = Paper::Picture(scenery) == now;
                     let paint = |painter: &Painter, place: Rect| {
                         plain(Some(scenery.origin().color))(painter, place);
                         if let Some(previews) = previews {
+                            let k = scenery as usize;
                             let part = part(k, Scenery::ALL.len(), PREVIEWS_ACROSS);
                             let picture = RectShape::filled(place, 6.0, Color32::WHITE);
                             painter.add(picture.with_texture(previews.id(), part));
@@ -532,7 +549,7 @@ impl Collages {
         if let Some(paper) = chosen {
             self.commit(|choice| choice.recipe.paper = paper);
         }
-        if kind.has_sheet() && self.choice.recipe.print.is_none() {
+        if has_sheet {
             let usual = if kind == Kind::Heart {
                 ground::HEART
             } else {

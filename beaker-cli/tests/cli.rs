@@ -1506,10 +1506,22 @@ fn collage_has_a_picture_behind_the_birds() {
         assert_eq!(corner("--background=own.png"), green);
         let [r, g, b] = corner("--background=night").0;
         assert!(r < g && g < b && b < 140, "{r} {g} {b}");
+        // The one that beaker has chosen can be repeated by its name.
+        let make = |background: &str| {
+            let told = folder.json(&["collage", "a.jpg", "--size=300x200", layout, background]);
+            (told[0]["collage"]["background"].clone(), corner(background))
+        };
+        let (name, chosen) = make("--background=picture");
+        assert_eq!(
+            make(&format!("--background={}", name.as_str().unwrap())),
+            (name, chosen)
+        );
+        assert_eq!(make("--background=own.png").0, Value::Null);
     }
     for (wrong, status) in [
         (&["--background=sea", "--print=inks"][..], 2),
         (&["--background=sea", "--layout=escher"], 2),
+        (&["--background=picture", "--print=inks"], 2),
         (&["--background=seaside"], 2),
         (&["--background=missing.jpg"], 1),
     ] {
@@ -1777,7 +1789,7 @@ fn the_documentation_lists_exactly_the_fields_that_are_printed() {
         &["cull"],
         &["cutout", "--mask"],
         &["collage", "--decorations=moon"],
-        &["collage", "many"],
+        &["collage", "many", "--background=picture"],
         &["quality"],
     ] {
         let output = folder.beaker(&[command, &["--json", "-r", "in"]].concat());

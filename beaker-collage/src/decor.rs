@@ -137,21 +137,9 @@ impl fmt::Display for Decoration {
     }
 }
 
-/// The habitat of a bird, or what its pose tells about it.
-fn habitat(about: &About) -> Option<Habitat> {
-    let of_pose = |pose: Pose| match pose {
-        Pose::InWater => Some(Habitat::OpenWater),
-        Pose::OnGround => Some(Habitat::OpenLand),
-        Pose::InVegetation => Some(Habitat::Forest),
-        Pose::OnStructure => Some(Habitat::TownOrGarden),
-        Pose::Flying => None,
-    };
-    about.habitat.or_else(|| of_pose(about.pose?))
-}
-
 /// How well each decoration suits these birds and the picture behind them. Those with 0 do not belong there.
 pub fn suiting(birds: &[&Bird], behind: Option<Scenery>) -> Vec<(Decoration, f32)> {
-    let habitats = birds.iter().filter_map(|bird| habitat(&bird.about));
+    let habitats = birds.iter().filter_map(|bird| Habitat::of(&bird.about));
     let habitats = Vec::from_iter(habitats);
     let has_pose = |pose: Pose| move |bird: &&&Bird| bird.about.pose == Some(pose);
     let share = |pose: Pose| {

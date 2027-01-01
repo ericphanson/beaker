@@ -569,7 +569,8 @@ pub struct Collage {
 
     /// A color, such as white, "#d0e8f0" or 208,232,240, transparent, or auto for a color that suits the birds.
     /// With --layout flower and tiles, auto is the background of the photo. Or a picture: sky, clouds, dusk, sunset,
-    /// sea, night, river, waves, grasses, woods, dunes, mountains, or a file of your own
+    /// sea, night, river, waves, grasses, woods, dunes, mountains, a file of your own, or picture for one of beaker's
+    /// pictures that suits the birds
     #[arg(long, value_name = "COLOR|PICTURE", default_value = "auto", value_parser = background)]
     pub background: Background,
 
@@ -760,8 +761,10 @@ fn place(text: &str) -> Result<Place, String> {
 /// What is behind the birds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Background {
-    /// Chosen for the birds.
+    /// A color chosen for the birds.
     Auto,
+    /// A picture chosen for the birds.
+    Picture,
     Transparent,
     Plain([u8; 3]),
     Scenery(Scenery),
@@ -771,6 +774,7 @@ pub enum Background {
 fn background(text: &str) -> Result<Background, String> {
     match text.trim().to_ascii_lowercase().as_str() {
         "auto" => Ok(Background::Auto),
+        "picture" => Ok(Background::Picture),
         "transparent" => Ok(Background::Transparent),
         name => {
             let mut all = Scenery::ALL.iter();

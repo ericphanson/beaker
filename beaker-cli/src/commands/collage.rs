@@ -10,8 +10,8 @@ use anyhow::{anyhow, Context, Result};
 use beaker::collage::pattern::{self, Choices, Ground};
 use beaker::collage::print::{self, Inks, Print, Scene, Technique};
 use beaker::collage::{
-    arrange, decor, from_photo, ground, save_memory, text, Arrangement, Backdrop, Bird, Decoration,
-    Design, Dial, Finish, Flaw, FromPhoto, Layout, Pattern, Place, Point, Shape, Style,
+    arrange, backdrop, decor, from_photo, ground, save_memory, text, Arrangement, Backdrop, Bird,
+    Decoration, Design, Dial, Finish, Flaw, FromPhoto, Layout, Pattern, Place, Point, Shape, Style,
 };
 use beaker::count;
 use beaker::geometry::PixelRect;
@@ -29,7 +29,7 @@ use crate::progress;
 
 pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
     check(args)?;
-    let backdrop = backdrop(&args.background)?;
+    let mut picture = picture_of(&args.background)?;
     let found = find(&args.photos, None, standard_input())?;
     let is_single = found.photos.len() < 2 && found.input.is_none();
     let why = "--piece is a part of one photo, so give only that photo";
@@ -91,6 +91,19 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         return job.finish(told, None);
     }
 
+    let mut args = args.clone();
+    let is_chosen = args.background == Background::Picture;
+    if is_chosen {
+        let scenery = backdrop::best(&Vec::from_iter(&birds), args.seed);
+        args.background = Background::Scenery(scenery);
+        picture = picture_of(&args.background)?;
+    }
+    let args = &args;
+    let scenery = match args.background {
+        Background::Scenery(scenery) => Some(scenery),
+        _ => None,
+    };
+
     // The best bird of the photo that has to be the special one.
     let main = args.main.as_ref().filter(|_| of_photo.is_none());
     let main = main.map(|_| {
@@ -114,7 +127,7 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
             &birds,
             main,
             best,
-            backdrop.as_ref(),
+            picture.as_ref(),
             args,
             &is_wanted,
         )?)
@@ -126,6 +139,7 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
             let (places, left_out) = shown.of_photo(&photo, &birds, number)?;
             Some(InCollage {
                 file: file.clone(),
+                background: scenery,
                 decorations: shown.decorations().to_vec(),
                 places,
                 left_out,
@@ -155,7 +169,11 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
             all += if is_last { " and " } else { ", " };
             all += &decoration.to_string();
         }
-        told = told.and_then(|()| job.print(&format!("{all} on {size}, saved {name}\n")));
+        let behind = scenery.filter(|_| is_chosen);
+        let behind = behind.map(|scenery| format!(" with the background {}", scenery.name()));
+        let behind = behind.unwrap_or_default();
+        let line = format!("{all} on {size}{behind}, saved {name}\n");
+        told = told.and_then(|()| job.print(&line));
     }
     job.finish(told, None)
 }
@@ -174,7 +192,7 @@ fn check(args: &Collage) -> Result<()> {
         matches!(args.layout, Some(Design::Pattern(pattern)) if pattern.fills_canvas());
     let has_picture = matches!(
         args.background,
-        Background::Scenery(_) | Background::File(_)
+        Background::Picture | Background::Scenery(_) | Background::File(_)
     );
     let continues = matches!(args.layout, Some(Design::Layout(Layout::Repeat)));
     let is_pattern = matches!(args.layout, Some(Design::Pattern(_)));
@@ -275,7 +293,7 @@ fn check(args: &Collage) -> Result<()> {
 }
 
 /// The picture behind the birds, if they get one.
-fn backdrop(background: &Background) -> Result<Option<Backdrop>> {
+fn picture_of(background: &Background) -> Result<Option<Backdrop>> {
     Ok(match background {
         Background::Scenery(scenery) => {
             let picture = image::load_from_memory(scenery.file())?;
@@ -469,9 +487,10 @@ fn choices(args: &Collage) -> Choices {
     Choices {
         ground: match args.background {
             Background::Plain(color) => Ground::Plain(color),
-            Background::Transparent | Background::Scenery(_) | Background::File(_) => {
-                Ground::Transparent
-            }
+            Background::Transparent
+            | Background::Picture
+            | Background::Scenery(_)
+            | Background::File(_) => Ground::Transparent,
             // A print has paper instead.
             Background::Auto if args.print.is_some() => Ground::Transparent,
             Background::Auto => Ground::Suiting,

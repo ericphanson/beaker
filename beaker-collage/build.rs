@@ -9,7 +9,7 @@ const LISTS: [(&str, &str, &[&str]); 2] = [
     (
         "backgrounds",
         "Scenery",
-        &["focus", "size", "color", "habitats", "horizon"],
+        &["focus", "size", "color", "habitats", "suits", "horizon"],
     ),
     (
         "decorations",
@@ -73,7 +73,7 @@ fn rust(pictures: &str, field: &str, value: &Value) -> Option<String> {
         "name" => name(pictures, value)?,
         "site" => name("Site", value)?,
         "motion" => name("Motion", value)?,
-        "habitats" => format!("&{}", list(value, |one| name("Habitat", one))?),
+        "habitats" | "suits" => format!("&{}", list(value, |one| name("Habitat", one))?),
         "size" | "color" => list(value, |one| Some(one.as_u64()?.to_string()))?,
         "focus" | "pivot" => list(value, |one| Some(format!("{:?}", one.as_f64()?)))?,
         "height" | "horizon" if value.is_null() => "None".into(),

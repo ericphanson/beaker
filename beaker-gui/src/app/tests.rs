@@ -12,6 +12,7 @@ use beaker::collage::{Decoration, Scenery};
 use beaker::models::Role;
 use beaker::photo::Glance;
 use beaker::record::Record;
+use beaker::scene::Habitat;
 use beaker::watch::Event as Doing;
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
@@ -20,7 +21,7 @@ use super::*;
 use crate::collage::cutouts::{Cut, Cutout};
 use crate::collage::{Kind, Paper};
 use crate::collection::tests::{bird, record, sources, EGRET, HERON, MAGPIE};
-use crate::collection::Item;
+use crate::collection::{Item, Photo};
 use crate::outline::{Outlines, Traced};
 use crate::parts::Part;
 
@@ -4782,6 +4783,39 @@ fn a_picture_can_be_behind_the_birds() {
         click(&mut gui, "Undo");
         settle(&mut gui);
         assert_eq!(paper(&gui), Some(Paper::Auto));
+    }
+}
+
+#[test]
+fn backgrounds_that_suit_the_birds_come_first() {
+    for size in [PHONE, [1280.0, 800.0]] {
+        let mut gui = collages(size);
+        let ctx = gui.ctx.clone();
+        if size == PHONE {
+            gui.get_by_role_and_label(egui::Role::Tab, "Paper").click();
+        }
+        settle(&mut gui);
+        let first = |gui: &Gui| {
+            let all = ["Sky", "Woods", "Sea", "River"].into_iter();
+            let all = all.filter_map(|name| Some((name, gui.query_by_label(name)?.rect().min)));
+            all.min_by_key(|(_, at)| (at.y as i32, at.x as i32))
+                .unwrap()
+                .0
+        };
+        // They are from several habitats, and the sky suits all of them.
+        assert_eq!(first(&gui), "Sky");
+        let photos = gui.state().collection.photos.iter().enumerate();
+        let lives_in_forest = |photo: &Photo| {
+            let habitat = photo.record.habitat;
+            habitat.is_some_and(|habitat| habitat.name == Habitat::Forest)
+        };
+        let from_forest = photos.filter(|(_, photo)| lives_in_forest(photo));
+        let birds = Vec::from_iter(from_forest.map(|(photo, _)| Item::bird(photo, 0)));
+        assert!(birds.len() > 2);
+        gui.state_mut().apply(Action::Make(Make::Of(birds)), &ctx);
+        cut_out(&mut gui);
+        settle(&mut gui);
+        assert_eq!(first(&gui), "Woods");
     }
 }
 
