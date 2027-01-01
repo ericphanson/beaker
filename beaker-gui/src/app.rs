@@ -544,7 +544,7 @@ impl App {
             room -= match &news {
                 News::Tile(_, Ok(picture)) => 25 + (picture.pixels().len() / 5000) as i32,
                 News::Tile(..) | News::Full(..) => 25,
-                News::Cut(..) | News::Excerpt(..) => 100,
+                News::Cut(..) | News::Traced(..) | News::Excerpt(..) => 100,
                 _ => 1,
             };
             has_changed |= !matches!(
@@ -554,6 +554,7 @@ impl App {
                     | News::Doing(_)
                     | News::Saving(_)
                     | News::Cut(..)
+                    | News::Traced(..)
                     | News::Excerpt(..)
                     | News::Cutting(_)
             );
@@ -676,10 +677,11 @@ impl App {
             News::Cut(number, cutout) => {
                 let is_round = cutout.as_ref().is_ok_and(|cutout| cutout.is_round);
                 cutouts::note(&mut self.cuts, number, is_round);
-                match Outlines::is_own(number) {
-                    true => self.views.photo.outlines.put(number, cutout),
-                    false => self.views.collages.put(ctx, number, cutout),
-                }
+                self.views.collages.put(ctx, number, cutout);
+            }
+            News::Traced(number, traced) => {
+                cutouts::note(&mut self.cuts, number, false);
+                self.views.photo.outlines.put(number, traced);
             }
             News::Excerpt(bird, closeness, detail) => {
                 self.views.collages.see(ctx, bird, closeness, detail);

@@ -42,6 +42,7 @@ use crate::collage::Detail;
 use crate::collection::portrait;
 use crate::examples::{self, Example};
 use crate::kept::{id, Entry, Line};
+use crate::outline::{Outlines, Traced};
 
 mod save;
 
@@ -1269,7 +1270,16 @@ impl Cutting {
     }
 
     fn tell(&self, cut: &Cut, cutout: Result<Cutout>) {
-        let (cutout, problem) = split(cutout.map(|cutout| cutout.of(cut)));
+        let cutout = cutout.map(|cutout| cutout.of(cut));
+        if Outlines::is_own(cut.number) {
+            if !cutout.as_ref().is_ok_and(|cutout| cutout.is_round) {
+                let traced = cutout.map(|cutout| Traced::of(&cutout));
+                let traced = traced.map_err(|error| format!("{error:#}"));
+                answer(self.collection, &Answer::Traced(cut.number, traced), None);
+            }
+            return;
+        }
+        let (cutout, problem) = split(cutout);
         let what = cutout.as_ref().map(|cutout| {
             let size = cutout.pixels.dimensions().into();
             (cutout.about.clone().into(), size, cutout.is_round)
@@ -1372,7 +1382,9 @@ async fn known(cut: &Cut, options: &Options) -> Result<Cutout> {
     let example = example(&cut.path).filter(|_| !options.fresh_examples);
     if let Some((file, part)) = example.and_then(|example| example.cutout(cut.index)) {
         if let Some(file) = example_file(&file).await {
-            return Cutout::stored(&file, part, cut.width, &cut.bird);
+            let mut bird = cut.bird.clone();
+            bird.joints = bird.joints.or(examples::joints(&cut.path, cut.index));
+            return Cutout::stored(&file, part, cut.width, &bird);
         }
     }
     let photo = photo_at(&cut.path).await?;

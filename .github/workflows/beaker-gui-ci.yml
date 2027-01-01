@@ -6,6 +6,7 @@ on:
     paths:
       - 'beaker-gui/**'
       - 'beaker/**'
+      - 'beaker-animation/**'
       - 'beaker-collage/**'
       - 'beaker-engine/**'
       - 'beaker-cli/**'
@@ -18,6 +19,7 @@ on:
     paths:
       - 'beaker-gui/**'
       - 'beaker/**'
+      - 'beaker-animation/**'
       - 'beaker-collage/**'
       - 'beaker-engine/**'
       - 'beaker-cli/**'

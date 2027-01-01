@@ -16,6 +16,11 @@ use serde::Deserialize;
 
 use crate::work::{Known, News, Post, Want};
 
+mod joints;
+
+#[cfg(any(test, target_arch = "wasm32"))]
+pub use joints::of as joints;
+
 /// One photo, and where it comes from.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Example {

@@ -16,6 +16,7 @@ eframe = { version = "0.38", default-features = false, features = ["accesskit", 
 egui = "0.38"
 image = { version = "0.25", default-features = false, features = ["webp"] }
 beaker = { path = "../beaker" }
+beaker-animation = { path = "../beaker-animation" }
 anyhow = "1.0"
 crc32fast = "1.4"
 serde = { version = "1.0", features = ["derive"] }
@@ -69,6 +70,7 @@ opt-level = "s"
 # What takes the most time stays fast.
 [profile.web.package]
 beaker.opt-level = 3
+beaker-animation.opt-level = 3
 beaker-collage.opt-level = 3
 fast_image_resize.opt-level = 3
 image.opt-level = 3

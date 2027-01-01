@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
-use beaker::collage::{from_cutout, About, Bird};
+use beaker::collage::{from_cutout, About, Bird, Point};
 use beaker::detector;
 use beaker::geometry::PixelRect;
 use beaker::overlay::resized;
@@ -135,6 +135,8 @@ impl Cutout {
             (area.left, area.right) = (area.left * x, area.right * x);
             (area.top, area.bottom) = (area.top * y, area.bottom * y);
         }
+        let scaled = |p: Point| Point::new(p.x * x, p.y * y);
+        about.joints = about.joints.map(|joints| joints.moved(scaled));
         Self {
             pixels: thumbnail(&self.pixels, wide, high),
             about,

@@ -21,7 +21,7 @@ use crate::collage::cutouts::{Cut, Cutout};
 use crate::collage::{Kind, Paper};
 use crate::collection::tests::{bird, record, sources, EGRET, HERON, MAGPIE};
 use crate::collection::Item;
-use crate::outline::Outlines;
+use crate::outline::{Outlines, Traced};
 use crate::parts::Part;
 
 type Gui<'a> = Harness<'a, App>;
@@ -3290,19 +3290,19 @@ fn switches_choose_what_is_drawn_on_a_photo() {
 #[test]
 fn a_photo_shows_the_outline_of_its_birds() {
     let mut gui = with_neighbor([1280.0, 800.0]);
-    let (file, part, _) = examples::birds().remove(0);
+    let (file, part, mut example) = examples::birds().remove(0);
+    example.joints = examples::joints(file.as_ref(), 0);
     let file = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("examples/cutouts")
         .join(file);
     let file = std::fs::read(file).unwrap();
     click(&mut gui, "Outline");
-    let collection = &gui.state().collection;
-    let egret = collection.photos[2].birds()[0].clone();
-    let cutout = Cutout::stored(&file, part, 1400, &egret).unwrap();
+    let cutout = Cutout::stored(&file, part, 1400, &example).unwrap();
+    let traced = Traced::of(&cutout);
     // The egret was asked for first.
     let number = 1 << 31;
     assert!(Outlines::is_own(number) && !Outlines::is_own(number - 1));
-    send(&mut gui, [News::Cut(number, Ok(Box::new(cutout)))]);
+    send(&mut gui, [News::Traced(number, Ok(traced))]);
     let app = gui.state();
     let outline = |bird| {
         app.views
@@ -3310,8 +3310,17 @@ fn a_photo_shows_the_outline_of_its_birds() {
             .outlines
             .get(&app.collection, Item::bird(2, bird))
     };
-    assert!(matches!(outline(0), Some(Ok(lines)) if !lines.is_empty()));
+    assert!(matches!(outline(0), Some(Ok(traced)) if !traced.lines.is_empty()));
     assert!(!sees(&gui, "Looking for the outline…"));
+    // The bones come from the same cutout, if the detector has found joints.
+    assert!(!sees(&gui, "Bones"));
+    let mut record = gui.state().collection.photos[2].record.clone();
+    record.birds.as_mut().unwrap()[0].joints = example.joints;
+    send(&mut gui, [News::Analyzed(2, Ok(record))]);
+    let has = |gui: &Gui, label: &str| gui.query_all_by_label_contains(label).count() > 0;
+    assert!(!has(&gui, "Neck, "));
+    click(&mut gui, "Bones");
+    assert!(has(&gui, "Neck, ") && has(&gui, "Beak, "));
     // The magpie has none, because its photo is not there.
     let start = std::time::Instant::now();
     while !matches!(

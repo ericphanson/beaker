@@ -89,14 +89,16 @@ pub enum Part {
     Looks,
     /// The arrow for where the body points.
     Points,
+    /// The one with this number of `Bones::all`, which `bones` draws.
+    Bone(usize),
 }
 
 /// A box, a ring or an arrow, in its place on the screen.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Mark {
     pub part: Part,
-    /// Two corners, or the two ends of an arrow.
-    ends: [Pos2; 2],
+    /// Two corners, or the two ends of an arrow or a bone.
+    pub ends: [Pos2; 2],
 }
 
 /// Where a box is on the screen, see [`marks`].
@@ -153,19 +155,21 @@ pub fn marks(place: Rect, scale: f32, bird: &Bird, what: Parts) -> Vec<Mark> {
 /// How near the pointer has to be to a mark, and how near a finger has to be to its line.
 const POINTER: f32 = 5.0;
 const FINGER: f32 = 22.0;
+/// The same for a bone. They are everywhere in a bird, where a touch also goes closer.
+const BONE: f32 = 12.0;
 
 impl Mark {
     pub fn rect(&self) -> Rect {
         Rect::from_two_pos(self.ends[0], self.ends[1])
     }
 
-    fn is_arrow(&self) -> bool {
-        matches!(self.part, Part::Looks | Part::Points)
+    fn is_line(&self) -> bool {
+        matches!(self.part, Part::Looks | Part::Points | Part::Bone(_))
     }
 
-    /// The room that it takes, to find the smallest of several marks. That of an arrow is what belongs to its line.
+    /// The room that it takes, to find the smallest of several marks. That of a line is what is near to it.
     fn area(&self) -> f32 {
-        match self.is_arrow() {
+        match self.is_line() {
             true => self.ends[0].distance(self.ends[1]) * 2.0 * POINTER,
             false => self.rect().area(),
         }
@@ -174,7 +178,7 @@ impl Mark {
     /// How far a point is from it. In a box, the distance is negative.
     fn distance(&self, at: Pos2) -> f32 {
         let [from, to] = self.ends;
-        if !self.is_arrow() {
+        if !self.is_line() {
             return self.rect().signed_distance_to_pos(at);
         }
         let line = to - from;
@@ -195,7 +199,11 @@ impl Mark {
             distance if distance < 0.0 && is_whole => 0.0,
             distance => distance.abs(),
         };
-        (distance <= FINGER).then_some(distance)
+        let most = match self.part {
+            Part::Bone(_) => BONE,
+            _ => FINGER,
+        };
+        (distance <= most).then_some(distance)
     }
 
     pub fn draw(&self, painter: &Painter) {
@@ -237,6 +245,8 @@ impl Mark {
                 }
             }
             Part::Looks | Part::Points => arrow(painter, self.ends),
+            // All bones of a bird are drawn at once.
+            Part::Bone(_) => {}
         }
     }
 }
@@ -331,13 +341,13 @@ impl Asked {
     }
 }
 
-/// The space between an arrow and its label, and between a label and the edge of a box that is around it.
+/// The space between a line and its label, and between a label and the edge of a box that is around it.
 const BESIDE: f32 = 8.0;
 
-/// Where a label of this size goes: at the edge of a box or beside an arrow, in `room`. It covers as little as possible of
+/// Where a label of this size goes: at the edge of a box or beside a line, in `room`. It covers as little as possible of
 /// the heads.
 fn beside(mark: &Mark, size: Vec2, room: Rect, heads: &[Rect]) -> Rect {
-    let gap = if mark.is_arrow() { BESIDE } else { 0.0 };
+    let gap = if mark.is_line() { BESIDE } else { 0.0 };
     let seen = mark.rect().intersect(room);
     let mut places = vec![
         pos2(seen.left(), seen.top() - gap - size.y),
@@ -345,7 +355,7 @@ fn beside(mark: &Mark, size: Vec2, room: Rect, heads: &[Rect]) -> Rect {
         // The mark goes beyond the view.
         seen.min + Vec2::splat(BESIDE),
     ];
-    if mark.is_arrow() {
+    if mark.is_line() {
         // Where it points to.
         let along = (mark.ends[1] - mark.ends[0]).normalized();
         let label = Rect::from_center_size(Pos2::ZERO, size);
