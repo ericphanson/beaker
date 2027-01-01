@@ -356,6 +356,137 @@ const PERCHES: &[Seats] = &[
             [0.608, 0.949],
         ],
     },
+    Seats {
+        scenery: Scenery::Harbor,
+        name: "leftmost post",
+        kind: Kind::Post,
+        stands: None,
+        meter: Some([0.17; 2]),
+        holds: None,
+        line: &[[0.0625, 0.646]],
+    },
+    Seats {
+        scenery: Scenery::Harbor,
+        name: "left post",
+        kind: Kind::Post,
+        stands: None,
+        meter: Some([0.17; 2]),
+        holds: None,
+        line: &[[0.222, 0.63]],
+    },
+    Seats {
+        scenery: Scenery::Harbor,
+        name: "thin post",
+        kind: Kind::Post,
+        stands: None,
+        meter: Some([0.17; 2]),
+        holds: Some(600.0),
+        line: &[[0.355, 0.7155]],
+    },
+    Seats {
+        scenery: Scenery::Harbor,
+        name: "tall post",
+        kind: Kind::Post,
+        stands: None,
+        meter: Some([0.17; 2]),
+        holds: None,
+        line: &[[0.584, 0.574]],
+    },
+    Seats {
+        scenery: Scenery::Harbor,
+        name: "middle post",
+        kind: Kind::Post,
+        stands: None,
+        meter: Some([0.17; 2]),
+        holds: None,
+        line: &[[0.633, 0.6535]],
+    },
+    Seats {
+        scenery: Scenery::Harbor,
+        name: "right post",
+        kind: Kind::Post,
+        stands: None,
+        meter: Some([0.17; 2]),
+        holds: None,
+        line: &[[0.811, 0.65]],
+    },
+    Seats {
+        scenery: Scenery::Desert,
+        name: "raised branch",
+        kind: Kind::Bough,
+        stands: None,
+        meter: Some([0.14; 2]),
+        holds: None,
+        line: &[[0.699, 0.748], [0.712, 0.756], [0.726, 0.771]],
+    },
+    Seats {
+        scenery: Scenery::Desert,
+        name: "fallen branch",
+        kind: Kind::Bough,
+        stands: None,
+        meter: Some([0.14; 2]),
+        holds: None,
+        line: &[
+            [0.866, 0.847],
+            [0.89, 0.841],
+            [0.935, 0.841],
+            [0.954, 0.848],
+        ],
+    },
+    Seats {
+        scenery: Scenery::Sunrise,
+        name: "near chimney",
+        kind: Kind::Roof,
+        stands: None,
+        meter: Some([0.056; 2]),
+        holds: None,
+        line: &[[0.104, 0.527], [0.143, 0.527]],
+    },
+    Seats {
+        scenery: Scenery::Sunrise,
+        name: "dark chimney",
+        kind: Kind::Roof,
+        stands: None,
+        meter: Some([0.05; 2]),
+        holds: None,
+        line: &[[0.338, 0.493], [0.351, 0.49], [0.365, 0.501]],
+    },
+    Seats {
+        scenery: Scenery::Sunrise,
+        name: "left ridge",
+        kind: Kind::Roof,
+        stands: None,
+        meter: Some([0.05; 2]),
+        holds: None,
+        line: &[[0.155, 0.562], [0.2, 0.567], [0.25, 0.566], [0.319, 0.562]],
+    },
+    Seats {
+        scenery: Scenery::Sunrise,
+        name: "low chimney",
+        kind: Kind::Roof,
+        stands: None,
+        meter: Some([0.042; 2]),
+        holds: None,
+        line: &[[0.527, 0.601], [0.56, 0.601]],
+    },
+    Seats {
+        scenery: Scenery::Sunrise,
+        name: "tall chimney",
+        kind: Kind::Post,
+        stands: None,
+        meter: Some([0.042; 2]),
+        holds: None,
+        line: &[[0.645, 0.503]],
+    },
+    Seats {
+        scenery: Scenery::Sunrise,
+        name: "right ridge",
+        kind: Kind::Roof,
+        stands: None,
+        meter: Some([0.05; 2]),
+        holds: None,
+        line: &[[0.84, 0.548], [0.92, 0.545], [0.99, 0.541]],
+    },
 ];
 
 /// What is known about a photo of a place. `docs/scenes.md` says how it was measured.
@@ -470,6 +601,46 @@ const PLACES: &[Place] = &[
             air: [150, 160, 185],
         },
     },
+    Place {
+        scenery: Scenery::Harbor,
+        eye: None,
+        across: WHOLE,
+        light: Light {
+            gain: 0.7,
+            haze: 0.04,
+            air: [235, 200, 180],
+        },
+    },
+    Place {
+        scenery: Scenery::Ice,
+        eye: Some(1.5),
+        across: [0.0, 0.68],
+        light: Light {
+            gain: 0.78,
+            haze: 0.03,
+            air: [190, 195, 195],
+        },
+    },
+    Place {
+        scenery: Scenery::Desert,
+        eye: Some(1.05),
+        across: WHOLE,
+        light: Light {
+            gain: 0.88,
+            haze: 0.0,
+            air: [200, 200, 200],
+        },
+    },
+    Place {
+        scenery: Scenery::Sunrise,
+        eye: None,
+        across: WHOLE,
+        light: Light {
+            gain: 0.7,
+            haze: 0.04,
+            air: [110, 130, 180],
+        },
+    },
 ];
 
 const fn whole() -> [f32; 2] {
@@ -517,6 +688,10 @@ const STAGES: &[Known] = &[
     (Scenery::Benches,   1.297, 0.45, Some(0.694), None,               Some([0.74, 0.99]), &[TownOrGarden, OpenLand]),
     (Scenery::Tower,     1.248, 0.46, Some(1.415), None,               None,              &[TownOrGarden, RockOrSnow]),
     (Scenery::Window,    1.303, 0.00, None,        None,               None,              &[TownOrGarden, RockOrSnow]),
+    (Scenery::Harbor,    0.854, 0.58, Some(0.715), None,               None,              &[OpenWater, Shore, TownOrGarden]),
+    (Scenery::Ice,       1.500, 0.44, Some(0.455), None,               Some([0.76, 0.97]), &[Wetland, OpenWater, RockOrSnow]),
+    (Scenery::Desert,    1.493, 0.62, Some(0.655), None,               Some([0.865, 0.985]), &[OpenLand]),
+    (Scenery::Sunrise,   1.444, 0.45, Some(0.50), None,                None,              &[TownOrGarden]),
     (Scenery::Railing,   1.268, 0.52, Some(0.85), None,                None,              &[TownOrGarden, OpenLand]),
 ];
 
@@ -752,7 +927,8 @@ impl Stage {
         };
         let (mut stage, mut most) = (Self::from(&STAGES[0]), f32::MIN);
         // Photos of places are only used if somebody chooses them, as in collages.
-        let ours = STAGES.iter().filter(|(one, ..)| !one.is_place());
+        let has_light = |scenery| PLACES.iter().any(|place| place.scenery == scenery);
+        let ours = STAGES.iter().filter(|(one, ..)| !has_light(*one));
         for one in ours.map(Self::from).filter(|one| one.has(needs)) {
             let score = score(&one);
             if score > most {
@@ -1005,11 +1181,11 @@ mod tests {
             }
             for perch in &stage.perches {
                 // Small birds on a distant post need less room for their heads.
-                let least = if scenery.is_place() { 0.07 } else { 0.12 };
+                let least = if stage.light.is_some() { 0.07 } else { 0.12 };
                 let is_in = |at: &Point| (0.0..=1.0).contains(&at.x) && at.y > least;
                 assert!(perch.line.iter().all(is_in), "{scenery:?}");
                 let lowest = perch.line.iter().map(|at| at.y).fold(0.0, f32::max);
-                let is_measured = perch.meter.is_some() && scenery.is_place();
+                let is_measured = perch.meter.is_some() && stage.light.is_some();
                 let is_above = perch.stands.is_some_and(|stands| stands > lowest);
                 assert!(is_above || is_measured, "{scenery:?}");
                 assert!(perch.line.is_sorted_by(|a, b| a.x < b.x), "{scenery:?}");

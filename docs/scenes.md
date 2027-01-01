@@ -207,8 +207,12 @@ These are the pictures that come with beaker. Heights are fractions of the heigh
 | benches | 0.45 | 0.694 | | 0.74 to 0.99 | town or garden, open land |
 | tower | 0.46 | 1.415 | | | town or garden, rock or snow |
 | window | 0 | | | | town or garden, rock or snow |
+| harbor | 0.58 | 0.715 | | | open water, shore, town or garden |
+| ice | 0.44 | 0.455 | | 0.76 to 0.97 | wetland, open water, rock or snow |
+| desert | 0.62 | 0.655 | | 0.865 to 0.985 | open land |
+| sunrise | 0.45 | 0.50 | | | town or garden |
 
-The last ten are photos of real places (`Scenery::is_place`). Beaker never chooses them by itself, so they only appear if somebody asks for them. The other backgrounds have no stage, so they can only be behind a collage, including one whose birds move in their places (`--layout`).
+The last 14 are photos of real places. Beaker never chooses them by itself for a scene, so they only appear if somebody asks for them. It can choose the last four for a collage, but not the others (`Scenery::is_place`). Nobody swims in "ice", because most of the lake is frozen. The other backgrounds have no stage, so they can only be behind a collage, including one whose birds move in their places (`--layout`).
 
 **Which one is chosen.** First, the stage needs a place for the birds: water if some swim, ground if some walk. Among those that have it, beaker takes the one that looks most like the habitats in the photos. Water without swimmers and ground without walkers count against a picture, because they look empty, unless up to seven birds sit on something there. Without a habitat, beaker takes the first one in the table that suits. If birds hide their feet, each of them counts for the dunes, where they can stand behind the grass. If some birds are on the ground and others on the water, only the sea and the waves are left.
 
@@ -224,7 +228,7 @@ A picture that somebody chooses can lack a place for some birds. These are left 
 
 In front of a painting, birds can have any size that looks good. A photo of a place is different. People know how large a bench or a leaf is, so a bird of the wrong size looks pasted on, and in the first trials, this was more important than everything else.
 
-**Sizes.** `Stage::eye` is the height of the camera above the ground. It is 1.6 meters in most of our photos, 1.4 in "benches", and 1.3 in "glade". "Marsh" was taken from higher up: with 5.3 meters, the rushes at its near edge are about 70 cm high. Everything that is as high as the camera is at the height of the horizon, wherever it stands. So on the ground at the height `y`, one meter is `(y - horizon) / eye` of the height of the picture, and no other measurement is needed. `Perch::meter` is the same for a bough or a roof, measured with something whose size is known. Nothing beside the bare bough in "forest" has a known size, so its scale is an estimate. The roof in "farm" and the iron rail in "railing" come toward the camera, so they have one length for each end, and birds get larger along them. In "tower", the camera looks up, so the horizon is below the picture. For "window", we counted bricks.
+**Sizes.** `Stage::eye` is the height of the camera above the ground. It is 1.6 meters in most of our photos, 1.5 in "ice", 1.4 in "benches", 1.3 in "glade", and 1.05 in "desert". "Marsh" was taken from higher up: with 5.3 meters, the rushes at its near edge are about 70 cm high. Everything that is as high as the camera is at the height of the horizon, wherever it stands. So on the ground at the height `y`, one meter is `(y - horizon) / eye` of the height of the picture, and no other measurement is needed. `Perch::meter` is the same for a bough or a roof, measured with something whose size is known. Nothing beside the bare bough in "forest" has a known size, so its scale is an estimate. The roof in "farm" and the iron rail in "railing" come toward the camera, so they have one length for each end, and birds get larger along them. In "tower", the camera looks up, so the horizon is below the picture. For "window", we counted bricks.
 
 **Where nobody stands.** The trunk of a large tree covers the left third of "benches". Nobody can walk behind it, because a scene has no layers of its background yet. So `Stage::across` ends the water and the ground beside it.
 
@@ -244,6 +248,10 @@ In front of a painting, birds can have any size that looks good. A photo of a pl
 | benches | 0.72 | | 0.03 |
 | tower | 0.6 | | 0.03 |
 | window | 0.85 | | 0.03 |
+| harbor | 0.7 | | 0.04 |
+| ice | 0.78 | | 0.03 |
+| desert | 0.88 | | 0 |
+| sunrise | 0.7 | | 0.04 |
 
 From "marsh" on, we chose the values by eye only. The birds in "marsh" and "glade" are near, and the air is clear. With a `haze` of 0.05 to 0.08, black birds looked transparent there. In "forest", the bough is in the mist, and so are the birds.
 

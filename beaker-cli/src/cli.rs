@@ -811,11 +811,11 @@ pub struct Animate {
     pub no_names: bool,
 
     /// The picture behind the birds: sky, clouds, dusk, sunset, sea, night, river, waves, grasses, woods, dunes, mountains, or
-    /// a photo of your own. Or park, farm, common, marsh, forest, glade, railing, benches, tower or window, which are photos of
-    /// places, in which birds are about as large as they would be there. By default, beaker chooses one of the first twelve,
-    /// which suits the birds. With --layout, it can also be one of the other backgrounds that `beaker pictures` lists, picture
-    /// for one that suits the birds, or a color, such as white, "#d0e8f0" or 208,232,240, and by default, it is a color that
-    /// suits the birds
+    /// a photo of your own. Or park, farm, common, marsh, forest, glade, railing, benches, tower, window, harbor, ice, desert or
+    /// sunrise, which are photos of places, in which birds are about as large as they would be there. By default, beaker chooses
+    /// one of the first twelve, which suits the birds. With --layout, it can also be one of the other backgrounds that
+    /// `beaker pictures` lists, picture for one that suits the birds, or a color, such as white, "#d0e8f0" or 208,232,240, and by
+    /// default, it is a color that suits the birds
     #[arg(long, value_name = "PICTURE|COLOR", default_value = "auto", value_parser = background)]
     pub background: Background,
 

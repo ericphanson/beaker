@@ -1736,8 +1736,8 @@ fn birds_in_a_place_have_their_true_size() {
     };
     let groups: [(Traits, &[Seen]); 2] = [(CRANE, &[OnGround; 3]), (CROW, &[OnGround; 3])];
     // Nobody stands on the ground of the others.
-    use Scenery::{Benches, Common, Farm, Glade, Marsh, Park};
-    for scenery in [Park, Farm, Common, Marsh, Glade, Benches] {
+    use Scenery::{Benches, Common, Desert, Farm, Glade, Ice, Marsh, Park};
+    for scenery in [Park, Farm, Common, Marsh, Glade, Benches, Ice, Desert] {
         let (skins, scene) = in_place(scenery, &groups, 1.0);
         let horizon = scene.stage.horizon.unwrap();
         let horizon = (horizon - scene.part.top) / scene.part.size().y * 800.0;
@@ -1803,7 +1803,9 @@ fn only_photos_of_places_have_a_light() {
     };
     for scenery in Stage::sceneries() {
         assert!(light(scenery, 0.0).is_none(), "{scenery:?}");
-        assert_eq!(light(scenery, 1.0).is_none(), !scenery.is_place());
+        use Scenery::{Desert, Harbor, Ice, Sunrise};
+        let is_real = scenery.is_place() || [Harbor, Ice, Desert, Sunrise].contains(&scenery);
+        assert_eq!(light(scenery, 1.0).is_none(), !is_real, "{scenery:?}");
     }
     let [half, all] = [0.5, 1.0].map(|part| light(Scenery::Farm, part).gain);
     assert!(all < half && half < 1.0);
