@@ -27,6 +27,8 @@ pub enum Told {
     /// For a collage.
     Cutout(Result<Box<Cutout>, String>),
     Traced(Result<Traced, String>),
+    /// For a bird whose cutout the page has: its joints in fractions of the photo's width, if beaker finds them.
+    Joints(Option<Box<Joints>>),
 }
 
 /// Why there is no answer. This fails if the work was stopped, because then nobody waits for one, and "stopped" would stay as
@@ -34,6 +36,11 @@ pub enum Told {
 pub fn problem(error: &Error, watch: &Watch) -> Result<String> {
     watch.check()?;
     Ok(format!("{error:#}"))
+}
+
+/// In fractions of the photo's width.
+fn on_photo(joints: Joints, cut: &Cut) -> Joints {
+    joints.moved(|at| at * (1.0 / cut.width as f32))
 }
 
 /// The birds that are not done.
@@ -67,7 +74,7 @@ impl Cuts {
     fn step(&self, cut: &Cut) -> Step {
         let number = &cut.number;
         let has_looked = !cut.with_joints || self.joints.contains_key(number);
-        match self.cutouts.contains_key(number) {
+        match cut.has_cutout || self.cutouts.contains_key(number) {
             true if has_looked => Step::Joints,
             false if cut.has_round => Step::Cut,
             // The bones may have been asked for while the bird was cut out.
@@ -88,8 +95,13 @@ impl Cuts {
     }
 
     /// Takes the joints that are stored, or nothing if there are none.
-    pub fn know(&mut self, cut: &Cut, joints: Option<Option<Joints>>) {
+    pub fn know(&mut self, cut: &Cut, joints: Option<Option<Joints>>) -> Option<Told> {
         self.joints.insert(cut.number, joints);
+        let joints = joints.filter(|_| cut.has_cutout)?;
+        self.left.retain(|own| own.number != cut.number);
+        Some(Told::Joints(
+            joints.map(|joints| on_photo(joints, cut).into()),
+        ))
     }
 
     /// The cutout of a bird that only lacks its joints.
@@ -104,18 +116,25 @@ impl Cuts {
         let cutout = cutout.map(|cutout| cutout.of(cut));
         let is_round = cutout.as_ref().is_ok_and(|cutout| cutout.is_round);
         let joints = self.joints.get(&number).copied().flatten();
+        let is_outline = Outlines::is_own(number);
         self.cutouts.remove(&number);
         for own in self.left.iter_mut().filter(|own| own.number == number) {
             own.has_round |= is_round;
-            if let (true, None, false, Ok(cutout)) = (own.with_joints, joints, is_round, &cutout) {
+            let lacks_joints = is_outline && own.with_joints && joints.is_none();
+            if let (true, false, Ok(cutout)) = (lacks_joints, is_round, &cutout) {
                 self.cutouts.insert(number, cutout.at_most(SIDE));
             }
         }
         let waits = is_round || self.cutouts.contains_key(&number);
         self.left.retain(|own| own.number != number || waits);
         let cutout = cutout.map_err(|error| format!("{error:#}"));
-        if !Outlines::is_own(number) {
-            return Some(Told::Cutout(cutout.map(Box::new)));
+        if !is_outline {
+            let joints = joints.flatten().filter(|_| !is_round);
+            let with_joints = |cutout: Cutout| match joints {
+                Some(joints) => cutout.with_joints(joints, cut.width),
+                None => cutout,
+            };
+            return Some(Told::Cutout(cutout.map(with_joints).map(Box::new)));
         }
         // The round piece has no outline.
         let trace = |cutout: Cutout| Traced::of(&cutout, joints.map(Ok), cut.width);
@@ -152,6 +171,11 @@ impl Cuts {
                 let joints = found.as_ref().map(|all| all[k]).map_err(String::clone);
                 let traced = Traced::of(&cutout, Some(joints), cut.width);
                 told.push((cut.number, Told::Traced(Ok(traced))));
+            } else if cut.has_cutout {
+                // Without an answer, they are guessed from the outline, as if there were none.
+                let joints = found.as_ref().ok().and_then(|all| all[k]);
+                let joints = joints.map(|joints| on_photo(joints, cut).into());
+                told.push((cut.number, Told::Joints(joints)));
             }
         }
         told
@@ -165,6 +189,7 @@ mod tests {
     use anyhow::anyhow;
 
     use super::*;
+    use crate::collage::cutouts::joints_on;
     use crate::{examples, outline};
 
     /// The number of the first bird of a photo. Those of a collage begin with 0.
@@ -179,6 +204,7 @@ mod tests {
             bird: examples::birds().remove(0).2,
             habitat: None,
             has_round: false,
+            has_cutout: false,
             with_joints,
         }
     }
@@ -242,6 +268,50 @@ mod tests {
         let (number, told) = told.remove(0);
         assert_eq!((number, traced(Some(told))), (PHOTO, Some(Some(true))));
         assert!(cuts.next().is_none());
+    }
+
+    #[test]
+    fn birds_of_a_collage_get_their_joints_later() {
+        // Those that are stored come with the cutout.
+        let mut cuts = Cuts::new(vec![cut(0, "photo.jpg", true)]);
+        let (_, own) = cuts.next().unwrap();
+        assert!(cuts.know(&own, Some(joints())).is_none());
+        let Some(Told::Cutout(Ok(whole))) = cuts.put(&own, cutout(false)) else {
+            panic!("there is no cutout");
+        };
+        let known = whole.about.joints.unwrap();
+        assert!(cuts.next().is_none());
+
+        // For the others, the model is only asked once all birds are cut out. Another bird has none.
+        let without_joints = |number| Cut {
+            has_cutout: true,
+            ..cut(number, "photo.jpg", true)
+        };
+        let mut cuts = Cuts::new([0, 1].map(without_joints).into());
+        for _ in 0..2 {
+            let (step, cut) = cuts.next().unwrap();
+            assert_eq!(step, Step::Look);
+            assert!(cuts.know(&cut, None).is_none());
+        }
+        let birds = cuts.group("photo.jpg".as_ref());
+        let told = cuts.join(&birds, &Ok(vec![joints(), None]));
+        let told = Vec::from_iter(told.into_iter().map(|(number, told)| match told {
+            Told::Joints(joints) => (number, joints),
+            _ => panic!("only the joints are missing"),
+        }));
+        assert!(matches!(told[..], [(0, Some(_)), (1, None)]));
+        // They are at the same places of the cutout.
+        let found = told[0].1.as_deref().copied().unwrap();
+        let found = joints_on(&whole.about, whole.pixels.width(), found).unwrap();
+        assert!((found.bill.at - known.bill.at).length() < 0.01);
+        assert!((found.tail.at - known.tail.at).length() < 0.01);
+        assert!(cuts.next().is_none());
+
+        // If they are stored, no model is needed.
+        let mut cuts = Cuts::new(vec![without_joints(0)]);
+        let (_, own) = cuts.next().unwrap();
+        let told = cuts.know(&own, Some(None));
+        assert!(matches!(told, Some(Told::Joints(None))) && cuts.next().is_none());
     }
 
     #[test]

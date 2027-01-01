@@ -259,19 +259,23 @@ pub fn band(ui: &mut Ui, cx: &mut Cx, rect: Rect, progress: Option<f32>) {
             });
         }
         Frame::Hand => {
-            let width = rect.width() / 5.0;
+            // The longest title gets a little more.
+            let width = rect.width() / 6.25;
             let (back, tabs) = rect.split_left_right_at_x(rect.left() + width);
             back_or_more(ui, cx, back);
             for (k, place) in Place::ALL.into_iter().enumerate() {
                 let min = tabs.min + vec2(k as f32 * width, 0.0);
-                let tab = Rect::from_min_size(min, vec2(width, rect.height()));
+                let mut tab = Rect::from_min_size(min, vec2(width, rect.height()));
+                if place == Place::Animation {
+                    tab.max.x = tabs.right();
+                }
                 place_tab(ui, cx, place, tab);
             }
         }
         Frame::Side => {
             let (back, tabs) = rect.split_top_bottom_at_y(rect.top() + 52.0);
             back_or_more(ui, cx, back);
-            let height = tabs.height() / 4.0;
+            let height = tabs.height() / 5.0;
             for (k, place) in Place::ALL.into_iter().enumerate() {
                 let min = tabs.min + vec2(0.0, k as f32 * height);
                 let tab = Rect::from_min_size(min, vec2(rect.width(), height));
@@ -354,6 +358,7 @@ fn place_tab(ui: &mut Ui, cx: &mut Cx, place: Place, rect: Rect) {
         Place::Photos => Icon::Photos,
         Place::Series => Icon::Series,
         Place::Collages => Icon::Collages,
+        Place::Animation => Icon::Animation,
     };
     if cx.frame.is_desk() {
         let (font, color) = if is_open {
@@ -650,11 +655,24 @@ fn show_verb(ui: &mut Ui, cx: &mut Cx, verb: Verb, wide: Option<f32>) {
             key,
             count,
             icon,
+            is_symbol,
             fills,
         } => {
             let height = if cx.frame.is_desk() { 38.0 } else { 44.0 };
             let mut button = Button::new(&text).look(look).count(count).icon(icon);
             button = button.height(height).font(medium(BODY)).wide(wide);
+            if let Some(is_on) = is_symbol {
+                button = match cx.frame.is_desk() {
+                    true => button.icon(None).on(is_on),
+                    false => Button::new("")
+                        .icon(icon)
+                        .look(look)
+                        .height(height)
+                        .wide(Some(height))
+                        .on(is_on)
+                        .name(&text),
+                };
+            }
             if fills && wide.is_none() && !cx.frame.is_desk() {
                 button = button.field().wide(Some(ui.available_width()));
             }
@@ -807,11 +825,19 @@ pub fn drawer(
             });
         });
         ui.data_mut(|data| data.insert_temp(id, rest));
+        #[cfg(test)]
+        TOO_HIGH.set(height - window.height());
         if !is_typing {
             let below = height - window.height() - rest.scrolled;
             widgets::fade(ui.painter(), window, [rest.scrolled, below], 1);
         }
     });
+}
+
+#[cfg(test)]
+thread_local! {
+    /// By how much the content of the drawer is higher than its place, when it was last shown on a phone.
+    pub static TOO_HIGH: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
 }
 
 /// Where the content of a drawer was before somebody typed. The keyboard leaves room only for the field, and when it has
@@ -947,11 +973,12 @@ pub fn progress(ui: &mut Ui, share: f32) -> egui::Response {
 }
 
 /// Keys that lead back or to a place.
-pub fn keys() -> [(Key, Place); 4] {
+pub fn keys() -> [(Key, Place); 5] {
     [
         (Key::Num1, Place::Species),
         (Key::Num2, Place::Photos),
         (Key::Num3, Place::Series),
         (Key::Num4, Place::Collages),
+        (Key::Num5, Place::Animation),
     ]
 }

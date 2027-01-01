@@ -14,14 +14,16 @@ pub enum Place {
     Photos,
     Series,
     Collages,
+    Animation,
 }
 
 impl Place {
-    pub const ALL: [Place; 4] = [
+    pub const ALL: [Place; 5] = [
         Place::Species,
         Place::Photos,
         Place::Series,
         Place::Collages,
+        Place::Animation,
     ];
 
     pub fn title(self) -> &'static str {
@@ -30,6 +32,7 @@ impl Place {
             Place::Photos => "Photos",
             Place::Series => "Series",
             Place::Collages => "Collages",
+            Place::Animation => "Animation",
         }
     }
 
@@ -39,6 +42,7 @@ impl Place {
             Place::Photos => "photos",
             Place::Series => "series",
             Place::Collages => "collages",
+            Place::Animation => "animation",
         }
     }
 }
@@ -55,6 +59,10 @@ pub enum Step {
     Series(usize, usize),
     /// Where the birds of the collage are chosen.
     Birds,
+    /// Where the photo behind a scene is chosen.
+    Background,
+    /// Where people say what of that photo has places for birds.
+    Places,
     /// The end of all series.
     End,
 }
@@ -154,7 +162,7 @@ impl History {
 pub struct Nav {
     pub place: Place,
     pub over: Option<Over>,
-    steps: [Vec<Step>; 4],
+    steps: [Vec<Step>; 5],
     history: History,
     /// The address that `history` had when this was last the same.
     known: String,
@@ -393,6 +401,8 @@ impl Nav {
                 Step::Series(first, shot) if first == shot => format!("/b-{first}"),
                 Step::Series(first, shot) => format!("/b-{first}.{shot}"),
                 Step::Birds => "/birds".into(),
+                Step::Background => "/background".into(),
+                Step::Places => "/places".into(),
                 Step::End => "/end".into(),
             };
         }
@@ -481,6 +491,8 @@ fn step(part: &str, collection: &Collection) -> Option<Step> {
             (first.max(shot) < photos.len()).then_some(Step::Series(first, shot))
         }
         "birds" => Some(Step::Birds),
+        "background" => Some(Step::Background),
+        "places" => Some(Step::Places),
         "end" => Some(Step::End),
         _ => None,
     }

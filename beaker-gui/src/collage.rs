@@ -1,6 +1,7 @@
 //! What a person can choose about a collage. This is plain data without egui or threads. A `Recipe` with some birds
 //! becomes a `Plan`, from which `studio` makes the picture. docs/window.md describes the whole maker.
 
+pub mod animation;
 pub mod cutouts;
 pub mod studio;
 
@@ -21,6 +22,7 @@ use beaker::collage::{
 use beaker::photo::Photo;
 use beaker::sort::Sort;
 use beaker::species::Name;
+use beaker_animation::Fix;
 use image::RgbImage;
 use serde::{Deserialize, Serialize};
 
@@ -562,6 +564,7 @@ pub struct Recipe {
     pub print: Option<Technique>,
     pub coarseness: f32,
     pub inks: Option<usize>,
+    pub motion: animation::Motion,
 }
 
 impl Default for Recipe {
@@ -583,6 +586,7 @@ impl Default for Recipe {
             print: None,
             coarseness: 1.0,
             inks: None,
+            motion: animation::Motion::default(),
         }
     }
 }
@@ -904,6 +908,13 @@ pub struct Choice {
     pub stars: Vec<u32>,
     /// The pieces of a photo that the person has chosen, and the number of the bird in that photo.
     pub pieces: BTreeMap<Kind, (u32, Kaleidoscope)>,
+    /// What the person has corrected about the joints of birds. By the number of the bird, not of its seat, because another
+    /// photo has other joints.
+    pub fixes: BTreeMap<u32, Fix>,
+    /// The person's own photo behind a scene, by its number in the `Cast`. Without one, there is a picture of beaker.
+    pub background: Option<u32>,
+    /// The photos that were chosen for that, and where birds have a place in them.
+    pub bands: BTreeMap<u32, animation::Bands>,
 }
 
 impl Choice {
@@ -944,6 +955,9 @@ impl Choice {
         self.hands.retain(|bird, _| !gone.contains(bird));
         self.stars.retain(|star| !gone.contains(star));
         self.pieces.retain(|_, (bird, _)| !gone.contains(bird));
+        self.fixes.retain(|bird, _| !gone.contains(bird));
+        self.background = self.background.filter(|photo| !gone.contains(photo));
+        self.bands.retain(|photo, _| !gone.contains(photo));
     }
 
     pub fn want(&mut self, bird: u32) {
@@ -990,6 +1004,7 @@ pub enum Make {
     Done,
     /// The kind of file to save.
     File(studio::Kind),
+    Animate(animation::Make),
 }
 
 /// What can be saved, for `sheets::collage`.

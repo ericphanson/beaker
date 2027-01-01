@@ -317,6 +317,8 @@ pub enum Verb {
         /// A blue number behind the text, if it is not 0.
         count: usize,
         icon: Option<widgets::Icon>,
+        /// Whether it is on. On a phone, there is only the icon.
+        is_symbol: Option<bool>,
         /// On a phone, it is as wide as the others leave room for.
         fills: bool,
     },
@@ -338,6 +340,7 @@ impl Verb {
             key: None,
             count: 0,
             icon: None,
+            is_symbol: None,
             fills: false,
         }
     }
@@ -345,6 +348,17 @@ impl Verb {
     pub fn icon(mut self, new: widgets::Icon) -> Self {
         if let Self::Do { icon, .. } = &mut self {
             *icon = Some(new);
+        }
+        self
+    }
+
+    /// On a phone, it is only this icon. It is dark while `is_on`, on a computer as well.
+    pub fn symbol(mut self, new: widgets::Icon, is_on: bool) -> Self {
+        if let Self::Do {
+            icon, is_symbol, ..
+        } = &mut self
+        {
+            (*icon, *is_symbol) = (Some(new), Some(is_on));
         }
         self
     }
@@ -538,6 +552,8 @@ pub fn path(ui: &mut Ui, cx: &mut Cx) {
             Step::Photo(item) | Step::OfKind(item) => cx.collection.photos[item.photo].file_name(),
             Step::Series(..) => "One series".into(),
             Step::Birds => "Choose birds".into(),
+            Step::Background => "Background".into(),
+            Step::Places => "Places for birds".into(),
             Step::End => "The end".into(),
         };
         if widgets::crumb(ui, &title).clicked() {
@@ -641,6 +657,13 @@ pub fn mark_with_key(ui: &Ui, cx: &mut Cx, usual: bool) {
     if widgets::pressed(ui, Key::B) {
         cx.act(toggle_boxes(cx, usual));
     }
+}
+
+/// Shows or hides how the animation is made.
+pub fn toggle_bones(cx: &Cx) -> Action {
+    let mut settings = cx.settings.clone();
+    settings.shows_bones = !settings.shows_bones;
+    Action::Set(Box::new(settings))
 }
 
 /// The switch for them, in the upper right corner of a large photo. It says what it will do. Returns its place.
