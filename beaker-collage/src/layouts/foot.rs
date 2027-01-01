@@ -12,7 +12,7 @@ const SURE: f32 = 0.5;
 const UNSEEN: f32 = -2.0;
 
 /// The point with which a bird holds on, in units.
-pub(super) fn foot(bird: &Bird) -> Point {
+pub fn foot(bird: &Bird) -> Point {
     let legs = bird.about.joints.iter().flat_map(|joints| joints.legs);
     let feet = legs
         .map(|[.., foot]| foot)
