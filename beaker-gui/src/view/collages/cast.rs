@@ -957,14 +957,17 @@ mod tests {
         }
 
         fn ask(&mut self) -> Vec<u32> {
-            let seats = self.cast.offered.clone();
-            let cuts = self.cast.ask(&self.collection, &seats, &self.wanted, false);
-            cuts.iter().map(|cut| cut.number).collect()
+            self.ask_for(false)
         }
 
-        fn ask_joints(&mut self) -> Vec<u32> {
+        /// For a scene, if the birds have to move.
+        fn ask_for(&mut self, joints: bool) -> Vec<u32> {
             let seats = self.cast.offered.clone();
-            let cuts = self.cast.ask_joints(&self.collection, &seats, &self.wanted);
+            let needs = Needs {
+                joints,
+                rounds: !joints,
+            };
+            let cuts = self.cast.ask(&self.collection, &seats, &self.wanted, needs);
             cuts.iter().map(|cut| cut.number).collect()
         }
 
@@ -1018,23 +1021,31 @@ mod tests {
     }
 
     #[test]
-    fn joints_come_after_the_cutouts_and_all_at_once() {
-        let mut table = Table::new();
+    fn joints_come_after_the_cutouts() {
         let birds = [0, 3];
-        assert_eq!(table.ask(), birds);
-        assert!(table.ask_joints().is_empty(), "nothing is cut out yet");
-        table.end(&birds.map(|bird| (bird, false)));
-        assert!(table.ask().is_empty());
-        assert_eq!(table.ask_joints(), birds);
-        assert_eq!(table.cast.joined(), Some([0, 2]));
-        assert!(table.ask_joints().is_empty(), "beaker is looking for them");
-        assert!(table.cast.put_joints(birds[0], true));
-        assert_eq!(table.cast.joined(), Some([1, 2]));
-        assert_eq!(table.cast.joints, 0, "the other one is still to come");
-        // The work ends without the last one, for example because there is no memory left.
-        table.cast.end(Ok(()));
-        assert_eq!((table.cast.joined(), table.cast.joints), (None, 1));
-        assert!(table.ask_joints().is_empty());
+        // Somebody waits for a scene, or comes from a collage in which they are cut out already.
+        for from_collage in [false, true] {
+            let mut table = Table::new();
+            assert_eq!(table.ask_for(!from_collage), birds);
+            for bird in birds {
+                assert!(table.put(bird, false, false));
+            }
+            if from_collage {
+                assert_eq!(table.cast.joined(), None);
+                table.cast.end(Ok(()));
+                assert!(table.ask().is_empty());
+                assert_eq!(table.ask_for(true), birds);
+            }
+            assert_eq!(table.cast.joined(), Some([0, 2]));
+            assert!(table.ask_for(true).is_empty(), "beaker looks for them");
+            assert!(table.cast.put_joints(birds[0], true));
+            assert_eq!(table.cast.joined(), Some([1, 2]));
+            assert_eq!(table.cast.joints, 0, "the other one is still to come");
+            // The work ends without the last one, for example because there is no memory left.
+            table.cast.end(Ok(()));
+            assert_eq!((table.cast.joined(), table.cast.joints), (None, 1));
+            assert!(table.ask_for(true).is_empty());
+        }
     }
 
     /// Otherwise the work starts anew in every frame if the model cannot be loaded.

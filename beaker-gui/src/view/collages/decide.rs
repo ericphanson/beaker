@@ -13,7 +13,7 @@ use super::Collages;
 use crate::collage::Kind;
 use crate::view::Cx;
 /// The special birds are chosen among so many, and a scene begins with so many.
-pub use crate::work::cuts::ENOUGH;
+pub use crate::work::ENOUGH;
 
 /// So many have to do if beaker has waited for the first number of seconds, and whatever is there after the second one, even if
 /// these are only round pieces of photos. Otherwise, the speed of the device doesn't matter.

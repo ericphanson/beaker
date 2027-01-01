@@ -401,7 +401,11 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
     let has_others = !later.is_empty();
     left_out.extend(later.iter().map(|player| (player.bird, full(now))));
 
-    let to_come = (choice.to_come).min(most.saturating_sub(players.len()));
+    // Of those that come later, probably as many have no place here as of the first ones.
+    let first = birds.len() - changes.new.len();
+    let share = (players.len() + later.len() + 1) as f32 / (first + 1) as f32;
+    let to_come = (share * choice.to_come as f32).round() as usize;
+    let to_come = to_come.min(most.saturating_sub(players.len()));
     let needs = Needs {
         to_come,
         ..needs_of(&players)

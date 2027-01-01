@@ -40,6 +40,7 @@ use native::model_name;
 #[cfg(target_arch = "wasm32")]
 use web::model_name;
 
+pub use cuts::ENOUGH;
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::*;
 #[cfg(target_arch = "wasm32")]

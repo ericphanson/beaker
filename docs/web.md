@@ -103,9 +103,10 @@ the GPU:
   of one core on our server, and each model used to do it again.
 - **On devices with 4 GB of memory or less, and on phones that do not tell, only one model is open at a time.** Opening the
   species model then closes the detector, which is opened again for the next photo that needs it. It is therefore faster to
-  detect the birds in all photos first and then to name them. The models take turns in the same worker, so that ONNX Runtime
-  starts only once. Half a minute after the last model was closed, the worker ends. If one model fails on the GPU there, the
-  others don't use it either, because each change would start ONNX Runtime again.
+  detect the birds in all photos first and then to name them. If somebody waits for a collage or a scene, the first five birds are
+  cut out in between, which costs one more change. The models take turns in the same worker, so that ONNX Runtime starts only
+  once. Half a minute after the last model was closed, the worker ends. If one model fails on the GPU there, the others don't use
+  it either, because each change would start ONNX Runtime again.
 - **ONNX Runtime may use 1 GB instead of 4 GB.** Browsers reserve the addresses for all of it when it starts, whatever the
   size of the model, and Safari returns them late or never after a worker has ended ([WebKit bug
   250569](https://bugs.webkit.org/show_bug.cgi?id=250569)). When each model still had a worker and 4 GB of its own, an iPhone
