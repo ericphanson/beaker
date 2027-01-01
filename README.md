@@ -220,7 +220,7 @@ beaker animate photos/ -o ring.gif --layout ring           # a collage whose bir
 
 Beaker cuts the birds out of your photos, and lets each one do what it did in its photo: flying birds circle or fly past, and others swim, walk around or sit on a wire. Only the pixels of the photos move. Beaker doesn't draw any new parts of a bird, so it leaves out birds that are cut off or partly hidden. It uses only one photo of each series of similar shots, because the others show the same birds. The species decides how large a bird is next to the others, how fast it beats its wings, and whether it walks or hops. With `--plot rest`, one of the birds flies away and comes back if another photo shows the same species in flight.
 
-Beaker chooses one of its 12 pictures to suit the birds and the places where you took the photos, unless you use `--background`. To use a photo of your own, you have to [describe where the water, the ground and the sky are](./docs/json.md#your-own-photo-as-the-background-of-a-scene). With `--explain`, the animation also shows the bones with which beaker moves the birds, their routes, and what each decision is based on, and `--json` prints all of these reasons.
+Beaker chooses one of its 12 pictures to suit the birds and the places where you took the photos, unless you use `--background`. It can also be a photo of your own, in which beaker finds the water, the ground and the sky. If it gets them wrong, you can [describe them yourself](./docs/json.md#your-own-photo-as-the-background-of-a-scene). With `--explain`, the animation also shows the bones with which beaker moves the birds, their routes, and what each decision is based on, and `--json` prints all of these reasons.
 
 The animation is a GIF of 12 seconds that repeats without a jump. Use `--seconds`, `--size` and `--birds` to change its length, its size and how many birds it can have. The same photos and options always give the same animation. To get a different one, use `--seed`.
 
@@ -466,7 +466,7 @@ The code is licensed under the [Apache License 2.0](./LICENSE). The models have 
 
 | Model | Terms |
 |---|---|
-| Detector, joints, species model, cutout model | **Non-commercial research and education only**, because they were trained on photos that come with this restriction. Commercial use would require separate rights to the photos. |
+| Detector, joints, water and ground, species model, cutout model | **Non-commercial research and education only**, because they were trained on photos that come with this restriction. Commercial use would require separate rights to the photos. |
 | Quality model | Apache License 2.0. All of its training photos are listed as CC BY or CC0. |
 | BiRefNet_lite (`cutout --any-subject`) | MIT |
 
