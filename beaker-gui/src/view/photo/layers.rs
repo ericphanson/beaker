@@ -20,8 +20,8 @@ pub const ROOM: f32 = 54.0;
 /// The space between two switches.
 const GAP: f32 = 4.0;
 
-/// A switch for each layer. `button` is the one that shows and hides all of them, at the other end of the same line.
-pub fn switches(ui: &mut Ui, cx: &mut Cx, area: Rect, button: Rect) {
+/// A switch for each of these layers. `button` is the one that shows and hides all of them, at the other end of the same line.
+pub fn switches(ui: &mut Ui, cx: &mut Cx, layers: &[Layer], area: Rect, button: Rect) {
     let place = Rect::from_min_max(
         pos2(area.left() + 10.0, area.top() + 10.0),
         pos2(button.left() - 6.0, area.top() + ROOM),
@@ -31,7 +31,7 @@ pub fn switches(ui: &mut Ui, cx: &mut Cx, area: Rect, button: Rect) {
     ui.scope_builder(builder.layout(layout).id_salt("layers"), |ui| {
         widgets::on_photo(ui, |ui| {
             ui.spacing_mut().item_spacing.x = GAP;
-            let texts = Layer::ALL.map(|layer| {
+            let texts = layers.iter().map(|layer| {
                 let text = widgets::elided(
                     ui.painter(),
                     layer.title(),
@@ -41,12 +41,13 @@ pub fn switches(ui: &mut Ui, cx: &mut Cx, area: Rect, button: Rect) {
                 );
                 text.size().x
             });
+            let texts = Vec::from_iter(texts);
             // On a small phone, there is less room around the words.
             let count = texts.len() as f32;
             let room = place.width() - GAP * (count - 1.0) - texts.iter().sum::<f32>();
             let around = room / count;
             let is_narrow = around < 2.0 * 16.0;
-            for (layer, text) in Layer::ALL.into_iter().zip(texts) {
+            for (&layer, text) in layers.iter().zip(texts) {
                 let is_on = cx.settings.layers.has(layer);
                 let wide = is_narrow.then_some(text + around);
                 let switch = Button::new(layer.title()).on(is_on).height(44.0).wide(wide);
@@ -94,12 +95,36 @@ fn on_photo(place: Rect, at: [f32; 2]) -> Pos2 {
     place.min + Vec2::from(at) * place.width()
 }
 
-/// What each bone of a bird is, for the labels.
-pub fn bones(traced: &Traced, place: Rect) -> impl Iterator<Item = Mark> + '_ {
-    traced.bones.all.iter().map(move |bone| Mark {
-        part: Part::Bone(bone.limb),
-        ends: bone.ends.map(|at| on_photo(place, at)),
-    })
+/// Where each bone of a bird is, for the labels.
+pub fn bones(traced: &Traced, place: Rect) -> Vec<Mark> {
+    let mut marks = Vec::new();
+    for (k, bone) in traced.bones.all.iter().enumerate() {
+        for ends in bone.joints.windows(2) {
+            marks.push(Mark {
+                part: Part::Bone(k),
+                ends: [ends[0], ends[1]].map(|at| on_photo(place, at)),
+            });
+        }
+    }
+    marks
+}
+
+/// The layers that a photo can have, in the order of their switches. So far, the website only knows the joints of the birds in
+/// its examples.
+pub fn of(cx: &Cx, photo: usize) -> Vec<Layer> {
+    let is_example = cx.has_examples && !cx.settings.options.fresh_examples;
+    let mut birds = cx.collection.photos[photo].birds().iter();
+    let has_joints = is_example || birds.any(|bird| bird.joints.is_some());
+    let mut all = Layer::ALL.to_vec();
+    all.retain(|layer| *layer != Layer::Bones || has_joints);
+    all
+}
+
+/// Those of them that are on and need a cutout.
+pub fn slow(cx: &Cx, photo: usize) -> Vec<Layer> {
+    let mut all = of(cx, photo);
+    all.retain(|layer| layer.is_slow() && cx.settings.layers.has(*layer));
+    all
 }
 
 /// Says below the switches that the outline or the bones of the bird are still to come, or why it has none.
@@ -109,8 +134,7 @@ pub fn say_why_not(ui: &Ui, cx: &Cx, outlines: &Outlines, item: Item, area: Rect
         Some(Ok(_)) => "This bird has no outline.".into(),
         Some(Err(problem)) => format!("{}.", capital(problem.trim_end_matches('.'))),
         None => {
-            let slow = Layer::ALL.into_iter().filter(|layer| layer.is_slow());
-            let wanted = slow.filter(|layer| cx.settings.layers.has(*layer));
+            let wanted = slow(cx, item.photo).into_iter();
             let wanted = Vec::from_iter(wanted.map(|layer| layer.title().to_lowercase()));
             format!("Looking for the {}…", wanted.join(" and the "))
         }

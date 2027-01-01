@@ -3,7 +3,6 @@
 
 use beaker::detector::Bird;
 use beaker::geometry::BBox;
-use beaker_animation::Limb;
 use egui::{pos2, vec2, Color32, Event, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, Vec2};
 
 use crate::collection::Item;
@@ -90,8 +89,8 @@ pub enum Part {
     Looks,
     /// The arrow for where the body points.
     Points,
-    /// One of the lines between joints, which `bones` draws.
-    Bone(Limb),
+    /// The one with this number of `Bones::all`, which `bones` draws.
+    Bone(usize),
 }
 
 /// A box, a ring or an arrow, in its place on the screen.
