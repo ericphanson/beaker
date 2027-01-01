@@ -386,8 +386,14 @@ pub mod tests {
             pos: at,
             force: None,
         };
-        let tap = [button(at, true), finger(TouchPhase::Start), button(at, false)];
-        let tap = tap.into_iter().chain([Event::PointerGone, finger(TouchPhase::End)]);
+        let tap = [
+            button(at, true),
+            finger(TouchPhase::Start),
+            button(at, false),
+        ];
+        let tap = tap
+            .into_iter()
+            .chain([Event::PointerGone, finger(TouchPhase::End)]);
         gui.input_mut().events.extend(tap);
         gui.run_steps(2);
         assert_eq!(gui.state().0, before);
