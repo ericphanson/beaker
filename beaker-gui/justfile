@@ -47,6 +47,10 @@ examples:
 backgrounds folder:
     uv run scripts/backgrounds.py {{ quote(folder) }}
 
+# Make the decorations of collages from the scans in a folder (see scripts/decorations.py)
+decorations folder:
+    uv run scripts/decorations.py {{ quote(folder) }}
+
 # Make the icons of the GUI and the website from one of the example photos
 icon:
     #!/usr/bin/env bash
