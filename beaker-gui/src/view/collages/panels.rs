@@ -171,9 +171,9 @@ impl Collages {
         let now = self.kind();
         let mut chosen = None;
         let count = self.count();
-        let kinds = Kind::suiting(count);
+        let kinds = self.choice.kinds(count);
         // One bird has other designs, which begin at the left.
-        let name = if count < 2 {
+        let name = if kinds.first() == Some(&Kind::Rosette) {
             "designs of one"
         } else {
             "designs"
@@ -321,7 +321,7 @@ impl Collages {
 
     /// The birds of which one can be special, such as the large one, or a few.
     fn special_birds(&mut self, ui: &mut Ui, cx: &mut Cx, question: &str) {
-        let seats = self.seats();
+        let seats = self.in_row();
         let left_out = self.left_out(&seats);
         let is_in = |seat: &&Seat| left_out.iter().all(|(bird, _)| *bird != seat.bird);
         let seats = Vec::from_iter(seats.iter().filter(is_in));
@@ -531,6 +531,14 @@ impl Collages {
         }
     }
 
+    /// Colors that suit the birds, first that of the paper. Patterns have a strong color of their own.
+    pub fn suiting_colors(&self) -> Vec<[u8; 3]> {
+        match self.stage.arranged {
+            Some(_) => self.choice.decided.colors.clone(),
+            None => Vec::new(),
+        }
+    }
+
     /// All pictures, from the one that suits the birds best.
     fn suiting_sceneries(&self) -> Vec<Scenery> {
         let (birds, _) = self.surroundings();
@@ -541,8 +549,7 @@ impl Collages {
 
     fn paper(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let (kind, is_desk) = (self.kind(), cx.frame.is_desk());
-        let suiting = self.stage.arranged.as_ref();
-        let suiting = suiting.map_or(Vec::new(), |arranged| arranged.colors.clone());
+        let suiting = self.suiting_colors();
         let mut own = suiting.iter().copied();
         let auto = own.next().unwrap_or(ground::PAPER);
         let mut papers = vec![(Paper::Auto, auto, "Suits the birds".to_string())];
@@ -570,8 +577,8 @@ impl Collages {
             }
         });
         if has_background {
-            if self.sceneries.is_empty() || !self.is_open() {
-                // While birds are still to come, the order stays.
+            if self.sceneries.is_empty() {
+                // After that, the order stays.
                 self.sceneries = self.suiting_sceneries();
             }
             let has_room = is_desk || !has_sheet;
@@ -717,7 +724,7 @@ impl Collages {
     fn members(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let mut touched = None;
         // Those that are out come first, because the others can be seen in the picture.
-        let seats = self.seats();
+        let seats = self.in_row();
         let left_out = self.left_out(&seats);
         let is_out = |bird: u32| left_out.iter().any(|(other, _)| *other == bird);
         let own = self.choice.out.iter().map(|&bird| (bird, "Taken out"));

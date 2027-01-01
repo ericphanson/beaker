@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::net::TcpListener;
 use std::path::Path;
@@ -25,6 +25,8 @@ use crate::collection::{Item, Photo};
 use crate::outline::{Outlines, Traced};
 use crate::parts::Part;
 use crate::widgets::{button, touch};
+
+mod steady;
 
 type Gui<'a> = Harness<'a, App>;
 
@@ -128,6 +130,14 @@ fn click_first(gui: &mut Gui, label: &str) {
     let node = gui.get_all_by_label_contains(label).next();
     node.unwrap_or_else(|| panic!("nothing has the label {label}"))
         .click();
+    step(gui);
+}
+
+/// The same for something that can be further along in a row that a phone scrolls.
+fn choose_in_row(gui: &mut Gui, label: &str) {
+    let node = gui.get_all_by_label_contains(label).next();
+    node.unwrap_or_else(|| panic!("nothing has the label {label}"))
+        .click_accesskit();
     step(gui);
 }
 
@@ -1280,18 +1290,17 @@ fn two_fingers_turn_enlarge_and_move_a_bird() {
     assert_eq!(moved(&first, &birds(&gui)), 0);
 }
 
-/// The last cutouts can come while a person moves a bird. Before that, they make a new arrangement.
+/// The last cutouts can come at any time, also while a person moves a bird.
 #[test]
-fn what_a_person_has_moved_is_not_arranged_anew() {
+fn better_cutouts_move_no_other_bird() {
     use egui::TouchPhase::{End, Move, Start};
     let mut gui = collages_at(60.0, [390.0, 664.0]);
     rest(&mut gui);
     let first = birds(&gui);
     gui.state_mut().views.collages.cut_anew();
     rest(&mut gui);
-    let second = birds(&gui);
-    assert!(moved(&first, &second) > 6);
-    // It has been ordered, but is not on the screen when the finger comes.
+    assert_eq!(moved(&first, &birds(&gui)), 0);
+    // They have been ordered, but are not on the screen when the finger comes.
     gui.state_mut().views.collages.cut_anew();
     gui.step();
     let at = gui.state().views.collages.a_bird();
@@ -1302,38 +1311,35 @@ fn what_a_person_has_moved_is_not_arranged_anew() {
     }
     touch(&mut gui, End, [at[0], at[1] + 60.0]);
     rest(&mut gui);
-    let third = birds(&gui);
-    assert_eq!(moved(&second, &third), 1);
-    // The next ones, too.
-    gui.state_mut().views.collages.cut_anew();
-    rest(&mut gui);
-    assert_eq!(moved(&third, &birds(&gui)), 0);
+    let second = birds(&gui);
+    assert_eq!(moved(&first, &second), 1);
     // But to shuffle them is a wish.
     click(&mut gui, "Done");
     click(&mut gui, "Shuffle");
     rest(&mut gui);
-    assert!(moved(&third, &birds(&gui)) > 6);
+    assert!(moved(&second, &birds(&gui)) > 6);
 }
 
-/// The last cutouts can come while a finger is on its way to the handle.
+/// The last birds can come while a finger is on its way to the handle.
 #[test]
 fn nothing_moves_away_while_a_bird_is_held() {
     let mut gui = collages_at(60.0, [390.0, 664.0]);
     rest(&mut gui);
+    let all = birds(&gui).len();
+    gui.state_mut().views.collages.hold_back(4);
+    wait_until(&mut gui, |gui| birds(gui).len() == all - 4);
+    be_still(&mut gui);
     let first = birds(&gui);
     let (_, handle) = hold(&mut gui, None);
-    gui.state_mut().views.collages.cut_anew();
+    gui.state_mut().views.collages.hold_back(0);
     rest(&mut gui);
     assert_eq!(moved(&first, &birds(&gui)), 0);
+    assert_eq!(birds(&gui).len(), all - 4);
     let now = gui.get_by_label("Turn the bird").rect().center();
     assert!((now - handle).length() < 1.0, "{handle} {now}");
-    // Nor does it when the bird is let go.
+    // They come when the bird is let go.
     click(&mut gui, "Done");
-    rest(&mut gui);
-    assert_eq!(moved(&first, &birds(&gui)), 0);
-    gui.state_mut().views.collages.cut_anew();
-    rest(&mut gui);
-    assert!(moved(&first, &birds(&gui)) > 6);
+    wait_until(&mut gui, |gui| birds(gui).len() == all);
 }
 
 /// Birds that are cut out after a person has moved one would move all the others.
@@ -1398,7 +1404,7 @@ fn late_birds_wait(is_selected: bool) {
     assert_eq!(moved(&after, &birds(&gui)), 0);
 }
 
-/// The last birds are ordered, but not on the screen when the finger comes.
+/// The last birds come between the touch and the movement of the finger.
 #[test]
 fn birds_that_come_while_one_is_moved_wait() {
     use egui::TouchPhase::{End, Move, Start};
@@ -1410,9 +1416,9 @@ fn birds_that_come_while_one_is_moved_wait() {
     be_still(&mut gui);
     let before = birds(&gui);
     let at = gui.state().views.collages.a_bird();
+    touch(&mut gui, Start, at);
     gui.state_mut().views.collages.hold_back(0);
     gui.step();
-    touch(&mut gui, Start, at);
     // They are arranged before egui knows that this is a drag. On a fast computer, that happens without a pause, too.
     std::thread::sleep(Duration::from_secs(1));
     gui.step();
@@ -1462,7 +1468,7 @@ fn undo_goes_back_to_the_places_before() {
     assert_eq!(moved(&before, &birds(&gui)), 0);
     // One that comes for another one gets its place, and keeps it when others are moved.
     click(&mut gui, "Birds");
-    click_first(&mut gui, "Killdeer");
+    choose_in_row(&mut gui, "Killdeer");
     click(&mut gui, "Photo 3 of 10 of Killdeer");
     cut_out(&mut gui);
     rest(&mut gui);
@@ -1544,28 +1550,28 @@ fn birds_join_a_collage_during_the_analysis_and_nothing_else_changes() {
         assert_eq!(before.len(), 1);
         let first = look(&gui);
         assert_eq!(first.0, design.unwrap_or(Kind::Page));
-        // Nobody knows how many birds there will be, so once there are more than twelve, all get other places.
-        let mut moves = 0;
+        // Each of the others has a free place.
         for photo in 1..25 {
             send(&mut gui, [found_in(&records, photo)]);
             let now = wait_for_birds(&mut gui);
             assert!(now.len() >= before.len());
-            let moved = moved(&before, &now);
-            assert!(
-                moved == 0 || photo > 11,
-                "{moved} at photo {photo}, {size:?}"
-            );
-            moves += usize::from(moved > 0);
+            assert_eq!(moved(&before, &now), 0, "photo {photo}, {size:?}");
             assert_eq!(look(&gui), first);
             before = now;
         }
-        assert!(before.len() > 15 && moves < 2, "{moves}");
-        // At the end, all are arranged for good, in the same way as if they had come together.
+        assert!(before.len() > 15);
         send(&mut gui, [News::Ended(Ok(()))]);
         rest(&mut gui);
+        assert_eq!(look(&gui).0, first.0);
+        assert_eq!(moved(&before, &birds(&gui)), 0);
+        // Whoever shuffles the birds gets the same collage as if they had come together.
         let mut anew = collages_at(60.0, size);
         anew.state_mut().views.collages.set_design(design);
         rest(&mut anew);
+        for gui in [&mut gui, &mut anew] {
+            click(gui, "Shuffle");
+            rest(gui);
+        }
         let places = |gui: &Gui| {
             let place = |one: Pose| {
                 let [x, y, turn] = [one.1.x, one.1.y, one.2].map(|value| value.round() as i32);
@@ -1576,14 +1582,13 @@ fn birds_join_a_collage_during_the_analysis_and_nothing_else_changes() {
             all
         };
         assert_eq!(places(&gui).len(), 20);
-        assert_eq!(look(&gui).0, first.0);
         assert_eq!(places(&gui), places(&anew));
     }
 }
 
-/// Otherwise, all birds would get other places twice in a row.
+/// Every bird has its place already, so the end of the work is no reason for another arrangement.
 #[test]
-fn the_last_arrangement_waits_for_the_last_cutout() {
+fn the_last_cutout_moves_no_bird() {
     let (mut gui, records) = analyzing_at([390.0, 664.0]);
     send(&mut gui, (0..25).map(|photo| found_in(&records, photo)));
     let before = wait_for_birds(&mut gui);
@@ -1597,38 +1602,7 @@ fn the_last_arrangement_waits_for_the_last_cutout() {
     assert_eq!(moved(&before, &birds(&gui)), 0);
     gui.state_mut().views.collages.cut_out_last(true);
     rest(&mut gui);
-    assert!(moved(&before, &birds(&gui)) > 10);
-}
-
-/// When beaker has seen all photos, it often finds a better one of a bird that is there already.
-#[test]
-fn birds_stay_until_better_photos_of_them_are_cut_out() {
-    let mut anew = collages_at(60.0, PHONE);
-    rest(&mut anew);
-    let best = Vec::from_iter(places(&anew).into_keys());
-    let (mut gui, records) = analyzing_at(PHONE);
-    let is_best = |photo: &usize| best.iter().any(|item| item.photo == *photo);
-    let (last, first): (Vec<_>, Vec<_>) = (0..25).partition(is_best);
-    let all = first.iter().chain(&last);
-    let mut before = Vec::new();
-    for &photo in all {
-        send(&mut gui, [found_in(&records, photo)]);
-        before = wait_for_birds(&mut gui);
-    }
-    let there = Vec::from_iter(places(&gui).into_keys());
-    let worse = there.iter().filter(|item| !best.contains(item)).count();
-    assert!(worse > 0);
-    send(&mut gui, [News::Ended(Ok(()))]);
-    while Vec::from_iter(places(&gui).into_keys()) == there {
-        assert_eq!(moved(&before, &birds(&gui)), 0);
-        std::thread::sleep(Duration::from_millis(5));
-        gui.step();
-    }
-    // Now they all go to their last places.
-    let collages = &gui.state().views.collages;
-    assert_eq!((collages.free_places(), collages.is_cutting()), (0, false));
-    rest(&mut gui);
-    assert_eq!(Vec::from_iter(places(&gui).into_keys()), best);
+    assert_eq!(moved(&before, &birds(&gui)), 0);
 }
 
 /// Names come after the birds, one by one.
@@ -1673,6 +1647,8 @@ fn the_design_stays_when_one_of_the_first_birds_is_moved() {
         send(&mut gui, (0..count).map(|photo| found_in(&records, photo)));
         let before = wait_for_birds(&mut gui);
         assert_eq!(before.len(), count);
+        let free = gui.state().views.collages.free_places();
+        assert!(free > 10);
         let at = gui.state().views.collages.a_bird();
         let by = inward(&gui, at, [40.0, 100.0]);
         drag(&mut gui, at, by, false);
@@ -1688,7 +1664,7 @@ fn the_design_stays_when_one_of_the_first_birds_is_moved() {
         // Undone, everything is as before, and other birds come again.
         click(&mut gui, "Undo");
         assert_eq!(moved(&before, &wait_for_birds(&mut gui)), 0);
-        assert_eq!(gui.state().views.collages.free_places(), 12 - count);
+        assert_eq!(gui.state().views.collages.free_places(), free);
         send(&mut gui, (count..8).map(|photo| found_in(&records, photo)));
         let after = wait_for_birds(&mut gui);
         assert!(after.len() > count);
@@ -1765,27 +1741,27 @@ fn a_bird_can_be_moved_during_the_analysis() {
     wait_for(&mut gui, "not in it yet");
 }
 
-/// A file has no gaps where birds are missing, and shows the same as the screen.
+/// The file is the picture on the screen, which stays as long as the sheet is open.
 #[test]
-fn a_collage_that_is_saved_during_the_analysis_is_complete() {
+fn a_collage_that_is_saved_during_the_analysis_stays() {
     let (mut gui, records) = analyzing_at([390.0, 664.0]);
     send(&mut gui, (0..4).map(|photo| found_in(&records, photo)));
     let before = wait_for_birds(&mut gui);
-    let collages = &gui.state().views.collages;
-    assert_eq!((before.len(), collages.free_places()), (4, 8));
+    assert_eq!(before.len(), 4);
+    let free = gui.state().views.collages.free_places();
+    assert!(free > 0);
     let ctx = gui.ctx.clone();
     gui.state_mut().apply(Action::Show(Over::Collage), &ctx);
-    let now = wait_for_birds(&mut gui);
-    assert_eq!(gui.state().views.collages.free_places(), 0);
-    assert_eq!((now.len(), moved(&before, &now)), (4, 4));
-    // The others still come, when there are twice as many, or at the end.
+    send(&mut gui, (4..8).map(|photo| found_in(&records, photo)));
+    assert!(file(&mut gui).file.is_some());
+    assert_eq!(birds(&gui), before);
+    // The others come when it is closed.
     gui.state_mut().apply(Action::Close, &ctx);
-    send(&mut gui, [found_in(&records, 4)]);
-    assert_eq!(moved(&now, &wait_for_birds(&mut gui)), 0);
-    send(&mut gui, (5..25).map(|photo| found_in(&records, photo)));
+    send(&mut gui, (8..25).map(|photo| found_in(&records, photo)));
     send(&mut gui, [News::Ended(Ok(()))]);
     rest(&mut gui);
     assert_eq!(birds(&gui).len(), 20);
+    assert_eq!(moved(&before, &birds(&gui)), 0);
 }
 
 #[test]
@@ -2021,7 +1997,7 @@ fn chosen(gui: &Gui) -> Vec<u32> {
 fn birds_are_chosen_beside_the_collage() {
     for size in [[390.0, 844.0], [844.0, 390.0], [1280.0, 800.0]] {
         let mut gui = collages(size);
-        let before = chosen(&gui);
+        let before = BTreeSet::from_iter(chosen(&gui));
         if !sees(&gui, "Choose birds") {
             click(&mut gui, "Birds");
         }
@@ -2057,7 +2033,7 @@ fn birds_are_chosen_beside_the_collage() {
             click(&mut gui, "Undo");
         }
         settle(&mut gui);
-        assert_eq!(chosen(&gui), before);
+        assert_eq!(BTreeSet::from_iter(chosen(&gui)), before);
         assert!(gui.state().views.collages.is_new());
     }
 }
@@ -2190,7 +2166,7 @@ fn a_bird_is_swapped_for_another_photo_of_it() {
         } else {
             click_first(&mut gui, "Birds");
         }
-        click_first(&mut gui, "Killdeer");
+        choose_in_row(&mut gui, "Killdeer");
         assert_sees(&gui, &["Other photos of", "Take out"]);
         let before = places(&gui);
         let third = "Photo 3 of 10 of Killdeer";
@@ -2245,10 +2221,7 @@ fn a_bird_is_swapped_for_another_photo_of_it() {
 fn a_bird_without_another_photo_says_so() {
     let mut gui = collages([390.0, 844.0]);
     click(&mut gui, "Birds");
-    // It can be further along in a row that a phone scrolls.
-    let pelican = gui.get_all_by_label_contains("Brown Pelican").next();
-    pelican.unwrap().click_accesskit();
-    step(&mut gui);
+    choose_in_row(&mut gui, "Brown Pelican");
     assert_sees(&gui, &["No other photo of: Brown Pelican"]);
 }
 
@@ -2286,7 +2259,7 @@ fn birds_that_could_not_be_cut_out_are_tried_again() {
     assert!(gui.state().views.collages.is_cutting());
     gui.state_mut().cutting = None;
     send(&mut gui, [News::AllCut(Err("no memory".into()))]);
-    assert_sees(&gui, &["birds could not be cut out"]);
+    wait_for(&mut gui, "birds could not be cut out");
     click(&mut gui, "Try again");
     assert!(!sees(&gui, "could not be cut out"));
     assert!(gui.state().cutting.is_some());
@@ -4233,7 +4206,7 @@ fn a_collage_stays_while_its_birds_are_named_again() {
     let mut gui = collages(PHONE);
     let all = chosen(&gui).len();
     click(&mut gui, "Birds");
-    click_first(&mut gui, "Killdeer");
+    choose_in_row(&mut gui, "Killdeer");
     click(&mut gui, "Take out");
     settle(&mut gui);
     let left = chosen(&gui);
@@ -4700,7 +4673,7 @@ fn cover(gui: &mut Gui, height: f32) {
 fn a_phone_keeps_its_keyboard_and_its_layout_while_somebody_types() {
     const SCREEN: [f32; 2] = [390.0, 664.0];
     const KEYBOARD: f32 = 334.0;
-    let mut gui = collages(SCREEN);
+    let mut gui = collages_at(60.0, SCREEN);
     click(&mut gui, "Title");
     settle(&mut gui);
     let before = places(&gui);
@@ -4735,7 +4708,7 @@ fn a_phone_keeps_its_keyboard_and_its_layout_while_somebody_types() {
     // Above it there is still the collage, which follows when the typing pauses.
     let title = |gui: &Gui| gui.state().views.collages.shown_title().to_string();
     assert_eq!(title(&gui), "");
-    gui.run_steps(6);
+    gui.run_steps(30);
     settle(&mut gui);
     assert_eq!(title(&gui), "heron");
     assert!(!sees(&gui, "Shuffle"));

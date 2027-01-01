@@ -131,6 +131,9 @@ pub struct App {
     message: Option<Message>,
     /// The collage of the photos before, until those that are open now have been found.
     last_collage: Option<(Collages, Vec<PathBuf>)>,
+    /// Birds are only cut out when a test sends their cutouts.
+    #[cfg(test)]
+    is_cut_by_hand: bool,
     /// The photos that were open before somebody started over, as long as that can be undone.
     left: Option<Vec<PathBuf>>,
     /// How far the view was scrolled in the last frame.
@@ -218,6 +221,8 @@ impl App {
             open: Open::default(),
             message: None,
             last_collage: None,
+            #[cfg(test)]
+            is_cut_by_hand: false,
             left: None,
             scrolled: 0.0,
             is_moving: false,
@@ -1156,6 +1161,10 @@ impl App {
                     let last = self.cuts.iter().rev();
                     let count = last.take_while(|cut| is_outline(cut)).count();
                     self.cuts.rotate_right(count);
+                }
+                #[cfg(test)]
+                if self.is_cut_by_hand {
+                    return;
                 }
                 // This stops the work before it.
                 self.cutting = Some(work::cut(

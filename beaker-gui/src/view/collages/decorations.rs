@@ -31,9 +31,10 @@ impl Collages {
             let text = "This design has no room for decorations. Most others do, such as One bird or Side by side.";
             return quiet(ui, text);
         }
-        if self.offered.is_empty() || !self.is_open() {
-            // While birds are still to come, nothing may move.
-            self.offered = self.suiting();
+        let scenery = self.surroundings().1;
+        if self.offered.is_empty() || self.offered_on != scenery {
+            // After that, the order stays.
+            (self.offered, self.offered_on) = (self.suiting(), scenery);
         }
         let is_desk = cx.frame.is_desk();
         if is_desk {

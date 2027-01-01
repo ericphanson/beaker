@@ -28,8 +28,8 @@ use beaker::collage::pattern::kaleidoscope::{Head, Kaleidoscope, Layer, Source};
 use beaker::collage::pattern::{Choices, Ground, Pattern};
 use beaker::collage::print::{self, Scene};
 use beaker::collage::{
-    arrange_with, ground, made_up, Arrangement, Backdrop, Bird, Decoration, Design, Dials, Finish,
-    Flaw, Layout, Look, Names, Place, Point, Rect, Scenery, Shape, Style,
+    arrange_with, ground, left_out, made_up, Arrangement, Backdrop, Bird, Decoration, Design,
+    Dials, Finish, Flaw, Layout, Look, Names, Place, Point, Rect, Scenery, Shape, Style,
 };
 use beaker::sort::Sort;
 use image::codecs::jpeg::JpegEncoder;
@@ -132,8 +132,6 @@ pub struct Arranged {
     pub ground: Option<[u8; 3]>,
     /// Whether the last `Answer::Backdrop` covers the ground.
     pub is_on_picture: bool,
-    /// More colors that suit the birds.
-    pub colors: Vec<[u8; 3]>,
 }
 
 /// Pictures come beside it, in RGBA. The opacity is multiplied in, as egui expects it.
@@ -870,16 +868,11 @@ impl Studio {
                 version: 0,
             });
         }
-        // No stand-in is the bird in the middle. But one lends its shape, because the first birds are round pieces of their
-        // photos for a while.
-        let is_shape = matches!(style.layout, Layout::Shape(_));
         if let Some(star) = star_of(&mut style.layout) {
-            let its = shown.and_then(|shown| shown.task.style.clone().layout.star().copied());
             let chosen = chosen.and_then(|bird| seats.iter().position(|seat| *seat == bird));
-            *star = chosen.or(its).or_else(|| {
-                let mut all = seats.iter();
-                all.position(|seat| (*seat >= STAND_INS) == is_shape)
-            });
+            // No stand-in is the bird in the middle.
+            let first = || seats.iter().position(|seat| *seat < STAND_INS);
+            *star = chosen.or_else(first);
         }
         seats
     }
@@ -897,9 +890,16 @@ impl Studio {
         let from_shown = || {
             let shown = shown?;
             let gaps = gaps(&shown.task.birds, &task.birds)?;
-            // Once all birds are there, they are arranged for good.
+            // Once all birds are there, they stay if every place has a bird that beaker would not leave out.
             let is_complete = shown.task.is_open && !task.is_open;
-            if (is_complete || !gaps.is_empty()) && may_have_gaps != Some(true) {
+            let has_flaws = || {
+                let wanted = task.wanted.iter();
+                let place = |bird: &u32| task.birds.iter().position(|one| one == bird);
+                let wanted = Vec::from_iter(wanted.filter_map(place));
+                !left_out(birds, &wanted, task.size, &task.style).is_empty()
+            };
+            let has_changed = !gaps.is_empty() || is_complete && has_flaws();
+            if has_changed && may_have_gaps != Some(true) {
                 return None;
             }
             // Always from the first one, because a bird would get smaller each time that somebody tries another photo of it.
@@ -1032,13 +1032,6 @@ impl Studio {
                 let decorations =
                     decorations.map(|(k, place)| (numbers[place.bird], Some(k) > first));
                 let ground = finish(plan, &shown).ground;
-                let mut colors = ground::suiting(&shown);
-                colors.truncate(4);
-                if let (Paper::Auto, Some(ground)) = (plan.paper, ground) {
-                    colors.insert(0, ground);
-                } else {
-                    colors.insert(0, ground::pale(&shown));
-                }
                 let places = found.places.iter().map(|place| Place {
                     bird: numbers[place.bird] as usize,
                     ..*place
@@ -1062,7 +1055,6 @@ impl Studio {
                     center: found.center,
                     ground,
                     is_on_picture: matches!(plan.paper, Paper::Picture(_)),
-                    colors,
                 };
                 Ok(vec![(Answer::Arranged(arranged.into()), None)])
             }
@@ -1500,9 +1492,7 @@ fn in_the_middle(picture: RgbaImage) -> Scene {
 fn finish(plan: &Plan, shown: &[&Bird]) -> Finish {
     Finish {
         ground: match plan.paper {
-            // The color would change with every bird that comes.
-            Paper::Auto if plan.places > 0 => Some(ground::PAPER),
-            Paper::Auto => Some(ground::pale(shown)),
+            Paper::Auto => plan.finish.ground.or_else(|| Some(ground::pale(shown))),
             Paper::Transparent => None,
             Paper::Color(color) => Some(color),
             Paper::Picture(scenery) => Some(scenery.origin().color),
