@@ -127,9 +127,9 @@ def groups(teacher: Teacher, rate: float, back: float) -> list[dict]:
     for name, each in teacher.named_parameters():
         speed = rate
         if name.startswith("back."):
-            part = name.split(".")
-            last = {"blocks": int(part[2]) if len(part) > 3 else 0, "norm": DEPTH - 1}
-            speed = back * 0.8 ** (DEPTH - 1 - last.get(part[1], -1))
+            _, part, *rest = name.split(".")
+            layer = int(rest[0]) if part == "blocks" else -1
+            speed = back * 0.8 ** (0 if part == "norm" else DEPTH - 1 - layer)
         decay = 0.05 if each.ndim > 1 else 0.0
         found.append(
             {"params": [each], "lr": speed, "most": speed, "weight_decay": decay}
