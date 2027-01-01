@@ -28,7 +28,7 @@ pub enum Told {
     Cutout(Result<Box<Cutout>, String>),
     Traced(Result<Traced, String>),
     /// For a bird whose cutout the page has: its joints in fractions of the photo's width, if beaker finds them.
-    Joints(Option<Joints>),
+    Joints(Option<Box<Joints>>),
 }
 
 /// Why there is no answer. This fails if the work was stopped, because then nobody waits for one, and "stopped" would stay as
@@ -99,7 +99,9 @@ impl Cuts {
         self.joints.insert(cut.number, joints);
         let joints = joints.filter(|_| cut.has_cutout)?;
         self.left.retain(|own| own.number != cut.number);
-        Some(Told::Joints(joints.map(|joints| on_photo(joints, cut))))
+        Some(Told::Joints(
+            joints.map(|joints| on_photo(joints, cut).into()),
+        ))
     }
 
     /// The cutout of a bird that only lacks its joints.
@@ -172,7 +174,7 @@ impl Cuts {
             } else if cut.has_cutout {
                 // Without an answer, they are guessed from the outline, as if there were none.
                 let joints = found.as_ref().ok().and_then(|all| all[k]);
-                let joints = joints.map(|joints| on_photo(joints, cut));
+                let joints = joints.map(|joints| on_photo(joints, cut).into());
                 told.push((cut.number, Told::Joints(joints)));
             }
         }
@@ -299,7 +301,7 @@ mod tests {
         }));
         assert!(matches!(told[..], [(0, Some(_)), (1, None)]));
         // They are at the same places of the cutout.
-        let found = told[0].1.unwrap();
+        let found = told[0].1.as_deref().copied().unwrap();
         let found = joints_on(&whole.about, whole.pixels.width(), found).unwrap();
         assert!((found.bill.at - known.bill.at).length() < 0.01);
         assert!((found.tail.at - known.tail.at).length() < 0.01);

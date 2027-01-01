@@ -757,7 +757,7 @@ impl Collages {
             ui.painter().layout_job(job)
         });
         let (width, below) = match &reason_below {
-            Some(text) => (92.0, 3.0 + text.size().y),
+            Some(text) => (92.0, text.size().y - 1.0),
             None => (side, 4.0),
         };
         let size = vec2(width, side + below);
@@ -780,7 +780,7 @@ impl Collages {
                     .circle_stroke(place.center(), place.width() / 2.0, ring);
             }
             if let Some(text) = reason_below {
-                let at = pos2(rect.center().x, place.bottom() + 3.0);
+                let at = pos2(rect.center().x, place.bottom() + 1.0);
                 ui.painter().galley(at, text, pencil());
             }
         }

@@ -432,7 +432,11 @@ impl Studio {
                 .collect(),
             reasons: scene.reasons.clone(),
         };
-        work.scenes.retain(|set| set.number == shown);
+        // A GIF of a scene that was there before has not begun yet.
+        let gif = work.gif.as_ref().filter(|gif| gif.reel.is_none());
+        let filmed = gif.map(|gif| gif.scene);
+        work.scenes
+            .retain(|set| set.number == shown || Some(set.number) == filmed);
         work.scenes.push(Set {
             number,
             has_stage: planned.actors.is_empty(),

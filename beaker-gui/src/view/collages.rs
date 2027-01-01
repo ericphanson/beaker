@@ -565,6 +565,7 @@ impl Collages {
         }
         (self.before, self.held, self.touch, self.fresh) = (None, None, None, None);
         (self.chooser, self.backgrounds) = Default::default();
+        self.scenes.ask_again();
         self
     }
 
@@ -621,10 +622,10 @@ impl Collages {
     }
 
     /// Takes the joints of a bird, if beaker has found them.
-    pub fn put_joints(&mut self, number: u32, joints: Option<Joints>) {
+    pub fn put_joints(&mut self, number: u32, joints: Option<Box<Joints>>) {
         let is_wanted = self.cast.put_joints(number, joints.is_some());
         if let (true, Some(live), Some(joints)) = (is_wanted, &self.live, joints) {
-            live.order(Order::Joints(number, joints.into()));
+            live.order(Order::Joints(number, joints));
         }
     }
 
@@ -1306,12 +1307,14 @@ impl Collages {
             self.decor.forget_studio();
             self.fonts.forget_studios();
             self.cast.forget();
-            self.animation.forget();
             self.scenes.forget();
-            let before = self.broken.take();
-            let before = before.filter(|(choice, _)| *choice == self.choice);
-            let times = before.map_or(1, |(_, times)| times + 1);
-            self.broken = Some((self.choice.clone(), times));
+            // If a GIF was too much for it, the birds can still be shown.
+            if !self.animation.forget() {
+                let before = self.broken.take();
+                let before = before.filter(|(choice, _)| *choice == self.choice);
+                let times = before.map_or(1, |(_, times)| times + 1);
+                self.broken = Some((self.choice.clone(), times));
+            }
         }
     }
 
@@ -1728,6 +1731,33 @@ impl Collages {
         self.choice.recipe.tune(kind).looks = Some(Looks::At(inside(at)));
     }
 
+    /// Offers birds that have come later, and those that could not be cut out. Returns whether there are any.
+    fn offer_birds(&mut self, ui: &mut Ui, cx: &Cx, canvas: Rect) -> bool {
+        if self.held.is_some() {
+            return false;
+        }
+        // All birds that are ready are in the scene.
+        let has_late = cx.nav.place != Page::Animation || !self.is_scene();
+        let late = if has_late { self.late() } else { 0 };
+        let new = self.cast.new.len() + late;
+        if new > 0 && !cx.status.is_working() {
+            let text = format!("{} not in it yet", count(new, "bird"));
+            if pill(ui, canvas, &text, Some("Add")) {
+                self.add_new();
+            }
+            return true;
+        }
+        let [cut, all] = self.cast.cut(&self.seats());
+        let is_missing = self.cast.problem.is_some() && cut < all;
+        if is_missing {
+            let text = format!("{} could not be cut out", count(all - cut, "bird"));
+            if pill(ui, canvas, &text, Some("Try again")) {
+                self.cast.problem = None;
+            }
+        }
+        is_missing
+    }
+
     /// At most one line over the lower edge of the canvas: a problem, something to decide, or a hint.
     fn say(&mut self, ui: &mut Ui, cx: &mut Cx, canvas: Rect, pin: Option<Point>, aiming: &Aiming) {
         let time = ui.input(|input| input.time);
@@ -1821,20 +1851,7 @@ impl Collages {
                 return;
             }
         }
-        let new = self.cast.new.len() + self.late();
-        if new > 0 && !cx.status.is_working() {
-            let text = format!("{} not in it yet", count(new, "bird"));
-            if pill(ui, canvas, &text, Some("Add")) {
-                self.add_new();
-            }
-            return;
-        }
-        let [cut, all] = self.cast.cut(&self.seats());
-        if self.cast.problem.is_some() && cut < all {
-            let text = format!("{} could not be cut out", count(all - cut, "bird"));
-            if pill(ui, canvas, &text, Some("Try again")) {
-                self.cast.problem = None;
-            }
+        if self.offer_birds(ui, cx, canvas) {
             return;
         }
         if !cx.settings.knows_collages && kind.pattern().is_none() {
@@ -2597,6 +2614,10 @@ impl Collages {
     /// How many birds were moved, enlarged or flipped by hand.
     pub fn hands(&self) -> usize {
         self.choice.hands.len()
+    }
+
+    pub fn choose_format(&mut self, format: Format) {
+        self.commit(|choice| choice.recipe.format = Some(format));
     }
 
     /// As after a browser has stopped the worker that makes the pictures.

@@ -106,6 +106,9 @@ fn a_bird_that_was_taken_out_of_a_scene_comes_back() {
         click(&mut gui, way);
         wait(&mut gui);
         click(&mut gui, "Pause");
+        // The next ones stay at their first frame.
+        click(&mut gui, "Shuffle");
+        wait(&mut gui);
         let begin = |gui: &Gui| gui.state().views.collages.scene_begins();
         let before = begin(&gui);
         for _ in 0..2 {
@@ -204,6 +207,142 @@ fn a_bird_has_no_name_once_its_photo_is_closed() {
 }
 
 #[test]
+fn a_gif_of_a_scene_stays_while_the_picture_gets_another_size() {
+    for sizes in [
+        [PHONE, [844.0, 390.0], [390.0, 790.0]],
+        [[1280.0, 800.0], [1200.0, 800.0], [1210.0, 760.0]],
+    ] {
+        let mut gui = at_scene(30.0, sizes[0]);
+        click(&mut gui, "Save GIF");
+        for [x, y] in sizes.into_iter().skip(1) {
+            gui.set_size([x, y].into());
+            wait(&mut gui);
+            wait_until(&mut gui, |gui| gui.state().views.collages.gif().is_some());
+        }
+        click(&mut gui, "At rest");
+        wait(&mut gui);
+        assert!(gui.state().views.collages.gif().is_none());
+    }
+}
+
+#[test]
+fn a_gif_that_stops_the_studio_says_so() {
+    let mut gui = at_scene(30.0, PHONE);
+    for _ in 0..2 {
+        click(&mut gui, "Save GIF");
+        wait_for(&mut gui, "Making the GIF");
+        gui.state_mut().views.collages.break_down();
+        gui.run_steps(2);
+        wait_until(&mut gui, |gui| !gui.state().views.collages.is_cutting());
+        wait(&mut gui);
+        assert_sees(&gui, &["The GIF could not be made"]);
+        click(&mut gui, "Close");
+        assert_sees(&gui, &["Save GIF"]);
+    }
+}
+
+/// Opens the photos again that are open, as when others are added.
+fn open_again(gui: &mut Gui) {
+    let photos = &gui.state().collection.photos;
+    let sources = Vec::from_iter(photos.iter().map(|photo| photo.source.clone()));
+    let records = Vec::from_iter(photos.iter().map(|photo| photo.record.clone()));
+    gui.state_mut().close();
+    gui.state_mut().status.begin();
+    let found = Found {
+        photos: sources,
+        ..Found::default()
+    };
+    let begin = [News::Found(Arc::new(found)), News::Known(Known::default())];
+    let records = records.into_iter().enumerate();
+    let records = records.map(|(photo, record)| News::Analyzed(photo, Ok(record)));
+    let news = begin.into_iter().chain(records);
+    send(gui, news.chain([News::Ended(Ok(()))]));
+}
+
+#[test]
+fn the_photo_behind_a_scene_comes_after_other_photos_were_added() {
+    let mut gui = at_scene(30.0, PHONE);
+    choose_photo(&mut gui);
+    gui.get_by_label("Done").click();
+    while !gui.state().views.collages.waits_for_photo() {
+        gui.step();
+    }
+    open_again(&mut gui);
+    wait(&mut gui);
+    assert_sees(&gui, &["Save GIF"]);
+}
+
+#[test]
+fn birds_that_come_after_a_change_are_offered() {
+    for size in [PHONE, [1280.0, 800.0]] {
+        let (mut gui, records) = analyzing_at(size);
+        send(&mut gui, (0..8).map(|photo| found_in(&records, photo)));
+        wait_for_birds(&mut gui);
+        let ctx = gui.ctx.clone();
+        gui.state_mut().apply(Action::Go(Place::Animation), &ctx);
+        wait(&mut gui);
+        select(&mut gui);
+        click(&mut gui, "Take out");
+        wait(&mut gui);
+        let before = who(&gui).len();
+        send(&mut gui, (8..25).map(|photo| found_in(&records, photo)));
+        send(&mut gui, [News::Ended(Ok(()))]);
+        wait_for(&mut gui, "not in it yet");
+        click(&mut gui, "Collage");
+        settle(&mut gui);
+        assert_sees(&gui, &["Animation: ", "not in it yet"]);
+        click(&mut gui, "On the move");
+        wait(&mut gui);
+        click(&mut gui, "Add");
+        wait_until(&mut gui, |gui| who(gui).len() > before);
+        assert!(!sees(&gui, "not in it yet"));
+    }
+}
+
+#[test]
+fn the_space_bar_is_for_the_button_that_has_the_focus() {
+    let mut gui = at_scene(30.0, [1280.0, 800.0]);
+    let seed = |gui: &Gui| gui.state().views.collages.seed();
+    let first = seed(&gui);
+    gui.get_by_label("Shuffle").focus();
+    gui.step();
+    press(&mut gui, Key::Space);
+    assert_eq!(seed(&gui), first + 1);
+    assert_sees(&gui, &["Pause"]);
+    // Whoever uses a mouse pauses with it, whatever was clicked last.
+    press(&mut gui, Key::Escape);
+    let at = gui.get_by_label("Shuffle").rect().center();
+    for is_down in [true, false] {
+        gui.event(Event::PointerMoved(at));
+        gui.event(button(at, is_down));
+        gui.step();
+    }
+    assert_eq!(seed(&gui), first + 2);
+    press(&mut gui, Key::Space);
+    assert_eq!(seed(&gui), first + 2);
+    assert_sees(&gui, &["Play"]);
+}
+
+#[test]
+fn birds_can_be_chosen_from_the_animation() {
+    let mut gui = at_scene(30.0, PHONE);
+    let ctx = gui.ctx.clone();
+    let none = Action::Make(Make::Of(Vec::new()));
+    gui.state_mut().apply(none, &ctx);
+    gui.state_mut().apply(Action::Go(Place::Animation), &ctx);
+    step(&mut gui);
+    click(&mut gui, "Choose birds");
+    click(&mut gui, "One of each species");
+    assert_eq!(gui.state().nav.place, Place::Animation);
+    assert_eq!(gui.state().nav.steps(), [Step::Birds]);
+    assert_sees(&gui, &["Choose birds"]);
+    assert!(!sees(&gui, "Shuffle") && !sees(&gui, "Save GIF"));
+    click(&mut gui, "Done");
+    wait(&mut gui);
+    assert_sees(&gui, &["Save GIF"]);
+}
+
+#[test]
 fn another_photo_takes_the_place_of_a_bird() {
     for size in [PHONE, [1280.0, 800.0]] {
         let mut gui = at_scene(30.0, size);
@@ -229,6 +368,10 @@ fn another_photo_takes_the_place_of_a_bird() {
             collages.is_scene_done() && collages.selected() != Some(bird)
         });
         assert!(!who(&gui).contains(&bird));
+        if !sees(&gui, "Photo 1 of ") {
+            // If the scene has no place for the other one, a phone shows why first.
+            click_first(&mut gui, "Other photos of");
+        }
         // The page has to get the picture of the first one again.
         click_first(&mut gui, "Photo 1 of ");
         wait(&mut gui);

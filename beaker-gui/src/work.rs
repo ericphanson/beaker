@@ -88,7 +88,7 @@ pub enum News {
     /// The outline and the bones of a bird on the page of its photo, by its number.
     Traced(u32, Result<Traced, String>),
     /// The joints of a bird that is cut out, in fractions of the photo's width, if beaker finds them.
-    Joints(u32, Option<Joints>),
+    Joints(u32, Option<Box<Joints>>),
     /// The model that cuts out birds is being downloaded or opened.
     Cutting(Event),
     /// No more birds come, for this reason if there is one.

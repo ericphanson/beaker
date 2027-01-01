@@ -88,9 +88,12 @@ pub fn has_keys(ctx: &egui::Context) -> bool {
     !(is_covered || ctx.text_edit_focused() || Popup::is_any_open(ctx))
 }
 
-/// Whether a key without Ctrl or Alt was pressed, if keys are for the view.
+/// Whether a key without Ctrl or Alt was pressed, if keys are for the view. The space bar is for the button that has the focus.
 pub fn pressed(ui: &Ui, key: Key) -> bool {
-    has_keys(ui) && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key))
+    let is_for_button = key == Key::Space && ui.memory(|memory| memory.focused().is_some());
+    has_keys(ui)
+        && !is_for_button
+        && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key))
 }
 
 /// Whether the screen is that of a phone, where everything that can be touched needs more room and there is no keyboard.

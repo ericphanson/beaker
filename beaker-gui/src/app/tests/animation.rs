@@ -5,6 +5,7 @@ use beaker_animation::Joint;
 
 use super::*;
 use crate::collage::animation::{Move, Way};
+use crate::collage::Format;
 
 /// The page with the example photos, once all birds can move.
 fn animation(size: [f32; 2]) -> Gui<'static> {
@@ -314,6 +315,9 @@ fn all_birds_have_a_tag_or_none_has() {
         rest(&mut gui);
     }
     assert_eq!(tags(&mut gui).len(), 4);
+    go(&mut gui, Place::Collages);
+    decorate(&mut gui, "Moon");
+    assert_eq!(tags(&mut gui).len(), 4);
 }
 
 #[test]
@@ -379,6 +383,23 @@ fn a_gif_has_the_birds_of_the_collage() {
     click(&mut gui, "Tail");
     gui.run_steps(3);
     assert_sees(&gui, &["Save GIF"]);
+}
+
+#[test]
+fn a_gif_of_the_collage_stays_while_the_phone_is_turned() {
+    let mut gui = animation(PHONE);
+    click(&mut gui, "Save GIF");
+    for [x, y] in [[844.0, 390.0], PHONE, [390.0, 790.0]] {
+        gui.set_size([x, y].into());
+        settle(&mut gui);
+        watch(&mut gui, 10);
+        wait_until(&mut gui, |gui| gui.state().views.collages.gif().is_some());
+    }
+    // Somebody who chooses a format wants that one.
+    gui.state_mut().views.collages.choose_format(Format::Square);
+    settle(&mut gui);
+    watch(&mut gui, 10);
+    assert!(gui.state().views.collages.gif().is_none());
 }
 
 #[test]

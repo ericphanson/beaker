@@ -21,13 +21,14 @@ use egui::{
 
 use super::frames::Frames;
 use super::panels::chip;
-use super::{pill, quiet, Collages, Wish};
+use super::scene::Film;
+use super::{is_choosing, pill, quiet, Collages, Wish};
 use crate::bones;
 use crate::collage::animation::{Make, Motion, Move, Way, MOST, SECONDS, SPEEDS};
 use crate::collage::studio::animation::{Actor, Answer, Order};
 use crate::collage::studio::scene::{Order as OfScene, FRAMES};
 use crate::collage::studio::{Desk, Order as Any};
-use crate::collage::{self, Paper, Plan};
+use crate::collage::{self, Format, Paper, Plan};
 use crate::collection::Item;
 use crate::frame::DrawerSize;
 use crate::nav::{self, Step};
@@ -242,20 +243,40 @@ struct Gif {
 
 /// What a GIF shows.
 #[derive(PartialEq)]
-pub(super) enum Subject {
-    Collage(Box<Collage>),
-    /// The scene with this number, and whether it is explained.
-    Scene(u64, bool),
+pub(super) struct Subject {
+    /// The format that a person has chosen. Without one, the picture suits the screen, and a GIF stays when a phone is turned.
+    format: Option<Format>,
+    what: What,
 }
 
 #[derive(PartialEq)]
-pub(super) struct Collage {
+enum What {
+    Collage(Box<Collage>),
+    Scene(Box<Film>),
+}
+
+struct Collage {
     plan: Plan,
     fixes: BTreeMap<u32, Fix>,
     moves: Moves,
     speed: f32,
-    /// See `Cast::joints`.
-    joints: u32,
+}
+
+impl PartialEq for Collage {
+    fn eq(&self, other: &Self) -> bool {
+        // Their order depends on the size of the picture.
+        let whole = |all: &Self| {
+            let mut plan = all.plan.clone();
+            let names = std::mem::take(&mut plan.names).into_iter();
+            let names = names.map(Some).chain(std::iter::repeat(None));
+            let birds = std::mem::take(&mut plan.birds).into_iter().zip(names);
+            plan.size = [0, 0];
+            (plan, BTreeMap::from_iter(birds))
+        };
+        (self.moves, self.speed) == (other.moves, other.speed)
+            && self.fixes == other.fixes
+            && whole(self) == whole(other)
+    }
 }
 
 impl Animation {
@@ -327,15 +348,21 @@ impl Animation {
         }
     }
 
-    /// The studio has to be opened again, and does not know anything any more.
-    pub fn forget(&mut self) {
+    /// The studio has to be opened again, and does not know anything any more. Returns whether it was making a GIF. A phone
+    /// may not have enough memory for that.
+    pub fn forget(&mut self) -> bool {
+        let mut gif = self.gif.take();
+        let unfinished = gif.as_mut().filter(|gif| gif.done.is_none());
+        let has_failed = unfinished.map(|gif| gif.done = Some(Err(super::STOPPED.into())));
         // A new one begins again with the versions.
         *self = Self {
             is_paused: self.is_paused,
             number: self.number,
             round: self.round,
+            gif,
             ..Self::default()
         };
+        has_failed.is_some()
     }
 
     /// Goes on with the frames, and moves the birds whose mesh has the newest corrections. Returns whether anything moves.
@@ -440,6 +467,9 @@ impl View for Animated<'_> {
             note,
             aside: super::Aside::Nothing,
         };
+        if is_choosing(cx) {
+            return View::title(&*self.0, cx);
+        }
         if self.0.list().is_empty() {
             return own("Animation", String::new());
         }
@@ -466,6 +496,9 @@ impl View for Animated<'_> {
 
     fn verbs(&self, cx: &Cx) -> Vec<Verb> {
         let collages = &*self.0;
+        if is_choosing(cx) {
+            return View::verbs(collages, cx);
+        }
         let is_scene = collages.is_scene();
         if collages.list().is_empty() || !is_scene && !collages.has_birds() {
             return collages.undo_verbs(cx);
@@ -519,7 +552,7 @@ impl View for Animated<'_> {
                 verbs.extend([Verb::Say(text), Verb::Space, make("Stop", Make::NoGif)]);
             }
             Some(Err(_)) => verbs.extend([
-                Verb::Say("This does not work".into()),
+                Verb::Say("The GIF could not be made".into()),
                 Verb::Space,
                 make("Close", Make::NoGif),
             ]),
@@ -661,18 +694,18 @@ impl Collages {
             Make::Gif => {
                 if let Some((of, live)) = self.subject().zip(self.live.as_ref()) {
                     let number = self.animation.number + 1;
-                    live.order(match &of {
-                        Subject::Collage(of) => Any::Animation(Order::Gif {
+                    live.order(match &of.what {
+                        What::Collage(of) => Any::Animation(Order::Gif {
                             number,
                             plan: of.plan.clone().into(),
                             fixes: of.fixes.clone().into_iter().collect(),
                             moves: of.moves,
                             speed: of.speed,
                         }),
-                        Subject::Scene(scene, is_explained) => Any::Scene(OfScene::Gif {
+                        What::Scene(of) => Any::Scene(OfScene::Gif {
                             number,
-                            scene: *scene,
-                            is_explained: *is_explained,
+                            scene: of.number,
+                            is_explained: of.is_explained,
                         }),
                     });
                     self.animation.number = number;
@@ -695,23 +728,30 @@ impl Collages {
 
     /// What a GIF would show. `None` while that is not finished.
     fn subject(&self) -> Option<Subject> {
-        match self.is_scene() {
-            true => self.scenes.finished(),
-            false => self.collage().map(|all| Subject::Collage(all.into())),
+        // With their joints, the birds move in other ways.
+        if self.cast.is_busy() || self.cast.joined().is_some() {
+            return None;
         }
+        let what = match self.is_scene() {
+            true => self.scenes.finished().map(|film| What::Scene(film.into())),
+            false => self.collage().map(|all| What::Collage(all.into())),
+        };
+        what.map(|what| Subject {
+            format: self.choice.recipe.format,
+            what,
+        })
     }
 
     /// The collage that is on the screen.
     fn collage(&self) -> Option<Collage> {
         let (number, _, asked) = self.ordered.as_ref()?;
         let is_there = *number == self.stage.shown && asked.plan.print.is_none();
-        let is_finished = !self.is_waiting() && !self.cast.is_busy();
+        let is_finished = !self.is_waiting();
         (is_there && is_finished && self.has_birds()).then(|| Collage {
             plan: asked.plan.clone(),
             fixes: self.choice.fixes.clone(),
             moves: self.choice.recipe.motion.moves(),
             speed: self.choice.recipe.motion.speed(),
-            joints: self.cast.joints,
         })
     }
 
@@ -754,9 +794,12 @@ impl Collages {
 
     /// A GIF of something else is not wanted any more.
     pub(super) fn drop_old_gif(&mut self) {
-        let subject = self.subject();
-        let is_other = |gif: &Gif| subject.as_ref().is_some_and(|subject| *subject != gif.of);
-        if self.animation.gif.as_ref().is_some_and(is_other) {
+        let gif = self.animation.gif.as_ref();
+        // That it failed can still be read.
+        let Some(gif) = gif.filter(|gif| !matches!(gif.done, Some(Err(_)))) else {
+            return;
+        };
+        if self.subject().is_some_and(|subject| subject != gif.of) {
             self.make_animation(Make::NoGif);
         }
     }
@@ -845,7 +888,7 @@ impl Collages {
             if pill(ui, canvas, text, Some("Other designs")) {
                 cx.act(Action::Go(nav::Place::Collages));
             }
-        } else {
+        } else if !self.offer_birds(ui, cx, canvas) {
             self.hint(ui, cx, canvas);
         }
         if shows_bones && self.has_birds() {
@@ -971,7 +1014,9 @@ impl Collages {
             self.stage.distance(all, place, room, canvas, at)
         };
         // The joints of some birds are still to come.
-        if still.len() < self.stage.places().len() {
+        let places = self.stage.places().iter();
+        let all_birds = places.filter(|place| !self.is_decoration(place.bird as u32));
+        if still.len() < all_birds.count() {
             return Vec::new();
         }
         let whole = Point::new(canvas.width(), canvas.height());

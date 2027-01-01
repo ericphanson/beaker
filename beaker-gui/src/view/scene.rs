@@ -20,7 +20,6 @@ use egui::{
     TextureHandle, TextureId, Ui, WidgetInfo,
 };
 
-use super::animation::Subject;
 use super::backdrops::{is_missing, part};
 use super::frames::Frames;
 use super::panels::{chip, plain as colored, swatch, title, RADIO};
@@ -65,10 +64,16 @@ pub struct Scenes {
 /// The person's own photo behind the scene.
 struct Photo {
     number: u32,
-    /// Its pixels, until the studio has them.
-    pixels: Option<image::RgbImage>,
+    state: State,
+}
+
+enum State {
+    Asked,
+    Here(image::RgbImage),
+    /// The studio has it.
+    Given,
     /// It could not be read.
-    is_missing: bool,
+    Missing,
 }
 
 /// What was ordered last, and everything that it depends on.
@@ -103,6 +108,25 @@ struct Set {
     frames: Frames,
     /// Whether bones and tags are in the frames that were ordered last.
     is_explained: bool,
+}
+
+/// A scene of which there can be a GIF.
+pub struct Film {
+    pub number: u64,
+    wish: Wish,
+    pub is_explained: bool,
+}
+
+impl PartialEq for Film {
+    /// The number is another one whenever the canvas gets another size, and the size is another one if a phone is turned.
+    fn eq(&self, other: &Self) -> bool {
+        let size = self.wish.size;
+        let wish = Wish {
+            size,
+            ..other.wish.clone()
+        };
+        self.is_explained == other.is_explained && self.wish == wish
+    }
 }
 
 impl Set {
@@ -429,9 +453,17 @@ impl Scenes {
     /// Takes the photo that is behind the scene.
     pub fn see(&mut self, detail: Result<Detail, String>) {
         if let Some(photo) = &mut self.photo {
-            photo.is_missing = detail.is_err();
-            photo.pixels = detail.ok().map(|detail| detail.pixels);
+            photo.state = match detail {
+                Ok(detail) => State::Here(detail.pixels),
+                Err(_) => State::Missing,
+            };
         }
+    }
+
+    /// Nobody answers any more what was asked before other photos were opened.
+    pub fn ask_again(&mut self) {
+        let is_open = |photo: &mut Photo| matches!(photo.state, State::Asked | State::Missing);
+        self.photo.take_if(is_open);
     }
 
     fn set(&mut self, number: u64) -> Option<&mut Set> {
@@ -453,10 +485,14 @@ impl Scenes {
     }
 
     /// The scene on the screen, if birds are in it and no other one is coming.
-    pub fn finished(&self) -> Option<Subject> {
+    pub fn finished(&self) -> Option<Film> {
         let shown = self.shown.as_ref().filter(|_| self.since().is_none())?;
         let has_birds = !shown.plan.actors.is_empty();
-        has_birds.then_some(Subject::Scene(shown.plan.number, shown.is_explained))
+        has_birds.then(|| Film {
+            number: shown.plan.number,
+            wish: shown.wish.clone(),
+            is_explained: shown.is_explained,
+        })
     }
 
     /// How many birds are in the scene.
@@ -847,7 +883,7 @@ impl Collages {
         if let Some(since) = waiting {
             let photo = self.choice.background;
             let photo = photo.and(self.scenes.photo.as_ref());
-            if photo.is_some_and(|photo| photo.is_missing) {
+            if photo.is_some_and(|photo| matches!(photo.state, State::Missing)) {
                 let text = "This photo cannot be read";
                 if pill(ui, canvas, text, Some("Another background")) {
                     cx.act(Action::Enter(Step::Background));
@@ -866,6 +902,10 @@ impl Collages {
                 pill(ui, canvas, text, None);
                 return;
             }
+        }
+        let is_there = self.scenes.shown.is_some() && waiting.is_none();
+        if is_there && self.offer_birds(ui, cx, canvas) {
+            return;
         }
         let Some(shown) = &self.scenes.shown else {
             if waiting.is_none_or(|since| since > PATIENCE) {
@@ -908,17 +948,22 @@ impl Collages {
         if let Some(number) = self.choice.background {
             let known = self.scenes.photo.as_mut();
             if let Some(photo) = known.filter(|photo| photo.number == number) {
-                if let Some(pixels) = photo.pixels.take() {
-                    live.put_behind(number, pixels);
-                }
-            } else {
-                self.scenes.photo = Some(Photo {
-                    number,
-                    pixels: None,
-                    is_missing: false,
-                });
-                cx.actions.extend(self.excerpt_of_background(cx, number));
+                photo.state = match std::mem::replace(&mut photo.state, State::Given) {
+                    State::Here(pixels) => {
+                        live.put_behind(number, pixels);
+                        State::Given
+                    }
+                    state => state,
+                };
+            } else if let Some(excerpt) = self.excerpt_of_background(cx, number) {
+                let state = State::Asked;
+                self.scenes.photo = Some(Photo { number, state });
+                cx.act(excerpt);
             }
+        } else {
+            // It may be there again when somebody chooses it again.
+            let is_missing = |photo: &mut Photo| matches!(photo.state, State::Missing);
+            self.scenes.photo.take_if(is_missing);
         }
         let coming = self.scenes.coming.as_ref();
         let chosen = coming.and_then(|set| set.plan.scenery);
@@ -1025,6 +1070,16 @@ impl Collages {
         let has_all = shown.is_some_and(|set| set.frames.is_full());
         let is_last = self.scenes.since().is_none() && self.cast.joined().is_none();
         is_last && self.scenes.share == 1.0 && has_all
+    }
+
+    pub fn seed(&self) -> u64 {
+        self.choice.recipe.motion.seed
+    }
+
+    /// Whether the photo behind the scene was asked for and has not come.
+    pub fn waits_for_photo(&self) -> bool {
+        let photo = self.scenes.photo.as_ref();
+        photo.is_some_and(|photo| matches!(photo.state, State::Asked))
     }
 
     pub fn photo_of(&self, bird: u32) -> usize {

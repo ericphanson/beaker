@@ -14,6 +14,7 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
 
 use anyhow::anyhow;
+use beaker::collage::joints::Joints;
 use beaker::collage::{About, Rect as Area};
 use beaker::models::{self, Role};
 use beaker::photo::{is_photo, Found, Glance, Source};
@@ -121,7 +122,7 @@ enum Answer {
     /// What is known about a bird, the size of its picture, and whether that is only round.
     Cut(u32, Result<(Box<About>, [u32; 2], bool), String>),
     Traced(u32, Result<Traced, String>),
-    Joints(u32, Option<Joints>),
+    Joints(u32, Option<Box<Joints>>),
     Cutting(Event),
     AllCut(Result<(), String>),
     Saving(Event),
