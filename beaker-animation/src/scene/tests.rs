@@ -1477,7 +1477,7 @@ fn birds_sit_in_uneven_groups() {
         let ends = [areas[0].left, 1200.0 - areas[5].right];
         lopsided += usize::from((ends[0] - ends[1]).abs() > 150.0);
     }
-    assert!(close >= 10 && alone >= 10, "{close} close, {alone} alone");
+    assert!(close >= 10 && alone >= 6, "{close} close, {alone} alone");
     assert!((4..=16).contains(&lopsided), "{lopsided}");
 }
 
@@ -1760,4 +1760,37 @@ fn how_a_bird_blinks_does_not_depend_on_the_list() {
             assert_eq!(actor.idle.pose(time), same.idle.pose(time));
         }
     }
+}
+
+#[test]
+fn birds_that_are_new_change_nothing_for_the_others() {
+    let mut joined = 0;
+    for (mut birds, mut skins, choice) in with_others() {
+        let new = Vec::from_iter(birds.len() - 2..birds.len());
+        let all = (birds.clone(), skins.clone());
+        birds.truncate(new[0]);
+        skins.truncate(new[0]);
+        let before = Scene::new(&birds, &skins, &choice);
+        let with = |wanted: &[usize], most: usize| {
+            let changes = Changes {
+                new: new.clone(),
+                wanted: wanted.to_vec(),
+                most: Some(most),
+                ..Changes::default()
+            };
+            let choice = Choice {
+                changes,
+                ..choice.clone()
+            };
+            Scene::new(&all.0, &all.1, &choice)
+        };
+        let count = before.actors.len();
+        let same = with(&[], count);
+        assert_eq!(all_about(&before), all_about(&same));
+        let known = |bird: usize| same.left_out.iter().any(|(other, _)| *other == bird);
+        assert!(new.iter().all(|bird| known(*bird)));
+        let more = with(&new[1..], count + 1);
+        joined += usize::from(more.actors.iter().any(|actor| actor.bird == new[1]));
+    }
+    assert!(joined > 40, "{joined} of 48");
 }

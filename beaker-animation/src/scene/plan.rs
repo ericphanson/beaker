@@ -239,34 +239,40 @@ impl Sizes {
 }
 
 pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
-    let scene = draft(birds, skins, choice, choice.stage.is_some());
+    let mut scene = draft(birds, skins, choice, choice.stage.is_some());
     let Changes { out, wanted, .. } = &choice.changes;
     let without_place = |scene: &Scene| {
         let is_there = |bird: &usize| scene.actors.iter().any(|actor| actor.bird == *bird);
-        let missing = wanted
-            .iter()
-            .filter(|bird| !out.contains(bird) && !is_there(bird));
-        missing.count()
+        let wanted = wanted.iter().copied();
+        Vec::from_iter(wanted.filter(|bird| !out.contains(bird) && !is_there(bird)))
     };
     let missing = without_place(&scene);
-    if missing == 0 {
+    if missing.is_empty() {
         return scene;
     }
     // Somebody wants a bird for which there is no room between the others, or not even water.
+    let new = choice.changes.new.iter().copied();
     let all = Choice {
         most: choice.most + wanted.len(),
         wanted: choice.wanted.iter().chain(wanted).copied().collect(),
         changes: Changes {
             wanted: Vec::new(),
+            new: new.filter(|bird| !wanted.contains(bird)).collect(),
             ..choice.changes.clone()
         },
         ..choice.clone()
     };
     let other = draft(birds, skins, &all, choice.stage.is_some());
-    match without_place(&other) < missing {
-        true => other,
-        false => scene,
+    if without_place(&other).len() < missing.len() {
+        return other;
     }
+    let is_known = |bird: &usize| scene.left_out.iter().any(|(known, _)| known == bird);
+    let missing = Vec::from_iter(missing.into_iter().filter(|bird| !is_known(bird)));
+    let why = other.left_out.into_iter();
+    scene
+        .left_out
+        .extend(why.filter(|(bird, _)| missing.contains(bird)));
+    scene
 }
 
 /// `is_chosen` is whether somebody has chosen the stage, and not beaker.
@@ -330,8 +336,13 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
         }
         !is_there
     });
-    let heads = birds.iter().filter(|bird| bird.head.is_some()).count();
-    let has_heads = 2 * heads > birds.len();
+    let (new, others): (Vec<_>, Vec<_>) =
+        (players.into_iter()).partition(|player| changes.new.contains(&player.bird));
+    players = others;
+    let heads = players
+        .iter()
+        .filter(|player| birds[player.bird].head.is_some());
+    let has_heads = 2 * heads.count() > players.len();
     let fault = |player: &Player| fault(&birds[player.bird], player.role, has_heads);
     let has = choice.stage.as_ref().map(Has::of);
     left_out.extend(drop_repeated(&mut players, choice, |player| {
@@ -600,6 +611,17 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
     });
     later.retain(|player| !changes.wanted.contains(&player.bird));
     later.extend(asked);
+    for player in new
+        .into_iter()
+        .filter(|one| !changes.wanted.contains(&one.bird))
+    {
+        let why = fault(&player)
+            .map(|fault| Reason::new(fault.known, fault.from, LEFT_OUT).because(fault.because));
+        left_out.push((player.bird, why.clone().unwrap_or_else(|| full(now))));
+        later.extend(
+            Some(player).filter(|player| why.is_none() && !(rests && player.role == Role::Fly)),
+        );
+    }
     for player in &mut later {
         player.go_down(&stage, width / height);
     }
@@ -804,6 +826,7 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
     for actor in &mut actors {
         actor.trip.take_if(|trip| is_out(&trip.flying));
     }
+    left_out.retain(|(bird, _)| !is_out(bird));
     left_out.sort_unstable_by_key(|(bird, _)| *bird);
     let light = stage.light.unwrap_or_default().part(choice.light);
     if light.gain < DARKER {

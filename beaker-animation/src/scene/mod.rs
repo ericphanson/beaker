@@ -201,6 +201,8 @@ pub struct Changes {
     pub out: Vec<usize>,
     /// Birds that were put in one by one, in this order. If there is no place for one of them, all birds get new places.
     pub wanted: Vec<usize>,
+    /// Birds that weren't in the list then. They are only there if there is room for more, or if they are `wanted`.
+    pub new: Vec<usize>,
     /// How many birds there are at most now, if not as many as before.
     pub most: Option<usize>,
 }

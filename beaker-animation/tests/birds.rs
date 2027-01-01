@@ -245,24 +245,17 @@ fn many_birds_are_as_calm_as_a_few() {
 
 #[test]
 fn birds_rarely_move_at_once() {
-    for seed in 0..8 {
-        let mut all = begins(&waders(
-            12,
-            Lively::default(),
-            Wish::default(),
-            SECONDS,
-            seed,
-        ))
-        .concat();
-        all.sort();
-        let together = all.windows(2).filter(|pair| pair[1] - pair[0] < 12);
-        let count = together.count();
-        assert!(
-            4 * count <= all.len(),
-            "{count} of {} with seed {seed}",
-            all.len()
-        );
+    let (mut together, mut all) = (0, 0);
+    for seed in 0..20 {
+        let acts = waders(12, Lively::default(), Wish::default(), SECONDS, seed);
+        let mut begins = begins(&acts).concat();
+        begins.sort();
+        together += (begins.windows(2))
+            .filter(|pair| pair[1] - pair[0] < 12)
+            .count();
+        all += begins.len();
     }
+    assert!(6 * together <= all, "{together} of {all}");
 }
 
 #[test]
