@@ -37,6 +37,7 @@ mod status;
 mod style;
 mod tiles;
 mod view;
+mod why;
 mod widgets;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 mod work;
@@ -58,6 +59,22 @@ fn buzz(milliseconds: u32) {
 fn is_calm() -> bool {
     #[cfg(target_arch = "wasm32")]
     return web::is_calm();
+    #[cfg(all(test, not(target_arch = "wasm32")))]
+    return WANTS_CALM.get();
+    #[cfg(not(any(test, target_arch = "wasm32")))]
+    false
+}
+
+#[cfg(test)]
+thread_local! {
+    /// What the system says in a test.
+    static WANTS_CALM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether to show how many pictures a second the screen gets.
+fn shows_rate() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return web::shows_rate();
     #[cfg(not(target_arch = "wasm32"))]
     false
 }

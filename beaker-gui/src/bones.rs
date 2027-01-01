@@ -10,6 +10,7 @@ use crate::collage::cutouts::Cutout;
 
 /// The edge of white marks.
 const EDGE: Color32 = Color32::from_rgba_premultiplied(10, 14, 19, 153);
+const DARK: Color32 = Color32::from_rgb(16, 24, 32);
 
 /// The bones of a bird on its photo, and what the page says about them.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -62,8 +63,7 @@ impl Bones {
             let others = bones.iter().map(|bone| bone.ends[1].at);
             let joints = [bones[0].ends[0].at].into_iter().chain(others);
             let joints = joints.map(in_photo).collect();
-            // Nothing is certain.
-            let label = format!("{name}, {:.0}% sure", (100.0 * sure).clamp(1.0, 99.0));
+            let label = format!("{name}, {} sure", percent(sure));
             limbs.push((limb, Bone { joints, label }));
         }
         let missing = missing(&Vec::from_iter(limbs.iter().map(|one| one.0)), &rig);
@@ -108,14 +108,38 @@ fn name(limb: Limb) -> &'static str {
     }
 }
 
+/// Nothing is certain.
+pub fn percent(sure: f32) -> String {
+    format!("{:.0}%", (100.0 * sure).clamp(1.0, 99.0))
+}
+
 /// Draws the bones of a bird. `size` is the length of the bird on the screen: lines are thin on small birds.
 pub fn draw(painter: &Painter, bones: &[Bone], size: f32, on_screen: impl Fn([f32; 2]) -> Pos2) {
-    let width = (size / 110.0).clamp(1.0, 2.0);
     let on_screen = |bone: &Bone| Vec::from_iter(bone.joints.iter().map(|at| on_screen(*at)));
-    let bones = Vec::from_iter(bones.iter().map(on_screen));
+    draw_lines(painter, &Vec::from_iter(bones.iter().map(on_screen)), size);
+}
+
+/// The same for a bird that moves. Joints that were only guessed from the outline are open.
+pub fn draw_rig(
+    painter: &Painter,
+    bones: &[beaker_animation::Bone],
+    size: f32,
+    on_screen: impl Fn(Point) -> Pos2,
+) {
+    let line = |bone: &beaker_animation::Bone| bone.ends.map(|end| on_screen(end.at)).to_vec();
+    let width = draw_lines(painter, &Vec::from_iter(bones.iter().map(line)), size);
+    let ends = bones.iter().flat_map(|bone| bone.ends);
+    for end in ends.filter(|end| end.from == Source::Outline) {
+        painter.circle_filled(on_screen(end.at), width, DARK);
+    }
+}
+
+/// Returns how wide the lines are.
+fn draw_lines(painter: &Painter, bones: &[Vec<Pos2>], size: f32) -> f32 {
+    let width = (size / 110.0).clamp(1.0, 2.0);
     for (more, color) in [(1.3, EDGE), (0.0, Color32::WHITE)] {
         let more = more * width.sqrt();
-        for bone in &bones {
+        for bone in bones {
             let stroke = Stroke::new(width + 2.0 * more, color);
             painter.add(Shape::line(bone.clone(), stroke));
         }
@@ -123,6 +147,7 @@ pub fn draw(painter: &Painter, bones: &[Bone], size: f32, on_screen: impl Fn([f3
             painter.circle_filled(*at, 1.7 * width + more, color);
         }
     }
+    width
 }
 
 #[cfg(test)]

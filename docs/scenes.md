@@ -58,7 +58,7 @@ Such a bird is no longer complete, though. If a dropped piece was at the tail or
 
 We chose the rule with the same pieces, so these numbers are a little too good.
 
-**Series.** A burst shows the same bird again and again, and three killdeers in the same pose look like a mistake. So a scene only uses one photo of each series, as `beaker cull` groups them: photos in the same directory that are at most two seconds apart. It is the clearest photo whose birds have a place in the scene. All birds in that photo stay, because they are different ones, and so do those in several crops of it. In a scene at rest, a bird can also have a photo from the same series in which it flies away. If your own photo is the background, the others of its series aren't used.
+**Series.** A burst shows the same bird again and again, and three killdeers in the same pose look like a mistake. So a scene only uses one photo of each series, as `beaker cull` groups them: photos in the same directory that are at most two seconds apart. It is the clearest photo whose birds have a place in the scene. All birds in that photo stay, because they are different ones, and so do those in several crops of it. In a scene at rest, a bird can also have a photo from the same series in which it flies away. If your own photo is the background, the others of its series aren't used. The GUI chooses the birds itself and passes only one photo of each series, unless you add more.
 
 **Chosen birds.** A program can pass birds that somebody has picked one by one (`Choice::wanted`). They come before clearer ones, also if something is wrong with them, and are only left out if the scene has no place for what they do, for example no water.
 
@@ -170,7 +170,7 @@ These are the pictures that come with beaker. Heights are fractions of the heigh
 
 A picture that somebody chooses can lack a place for some birds. These are left out with a reason, such as "No water in this scene", because a duck on a meadow would contradict its photo.
 
-**Your own photo.** A small addition to the detector sees sky, water and ground in the 40 x 40 cells of a photo (`beaker::surfaces`, [how it was trained and tested](training/stages.md)). `Stage::of_photo` reads the end of the sky and the bands of water and ground from them, with the same rules as in the test. A cell only counts as water or ground if the model is at least 80% sure, so a good photo can have neither. That's why people have to be able to add a band and not only to correct its edges: `--stage` takes a file with their description instead ([json.md](json.md#your-own-photo-as-the-background-of-a-scene)). The birds in the photo stay where they are, and the same birds aren't added again in front of it. The command also cuts them out, so that others can go behind them (`Stage::with_own`). A photo in which birds hang in the air isn't a good stage, because these birds never move.
+**Your own photo.** A small addition to the detector sees sky, water and ground in the 40 x 40 cells of a photo (`beaker::surfaces`, [how it was trained and tested](training/stages.md)). `Stage::of_photo` reads the end of the sky and the bands of water and ground from them, with the same rules as in the test. A cell only counts as water or ground if the model is at least 80% sure, so a good photo can have neither. That's why people have to be able to add a band and not only to correct its edges: in the GUI, which doesn't use the model yet, they mark all bands themselves, and `--stage` takes a file with their description instead ([json.md](json.md#your-own-photo-as-the-background-of-a-scene)). The birds in the photo stay where they are, and the same birds aren't added again in front of it. The command also cuts them out, so that others can go behind them (`Stage::with_own`). A photo in which birds hang in the air isn't a good stage, because these birds never move.
 
 **The part of the picture.** If birds swim or walk, beaker enlarges the part of its own picture with the water and the ground, so that there is enough room for them. Of an own photo, a scene shows as much as the shape of the canvas allows.
 
@@ -187,11 +187,27 @@ With `--explain` (`Reel::explained`), a scene shows how it is made: the bones th
 - "Your photo" is the photo of the bird, and "the background" is the picture of the scene. No sentence says "the picture".
 - The beginning is something that one can see. Reasons without a visible effect, and those that were chance, have no sentence.
 - If beaker guesses, it says so in a sentence of its own.
-- A bird has at most three sentences, the most important ones first. `sentences` returns them.
+- A bird has at most three sentences, the most important ones first. The GUI and the command get them from the same function (`sentences`).
 
 Nine readers who knew nothing about beaker said what they understood, six with the first draft and three with the second one. In the first draft, "(95% sure)" left open who is sure of what, "birds can only walk here" sounded like a rule of the beach, and "Beats its wings" followed by "Beats its wings slowly" looked like a mistake. The readers were language models and not people, so this only finds the worst sentences.
 
 **Tags** stay on one side of their birds, follow them slowly, and fade when they would cover another bird or tag. They also fade while they are nearer to another bird than to their own, and a tag for which this is true most of the time is not shown at all. With twelve birds on a phone, 33% of the tags were nearer to another bird before this rule and 6% are now (60 scenes). In return, 64% instead of 72% of the birds have a tag at any one time. On a laptop, 94% do. The tag of a bird that flies away changes together with its picture, for example from "In a tree or bush, 84% sure → sits" to "Flying, 94% sure → flies away", because the other photo decides what it does there. In a collage whose birds move in their places (`--layout`), the tags have the two most important reasons, and either all birds have one or none, because there is often not enough room.
+
+## In the GUI
+
+The page Animation shows a scene while it is made. It has three choices: "On the move" and "At rest" are the two kinds of scene (`Plot`), and "Collage" is the collage whose birds move in their places ([animation.md](animation.md#the-page-animation-of-the-gui)). The scene has the birds that beaker has chosen for the collage, and its shape. It has at most 12 birds, or up to 20 with "How many". Birds that somebody has put in come first. Shuffle changes the seed. A bird can be taken out or replaced with another photo, and it then does what that photo shows.
+
+| File in `beaker-gui/src/` | Task |
+|---|---|
+| `collage/studio/scene.rs` | Plans the scene, and computes its pictures, frames and GIFs, in a thread or in a web worker. The step for each bird, frame or GIF frame is short, so that a new order never waits long |
+| `view/scene.rs` | Orders all of this and draws it |
+
+- **The studio computes every frame, and the page only draws them.** The page gets 30 frames per second as triangles. Between two frames, every point moves in a straight line, so the motion is as smooth as the screen. The page doesn't need to contain the code that plans scenes and bends birds, which would make the website's first download 75 kB larger, and a slow phone can use a second processor core for it.
+- **Frames are ordered ahead of time,** 16 at most, so nobody notices one that takes long. If there is none left, the scene stands still until 8 are there, and goes on from the same moment. It never skips anything.
+- **Still birds come first.** While photos are analyzed, the first scene appears as soon as five birds are cut out. It doesn't change until all photos are done, and then there is one new scene with all birds, which fades in. If the system asks for reduced motion, the scene stands still until somebody presses Play, and nothing fades.
+- **Your own photo** can be the background (`view/background.rs`). The page that offers the photos begins with those without birds, followed by those with small ones, because they show the most landscape. It has one photo of each series. On the next page, people add the sky, the water and the ground, and drag their edges, also with the arrow keys. Each photo keeps its edges until the photos are closed. If birds are left out because something isn't marked, the line that says so leads back to this page. The photo belongs to the collage and not to the settings, so the next session begins without it.
+- **Show why** is the same as `--explain`. Point at a bird or tap it to see all of its reasons, and the column beside the scene has those for the picture.
+- **Frames per second:** with `?fps` in the address of the website, a small text shows how many pictures the screen gets, how many frames are ready, and how often one was late.
 
 ## Would more answers from the detector help?
 
@@ -210,7 +226,7 @@ Measured on a server without a GPU, with three threads and a canvas of 800 x 580
 | 20 birds that roam | 13 ms | 0.7 ms | 2.3 ms |
 | 20 birds that rest | | 0.6 ms | 3.1 ms |
 
-A GUI only needs the meshes. Making a mesh for a bird takes longer, and happens once. A GIF of 36 seconds is ready about 11 seconds after the birds are cut out, on three cores of our server.
+The GUI only needs the meshes. Making a mesh for a bird takes longer, and happens once. A GIF of 36 seconds is ready about 11 seconds after the birds are cut out, on three cores of our server.
 
 ## Limits
 

@@ -28,6 +28,7 @@ All paths are relative to `beaker-gui/src/`.
 | `picture.rs`, `parts.rs` | The large photo, from all of it to the eye at 100%, with zoom and pan, and what beaker found drawn on it, with a label for the mark that somebody asks about |
 | `outline.rs` | The outlines of the birds in the open photo, traced from their cutouts |
 | `collage.rs`, `collage/`, `view/collages.rs`, `view/collages/` | The collage maker, see [collage.md](collage.md#the-collage-maker-of-beakers-gui) |
+| `view/animation.rs`, `view/scene.rs`, `view/frames.rs`, `view/background.rs`, `why.rs` | The page Animation, see [animation.md](animation.md#the-page-animation-of-the-gui) and [scenes.md](scenes.md#in-the-gui) |
 | `names.rs` | The names of all species that beaker knows |
 | `view.rs`, `view/` | One module per view |
 
@@ -155,7 +156,7 @@ The photos are the only thing on the screen with color and weight, and everythin
 - **Spacing:** `frame.margin()` at the edges, 8 between what belongs together, 16 between groups, 24 or more before something new. Photos have square corners and buttons have `CORNER`. Prefer space to a line. `hair()` is only for the edge below which content scrolls, and between the lines of a sheet.
 - **Buttons:** one `Look::Main` per screen, in ink. The others lie on `field()`, and those that are always there are `Look::Bare`. At least 44 points high, and 48 where a mistake costs something. A disabled button must be able to become enabled; otherwise leave it out. It takes the tap, so that nothing below it reacts. Buttons on a photo are shown by `on_photo`, which also takes the taps just beside them.
 - **Words:** say each thing once. No labels for what a photo shows anyway, no count of one, no verdict that is the same for every photo, no numbers of a scale that nobody knows.
-- **Motion:** 150 to 250 ms, only to show where something comes from or goes to, always as an answer to a touch. It follows the finger and can be interrupted. `is_calm()` turns it off. Only the birds of the opening move for their own sake.
+- **Motion:** 150 to 250 ms, only to show where something comes from or goes to, always as an answer to a touch. It follows the finger and can be interrupted. `is_calm()` turns it off. Only the birds of the opening and of the page "Animation" move for their own sake.
 - **Work:** photos look the same while beaker works on them. Progress is in one place, at the right of the first line and as a line at the tabs. The user can go on with everything else.
 - **Waiting:** after 0.3 s without a result, something says what beaker is doing, and after 2 s there is a number that grows, or at least something that moves (`widgets::alive`, `widgets::progress`). It moves four times per second, which costs little battery, and with `is_calm()` it only becomes lighter and darker. A picture that is on its way has a short line in its place, and one that failed says "Failed". A bar never stands still, never runs backwards, and is full only when the work is done. [web.md](web.md#waiting) has the measured times.
 - **Undo:** offer to take something back instead of asking whether somebody is sure, and say what was changed.

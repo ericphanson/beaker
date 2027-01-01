@@ -1,5 +1,7 @@
 //! A few small pictures for buttons, drawn with lines so that they are sharp at every size.
 
+use std::f32::consts::PI;
+
 use egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -8,11 +10,16 @@ pub enum Icon {
     Photos,
     Series,
     Collages,
+    Animation,
     Find,
     More,
     Back,
     Scissors,
     Boxes,
+    Why,
+    Pause,
+    Play,
+    Undo,
 }
 
 impl Icon {
@@ -80,6 +87,14 @@ impl Icon {
                     }
                 }
             }
+            // To play, in the middle of a frame.
+            Icon::Animation => {
+                frame(Rect::from_min_max(at(-8.5, -7.0), at(8.5, 7.0)), is_filled);
+                let ground = crate::style::ground();
+                let inner = if is_filled { ground } else { color };
+                let play = vec![at(-2.4, -3.6), at(3.8, 0.0), at(-2.4, 3.6)];
+                painter.add(Shape::convex_polygon(play, inner, Stroke::NONE));
+            }
             // The corners around a bird, as `parts` draws them. Without the bird, they would mean the full screen.
             Icon::Boxes => {
                 for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
@@ -90,6 +105,36 @@ impl Icon {
                     ]);
                 }
                 painter.circle_filled(at(0.0, 0.0), 2.6, color);
+            }
+            // A question mark in a circle.
+            Icon::Why => {
+                painter.circle_stroke(center, 8.6, stroke);
+                let bow = (0..=12).map(|k| {
+                    let (sin, cos) = (PI - 1.25 * PI * k as f32 / 12.0).sin_cos();
+                    at(2.7 * cos, -2.2 - 2.7 * sin)
+                });
+                line(&Vec::from_iter(bow.chain([at(0.0, 1.0), at(0.0, 2.0)])));
+                painter.circle_filled(at(0.0, 4.7), 1.15, color);
+            }
+            Icon::Pause => {
+                for x in [-5.5, 1.5] {
+                    let bar = Rect::from_min_size(at(x, -6.5), vec2(4.0, 13.0));
+                    painter.rect_filled(bar, 1.0, color);
+                }
+            }
+            Icon::Play => {
+                let play = vec![at(-4.5, -7.0), at(7.0, 0.0), at(-4.5, 7.0)];
+                painter.add(Shape::convex_polygon(play, color, Stroke::NONE));
+            }
+            // An arrow that goes back to the left.
+            Icon::Undo => {
+                line(&[at(-3.5, -7.5), at(-7.5, -3.5), at(-3.5, 0.5)]);
+                let bow = (0..=12).map(|k| {
+                    let (sin, cos) = (PI * k as f32 / 12.0).sin_cos();
+                    at(2.5 + 5.0 * sin, 1.5 - 5.0 * cos)
+                });
+                let ends = [at(-7.0, -3.5)].into_iter().chain(bow);
+                line(&Vec::from_iter(ends.chain([at(-3.5, 6.5)])));
             }
             Icon::Find => {
                 painter.circle_stroke(at(-1.5, -1.5), 5.6, stroke);
