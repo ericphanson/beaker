@@ -28,7 +28,7 @@ use crate::collage::animation::{How, Make, Motion, Move, Way, MOST};
 use crate::collage::studio::animation::{Actor, Answer, Order};
 use crate::collage::studio::scene::Order as OfScene;
 use crate::collage::studio::{Desk, Order as Any};
-use crate::collage::{self, Format, Paper, Plan};
+use crate::collage::{self, Choice, Format, Paper, Plan};
 use crate::collection::Item;
 use crate::frame::DrawerSize;
 use crate::nav::{self, Step};
@@ -1280,7 +1280,7 @@ impl Collages {
     }
 
     /// A knob for a part of the motion. Returns its new value, and whether that is the last one.
-    fn turn_motion(&mut self, turned: Option<Turned>, to: impl Fn(&mut Motion, Option<f32>)) {
+    fn turn_motion(&mut self, turned: Option<Turned>, to: impl Fn(&mut Choice, Option<f32>)) {
         let (value, is_done) = match turned {
             None => return,
             Some(Turned::To(value)) => (Some(value), false),
@@ -1288,7 +1288,7 @@ impl Collages {
             Some(Turned::Reset) => (None, true),
         };
         self.begin();
-        to(&mut self.choice.recipe.motion, value);
+        to(&mut self.choice, value);
         if is_done {
             self.commit(|_| {});
         }
@@ -1306,8 +1306,9 @@ impl Collages {
                 let range = [0.0, dial.marks.len() as f32 - 1.0, 0.1];
                 let place = dial.place(value);
                 let turned = knob(ui, KNOB.x, dial.name, &text, place, range, false, is_own);
-                self.turn_motion(turned, |motion, place| {
-                    *(dial.part)(&mut motion.lively) = place.map_or(usual, |at| dial.value(at));
+                self.turn_motion(turned, |choice, place| {
+                    let lively = &mut choice.recipe.motion.lively;
+                    *(dial.part)(lively) = place.map_or(usual, |at| dial.value(at));
                 });
             }
         });
@@ -1338,24 +1339,44 @@ impl Collages {
         }
     }
 
-    /// How many birds a scene can have at most.
+    /// How many birds a scene can have at most. If it gets more or fewer, the others stay where they are.
     pub(super) fn show_most(&mut self, ui: &mut Ui) {
-        let most = self.ready().len().min(MOST);
-        let value = self.choice.recipe.motion.most.min(most);
-        let is_own = self.choice.recipe.motion.most != Motion::default().most;
-        let range = [1.0, most as f32, 1.0];
-        let (text, value) = (value.to_string(), value as f32);
-        let turned = knob(ui, KNOB.x, "How many", &text, value, range, false, is_own);
-        self.turn_motion(turned, |motion, value| {
-            let usual = Motion::default().most;
-            motion.most = value.map_or(usual, |value| value.round() as usize);
+        let (all, now) = (self.ready().len().min(MOST), self.choice.most());
+        let usual = Motion::default().most;
+        let range = [1.0, all as f32, 1.0];
+        let (text, value) = (now.min(all).to_string(), now.min(all) as f32);
+        let turned = knob(
+            ui,
+            KNOB.x,
+            "How many",
+            &text,
+            value,
+            range,
+            false,
+            now != usual,
+        );
+        if turned.is_some() && self.before.is_none() {
+            self.begin();
+            self.choice.base = self.base_of_scene();
+        }
+        self.turn_motion(turned, |choice, value| {
+            let most = value.map_or(usual, |value| value.round() as usize);
+            choice.recipe.motion.most = most;
+            if let Some(base) = &mut choice.base {
+                base.most = most;
+            }
         });
+    }
+
+    /// The collage without what is being changed by a finger that has not let go yet.
+    pub(super) fn settled(&self) -> &Choice {
+        let before = self.before.as_ref().map(|(choice, _)| choice);
+        before.unwrap_or(&self.choice)
     }
 
     /// How the birds move. While a knob is turned, that is as before.
     pub(super) fn motion(&self) -> &Motion {
-        let before = self.before.as_ref().map(|(choice, _)| choice);
-        &before.unwrap_or(&self.choice).recipe.motion
+        &self.settled().recipe.motion
     }
 
     /// The birds, beginning with those that are left out.

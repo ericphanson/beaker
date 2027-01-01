@@ -26,6 +26,7 @@ use beaker_animation::Fix;
 use image::RgbImage;
 use serde::{Deserialize, Serialize};
 
+use self::studio::scene::Wish;
 use crate::collection::Item;
 
 /// The designs, by what somebody sees. Most are layouts of `beaker::collage`, and the others are patterns.
@@ -915,9 +916,39 @@ pub struct Choice {
     pub background: Option<u32>,
     /// The photos that were chosen for that, and where birds have a place in them.
     pub bands: BTreeMap<u32, animation::Bands>,
+    /// The scene to which birds have come since then, or from which some have gone.
+    pub base: Option<Base>,
+}
+
+/// A scene in which birds have their places. Others that come or go don't change that.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Base {
+    pub wish: Box<Wish>,
+    /// How many birds there are at most now.
+    pub most: usize,
 }
 
 impl Choice {
+    /// What the places in a scene depend on, except for its birds.
+    fn stage(&self) -> impl PartialEq + '_ {
+        let motion = &self.recipe.motion;
+        let bands = self.background.map(|photo| self.bands.get(&photo));
+        (motion.scenery, motion.seed, self.background, bands)
+    }
+
+    /// How many birds a scene has at most.
+    pub fn most(&self) -> usize {
+        let base = self.base.as_ref();
+        base.map_or(self.recipe.motion.most, |base| base.most)
+    }
+
+    /// Forgets the scene in which the birds had their places if it was another one than `before`.
+    pub fn settle(&mut self, before: &Self) {
+        let plot = self.recipe.motion.way.plot();
+        let is_same = self.stage() == before.stage();
+        self.base.take_if(|base| !is_same || base.wish.plot != plot);
+    }
+
     /// Gives a seat to another bird, with everything that was done to the one before.
     pub fn replace(&mut self, seat: u32, bird: u32) {
         for one in self.seats.iter_mut().flatten() {
@@ -957,6 +988,10 @@ impl Choice {
         self.pieces.retain(|_, (bird, _)| !gone.contains(bird));
         self.fixes.retain(|bird, _| !gone.contains(bird));
         self.background = self.background.filter(|photo| !gone.contains(photo));
+        if let Some(Base { wish, .. }) = &mut self.base {
+            wish.birds.retain(|one| !gone.contains(&one.bird));
+            wish.wanted.retain(|bird| !gone.contains(bird));
+        }
         self.bands.retain(|photo, _| !gone.contains(photo));
     }
 

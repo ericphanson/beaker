@@ -50,11 +50,12 @@ pub use self::panels::{title, DESIGNS};
 use self::piece::{Original, Place};
 use self::stage::{Stage, Wish};
 use super::{Aside, Cx, Drawer, Title, Verb, View};
+use crate::collage::animation::MOST as IN_SCENE;
 use crate::collage::cutouts::Cutout;
 use crate::collage::studio::{self, Answer, Desk, Order};
 use crate::collage::{
-    reason, Choice, Closeness, Decorated, Detail, Format, Hand, Kind, Knob, Looks, Make, Offer,
-    Paper, Plan, Recipe, Source,
+    reason, Base, Choice, Closeness, Decorated, Detail, Format, Hand, Kind, Knob, Looks, Make,
+    Offer, Paper, Plan, Recipe, Source,
 };
 use crate::collection::{Collection, Item};
 use crate::frame::Frame;
@@ -919,6 +920,7 @@ impl Collages {
         change(&mut self.choice);
         let before = self.before.take();
         if let Some(before) = before.filter(|(choice, _)| *choice != self.choice) {
+            self.choice.settle(&before.0);
             self.past.push(before);
             self.future.clear();
         }
@@ -962,9 +964,21 @@ impl Collages {
     /// Changes the birds. From now on, the person decides which there are.
     fn change_birds(&mut self, change: impl FnOnce(&mut Choice)) {
         let list = self.list().to_vec();
+        let (base, there) = (self.base_of_scene(), self.seats_in_scene());
         self.commit(|choice| {
+            let before = choice.clone();
             choice.seats.get_or_insert(list);
             change(choice);
+            if *choice != before {
+                let is_gone = |seat: &&u32| !choice.seats.iter().flatten().any(|one| one == *seat);
+                let gone = there.iter().filter(is_gone).count();
+                let come = choice.wanted.difference(&before.wanted);
+                let come = come.filter(|seat| !there.contains(seat)).count();
+                choice.base = base.map(|Base { wish, most }| Base {
+                    wish,
+                    most: (most + come).saturating_sub(gone).clamp(1, IN_SCENE),
+                });
+            }
         });
     }
 
@@ -1245,6 +1259,10 @@ impl Collages {
         }
         if self.choice.seats.is_some() {
             self.change_birds(|choice| choice.seats.iter_mut().for_each(|all| all.extend(&new)));
+            let most = self.choice.recipe.motion.most;
+            if let Some(base) = &mut self.choice.base {
+                base.most = base.most.max(most);
+            }
         }
         self.cast.take();
         self.takes_new = true;

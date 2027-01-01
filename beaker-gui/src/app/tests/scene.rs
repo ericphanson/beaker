@@ -132,6 +132,61 @@ fn a_bird_that_was_taken_out_of_a_scene_comes_back() {
     }
 }
 
+#[test]
+fn the_others_stay_when_birds_come_or_go() {
+    for (size, way) in [(PHONE, "On the move"), ([1280.0, 800.0], "At rest")] {
+        let mut gui = at_scene(30.0, size);
+        click(&mut gui, way);
+        wait(&mut gui);
+        click(&mut gui, "Pause");
+        let shapes = |gui: &Gui| gui.state().views.collages.shapes_in_scene();
+        let count = |gui: &Gui| gui.state().views.collages.count_in_scene();
+        let (all, first) = (shapes(&gui), count(&gui));
+        let assert_stay = |gui: &Gui| {
+            let now = shapes(gui);
+            assert!(!now.is_empty());
+            let is_same = |(bird, shape)| all.get(bird).is_none_or(|old| old == shape);
+            assert!(now.iter().all(is_same));
+        };
+        // Nobody comes in place of these.
+        let taken = [1, 2].map(|gone| {
+            let bird = select(&mut gui);
+            click(&mut gui, "Take out");
+            wait(&mut gui);
+            assert!(!shapes(&gui).contains_key(&bird));
+            assert!(shapes(&gui).keys().all(|bird| all.contains_key(bird)));
+            assert_eq!(count(&gui), first - gone);
+            assert_stay(&gui);
+            bird
+        });
+        if size == PHONE {
+            open_tab(&mut gui, "Birds");
+        }
+        // They come back to where they were.
+        for back in 1..=2 {
+            click_first(&mut gui, "Taken out. Put it in");
+            wait(&mut gui);
+            assert_eq!(count(&gui), first - 2 + back);
+            assert_stay(&gui);
+        }
+        assert!(taken.iter().all(|bird| shapes(&gui).contains_key(bird)));
+        for (steps, expected) in [(-4, first - 4), (2, first - 2), (4, first + 2)] {
+            turn(&mut gui, "How many", steps);
+            wait(&mut gui);
+            // There isn't always room for more.
+            let least = expected.min(first);
+            assert!((least..=expected).contains(&count(&gui)));
+            assert_stay(&gui);
+        }
+        // Each bird and each step of the knob can be undone.
+        for _ in 0..14 {
+            click(&mut gui, "Undo");
+        }
+        wait(&mut gui);
+        assert!(shapes(&gui) == all);
+    }
+}
+
 /// Draws a frame only when one was asked for, as on a screen.
 fn watch_alone(gui: &mut Gui, is_there: impl Fn(&Gui) -> bool) {
     let next = Arc::new(Mutex::new(Some(Instant::now())));

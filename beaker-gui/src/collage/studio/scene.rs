@@ -38,6 +38,42 @@ pub struct Wish {
     pub wanted: Vec<u32>,
     pub seed: u64,
     pub size: [u32; 2],
+    /// The scene to which birds have come since then, or from which some have gone. All others keep their places.
+    pub base: Option<Box<Wish>>,
+}
+
+impl Wish {
+    /// The scene in which the birds got their places.
+    pub fn base(&self) -> &Self {
+        self.base.as_deref().unwrap_or(self)
+    }
+
+    /// Whether birds that are in both scenes have the same places.
+    pub fn has_places_of(&self, other: &Self) -> bool {
+        fn stage(wish: &Wish) -> impl PartialEq + '_ {
+            let photo = wish
+                .photo
+                .as_ref()
+                .map(|photo| (photo.number, &photo.stage));
+            (wish.plot, wish.seed, wish.size, wish.scenery, photo)
+        }
+        fn birds(wish: &Wish) -> impl PartialEq + '_ {
+            (&wish.birds, wish.most, &wish.wanted)
+        }
+        stage(self) == stage(other) && birds(self.base()) == birds(other.base())
+    }
+
+    /// The birds of the base, and those that have come since then.
+    fn all_birds(&self) -> impl Iterator<Item = &Candidate> {
+        let base = &self.base().birds;
+        let is_new = |one: &&Candidate| !base.iter().any(|other| other.bird == one.bird);
+        let base = base.iter().map(|one| {
+            // Its name can be known by now.
+            let now = self.birds.iter().find(|other| other.bird == one.bird);
+            now.unwrap_or(one)
+        });
+        base.chain(self.birds.iter().filter(is_new))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -334,7 +370,7 @@ impl Studio {
     pub(super) fn set_scene(&mut self) -> Option<Vec<Told>> {
         if let Some(coming) = self.scene.plan.take() {
             // One bird at a time, so that frames don't have to wait.
-            let new = coming.wish.birds.iter().find_map(|one| {
+            let new = coming.wish.all_birds().find_map(|one| {
                 let number = &one.bird;
                 let member = self.birds.get(number)?;
                 let fix = coming.wish.fixes.get(number).cloned().unwrap_or_default();
@@ -364,26 +400,34 @@ impl Studio {
         } = coming;
         let (mut numbers, mut keys) = (Vec::new(), Vec::new());
         let (mut birds, mut skins) = (Vec::new(), Vec::new());
-        for one in wish.birds {
+        for one in wish.all_birds() {
             let Some(ready) = self.scene.birds.get(&one.bird) else {
                 continue;
             };
             let mut bird = ready.bird.clone();
-            bird.about.names = one.names;
+            bird.about.names.clone_from(&one.names);
             numbers.push(one.bird);
             keys.push(one.key);
             birds.push(bird);
             skins.push(ready.skin.clone());
         }
         let photo = wish.photo.as_ref().map(|photo| photo.number);
-        let (stage, there) = match wish.photo {
-            Some(photo) => (Some(photo.stage), photo.there),
-            None => (wish.scenery.map(Stage::of), Vec::new()),
+        let (stage, there) = match &wish.photo {
+            Some(photo) => (Some(photo.stage.clone()), &photo.there[..]),
+            None => (wish.scenery.map(Stage::of), &[][..]),
         };
-        let of = |some: &[u32]| {
+        let those = |is_one: &dyn Fn(u32) -> bool| {
             let all = numbers.iter().enumerate();
-            let some = all.filter(|(_, number)| some.contains(number));
+            let some = all.filter(|(_, number)| is_one(**number));
             Vec::from_iter(some.map(|(k, _)| k))
+        };
+        let base = wish.base();
+        let is_in = |all: &[Candidate], bird| all.iter().any(|one| one.bird == bird);
+        let changes = Changes {
+            out: those(&|bird| !is_in(&wish.birds, bird)),
+            new: those(&|bird| !is_in(&base.birds, bird)),
+            wanted: those(&|bird| wish.wanted.contains(&bird) && !base.wanted.contains(&bird)),
+            most: Some(wish.most),
         };
         let choice = Choice {
             stage,
@@ -395,13 +439,13 @@ impl Studio {
             wishes: BTreeMap::new(),
             plot: wish.plot,
             light: 1.0,
-            most: wish.most,
-            there: of(&there),
-            wanted: of(&wish.wanted),
+            most: base.most,
+            there: those(&|bird| there.contains(&bird)),
+            wanted: those(&|bird| base.wanted.contains(&bird)),
             // The collage has only one photo of each series, unless a person wants more.
             shots: Vec::new(),
             keys,
-            changes: Changes::default(),
+            changes,
         };
         let scene = Scene::new(&birds, &skins, &choice);
         let scale = view[0] as f32 / scene.size[0] as f32;
