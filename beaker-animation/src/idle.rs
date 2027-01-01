@@ -5,13 +5,12 @@
 use beaker_collage::geometry::{Dice, Point};
 
 use crate::act::Moves;
-use crate::pace::{ahead, share, Moments, Wish};
+use crate::pace::{ahead, share, Moments, Wish, REST, STAYS};
 use crate::skin::{smooth, soft, Pose};
 
 const TAU: f32 = std::f32::consts::TAU;
-/// How long a turn of the head takes, and how long a bird looks there, in seconds.
+/// How long a turn of the head takes, in seconds.
 const TURN: [f32; 2] = [0.45, 0.75];
-const STAYS: [f32; 2] = [3.5, 16.0];
 /// Sometimes it looks somewhere else before it looks back, above all a bird that stays in its place.
 const LOOKS_ON: [f32; 2] = [0.25, 0.45];
 /// How far a bird turns its head to a side that stays in its place, in degrees, and how far up or down.
@@ -41,8 +40,6 @@ const LEAN: [f32; 2] = [0.8, 1.6];
 const EAGER: [f32; 2] = [0.3, 1.7];
 /// Birds that can beat their wings get so many times more moments, because that is what people notice first.
 const FLIES: f32 = 3.0;
-/// How long a bird rests at least between two things, in seconds.
-const REST: f32 = 1.2;
 
 /// Something that takes a while and is over again: when it begins, how long it takes, and how much of that the beginning and the
 /// end take.

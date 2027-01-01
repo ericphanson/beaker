@@ -7,7 +7,7 @@ use beaker_collage::Place;
 use serde::{Deserialize, Serialize};
 
 use crate::idle::{deal, Can, Idle, Member, SLOWLY};
-use crate::pace::{Lively, Moments, Wish};
+use crate::pace::{Lively, Moments, Wish, GAP_IN_COLLAGE};
 use crate::reason::{Reason, Source};
 use crate::rig::{beats, Joint, Rig, WINGS_STILL};
 use crate::skin::{Pose, Skin};
@@ -61,8 +61,6 @@ impl Moves {
     }
 }
 
-/// The mean time between two moments at which something begins, in seconds.
-const GAP: f32 = 1.7;
 /// How much of their usual beat the wings can make if the head of a neighbor is near.
 const ROOM: [f32; 3] = [1.0, 0.75, 0.5];
 /// A bird in the air turns its head less than others.
@@ -196,7 +194,7 @@ impl Act {
         };
         let mut members = Vec::from_iter(birds.iter().map(member));
         let wishes = Vec::from_iter(birds.iter().map(|(_, _, wish, _)| *wish));
-        let moments = Moments::new(long, often / GAP, &wishes, Vec::new(), &mut dice);
+        let moments = Moments::new(long, often / GAP_IN_COLLAGE, &wishes, Vec::new(), &mut dice);
         deal(&mut members, moments, &mut dice);
         let act = |((rig, .., room), member): (&(&Rig, Point, Wish, f32), Member)| Self {
             seconds,

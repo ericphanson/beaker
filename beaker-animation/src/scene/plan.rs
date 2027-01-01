@@ -18,14 +18,12 @@ use super::trip::Trip;
 use super::{Actor, Choice, Plot, Scene, Zones};
 use crate::act::Moves;
 use crate::idle::{deal, Can, Idle, Member};
-use crate::pace::{share, Moments, Wish};
+use crate::pace::{share, Moments, Wish, AWAY, GAP_IN_SCENE, PASSES, QUIET, TURNS, WALKS};
 use crate::reason::{number, Reason, Source};
 use crate::rig::WINGS_STILL;
 use crate::skin::{Pose, Skin};
 use crate::takeoff::Takeoff;
 
-/// The mean time between two moments at which something begins, in seconds.
-const GAP: f32 = 2.4;
 /// How many moments of the loop are compared, and how many routes for each bird.
 const MOMENTS: usize = 64;
 const TRIES: usize = 80;
@@ -60,16 +58,8 @@ const LEFT_OUT: &str = "Not in the scene";
 /// others than this.
 const FEW: usize = 3;
 
-/// Somebody flies past about this often, in seconds, or several together, one after the other.
-const PASSES: f32 = 17.0;
+/// If several birds fly past together, each comes so many seconds after the one before.
 const AFTER: [f32; 2] = [0.5, 1.4];
-/// The time before and after something that everybody looks at, in which nothing else begins, in seconds.
-const QUIET: [f32; 2] = [2.0, 3.5];
-/// Which part of the moments belongs to birds that walk somewhere, and to those that turn around.
-const WALKS: f32 = 0.35;
-const TURNS: f32 = 0.15;
-/// How long a bird that has gone somewhere stays there, and one that has turned around.
-const AWAY: [f32; 2] = [4.0, 15.0];
 
 /// What is known about a bird before it has a route.
 #[derive(Clone)]
@@ -1171,7 +1161,7 @@ impl Planner<'_> {
         }
         let wishes = players.iter().map(|player| wish(self.choice, player.bird));
         let wishes = Vec::from_iter(wishes);
-        self.moments = Moments::new(long, often / GAP, &wishes, quiet, &mut self.dice);
+        self.moments = Moments::new(long, often / GAP_IN_SCENE, &wishes, quiet, &mut self.dice);
     }
 
     /// Gives the moments that are left to the birds. All of them have their places now.
