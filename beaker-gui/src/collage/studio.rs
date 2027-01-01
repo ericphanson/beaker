@@ -25,14 +25,15 @@ use anyhow::{ensure, Context, Result};
 use beaker::collage::decor::{self, Site, Spot};
 use beaker::collage::dial::Dial;
 use beaker::collage::draw::Sticker;
+use beaker::collage::faces::{hidden, uncover};
 use beaker::collage::joints::Joints;
 use beaker::collage::pattern::fit::Search;
 use beaker::collage::pattern::kaleidoscope::{Head, Kaleidoscope, Layer, Source};
 use beaker::collage::pattern::{Choices, Ground, Pattern};
 use beaker::collage::print::{self, Scene};
 use beaker::collage::{
-    arrange_with, ground, made_up, Arrangement, Backdrop, Bird, Decoration, Design, Dials, Finish,
-    Flaw, Layout, Look, Names, Place, Point, Rect, Scenery, Shape, Style,
+    arrange_near, arrange_with, ground, left_out, made_up, Arrangement, Backdrop, Bird, Decoration,
+    Design, Dials, Finish, Flaw, Layout, Look, Names, Place, Point, Rect, Scenery, Shape, Style,
 };
 use beaker::sort::Sort;
 use image::codecs::jpeg::JpegEncoder;
@@ -54,6 +55,8 @@ const ARRANGEMENTS: usize = 16;
 const SEARCHES: usize = 4;
 /// How many colors that suit the birds are offered.
 const COLORS: usize = 4;
+/// If more of a face is hidden by another bird, the birds are arranged anew once all are there.
+const HIDDEN: f32 = 0.25;
 /// Numbers from here on belong to birds that stand in for those that are still to come.
 const STAND_INS: u32 = 1 << 31;
 /// How many different ones there are.
@@ -142,8 +145,6 @@ pub struct Arranged {
     pub ground: Option<[u8; 3]>,
     /// Whether the last `Answer::Backdrop` covers the ground.
     pub is_on_picture: bool,
-    /// More colors that suit the birds.
-    pub colors: Vec<[u8; 3]>,
 }
 
 /// Pictures come beside it, in RGBA. The opacity is multiplied in, as egui expects it.
@@ -685,8 +686,19 @@ impl Studio {
             None => {
                 let wanted = Vec::from_iter(plan.wanted.iter().filter_map(position));
                 let progress = |_: f32| is_wanted();
+                let (size, style) = (task.size, &task.style);
+                // At the end of the analysis, the birds move as little as possible.
+                let before = stays.and_then(|(shown, _)| self.before(&task, &birds, shown));
+                let near = match before {
+                    Some(before) => arrange_near(&before, &birds, &wanted, size, style, &progress)?,
+                    None => None,
+                };
+                let arrangement = match near {
+                    Some(near) => near,
+                    None => arrange_with(&birds, &wanted, size, style, &progress)?,
+                };
                 Rc::new(Known {
-                    arrangement: arrange_with(&birds, &wanted, task.size, &task.style, &progress)?,
+                    arrangement,
                     task,
                     first: None,
                 })
@@ -922,16 +934,11 @@ impl Studio {
                 version: 0,
             });
         }
-        // No stand-in is the bird in the middle. But one lends its shape, because the first birds are round pieces of their
-        // photos for a while.
-        let is_shape = matches!(style.layout, Layout::Shape(_));
         if let Some(star) = star_of(&mut style.layout) {
-            let its = shown.and_then(|shown| shown.task.style.clone().layout.star().copied());
             let chosen = chosen.and_then(|bird| seats.iter().position(|seat| *seat == bird));
-            *star = chosen.or(its).or_else(|| {
-                let mut all = seats.iter();
-                all.position(|seat| (*seat >= STAND_INS) == is_shape)
-            });
+            // No stand-in is the bird in the middle.
+            let first = || seats.iter().position(|seat| *seat < STAND_INS);
+            *star = chosen.or_else(first);
         }
         seats
     }
@@ -949,18 +956,27 @@ impl Studio {
         let from_shown = || {
             let shown = shown?;
             let gaps = gaps(&shown.task.birds, &task.birds)?;
-            // Once all birds are there, they are arranged for good.
+            // Once all birds are there, they stay if every place has a bird that beaker would not leave out, and nobody hides
+            // the face of another.
             let is_complete = shown.task.is_open && !task.is_open;
-            if (is_complete || !gaps.is_empty()) && may_have_gaps != Some(true) {
+            let has_flaws = || {
+                let wanted = task.wanted.iter();
+                let place = |bird: &u32| task.birds.iter().position(|one| one == bird);
+                let wanted = Vec::from_iter(wanted.filter_map(place));
+                !left_out(birds, &wanted, task.size, &task.style).is_empty()
+            };
+            let may_move = may_have_gaps != Some(true);
+            if may_move && (!gaps.is_empty() || is_complete && has_flaws()) {
                 return None;
             }
-            // Always from the first one, because a bird would get smaller each time that somebody tries another photo of it.
-            let first = shown.first.as_ref().unwrap_or(shown);
-            let first = match gaps.is_empty() {
-                true => first.clone(),
-                false => first.without(&gaps).into(),
-            };
-            let mut arrangement = self.with_others(&first, task, birds)?;
+            let (first, mut arrangement) = self.changed(shown, &gaps, task, birds)?;
+            if is_complete && may_move {
+                uncover(birds, &mut arrangement.places);
+                let hidden = hidden(birds, &arrangement.places).into_iter();
+                if hidden.fold(0.0, f32::max) > HIDDEN {
+                    return None;
+                }
+            }
             if first.task.is_open && !task.is_open {
                 // The first bird decided about the size.
                 arrangement = arrangement.fitted(birds, task.size);
@@ -979,6 +995,37 @@ impl Studio {
             };
             all.find(is_it).cloned()
         })
+    }
+
+    /// The arrangement in the shown picture, with the birds of a task and without those that have gone, whose places are `gaps`.
+    /// Also returns the one from which it was made.
+    fn changed(
+        &self,
+        shown: &Rc<Known>,
+        gaps: &[usize],
+        task: &Task,
+        birds: &[Bird],
+    ) -> Option<(Rc<Known>, Arrangement)> {
+        // Always from the first one, because a bird would get smaller each time that somebody tries another photo of it.
+        let first = shown.first.as_ref().unwrap_or(shown);
+        let first = match gaps.is_empty() {
+            true => first.clone(),
+            false => first.without(gaps).into(),
+        };
+        let arrangement = self.with_others(&first, task, birds)?;
+        Some((first, arrangement))
+    }
+
+    /// Where the birds were in picture `shown` while others were still to come, if all are there now.
+    fn before(&self, task: &Task, birds: &[Bird], shown: u64) -> Option<Arrangement> {
+        let mut pictures = self.pictures.iter();
+        let (_, shown) = pictures.find(|(number, _)| *number == shown)?;
+        if !shown.task.is_open || task.is_open {
+            return None;
+        }
+        let gaps = gaps(&shown.task.birds, &task.birds)?;
+        let (_, arrangement) = self.changed(shown, &gaps, task, birds)?;
+        Some(arrangement)
     }
 
     fn remember(&mut self, number: u64, known: Rc<Known>) {
@@ -1084,12 +1131,6 @@ impl Studio {
                 let decorations =
                     decorations.map(|(k, place)| (numbers[place.bird], Some(k) > first));
                 let ground = finish(plan, &shown).ground;
-                let mut colors = colors_for(shown.iter().copied());
-                if let (Paper::Auto, Some(ground)) = (plan.paper, ground) {
-                    colors.insert(0, ground);
-                } else {
-                    colors.insert(0, ground::pale(&shown));
-                }
                 let places = found.places.iter().map(|place| Place {
                     bird: numbers[place.bird] as usize,
                     ..*place
@@ -1113,7 +1154,6 @@ impl Studio {
                     center: found.center,
                     ground,
                     is_on_picture: matches!(plan.paper, Paper::Picture(_)),
-                    colors,
                 };
                 Ok(vec![(Answer::Arranged(arranged.into()), None)])
             }
@@ -1377,7 +1417,12 @@ impl Studio {
             ..plan.choices.clone()
         };
         let drawn = pattern.picture(&birds, size, &choices, &|_| is_wanted())?;
-        self.colors = colors_for(drawn.birds.iter().map(|bird| &birds[*bird]));
+        // The paper suits the birds that are special, such as the large one of Bird of birds.
+        let special = match &plan.choices.stars[..] {
+            [] => &drawn.birds,
+            stars => stars,
+        };
+        self.colors = colors_for(special.iter().map(|bird| &birds[*bird]));
         let unused = (0..numbers.len()).filter(|bird| !drawn.birds.contains(bird));
         self.unused = unused.map(|bird| numbers[bird]).collect();
         Ok(drawn.picture)
@@ -1563,9 +1608,7 @@ fn in_the_middle(picture: RgbaImage) -> Scene {
 fn finish(plan: &Plan, shown: &[&Bird]) -> Finish {
     Finish {
         ground: match plan.paper {
-            // The color would change with every bird that comes.
-            Paper::Auto if plan.places > 0 => Some(ground::PAPER),
-            Paper::Auto => Some(ground::pale(shown)),
+            Paper::Auto => plan.finish.ground.or_else(|| Some(ground::pale(shown))),
             Paper::Transparent => None,
             Paper::Color(color) => Some(color),
             Paper::Picture(scenery) => Some(scenery.origin().color),
@@ -1733,10 +1776,11 @@ mod tests {
         for (number, bird) in (0..).zip(made_up::birds(3)) {
             studio.add(number, bird);
         }
-        let mut colors = |print| {
+        let mut colors = |kind, print| {
             let mut choice = Choice::default();
             choice.recipe.print = print;
-            let plan = choice.plan(Design::Rosette, &[(0, 0), (1, 1), (2, 2)], [300, 200]);
+            choice.decided.stars.insert(Design::Mosaic, vec![1]);
+            let plan = choice.plan(kind, &[(0, 0), (1, 1), (2, 2)], [300, 200]);
             studio.take(Order::Show {
                 number: 1,
                 plan: plan.into(),
@@ -1750,9 +1794,13 @@ mod tests {
             };
             (colors, [picture[0], picture[1], picture[2]])
         };
-        let (suiting, corner) = colors(None);
+        let (suiting, corner) = colors(Design::Rosette, None);
         assert_eq!((suiting.len(), suiting[0]), (COLORS, corner));
-        assert!(colors(Some(Technique::Cyanotype)).0.is_empty());
+        // The paper suits the large bird, whatever the small ones are.
+        let large = colors_for([&made_up::birds(3)[1]]);
+        assert_eq!(colors(Design::Mosaic, None).0, large);
+        let print = Some(Technique::Cyanotype);
+        assert!(colors(Design::Rosette, print).0.is_empty());
     }
 
     #[test]
@@ -1917,6 +1965,7 @@ mod tests {
     #[test]
     fn birds_take_free_places_and_nothing_else_moves() {
         assert!(open_designs().count() > 8);
+        let mut settled = 0;
         for design in open_designs() {
             let mut studio = studio(12);
             let mut before = BTreeMap::new();
@@ -1951,15 +2000,83 @@ mod tests {
             assert_eq!(kept.len(), before.len());
             before.remove(&4);
             assert_stay(&before, &kept, design);
-            // Once all are there, they fill the picture, in the same way as if they had come together.
-            let all = plan(design, &[0, 1, 2, 3, 4, 7, 9]);
-            let end = by_number(studio.arranged(&all, 100, open, &|| true).unwrap());
-            assert_eq!(
-                end,
-                places(&mut self::studio(12), &all, false),
-                "{design:?}"
-            );
+            // Once all are there, they fill the picture, and move no farther than they have to, except in rows.
+            let all = plan(design, &order);
+            let shown = studio.pictures.iter();
+            let mut shown = shown.filter(|(number, _)| Some(*number) == open.map(|(open, _)| open));
+            let before = on_canvas(&shown.next().unwrap().1);
+            let end = studio.arranged(&all, 100, open, &|| true).unwrap();
+            let now = on_canvas(&studio.pictures.back().unwrap().1);
+            let away = now.iter().map(|(bird, now)| {
+                let before = before[bird];
+                (now.at - before.at).length() / before.size
+            });
+            let away = beaker::collage::geometry::median(away).unwrap();
+            if away < 2.0 {
+                settled += 1;
+            } else {
+                let anew = places(&mut self::studio(12), &all, false);
+                assert_eq!(by_number(end), anew, "{design:?}");
+            }
         }
+        assert!(settled > 5, "{settled}");
+    }
+
+    /// Where the birds of an arrangement are on a canvas that is 1 wide, by their numbers.
+    fn on_canvas(known: &Known) -> BTreeMap<u32, Place> {
+        let Known {
+            task, arrangement, ..
+        } = known;
+        let times = 1.0 / arrangement.size[0] as f32;
+        let place = |place: &Place| {
+            let (at, size) = (place.at * times, place.size * times);
+            (task.birds[place.bird], Place { at, size, ..*place })
+        };
+        arrangement.places.iter().map(place).collect()
+    }
+
+    #[test]
+    fn birds_that_fill_all_places_stay_unless_one_hides_the_face_of_another() {
+        let mut stays = [0; 2];
+        for design in open_designs() {
+            let mut studio = studio(9);
+            let birds = Vec::from_iter(0..9);
+            let mut before = None;
+            for count in 1..=9 {
+                let plan = Plan {
+                    places: 9,
+                    ..plan(design, &birds[..count])
+                };
+                before = Some(arranged(&mut studio, &plan, true));
+            }
+            let before = before.unwrap();
+            let now = arranged(&mut studio, &plan(design, &birds), true);
+            let is_free = |found: &Found| {
+                let its = found
+                    .numbers
+                    .iter()
+                    .map(|number| &studio.birds[number].bird);
+                let its = Vec::from_iter(its.cloned());
+                let mut places = found.arrangement.places.clone();
+                uncover(&its, &mut places);
+                let mut hidden = hidden(&its, &places).into_iter();
+                hidden.all(|hidden| hidden <= HIDDEN)
+            };
+            assert!(is_free(&now), "{design:?}");
+            let at = |found: Found| {
+                let width = found.arrangement.size[0] as f32;
+                let places = by_number(found).into_iter();
+                let at = places.map(|(bird, place)| (bird, place.at * (1.0 / width)));
+                Vec::from_iter(at)
+            };
+            let was_free = is_free(&before);
+            let [before, now] = [before, now].map(at);
+            let mut pairs = before.iter().zip(&now);
+            let has_moved = pairs.any(|(before, now)| (before.1 - now.1).length() > 0.01);
+            assert_eq!(has_moved, !was_free, "{design:?}");
+            stays[usize::from(was_free)] += 1;
+        }
+        assert!(stays[1] > 0, "{stays:?}");
     }
 
     /// The birds have the same places, but these can be others in the list.

@@ -172,17 +172,15 @@ impl Mosaic {
 fn best_portrait(birds: &[Bird]) -> Option<usize> {
     /// See `sprawl`.
     const COMPACT: f32 = 2.0;
-    let small = Vec::from_par_iter(birds.par_iter().map(Small::new));
-    let portraits = birds.par_iter().enumerate();
+    let colors = Vec::from_iter(birds.iter().map(|bird| look(bird.color)));
+    let portraits = birds.iter().enumerate();
     let portraits = portraits.filter(|(_, bird)| bird.head.is_some() && sprawl(bird) < COMPACT);
-    let scores = Vec::from_par_iter(portraits.map(|(k, bird)| {
-        let others = small.iter().enumerate().filter(|(other, _)| *other != k);
-        (suits(bird, others.map(|(_, small)| small.mean)), k)
-    }));
+    let scores = portraits.map(|(k, bird)| {
+        let others = colors.iter().enumerate().filter(|(other, _)| *other != k);
+        (suits(bird, others.map(|(_, color)| *color)), k)
+    });
     // Of equal ones, the first.
-    let best = scores
-        .into_iter()
-        .reduce(|a, b| if b.0 > a.0 { b } else { a });
+    let best = scores.reduce(|a, b| if b.0 > a.0 { b } else { a });
     best.map(|(_, bird)| bird)
 }
 
@@ -226,7 +224,8 @@ fn suits(bird: &Bird, others: impl Iterator<Item = [f32; 3]> + Clone) -> f32 {
         about.eyes.is_empty(),
         // From the front, one sees little of the shape of the bill.
         about.bill.is_none() || bird.looks_at_us(),
-        head.area.side() < 40.0,
+        // A small copy of a bird knows its real size.
+        bird.head.is_none_or(|(_, size)| size * bird.unit < 40.0),
     ];
     let flaws = flaws.into_iter().filter(|has| *has).count();
     (contrast / ENOUGH).min(1.0) * libm::expf(-unlike / 22.0) * libm::powf(0.4, flaws as f32)

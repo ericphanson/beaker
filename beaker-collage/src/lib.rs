@@ -43,7 +43,8 @@
 //! [`print::print`] prints a [`print::Scene`] in a few inks. A scene is an arrangement or any picture with a
 //! transparent background, and has a center from which the lines start.
 //!
-//! [`Design`] is a layout or a pattern, and [`Design::of`] is what suits a number of birds.
+//! [`Design`] is a layout or a pattern, and [`Design::of`] is what suits a number of birds. [`Favorites`] are the birds that
+//! a design makes special, for a program that has to keep them while more birds come.
 //!
 //! # What a person can adjust
 //!
@@ -93,6 +94,7 @@ pub mod dial;
 mod distance;
 pub mod draw;
 pub mod faces;
+mod favorites;
 mod flaw;
 pub mod geometry;
 pub mod ground;
@@ -127,6 +129,7 @@ pub use credit::{credits, Credit};
 pub use decor::Decoration;
 pub use dial::{Dial, Dials};
 pub use draw::{draw, Finish};
+pub use favorites::Favorites;
 pub use flaw::Flaw;
 pub use geometry::{Point, Rect};
 pub use pattern::Pattern;
@@ -371,6 +374,90 @@ pub fn arrange(
     arrange_with(birds, &[], size, style, progress)
 }
 
+/// What is wrong with some birds, and which of them [`arrange_with`] leaves out because of that.
+struct Judged {
+    /// The size that a bird can have on the canvas, and how large and how sharp the birds usually are.
+    room: f32,
+    unit: f32,
+    sharp: f32,
+    flaws: Vec<Option<Flaw>>,
+    /// For birds that are cut off, the sides of the canvas at which they can be.
+    sides: Vec<Option<layouts::Side>>,
+    left_out: Vec<(usize, Flaw)>,
+}
+
+impl Judged {
+    fn of(birds: &[Bird], wanted: &[usize], size: [u32; 2], style: &Style) -> Self {
+        let [width, height] = size.map(|side| side as f32);
+        // The usual size is what the canvas allows, or less if most birds have too few pixels for that. Then
+        // the canvas shrinks.
+        let many = match style.layout {
+            Layout::Branch => branch::usual(birds.len(), wanted.len()),
+            _ => birds.len() as f32,
+        };
+        let room = (style.covered() * width * height / many).sqrt();
+        let real = birds.iter().filter(|bird| !bird.is_stand_in);
+        let unit = median(real.clone().map(|bird| bird.unit)).unwrap_or(room);
+        let sharp = median(real.clone().map(|bird| bird.crisp())).unwrap_or(unit);
+        let (usual, crisp) = (unit.min(room), sharp.min(unit.min(room)));
+        // Ready cutouts may have been made without the detector.
+        let heads = real.clone().filter(|bird| bird.head.is_some()).count();
+        let has_heads = 2 * heads > real.clone().count();
+        let flaw = |bird: &Bird| match bird.is_stand_in {
+            true => None,
+            false => flaw::of(bird, usual, crisp, has_heads),
+        };
+        let mut flaws = Vec::from_iter(birds.iter().map(flaw));
+        let sides = match style.layout {
+            // A bird that is cut off on one side stands at that side of the canvas.
+            Layout::Packed => packed::sides(birds, size, usual, style),
+            _ => birds.iter().map(|_| None).collect(),
+        };
+        let hides_feet = hides_feet(&style.layout);
+        for ((flaw, bird), side) in flaws.iter_mut().zip(birds).zip(&sides) {
+            let [left, top, right, bottom] = bird.is_cut;
+            if [left, top, right, bottom && !hides_feet].contains(&true) && side.is_none() {
+                *flaw = Some(Flaw::CutOff);
+            }
+        }
+        // The bird that a person has chosen for the layout is never left out.
+        if let Some(special) = style.layout.clone().star() {
+            flaws[*special] = None;
+        }
+        // The same birds are left out as without stand-ins.
+        let judged = (0..birds.len()).filter(|&k| !birds[k].is_stand_in);
+        let judged = Vec::from_iter(judged);
+        let its = |k: &usize| flaws[*k].filter(|_| !wanted.contains(k));
+        let (_, mut left_out) = flaw::choose(&Vec::from_iter(judged.iter().map(its)));
+        for (k, _) in &mut left_out {
+            *k = judged[*k];
+        }
+        Self {
+            room,
+            unit,
+            sharp,
+            flaws,
+            sides,
+            left_out,
+        }
+    }
+}
+
+/// Whether the canvas or other birds hide the lower part of a bird anyway.
+fn hides_feet(layout: &Layout) -> bool {
+    matches!(layout, Layout::Group | Layout::Class)
+}
+
+/// The birds that [`arrange_with`] would leave out, and why.
+pub fn left_out(
+    birds: &[Bird],
+    wanted: &[usize],
+    size: [u32; 2],
+    style: &Style,
+) -> Vec<(usize, Flaw)> {
+    Judged::of(birds, wanted, size, style).left_out
+}
+
 /// Like [`arrange`], but the birds at the positions `wanted` have a place in spite of their flaws, because a person
 /// wants them.
 pub fn arrange_with(
@@ -378,6 +465,49 @@ pub fn arrange_with(
     wanted: &[usize],
     size: [u32; 2],
     style: &Style,
+    progress: &(dyn Fn(f32) -> bool + Sync),
+) -> Result<Arrangement> {
+    arrange_all(birds, wanted, size, style, None, progress)
+}
+
+/// Like [`arrange_with`], but the birds stay near their places in another arrangement, and only move as far as they need to
+/// fill the canvas without covering each other. `None` if that isn't possible: a bird has no place there, they would get much
+/// smaller, or the layout has rows or pairs, for which all birds are arranged anew.
+pub fn arrange_near(
+    near: &Arrangement,
+    birds: &[Bird],
+    wanted: &[usize],
+    size: [u32; 2],
+    style: &Style,
+    progress: &(dyn Fn(f32) -> bool + Sync),
+) -> Result<Option<Arrangement>> {
+    /// The least size that birds keep.
+    const SMALLER: f32 = 0.85;
+    let judged = Judged::of(birds, wanted, size, style);
+    let has_place = |bird: usize| {
+        let mut places = near.places.iter().map(|place| place.bird);
+        places.any(|one| one == bird) || judged.left_out.iter().any(|(one, _)| *one == bird)
+    };
+    use Layout::{Flock, Packed, Ring, Shape, Stare};
+    let can_stay = matches!(style.layout, Packed | Ring | Stare(_) | Shape(_) | Flock(_));
+    let is_at_edge = judged.sides.iter().any(Option::is_some);
+    if !can_stay || is_at_edge || !(0..birds.len()).all(has_place) {
+        return Ok(None);
+    }
+    let found = arrange_all(birds, wanted, size, style, Some(near), progress)?;
+    let usual = |found: &Arrangement| {
+        let sizes = found.places.iter().map(|place| place.size);
+        median(sizes).unwrap_or(0.0) / found.size[0] as f32
+    };
+    Ok((usual(&found) > SMALLER * usual(near)).then_some(found))
+}
+
+fn arrange_all(
+    birds: &[Bird],
+    wanted: &[usize],
+    size: [u32; 2],
+    style: &Style,
+    near: Option<&Arrangement>,
     progress: &(dyn Fn(f32) -> bool + Sync),
 ) -> Result<Arrangement> {
     ensure!(size[0] > 0 && size[1] > 0, "the canvas has no pixels");
@@ -392,58 +522,25 @@ pub fn arrange_with(
         Ok(())
     };
     let [width, height] = size.map(|side| side as f32);
-
-    // The usual size is what the canvas allows, or less if most birds have too few pixels for that. Then
-    // the canvas shrinks.
-    let many = match style.layout {
-        Layout::Branch => branch::usual(birds.len(), wanted.len()),
-        _ => birds.len() as f32,
-    };
-    let room = (style.covered() * width * height / many).sqrt();
-    let real = birds.iter().filter(|bird| !bird.is_stand_in);
-    let unit = median(real.clone().map(|bird| bird.unit)).unwrap_or(room);
-    let sharp = median(real.clone().map(|bird| bird.crisp())).unwrap_or(unit);
+    let mut layout = style.layout.clone();
+    if let Some(special) = layout.star() {
+        ensure!(*special < birds.len(), "there is no bird {special}");
+    }
+    let Judged {
+        room,
+        unit,
+        sharp,
+        flaws,
+        sides,
+        left_out,
+    } = Judged::of(birds, wanted, size, style);
     let (usual, crisp) = (unit.min(room), sharp.min(unit.min(room)));
     // How many pixels a bird has, and how many of them are sharp.
     let detail = |bird: &Bird| match bird.is_stand_in {
         true => (unit, sharp),
         false => (bird.unit, bird.crisp()),
     };
-    // Ready cutouts may have been made without the detector.
-    let heads = real.clone().filter(|bird| bird.head.is_some()).count();
-    let has_heads = 2 * heads > real.clone().count();
-    let flaw = |bird: &Bird| match bird.is_stand_in {
-        true => None,
-        false => flaw::of(bird, usual, crisp, has_heads),
-    };
-    let mut flaws = Vec::from_iter(birds.iter().map(flaw));
-    let sides = match style.layout {
-        // A bird that is cut off on one side stands at that side of the canvas.
-        Layout::Packed => packed::sides(birds, size, usual, style),
-        _ => birds.iter().map(|_| None).collect(),
-    };
-    // In these layouts, the canvas or other birds hide the lower part of a bird anyway.
-    let hides_feet = matches!(style.layout, Layout::Group | Layout::Class);
-    for ((flaw, bird), side) in flaws.iter_mut().zip(birds).zip(&sides) {
-        let [left, top, right, bottom] = bird.is_cut;
-        if [left, top, right, bottom && !hides_feet].contains(&true) && side.is_none() {
-            *flaw = Some(Flaw::CutOff);
-        }
-    }
-    // The bird that a person has chosen for the layout is never left out.
-    let mut layout = style.layout.clone();
-    if let Some(special) = layout.star() {
-        ensure!(*special < birds.len(), "there is no bird {special}");
-        flaws[*special] = None;
-    }
-    // The same birds are left out as without stand-ins.
-    let judged = (0..birds.len()).filter(|&k| !birds[k].is_stand_in);
-    let judged = Vec::from_iter(judged);
-    let its = |k: &usize| flaws[*k].filter(|_| !wanted.contains(k));
-    let (_, mut left_out) = flaw::choose(&Vec::from_iter(judged.iter().map(its)));
-    for (k, _) in &mut left_out {
-        *k = judged[*k];
-    }
+    let hides_feet = hides_feet(&style.layout);
     let is_chosen = |k: &usize| left_out.iter().all(|(other, _)| other != k);
     let mut chosen = Vec::from_iter((0..birds.len()).filter(is_chosen));
     let mut spare = Vec::new();
@@ -484,6 +581,20 @@ pub fn arrange_with(
             .max(flaw::SMALLEST)
     };
     let enlarged = enough * room / usual;
+    let near = near.map(|near| {
+        let times = width / near.size[0] as f32;
+        let place = |(bird, k): (usize, &usize)| {
+            let place = near.places.iter().find(|place| place.bird == *k)?;
+            let (at, size) = (place.at * times, place.size * times);
+            Some(Place {
+                bird,
+                at,
+                size,
+                ..*place
+            })
+        };
+        Vec::from_iter(chosen.iter().enumerate().filter_map(place))
+    });
     let task = Task {
         birds: shown,
         weights: chosen.iter().zip(&sizes).map(weight).collect(),
@@ -494,6 +605,7 @@ pub fn arrange_with(
         usual: room,
         sides: chosen.iter().map(|&k| sides[k]).collect(),
         canvas: Point::new(width, height),
+        near,
         style: Style {
             layout,
             gaze,
@@ -936,6 +1048,43 @@ mod tests {
             let ratio = usual(&mixed, 7..12) / usual(&mixed, 0..7);
             assert!((0.7..1.4).contains(&ratio), "{layout:?} {ratio}");
         }
+    }
+
+    #[test]
+    fn birds_stay_near_their_places_when_some_places_are_left_over() {
+        let birds = made_up::birds(12);
+        let star = Layout::Stare(Some(0));
+        let silhouette = Layout::Shape(Shape::Bird(Some(0)));
+        let heart = Layout::Shape(Shape::Heart);
+        let all = [
+            Layout::Packed,
+            Layout::Ring,
+            star,
+            silhouette,
+            heart,
+            Layout::FLOCK,
+        ];
+        for layout in all {
+            let style = Style::of(layout);
+            let mut before = arranged(&birds, SIZE, &style);
+            before.places.retain(|place| place.bird < 10);
+            let now = arrange_near(&before, &birds[..10], &[], SIZE, &style, &|_| true);
+            let now = now.unwrap().unwrap();
+            let times = before.size[0] as f32 / now.size[0] as f32;
+            let now = now.scaled(times).places.into_iter();
+            let away = now.map(|now| {
+                let mut places = before.places.iter();
+                let before = places.find(|place| place.bird == now.bird).unwrap();
+                (now.at - before.at).length() / before.size
+            });
+            let away = median(away).unwrap();
+            assert!(away < 1.3, "{:?}: {away}", style.layout);
+        }
+        // In a row, all birds get new places.
+        let style = Style::of(Layout::Plate);
+        let before = arranged(&birds, SIZE, &style);
+        let now = arrange_near(&before, &birds, &[], SIZE, &style, &|_| true);
+        assert!(now.unwrap().is_none());
     }
 
     #[test]

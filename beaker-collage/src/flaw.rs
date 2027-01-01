@@ -78,10 +78,13 @@ pub(crate) fn choose(flaws: &[Option<Flaw>]) -> (Vec<usize>, Vec<(usize, Flaw)>)
     flawed.sort_by_key(|(k, flaw)| (flaw.is_missing_part(), *flaw, *k));
     let whole = flawed.partition_point(|(_, flaw)| !flaw.is_missing_part());
     let most = if sound + whole > 0 { whole } else { count };
-    let mut left_out = flawed.split_off(enough.saturating_sub(sound).min(most));
-    left_out.sort_by_key(|(k, _)| *k);
-    let is_chosen = |k: &usize| left_out.iter().all(|(other, _)| other != k);
-    ((0..count).filter(is_chosen).collect(), left_out)
+    let out = flawed.split_off(enough.saturating_sub(sound).min(most));
+    let why = |k: usize| out.iter().find(|(other, _)| *other == k);
+    let chosen = (0..count).filter(|k| why(*k).is_none());
+    (
+        chosen.collect(),
+        (0..count).filter_map(why).copied().collect(),
+    )
 }
 
 #[cfg(test)]

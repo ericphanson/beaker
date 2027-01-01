@@ -401,10 +401,14 @@ pub fn best(birds: &[Bird], count: usize) -> Vec<usize> {
 
 /// The bird that suits [`Pattern::Flower`] and [`Pattern::Tiles`] best: one with an eye and a bill, if there is one.
 /// There must be a bird.
-pub fn best_head(birds: &[Bird]) -> usize {
+fn best_head(birds: &[Bird]) -> usize {
+    first_head(birds, &best(birds, birds.len()))
+}
+
+/// The first one in the order of `ranked` that has an eye and a bill, or else the first.
+pub(crate) fn first_head(birds: &[Bird], ranked: &[usize]) -> usize {
     let has_head = |bird: &usize| Head::of(&birds[*bird].about).is_some();
-    let best = best(birds, birds.len());
-    best.iter().copied().find(has_head).unwrap_or(best[0])
+    ranked.iter().copied().find(has_head).unwrap_or(ranked[0])
 }
 
 /// A canvas with the background of a finish.
