@@ -9,7 +9,7 @@ use std::ops::Add;
 use std::sync::Arc;
 
 use fast_image_resize::images::{Image, ImageRef};
-use fast_image_resize::{PixelType, Resizer};
+use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
 use image::imageops::crop_imm;
 use image::RgbaImage;
 use serde::{Deserialize, Serialize};
@@ -461,14 +461,25 @@ impl Bird {
 
 /// Resizes a picture with transparent parts, whose hidden colors do not bleed into the others.
 pub(crate) fn resized(pixels: &RgbaImage, width: u32, height: u32) -> RgbaImage {
+    resized_by(pixels, width, height, FilterType::Lanczos3)
+}
+
+/// The same, a little softer. Every color is a mean of those in the photo, while `resized` makes edges brighter and darker
+/// than they are, which is most of what one sees of a tiny bird.
+pub(crate) fn averaged(pixels: &RgbaImage, width: u32, height: u32) -> RgbaImage {
+    resized_by(pixels, width, height, FilterType::Hamming)
+}
+
+fn resized_by(pixels: &RgbaImage, width: u32, height: u32, filter: FilterType) -> RgbaImage {
     if pixels.dimensions() == (width, height) {
         return pixels.clone();
     }
     let from = ImageRef::new(pixels.width(), pixels.height(), pixels, PixelType::U8x4);
     let mut to = Image::new(width, height, PixelType::U8x4);
     let from = from.expect("an image has four bytes per pixel");
+    let how = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(filter));
     Resizer::new()
-        .resize(&from, &mut to, None)
+        .resize(&from, &mut to, &how)
         .expect("both pictures have the same type of pixels");
     RgbaImage::from_raw(width, height, to.into_vec()).expect("four bytes per pixel")
 }

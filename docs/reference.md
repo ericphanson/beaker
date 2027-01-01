@@ -142,7 +142,6 @@ In the GUI, choose the photo or a color under Paper.
 | `sizes` | `packed`, `ring`, `stare`, `pairs`, `plate`, `wires`, `repeat` | `yes` or `no` | `no` | Large species are larger than small ones. The differences are smaller than in nature, so that a wren next to an eagle can still be seen. In `stare`, `middle` multiplies the size of the species |
 | `letters` | `text` | `sign`, `poster`, `playful`, `tall` or `script` | `sign` | Font of the word |
 | `close` | `mosaic` | 0 to 100 | 100, or 0 for a bird without a visible head | How close up the large bird is: 0 shows all of it, and 100 only its head |
-| `tint` | `mosaic` | 0 to 100 | 72 | How far the small birds take on the colors of the large one |
 | `face` | `mosaic` | 0 to 100 | 72 | How much smaller the birds on the face are |
 | `rings` | `rosette` | 1 to 5 | Depends on the birds | Number of rings, one inside the other. Each bird of `--main` has at least one |
 | `lean` | `rosette` | -90 to 90 | 0 | How many degrees each bird is tilted |
@@ -194,6 +193,11 @@ You can replace each model with your own ONNX file. `detect`, `identify`, `cull`
 The options and variables for the cutout model also apply to `cutout --any-subject`, which otherwise uses a model of its own.
 
 The model has to have the same inputs and outputs as the one it replaces, but a cutout model without the input for the bounding box works as well. The models for joints and for water and ground are additions to the detector and only work with the version for which they were made, so `animate` and `detect --joints` can't be used with another detector. [`species_model/README.md`](../species_model/README.md#onnx-file) documents them for the species model. Beaker refuses species models that were made for version 0.8.0 or earlier, because they expect another value for an unknown location. `tools/finish.py identify OLD.onnx --name NAME --out DIR` in [beaker's repository](../tools/finish.py) converts them. `beaker version` shows which models and environment variables are in use, and the [JSON output](json.md) says which version, model and options each result comes from.
+
+## Upgrading from 0.8
+
+- **Birds made of birds:** In `--layout mosaic`, the small birds keep the colors of their photos, and nothing of the photo of the large bird is in the picture. So the setting `--adjust tint` is gone. The large bird isn't one of the small ones, and birds that don't help to make it are left out. The [JSON output](json.md) lists those under `left_out`.
+- **Silhouette:** `--layout silhouette` no longer takes the outline of the first photo, but chooses a bird whose outline is easy to recognize. Use `--main PHOTO` for a certain one.
 
 ## Upgrading from 0.7
 
