@@ -842,8 +842,11 @@ there:
   outlines are rounded to a thousandth of the font size.
 - **The list of all species is a file of its own**, `species.txt`, because only the sheet that corrects a name needs it. `page.js`
   loads it when somebody opens a photo, or else after the workers' program.
-- **The families and traits of all species are files, too**, `families.txt` and `traits.txt` (52 kB). The page loads them when it has
-  started. What is known about birds waits for them (`App::hear`), because species are sorted by family.
+- **The families and traits of all species are files, too**, `families.txt` and `traits.txt` (52 kB). The page loads them as soon as
+  its program is compiled, and before the program of the workers, which has them inside. What is known about birds waits for
+  them (`App::hear`), because species are sorted by family. After five seconds, or if the download fails, the page goes on
+  without them, tries again, and sorts the birds once they are there. They are in the directory of the program to which they
+  belong, and a version is only used offline once it has them.
 - **Sorting is compiled once** (`beaker/src/sort.rs`). The standard library compiles several kilobytes for each type that a
   program sorts, which made up 5% of the page's code. `gather` does the same for ordered sets and maps, because `collect` sorts them first.
 - **The programs are compiled for size** (`[profile.web]` in `beaker-gui/Cargo.toml`), except for the parts that decode and

@@ -483,6 +483,7 @@ function file(url) {
     bytes(url).then(file => {
       files.set(url, file);
       missing.delete(url);
+      if (areHere()) hasTables();
     }, async () => {
       missing.add(url);
       beaker.wake?.();
@@ -495,6 +496,22 @@ function file(url) {
 
 const background = name => `${BACKGROUNDS}${name}.webp`, font = name => `${TITLES}${name}.ttf`;
 const list = name => new URL(`${name}.txt`, import.meta.url).href;
+// What the library knows about all species. It is not in the page's program, so that the first picture is there earlier. But
+// it comes before the program of the workers, and photos wait for it, because their order depends on it. If it is not here
+// after a while, they go on without it. A version is only used offline once it has its tables: see index.html.
+const TABLES = ['families', 'traits'].map(list);
+const LONGEST_FOR_TABLES = 5000;
+let hasTables;
+const tablesAreHere = new Promise(resolve => { hasTables = resolve; });
+const areHere = () => TABLES.every(url => files.get(url));
+function loadTables() {
+  TABLES.forEach(file);
+  setTimeout(() => {
+    if (areHere()) return;
+    TABLES.filter(url => !files.get(url)).forEach(url => missing.add(url));
+    beaker.wake?.();
+  }, LONGEST_FOR_TABLES);
+}
 const FONTS = ['SourceSans3', 'Literata', 'Literata-Italic'].map(name => new URL(`${name}.ttf`, import.meta.url).href);
 let letters;
 function askForLetters() {
@@ -506,8 +523,10 @@ export const beaker = {
   cutout: name => file(`${EXAMPLES}cutouts/${name}`),
   background: name => file(background(name)),
   font: name => file(font(name)),
-  isMissing: name => missing.has(background(name)) || missing.has(font(name)),
+  isMissing: name => [background, font, list].some(url => missing.has(url(name))),
   list: name => file(list(name)),
+  loadTables,
+  tablesAreHere,
   // Loads the program of the workers.
   load,
   // Starts the worker. `program` has the functions that beaker-gui exports, once `ready` is resolved.

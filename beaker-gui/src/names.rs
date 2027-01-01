@@ -32,6 +32,14 @@ pub fn has_families() -> bool {
     true
 }
 
+/// Whether it takes too long to wait for the families and traits, or they could not be loaded. They can still come.
+pub fn are_families_late() -> bool {
+    #[cfg(not(feature = "tables"))]
+    return ["families", "traits"].into_iter().any(crate::web::is_missing);
+    #[cfg(feature = "tables")]
+    false
+}
+
 #[cfg(target_arch = "wasm32")]
 fn list(name: &str) -> Option<String> {
     Some(String::from_utf8(crate::web::list(name)?).expect("the list is text"))

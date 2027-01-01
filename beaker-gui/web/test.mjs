@@ -71,8 +71,13 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       assert.equal(await page.evaluate(() => new SharedArrayBuffer(8).byteLength), 8);
     });
 
-    // The program of the page has started, and that of its workers is here. Only then is a version used without a network.
-    const complete = page => page.waitForFunction(() => window.started && !beaker.program());
+    // The program of the page has started, and that of its workers and the tables are here. Only then is a version used
+    // without a network.
+    const hasPrograms = page => page.waitForFunction(() => window.started && !beaker.program());
+    const complete = async page => {
+      await hasPrograms(page);
+      await page.evaluate(() => beaker.tablesAreHere);
+    };
 
     test('each program is downloaded once, in the smaller file, and that of the workers comes last', async () => {
       await complete(page);
@@ -158,7 +163,7 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
           }, texts);
         }
         await page.goto(server.address);
-        await complete(page);
+        await hasPrograms(page);
         await page.waitForTimeout(2000);
         isBroken = false;
         await page.waitForFunction(() => beaker.list('families'), null, { timeout: 20_000 });
@@ -186,6 +191,25 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       // Either the page or a worker makes the small pictures, which are slightly different.
       const most = Math.max(...late.map((value, k) => Math.abs(value - usual[k])));
       assert.ok(most < 30, `colors differ by ${most}`);
+    });
+
+    test('birds are shown soon if the tables of the species do not arrive', { skip: name === 'firefox', timeout: 60_000 }, async () => {
+      const asked = [];
+      const server = await serve(path => {
+        asked.push(path);
+        return /families|traits/.test(path) ? null : versions[0];
+      });
+      const page = await (await browser.newContext()).newPage();
+      await page.goto(`${server.address}#collages`);
+      await hasPrograms(page);
+      // Beaker only cuts out birds that it knows.
+      for (let wait = 0; !asked.some(path => path.includes('cutouts/')); wait += 100) {
+        assert.ok(wait < 15_000, 'the birds still wait');
+        await page.waitForTimeout(100);
+      }
+      assert.equal(await page.evaluate(() => beaker.list('families')), undefined);
+      await page.context().close();
+      server.close();
     });
 
     test('a background is downloaded when a collage needs it, and stays without a network', { skip: name === 'firefox' }, async () => {
@@ -294,6 +318,15 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       await page.waitForTimeout(5000); // See `fresh` in sw.js
       assert.equal(await open(''), 'two');
       await page.waitForFunction(() => document.getElementById('loading')?.textContent.includes('cannot start'));
+      site = () => null;
+      assert.equal(await open(''), 'one');
+      await complete(page);
+      // Everything arrives but one of the tables.
+      site = path => (path.includes('app-two/traits') ? null : versions[1]);
+      await page.waitForTimeout(5000);
+      assert.equal(await open(''), 'two');
+      await hasPrograms(page);
+      await page.waitForTimeout(1000);
       site = () => null;
       assert.equal(await open(''), 'one');
       await complete(page);

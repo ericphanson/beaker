@@ -106,6 +106,8 @@ pub struct App {
     /// The first photos of the series that the owner is done with.
     passed: HashSet<usize>,
 
+    /// Whether the families of birds are known, which are a file of the website.
+    has_families: bool,
     /// What is shown, for which version of the collection and which query.
     shown: Shown,
     shown_for: Option<(u64, Query)>,
@@ -188,6 +190,7 @@ impl App {
             has_asked: false,
             read: 0,
             has_fetched_first: false,
+            has_families: crate::names::has_families(),
             has_fetched: false,
             quiet_since: None,
             is_selecting: false,
@@ -534,9 +537,15 @@ impl App {
         // Uploading many pictures at once would stop the scrolling. While the view moves, one large tile fills the room.
         let mut room = if self.is_moving { 50 } else { 400 };
         let mut has_changed = false;
-        // What is known about birds waits for the families, or the birds would change their places when these arrive.
+        // What is known about birds waits for the families, or the birds would change their places when these arrive. But it
+        // does not wait for long, because the download can fail.
         let has_families = crate::names::has_families();
-        while room > 0 && (has_families || self.collection.photos.is_empty()) {
+        if has_families && !self.has_families {
+            self.has_families = true;
+            self.collection.change();
+        }
+        let goes_on = has_families || crate::names::are_families_late();
+        while room > 0 && (goes_on || self.collection.photos.is_empty()) {
             let news = self.news.try_recv().ok();
             let of_save = || self.saving.as_ref()?.news.try_recv().ok();
             let Some(news) = news.or_else(of_save) else {

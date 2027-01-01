@@ -75,6 +75,7 @@
     window.beaker = beaker;
     beaker.fail = fail;
     const compiled = await compiling;
+    beaker.loadTables();
     beaker.load(); // Not before, because compiling both programs at once delays the GUI on slow processors
     const ready = app.default({ module_or_path: compiled });
     beaker.begin(app, ready);
@@ -82,7 +83,7 @@
     beaker.wake = app.wake; // It fails before
     window.started = performance.now() - start;
     requestAnimationFrame(() => isBroken || loading.remove()); // After the first picture, which beaker has asked for before
-    await beaker.programIsHere;
+    await Promise.all([beaker.programIsHere, beaker.tablesAreHere]);
     navigator.serviceWorker?.controller?.postMessage({ started: './app/' });
   } catch (error) {
     fail();

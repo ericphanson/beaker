@@ -203,7 +203,7 @@ impl Collection {
         self.version
     }
 
-    fn change(&mut self) {
+    pub fn change(&mut self) {
         self.version += 1;
         self.are_series_old = true;
     }
