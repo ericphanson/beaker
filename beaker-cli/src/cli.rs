@@ -514,9 +514,10 @@ pub struct Collage {
     pub title: Titling,
 
     /// Use the bird in this photo, which must be one of the PHOTOS, for the middle of --layout stare, the outline of
-    /// silhouette, the large bird of mosaic, or as the only bird of another pattern. By default, beaker chooses the bird
+    /// silhouette, the large bird of mosaic, or as the only bird of another pattern. By default, beaker chooses the bird.
+    /// Repeat the option for up to three birds in rosette, four in fit, and one for each row of border
     #[arg(long, value_name = "PHOTO", value_parser = PathBufValueParser::new().try_map(file))]
-    pub main: Option<PathBuf>,
+    pub main: Vec<PathBuf>,
 
     /// Fine-tune the layout, such as rings=2,lean=20
     #[arg(
@@ -729,14 +730,14 @@ pub struct Animate {
     pub no_names: bool,
 
     /// The picture behind the birds: sky, clouds, dusk, sunset, sea, night, river, waves, grasses, woods, dunes, mountains, or
-    /// a photo of your own, which needs --stage in a scene. By default, beaker chooses one of its pictures that suits the birds.
-    /// With --layout, it can also be picture for such a choice, or a color, such as white, "#d0e8f0" or 208,232,240, and by
-    /// default, it is a color that suits the birds
+    /// a photo of your own. By default, beaker chooses one of its pictures that suits the birds. With --layout, it can also be
+    /// picture for such a choice, or a color, such as white, "#d0e8f0" or 208,232,240, and by default, it is a color that suits
+    /// the birds
     #[arg(long, value_name = "PICTURE|COLOR", default_value = "auto", value_parser = background)]
     pub background: Background,
 
-    /// A JSON file that describes where the water, the ground and the sky are in your own photo. docs/json.md explains its
-    /// fields
+    /// A JSON file that describes where the water, the ground and the sky are in your own photo, if beaker does not find them.
+    /// docs/json.md explains its fields
     #[arg(long, value_name = "FILE", conflicts_with = "layout")]
     pub stage: Option<PathBuf>,
 

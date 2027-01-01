@@ -181,10 +181,11 @@ There are 13 layouts, and `beaker collage --help` lists them all. In `stare`, ev
 
 There are also 7 patterns, which repeat the birds that suit them best. `rosette` has up to three rings of birds. `flower` and `tiles` are kaleidoscopes of a piece of the photo itself, with the leaves and the sky, and beaker takes the photo in which this works best. You can also [choose the piece](docs/reference.md#flowers-and-wallpaper) with `--piece`. In `fit`, birds interlock without touching each other, and in `escher`, one bird interlocks with itself. `mosaic` is a bird made of birds, and `border` has friezes, one above the other. Use `--copies` to change how often a bird is repeated.
 
-To choose the bird in the middle of `stare`, the silhouette, the large bird of `mosaic`, or the one that another pattern repeats, pass its photo with `--main`. Most layouts and patterns also have settings of their own, such as the number of wires or rings. Many layouts can draw large species larger than small ones, for which beaker identifies the birds. `beaker collage --help` lists all of these settings for `--adjust`, and the reference [describes them](docs/reference.md#settings-of-the-layouts-and-patterns):
+To choose the bird in the middle of `stare`, the silhouette, the large bird of `mosaic`, or the one that another pattern repeats, pass its photo with `--main`. Repeat the option for several birds: up to three in `rosette`, from the outermost ring to the innermost, four in `fit`, and one for each row in `border`, where they take turns. Most layouts and patterns also have settings of their own, such as the number of wires or rings. Many layouts can draw large species larger than small ones, for which beaker identifies the birds. `beaker collage --help` lists all of these settings for `--adjust`, and the reference [describes them](docs/reference.md#settings-of-the-layouts-and-patterns):
 
 ```bash
 beaker collage photos/ --layout mosaic --main heron.jpg --adjust close=0   # all of the heron, not only its head
+beaker collage photos/ --layout border --main heron.jpg --main wren.jpg   # the two birds take turns
 beaker collage photos/ --layout rosette --adjust rings=2,lean=20
 beaker collage photos/ --layout text --text HERON --adjust letters=poster
 beaker collage photos/ --layout pairs --adjust sizes=yes   # an eagle is larger than a wren
@@ -221,7 +222,7 @@ beaker animate photos/ -o ring.gif --layout ring           # a collage whose bir
 
 Beaker cuts the birds out of your photos, and lets each one do what it did in its photo: flying birds circle or fly past, and others swim, walk around or sit on a wire. Only the pixels of the photos move. Beaker doesn't draw any new parts of a bird, so it leaves out birds that are cut off or partly hidden. It uses only one photo of each series of similar shots, because the others show the same birds. The species decides how large a bird is next to the others, how fast it beats its wings, and whether it walks or hops. With `--plot rest`, one of the birds flies away and comes back if another photo shows the same species in flight.
 
-Beaker chooses one of its 12 pictures to suit the birds and the places where you took the photos, unless you use `--background`. To use a photo of your own, you have to [describe where the water, the ground and the sky are](./docs/json.md#your-own-photo-as-the-background-of-a-scene). With `--explain`, the animation also shows the bones with which beaker moves the birds, their routes, and what each decision is based on, and `--json` prints all of these reasons.
+Beaker chooses one of its 12 pictures to suit the birds and the places where you took the photos, unless you use `--background`. It can also be a photo of your own, in which beaker finds the water, the ground and the sky. If it gets them wrong, you can [describe them yourself](./docs/json.md#your-own-photo-as-the-background-of-a-scene). With `--explain`, the animation also shows the bones with which beaker moves the birds, their routes, and what each decision is based on, and `--json` prints all of these reasons.
 
 The animation is calm. One bird does something small, then another one, and sometimes nothing happens for a few seconds. To change this, use `--often` for how often the birds do something, `--much` for how large their movements are, and `--speed` for how fast everything goes. These are factors, so 1 is the usual value, and 2 is twice as much. With the name of a photo, `--often` and `--much` are for the bird in it, such as `--often osprey.jpg=3`. The others don't move more often because of that, and if the scene doesn't have room for all birds, this one comes first.
 
@@ -469,7 +470,7 @@ The code is licensed under the [Apache License 2.0](./LICENSE). The models have 
 
 | Model | Terms |
 |---|---|
-| Detector, joints, species model, cutout model | **Non-commercial research and education only**, because they were trained on photos that come with this restriction. Commercial use would require separate rights to the photos. |
+| Detector, joints, water and ground, species model, cutout model | **Non-commercial research and education only**, because they were trained on photos that come with this restriction. Commercial use would require separate rights to the photos. |
 | Quality model | Apache License 2.0. All of its training photos are listed as CC BY or CC0. |
 | BiRefNet_lite (`cutout --any-subject`) | MIT |
 

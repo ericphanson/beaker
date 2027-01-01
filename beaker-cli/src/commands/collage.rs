@@ -34,13 +34,10 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
     let is_single = found.photos.len() < 2 && found.input.is_none();
     let why = "--piece is a part of one photo, so give only that photo";
     check_usage(args.piece.is_none() || is_single, why)?;
-    let is_main = |photo: &Path| {
-        args.main
-            .as_ref()
-            .is_none_or(|main| real(photo) == real(main))
-    };
-    let has_main = args.main.is_none() || found.photos.iter().any(|photo| is_main(&photo.path));
-    check_usage(has_main, "the photo of --main is not one of the PHOTOS")?;
+    for main in &args.main {
+        let is_there = found.photos.iter().any(|photo| is_same(&photo.path, main));
+        check_usage(is_there, "the photo of --main is not one of the PHOTOS")?;
+    }
     let output = Some(&args.output);
     let mut job = Job::of_found(found, &args.photos, general, output, |record| {
         record.collage = None;
@@ -78,7 +75,8 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
             Ok((cut, of_photo.and_then(piece)))
         },
         |_, record, (cut, piece)| {
-            let may_be_main = is_main(record.photo.as_ref());
+            let main = args.main.first();
+            let may_be_main = main.is_none_or(|main| is_same(record.photo.as_ref(), main));
             let worse = best.as_ref().map_or(-1.0, |(_, best)| best.score);
             if let Some(piece) = piece.filter(|piece| may_be_main && piece.score > worse) {
                 best = Some((cast.photos.len(), piece));
@@ -106,18 +104,20 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         _ => None,
     };
 
-    // The best bird of the photo that has to be the special one.
-    let main = args.main.as_ref().filter(|_| of_photo.is_none());
-    let main = main.map(|_| {
-        let photo = photos
-            .iter()
-            .find(|told| is_main(told.record.photo.as_ref()));
+    // The best bird of each photo that has to be special, or the next one if the photo is given again.
+    let mut main = Vec::new();
+    for photo in args.main.iter().filter(|_| of_photo.is_none()) {
+        let mut all = photos.iter();
+        let photo = all.find(|told| is_same(told.record.photo.as_ref(), photo));
         let mine = photo.map_or(0..0, |told| told.birds.clone());
-        let best = pattern::best(&birds[mine.clone()], 1);
-        let best = best.first().map(|best| mine.start + best);
-        best.context("no bird in the photo of --main stands out from the background")
-    });
-    let main = main.transpose()?;
+        let best = pattern::best(&birds[mine.clone()], mine.len());
+        let mut best = best.into_iter().map(|best| mine.start + best);
+        let next = best.find(|bird| !main.contains(bird));
+        main.push(next.with_context(|| match mine.len() {
+            0 => "no bird in the photo of --main stands out from the background".to_string(),
+            count => format!("a photo is given for --main more often than it has birds ({count})"),
+        })?);
+    }
     let watch = progress::watch();
     watch.tell(Event::Arranging);
     let made = if best.is_none() && birds.is_empty() {
@@ -127,7 +127,7 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         let is_wanted = || !watch.is_stopped();
         Ok(make(
             &birds,
-            main,
+            &main,
             best,
             picture.as_ref(),
             args,
@@ -139,10 +139,18 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
     for (number, photo) in photos.into_iter().enumerate() {
         let of_photo = saved.as_ref().ok().and_then(|(file, _, shown)| {
             let (places, left_out) = shown.of_photo(&photo, &birds, number)?;
+            let chosen = (1..)
+                .zip(&main)
+                .filter(|(_, bird)| photo.birds.contains(bird));
+            let mut chosen = Vec::from_iter(chosen.map(|(k, _)| k));
+            if matches!(shown, Shown::Photo(its) if *its == number && !args.main.is_empty()) {
+                chosen.push(1);
+            }
             Some(InCollage {
                 file: file.clone(),
                 background: scenery,
                 decorations: shown.decorations().to_vec(),
+                main: chosen,
                 places,
                 left_out,
             })
@@ -178,6 +186,10 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         told = told.and_then(|()| job.print(&line));
     }
     job.finish(told, None)
+}
+
+fn is_same(photo: &Path, other: &Path) -> bool {
+    real(photo) == real(other)
 }
 
 /// Reports options that contradict each other.
@@ -251,7 +263,7 @@ fn check(args: &Collage) -> Result<()> {
             "--piece needs --layout flower or --layout tiles",
         ),
         (
-            args.main.is_none() || is_pattern || has_star,
+            args.main.is_empty() || is_pattern || has_star,
             "--main needs a layout with a special bird: stare, silhouette or a pattern",
         ),
         (
@@ -285,6 +297,20 @@ fn check(args: &Collage) -> Result<()> {
         };
         check_usage(dials.contains(dial), &why)?;
     }
+    let most = match args.layout {
+        Some(Design::Pattern(pattern)) => {
+            pattern.most_stars(args.size, args.copies.map(usize::from))
+        }
+        _ => 1,
+    };
+    let why = match args.layout {
+        Some(Design::Pattern(Pattern::Border)) => {
+            let rows = count(most, "row");
+            format!("there is only room for {rows}, one for each --main: use --copies for more")
+        }
+        _ => format!("this --layout uses only {} of --main", count(most, "bird")),
+    };
+    check_usage(args.main.len() <= most, &why)?;
     check_text("--text", args.text.as_deref())?;
     check_text("--title", title.as_ref().map(|title| title.text.as_str()))
 }
@@ -342,7 +368,7 @@ enum Shown {
 
 fn make(
     birds: &[Bird],
-    main: Option<usize>,
+    main: &[usize],
     piece: Option<(usize, FromPhoto)>,
     backdrop: Option<&Backdrop>,
     args: &Collage,
@@ -365,7 +391,7 @@ fn make(
         }
         (None, Design::Pattern(pattern)) => {
             let choices = Choices {
-                star: main,
+                stars: main.to_vec(),
                 ..choices(args)
             };
             let drawn = pattern.picture(birds, args.size, &choices, &|_| is_wanted())?;
@@ -379,7 +405,7 @@ fn make(
             let [width, height] = args.size;
             let title = title.unwrap_or_default();
             let size = [width, height - title.room(args.size) as u32];
-            let style = style(args, layout, main);
+            let style = style(args, layout, main.first().copied());
             let arrangement = arrange(birds, size, &style, &|_| is_wanted())?;
             let mut arrangement = arrangement.titled(&title, args.size);
             let finish = finish(birds, &arrangement, backdrop, args);
@@ -505,7 +531,7 @@ fn choices(args: &Collage) -> Choices {
         may_mirror: !args.no_mirror,
         border: args.border.unwrap_or(0.0),
         shadow: args.shadow.unwrap_or(0.0),
-        star: None,
+        stars: Vec::new(),
         piece: args.piece,
         repeat: None,
         seed: args.seed,

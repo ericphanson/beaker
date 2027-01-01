@@ -7,6 +7,7 @@ use std::io::{self, BufReader, Cursor, Read};
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{anyhow, ensure, Error, Result};
+use beaker_animation::scene::Stage;
 use beaker_animation::{Reason, Wish};
 use chrono::NaiveDateTime;
 use serde::de::Error as _;
@@ -140,6 +141,13 @@ pub struct InCollage {
         skip_serializing_if = "Vec::is_empty"
     )]
     pub decorations: Vec<Decoration>,
+    /// Which of the birds that a person has chosen for a pattern or as the special one are from this photo, counted from 1.
+    #[serde(
+        default,
+        deserialize_with = "or_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub main: Vec<usize>,
     /// Where the birds of this photo are in the collage. Birds that overlap are cut out together and share one place.
     pub places: Vec<PlaceInCollage>,
     /// The reasons why birds of this photo are not in the collage.
@@ -177,6 +185,9 @@ pub struct InAnimation {
     /// The name of the picture behind the birds, or the path of a photo. `None` for a plain color.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub background: Option<String>,
+    /// Where the sky, the water and the ground are, if the background is a photo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<Stage>,
     /// The birds of this photo that move. Birds that overlap are cut out together and move together.
     pub birds: Vec<Moving>,
     /// Why other birds of this photo are left out.

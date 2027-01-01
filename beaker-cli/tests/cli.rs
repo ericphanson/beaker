@@ -6,6 +6,8 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+use beaker::animation::scene::Stage;
+use beaker::collage::backdrop::Scenery;
 use beaker::models::{default_model, locate, Choice, Role};
 use beaker::outputs::Outputs;
 use beaker::photo::Source;
@@ -1395,6 +1397,38 @@ fn collage_has_a_title() {
 }
 
 #[test]
+fn patterns_can_have_several_chosen_birds() {
+    let folder = Folder::with(&[(ONE, "a.jpg"), ("example-no-bg.png", "b.png")]);
+    let photos = ["collage", "a.jpg", "b.png", "--size=300x200"];
+    let (a, b) = ("--main=a.jpg", "--main=b.png");
+    let main = |options: &[&str]| {
+        let told = folder.json(&[&photos[..], options].concat());
+        [0, 1].map(|k| told[k]["collage"]["main"].clone())
+    };
+    assert_eq!(main(&["--layout=rosette", b, a]), [json!([2]), json!([1])]);
+    assert_eq!(main(&["--layout=border", a, b]), [json!([1]), json!([2])]);
+    assert_eq!(main(&["--layout=fit", b]), [Value::Null, json!([1])]);
+    assert_eq!(main(&["--layout=border"]), [Value::Null, Value::Null]);
+    // The order of the birds matters.
+    let picture = |options: &[&str]| {
+        main(&[&["--layout=border", "--copies=2"], options].concat());
+        image::open(folder.path("collage.png")).unwrap()
+    };
+    assert!(picture(&[a, b]) != picture(&[b, a]));
+    for (options, text) in [
+        (&["--layout=mosaic", a, b][..], "only 1 bird of --main"),
+        (&["--layout=rosette", a, b, a, b], "only 3 birds of --main"),
+        (&["--layout=border", "--copies=1", a, b], "room for 1 row,"),
+        (&["--layout=rosette", b, b], "than it has birds (1)"),
+    ] {
+        let told = folder.beaker(&[&photos[..], options].concat());
+        assert!(!told.status.success(), "{options:?}");
+        let errors = errors(&told);
+        assert!(errors.contains(text), "{options:?}: {errors}");
+    }
+}
+
+#[test]
 fn collage_has_dials_and_a_special_bird() {
     let folder = Folder::with(&[(ONE, "a.jpg"), ("example-no-bg.png", "b.png")]);
     // Which of the two are in the pattern
@@ -1824,7 +1858,46 @@ fn animate_lets_the_birds_of_a_collage_move_in_their_places() {
 }
 
 #[test]
-fn animate_takes_an_own_photo_if_somebody_says_where_its_water_is() {
+fn animate_finds_the_water_and_the_ground_in_an_own_photo() {
+    let folder = Folder::with(&[(ONE, "a.jpg"), ("example-2-birds.jpg", "grass.jpg")]);
+    fs::write(folder.path("lake.webp"), Scenery::Sunset.file()).unwrap();
+    let animate = |options: &[&str]| folder.beaker(&[SHORT, &["a.jpg"], options].concat());
+
+    let told = animate(&["--background=grass.jpg"]);
+    let text = String::from_utf8(told.stdout.clone()).unwrap();
+    assert!(
+        text.starts_with("In grass.jpg, beaker found ground from "),
+        "{text}"
+    );
+    assert!(text.contains("but no water"), "{text}");
+    assert!(text.contains("(on the ground, "), "{text}");
+
+    // The bird stands on the ground, and there is only water.
+    let told = animate(&["--background=lake.webp", "--json"]);
+    assert_eq!(told.status.code(), Some(1));
+    let its = &lines(&told)[0]["animation"];
+    assert_eq!(its["left_out"][0]["known"], "No ground marked");
+    let mut stage = its["stage"].clone();
+    let edges = [&stage["sky"], &stage["water"][0], &stage["water"][1]];
+    let known = Stage::of(Scenery::Sunset);
+    let [far, near] = known.water.unwrap();
+    for (found, known) in edges.into_iter().zip([known.sky, far, near]) {
+        let found = found.as_f64().unwrap();
+        assert!((found - f64::from(known)).abs() < 0.03, "{stage}");
+    }
+
+    // Somebody can correct what beaker has found.
+    stage["ground"] = json!([0.9, 1.0]);
+    fs::write(folder.path("lake.json"), stage.to_string()).unwrap();
+    let told = animate(&["--background=lake.webp", "--stage=lake.json", "--json"]);
+    assert!(told.status.success(), "{}", errors(&told));
+    let its = &lines(&told)[0]["animation"];
+    assert_eq!(its["stage"], stage);
+    assert_eq!(its["birds"].as_array().unwrap().len(), 1, "{its}");
+}
+
+#[test]
+fn animate_takes_the_description_of_an_own_photo() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
     image::RgbImage::from_fn(600, 400, |_, y| {
         image::Rgb([90, 120, if y < 200 { 220 } else { 90 }])
@@ -1834,10 +1907,6 @@ fn animate_takes_an_own_photo_if_somebody_says_where_its_water_is() {
     let animate =
         |options: &[&str]| folder.beaker(&[SHORT, &["a.jpg", "--json"], options].concat());
     let own = "--background=meadow.png";
-    let told = animate(&[own]);
-    assert_eq!(told.status.code(), Some(2));
-    assert!(errors(&told).contains("--stage"), "{}", errors(&told));
-
     fs::create_dir(folder.path("stages")).unwrap();
     for (stage, options, problem) in [
         (
@@ -1994,10 +2063,11 @@ fn records_say_how_their_results_were_computed() {
     // The same model with one more entry in its metadata
     let entry = b"\x72\x06\x0a\x01x\x12\x01y";
     fs::write(folder.path("mine.onnx"), [&own, &entry[..]].concat()).unwrap();
-    let with = |model: &str| json!({ "version": env!("CARGO_PKG_VERSION"), "model": model });
+    let with =
+        |model: &str| serde_json::json!({ "version": env!("CARGO_PKG_VERSION"), "model": model });
     let own = |role: Role| with(default_model(role).name);
 
-    let expected = json!({ "quality": own(Role::Quality) });
+    let expected = serde_json::json!({ "quality": own(Role::Quality) });
     let renamed = &folder.json(&["quality", "--model-path=renamed.onnx", "a.jpg"])[0];
     assert_eq!(renamed["made_by"], expected, "it is the same model");
 
@@ -2017,9 +2087,9 @@ fn records_say_how_their_results_were_computed() {
         all.push(lines(&output)[0]["made_by"].clone());
         record = output.stdout;
     }
-    let mut expected = json!({ "detect": own(Role::Detect) });
-    expected["detect"]["confidence"] = json!(0.3);
-    expected["detect"]["small_birds"] = json!(true);
+    let mut expected = serde_json::json!({ "detect": own(Role::Detect) });
+    expected["detect"]["confidence"] = serde_json::json!(0.3);
+    expected["detect"]["small_birds"] = serde_json::json!(true);
     assert_eq!(all[0], expected);
     let mine = all[1]["quality"]["model"].as_str().unwrap();
     let md5 = mine.strip_prefix("mine-").unwrap();
@@ -2084,6 +2154,12 @@ fn the_documentation_lists_exactly_the_fields_that_are_printed() {
         &["cull"],
         &["cutout", "--mask"],
         &["collage", "--decorations=moon"],
+        &[
+            "collage",
+            "ready.png",
+            "--layout=flower",
+            "--main=ready.png",
+        ],
         &["collage", "many", "--background=picture"],
         &[SHORT, &["--much=in/sub/two.jpg=0.5"]].concat(),
         &[SHORT, &["many", "--layout=ring"]].concat(),
@@ -2100,7 +2176,8 @@ fn the_documentation_lists_exactly_the_fields_that_are_printed() {
         .crop_imm(0, 0, width / 2, height)
         .save(folder.path("half.png"))
         .unwrap();
-    for line in folder.json(&[SHORT, &["half.png"]].concat()) {
+    let own = "--background=in/sub/two.jpg";
+    for line in folder.json(&[SHORT, &["half.png", own]].concat()) {
         fields_of(&line, "", &mut printed);
     }
 

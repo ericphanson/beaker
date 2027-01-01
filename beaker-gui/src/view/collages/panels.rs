@@ -19,7 +19,7 @@ use super::{stage, Collages};
 use crate::collage::{Format, Kind, Knob, Looks, Paper, MOST_LETTERS, PAPERS};
 use crate::frame::{DrawerSize, Frame};
 use crate::nav::Step;
-use crate::style::{blue, hair, ink, pencil, sans, BODY, SMALL};
+use crate::style::{self, blue, hair, ink, pencil, sans, BODY, SMALL};
 use crate::view::{Action, Cx, Drawer, Tab, Tone};
 use crate::widgets::{self, knob, row, Button, Turned, KNOB};
 
@@ -319,7 +319,7 @@ impl Collages {
         }
     }
 
-    /// The birds of which one can be special, such as the large one.
+    /// The birds of which one can be special, such as the large one, or a few.
     fn special_birds(&mut self, ui: &mut Ui, cx: &mut Cx, question: &str) {
         let seats = self.seats();
         let left_out = self.left_out(&seats);
@@ -336,10 +336,13 @@ impl Collages {
         }
         let is_tight = is_hand && self.kind().sorts().is_some();
         let side = if is_tight { SMALL_PORTRAIT } else { PORTRAIT };
-        let has = |star: &u32| seats.iter().any(|seat| seat.id == *star);
-        let now = self.choice.star.filter(has);
+        let most = self.choice.most_stars(self.kind(), self.size);
+        let mut now = self.choice.stars.clone();
+        now.retain(|star| seats.iter().any(|seat| seat.id == *star));
+        now.truncate(most);
         let mut chosen = None;
         row(ui, "special", 6.0, false, |row| {
+            row.is_still = most > 1;
             // In the middle beside the portraits, which have some space below them.
             let beside = |ui: &mut Ui, high: f32| ui.add_space((side - high) / 2.0);
             if is_hand {
@@ -352,23 +355,55 @@ impl Collages {
             }
             let auto = |ui: &mut Ui| {
                 beside(ui, widgets::touch_height(ui).min(40.0));
-                chip(ui, "Auto", now.is_none())
+                chip(ui, "Auto", now.is_empty())
             };
-            if row.item(now.is_none(), |ui| ui.vertical(auto).inner) {
-                chosen = Some(None);
+            if row.item(now.is_empty(), |ui| ui.vertical(auto).inner) {
+                chosen = Some(Vec::new());
             }
             for seat in seats {
-                let is_now = now == Some(seat.id);
-                if row.item(is_now, |ui| {
-                    self.portrait(ui, cx, seat.bird, side, None, [is_now, is_now])
-                }) {
-                    // A second touch undoes the first.
-                    chosen = Some((!is_now).then_some(seat.id));
+                let place = now.iter().position(|star| *star == seat.id);
+                let is_now = place.is_some();
+                let has_room = is_now || most == 1 || now.len() < most;
+                let portrait = |ui: &mut Ui| {
+                    if !has_room {
+                        ui.multiply_opacity(0.4);
+                    }
+                    let is_touched = self.portrait(ui, cx, seat.bird, side, None, [is_now, is_now]);
+                    if let Some(place) = place.filter(|_| most > 1) {
+                        let corner = ui.min_rect().left_top() + vec2(side - 9.0, side - 9.0);
+                        let number = (place + 1).to_string();
+                        let painter = ui.painter();
+                        painter.circle_filled(corner, 11.0, style::paper());
+                        painter.circle_filled(corner, 9.5, blue());
+                        let (middle, font) = (egui::Align2::CENTER_CENTER, sans(SMALL));
+                        painter.text(corner, middle, number, font, style::paper());
+                    }
+                    is_touched
+                };
+                if !row.item(is_now, |ui| ui.vertical(portrait).inner) {
+                    continue;
                 }
+                let mut stars = now.clone();
+                match place {
+                    // A second touch undoes the first.
+                    Some(place) => _ = stars.remove(place),
+                    None if most == 1 => stars = vec![seat.id],
+                    None if has_room => stars.push(seat.id),
+                    None => {
+                        let text = match self.kind() {
+                            Kind::Ribbons => "One bird for each row",
+                            Kind::Puzzle => "At most four birds",
+                            _ => "At most three birds",
+                        };
+                        cx.act(Action::Say(text.into()));
+                        continue;
+                    }
+                }
+                chosen = Some(stars);
             }
         });
-        if let Some(star) = chosen {
-            self.make_special(star);
+        if let Some(stars) = chosen {
+            self.make_special(stars);
         }
         ui.add_space(if is_hand { 4.0 } else { 10.0 });
     }
@@ -449,7 +484,7 @@ impl Collages {
                 }
                 return;
             }
-            if range[0] == range[1] || one == Knob::Own(Dial::Birds) && self.to_repeat() < 2 {
+            if range[0] == range[1] || one == Knob::Own(Dial::Birds) && !self.has_kinds() {
                 ui.disable();
             }
             let text = one.text(value);
@@ -460,6 +495,11 @@ impl Collages {
                 *change = Some((one, turned));
             }
         });
+    }
+
+    /// Whether beaker chooses among several birds for a puzzle.
+    fn has_kinds(&self) -> bool {
+        self.special_count() == 0 && self.count() > 1
     }
 
     /// Where the birds look.

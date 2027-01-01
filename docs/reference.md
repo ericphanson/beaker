@@ -136,10 +136,10 @@ The option needs exactly one photo. In the GUI, you can drag the piece around on
 | `close` | `mosaic` | 0 to 100 | 100, or 0 for a bird without a visible head | How close up the large bird is: 0 shows all of it, and 100 only its head |
 | `tint` | `mosaic` | 0 to 100 | 72 | How far the small birds take on the colors of the large one |
 | `face` | `mosaic` | 0 to 100 | 72 | How much smaller the birds on the face are |
-| `rings` | `rosette` | 1 to 5 | Depends on the birds | Number of rings, one inside the other |
+| `rings` | `rosette` | 1 to 5 | Depends on the birds | Number of rings, one inside the other. Each bird of `--main` has at least one |
 | `lean` | `rosette` | -90 to 90 | 0 | How many degrees each bird is tilted |
 | `facing` | `rosette` | `yes` or `no` | Depends on `--seed` | The birds of each ring stand bill to bill |
-| `birds` | `fit` | 1 to 4 | Depends on the birds | Number of different birds |
+| `birds` | `fit` | 1 to 4 | Depends on the birds | Number of different birds. It has no effect with `--main` |
 | `tones` | `fit` | `yes` or `no` | `no` | Light and dark shapes behind the birds |
 | `frieze` | `border` | `mixed`, `bill-to-bill`, `one-way`, `tumbling-pairs`, `tumbling`, `upside-down`, `reflected-pairs` or `reflected` | `mixed` | How the birds in each row stand |
 | `symmetry` | `tiles` | `auto`, or a [wallpaper group](#flowers-and-wallpaper) | `auto` | Symmetry in which the piece of the photo is repeated |
@@ -160,8 +160,8 @@ If a photo fails, beaker prints the error to stderr and continues with the other
 
 By default, beaker uses the fastest device that is available for each model:
 
-- **Macs with Apple silicon and macOS 15 or newer:** The detector, the species model and both cutout models run on the GPU, using Core ML. The quality model is small and runs on the CPU, and so does `detect --joints`. When you use a model for the first time, macOS has to prepare it, which usually takes about a second, but we have seen up to 15 seconds. This happens again after an update of macOS.
-- **NVIDIA GPUs:** Build beaker with `--features cuda`. Only `detect --joints` still runs on the CPU.
+- **Macs with Apple silicon and macOS 15 or newer:** The detector, the species model and both cutout models run on the GPU, using Core ML. The quality model is small and runs on the CPU, and so do the additions to the detector for `detect --joints` and `animate`. When you use a model for the first time, macOS has to prepare it, which usually takes about a second, but we have seen up to 15 seconds. This happens again after an update of macOS.
+- **NVIDIA GPUs:** Build beaker with `--features cuda`. Only the additions to the detector for `detect --joints` and `animate` still run on the CPU.
 - **Everything else:** The CPU, with all cores. Use `--threads 4`, for example, to leave some of them for other programs.
 
 On the same computer, beaker gives identical results every time. Between devices, there are small differences: bounding boxes usually move by less than a pixel, and birds with nearly the same confidence can swap places in the output. If you need the results on a Mac to match other platforms, use `--device cpu`.
@@ -178,13 +178,14 @@ You can replace each model with your own ONNX file. `detect`, `identify`, `cull`
 |---|---|
 | Detector | `BEAKER_DETECT_MODEL_PATH`, `BEAKER_DETECT_MODEL_URL`, `BEAKER_DETECT_MODEL_CHECKSUM` |
 | Joints | `BEAKER_JOINTS_MODEL_PATH`, `BEAKER_JOINTS_MODEL_URL`, `BEAKER_JOINTS_MODEL_CHECKSUM` |
+| Water and ground | `BEAKER_SURFACES_MODEL_PATH`, `BEAKER_SURFACES_MODEL_URL`, `BEAKER_SURFACES_MODEL_CHECKSUM` |
 | Species model | `BEAKER_IDENTIFY_MODEL_PATH`, `BEAKER_IDENTIFY_MODEL_URL`, `BEAKER_IDENTIFY_MODEL_CHECKSUM` |
 | Cutout model | `BEAKER_CUTOUT_MODEL_PATH`, `BEAKER_CUTOUT_MODEL_URL`, `BEAKER_CUTOUT_MODEL_CHECKSUM` |
 | Quality model | `BEAKER_QUALITY_MODEL_PATH`, `BEAKER_QUALITY_MODEL_URL`, `BEAKER_QUALITY_MODEL_CHECKSUM` |
 
 The options and variables for the cutout model also apply to `cutout --any-subject`, which otherwise uses a model of its own.
 
-The model has to have the same inputs and outputs as the one it replaces, but a cutout model without the input for the bounding box works as well. The model for joints is an addition to the detector and only works with the version for which it was made, so `detect --joints` can't be used with another detector. [`species_model/README.md`](../species_model/README.md#onnx-file) documents them for the species model. Beaker refuses species models that were made for version 0.8.0 or earlier, because they expect another value for an unknown location. `tools/finish.py identify OLD.onnx --name NAME --out DIR` in [beaker's repository](../tools/finish.py) converts them. `beaker version` shows which models and environment variables are in use, and the [JSON output](json.md) says which version, model and options each result comes from.
+The model has to have the same inputs and outputs as the one it replaces, but a cutout model without the input for the bounding box works as well. The models for joints and for water and ground are additions to the detector and only work with the version for which they were made, so `animate` and `detect --joints` can't be used with another detector. [`species_model/README.md`](../species_model/README.md#onnx-file) documents them for the species model. Beaker refuses species models that were made for version 0.8.0 or earlier, because they expect another value for an unknown location. `tools/finish.py identify OLD.onnx --name NAME --out DIR` in [beaker's repository](../tools/finish.py) converts them. `beaker version` shows which models and environment variables are in use, and the [JSON output](json.md) says which version, model and options each result comes from.
 
 ## Upgrading from 0.7
 

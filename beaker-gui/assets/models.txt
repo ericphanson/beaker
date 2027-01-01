@@ -1,10 +1,11 @@
-The models in this download find the birds and their joints, name their species, cut them out and rate the technical quality
-of the photos. Beaker runs them on your computer, so it works without the internet. On Windows and Linux, the folder
-"models" has to stay next to the program.
+The models in this download find the birds and their joints, name their species, cut them out, rate the technical
+quality of the photos, and find the water and the ground in photos that become backgrounds. Beaker runs them on your
+computer, so it works without the internet. On Windows and Linux, the folder "models" has to stay next to the program.
 
-- Detector (bird-orientation-detector), its addition for joints (bird-joints), species model (bird-species-model) and
-  cutout model (bird-cutout): for non-commercial research and education only, because they were trained on photos that come
-  with this restriction. Commercial use would require separate rights to the photos.
+- Detector (bird-orientation-detector), its additions for joints (bird-joints) and for water and ground (stage-surfaces),
+  species model (bird-species-model) and cutout model (bird-cutout): for non-commercial research and education only,
+  because they were trained on photos that come with this restriction. Commercial use would require separate rights to the
+  photos.
 - Quality model (quality-model): Apache License 2.0, see LICENSE.
 
 The models are provided as is, without any warranty. How they were trained and how often they are right:
