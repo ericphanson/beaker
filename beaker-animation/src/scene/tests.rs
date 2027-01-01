@@ -394,7 +394,11 @@ fn how_lively_birds_are_does_not_change_their_places() {
             let at = match (&actor.route, choice.plot) {
                 // It sways around this point.
                 (Route::Hover(hover), _) => hover.at,
-                (Route::Sit(_), _) | (_, Plot::Rest) => shown.base,
+                // It comes back after it has hopped to the side.
+                (Route::Sit(_), _) | (_, Plot::Rest) => {
+                    let aside = actor.idle.aside(scene.begin) * shown.size;
+                    shown.base - Point::new(aside, 0.0)
+                }
                 // The others can be anywhere on their ways.
                 _ => return None,
             };
