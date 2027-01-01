@@ -8,8 +8,8 @@ use anyhow::{anyhow, Result};
 use beaker::collage::pattern::{Choices, Ground};
 use beaker::collage::print::{self, Inks, Print, Scene, Technique};
 use beaker::collage::{
-    arrange, cut_out, from_photo, ground, save_memory, text, Arrangement, Backdrop, Bird, Design,
-    Finish, Flaw, FromPhoto, Layout, Pattern, Place, Point, Shape, Style,
+    arrange, cut_out, decor, from_photo, ground, save_memory, text, Arrangement, Backdrop, Bird,
+    Design, Finish, Flaw, FromPhoto, Layout, Pattern, Place, Point, Shape, Style,
 };
 use beaker::count;
 use beaker::cutout::Cutter;
@@ -191,6 +191,8 @@ fn check(args: &Collage) -> Result<()> {
         args.background,
         Background::Scenery(_) | Background::File(_)
     );
+    let continues = matches!(args.layout, Some(Design::Layout(Layout::Repeat)));
+    let is_pattern = matches!(args.layout, Some(Design::Pattern(_)));
     for (is_right, why) in [
         (
             !args.output.is_jpeg() || !is_transparent,
@@ -227,6 +229,10 @@ fn check(args: &Collage) -> Result<()> {
         (
             !fills_canvas || !has_picture,
             "flower, tiles and escher fill the canvas, so the --background cannot be a picture",
+        ),
+        (
+            args.decorations.is_empty() || !(is_pattern || continues),
+            "--decorations have no place in a pattern: use another --layout",
         ),
         (
             args.piece.is_none() || is_from_photo,
@@ -295,10 +301,12 @@ fn make(
     is_wanted: &(dyn Fn() -> bool + Sync),
 ) -> Result<(Picture, Shown)> {
     let middle = Point::new(args.size[0] as f32, args.size[1] as f32) / 2.0;
-    let design = args
-        .layout
-        .clone()
-        .unwrap_or_else(|| Design::of(birds.len()));
+    let design = args.layout.clone();
+    let design = design.unwrap_or_else(|| match Design::of(birds.len()) {
+        // One bird is a pattern, unless there is something around it.
+        Design::Pattern(_) if !args.decorations.is_empty() => Design::Layout(Layout::Packed),
+        design => design,
+    });
     let (picture, scene, shown) = match (piece, design) {
         (Some((photo, piece)), _) => {
             let picture = piece.source.picture(&piece.piece, args.size);
@@ -315,21 +323,32 @@ fn make(
         (None, Design::Layout(layout)) => {
             let mut arrangement =
                 arrange(birds, args.size, &style(args, layout), &|_| is_wanted())?;
+            let finish = finish(birds, &arrangement, backdrop, args);
+            let mut birds = birds.to_vec();
+            for decoration in &args.decorations {
+                let picture = image::load_from_memory(decoration.file())?;
+                birds.push(decoration.cutout(picture.into_rgba8()));
+                let spot = decor::spot(*decoration, birds.len() - 1, &birds, &arrangement);
+                arrangement.add(spot);
+            }
             if args.print.is_some() {
                 let times = args.size[0] as f32 / arrangement.size[0] as f32;
                 arrangement = arrangement.scaled(times);
                 arrangement.size = args.size;
             }
-            let scene = args.print.map(|_| Scene::of(&arrangement, birds));
-            let finish = finish(birds, &arrangement, backdrop, args);
+            let scene = args.print.map(|_| Scene::of(&arrangement, &birds));
             let picture = match (&scene, backdrop) {
                 (Some(_), _) => RgbaImage::new(1, 1),
                 (_, Some(backdrop)) => {
                     let canvas = backdrop.canvas(arrangement.size);
-                    arrangement.picture_on(canvas, birds, &finish, |_| {})
+                    arrangement.picture_on(canvas, &birds, &finish, |_| {})
                 }
-                _ => arrangement.picture(birds, &finish),
+                _ => arrangement.picture(&birds, &finish),
             };
+            // Decorations are not counted or reported.
+            arrangement
+                .places
+                .retain(|place| !birds[place.bird].is_decoration);
             (picture, scene, Shown::Layout(arrangement.into()))
         }
     };

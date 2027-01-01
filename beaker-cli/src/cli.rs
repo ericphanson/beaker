@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use beaker::collage::pattern::kaleidoscope::{Kaleidoscope, Way};
 use beaker::collage::print::{Inks, Technique, INKS};
-use beaker::collage::{Design, Gaze, Layout, Pattern, Point, Scenery, Shape};
+use beaker::collage::{Decoration, Design, Gaze, Layout, Pattern, Point, Scenery, Shape};
 use beaker::detector::Class;
 use beaker::models::{Choice, Role};
 use beaker::photo::{has_extension, is_photo, is_unreadable, Place, INPUT};
@@ -546,6 +546,12 @@ pub struct Collage {
     #[arg(long, value_name = "COLOR|PICTURE", default_value = "auto", value_parser = background)]
     pub background: Background,
 
+    /// Put plants and other things from old paintings around the birds, such as reeds,moon. Beaker finds a place for each:
+    /// lilies, reeds, marigold, grass, phlox, mushrooms, campion, poppies, thistle, cactus, fern, pine, shells, larch,
+    /// jessamine, winterberry, maple, kite, balloon or moon
+    #[arg(long, value_name = "NAMES", value_delimiter = ',', value_parser = decoration)]
+    pub decorations: Vec<Decoration>,
+
     /// Color of the paper behind the birds with --layout heart, text and silhouette, and around the photo
     /// with --layout class. [default: red for shapes, white for class]
     #[arg(long, value_name = "COLOR", value_parser = color)]
@@ -711,6 +717,16 @@ fn background(text: &str) -> Result<Background, String> {
             }
         }
     }
+}
+
+fn decoration(text: &str) -> Result<Decoration, String> {
+    let name = text.trim().to_ascii_lowercase();
+    let mut all = Decoration::ALL.iter();
+    let known = all.find(|known| known.name() == name).copied();
+    known.ok_or_else(|| {
+        let names = Vec::from_iter(Decoration::ALL.iter().map(|known| known.name()));
+        format!("expected {}", names.join(", "))
+    })
 }
 
 fn layout() -> impl TypedValueParser<Value = Design> {

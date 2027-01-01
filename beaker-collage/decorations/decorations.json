@@ -179,7 +179,7 @@
   "site": "ground",
   "height": 0.05,
   "motion": "still",
-  "pivot": [0.5, 1]
+  "pivot": [0.5, 1.12]
  },
  {
   "name": "larch",

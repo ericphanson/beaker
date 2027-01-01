@@ -15,7 +15,8 @@ use beaker_collage::image::{self, DynamicImage};
 use beaker_collage::pattern::{Choices, Drawn, Pattern};
 use beaker_collage::print::{self, Print, Scene, INKS};
 use beaker_collage::{
-    arrange, decor, ground, made_up, About, Arrangement, Bird, Decoration, Finish, Layout, Scenery, Style,
+    arrange, decor, ground, made_up, About, Arrangement, Bird, Decoration, Finish, Layout, Scenery,
+    Style,
 };
 use serde_json::{json, Value};
 
@@ -110,7 +111,9 @@ fn main() -> Result<()> {
     let start = Instant::now();
     let shown = Vec::from_iter(birds[..count].iter());
     let background = changes.get("background").cloned();
-    let scenery = background.map(serde_json::from_value::<Scenery>).transpose()?;
+    let scenery = background
+        .map(serde_json::from_value::<Scenery>)
+        .transpose()?;
     let picture = scenery.map(|scenery| {
         let picture = image::load_from_memory(scenery.file())?;
         anyhow::Ok(scenery.backdrop(picture.into_rgb8()))

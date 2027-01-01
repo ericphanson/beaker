@@ -65,6 +65,19 @@ pub struct Caption {
     pub bird: Option<usize>,
 }
 
+impl Caption {
+    /// Where its letters can be.
+    pub(crate) fn bounds(&self) -> Rect {
+        let half = Line::new(&self.text, Weight::Caption).width * self.size / 2.0;
+        Rect {
+            left: self.at.x - half,
+            top: self.at.y - self.size,
+            right: self.at.x + half,
+            bottom: self.at.y + 0.3 * self.size,
+        }
+    }
+}
+
 impl Setting {
     pub(crate) fn scale(&mut self, times: f32) {
         if let Some(paper) = &mut self.paper {
