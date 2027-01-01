@@ -258,3 +258,71 @@ fn the_page_for_places_needs_a_photo() {
     // Nobody has marked anything, and there is a scene nevertheless.
     assert!(!places(&gui).is_empty());
 }
+
+#[test]
+fn a_paused_animation_has_a_large_button_to_play_it() {
+    const PLAY: &str = "Play the animation";
+    const WHY: &str = "Paused, because your device is set to reduce motion";
+    crate::WANTS_CALM.set(true);
+    for size in [PHONE, [1280.0, 800.0]] {
+        for way in ["On the move", "At rest", "Collage"] {
+            let mut gui = at_scene(30.0, size);
+            let go = |gui: &mut Gui, way: &str| {
+                click(gui, way);
+                if way == "Collage" {
+                    settle(gui);
+                    wait_until(gui, |gui| gui.state().views.collages.can_all_move());
+                } else {
+                    wait(gui);
+                }
+            };
+            if way != "On the move" {
+                go(&mut gui, way);
+            }
+            // It doesn't start by itself, and says why.
+            assert_sees(&gui, &["Play", PLAY, WHY]);
+            let button = gui.get_by_label(PLAY).rect();
+            let picture = gui.get_by_label_contains(if way == "Collage" {
+                "Animation: "
+            } else {
+                "Scene: "
+            });
+            assert!((button.center() - picture.rect().center()).length() < 1.0);
+            let text = gui.get_by_label(WHY).rect();
+            assert!(picture.rect().contains_rect(text), "{text} on {size:?}");
+
+            // A bird can still be selected, and then nothing covers it.
+            let at = match way {
+                "Collage" => gui.state().views.collages.a_bird(),
+                _ => {
+                    let birds = gui.state().views.collages.birds_in_scene().into_iter();
+                    let mut free = birds.filter(|(_, at)| !button.contains((*at).into()));
+                    free.next().expect("a bird beside the button").1
+                }
+            };
+            touch(&mut gui, egui::TouchPhase::Start, at);
+            touch(&mut gui, egui::TouchPhase::End, at);
+            gui.run_steps(3);
+            assert!(gui.state().views.collages.selected().is_some());
+            assert!(!sees(&gui, PLAY) && !sees(&gui, WHY));
+            assert_sees(&gui, &["Play"]);
+            click(&mut gui, "Done");
+
+            // It plays after a tap in the middle, and goes on in the others.
+            let at = button.center().into();
+            touch(&mut gui, egui::TouchPhase::Start, at);
+            touch(&mut gui, egui::TouchPhase::End, at);
+            gui.run_steps(3);
+            assert_eq!(gui.state().views.collages.selected(), None);
+            for way in ["On the move", "At rest", "Collage"] {
+                go(&mut gui, way);
+                assert_sees(&gui, &["Pause"]);
+                assert!(!sees(&gui, PLAY));
+            }
+            // Somebody who pauses it knows why it is paused.
+            click(&mut gui, "Pause");
+            assert_sees(&gui, &[PLAY]);
+            assert!(!sees(&gui, WHY));
+        }
+    }
+}

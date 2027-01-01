@@ -13,7 +13,7 @@ use crate::bones::percent;
 use crate::style::{ink, medium, pencil, sans, serif, CORNER, NAME, SMALL};
 
 /// Behind tags and reasons.
-const PLATE: Color32 = Color32::from_rgba_premultiplied(11, 16, 21, 168);
+pub const PLATE: Color32 = Color32::from_rgba_premultiplied(11, 16, 21, 168);
 const SHEET: Color32 = Color32::from_rgb(28, 35, 42);
 const QUIET: Color32 = Color32::from_gray(0xb4);
 /// The space between a bird and the list of reasons.

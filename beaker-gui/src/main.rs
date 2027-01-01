@@ -59,8 +59,16 @@ fn buzz(milliseconds: u32) {
 fn is_calm() -> bool {
     #[cfg(target_arch = "wasm32")]
     return web::is_calm();
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(test, not(target_arch = "wasm32")))]
+    return WANTS_CALM.get();
+    #[cfg(not(any(test, target_arch = "wasm32")))]
     false
+}
+
+#[cfg(test)]
+thread_local! {
+    /// What the system says in a test.
+    static WANTS_CALM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Whether to show how many pictures a second the screen gets.

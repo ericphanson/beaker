@@ -555,7 +555,8 @@ fn side_of(ui: &Ui, is_desk: bool) -> f32 {
     widgets::touch_height(ui).max(if is_desk { 56.0 } else { 38.0 })
 }
 
-/// How many pictures a second the screen shows, for people who test beaker on their phones: `?fps` in the address.
+/// How many pictures a second the screen shows while the scene plays, for people who test beaker on their phones: `?fps` in the
+/// address.
 #[derive(Default)]
 struct Rate {
     times: VecDeque<f64>,
@@ -564,13 +565,18 @@ struct Rate {
 }
 
 impl Rate {
-    fn paint(&mut self, painter: &Painter, canvas: Rect, now: f64, ahead: u32) {
-        self.times.push_back(now);
-        while self.times.len() > 2 && now - self.times[0] > 1.0 {
-            self.times.pop_front();
-        }
-        let rate = (self.times.len() - 1) as f64 / (now - self.times[0]).max(0.001);
-        let text = format!("{rate:.0} fps · {ahead} ahead · {} late", self.missed);
+    fn paint(&mut self, painter: &Painter, canvas: Rect, now: f64, ahead: u32, is_paused: bool) {
+        let text = if is_paused {
+            self.times.clear();
+            "paused".into()
+        } else {
+            self.times.push_back(now);
+            while self.times.len() > 2 && now - self.times[0] > 1.0 {
+                self.times.pop_front();
+            }
+            let rate = (self.times.len() - 1) as f64 / (now - self.times[0]).max(0.001);
+            format!("{rate:.0} fps · {ahead} ahead · {} late", self.missed)
+        };
         let size = why::size(painter, &text);
         let place = Rect::from_min_size(canvas.min + vec2(8.0, 8.0), size);
         why::tag(painter, place, &text, 1.0);
@@ -659,7 +665,11 @@ impl Collages {
             let now = ui.input(|input| input.time);
             let shown = self.scenes.shown.as_ref();
             let ahead = shown.map_or(0, |set| set.frames.ahead());
-            self.scenes.rate.paint(&painter, canvas, now, ahead);
+            let rate = &mut self.scenes.rate;
+            rate.paint(&painter, canvas, now, ahead, is_paused);
+        }
+        if self.scenes.count() > 0 {
+            self.offer_to_play(ui, canvas);
         }
     }
 
