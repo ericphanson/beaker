@@ -8,7 +8,7 @@ use super::animation::{go, knob, turn};
 use super::*;
 use crate::collage::animation::{Way, SECONDS};
 
-fn at_scene(frames: f32, size: [f32; 2]) -> Gui<'static> {
+pub(super) fn at_scene(frames: f32, size: [f32; 2]) -> Gui<'static> {
     let mut gui = collages_at(frames, size);
     let ctx = gui.ctx.clone();
     gui.state_mut().apply(Action::Go(Place::Animation), &ctx);

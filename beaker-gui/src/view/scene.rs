@@ -16,7 +16,7 @@ use beaker_animation::scene::{Stage, MARKED};
 use beaker_animation::{Bone, Reason};
 use egui::epaint::{Mesh, RectShape, Vertex, WHITE_UV};
 use egui::{
-    pos2, vec2, Align2, Color32, ColorImage, Context, Painter, Pos2, Rect, Role, Sense, Stroke,
+    pos2, vec2, Align2, Color32, ColorImage, Context, Id, Painter, Pos2, Rect, Role, Sense, Stroke,
     TextureHandle, TextureId, Ui, WidgetInfo,
 };
 
@@ -31,6 +31,7 @@ use crate::collage::studio::{Desk, Order as Any};
 use crate::collage::Detail;
 use crate::collection::{Collection, Item};
 use crate::nav::Step;
+use crate::stir::{self, Stir};
 use crate::style::{blue, field, hair, paper, pencil, sans, BODY, SMALL};
 use crate::tiles::Picture;
 use crate::view::{Action, Cx};
@@ -207,7 +208,8 @@ impl Set {
         };
         let stage = layers.first().filter(|layer| layer.look == Look::Stage);
         let to_screen = self.to_screen(canvas);
-        match stage.and_then(|stage| picture(stage, part, |_| opacity, &to_screen)) {
+        match stage.and_then(|stage| picture(stage, part, Color32::WHITE, |_| opacity, &to_screen))
+        {
             Some(moved) => {
                 painter.add(moved);
             }
@@ -230,7 +232,13 @@ impl Set {
                     let sticker = self.stickers.get(bird).and_then(Option::as_ref);
                     if let Some(sticker) = sticker {
                         let opacity = |opacity| part.of(opacity);
-                        painter.extend(picture(layer, sticker, opacity, &to_screen));
+                        let answer = self.answer(painter.ctx(), layer, sticker, bird, &to_screen);
+                        let on_screen = |at: Point| {
+                            let at = to_screen(at);
+                            answer.map_or(at, |(stir, pivot, height)| stir.at(at, pivot, height))
+                        };
+                        let tint = answer.map_or(Color32::WHITE, |(stir, ..)| stir.tint());
+                        painter.extend(picture(layer, sticker, tint, opacity, &on_screen));
                     }
                 }
                 Look::Plain(color) => {
@@ -246,6 +254,37 @@ impl Set {
         if let Some((explained, _)) = explained.filter(|_| part.has_marks()) {
             self.explain(painter, explained, layers, &to_screen);
         }
+    }
+
+    /// What answers if a bird is tapped.
+    fn id(bird: u32) -> Id {
+        Id::unique("scene").with(bird)
+    }
+
+    /// How a bird answers to a tap in this frame, with its pivot and its height on the screen.
+    fn answer(
+        &self,
+        ctx: &Context,
+        layer: &Layer,
+        sticker: &Sticker,
+        bird: usize,
+        to_screen: &dyn Fn(Point) -> Pos2,
+    ) -> Option<(Stir, Pos2, f32)> {
+        let stir = stir::now(ctx, Self::id(self.plan.birds[bird].0))?;
+        // It is also bent, so the pivot is a point of its mesh.
+        let [x, y] = stir.pivot;
+        let away = |(own, _): &(&Point, &Point)| (own.x - x).hypot(own.y - y);
+        let points = sticker.uv.iter().zip(&layer.points);
+        let (_, pivot) = points.min_by(|a, b| away(a).total_cmp(&away(b)))?;
+        let all = layer.points.iter().map(|at| to_screen(*at).y);
+        let (top, bottom) = all.fold((f32::MAX, f32::MIN), |(top, bottom), y| {
+            (top.min(y), bottom.max(y))
+        });
+        let stir = match self.its(layer) {
+            Some(_) => stir,
+            None => stir.mirrored(),
+        };
+        Some((stir, to_screen(*pivot), bottom - top))
     }
 
     fn explain(
@@ -410,6 +449,7 @@ fn plain(layer: &Layer, [r, g, b]: [u8; 3], part: Part, to_screen: &dyn Fn(Point
 fn picture(
     layer: &Layer,
     sticker: &Sticker,
+    tint: Color32,
     shown: impl Fn(f32) -> f32,
     to_screen: &dyn Fn(Point) -> Pos2,
 ) -> Option<egui::Shape> {
@@ -423,7 +463,7 @@ fn picture(
             .map(|((at, uv), opacity)| Vertex {
                 pos: to_screen(*at),
                 uv: pos2(uv.x, uv.y),
-                color: Color32::WHITE.gamma_multiply(shown(opacity)),
+                color: tint.gamma_multiply(shown(opacity)),
             })
             .collect(),
         indices: sticker.triangles.clone(),
@@ -796,6 +836,10 @@ impl Collages {
                     let room = ui.ctx().content_rect().shrink(8.0);
                     why::beside(ui, area, room, &title, self.scenes.reasons(Some(bird)));
                 }
+            }
+            if let Some(bird) = touched.flatten() {
+                let way = stir::Way::of_bird(bird, self.cast.birds[bird as usize].about.pose);
+                stir::tap(ui.ctx(), Set::id(bird), way);
             }
             if let Some(bird) = touched {
                 let mut seats = self.seats().into_iter();

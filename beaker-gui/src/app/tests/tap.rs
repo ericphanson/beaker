@@ -2,13 +2,18 @@
 
 use egui::{Pos2, Role, Shape, TouchPhase};
 
+use super::animation::go;
+use super::scene::at_scene;
 use super::*;
 use crate::nav::Step;
 use crate::stir;
 
 /// The corners of all pictures on the canvas of the collage.
 fn corners(gui: &Gui) -> Vec<Vec<Pos2>> {
-    let canvas = gui.state().views.collages.canvas_on_screen();
+    corners_on(gui, gui.state().views.collages.canvas_on_screen())
+}
+
+fn corners_on(gui: &Gui, canvas: egui::Rect) -> Vec<Vec<Pos2>> {
     let on_canvas = |mesh: &egui::Mesh| {
         let middle = mesh.calc_bounds().center();
         canvas.contains(middle).then(|| {
@@ -160,4 +165,59 @@ fn a_bird_in_its_photo_gets_a_little_larger() {
     assert_eq!(stir::count(&gui.ctx), 1);
     gui.run_steps(90);
     assert_eq!(stir::count(&gui.ctx), 0);
+}
+
+/// Taps something while the animation is paused. At most so many pictures move, and then they are where they were.
+fn taps_while_paused(gui: &mut Gui, picture: &str, at: [f32; 2], most: usize) {
+    let all = |gui: &Gui| corners_on(gui, gui.get_by_label_contains(picture).rect());
+    // The birds come to rest in the picture at which it was paused.
+    let mut before = all(gui);
+    for _ in 0..40 {
+        gui.run_steps(30);
+        let now = all(gui);
+        let is_still = now == before;
+        before = now;
+        if is_still {
+            break;
+        }
+    }
+    tap_at(gui, at);
+    assert_eq!(stir::count(&gui.ctx), 1);
+    let mut far = 0.0_f32;
+    for _ in 0..70 {
+        gui.step();
+        let moved = moved_by(&before, &all(gui));
+        assert!(moved.len() <= most, "{moved:?}");
+        far = moved.into_iter().fold(far, f32::max);
+    }
+    assert!((0.3..20.0).contains(&far), "{far}");
+    assert_eq!(all(gui), before);
+    assert_eq!(stir::count(&gui.ctx), 0);
+}
+
+#[test]
+fn a_bird_in_a_scene_answers() {
+    let mut gui = at_scene(60.0, PHONE);
+    click(&mut gui, "Pause");
+    gui.run_steps(10);
+    let (_, at) = gui.state().views.collages.birds_in_scene()[0];
+    // The bird and its reflection.
+    taps_while_paused(&mut gui, "Scene: ", at, 2);
+}
+
+#[test]
+fn birds_and_decorations_of_a_collage_that_moves_answer() {
+    let mut gui = collages_at(60.0, PHONE);
+    rest(&mut gui);
+    decorate(&mut gui, "Moon");
+    go(&mut gui, Place::Animation);
+    click(&mut gui, "Pause");
+    gui.run_steps(10);
+    let collages = |gui: &Gui| {
+        let all = &gui.state().views.collages;
+        [all.a_point_of_decoration(Decoration::Moon), all.a_bird()]
+    };
+    for at in collages(&gui) {
+        taps_while_paused(&mut gui, "Animation: ", at, 1);
+    }
 }

@@ -283,7 +283,7 @@ impl Stage {
     }
 
     /// How a bird answers to a tap in this frame, with its pivot and its height on the screen.
-    fn answer(&self, ctx: &Context, number: u32, place: &Place) -> Option<(Stir, Pos2, f32)> {
+    pub fn answer(&self, ctx: &Context, number: u32, place: &Place) -> Option<(Stir, Pos2, f32)> {
         let stir = stir::now(ctx, Self::id(Some(number)))?;
         let (canvas, [left, top, width, height]) = (self.canvas?, self.stickers.get(&number)?.area);
         let [x, y] = stir.pivot;
@@ -542,15 +542,15 @@ impl Stage {
                 continue;
             };
             let frame = pose.place.frame();
+            let answer = self.answer(ui.ctx(), number, &pose.place);
             let on_screen = |own: Point| {
                 let at = frame.to_canvas(Point::new(own.x * pose.width, own.y));
-                canvas.min + vec2(at.x, at.y) * scale
+                let at = canvas.min + vec2(at.x, at.y) * scale;
+                answer.map_or(at, |(stir, pivot, height)| stir.at(at, pivot, height))
             };
-            let answer = self.answer(ui.ctx(), number, &pose.place);
             let paint = |mut mesh: Mesh| {
-                if let Some((stir, pivot, height)) = answer {
+                if let Some((stir, ..)) = answer {
                     for vertex in &mut mesh.vertices {
-                        vertex.pos = stir.at(vertex.pos, pivot, height);
                         vertex.color = vertex.color * stir.tint();
                     }
                 }
@@ -566,9 +566,8 @@ impl Stage {
             let mut mesh = Mesh::with_texture(texture.id());
             let [left, top, width, height] = *area;
             let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)].map(|(x, y)| {
-                let own = Point::new((left + x * width) * pose.width, top + y * height);
-                let at = frame.to_canvas(own);
-                (canvas.min + vec2(at.x, at.y) * scale, pos2(x, y))
+                let own = Point::new(left + x * width, top + y * height);
+                (on_screen(own), pos2(x, y))
             });
             for (pos, uv) in corners {
                 let color = Color32::WHITE;

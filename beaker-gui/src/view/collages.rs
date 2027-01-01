@@ -808,7 +808,10 @@ impl Collages {
         let decoration = decorations.find(|one| Some(one.number) == number);
         let way = match decoration {
             Some(one) => stir::Way::of(one.what.origin()),
-            None => stir::Way::of_bird(number.unwrap_or_default()),
+            None => {
+                let pose = number.and_then(|number| birds[number as usize].about.pose);
+                stir::Way::of_bird(number.unwrap_or_default(), pose)
+            }
         };
         if number.is_some() || self.stage.is_whole() && self.stage.places().is_empty() {
             self.stage.tap(ui.ctx(), birds, number, at, way);

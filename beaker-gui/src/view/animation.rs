@@ -921,6 +921,8 @@ impl Collages {
         }
         if self.has_birds() {
             self.touch_joints(ui, &response, canvas);
+        } else if response.clicked() {
+            self.answer(ui, response.interact_pointer_pos());
         }
         let (look, aiming) = self.aim();
         let held = self.held_bird();
@@ -1200,6 +1202,7 @@ impl Collages {
         if response.clicked() {
             let seat = self.seat_at(at).filter(|seat| !self.is_decoration(*seat));
             self.held = if seat == self.held { None } else { seat };
+            self.answer(ui, at);
         }
     }
 
@@ -1246,7 +1249,11 @@ impl Collages {
             return;
         };
         let joints = self.joints(bird);
-        let on_screen = |at: Point| self.stage.to_screen(canvas, place.frame().to_canvas(at));
+        let answer = self.stage.answer(ui.ctx(), bird, &place);
+        let on_screen = |at: Point| {
+            let at = self.stage.to_screen(canvas, place.frame().to_canvas(at));
+            answer.map_or(at, |(stir, pivot, height)| stir.at(at, pivot, height))
+        };
         let painter = ui.painter().with_clip_rect(canvas.expand(8.0));
         let bones = own.bones().into_iter().map(|bone| {
             bone.ends.map(|end| {

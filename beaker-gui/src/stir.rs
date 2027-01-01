@@ -6,6 +6,7 @@
 use std::f32::consts::PI;
 
 use beaker::collage::decor::{Motion, Origin};
+use beaker::scene::Pose;
 use egui::emath::{Rot2, TSTransform};
 use egui::epaint::{Mesh, Vertex};
 use egui::layers::ShapeIdx;
@@ -24,6 +25,8 @@ enum Kind {
     Wiggle,
     /// Up and down, like something that floats.
     Bob,
+    /// Down and back, for a bird in the air, which then goes on.
+    Dip,
     /// Smaller and back.
     Press,
     /// Larger and back.
@@ -49,8 +52,14 @@ impl Way {
         pivot: [0.5; 2],
     };
 
-    /// Each bird always does it in the same way, around its feet.
-    pub fn of_bird(number: u32) -> Self {
+    /// Each bird always does it in the same way, around its feet unless it flies.
+    pub fn of_bird(number: u32, pose: Option<Pose>) -> Self {
+        if pose == Some(Pose::Flying) {
+            return Self {
+                kind: Kind::Dip,
+                pivot: [0.5; 2],
+            };
+        }
         Self {
             kind: [Kind::Hop, Kind::Bow, Kind::Wiggle][number as usize % 3],
             pivot: [0.5, 0.95],
@@ -71,6 +80,7 @@ impl Way {
     fn long(self) -> f32 {
         match self.kind {
             Kind::Sway | Kind::Bob => 0.8,
+            Kind::Dip => 0.7,
             _ => 0.5,
         }
     }
@@ -150,6 +160,7 @@ impl Taps {
             Kind::Wiggle => (0.0, 0.04 * sum(to_and_fro), 0.0),
             Kind::Sway => (0.0, 0.045 * sum(to_and_fro), 0.0),
             Kind::Bob => (0.035 * sum(to_and_fro), 0.0, 0.0),
+            Kind::Dip => (-0.05 * sum(once), 0.0, 0.0),
             Kind::Press => (0.0, 0.0, -0.04 * sum(once)),
             Kind::Swell => (0.0, 0.0, 0.05 * sum(once)),
         };
@@ -203,6 +214,15 @@ impl Stir {
     pub fn at(&self, at: Pos2, pivot: Pos2, height: f32) -> Pos2 {
         let away = Rot2::from_angle(self.turn) * (at - pivot);
         pivot + self.grown * away - vec2(0.0, self.up * height)
+    }
+
+    /// The same for its reflection in the water.
+    pub fn mirrored(self) -> Self {
+        Self {
+            up: -self.up,
+            turn: -self.turn,
+            ..self
+        }
     }
 
     /// For its picture.
