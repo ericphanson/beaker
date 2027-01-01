@@ -94,6 +94,9 @@ pub mod species;
 pub mod traits;
 pub mod watch;
 
+/// Moving the birds that [`collage::cut_out`] has cut out of photos, in a collage or through a scene.
+pub use beaker_animation as animation;
+
 /// Formats a number with a noun, such as `1 bird` or `1,240 birds`.
 pub fn count(n: usize, noun: &str) -> String {
     let number = watch::grouped(n as u64);

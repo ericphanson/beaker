@@ -91,6 +91,7 @@ pub struct About {
     pub pose_sure: Option<f32>,
     /// The habitat in the photo. `None` if it is uncertain. It isn't known to `beaker::collage::cut_out`, so set it afterward.
     pub habitat: Option<Habitat>,
+    pub habitat_sure: Option<f32>,
     /// `None` if the detector hasn't looked for them. Collages don't need them.
     pub joints: Option<Joints>,
     /// How many other birds are in the picture, because they overlap in the photo.

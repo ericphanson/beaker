@@ -1,17 +1,19 @@
-//! The birds of many photos, cut out for one picture.
+//! The birds of many photos, cut out for one picture or animation.
 
 use std::ops::Range;
 
 use anyhow::Result;
 use beaker::collage::{cut_out, Bird};
 use beaker::cutout::Cutter;
-use beaker::models::Role;
+use beaker::joints;
+use beaker::models::{Choice, Role};
 use beaker::photo::Photo;
 use beaker::record::Record;
 use beaker::species::{self, Namer};
 
 use super::{open, Finder, Job};
 use crate::cli::{General, ModelArgs, Search};
+use crate::progress;
 
 /// Finds the birds in photos, and cuts them out.
 pub struct Scissors<'a> {
@@ -20,6 +22,8 @@ pub struct Scissors<'a> {
     pub cutter: Option<Cutter>,
     /// Only if their names are needed.
     namer: Option<Namer>,
+    /// Only if they move.
+    joints: Option<joints::Finder>,
 }
 
 impl<'a> Scissors<'a> {
@@ -44,7 +48,19 @@ impl<'a> Scissors<'a> {
             finder,
             cutter,
             namer: namer.transpose()?,
+            joints: None,
         })
+    }
+
+    /// From now on, also finds the joints of the birds.
+    pub fn find_joints(&mut self, general: &General) -> Result<()> {
+        self.joints = Some(joints::Finder::open(
+            &Choice::from_env(Role::Detect),
+            &Choice::from_env(Role::Joints),
+            general.threads,
+            &progress::watch(),
+        )?);
+        Ok(())
     }
 
     /// Adds the birds and their names to the record, if it doesn't have them. Returns the cutouts, and `None` for birds that do
@@ -55,6 +71,8 @@ impl<'a> Scissors<'a> {
         record: &mut Record,
         most: Option<u32>,
     ) -> Result<Vec<Option<Bird>>> {
+        // The time of the year helps to identify them.
+        record.note(photo);
         self.finder.find(photo, record)?;
         if let (Some(namer), Some(birds)) = (&self.namer, &mut record.birds) {
             // The input may have names from `beaker identify`.
@@ -64,10 +82,21 @@ impl<'a> Scissors<'a> {
                 record.set_made_by("identify", &namer.model.run, ());
             }
         }
+        if let (Some(finder), Some(birds)) = (&self.joints, &mut record.birds) {
+            // The input may have them from `beaker detect --joints`.
+            if birds.iter().any(|bird| bird.joints.is_none()) {
+                let boxes = Vec::from_iter(birds.iter().map(|bird| bird.body.bbox));
+                for (bird, joints) in birds.iter_mut().zip(finder.find(photo, &boxes)?) {
+                    bird.joints = joints;
+                }
+                record.set_made_by("joints", &finder.model.run, ());
+            }
+        }
         let cut = |cutter: &Cutter| cut_out(photo, record.birds(), cutter, most);
         let mut cut = self.cutter.as_ref().map(cut).transpose()?;
         for bird in cut.iter_mut().flatten().flatten() {
             bird.about.habitat = record.habitat.map(|habitat| habitat.name);
+            bird.about.habitat_sure = record.habitat.map(|habitat| habitat.confidence);
         }
         Ok(cut.unwrap_or_default())
     }

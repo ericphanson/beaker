@@ -55,6 +55,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | `birds[].species.family` | Family of that species or genus, with its `scientific` and `english` name and its `order`, such as `Strigiformes`. Omitted if the `rank` is `bird`. It is ignored in the input, because beaker looks it up by the scientific name | |
 | `birds[].species.traits` | What is typical of that species, genus or family: `mass_grams`, `wing_mm` (length of the folded wing), `life` (where it spends most of its time: `swimmer`, `diver`, `wader`, `ground`, `percher`, `flyer` or `mixed`), `gait` (`walks`, `runs`, `hops`, `climbs` or `barely`), `flight` (`flaps`, `bounds`, `glides`, `soars`, `hovers` or `never`), `social` (often seen in groups) and `nocturnal`. These values come from a [table](../species_model/README.md#size-and-way-of-life), not from the photo. Omitted if the `rank` is `bird`, and ignored in the input | |
 | `birds[].species.guesses[]` | The five most likely species, regardless of how certain they are, each with `scientific`, `english` and `probability` | |
+| `birds[].joints` | Where the `bill`, the `neck`, the `tail_base`, the `tail`, the `legs` and the `wings` are, see [Joints](#joints) | `detect --joints`, `animate` |
 | `habitat.name` | The surroundings: `open_water` (sea, lake or river), `wetland` (marsh, reedbed or flooded trees), `shore`, `forest`, `open_land` (scrub, grassland, farmland or desert), `rock_or_snow`, or `town_or_garden` (also parks and feeders). If it is uncertain, if the photo only shows the sky, or if no bird was detected, the record has no `habitat` | all but `quality` |
 | `habitat.confidence` | Confidence from 0 to 1, at least 0.322 | |
 | `location_source` | Source of the location that was used for the identification: `photo` (the EXIF metadata), `option` (the `--location` option), or `unknown` (no location was used). For privacy reasons, the location itself is not included | `identify` |
@@ -76,14 +77,42 @@ The last column shows which commands add the field. If a field has no entry ther
 | `collage.places[].mirrored` | Whether left and right are swapped, which is done before turning | |
 | `collage.places[].flaw` | Why the bird would have been left out if there were enough others | |
 | `collage.left_out[]` | Why other birds from this photo are not in the collage. Patterns such as `--layout rosette` have no `places`, and most use only one to three birds | |
+| `animation.file` | Path of the animation. Omitted if it couldn't be made, for example because no bird has a place in the scene | `animate` |
+| `animation.background` | Name of the picture behind the birds, or the path of your own photo. Omitted if the background is one color | |
+| `animation.birds[]` | The birds from this photo that move. Birds that overlap in the photo share one entry | |
+| `animation.birds[].name` | The name that `identify` found, in English if there is one. Omitted if even the family is uncertain | |
+| `animation.birds[].verb` | What the bird does in the scene, in one or two words, such as `swims` or `circles`. Omitted with `--layout` | |
+| `animation.birds[].flaw` | What is wrong with the bird in a scene, such as `Partly hidden`. It is there because there are few others. Omitted if nothing is wrong | |
+| `animation.birds[].place` | With `--layout`, where the bird is in the collage: `x`, `y`, `width`, `height`, `turned_degrees`, `mirrored` and `flaw`, as in `collage.places[]` | |
+| `animation.birds[].reasons[]` | Why the bird moves like this, the most important reason first. Each one has the fields `known`, `from`, `sure`, `so` and `text`, which are [explained below](#reasons) | |
+| `animation.left_out[]` | Why other birds from this photo are not in the animation, also with `known`, `from`, `sure`, `so` and `text` | |
+| `animation.reasons[]` | Why the scene has this background, and what else is the same for all birds, also with `known`, `from`, `sure`, `so` and `text` | |
 | `quality` | Quality score from 0 to 100, where higher is better | `quality` |
 | `sharpness` | Sharpness of the whole photo, with `blur`, `resolved` and `pixels` | `quality` |
-| `made_by` | How the results of `detect`, `identify`, `cutout`, `collage` and `quality` were computed, for example `{"detect":{"version":"0.8.0","model":"bird-orientation-detector-v3.1.0","small_birds":true}}`. `version` is the version of beaker. With `detect --joints`, `joints` has an entry of its own. If you use your own model, `model` is its file name without the extension, followed by its MD5 checksum; for `collage`, it is the cutout model. The other fields are the options that change the results, if you used them: `confidence`, `small_birds` and `close_ups` (of how many birds) for `detect`, `accuracy`, `ignore_location` and `only` for `identify`, and `any_subject` for `cutout` | all |
+| `made_by` | How the results of `detect`, `identify`, `cutout`, `collage`, `animate` and `quality` were computed, for example `{"detect":{"version":"0.8.0","model":"bird-orientation-detector-v3.1.0","small_birds":true}}`. `version` is the version of beaker. With `detect --joints` and `animate`, `joints` has an entry of its own. If you use your own model, `model` is its file name without the extension, followed by its MD5 checksum; for `collage` and `animate`, it is the cutout model. The other fields are the options that change the results, if you used them: `confidence`, `small_birds` and `close_ups` (of how many birds) for `detect`, `accuracy`, `ignore_location` and `only` for `identify`, and `any_subject` for `cutout` | all |
 | `error` | Why the photo could not be processed. Such a record has no other results | all |
+
+### Reasons
+
+`beaker animate` writes down what each of its decisions is based on. A reason in the output looks like this:
+
+```json
+{"known":"In the water","from":"photo","sure":0.97,"so":"Swims with the others","text":"Swims with the others, because it is in the water in your photo (beaker is 97% sure of that), and its legs can't be seen."}
+```
+
+| Field of a reason | Meaning |
+|:--|:--|
+| known | What beaker knows |
+| from | How it knows that: `photo` (one of its models has seen it in the photo), `outline` (worked out from the outline of the cutout), `species` (typical of the species), `stage` (the background), `person` (chosen by you) or `chance` (the random numbers of `--seed`) |
+| sure | Confidence of the model from 0 to 1. Omitted if there is none |
+| so | What follows from it |
+| text | A sentence for people, which begins with `so`. Omitted if it would tell people little, for example because a random number decided. People read the first three of them |
+
+All of these texts can change in any version. `beaker animate --explain` shows the most important ones in the animation.
 
 ### Joints
 
-With `beaker detect --json --joints`, each bird also has `birds[].joints`, unless the detector doesn't find the bird a second time. This has the fields `bill` (its tip), `neck` (its base), `tail_base`, `tail` (its tip), `legs` and `wings`. Each of the two `legs` is a list of three joints: where the leg leaves the feathers, the ankle and the foot. Each of the two `wings` has the shoulder, the wrist and the tip. Which leg or wing is the left one is a guess. [joints.md](training/joints.md) describes the joints in detail. Each joint looks like this:
+With `beaker detect --json --joints` and `beaker animate --json`, each bird also has `birds[].joints`, unless the detector doesn't find the bird a second time. This has the fields `bill` (its tip), `neck` (its base), `tail_base`, `tail` (its tip), `legs` and `wings`. Each of the two `legs` is a list of three joints: where the leg leaves the feathers, the ankle and the foot. Each of the two `wings` has the shoulder, the wrist and the tip. Which leg or wing is the left one is a guess. [joints.md](training/joints.md) describes the joints in detail. Each joint looks like this:
 
 ```json
 {"at":{"x":131.5,"y":165.3},"seen":7.1,"sure":0.89}
@@ -121,7 +150,7 @@ Most commands print one record for each record they read, in the same order. Eac
 
 In some cases, a command has to read all its input before it can start:
 
-- `cull` and `collage`, because they compare photos with each other,
+- `cull`, `collage` and `animate`, because they compare photos with each other,
 - `identify --xmp`,
 - commands with a single output file, as in `-o bird.png` or `-o -`,
 - any command, if you pass records together with photos or directories.
@@ -162,6 +191,31 @@ The only required fields are `photo` and, for each bird, `bbox`. For example, yo
 
 Without `sharpness`, `cull` can't rank the photos or reject them for a lack of detail. To correct the name of a bird, set `rank` and `scientific` in its `species`, and optionally `english`.
 
+## Your own photo as the background of a scene
+
+`beaker animate` knows where the water, the ground and the sky are in its own pictures. For a photo of your own, describe them in a JSON file, and pass it with `--stage`:
+
+```json
+{"photo":"lake.jpg","sky":0.42,"water":[0.47,0.8],"ground":[0.86,1.0],"horizon":0.4}
+```
+
+```bash
+beaker animate photos/ --stage lake.json
+```
+
+Heights are fractions of the height of the photo from the top, and widths are fractions of its width from the left.
+
+| Field of a stage | Meaning |
+|:--|:--|
+| photo | Path of the photo, relative to the directory of the JSON file. `--background PHOTO` has priority |
+| sky | Where the sky ends: 0 if there is none, and 1 if there is nothing else. This is the only required field |
+| water | The far and the near edge of the water on which birds can swim. Omit it if there is no water |
+| ground | The far and the near edge of the ground on which birds can stand. Omit it if there is none |
+| across | The left and the right end of the water and the ground, if they don't go from side to side, such as `[0.1,0.7]` |
+| horizon | The height of the horizon, or where it would be without the trees or hills in front of it. It can be negative, if the camera looked down. Birds get smaller toward it. Without it, all birds have about the same distance |
+
+Beaker finds the birds that are in the photo already. They stay where they are, the others can go behind them, and if beaker knows their species, all birds get the right size compared with them.
+
 ## Recipes
 
 These examples use [jq](https://jqlang.org):
@@ -194,6 +248,9 @@ jq -c '(.birds | values) |= map(select(.pose.name == "flying"))' birds.jsonl | b
 jq -c '(.birds | values) |= map(select(.confidence >= 0.7))' birds.jsonl | beaker collage -o confident.png
 
 beaker identify --json birds.jsonl > names.jsonl
+
+# Print what each bird does in an animation, and why
+beaker animate --json names.jsonl | jq -r '.photo as $p | .animation.birds[]? | [$p, .name, .verb, .reasons[0].known] | @tsv'
 
 # Count the birds of each species
 jq -r '.birds[]?.species | select(.rank == "species") | .english' names.jsonl | sort | uniq -c | sort -n

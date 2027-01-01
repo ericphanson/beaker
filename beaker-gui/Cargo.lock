@@ -601,6 +601,7 @@ version = "0.8.0"
 dependencies = [
  "ab_glyph",
  "anyhow",
+ "beaker-animation",
  "beaker-collage",
  "chrono",
  "dirs",
@@ -637,11 +638,13 @@ dependencies = [
 name = "beaker-animation"
 version = "0.8.0"
 dependencies = [
+ "ab_glyph",
  "anyhow",
  "beaker-collage",
  "color_quant",
  "gif",
  "libm",
+ "rayon",
  "serde",
 ]
 
@@ -661,6 +664,7 @@ dependencies = [
  "log",
  "rayon",
  "rustix 1.1.2",
+ "serde",
  "serde_json",
 ]
 

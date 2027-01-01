@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::reason::{Reason, Source};
 use crate::rhythm::Rhythm;
-use crate::rig::{beats, Joint, Rig};
+use crate::rig::{Joint, Rig, WINGS_STILL};
 use crate::skin::{smooth, Pose};
 
 /// How long a turn of the head, a blink, a flick of the tail and a hop take, in seconds.
@@ -155,30 +155,27 @@ impl Act {
         }
         if turns && looks_at_us {
             let so = "Turns its head to both sides";
-            reasons.push(Reason::new("Looks at the camera", Source::Photo, so));
+            let reason = Reason::new("Looks at the camera", Source::Photo, so);
+            reasons.push(reason.because("it looks at the camera in your photo"));
         }
         if rig.is_cut {
-            let so = "Its body doesn't move, so that the edge stays straight";
             let known = "Cut off by the edge of the photo";
-            reasons.push(Reason::new(known, Source::Photo, so));
+            let reason = Reason::new(known, Source::Photo, "Keeps its body still");
+            reasons.push(reason.because("the edge of your photo cuts it off"));
         }
         if !rig.is_flying && rig.tail.is_some() && moves.tail > 0.0 {
-            let (from, so) = (rig.source(Joint::TailTip), "Flicks it now and then");
-            reasons.push(Reason::new("Tail visible", from, so));
+            let from = rig.source(Joint::TailTip);
+            reasons.push(Reason::new("Tail visible", from, "Flicks its tail"));
         }
         if rig.flaps && moves.wings == 0.0 {
             let known = "Motion of wings switched off";
-            reasons.push(Reason::new(known, Source::Person, "Glides"));
+            let reason = Reason::new(known, Source::Person, WINGS_STILL);
+            reasons.push(reason.because("you switched off the wing beats"));
         }
         let rhythm = (rig.flaps && moves.wings > 0.0).then(|| {
             let (_, reason) = rig.pace();
-            let rhythm = Rhythm::of(rig).in_loop(seconds);
-            let mut so = beats(rhythm.beats);
-            if rhythm.glide > 0.0 {
-                so += ", and glides in between";
-            }
-            reasons.push(Reason { so, ..reason });
-            rhythm
+            reasons.push(reason);
+            Rhythm::of(rig).in_loop(seconds)
         });
         Self {
             reasons,

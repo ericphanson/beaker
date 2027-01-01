@@ -1681,6 +1681,236 @@ fn collage_never_replaces_a_photo_and_needs_a_bird() {
     assert_eq!(folder.files(), ["a.jpg", "b.jpg", "sky.png"]);
 }
 
+/// A short and small animation, so that the tests are fast.
+const SHORT: &[&str] = &["animate", "--seconds=2", "--size=240x160"];
+
+#[test]
+fn animate_makes_a_scene_and_says_why_birds_do_what_they_do() {
+    let folder = Folder::with(&[(ONE, "a.jpg"), ("example-2-birds.jpg", "b.jpg")]);
+    let make = |options: &[&str]| {
+        let told = folder.json(&[SHORT, &["."], options].concat());
+        (told, fs::read(folder.path("animation.gif")).unwrap())
+    };
+    let (told, first) = make(&[]);
+    assert_eq!(told.len(), 2);
+    for photo in &told {
+        let its = &photo["animation"];
+        assert_eq!(its["file"], "animation.gif");
+        assert!(its["background"].is_string(), "{its}");
+        assert!(its["reasons"][0]["so"].is_string(), "{its}");
+        // All birds are on the ground. Each has a reason for what it does, or for being left out.
+        let birds = its["birds"].as_array().unwrap();
+        let why = match birds.first() {
+            Some(bird) => {
+                assert!(bird["verb"].is_string() && bird["name"].is_string());
+                assert_eq!(bird["place"], Value::Null);
+                &bird["reasons"][0]
+            }
+            None => &its["left_out"][0],
+        };
+        assert!(why["known"].is_string() && why["from"].is_string(), "{its}");
+    }
+    let mut file = gif::DecodeOptions::new().read_info(&first[..]).unwrap();
+    assert_eq!((file.width(), file.height()), (240, 160));
+    // In hundredths of a second. A frame that is the same as the one before only makes that one longer.
+    let mut time = 0;
+    while let Some(frame) = file.read_next_frame().unwrap() {
+        time += frame.delay;
+    }
+    assert_eq!((time, file.repeat()), (200, gif::Repeat::Infinite));
+
+    // Now the animation lies among the photos. It is replaced by the same one, and by another one if the options say so.
+    let (again, second) = make(&[]);
+    assert_eq!(again, told);
+    assert!(
+        first == second,
+        "the same photos and options give the same file"
+    );
+    assert_ne!(first, make(&["--explain"]).1);
+    assert_ne!(first, make(&["--seed=1"]).1);
+    let (told, _) = make(&["--plot=rest", "--background=sea", "--no-names"]);
+    assert_eq!(told[0]["animation"]["background"], "sea");
+    assert_eq!(told[0]["animation"]["birds"][0]["name"], Value::Null);
+    let told = folder.beaker(&[SHORT, &["a.jpg", "--no-names"]].concat());
+    let line = String::from_utf8(told.stdout).unwrap();
+    assert!(
+        line.contains("bird: ") && line.contains("(on the ground, ") && line.contains("% sure)"),
+        "{line}"
+    );
+
+    let told = folder.beaker(&[SHORT, &["a.jpg", "-o", "-"]].concat());
+    assert!(told.stdout.starts_with(b"GIF89a"));
+    assert!(errors(&told).contains("1 bird for 2 seconds, saved to stdout"));
+
+    // Two photos from the same moment show the same bird.
+    let folder = Folder::with(&[(ONE, "a.jpg"), (ONE, "b.jpg")]);
+    let told = folder.json(&[SHORT, &["."]].concat());
+    let count = |photo: &Value| photo["animation"]["birds"].as_array().unwrap().len();
+    assert_eq!((count(&told[0]), count(&told[1])), (1, 0));
+    let why = &told[1]["animation"]["left_out"][0]["text"];
+    let expected = "Not in the scene, because you have a better photo from the same moment.";
+    assert_eq!(why, expected);
+}
+
+#[test]
+fn animate_lets_the_birds_of_a_collage_move_in_their_places() {
+    let folder = Folder::with(&[("example-2-birds.jpg", "a.jpg"), (ONE, "b.jpg")]);
+    let layout = ["a.jpg", "b.jpg", "--layout=ring"];
+    let moving = folder.json(&[SHORT, &layout].concat());
+    let still = folder.json(&[&["collage", "--size=240x160"], &layout[..]].concat());
+    for (moving, still) in moving.iter().zip(&still) {
+        let birds = moving["animation"]["birds"].as_array().unwrap();
+        let places = Vec::from_iter(birds.iter().map(|bird| bird["place"].clone()));
+        assert_eq!(still["collage"]["places"], json!(places));
+        assert!(birds[0]["reasons"][0]["known"].is_string(), "{birds:?}");
+        assert_eq!(birds[0]["verb"], Value::Null);
+    }
+    for (background, name) in [("white", false), ("picture", true)] {
+        let background = format!("--background={background}");
+        let last = ["a.jpg", "--layout=text", "--text=7", &background];
+        let told = folder.json(&[SHORT, &last].concat());
+        assert_eq!(told[0]["animation"]["background"].is_string(), name);
+    }
+}
+
+#[test]
+fn animate_takes_an_own_photo_if_somebody_says_where_its_water_is() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    image::RgbImage::from_fn(600, 400, |_, y| {
+        image::Rgb([90, 120, if y < 200 { 220 } else { 90 }])
+    })
+    .save(folder.path("meadow.png"))
+    .unwrap();
+    let animate =
+        |options: &[&str]| folder.beaker(&[SHORT, &["a.jpg", "--json"], options].concat());
+    let own = "--background=meadow.png";
+    let told = animate(&[own]);
+    assert_eq!(told.status.code(), Some(2));
+    assert!(errors(&told).contains("--stage"), "{}", errors(&told));
+
+    fs::create_dir(folder.path("stages")).unwrap();
+    for (stage, options, problem) in [
+        (
+            r#"{"sky":0.5,"ground":[0.7,1.0],"horizon":0.5}"#,
+            &[own][..],
+            None,
+        ),
+        (
+            r#"{"photo":"../meadow.png","sky":0.5,"ground":[0.7,1.0]}"#,
+            &[],
+            None,
+        ),
+        (
+            r#"{"sky":0.5,"ground":[0.7,1.0]}"#,
+            &[],
+            Some("say which photo"),
+        ),
+        (
+            r#"{"sky":0.5,"ground":[700,1000]}"#,
+            &[own],
+            Some("from 0 to 1"),
+        ),
+        (
+            r#"{"ground":[0.7,1.0]}"#,
+            &[own],
+            Some("missing field `sky`"),
+        ),
+        // The bird stands on the ground.
+        (
+            r#"{"sky":1.0}"#,
+            &[own],
+            Some("no bird has a place in the scene"),
+        ),
+        (
+            r#"{"photo":"../a.jpg","sky":0.5,"ground":[0.7,1.0]}"#,
+            &[],
+            Some("in the background already"),
+        ),
+    ] {
+        fs::write(folder.path("stages/meadow.json"), stage).unwrap();
+        let told = animate(&[&["--stage=stages/meadow.json"], options].concat());
+        match problem {
+            None => {
+                assert!(told.status.success(), "{}", errors(&told));
+                let name = lines(&told)[0]["animation"]["background"].to_string();
+                assert!(name.ends_with("meadow.png\""), "{name}");
+            }
+            Some(problem) => {
+                assert_eq!(told.status.code(), Some(1), "{stage}");
+                assert!(errors(&told).contains(problem), "{}", errors(&told));
+            }
+        }
+        if problem.is_some_and(|problem| problem.contains("no bird has")) {
+            // It still says why each bird was left out.
+            let its = &lines(&told)[0]["animation"];
+            assert_eq!(its["left_out"][0]["known"], "No ground marked");
+            assert_eq!((&its["birds"], &its["file"]), (&json!([]), &Value::Null));
+            let told =
+                folder.beaker(&[SHORT, &["a.jpg", own, "--stage=stages/meadow.json"]].concat());
+            let text = String::from_utf8(told.stdout).unwrap();
+            assert_eq!(text.trim(), "a.jpg: left out: no ground marked");
+        }
+    }
+}
+
+#[test]
+fn animate_ignores_names_in_the_input_if_it_should() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    let named = folder.beaker(&["identify", "--json", "a.jpg"]);
+    fs::write(folder.path("names.jsonl"), named.stdout).unwrap();
+    let animate = |options: &[&str]| {
+        let told = folder.json(&[SHORT, options].concat());
+        told[0]["animation"].clone()
+    };
+    let (named, nameless) = (animate(&["names.jsonl"]), ["names.jsonl", "--no-names"]);
+    assert!(named["birds"][0]["name"].is_string());
+    assert_eq!(animate(&nameless), animate(&["a.jpg", "--no-names"]));
+}
+
+#[test]
+fn animate_knows_that_crops_of_a_photo_show_different_birds() {
+    let folder = Folder::with(&[("example-2-birds.jpg", "a.jpg")]);
+    assert!(folder
+        .beaker(&["crop", "a.jpg", "-o", "crops"])
+        .status
+        .success());
+    let told = folder.json(&[SHORT, &["crops"]].concat());
+    let count = |photo: &Value| photo["animation"]["birds"].as_array().unwrap().len();
+    assert_eq!(Vec::from_iter(told.iter().map(count)), [1, 1], "{told:?}");
+}
+
+#[test]
+fn animate_never_replaces_another_file_and_refuses_options_without_effect() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    fs::write(folder.path("mine.gif"), "GIF89a of somebody else").unwrap();
+    for (options, code, hint) in [
+        (
+            &["-o", "mine.gif"][..],
+            1,
+            "beaker only overwrites its own files",
+        ),
+        (&["-o", "a.png"], 2, "end it in .gif"),
+        (&["--background=transparent"], 2, "cannot be transparent"),
+        (&["--background=white"], 2, "a scene needs a picture"),
+        (&["--text=7"], 2, "--text needs --layout text"),
+        (&["--layout=text"], 2, "--text"),
+        (&["--layout=rosette"], 2, "rosette"),
+        (&["--layout=ring", "--plot=rest"], 2, "cannot be used with"),
+        (
+            &["--stage=a.json", "--background=sky"],
+            2,
+            "a photo of your own",
+        ),
+        (&["--size=3000x100"], 2, "at most 2000"),
+        (&["--seconds=1"], 2, "2"),
+    ] {
+        let told = folder.beaker(&[&["animate", "a.jpg"], options].concat());
+        assert_eq!(told.status.code(), Some(code), "{options:?}");
+        assert!(errors(&told).contains(hint), "{}", errors(&told));
+    }
+    assert_eq!(folder.files(), ["a.jpg", "mine.gif"]);
+}
+
 /// The file of beaker's own model for `role`.
 fn own_model(role: Role) -> String {
     let file = locate(role, &Choice::from_env(role), &Watch::default()).unwrap();
@@ -1720,10 +1950,11 @@ fn records_say_how_their_results_were_computed() {
     assert_eq!(renamed["made_by"], expected, "it is the same model");
 
     // Each command only changes its own entry.
-    let steps: [&[&str]; 5] = [
+    let steps: [&[&str]; 6] = [
         &["detect", "--confidence=0.3", "--small-birds", "a.jpg"],
         &["quality", "--model-path=mine.onnx"],
         &["collage", "-o", "collage.png"],
+        &[SHORT, &["--no-names"]].concat(),
         &["quality"],
         &["identify", "--accuracy=95"],
     ];
@@ -1744,11 +1975,14 @@ fn records_say_how_their_results_were_computed() {
     expected["quality"] = with(mine);
     expected["collage"] = own(Role::Cutout);
     assert_eq!(all[2], expected);
-    expected["quality"] = own(Role::Quality);
+    expected["animate"] = own(Role::Cutout);
+    expected["joints"] = own(Role::Joints);
     assert_eq!(all[3], expected);
+    expected["quality"] = own(Role::Quality);
+    assert_eq!(all[4], expected);
     expected["identify"] = own(Role::Identify);
     expected["identify"]["accuracy"] = json!("95");
-    assert_eq!(all[4], expected);
+    assert_eq!(all[5], expected);
 }
 
 /// The paths of all fields in `value`, such as `.birds[].bbox.x1`.
@@ -1799,12 +2033,23 @@ fn the_documentation_lists_exactly_the_fields_that_are_printed() {
         &["cutout", "--mask"],
         &["collage", "--decorations=moon"],
         &["collage", "many", "--background=picture"],
+        SHORT,
+        &[SHORT, &["many", "--layout=ring"]].concat(),
         &["quality"],
     ] {
         let output = folder.beaker(&[command, &["--json", "-r", "in"]].concat());
         for line in lines(&output) {
             fields_of(&line, "", &mut printed);
         }
+    }
+    // Half a bird is only in a scene if there are no others.
+    let (width, height) = ready.dimensions();
+    ready
+        .crop_imm(0, 0, width / 2, height)
+        .save(folder.path("half.png"))
+        .unwrap();
+    for line in folder.json(&[SHORT, &["half.png"]].concat()) {
+        fields_of(&line, "", &mut printed);
     }
 
     let page = fs::read_to_string("../docs/json.md").unwrap();
@@ -1911,6 +2156,7 @@ fn photos_and_the_output_of_detect_give_the_same_results() {
         &["cull"],
         &["cutout", "-o", "out"],
         &["collage"],
+        SHORT,
     ] {
         let whole = folder.beaker(&[command, &photos].concat());
         let piped = fed(&folder, &[command, &["--json"]].concat(), &birds.stdout);
@@ -2396,6 +2642,7 @@ fn errors_in_the_input_are_explained() {
         (&["cutout", "-o", "out"], 0),
         (&["cutout", "-o", "a.png"], 1),
         (&["collage"], 1),
+        (&["animate"], 1),
     ] {
         let output = fed(&folder, command, b"");
         assert_eq!(output.status.code(), Some(code));
