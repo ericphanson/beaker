@@ -411,6 +411,7 @@ fn choice(plot: Plot, most: usize, seed: u64, options: &Options) -> Choice {
         wind: 1.0,
         wishes: BTreeMap::new(),
         plot,
+        light: 1.0,
         most,
         there: Vec::new(),
         shots: Vec::new(),

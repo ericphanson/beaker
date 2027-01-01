@@ -83,6 +83,9 @@ pictures![
     Woods "woods",
     Dunes "dunes",
     Mountains "mountains",
+    Park "park",
+    Farm "farm",
+    Common "common",
 ];
 
 /// All pictures in one small file in WebP: squares in rows of [`PREVIEWS_ACROSS`], in the order of [`Scenery::ALL`].
@@ -196,10 +199,11 @@ pub fn suiting(birds: &[&Bird]) -> Vec<(Scenery, f32)> {
     Scenery::ALL.iter().map(|one| (*one, score(one))).collect()
 }
 
-/// A picture that suits these birds best. If several do, the seed decides.
+/// A painting, a print or the sky that suits these birds best. If several do, the seed decides.
 pub fn best(birds: &[&Bird], seed: u64) -> Scenery {
     let mut dice = Dice::new(seed.wrapping_mul(31) + birds.len() as u64);
     let all = suiting(birds).into_iter();
+    let all = all.filter(|(scenery, _)| !scenery.is_place());
     let all = all.map(|(scenery, score)| (scenery, score * dice.between(0.8, 1.0)));
     let best = all.max_by(|a, b| a.1.total_cmp(&b.1));
     best.expect("there are pictures").0
@@ -231,6 +235,12 @@ pub fn behind_boughs(birds: &[&Bird], seed: u64) -> Scenery {
 }
 
 impl Scenery {
+    /// Whether it is a photo of a place, taken at the height of somebody's eyes. Birds only look at home there if they are as large
+    /// as they would be, which they are in a scene. So a collage has such a background only if somebody chooses it.
+    pub fn is_place(self) -> bool {
+        matches!(self, Self::Park | Self::Farm | Self::Common)
+    }
+
     /// The decoded picture as a background.
     pub fn backdrop(self, picture: RgbImage) -> Backdrop {
         let [x, y] = self.origin().focus;
@@ -369,6 +379,8 @@ mod tests {
             for text in [origin.title, origin.author] {
                 assert!(!text.is_empty(), "{scenery:?}");
             }
+            // Only the photos that were taken for beaker come from nowhere else.
+            assert_eq!(origin.source.is_none(), scenery.is_place(), "{scenery:?}");
             let is_photo = origin.kind == Kind::Photo;
             let is_known = [origin.year, origin.source, origin.museum];
             let is_known = is_known.iter().all(Option::is_some);
@@ -394,7 +406,7 @@ mod tests {
                 assert!(is.abs_diff(should) <= 2, "{scenery:?}: {color:?}");
             }
         }
-        assert!(all < 4_000_000, "{all}");
+        assert!(all < 5_000_000, "{all}");
     }
 
     /// Red on the left, green in the middle, and blue on the right.
