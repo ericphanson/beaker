@@ -246,8 +246,13 @@ impl Rig {
             Joint::Head => Some(self.head?.middle),
             Joint::Bill => self.head?.bill,
             Joint::Hip(k) => Some(self.legs.get(k)?.hip),
+            Joint::Body => Some(self.body),
             _ => {
-                let mut known = self.joints().into_iter();
+                // Nobody can move the tail of a bird in flight, but it has one.
+                let tail = self.tail.into_iter();
+                let tail =
+                    tail.flat_map(|tail| [(Joint::TailBase, tail.from), (Joint::TailTip, tail.to)]);
+                let mut known = tail.chain(self.joints());
                 known.find(|(own, _)| *own == joint).map(|(_, at)| at)
             }
         }
