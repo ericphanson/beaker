@@ -6,6 +6,7 @@ use anyhow::{bail, Context, Result};
 use beaker::collage::{arrange, cut_out_async, save_memory, Bird, Finish, Layout, Style};
 use beaker::cutout::Cutter;
 use beaker::detector::{self, Detector};
+use beaker::joints;
 use beaker::models::{self, Role};
 use beaker::photo::{self, Source};
 use beaker::quality::Scorer;
@@ -162,7 +163,7 @@ async fn open(
     Model::open(role, &options, &watch).await
 }
 
-/// The size in bytes of a model (`detect`, `identify`, `cutout` or `quality`) that still has to be downloaded. `runtime` is an
+/// The size in bytes of a model (`detect`, `joints`, `identify`, `cutout` or `quality`) that still has to be downloaded. `runtime` is an
 /// absolute URL: see `session::Options`.
 #[wasm_bindgen]
 pub async fn missing(role: String, runtime: String) -> Option<f64> {
@@ -211,6 +212,32 @@ impl Finder {
         photo.record.set_detections(found.map_err(told)?);
         let model = &self.detector.model.run;
         photo.record.set_made_by("detect", model, options);
+        Ok(photo.record.line())
+    }
+}
+
+/// Finds the joints of birds, such as their feet and wing tips.
+#[wasm_bindgen]
+pub struct Joints(joints::Finder);
+
+#[wasm_bindgen]
+impl Joints {
+    /// See `open`.
+    pub async fn open(models: String, runtime: String, device: Option<String>) -> Answered<Joints> {
+        let model = open(Role::Joints, models, runtime, device).await;
+        Ok(Self(model.and_then(joints::Finder::new).map_err(told)?))
+    }
+
+    /// Looks for the joints of the detected birds and returns the updated record.
+    pub async fn find(&self, photo: &mut Photo) -> Answered<String> {
+        let mut birds = photo.record.birds().to_vec();
+        let boxes = Vec::from_iter(birds.iter().map(|bird| bird.body.bbox));
+        let found = self.0.find_async(&photo.photo, &boxes).await;
+        for (bird, joints) in birds.iter_mut().zip(found.map_err(told)?) {
+            bird.joints = joints;
+        }
+        photo.record.birds = Some(birds);
+        photo.record.set_made_by("joints", &self.0.model.run, ());
         Ok(photo.record.line())
     }
 }

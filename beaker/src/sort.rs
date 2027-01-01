@@ -36,6 +36,13 @@ fn positions(len: usize, compare: &dyn Fn(usize, usize) -> Ordering) -> Vec<usiz
     positions
 }
 
+/// Collects items into a `BTreeMap` or `BTreeSet` one by one. `collect` sorts them first, with code for their type.
+pub fn gather<T, All: Default + Extend<T>>(items: impl IntoIterator<Item = T>) -> All {
+    let mut all = All::default();
+    all.extend(items);
+    all
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

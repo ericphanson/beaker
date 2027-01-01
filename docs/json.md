@@ -88,7 +88,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | `animation.reasons[]` | Why the scene has this background, and what else is the same for all birds, with the same fields (`known`, `from`, `sure`, `so`) | |
 | `quality` | Quality score from 0 to 100, where higher is better | `quality` |
 | `sharpness` | Sharpness of the whole photo, with `blur`, `resolved` and `pixels` | `quality` |
-| `made_by` | How the results of `detect`, `identify`, `cutout`, `collage`, `animate` and `quality` were computed, for example `{"detect":{"version":"0.8.0","model":"bird-orientation-detector-v3.1.0","small_birds":true}}`. `version` is the version of beaker. If you use your own model, `model` is its file name without the extension, followed by its MD5 checksum; for `collage` and `animate`, it is the cutout model. The other fields are the options that change the results, if you used them: `confidence`, `small_birds` and `close_ups` (of how many birds) for `detect`, `accuracy`, `ignore_location` and `only` for `identify`, and `any_subject` for `cutout` | all |
+| `made_by` | How the results of `detect`, `identify`, `cutout`, `collage`, `animate` and `quality` were computed, for example `{"detect":{"version":"0.8.0","model":"bird-orientation-detector-v3.1.0","small_birds":true}}`. `version` is the version of beaker. With `detect --joints` and `animate`, `joints` has an entry of its own. If you use your own model, `model` is its file name without the extension, followed by its MD5 checksum; for `collage` and `animate`, it is the cutout model. The other fields are the options that change the results, if you used them: `confidence`, `small_birds` and `close_ups` (of how many birds) for `detect`, `accuracy`, `ignore_location` and `only` for `identify`, and `any_subject` for `cutout` | all |
 | `error` | Why the photo could not be processed. Such a record has no other results | all |
 
 ### Reasons
@@ -110,7 +110,7 @@ The texts are for people, and can change in any version. `beaker animate --expla
 
 ### Joints
 
-Beaker can also find the joints of each bird, but it doesn't download the model for this yet. If you have it, set `BEAKER_JOINTS_MODEL_PATH` to its path. Then the commands that run the detector run it on the processor, and also print `birds[].joints`. This has the fields `bill` (its tip), `neck` (its base), `tail_base`, `tail` (its tip), `legs` and `wings`. Each of the two `legs` is a list of three joints: where the leg leaves the feathers, the ankle and the foot. Each of the two `wings` has the shoulder, the wrist and the tip. Which leg or wing is the left one is a guess. [joints.md](training/joints.md) describes the joints in detail. Each joint looks like this:
+With `beaker detect --json --joints` and `beaker animate --json`, each bird also has `birds[].joints`, unless the detector doesn't find the bird a second time. This has the fields `bill` (its tip), `neck` (its base), `tail_base`, `tail` (its tip), `legs` and `wings`. Each of the two `legs` is a list of three joints: where the leg leaves the feathers, the ankle and the foot. Each of the two `wings` has the shoulder, the wrist and the tip. Which leg or wing is the left one is a guess. [joints.md](training/joints.md) describes the joints in detail. Each joint looks like this:
 
 ```json
 {"at":{"x":131.5,"y":165.3},"seen":7.1,"sure":0.89}

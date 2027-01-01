@@ -4,7 +4,7 @@
 //! Run it with `cargo run --profile fast -p beaker --example birds -- OUT [LARGEST] < photos.txt`, where `photos.txt` has the
 //! path of a photo in each line. OUT gets a PNG for each bird and `birds.json`, a list of objects with the `file` and the
 //! fields of `About`. Birds whose longer side has more than LARGEST pixels are reduced (default: 700). Birds without a clear
-//! outline are left out. Set `BEAKER_JOINTS_MODEL_PATH` to get their joints as well.
+//! outline are left out.
 
 use std::env;
 use std::io::stdin;
@@ -14,11 +14,12 @@ use anyhow::Context;
 use beaker::collage::cut_out;
 use beaker::cutout::Cutter;
 use beaker::detector::Detector;
+use beaker::joints;
 use beaker::models::{self, Choice, Role};
+use beaker::photo;
 use beaker::session::{Device, Model, Options};
 use beaker::species::{Namer, SURE};
 use beaker::watch::Watch;
-use beaker::{joints, photo};
 use serde_json::json;
 
 fn main() -> anyhow::Result<()> {
@@ -36,10 +37,10 @@ fn main() -> anyhow::Result<()> {
     let watch = Watch::default();
     let locate = |role| models::locate(role, &Choice::from_env(role), &watch);
     let open = |role| Model::open(&locate(role)?, options, &watch);
-    let detector = match env::var_os(joints::VARIABLE) {
-        Some(head) => joints::open(&locate(Role::Detect)?, head.as_ref(), options.threads)?,
-        None => Detector::new(open(Role::Detect)?)?,
-    };
+    let mut detector = Detector::new(open(Role::Detect)?)?;
+    let [choice, head] = [Role::Detect, Role::Joints].map(Choice::from_env);
+    let finder = joints::Finder::open(&choice, &head, options.threads, &watch)?;
+    detector.joints = Some(finder);
     let namer = Namer::new(open(Role::Identify)?, SURE)?;
     let cutter = Cutter::new(open(Role::Cutout)?)?;
     let mut all = Vec::new();

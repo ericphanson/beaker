@@ -2,7 +2,7 @@
 //! sandpiper runs while a sparrow hops. `traits.txt` is written by `species_model/traits.py`, and the README beside it
 //! describes the sources and how accurate they are.
 
-use std::sync::LazyLock;
+use std::sync::OnceLock;
 
 pub use beaker_collage::traits::{Flight, Gait, Life, Traits};
 
@@ -10,14 +10,25 @@ use crate::families;
 
 /// The lines of the table: mass, wing, company, life, gait, flight, and whether it is nocturnal. Each has a character
 /// for every entry of `families.txt`, in the same order.
-static TABLE: LazyLock<Vec<&[u8]>> =
-    LazyLock::new(|| Vec::from_iter(include_str!("traits.txt").lines().map(str::as_bytes)));
+static TABLE: OnceLock<Vec<&[u8]>> = OnceLock::new();
+
+/// `None` in a program without the feature `tables`, until it calls `set`.
+fn table() -> Option<&'static [&'static [u8]]> {
+    #[cfg(feature = "tables")]
+    set(include_str!("traits.txt"));
+    TABLE.get().map(Vec::as_slice)
+}
+
+pub(crate) fn set(text: &'static str) {
+    TABLE.get_or_init(|| Vec::from_iter(text.lines().map(str::as_bytes)));
+}
 
 /// The traits of a species, genus or family by its scientific name. A species that isn't in the table gets those of its
 /// genus.
 pub fn of(scientific: &str) -> Option<Traits> {
     let (_, position) = families::find(scientific)?;
-    let letter = |line: usize| TABLE[line][position];
+    let table = table()?;
+    let letter = |line: usize| table[line][position];
     let level = |line| f32::from(letter(line) - b'!');
     Some(Traits {
         mass: libm::powf(1.2, level(0)),
@@ -67,12 +78,13 @@ mod tests {
                 names.extend(species.split(' ').map(|species| (genus, species)));
             }
         }
-        assert_eq!(TABLE.len(), 7);
-        for line in TABLE.iter() {
+        let table = table().unwrap();
+        assert_eq!(table.len(), 7);
+        for line in table.iter() {
             assert_eq!(line.len(), names.len(), "run species_model/traits.py make");
         }
         let letters = ["sdwgpfm", "wrhcb", "fbgshn", "nd"];
-        for (line, letters) in TABLE[3..].iter().zip(letters) {
+        for (line, letters) in table[3..].iter().zip(letters) {
             assert!(line
                 .iter()
                 .all(|letter| letters.as_bytes().contains(letter)));

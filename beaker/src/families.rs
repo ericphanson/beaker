@@ -2,7 +2,7 @@
 //! AviList v2025 and is written by `tools/families.py`; `species_model/README.md` describes it.
 
 use std::collections::HashMap;
-use std::sync::LazyLock;
+use std::sync::OnceLock;
 
 use serde::Serialize;
 
@@ -23,7 +23,18 @@ struct Table {
     entries: HashMap<(&'static str, &'static str), (usize, usize)>,
 }
 
-static TABLE: LazyLock<Table> = LazyLock::new(|| Table::new(include_str!("families.txt")));
+static TABLE: OnceLock<Table> = OnceLock::new();
+
+/// `None` in a program without the feature `tables`, until it calls `set`.
+fn table() -> Option<&'static Table> {
+    #[cfg(feature = "tables")]
+    set(include_str!("families.txt"));
+    TABLE.get()
+}
+
+pub(crate) fn set(text: &'static str) {
+    TABLE.get_or_init(|| Table::new(text));
+}
 
 impl Table {
     /// An order has a line of its own, followed by its families, each with a tab before the English name. A
@@ -63,9 +74,10 @@ impl Table {
 pub(crate) fn find(scientific: &str) -> Option<(&'static Family, usize)> {
     let mut words = scientific.split(' ');
     let first = words.next()?;
-    let entry = |second| TABLE.entries.get(&(first, second));
+    let table = table()?;
+    let entry = |second| table.entries.get(&(first, second));
     let entry = words.next().and_then(entry).or_else(|| entry(""));
-    entry.map(|&(family, position)| (&TABLE.families[family], position))
+    entry.map(|&(family, position)| (&table.families[family], position))
 }
 
 #[cfg(test)]
@@ -75,18 +87,19 @@ mod tests {
 
     #[test]
     fn the_table_has_every_species_in_a_family_and_an_order() {
+        let table = table().unwrap();
         let is_species = |(name, _): &&((&str, &str), _)| !name.1.is_empty();
-        let entries = Vec::from_iter(TABLE.entries.iter().map(|(name, entry)| (*name, *entry)));
+        let entries = Vec::from_iter(table.entries.iter().map(|(name, entry)| (*name, *entry)));
         assert_eq!(entries.iter().filter(is_species).count(), 7306);
-        assert_eq!(TABLE.families.len(), 237);
+        assert_eq!(table.families.len(), 237);
         let positions = HashSet::<usize>::from_iter(entries.iter().map(|(_, entry)| entry.1));
         assert_eq!(positions.len(), entries.len());
 
-        let mut orders = Vec::from_iter(TABLE.families.iter().map(|family| family.order));
+        let mut orders = Vec::from_iter(table.families.iter().map(|family| family.order));
         orders.dedup();
         let different = HashSet::<&str>::from_iter(orders.iter().copied());
         assert_eq!(different.len(), orders.len(), "an order is in two places");
-        for family in &TABLE.families {
+        for family in &table.families {
             assert!(family.scientific.ends_with("idae"), "{family:?}");
             assert!(family.order.ends_with("iformes"), "{family:?}");
             assert!(!family.english.is_empty(), "{family:?}");

@@ -319,6 +319,11 @@ impl Search {
 
 #[derive(Args, Debug, Clone)]
 pub struct Detect {
+    /// Also find the joints of each bird, such as its neck, feet and wing tips. They are only in the output of --json. This
+    /// runs the detector again for every 8 birds and for each small bird, always on the CPU
+    #[arg(long, requires = "json")]
+    pub joints: bool,
+
     #[command(flatten)]
     pub search: Search,
 

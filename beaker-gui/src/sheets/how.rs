@@ -111,6 +111,20 @@ impl Sheet for How {
              direction it is facing. This works like a recipe: the same birds with the same settings always result in \
              the same collage. Shuffle only starts from a different number.",
         );
+        section(ui, "Bones");
+        ui.add_space(8.0);
+        say(
+            ui,
+            &format!(
+                "On a photo, \"Bones\" shows where the neck, the back, the tail, the legs and the spread wings of a bird are. \
+                 A small addition to the model that finds birds marks these places.{} It learned from about 1,900 birds, and \
+                 still misses some places, most often feet. Beaker doesn't draw what it isn't sure of.",
+                match cfg!(target_arch = "wasm32") {
+                    true => " Your browser only downloads it (1 MB) when you use \"Bones\".",
+                    false => "",
+                }
+            ),
+        );
         section(ui, "Birds that move");
         ui.add_space(8.0);
         say(
@@ -125,8 +139,7 @@ impl Sheet for How {
             "What a bird does follows from a few simple rules. If it was flying in the photo, it beats its wings, and if it \
              was sitting, it looks around and flicks its tail. When it does that is left to chance, so the birds don't all \
              move at once. A wing holds still if beaker can't find it, or if moving it would tear the picture. Turn on \
-             \"Show why\" to see the joints, and the reasons for what each bird does. On a photo, \"Bones\" shows the joints, \
-             too. An open circle is only a guess from the outline.",
+             \"Show why\" to see the joints, and the reasons for what each bird does. An open circle is only a guess from the outline.",
         );
         section(ui, "What about generative AI?");
         ui.add_space(8.0);

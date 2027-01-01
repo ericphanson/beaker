@@ -18,7 +18,7 @@ use crate::photo::Photo;
 use crate::scene::{Classes, Habitat, Label, Pose};
 use crate::session::Model;
 use crate::sharpness::{measure, Sharpness, Verdict};
-use crate::sort::Sort;
+use crate::sort::{gather, Sort};
 use crate::species::Answer;
 
 /// Birds with a lower confidence are reported as doubtful. In photos with birds, about half of the detections below this
@@ -26,8 +26,8 @@ use crate::species::Answer;
 const SURE: f32 = 0.7;
 
 // Mean and standard deviation of ImageNet, by which the input is normalized.
-const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
-const SD: [f32; 3] = [0.229, 0.224, 0.225];
+pub(crate) const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
+pub(crate) const SD: [f32; 3] = [0.229, 0.224, 0.225];
 
 // All rules and constants below were compared with simpler alternatives. See evaluation/detector/RESULTS.md.
 
@@ -41,7 +41,7 @@ const MOST_TILES: u32 = 3;
 const TILE_OVERLAP: f32 = 0.2;
 
 /// Margin on each side of the bird in a close-up, as a fraction of the longer side of its box.
-const CLOSE_UP_MARGIN: f32 = 0.125;
+pub(crate) const CLOSE_UP_MARGIN: f32 = 0.125;
 /// Close-ups that would enlarge the bird by less than this factor are skipped to save time.
 const CLOSE_UP_GAIN: f32 = 1.3;
 
@@ -129,7 +129,7 @@ pub struct Bird {
     /// `None` if the bird has not been identified with a `Namer`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub species: Option<Answer>,
-    /// Only if the detector was opened by [`joints::open`](crate::joints::open). In pixels of the photo.
+    /// Only if [`Detector::joints`] finds them. In pixels of the photo.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub joints: Option<Joints>,
     /// File names of the crops of this bird.
@@ -275,7 +275,7 @@ pub fn crops(birds: &[Bird], is_wanted: impl Fn(Class) -> bool) -> Vec<Crop> {
 fn numbers(birds: &[Bird]) -> Vec<String> {
     let mut numbers = Vec::from_iter(birds.iter().map(|bird| bird.number));
     // Records from other programs may not have numbers.
-    let known: BTreeSet<_> = numbers.iter().flatten().collect();
+    let known: BTreeSet<&usize> = gather(numbers.iter().flatten());
     if birds.len() > 1 && known.len() < birds.len() {
         numbers = (1..=birds.len()).map(Some).collect();
     }
@@ -387,8 +387,8 @@ pub struct Detections {
 pub struct Detector {
     pub model: Model,
     network: Network,
-    /// The model has [`joints::INNER`] after its own outputs then.
-    pub(crate) joints: Option<joints::Head>,
+    /// What also looks for the joints of each bird, if somebody needs them. It takes as long as finding the birds.
+    pub joints: Option<joints::Finder>,
 }
 
 impl Detector {
@@ -421,30 +421,25 @@ impl Detector {
             joints,
         } = self;
         let habitat = std::cell::OnceCell::new();
-        let known = std::cell::RefCell::new(Vec::new());
         let look = async |region: PixelRect| {
             let input = image_input(&photo.pixels, Some(region), network.input, MEAN, SD)?;
             let outputs = model.ask(input, None).await?;
             // The first region is the full photo.
             habitat.get_or_init(|| network.habitat(&outputs));
-            let (outputs, inner) = outputs.split_at(outputs.len().min(5));
-            let boxes = network.read(outputs, region, options.confidence)?;
-            if let Some(joints) = joints {
-                let birds = &boxes[BIRD];
-                let found = joints.read(&outputs[0], inner, region, birds)?;
-                let areas = birds.iter().map(|bird| bird.bbox);
-                known.borrow_mut().extend(areas.zip(found));
-            }
-            Ok(boxes)
+            network.read(&outputs, region, options.confidence)
         };
         let mut birds = search(photo.pixels.dimensions(), network.input, options, look).await?;
         let has_several = birds.len() > 1;
         for (k, bird) in birds.iter_mut().enumerate() {
             bird.number = has_several.then_some(k + 1);
             bird.sharpness = judge(bird, photo);
-            let known = known.borrow();
-            let its = known.iter().find(|(area, _)| *area == bird.body.bbox);
-            bird.joints = its.map(|(_, joints)| *joints);
+        }
+        if let Some(joints) = joints.as_ref().filter(|_| !birds.is_empty()) {
+            let boxes = Vec::from_iter(birds.iter().map(|bird| bird.body.bbox));
+            let found = joints.find_async(photo, &boxes).await?;
+            for (bird, joints) in birds.iter_mut().zip(found) {
+                bird.joints = joints;
+            }
         }
         // We only evaluated the habitat for photos with birds.
         let habitat = habitat.into_inner().flatten().filter(|_| !birds.is_empty());

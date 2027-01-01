@@ -546,8 +546,8 @@ impl Studio {
         let known = plan.birds.iter().enumerate();
         let known = known.filter_map(|(k, number)| {
             let mut bird = self.birds.get(number)?.bird.clone();
-            if let Some(names) = plan.names.get(k) {
-                bird.about.names.clone_from(names);
+            if let Some(name) = plan.names.get(k) {
+                bird.about.names = name.as_ref().map(Names::from);
             }
             Some((*number, bird))
         });
@@ -1479,6 +1479,7 @@ fn premultiplied(mut picture: RgbaImage) -> Vec<u8> {
 mod tests {
     use beaker::collage::pattern::kaleidoscope::Way;
     use beaker::collage::{made_up, title};
+    use beaker::species::Name;
     use image::{Rgb, RgbImage};
 
     use super::super::{Choice, Hand, Kind as Design};
@@ -1659,14 +1660,14 @@ mod tests {
     fn a_name_that_changes_does_not_move_the_birds() {
         let mut studio = Studio::default();
         let named = |text: &str| {
-            Some(Names {
+            Some(Name {
                 english: Some(text.into()),
                 scientific: String::new(),
-                ..Names::default()
+                probability: 1.0,
             })
         };
         for (number, mut bird) in made_up::birds(4).into_iter().enumerate() {
-            bird.about.names = named("Goose");
+            bird.about.names = named("Goose").as_ref().map(Names::from);
             studio.add(number as u32, bird);
         }
         let mut plan = plan(Design::Guide, &[0, 1, 2, 3]);

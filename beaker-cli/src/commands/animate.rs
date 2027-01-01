@@ -50,7 +50,8 @@ pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
         true
     })?;
     job.saves = true;
-    let scissors = Scissors::new(&job, &args.search, general, true, !args.no_names)?;
+    let mut scissors = Scissors::new(&job, &args.search, general, true, !args.no_names)?;
+    scissors.find_joints(general)?;
 
     let mut cast = Cast::default();
     // A bird is never larger than the canvas.

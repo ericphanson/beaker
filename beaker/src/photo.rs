@@ -26,6 +26,7 @@ use crate::geometry::{BBox, PixelRect};
 use crate::mark::{id, made_from, MANY};
 use crate::pipeline::Item;
 use crate::record::{self, Record};
+use crate::sort::gather;
 use crate::watch::{Event, Watch, WAKE};
 
 /// Extensions of photos, in lowercase.
@@ -717,9 +718,8 @@ struct Entry {
 /// A message about the files that are skipped, and what to do about it.
 pub fn left_out(files: &BTreeMap<PathBuf, Why>) -> Option<String> {
     let unreadable = files.iter().filter(|(_, why)| **why == Why::Unreadable);
-    let kinds: BTreeSet<String> = unreadable
-        .filter_map(|(path, _)| Some(path.extension()?.to_string_lossy().to_uppercase()))
-        .collect();
+    let kind = |path: &PathBuf| Some(path.extension()?.to_string_lossy().to_uppercase());
+    let kinds: BTreeSet<String> = gather(unreadable.filter_map(|(path, _)| kind(path)));
     let kinds: Vec<String> = kinds.into_iter().collect();
     let kinds = format!("{} file", kinds.join("/"));
     let parts: Vec<String> = [

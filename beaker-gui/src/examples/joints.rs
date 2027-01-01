@@ -1,5 +1,5 @@
 //! The joints of the birds in the examples. They were made in the folder of the examples with
-//! `cargo run --profile fast -p beaker --example joints -- joints.onnx --short *.webp > joints.json`.
+//! `cargo run --profile fast -p beaker --example joints -- --short *.webp > joints.json`.
 
 use std::collections::BTreeMap;
 use std::path::Path;

@@ -2,7 +2,7 @@
 
 The branch `eph/animation` is an experiment and may never be merged: cutouts of birds that move, in collages and GIFs. The crate `beaker-animation` finds the joints of a bird, bends its picture, and writes animated GIFs. It has no models, opens no files, and only moves pixels of the photo. The page "Animation" of the GUI and `beaker animate` let birds move through a scene, which [scenes.md](scenes.md) describes, or in their places in a collage ("Collage" on the page, and `--layout` in the command).
 
-The joints come from the detector, with a small additional model that isn't part of beaker yet ([joints.md](training/joints.md)). Set `BEAKER_JOINTS_MODEL_PATH` to its file to use it for your own photos. Without it, beaker guesses the joints from the outline. The example photos of the GUI don't need it, because their joints are in `beaker-gui/examples/joints.json`.
+The joints come from a small addition to the detector ([joints.md](training/joints.md)), which `beaker animate` downloads (0.8 MB). Where it doesn't find them, beaker guesses them from the outline. On the page Animation, only the example photos have joints from the detector yet: they are in `beaker-gui/examples/joints.json`.
 
 ```bash
 # A GIF of a collage in which the birds move
@@ -74,15 +74,7 @@ Photos that fit are rare, but exist. We searched iNaturalist for CC0 observation
 
 A small model, which we call the head, reads the inner maps of the detector and finds 16 joints of each bird: bill, neck, base and tip of the tail, and for each side the leg, ankle, foot, shoulder, wrist and wing tip. How it was trained and tested is in [joints.md](training/joints.md). `beaker/src/joints.rs` runs it.
 
-**The detector's file doesn't change.** The head needs five values that the detector computes, but doesn't return. An ONNX file is a protobuf message, and readers merge a message that comes twice, so beaker appends 37 bytes with the names of these outputs to the bytes in memory. In ONNX Runtime on the CPU, the five normal outputs stay the same bit for bit:
-
-| Detector (2 threads, 10 photos, median of 3 runs) | Time per photo | Peak memory |
-|---|---|---|
-| As released | 206 ms (197 to 222) | 412 MB |
-| With additional outputs that nobody asks for | 224 ms (209 to 234) | 417 MB |
-| With all additional outputs | 208 ms (207 to 231) | 409 MB |
-
-The differences are within the noise. In beaker, the head runs right after the detection, so nothing has to be kept. On 90 photos, everything else that the detector found was exactly the same, and the median time per photo went from 287 to 298 ms, about 5 ms for each bird. If the variable isn't set, beaker loads the detector as before.
+**An add-on.** The head is a file of its own, which only works together with the detector (`Model::open_add_on`). beaker runs the detector a second time with it, always on the CPU, and tells it where the birds are. So nothing else that the detector finds changes, and only those who need the joints pay for them. This takes about as long as finding the birds.
 
 **Agreement with the training code.** Rust and Python both find 698 joints in 90 dev birds. They differ by 0.07% of the length of the bird at the median. The goal was that 99% are within 0.5%, and we missed it:
 
@@ -234,7 +226,7 @@ Instead, we labeled joints ourselves and trained a small head for beaker's detec
 - About 40% of the visible feet aren't used. Such a foot isn't held in place, which shows when the bird hops.
 - Sometimes, tail feathers or feet beside the body are taken for the second wing.
 - Wings beat more slowly than in nature.
-- On this branch, the joints of the detector only work with ONNX Runtime on the CPU, so not on the website, and not with CoreML. On the website, only the birds of the examples have them. This changes with the first of the [next steps](#next-steps).
+- On the page Animation, only the birds of the examples have joints from the detector. Those of other photos are guessed from the outline until the first of the [next steps](#next-steps) is done.
 - There is one joint for the neck. Long necks bend, but they don't stretch or fold.
 - Folded wings never open. A take-off needs a second photo, and most birds can't walk.
 - Several birds that overlap in a photo are one cutout without a known head, so they only breathe and hop.
@@ -270,7 +262,7 @@ More labels of the same kind would help little: after about 300 birds, they no l
 
 ## Next steps
 
-1. **The joints on every device.** They become a download of their own with 0.8 MB, which extends the detector. The library, `beaker detect --joints` and "Bones" on the page of a photo use it first. After that, this branch can use it, too, and nobody needs `BEAKER_JOINTS_MODEL_PATH` any more.
+1. **Joints for everybody's photos on the page Animation.** The work for "Bones" on the page of a photo already finds them on every device (`work/cuts.rs`). The page Animation has to ask for them as well.
 2. **The page Animation within the size limit.** The page's program can have 1,660,000 bytes, and with this page it is larger (see the table). A web worker already computes the frames of scenes and collages, so the rules for motion are no longer in the page. Most of what is left is the page itself and the code for the messages between the page and its workers.
 3. **Other formats:** animated WebP has more colors and is smaller, and MP4 is what messengers expect. Neither has been tried.
 
@@ -292,19 +284,13 @@ New code is in new files. These are all places in existing files that the branch
 | File | Change |
 |---|---|
 | `Cargo.toml` | The crate is a member of the workspace |
-| `beaker/src/session.rs`, `lib.rs` | `Model::with_inner` opens a model with additional outputs |
-| `beaker/src/detector.rs` | `Bird::joints`, and the head reads the outputs if there is one |
-| `beaker/src/collage.rs`, `beaker-collage/src/bird.rs`, `lib.rs` | `About::joints`, which move along when a picture is trimmed or reduced |
 | `beaker-gui/Cargo.toml` | The crate as a dependency, `opt-level = 3` for it in the browser, and `gif` for the tests |
 | `beaker-gui/src/app.rs` | The page is shown, and Ctrl+S makes a GIF there |
 | `beaker-gui/src/nav.rs`, `frame.rs`, `widgets/icon.rs` | A fifth place with its title, address, key and icon, and tabs that are a little narrower |
 | `beaker-gui/src/collage.rs` | `Recipe::motion`, `Choice::fixes` and `Make::Animate` |
-| `beaker-gui/src/collage/cutouts.rs` | Joints are scaled with the picture |
 | `beaker-gui/src/collage/studio.rs` | `Order::Animation`, `Answer::Animation`, and the work for them after everything else |
-| `beaker-gui/src/examples.rs` | The examples have joints |
 | `beaker-gui/src/view/collages.rs` | The field `animation`, and one line each where the page is shown, where answers arrive, and where a new collage begins. No prints while the birds move |
 | `beaker-gui/src/view/collages/stage.rs` | `Wish::bend`, which returns a bent mesh for a bird. Without it, the bird is drawn as before |
-| `beaker-gui/src/work/native.rs` | The detector is opened with the head if its path is set |
 | `beaker-gui/src/sheets/collage.rs` | `can_share` is public |
 | `beaker-gui/src/app/tests.rs` | The new page in the tests of all pages |
 

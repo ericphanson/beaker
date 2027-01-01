@@ -174,6 +174,7 @@ fn models(ui: &mut Ui, status: &Status, options: &Options) {
         Role::Identify => "Model for names",
         Role::Quality => "Model for technical quality",
         Role::Cutout => "Model for cutouts",
+        Role::Joints => "Model for bones",
     };
     for load in &status.loads {
         bar(ui, title(load.role), &load.numbers(), load.share());

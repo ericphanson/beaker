@@ -123,7 +123,8 @@ mod native {
             cache: Some(folder),
             ..Choice::default()
         };
-        for role in [Role::Detect, Role::Identify, Role::Cutout, Role::Quality] {
+        let roles = [Role::Detect, Role::Identify, Role::Cutout, Role::Quality];
+        for role in roles.into_iter().chain([Role::Joints]) {
             if let Err(error) = locate(role, &choice, &Default::default()) {
                 eprintln!("{error:#}");
                 std::process::exit(1);
