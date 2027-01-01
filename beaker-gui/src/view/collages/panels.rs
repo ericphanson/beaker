@@ -3,7 +3,7 @@
 use beaker::collage::backdrop::PREVIEWS_ACROSS;
 use beaker::collage::dial::Dial;
 use beaker::collage::print::Technique;
-use beaker::collage::{backdrop, ground, Scenery, Typeface};
+use beaker::collage::{backdrop, decor, ground, Decoration, Scenery, Typeface};
 use beaker::sort::Sort;
 use egui::epaint::RectShape;
 use egui::text::LayoutJob;
@@ -21,9 +21,9 @@ use crate::collage::{Format, Kind, Knob, Looks, Paper, MOST_LETTERS, PAPERS};
 use crate::frame::{DrawerSize, Frame};
 use crate::nav::Step;
 use crate::stir;
-use crate::style::{self, blue, hair, ink, pencil, sans, BODY, SMALL};
+use crate::style::{self, blue, field, hair, ink, pencil, sans, BODY, SMALL};
 use crate::view::{Action, Cx, Drawer, Tab, Tone};
-use crate::widgets::{self, knob, row, Button, Turned, KNOB};
+use crate::widgets::{self, knob, row, Button, Row, Turned, KNOB};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Panel {
@@ -345,21 +345,7 @@ impl Collages {
         let mut chosen = None;
         row(ui, "special", 6.0, false, |row| {
             row.is_still = most > 1;
-            // In the middle beside the portraits, which have some space below them.
-            let beside = |ui: &mut Ui, high: f32| ui.add_space((side - high) / 2.0);
-            if is_hand {
-                row.item(false, |ui| {
-                    ui.vertical(|ui| {
-                        beside(ui, SMALL * 1.3);
-                        super::quiet(ui, question);
-                    })
-                });
-            }
-            let auto = |ui: &mut Ui| {
-                beside(ui, widgets::touch_height(ui).min(40.0));
-                chip(ui, "Auto", now.is_empty())
-            };
-            if row.item(now.is_empty(), |ui| ui.vertical(auto).inner) {
+            if auto_first(row, side, is_hand.then_some(question), now.is_empty()) {
                 chosen = Some(Vec::new());
             }
             for seat in seats {
@@ -396,6 +382,7 @@ impl Collages {
                         let text = match self.kind() {
                             Kind::Ribbons => "One bird for each row",
                             Kind::Puzzle => "At most four birds",
+                            Kind::Branch => "At most seven birds",
                             _ => "At most three birds",
                         };
                         cx.act(Action::Say(text.into()));
@@ -426,6 +413,9 @@ impl Collages {
             }
             return ui.add_space(8.0);
         }
+        if dial == Dial::Bough {
+            return self.boughs(ui, cx);
+        }
         // A phone has no room for the names, and the pictures say it all.
         let is_hand = cx.frame == Frame::Hand;
         let room = match is_hand {
@@ -453,6 +443,79 @@ impl Collages {
         });
         if let Some(turned) = chosen {
             self.turn(Knob::Own(dial), turned);
+        }
+        ui.add_space(6.0);
+    }
+
+    /// The plants on which birds can sit. One or two can be chosen.
+    fn boughs(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        let dials = self.choice.recipe.tuning(Kind::Branch).dials;
+        let plant = |dial: Dial| {
+            let name = dial.text(dials.own(dial)?);
+            let mut all = Decoration::ALL.iter().copied();
+            all.find(|plant| plant.name() == name)
+        };
+        let now = [Dial::Bough, Dial::Second].map(plant);
+        let now = Vec::from_iter(now.into_iter().flatten());
+        let side = if cx.frame.is_desk() {
+            PORTRAIT
+        } else {
+            SMALL_PORTRAIT
+        };
+        let previews = self.decor.previews(ui.ctx()).map(|previews| previews.id());
+        let mut chosen = None;
+        let (is_hand, question) = (cx.frame == Frame::Hand, "Plants");
+        if !is_hand {
+            super::quiet(ui, question);
+            ui.add_space(6.0);
+        }
+        row(ui, "boughs", 4.0, cx.frame.is_desk(), |row| {
+            row.is_still = true;
+            if auto_first(row, side, is_hand.then_some(question), now.is_empty()) {
+                chosen = Some(Vec::new());
+            }
+            for &plant in Decoration::ALL {
+                if plant.origin().bough.is_none() {
+                    continue;
+                }
+                let is_in = now.contains(&plant);
+                let paint = |painter: &Painter, place: Rect| {
+                    painter.rect_filled(place, 6.0, field());
+                    if let Some(previews) = previews {
+                        let part = part(
+                            plant as usize,
+                            Decoration::ALL.len(),
+                            decor::PREVIEWS_ACROSS,
+                        );
+                        painter.image(previews, place.shrink(2.0), part, Color32::WHITE);
+                    }
+                };
+                let name = title(plant.name());
+                if row.item(is_in, |ui| {
+                    swatch(ui, &name, side, Role::CheckBox, is_in, paint)
+                }) {
+                    // A second touch undoes the first, and a third plant comes in place of the second one.
+                    let mut plants = now.clone();
+                    plants.retain(|other| *other != plant);
+                    if !is_in {
+                        plants.truncate(1);
+                        plants.push(plant);
+                    }
+                    chosen = Some(plants);
+                }
+            }
+        });
+        if let Some(plants) = chosen {
+            self.commit(|choice| {
+                let dials = &mut choice.recipe.tune(Kind::Branch).dials;
+                let value = |dial: Dial, k: usize| {
+                    let name = plants.get(k).map_or("none", |plant| plant.name());
+                    dial.value(name).filter(|_| !plants.is_empty())
+                };
+                for (k, dial) in [Dial::Bough, Dial::Second].into_iter().enumerate() {
+                    dials.set(dial, value(dial, k));
+                }
+            });
         }
         ui.add_space(6.0);
     }
@@ -546,7 +609,18 @@ impl Collages {
         let (kind, is_desk) = (self.kind(), cx.frame.is_desk());
         let own = self.stage.colors.iter().copied().skip(1);
         let auto = self.stage.color();
-        let mut papers = vec![(Paper::Auto, auto, "Suits the birds".to_string())];
+        let suits = "Suits the birds".to_string();
+        let mut papers = match self.choice.recipe.behind(kind) {
+            // Beaker has chosen one of the pictures.
+            Paper::Picture(_) if kind == Kind::Branch => {
+                let plain = self.stage.colors.first().copied().unwrap_or(ground::PAPER);
+                vec![
+                    (Paper::Auto, auto, "A painting".to_string()),
+                    (Paper::Color(plain), plain, suits),
+                ]
+            }
+            _ => vec![(Paper::Auto, auto, suits)],
+        };
         papers.extend(own.map(|color| (Paper::Color(color), color, "Color of a bird".into())));
         let fixed = PAPERS.into_iter();
         papers.extend(fixed.map(|(name, color)| (Paper::Color(color), color, name.into())));
@@ -901,6 +975,25 @@ fn chip_width(ui: &Ui, text: &str) -> f32 {
         .layout_no_wrap(text.into(), sans(BODY), Color32::PLACEHOLDER);
     let padding = if widgets::is_phone(ui) { 16.0 } else { 13.0 };
     (text.size().x + 2.0 * padding).ceil()
+}
+
+/// Starts a row of pictures with this height: what they are, if that is not above them, and a [`chip`] for no choice. They
+/// are in the middle beside the pictures. Returns whether the chip was touched.
+fn auto_first(row: &mut Row, side: f32, question: Option<&str>, is_on: bool) -> bool {
+    let beside = |ui: &mut Ui, high: f32| ui.add_space((side - high) / 2.0);
+    if let Some(question) = question {
+        row.item(false, |ui| {
+            ui.vertical(|ui| {
+                beside(ui, SMALL * 1.3);
+                super::quiet(ui, question);
+            })
+        });
+    }
+    let auto = |ui: &mut Ui| {
+        beside(ui, widgets::touch_height(ui).min(40.0));
+        chip(ui, "Auto", is_on)
+    };
+    row.item(is_on, |ui| ui.vertical(auto).inner)
 }
 
 /// A choice in a word or two. Returns whether it was touched.

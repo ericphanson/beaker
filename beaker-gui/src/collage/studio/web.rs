@@ -35,6 +35,7 @@ enum Message {
     Photo(u32, Head, Closeness, Rect, [u32; 2]),
     Scenery(Scenery),
     Decoration(u32, Decoration),
+    Plant(Option<Decoration>),
     Background(u32, [u32; 2]),
     Font(Typeface),
     Order(Order),
@@ -109,6 +110,11 @@ impl Desk {
         self.send(&message, Some(Uint8Array::from(file)));
     }
 
+    /// The file of a plant on which birds sit, or that with small versions of all decorations.
+    pub fn plant(&self, plant: Option<Decoration>, file: &[u8]) {
+        self.send(&Message::Plant(plant), Some(Uint8Array::from(file)));
+    }
+
     /// The pixels of a person's own photo, which is behind a scene.
     pub fn put_behind(&self, photo: u32, pixels: RgbImage) {
         let message = Message::Background(photo, pixels.dimensions().into());
@@ -177,6 +183,10 @@ pub fn studio_take(text: &str, bytes: Option<Uint8Array>) {
         Message::Decoration(number, decoration) => {
             let file = bytes.map(|bytes| bytes.to_vec()).unwrap_or_default();
             studio.lend(number, decoration, &file);
+        }
+        Message::Plant(plant) => {
+            let file = bytes.map(|bytes| bytes.to_vec()).unwrap_or_default();
+            studio.plant(plant, &file);
         }
         Message::Background(photo, [width, height]) => {
             let pixels = bytes.map(|bytes| bytes.to_vec()).unwrap_or_default();
