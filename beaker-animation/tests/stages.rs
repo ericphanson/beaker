@@ -1,4 +1,9 @@
 //! The stages in photos are those of `detector_model/stages/stages.py`, where the rules were tested.
+//!
+//! `stages.png` has no photos, but what the model saw in 40 x 40 cells of each of these photos on iNaturalist
+//! (`https://www.inaturalist.org/photos/NUMBER`): 13336179 by Lera Miles, 236323205 by María Zeta, 249506478 by Anne Parker,
+//! 563452467 by Cole Wolf, 589675833 by Jason Alexander and 744338954 by Brad McLeod, all CC BY, and 29466701 and 47060851, both
+//! CC0.
 
 use beaker_animation::scene::{Stage, CELLS};
 use serde::Deserialize;

@@ -110,7 +110,7 @@ impl Reason {
     }
 
     /// For a bird that does the same as in its photo.
-    pub(crate) fn as_in_photo(self) -> Self {
+    pub(crate) fn same_in_photo(self) -> Self {
         let sure = self.how_sure();
         self.says(&format!(", as it does in your photo{sure}."))
     }

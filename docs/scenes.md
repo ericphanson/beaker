@@ -30,7 +30,7 @@ Three rules decided most of what follows:
 | In the photo | In the scene |
 |---|---|
 | Flying | Circles, flies past, hovers, or comes closer, depending on the species, the view, and whether there are birds below |
-| In water | Swims in a pod, or wades if it stands in the water |
+| In the water | Swims in a pod, or wades if it stands in the water |
 | On the ground | Walks, runs or hops a little, and pauses |
 | In vegetation or on a structure | Sits on a wire |
 | Pose uncertain | Flies if its wings are spread, walks if legs can be seen, and otherwise sits on a wire |
@@ -46,8 +46,6 @@ Beaker only knows that a head is missing if the detector doesn't report one. Som
 If a photo has a dark frame, the cutout ends where the frame begins, and not at the edge of the photo, so half a bird can look complete to beaker. The detector's box often still reaches the edge. We tried to count such birds as cut off, in 870 photos of birds whose boxes reach the edge (CUB-200 and our evaluation sets for cutouts and series). Of 1,266 cutouts, 4 were newly cut off: two rightly (the end of the tail is missing), one wrongly, and one is a group of pigeons with at most a foot missing. In the 618 birds that were judged for collages, it was one, which both judges called whole. So the rule is wrong about as often as it is right, and beaker doesn't use it.
 
 A bird behind the straight edge of a feeder or a roof can also lack its feet or its tail without beaker noticing. Away from the edge of the photo, it only counts as cut off if at least 35% of one side of the cutout is straight, because the backs and bellies of complete birds can be almost straight too.
-
-**Loose pieces.** A twig in front of a bird separates the end of its tail or a foot from the rest, and sometimes a leaf or a piece of the perch is in the cutout. In a moving picture, such a piece looks like a speck that follows the bird. `Bird::without_loose_pieces` drops pieces that are smaller than 15% of the largest one and not close to it (0.1 or more of the square root of its area), unless they are at the head or the bill. Collages keep these pieces. No head or bill is lost in 499 cutouts of random photos from CUB-200, and a bird without the end of its tail looks better than one whose tail hangs in the air.
 
 Such a bird is no longer complete, though. If a dropped piece was at the tail or at a foot, the bird counts as partly hidden: it is only in the scene if there are fewer than three complete birds, and the command says so. Dropping a piece of background changes nothing else. Without the model for the joints, beaker can't tell the two apart, so every dropped piece counts. In the 499 cutouts, 58 pieces of 43 birds are dropped. By eye, 38 of them are parts of the bird, 14 are background, and 6 are unclear:
 
@@ -101,7 +99,7 @@ If the picture has birds of its own, such as the ducks on a photo of a pond, the
 
 ## Routes that don't collide
 
-Birds get their routes one after the other. For each bird or group, beaker draws 40 random routes, compares 48 moments of the loop with the routes that are already there, and keeps the one on which birds cover each other least. A bird may be partly hidden for a third of the loop. Birds that don't belong together also keep some distance, so that the scene doesn't look crowded.
+Birds get their routes one after the other. For each bird or group, beaker draws 40 random routes, compares 48 moments of the loop with the routes that are already there, and keeps the one on which birds cover each other least. A bird may be partly hidden for a third of the loop, but a covered head counts much more than a covered wing. In 1,200 scenes at rest with 6 to 20 birds, a head was covered for at least a quarter of the film in 49 scenes before this rule, and in 7 with it. Birds that don't belong together also keep some distance, so that the scene doesn't look crowded.
 
 All routes are loops. After 12 seconds, each bird is where it was at the beginning, in the same pose, so the film repeats without a jump. Birds that fly past are outside of the canvas at the seam or cross it in the middle of their way.
 
@@ -126,7 +124,7 @@ These are the pictures that come with beaker. Heights are fractions of the heigh
 
 **Which one is chosen.** First, the stage needs a place for the birds: water if some swim, ground if some walk. Among those that have it, beaker takes the one that looks most like the habitats in the photos. Water without swimmers and ground without walkers count against a picture, because they look empty. Without a habitat, beaker takes the first one in the table that suits. If birds hide their feet, each of them counts for the dunes, where they can stand behind the grass. If some birds are on the ground and others on the water, only the sea and the waves are left.
 
-A picture that somebody chooses can lack a place for some birds. These are left out with a reason, such as "No water in the picture", because a duck on a meadow would contradict its photo.
+A picture that somebody chooses can lack a place for some birds. These are left out with a reason, such as "No water in this scene", because a duck on a meadow would contradict its photo.
 
 **Your own photo.** Beaker can't see where the sky, the water or the ground is in a photo, and it doesn't guess. People mark them in the GUI, and the command takes a file with a description ([json.md](json.md#your-own-photo-as-the-background-of-a-scene)). The birds in the photo stay where they are, and the same birds aren't added again in front of it. The command also cuts them out, so that others can go behind them (`Stage::with_own`). A photo in which birds hang in the air isn't a good stage, because these birds never move.
 
@@ -134,7 +132,20 @@ A picture that somebody chooses can lack a place for some birds. These are left 
 
 ## How beaker shows its decisions
 
-With `--explain` (`Reel::explained`), a scene shows how it is made: the bones that bend each bird, its route as dots, the edges of the water and of the ground, and a tag beside each bird with what it does and the most important reason, such as "Swims · In water 97%". Up to six birds also have their names there. Each of these reasons is written down where the decision is made, as a `Reason` in the same branch of the code: what is known, where that comes from (the photo, the outline, the species, the stage, a person or chance), how sure the model is, and what follows from it. It is never worked out again for the screen, because such an explanation could differ from what the program did. Whoever adds a rule also adds its reason. What was random says so, and the places of water and ground in beaker's own pictures were measured by hand, so nothing claims that a model found them. The tag of a bird that flies away changes together with its picture, for example from "Sits · In vegetation 84%" to "Flies away · Flying 94%", because the other photo decides what it does there. The tags stay on one side of their birds, follow them slowly, and fade when they would cover another bird or tag. They also fade while they are nearer to another bird than to their own, and a tag for which this is true most of the time is not shown at all. With twelve birds on a phone, 33% of the tags were nearer to another bird before this rule and 6% are now (60 scenes). In return, 64% instead of 72% of the birds have a tag at any one time. On a laptop, 94% do. `beaker animate --json` prints all reasons, also for birds that were left out. In a collage whose birds move in their places (`--layout`), the tags have the two most important reasons, and either all birds have one or none, because there is often not enough room.
+With `--explain` (`Reel::explained`), a scene shows how it is made: the bones that bend each bird, its route as dots, the edges of the water and of the ground, and a tag beside each bird with the most important reason and what follows from it, such as "In the water, 97% sure → swims". Up to six birds also have their names there.
+
+**Reasons are recorded where the decision is made,** as a `Reason` in the same branch of the code: what is known, where that comes from (the photo, the outline, the species, the stage, a person or chance), how sure the model is, and what follows from it. They are never worked out again for the screen, because such an explanation could differ from what the program did. Whoever adds a rule also adds its reason. What was random says so, and the places of water and ground in beaker's own pictures were measured by hand, so nothing claims that a model found them. `beaker animate --json` prints all reasons, also for birds that were left out.
+
+**People read sentences.** The first version listed the facts ("In vegetation, from the photo, 84% sure. Sits on a wire"), and it was unclear what they were about. Now a sentence begins with what one sees in the scene, and then says why: "**Walks around**, because it is on the ground in your photo (beaker is 95% sure of that)." These rules apply to all of them:
+
+- "Your photo" is the photo of the bird, and "the background" is the picture of the scene. No sentence says "the picture".
+- The beginning is something that one can see. Reasons without a visible effect, and those that were chance, have no sentence.
+- If beaker guesses, it says so in a sentence of its own.
+- A bird has at most three sentences, the most important ones first. The GUI and the command get them from the same function (`sentences`).
+
+Nine readers who knew nothing about beaker said what they understood, six with the first draft and three with the second one. In the first draft, "(95% sure)" left open who is sure of what, "birds can only walk here" sounded like a rule of the beach, and "Beats its wings" followed by "Beats its wings slowly" looked like a mistake. The readers were language models and not people, so this only finds the worst sentences.
+
+**Tags** stay on one side of their birds, follow them slowly, and fade when they would cover another bird or tag. They also fade while they are nearer to another bird than to their own, and a tag for which this is true most of the time is not shown at all. With twelve birds on a phone, 33% of the tags were nearer to another bird before this rule and 6% are now (60 scenes). In return, 64% instead of 72% of the birds have a tag at any one time. On a laptop, 94% do. The tag of a bird that flies away changes together with its picture, for example from "In a tree or bush, 84% sure → sits" to "Flying, 94% sure → flies away", because the other photo decides what it does there. In a collage whose birds move in their places (`--layout`), the tags have the two most important reasons, and either all birds have one or none, because there is often not enough room.
 
 ## In the GUI
 

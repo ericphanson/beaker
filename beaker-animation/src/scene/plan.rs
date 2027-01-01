@@ -1020,7 +1020,7 @@ impl Planner<'_> {
         let (first, others) = player.reasons.split_first().expect("a role has a reason");
         let first = first.clone().so(why.so.as_str());
         let first = match first.known == "On the ground" && why.so == ON_GROUND {
-            true => first.as_in_photo(),
+            true => first.same_in_photo(),
             false => first,
         };
         let mut reasons = vec![match why.and {

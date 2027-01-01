@@ -82,11 +82,11 @@ The last column shows which commands add the field. If a field has no entry ther
 | `animation.birds[]` | The birds from this photo that move. Birds that overlap in the photo share one entry | |
 | `animation.birds[].name` | The name that `identify` found, in English if there is one. Omitted if even the family is uncertain | |
 | `animation.birds[].verb` | What the bird does in the scene, in one or two words, such as `swims` or `circles`. Omitted with `--layout` | |
-| `animation.birds[].flaw` | What is wrong with the bird in a scene, such as `partly hidden in the photo`. It is there because there are few others. Omitted if nothing is wrong | |
+| `animation.birds[].flaw` | What is wrong with the bird in a scene, such as `Partly hidden`. It is there because there are few others. Omitted if nothing is wrong | |
 | `animation.birds[].place` | With `--layout`, where the bird is in the collage: `x`, `y`, `width`, `height`, `turned_degrees`, `mirrored` and `flaw`, as in `collage.places[]` | |
-| `animation.birds[].reasons[]` | Why the bird moves like this, the most important reason first. Each has the fields `known`, `from`, `sure` and `so`, which are [explained below](#reasons) | |
-| `animation.left_out[]` | Why other birds from this photo are not in the animation, with the same fields (`known`, `from`, `sure`, `so`) | |
-| `animation.reasons[]` | Why the scene has this background, and what else is the same for all birds, with the same fields (`known`, `from`, `sure`, `so`) | |
+| `animation.birds[].reasons[]` | Why the bird moves like this, the most important reason first. Their fields are [explained below](#reasons) | |
+| `animation.left_out[]` | Why other birds from this photo are not in the animation, with the same fields | |
+| `animation.reasons[]` | Why the scene has this background, and what else is the same for all birds, with the same fields | |
 | `quality` | Quality score from 0 to 100, where higher is better | `quality` |
 | `sharpness` | Sharpness of the whole photo, with `blur`, `resolved` and `pixels` | `quality` |
 | `made_by` | How the results of `detect`, `identify`, `cutout`, `collage`, `animate` and `quality` were computed, for example `{"detect":{"version":"0.8.0","model":"bird-orientation-detector-v3.1.0","small_birds":true}}`. `version` is the version of beaker. With `detect --joints` and `animate`, `joints` has an entry of its own. If you use your own model, `model` is its file name without the extension, followed by its MD5 checksum; for `collage` and `animate`, it is the cutout model. The other fields are the options that change the results, if you used them: `confidence`, `small_birds` and `close_ups` (of how many birds) for `detect`, `accuracy`, `ignore_location` and `only` for `identify`, and `any_subject` for `cutout` | all |
@@ -97,7 +97,7 @@ The last column shows which commands add the field. If a field has no entry ther
 `beaker animate` writes down what each of its decisions is based on. A reason in the output looks like this:
 
 ```json
-{"known":"In water","from":"photo","sure":0.97,"so":"Swims"}
+{"known":"In the water","from":"photo","sure":0.97,"so":"Swims with the others","text":"Swims with the others, because it is in the water in your photo (beaker is 97% sure of that), and its legs can't be seen."}
 ```
 
 | Field of a reason | Meaning |
@@ -106,8 +106,9 @@ The last column shows which commands add the field. If a field has no entry ther
 | from | How it knows that: `photo` (one of its models has seen it in the photo), `outline` (worked out from the outline of the cutout), `species` (typical of the species), `stage` (the background), `person` (chosen by you) or `chance` (the random numbers of `--seed`) |
 | sure | Confidence of the model from 0 to 1. Omitted if there is none |
 | so | What follows from it |
+| text | The sentence that the GUI shows, which begins with `so`. Omitted if it would tell people little, for example because a random number decided. People read the first three of them |
 
-The texts are for people, and can change in any version. `beaker animate --explain` shows the most important ones in the animation.
+All of these texts can change in any version. `beaker animate --explain` shows the most important ones in the animation.
 
 ### Joints
 

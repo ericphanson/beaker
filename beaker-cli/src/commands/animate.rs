@@ -183,7 +183,10 @@ fn line(its: &InAnimation, nameless: &str) -> String {
                 let sure = why.sure.map(sure).unwrap_or_default();
                 format!(" ({}{sure})", why.known.to_lowercase())
             });
-            let flaw = bird.flaw.iter().map(|flaw| format!(", but {}", flaw.to_lowercase()));
+            let flaw = bird
+                .flaw
+                .iter()
+                .map(|flaw| format!(", but {}", flaw.to_lowercase()));
             let flaw = String::from_iter(flaw);
             format!("{verb}{}{flaw}", why.unwrap_or_default())
         });
