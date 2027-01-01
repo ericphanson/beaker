@@ -40,6 +40,7 @@ pub mod cutout;
 pub mod detect;
 pub mod identify;
 pub mod models_list;
+pub mod plan;
 pub mod quality;
 pub mod version;
 

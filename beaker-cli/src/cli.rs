@@ -1,5 +1,6 @@
 //! Command-line arguments.
 
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -20,7 +21,8 @@ use beaker::session::{Device, Options};
 use beaker::{series, species};
 use clap::builder::{PathBufValueParser, PossibleValue, PossibleValuesParser, TypedValueParser};
 use clap::error::{ContextKind, ContextValue, ErrorKind};
-use clap::{value_parser, Args, CommandFactory, Error, Parser, Subcommand};
+use clap::parser::ValueSource;
+use clap::{value_parser, Args, CommandFactory, Error, FromArgMatches, Id, Parser, Subcommand};
 use clap_verbosity_flag::{Verbosity, WarnLevel};
 
 /// Shown at the end of `beaker --help`.
@@ -50,9 +52,22 @@ pub struct Cli {
     pub command: Command,
 }
 
+/// Like [`Cli::try_parse_from`], but [`Animate`] also knows which options somebody has typed.
+fn read(line: &[OsString]) -> Result<Cli, Error> {
+    let matches = Cli::command().try_get_matches_from(line)?;
+    let cli = Cli::from_arg_matches(&matches);
+    let mut cli = cli.map_err(|error| error.format(&mut Cli::command()))?;
+    if let (Command::Animate(args), Some((_, matches))) = (&mut cli.command, matches.subcommand()) {
+        let is_typed =
+            |id: &&Id| matches.value_source(id.as_str()) == Some(ValueSource::CommandLine);
+        args.typed = matches.ids().filter(is_typed).map(Id::to_string).collect();
+    }
+    Ok(cli)
+}
+
 /// Parses the command line. If no photos are given and stdin `is_fed`, the command reads them from stdin.
 pub fn parse(mut line: Vec<OsString>, is_fed: bool) -> Result<Cli, Error> {
-    let error = match Cli::try_parse_from(&line) {
+    let error = match read(&line) {
         Err(error) => error,
         cli => return cli,
     };
@@ -67,7 +82,7 @@ pub fn parse(mut line: Vec<OsString>, is_fed: bool) -> Result<Cli, Error> {
         ErrorKind::MissingRequiredArgument if about(ContextKind::InvalidArg) == "<PHOTOS>..." => {
             if is_fed {
                 line.push(INPUT.into());
-                return Cli::try_parse_from(line);
+                return read(&line);
             }
             let mut words = line.iter().skip(1).filter_map(|word| word.to_str());
             let name = words.find(|word| beaker.find_subcommand(word).is_some());
@@ -667,6 +682,7 @@ pub struct Said<T> {
 }
 
 #[derive(Args, Debug, Clone)]
+#[command(mut_arg("photos", |photos| photos.required(false).required_unless_present("plan")))]
 pub struct Animate {
     /// Save the animation here, as .gif; `-` is standard output
     #[arg(
@@ -758,6 +774,11 @@ pub struct Animate {
     #[arg(long, value_name = "FILE", conflicts_with = "layout")]
     pub stage: Option<PathBuf>,
 
+    /// A plan: a JSON file that says the same as these options, and which birds are in the scene. An option that is typed has
+    /// priority over it, and PHOTOS are only needed if it names none. Use - to read it from stdin. docs/json.md explains its fields
+    #[arg(long, value_name = "FILE", conflicts_with = "layout")]
+    pub plan: Option<PathBuf>,
+
     /// Also show how it is made: the bones of the birds, and why each one does what it does. In a scene, this also shows where
     /// the water and the ground are, and the routes. The output of --json has all reasons
     #[arg(long)]
@@ -772,6 +793,10 @@ pub struct Animate {
 
     #[command(flatten)]
     pub photos: Photos,
+
+    /// The options that somebody has typed, which a plan doesn't change.
+    #[arg(skip)]
+    pub typed: BTreeSet<String>,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -907,7 +932,7 @@ pub enum Background {
     File(PathBuf),
 }
 
-fn background(text: &str) -> Result<Background, String> {
+pub(crate) fn background(text: &str) -> Result<Background, String> {
     match text.trim().to_ascii_lowercase().as_str() {
         "auto" => Ok(Background::Auto),
         "picture" => Ok(Background::Picture),
@@ -1252,22 +1277,22 @@ fn size(text: &str) -> Result<[u32; 2], String> {
     }
 }
 
-fn frame_size(text: &str) -> Result<[u32; 2], String> {
+pub(crate) fn frame_size(text: &str) -> Result<[u32; 2], String> {
     match size(text)? {
         [width, height] if width.max(height) > 2000 => Err("at most 2000 a side".to_string()),
         size => Ok(size),
     }
 }
 
-fn seconds(text: &str) -> Result<f32, String> {
+pub(crate) fn seconds(text: &str) -> Result<f32, String> {
     number(text, 2.0, 60.0)
 }
 
-fn often(text: &str) -> Result<Said<f32>, String> {
+pub(crate) fn often(text: &str) -> Result<Said<f32>, String> {
     times(text, Lively::LEAST.often, Lively::MOST.often)
 }
 
-fn much(text: &str) -> Result<Said<f32>, String> {
+pub(crate) fn much(text: &str) -> Result<Said<f32>, String> {
     times(text, Lively::LEAST.much, Lively::MOST.much)
 }
 
@@ -1317,11 +1342,11 @@ fn of_photo<T: Copy>(values: &[(T, &str)], text: &str) -> Result<Said<T>, String
     Ok(Said { photo, what: *what })
 }
 
-fn speed(text: &str) -> Result<f32, String> {
+pub(crate) fn speed(text: &str) -> Result<f32, String> {
     number(text, Lively::LEAST.speed, Lively::MOST.speed)
 }
 
-fn wind(text: &str) -> Result<f32, String> {
+pub(crate) fn wind(text: &str) -> Result<f32, String> {
     let [least, most] = Wind::STRENGTHS;
     number(text, least, most)
 }
