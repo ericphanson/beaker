@@ -12,6 +12,7 @@ The crate `beaker-collage` arranges and draws birds. It has no models and opens 
 | `draw`, `setting`, `text`, `ground` | Stickers with borders and shadows, what else is drawn (paper, wires, mat, captions), the outlines of letters, and background colors |
 | `backdrop` | Pictures behind the birds. `Scenery` lists those that come with beaker |
 | `decor` | Plants and other things around the birds. `Decoration` lists those that come with beaker |
+| `dial` | The table of settings that only some designs have, such as the number of rings. The knobs in the GUI and `--adjust` both follow from it |
 | `pattern` | Patterns that repeat a few birds. One module for each: `rosette`, `kaleidoscope` (flower and tiles), `fit` (also Escher), `mosaic`, `border` |
 | `print` | Prints of a finished picture: `scene` (its input), `color` and `press` (choosing and mixing inks), and one module for each technique |
 | `motion` | Birds that turn toward a point while it moves, and glide to a new arrangement |
@@ -129,8 +130,8 @@ The page is one large picture of the user's birds. It is there as soon as Collag
 - **With a color as paper,** the piece is cut from the bird on that color, without its photo.
 - **Undo** brings back the places, too. Each choice is remembered with the number and the seats of the picture that showed it (`Shown`), and `stays` names that picture.
 - **When photos are added,** the collage keeps its birds. When all photos are other ones, it is a new collage.
-- **To add a design,** add a `Kind` with its name, its knobs, and its `Design`. `every_design_has_a_name_and_a_command_that_works` checks the rest. To add a knob, add a `Knob` and say in `Tuning` what it changes.
-- **Patterns and prints** are pictures without separate birds, so nobody can touch a bird in them. To make a pattern of one certain bird, touch it under Birds and choose "Use it".
+- **To add a design,** add a `Kind` with its name, its knobs, and its `Design`. `every_design_has_a_name_and_a_command_that_works` checks the rest. To add a knob for one design, add a `Dial` in `beaker-collage`, use its value there, and give it a short title in `Knob::title`. The GUI, `--adjust` and the command in the save sheet then have it. A dial with a list of words becomes a row of small pictures (`Kind::sorts`). To add a knob for all designs, add a `Knob` and say in `Tuning` what it changes. Look at real birds with the least and the greatest value first, and leave out what makes hardly any difference.
+- **Patterns and prints** are pictures without separate birds, so nobody can touch a bird in them. To make a pattern of one certain bird, choose it at the top of Adjust, or touch it under Birds and choose "Use it".
 
 What is missing:
 

@@ -14,7 +14,9 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use beaker::collage::dial::Dial;
 use beaker::collage::geometry::wrap;
+use beaker::collage::pattern::kaleidoscope::Way;
 use beaker::collage::print::Technique;
 use beaker::collage::{Aiming, Look, Point, Stance};
 use beaker::count;
@@ -135,6 +137,8 @@ pub struct Collages {
     typed: Option<f64>,
     /// Whether the knobs that matter less are there, too.
     is_more: bool,
+    /// The design of which a phone shows the other knobs, because there is no room for all of them.
+    turned_over: Option<Kind>,
     /// The seat of the bird that was touched.
     held: Option<u32>,
     touch: Option<Touch>,
@@ -630,7 +634,11 @@ impl Collages {
             // It does not know the names that somebody has corrected.
             command: plan
                 .filter(|_| !is_corrected)
-                .map(|plan| plan.command(&photos))
+                .map(|plan| {
+                    let main = plan.star().map(|bird| self.cast.item(bird).photo);
+                    let main = main.map(|photo| collection.photos[photo].source.path.display());
+                    plan.command(&photos, main.map(|main| main.to_string()).as_deref())
+                })
                 .unwrap_or_default(),
             differs: plan.map(differs).unwrap_or_default(),
         }
@@ -913,7 +921,38 @@ impl Collages {
     fn knob_value(&self, knob: Knob) -> (f32, bool) {
         match knob {
             Knob::Piece | Knob::Angle => self.piece_value(knob),
-            _ => self.choice.recipe.value(knob, self.kind(), self.size),
+            _ => {
+                let (mut value, is_own) = self.choice.recipe.value(knob, self.kind(), self.size);
+                if knob == Knob::Own(Dial::Symmetry) && !is_own {
+                    let way = self.piece_now().map(|(_, piece, _)| piece.way);
+                    let way = Way::WALLPAPER.iter().position(|known| Some(*known) == way);
+                    value = way.map_or(0.0, |way| way as f32 + 1.0);
+                }
+                // There are no more rings or kinds than birds, but a bird can be in several rings.
+                let is_many = match knob {
+                    Knob::Own(Dial::Rings) => !is_own,
+                    Knob::Own(Dial::Birds) => true,
+                    _ => false,
+                };
+                let most = if is_many {
+                    self.to_repeat() as f32
+                } else {
+                    f32::MAX
+                };
+                (value.min(most), is_own)
+            }
+        }
+    }
+
+    /// How many birds there are for a design that repeats a few of them: one if somebody has chosen it.
+    fn to_repeat(&self) -> usize {
+        match self
+            .choice
+            .star
+            .is_some_and(|star| self.list().contains(&star))
+        {
+            true => 1,
+            false => self.count().max(1),
         }
     }
 
@@ -1899,14 +1938,13 @@ impl Collages {
         let (star, others): (Vec<_>, Vec<_>) = birds
             .iter()
             .partition(|(seat, _)| Some(*seat) == self.choice.star);
-        let few = Vec::from_iter(star.into_iter().chain(others).take(FEW));
+        let all = Vec::from_iter(star.into_iter().chain(others));
         // The previews change less often than the picture.
         let is_there = |bird: &(u32, u32)| birds.contains(bird);
-        let has_enough = 3 * self.sample.len() > few.len() && self.sample.iter().all(is_there);
+        let has_enough = 3 * self.sample.len() > all.len() && self.sample.iter().all(is_there);
         if !is_open || !has_enough {
-            (self.sample, self.sampled) = (few, self.cast.round);
+            (self.sample, self.sampled) = (all, self.cast.round);
         }
-        let few = &self.sample;
         let expected = self.expected.min(FEW);
         let plan = |id: u32| {
             let size = [900, 900];
@@ -1919,7 +1957,16 @@ impl Collages {
                 .arranged
                 .as_ref()
                 .and_then(|arranged| arranged.ground);
-            let kind = if id >= panels::PRINTS {
+            let kind = if let (Some(dial), true) = (kind.sorts(), id >= panels::SORTS) {
+                let tuning = choice.recipe.tune(kind);
+                let value = (id % panels::EACH) as f32;
+                tuning.dials.set(dial, Some(value));
+                if kind == Kind::Ribbons {
+                    tuning.copies = Some(3);
+                }
+                choice.recipe.print = None;
+                kind
+            } else if id >= panels::PRINTS {
                 let technique = (id - panels::PRINTS).checked_sub(1);
                 choice.recipe.print = technique.map(|k| Technique::ALL[k as usize]);
                 kind
@@ -1934,13 +1981,26 @@ impl Collages {
                 }
             }
             choice.recipe.format = None;
-            let birds = if kind.is_from_photo() { &birds } else { few };
+            let birds = match kind.pattern() {
+                Some(_) if kind.is_from_photo() => &birds[..],
+                // A pattern chooses the best of all birds, so that it is the same as in the collage.
+                Some(_) => &self.sample,
+                None => &self.sample[..self.sample.len().min(FEW)],
+            };
             Plan {
                 places: choice.recipe.places(kind, expected),
                 ..named(self.original.plan(&choice, kind, birds, size), kind)
             }
         };
-        let plan = |id: u32| Some(plan(id)).filter(|plan| !plan.is_from_photo || is_ready);
+        let plan = |id: u32| {
+            let is_sort = id >= panels::SORTS;
+            if is_sort && id / panels::EACH != panels::sort_id(kind, 0) / panels::EACH {
+                return None;
+            }
+            let plan = Some(plan(id)).filter(|plan| !plan.is_from_photo || is_ready);
+            // The symmetries repeat the same piece, so it must be known first.
+            plan.filter(|plan| !is_sort || !plan.is_wallpaper() || plan.choices.piece.is_some())
+        };
         self.film.order(side, self.sampled, plan);
     }
 
@@ -2038,6 +2098,10 @@ impl Collages {
 
     pub fn shown_design(&self) -> Kind {
         self.kind()
+    }
+
+    pub fn dial(&self, dial: Dial) -> f32 {
+        self.knob_value(Knob::Own(dial)).0
     }
 
     /// How many places in the picture no bird has yet.

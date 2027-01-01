@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Choices;
 use crate::bird::{About, Bird};
+use crate::dial::Dial;
 use crate::geometry::{mirrored, wrap, Dice, Point, Rect};
 use crate::ground::{lab, liveliness};
 
@@ -177,6 +178,13 @@ impl Way {
     }
 }
 
+fn chosen_way(choices: &Choices) -> Option<Way> {
+    choices
+        .dials
+        .choice(Dial::Symmetry)
+        .map(|k| Way::WALLPAPER[k])
+}
+
 /// Which piece of the photo is repeated, and how.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Kaleidoscope {
@@ -214,12 +222,16 @@ impl Kaleidoscope {
         }
     }
 
-    /// The same piece as wallpaper with so many flowers from side to side, or as a flower with so many petals.
-    pub fn repeated(self, is_wallpaper: bool, copies: Option<usize>) -> Self {
-        let copies = copies.map(|copies| copies.clamp(1, 1000));
+    /// The same piece as wallpaper with so many flowers from side to side, or as a flower with so many petals, and in the
+    /// symmetry that a person has chosen.
+    pub fn repeated(self, is_wallpaper: bool, choices: &Choices) -> Self {
+        let copies = choices.copies.map(|copies| copies.clamp(1, 1000));
         let (way, scale) = match self.way {
             // Each flower is two petals wide.
-            way if is_wallpaper => (way, copies.map_or(SCALE, |copies| 0.5 / copies as f32)),
+            way if is_wallpaper => (
+                chosen_way(choices).unwrap_or(way),
+                copies.map_or(SCALE, |copies| 0.5 / copies as f32),
+            ),
             _ => (
                 Way::Flower(copies.map_or(PETALS, |copies| copies as u32)),
                 1.0,
@@ -698,7 +710,7 @@ impl Source {
                 ..flower
             }),
         };
-        piece.repeated(is_wallpaper, choices.copies)
+        piece.repeated(is_wallpaper, choices)
     }
 
     /// How good the flower or the wallpaper of a piece is, from 0 to 1, for choosing among photos.

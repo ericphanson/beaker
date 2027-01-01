@@ -22,7 +22,7 @@ use std::sync::Arc;
 use anyhow::{ensure, Context, Result};
 use beaker::collage::draw::Sticker;
 use beaker::collage::pattern::kaleidoscope::{Head, Kaleidoscope, Layer, Source};
-use beaker::collage::pattern::{Ground, Pattern};
+use beaker::collage::pattern::{Choices, Ground, Pattern};
 use beaker::collage::print::{self, Scene};
 use beaker::collage::{
     arrange_with, ground, made_up, Arrangement, Backdrop, Bird, Design, Finish, Flaw, Layout, Look,
@@ -1084,8 +1084,15 @@ impl Studio {
     ) -> Result<RgbaImage> {
         if pattern.is_from_photo() {
             let source = self.source(plan)?;
-            let piece = source.piece(pattern == Pattern::Tiles, &plan.choices);
+            let is_wallpaper = pattern == Pattern::Tiles;
+            // The piece stays the same if somebody chooses another symmetry.
+            let choices = Choices {
+                dials: Default::default(),
+                ..plan.choices.clone()
+            };
+            let piece = source.piece(is_wallpaper, &choices);
             self.piece = Some(piece);
+            let piece = piece.repeated(is_wallpaper, &plan.choices);
             return Ok(source.picture(&piece, size));
         }
         let (_, birds) = self.birds_of(plan);

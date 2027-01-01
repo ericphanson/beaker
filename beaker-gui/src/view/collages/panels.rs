@@ -1,6 +1,7 @@
 //! What can be changed about a collage: tabs on a phone, and a column on a computer.
 
 use beaker::collage::backdrop::PREVIEWS_ACROSS;
+use beaker::collage::dial::Dial;
 use beaker::collage::print::Technique;
 use beaker::collage::{ground, Scenery};
 use egui::epaint::RectShape;
@@ -11,7 +12,7 @@ use egui::{
 
 use super::cast::Seat;
 use super::choose::close_up;
-use super::film::{tile, Film};
+use super::film::{tile, Film, NAME};
 use super::{stage, Collages};
 use crate::collage::{Format, Kind, Knob, Looks, Paper, MOST_LETTERS, PAPERS};
 use crate::frame::Frame;
@@ -64,8 +65,14 @@ impl Panel {
 pub const DESIGNS: usize = Panel::Design as usize;
 /// The previews of prints have the numbers from here.
 pub const PRINTS: u32 = 100;
+/// The previews of what is chosen from [a few pictures](Kind::sorts) have the numbers from here.
+pub const SORTS: u32 = 200;
+/// So many numbers for each design.
+pub const EACH: u32 = 100;
 /// The least width of a knob beside others.
 const LEAST: f32 = 62.0;
+/// As many knobs fit beside each other on a phone.
+const ON_PHONE: usize = 5;
 /// The side of the pictures by which designs are chosen.
 const TILE: f32 = 84.0;
 const TILE_ON_DESK: f32 = 96.0;
@@ -77,6 +84,11 @@ const SCENERY_ON_DESK: f32 = 56.0;
 /// The height of the picture on which the piece of a photo is dragged.
 const PICKER: f32 = 156.0;
 const PICKER_ON_DESK: f32 = 220.0;
+
+/// The number of a preview for a position in the list of [`Kind::sorts`].
+pub fn sort_id(kind: Kind, position: u32) -> u32 {
+    SORTS + EACH * kind as u32 + position
+}
 
 impl Drawer for Collages {
     fn tabs(&self, cx: &Cx) -> Vec<Tab> {
@@ -174,19 +186,31 @@ impl Collages {
         if let Some(question) = kind.which() {
             self.special_birds(ui, cx, question);
         }
-        let (mut first, more) = self.choice.recipe.knobs(kind);
+        // On a phone, the picker is beside the knobs, because a finger on it moves the piece, and cannot scroll to it.
+        let is_beside = kind.is_from_photo() && cx.frame == Frame::Hand;
+        if let Some(dial) = kind.sorts() {
+            self.sorts(ui, cx, dial);
+        }
+        let (mut first, mut more) = self.choice.recipe.knobs(kind);
         if kind.is_from_photo() {
             first.extend([Knob::Piece, Knob::Angle]);
         }
-        let has_more = !more.is_empty() && !self.is_more;
-        let mut change = None;
-        let shown = first
-            .into_iter()
-            .chain(more.into_iter().filter(|_| self.is_more));
-        let shown = Vec::from_iter(shown);
-        // On a phone, the picker is beside the knobs, because a finger on it moves the piece, and cannot scroll to it.
-        let is_beside = kind.is_from_photo() && cx.frame == Frame::Hand;
         let is_desk = cx.frame.is_desk();
+        let has_pages = !is_desk && first.len() + more.len() > ON_PHONE;
+        let mut shown = first;
+        let other = if has_pages {
+            more.splice(..0, shown.split_off(shown.len().min(ON_PHONE - 1)));
+            let is_over = self.turned_over == Some(kind);
+            if is_over {
+                shown = more;
+            }
+            Some(if is_over { "Back" } else { "More" })
+        } else {
+            let has_more = !more.is_empty() && !self.is_more;
+            shown.extend(more.into_iter().filter(|_| self.is_more));
+            has_more.then_some("More")
+        };
+        let mut change = None;
         let across = ui.available_width();
         if is_beside {
             let two = 2.0 * KNOB.x + 6.0;
@@ -206,20 +230,40 @@ impl Collages {
             });
         } else {
             // Five of them just fit on a phone, where every slide turns a knob and does not lead to the others.
-            let each = ((across - 2.0) / shown.len() as f32 - 4.0).floor();
-            let each = if each < LEAST {
+            let (switches, knobs) = shown
+                .iter()
+                .partition::<Vec<Knob>, _>(|one| one.is_switch());
+            // A bare button has less space around its text.
+            let wide = switches.iter().map(|one| chip_width(ui, one.title(kind)));
+            let wide = wide.chain(
+                other
+                    .filter(|_| has_pages)
+                    .map(|other| chip_width(ui, other) - 16.0),
+            );
+            let room = across - 2.0 - wide.map(|wide| wide + 4.0).sum::<f32>();
+            let count = knobs.len().max(1);
+            let each = (room / count as f32 - 4.0).floor();
+            let each = if is_desk {
+                // Four in each line, and the chips go wherever there is room.
+                ((across + 8.0) / count.min(4) as f32 - 8.0).floor()
+            } else if each < LEAST {
                 KNOB.x
             } else {
-                each.min(KNOB.x)
+                each
             };
+            let each = each.min(KNOB.x);
             row(ui, "knobs", 8.0, is_desk, |row| {
                 for one in shown {
                     row.item(false, |ui| self.knob(ui, one, each, &mut change));
                 }
-                if has_more {
-                    let more = Button::new("More").look(widgets::Look::Bare);
-                    let more = row.item(false, |ui| more.height(56.0).show(ui));
-                    self.is_more = more.clicked();
+                if let Some(other) = other {
+                    let button = Button::new(other).look(widgets::Look::Bare);
+                    let button = row.item(false, |ui| button.height(56.0).show(ui));
+                    if button.clicked() && has_pages {
+                        self.turned_over = (other == "More").then_some(kind);
+                    } else if button.clicked() {
+                        self.is_more = true;
+                    }
                 }
             });
             if kind.is_from_photo() {
@@ -289,16 +333,72 @@ impl Collages {
         ui.add_space(if is_hand { 6.0 } else { 10.0 });
     }
 
-    /// Shows a knob, and sets `change` if it is turned.
+    /// What is chosen from a few pictures, such as how the birds of a ribbon stand.
+    fn sorts(&mut self, ui: &mut Ui, cx: &mut Cx, dial: Dial) {
+        let kind = self.kind();
+        // A phone has no room for the names, and the pictures say it all.
+        let is_hand = cx.frame == Frame::Hand;
+        let room = match is_hand {
+            true => vec2(52.0, 52.0),
+            false => vec2(64.0, 64.0 + NAME),
+        };
+        let (now, is_own) = self.knob_value(Knob::Own(dial));
+        let mut chosen = None;
+        row(ui, "sorts", 8.0, false, |row| {
+            for (position, name) in sort_titles(dial).iter().enumerate() {
+                if name.is_empty() {
+                    continue;
+                }
+                let is_now = position == now as usize;
+                let id = sort_id(kind, position as u32);
+                if row.item(is_now, |ui| self.film.picture(ui, id, name, room, is_now)) {
+                    // A second touch undoes the first.
+                    chosen = Some(if is_now && is_own {
+                        Turned::Reset
+                    } else {
+                        Turned::Done(position as f32)
+                    });
+                }
+            }
+        });
+        if let Some(turned) = chosen {
+            self.turn(Knob::Own(dial), turned);
+        }
+        ui.add_space(if is_hand { 10.0 } else { 6.0 });
+    }
+
+    /// Shows a knob, or a switch, and sets `change` if it is turned.
     fn knob(&self, ui: &mut Ui, one: Knob, width: f32, change: &mut Option<(Knob, Turned)>) {
         let kind = self.kind();
         let (value, is_own) = self.knob_value(one);
         let range = one.range(kind);
         // While one is turned, the others are quiet.
         let is_quiet = self.turning.is_some_and(|turning| turning != one);
-        ui.scope(|ui| {
+        let width = if one.is_switch() {
+            chip_width(ui, one.title(kind))
+        } else {
+            width
+        };
+        // A row that wraps has to know the size beforehand.
+        ui.allocate_ui(vec2(width, KNOB.y), |ui| {
             if is_quiet {
                 ui.multiply_opacity(0.3);
+            }
+            if one.is_switch() {
+                // In the middle beside the knobs.
+                let high = widgets::touch_height(ui).min(40.0);
+                let is_on = value > 0.0;
+                let touched = ui.vertical(|ui| {
+                    ui.add_space((54.0 - high) / 2.0);
+                    chip(ui, one.title(kind), is_on)
+                });
+                if touched.inner {
+                    *change = Some((one, Turned::Done(f32::from(!is_on))));
+                }
+                return;
+            }
+            if one == Knob::Own(Dial::Birds) && self.to_repeat() < 2 {
+                ui.disable();
             }
             let text = one.text(value);
             let goes_round = one == Knob::Angle;
@@ -533,7 +633,9 @@ impl Collages {
                         .rect_stroke(rect, 2.0, edge, StrokeKind::Inside);
                 };
                 let (name, is_now) = (format.title(is_phone), format == now);
-                if row.item(is_now, |ui| tile(ui, name, size, side, is_now, paint)) {
+                if row.item(is_now, |ui| {
+                    tile(ui, name, size, vec2(side, side + NAME), is_now, paint)
+                }) {
                     chosen = Some(format);
                 }
             }
@@ -659,6 +761,15 @@ pub fn scenery_title(scenery: Scenery) -> String {
 }
 
 /// A choice in a word or two. Returns whether it was touched.
+/// The width of a [`chip`].
+fn chip_width(ui: &Ui, text: &str) -> f32 {
+    let text = ui
+        .painter()
+        .layout_no_wrap(text.into(), sans(BODY), Color32::PLACEHOLDER);
+    let padding = if widgets::is_phone(ui) { 16.0 } else { 13.0 };
+    (text.size().x + 2.0 * padding).ceil()
+}
+
 fn chip(ui: &mut Ui, text: &str, is_on: bool) -> bool {
     let height = widgets::touch_height(ui).min(40.0);
     Button::new(text)
@@ -667,6 +778,37 @@ fn chip(ui: &mut Ui, text: &str, is_on: bool) -> bool {
         .font(sans(BODY))
         .show(ui)
         .clicked()
+}
+
+/// The names below the pictures of [`Kind::sorts`], in the order of the words in the command. Without a name, there is no
+/// picture, because that word is what beaker does without a choice.
+fn sort_titles(dial: Dial) -> &'static [&'static str] {
+    match dial {
+        Dial::Frieze => &[
+            "Mixed",
+            "Bill to bill",
+            "One way",
+            "Tumbling",
+            "Turning",
+            "Flipped",
+            "Lake pairs",
+            "Lake",
+        ],
+        Dial::Symmetry => &[
+            "",
+            "Snowflake",
+            "Pinwheel",
+            "Cross",
+            "Clover",
+            "Weave",
+            "Triangle",
+            "Windmill",
+            "Propeller",
+            "Bricks",
+            "Mirrors",
+        ],
+        _ => &[],
+    }
 }
 
 /// Paints a color, or that there is none.

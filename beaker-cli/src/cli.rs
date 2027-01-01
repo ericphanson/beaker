@@ -3,9 +3,10 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use beaker::collage::dial::Scale;
 use beaker::collage::pattern::kaleidoscope::{Kaleidoscope, Way};
 use beaker::collage::print::{Inks, Technique, INKS};
-use beaker::collage::{Decoration, Design, Gaze, Layout, Pattern, Point, Scenery, Shape};
+use beaker::collage::{Decoration, Design, Dial, Gaze, Layout, Pattern, Point, Scenery, Shape};
 use beaker::detector::Class;
 use beaker::models::{Choice, Role};
 use beaker::photo::{has_extension, is_photo, is_unreadable, Place, INPUT};
@@ -493,6 +494,21 @@ pub struct Collage {
     #[arg(long, value_name = "TEXT", required_if_eq("layout", "text"))]
     pub text: Option<String>,
 
+    /// Use the bird in this photo, which must be one of the PHOTOS, for the middle of --layout stare, the outline of
+    /// silhouette, the large bird of mosaic, or as the only bird of another pattern. By default, beaker chooses the bird
+    #[arg(long, value_name = "PHOTO", value_parser = PathBufValueParser::new().try_map(file))]
+    pub main: Option<PathBuf>,
+
+    /// Fine-tune the layout, such as rings=2,lean=20
+    #[arg(
+        long,
+        value_name = "NAME=VALUE",
+        value_delimiter = ',',
+        value_parser = adjustment,
+        long_help = adjustments()
+    )]
+    pub adjust: Vec<(Dial, f32)>,
+
     /// Leave out the names below the birds with --layout class and plate, and don't identify the birds
     #[arg(long)]
     pub no_names: bool,
@@ -744,6 +760,57 @@ fn decorations(text: &str) -> Result<Decorations, String> {
     Ok(Decorations::These(all.collect::<Result<_, _>>()?))
 }
 
+fn file(path: PathBuf) -> Result<PathBuf, &'static str> {
+    if path.is_file() {
+        Ok(path)
+    } else {
+        Err("there is no such photo")
+    }
+}
+
+fn adjustment(text: &str) -> Result<(Dial, f32), String> {
+    let (name, value) = text.split_once('=').unwrap_or((text, ""));
+    let dial = Dial::named(name.trim()).ok_or_else(|| {
+        let names = Dial::ALL.map(|dial| dial.facts().name);
+        format!("expected NAME=VALUE with {}", names.join(", "))
+    })?;
+    let value = dial.value(value.trim());
+    let value = value.ok_or_else(|| format!("expected {}", dial.expected()))?;
+    Ok((dial, value))
+}
+
+/// What can be adjusted, and in which layouts.
+fn adjustments() -> String {
+    let mut help = String::from("Fine-tune the layout, such as rings=2,lean=20:");
+    let layouts = LAYOUTS.map(|(name, _, layout)| (name, Design::Layout(layout)));
+    let patterns = PATTERNS.map(|(pattern, _)| (pattern.name(), Design::Pattern(pattern)));
+    let designs = Vec::from_iter(layouts.into_iter().chain(patterns));
+    for dial in Dial::ALL {
+        let has = designs
+            .iter()
+            .filter(|(_, design)| Dial::of(design).contains(&dial));
+        let places = Vec::from_iter(has.map(|(name, _)| *name)).join(", ");
+        let facts = dial.facts();
+        let [least, most, _] = facts.range;
+        let values = match facts.scale {
+            Scale::Words(words) => format!(": {}", words.join(", ")),
+            Scale::Percent => format!(", {least} to {most} percent"),
+            Scale::Degrees => format!(", {least} to {most} degrees"),
+            Scale::Count => format!(", {least} to {most}"),
+        };
+        let usual = facts
+            .usual
+            .map(|usual| format!(" [default: {}]", dial.text(usual)));
+        let usual = usual.unwrap_or_default();
+        help += &format!(
+            "\n- {} ({places}): {}{values}{usual}",
+            facts.name,
+            dial.help()
+        );
+    }
+    help
+}
+
 fn layout() -> impl TypedValueParser<Value = Design> {
     let layouts = LAYOUTS.map(|(name, help, layout)| (name, help, Design::Layout(layout)));
     let patterns = PATTERNS.map(|(pattern, help)| (pattern.name(), help, Design::Pattern(pattern)));
@@ -854,7 +921,7 @@ const LAYOUTS: [(&str, &str, Layout); 13] = [
     ),
     (
         "silhouette",
-        "In the outline of a bird: the first one if the first of the PHOTOS is a file, or else the clearest one",
+        "In the outline of a bird, which you can choose with --main",
         Layout::Shape(Shape::Bird(None)),
     ),
     (

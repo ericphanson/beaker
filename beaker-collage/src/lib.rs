@@ -45,6 +45,11 @@
 //!
 //! [`Design`] is a layout or a pattern, and [`Design::of`] is what suits a number of birds.
 //!
+//! # What a person can adjust
+//!
+//! [`Dial`] lists what can be turned up or down about each design, with names and ranges for the knobs of a GUI and the
+//! options of a command. A design without [`Dials`] is as its module thinks best.
+//!
 //! # Units
 //!
 //! Points on a bird are in units: the origin is its center of mass, and 1 is its size to the eye.
@@ -82,6 +87,7 @@ pub mod aim;
 pub mod backdrop;
 pub mod bird;
 pub mod decor;
+pub mod dial;
 mod distance;
 pub mod draw;
 pub mod faces;
@@ -112,6 +118,7 @@ pub use aim::{Aiming, Gaze, Look};
 pub use backdrop::{Backdrop, Scenery};
 pub use bird::{About, Bird, Names, Part};
 pub use decor::Decoration;
+pub use dial::{Dial, Dials};
 pub use draw::{draw, Finish};
 pub use flaw::Flaw;
 pub use geometry::{Point, Rect};
