@@ -323,11 +323,11 @@ impl Animation {
     fn order_frames(
         &mut self,
         live: &Desk,
-        birds: &[u32],
+        birds: &[(u32, Place)],
         moves: Moves,
         fixes: &BTreeMap<u32, Fix>,
     ) {
-        let version = |bird: &u32| {
+        let version = |(bird, _): &(u32, Place)| {
             let own = self.coming.get(bird).or(self.actors.get(bird))?;
             let fix = fixes.get(bird).cloned().unwrap_or_default();
             (own.actor.fix == fix).then_some(own.actor.version)
@@ -877,7 +877,8 @@ impl Collages {
         let Some(live) = &self.live else {
             return;
         };
-        let birds = Vec::from_iter(painted.iter().map(|(bird, ..)| *bird));
+        let place = |(bird, ..): &(u32, _, _)| Some((*bird, self.stage.place(*bird)?));
+        let birds = Vec::from_iter(painted.iter().filter_map(place));
         for (bird, texture, area) in painted {
             let fix = self.choice.fixes.get(&bird).cloned().unwrap_or_default();
             let new = (texture, fix.clone());

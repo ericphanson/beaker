@@ -4,11 +4,9 @@ use std::collections::BTreeSet;
 
 use beaker::collage::Scenery;
 use beaker_animation::scene::{Plot, Stage};
-use beaker_animation::{Act, Moves, Rig};
+use beaker_animation::{Act, Lively, Moves, Part, SECONDS};
 use serde::{Deserialize, Serialize};
 
-/// After this many seconds, everything begins again. A GIF is as long.
-pub const SECONDS: f32 = 6.0;
 /// The largest motion that is not a distortion, where 1 is natural.
 pub const MOST: f32 = 1.5;
 
@@ -125,9 +123,9 @@ impl Motion {
     }
 }
 
-/// What a bird does, on the screen and in a GIF. Each bird does something else, and always the same.
-pub fn act(rig: &Rig, moves: Moves, bird: u32) -> Act {
-    Act::new(rig, moves, SECONDS, bird.into())
+/// What the birds of a collage do, from back to front, on the screen and in a GIF. It is always the same.
+pub fn acts(parts: &[Part], moves: Moves) -> Vec<Act> {
+    Act::all(parts, moves, Lively::default(), SECONDS, 0)
 }
 
 /// A part of a photo that has a place for birds.

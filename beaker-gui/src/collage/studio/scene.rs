@@ -10,16 +10,14 @@ use beaker_animation::clip::Made;
 use beaker_animation::scene::explain::Tags;
 use beaker_animation::scene::paint::{self, Layer, Look};
 use beaker_animation::scene::{frame, Choice, Plot, Reel, Stage};
-use beaker_animation::{Bone, Fix, Moves, Reason, Scene, Skin};
+use beaker_animation::{Bone, Fix, Lively, Reason, Scene, Skin, SECONDS};
 use image::RgbImage;
 use serde::{Deserialize, Serialize};
 
 use super::{animation, premultiplied, Member, Studio, Told, STALE};
 use crate::examples;
 
-/// How long a scene is, in seconds, and how many frames the page gets for each of them. It draws more if the screen can show
-/// more.
-pub const SECONDS: f32 = 12.0;
+/// How many frames the page gets for each second. It draws more if the screen can show more.
 pub const FRAMES: f32 = 30.0;
 /// Frames per second of a GIF.
 const OF_GIF: f32 = 25.0;
@@ -360,7 +358,8 @@ impl Studio {
             size: wish.size,
             seconds: SECONDS,
             seed: wish.seed,
-            moves: Moves::default(),
+            lively: Lively::default(),
+            wishes: BTreeMap::new(),
             plot: wish.plot,
             most: MOST,
             there: (0..numbers.len())

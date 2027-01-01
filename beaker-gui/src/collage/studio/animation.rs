@@ -10,13 +10,15 @@ use beaker_animation::clip::Made;
 use beaker_animation::draw::Puppet;
 use beaker_animation::scene::frame;
 use beaker_animation::scene::paint::{Layer, Look};
-use beaker_animation::{Act, Bone, Clip, End, Fix, Moves, Reason, Rig, Skin, Source};
+use beaker_animation::{
+    Act, Bone, Clip, End, Fix, Moves, Part, Reason, Rig, Skin, Source, Wish, SECONDS,
+};
 use image::{Rgba, RgbaImage};
 use serde::{Deserialize, Serialize};
 
 use super::scene::FRAMES;
 use super::{finish, Plan, Studio, Told};
-use crate::collage::animation::{act, Motion, SECONDS};
+use crate::collage::animation::{acts, Motion};
 
 /// The longer side of a GIF in pixels, and its frames per second. More would make the file too large to send.
 const LONGEST: f32 = 800.0;
@@ -32,10 +34,10 @@ pub enum Order {
         fix: Fix,
     },
     /// So many frames from this one on. After the last one of the loop, they begin again. Orders of earlier rounds are not
-    /// wanted any more. Birds without a mesh are left out.
+    /// wanted any more. The birds come with their places, from back to front. Those without a mesh are left out.
     Frames {
         round: u32,
-        birds: Vec<u32>,
+        birds: Vec<(u32, Place)>,
         moves: Moves,
         from: u32,
         count: u32,
@@ -121,6 +123,8 @@ pub struct Work {
     birds: BTreeMap<u32, Ready>,
     /// The version of the last mesh.
     version: u32,
+    /// The motions and the versions of the meshes in the last frames.
+    acting: Option<(Moves, Vec<u32>)>,
 }
 
 struct Ready {
@@ -128,12 +132,12 @@ struct Ready {
     skin: Skin,
     ends: Vec<End>,
     /// What it did in the last frames.
-    act: Option<(Moves, Act)>,
+    act: Option<Act>,
 }
 
 struct Frames {
     round: u32,
-    birds: Vec<u32>,
+    birds: Vec<(u32, Place)>,
     moves: Moves,
     from: u32,
     count: u32,
@@ -147,6 +151,8 @@ struct Gif {
     clip: Option<Clip>,
     /// The birds that are not in `clip` yet, from back to front.
     birds: VecDeque<(u32, Bird, Place)>,
+    /// Those that are ready, and whether they are decorations.
+    puppets: Vec<(Puppet, bool)>,
     /// The size of a typical bird, for the borders.
     typical: f32,
     finish: Finish,
@@ -190,6 +196,7 @@ impl Work {
                     moves,
                     clip: None,
                     birds: VecDeque::new(),
+                    puppets: Vec::new(),
                     typical: 1.0,
                     finish: Finish::default(),
                     count: 0,
@@ -197,6 +204,30 @@ impl Work {
             }
             Order::NoGif => self.gif = None,
         }
+    }
+}
+
+impl Work {
+    /// Chooses what these birds do, if that is not known yet. Returns why they do that. All of them have a mesh.
+    fn act(&mut self, birds: &[(u32, Place)], moves: Moves) -> Vec<Answer> {
+        let versions = birds.iter().map(|(bird, _)| self.birds[bird].version);
+        let acting = Some((moves, versions.collect()));
+        if self.acting == acting {
+            return Vec::new();
+        }
+        self.acting = acting;
+        let parts = birds.iter().map(|(bird, place)| Part {
+            skin: &self.birds[bird].skin,
+            place: *place,
+            wish: Wish::default(),
+        });
+        let acts = acts(&Vec::from_iter(parts), moves);
+        let birds = birds.iter().zip(acts).filter_map(|((bird, _), act)| {
+            let ready = self.birds.get_mut(bird)?;
+            ready.act = Some(act);
+            Some(ready.reasons())
+        });
+        birds.collect()
     }
 }
 
@@ -211,22 +242,17 @@ fn told(answer: Answer, bytes: Option<Vec<u8>>) -> Told {
 }
 
 impl Ready {
-    /// Chooses what the bird does, if that is not known yet. Returns why it does that.
-    fn prepare(&mut self, bird: u32, moves: Moves) -> Option<Answer> {
-        if self.act.as_ref().is_some_and(|(known, _)| *known == moves) {
-            return None;
-        }
-        let act = act(&self.skin.rig, moves, bird);
-        let reasons = self.skin.reasons().into_iter();
-        let mut reasons = Vec::from_iter(reasons.chain(act.reasons.iter().cloned()));
+    /// Why it moves as it does.
+    fn reasons(&self) -> Answer {
+        let act = self.act.iter().flat_map(|act| act.reasons.iter().cloned());
+        let mut reasons = Vec::from_iter(self.skin.reasons().into_iter().chain(act));
         reasons.sort_by_key(|reason| reason.from == Source::Chance);
-        self.act = Some((moves, act));
-        Some(Answer::Reasons(self.version, reasons))
+        Answer::Reasons(self.version, reasons)
     }
 
     /// The mesh and the bones at a moment of the loop.
     fn at(&self, time: f32) -> Option<[Layer; 2]> {
-        let (_, act) = self.act.as_ref()?;
+        let act = self.act.as_ref()?;
         let bent = self.skin.bent(&act.pose(time));
         let end = |end: &End| self.skin.joint_in(&bent, end.joint).unwrap_or(end.at);
         let ends = self.ends.iter().map(end).collect();
@@ -255,14 +281,12 @@ impl Studio {
             from,
             count,
         } = self.animation.frames.pop_front()?;
-        let mut all = Vec::new();
-        for bird in &birds {
-            let ready = self.animation.birds.get_mut(bird);
-            let why = ready.and_then(|ready| ready.prepare(*bird, moves));
-            all.extend(why.map(|why| told(why, None)));
-        }
         let known = birds.iter();
-        let known = known.filter_map(|bird| self.animation.birds.get(bird));
+        let known = known.filter(|(bird, _)| self.animation.birds.contains_key(bird));
+        let birds = Vec::from_iter(known.copied());
+        let all = self.animation.act(&birds, moves);
+        let mut all = Vec::from_iter(all.into_iter().map(|why| told(why, None)));
+        let known = birds.iter().map(|(bird, _)| &self.animation.birds[bird]);
         let known = Vec::from_iter(known);
         let loops = (SECONDS * FRAMES) as u32;
         all.extend((from..from + count).map(|frame| {
@@ -363,20 +387,32 @@ impl Studio {
             let fix = gif.fixes.iter().find(|(known, _)| *known == number);
             let fix = fix.map_or_else(Fix::default, |(_, fix)| fix.clone());
             let rig = Rig::corrected(&bird, &fix);
-            // Plants and the moon stand still.
-            let moves = match bird.is_decoration {
-                true => Motion {
+            let puppet = Puppet::new(&bird, rig, place, gif.typical, &gif.finish);
+            gif.puppets.push((puppet, bird.is_decoration));
+            if gif.birds.is_empty() {
+                let birds = gif
+                    .puppets
+                    .iter()
+                    .filter(|(_, is_decoration)| !is_decoration);
+                let parts = birds.map(|(puppet, _)| Part {
+                    skin: &puppet.skin,
+                    place: puppet.place,
+                    wish: Wish::default(),
+                });
+                let mut acts = acts(&Vec::from_iter(parts), gif.moves).into_iter();
+                // Plants and the moon stand still.
+                let still = Motion {
                     amount: 0.0,
                     ..Motion::default()
+                };
+                for (puppet, is_decoration) in std::mem::take(&mut gif.puppets) {
+                    let act = match is_decoration {
+                        true => Some(Act::new(&puppet.skin.rig, still.moves(), SECONDS, 0)),
+                        false => acts.next(),
+                    };
+                    clip.add(puppet, act.expect("each bird has one"));
                 }
-                .moves(),
-                false => gif.moves,
-            };
-            let act = act(&rig, moves, number);
-            clip.add(
-                Puppet::new(&bird, rig, place, gif.typical, &gif.finish),
-                act,
-            );
+            }
             let done = gif.count - gif.birds.len();
             return Ok(Made::Share(share(done, gif.count, 0.0)));
         }

@@ -1728,6 +1728,14 @@ fn animate_makes_a_scene_and_says_why_birds_do_what_they_do() {
     );
     assert_ne!(first, make(&["--explain"]).1);
     assert_ne!(first, make(&["--seed=1"]).1);
+    for option in ["--often=0", "--often=10", "--much=0", "--speed=0.5"] {
+        assert_ne!(first, make(&[option]).1, "{option}");
+    }
+    let (told, _) = make(&["--often=0", "--speed=1.3"]);
+    let options = &told[0]["made_by"]["animate"];
+    assert_eq!(options["often"], 0.0);
+    assert_eq!(options["much"], Value::Null, "{options}");
+    assert_eq!(options["speed"], 1.3);
     let (told, _) = make(&["--plot=rest", "--background=sea", "--no-names"]);
     assert_eq!(told[0]["animation"]["background"], "sea");
     assert_eq!(told[0]["animation"]["birds"][0]["name"], Value::Null);
@@ -1866,6 +1874,8 @@ fn animate_never_replaces_another_file_and_refuses_options_without_effect() {
         ),
         (&["--size=3000x100"], 2, "at most 2000"),
         (&["--seconds=1"], 2, "2"),
+        (&["--often=11"], 2, "from 0 to 10"),
+        (&["--speed=0"], 2, "from 0.25 to 2"),
     ] {
         let told = folder.beaker(&[&["animate", "a.jpg"], options].concat());
         assert_eq!(told.status.code(), Some(code), "{options:?}");

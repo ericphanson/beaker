@@ -1,5 +1,6 @@
 //! `beaker animate`
 
+use std::collections::BTreeMap;
 use std::iter::repeat_n;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -11,7 +12,7 @@ use beaker::animation::draw::Puppet;
 use beaker::animation::scene::explain::label;
 use beaker::animation::scene::paint::skin;
 use beaker::animation::scene::{self, Actor, Choice, Reel, Stage};
-use beaker::animation::{Act, Clip, Moves, Reason, Rig, Scene, Skin, Source};
+use beaker::animation::{Act, Clip, Lively, Moves, Part, Reason, Rig, Scene, Skin, Source, Wish};
 use beaker::collage::geometry::median;
 use beaker::collage::{arrange, backdrop, save_memory, Bird, Design, Layout, Place, Shape};
 use beaker::count;
@@ -24,6 +25,7 @@ use beaker::watch::{Event, Watch};
 use image::{Rgba, RgbaImage};
 use rayon::prelude::*;
 use serde::Deserialize;
+use serde_json::{json, Value};
 
 use super::cast::{Cast, Scissors, Told, HIDDEN};
 use super::{check_usage, collage, find, pipe, standard_input, Job};
@@ -32,9 +34,6 @@ use crate::progress;
 
 /// Frames per second. With fewer, the wings of small birds flicker.
 const FRAMES: f32 = 25.0;
-/// The length of an animation in seconds: of a scene, and of a collage in which the birds stay in their places.
-const SCENE: f32 = 12.0;
-const COLLAGE: f32 = 6.0;
 /// The width of the bones in a collage, in pixels.
 const BONES: f32 = 1.6;
 
@@ -110,7 +109,7 @@ pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
         if let (Some(its), Ok(((name, _), _))) = (&mut record.animation, &saved) {
             its.file.clone_from(name);
             if let Some(cutter) = &scissors.cutter {
-                record.set_made_by("animate", &cutter.model.run, ());
+                record.set_made_by("animate", &cutter.model.run, options(args));
             }
         }
         told = told.and_then(|()| job.tell(&record, &line));
@@ -118,7 +117,7 @@ pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
     let ((name, bytes), birds) = saved?;
     if !args.photos.json && !general.verbosity.is_silent() {
         let megabytes = bytes as f64 / 1e6;
-        let (birds, seconds) = (count(birds, "bird"), seconds(args));
+        let (birds, seconds) = (count(birds, "bird"), args.seconds);
         let end = format!("{birds} for {seconds} seconds, saved {name} ({megabytes:.1} MB)\n");
         told = told.and_then(|()| job.print(&end));
     }
@@ -150,13 +149,20 @@ fn check(args: &Animate) -> Result<()> {
     check_usage(is_right, why)
 }
 
-fn seconds(args: &Animate) -> f32 {
-    let usual = if args.layout.is_some() {
-        COLLAGE
-    } else {
-        SCENE
-    };
-    args.seconds.unwrap_or(usual)
+fn lively(args: &Animate) -> Lively {
+    let usual = Lively::default();
+    Lively {
+        often: args.often.unwrap_or(usual.often),
+        much: args.much.unwrap_or(usual.much),
+        speed: args.speed.unwrap_or(usual.speed),
+    }
+}
+
+/// The options that change what the birds do, for the output. They are null if they are not used.
+fn options(args: &Animate) -> Value {
+    // As they were typed: 1.3 instead of 1.2999999523162842
+    let typed = |it: Option<f32>| it.and_then(|it| it.to_string().parse::<f64>().ok());
+    json!({"often": typed(args.often), "much": typed(args.much), "speed": typed(args.speed)})
 }
 
 /// Saves a GIF, and returns its name and size.
@@ -346,9 +352,10 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
     let choice = Choice {
         stage,
         size: args.size,
-        seconds: seconds(args),
+        seconds: args.seconds,
         seed: args.seed,
-        moves: Moves::default(),
+        lively: lively(args),
+        wishes: BTreeMap::new(),
         plot: args.plot,
         most: args.birds.into(),
         there,
@@ -438,17 +445,27 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
 
     let places = &arrangement.places;
     let typical = median(places.iter().map(|place| place.size)).unwrap_or(1.0);
-    let puppet = |(k, place): (usize, &Place)| {
+    let puppet = |place: &Place| {
         let bird = &birds[place.bird];
         let mut puppet = Puppet::new(bird, Rig::of(bird), *place, typical, &finish);
         puppet.bones = args.explain.then_some(BONES);
-        let seed = args.seed.wrapping_mul(1000).wrapping_add(k as u64);
-        let act = Act::new(&puppet.skin.rig, Moves::default(), seconds(args), seed);
-        (puppet, act)
+        puppet
     };
-    let puppets: Vec<_> = places.par_iter().enumerate().map(puppet).collect();
+    let puppets: Vec<_> = places.par_iter().map(puppet).collect();
+    let parts = Vec::from_iter(puppets.iter().map(|puppet| Part {
+        skin: &puppet.skin,
+        place: puppet.place,
+        wish: Wish::default(),
+    }));
+    let acts = Act::all(
+        &parts,
+        Moves::default(),
+        lively(args),
+        args.seconds,
+        args.seed,
+    );
     let mut reasons = vec![Vec::new(); birds.len()];
-    for (puppet, act) in &puppets {
+    for (puppet, act) in puppets.iter().zip(&acts) {
         // In some layouts, birds have several places.
         let its = &mut reasons[puppet.place.bird];
         *its = [puppet.skin.reasons(), act.reasons.clone()].concat();
@@ -457,11 +474,11 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
     if args.explain {
         let cast = puppets
             .iter()
-            .map(|(puppet, _)| (puppet, &reasons[puppet.place.bird][..]));
+            .map(|puppet| (puppet, &reasons[puppet.place.bird][..]));
         label(&mut above, birds, &Vec::from_iter(cast));
     }
-    let mut clip = Clip::new(below, Some(above), seconds(args), FRAMES);
-    for (puppet, act) in puppets {
+    let mut clip = Clip::new(below, Some(above), args.seconds, FRAMES);
+    for (puppet, act) in puppets.into_iter().zip(acts) {
         clip.add(puppet, act);
     }
     let frames = clip.frames();
