@@ -5,14 +5,17 @@ use std::collections::BTreeMap;
 
 use beaker_animation::scene::frame::between;
 use beaker_animation::scene::paint::Layer;
+use beaker_animation::Tap;
 
-use crate::collage::studio::scene::FRAMES;
+use crate::collage::studio::scene::{Taps, FRAMES};
 
 /// So many frames are there before they are needed, and so many are ordered at a time. One that takes long is not seen.
 const AHEAD: u32 = 16;
 const BATCH: u32 = 4;
 /// After a pause because a frame was missing, it goes on with so many.
 const ENOUGH: u32 = 8;
+/// A bird that is tapped begins to move in so many frames. The next ones are on their way already.
+const SOON: u32 = 3;
 
 /// The frames that are there, by their numbers since it began.
 #[derive(Default)]
@@ -25,6 +28,8 @@ pub struct Frames {
     /// Where it is now.
     at: f64,
     is_rolling: bool,
+    /// Those of the last moments.
+    taps: Taps,
 }
 
 impl Frames {
@@ -48,16 +53,28 @@ impl Frames {
         self.round += 1;
     }
 
+    /// Lets a bird notice that somebody has tapped it, unless people don't want motion.
+    pub fn tap(&mut self, bird: u32) {
+        if crate::is_calm() {
+            return;
+        }
+        let now = self.now();
+        let long = (Tap::TAKES * FRAMES) as u32;
+        self.taps.retain(|(_, tapped)| tapped + long > now);
+        self.taps.push((bird, now + SOON));
+        self.renew();
+    }
+
     /// How often other frames were needed before the one that is shown, if there is one.
     pub fn round(&self) -> Option<u32> {
         self.known.get(&self.now()).map(|(round, _)| *round)
     }
 
     /// Orders what is needed next: so many frames from a number on.
-    pub fn order(&mut self, mut order: impl FnMut(u32, u32)) {
+    pub fn order(&mut self, mut order: impl FnMut(u32, u32, &Taps)) {
         self.next = self.next.max(self.now());
         while self.next + BATCH <= self.now() + AHEAD {
-            order(self.next, BATCH);
+            order(self.next, BATCH, &self.taps);
             self.next += BATCH;
         }
     }
@@ -111,5 +128,32 @@ impl Frames {
     #[cfg(test)]
     pub fn first(&self) -> &[Layer] {
         &self.known[&0].1
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tap_changes_the_frames_that_come_and_is_forgotten_later() {
+        let mut frames = Frames::default();
+        let ordered = |frames: &mut Frames| {
+            let mut all = Vec::new();
+            frames.order(|_, count, taps| all.extend(vec![taps.len(); count as usize]));
+            for frame in 0..200 {
+                frames.put(frame, Vec::new());
+            }
+            all
+        };
+        assert_eq!(ordered(&mut frames), [0; AHEAD as usize]);
+        frames.go_on(0.1);
+        frames.tap(7);
+        assert_eq!(ordered(&mut frames), [1; AHEAD as usize]);
+        for _ in 0..20 {
+            frames.go_on(0.1);
+        }
+        frames.tap(8);
+        assert_eq!(frames.taps, [(8, frames.now() + SOON)]);
     }
 }

@@ -466,6 +466,15 @@ impl Animation {
             .collect()
     }
 
+    /// Frames that were ordered earlier are not wanted any more.
+    fn begin_round(&mut self) {
+        self.round += 1;
+        #[cfg(test)]
+        {
+            self.due = 0;
+        }
+    }
+
     /// Orders the next frames with these birds. They are made again if the birds or their motions are others now.
     fn order_frames(
         &mut self,
@@ -484,21 +493,18 @@ impl Animation {
         let wanted = (how, all.unwrap_or_else(|| self.wanted.1.clone()));
         if wanted != self.wanted {
             self.wanted = wanted;
-            self.round += 1;
             self.frames.renew();
-            #[cfg(test)]
-            {
-                self.due = 0;
-            }
+            self.begin_round();
         }
         let round = self.round;
-        self.frames.order(|from, count| {
+        self.frames.order(|from, count, taps| {
             live.order(Any::Animation(Order::Frames {
                 round,
                 birds: birds.to_vec(),
                 how,
                 from,
                 count,
+                taps: taps.clone(),
             }));
             #[cfg(test)]
             {
@@ -1179,6 +1185,11 @@ impl Collages {
         }
         if response.clicked() {
             let seat = self.seat_at(at).filter(|seat| !self.is_decoration(*seat));
+            let bird = at.and_then(|at| self.stage.bird_at(&self.cast.birds, at));
+            if let Some(bird) = bird.filter(|_| seat.is_some()) {
+                self.animation.frames.tap(bird);
+                self.animation.begin_round();
+            }
             self.held = if seat == self.held { None } else { seat };
         }
     }

@@ -121,7 +121,7 @@ fn main() -> Result<()> {
     let start = Instant::now();
     let count = reel.frames();
     for k in 0..count {
-        scene.layers(choice.seconds * k as f32 / count as f32, &skins, None);
+        scene.layers(choice.seconds * k as f32 / count as f32, &skins, None, &[]);
     }
     let meshes = start.elapsed().as_secs_f32() * 1e3 / count as f32;
     let every = options.get("every", 1.0) * FRAMES;

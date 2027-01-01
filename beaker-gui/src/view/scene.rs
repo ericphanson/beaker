@@ -177,12 +177,13 @@ impl Set {
             self.frames.renew();
         }
         let number = self.plan.number;
-        self.frames.order(|from, count| {
+        self.frames.order(|from, count, taps| {
             live.order(Any::Scene(Order::Frames {
                 number,
                 from,
                 count,
                 is_explained,
+                taps: taps.clone(),
             }));
         });
     }
@@ -784,6 +785,9 @@ impl Collages {
                 }
             }
             if let Some(bird) = touched {
+                if let Some((set, bird)) = self.scenes.shown.as_mut().zip(bird) {
+                    set.frames.tap(bird);
+                }
                 let mut seats = self.seats().into_iter();
                 let seat = seats.find(|seat| seat.shown.is_some() && seat.shown == bird);
                 let seat = seat.map(|seat| seat.id);

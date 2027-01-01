@@ -38,6 +38,7 @@ use crate::idle::Idle;
 use crate::pace::{Lively, Way, Wish};
 use crate::reason::Reason;
 use crate::skin::{Pose, Skin};
+use crate::tap::{noticed, Tap};
 use crate::wind::Wind;
 use route::{Body, Flap, Route, Spot};
 use trip::Trip;
@@ -267,11 +268,14 @@ impl Scene {
         shown
     }
 
-    /// The same if the wind also moves what birds sit on.
-    fn seen(&self, time: f32, skins: &[Skin], air: Option<&Air>) -> Vec<Shown> {
+    /// The same if the wind also moves what birds sit on, and somebody has tapped some of them.
+    fn seen(&self, time: f32, skins: &[Skin], air: Option<&Air>, taps: &[Tap]) -> Vec<Shown> {
         let mut shown = self.at(time, skins);
         if let Some(air) = air {
             air.carry(self, time, &mut shown);
+        }
+        for bird in &mut shown {
+            bird.pose = noticed(bird.pose, taps, bird.bird, &skins[bird.bird].rig);
         }
         shown
     }

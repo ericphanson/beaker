@@ -8,25 +8,27 @@ use super::explain::Tags;
 use super::paint::{Layer, Look};
 use super::Scene;
 use crate::skin::Skin;
+use crate::tap::Tap;
 
 impl Scene {
     /// Everything in front of the stage, from back to front. With `air`, this begins with the stage itself, which moves in the wind.
-    /// With `tags`, it includes the bones of the birds and the tags beside them.
+    /// With `tags`, it includes the bones of the birds and the tags beside them. Birds that somebody has tapped notice that.
     pub fn frame(
         &self,
         time: f32,
         skins: &[Skin],
         air: Option<&Air>,
         tags: Option<&Tags>,
+        taps: &[Tap],
     ) -> Vec<Layer> {
-        let mut layers = self.layers(time, skins, air);
+        let mut layers = self.layers(time, skins, air, taps);
         if let Some(air) = air {
             layers.insert(0, air.layer(self, time));
         }
         let Some(tags) = tags else {
             return layers;
         };
-        for shown in self.seen(time, skins, air) {
+        for shown in self.seen(time, skins, air, taps) {
             let bones = skins[shown.bird].bones(&shown.pose);
             let ends = bones.iter().flat_map(|bone| &bone.ends);
             layers.push(Layer {

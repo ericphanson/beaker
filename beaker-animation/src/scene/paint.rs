@@ -14,6 +14,7 @@ use super::air::Air;
 use super::{Light, Role, Scene, Shown};
 use crate::rig::{Fix, Rig};
 use crate::skin::{smooth, Skin};
+use crate::tap::Tap;
 
 const TAU: f32 = std::f32::consts::TAU;
 
@@ -146,8 +147,8 @@ impl Scene {
     }
 
     /// Everything that is in front of the stage at a moment, from back to front.
-    pub fn layers(&self, time: f32, skins: &[Skin], air: Option<&Air>) -> Vec<Layer> {
-        let shown = self.seen(time, skins, air);
+    pub fn layers(&self, time: f32, skins: &[Skin], air: Option<&Air>, taps: &[Tap]) -> Vec<Layer> {
+        let shown = self.seen(time, skins, air, taps);
         // For the birds.
         let time = time * self.speed;
         // Birds in the air are behind the cover, too. `Scene::at` has sorted them.

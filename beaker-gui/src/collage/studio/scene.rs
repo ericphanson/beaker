@@ -11,7 +11,7 @@ use beaker_animation::scene::air::{finer, Air};
 use beaker_animation::scene::explain::Tags;
 use beaker_animation::scene::paint::{self, Layer, Look};
 use beaker_animation::scene::{frame, Choice, Light, Plot, Reel, Stage};
-use beaker_animation::{Bone, Fix, Lively, Reason, Scene, Skin};
+use beaker_animation::{Bone, Fix, Lively, Reason, Scene, Skin, Tap};
 use image::RgbImage;
 use serde::{Deserialize, Serialize};
 
@@ -21,6 +21,17 @@ use crate::examples;
 
 /// How many frames the page gets for each second. It draws more if the screen can show more.
 pub const FRAMES: f32 = 30.0;
+
+/// The birds that somebody has tapped, each with the number of the frame in which it notices that.
+pub type Taps = Vec<(u32, u32)>;
+
+/// What these taps are in a frame. Each bird still has its number.
+pub fn tapped(taps: &Taps, frame: u32) -> impl Iterator<Item = Tap> + '_ {
+    taps.iter().map(move |(bird, noticed)| Tap {
+        bird: *bird as usize,
+        since: (f64::from(frame) - f64::from(*noticed)) as f32 / FRAMES,
+    })
+}
 
 /// What a scene depends on.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -70,6 +81,7 @@ pub enum Order {
         from: u32,
         count: u32,
         is_explained: bool,
+        taps: Taps,
     },
     /// The answers are those to `animation::Order::Gif`, and `animation::Order::NoGif` ends it.
     Gif {
@@ -141,7 +153,7 @@ pub struct Explained {
 #[derive(Default)]
 pub struct Work {
     plan: Option<Coming>,
-    frames: VecDeque<(u64, u32, u32, bool)>,
+    frames: VecDeque<Frames>,
     pictures: VecDeque<Picture>,
     /// The version of the last one.
     version: u32,
@@ -150,6 +162,14 @@ pub struct Work {
     scenes: Vec<Set>,
     /// The last photo that somebody has put behind the birds.
     photo: Option<(u32, RgbImage)>,
+}
+
+struct Frames {
+    number: u64,
+    from: u32,
+    count: u32,
+    is_explained: bool,
+    taps: Taps,
 }
 
 struct Coming {
@@ -246,7 +266,14 @@ impl Work {
                 from,
                 count,
                 is_explained,
-            } => self.frames.push_back((number, from, count, is_explained)),
+                taps,
+            } => self.frames.push_back(Frames {
+                number,
+                from,
+                count,
+                is_explained,
+                taps,
+            }),
             Order::Gif {
                 number,
                 scene,
@@ -283,7 +310,13 @@ fn told(answer: Answer, bytes: Option<Vec<u8>>) -> Told {
 impl Studio {
     /// The next frames, which are more urgent than everything else.
     pub(super) fn frames(&mut self) -> Option<Vec<Told>> {
-        let (number, from, count, is_explained) = self.scene.frames.pop_front()?;
+        let Frames {
+            number,
+            from,
+            count,
+            is_explained,
+            taps,
+        } = self.scene.frames.pop_front()?;
         let mut scenes = self.scene.scenes.iter_mut();
         let Some(set) = scenes.find(|set| set.number == number) else {
             return Some(Vec::new());
@@ -316,7 +349,14 @@ impl Studio {
         let loops = (SECONDS * FRAMES) as u32;
         all.extend((from..from + count).map(|frame| {
             let time = (frame % loops) as f32 / FRAMES;
-            let layers = frame::write(&scene.frame(time, skins, set.air.as_ref(), tags));
+            let taps = tapped(&taps, frame).filter_map(|tap| {
+                let mut numbers = set.numbers.iter();
+                let bird = numbers.position(|number| *number as usize == tap.bird)?;
+                Some(Tap { bird, ..tap })
+            });
+            let taps = Vec::from_iter(taps);
+            let layers = scene.frame(time, skins, set.air.as_ref(), tags, &taps);
+            let layers = frame::write(&layers);
             let answer = Answer::Frame {
                 number,
                 frame,

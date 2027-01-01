@@ -10,11 +10,13 @@ use beaker_animation::clip::Made;
 use beaker_animation::draw::Puppet;
 use beaker_animation::scene::frame;
 use beaker_animation::scene::paint::{Layer, Look};
-use beaker_animation::{Act, Bone, Clip, End, Fix, Part, Reason, Rig, Skin, Source, Wish};
+use beaker_animation::{
+    noticed, Act, Bone, Clip, End, Fix, Part, Reason, Rig, Skin, Source, Tap, Wish,
+};
 use image::{Rgba, RgbaImage};
 use serde::{Deserialize, Serialize};
 
-use super::scene::FRAMES;
+use super::scene::{tapped, Taps, FRAMES};
 use super::{finish, Plan, Studio, Told};
 use crate::collage::animation::{acts, How, Motion, Move, OF_GIF, SECONDS};
 
@@ -38,6 +40,7 @@ pub enum Order {
         how: How,
         from: u32,
         count: u32,
+        taps: Taps,
     },
     /// It replaces the last one.
     Gif {
@@ -138,6 +141,7 @@ struct Frames {
     how: How,
     from: u32,
     count: u32,
+    taps: Taps,
 }
 
 struct Gif {
@@ -170,6 +174,7 @@ impl Work {
                 how,
                 from,
                 count,
+                taps,
             } => {
                 self.frames.retain(|other| other.round == round);
                 self.frames.push_back(Frames {
@@ -178,6 +183,7 @@ impl Work {
                     how,
                     from,
                     count,
+                    taps,
                 });
             }
             Order::Gif {
@@ -247,10 +253,11 @@ impl Ready {
         Answer::Reasons(self.version, reasons)
     }
 
-    /// The mesh and the bones at a moment of the loop.
-    fn at(&self, time: f32) -> Option<[Layer; 2]> {
+    /// The mesh and the bones at a moment of the loop. Somebody has tapped these birds, and maybe this one, which has a number.
+    fn at(&self, time: f32, taps: &[Tap], number: u32) -> Option<[Layer; 2]> {
         let act = self.act.as_ref()?;
-        let bent = self.skin.bent(&act.pose(time));
+        let pose = noticed(act.pose(time), taps, number as usize, &self.skin.rig);
+        let bent = self.skin.bent(&pose);
         let end = |end: &End| self.skin.joint_in(&bent, end.joint).unwrap_or(end.at);
         let ends = self.ends.iter().map(end).collect();
         let which = self.version as usize;
@@ -277,18 +284,22 @@ impl Studio {
             how,
             from,
             count,
+            taps,
         } = self.animation.frames.pop_front()?;
         let known = birds.iter();
         let known = known.filter(|(bird, _)| self.animation.birds.contains_key(bird));
         let birds = Vec::from_iter(known.copied());
         let all = self.animation.act(&birds, how);
         let mut all = Vec::from_iter(all.into_iter().map(|why| told(why, None)));
-        let known = birds.iter().map(|(bird, _)| &self.animation.birds[bird]);
+        let known = birds.iter();
+        let known = known.map(|(bird, _)| (*bird, &self.animation.birds[bird]));
         let known = Vec::from_iter(known);
         let loops = (SECONDS * FRAMES) as u32;
         all.extend((from..from + count).map(|frame| {
             let time = (frame % loops) as f32 / FRAMES;
-            let layers = known.iter().filter_map(|ready| ready.at(time));
+            let taps = Vec::from_iter(tapped(&taps, frame));
+            let layers = known.iter();
+            let layers = layers.filter_map(|(bird, ready)| ready.at(time, &taps, *bird));
             let layers = frame::write(&Vec::from_iter(layers.flatten()));
             told(Answer::Frame { round, frame }, Some(layers))
         }));

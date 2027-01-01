@@ -345,7 +345,7 @@ fn birds_on_wires_are_in_front_of_the_grass() {
     skins[0].rig.legs.clear();
     for plot in [Plot::Roam, Plot::Rest] {
         let scene = Scene::new(&birds, &skins, &choice(1, plot));
-        let layers = scene.layers(3.0, &skins, None);
+        let layers = scene.layers(3.0, &skins, None, &[]);
         let at = |look: Look| layers.iter().position(|layer| layer.look == look);
         let front = at(Look::Front).unwrap();
         assert!(at(Look::Bird(0)).unwrap() < front);
@@ -1304,7 +1304,7 @@ fn most_birds_can_be_seen_when_a_scene_begins() {
 fn frames_survive_as_bytes_and_have_others_between_them() {
     for (skins, scene) in scenes() {
         let tags = Tags::new(&scene, &skins, |_| Point::new(90.0, 20.0));
-        let frame = |time: f32| scene.frame(time, &skins, None, Some(&tags));
+        let frame = |time: f32| scene.frame(time, &skins, None, Some(&tags), &[]);
         let (first, next) = (frame(3.0), frame(3.0 + FRAME));
         let is_same = |a: &[Layer], b: &[Layer]| {
             let parts =
@@ -1729,7 +1729,7 @@ fn birds_on_a_twig_go_with_it() {
     for time in (0..72).map(|k| 0.5 * k as f32) {
         let picture = air.layer(&scene, time).points;
         let both = scene.at(time, &skins).into_iter();
-        for (still, now) in both.zip(scene.seen(time, &skins, Some(&air))) {
+        for (still, now) in both.zip(scene.seen(time, &skins, Some(&air), &[])) {
             let by = now.base - still.base;
             if scene.actors[now.actor].perch.is_none() {
                 assert_eq!(by, Point::default());
@@ -1748,9 +1748,40 @@ fn birds_on_a_twig_go_with_it() {
 }
 
 #[test]
+fn a_bird_that_is_tapped_notices_it_and_goes_on() {
+    for (pose, plot) in [(OnGround, Plot::Rest), (Flying, Plot::Roam)] {
+        let (birds, skins) = birds(&[pose; 3]);
+        let scene = Scene::new(&birds, &skins, &choice(1, plot));
+        let bird = scene.actors[1].bird;
+        let of = |time: f32, taps: &[Tap], which: usize| {
+            let layers = scene.layers(time, &skins, None, taps).into_iter();
+            let its = layers.filter(move |layer| (layer.look == Look::Bird(bird)) == (which == 0));
+            Vec::from_iter(its.flat_map(|layer| layer.points))
+        };
+        let mut farthest = 0.0;
+        for k in 0..=20 {
+            let since = 0.1 * k as f32;
+            let (time, taps) = (4.0 + since, [Tap { bird, since }]);
+            assert_eq!(of(time, &taps, 1), of(time, &[], 1), "{pose:?} {since}");
+            let points = |taps: &[Tap]| of(time, taps, 0).flat_map(|layer| layer.points);
+            let far = points(&taps)
+                .zip(points(&[]))
+                .map(|(a, b)| (a - b).length());
+            let far = far.fold(0.0, f32::max);
+            farthest = f32::max(farthest, far);
+            assert!(
+                (0.1..Tap::TAKES).contains(&since) || far == 0.0,
+                "{far} at {since}"
+            );
+        }
+        assert!((2.0..40.0).contains(&farthest), "{pose:?}: {farthest}");
+    }
+}
+
+#[test]
 fn a_frame_begins_with_the_picture_if_that_moves() {
     let (scene, skins, air) = windy(Scenery::Grasses, choice(1, Plot::Rest));
-    let frame = scene.frame(3.0, &skins, air.as_ref(), None);
+    let frame = scene.frame(3.0, &skins, air.as_ref(), None, &[]);
     assert_eq!(frame[0].look, Look::Stage);
     let sent = read(&write(&frame)).unwrap();
     assert_eq!(sent[0].look, Look::Stage);
