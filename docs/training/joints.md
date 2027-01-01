@@ -208,7 +208,7 @@ A second labeling is 11 points better than the head (9 to 13). Most of that is f
 
 ## Second round
 
-The films showed what the head lacks: both wings of a bird often end up on one wing, and almost half of the visible feet aren't found. All numbers in this part are from the cross-validation on the 550 training birds of the first round, with these two measures:
+Animations with the first head showed what it lacks: both wings of a bird often end up on one wing, and almost half of the visible feet aren't found. All numbers in this part are from the cross-validation on the 550 training birds of the first round, with these two measures:
 
 - **Feet:** the share of the labeled feet of standing birds that are found within 10%, with the limit for the visibility at which 15% of the hidden feet are reported.
 - **Wings:** the share of flying birds with all visible wings in place, which means that the shoulder is within 10% and the tip within 15%. It counts the places only, and not whether the head calls a wing visible.
@@ -242,7 +242,7 @@ Only differences of about 5 points for feet and 7 for wings are more than chance
 
 ### What better joints can't change
 
-The joints are only one of the things that decide whether an animation can move a bird. With the labels instead of the head, the rig lets 37% of the 550 birds beat all visible wings or walk. With the head of the first round, it is 26%, so a perfect head would add 11 points, and nearly all of them come from the wings.
+The joints are only one of the things that decide whether an animation can move a bird. With the labels instead of the head, the rig lets 37% of the 550 birds beat all visible wings or walk. With the head of the first round, it is 26%, so a perfect head would add 11 points. At most 3 of them come from the legs, and the others from the wings.
 
 Of the 109 standing birds with a label on both legs, 58 can walk even with perfect joints. The other 51 can't, for reasons in the photo or in the rules of the rig:
 
@@ -294,7 +294,7 @@ With many more birds, a larger head may be worth it, which it wasn't with 550. T
 
 ### When the first two rules contradicted each other
 
-With all 13,675 marked birds, the first two rules don't give one answer. The first rule keeps all birds unless one of the measures is worse by more than 2 points than with 1,000. That is the case if the marks for wings are masked, but not if they count. The second rule is decided "with the number of marked birds that is kept", and we hadn't seen that this number can differ between the two variants. With 1,000 birds, marked wings aren't better, so they would be masked. With all birds they are better, so they would count.
+With 1,000 marked birds, both variants are better than without, so the first rule asked for all 13,675. With these, the first two rules don't give one answer. The first rule keeps all birds unless one of the measures is worse by more than 2 points than with 1,000. That is the case if the marks for wings are masked, but not if they count. The second rule is decided "with the number of marked birds that is kept", and we hadn't seen that this number can differ between the two variants. With 1,000 birds, marked wings aren't better, so they would be masked. With all birds they are better, so they would count.
 
 | Marked birds | Marks for wings | Feet | Wings |
 |---|---|---|---|
