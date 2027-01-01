@@ -750,7 +750,7 @@ fn a_bird_that_is_left_out_of_a_scene_says_why() {
     assert!(left_out.len() > 5 && left_out.iter().all(|(_, why)| !why.is_empty()));
     let labels = gui.get_all_by_label_contains(", left out: ").count();
     assert_eq!(labels, left_out.len(), "{left_out:?}, {}", all(&gui));
-    click_first(&mut gui, ", left out: ");
+    click_first(&mut gui, ", left out: Scene is full");
     gui.run_steps(5);
     // It has a place among the birds, so it isn't put in, but selected.
     assert_sees(&gui, &["which are clearer or of other species", "Done"]);
