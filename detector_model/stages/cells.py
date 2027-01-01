@@ -172,6 +172,7 @@ def main() -> None:
     parser.add_argument("--stuff", type=Path)
     parser.add_argument("--detector", type=Path, required=True)
     parser.add_argument("--random", type=int, default=1)
+    parser.add_argument("--splits", nargs="+", help="all if not given")
     parser.add_argument("--workers", type=int, default=2, help="with one thread each")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
@@ -187,7 +188,7 @@ def main() -> None:
     with multiprocessing.get_context("spawn").Pool(
         args.workers, Worker.start, [args]
     ) as pool:
-        for split in sorted(table.split.unique()):
+        for split in args.splits or sorted(table.split.unique()):
             # In a random order, so that the first ones are already a fair sample.
             part = table[table.split == split].sample(frac=1, random_state=2)
             rows = [

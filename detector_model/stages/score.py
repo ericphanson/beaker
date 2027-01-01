@@ -36,7 +36,7 @@ def logistic(x: np.ndarray, y: np.ndarray, decay: float) -> np.ndarray:
     x = np.column_stack([x, np.ones(len(x))])
     keep = np.diag([*np.full(x.shape[1] - 1, decay), 1e-6])
     w = np.zeros(x.shape[1])
-    for _ in range(50):
+    for _ in range(12):
         p = 1 / (1 + np.exp(-x @ w))
         curve = (x * (p * (1 - p))[:, None]).T @ x + keep
         w -= np.linalg.solve(curve, x.T @ (p - y) + keep @ w)

@@ -1,8 +1,8 @@
 """The pages for people or agents who mark sky, water and ground, and what they wrote down.
 
-    python labels.py pages LIST.csv OUT          photos with rulers from 0 to 100, as OUT/0001.jpg ...
-    python labels.py drawn LABELS.jsonl PAGES OUT  the same with the outlines, to look for errors
-    python labels.py check LABELS.jsonl          what doesn't follow LABELS.md
+    python outlines.py pages LIST.csv OUT          photos with rulers from 0 to 100, as OUT/0001.jpg ...
+    python outlines.py drawn LABELS.jsonl PAGES OUT  the same with the outlines, to look for errors
+    python outlines.py check LABELS.jsonl          what doesn't follow LABELS.md
 
 LIST.csv has the columns `photo` and `file`.
 """
