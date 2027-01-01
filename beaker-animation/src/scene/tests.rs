@@ -1512,12 +1512,17 @@ fn birds_sit_on_what_is_in_the_picture() {
 }
 
 /// Birds and plants in front of the sky. The lake has ground as well, and birds that don't sit are there.
-fn among(plants: &[Decoration], poses: &[Seen], seed: u64) -> (Vec<Skin>, Scene, Vec<Planted>) {
+fn among(
+    plants: &[Decoration],
+    poses: &[Seen],
+    plot: Plot,
+    seed: u64,
+) -> (Vec<Skin>, Scene, Vec<Planted>) {
     let (birds, skins) = birds(poses);
     let canvas = Point::new(840.0, 560.0);
     let choice = Choice {
         plants: bough::stand(plants, canvas, seed),
-        ..choice(seed, Plot::Rest)
+        ..choice(seed, plot)
     };
     let scene = Scene::new(&birds, &skins, &choice);
     (skins, scene, choice.plants)
@@ -1531,7 +1536,7 @@ fn birds_sit_on_plants_and_in_front_of_them() {
     let all = Vec::from_iter(all.copied());
     let poses = [InVegetation, OnGround, InVegetation, InWater];
     for (k, plant) in all.iter().enumerate() {
-        let (skins, scene, planted) = among(&[*plant], &poses, k as u64);
+        let (skins, scene, planted) = among(&[*plant], &poses, Plot::Rest, k as u64);
         let [only] = &scene.plants[..] else {
             panic!("{}", plant.name())
         };
@@ -1565,16 +1570,17 @@ fn birds_sit_on_plants_and_in_front_of_them() {
         }
     }
     // No plant is there without a bird.
-    let (_, scene, _) = among(&[Decoration::Log], &[Flying, InWater], 1);
+    let (_, scene, _) = among(&[Decoration::Log], &[Flying, InWater], Plot::Rest, 1);
     assert!(scene.plants.is_empty() && !scene.actors.is_empty());
     let two = [Decoration::Log, Decoration::Larch];
-    let (_, scene, planted) = among(&two, &[InVegetation], 1);
+    let (_, scene, planted) = among(&two, &[InVegetation], Plot::Rest, 1);
     let plants = Vec::from_iter(scene.plants.iter().map(|plant| plant.planted));
     assert_eq!(plants, planted[..1]);
     let of_others = |perch: &Perch| !perch.name.as_deref().unwrap_or("log/").starts_with("log/");
     assert!(!scene.perches.iter().any(of_others));
     // Birds in the air don't stay behind a plant.
-    let (_, scene, _) = among(&[Decoration::Larch], &[InVegetation, Flying, Flying], 1);
+    let poses = [InVegetation, Flying, Flying];
+    let (_, scene, _) = among(&[Decoration::Larch], &poses, Plot::Roam, 1);
     let ways = Vec::from_iter(scene.actors.iter().map(|actor| actor.way));
     assert_eq!(ways, [Way::Sit, Way::Pass, Way::Pass]);
 }
@@ -1586,7 +1592,12 @@ fn plants_are_not_crowded() {
         scene.actors.iter().filter(sits).count()
     };
     for seed in 0..6 {
-        let (_, scene, planted) = among(&[Decoration::Ardisia], &[InVegetation; 12], seed);
+        let (_, scene, planted) = among(
+            &[Decoration::Ardisia],
+            &[InVegetation; 12],
+            Plot::Rest,
+            seed,
+        );
         let room = bough::room(&planted);
         assert_eq!(sitting(&scene), room);
         assert_eq!(scene.left_out.len(), 12 - room);
