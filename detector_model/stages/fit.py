@@ -1,8 +1,8 @@
 """Train the head for the surfaces on the stored cells, and measure it on photos of COCO val2017.
 
-    python fit.py CELLS --out RUN [--photos 12000] [--views 2] [--seed 0]
+    python fit.py CELLS --out RUN [--photos 12000] [--views 2] [--seed 0] [--grass CELLS HEAD.pt]
 
-Writes RUN/log.jsonl with the losses and the results on val2017 after every epoch, and RUN/head.pt.
+With --grass, photos of high grass with the labels of `weak_kinds` are added. Writes RUN/log.jsonl with the losses and the results on val2017 after every epoch, and RUN/head.pt.
 """
 
 import argparse
@@ -13,18 +13,17 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from bands import KINDS
+from bands import GROUND, KINDS, REST
 from head import Head, loss
 
 
 class Cells:
     """The stored views of photos. They stay in their files, so that several runs share the memory for them."""
 
-    def __init__(self, folder: Path, split: str):
-        self.fine, self.coarse, self.kinds = (
-            np.load(folder / f"{split}-{name}.npy", "r")
-            for name in ("fine", "coarse", "kinds")
-        )
+    def __init__(self, folder: Path, split: str, kinds: Path | None = None):
+        kinds = kinds or folder / f"{split}-kinds.npy"
+        paths = folder / f"{split}-fine.npy", folder / f"{split}-coarse.npy", kinds
+        self.fine, self.coarse, self.kinds = (np.load(path, "r") for path in paths)
 
     def batch(self, index: np.ndarray) -> tuple[torch.Tensor, ...]:
         fine, coarse, kinds = (
@@ -32,6 +31,36 @@ class Cells:
             for part in (self.fine, self.coarse, self.kinds)
         )
         return fine / 32, coarse / 32, kinds / 255
+
+
+class Both:
+    """Training photos with pixel labels, followed by those with weak labels."""
+
+    def __init__(self, labeled: Cells, count: int, weak: Cells):
+        self.labeled, self.count, self.weak = labeled, count, weak
+        self.fine, self.coarse = labeled.fine, labeled.coarse
+
+    def batch(self, index: np.ndarray) -> tuple[torch.Tensor, ...]:
+        first = self.labeled.batch(index[index < self.count])
+        second = self.weak.batch(index[index >= self.count] - self.count)
+        return tuple(torch.cat(pair) for pair in zip(first, second))
+
+
+def weak_kinds(logits: torch.Tensor) -> np.ndarray:
+    """Labels for photos of high grass from the map of a first head: what it takes for ground is something else. Cells of which it
+    isn't certain stay unknown."""
+    chance = logits.softmax(1)
+    chance[:, REST] += chance[:, GROUND]
+    chance[:, GROUND] = 0
+    return (chance * 255 * (chance > 0.8)).round().numpy().astype("u1")
+
+
+def load(path: Path, cells: Cells) -> Head:
+    saved = torch.load(path)
+    known, sizes = saved["args"], (cells.fine.shape[1], cells.coarse.shape[1])
+    head = Head(*sizes, known["width"], known["dilations"])
+    head.load_state_dict(saved["head"])
+    return head.eval()
 
 
 @torch.inference_mode()
@@ -60,7 +89,10 @@ def fit(train: Cells, photos: int, args, look=None, log=None) -> Head:
     torch.manual_seed(args.seed)
     rng = np.random.default_rng(args.seed)
     sizes = train.fine.shape[1], train.coarse.shape[1]
-    head = Head(*sizes, args.width, args.dilations, args.dropout)
+    shape = torch.channels_last  # faster on a CPU
+    head = Head(*sizes, args.width, args.dilations, args.dropout).to(
+        memory_format=shape
+    )
     best = torch.optim.AdamW(head.parameters(), args.rate, weight_decay=args.decay)
     parts = photos // args.batch
     steps, step, start = args.epochs * parts, 0, time.time()
@@ -77,6 +109,7 @@ def fit(train: Cells, photos: int, args, look=None, log=None) -> Head:
             head.train()
             # In the order of the file, which reads faster.
             fine, coarse, kinds = train.batch(np.sort(index))
+            fine, coarse = (v.to(memory_format=shape) for v in (fine, coarse))
             if rng.random() < 0.5:
                 fine, coarse, kinds = (v.flip(3) for v in (fine, coarse, kinds))
             total = loss(head(fine, coarse), kinds)
@@ -105,6 +138,7 @@ def main() -> None:
     parser.add_argument("--photos", type=int, help="all if not given")
     parser.add_argument("--views", type=int, default=2, help="1 is the whole photo")
     parser.add_argument("--stored", type=int, default=2, help="views in the files")
+    parser.add_argument("--grass", type=Path, nargs=2)
     parser.add_argument("--width", type=int, default=64)
     parser.add_argument("--dilations", type=int, nargs="+", default=[1, 2, 4, 8, 1])
     parser.add_argument("--batch", type=int, default=32)
@@ -121,10 +155,18 @@ def main() -> None:
     train, val = Cells(args.cells, "train"), Cells(args.cells, "val")
     shares = torch.from_numpy(np.array(val.kinds)).float() / 255
     photos = args.photos or len(train.fine) // args.stored
-    kept = {k: v for k, v in vars(args).items() if not isinstance(v, Path)}
+    kept = {k: v for k, v in vars(args).items() if not isinstance(v, (Path, list))}
+    kept |= {"dilations": args.dilations, "photos": photos, "grass": bool(args.grass)}
     args.out.mkdir(parents=True, exist_ok=True)
+    if args.grass:
+        grass = Cells(args.grass[0], "train")
+        stored = args.out / "grass-kinds.npy"
+        np.save(stored, weak_kinds(logits_of(load(args.grass[1], grass), grass)))
+        grass = Cells(args.grass[0], "train", stored)
+        train = Both(train, photos * args.stored, grass)
+        photos += len(grass.fine) // args.stored
     with (args.out / "log.jsonl").open("w") as log:
-        print(json.dumps(kept | {"photos": photos}), file=log, flush=True)
+        print(json.dumps(kept), file=log, flush=True)
         head = fit(
             train, photos, args, lambda head: results(logits_of(head, val), shares), log
         )
