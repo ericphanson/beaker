@@ -674,8 +674,12 @@ impl Collages {
                     .filter_map(|(is, what)| is.then_some(what)),
             )
         };
-        let has_names = plan.is_some_and(|plan| !plan.names.is_empty());
-        let is_corrected = has_names && birds.iter().any(is_own);
+        let is_corrected =
+            plan.is_some_and(|plan| !plan.names.is_empty()) && birds.iter().any(is_own);
+        let has_text = |plan: &Plan| {
+            let has_names = self.kind().has_names() && plan.style.has_names;
+            has_names || !plan.title.text.trim().is_empty()
+        };
         Offer {
             kinds,
             kind,
@@ -710,7 +714,7 @@ impl Collages {
                 })
                 .unwrap_or_default(),
             differs: plan.map(differs).unwrap_or_default(),
-            has_text: plan.is_some_and(|plan| !plan.title.text.trim().is_empty()) || has_names,
+            has_text: plan.is_some_and(has_text),
         }
     }
 }
@@ -1956,7 +1960,8 @@ impl Collages {
                 plan.without_font(*font);
             }
             let names = |bird: &u32| Some(collection.name(self.cast.item(*bird)).1?.into());
-            if kind.has_names() && plan.style.has_names {
+            let has_sizes = plan.style.dials.is_on(Dial::Sizes) == Some(true);
+            if kind.has_names() && plan.style.has_names || has_sizes {
                 plan.names = plan.birds.iter().map(names).collect();
             }
             plan

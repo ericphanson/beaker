@@ -3,6 +3,10 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::bird::Bird;
+use crate::geometry::median;
+use crate::pose::Pose;
+
 /// What is typical of a species, or of the species in a genus or family.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Traits {
@@ -97,4 +101,16 @@ impl Traits {
     pub fn is_social(&self) -> bool {
         self.company > 0.13
     }
+}
+
+/// How large to draw these birds compared with each other, so that an eagle is larger than a wren, but the wren can still be
+/// seen. Birds without a name are as large as the usual one.
+pub(crate) fn drawn_sizes(birds: &[&Bird]) -> Vec<f32> {
+    let size = |bird: &&Bird| {
+        let traits = bird.about.names.as_ref()?.traits?;
+        Some(traits.size(bird.about.pose == Some(Pose::Flying)))
+    };
+    let usual = median(birds.iter().filter_map(size)).unwrap_or(1.0);
+    let drawn = |bird| size(bird).map_or(1.0, |size| libm::sqrtf(size / usual).clamp(0.45, 2.2));
+    birds.iter().map(drawn).collect()
 }

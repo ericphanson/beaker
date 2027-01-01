@@ -181,12 +181,13 @@ There are 13 layouts, and `beaker collage --help` lists them all. In `stare`, ev
 
 There are also 7 patterns, which repeat the birds that suit them best. `rosette` has up to three rings of birds. `flower` and `tiles` are kaleidoscopes of a piece of the photo itself, with the leaves and the sky, and beaker takes the photo in which this works best. You can also [choose the piece](docs/reference.md#flowers-and-wallpaper) with `--piece`. In `fit`, birds interlock without touching each other, and in `escher`, one bird interlocks with itself. `mosaic` is a bird made of birds, and `border` has friezes, one above the other. Use `--copies` to change how often a bird is repeated.
 
-To choose the bird in the middle of `stare`, the silhouette, the large bird of `mosaic`, or the one that another pattern repeats, pass its photo with `--main`. Patterns also have settings of their own, such as the number of rings, and `text` has the font of the word. They are in the list that `beaker collage --help` has for `--adjust`:
+To choose the bird in the middle of `stare`, the silhouette, the large bird of `mosaic`, or the one that another pattern repeats, pass its photo with `--main`. Patterns also have settings of their own, such as the number of rings, and `text` has the font of the word. Most layouts can draw large species larger than small ones, for which beaker identifies the birds. `beaker collage --help` lists all of these settings for `--adjust`:
 
 ```bash
 beaker collage photos/ --layout mosaic --main heron.jpg --adjust close=0   # all of the heron, not only its head
 beaker collage photos/ --layout rosette --adjust rings=2,lean=20
 beaker collage photos/ --layout text --text HERON --adjust letters=poster
+beaker collage photos/ --layout pairs --adjust sizes=yes   # an eagle is larger than a wren
 ```
 
 `--title` writes a title above the birds, in one of 12 fonts. It can also be larger, have another color, be somewhere else, or have an outline or a shadow, so that it stands out from a picture:

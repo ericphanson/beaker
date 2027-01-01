@@ -153,18 +153,23 @@ Scenes are described in [scenes.md](scenes.md#in-the-gui). With "Collage", the p
 
 | File in `beaker-gui/src/` | Task |
 |---|---|
-| `view/animation.rs` | The page: the clock, the meshes, the joints under a finger, and the buttons. It is a module of `view/collages.rs`, because it uses the same private state |
+| `view/animation.rs` | The page: the pictures on their meshes, the joints under a finger, and the buttons. It is a module of `view/collages.rs`, because it uses the same private state |
 | `collage/animation.rs` | What can be chosen (`Motion`, a part of the `Recipe`, so it is kept in the settings) |
-| `collage/studio/animation.rs` | What takes time: finding the joints, computing the weights, and drawing a GIF frame by frame, on a thread or in a web worker |
+| `view/frames.rs` | The clock: which frames are there, which ones to order, and what is between two of them. Scenes use it, too |
+| `collage/studio/animation.rs` | Everything else, on a thread or in a web worker: finding the joints, computing the weights, bending the birds, and drawing a GIF frame by frame |
 | `app/tests/animation.rs` | The tests |
 
-- **Drawing.** The studio sends a `Skin` for each bird. The page bends it 30 times per second and paints it with the texture that the page Collages uses. Until the mesh of a bird is there, it stands still. If the animation is paused or all motions are off, nothing is drawn any more.
+- **Drawing.** The studio bends the birds ahead of time, 30 times for each second of the animation, and the page moves everything evenly between two of these frames. It paints the meshes with the textures that the page Collages uses. So the page's program doesn't contain the rules for motion, and a slow computation doesn't hold up the page. About half a second of frames is there in advance. If none is left, the birds stop until there are 8 again.
+  - **What the studio sends.** For each bird an `Actor`: its bones, its joints, and the mesh as it is in the photo. Each frame then has the points of all meshes and bones in units of the birds, in the same format as the frames of scenes (`scene::frame`). The page knows where each bird is in the collage, so a bird that is moved there needs no new frames.
+  - **Versions.** Each mesh has its own version, which the frames name. If a bird gets a sharper picture, it keeps the old mesh until there is a frame for the new one. If a joint is corrected, the bird is as in its photo until then.
+  - **Rounds.** If the motions or the birds change, the frames are made again from the present moment on (`Animation::order_frames`), and the studio drops what was ordered before. Until the new ones are there, the old ones are shown.
+  - **Standing still.** Until the mesh of a bird is there, it stands still. If the animation is paused or all motions are off, nothing is drawn any more.
 - **Loop.** Each bird has its own loop of 6 seconds, which depends on its number, so a GIF shows what was on the screen. Hops are off unless somebody switches them on.
 - **Less motion.** If the system asks for less motion, the animation starts paused, and all birds are as in their photos.
 - **Joints.** Touching a bird shows its joints. Each one can be dragged or moved with the arrow keys, and there is a switch between "Sitting" and "Flying". Corrections are kept in `Choice::fixes`, so they can be undone. They belong to the number of the bird and not to its seat, because another photo in the same seat has other joints, and the first one gets its own back. The studio then finds the other joints again: once the tail is where it should be, the leg beside it is a leg.
 - **GIF.** It is 800 pixels wide or high, with 25 frames per second. It has a background even if the collage has none, because a GIF has no half-transparent pixels. A change to the collage or its motion stops it.
 
-**Time per frame.** With 20 birds, a frame kept the page's thread busy for 3.1 ms (median; 95% took less than 4.5 ms) on a page of 390 x 844 points with two pixels per point, and for 3.3 ms (9.6 ms) on one of 1280 x 800 points. This was Chromium on a busy server without a GPU, where the drawing itself only managed 10 to 13 frames per second. We haven't measured it on a real phone or computer yet. While the animation is paused, no frames are drawn.
+**Time per frame.** With 20 birds, a frame keeps the page's thread busy for 2.1 to 2.5 ms (median) on a page of 390 x 844 points with two pixels per point, and for 2.3 ms on one of 1280 x 800 points. When the page still bent the birds itself, it took 2.7 to 2.9 ms. With the bones, a frame takes 2.3 instead of 3.5 ms. If the browser slows the thread down four times, it takes 11 instead of 12.5 ms. This was Chromium on a busy server without a GPU, which only drew 16 to 27 frames per second, so small differences mean little. We haven't measured it on a real phone or computer yet. While the animation is paused, no frames are drawn.
 
 ## Ways to bend a cutout
 
@@ -266,7 +271,7 @@ More labels of the same kind would help little: after about 300 birds, they no l
 ## Next steps
 
 1. **The joints on every device.** They become a download of their own with 0.8 MB, which extends the detector. The library, `beaker detect --joints` and "Bones" on the page of a photo use it first. After that, this branch can use it, too, and nobody needs `BEAKER_JOINTS_MODEL_PATH` any more.
-2. **The page Animation within the size limit.** The page's program can have 1,660,000 bytes, and with this page it is larger (see the table). So a web worker should compute the frames, and the page only draw them. Scenes do this already, and the birds in a collage follow.
+2. **The page Animation within the size limit.** The page's program can have 1,660,000 bytes, and with this page it is larger (see the table). A web worker already computes the frames of scenes and collages, so the rules for motion are no longer in the page. Most of what is left is the page itself and the code for the messages between the page and its workers.
 3. **Other formats:** animated WebP has more colors and is smaller, and MP4 is what messengers expect. Neither has been tried.
 
 | The page's program | Bytes (Zstandard) |
@@ -276,6 +281,8 @@ More labels of the same kind would help little: after about 300 birds, they no l
 | Also with the bones on the page of a photo, and the rig in the page, at 8c3ff3db | 1,727,590 |
 | main at da0c6356 (#162) | 1,649,448 |
 | Also with the bones on the page of a photo, but found in the worker | 1,650,356 |
+| This branch with scenes and main up to #164, at 2f521164 | 1,728,918 |
+| The same, but the studio bends the birds of a collage, at c2c38d43 | 1,709,673 |
 
 ## Keeping the branch easy to merge
 
