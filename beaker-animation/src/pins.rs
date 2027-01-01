@@ -1,14 +1,13 @@
 //! The joints and the bones of a bird as it moves. They follow the mesh, so they are where the picture is.
 
 use beaker_collage::geometry::Point;
-use serde::{Deserialize, Serialize};
 
 use crate::bones::Bone;
 use crate::rig::Joint;
 use crate::skin::{Pose, Skin};
 
 /// A point of the photo in a triangle of the mesh: how much of each corner it is made of.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct Pin {
     corners: [u32; 3],
     shares: [f32; 3],

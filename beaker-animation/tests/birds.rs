@@ -272,30 +272,6 @@ fn a_gif_shows_the_frames() {
 }
 
 #[test]
-fn a_skin_is_the_same_after_it_was_sent() {
-    for bird in [&made_up::birds(1)[0], &wader().0, &flier()] {
-        let skin = skin(bird);
-        let text = serde_json::to_string(&skin).unwrap();
-        assert!(text.len() < 5000, "{} bytes", text.len());
-        let lists = skin.lists();
-        let sent: Skin = serde_json::from_str(&text).unwrap();
-        assert!(sent.clone().with_lists(&lists[..lists.len() / 9]).is_none());
-        let sent = sent.with_lists(&lists).unwrap();
-        let pose = Pose {
-            nod: 9.0,
-            blink: 0.5,
-            lean: 2.0,
-            crouch: 0.05,
-            wings: [0.8, 0.4],
-            beat: 0.9,
-            ..Pose::default()
-        };
-        assert_eq!(sent.bent(&pose), skin.bent(&pose));
-        assert_eq!(sent.triangles, skin.triangles);
-    }
-}
-
-#[test]
 fn bones_move_with_the_picture() {
     let (bird, _) = wader();
     let skin = skin(&bird);

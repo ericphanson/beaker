@@ -7,7 +7,6 @@ use std::collections::BTreeMap;
 
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::Bird;
-use serde::{Deserialize, Serialize};
 
 use crate::grid::Grid;
 use crate::limbs::Leg;
@@ -136,19 +135,15 @@ pub(crate) struct Weights {
     pub wings: [[f32; 2]; 2],
 }
 
-/// The long lists are not serialized with the rest, because they would be large as JSON. See [`Skin::lists`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct Skin {
     pub rig: Rig,
     /// Where each vertex is in the photo, in units.
-    #[serde(skip)]
     pub rest: Vec<Point>,
     /// In the order in which they have to be drawn: the body, and then the legs, which can pass each other.
-    #[serde(skip)]
     pub triangles: Vec<[u32; 3]>,
     /// How many of them belong to each of these parts.
     pub parts: [usize; 3],
-    #[serde(skip)]
     pub(crate) weights: Vec<Weights>,
     /// Around this point the body leans.
     ground: Point,
@@ -441,50 +436,6 @@ impl Skin {
     pub fn shares(&self) -> impl Iterator<Item = (Point, [f32; 3])> + '_ {
         let weights = self.weights.iter().map(|w| [w.head, w.tail, w.carried]);
         self.rest.iter().copied().zip(weights)
-    }
-
-    /// The lists of the vertices and triangles as bytes, for sending them to another thread of a browser.
-    pub fn lists(&self) -> Vec<u8> {
-        let vertices = self.rest.iter().zip(&self.weights);
-        let vertices = vertices.flat_map(|(p, w)| {
-            let [[a, b], [c, d]] = w.wings;
-            let ([e, f], [g, h]) = (w.ankles, w.feet);
-            [
-                p.x, p.y, w.head, w.tail, w.carried, w.chest, a, b, c, d, e, f, g, h,
-            ]
-        });
-        let count = self.rest.len() as u32;
-        let numbers = vertices.map(f32::to_le_bytes);
-        let corners = self.triangles.iter().flatten().map(|k| k.to_le_bytes());
-        let all = [count.to_le_bytes()].into_iter().chain(numbers);
-        all.chain(corners).flatten().collect()
-    }
-
-    /// Puts the lists back. `None` if they do not belong together.
-    pub fn with_lists(mut self, bytes: &[u8]) -> Option<Self> {
-        let (words, _) = bytes.as_chunks::<4>();
-        let (count, words) = words.split_first()?;
-        let count = u32::from_le_bytes(*count);
-        let (vertices, corners) = words.split_at_checked(14 * count as usize)?;
-        (self.rest, self.weights) = (Vec::new(), Vec::new());
-        for vertex in vertices.as_chunks::<14>().0 {
-            let [x, y, head, tail, carried, chest, a, b, c, d, e, f, g, h] =
-                vertex.map(f32::from_le_bytes);
-            self.rest.push(Point::new(x, y));
-            self.weights.push(Weights {
-                head,
-                tail,
-                carried,
-                chest,
-                ankles: [e, f],
-                feet: [g, h],
-                wings: [[a, b], [c, d]],
-            });
-        }
-        let corners = corners.as_chunks::<3>().0.iter();
-        self.triangles = corners.map(|all| all.map(u32::from_le_bytes)).collect();
-        let is_known = self.triangles.iter().flatten().all(|k| *k < count);
-        is_known.then_some(self)
     }
 
     /// Where each vertex is in this pose, in units.
