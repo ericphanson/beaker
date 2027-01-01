@@ -13,6 +13,7 @@ The crate `beaker-collage` arranges and draws birds. It has no models and opens 
 | `title`, `typeface` | A title above or below the birds: its lines and its size in a picture, and the fonts that come with beaker |
 | `backdrop` | Pictures behind the birds. `Scenery` lists those that come with beaker |
 | `decor` | Plants and other things around the birds. `Decoration` lists those that come with beaker |
+| `bough` | Where birds can sit on a plant, for the layout `branch` |
 | `dial` | The table of settings that only some designs have, such as the number of rings. The knobs in the GUI and `--adjust` both follow from it |
 | `pattern` | Patterns that repeat a few birds. One module for each: `rosette`, `kaleidoscope` (flower and tiles), `fit` (also Escher), `mosaic`, `border` |
 | `print` | Prints of a finished picture: `scene` (its input), `color` and `press` (choosing and mixing inks), and one module for each technique |
@@ -35,7 +36,7 @@ Birds that the detector reports as flying have this in `About::pose`. They may b
 
 ## True sizes
 
-By default, all birds are about equally large. With `Dial::Sizes`, an eagle is larger than a wren. Their true sizes differ by a factor of about eight, so we use the square root of the species' size (`Traits::size`), compared with the median of the birds in the picture. Birds without a name have the median size.
+By default, all birds are about equally large. With `Dial::Sizes`, an eagle is larger than a wren. Their true sizes differ by a factor of about eight, so we use the square root of the species' size (`Traits::size`), compared with the median of the birds in the picture. Birds without a name have the median size. `Branch` has true sizes unless somebody turns them off.
 
 - **Few pixels:** a bird from a small part of a photo can be enlarged to twice its pixels for its true size. If the picture then has less detail than its size in pixels allows, `Arrangement::fitted` makes it smaller.
 - **The bird in the middle** of `Stare` is as many times larger than usual for its species as `Dial::Middle` says, so a wren in the middle can be smaller than an eagle beside it.
@@ -45,21 +46,25 @@ By default, all birds are about equally large. With `Dial::Sizes`, an eagle is l
 
 ## Backgrounds
 
-`backgrounds/` has twelve pictures that are in the public domain: paintings, Japanese prints and photographs of skies, water and land. `backgrounds.json` lists them with their sources, and `just backgrounds FOLDER` makes the WebP files from the scans in a folder, or downloads those that are missing.
+`backgrounds/` has twelve pictures that are in the public domain: paintings, Japanese prints and photographs of skies, water and land. There are also three photos of places that Eric P. Hanson took for beaker (CC0). `backgrounds.json` lists them with their sources, which `beaker pictures` prints, and `just backgrounds FOLDER` makes the WebP files from the scans in a folder, or downloads those that are missing.
 
 - **What makes a good one:** Birds are the subject, so a background needs large quiet areas and little contrast. Dark, white and colorful birds all have to stand out from it. We compared about 50 pictures behind the same birds. We left out most photographs of forests, reeds and waves, because they have as much fine detail as feathers, and pictures in the colors of the birds.
 - **`Backdrop`** fills a canvas of any shape with a picture. Its `focus` is a point that stays visible. A program decodes the file, because the crate has no decoder for WebP. `Arrangement::picture_on` draws birds on the canvas, and `Backdrop::under` puts it behind a pattern.
 - **Birds on a picture** have a white border of 0.8% instead of 2.2% (`Finish::on_picture`). Without any border, dark birds merge with each other and with dark pictures. With the usual one, they look like stickers. Names have a soft halo, so that they can be read on light and dark parts of the picture.
-- **`backdrop::suiting`** scores the pictures for some birds, for the order in the GUI and for `--background picture`, which takes one of the best (`backdrop::best`).
+- **`backdrop::suiting`** scores the pictures for some birds, for the order in the GUI and for `--background picture`, which takes one of the best (`backdrop::best`). It never takes one of the photos of places, because birds only look at home there if they have their true size, as in a scene.
   - A picture suits a bird if it shows the habitat of the bird's photo, or if birds from there look right in front of it (`suits` in `backgrounds.json`). If the habitat is unknown, the pose tells something about it, as for decorations.
   - The sky suits every bird half as well, so birds from many habitats get the sky. Birds in flight also add to pictures with a high sky.
   - The night counts half, because most birds are seen by day.
   - We tested this on 40 sets of birds that we had not used before. An AI judge that didn't know the rules compared the chosen picture with a random other one. The birds looked more at home in front of the chosen one in 28 of the 40 pairs (70%, 95% interval 55 to 82%), and 26 of the chosen ones looked better. In most of the others, the sky was behind water birds. So we let the habitats count more, and compared the two versions on 20 other sets for which they chose differently: the new one won 13 times, and looked better 17 times. One rule is newer than both tests: the grasses do not count as a high sky.
 - **Prints** have no picture behind them, because the paper is a part of them. `flower`, `tiles` and `escher` have none because they fill the canvas (`Pattern::fills_canvas`).
 
+## Where the parts come from
+
+`Credit` says where a part of a picture comes from: title, author, year, license, the page of the museum, and what it is in the picture (`Role`). `Scenery`, `Decoration` and `Typeface` have a method `credit`. A program adds those of the photos, because only it knows them, and `credits` puts all of them in order, each part once. Everything that names the parts uses this list, such as `collage.credits[]` in the [JSON output](json.md#pictures). `Credit::by` and `Display` write it as one line: `Calm Sea, Gustave Courbet, 1866 · public domain`.
+
 ## Decorations
 
-`decorations/` has 26 plants and other things that were cut out of old paintings, prints and photographs. `decorations.json` lists them with their sources, and `just decorations FOLDER` cuts them out of the scans in a folder, or downloads those that are missing. `build.rs` turns this list and the one of the backgrounds into Rust, so that the website's program needs no code to read them. No collage has decorations unless somebody asks for them.
+`decorations/` has 26 plants and other things that were cut out of old paintings, prints and photographs. `decorations.json` lists them with their sources, which `beaker pictures` prints, too, and `just decorations FOLDER` cuts them out of the scans in a folder, or downloads those that are missing. `build.rs` turns this list and the one of the backgrounds into Rust, so that the website's program needs no code to read them. No collage has decorations unless somebody asks for them.
 
 | Name | From | Artist | Museum |
 |---|---|---|---|
@@ -103,6 +108,18 @@ The museums have released their scans under CC0, or list the works as public dom
 - **What makes a good one:** It has a clear shape and few holes, and nothing from the rest of the picture is attached to it. Where the edge of the plate cuts off a branch, the decoration has a place at the edge of the canvas (`Site::Above`), and plants with a soft lower edge stand on it.
 - **`Origin`** also has the habitats that a decoration suits, where it belongs (`Site`), how high it really is, and how it moves in a scene (`Motion`) around its `pivot`.
 - **Patterns** and the seamless tile of `repeat` have no decorations. Prints do.
+
+## On a branch
+
+`Layout::Branch` (`layouts/branch.rs`) puts two to four birds on a bough, and leaves most of the picture to the plant and the sky. It was made after a film of small birds on a larch twig.
+
+- **Plants with perches:** `bough` in `decorations.json` has the places where birds can sit as lines along the upper edge of the wood, and how the plant looks good on a canvas. Each line also has the mass of the heaviest bird that it holds. Such a bird rarely sits on a thinner twig, but it can, because small differences in size don't disturb in a picture like this. The plants don't have their true sizes, either.
+- **There is no score for a good picture,** because the best ones would all look the same. The dice choose the plant, its side, its turn and the perches. The first arrangement is taken in which nothing is wrong: no bird touches another, leaves the canvas or stands on two boughs at once, and nobody sees the cut end of a bough. If nothing like that is found, the birds become smaller.
+- **How many birds:** up to seven birds are all there. From more, the layout takes two to four, and the others are in `Arrangement::spare`. Those that somebody asks for with `--main` are always among them. Birds that were photographed on a branch are taken more often than birds in flight.
+- **A second plant** is there in one of five pictures, and always with more than five birds. One of the two stands on the ground. It needs at least one bird, because without one it looks forgotten.
+- **Feet:** the detector knows where they are (`layouts/foot.rs`). If it doesn't see them, the bird sits on the lowest point on the side of its belly, as on wires, so a tail that hangs down is no foot. Pieces of the perch in the photo that hang in the air are removed (`Bird::without_loose_pieces`).
+- **What it looks like:** there are no borders and no shadows (`Finish::of`), because they make stickers of the birds. Birds sit upright and lean a little on a slope. Behind them is a painting with a calm sky (`backdrop::behind_boughs`), unless somebody chooses another background.
+- **Programs draw the plants:** the layout only says where they are (`Setting::boughs`), and `Arrangement::plant` adds their cutouts behind the birds. So a program can load the picture of a plant when it needs it.
 
 ## In a GUI
 

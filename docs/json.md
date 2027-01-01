@@ -72,6 +72,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | `collage.file` | Path of the collage | `collage` |
 | `collage.background` | The picture behind the birds if it is one of beaker's, such as `river`, also if beaker chose it (`--background picture`) | |
 | `collage.decorations[]` | What is around the birds if you used `--decorations`, in the order in which it got its place. It's the same for all photos of a collage | |
+| `collage.credits[]` | Where the background, the decorations and the font of the title come from. `role`, `name`, `kind`, `short`, `title`, `author`, `year`, `technique`, `museum`, `license` and `source` as in a line of [`beaker pictures --json`](#pictures), as far as they are known. It's the same for all photos of a collage | |
 | `collage.main[]` | Which of the birds of `--main` are from this photo, counted from 1, if you used the option | |
 | `collage.places[]` | Where the birds from this photo are in the collage, as `x`, `y`, `width` and `height`. Birds that overlap in the photo share one entry. In a pattern (`--layout repeat`), a bird can have several | |
 | `collage.places[].turned_degrees` | How far the bird is turned clockwise | |
@@ -80,6 +81,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | `collage.left_out[]` | Why other birds from this photo are not in the collage. Patterns such as `--layout rosette` have no `places`, and most use only one to three birds | |
 | `animation.file` | Path of the animation. Omitted if it couldn't be made, for example because no bird has a place in the scene | `animate` |
 | `animation.background` | Name of the picture behind the birds, or the path of your own photo. Omitted if the background is one color | |
+| `animation.credits[]` | Where the background comes from. `role`, `name`, `kind`, `short`, `title`, `author`, `year`, `technique`, `museum`, `license` and `source` as in a line of [`beaker pictures --json`](#pictures), as far as they are known | |
 | `animation.stage` | Where the `sky`, the `water`, the `ground` and the `horizon` are in your own photo, and how far the water and the ground go `across` it, in the format of [`--stage`](#your-own-photo-as-the-background-of-a-scene) | |
 | `animation.birds[]` | The birds from this photo that move. Birds that overlap in the photo share one entry | |
 | `animation.birds[].name` | The name that `identify` found, in English if there is one. Omitted if even the family is uncertain | |
@@ -93,7 +95,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | `animation.reasons[]` | Why the scene has this background, and what else is the same for all birds, also with `known`, `from`, `sure`, `so` and `text` | |
 | `quality` | Quality score from 0 to 100, where higher is better | `quality` |
 | `sharpness` | Sharpness of the whole photo, with `blur`, `resolved` and `pixels` | `quality` |
-| `made_by` | How the results of `detect`, `identify`, `cutout`, `collage`, `animate` and `quality` were computed, for example `{"detect":{"version":"0.8.0","model":"bird-orientation-detector-v3.1.0","small_birds":true}}`. `version` is the version of beaker. With `detect --joints` and `animate`, `joints` has an entry of its own. If you use your own model, `model` is its file name without the extension, followed by its MD5 checksum; for `collage` and `animate`, it is the cutout model. The other fields are the options that change the results, if you used them: `confidence`, `small_birds` and `close_ups` (of how many birds) for `detect`, `accuracy`, `ignore_location` and `only` for `identify`, `any_subject` for `cutout`, and `often`, `much`, `speed` and `wind` for `animate` (for single birds, see `animation.birds[].wish`) | all |
+| `made_by` | How the results of `detect`, `identify`, `cutout`, `collage`, `animate` and `quality` were computed, for example `{"detect":{"version":"0.8.0","model":"bird-orientation-detector-v3.1.0","small_birds":true}}`. `version` is the version of beaker. With `detect --joints` and `animate`, `joints` has an entry of its own. If you use your own model, `model` is its file name without the extension, followed by its MD5 checksum; for `collage` and `animate`, it is the cutout model. The other fields are the options that change the results, if you used them: `confidence`, `small_birds` and `close_ups` (of how many birds) for `detect`, `accuracy`, `ignore_location` and `only` for `identify`, `any_subject` for `cutout`, and `often`, `much`, `speed`, `wind` and `light` for `animate` (for single birds, see `animation.birds[].wish`) | all |
 | `error` | Why the photo could not be processed. Such a record has no other results | all |
 
 ### Reasons
@@ -195,6 +197,43 @@ The only required fields are `photo` and, for each bird, `bbox`. For example, yo
 
 Without `sharpness`, `cull` can't rank the photos or reject them for a lack of detail. To correct the name of a bird, set `rank` and `scientific` in its `species`, and optionally `english`.
 
+## A plan for an animation
+
+A plan is a JSON file that says the same as the options of `beaker animate`, and which birds are in the scene:
+
+```json
+{"plot":"rest","background":"grasses","seconds":20,
+ "birds":{
+  "crow":{"photo":"crow.jpg","side":"left"},
+  "geese":{"photo":"geese.jpg","bird":[0.41,0.58],"often":2}}}
+```
+
+```bash
+beaker animate --plan plan.json -o birds.gif
+jq '.birds.crow.side = "right"' plan.json | beaker animate --plan - -o other.gif
+```
+
+Every field of a plan is optional. Beaker follows those that are there, and decides the rest. So with the plan `{}`, the animation is the same as without one.
+
+| Field of a plan | Meaning |
+|:--|:--|
+| size | Width and height in pixels, such as `[840,560]` |
+| seconds, seed, plot, often, much, speed, wind, light | Like the options with these names |
+| background, stage | Like the options with these names. If one of them is on the command line, neither of these fields has an effect |
+| birds | The birds in the scene, each under a name of your choice |
+
+An option on the command line has priority over the plan. A name in `birds` is only a label, and messages use it. Each bird has these fields:
+
+| Field of a bird in a plan | Meaning |
+|:--|:--|
+| photo | Path of the photo that shows it. This is the only required field. Birds with different names can come from the same photo |
+| bird | A point on the bird, if the photo shows several: fractions of its width and height from the top left. Birds that overlap in the photo stay together |
+| way, side, often, much | Like the options with these names, but for this bird |
+
+Only the birds in the plan are in the scene, unless you ask for more: with `beaker animate --plan plan.json --birds 12 photos/`, beaker adds birds from `photos/` until there are 12. Paths are relative to the directory of the plan, or to the current directory if the plan is piped.
+
+If beaker can't follow the plan, for example because a bird stands on the ground in its photo and should circle, it says why and doesn't make an animation. With `--permissive`, it only prints a warning if a bird can't be or do what the plan says.
+
 ## Your own photo as the background of a scene
 
 With `beaker animate --background PHOTO`, birds move through a photo of your own. Beaker finds the water, the ground and the sky in it ([how well this works](models.md#water-and-ground)), and prints where the water and the ground are:
@@ -217,7 +256,7 @@ You can also write the description yourself:
 {"photo":"lake.jpg","sky":0.42,"water":[0.47,0.8],"ground":[0.86,1.0],"horizon":0.4}
 ```
 
-Heights are fractions of the height of the photo from the top, and widths are fractions of its width from the left.
+Heights are fractions of the height of the photo from the top, and widths are fractions of its width from the left. Beaker refuses a description with other fields than these, because they are probably misspelled:
 
 | Field of a stage | Meaning |
 |:--|:--|
@@ -227,17 +266,44 @@ Heights are fractions of the height of the photo from the top, and widths are fr
 | ground | The far and the near edge of the ground on which birds can stand. Omit it if there is none |
 | across | The left and the right end of the water and the ground, if they don't go from side to side, such as `[0.1,0.7]` |
 | horizon | The height of the horizon, or where it would be without the trees or hills in front of it. It can be negative, if the camera looked down. Birds get smaller toward it. Without it, all birds have about the same distance |
+| eye | How high the camera was above the water or the ground, in meters, such as `1.6`. With it and the `horizon`, birds are as large as they would be there, or somewhat larger if you could hardly see them |
+| light | The light there, such as `{"gain":0.66,"haze":0.08,"air":[200,145,90]}`. `gain` is the brightness of the birds, where 1 is that of their photos, and `haze` is how much of the color `air` is in front of them, from 0 to 1. `--light` sets how much of it they get |
 | perches | Where birds can sit, such as on a wall. If it is missing, beaker strings wires in front of the sky |
 
 Each object in `perches` is something on which birds sit:
 
 | Field of a perch | Meaning |
 |:--|:--|
+| name | What you call it, such as `low bough`. Beaker uses it in its reasons, or the kind if it is missing. Two perches can't have the same name, and none can be called `ground` or `water` |
 | kind | `bough`, `fence`, `railing`, `post`, `bench`, `wall`, `bridge` or `roof` (or `wire`). It decides which birds from the ground can also be there, and how the feet stand on it |
 | line | The edge on which the feet are, from left to right, such as `[[0.1,0.62],[0.4,0.6]]`. A single point, such as the top of a post, has room for one bird |
 | stands | The height in the photo at which it stands on the ground. Birds on it get smaller if that is far away. Omit it if it is near |
+| meter | How long one meter is at the left and at the right end of the line, as a part of the width of the photo, such as `[0.12,0.12]`. It is used together with `eye` |
+| holds | The mass of the heaviest bird that it holds, in grams. Omit it if it holds all of them |
 
 Beaker finds the birds that are in the photo already. They stay where they are, the others can go behind them, and if beaker knows their species, all birds get the right size compared with them.
+
+## Pictures
+
+`beaker pictures` lists the backgrounds and decorations that come with beaker, for `--background` and `--decorations`. With `--json`, it prints one line for each picture:
+
+```json
+{"role":"decoration","name":"reeds","kind":"print","short":"Reeds","title":"Yellow-breasted Rail","author":"Robert Havell after John James Audubon","year":"1836","museum":"National Gallery of Art, Washington","license":"CC0 1.0","source":"https://www.nga.gov/artworks/32470","group":"waterside","habitats":["wetland","open_water"]}
+```
+
+| Field | Meaning |
+|:--|:--|
+| role | `background` or `decoration`. In `collage.credits[]`, it can also be `font` |
+| name | Its name in beaker. In `collage.credits[]`, the file name if the background is a photo of your own, of which nothing else is known |
+| kind | `painting`, `print`, `drawing` or `photo` |
+| short | What one sees in it, for decorations. Their `title` is that of the whole picture, from which they were cut out |
+| title, author, year | Of the painting, print or photo. `author` is omitted if nobody knows who made it, and `year` for photos that were taken for beaker |
+| technique | How it was made, such as `Lithograph with watercolor`. Omitted if the museum doesn't say that |
+| museum | Omitted for photos that are not from a museum |
+| license | `CC0 1.0` or `Public domain` for pictures. You may use all of them for anything |
+| source | The page of the museum or the photographer. Omitted for photos that were taken for beaker |
+| group | What it shows: `sky`, `water`, `woods`, `fields`, `mountains` or `town` for backgrounds, and `waterside`, `flowers`, `ground`, `boughs` or `sky` for decorations |
+| habitats | Habitats of the birds that it suits. Empty for a sky, which suits all birds |
 
 ## Recipes
 
@@ -274,6 +340,9 @@ beaker identify --json birds.jsonl > names.jsonl
 
 # Print what each bird does in an animation, and why
 beaker animate --json names.jsonl | jq -r '.photo as $p | .animation.birds[]? | [$p, .name, .verb, .reasons[0].known] | @tsv'
+
+# List where the background and the decorations of a collage come from
+beaker collage photos/ --background picture --decorations --json | head -n 1 | jq -r '.collage.credits[] | "\(.title), \(.author): \(.source)"'
 
 # Count the birds of each species
 jq -r '.birds[]?.species | select(.rank == "species") | .english' names.jsonl | sort | uniq -c | sort -n

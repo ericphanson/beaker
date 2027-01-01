@@ -6,9 +6,10 @@
 `just backgrounds FOLDER`.
 
 backgrounds.json lists them with their sources. For each one, the script cuts off frames, margins and signatures, removes
-the fold of a page, scales the picture, and writes its size and its mean color back to the list. FOLDER keeps the scans.
-Those that are not in it are downloaded, except for the ones without a link to a scan: save the photo from its page as
-FOLDER/NAME.
+the fold of a page, scales the picture, and writes its size and its mean color back to the list. A picture with too many
+leaves for a small file is blurred a little (`soft`, in pixels). FOLDER keeps the scans. Those that are not in it are
+downloaded, except for the ones without a link to a scan: save the photo from its page as FOLDER/NAME. With names after
+FOLDER, it makes only these pictures and the previews.
 """
 
 import argparse
@@ -19,7 +20,7 @@ import urllib.request
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 SIDE = 2400
 # The bytes of one picture. One with much detail gets fewer pixels before its quality suffers.
@@ -73,10 +74,11 @@ def webp(picture, quality):
     return file.getvalue()
 
 
-def small_enough(picture):
+def small_enough(picture, soft):
     for scale in SCALES:
         size = [round(side * scale) for side in picture.size]
         scaled = picture.resize(size, Image.Resampling.LANCZOS)
+        scaled = scaled.filter(ImageFilter.GaussianBlur(soft)) if soft else scaled
         for quality in QUALITIES:
             data = webp(scaled, quality)
             if len(data) <= MOST:
@@ -87,6 +89,7 @@ def small_enough(picture):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scans", type=Path)
+    parser.add_argument("names", nargs="*")
     parser.add_argument("--to", type=Path, default=Path("beaker-collage/backgrounds"))
     args = parser.parse_args()
     args.scans.mkdir(parents=True, exist_ok=True)
@@ -95,6 +98,13 @@ def main():
     down = -(-len(entries) // ACROSS)
     previews = Image.new("RGB", (ACROSS * PREVIEW, down * PREVIEW))
     for number, entry in enumerate(entries):
+        row, column = divmod(number, ACROSS)
+        place = (column * PREVIEW, row * PREVIEW)
+        made = args.to / f"{entry['name']}.webp"
+        if args.names and entry["name"] not in args.names:
+            picture = Image.open(made).convert("RGB")
+            previews.paste(square(picture, entry["focus"]), place)
+            continue
         picture = scan(entry, args.scans)
         if fold := entry.get("fold"):
             picture = without_fold(picture, fold)
@@ -104,14 +114,11 @@ def main():
         )
         picture.thumbnail((SIDE, SIDE), Image.Resampling.LANCZOS)
         entry["color"] = [round(c) for c in np.asarray(picture).mean(axis=(0, 1))]
-        data, how = small_enough(picture)
+        data, how = small_enough(picture, entry.get("soft"))
         entry["size"] = list(Image.open(io.BytesIO(data)).size)
-        (args.to / f"{entry['name']}.webp").write_bytes(data)
+        made.write_bytes(data)
         print(f"{entry['name']}: {how}, {len(data)} bytes")
-        row, column = divmod(number, ACROSS)
-        previews.paste(
-            square(picture, entry["focus"]), (column * PREVIEW, row * PREVIEW)
-        )
+        previews.paste(square(picture, entry["focus"]), place)
     data = webp(previews, 72)
     (args.to / "previews.webp").write_bytes(data)
     print(f"previews: {len(data)} bytes")

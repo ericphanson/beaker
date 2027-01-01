@@ -5,9 +5,11 @@
 //! explains the choices.
 
 pub mod air;
+mod brief;
 pub mod explain;
 pub mod frame;
 mod habit;
+mod light;
 pub mod paint;
 mod plan;
 mod reel;
@@ -23,7 +25,9 @@ use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::{Bird, Perch};
 use serde::{Deserialize, Serialize};
 
+pub use brief::{Brief, Who};
 pub use habit::{Role, View};
+pub use light::Light;
 pub use plan::MARKED;
 pub use reel::Reel;
 pub use stage::{Needs, Stage};
@@ -121,6 +125,8 @@ pub struct Scene {
     /// The moment of the routes at which it begins.
     begin: f32,
     pub stage: Stage,
+    /// The light in which the birds are. Every picture of a bird goes through [`Light::shine`].
+    pub light: Light,
     /// The part of the stage's picture that is behind the birds, in fractions of the picture.
     pub part: Rect,
     /// What birds sit on: a fence or something else in the picture, or wires, which are behind all birds.
@@ -155,6 +161,7 @@ pub struct Zones {
 
 /// What happens in a scene.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Plot {
     /// Birds circle, fly by, swim along and walk around.
     #[default]
@@ -178,6 +185,8 @@ pub struct Choice {
     /// What somebody wants of single birds, by their positions in the list.
     pub wishes: BTreeMap<usize, Wish>,
     pub plot: Plot,
+    /// How much of the [light of the place](Stage::light) is on the birds, from 0 to 1. With 0, they look as in their photos.
+    pub light: f32,
     /// At most this many birds. If there are more, the scene has the clearest ones, of as many species as possible.
     pub most: usize,
     /// The birds of the list that are in the photo behind the scene already.
@@ -206,9 +215,11 @@ impl Scene {
     /// The size of a bird when it is near, in pixels per unit. `None` if the bird is left out.
     pub fn largest(&self, bird: usize) -> Option<f32> {
         let sizes = self.actors.iter().filter_map(|actor| {
+            // A bough can be much nearer than the ground.
+            let size = actor.body.size * actor.route.near().max(1.0);
             let trip = actor.trip.as_ref().filter(|trip| trip.flying == bird);
-            let flying = trip.map(|trip| actor.body.size * trip.ways[0].size);
-            flying.or((actor.bird == bird).then_some(actor.body.size))
+            let flying = trip.map(|trip| size * trip.ways[0].size);
+            flying.or((actor.bird == bird).then_some(size))
         });
         Some(1.25 * sizes.reduce(f32::max)?)
     }

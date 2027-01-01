@@ -9,13 +9,14 @@ use image::{imageops, DynamicImage, RgbImage, RgbaImage};
 use serde::{Deserialize, Serialize};
 
 use crate::bird::Bird;
+use crate::credit::{Credit, Kind, Role};
 use crate::geometry::{Dice, Point, Rect};
 use crate::pose::{Habitat, Pose};
 
 /// A selection of pictures with their names, each of which is a file in a folder of this crate. `build.rs` makes the list
 /// of their origins from the JSON file in this folder.
 macro_rules! pictures {
-    ($(#[$about:meta])* $kind:ident in $folder:literal: $($picture:ident $name:literal),* $(,)?) => {
+    ($(#[$about:meta])* $kind:ident in $folder:literal as $role:ident: $($picture:ident $name:literal),* $(,)?) => {
         $(#[$about])*
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
         #[serde(rename_all = "snake_case")]
@@ -37,6 +38,24 @@ macro_rules! pictures {
                 &ORIGINS[self as usize]
             }
 
+            pub fn credit(self) -> Credit {
+                let origin = self.origin();
+                // Of some old pictures, nobody knows who made them.
+                let author = Some(origin.author).filter(|author| *author != "Unknown");
+                Credit {
+                    kind: Some(origin.kind),
+                    short: origin.short.map(Into::into),
+                    title: Some(origin.title.into()),
+                    author: author.map(Into::into),
+                    year: origin.year.map(Into::into),
+                    technique: origin.technique.map(Into::into),
+                    museum: origin.museum.map(Into::into),
+                    license: Some(origin.license.into()),
+                    source: origin.source.map(Into::into),
+                    ..Credit::of(Role::$role, self.name())
+                }
+            }
+
             /// The picture in WebP. A website has it as a file of its own.
             #[cfg(not(target_arch = "wasm32"))]
             pub fn file(self) -> &'static [u8] {
@@ -51,7 +70,7 @@ pub(crate) use pictures;
 
 pictures![
     /// A picture that comes with beaker.
-    Scenery in "backgrounds":
+    Scenery in "backgrounds" as Background:
     Sky "sky",
     Clouds "clouds",
     Dusk "dusk",
@@ -64,6 +83,9 @@ pictures![
     Woods "woods",
     Dunes "dunes",
     Mountains "mountains",
+    Park "park",
+    Farm "farm",
+    Common "common",
 ];
 
 /// All pictures in one small file in WebP: squares in rows of [`PREVIEWS_ACROSS`], in the order of [`Scenery::ALL`].
@@ -72,9 +94,41 @@ pub const PREVIEWS: &[u8] = include_bytes!("../backgrounds/previews.webp");
 pub const PREVIEWS_ACROSS: usize = 4;
 
 /// What moves in each picture if there is wind, as a small map in WebP. The maps are one below the other, in the order of
-/// [`Scenery::ALL`]. `scripts/wind.py` makes them and explains them.
-#[cfg(not(target_arch = "wasm32"))]
+/// [`Scenery::ALL`]. `scripts/wind.py` makes them and explains them. They are so small that the website's program has them, too.
 pub const WIND: &[u8] = include_bytes!("../backgrounds/wind.webp");
+
+/// What a picture shows, for a list of all of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Group {
+    Sky,
+    Water,
+    Woods,
+    Fields,
+    Mountains,
+    Town,
+}
+
+impl Group {
+    pub const ALL: [Self; 6] = [
+        Self::Sky,
+        Self::Water,
+        Self::Woods,
+        Self::Fields,
+        Self::Mountains,
+        Self::Town,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Sky => "sky",
+            Self::Water => "water",
+            Self::Woods => "woods",
+            Self::Fields => "fields",
+            Self::Mountains => "mountains",
+            Self::Town => "town",
+        }
+    }
+}
 
 /// Where a picture comes from, and what a program can know before it has the picture. `scripts/backgrounds.py` makes the
 /// pictures from this list.
@@ -83,10 +137,19 @@ pub struct Origin {
     pub name: Scenery,
     pub title: &'static str,
     pub author: &'static str,
-    pub year: &'static str,
+    /// `None` if beaker doesn't tell it.
+    pub year: Option<&'static str>,
     pub license: &'static str,
-    /// The page of the museum or the photo.
-    pub source: &'static str,
+    /// The page of the museum or the photo. `None` for a photo that was taken for beaker.
+    pub source: Option<&'static str>,
+    /// `None` if it is not from a museum.
+    pub museum: Option<&'static str>,
+    /// How it was made, if the museum says more than the [kind](Self::kind).
+    pub technique: Option<&'static str>,
+    pub kind: Kind,
+    /// What one sees in it, if the title doesn't say that.
+    pub short: Option<&'static str>,
+    pub group: Group,
     /// The point that stays visible in every format, as fractions of the width and the height.
     pub focus: [f32; 2],
     /// The width and the height in pixels.
@@ -136,16 +199,48 @@ pub fn suiting(birds: &[&Bird]) -> Vec<(Scenery, f32)> {
     Scenery::ALL.iter().map(|one| (*one, score(one))).collect()
 }
 
-/// A picture that suits these birds best. If several do, the seed decides.
+/// A painting, a print or the sky that suits these birds best. If several do, the seed decides.
 pub fn best(birds: &[&Bird], seed: u64) -> Scenery {
     let mut dice = Dice::new(seed.wrapping_mul(31) + birds.len() as u64);
     let all = suiting(birds).into_iter();
+    let all = all.filter(|(scenery, _)| !scenery.is_place());
     let all = all.map(|(scenery, score)| (scenery, score * dice.between(0.8, 1.0)));
     let best = all.max_by(|a, b| a.1.total_cmp(&b.1));
     best.expect("there are pictures").0
 }
 
+/// Paintings that leave room for the plants of [`Layout::Branch`](crate::Layout::Branch).
+const CALM: [Scenery; 8] = [
+    Scenery::Sky,
+    Scenery::Clouds,
+    Scenery::Dusk,
+    Scenery::Sunset,
+    Scenery::Sea,
+    Scenery::River,
+    Scenery::Woods,
+    Scenery::Mountains,
+];
+
+/// A painting behind birds on a bough. Each can be there, but more often one that suits the birds.
+pub fn behind_boughs(birds: &[&Bird], seed: u64) -> Scenery {
+    let mut dice = Dice::new(seed.wrapping_mul(37));
+    let all = suiting(birds).into_iter();
+    let all = all.filter(|(scenery, _)| CALM.contains(scenery));
+    let all = all.map(|(scenery, score)| {
+        let chance = 1.0 + 0.5 * score;
+        (scenery, libm::powf(dice.roll().max(1e-6), 1.0 / chance))
+    });
+    let first = all.max_by(|a, b| a.1.total_cmp(&b.1));
+    first.expect("there are pictures").0
+}
+
 impl Scenery {
+    /// Whether it is a photo of a place, taken at the height of somebody's eyes. Birds only look at home there if they are as large
+    /// as they would be, which they are in a scene. So a collage has such a background only if somebody chooses it.
+    pub fn is_place(self) -> bool {
+        matches!(self, Self::Park | Self::Farm | Self::Common)
+    }
+
     /// The decoded picture as a background.
     pub fn backdrop(self, picture: RgbImage) -> Backdrop {
         let [x, y] = self.origin().focus;
@@ -279,10 +374,17 @@ mod tests {
             let origin = scenery.origin();
             assert_eq!(origin.name, *scenery);
             assert_eq!(origin.license, "CC0 1.0");
-            assert!(origin.source.starts_with("https://"));
-            for text in [&origin.title, &origin.author, &origin.year] {
+            let has_page = |source: &str| source.starts_with("https://");
+            assert!(origin.source.is_none_or(has_page), "{scenery:?}");
+            for text in [origin.title, origin.author] {
                 assert!(!text.is_empty(), "{scenery:?}");
             }
+            // Only the photos that were taken for beaker come from nowhere else.
+            assert_eq!(origin.source.is_none(), scenery.is_place(), "{scenery:?}");
+            let is_photo = origin.kind == Kind::Photo;
+            let is_known = [origin.year, origin.source, origin.museum];
+            let is_known = is_known.iter().all(Option::is_some);
+            assert!(is_photo || is_known, "{scenery:?}");
         }
     }
 
@@ -304,7 +406,7 @@ mod tests {
                 assert!(is.abs_diff(should) <= 2, "{scenery:?}: {color:?}");
             }
         }
-        assert!(all < 4_000_000, "{all}");
+        assert!(all < 5_000_000, "{all}");
     }
 
     /// Red on the left, green in the middle, and blue on the right.

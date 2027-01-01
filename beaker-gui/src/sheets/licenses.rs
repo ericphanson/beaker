@@ -1,6 +1,7 @@
 //! Where the example photos, the fonts and the models come from.
 
-use beaker::collage::{Decoration, Scenery, Typeface};
+use beaker::collage::credit::Role;
+use beaker::collage::{Credit, Decoration, Scenery, Typeface};
 use egui::{OpenUrl, Ui};
 
 use super::{line, line_with, quiet, say, section, End, Sheet};
@@ -94,16 +95,11 @@ impl Sheet for Licenses {
         ui.add_space(8.0);
         say(
             ui,
-            "These pictures are in the public domain. The museums and the photographer have released the scans and the photo \
+            "These pictures are in the public domain. The museums and the photographers have released the scans and the photos \
              under CC0, so you may use them for anything.",
         );
         for scenery in Scenery::ALL {
-            let origin = scenery.origin();
-            let note = format!("By {}, {}, {}", origin.author, origin.year, origin.license);
-            let title = format!("{}: {}", collages::title(scenery.name()), origin.title);
-            if line(ui, &title, &note, End::Text("Source")) {
-                open(ui, origin.source);
-            }
+            part(ui, &scenery.credit());
         }
         section(ui, "The decorations of collages");
         ui.add_space(8.0);
@@ -112,20 +108,11 @@ impl Sheet for Licenses {
             "They were cut out of old paintings, prints and photographs in the public domain, so you may use them for anything.",
         );
         for decoration in Decoration::ALL {
-            let origin = decoration.origin();
-            let note = format!("By {}, {}, {}", origin.author, origin.year, origin.license);
-            let title = format!("{}: {}", collages::title(decoration.name()), origin.title);
-            if line(ui, &title, &note, End::Text("Source")) {
-                open(ui, origin.source);
-            }
+            part(ui, &decoration.credit());
         }
         section(ui, "The fonts of collages");
         for font in Typeface::ALL {
-            let [family, author, source] = font.origin();
-            let note = format!("By {author}, {}", font.license());
-            if line(ui, family, &note, End::Text("Source")) {
-                open(ui, source);
-            }
+            part(ui, &font.credit());
         }
         section(ui, "What beaker is made of");
         for (title, note, url) in PARTS {
@@ -144,5 +131,31 @@ impl Sheet for Licenses {
             "Beaker itself is open source, under the Apache License 2.0.",
             pencil(),
         );
+    }
+}
+
+/// A line with the origin of a picture or a font.
+fn part(ui: &mut Ui, credit: &Credit) {
+    let title = credit.title.as_deref().unwrap_or_default();
+    let name = match credit.role {
+        Role::Font => String::new(),
+        _ => collages::title(&credit.name),
+    };
+    let title = match name == title || name.is_empty() {
+        true => title.to_string(),
+        false => format!("{name}: {title}"),
+    };
+    let author = credit.author.as_ref().map(|author| format!("By {author}"));
+    let others = [&credit.year, &credit.license].into_iter().flatten();
+    let note = author.into_iter().chain(others.map(ToString::to_string));
+    let note = Vec::from_iter(note).join(", ");
+    let end = match credit.source {
+        Some(_) => End::Text("Source"),
+        None => End::Nothing,
+    };
+    if line(ui, &title, &note, end) {
+        if let Some(source) = &credit.source {
+            open(ui, source);
+        }
     }
 }

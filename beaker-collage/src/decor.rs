@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::backdrop::{pictures, Scenery};
 use crate::bird::{About, Bird};
+use crate::bough::{Bough, Stand, Twig};
+use crate::credit::{Credit, Kind, Role};
 use crate::geometry::{median, Dice, Point, Rect};
 use crate::place::Place;
 use crate::pose::{Habitat, Pose};
@@ -20,7 +22,7 @@ use crate::Arrangement;
 
 pictures![
     /// Something to put around the birds that comes with beaker.
-    Decoration in "decorations":
+    Decoration in "decorations" as Decoration:
     Lilies "lilies",
     Reeds "reeds",
     Marigold "marigold",
@@ -82,6 +84,36 @@ impl Site {
     }
 }
 
+/// What a decoration is, for a list of all of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Group {
+    Waterside,
+    Flowers,
+    Ground,
+    Boughs,
+    Sky,
+}
+
+impl Group {
+    pub const ALL: [Self; 5] = [
+        Self::Waterside,
+        Self::Flowers,
+        Self::Ground,
+        Self::Boughs,
+        Self::Sky,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Waterside => "waterside",
+            Self::Flowers => "flowers",
+            Self::Ground => "ground",
+            Self::Boughs => "boughs",
+            Self::Sky => "sky",
+        }
+    }
+}
+
 /// How a decoration moves in a scene, around its [pivot](Origin::pivot).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Motion {
@@ -101,10 +133,18 @@ pub struct Origin {
     /// The painting or print from which it was cut out.
     pub title: &'static str,
     pub author: &'static str,
-    pub year: &'static str,
+    pub year: Option<&'static str>,
     pub license: &'static str,
     /// The page of the museum.
-    pub source: &'static str,
+    pub source: Option<&'static str>,
+    /// `None` if it is not from a museum.
+    pub museum: Option<&'static str>,
+    /// How it was made, if the museum says more than the [kind](Self::kind).
+    pub technique: Option<&'static str>,
+    pub kind: Kind,
+    /// What one sees. The title is often that of a picture of a bird, from which a plant was cut out.
+    pub short: Option<&'static str>,
+    pub group: Group,
     /// Birds of these habitats have it around them.
     pub habitats: &'static [Habitat],
     pub site: Site,
@@ -113,6 +153,8 @@ pub struct Origin {
     pub motion: Motion,
     /// The point where it is attached or held, as fractions of the width and the height of the picture.
     pub pivot: [f32; 2],
+    /// Where birds can sit on it.
+    pub bough: Option<Bough>,
 }
 
 impl Decoration {
@@ -628,6 +670,15 @@ pub fn decorate(
 }
 
 impl Arrangement {
+    /// Adds the [boughs](Setting::boughs) of the layout behind the birds. `cutout` has the cutout of a decoration.
+    pub fn plant(&mut self, birds: &mut Vec<Bird>, cutout: impl Fn(Decoration) -> Bird) {
+        for planted in self.setting.boughs.iter().rev() {
+            birds.push(cutout(planted.decoration));
+            let last = birds.len() - 1;
+            self.places.insert(0, planted.place(last, &birds[last]));
+        }
+    }
+
     /// Adds a decoration behind or in front of the birds.
     pub fn add(&mut self, spot: Spot) {
         let at = match spot.is_in_front {
@@ -658,11 +709,15 @@ mod tests {
             let origin = decoration.origin();
             assert_eq!(origin.name, *decoration);
             assert!(["CC0 1.0", "Public domain"].contains(&origin.license));
-            assert!(origin.source.starts_with("https://"));
-            for text in [&origin.title, &origin.author, &origin.year] {
+            assert!(origin.source.unwrap().starts_with("https://"));
+            for text in [origin.title, origin.author, origin.year.unwrap()] {
                 assert!(!text.is_empty(), "{decoration:?}");
             }
             assert!(!origin.habitats.is_empty(), "{decoration:?}");
+            // It stands below a small picture.
+            let short = origin.short.map_or(0, |short| short.chars().count());
+            assert!((1..=24).contains(&short), "{decoration:?}");
+            assert!(origin.museum.is_some(), "{decoration:?}");
             let is_near = |side: f32| (-0.2..=1.2).contains(&side);
             assert!(origin.pivot.into_iter().all(is_near), "{decoration:?}");
         }

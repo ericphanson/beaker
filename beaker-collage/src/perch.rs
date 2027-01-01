@@ -44,7 +44,11 @@ impl Kind {
 
 /// Something on which birds sit, in pixels or in any other unit.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Perch {
+    /// What people call it, such as "low bough". No other perch in the picture has the same name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     pub kind: Kind,
     /// Where the feet are, from the left end to the right one. In between, a bough can also turn back a little. A single point
     /// has room for one bird.
@@ -122,6 +126,7 @@ impl Perch {
         const PIECES: u32 = 48;
         let at = |k| on_curve(&points, k as f32 / PIECES as f32);
         Self {
+            name: None,
             kind: Kind::Wire,
             line: (0..=PIECES).map(at).collect(),
             stands: None,
@@ -129,6 +134,11 @@ impl Perch {
             holds: None,
             is_drawn: true,
         }
+    }
+
+    /// What it is called in a sentence: its name, or that of its kind.
+    pub fn called(&self) -> &str {
+        self.name.as_deref().unwrap_or(self.kind.name())
     }
 
     pub fn length(&self) -> f32 {
@@ -168,6 +178,7 @@ impl Perch {
     pub fn mapped(&self, to: impl Fn(Point) -> Point) -> Self {
         let wide = |x: f32| to(Point::new(x, 0.0)).x - to(Point::default()).x;
         Self {
+            name: self.name.clone(),
             line: self.line.iter().map(|at| to(*at)).collect(),
             stands: self.stands.map(|y| to(Point::new(0.0, y)).y),
             meter: self.meter.map(|ends| ends.map(wide)),
@@ -200,6 +211,7 @@ impl Perch {
             .map(|_| ends.map(|along| self.meter_at(along).unwrap_or_default()));
         let line = part.into_iter().map(|(at, _)| at).collect();
         Some(Self {
+            name: self.name.clone(),
             line,
             meter,
             ..*self
@@ -213,6 +225,7 @@ mod tests {
 
     fn perch(line: &[(f32, f32)]) -> Perch {
         Perch {
+            name: None,
             kind: Kind::Wall,
             line: line.iter().map(|(x, y)| Point::new(*x, *y)).collect(),
             stands: Some(12.0),
@@ -276,9 +289,10 @@ mod tests {
 
     #[test]
     fn a_perch_can_be_written_down() {
-        let text = r#"{"kind":"bench","line":[[0.125,0.75],[0.25,0.75]],"stands":0.875,"meter":0.25,"holds":700.0}"#;
+        let text = r#"{"name":"old bench","kind":"bench","line":[[0.125,0.75],[0.25,0.75]],"stands":0.875,"meter":0.25,"holds":700.0}"#;
         let bench: Perch = serde_json::from_str(text).unwrap();
         assert_eq!((bench.kind, bench.stands), (Kind::Bench, Some(0.875)));
+        assert_eq!(bench.called(), "old bench");
         assert_eq!(
             (bench.meter, bench.holds),
             (Some([0.25, 0.25]), Some(700.0))
@@ -288,5 +302,7 @@ mod tests {
             [Point::new(0.125, 0.75), Point::new(0.25, 0.75)]
         );
         assert_eq!(serde_json::to_string(&bench).unwrap(), text);
+        let typo = serde_json::from_str::<Perch>(&text.replace("holds", "hold")).unwrap_err();
+        assert!(typo.to_string().contains("unknown field `hold`"), "{typo}");
     }
 }
