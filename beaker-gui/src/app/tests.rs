@@ -3301,7 +3301,21 @@ fn a_photo_shows_the_outline_of_its_birds() {
     click(&mut gui, "Outline");
     let cutout = Cutout::stored(&file, part, 1400, &example).unwrap();
     let traced = Traced::of(&cutout);
-    // The egret was asked for first.
+    // No bird gets an outline, because the photo is not there. The egret was asked for first, so its answer is there, too,
+    // and does not replace the next one.
+    let start = std::time::Instant::now();
+    while !matches!(
+        gui.state()
+            .views
+            .photo
+            .outlines
+            .get(&gui.state().collection, Item::bird(2, 1)),
+        Some(Err(_))
+    ) {
+        assert!(start.elapsed().as_secs() < 20, "nobody cuts out the magpie");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        gui.step();
+    }
     let number = 1 << 31;
     assert!(Outlines::is_own(number) && !Outlines::is_own(number - 1));
     send(&mut gui, [News::Traced(number, Ok(traced))]);
@@ -3323,20 +3337,6 @@ fn a_photo_shows_the_outline_of_its_birds() {
     assert!(!has(&gui, "Neck, "));
     click(&mut gui, "Bones");
     assert!(has(&gui, "Neck, ") && has(&gui, "Beak, "));
-    // The magpie has none, because its photo is not there.
-    let start = std::time::Instant::now();
-    while !matches!(
-        gui.state()
-            .views
-            .photo
-            .outlines
-            .get(&gui.state().collection, Item::bird(2, 1)),
-        Some(Err(_))
-    ) {
-        assert!(start.elapsed().as_secs() < 20, "nobody cuts out the magpie");
-        std::thread::sleep(std::time::Duration::from_millis(10));
-        gui.step();
-    }
 }
 
 #[test]
