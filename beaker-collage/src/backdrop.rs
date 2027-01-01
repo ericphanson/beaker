@@ -5,7 +5,7 @@
 
 use fast_image_resize::images::{Image, ImageRef};
 use fast_image_resize::{PixelType, ResizeOptions, Resizer};
-use image::{imageops, DynamicImage, RgbImage, RgbaImage};
+use image::{imageops, DynamicImage, RgbImage, Rgba, RgbaImage};
 use serde::{Deserialize, Serialize};
 
 use crate::bird::Bird;
@@ -263,9 +263,27 @@ impl Scenery {
 
 /// A picture that fills the canvas behind the birds.
 #[derive(Debug, Clone)]
-pub struct Backdrop {
-    pixels: RgbaImage,
-    focus: Point,
+pub struct Backdrop(Shows);
+
+#[derive(Debug, Clone)]
+enum Shows {
+    Picture { pixels: RgbaImage, focus: Point },
+    Fade([[u8; 3]; 2]),
+}
+
+/// A canvas whose rows go from one color to another one, or a part of it: from and to where, in fractions of its height. Each value
+/// between two steps is a pattern of both, so that nobody sees the steps.
+fn fade([top, bottom]: [[u8; 3]; 2], [from, to]: [f32; 2], [width, height]: [u32; 2]) -> RgbaImage {
+    const PATTERN: [[u8; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+    RgbaImage::from_fn(width, height, |x, y| {
+        let at = from + (to - from) * (y as f32 + 0.5) / height as f32;
+        let up = (f32::from(PATTERN[y as usize % 4][x as usize % 4]) + 0.5) / 16.0;
+        let color = |k: usize| {
+            let [top, bottom] = [top, bottom].map(|color| f32::from(color[k]));
+            (top + (bottom - top) * at + up) as u8
+        };
+        Rgba([color(0), color(1), color(2), 255])
+    })
 }
 
 /// The part of a picture that fills a canvas of this size: its corner, its width and its height.
@@ -290,57 +308,74 @@ fn scale(picture: [u32; 2], size: [u32; 2]) -> f64 {
 impl Backdrop {
     /// `focus` is the point that stays visible if the canvas has another shape, in fractions of the width and the height.
     pub fn new(picture: RgbImage, focus: Point) -> Self {
-        Self {
+        Self(Shows::Picture {
             pixels: DynamicImage::from(picture).into_rgba8(),
             focus,
-        }
+        })
+    }
+
+    /// One color at the top that slowly becomes another one at the bottom, as in the sky of a Japanese print.
+    pub fn fade(top: [u8; 3], bottom: [u8; 3]) -> Self {
+        Self(Shows::Fade([top, bottom]))
     }
 
     /// The mean color. Wires and names have a color that can be read on it.
     pub fn color(&self) -> [u8; 3] {
+        let pixels = match &self.0 {
+            Shows::Picture { pixels, .. } => pixels,
+            Shows::Fade([top, bottom]) => {
+                return [0, 1, 2].map(|k| top[k].midpoint(bottom[k]));
+            }
+        };
         let mut sums = [0u64; 3];
-        for pixel in self.pixels.pixels() {
+        for pixel in pixels.pixels() {
             let parts = sums.iter_mut().zip(pixel.0);
             parts.for_each(|(sum, value)| *sum += u64::from(value));
         }
-        let count = self.pixels.pixels().len().max(1) as u64;
+        let count = pixels.pixels().len().max(1) as u64;
         sums.map(|sum| ((sum + count / 2) / count) as u8)
     }
 
     /// A canvas of this size, filled with the picture. See [`Arrangement::picture_on`](crate::Arrangement::picture_on).
     pub fn canvas(&self, size: [u32; 2]) -> RgbaImage {
-        let [left, top, across, down] = visible(self.size(), self.focus, size);
+        let (pixels, focus) = match &self.0 {
+            Shows::Picture { pixels, focus } => (pixels, *focus),
+            Shows::Fade(colors) => return fade(*colors, [0.0, 1.0], size),
+        };
+        let [left, top, across, down] = visible(pixels.dimensions().into(), focus, size);
         let how = ResizeOptions::new().crop(left, top, across, down);
-        self.resized(size, &how)
-    }
-
-    fn size(&self) -> [u32; 2] {
-        self.pixels.dimensions().into()
+        resized(pixels, size, &how)
     }
 
     /// A canvas of this size, filled with a part of the picture, in fractions of its width and height.
     pub fn part(&self, part: Rect, size: [u32; 2]) -> RgbaImage {
-        let [wide, high] = [self.pixels.width(), self.pixels.height()].map(f64::from);
+        let pixels = match &self.0 {
+            Shows::Picture { pixels, .. } => pixels,
+            Shows::Fade(colors) => return fade(*colors, [part.top, part.bottom], size),
+        };
+        let [wide, high] = [pixels.width(), pixels.height()].map(f64::from);
         let side = |at: f32, whole: f64| (f64::from(at) * whole).clamp(0.0, whole);
         let (left, top) = (side(part.left, wide), side(part.top, high));
         let (right, bottom) = (side(part.right, wide), side(part.bottom, high));
         let how = ResizeOptions::new().crop(left, top, right - left, bottom - top);
-        self.resized(size, &how)
+        resized(pixels, size, &how)
     }
 
     /// The same with only as many pixels as canvases up to this size need.
     pub fn reduced(self, size: [u32; 2]) -> Self {
-        let scale = scale(self.size(), size);
+        let Shows::Picture { pixels, focus } = &self.0 else {
+            return self;
+        };
+        let all = <[u32; 2]>::from(pixels.dimensions());
+        let scale = scale(all, size);
         if scale >= 1.0 {
             return self;
         }
-        let size = self
-            .size()
-            .map(|side| (f64::from(side) * scale).ceil() as u32);
-        Self {
-            pixels: self.resized(size, &ResizeOptions::new()),
-            ..self
-        }
+        let size = all.map(|side| (f64::from(side) * scale).ceil() as u32);
+        Self(Shows::Picture {
+            pixels: resized(pixels, size, &ResizeOptions::new()),
+            focus: *focus,
+        })
     }
 
     /// Puts the picture below a pattern with a transparent background.
@@ -349,18 +384,18 @@ impl Backdrop {
         imageops::overlay(&mut canvas, pattern, 0, 0);
         canvas
     }
+}
 
-    fn resized(&self, [width, height]: [u32; 2], how: &ResizeOptions) -> RgbaImage {
-        let (across, down) = self.pixels.dimensions();
-        let from = ImageRef::new(across, down, &self.pixels, PixelType::U8x4);
-        let from = from.expect("an image has four bytes per pixel");
-        let mut to = Image::new(width, height, PixelType::U8x4);
-        let how = how.use_alpha(false);
-        Resizer::new()
-            .resize(&from, &mut to, &how)
-            .expect("both pictures have the same type of pixels");
-        RgbaImage::from_raw(width, height, to.into_vec()).expect("four bytes per pixel")
-    }
+fn resized(pixels: &RgbaImage, [width, height]: [u32; 2], how: &ResizeOptions) -> RgbaImage {
+    let (across, down) = pixels.dimensions();
+    let from = ImageRef::new(across, down, pixels, PixelType::U8x4);
+    let from = from.expect("an image has four bytes per pixel");
+    let mut to = Image::new(width, height, PixelType::U8x4);
+    let how = how.use_alpha(false);
+    Resizer::new()
+        .resize(&from, &mut to, &how)
+        .expect("both pictures have the same type of pixels");
+    RgbaImage::from_raw(width, height, to.into_vec()).expect("four bytes per pixel")
 }
 
 #[cfg(test)]
@@ -368,7 +403,7 @@ mod tests {
     use super::*;
     use crate::made_up;
     use image::codecs::webp::WebPDecoder;
-    use image::{ImageDecoder, Rgb, Rgba};
+    use image::{ImageDecoder, Rgb};
     use std::collections::BTreeSet;
     use std::io::Cursor;
 
@@ -438,6 +473,44 @@ mod tests {
             let ends = [wide.get_pixel(5, 25).0[0], wide.get_pixel(595, 25).0[2]];
             assert_eq!(ends, [255; 2]);
         }
+    }
+
+    #[test]
+    fn one_color_becomes_another_one() {
+        let (top, bottom) = ([40, 90, 160], [250, 240, 160]);
+        let backdrop = Backdrop::fade(top, bottom);
+        assert_eq!(backdrop.color(), [145, 165, 160]);
+        for size in [[40, 300], [300, 40]] {
+            let canvas = backdrop.clone().reduced([10, 10]).canvas(size);
+            let mean = |y: u32| {
+                let row =
+                    (0..4 * size[0]).map(|k| canvas.get_pixel(k % size[0], y + k / size[0]).0);
+                let sum = row.fold([0; 4], |sum: [u32; 4], color| {
+                    [0, 1, 2, 3].map(|k| sum[k] + u32::from(color[k]))
+                });
+                sum.map(|sum| sum as f32 / (4 * size[0]) as f32)
+            };
+            let last = size[1] - 4;
+            for y in (0..=last).step_by(4) {
+                let part = (y as f32 + 2.0) / size[1] as f32;
+                let color = mean(y);
+                for k in 0..3 {
+                    let [from, to] = [top, bottom].map(|color| f32::from(color[k]));
+                    let wanted = from + (to - from) * part;
+                    assert!((color[k] - wanted).abs() < 0.2, "{color:?} at {part}");
+                }
+                assert_eq!(color[3], 255.0);
+            }
+        }
+        // The lower half of it
+        let part = Rect {
+            left: 0.0,
+            top: 0.5,
+            right: 1.0,
+            bottom: 1.0,
+        };
+        let half = backdrop.part(part, [8, 100]);
+        assert!(half.get_pixel(0, 0).0[0].abs_diff(145) < 3);
     }
 
     #[test]

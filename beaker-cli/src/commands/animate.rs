@@ -172,9 +172,9 @@ fn check(args: &Animate) -> Result<()> {
     let (is_right, why) = match &args.background {
         Background::Auto | Background::Picture | Background::File(_) => (true, ""),
         Background::Transparent => (false, "an animation cannot be transparent"),
-        Background::Plain(_) => (
+        Background::Plain(_) | Background::Fade(_) => (
             args.layout.is_some(),
-            "a scene needs a picture with sky, water or ground: use a --layout with a --background of one color",
+            "a scene needs a picture with sky, water or ground: use a --layout with a --background of one or two colors",
         ),
         Background::Scenery(_) => (
             args.stage.is_none(),

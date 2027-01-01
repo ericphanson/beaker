@@ -222,7 +222,7 @@ fn check(args: &Collage) -> Result<()> {
         matches!(args.layout, Some(Design::Pattern(pattern)) if pattern.fills_canvas());
     let has_picture = matches!(
         args.background,
-        Background::Picture | Background::Scenery(_) | Background::File(_)
+        Background::Picture | Background::Scenery(_) | Background::File(_) | Background::Fade(_)
     );
     let continues = matches!(args.layout, Some(Design::Layout(Layout::Repeat)));
     let is_pattern = matches!(args.layout, Some(Design::Pattern(_)));
@@ -260,7 +260,7 @@ fn check(args: &Collage) -> Result<()> {
         ),
         (
             args.print.is_none() || !has_picture,
-            "a print has paper of one color, so the --background cannot be a picture",
+            "a print has paper of one color, so the --background cannot be a picture or two colors",
         ),
         (
             !is_from_photo || !is_transparent,
@@ -268,7 +268,7 @@ fn check(args: &Collage) -> Result<()> {
         ),
         (
             !fills_canvas || !has_picture,
-            "flower, tiles and escher fill the canvas, so the --background cannot be a picture",
+            "flower, tiles and escher fill the canvas, so the --background cannot be a picture or two colors",
         ),
         (
             args.decorations.is_none() || !(is_pattern || continues),
@@ -349,6 +349,7 @@ pub fn picture_of(background: &Background) -> Result<Option<Backdrop>> {
             let picture = photo::read(path)?.pixels;
             Some(Backdrop::new(picture, Point::new(0.5, 0.5)))
         }
+        Background::Fade([top, bottom]) => Some(Backdrop::fade(*top, *bottom)),
         _ => None,
     })
 }
@@ -552,6 +553,7 @@ fn choices(args: &Collage) -> Choices {
             Background::Plain(color) => Ground::Plain(color),
             Background::Transparent
             | Background::Picture
+            | Background::Fade(_)
             | Background::Scenery(_)
             | Background::File(_) => Ground::Transparent,
             // A print has paper instead.
