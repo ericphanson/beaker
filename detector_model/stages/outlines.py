@@ -21,7 +21,7 @@ WORDS = {"sky": "sky", "water": "water", "ground": "ground", "else": "rest"}
 WORDS["front"] = "rest"
 COLORS = {"sky": (255, 190, 90), "water": (230, 60, 0), "ground": (40, 140, 240)}
 COLORS |= {"else": (150, 150, 150), "front": (0, 230, 230)}
-SIDE, EDGE = 900, 26
+SIDE, EDGE = 760, 26
 
 
 def read(path: Path) -> dict[str, dict]:

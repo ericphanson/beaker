@@ -36,13 +36,15 @@ class Cells:
 class Both:
     """Training photos with pixel labels, followed by those with weak labels."""
 
-    def __init__(self, labeled: Cells, count: int, weak: Cells):
+    def __init__(self, labeled: Cells, count: int, weak: Cells, weight: float):
         self.labeled, self.count, self.weak = labeled, count, weak
+        self.weight = weight
         self.fine, self.coarse = labeled.fine, labeled.coarse
 
     def batch(self, index: np.ndarray) -> tuple[torch.Tensor, ...]:
         first = self.labeled.batch(index[index < self.count])
-        second = self.weak.batch(index[index >= self.count] - self.count)
+        *second, kinds = self.weak.batch(index[index >= self.count] - self.count)
+        second = *second, kinds * self.weight
         return tuple(torch.cat(pair) for pair in zip(first, second))
 
 
@@ -139,6 +141,8 @@ def main() -> None:
     parser.add_argument("--views", type=int, default=2, help="1 is the whole photo")
     parser.add_argument("--stored", type=int, default=2, help="views in the files")
     parser.add_argument("--grass", type=Path, nargs=2)
+    parser.add_argument("--grass-weight", type=float, default=0.25)
+    parser.add_argument("--grass-photos", type=int, default=600)
     parser.add_argument("--width", type=int, default=64)
     parser.add_argument("--dilations", type=int, nargs="+", default=[1, 2, 4, 8, 1])
     parser.add_argument("--batch", type=int, default=32)
@@ -163,8 +167,8 @@ def main() -> None:
         stored = args.out / "grass-kinds.npy"
         np.save(stored, weak_kinds(logits_of(load(args.grass[1], grass), grass)))
         grass = Cells(args.grass[0], "train", stored)
-        train = Both(train, photos * args.stored, grass)
-        photos += len(grass.fine) // args.stored
+        train = Both(train, photos * args.stored, grass, args.grass_weight)
+        photos += args.grass_photos
     with (args.out / "log.jsonl").open("w") as log:
         print(json.dumps(kept), file=log, flush=True)
         head = fit(

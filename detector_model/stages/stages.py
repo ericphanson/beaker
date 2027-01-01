@@ -14,23 +14,28 @@ import numpy as np
 import pandas as pd
 import torch
 import torch.nn.functional as F
-from bands import KINDS, bands, boxes_of, horizon_of
+from bands import GROUND, KINDS, REST, WATER, bands, boxes_of, horizon_of
 from fit import Cells, load, logits_of
 from score import TOO_LARGE, largest, means, scores
 
+# Cells of water and ground count only if the head is this certain. High grass is the most common reason why it isn't.
+SURE = 0.8
 # The map is drawn larger before the bands are read from it, because a cell has 2.5% of the height.
 SIDE = 160
 
 
 def larger(logits: torch.Tensor) -> np.ndarray:
-    """The kinds on 160 x 160 cells."""
+    """The chances of the kinds on 160 x 160 cells."""
     size = (SIDE, SIDE)
     grown = F.interpolate(logits, size=size, mode="bilinear", align_corners=False)
-    return grown.argmax(1).numpy().astype("u1")
+    return grown.softmax(1).numpy()
 
 
-def stage_of(kinds: np.ndarray, boxes: list) -> dict:
+def stage_of(chances: np.ndarray, boxes: list, sure: float = SURE) -> dict:
+    kinds = chances.argmax(0).astype("u1")
     horizon = horizon_of(kinds, boxes)
+    surface = (kinds == WATER) | (kinds == GROUND)
+    kinds[surface & (chances.max(0) < sure)] = REST
     found = bands(kinds, boxes, -1.0 if horizon is None else horizon)
     return found | {"horizon": horizon, "birds": boxes}
 
@@ -48,6 +53,7 @@ def main() -> None:
     parser.add_argument("head", type=Path)
     parser.add_argument("--birds", type=Path, help="none if not given")
     parser.add_argument("--score", type=Path, help="score.json of score.py")
+    parser.add_argument("--sure", type=float, default=SURE)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     cells = Cells(args.cells, args.split)
@@ -70,9 +76,9 @@ def main() -> None:
             for name, value in means(args.cells, args.split).items()
         }
     maps, stages = larger(logits_of(load(args.head, cells), cells)), []
-    for name, kinds in zip(names, maps):
+    for name, chances in zip(names, maps):
         record = records[name]
-        found = stage_of(kinds, boxes_of(record))
+        found = stage_of(chances, boxes_of(record), args.sure)
         habitat = (record.get("habitat") or {}).get("name")
         stages.append(
             {
@@ -84,6 +90,7 @@ def main() -> None:
             }
         )
     args.out.write_text(json.dumps(stages, indent=1) + "\n")
+    maps = maps.argmax(1).astype("u1")
     np.save(args.out.with_suffix(".npy"), maps)
     print(
         len(stages),
