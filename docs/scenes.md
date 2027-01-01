@@ -114,6 +114,7 @@ The animations should be like the films that people leave running while they wor
 
 - **Moments.** In a scene, something begins every 2.4 seconds on average (`GAP_IN_SCENE`), and in a collage every 1.7 seconds (`GAP_IN_COLLAGE`), no matter how many birds there are. A single bird moves half as often. Most of the gaps are short and a few are long, almost three times as long as the average, because people soon notice a regular pace.
 - **Birds.** They get the moments in random order. Birds that are close together rarely move one right after the other, and some birds move more than others. All of them breathe and blink in the meantime.
+- **Neighbors.** Now and then, birds that are close together notice each other. When one of them looks up or down, its neighbor sometimes looks there, too, about a second later. In some scenes, one bird hops closer to its neighbor or makes some room for it, and hops back later. Nothing more happens in the scene because of that: another small movement is left out each time.
 - **Quiet times.** If a bird flies away, a pod turns around or somebody flies past, nothing else begins for up to 2 seconds before and 3.5 seconds after that.
 - **Movements** begin and end slowly, in the pose of the photo. A bird that looks somewhere keeps looking there for 4 to 16 seconds. A test compares the poses of loops with many lengths every 0.01 seconds, so nothing jumps, also where the loop begins again.
 - **Length.** A loop has 36 seconds (`SECONDS`), because people notice the repetition of a shorter one.

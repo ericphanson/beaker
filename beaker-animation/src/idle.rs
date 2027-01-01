@@ -8,6 +8,10 @@ use crate::act::Moves;
 use crate::pace::{ahead, share, Moments, Wish, REST, STAYS};
 use crate::skin::{smooth, soft, Pose};
 
+mod company;
+
+pub(crate) use company::{Notices, Stand};
+
 const TAU: f32 = std::f32::consts::TAU;
 /// How long a turn of the head takes, in seconds.
 const TURN: [f32; 2] = [0.45, 0.75];
@@ -56,6 +60,11 @@ impl Spell {
         let [first, last] = self.ease;
         soft(since / first) * (1.0 - soft((since - self.long + last) / last))
     }
+
+    /// How much of the hop at its beginning and of the one at its end is over, from 0 to 1.
+    fn hops(&self, since: f32) -> [f32; 2] {
+        [since, since - self.long + HOP].map(|since| (since / HOP).clamp(0.0, 1.0))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -70,6 +79,8 @@ enum Doing {
     Peck(f32),
     Flick,
     Hop,
+    /// It hops so far to the right at the beginning, in units, and back at the end.
+    Sidle(f32),
     /// It beats its wings this many times, so often in a second.
     Beat(f32, f32),
 }
@@ -84,7 +95,7 @@ impl Doing {
             Self::Preen => 1,
             Self::Peck(_) => 2,
             Self::Flick => 3,
-            Self::Hop => 4,
+            Self::Hop | Self::Sidle(_) => 4,
             Self::Beat(..) => BEAT,
         }
     }
@@ -100,6 +111,8 @@ pub(crate) struct Can {
     pub peck: bool,
     pub flick: bool,
     pub hop: bool,
+    /// It can hop a little to the side if somebody is there.
+    pub sidle: bool,
     /// How many times a second it beats its wings.
     pub beat: Option<f32>,
     /// It never goes anywhere, so people should notice what it does in its place.
@@ -160,6 +173,21 @@ impl Idle {
         self.glances.push((Spell { from, long, ease }, [turn, nod]));
     }
 
+    /// How far it is to the right of its place, in units.
+    pub fn aside(&self, time: f32) -> f32 {
+        let does = self.does.iter().map(|(spell, doing)| {
+            let since = ahead(spell.from, time, self.long);
+            match doing {
+                Doing::Sidle(by) if since < spell.long => {
+                    let [there, back] = spell.hops(since).map(in_the_air);
+                    by * (there - back)
+                }
+                _ => 0.0,
+            }
+        });
+        does.sum()
+    }
+
     pub fn pose(&self, time: f32) -> Pose {
         let moves = &self.moves;
         let mut pose = Pose::default();
@@ -193,6 +221,11 @@ impl Idle {
                 }
                 Doing::Flick => pose.tail += 7.0 * flick(since / FLICK) * moves.tail,
                 Doing::Hop => hop(&mut pose, since / HOP, moves.hop),
+                Doing::Sidle(_) => {
+                    for part in spell.hops(since) {
+                        hop(&mut pose, part, 0.6);
+                    }
+                }
                 Doing::Beat(beats, row) => {
                     let (count, rest) = (since * beats, row + SPREADS - since * beats);
                     // They get faster at first, and slower at the end.
@@ -242,10 +275,17 @@ fn flick(part: f32) -> f32 {
     }
 }
 
+/// When a bird leaves the ground in a hop, and when it lands.
+const PUSH: f32 = 0.28;
+const LAND: f32 = 0.72;
+
+/// How much of its way through the air is over.
+fn in_the_air(part: f32) -> f32 {
+    ((part - PUSH) / (LAND - PUSH)).clamp(0.0, 1.0)
+}
+
 /// Down, up in an arc, and down again when it lands.
 fn hop(pose: &mut Pose, part: f32, height: f32) {
-    const PUSH: f32 = 0.28;
-    const LAND: f32 = 0.72;
     if part < PUSH {
         pose.crouch += 0.07
             * height
@@ -270,6 +310,10 @@ pub(crate) struct Member {
     /// When it does something else already, and how long that takes.
     pub busy: Vec<[f32; 2]>,
     pub idle: Idle,
+    /// Where it is at moments that are evenly spread over the loop, unless it is away. Empty if it does not notice its neighbors.
+    pub stands: Vec<Option<Stand>>,
+    /// What it does because of its neighbors.
+    pub notices: Vec<Notices>,
 }
 
 impl Member {
@@ -298,6 +342,27 @@ impl Member {
             ahead(other, from, whole) < takes + REST || ahead(from, other, whole) < long + REST
         };
         long + REST < whole && !self.busy.iter().any(overlaps)
+    }
+
+    fn stand(&self, time: f32) -> Option<Stand> {
+        let part = time / self.idle.long;
+        let number = (part * self.stands.len() as f32) as usize;
+        *self.stands.get(number)?
+    }
+
+    /// Takes something away that it would do.
+    fn stop(&mut self, old: Spell) -> Doing {
+        let is_old = |spell: &Spell| spell.from == old.from;
+        let does = &mut self.idle.does;
+        let number = does.iter().position(|(spell, _)| is_old(spell));
+        self.busy.retain(|busy| *busy != [old.from, old.long]);
+        does.remove(number.expect("it does this")).1
+    }
+
+    /// Adds something else to what it does.
+    fn goes_on(&mut self, spell: Spell, doing: Doing) {
+        self.idle.does.push((spell, doing));
+        self.busy.push([spell.from, spell.long]);
     }
 
     fn does(&mut self, from: f32, long: f32, ease: [f32; 2], doing: Doing) {
@@ -353,9 +418,14 @@ pub(crate) fn deal(members: &mut [Member], moments: Moments, dice: &mut Dice) {
     let more = members.iter().map(|one| moments.more(one.wish, dice));
     let more = Vec::from_iter(more);
     let usual = moments.rest;
+    let quiet = moments.quiet.clone();
     give(members, moments, usual, dice);
     for (one, more) in members.iter_mut().zip(more) {
         give(std::slice::from_mut(one), more, usual, dice);
+    }
+    if members.iter().all(|one| one.idle.long >= company::SHORTEST) {
+        company::sidle(members, dice);
+        company::notice(members, &quiet, dice);
     }
 }
 

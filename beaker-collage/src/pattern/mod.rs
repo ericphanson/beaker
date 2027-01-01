@@ -252,18 +252,15 @@ impl Pattern {
                 (found.picture(birds, size, &look, &finish), fit.birds)
             }
             Self::Mosaic => {
-                let usual = Mosaic::of(birds);
+                let usual = Mosaic::of(birds, stars.first().copied());
                 let mosaic = Mosaic {
-                    bird: stars.first().copied().unwrap_or(usual.bird),
                     seed,
-                    size: choices.copies.map_or(usual.size, Mosaic::size_for),
-                    tint: dials.get(Dial::Tint).unwrap_or(usual.tint),
+                    count: choices.copies.unwrap_or(usual.count),
                     close: dials.get(Dial::Close).unwrap_or(usual.close),
                     face: dials.get(Dial::Face).unwrap_or(usual.face),
                     ..usual
                 };
-                let picture = mosaic.picture(birds, size, &finish(&[mosaic.bird]));
-                (picture, (0..birds.len()).collect())
+                mosaic.picture(birds, size, &finish(&[mosaic.bird]))
             }
             Self::Border => {
                 let mut borders = Borders::of(birds, &stars, size, choices.copies);
@@ -497,11 +494,15 @@ mod tests {
                 ..Choices::default()
             };
             let drawn = pattern.picture(&birds, SIZE, &choices, &|_| true)?;
+            if pattern == Pattern::Mosaic {
+                // The first is the large one, and others are there if they help to make it.
+                assert!(drawn.birds.len() > 1 && drawn.birds.contains(&6));
+                continue;
+            }
             let chosen = match pattern {
                 Pattern::Rosette => &[6, 2, 4][..],
                 Pattern::Fit => &[6, 2, 4, 1],
                 Pattern::Border => &[6, 2, 4, 1, 0],
-                Pattern::Mosaic => &[0, 1, 2, 3, 4, 5, 6, 7],
                 _ => &[6],
             };
             assert_eq!(drawn.birds, chosen, "{pattern:?}");

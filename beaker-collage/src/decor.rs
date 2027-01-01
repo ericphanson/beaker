@@ -35,10 +35,14 @@ pictures![
     Fern "fern",
     Pine "pine",
     Shells "shells",
+    Log "log",
     Larch "larch",
     Jessamine "jessamine",
     Winterberry "winterberry",
     Willow "willow",
+    Alder "alder",
+    Ardisia "ardisia",
+    Nutmeg "nutmeg",
     Maple "maple",
     Kite "kite",
     Balloon "balloon",
@@ -129,9 +133,13 @@ impl Decoration {
 impl fmt::Display for Decoration {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::Thistle | Self::Cactus | Self::Fern | Self::Pine | Self::Kite | Self::Balloon => {
-                "a "
-            }
+            Self::Thistle
+            | Self::Cactus
+            | Self::Fern
+            | Self::Pine
+            | Self::Log
+            | Self::Kite
+            | Self::Balloon => "a ",
             Self::Moon => "the ",
             _ => "",
         })?;
@@ -477,14 +485,21 @@ pub fn spot(
     let [across, down] = [bird.pixels.width(), bird.pixels.height()].map(|side| side as f32);
     let largest = (high * short * with_birds / down).min(0.45 * size.x / across);
     let pivot = bird.to_units(Point::new(pivot[0] * across, pivot[1] * down));
+    // How far a branch leans to the right in its own picture.
+    let lean = match libm::atan2f(-pivot.x, pivot.y).to_degrees() {
+        lean if site == Site::Side && lean.abs() > 10.0 => lean,
+        _ => 0.0,
+    };
 
     let mut best: Option<(f32, Spot)> = None;
     for smaller in SIZES {
         let scale = largest * smaller;
         for (turn, at) in anchors(site, room.view, OVER * scale * down) {
-            for is_mirrored in [false, true] {
+            let turn = turn - lean.abs();
+            for is_right in [false, true] {
+                let is_mirrored = is_right != (lean < 0.0);
                 let place = Place {
-                    turn: if is_mirrored { -turn } else { turn },
+                    turn: if is_right { -turn } else { turn },
                     is_mirrored,
                     ..Place::new(cutout, Point::default(), scale * bird.unit)
                 };
@@ -492,7 +507,7 @@ pub fn spot(
                 let points = room.points(bird, &place);
                 let bounds = place.bounds(bird);
                 for at in &at {
-                    let x = match is_mirrored {
+                    let x = match is_right {
                         true => room.view.left + room.view.right - at.x,
                         false => at.x,
                     };
@@ -500,7 +515,7 @@ pub fn spot(
                     if site.is_whole() && !room.holds(bounds, at) {
                         continue;
                     }
-                    let is_right = site != Site::Sky
+                    let is_in_place = site != Site::Sky
                         || bounds.center().y + at.y <= room.view.center().y
                             && horizon.is_none_or(|end| bounds.bottom + at.y <= end);
                     for is_in_front in [false, true] {
@@ -509,7 +524,7 @@ pub fn spot(
                             continue;
                         };
                         let mut score = score * libm::powf(smaller, 0.7);
-                        if !is_right {
+                        if !is_in_place {
                             // As high as possible
                             score *= TOO_LOW * (room.view.bottom - at.y) / size.y;
                         }
@@ -517,7 +532,7 @@ pub fn spot(
                             let spot = Spot {
                                 place: Place { at, ..place },
                                 is_in_front,
-                                has_room: has_room && is_right && smaller > TINY,
+                                has_room: has_room && is_in_place && smaller > TINY,
                             };
                             best = Some((score, spot));
                         }
@@ -718,16 +733,18 @@ mod tests {
     #[test]
     fn every_decoration_is_small() {
         let mut all = PREVIEWS.len();
-        assert!(all < 90_000, "{all}");
+        assert!(all < 110_000, "{all}");
         for decoration in Decoration::ALL {
             let file = decoration.file();
             all += file.len();
-            assert!(file.len() < 270_000, "{decoration:?}: {}", file.len());
             let (width, height) = cutout(*decoration).pixels.dimensions();
             let long = width.max(height);
-            assert!((600..=1200).contains(&long), "{decoration:?}: {long}");
+            assert!((600..=1700).contains(&long), "{decoration:?}: {long}");
+            // Birds sit on the large ones, which fill a collage.
+            let most = if long > 1200 { 400_000 } else { 270_000 };
+            assert!(file.len() <= most, "{decoration:?}: {}", file.len());
         }
-        assert!(all < 4_300_000, "{all}");
+        assert!(all < 5_700_000, "{all}");
     }
 
     #[test]

@@ -23,6 +23,7 @@ pub mod skin;
 mod spread;
 mod takeoff;
 mod walk;
+mod wind;
 mod wings;
 
 pub use act::{Act, Moves, Part};
@@ -35,3 +36,4 @@ pub use rig::{Fix, Joint, Rig};
 pub use scene::Scene;
 pub use skin::{Pose, Skin};
 pub use takeoff::{Moment, Takeoff};
+pub use wind::Wind;

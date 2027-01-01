@@ -612,15 +612,14 @@ impl Shown {
             Self::Pattern(_) if mine.is_empty() && *unclear == 0 => return None,
             Self::Pattern(shown) => {
                 let others = mine.clone().filter(|bird| !shown.contains(bird)).count();
-                left_out.extend(repeat_n(
-                    "other birds suit the pattern better".to_string(),
-                    others,
-                ));
+                left_out.extend(repeat_n("not needed for the pattern".to_string(), others));
                 left_out.extend(repeat_n(HIDDEN.to_string(), *unclear));
             }
             Self::Photo(its) if *its == number => {}
             Self::Photo(_) if record.birds().is_empty() => return None,
-            Self::Photo(_) => left_out.push("another photo suits the pattern better".to_string()),
+            Self::Photo(_) => {
+                left_out.push("the pattern repeats a piece of another photo".to_string())
+            }
         }
         Some((places, left_out))
     }

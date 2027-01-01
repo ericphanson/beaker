@@ -19,7 +19,7 @@ use super::stage::{Needs, Stage};
 use super::trip::Trip;
 use super::{Actor, Choice, Plot, Scene, Zones};
 use crate::act::Moves;
-use crate::idle::{deal, Can, Idle, Member};
+use crate::idle::{deal, Can, Idle, Member, Notices, Stand};
 use crate::pace::{
     share, Moments, Side, Way, Wish, AWAY, GAP_IN_SCENE, PASSES, QUIET, TURNS, WALKS,
 };
@@ -1376,17 +1376,6 @@ impl Planner<'_> {
             let rig = &player.skin.rig;
             let is_side = matches!(player.view, View::Side { .. });
             let looks_at_us = rig.head.is_some_and(|head| head.looks_at_us);
-            let can = Can {
-                look: rig.head.is_some(),
-                looks_at_us,
-                preen: is_side
-                    && rig.head.is_some()
-                    && !looks_at_us
-                    && (rests || player.role != Role::Swim),
-                peck: is_side && !player.hides_feet() && player.role == Role::Walk,
-                flick: rig.tail.is_some(),
-                ..Can::default()
-            };
             let mut busy = match &actor.route {
                 Route::Ground(ground) => ground.busy(long),
                 Route::Sit(sit) => sit.turns.iter().map(|turn| [*turn, Sit::TAKES]).collect(),
@@ -1396,12 +1385,40 @@ impl Planner<'_> {
                 let [leaves, lands] = self.trip;
                 busy.push([leaves - 2.0, lands - leaves + 4.0]);
             }
+            let hops = player.role == Role::Perch || player.habit.gait() == Gait::Hops;
+            let can = Can {
+                look: rig.head.is_some(),
+                looks_at_us,
+                preen: is_side
+                    && rig.head.is_some()
+                    && !looks_at_us
+                    && (rests || player.role != Role::Swim),
+                peck: is_side && !player.hides_feet() && player.role == Role::Walk,
+                flick: rig.tail.is_some(),
+                sidle: hops && !player.hides_feet() && busy.is_empty(),
+                ..Can::default()
+            };
+            let (half, middle) = (player.bounds.size() / 2.0, player.bounds.center());
+            let faces_right = !matches!(player.view, View::Side { goes_right: false });
+            let stand = |k: usize| {
+                let time = (k as f32 + 0.5) / MOMENTS as f32 * long;
+                let shown = actor.at(time, long, player.skin)?;
+                let area = shown.bounds(half, middle);
+                Some(Stand {
+                    at: area.center(),
+                    half: area.size() / 2.0,
+                    unit: shown.size,
+                    goes_right: (shown.right.x > 0.0) == faces_right,
+                })
+            };
             let at = actor.route.spot(0.0, long, player.skin, &actor.body);
             members.push(Member {
                 can,
                 at: at.map_or(Point::default(), |spot| {
                     spot.at / self.canvas.x.max(self.canvas.y)
                 }),
+                stands: (0..MOMENTS).map(stand).collect(),
+                notices: Vec::new(),
                 wish: player.wish,
                 busy,
                 idle: actor.idle.clone(),
@@ -1409,8 +1426,20 @@ impl Planner<'_> {
             whose.push(k);
         }
         deal(&mut members, moments, &mut dice);
-        for (k, member) in whose.into_iter().zip(members) {
-            self.actors[k].idle = member.idle;
+        for (k, mut member) in whose.into_iter().zip(members) {
+            let actor = &mut self.actors[k];
+            actor.idle = member.idle;
+            member.notices.sort_unstable();
+            member.notices.dedup();
+            actor.reasons.extend(member.notices.iter().map(|notices| {
+                let so = match notices {
+                    Notices::Look => "Looks where its neighbor looks",
+                    Notices::HopCloser => "Hops closer to its neighbor",
+                    Notices::HopAway => "Makes some room for its neighbor",
+                };
+                let why = Reason::new("Close to another bird", Source::Chance, so);
+                why.says(" now and then.")
+            }));
         }
     }
 
