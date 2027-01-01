@@ -51,17 +51,26 @@ pub enum Layer {
     Outline,
     /// The arrows for where head and body point.
     Facing,
+    /// The joints, with lines between them.
+    Bones,
 }
 
 impl Layer {
-    pub const ALL: [Self; 3] = [Self::Boxes, Self::Outline, Self::Facing];
+    /// In the order of their switches. Their numbers, which are in the file of the settings, are in the order of the enum.
+    pub const ALL: [Self; 4] = [Self::Boxes, Self::Outline, Self::Bones, Self::Facing];
 
     pub fn title(self) -> &'static str {
         match self {
             Layer::Boxes => "Boxes",
             Layer::Outline => "Outline",
             Layer::Facing => "Facing",
+            Layer::Bones => "Bones",
         }
+    }
+
+    /// Whether it needs a cutout of the bird.
+    pub fn is_slow(self) -> bool {
+        matches!(self, Layer::Outline | Layer::Bones)
     }
 }
 
@@ -71,7 +80,7 @@ impl Layer {
 pub struct Layers(u8);
 
 impl Default for Layers {
-    /// Without the outline, which comes from a slow model, so it has to be asked for.
+    /// Without outline and bones. Both need a cutout, which comes from a slow model, so they have to be asked for.
     fn default() -> Self {
         Self(1 << Layer::Boxes as u8 | 1 << Layer::Facing as u8)
     }

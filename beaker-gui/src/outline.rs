@@ -1,14 +1,22 @@
-//! The outline of a bird on its photo, from its cutout.
+//! The outline and the bones of a bird on its photo, from its cutout.
 
 use std::path::PathBuf;
 
 use egui::{pos2, vec2, Pos2};
 
+use crate::bones::Bones;
 use crate::collage::cutouts::{Cut, Cutout};
 use crate::collection::{Collection, Item};
 
 /// Closed lines around a bird and its holes, in widths of the photo.
 pub type Lines = Vec<Vec<Pos2>>;
+
+/// What a cutout tells about a bird.
+#[derive(Debug, Clone)]
+pub struct Traced {
+    pub lines: Lines,
+    pub bones: Bones,
+}
 
 /// The number of pixels from side to side in which an outline is traced. That is enough for a bird as large as a screen.
 const SIDE: u32 = 480;
@@ -50,7 +58,7 @@ enum State {
     /// Nobody has asked for it, or nobody waits for it any more.
     Unknown,
     Asked,
-    Known(Result<Lines, String>),
+    Known(Result<Traced, String>),
 }
 
 impl Outlines {
@@ -112,7 +120,7 @@ impl Outlines {
         match cutout {
             // The cutout is still to come.
             Ok(cutout) if cutout.is_round => {}
-            cutout => *state = State::Known(cutout.map(|cutout| lines(&cutout))),
+            cutout => *state = State::Known(cutout.map(|cutout| traced(&cutout))),
         }
     }
 
@@ -126,14 +134,22 @@ impl Outlines {
         }
     }
 
-    /// The outline of a bird, or why it has none. `None` as long as nobody knows.
-    pub fn get(&self, collection: &Collection, item: Item) -> Option<&Result<Lines, String>> {
+    /// The outline and the bones of a bird, or why it has none. `None` as long as nobody knows.
+    pub fn get(&self, collection: &Collection, item: Item) -> Option<&Result<Traced, String>> {
         let key = Key::of(collection, item)?;
         let (_, state) = self.all.iter().find(|(other, _)| *other == key)?;
         match state {
-            State::Known(lines) => Some(lines),
+            State::Known(traced) => Some(traced),
             _ => None,
         }
+    }
+}
+
+fn traced(cutout: &Cutout) -> Traced {
+    let small = cutout.at_most(SIDE);
+    Traced {
+        lines: lines(&small),
+        bones: Bones::of(small),
     }
 }
 
@@ -141,7 +157,7 @@ fn lines(cutout: &Cutout) -> Lines {
     let Some(part) = cutout.about.part else {
         return Vec::new();
     };
-    let small = cutout.at_most(SIDE).pixels;
+    let small = &cutout.pixels;
     let (wide, high) = small.dimensions();
     let cover = |x: i32, y: i32| {
         let pixel = small.get_pixel_checked(u32::try_from(x).ok()?, u32::try_from(y).ok()?);
@@ -298,7 +314,7 @@ mod tests {
         for (file, part, bird) in examples::birds() {
             let bytes = std::fs::read(folder.join(file)).unwrap();
             let cutout = Cutout::stored(&bytes, part, 1400, &bird).unwrap();
-            let lines = lines(&cutout);
+            let lines = traced(&cutout).lines;
             let most = lines.iter().map(Vec::len).sum::<usize>();
             assert!((20..3000).contains(&most), "{file}: {most} points");
             let all = egui::Rect::from_points(&lines.concat());

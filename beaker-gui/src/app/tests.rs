@@ -3313,8 +3313,16 @@ fn a_photo_shows_the_outline_of_its_birds() {
             .outlines
             .get(&app.collection, Item::bird(2, bird))
     };
-    assert!(matches!(outline(0), Some(Ok(lines)) if !lines.is_empty()));
+    assert!(matches!(outline(0), Some(Ok(traced)) if !traced.lines.is_empty()));
     assert!(!sees(&gui, "Looking for the outline…"));
+    // The bones come from the same cutout.
+    let has = |gui: &Gui, label: &str| {
+        let marks = gui.query_all_by_role_and_label(egui::Role::Label, label);
+        marks.count() > 0
+    };
+    assert!(!has(&gui, "Neck"));
+    click(&mut gui, "Bones");
+    assert!(has(&gui, "Neck") && has(&gui, "Back"));
     // The magpie has none, because its photo is not there.
     let start = std::time::Instant::now();
     while !matches!(
