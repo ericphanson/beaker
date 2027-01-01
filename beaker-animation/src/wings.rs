@@ -9,7 +9,7 @@ use beaker_collage::geometry::Point;
 
 use crate::limbs::Wing;
 use crate::reason::{Reason, Source};
-use crate::rig::{Rig, Shape};
+use crate::rig::{Rig, Shape, WINGS_STILL};
 use crate::skin::smooth;
 use crate::spread::Trunk;
 
@@ -228,8 +228,7 @@ impl Beat {
         let [low, high] = self.ranges[0];
         let (known, so) = if self.seen(self.ranges[0]) < HARDLY_SEEN {
             self.ranges = [[0.0; 2]; 2];
-            let so = "Glides, because a beat would hardly show or look torn";
-            ("Its wings can hardly move in this view", so.into())
+            ("Its wings can hardly move in this view", WINGS_STILL.into())
         } else if enough == Some(0) {
             let so = format!("They beat through {:.0} degrees", high - low);
             ("Its wings show well in this view", so)
@@ -240,7 +239,13 @@ impl Beat {
             );
             ("Its wings hardly change in this view", so)
         };
-        self.reason = (!self.parts.is_empty()).then(|| Reason::new(known, Source::Photo, so));
+        self.reason = (!self.parts.is_empty()).then(|| {
+            let reason = Reason::new(known, Source::Photo, so);
+            match reason.so == WINGS_STILL {
+                true => reason.because("a beat would hardly show from this side"),
+                false => reason,
+            }
+        });
         self
     }
 
@@ -442,7 +447,7 @@ mod tests {
         let (is_visible, known, so) = beats([1.0; 2]);
         assert!(is_visible && known.ends_with("show well in this view") && so.contains("beat"));
         let (is_visible, known, so) = beats([0.1; 2]);
-        assert!(!is_visible && known.contains("hardly move") && so.starts_with("Glides"));
+        assert!(!is_visible && known.contains("hardly move") && so == WINGS_STILL);
     }
 
     #[test]

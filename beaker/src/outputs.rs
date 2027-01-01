@@ -519,6 +519,20 @@ pub fn save_svg(path: &Path, svg: &str, may_write: impl Fn(&Path) -> bool) -> Re
     save_bytes(path, format!("{start}{mark}{rest}").as_bytes(), may_write)
 }
 
+/// Marks an animated GIF that shows birds of several photos as created by beaker.
+pub fn marked_gif(mut gif: Vec<u8>) -> Vec<u8> {
+    // The mark is a comment after the header and the palette, whose size is in the eleventh byte.
+    let palette = match gif.get(10) {
+        Some(about) if about & 0x80 != 0 => 3 << ((about & 7) + 1),
+        _ => 0,
+    };
+    let mark = Origin::many().mark(&gif);
+    let comment = [&[0x21, 0xfe, mark.len() as u8], mark.as_bytes(), &[0]].concat();
+    let at = (13 + palette).min(gif.len());
+    gif.splice(at..at, comment);
+    gif
+}
+
 /// Creates the output directory, and checks that it is writable. This is only meant for the start of a run. If a parent
 /// directory is renamed later, the old path should not be created again.
 pub fn create_folder(folder: &Path) -> Result<()> {
@@ -627,6 +641,7 @@ mod tests {
     use super::*;
     use crate::mark::{id, made_from, may_replace};
     use crate::photo::{self, text};
+    use beaker_animation::gif::{Colors, Film};
     use image::{GenericImageView, GrayImage, Rgb, RgbImage, Rgba, RgbaImage};
     use tempfile::{tempdir, TempDir};
 
@@ -1015,6 +1030,27 @@ mod tests {
             let error = format!("{error:#}");
             assert!(error.contains("another file with this name"), "{error}");
             assert_eq!(photo::read(&path).unwrap().pixels.dimensions(), (300, 200));
+        }
+    }
+
+    #[test]
+    fn an_animation_has_a_mark_and_can_be_replaced_until_somebody_edits_it() {
+        let frames = [[200, 30, 30, 255], [30, 30, 200, 255]]
+            .map(|color| RgbaImage::from_fn(40, 30, |x, _| Rgba(color.map(|c| c - x as u8 / 4))));
+        let colors = Colors::of(&frames);
+        let mut film = Film::new(Vec::new(), [40, 30], 4, colors).unwrap();
+        frames.iter().for_each(|frame| film.add(frame).unwrap());
+        let gif = marked_gif(film.finish().unwrap());
+
+        let folder = tempdir().unwrap();
+        let file = folder.path().join("birds.gif");
+        save_bytes(&file, &gif, may_replace).unwrap();
+        assert!(made_from(&file).is_some() && may_replace(&file));
+        for (at, name) in [(5, "the header"), (gif.len() - 2, "the last frame")] {
+            let mut edited = gif.clone();
+            edited[at] ^= 1;
+            fs::write(&file, edited).unwrap();
+            assert!(!may_replace(&file), "{name}");
         }
     }
 

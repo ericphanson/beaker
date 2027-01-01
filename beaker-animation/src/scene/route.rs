@@ -1,0 +1,712 @@
+//! How a bird moves through a scene. All routes come back to their beginning after the time of the loop, and all are plain
+//! functions of the time, so a frame doesn't depend on the ones before it.
+
+use beaker_collage::geometry::{wrap, Dice, Point};
+use beaker_collage::traits::{Flight, Gait};
+
+use super::habit::View;
+use crate::pace::ahead;
+use crate::rhythm::{Rhythm, Rows};
+use crate::rig::Rig;
+use crate::skin::{smooth, soft, Pose, Skin};
+
+const TAU: f32 = std::f32::consts::TAU;
+/// How much faster the wings of a bird beat that stays in one place in the air.
+const HOVERS: f32 = 1.3;
+/// The rows of beats of birds that fly along are shorter than those of birds that leave the ground, and the glides are longer.
+const ROW: f32 = 0.8;
+const GLIDE: f32 = 2.8;
+/// Swimmers rise and fall, and lean a little, this often in a second, by so many units and degrees.
+const BOBS: f32 = 0.17;
+const BOB: f32 = 0.012;
+const LEANS: f32 = 0.12;
+const LEAN: f32 = 0.7;
+/// A bird that turns around looks like a paper figure that is turned over. It never gets narrower than this part of its width.
+const NARROW: f32 = 0.55;
+
+/// Nearly the same value if it is small, and never beyond the limit. A bird that reaches it doesn't stop suddenly.
+fn within(value: f32, limit: f32) -> f32 {
+    limit * libm::tanhf(value / limit)
+}
+
+fn wave(turns: f32) -> f32 {
+    libm::sinf(turns * TAU)
+}
+
+/// How many waves of about this length, in seconds, a loop has.
+fn waves(long: f32, each: f32) -> f32 {
+    (long / each).round().max(1.0)
+}
+
+/// Where a bird is at a moment, and how it is turned.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Spot {
+    /// The place of its feet, or of its middle if it flies, in pixels of the canvas.
+    pub at: Point,
+    /// How much larger it is because it is near.
+    pub near: f32,
+    /// How much of its width can be seen, negative if it goes to the left. A bird that turns around is narrow for a moment.
+    pub width: f32,
+    /// By how many degrees it is turned clockwise.
+    pub turn: f32,
+    pub pose: Pose,
+    /// How far it is above the ground, in units.
+    pub air: f32,
+    /// How fast it goes over the water, in sizes per second, negative to the left.
+    pub speed: f32,
+}
+
+impl Spot {
+    pub fn new(at: Point, near: f32) -> Self {
+        Self {
+            at,
+            near,
+            width: 1.0,
+            turn: 0.0,
+            pose: Pose::default(),
+            air: 0.0,
+            speed: 0.0,
+        }
+    }
+}
+
+/// What a route has to know about a bird.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Body {
+    /// Pixels per unit if it is neither near nor far.
+    pub size: f32,
+    pub view: View,
+    /// How far the head is lower than the tail, in degrees, as if the bird looked to the right.
+    pub pitch: f32,
+    /// Half of its width and height, in units.
+    pub half: Point,
+    /// Half of its width at the water line, in units.
+    pub hull: f32,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) enum Route {
+    Circle(Circle),
+    Pass(Vec<Pass>),
+    Hover(Hover),
+    Approach(Approach),
+    Float(Float),
+    Swim(Swim),
+    Ground(Ground),
+    Sit(Sit),
+}
+
+/// Around a point in the air, on a circle that is seen from a little below.
+#[derive(Debug, Clone)]
+pub(crate) struct Circle {
+    pub center: Point,
+    pub wide: f32,
+    /// The height of the circle divided by its width.
+    pub flat: f32,
+    /// Times around in one loop, negative for the other direction.
+    pub laps: f32,
+    pub phase: f32,
+    /// How much it goes up and down, in pixels.
+    pub rise: f32,
+    /// Where in their own slow waves the speed, the radius and the height begin.
+    pub sway: [f32; 3],
+    /// Its size in the middle, compared with the usual one, and how much larger it is in front.
+    pub near: f32,
+    pub deep: f32,
+}
+
+/// How much the radius of a [`Circle`] changes.
+pub(crate) const SWAY: f32 = 0.07;
+
+impl Circle {
+    fn at(&self, part: f32) -> (Point, f32) {
+        let turns = self.laps * part + self.phase + 0.035 * wave(part + self.sway[0]);
+        let radius = self.wide * (1.0 + SWAY * wave(part + self.sway[1]));
+        let (x, near) = (wave(turns + 0.25), wave(turns));
+        // What is nearer is higher in the air above us.
+        let up = self.flat * radius * near + self.rise * wave(2.0 * part + self.sway[2]);
+        (self.center + Point::new(radius * x, -up), near)
+    }
+
+    fn spot(&self, part: f32, body: &Body) -> Spot {
+        let (at, near) = self.at(part);
+        let step = 0.002;
+        let velocity = (self.at(part + step).0 - self.at(part - step).0) / (2.0 * step);
+        let fastest = self.wide * self.laps.abs() * TAU;
+        let mut spot = Spot::new(at, self.near * (1.0 + self.deep * near));
+        /// It turns around while it goes to a side more slowly than this fraction of its speed.
+        const TURNING: f32 = 0.30;
+        heading(&mut spot, velocity, fastest, TURNING, body);
+        spot
+    }
+}
+
+/// Turns a bird that is seen from the side to where it flies.
+fn heading(spot: &mut Spot, velocity: Point, fastest: f32, turning: f32, body: &Body) {
+    let side = velocity.x / fastest.max(1e-3) / turning;
+    let width = side.signum() * smooth(side.abs());
+    spot.width = turned(width);
+    let climb = libm::atan2f(velocity.y, velocity.x.abs().max(0.5 * fastest)).to_degrees();
+    let turn = within(0.7 * within(climb, 25.0) - 0.6 * body.pitch, 32.0);
+    spot.turn = turn * width;
+}
+
+/// How much of the width of a bird is shown when it has turned so far, from -1 to 1.
+fn turned(width: f32) -> f32 {
+    let side = if width < 0.0 { -1.0 } else { 1.0 };
+    side * (NARROW + (1.0 - NARROW) * width.abs())
+}
+
+/// From one side of the canvas to the other. Until it comes again, the bird is outside.
+#[derive(Debug, Clone)]
+pub(crate) struct Pass {
+    pub goes_right: bool,
+    /// The width of the canvas, and how far outside of it the bird begins.
+    pub across: f32,
+    pub outside: f32,
+    pub height: f32,
+    /// How much higher or lower it ends.
+    pub slope: f32,
+    pub rise: f32,
+    pub waves: f32,
+    pub phase: f32,
+    /// When it begins, in seconds, and how many pixels it goes in a second.
+    pub starts: f32,
+    pub speed: f32,
+    pub near: f32,
+}
+
+impl Pass {
+    fn at(&self, gone: f32, part: f32) -> Point {
+        let far = self.speed * gone - self.outside;
+        let x = if self.goes_right {
+            far
+        } else {
+            self.across - far
+        };
+        let y = self.height
+            + self.slope * (far / self.across - 0.5)
+            + self.rise * wave(self.waves * part + self.phase);
+        Point::new(x, y)
+    }
+
+    fn spot(&self, time: f32, seconds: f32, body: &Body) -> Option<Spot> {
+        let gone = (time - self.starts).rem_euclid(seconds);
+        if self.speed * gone > self.across + 2.0 * self.outside {
+            return None;
+        }
+        let at = |by: f32| self.at(gone + by, (time + by) / seconds);
+        let mut spot = Spot::new(at(0.0), self.near);
+        let velocity = (at(0.02) - at(-0.02)) / 0.04;
+        heading(&mut spot, velocity, self.speed, 1.0, body);
+        Some(spot)
+    }
+}
+
+/// In one place in the air, a little to all sides.
+#[derive(Debug, Clone)]
+pub(crate) struct Hover {
+    pub at: Point,
+    pub sway: [f32; 2],
+    pub goes_right: bool,
+}
+
+impl Hover {
+    fn spot(&self, part: f32, seconds: f32, body: &Body) -> Spot {
+        let [a, b] = self.sway;
+        let [slow, usual, quick] = [16.0, 9.0, 6.0].map(|each| waves(seconds, each) * part);
+        let off = Point::new(
+            0.50 * wave(slow + a) + 0.10 * wave(quick + b),
+            0.25 * wave(usual + b),
+        );
+        let mut spot = Spot::new(self.at + off * body.size, 1.0);
+        spot.width = if self.goes_right { 1.0 } else { -1.0 };
+        spot
+    }
+}
+
+/// Toward the viewer from far away, until it leaves the canvas above us, or the other way around for a bird that is seen from
+/// behind.
+#[derive(Debug, Clone)]
+pub(crate) struct Approach {
+    /// Where it is when it is far away, and where it is when it is at the distance at which it has its usual size.
+    pub from: Point,
+    pub to: Point,
+    /// How far away it is at first, and at last, if 1 is the distance of the usual size.
+    pub distance: [f32; 2],
+    pub starts: f32,
+    /// How long it takes, in seconds.
+    pub takes: f32,
+    pub leaves: bool,
+    pub sway: f32,
+}
+
+impl Approach {
+    fn spot(&self, time: f32, seconds: f32) -> Option<Spot> {
+        let gone = (time - self.starts).rem_euclid(seconds) / self.takes;
+        if gone >= 1.0 {
+            return None;
+        }
+        let part = if self.leaves { 1.0 - gone } else { gone };
+        let [far, close] = self.distance;
+        let near = 1.0 / (far + (close - far) * part);
+        let sway = 0.05 * (self.to.x - self.from.x) + 12.0 * near;
+        let side = sway * wave(2.0 * gone + self.sway);
+        let at = self.from + (self.to - self.from) * near + Point::new(side, 0.0);
+        let mut spot = Spot::new(at, near);
+        spot.turn = 3.0 * wave(2.0 * gone + self.sway + 0.25);
+        Some(spot)
+    }
+}
+
+/// In one place on the water, where the bird drifts a little.
+#[derive(Debug, Clone)]
+pub(crate) struct Float {
+    /// The height is that of the water line.
+    pub at: Point,
+    pub goes_right: bool,
+    pub sway: [f32; 3],
+    pub near: f32,
+}
+
+impl Float {
+    fn spot(&self, part: f32, seconds: f32, body: &Body) -> Spot {
+        let size = body.size * self.near;
+        let [slow, usual] = [19.0, 11.0].map(|each| waves(seconds, each) * part);
+        let aside = 0.22 * wave(slow + self.sway[0]) + 0.05 * wave(usual + self.sway[1]);
+        let bob = BOB * wave((BOBS * seconds).round() * part + self.sway[2]);
+        let mut spot = Spot::new(self.at + Point::new(aside, bob) * size, self.near);
+        spot.width = if self.goes_right { 1.0 } else { -1.0 };
+        spot.turn = LEAN * wave((LEANS * seconds).round() * part + self.sway[1]);
+        spot
+    }
+}
+
+/// To one side of the water and back, together with the others of a pod. All keep their places in it, so they never swim into
+/// each other. The way back is a little farther away or nearer than the way there.
+#[derive(Debug, Clone)]
+pub(crate) struct Swim {
+    /// The middle of its way.
+    pub center: Point,
+    /// How far it goes to each side, and up and down in the picture, in pixels.
+    pub wide: f32,
+    pub deep: f32,
+    /// How large it is on the farther and on the nearer way.
+    pub near: [f32; 2],
+    pub phase: f32,
+    pub sway: [f32; 3],
+}
+
+impl Swim {
+    /// How sudden the turns are. A bird is narrow for a third of a second then.
+    const SHARP: f32 = 0.97;
+
+    /// Where it is, and how fast it goes to the right, at most 1.
+    fn along(turns: f32) -> (f32, f32) {
+        let (sin, cos) = (wave(turns), wave(turns + 0.25));
+        let steep = (1.0 - (Self::SHARP * sin).powi(2)).sqrt();
+        let whole = libm::asinf(Self::SHARP);
+        (libm::asinf(Self::SHARP * sin) / whole, cos / steep)
+    }
+
+    fn spot(&self, part: f32, seconds: f32, body: &Body) -> Spot {
+        // It falls back a little and catches up.
+        let own = 0.010 * wave(part + self.sway[0]) + 0.004 * wave(3.0 * part + self.sway[1]);
+        let turns = part + self.phase + own;
+        let (x, speed) = Self::along(turns);
+        let front = wave(turns + 0.25);
+        let [far, close] = self.near;
+        let near = far + (close - far) * (0.5 + 0.5 * front);
+        let size = body.size * near;
+        let bob = BOB * size * wave((BOBS * seconds).round() * part + self.sway[2]);
+        let at = self.center + Point::new(self.wide * x, self.deep * front + bob);
+        let mut spot = Spot::new(at, near);
+        /// It turns around while it is slower than this part of its speed.
+        const TURNING: f32 = 0.30;
+        spot.width = turned(speed.signum() * smooth(speed.abs() / TURNING));
+        spot.turn = LEAN * wave((LEANS * seconds).round() * part + self.sway[1]);
+        let fastest = TAU * self.wide * Self::SHARP / libm::asinf(Self::SHARP) / seconds;
+        spot.speed = speed * fastest / size;
+        spot
+    }
+}
+
+/// What a bird on the ground does for a while.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Doing {
+    /// It walks so many steps.
+    Go(f32),
+    Stand,
+    TurnAround,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Stretch {
+    pub until: f32,
+    pub doing: Doing,
+    pub goes_right: bool,
+    /// Where it begins, in steps from `Ground::from` to the right.
+    pub at: f32,
+}
+
+/// To and fro on the ground or in shallow water. Most of the time, it stands there.
+#[derive(Debug, Clone)]
+pub(crate) struct Ground {
+    pub from: Point,
+    /// How long a step is, in pixels.
+    pub step: f32,
+    pub near: f32,
+    pub gait: Gait,
+    /// When the first stretch begins. They fill the whole loop.
+    pub begins: f32,
+    pub stretches: Vec<Stretch>,
+}
+
+/// How far a bird has come after some steps, with a pose for that moment.
+struct Stride {
+    pose: Pose,
+    /// In units, to where the bird looks.
+    ahead: f32,
+    up: f32,
+    air: f32,
+    turn: f32,
+}
+
+/// Steps, or hops, in a second.
+fn rate(gait: Gait, can_walk: bool, wades: bool) -> f32 {
+    match (gait, can_walk) {
+        _ if wades => 0.6,
+        (Gait::Runs, true) => 2.2,
+        (_, true) => 1.05,
+        (Gait::Hops | Gait::Climbs, false) => 2.6,
+        (Gait::Runs, false) => 4.5,
+        (_, false) => 2.4,
+    }
+}
+
+impl Stride {
+    fn new(gait: Gait, skin: &Skin, steps: f32) -> Self {
+        // A bird that hops does so with both legs, even if they could walk. So does one that climbs, when it is on the ground.
+        let hops = matches!(gait, Gait::Hops | Gait::Climbs);
+        let walks = (!hops).then(|| skin.walk(steps)).flatten();
+        if let Some((pose, by)) = walks {
+            return Self {
+                pose,
+                ahead: by.x.abs(),
+                up: -by.y,
+                air: 0.0,
+                turn: 0.0,
+            };
+        }
+        // Legs that can't be moved are off the ground while the bird moves, so they don't slide.
+        let (long, high, moving) = match gait {
+            Gait::Hops | Gait::Climbs => (0.62, 0.17, 0.62),
+            Gait::Runs => (0.24, 0.035, 0.85),
+            Gait::Walks | Gait::Barely => (0.24, 0.045, 0.75),
+        };
+        let (count, part) = (steps.floor(), steps - steps.floor());
+        let part = (part / moving).min(1.0);
+        let air = high * 4.0 * part * (1.0 - part);
+        let is_left = count.rem_euclid(2.0) < 1.0;
+        let rock = if hops { 0.0 } else { 2.2 };
+        let side = if is_left { 1.0 } else { -1.0 };
+        Self {
+            pose: Pose::default(),
+            ahead: long * (count + smooth(part)),
+            up: air,
+            air,
+            turn: rock * side * libm::sinf(part * std::f32::consts::PI),
+        }
+    }
+}
+
+/// How much of a way has been covered, if it begins and ends slowly.
+fn covered(part: f32, ramp: f32) -> f32 {
+    let begun = |part: f32| part * part / (2.0 * ramp * (1.0 - ramp));
+    if part < ramp {
+        begun(part)
+    } else if part > 1.0 - ramp {
+        1.0 - begun(1.0 - part)
+    } else {
+        (part - ramp / 2.0) / (1.0 - ramp)
+    }
+}
+
+impl Ground {
+    /// How long a bird needs to turn around, and to begin and to stop walking.
+    const AROUND: f32 = 0.5;
+    const RAMP: f32 = 0.35;
+
+    /// A plan for a loop: at each of the moments `goes`, the bird goes somewhere else, and with the last one, it comes back. It
+    /// goes as far as `room`, which is negative to the left. At first, it looks to where it goes last.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        from: Point,
+        near: f32,
+        gait: Gait,
+        wades: bool,
+        goes: &[f32],
+        room: f32,
+        body: &Body,
+        skin: &Skin,
+        seconds: f32,
+        dice: &mut Dice,
+    ) -> Self {
+        let hops = matches!(gait, Gait::Hops | Gait::Climbs);
+        let can_walk = !hops && skin.stride() > 0.0;
+        let rate = rate(gait, can_walk, wades);
+        let size = body.size * near;
+        let step = Stride::new(gait, skin, 1.0).ahead * size;
+        let goes = Vec::from_iter(goes.iter().copied());
+        let next = |k: usize| match goes.len() {
+            1 => seconds,
+            count => ahead(goes[k], goes[(k + 1) % count], seconds),
+        };
+        let shortest = (0..goes.len()).map(next).fold(f32::MAX, f32::min);
+        let time = shortest - Self::AROUND - 2.0 * Self::RAMP - 0.5;
+        let usual = match gait {
+            _ if wades => 2.0,
+            Gait::Runs => 7.0,
+            Gait::Hops | Gait::Climbs => 4.0,
+            _ if can_walk => 4.0,
+            _ => 7.0,
+        };
+        let most = (time * rate)
+            .min(room.abs() / step.max(1e-3))
+            .min(usual)
+            .floor();
+        let side = room.signum();
+        // Where it is after each of them, in steps. They are whole, so that both feet are on the ground.
+        let mut places = Vec::new();
+        let mut last = 0.0;
+        for k in 0..goes.len() {
+            let others = (0..=most.max(0.0) as usize).map(|place| place as f32);
+            let others =
+                others.filter(|place| *place != last && (k + 2 < goes.len() || *place != 0.0));
+            let others = Vec::from_iter(others);
+            last = match k + 1 == goes.len() || others.is_empty() {
+                true => 0.0,
+                // Rather far than near.
+                false => others[dice.below(others.len()).max(dice.below(others.len()))],
+            };
+            places.push(last);
+        }
+        let mut stretches = Vec::new();
+        let mut at = 0.0;
+        let before = places.iter().rev().nth(1).copied().unwrap_or_default();
+        let mut goes_right = if before > 0.0 { side < 0.0 } else { side > 0.0 };
+        let mut until = 0.0;
+        for (k, place) in places.iter().enumerate() {
+            let begin = until;
+            let to = side * place;
+            let way = to - at;
+            let mut add = |takes: f32, doing, goes_right, at| {
+                until += takes;
+                stretches.push(Stretch {
+                    until,
+                    doing,
+                    goes_right,
+                    at,
+                });
+            };
+            if way != 0.0 && (way > 0.0) != goes_right {
+                add(Self::AROUND, Doing::TurnAround, goes_right, at);
+                goes_right = way > 0.0;
+            }
+            if way != 0.0 {
+                let takes = way.abs() / rate + Self::RAMP;
+                add(takes, Doing::Go(way.abs()), goes_right, at);
+            }
+            at = to;
+            until = begin + next(k);
+            stretches.push(Stretch {
+                until,
+                doing: Doing::Stand,
+                goes_right,
+                at,
+            });
+        }
+        if stretches.is_empty() {
+            stretches.push(Stretch {
+                until: seconds,
+                doing: Doing::Stand,
+                goes_right,
+                at,
+            });
+        }
+        Self {
+            from,
+            step,
+            near,
+            gait,
+            begins: goes.first().copied().unwrap_or_default(),
+            stretches,
+        }
+    }
+
+    /// When it doesn't stand, and for how long.
+    pub fn busy(&self, seconds: f32) -> Vec<[f32; 2]> {
+        let mut begin = 0.0;
+        let mut busy = Vec::new();
+        for stretch in &self.stretches {
+            if stretch.doing != Doing::Stand {
+                busy.push([
+                    (self.begins + begin).rem_euclid(seconds),
+                    stretch.until - begin,
+                ]);
+            }
+            begin = stretch.until;
+        }
+        busy
+    }
+
+    fn spot(&self, time: f32, seconds: f32, skin: &Skin, body: &Body) -> Spot {
+        let time = ahead(self.begins, time, seconds);
+        let now = self
+            .stretches
+            .iter()
+            .position(|stretch| time < stretch.until);
+        let now = now.unwrap_or(self.stretches.len() - 1);
+        let begin = if now == 0 {
+            0.0
+        } else {
+            self.stretches[now - 1].until
+        };
+        let now = self.stretches[now];
+        let takes = (now.until - begin).max(1e-3);
+        let part = ((time - begin) / takes).clamp(0.0, 1.0);
+        let steps = match now.doing {
+            Doing::Go(steps) => steps * covered(part, Self::RAMP / takes),
+            _ => 0.0,
+        };
+        let size = body.size * self.near;
+        let stride = Stride::new(self.gait, skin, steps);
+        let side = if now.goes_right { 1.0 } else { -1.0 };
+        let gone = now.at * self.step + side * stride.ahead * size;
+        let at = self.from + Point::new(gone, -stride.up * size);
+        let mut spot = Spot::new(at, self.near);
+        (spot.width, spot.air, spot.pose) = (side, stride.air, stride.pose);
+        spot.turn = stride.turn;
+        if now.doing == Doing::TurnAround {
+            around(&mut spot, part, size);
+        }
+        spot
+    }
+}
+
+/// Turns a bird around with a small hop, like a paper figure.
+fn around(spot: &mut Spot, part: f32, size: f32) {
+    let up = 0.06 * 4.0 * part * (1.0 - part);
+    spot.width *= turned(libm::cosf(soft(part) * std::f32::consts::PI));
+    spot.at.y -= up * size;
+    spot.air += up;
+}
+
+/// On a wire.
+#[derive(Debug, Clone)]
+pub(crate) struct Sit {
+    pub at: Point,
+    pub goes_right: bool,
+    /// When it turns around. There is an even number of times.
+    pub turns: Vec<f32>,
+    pub near: f32,
+}
+
+impl Sit {
+    /// How long it takes to turn around.
+    pub const TAKES: f32 = 0.5;
+
+    fn spot(&self, time: f32, body: &Body) -> Spot {
+        let mut spot = Spot::new(self.at, self.near);
+        let over = self
+            .turns
+            .iter()
+            .filter(|start| time > **start + Self::TAKES);
+        let is_right = self.goes_right != (over.count() % 2 == 1);
+        spot.width = if is_right { 1.0 } else { -1.0 };
+        for start in &self.turns {
+            let part = (time - start) / Self::TAKES;
+            if (0.0..=1.0).contains(&part) {
+                around(&mut spot, part, body.size * self.near);
+            }
+        }
+        spot
+    }
+}
+
+impl Route {
+    /// `None` while the bird is outside of the canvas.
+    pub fn spot(&self, time: f32, seconds: f32, skin: &Skin, body: &Body) -> Option<Spot> {
+        let time = time.rem_euclid(seconds);
+        let part = time / seconds;
+        Some(match self {
+            Self::Circle(circle) => circle.spot(part, body),
+            Self::Pass(all) => return all.iter().find_map(|pass| pass.spot(time, seconds, body)),
+            Self::Hover(hover) => hover.spot(part, seconds, body),
+            Self::Approach(approach) => return approach.spot(time, seconds),
+            Self::Float(swim) => swim.spot(part, seconds, body),
+            Self::Swim(swim) => swim.spot(part, seconds, body),
+            Self::Ground(ground) => ground.spot(time, seconds, skin, body),
+            Self::Sit(sit) => sit.spot(time, body),
+        })
+    }
+}
+
+/// How the wings beat on a route.
+#[derive(Debug, Clone)]
+pub(crate) struct Flap {
+    rows: Rows,
+    /// How far a small bird rises while it beats its wings and falls while it doesn't, in units.
+    dip: f32,
+}
+
+impl Flap {
+    /// `often` is how often the bird does something, compared with the usual.
+    pub fn new(
+        flight: Option<Flight>,
+        rig: &Rig,
+        often: f32,
+        seconds: f32,
+        dice: &mut Dice,
+    ) -> Self {
+        let usual = Rhythm::of(rig);
+        let (beats, row, glide) = match flight {
+            Some(Flight::Soars) => (1.0, 0.7, 2.2),
+            Some(Flight::Hovers) => (HOVERS, 1.0, 0.0),
+            // In truth, they never pause, but that looks restless.
+            Some(Flight::Flaps) => (1.0, 1.6, 0.6),
+            Some(Flight::Glides | Flight::Bounds | Flight::Never) | None => (1.0, 1.0, 1.0),
+        };
+        // Wings that beat all the time look restless, also in a lively picture.
+        let glide = glide * (GLIDE / often.max(0.5)).max(1.0);
+        let usual = Rhythm {
+            beats: beats * usual.beats,
+            row: (ROW * row * usual.row).round().max(1.0),
+            glide: glide * usual.glide,
+        };
+        Self {
+            rows: Rows::new(usual, seconds, dice),
+            dip: if flight == Some(Flight::Bounds) {
+                0.09
+            } else {
+                0.0
+            },
+        }
+    }
+
+    /// Beats the wings in this pose, and returns how far the bird is above its route, in units.
+    pub fn beat(&self, time: f32, pose: &mut Pose) -> f32 {
+        let part = self.rows.flap(time, pose);
+        -self.dip * libm::cosf(TAU * part)
+    }
+}
+
+/// How far the head is lower than the tail in the photo, in degrees, as if the bird looked to the right.
+pub(crate) fn pitch(axis: f32, goes_right: bool) -> f32 {
+    let pitch = if goes_right {
+        wrap(axis)
+    } else {
+        wrap(180.0 - axis)
+    };
+    pitch.clamp(-90.0, 90.0)
+}

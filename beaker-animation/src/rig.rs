@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::grid::Grid;
 use crate::limbs::{Leg, Limbs, Wing};
-use crate::reason::{Reason, Source};
+use crate::reason::{weight, Reason, Source};
 use crate::spread;
 
 /// An eye with less confidence is often a dark spot on the plumage.
@@ -58,8 +58,13 @@ const SLOW: f32 = 1.6;
 const QUICK: f32 = 1.9;
 
 /// What follows from the pose, and from the joints of the wings.
-const IN_AIR: &str = "Stays in the air";
-const ON_FEET: &str = "Stays where its feet are";
+const WINGS_BEAT: &str = "Beats its wings";
+const SLOW_BEATS: &str = "Each beat is slow";
+const QUICK_BEATS: &str = "Each beat is quick";
+const GLIDES: &str = "Flies in its place";
+pub(crate) const WINGS_STILL: &str = "Holds its wings still";
+const ONE_WING: &str = "Beats only one wing";
+const ON_FEET: &str = "Keeps its wings still";
 const WING_TURNS: &str = "It turns around its shoulder and its wrist";
 const WINGS_TURN: &str = "Each one turns around its shoulder and its wrist";
 
@@ -221,12 +226,19 @@ impl Rig {
                 LARGE_BIRD.. => "Large",
                 _ => "Medium-sized",
             };
-            let weight = match mass {
-                ..1000.0 => format!("{mass:.0} g"),
-                _ => format!("{:.1} kg", mass / 1000.0),
-            };
+            let weight = weight(mass);
             let known = format!("{size} bird, {weight}");
-            return (rate, Reason::new(known, Source::Species, beats(rate)));
+            let reason = |so: &str| Reason::new(known.clone(), Source::Species, so);
+            let reason = match mass {
+                ..SMALL_BIRD => {
+                    reason(QUICK_BEATS).because(&format!("it is a small bird (about {weight})"))
+                }
+                LARGE_BIRD.. => {
+                    reason(SLOW_BEATS).because(&format!("it is a large bird (about {weight})"))
+                }
+                _ => reason(&beats(rate)),
+            };
+            return (rate, reason);
         }
         let length =
             |wing: &Wing| (wing.wrist - wing.shoulder).length() + (wing.tip - wing.wrist).length();
@@ -240,13 +252,19 @@ impl Rig {
         let [short, long] = WINGS;
         let share = ((heads - short) / (long - short)).clamp(0.0, 1.0);
         let rate = FASTEST + (SLOWEST - FASTEST) * share;
-        let size = match rate {
-            ..SLOW => "Long wings, ",
-            QUICK.. => "Short wings, ",
-            _ => "Wings ",
+        let length = format!("{:.0} times as long as its head", heads / 2.0);
+        let reason = |size: &str, so: &str| {
+            let known = format!("{size} {length}");
+            Reason::new(known, Source::Photo, so)
         };
-        let known = format!("{size}{:.0} times as long as its head", heads / 2.0);
-        (rate, Reason::new(known, Source::Photo, beats(rate)))
+        let reason = match rate {
+            ..SLOW => reason("Long wings,", SLOW_BEATS)
+                .because("its wings are long compared with its head"),
+            QUICK.. => reason("Short wings,", QUICK_BEATS)
+                .because("its wings are short compared with its head"),
+            _ => reason("Wings", &beats(rate)),
+        };
+        (rate, reason)
     }
 
     /// The joints that a person can move, and where they are. A tail that was not found has a tip nevertheless, where it
@@ -302,6 +320,17 @@ impl Rig {
         }
     }
 
+    /// Its wings could beat, but that would look wrong.
+    pub(crate) fn holds_still(&mut self) {
+        self.flaps = false;
+        self.reasons.retain(|reason| reason.so != ONE_WING);
+        for reason in &mut self.reasons {
+            if reason.so == WINGS_BEAT {
+                *reason = reason.clone().so(GLIDES);
+            }
+        }
+    }
+
     /// How we know where a joint is.
     pub fn source(&self, joint: Joint) -> Source {
         let mut sources = self.sources.iter();
@@ -315,39 +344,51 @@ impl Rig {
         let about = &bird.about;
         let limbs = Limbs::of(bird);
         let has_wings = limbs.as_ref().is_some_and(|limbs| !limbs.wings.is_empty());
-        let seen = |pose: Pose, so: &str| Reason {
-            sure: about.pose_sure,
-            ..Reason::new(capitalized(&pose.to_string()), Source::Photo, so)
+        let seen = |pose: Pose, so: &str| Reason::of_pose(pose, about.pose_sure, so);
+        let chosen = |known: &str, so: &str| {
+            let why = format!("you chose “{known}”");
+            Reason::new(known, Source::Person, so).because(&why)
         };
         let (is_flying, reason) = match (fix.is_flying, about.pose) {
-            (Some(true), _) => (true, Reason::new("Flying", Source::Person, IN_AIR)),
-            (Some(false), _) => (false, Reason::new("Sitting", Source::Person, ON_FEET)),
-            (None, Some(pose @ Pose::Flying)) => (true, seen(pose, IN_AIR)),
+            (Some(true), _) => (true, chosen("Flying", WINGS_BEAT)),
+            (Some(false), _) => (false, chosen("Sitting", ON_FEET)),
+            (None, Some(pose @ Pose::Flying)) => (true, seen(pose, WINGS_BEAT)),
             (None, _) if has_wings => {
-                let reason = Reason::new("Spread wings", Source::Photo, IN_AIR);
                 let sure = limbs.as_ref().map_or(0.0, |limbs| limbs.sure);
-                (true, reason.sure(sure))
+                let reason = Reason::new("Spread wings", Source::Photo, WINGS_BEAT).sure(sure);
+                (true, reason.because("its wings are spread in your photo"))
             }
             (None, Some(pose)) => (false, seen(pose, ON_FEET)),
-            (None, None) => (false, Reason::new("Pose unclear", Source::Photo, ON_FEET)),
+            (None, None) => {
+                let reason = Reason::new("Pose unclear", Source::Photo, ON_FEET);
+                let guess =
+                    ". Beaker can't tell from your photo what it was doing, so this is a guess.";
+                (false, reason.says(guess))
+            }
         };
-        let mut reasons = vec![reason];
         // The outline does not tell whether the wings of a bird in flight can be seen.
         let is_spread = limbs.as_ref().is_none_or(|limbs| limbs.is_spread);
         // Wings must not pull along another bird that overlaps this one in the photo.
         let is_alone = about.others == 0;
-        let why = match is_flying {
+        let still = match is_flying {
             true if !is_alone => Some((
                 "Overlaps another bird",
-                "Holds its wings still, so that they don't pull at the other bird",
+                "it overlaps another bird in your photo",
             )),
-            true if !has_wings && !is_spread && fix.is_flying.is_none() => {
-                Some(("Its wings are hidden or folded", "Holds them still"))
-            }
+            true if !has_wings && !is_spread && fix.is_flying.is_none() => Some((
+                "Its wings are hidden or folded",
+                "they are hidden or folded in your photo",
+            )),
             _ => None,
         };
-        let flaps = is_flying && why.is_none();
-        reasons.extend(why.map(|(known, so)| Reason::new(known, Source::Photo, so)));
+        let flaps = is_flying && still.is_none();
+        let reasons = match still {
+            Some((known, why)) => {
+                let still = Reason::new(known, Source::Photo, WINGS_STILL);
+                vec![reason.so(GLIDES), still.because(why)]
+            }
+            None => vec![reason],
+        };
 
         let eyes = about.eyes.iter().filter(|eye| eye.confidence >= SURE_EYE);
         let eyes = Vec::from_iter(eyes.map(|eye| Eye {
@@ -491,8 +532,9 @@ impl Rig {
                 rig.reasons.push(reason);
                 if rig.wings.len() == 1 {
                     let known = "One wing wasn't found";
-                    let so = "It holds still while the other one beats";
-                    rig.reasons.push(Reason::new(known, Source::Outline, so));
+                    let reason = Reason::new(known, Source::Outline, ONE_WING);
+                    let why = "beaker found only one in your photo";
+                    rig.reasons.push(reason.because(why));
                 }
             }
             _ if is_flying => {}
@@ -527,17 +569,7 @@ impl Rig {
 
 /// How often the wings beat, in words.
 pub(crate) fn beats(rate: f32) -> String {
-    let how = match rate {
-        ..SLOW => "slowly, ",
-        QUICK.. => "quickly, ",
-        _ => "",
-    };
-    format!("Beats its wings {how}{rate:.1} times a second")
-}
-
-fn capitalized(text: &str) -> String {
-    let (first, rest) = text.split_at(1);
-    first.to_uppercase() + rest
+    format!("Beats its wings {rate:.1} times a second")
 }
 
 /// The largest circle in the bird that is not on its head.

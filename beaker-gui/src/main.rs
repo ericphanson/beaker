@@ -37,6 +37,7 @@ mod status;
 mod style;
 mod tiles;
 mod view;
+mod why;
 mod widgets;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 mod work;
@@ -58,6 +59,30 @@ fn buzz(milliseconds: u32) {
 fn is_calm() -> bool {
     #[cfg(target_arch = "wasm32")]
     return web::is_calm();
+    #[cfg(all(test, not(target_arch = "wasm32")))]
+    return WANTS_CALM.get();
+    #[cfg(not(any(test, target_arch = "wasm32")))]
+    false
+}
+
+#[cfg(test)]
+thread_local! {
+    /// What the system says in a test.
+    static WANTS_CALM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether to show how many pictures a second the screen gets.
+fn shows_rate() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return web::shows_rate();
+    #[cfg(not(target_arch = "wasm32"))]
+    false
+}
+
+/// Whether it was a finger that last pressed something. A browser says so one frame before egui hears of a touch.
+fn is_finger() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return web::is_finger();
     #[cfg(not(target_arch = "wasm32"))]
     false
 }
@@ -115,7 +140,7 @@ mod native {
             ..Choice::default()
         };
         let roles = [Role::Detect, Role::Identify, Role::Cutout, Role::Quality];
-        for role in roles.into_iter().chain([Role::Joints]) {
+        for role in roles.into_iter().chain([Role::Joints, Role::Surfaces]) {
             if let Err(error) = locate(role, &choice, &Default::default()) {
                 eprintln!("{error:#}");
                 std::process::exit(1);

@@ -24,7 +24,7 @@ use image::{Rgba, RgbaImage};
 use serde::{Deserialize, Serialize};
 
 use self::border::{Borders, Frieze};
-use self::fit::{Fit, Look};
+use self::fit::{Fit, Look, Repeat, Search};
 use self::kaleidoscope::{Head, Kaleidoscope, Source};
 use self::mosaic::Mosaic;
 use self::rosette::Rosette;
@@ -33,6 +33,7 @@ use crate::dial::{Dial, Dials};
 use crate::draw::Finish;
 use crate::geometry::Point;
 use crate::ground::{liveliness, suiting};
+use crate::place::Place;
 
 /// The patterns, for programs that offer them by name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,10 +84,13 @@ pub struct Choices {
     /// See [`Finish::border`] and [`Finish::shadow`].
     pub border: f32,
     pub shadow: f32,
-    /// Position of the large bird that is made of the others, or of the only one that another pattern repeats.
-    pub star: Option<usize>,
+    /// Positions of the birds that a person has chosen, in their order: the large one that is made of the others, or the only
+    /// ones that another pattern repeats. Those after [`Pattern::most_stars`] don't count. Without any, the pattern chooses.
+    pub stars: Vec<usize>,
     /// The piece of the photo that the flower or the tiles repeat. The number of `copies` is not taken from here.
     pub piece: Option<Kaleidoscope>,
+    /// How birds interlock, if it is known from a [search](Pattern::search).
+    pub repeat: Option<Repeat>,
     /// Another number gives another picture, but the first is the best guess.
     pub seed: u64,
     /// What else this pattern has to adjust.
@@ -99,8 +103,9 @@ impl Default for Choices {
             ground: Ground::default(),
             copies: None,
             spacing: None,
-            star: None,
+            stars: Vec::new(),
             piece: None,
+            repeat: None,
             max_turn: None,
             may_mirror: true,
             border: 0.0,
@@ -152,7 +157,30 @@ impl Pattern {
         self.is_from_photo() || self == Self::Escher
     }
 
-    /// Draws a pattern of the birds that suit it best. `progress` gets the fraction of the work that is done,
+    /// How many birds a person can choose for a picture of this size. Borders have one for each of their rows, of which there
+    /// are `copies`, or as many as fill the picture.
+    pub fn most_stars(self, size: [u32; 2], copies: Option<usize>) -> usize {
+        match self {
+            Self::Rosette => rosette::BIRDS,
+            Self::Fit => fit::MOST,
+            Self::Border => Borders::count(size, copies),
+            Self::Flower | Self::Tiles | Self::Escher | Self::Mosaic => 1,
+        }
+    }
+
+    /// The birds that a person has chosen, each of them once.
+    fn stars(self, birds: &[Bird], size: [u32; 2], choices: &Choices) -> Vec<usize> {
+        let mut stars = Vec::new();
+        for &star in &choices.stars {
+            if star < birds.len() && !stars.contains(&star) {
+                stars.push(star);
+            }
+        }
+        stars.truncate(self.most_stars(size, choices.copies));
+        stars
+    }
+
+    /// Draws a pattern of the birds that suit it best, or of the chosen ones. `progress` gets the fraction of the work that is done,
     /// and stops it by returning `false`, which is reported as an error.
     pub fn picture(
         self,
@@ -162,19 +190,7 @@ impl Pattern {
         progress: &dyn Fn(f32) -> bool,
     ) -> Result<Drawn> {
         ensure!(!birds.is_empty(), "there are no birds");
-        let alone = choices.star.filter(|star| *star < birds.len());
-        if let Some(star) = alone.filter(|_| birds.len() > 1 && self != Self::Mosaic) {
-            let choices = Choices {
-                star: Some(0),
-                ..choices.clone()
-            };
-            let Drawn { picture, .. } =
-                self.picture(&birds[star..=star], size, &choices, progress)?;
-            return Ok(Drawn {
-                picture,
-                birds: vec![star],
-            });
-        }
+        let stars = self.stars(birds, size, choices);
         let finish = |chosen: &[usize]| Finish {
             border: choices.border,
             shadow: choices.shadow,
@@ -191,7 +207,7 @@ impl Pattern {
         let (seed, dials) = (choices.seed, &choices.dials);
         let (picture, chosen) = match self {
             Self::Rosette => {
-                let mut rosette = Rosette::variant(birds, seed, dials.count(Dial::Rings));
+                let mut rosette = Rosette::variant(birds, &stars, seed, dials.count(Dial::Rings));
                 for ring in &mut rosette.rings {
                     ring.count = choices.copies.unwrap_or(ring.count);
                     ring.lean = dials.get(Dial::Lean).unwrap_or(ring.lean);
@@ -206,10 +222,11 @@ impl Pattern {
                 (rosette.picture(birds, size, &finish(&chosen)), chosen)
             }
             Self::Flower | Self::Tiles => {
-                let bird = alone.unwrap_or_else(|| match choices.piece {
-                    Some(piece) => nearest(birds, piece.at),
-                    None => best_head(birds),
-                });
+                let bird = match (stars.first(), choices.piece) {
+                    (Some(star), _) => *star,
+                    (None, Some(piece)) => nearest(birds, piece.at),
+                    (None, None) => best_head(birds),
+                };
                 let ground = finish(&[bird]).ground;
                 let ground = ground.context("flowers and tiles cannot be transparent")?;
                 let source = Source::on_plain(&birds[bird], ground);
@@ -217,42 +234,36 @@ impl Pattern {
                 (source.picture(&piece, size), vec![bird])
             }
             Self::Fit | Self::Escher => {
-                let (mut fit, mut look) = if self == Self::Escher {
-                    Fit::alternating(best(birds, 1)[0])
-                } else {
-                    let count = dials.count(Dial::Birds);
-                    (Fit::of(birds, count), Look::default())
+                let (fit, look) = self.fit(birds, choices);
+                let is_known = |place: &Place| place.bird < birds.len();
+                let found = match &choices.repeat {
+                    Some(known) if known.places.iter().all(is_known) => known.clone(),
+                    _ => {
+                        let is_stopped = Cell::new(false);
+                        let found = fit.search(birds, seed, &mut |done, _| {
+                            is_stopped.set(!progress(done));
+                            !is_stopped.get()
+                        })?;
+                        ensure!(!is_stopped.get(), "stopped");
+                        found
+                    }
                 };
-                fit.turn = choices.max_turn.unwrap_or(fit.turn);
-                fit.may_mirror = choices.may_mirror;
-                fit.space = choices.spacing.unwrap_or(fit.space);
-                look.count = choices.copies.unwrap_or(look.count);
-                look.has_tones = dials.is_on(Dial::Tones).unwrap_or(look.has_tones);
-                let is_stopped = Cell::new(false);
-                let found = fit.search(birds, seed, &mut |done, _| {
-                    is_stopped.set(!progress(done));
-                    !is_stopped.get()
-                })?;
-                ensure!(!is_stopped.get(), "stopped");
                 let finish = finish(&fit.birds);
                 (found.picture(birds, size, &look, &finish), fit.birds)
             }
             Self::Mosaic => {
-                let usual = Mosaic::of(birds);
+                let usual = Mosaic::of(birds, stars.first().copied());
                 let mosaic = Mosaic {
-                    bird: choices.star.unwrap_or(usual.bird).min(birds.len() - 1),
                     seed,
-                    size: choices.copies.map_or(usual.size, Mosaic::size_for),
-                    tint: dials.get(Dial::Tint).unwrap_or(usual.tint),
+                    count: choices.copies.unwrap_or(usual.count),
                     close: dials.get(Dial::Close).unwrap_or(usual.close),
                     face: dials.get(Dial::Face).unwrap_or(usual.face),
                     ..usual
                 };
-                let picture = mosaic.picture(birds, size, &finish(&[mosaic.bird]));
-                (picture, (0..birds.len()).collect())
+                mosaic.picture(birds, size, &finish(&[mosaic.bird]))
             }
             Self::Border => {
-                let mut borders = Borders::of(birds, size, choices.copies);
+                let mut borders = Borders::of(birds, &stars, size, choices.copies);
                 let frieze = dials.choice(Dial::Frieze).map(|k| Frieze::ALL[k]);
                 for band in &mut borders.0 {
                     band.frieze = frieze.unwrap_or(band.frieze);
@@ -272,6 +283,41 @@ impl Pattern {
             picture,
             birds: chosen,
         })
+    }
+
+    /// The search for how birds interlock, for a program that does other things between its steps. The best arrangement goes
+    /// to [`Choices::repeat`]. Other patterns have none.
+    pub fn search(self, birds: &[Bird], choices: &Choices) -> Result<Option<Search>> {
+        ensure!(!birds.is_empty(), "there are no birds");
+        let interlocks = matches!(self, Self::Fit | Self::Escher);
+        let search = interlocks.then(|| self.fit(birds, choices).0.start(birds, choices.seed));
+        search.transpose()
+    }
+
+    /// How birds should interlock, and how they look then.
+    fn fit(self, birds: &[Bird], choices: &Choices) -> (Fit, Look) {
+        let Choices { dials, .. } = choices;
+        // The size only matters for borders.
+        let stars = self.stars(birds, [1; 2], choices);
+        let (mut fit, mut look) = if self == Self::Escher {
+            Fit::alternating(
+                stars
+                    .first()
+                    .map_or_else(|| best(birds, 1)[0], |star| *star),
+            )
+        } else {
+            let mut fit = Fit::of(birds, dials.count(Dial::Birds));
+            if !stars.is_empty() {
+                fit.birds = stars;
+            }
+            (fit, Look::default())
+        };
+        fit.turn = choices.max_turn.unwrap_or(fit.turn);
+        fit.may_mirror = choices.may_mirror;
+        fit.space = choices.spacing.unwrap_or(fit.space);
+        look.count = choices.copies.unwrap_or(look.count);
+        look.has_tones = dials.is_on(Dial::Tones).unwrap_or(look.has_tones);
+        (fit, look)
     }
 }
 
@@ -436,13 +482,47 @@ mod tests {
     }
 
     #[test]
+    fn a_person_chooses_a_few_birds_or_one() -> Result<()> {
+        let birds = made_up::birds(8);
+        // One of them does not exist, and one is there twice.
+        let stars = [6, 2, 9, 6, 4, 1, 0, 3];
+        for pattern in Pattern::ALL {
+            let choices = Choices {
+                stars: stars.to_vec(),
+                copies: Some(5),
+                ground: Ground::Plain([250, 240, 230]),
+                ..Choices::default()
+            };
+            let drawn = pattern.picture(&birds, SIZE, &choices, &|_| true)?;
+            if pattern == Pattern::Mosaic {
+                // The first is the large one, and others are there if they help to make it.
+                assert!(drawn.birds.len() > 1 && drawn.birds.contains(&6));
+                continue;
+            }
+            let chosen = match pattern {
+                Pattern::Rosette => &[6, 2, 4][..],
+                Pattern::Fit => &[6, 2, 4, 1],
+                Pattern::Border => &[6, 2, 4, 1, 0],
+                _ => &[6],
+            };
+            assert_eq!(drawn.birds, chosen, "{pattern:?}");
+        }
+        // Each of them has a ring, and the first is the outermost again if there are more.
+        let rings = |count| Rosette::of(&birds, &[6, 2, 4], Some(count)).rings;
+        let [few, many] = [1, 5].map(|count| rings(count).iter().map(|ring| ring.bird).collect());
+        let (few, many): (Vec<_>, Vec<_>) = (few, many);
+        assert_eq!((few, many), (vec![6, 2, 4], vec![6, 2, 4, 6, 2]));
+        Ok(())
+    }
+
+    #[test]
     fn a_piece_can_be_chosen_by_hand() -> Result<()> {
         let birds = made_up::birds(3);
         for (pattern, way) in [(Pattern::Flower, Way::Flower(5)), (Pattern::Tiles, Way::P4)] {
             let draw = |piece| {
                 let choices = Choices {
                     ground: Ground::Plain([250, 240, 230]),
-                    star: Some(1),
+                    stars: vec![1],
                     piece,
                     ..Choices::default()
                 };

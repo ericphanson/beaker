@@ -127,9 +127,9 @@ impl Takeoff {
         if one.is_cut || other.is_cut || one.is_flying || !other.is_flying {
             return None;
         }
-        let so = "Takes off: the photos change when it leaves the ground";
         let known = "A second photo shows it in flight";
-        let mut reasons = vec![Reason::new(known, Source::Photo, so)];
+        let reason = Reason::new(known, Source::Photo, "Takes off");
+        let mut reasons = vec![reason.because("another photo shows it in flight")];
         let ratios = lengths(one).into_iter().zip(lengths(other));
         let mut ratios = ratios.zip(SAME);
         let size = ratios.find_map(|((a, b), part)| Some((a? / b?, part)));
@@ -172,6 +172,15 @@ impl Takeoff {
             joined: [shoulders(one), shoulders(other)],
             stretch: sitting.stretch(),
         })
+    }
+
+    /// The same, except that the bird climbs more steeply, by so many degrees.
+    pub fn steeper(&self, by: f32) -> Self {
+        Self {
+            climb: self.climb + by,
+            later: (self.later + by).clamp(-LATER, LATER),
+            ..self.clone()
+        }
     }
 
     /// How long before the change the bird begins to crouch, in seconds. It needs the same time to settle after a landing.

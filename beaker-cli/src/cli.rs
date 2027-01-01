@@ -1,8 +1,11 @@
 //! Command-line arguments.
 
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use beaker::animation::scene::Plot;
+use beaker::animation::{self, Lively, Side, Wind, SECONDS};
 use beaker::collage::dial::Scale;
 use beaker::collage::pattern::kaleidoscope::{Kaleidoscope, Way};
 use beaker::collage::print::{Inks, Technique, INKS};
@@ -18,7 +21,8 @@ use beaker::session::{Device, Options};
 use beaker::{series, species};
 use clap::builder::{PathBufValueParser, PossibleValue, PossibleValuesParser, TypedValueParser};
 use clap::error::{ContextKind, ContextValue, ErrorKind};
-use clap::{value_parser, Args, CommandFactory, Error, Parser, Subcommand};
+use clap::parser::ValueSource;
+use clap::{value_parser, Args, CommandFactory, Error, FromArgMatches, Id, Parser, Subcommand};
 use clap_verbosity_flag::{Verbosity, WarnLevel};
 
 /// Shown at the end of `beaker --help`.
@@ -48,9 +52,22 @@ pub struct Cli {
     pub command: Command,
 }
 
+/// Like [`Cli::try_parse_from`], but [`Animate`] also knows which options somebody has typed.
+fn read(line: &[OsString]) -> Result<Cli, Error> {
+    let matches = Cli::command().try_get_matches_from(line)?;
+    let cli = Cli::from_arg_matches(&matches);
+    let mut cli = cli.map_err(|error| error.format(&mut Cli::command()))?;
+    if let (Command::Animate(args), Some((_, matches))) = (&mut cli.command, matches.subcommand()) {
+        let is_typed =
+            |id: &&Id| matches.value_source(id.as_str()) == Some(ValueSource::CommandLine);
+        args.typed = matches.ids().filter(is_typed).map(Id::to_string).collect();
+    }
+    Ok(cli)
+}
+
 /// Parses the command line. If no photos are given and stdin `is_fed`, the command reads them from stdin.
 pub fn parse(mut line: Vec<OsString>, is_fed: bool) -> Result<Cli, Error> {
-    let error = match Cli::try_parse_from(&line) {
+    let error = match read(&line) {
         Err(error) => error,
         cli => return cli,
     };
@@ -65,7 +82,7 @@ pub fn parse(mut line: Vec<OsString>, is_fed: bool) -> Result<Cli, Error> {
         ErrorKind::MissingRequiredArgument if about(ContextKind::InvalidArg) == "<PHOTOS>..." => {
             if is_fed {
                 line.push(INPUT.into());
-                return Cli::try_parse_from(line);
+                return read(&line);
             }
             let mut words = line.iter().skip(1).filter_map(|word| word.to_str());
             let name = words.find(|word| beaker.find_subcommand(word).is_some());
@@ -126,10 +143,18 @@ pub enum Command {
     ///
     /// Cutouts, which have transparent parts, are used as they are.
     Collage(Box<Collage>),
+    /// Make an animated GIF in which the birds of many photos move
+    ///
+    /// The birds move through a scene, and each one does what it did in its photo: some fly, and others swim, walk or sit on a
+    /// wire. Their species decide how large they are and how they fly and walk. Beaker chooses a background that suits them. With
+    /// --layout, they move in their places in a collage instead. Cutouts, which have transparent parts, are used as they are.
+    Animate(Animate),
     /// Score the technical quality of whole photos from 0 to 100 (higher is better)
     Quality(Quality),
     /// List the models that beaker uses, or download them for offline use
     Models(Models),
+    /// List the backgrounds and decorations that come with beaker, with their artists and sources
+    Pictures(Pictures),
     /// Show the version, the default models, and settings from environment variables
     Version,
 }
@@ -506,9 +531,10 @@ pub struct Collage {
     pub title: Titling,
 
     /// Use the bird in this photo, which must be one of the PHOTOS, for the middle of --layout stare, the outline of
-    /// silhouette, the large bird of mosaic, or as the only bird of another pattern. By default, beaker chooses the bird
+    /// silhouette, the large bird of mosaic, or as the only bird of another pattern. By default, beaker chooses the bird.
+    /// Repeat the option for up to three birds in rosette, four in fit, and one for each row of border
     #[arg(long, value_name = "PHOTO", value_parser = PathBufValueParser::new().try_map(file))]
-    pub main: Option<PathBuf>,
+    pub main: Vec<PathBuf>,
 
     /// Fine-tune the layout, such as rings=2,lean=20
     #[arg(
@@ -559,24 +585,25 @@ pub struct Collage {
     pub piece: Option<Kaleidoscope>,
 
     /// Width of the white border around each bird, in percent of its size; 0 for none. [default: 2.2, 0.8 on a picture,
-    /// or 0 in patterns]
+    /// or 0 in branch and patterns]
     #[arg(long, value_name = "PERCENT", value_parser = border)]
     pub border: Option<f32>,
 
-    /// Darkness of the shadows, in percent; 0 for none. [default: 100, or 0 in patterns]
+    /// Darkness of the shadows, in percent; 0 for none. [default: 100, or 0 in branch and patterns]
     #[arg(long, value_name = "PERCENT", value_parser = shadow)]
     pub shadow: Option<f32>,
 
     /// A color, such as white, "#d0e8f0" or 208,232,240, transparent, or auto for a color that suits the birds.
-    /// With --layout flower and tiles, auto is the background of the photo. Or a picture: sky, clouds, dusk, sunset,
-    /// sea, night, river, waves, grasses, woods, dunes, mountains, a file of your own, or picture for one of beaker's
-    /// pictures that suits the birds
+    /// With --layout flower and tiles, auto is the background of the photo, and with branch a painting. Or a picture:
+    /// sky, clouds, dusk, sunset, sea, night, river, waves, grasses, woods, dunes, mountains, a file of your own, or
+    /// picture for one of beaker's pictures that suits the birds
     #[arg(long, value_name = "COLOR|PICTURE", default_value = "auto", value_parser = background)]
     pub background: Background,
 
     /// Put plants and other things from old paintings around the birds: some that suit them (auto), or yours, such as
     /// reeds,moon. Beaker finds a place for each: lilies, reeds, marigold, iris, grass, phlox, mushrooms, campion,
-    /// poppies, thistle, cactus, fern, pine, shells, larch, jessamine, winterberry, willow, maple, kite, balloon or moon
+    /// poppies, thistle, cactus, fern, pine, shells, log, larch, jessamine, winterberry, willow, alder, ardisia, nutmeg,
+    /// maple, kite, balloon or moon
     #[arg(long, value_name = "auto|NAMES", value_parser = decorations)]
     pub decorations: Option<Decorations>,
 
@@ -606,7 +633,7 @@ pub struct Collage {
 }
 
 /// What is written above or below the birds.
-#[derive(Args, Debug, Clone)]
+#[derive(Args, Debug, Clone, Default)]
 pub struct Titling {
     /// Write a title above the birds, such as "Birds of 2026". Patterns have none
     #[arg(long, value_name = "TEXT")]
@@ -648,6 +675,132 @@ impl Titling {
     }
 }
 
+/// What an option says about the birds of a scene, for example how many times as often as usual they move.
+#[derive(Debug, Clone)]
+pub struct Said<T> {
+    /// The photo that shows these birds. `None` stands for all birds.
+    pub photo: Option<PathBuf>,
+    pub what: T,
+}
+
+#[derive(Args, Debug, Clone)]
+#[command(mut_arg("photos", |photos| photos.required(false).required_unless_present("plan")))]
+pub struct Animate {
+    /// Save the animation here, as .gif; `-` is standard output
+    #[arg(
+        short,
+        long,
+        value_name = "FILE",
+        default_value = "animation.gif",
+        value_parser = PathBufValueParser::new().try_map(animation)
+    )]
+    pub output: Target,
+
+    /// Width and height in pixels, at most 2000 a side. Twice as many pixels make the file about twice as large
+    #[arg(long, value_name = "WIDTHxHEIGHT", default_value = "840x560", value_parser = frame_size)]
+    pub size: [u32; 2],
+
+    /// Length of the animation, which then starts again
+    #[arg(long, value_name = "SECONDS", default_value_t = SECONDS, value_parser = seconds)]
+    pub seconds: f32,
+
+    /// How often the birds do something, compared with what is usual: 2 is twice as often, and 0 is never, so that they only
+    /// breathe and blink. Usually, something small happens every two or three seconds, no matter how many birds there are.
+    /// For a single bird, add the photo that it is in, which must be one of the PHOTOS, such as osprey.jpg=3. This comes on
+    /// top of the number for all birds, and the others don't move more often because of it
+    #[arg(long, value_name = "[PHOTO=]TIMES", value_parser = often)]
+    pub often: Vec<Said<f32>>,
+
+    /// How large the movements of their bodies are, compared with what is usual, from 0 to 1.5. For a single bird, add its
+    /// photo, such as osprey.jpg=1.5
+    #[arg(long, value_name = "[PHOTO=]TIMES", value_parser = much)]
+    pub much: Vec<Said<f32>>,
+
+    /// How fast they move, compared with what is usual, from 0.25 to 2
+    #[arg(long, value_name = "TIMES", value_parser = speed)]
+    pub speed: Option<f32>,
+
+    /// How strong the wind is that moves the grass or the clouds in some of beaker's pictures, compared with what is usual, from 0
+    /// (none) to 3
+    #[arg(long, value_name = "TIMES", value_parser = wind, conflicts_with = "layout")]
+    pub wind: Option<f32>,
+
+    /// What the bird in a photo does in the scene, such as osprey.jpg=circle. It can circle, pass (fly past), hover, approach
+    /// (fly toward you), swim, drift (stay in its place on the water), walk, stay or sit. What is possible depends on its photo,
+    /// its species and --plot. The output of --json lists it as `ways`
+    #[arg(long, value_name = "PHOTO=WAY", value_parser = way, conflicts_with = "layout")]
+    pub way: Vec<Said<animation::Way>>,
+
+    /// Put the bird in a photo on the left or on the right side of the scene, such as osprey.jpg=left. Birds that circle, pass,
+    /// approach or swim need the whole width, so they don't have a side
+    #[arg(long, value_name = "PHOTO=SIDE", value_parser = side, conflicts_with = "layout")]
+    pub side: Vec<Said<Side>>,
+
+    /// What happens in the scene
+    #[arg(long, default_value = "roam", value_parser = plot(), conflicts_with = "layout")]
+    pub plot: Plot,
+
+    /// Show at most this many birds in the scene, from 1 to 50. If there are more, beaker chooses the clearest ones, of as
+    /// many species as possible
+    #[arg(
+        long,
+        value_name = "N",
+        default_value_t = 12,
+        value_parser = value_parser!(u8).range(1..=50),
+        conflicts_with = "layout"
+    )]
+    pub birds: u8,
+
+    /// Arrange the birds like beaker collage, and let them move in their places
+    #[arg(long, value_parser = layout_that_moves())]
+    pub layout: Option<Layout>,
+
+    /// The letters or numbers that the birds fill with --layout text, such as 2026
+    #[arg(long, value_name = "TEXT", required_if_eq("layout", "text"))]
+    pub text: Option<String>,
+
+    /// Don't identify the birds. Then, their species don't decide how large they are and how they move, and --layout class and
+    /// plate have no names
+    #[arg(long)]
+    pub no_names: bool,
+
+    /// The picture behind the birds: sky, clouds, dusk, sunset, sea, night, river, waves, grasses, woods, dunes, mountains, or
+    /// a photo of your own. By default, beaker chooses one of its pictures that suits the birds. With --layout, it can also be
+    /// picture for such a choice, or a color, such as white, "#d0e8f0" or 208,232,240, and by default, it is a color that suits
+    /// the birds
+    #[arg(long, value_name = "PICTURE|COLOR", default_value = "auto", value_parser = background)]
+    pub background: Background,
+
+    /// A JSON file that describes where the water, the ground and the sky are in your own photo, if beaker does not find them.
+    /// docs/json.md explains its fields
+    #[arg(long, value_name = "FILE", conflicts_with = "layout")]
+    pub stage: Option<PathBuf>,
+
+    /// A plan: a JSON file that says the same as these options, and which birds are in the scene. An option that is typed has
+    /// priority over it, and PHOTOS are only needed if it names none. Use - to read it from stdin. docs/json.md explains its fields
+    #[arg(long, value_name = "FILE", conflicts_with = "layout")]
+    pub plan: Option<PathBuf>,
+
+    /// Also show how it is made: the bones of the birds, and why each one does what it does. In a scene, this also shows where
+    /// the water and the ground are, and the routes. The output of --json has all reasons
+    #[arg(long)]
+    pub explain: bool,
+
+    /// Another number gives another animation
+    #[arg(long, value_name = "N", default_value_t = 0)]
+    pub seed: u64,
+
+    #[command(flatten)]
+    pub search: Search,
+
+    #[command(flatten)]
+    pub photos: Photos,
+
+    /// The options that somebody has typed, which a plan doesn't change.
+    #[arg(skip)]
+    pub typed: BTreeSet<String>,
+}
+
 #[derive(Args, Debug, Clone)]
 pub struct Quality {
     #[command(flatten)]
@@ -662,6 +815,13 @@ pub struct Models {
     /// Download all models that have not been downloaded yet
     #[arg(long)]
     pub download: bool,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct Pictures {
+    /// Print one line of JSON for each picture. docs/json.md explains the fields
+    #[arg(long)]
+    pub json: bool,
 }
 
 fn target(path: PathBuf) -> Result<Target, &'static str> {
@@ -697,6 +857,16 @@ fn collage(path: PathBuf) -> Result<Target, &'static str> {
         Ok(Target::File(path))
     } else {
         picture(path)
+    }
+}
+
+fn animation(path: PathBuf) -> Result<Target, &'static str> {
+    if path == Path::new("-") {
+        Ok(Target::StandardOutput)
+    } else if has_extension(&path, &["gif"]) && !path.is_dir() {
+        Ok(Target::File(path))
+    } else {
+        Err("name the animation to make: end it in .gif")
     }
 }
 
@@ -771,7 +941,7 @@ pub enum Background {
     File(PathBuf),
 }
 
-fn background(text: &str) -> Result<Background, String> {
+pub(crate) fn background(text: &str) -> Result<Background, String> {
     match text.trim().to_ascii_lowercase().as_str() {
         "auto" => Ok(Background::Auto),
         "picture" => Ok(Background::Picture),
@@ -899,6 +1069,28 @@ fn layout() -> impl TypedValueParser<Value = Design> {
     })
 }
 
+fn layout_that_moves() -> impl TypedValueParser<Value = Layout> {
+    let names = LAYOUTS.map(|(name, help, _)| PossibleValue::new(name).help(help));
+    PossibleValuesParser::new(names).map(|name| {
+        let named = LAYOUTS.into_iter().find(|(known, ..)| *known == name);
+        named.map_or(Layout::Packed, |(.., layout)| layout)
+    })
+}
+
+fn plot() -> impl TypedValueParser<Value = Plot> {
+    let names = [
+        PossibleValue::new("roam").help("Birds circle, fly past, swim and walk around"),
+        PossibleValue::new("rest").help(
+            "Birds stay in their places and look around. If another photo shows one of them in flight, it flies away and \
+             comes back",
+        ),
+    ];
+    PossibleValuesParser::new(names).map(|name| match name.as_str() {
+        "rest" => Plot::Rest,
+        _ => Plot::Roam,
+    })
+}
+
 const PATTERNS: [(Pattern, &str); 7] = [
     (Pattern::Rosette, "One bird in a ring, or three in rings"),
     (
@@ -959,7 +1151,7 @@ fn inks(text: &str) -> Result<Inks, String> {
         .ok_or_else(|| format!("expected at most {most} inks, not {count}"))
 }
 
-const LAYOUTS: [(&str, &str, Layout); 13] = [
+const LAYOUTS: [(&str, &str, Layout); 14] = [
     (
         "packed",
         "Side by side, all over the canvas",
@@ -988,6 +1180,11 @@ const LAYOUTS: [(&str, &str, Layout); 13] = [
         Layout::Plate,
     ),
     ("wires", "On wires, in small parties", Layout::Wires),
+    (
+        "branch",
+        "A few of them on a bough from an old print",
+        Layout::Branch,
+    ),
     ("heart", "In a heart", Layout::Shape(Shape::Heart)),
     (
         "text",
@@ -996,7 +1193,7 @@ const LAYOUTS: [(&str, &str, Layout); 13] = [
     ),
     (
         "silhouette",
-        "In the outline of a bird, which you can choose with --main",
+        "In the outline of a bird",
         Layout::Shape(Shape::Bird(None)),
     ),
     (
@@ -1094,6 +1291,80 @@ fn size(text: &str) -> Result<[u32; 2], String> {
     }
 }
 
+pub(crate) fn frame_size(text: &str) -> Result<[u32; 2], String> {
+    match size(text)? {
+        [width, height] if width.max(height) > 2000 => Err("at most 2000 a side".to_string()),
+        size => Ok(size),
+    }
+}
+
+pub(crate) fn seconds(text: &str) -> Result<f32, String> {
+    number(text, 2.0, 60.0)
+}
+
+pub(crate) fn often(text: &str) -> Result<Said<f32>, String> {
+    times(text, Lively::LEAST.often, Lively::MOST.often)
+}
+
+pub(crate) fn much(text: &str) -> Result<Said<f32>, String> {
+    times(text, Lively::LEAST.much, Lively::MOST.much)
+}
+
+/// A number for all birds, or for those in one photo.
+fn times(text: &str, least: f32, most: f32) -> Result<Said<f32>, String> {
+    let (photo, times) = match text.rsplit_once('=') {
+        Some((photo, times)) => (Some(file(photo.into())?), times),
+        None => (None, text),
+    };
+    let what = number(times, least, most)?;
+    Ok(Said { photo, what })
+}
+
+/// The values of `--way` and `--side`.
+pub const WAYS: [(animation::Way, &str); 9] = [
+    (animation::Way::Circle, "circle"),
+    (animation::Way::Pass, "pass"),
+    (animation::Way::Hover, "hover"),
+    (animation::Way::Approach, "approach"),
+    (animation::Way::Swim, "swim"),
+    (animation::Way::Drift, "drift"),
+    (animation::Way::Walk, "walk"),
+    (animation::Way::Stay, "stay"),
+    (animation::Way::Sit, "sit"),
+];
+const SIDES: [(Side, &str); 2] = [(Side::Left, "left"), (Side::Right, "right")];
+
+fn way(text: &str) -> Result<Said<animation::Way>, String> {
+    of_photo(&WAYS, text)
+}
+
+fn side(text: &str) -> Result<Said<Side>, String> {
+    of_photo(&SIDES, text)
+}
+
+/// A photo and one of these values.
+fn of_photo<T: Copy>(values: &[(T, &str)], text: &str) -> Result<Said<T>, String> {
+    let (photo, name) = text.rsplit_once('=').unwrap_or_default();
+    let Some((what, _)) = values.iter().find(|(_, one)| *one == name) else {
+        let names = Vec::from_iter(values.iter().map(|(_, name)| *name)).join(", ");
+        let example = values[0].1;
+        return Err(format!(
+            "expected a photo and one of {names}, such as osprey.jpg={example}"
+        ));
+    };
+    let photo = Some(file(photo.into())?);
+    Ok(Said { photo, what: *what })
+}
+
+pub(crate) fn speed(text: &str) -> Result<f32, String> {
+    number(text, Lively::LEAST.speed, Lively::MOST.speed)
+}
+
+pub(crate) fn wind(text: &str) -> Result<f32, String> {
+    let [least, most] = Wind::STRENGTHS;
+    number(text, least, most)
+}
+
 /// Parses a color name, `#rgb`, `#rrggbb` or `r,g,b`.
 fn color(text: &str) -> Result<[u8; 3], String> {
     let text = text.trim().to_lowercase();
@@ -1133,6 +1404,22 @@ mod tests {
     #[test]
     fn the_command_line_is_consistent() {
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn help_texts_only_mention_options_that_exist() {
+        let mut all = Cli::command();
+        all.build();
+        for command in all.get_subcommands_mut() {
+            let help = command.render_long_help().to_string();
+            let is_end = |letter: char| !letter.is_ascii_alphabetic() && letter != '-';
+            let words = help.split(is_end).filter(|word| word.starts_with("--"));
+            for option in words.filter_map(|word| word.strip_prefix("--")) {
+                let mut known = command.get_arguments().filter_map(|arg| arg.get_long());
+                let name = command.get_name();
+                assert!(known.any(|known| known == option), "{name}: --{option}");
+            }
+        }
     }
 
     #[test]

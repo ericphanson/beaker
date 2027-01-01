@@ -23,9 +23,10 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 
-SIDE = 1200
-# The bytes of one picture. One with much detail gets fewer pixels before its quality suffers.
-MOST = 260_000
+# The longer side of a picture, and its bytes. One with much detail gets fewer pixels before its quality suffers.
+SMALL = (1200, 260_000)
+# Boughs on which birds sit can be as large as the whole collage.
+LARGE = (1700, 400_000)
 QUALITIES = range(86, 66, -4)
 SCALES = [1, 0.88, 0.76, 0.66]
 # The previews are squares in rows of five.
@@ -82,6 +83,11 @@ SHELLS = {"crop": (0.05, 0.5, 0.9, 0.95), "keep": NOTHING}
 # mended: thin things in front that are painted over. gray: what loses its color, such as stains. behind: samples of the colors behind it, if these are several.
 # yellow: only yellow things inside.
 # fade: the lowest part of the height, in which the picture gets transparent.
+# leaves: outlines in which all holes are filled, because leaves can be as pale as the paper. A picture that has them, if
+# only an empty list, also loses holes of other colors, except for the gaps: points between twigs. specks: erased at the
+# end. reach: how far a speck of the paper may be from the rest, in pixels. pale: takes away the edge, and colors near it
+# that are lighter than those farther inside by more than this.
+# size: the largest side and number of bytes.
 # clear, full: how different from the paper a color must be to be seen, and to be opaque. closed: the widest gap between
 # dark lines that is filled, in pixels. shade: how much a shadow on the paper counts. whiter: how much of the color of
 # the paper is taken out everywhere. brighter: a factor.
@@ -372,6 +378,206 @@ CUTS = {
         "solid": [circle(0.489, 0.499, 0.4374, 0.9982)],
         "brighter": 1.1,
     },
+    "ardisia": {
+        "size": LARGE,
+        "clear": 7,
+        "full": 17,
+        "pale": 25,
+        "reach": 1,
+        "keep": [
+            points(
+                "3.9,6.3 35.6,6.3 46.1,22.3 65.6,27.5 66.1,44.6 92.2,66.9 94.4,98.4 85.6,98.4 76.7,78.7 52.2,69 "
+                "51.1,71.8 47.8,73.2 38.9,73.9 34.4,78.7 27.8,84.3 22.2,84.3 10.6,69.7 3.9,53"
+            ),
+        ],
+        "gaps": points("45.2,54.1"),
+        "solid": [
+            points(
+                "24.9,18.1 25.2,21.0 25.8,23.6 26.7,26.0 27.8,27.9 29.0,29.3 30.3,29.8 31.5,28.7 30.7,26.3 "
+                "29.1,23.6 27.6,21.0 26.0,18.8"
+            ),
+            points(
+                "13.9,65.8 15.6,63.8 17.8,62.6 20,62.6 22.2,63.3 24.4,64.1 26.1,64.5 23.3,65.8 20.8,67.2 17.8,68.3 "
+                "13.3,69 12.1,69"
+            ),
+            points(
+                "51.7,61 53.6,61.8 55.6,63.1 57.7,64.4 60.1,65.7 61.9,66.6 61.9,67 60.1,66.3 58.8,65.7 56.7,64.6 "
+                "54.6,63.3 53,62.2 51.8,61.4"
+            ),
+        ],
+        "leaves": [
+            points(
+                "44.9,39.6 42.2,39.9 38.9,42.5 36.1,47.4 34.4,52.3 33.3,59.2 35.6,60.5 38.9,59.9 42.8,57.8 "
+                "45.3,53.7 46.3,48.1 46,42.5"
+            ),
+            points("9.6,33.4 8.9,36.9 9.2,40.4 10.6,43.9 12.8,46.7 15.3,47.7 15.4,43.9 14.6,39.7 12.5,35.9"),
+            points("22.2,49.6 18.3,49.8 14.4,51.2 11.4,54.3 9.6,58.5 9.2,62 11.7,62.4 15.6,61.3 18.9,58.9 21.1,55"),
+            points(
+                "40.4,39 38.3,36.6 34.4,35.5 30,36.2 26.1,38.3 22.8,41.8 20,47.4 24.4,47 30,47.4 34.4,46 37.8,43.2"
+            ),
+            points(
+                "26.7,64.8 23.3,63.3 19.4,63.1 16.1,64.1 13.6,66.5 11.9,69.1 14.4,71.1 17.8,71.6 21.1,69.7 "
+                "24.4,67.2"
+            ),
+            points("25.6,17.8 30,17.4 34.4,18.8 37.8,21.6 39.2,25.1 38.3,27.2 35.6,27.9 31.7,26.8 28.3,23.7"),
+            points("5.4,12.4 8.3,10.1 11.7,9.8 16.1,11.1 19.4,14.3 21.9,16.7 18.3,17.8 13.3,18.5 9.4,17.4 6.9,15"),
+            points(
+                "21.7,18.3 20.7,23.7 20,29.3 20.4,33.4 22.2,36.9 24,38.7 26.1,36.9 27.5,33.4 27.2,29.3 25.3,24.4 "
+                "23.3,20.2"
+            ),
+            points(
+                "52.5,39.7 51.7,44.6 51.9,50.9 53.1,57.8 55,64.8 57.5,69.3 59.7,66.2 61.1,61.3 61.4,55.7 60.6,50.2 "
+                "58.3,46 55.6,43.2"
+            ),
+            points(
+                "36.1,60.8 40,60.6 44.4,61.7 47.2,63.8 49.2,66.9 50.1,71.1 47.8,71.9 44.4,71.1 41.1,67.9 38.3,64.1"
+            ),
+            points("32.5,61.7 31.4,66.9 31,71.1 31.7,74.6 33.2,77 34.4,73.9 35,69.7 33.9,65.5"),
+            points("24.4,69.3 23.1,73.2 22.3,76.6 23.3,80.8 25.8,82.9 27.5,79.4 27.8,75.3 26.4,71.8"),
+            points("20.3,57.5 23.3,57.5 25.6,59.9 27.2,63.8 23.9,63.1 21.4,60.6"),
+            points("29.4,51.6 27.2,53.3 25.9,57.1 26.4,61.3 27.7,64 30,60.6 31.4,55.7 31.1,52.6"),
+            points("23.1,41.1 19.4,41.5 17.3,43.9 17.1,46.7 17.8,48.1 19.4,46.7 21.4,43.9"),
+            points("22.7,49.6 21.7,52.3 21.9,55.7 24.4,57.8 25.7,55 25.6,52.3"),
+            points("5.1,51.6 7.2,48.8 10.6,47.9 14.2,48.2 11.9,51.2 8.3,53"),
+            points("25.3,18.5 25.6,23 27.2,27.5 30.6,29.8 31.9,27.9 31.7,26.8 27.8,23.7"),
+            points("45.9,28.4 45.8,31.4 46.9,34.8 49.4,37.3 52.3,38.5 52.2,34.8 50.6,30.7 48.3,28.6"),
+            points("53.8,39.4 54.2,41.8 56.1,44.6 58.6,48.1 58.8,44.6 57.2,41.1 55.6,39.6"),
+            points("22.9,16.2 24.4,14.3 27.2,13.7 30,15 31.6,17.1 27.8,17.1"),
+            points("42.8,58.2 46.1,59.6 48.9,62.7 50.6,66.9 50.9,68.8 50,69.7 48.3,64.8 44.4,61.3"),
+            points("24.7,68.6 27.2,66.5 30.6,66.3 30.3,68.6 27.8,70.2"),
+        ],
+        "specks": [
+            points("52.47,60.52 52.78,60.52 53.25,61.17 53.04,61.30 52.52,60.85"),
+            points("61.51,59.09 61.82,59.09 61.82,60.39 61.51,60.39"),
+            points(
+                "44.47,54.92 44.78,53.87 44.99,53.48 45.20,53.48 45.30,54.00 45.51,55.05 45.77,55.89 45.92,56.28 "
+                "45.25,55.76"
+            ),
+            points(
+                "46.86,59.87 47.33,60.06 47.79,60.45 48.26,60.58 48.78,60.39 48.78,61.11 48.26,61.11 48.00,60.85 "
+                "47.53,60.45 46.96,60.19"
+            ),
+            points(
+                "25.20,71.01 25.46,70.94 25.72,71.33 26.03,72.12 26.18,72.70 26.08,73.16 25.92,73.09 25.51,72.31 "
+                "25.25,71.60"
+            ),
+        ],
+    },
+    "alder": {
+        "size": LARGE,
+        "clear": 6,
+        "full": 15,
+        "pale": 25,
+        "reach": 1,
+        "keep": [
+            points(
+                "5.8,20.6 46.1,11.1 66.9,6.1 93.5,6.1 93.5,57.8 79.2,57.8 56.9,73.3 33.8,77.8 26.5,93.1 21.9,91.9 "
+                "27.7,70 13.1,69.4"
+            ),
+        ],
+        "leaves": [],
+        "erase": [
+            points("23.8,10 30.8,10 30.8,17.2 23.8,17.2"),
+        ],
+    },
+    "nutmeg": {
+        "size": LARGE,
+        "clear": 8,
+        "full": 18,
+        "pale": 25,
+        "reach": 1,
+        "keep": [
+            points(
+                "0.5,1.7 62.2,1.7 62.6,10.5 68.6,14 75.1,25 78.4,36.1 78.4,45.4 76.5,51.2 78.8,55.9 80.7,58.8 "
+                "80.9,45.4 91.4,45.4 90.9,58.2 93.2,68.1 97.9,76.2 98.8,93.7 96.5,93.7 92.1,89.3 89.3,86.3 "
+                "86.2,83.2 85.4,81.2 85.3,79.6 83,76.7 80.7,72.2 74.2,70.7 69.6,69.8 68.6,75.1 64.9,82.1 58,86.8 "
+                "46.4,87.3 39.9,86 40.4,81.5 41.8,75.4 40.7,77.8 40.3,79.9 39.4,81.5 38.1,83.3 36.7,85.1 34.9,86.9 "
+                "34,87.7 32.1,88.9 30.6,89.6 29,90 27.8,90.6 24.6,91.5 19.7,90.5 20.4,87.3 21.8,85.6 17.9,84.4 "
+                "17.9,77.4 16.8,81.2 13.9,80.9 9.3,81.4 6,80.9 2.3,67.5 2.8,58.2 0.5,44.2"
+            ),
+        ],
+        "solid": [
+            points(
+                "22.8,19.9 28.6,18.2 38.9,30.8 36.8,30.6 31.9,30.5 30,30.2 28.1,29.4 26.1,28.5 24.2,26.9 22.8,25.5 "
+                "21.9,24.3 20.4,22.1 19.4,19.9"
+            ),
+            points("28.6,18.2 35.5,18.1 36.9,20.7 37.7,23 38.4,25.7 38.7,27.8 39,30.5"),
+            points(
+                "25.2,50.8 25,52.8 24.8,53.7 24.1,55.7 23.3,57.2 22.9,59.1 22.5,61.1 22.4,63.2 22.5,65.4 22.7,66.6 "
+                "23.6,69 24.1,70.5 25,72.3 26.2,74.1 27.4,75.9 28.4,76.9 29.2,77.6 30,77.2 30.6,75.9 31.1,74.4 "
+                "31.5,72.3 31.6,69.6 31.7,66.6 31.6,63.6 31.5,61.7 31,59.7 30.4,58.2 29.9,57.2 28.9,55.9 28,54.7 "
+                "27.3,54.2 26,53.2 25.6,52"
+            ),
+            points(
+                "45.7,34.3 48.6,32.1 49.6,32 51.3,32.2 53.9,32.8 56.1,33.5 59,34.8 60.9,35.4 62,35.8 63.8,39.7 "
+                "66,43.2 69.4,47.1 65.3,44.6 61.4,42 58,39.9 53.9,38.2 51.3,37.3 48.4,35.8"
+            ),
+            points(
+                "5.9,43.8 8.3,42.8 10.2,42.4 13.6,41.7 15.5,41.4 19.1,41.4 20.8,42 22,42.9 23,43.8 24.2,44.6 "
+                "25.3,45.2 23.7,45.5 20.3,46 17,46.2 12.1,45.9 8.7,45.1"
+            ),
+            points("25.2,45.5 24.1,46.6 22.3,48.5 21,49.7 19.4,50.5 19.4,46.1 23.7,45.6"),
+            points(
+                "32,66.7 33.9,64.9 35.8,63.9 37.7,62.9 39.7,62.6 41.6,62.5 43,62.6 44.5,63.1 45.9,63.7 47.4,64.7 "
+                "48.8,66 49.9,66.9 44.5,67.3 38.7,67.8 35.8,68.3 32.2,69"
+            ),
+            points(
+                "32.2,69 38.7,67.8 49.3,67.5 48.1,68.7 47.2,69.7 46.3,71 45.2,72.2 43.5,73.2 42.1,74.2 40.6,74.6 "
+                "37.7,74.8 34.8,74.2 32.9,73.4 31.7,72.6"
+            ),
+            points(
+                "34.8,78.1 39.7,76.6 41.2,75.4 40.3,77.5 39.9,79.5 39.1,81.1 37.9,82.9 36.5,84.6 34.8,86.4 "
+                "33.9,87.3 31.9,88.5 30.5,89.1 29,89.6 28.1,89.6 28.1,86"
+            ),
+            points("34.8,44.8 40.6,44.8 41.1,53.9 37.7,56.9 34.4,53.9"),
+            points(
+                "43.5,6 46.7,6 47,8.4 47.5,10.2 47.8,12.3 48.2,13.8 48.5,16.9 48.1,18 47.4,17.2 46.7,16.1 46.1,15.2 "
+                "45.5,14 45,13.1 44.5,11.4 43.8,10.2 43.1,8.4"
+            ),
+        ],
+        "leaves": [],
+        "specks": [
+            points("68.46,65.24 68.75,65.36 69.18,65.48 69.62,65.79 69.09,65.91 68.70,65.97 68.41,65.85"),
+        ],
+    },
+    "log": {
+        "size": LARGE,
+        "pale": 10,
+        "keep": NOTHING,
+        "solid": [
+            points(
+                "11.22,62.12 11.56,60.71 12.11,59.57 12.89,58.83 14.56,58.57 15.83,57.83 17.11,57.56 18.06,56.69 "
+                "18.33,55.35 18.56,54.47 19.17,54.07 20.28,54 20.78,54.34 21.11,55.01 21.78,55.41 22.22,55.75 "
+                "22.78,55.55 23.5,55.48 23.61,55.01 24.17,54.74 24.89,54.81 25.56,55.14 26,55.01 26.22,54.47 "
+                "26.78,53.87 27.5,53.67 28.06,54.21 28.78,54.54 29.44,54.47 30,53.67 30.39,52.73 31.11,51.99 "
+                "31.67,51.52 32.11,51.25 32.11,52.19 32.5,51.99 32.78,51.45 33.17,51.32 33.33,51.79 33.11,53 "
+                "32.89,54.34 33.11,55.68 33.5,56.69 34,57.02 34.56,56.75 35.56,56.55 36.56,56.55 37.78,56.89 "
+                "38.89,56.96 40.11,57.43 41.39,57.83 42.5,58.23 43.89,59.04 44.89,59.84 45.56,60.71 46.56,61.58 "
+                "47.5,62.19 48.89,62.12 50,61.92 51.11,61.38 51.94,60.44 52.78,59.71 54,59.04 54.44,58.57 "
+                "54.67,57.36 55,56.49 55.56,55.88 56.67,55.35 57.61,55.01 58.22,55.01 58.78,54.47 59.11,53.67 "
+                "59.72,52.86 60.67,52.46 61.67,52.19 62.67,52.13 63.11,52.39 63.61,51.79 64.17,50.85 64.89,50.05 "
+                "65.67,49.71 66.39,49.71 66.83,50.18 67.5,50.45 68.44,50.31 69.17,49.78 70.11,49.44 71.67,49.04 "
+                "72.22,49.38 72.89,50.18 73.17,50.65 73,51.52 72.5,52.19 71.67,52.66 71,53.2 70.67,53.87 "
+                "70.78,54.68 70.11,55.41 69.17,55.88 68.06,56.22 67.33,56.69 67.17,57.29 68.61,57.22 69.72,57.36 "
+                "70.67,57.83 71.67,58.36 72.78,58.63 73.61,58.36 74.72,58.03 75.56,57.96 76.94,58.23 78.06,58.63 "
+                "79.17,59.04 80,59.84 81.11,60.58 82.22,61.18 82.89,61.38 83.33,62.05 84.72,62.66 86.11,62.99 "
+                "87.78,62.86 89.17,63.06 90,63.73 91.39,64.2 92.5,64.4 93.33,64.81 94.44,65.48 95.22,66.21 "
+                "95.11,67.09 94.56,67.89 93.78,68.43 92.22,68.96 91.39,69.5 90.56,69.77 89.56,69.9 88.61,69.5 "
+                "87.5,69.5 86.67,69.9 85.56,70.04 84.44,70.57 82.78,71.11 81.22,71.25 80,71.92 77.78,72.32 "
+                "76.11,72.18 73.89,72.65 71.67,73.12 70.11,73.73 68.89,73.53 67.78,74.33 66.67,75 65.83,75 "
+                "64.44,74.6 63.33,75.54 62.22,76.21 60.83,75.94 58.89,76.88 56.67,77.42 55,77.01 52.78,77.15 "
+                "51.39,77.95 50,77.42 48.33,77.15 47.22,77.08 46.67,77.82 45.56,77.95 44.72,79.16 43.89,79.56 "
+                "43.06,80.1 41.39,80.23 40.11,79.7 40.44,78.49 40.83,77.15 40.44,75.81 41.39,74.8 40.56,74.33 "
+                "38.89,73.79 36.67,73.32 34.44,73.53 32.78,73.79 31.11,74.6 29.44,75.2 27.61,75.34 27.22,75.27 "
+                "26.39,76.14 26,77.82 25.83,80.5 25.89,82.85 25.28,83.32 23.33,83.45 21.94,83.32 20.83,83.12 "
+                "20.67,81.51 20.28,79.16 19.89,77.15 19.72,75.94 18.89,75.74 18.44,74.13 18.33,72.45 18.78,71.45 "
+                "19.17,70.78 18.61,70.71 17.78,70.84 16.67,71.11 15.56,71.38 14.56,71.58 14.39,70.78 14.72,70.1 "
+                "14.33,69.43 13.61,69.64 12.89,69.97 11.67,69.84 10.39,69.7 10,69.43 10.39,68.76 10.61,67.89 "
+                "11.39,66.95 11.83,66.08 12.33,65.21 13.33,64.54 14.33,64.13 14,63.4 14.56,62.73 14.33,62.05 "
+                "14.17,61.45 13.33,61.18 12.5,61.38"
+            ),
+        ],
+    },
 }
 
 
@@ -470,6 +676,54 @@ def filled(opacity, radius):
     return np.where(is_small[labels], 1, opacity)
 
 
+def with_leaves(opacity, difference, leaves, gaps):
+    """Leaves can be as pale as the paper. This fills what their outlines enclose, and holes that have another color than
+    the paper. The others are gaps between twigs."""
+    clear = opacity < 0.5
+    labels, count = ndimage.label(clear)
+    # The edge of a hole is a mixture.
+    core = ndimage.binary_erosion(clear, iterations=2)
+    index = range(1, count + 1)
+    sizes = np.append(0, ndimage.sum(core, labels, index))
+    parts = np.moveaxis(difference, 2, 0)
+    sums = [np.append(0, ndimage.sum(part * core, labels, index)) for part in parts]
+    is_part = (sizes < 12) | (np.linalg.norm(sums, axis=0) / np.maximum(sizes, 1) > 3)
+    height, width = opacity.shape
+    gaps = [labels[round(y * height), round(x * width)] for x, y in gaps]
+    gaps = [0, labels[0, 0], *gaps]
+    is_part[gaps] = False
+    found = is_part[labels]
+    for leaf in leaves:
+        near = cv2.dilate(inside(opacity.shape, [leaf]), disc(9)) > 0.5
+        holes, _ = ndimage.label(near & clear)
+        edge = near & ~ndimage.binary_erosion(near)
+        found |= near & clear & ~np.isin(holes, holes[edge]) & ~np.isin(labels, gaps)
+    found |= ndimage.binary_dilation(found, iterations=2) & (opacity > 0.3)
+    return np.where(found, 1, opacity)
+
+
+def without_specks(opacity, reach):
+    """Specks of the paper are farther than `reach` pixels from the rest."""
+    seen = opacity > 0.35
+    labels, count = ndimage.label(ndimage.binary_dilation(seen, iterations=reach))
+    sizes = np.append(0, ndimage.sum(seen, labels, range(1, count + 1)))
+    return opacity * (sizes > 0.0006 * opacity.size)[labels]
+
+
+def without_rim(colors, opacity, pale):
+    """Without the outermost pixels, in which the paper shines through. Near them, colors that are lighter than those farther
+    inside by more than `pale` are replaced."""
+    depth = cv2.distanceTransform((opacity > 0.5).astype(np.uint8), cv2.DIST_L2, 5)
+    opacity = opacity * np.clip(depth - 1, 0, 1)
+    deep = (depth > 6).astype(np.float32)
+    weight = blurred(deep, 4)
+    other = blurred(colors * deep[..., None], 4)
+    other /= np.maximum(weight, 1e-3)[..., None]
+    part = np.clip((colors.min(axis=2) - other.min(axis=2) - pale) / 40, 0, 1)
+    part *= np.clip(1 - depth / 8, 0, 1) * (weight > 0.02)
+    return colors + (other - colors) * part[..., None], opacity
+
+
 def cut(picture, how):
     left, top, right, bottom = how.get("crop", (0, 0, 1, 1))
     sides = [picture.width, picture.height] * 2
@@ -498,6 +752,8 @@ def cut(picture, how):
         opacity *= inside(shape, keep)
     opacity *= 1 - inside(shape, how.get("erase", []))
     opacity = np.maximum(opacity, inside(shape, how.get("solid", [])))
+    if "leaves" in how:
+        opacity = with_leaves(opacity, difference, how["leaves"], how.get("gaps", []))
     if yellow := how.get("yellow"):
         petals = np.clip((blurred(lab(pixels)[..., 2], 0.7) - 26) / 10, 0, 1)
         petals *= inside(shape, yellow)
@@ -508,16 +764,16 @@ def cut(picture, how):
         opacity = np.maximum(opacity, np.maximum(petals, whole))
     if closed := how.get("closed"):
         opacity = filled(opacity, closed)
-    # Specks of the paper are far from the rest.
-    seen = opacity > 0.35
-    labels, count = ndimage.label(ndimage.binary_dilation(seen, iterations=6))
-    sizes = np.append(0, ndimage.sum(seen, labels, range(1, count + 1)))
-    opacity = opacity * (sizes > 0.0006 * opacity.size)[labels]
+    opacity = without_specks(opacity, how.get("reach", 6))
+    opacity *= 1 - inside(shape, how.get("specks", []))
     colors = pixels - (1 - opacity[..., None]) * ground
     colors /= np.maximum(opacity, 0.12)[..., None]
     white = np.median(ground.reshape(-1, 3), axis=0)
     colors *= 1 + how.get("whiter", 0) * (246 / white - 1)
     colors = np.clip(colors * how.get("brighter", 1), 0, 255)
+    if "pale" in how:
+        colors, opacity = without_rim(colors, opacity, how["pale"])
+        opacity = without_specks(opacity, 1)
     result = np.dstack([colors, 255 * opacity]).round().astype(np.uint8)
     result = Image.fromarray(result, "RGBA")
     if turn := how.get("turn"):
@@ -563,12 +819,12 @@ def webp(picture, quality, of_edges=90):
     return file.getvalue()
 
 
-def small_enough(picture):
+def small_enough(picture, side, most):
     for scale in SCALES:
-        scaled = smaller(picture, SIDE * scale)
+        scaled = smaller(picture, side * scale)
         for quality in QUALITIES:
             data = webp(scaled, quality)
-            if len(data) <= MOST:
+            if len(data) <= most:
                 return data, f"{scaled.size}, quality {quality}"
     raise ValueError("this picture has too much detail")
 
@@ -585,11 +841,13 @@ def main():
     for number, entry in enumerate(entries):
         picture = scan(entry, args.scans)
         how = CUTS[entry["name"]]
+        size = SMALL
         if isinstance(how, list):
             picture = joined([(cut(picture, part), part["at"]) for part in how])
         else:
+            size = how.get("size", SMALL)
             picture = cut(picture, how)
-        data, told = small_enough(picture)
+        data, told = small_enough(picture, *size)
         (args.to / f"{entry['name']}.webp").write_bytes(data)
         print(f"{entry['name']}: {told}, {len(data)} bytes")
         small = smaller(picture, PREVIEW - 8)

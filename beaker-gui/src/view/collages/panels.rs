@@ -6,20 +6,21 @@ use beaker::collage::print::Technique;
 use beaker::collage::{backdrop, ground, Scenery, Typeface};
 use beaker::sort::Sort;
 use egui::epaint::RectShape;
+use egui::text::LayoutJob;
 use egui::{
-    pos2, vec2, Color32, Id, Painter, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
+    pos2, vec2, Align, Color32, Id, Painter, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
 };
 
 use super::backdrops::part;
 use super::cast::Seat;
-use super::choose::close_up;
+use super::choose::{close_up, picture_of};
 use super::film::{tile, Film, NAME};
 use super::lettering::FIELD;
 use super::{stage, Collages};
 use crate::collage::{Format, Kind, Knob, Looks, Paper, MOST_LETTERS, PAPERS};
 use crate::frame::{DrawerSize, Frame};
 use crate::nav::Step;
-use crate::style::{blue, hair, ink, pencil, sans, BODY, SMALL};
+use crate::style::{self, blue, hair, ink, pencil, sans, BODY, SMALL};
 use crate::view::{Action, Cx, Drawer, Tab, Tone};
 use crate::widgets::{self, knob, row, Button, Turned, KNOB};
 
@@ -129,7 +130,7 @@ impl Drawer for Collages {
             ui.add_space(3.0);
         }
         match panel {
-            Panel::Birds => self.members(ui, cx),
+            Panel::Birds => self.members(ui, cx, None),
             Panel::Design => self.designs(ui, cx),
             Panel::Adjust => self.adjust(ui, cx),
             Panel::Title => self.title(ui, cx),
@@ -319,7 +320,7 @@ impl Collages {
         }
     }
 
-    /// The birds of which one can be special, such as the large one.
+    /// The birds of which one can be special, such as the large one, or a few.
     fn special_birds(&mut self, ui: &mut Ui, cx: &mut Cx, question: &str) {
         let seats = self.seats();
         let left_out = self.left_out(&seats);
@@ -336,10 +337,13 @@ impl Collages {
         }
         let is_tight = is_hand && self.kind().sorts().is_some();
         let side = if is_tight { SMALL_PORTRAIT } else { PORTRAIT };
-        let has = |star: &u32| seats.iter().any(|seat| seat.id == *star);
-        let now = self.choice.star.filter(has);
+        let most = self.choice.most_stars(self.kind(), self.size);
+        let mut now = self.choice.stars.clone();
+        now.retain(|star| seats.iter().any(|seat| seat.id == *star));
+        now.truncate(most);
         let mut chosen = None;
         row(ui, "special", 6.0, false, |row| {
+            row.is_still = most > 1;
             // In the middle beside the portraits, which have some space below them.
             let beside = |ui: &mut Ui, high: f32| ui.add_space((side - high) / 2.0);
             if is_hand {
@@ -352,23 +356,56 @@ impl Collages {
             }
             let auto = |ui: &mut Ui| {
                 beside(ui, widgets::touch_height(ui).min(40.0));
-                chip(ui, "Auto", now.is_none())
+                chip(ui, "Auto", now.is_empty())
             };
-            if row.item(now.is_none(), |ui| ui.vertical(auto).inner) {
-                chosen = Some(None);
+            if row.item(now.is_empty(), |ui| ui.vertical(auto).inner) {
+                chosen = Some(Vec::new());
             }
             for seat in seats {
-                let is_now = now == Some(seat.id);
-                if row.item(is_now, |ui| {
-                    self.portrait(ui, cx, seat.bird, side, None, [is_now, is_now])
-                }) {
-                    // A second touch undoes the first.
-                    chosen = Some((!is_now).then_some(seat.id));
+                let place = now.iter().position(|star| *star == seat.id);
+                let is_now = place.is_some();
+                let has_room = is_now || most == 1 || now.len() < most;
+                let portrait = |ui: &mut Ui| {
+                    if !has_room {
+                        ui.multiply_opacity(0.4);
+                    }
+                    let is_touched =
+                        self.portrait(ui, cx, seat.bird, side, None, [is_now, is_now, true]);
+                    if let Some(place) = place.filter(|_| most > 1) {
+                        let corner = ui.min_rect().left_top() + vec2(side - 9.0, side - 9.0);
+                        let number = (place + 1).to_string();
+                        let painter = ui.painter();
+                        painter.circle_filled(corner, 11.0, style::paper());
+                        painter.circle_filled(corner, 9.5, blue());
+                        let (middle, font) = (egui::Align2::CENTER_CENTER, sans(SMALL));
+                        painter.text(corner, middle, number, font, style::paper());
+                    }
+                    is_touched
+                };
+                if !row.item(is_now, |ui| ui.vertical(portrait).inner) {
+                    continue;
                 }
+                let mut stars = now.clone();
+                match place {
+                    // A second touch undoes the first.
+                    Some(place) => _ = stars.remove(place),
+                    None if most == 1 => stars = vec![seat.id],
+                    None if has_room => stars.push(seat.id),
+                    None => {
+                        let text = match self.kind() {
+                            Kind::Ribbons => "One bird for each row",
+                            Kind::Puzzle => "At most four birds",
+                            _ => "At most three birds",
+                        };
+                        cx.act(Action::Say(text.into()));
+                        continue;
+                    }
+                }
+                chosen = Some(stars);
             }
         });
-        if let Some(star) = chosen {
-            self.make_special(star);
+        if let Some(stars) = chosen {
+            self.make_special(stars);
         }
         ui.add_space(if is_hand { 4.0 } else { 10.0 });
     }
@@ -449,7 +486,7 @@ impl Collages {
                 }
                 return;
             }
-            if range[0] == range[1] || one == Knob::Own(Dial::Birds) && self.to_repeat() < 2 {
+            if range[0] == range[1] || one == Knob::Own(Dial::Birds) && !self.has_kinds() {
                 ui.disable();
             }
             let text = one.text(value);
@@ -460,6 +497,11 @@ impl Collages {
                 *change = Some((one, turned));
             }
         });
+    }
+
+    /// Whether beaker chooses among several birds for a puzzle.
+    fn has_kinds(&self) -> bool {
+        self.special_count() == 0 && self.count() > 1
     }
 
     /// Where the birds look.
@@ -501,10 +543,8 @@ impl Collages {
 
     fn paper(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let (kind, is_desk) = (self.kind(), cx.frame.is_desk());
-        let suiting = self.stage.arranged.as_ref();
-        let suiting = suiting.map_or(Vec::new(), |arranged| arranged.colors.clone());
-        let mut own = suiting.iter().copied();
-        let auto = own.next().unwrap_or(ground::PAPER);
+        let own = self.stage.colors.iter().copied().skip(1);
+        let auto = self.stage.color();
         let mut papers = vec![(Paper::Auto, auto, "Suits the birds".to_string())];
         papers.extend(own.map(|color| (Paper::Color(color), color, "Color of a bird".into())));
         let fixed = PAPERS.into_iter();
@@ -515,20 +555,48 @@ impl Collages {
             Paper::Transparent | Paper::Picture(_) if !has_background => Paper::Auto,
             paper => paper,
         };
+        // A flower can be cut from the photo, which then is its paper.
+        let photo = self.original.bird().filter(|_| kind.is_from_photo());
+        let is_of_photo = photo.is_some() && self.choice.recipe.is_of_photo();
+        let is_from_bird = photo.is_some();
+        let photo = photo.map(|bird| picture_of(ui, cx, self.cast.item(bird), SWATCH));
         let mut chosen = None;
         let none = (Paper::Transparent, None, "Transparent".into());
         let papers = papers
             .into_iter()
             .map(|(paper, color, name)| (paper, Some(color), name));
         row(ui, "papers", 4.0, is_desk, |row| {
+            if let Some(photo) = photo {
+                let paint = |painter: &Painter, place: Rect| {
+                    let shape =
+                        RectShape::filled(place, 6.0, photo.map_or(hair(), |_| Color32::WHITE));
+                    painter.add(match photo {
+                        Some(photo) => shape.with_texture(photo.texture, photo.uv),
+                        None => shape,
+                    });
+                };
+                let swatch =
+                    |ui: &mut Ui| swatch(ui, "Its photo", SWATCH, RADIO, is_of_photo, paint);
+                if row.item(is_of_photo, swatch) {
+                    chosen = Some(None);
+                }
+            }
             for (paper, color, name) in papers.chain(has_background.then_some(none)) {
-                let is_now = paper == now;
+                let is_now = paper == now && !is_of_photo;
                 let paint = plain(color);
                 if row.item(is_now, |ui| swatch(ui, &name, SWATCH, RADIO, is_now, paint)) {
-                    chosen = Some(paper);
+                    chosen = Some(Some(paper));
                 }
             }
         });
+        if is_from_bird {
+            ui.add_space(6.0);
+            let text = match is_of_photo {
+                true => "Photo: the bird and what is around it",
+                false => "Cutout: only the bird, on this color",
+            };
+            super::quiet(ui, text);
+        }
         if has_background {
             if self.sceneries.is_empty() || !self.is_open() {
                 // While birds are still to come, the order stays.
@@ -556,13 +624,13 @@ impl Collages {
                     };
                     let name = title(scenery.name());
                     if row.item(is_now, |ui| swatch(ui, &name, side, RADIO, is_now, paint)) {
-                        chosen = Some(Paper::Picture(scenery));
+                        chosen = Some(Some(Paper::Picture(scenery)));
                     }
                 }
             });
         }
         if let Some(paper) = chosen {
-            self.commit(|choice| choice.recipe.paper = paper);
+            self.commit(|choice| choice.recipe.take_paper(paper, kind));
         }
         if has_sheet {
             let usual = if kind == Kind::Heart {
@@ -575,7 +643,7 @@ impl Collages {
             let colors = [ground::HEART, ground::MAT]
                 .into_iter()
                 .filter(|c| *c != usual);
-            let colors = colors.chain(suiting.iter().copied().skip(1));
+            let colors = colors.chain(self.stage.colors.iter().copied().skip(1));
             sheets.extend(colors.map(|color| (Some(color), color, "Color".into())));
             let mut chosen = None;
             ui.add_space(6.0);
@@ -674,17 +742,32 @@ impl Collages {
         }
     }
 
-    fn members(&mut self, ui: &mut Ui, cx: &mut Cx) {
+    /// The birds to choose from. In a scene, birds can also be `without_place`, for these reasons.
+    pub fn members(&mut self, ui: &mut Ui, cx: &mut Cx, without_place: Option<Vec<(u32, String)>>) {
         let mut touched = None;
+        let is_scene = without_place.is_some();
         // Those that are out come first, because the others can be seen in the picture.
         let seats = self.seats();
-        let left_out = self.left_out(&seats);
+        let left_out = match without_place {
+            // The collage may have been arranged with others.
+            Some(_) => Vec::from_iter(seats.iter().filter_map(|seat| Some((seat.bird, seat.out?)))),
+            None => self.left_out(&seats),
+        };
         let is_out = |bird: u32| left_out.iter().any(|(other, _)| *other == bird);
+        let unused = self.unused(&seats);
         let own = self.choice.out.iter().map(|&bird| (bird, "Taken out"));
         let out = own.chain(left_out.iter().copied());
         let out = Vec::from_iter(out.map(|(bird, why)| (bird, Some(why), None)));
+        let without_place = without_place.unwrap_or_default();
+        let reason = |seat: &Seat| {
+            let mut all = without_place.iter();
+            let (_, why) = all.find(|(bird, _)| seat.shown == Some(*bird))?;
+            Some(&**why)
+        };
         let there = seats.iter().filter(|seat| !is_out(seat.bird));
-        let there = there.map(|seat| (seat.bird, None, Some(seat.id)));
+        let there = there.map(|seat| (seat.bird, reason(seat), Some(seat.id)));
+        let mut there = Vec::from_iter(there);
+        there.sort_by_key(|(_, reason, _)| reason.is_none());
         // On a computer, many portraits would push it off the screen.
         let is_desk = cx.frame.is_desk();
         let choose = |ui: &mut Ui, cx: &mut Cx, wide: Option<f32>| {
@@ -695,15 +778,23 @@ impl Collages {
             }
         };
         if is_desk {
+            if is_scene {
+                self.show_most(ui);
+                ui.add_space(6.0);
+            }
             choose(ui, cx, None);
             ui.add_space(10.0);
         }
         row(ui, "birds", 6.0, is_desk, |row| {
+            if is_scene && !is_desk {
+                row.item(false, |ui| self.show_most(ui));
+            }
             for (bird, reason, seat) in out.into_iter().chain(there) {
                 let is_held = seat.is_some() && seat == self.held;
-                let is_in = reason.is_none();
+                let is_in = seat.is_some();
+                let is_used = is_scene || !unused.contains(&bird);
                 if row.item(is_held, |ui| {
-                    self.portrait(ui, cx, bird, PORTRAIT, reason, [is_held, is_in])
+                    self.portrait(ui, cx, bird, PORTRAIT, reason, [is_held, is_in, is_used])
                 }) {
                     touched = Some((bird, seat));
                 }
@@ -716,7 +807,8 @@ impl Collages {
             None => {}
         }
         if !is_desk {
-            ui.add_space(8.0);
+            // Two lines below a bird leave less room.
+            ui.add_space(if without_place.is_empty() { 8.0 } else { 4.0 });
             choose(ui, cx, Some(ui.available_width()));
         }
         if let Some(problem) = &self.cast.problem {
@@ -725,7 +817,8 @@ impl Collages {
         }
     }
 
-    /// A bird in a circle, and why it is not in the collage. Returns whether it was touched.
+    /// A bird in a circle, and why it is not in the collage. One that a pattern doesn't use is pale. Returns whether it was
+    /// touched.
     fn portrait(
         &self,
         ui: &mut Ui,
@@ -733,10 +826,19 @@ impl Collages {
         number: u32,
         side: f32,
         reason: Option<&str>,
-        [is_held, is_chosen]: [bool; 2],
+        [is_held, is_chosen, is_used]: [bool; 3],
     ) -> bool {
-        let width = if reason.is_some() { 92.0 } else { side };
-        let size = vec2(width, side + if reason.is_some() { 20.0 } else { 4.0 });
+        let reason_below = reason.map(|reason| {
+            let mut job = LayoutJob::simple(reason.into(), sans(SMALL), pencil(), 92.0);
+            (job.wrap.max_rows, job.halign) = (2, Align::Center);
+            job.sections[0].format.line_height = Some(15.0);
+            ui.painter().layout_job(job)
+        });
+        let (width, below) = match &reason_below {
+            Some(text) => (92.0, text.size().y - 1.0),
+            None => (side, 4.0),
+        };
+        let size = vec2(width, side + below);
         let (rect, response) = ui.allocate_exact_size(size, Sense::click());
         let item = self.cast.item(number);
         let name = cx.collection.name(item).1;
@@ -748,24 +850,25 @@ impl Collages {
                 vec2(side, side),
             )
             .shrink(2.0);
-            let opacity = if reason.is_some() { 0.45 } else { 1.0 };
+            let is_there = reason.is_none() && is_used;
+            let opacity = if is_there { 1.0 } else { 0.45 };
             close_up(ui, cx, place, item, opacity);
             if is_held {
                 let ring = Stroke::new(3.0_f32, blue());
                 ui.painter()
                     .circle_stroke(place.center(), place.width() / 2.0, ring);
             }
-            if let Some(reason) = reason {
-                let painter = ui.painter();
-                let text = widgets::elided(painter, reason, sans(SMALL), pencil(), width);
-                let at = pos2(rect.center().x - text.size().x / 2.0, place.bottom() + 3.0);
-                painter.galley(at, text, pencil());
+            if let Some(text) = reason_below {
+                let at = pos2(rect.center().x, place.bottom() + 1.0);
+                ui.painter().galley(at, text, pencil());
             }
         }
         widgets::focus_ring(ui, &response, rect);
         let text = match reason {
+            Some(reason) if is_chosen => format!("{name}, left out: {reason}"),
             Some(reason) => format!("{name}, left out: {reason}. Put it in"),
-            None => name,
+            None if is_used => name,
+            None => format!("{name}, not used in this picture"),
         };
         response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_chosen, &text));
         response.on_hover_text(&text).clicked()
@@ -840,7 +943,7 @@ fn sort_titles(dial: Dial) -> &'static [&'static str] {
 }
 
 /// Paints a color, or that there is none.
-fn plain(color: Option<[u8; 3]>) -> impl FnOnce(&Painter, Rect) {
+pub fn plain(color: Option<[u8; 3]>) -> impl FnOnce(&Painter, Rect) {
     move |painter, place| match color {
         Some([r, g, b]) => {
             painter.rect_filled(place, 6.0, Color32::from_rgb(r, g, b));

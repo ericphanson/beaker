@@ -9,6 +9,9 @@
 
 The model runs once, so that the shapes of all tensors are known. Operations on the weights alone, which unpack them when the
 model is opened, don't count. There are about as many additions as multiplications.
+
+An add-on from add_on.py only works with its detector: `cat DETECTOR.onnx ADD_ON.onnx > BOTH.onnx`, and count the detector and
+both. The joints are found for eight birds at a time.
 """
 
 import argparse

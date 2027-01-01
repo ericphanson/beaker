@@ -13,6 +13,7 @@ The crate `beaker-collage` arranges and draws birds. It has no models and opens 
 | `title`, `typeface` | A title above or below the birds: its lines and its size in a picture, and the fonts that come with beaker |
 | `backdrop` | Pictures behind the birds. `Scenery` lists those that come with beaker |
 | `decor` | Plants and other things around the birds. `Decoration` lists those that come with beaker |
+| `bough` | Where birds can sit on a plant, for the layout `branch` |
 | `dial` | The table of settings that only some designs have, such as the number of rings. The knobs in the GUI and `--adjust` both follow from it |
 | `pattern` | Patterns that repeat a few birds. One module for each: `rosette`, `kaleidoscope` (flower and tiles), `fit` (also Escher), `mosaic`, `border` |
 | `print` | Prints of a finished picture: `scene` (its input), `color` and `press` (choosing and mixing inks), and one module for each technique |
@@ -28,11 +29,14 @@ Birds that the detector reports as flying have this in `About::pose`. They may b
 - A `Kaleidoscope` is the piece that they repeat. `Choices::piece` is one that a person has chosen. Its coordinates are fractions of the width of the photo, so it stays the same with another resolution, and also on a plain color (`About::part` is the part of the photo that a cutout shows). `Source::piece` returns the piece that would be drawn. `Kaleidoscope::area` and `density` tell which part of the photo a picture needs, and how many pixels of it, so a program only has to keep that part. A `Source` can have several `Layer`s, such as the whole photo with few pixels and a small part of it with many.
 - A bird without a visible eye or bill can become a flower, too. `Head::guess` starts from the middle of its head or its body instead.
 - `Fit::search` looks for the densest arrangement in which birds keep their distance (`Fit::space`). With density alone, legs and tails lie across neighbors, and the picture looks crowded, because no bird is visible as a whole. The search also prefers arrangements in which different birds alternate, because rows of the same bird look like stripes.
+- A `Mosaic` only reads the large bird to decide which small one goes where. Nothing of its photo is in the picture, and no small bird is recolored, so the large one is as colorful as the others allow. `Tones` brings its colors into their range. Places are filled from the top to the bottom, so each bird is chosen by the part that can be seen: about 26 points of it are compared with the colors below them, in several directions. Where the large bird has a strong color, hue counts more than lightness, and the same bird may appear more often. Heads lie on the tails of the birds ahead of them. `Mosaic::of` prefers a large bird whose markings the others can show.
+- The eye of the large bird is made of birds as well: a disc, a ring, and one light bird where the photo shows a reflection. `circle` measures how large the eye is in the photo, because the area from the detector is often larger. The eye is enlarged if one couldn't see its birds otherwise.
+- With more birds, the large one stays where it is, and so do the places of the small ones. But one more bird also changes others, because each depends on those above it. In three tests with 40 and 41 birds, 56 to 91% of the picture stayed the same, and with 30 and 41 birds about a quarter.
 - A print starts from a `Scene`. `Scene::of` draws an arrangement for it, with a narrow gap where birds overlap. The inks and the paper are chosen from the colors of the birds and of what was around them in the photo (`About::surroundings`, which `cut_out` fills in). `Lines` and `Spiral` can also be saved as SVG.
 
 ## True sizes
 
-By default, all birds are about equally large. With `Dial::Sizes`, an eagle is larger than a wren. Their true sizes differ by a factor of about eight, so we use the square root of the species' size (`Traits::size`), compared with the median of the birds in the picture. Birds without a name have the median size.
+By default, all birds are about equally large. With `Dial::Sizes`, an eagle is larger than a wren. Their true sizes differ by a factor of about eight, so we use the square root of the species' size (`Traits::size`), compared with the median of the birds in the picture. Birds without a name have the median size. `Branch` has true sizes unless somebody turns them off.
 
 - **Few pixels:** a bird from a small part of a photo can be enlarged to twice its pixels for its true size. If the picture then has less detail than its size in pixels allows, `Arrangement::fitted` makes it smaller.
 - **The bird in the middle** of `Stare` is as many times larger than usual for its species as `Dial::Middle` says, so a wren in the middle can be smaller than an eagle beside it.
@@ -42,7 +46,7 @@ By default, all birds are about equally large. With `Dial::Sizes`, an eagle is l
 
 ## Backgrounds
 
-`backgrounds/` has twelve pictures that are in the public domain: paintings, Japanese prints and photographs of skies, water and land. `backgrounds.json` lists them with their sources, and `just backgrounds FOLDER` makes the WebP files from the scans in a folder, or downloads those that are missing.
+`backgrounds/` has twelve pictures that are in the public domain: paintings, Japanese prints and photographs of skies, water and land. `backgrounds.json` lists them with their sources, which `beaker pictures` prints, and `just backgrounds FOLDER` makes the WebP files from the scans in a folder, or downloads those that are missing.
 
 - **What makes a good one:** Birds are the subject, so a background needs large quiet areas and little contrast. Dark, white and colorful birds all have to stand out from it. We compared about 50 pictures behind the same birds. We left out most photographs of forests, reeds and waves, because they have as much fine detail as feathers, and pictures in the colors of the birds.
 - **`Backdrop`** fills a canvas of any shape with a picture. Its `focus` is a point that stays visible. A program decodes the file, because the crate has no decoder for WebP. `Arrangement::picture_on` draws birds on the canvas, and `Backdrop::under` puts it behind a pattern.
@@ -54,9 +58,13 @@ By default, all birds are about equally large. With `Dial::Sizes`, an eagle is l
   - We tested this on 40 sets of birds that we had not used before. An AI judge that didn't know the rules compared the chosen picture with a random other one. The birds looked more at home in front of the chosen one in 28 of the 40 pairs (70%, 95% interval 55 to 82%), and 26 of the chosen ones looked better. In most of the others, the sky was behind water birds. So we let the habitats count more, and compared the two versions on 20 other sets for which they chose differently: the new one won 13 times, and looked better 17 times. One rule is newer than both tests: the grasses do not count as a high sky.
 - **Prints** have no picture behind them, because the paper is a part of them. `flower`, `tiles` and `escher` have none because they fill the canvas (`Pattern::fills_canvas`).
 
+## Where the parts come from
+
+`Credit` says where a part of a picture comes from: title, author, year, license, the page of the museum, and what it is in the picture (`Role`). `Scenery`, `Decoration` and `Typeface` have a method `credit`. A program adds those of the photos, because only it knows them, and `credits` puts all of them in order, each part once. Everything that names the parts uses this list, such as `collage.credits[]` in the [JSON output](json.md#pictures). `Credit::by` and `Display` write it as one line: `Calm Sea, Gustave Courbet, 1866 · public domain`.
+
 ## Decorations
 
-`decorations/` has 22 plants and other things that were cut out of old paintings, prints and photographs. `decorations.json` lists them with their sources, and `just decorations FOLDER` cuts them out of the scans in a folder, or downloads those that are missing. `build.rs` turns this list and the one of the backgrounds into Rust, so that the website's program needs no code to read them. No collage has decorations unless somebody asks for them.
+`decorations/` has 26 plants and other things that were cut out of old paintings, prints and photographs. `decorations.json` lists them with their sources, which `beaker pictures` prints, too, and `just decorations FOLDER` cuts them out of the scans in a folder, or downloads those that are missing. `build.rs` turns this list and the one of the backgrounds into Rust, so that the website's program needs no code to read them. No collage has decorations unless somebody asks for them.
 
 | Name | From | Artist | Museum |
 |---|---|---|---|
@@ -74,10 +82,14 @@ By default, all birds are about equally large. With `Dial::Sizes`, an eagle is l
 | `fern` | Three fern fronds, 19th century | Unknown artist | [Wellcome Collection](https://wellcomecollection.org/works/ccfgcanx) |
 | `pine` | Ponderosa pine, about 1857 | Unknown artist | [Wellcome Collection](https://wellcomecollection.org/works/v9ynte87) |
 | `shells` | Snails, about 1575 | Joris Hoefnagel | [National Gallery of Art](https://www.nga.gov/artworks/69870) |
+| `log` | The Fallen Tree, 1804 | Robert Hills | [Yale Center for British Art, via Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Robert_Hills_-_The_Fallen_Tree_-_B1977.14.5910_-_Yale_Center_for_British_Art.jpg) |
 | `larch` | Western Larch (Larix occidentalis), 1923 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26546) |
 | `jessamine` | Carolina Jessamine (Gelsemium sempervirens), 1926 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=25934) |
 | `winterberry` | Winterberry (Ilex verticillata), 1920 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26577) |
 | `willow` | Pussy Willow (Salix discolor), 1920 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26246) |
+| `alder` | Hazel Alder (Alnus regosa), 1920 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26066) |
+| `ardisia` | Ardisia solanacea, branch with flowers and fruit, 1685 | Hendrik van Rheede | [Wellcome Collection](https://wellcomecollection.org/works/ypy84zcw) |
+| `nutmeg` | Myristica malabarica, branch with fruit and flowers, 1683 | Hendrik van Rheede | [Wellcome Collection](https://wellcomecollection.org/works/hxhmzq2r) |
 | `maple` | Untitled (Autumn Leaves), 1877 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26507) |
 | `kite` | Kite Flying, about 1766 | Suzuki Harunobu | [The Metropolitan Museum of Art](https://www.metmuseum.org/art/collection/search/54541) |
 | `balloon` | Aerostation, about 1785 | Unknown artist | [Smithsonian Libraries](https://library.si.edu/digital-library/book/scrapbookofearly00upco) |
@@ -96,6 +108,18 @@ The museums have released their scans under CC0, or list the works as public dom
 - **What makes a good one:** It has a clear shape and few holes, and nothing from the rest of the picture is attached to it. Where the edge of the plate cuts off a branch, the decoration has a place at the edge of the canvas (`Site::Above`), and plants with a soft lower edge stand on it.
 - **`Origin`** also has the habitats that a decoration suits, where it belongs (`Site`), how high it really is, and how it moves in a scene (`Motion`) around its `pivot`.
 - **Patterns** and the seamless tile of `repeat` have no decorations. Prints do.
+
+## On a branch
+
+`Layout::Branch` (`layouts/branch.rs`) puts two to four birds on a bough, and leaves most of the picture to the plant and the sky. It was made after a film of small birds on a larch twig.
+
+- **Plants with perches:** `bough` in `decorations.json` has the places where birds can sit as lines along the upper edge of the wood, and how the plant looks good on a canvas. Each line also has the mass of the heaviest bird that it holds. Such a bird rarely sits on a thinner twig, but it can, because small differences in size don't disturb in a picture like this. The plants don't have their true sizes, either.
+- **There is no score for a good picture,** because the best ones would all look the same. The dice choose the plant, its side, its turn and the perches. The first arrangement is taken in which nothing is wrong: no bird touches another, leaves the canvas or stands on two boughs at once, and nobody sees the cut end of a bough. If nothing like that is found, the birds become smaller.
+- **How many birds:** up to seven birds are all there. From more, the layout takes two to four, and the others are in `Arrangement::spare`. Those that somebody asks for with `--main` are always among them. Birds that were photographed on a branch are taken more often than birds in flight.
+- **A second plant** is there in one of five pictures, and always with more than five birds. One of the two stands on the ground. It needs at least one bird, because without one it looks forgotten.
+- **Feet:** the detector knows where they are (`layouts/foot.rs`). If it doesn't see them, the bird sits on the lowest point on the side of its belly, as on wires, so a tail that hangs down is no foot. Pieces of the perch in the photo that hang in the air are removed (`Bird::without_loose_pieces`).
+- **What it looks like:** there are no borders and no shadows (`Finish::of`), because they make stickers of the birds. Birds sit upright and lean a little on a slope. Behind them is a painting with a calm sky (`backdrop::behind_boughs`), unless somebody chooses another background.
+- **Programs draw the plants:** the layout only says where they are (`Setting::boughs`), and `Arrangement::plant` adds their cutouts behind the birds. So a program can load the picture of a plant when it needs it.
 
 ## In a GUI
 
@@ -153,7 +177,7 @@ The page is one large picture of the user's birds. It is there as soon as Collag
 - **What a person has arranged stays.** Once a bird was moved, turned, enlarged or flipped, better cutouts and other photos do not move the rest, and a bird that is taken out leaves a gap. Birds that are cut out later wait until the person touches "Add". While a bird is held, the others stay as well, so that nothing slips away from a finger that comes to the handle. Shuffle, another design or another shape arranges all birds anew.
 - **Flowers and kaleidoscopes** repeat a piece of a photo, which a person can drag around under Adjust while the picture follows. Beaker's piece is only where it starts. `Choice::pieces` has the pieces that a person has chosen, and `Original::found` those that the studio has found, so that a piece stays the same on another paper and with a better cutout. Shuffle and "Use it" discard the person's piece. The two knobs "Piece" and "Turn" are not in the recipe, because a piece belongs to one photo.
 - **The photo of a piece** is read by the same worker as all other photos, and only parts of it go to the page and to the studios (`work::Excerpt`): what is around the bird with at most 1,400 pixels on the longer side, and if the bird is small, the whole photo with 640. This is enough for dragging. When the piece rests, or before a file is made, `Original::sharpen` asks for the part that the picture shows, with as many pixels as it needs. The studio only has the photo of one bird, and forgets it when another design is drawn. If the photo can't be read, for example because the browser had no room to store it, the bird is shown on a color instead.
-- **With a color as paper,** the piece is cut from the bird on that color, without its photo.
+- **Photo or cutout:** the piece is cut from the photo, or from the bird on a color, without its photo. "Its photo" is the first choice under Paper, and each color there puts the bird on it (`Recipe::take_paper`). There is no switch under Adjust, because the picker and the knobs already fill it on a phone. "Suits the birds" is a color for these designs, and the command to copy contains it, because the command takes the photo if there is no `--background`.
 - **Undo** brings back the places, too. Each choice is remembered with the number and the seats of the picture that showed it (`Shown`), and `stays` names that picture.
 - **When photos are added,** the collage keeps its birds. When all photos are other ones, it is a new collage.
 - **To add a design,** add a `Kind` with its name, its knobs, and its `Design`. `every_design_has_a_name_and_a_command_that_works` checks the rest. To add a knob for one design, add a `Dial` in `beaker-collage`, use its value there, and give it a short title in `Knob::title`. The GUI, `--adjust` and the command in the save sheet then have it. A dial with a list of words becomes a row of small pictures (`Kind::sorts`). To add a knob for all designs, add a `Knob` and say in `Tuning` what it changes. Look at real birds with the least and the greatest value first, and leave out what makes hardly any difference. If the layout chooses the value itself as long as nobody does, such as the number of wires, it says so in `Setting::dials`, and the knob shows that. If some values don't suit the birds, the layout uses the nearest one that does, and says in `Setting::limits` which ones do, so that the knob has no others. Then add the setting to the table in [reference.md](reference.md#settings-of-the-layouts-and-patterns).

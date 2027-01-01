@@ -1,3 +1,6 @@
+mod animation;
+mod scene;
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::net::TcpListener;
@@ -692,15 +695,25 @@ fn cutouts() -> Folders {
             bird: bird.clone(),
             habitat: photo.record.habitat.map(|habitat| habitat.name),
             has_round: true,
+            has_cutout: false,
             with_joints: false,
         });
+        let cuts = Vec::from_iter(cuts);
         let (news, told) = channel();
         let post = Post {
             news,
             ctx: gui.ctx.clone(),
         };
-        let kept = Kept::new(Some(folder.clone())).into();
-        let _work = work::cut(cuts.collect(), Default::default(), kept, post);
+        let kept = Kept::new(Some(folder.clone()));
+        // Otherwise an animation would need the model for the joints.
+        for cut in &cuts {
+            let joints = examples::joints(&cut.path, cut.index);
+            kept.keep_cutout(
+                &work::joints_name(cut),
+                &work::joints_file(cut, joints).unwrap(),
+            );
+        }
+        let _work = work::cut(cuts, Default::default(), kept.into(), post);
         while !matches!(told.recv(), Ok(News::AllCut(_)) | Err(_)) {}
     });
     Folders {
@@ -2073,8 +2086,8 @@ fn the_special_bird_of_a_design_is_chosen_under_adjust() {
         for (kind, question) in [
             (Kind::Mosaic, "The large one"),
             (Kind::Star, "In the middle"),
-            (Kind::Rosette, "Bird"),
-            (Kind::Ribbons, "Bird"),
+            (Kind::Rosette, "Birds"),
+            (Kind::Ribbons, "Birds"),
             (Kind::Kaleidoscope, "Bird"),
             (Kind::Page, ""),
         ] {
@@ -2093,7 +2106,7 @@ fn the_special_bird_of_a_design_is_chosen_under_adjust() {
                 assert!(knob.bottom() <= end, "{kind:?}: {knob:?}, {end}");
             }
             let star = |gui: &Gui| gui.state().views.collages.special();
-            assert_eq!(star(&gui), None);
+            assert_eq!(star(&gui), []);
             // On a computer, the same birds are also in the list of all.
             let is_chosen = |gui: &Gui| {
                 let birds = gui.get_all_by_label_contains("Brown Pelican");
@@ -2105,13 +2118,106 @@ fn the_special_bird_of_a_design_is_chosen_under_adjust() {
             birds.last().unwrap().click_accesskit();
             settle(&mut gui);
             assert!(is_chosen(&gui));
-            let item = star(&gui).unwrap();
+            let item = star(&gui)[0];
             let name = gui.state().collection.name(item).1.unwrap();
             assert_eq!(name.english.as_deref(), Some("Brown Pelican"));
             gui.get_by_label("Auto").click_accesskit();
             settle(&mut gui);
-            assert_eq!(star(&gui), None);
+            assert_eq!(star(&gui), []);
         }
+    }
+}
+
+#[test]
+fn several_birds_are_chosen_for_a_pattern_one_after_the_other() {
+    let chosen = |gui: &Gui| {
+        let collection = &gui.state().collection;
+        let birds = gui.state().views.collages.special().into_iter();
+        let names = birds.map(|bird| collection.name(bird).1.unwrap().english.clone().unwrap());
+        Vec::from_iter(names)
+    };
+    // On a computer, the same birds are also in the list of all.
+    let touch = |gui: &mut Gui, name: &str| {
+        let birds = gui.get_all_by_label_contains(name);
+        birds.last().unwrap().click_accesskit();
+        gui.step();
+    };
+    for size in [[390.0, 844.0], [1280.0, 800.0]] {
+        let mut gui = collages(size);
+        cut_out(&mut gui);
+        if size[0] < 500.0 {
+            click(&mut gui, "Adjust");
+        }
+        let names = [
+            "Brown Pelican",
+            "Killdeer",
+            "Red Kite",
+            "Southern Lapwing",
+            "Rock Kestrel",
+        ];
+        for (kind, most, why) in [
+            (Kind::Rosette, 3, "At most three birds"),
+            (Kind::Puzzle, 4, "At most four birds"),
+        ] {
+            gui.state_mut().views.collages.choose_design(kind);
+            settle(&mut gui);
+            for count in 1..=most {
+                // Nobody waits for the picture.
+                touch(&mut gui, names[count - 1]);
+                assert_eq!(chosen(&gui), names[..count]);
+            }
+            settle(&mut gui);
+            assert!(!sees(&gui, why));
+            touch(&mut gui, names[most]);
+            gui.step();
+            assert_sees(&gui, &[why]);
+            assert_eq!(chosen(&gui), names[..most]);
+            // Another touch takes a bird out, and "Undo" brings it back.
+            touch(&mut gui, names[1]);
+            assert_eq!(chosen(&gui)[..2], [names[0], names[2]]);
+            click(&mut gui, "Undo");
+            assert_eq!(chosen(&gui), names[..most]);
+            // A design that uses one of them starts with the first, and another one replaces all.
+            gui.state_mut()
+                .views
+                .collages
+                .choose_design(Kind::Counterchange);
+            settle(&mut gui);
+            touch(&mut gui, names[2]);
+            assert_eq!(chosen(&gui), [names[2]]);
+            touch(&mut gui, names[2]);
+            assert!(chosen(&gui).is_empty());
+            settle(&mut gui);
+        }
+    }
+}
+
+/// They stay where they are in the list, and nothing sounds as if something was wrong with them.
+#[test]
+fn birds_that_a_large_bird_does_not_need_are_pale() {
+    for size in [[390.0, 844.0], [1280.0, 800.0]] {
+        let mut gui = collages(size);
+        cut_out(&mut gui);
+        if size[0] < 500.0 {
+            click(&mut gui, "Birds");
+        } else {
+            click_first(&mut gui, "Birds");
+        }
+        let all = places(&gui).len();
+        gui.state_mut().views.collages.choose_design(Kind::Mosaic);
+        settle(&mut gui);
+        let unused = gui
+            .query_all_by_label_contains(", not used in this picture")
+            .count();
+        assert!(unused > 0 && unused < all, "{unused} of {all}");
+        assert_sees(&gui, &[&format!("{} birds", all - unused)]);
+        if size[0] > 500.0 {
+            assert_sees(&gui, &[&format!("{unused} not used")]);
+        }
+        assert!(!sees(&gui, "left out"));
+        gui.state_mut().views.collages.choose_design(Kind::Page);
+        settle(&mut gui);
+        assert!(!sees(&gui, "not used"));
     }
 }
 
@@ -2372,14 +2478,14 @@ fn a_touch_brings_the_piece_and_knobs_shape_it() {
     assert!((turned.angle - larger.angle - 5.0).abs() < 0.01);
     assert!((turned.middle() - there.middle()).length() < 1e-4);
     // The piece is the same on a color, and another flower begins with another piece.
-    click(&mut gui, "Black");
+    gui.get_by_label("Black").click_accesskit();
     settle(&mut gui);
     assert_eq!(piece(&gui), turned);
     click(&mut gui, "Shuffle");
     settle(&mut gui);
     let another = piece(&gui);
     assert!(another != turned && another != first);
-    click(&mut gui, "Suits the birds");
+    gui.get_by_label("Suits the birds").click_accesskit();
     settle(&mut gui);
     assert_eq!(piece(&gui), another);
 }
@@ -2412,6 +2518,61 @@ fn the_command_of_a_flower_has_its_piece_and_its_photo() {
     let command = file(&mut gui).command;
     assert_eq!(command.matches(".webp").count(), 1, "{command}");
     assert!(command.contains("--layout flower") && command.contains("--piece "));
+}
+
+#[test]
+fn a_flower_is_cut_from_the_photo_or_from_the_bird_on_a_color() {
+    for size in [PHONE, [1440.0, 900.0]] {
+        let mut gui = flower(size);
+        let go = |gui: &mut Gui, tab: &str| {
+            if size[0] < 760.0 {
+                click(gui, tab);
+                settle(gui);
+            }
+        };
+        let touch = |gui: &mut Gui, label: &str| {
+            // On a laptop, the colors are below the picker.
+            gui.get_by_label(label).click_accesskit();
+            settle(gui);
+        };
+        let chosen = |gui: &Gui| {
+            let is_on = |label: &&str| {
+                let node = gui.get_by_label(label);
+                let toggled = node.accesskit_node().toggled();
+                toggled == Some(egui::accesskit::Toggled::True)
+            };
+            let papers = ["Its photo", "Suits the birds", "Black"].into_iter();
+            Vec::from_iter(papers.filter(is_on))
+        };
+        // The picture, and the color in the command
+        let saved = |gui: &mut Gui| {
+            let bytes = picture(gui);
+            let command = file(gui).command;
+            let color = command.split(" --background ").nth(1);
+            let color = color.and_then(|color| color.split(' ').next());
+            (bytes, color.map(str::to_string))
+        };
+        go(&mut gui, "Paper");
+        let photo = saved(&mut gui);
+        assert_eq!((chosen(&gui), &photo.1), (vec!["Its photo"], &None));
+        assert_sees(&gui, &["Photo: the bird"]);
+        touch(&mut gui, "Suits the birds");
+        let suiting = saved(&mut gui);
+        assert_eq!(chosen(&gui), ["Suits the birds"]);
+        assert_sees(&gui, &["Cutout: only the bird"]);
+        touch(&mut gui, "Black");
+        let black = saved(&mut gui);
+        assert_eq!(chosen(&gui), ["Black"]);
+        assert!(suiting.1.is_some() && black.1.is_some() && suiting.1 != black.1);
+        assert!(suiting.0 != photo.0 && suiting.0 != black.0);
+        touch(&mut gui, "Its photo");
+        assert_eq!(chosen(&gui), ["Its photo"]);
+        assert!(saved(&mut gui) == photo);
+        for before in ["Black", "Suits the birds", "Its photo"] {
+            touch(&mut gui, "Undo");
+            assert_eq!(chosen(&gui), [before]);
+        }
+    }
 }
 
 #[test]
@@ -2461,6 +2622,7 @@ fn every_view_fits_every_size() {
             vec![Action::Done(0, Step::End)],
             vec![Action::Go(Place::Collages)],
             vec![Action::Enter(Step::Birds)],
+            vec![Action::Go(Place::Animation)],
             vec![Action::Go(Place::Photos), Action::Show(Over::Filter)],
         ];
         steps.extend(sheets.map(|sheet| vec![Action::Show(sheet)]));
@@ -2476,6 +2638,8 @@ fn every_view_fits_every_size() {
                     filters: Some(tab),
                     view: Some(tab),
                     collage: Some(tab),
+                    animation: Some(tab),
+                    bird: Some(tab),
                 };
                 step(&mut gui);
                 check_buttons(&gui, size, is_phone, 100 * k + tab);
@@ -5085,11 +5249,11 @@ fn the_knobs_are_where_their_choice_is() {
         let tabs = Vec::from_iter(tabs.filter_map(|tab| tab.accesskit_node().label()));
         let is_desk = size[0] > 1000.0;
         if !is_desk {
-            // After the four places
+            // After the five places
             let names = [
                 "Birds", "Design", "Adjust", "Title", "Paper", "Decor", "Print", "Format",
             ];
-            assert_eq!(tabs[4..], names);
+            assert_eq!(tabs[5..], names);
             assert_sees(&gui, &["Side by side", "Circle"]);
             open_tab(&mut gui, "Print");
         }
@@ -5120,7 +5284,7 @@ fn all_knobs_fit_on_a_phone() {
     for (kind, looks, pages) in [
         // Where the birds look can be chosen first, and then how far they turn for that.
         (Kind::Page, None, &[1, 3][..]),
-        (Kind::Mosaic, None, &[4]),
+        (Kind::Mosaic, None, &[3]),
         // There is more than fits beside each other, also because a switch is wide.
         (Kind::Star, None, &[2, 2]),
         (Kind::Star, Some("To the middle"), &[3, 2]),

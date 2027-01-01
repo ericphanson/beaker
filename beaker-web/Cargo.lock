@@ -181,6 +181,7 @@ version = "0.8.0"
 dependencies = [
  "ab_glyph",
  "anyhow",
+ "beaker-animation",
  "beaker-collage",
  "chrono",
  "dirs",
@@ -211,6 +212,20 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-time",
+]
+
+[[package]]
+name = "beaker-animation"
+version = "0.8.0"
+dependencies = [
+ "ab_glyph",
+ "anyhow",
+ "beaker-collage",
+ "color_quant",
+ "gif",
+ "libm",
+ "rayon",
+ "serde",
 ]
 
 [[package]]
@@ -344,6 +359,12 @@ checksum = "c0f78a02292a74a88ac736019ab962ece0bc380e3f977bf72e376c5d78ff0678"
 dependencies = [
  "cc",
 ]
+
+[[package]]
+name = "color_quant"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3d7b894f5411737b7867f4827955924d7c254fc9f4d91a6aad6b097804b1018b"
 
 [[package]]
 name = "console_error_panic_hook"
@@ -605,6 +626,16 @@ dependencies = [
  "cfg-if",
  "libc",
  "r-efi 7.2.0",
+]
+
+[[package]]
+name = "gif"
+version = "0.14.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ee8cfcc411d9adbbaba82fb72661cc1bcca13e8bba98b364e62b2dba8f960159"
+dependencies = [
+ "color_quant",
+ "weezl",
 ]
 
 [[package]]

@@ -98,6 +98,17 @@ impl Backdrops {
         }
     }
 
+    /// Gives the studio for large pictures the file of a picture, as soon as it is there.
+    pub fn fetch(&mut self, scenery: Scenery, desk: &Desk) {
+        let there = &mut self.are_there[Place::Large as usize];
+        if !there.contains(&scenery) {
+            if let Some(file) = background(scenery.name()) {
+                there.insert(scenery);
+                desk.hang(scenery, &file);
+            }
+        }
+    }
+
     /// The studios were opened again.
     pub fn forget_studios(&mut self) {
         self.are_there = Default::default();

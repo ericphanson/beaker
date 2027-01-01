@@ -17,8 +17,10 @@ The models run locally, so your photos never leave your computer. Note that the 
 | `beaker cutout` | Remove the background |
 | `beaker cull` | Group similar shots into series and pick the best shot of each |
 | `beaker collage` | Arrange the birds from many photos in one picture |
+| `beaker animate` | Let the birds from many photos move around in a scene, as an animated GIF |
 | `beaker quality` | Score the technical quality of whole photos |
 | `beaker models` | List the models, or download them for offline use |
+| `beaker pictures` | List the backgrounds and decorations that come with beaker, with their artists and sources |
 
 There is also a [GUI](#gui) for all of this, which you can [try in your browser](https://ericphanson.github.io/beaker/), and a [Rust library](#rust-library).
 
@@ -39,7 +41,7 @@ You can also build it from source with [Rust](https://rustup.rs) 1.93 or newer:
 cargo install --git https://github.com/ericphanson/beaker beaker-cli
 ```
 
-Beaker downloads each model the first time a command needs it. The detector (13 MB) is used by every command except `quality`. `identify` needs another 21 MB, `cutout` and `collage` another 3 MB (`collage` also uses the model of `identify` if it shows names), `quality` 2 MB, and `detect --joints` 1 MB. To download everything in advance, run `beaker models --download`.
+Beaker downloads each model the first time a command needs it. The detector (13 MB) is used by every command except `quality`. `identify` needs another 21 MB, `cutout`, `collage` and `animate` another 3 MB (`animate` also uses the model of `identify`, and so does `collage` if it shows names), `quality` 2 MB, and `animate` and `detect --joints` 1 MB. To download everything in advance, run `beaker models --download`.
 
 If you are upgrading, read what has changed since [version 0.7](./docs/reference.md#upgrading-from-07) or [version 0.6](./docs/reference.md#upgrading-from-06), where many options had other names.
 
@@ -52,6 +54,7 @@ beaker crop --part head photos/            # save a square crop of each head
 beaker cutout photo.jpg                    # remove the background and save a transparent PNG
 beaker cull --sheet choice.html photos/    # pick the best shots, and show them on an HTML page
 beaker collage photos/ -o collage.png      # arrange all the birds in one picture
+beaker animate photos/ -o birds.gif        # let them fly, swim and walk around
 ```
 
 You can pass photos, directories, or glob patterns such as `"*.jpg"`. Add `--recursive` to include subdirectories. JPEG, PNG, WebP, BMP, TIFF and the most common RAW formats are supported, but HEIC is not. To see all options of a command, run for example `beaker help crop`.
@@ -168,21 +171,22 @@ beaker collage bird.jpg -o lines.svg --layout packed --print lines
 
 | | | |
 |:-:|:-:|:-:|
-| ![A bird nine times in a circle, with the heads outside](./docs/collages/rosette.jpg) | ![A red and blue flower whose petals are heads of a bird](./docs/collages/flower.jpg) | ![The portrait of a blue bird, made of hundreds of small birds](./docs/collages/mosaic.jpg) |
+| ![A bird nine times in a circle, with the heads outside](./docs/collages/rosette.jpg) | ![A red and blue flower whose petals are heads of a bird](./docs/collages/flower.jpg) | ![The portrait of a kingfisher, made of hundreds of small birds](./docs/collages/mosaic.jpg) |
 | `--layout rosette` | `--layout flower` | `--layout mosaic` |
 | ![A ring of birds, printed as dots of a few colors](./docs/collages/inks.jpg) | ![A bird drawn with three winding lines on green](./docs/collages/lines.jpg) | ![White birds on a sheet of paper that was painted blue](./docs/collages/cyanotype.jpg) |
 | `--print inks` | `--print lines` | `--print cyanotype` |
 
 Beaker cuts the birds out of all photos and arranges them in one picture by their outlines. Birds are mirrored and turned a little so that they face the same way. Use `--gaze` to make them look somewhere else, `--max-turn` to limit how far they are turned, and `--no-mirror` to never swap left and right. Birds that look into the camera are not turned. Beaker leaves out birds that are cut off at the edge of the photo or partly hidden in it, and those whose head it cannot find, unless there are no others. If there are enough other birds, it also leaves out those that are blurred or very small. It prints the reason for each of them.
 
-There are 13 layouts, and `beaker collage --help` lists them all. In `stare`, everybody looks at one bird, and in `pairs`, two birds at a time touch bills. `group` is like a band photo, and `class` like a school photo, with the names in rows underneath. `wires` puts the birds on wires. In `heart`, `text` and `silhouette`, they fill a shape. For the silhouette, beaker uses the clearest bird. `repeat` makes a tile for wrapping paper. In `flock`, small birds far away become large ones nearby. `class` and `plate` identify the birds, unless you use `--no-names` or the input already has names from `beaker identify --json`.
+There are 14 layouts, and `beaker collage --help` lists them all. In `stare`, everybody looks at one bird, and in `pairs`, two birds at a time touch bills. `group` is like a band photo, and `class` like a school photo, with the names in rows underneath. `wires` puts the birds on wires. In `branch`, a few of them sit on a bough from an old print, in front of a painted sky. In `heart`, `text` and `silhouette`, they fill a shape. For the silhouette, beaker uses the clearest bird. `repeat` makes a tile for wrapping paper. In `flock`, small birds far away become large ones nearby. `class` and `plate` identify the birds, unless you use `--no-names` or the input already has names from `beaker identify --json`.
 
-There are also 7 patterns, which repeat the birds that suit them best. `rosette` has up to three rings of birds. `flower` and `tiles` are kaleidoscopes of a piece of the photo itself, with the leaves and the sky, and beaker takes the photo in which this works best. You can also [choose the piece](docs/reference.md#flowers-and-wallpaper) with `--piece`. In `fit`, birds interlock without touching each other, and in `escher`, one bird interlocks with itself. `mosaic` is a bird made of birds, and `border` has friezes, one above the other. Use `--copies` to change how often a bird is repeated.
+There are also 7 patterns, which repeat the birds that suit them best. `rosette` has up to three rings of birds. `flower` and `tiles` are kaleidoscopes of a piece of the photo itself, with the leaves and the sky, and beaker takes the photo in which this works best. You can also [choose the piece](docs/reference.md#flowers-and-wallpaper) with `--piece`. In `fit`, birds interlock without touching each other, and in `escher`, one bird interlocks with itself. `mosaic` is a large bird made of hundreds of small ones in their own colors, so it works best with many birds of different colors, and `border` has friezes, one above the other. Use `--copies` to change how often a bird is repeated.
 
-To choose the bird in the middle of `stare`, the silhouette, the large bird of `mosaic`, or the one that another pattern repeats, pass its photo with `--main`. Most layouts and patterns also have settings of their own, such as the number of wires or rings. Many layouts can draw large species larger than small ones, for which beaker identifies the birds. `beaker collage --help` lists all of these settings for `--adjust`, and the reference [describes them](docs/reference.md#settings-of-the-layouts-and-patterns):
+To choose the bird in the middle of `stare`, the silhouette, the large bird of `mosaic`, or the one that another pattern repeats, pass its photo with `--main`. Repeat the option for several birds: up to three in `rosette`, from the outermost ring to the innermost, four in `fit`, and one for each row in `border`, where they take turns. Most layouts and patterns also have settings of their own, such as the number of wires or rings. Many layouts can draw large species larger than small ones, for which beaker identifies the birds. `beaker collage --help` lists all of these settings for `--adjust`, and the reference [describes them](docs/reference.md#settings-of-the-layouts-and-patterns):
 
 ```bash
 beaker collage photos/ --layout mosaic --main heron.jpg --adjust close=0   # all of the heron, not only its head
+beaker collage photos/ --layout border --main heron.jpg --main wren.jpg   # the two birds take turns
 beaker collage photos/ --layout rosette --adjust rings=2,lean=20
 beaker collage photos/ --layout text --text HERON --adjust letters=poster
 beaker collage photos/ --layout pairs --adjust sizes=yes   # an eagle is larger than a wren
@@ -205,6 +209,30 @@ Without `--layout`, a single bird becomes a rosette, two birds touch bills, and 
 [Antipodean Albatross](https://www.inaturalist.org/photos/471455831), [Black-chested Jay](https://www.inaturalist.org/photos/223627503), [Boat-billed Heron](https://www.inaturalist.org/photos/283675835), [Brown-hooded Gull](https://www.inaturalist.org/photos/395926639), [Crane Hawk](https://www.inaturalist.org/photos/586105959), [Greater Hoopoe-Lark](https://www.inaturalist.org/photos/353332640), [Green-backed Kingfisher](https://www.inaturalist.org/photos/477467504), [Ibisbill](https://www.inaturalist.org/photos/502354968), [Javan Banded-Pitta](https://www.inaturalist.org/photos/740805620), [Lovely Fairywren](https://www.inaturalist.org/photos/744937315), [Madagascar Jacana](https://www.inaturalist.org/photos/452184974), [Maghreb Magpie](https://www.inaturalist.org/photos/462343295), [Pale Yellow Robin](https://www.inaturalist.org/photos/458573194), [Purple-backed Fairywren](https://www.inaturalist.org/photos/615404377), [Red Kite](https://www.inaturalist.org/photos/715111857), [Red-breasted Nuthatch](https://www.inaturalist.org/photos/738809291), [Red-crested Cardinal](https://www.inaturalist.org/photos/539850216), [Red-headed Barbet](https://www.inaturalist.org/photos/250107360), [Rusty-naped Pitta](https://www.inaturalist.org/photos/358956142), [Scaly Ground-Roller](https://www.inaturalist.org/photos/454716246), [Sooty Oystercatcher](https://www.inaturalist.org/photos/445193484), [Southern Emuwren](https://www.inaturalist.org/photos/454357842), [Southern Lapwing](https://www.inaturalist.org/photos/262790996), [Striated Caracara](https://www.inaturalist.org/photos/348290378), [Sulphur-crested Cockatoo](https://www.inaturalist.org/photos/216475738), [Swallow-tailed Gull](https://www.inaturalist.org/photos/114114264), [White-tailed Trogon](https://www.inaturalist.org/photos/470848488), [Whitehead's Trogon](https://www.inaturalist.org/photos/599774071)
 
 </details>
+
+### Animations
+
+```bash
+beaker animate photos/ -o birds.gif                        # birds fly, swim and walk around in a scene
+beaker animate photos/ -o wire.gif --plot rest             # they stay in their places and look around
+beaker animate photos/ -o sea.gif --background sea
+beaker animate photos/ -o lively.gif --often 3             # the birds do something three times as often
+beaker animate photos/ -o why.gif --explain                # also show why each bird does what it does
+beaker animate photos/ -o ring.gif --layout ring           # a collage whose birds move in their places
+beaker animate --plan plan.json -o mine.gif                # a scene that you describe in a JSON file
+```
+
+Beaker cuts the birds out of your photos, and lets each one do what it did in its photo: flying birds circle or fly past, and others swim, walk around or sit on a wire. Only the pixels of the photos move. Beaker doesn't draw any new parts of a bird, so it leaves out birds that are cut off or partly hidden. It uses only one photo of each series of similar shots, because the others show the same birds. The species decides how large a bird is next to the others, how fast it beats its wings, and whether it walks or hops. With `--plot rest`, one of the birds flies away and comes back if another photo shows the same species in flight.
+
+Beaker chooses one of its 12 pictures to suit the birds and the places where you took the photos, unless you use `--background`. It can also be a photo of your own, in which beaker finds the water, the ground and the sky. If it gets them wrong, you can [describe them yourself](./docs/json.md#your-own-photo-as-the-background-of-a-scene). With `--explain`, the animation also shows the bones with which beaker moves the birds, their routes, and what each decision is based on, and `--json` prints all of these reasons.
+
+To say which birds are in the scene and what each one does, write a [plan](./docs/json.md#a-plan-for-an-animation).
+
+The animation is calm. One bird does something small, then another one, and sometimes nothing happens for a few seconds. To change this, use `--often` for how often the birds do something, `--much` for how large their movements are, and `--speed` for how fast everything goes. These are factors, so 1 is the usual value, and 2 is twice as much. With the name of a photo, `--often` and `--much` are for the bird in it, such as `--often osprey.jpg=3`. The others don't move more often because of that, and if the scene doesn't have room for all birds, this one comes first. In front of two of beaker's pictures, `grasses` and `clouds`, the blades sway and the clouds drift. `--wind` makes the wind stronger or weaker, and `--wind 0` switches it off.
+
+Beaker also decides what each bird does and where. To change that for the bird in a photo, use `--way` and `--side`, such as `--way osprey.jpg=circle --side heron.jpg=left`. Each bird can only do what suits its photo and its species: a bird that stands on the ground can walk or stay there, but it can't fly.
+
+It is a GIF of 36 seconds that repeats without a jump. Use `--seconds`, `--size` and `--birds` to change its length, its size and how many birds it can have. The same photos and options always give the same animation. To get a different one, use `--seed`.
 
 ## Output files
 
@@ -258,7 +286,7 @@ All coordinates are in pixels, after applying the EXIF orientation.
 
 ## GUI
 
-[`beaker-gui`](./beaker-gui/) shows your best photo of each species, sorted by family, and opens the photos of a species when you click on it. You can filter the photos, and go through each series along with the choices of `beaker cull` to decide for yourself which shots to keep. It also makes collages that you can change by hand. You can save photos, crops, cutouts, names and ratings, and copy the command that does the same.
+[`beaker-gui`](./beaker-gui/) shows your best photo of each species, sorted by family, and opens the photos of a species when you click on it. You can filter the photos, and go through each series along with the choices of `beaker cull` to decide for yourself which shots to keep. It also makes collages that you can change by hand, and animations of your birds as GIFs. You can save photos, crops, cutouts, names and ratings, and copy the command that does the same.
 
 ![The GUI on a phone: the opening, the head of a bird, and a series](./beaker-gui/docs/phone.jpg)
 
@@ -448,7 +476,7 @@ The code is licensed under the [Apache License 2.0](./LICENSE). The models have 
 
 | Model | Terms |
 |---|---|
-| Detector, joints, species model, cutout model | **Non-commercial research and education only**, because they were trained on photos that come with this restriction. Commercial use would require separate rights to the photos. |
+| Detector, joints, water and ground, species model, cutout model | **Non-commercial research and education only**, because they were trained on photos that come with this restriction. Commercial use would require separate rights to the photos. |
 | Quality model | Apache License 2.0. All of its training photos are listed as CC BY or CC0. |
 | BiRefNet_lite (`cutout --any-subject`) | MIT |
 

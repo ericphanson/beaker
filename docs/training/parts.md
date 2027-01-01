@@ -2,7 +2,7 @@
 
 **We didn't train this model, because it isn't needed.** The idea was a small addition to the cutout model that says for each pixel whether it belongs to the head, the body, the near wing, the far wing, the tail or the legs. Animations could then draw each wing as a layer of its own, so that it can beat without tearing the body. We drew such maps by hand first, and tested what a perfect model would add. For most flying birds, it adds nothing to what the [joints](joints.md) already make possible.
 
-The animations are still being developed on a branch of their own, so none of this is in beaker yet.
+[animation.md](../animation.md) describes how beaker moves birds without it.
 
 ## What we compared
 

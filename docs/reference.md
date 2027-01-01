@@ -113,11 +113,19 @@ beaker collage bird.jpg --layout flower --piece 0.4,0.25,0.15,180
 - `SIZE` is the length of a petal in the photo.
 - `ANGLE` is the direction in which the petal lies in the photo, starting at `X,Y`. As for [birds](#detections), 0 is right and 90 is down.
 
-`X`, `Y` and `SIZE` are fractions of the width of the photo, also for `Y`, so in a photo with an aspect ratio of 3:2, the bottom edge is at 0.667. If the piece extends beyond the edge of the photo, the photo is mirrored there. The coordinates stay the same with a `--background` color, where only the bird is repeated, without the rest of the photo.
+`X`, `Y` and `SIZE` are fractions of the width of the photo, also for `Y`, so in a photo with an aspect ratio of 3:2, the bottom edge is at 0.667. If the piece extends beyond the edge of the photo, the photo is mirrored there.
 
 For `tiles`, you can add the symmetry of the pattern as a fifth value, for example `--piece 0.4,0.25,0.15,180,p4m`. The names are those of the [wallpaper groups](https://en.wikipedia.org/wiki/Wallpaper_group): p6m (the default), p6, p4m, p3m1, p4g, p31m, p4, p3, cmm and pmm.
 
-The option needs exactly one photo. In the GUI, you can drag the piece around on the photo, and the command that it shows for a collage includes the piece.
+`--piece` needs exactly one photo. In the GUI, you can drag the piece around on the photo, and the command that it shows for a collage includes the piece.
+
+The piece shows the photo with everything around the bird. To repeat only the bird, without its photo, choose a color with `--background`. Beaker then cuts out the bird and puts it on that color. This also works with `--piece`, and the coordinates stay the same:
+
+```bash
+beaker collage bird.jpg --layout flower --background "#d0e8f0"
+```
+
+In the GUI, choose the photo or a color under Paper.
 
 ## Settings of the layouts and patterns
 
@@ -131,15 +139,19 @@ The option needs exactly one photo. In the GUI, you can drag the piece around on
 | `rows` | `class`, `plate` | 1 to 16 | Depends on the birds | Number of rows |
 | `times` | `heart`, `text`, `silhouette` | 1 to 10 | 1, or more in `text` with few birds | How often each bird appears. With more birds, the shape is easier to recognize |
 | `depth` | `flock` | 0 to 90 | Depends on the number of birds | How much smaller the birds far away are, in percent |
-| `sizes` | `packed`, `ring`, `stare`, `pairs`, `plate`, `wires`, `repeat` | `yes` or `no` | `no` | Large species are larger than small ones. The differences are smaller than in nature, so that a wren next to an eagle can still be seen. In `stare`, `middle` multiplies the size of the species |
+| `sizes` | `packed`, `ring`, `stare`, `pairs`, `plate`, `wires`, `branch`, `repeat` | `yes` or `no` | `no`, or `yes` in `branch` | Large species are larger than small ones. The differences are smaller than in nature, so that a wren next to an eagle can still be seen. In `stare`, `middle` multiplies the size of the species |
+| `bough` | `branch` | `auto`, `log`, `larch`, `jessamine`, `winterberry`, `alder`, `ardisia` or `nutmeg` | Depends on the birds and `--seed` | The [plant](collage.md#decorations) on which the birds sit |
+| `second` | `branch` | `auto`, `none`, or the same plants as for `bough` | Depends on the birds and `--seed` | Another plant |
+| `right` | `branch` | `yes` or `no` | Depends on `--seed` | The bough comes in from the right. A second plant is on the other side |
+| `plant-size` | `branch` | 60 to 180 | 100 | Size of the plants, in percent of the usual size |
+| `bird-size` | `branch` | 50 to 250 | 100 | Size of the birds, in percent of the usual size |
 | `letters` | `text` | `sign`, `poster`, `playful`, `tall` or `script` | `sign` | Font of the word |
 | `close` | `mosaic` | 0 to 100 | 100, or 0 for a bird without a visible head | How close up the large bird is: 0 shows all of it, and 100 only its head |
-| `tint` | `mosaic` | 0 to 100 | 72 | How far the small birds take on the colors of the large one |
 | `face` | `mosaic` | 0 to 100 | 72 | How much smaller the birds on the face are |
-| `rings` | `rosette` | 1 to 5 | Depends on the birds | Number of rings, one inside the other |
+| `rings` | `rosette` | 1 to 5 | Depends on the birds | Number of rings, one inside the other. Each bird of `--main` has at least one |
 | `lean` | `rosette` | -90 to 90 | 0 | How many degrees each bird is tilted |
 | `facing` | `rosette` | `yes` or `no` | Depends on `--seed` | The birds of each ring stand bill to bill |
-| `birds` | `fit` | 1 to 4 | Depends on the birds | Number of different birds |
+| `birds` | `fit` | 1 to 4 | Depends on the birds | Number of different birds. It has no effect with `--main` |
 | `tones` | `fit` | `yes` or `no` | `no` | Light and dark shapes behind the birds |
 | `frieze` | `border` | `mixed`, `bill-to-bill`, `one-way`, `tumbling-pairs`, `tumbling`, `upside-down`, `reflected-pairs` or `reflected` | `mixed` | How the birds in each row stand |
 | `symmetry` | `tiles` | `auto`, or a [wallpaper group](#flowers-and-wallpaper) | `auto` | Symmetry in which the piece of the photo is repeated |
@@ -160,8 +172,8 @@ If a photo fails, beaker prints the error to stderr and continues with the other
 
 By default, beaker uses the fastest device that is available for each model:
 
-- **Macs with Apple silicon and macOS 15 or newer:** The detector, the species model and both cutout models run on the GPU, using Core ML. The quality model is small and runs on the CPU, and so does `detect --joints`. When you use a model for the first time, macOS has to prepare it, which usually takes about a second, but we have seen up to 15 seconds. This happens again after an update of macOS.
-- **NVIDIA GPUs:** Build beaker with `--features cuda`. Only `detect --joints` still runs on the CPU.
+- **Macs with Apple silicon and macOS 15 or newer:** The detector, the species model and both cutout models run on the GPU, using Core ML. The quality model is small and runs on the CPU, and so do the additions to the detector for `detect --joints` and `animate`. When you use a model for the first time, macOS has to prepare it, which usually takes about a second, but we have seen up to 15 seconds. This happens again after an update of macOS.
+- **NVIDIA GPUs:** Build beaker with `--features cuda`. Only the additions to the detector for `detect --joints` and `animate` still run on the CPU.
 - **Everything else:** The CPU, with all cores. Use `--threads 4`, for example, to leave some of them for other programs.
 
 On the same computer, beaker gives identical results every time. Between devices, there are small differences: bounding boxes usually move by less than a pixel, and birds with nearly the same confidence can swap places in the output. If you need the results on a Mac to match other platforms, use `--device cpu`.
@@ -178,13 +190,19 @@ You can replace each model with your own ONNX file. `detect`, `identify`, `cull`
 |---|---|
 | Detector | `BEAKER_DETECT_MODEL_PATH`, `BEAKER_DETECT_MODEL_URL`, `BEAKER_DETECT_MODEL_CHECKSUM` |
 | Joints | `BEAKER_JOINTS_MODEL_PATH`, `BEAKER_JOINTS_MODEL_URL`, `BEAKER_JOINTS_MODEL_CHECKSUM` |
+| Water and ground | `BEAKER_SURFACES_MODEL_PATH`, `BEAKER_SURFACES_MODEL_URL`, `BEAKER_SURFACES_MODEL_CHECKSUM` |
 | Species model | `BEAKER_IDENTIFY_MODEL_PATH`, `BEAKER_IDENTIFY_MODEL_URL`, `BEAKER_IDENTIFY_MODEL_CHECKSUM` |
 | Cutout model | `BEAKER_CUTOUT_MODEL_PATH`, `BEAKER_CUTOUT_MODEL_URL`, `BEAKER_CUTOUT_MODEL_CHECKSUM` |
 | Quality model | `BEAKER_QUALITY_MODEL_PATH`, `BEAKER_QUALITY_MODEL_URL`, `BEAKER_QUALITY_MODEL_CHECKSUM` |
 
 The options and variables for the cutout model also apply to `cutout --any-subject`, which otherwise uses a model of its own.
 
-The model has to have the same inputs and outputs as the one it replaces, but a cutout model without the input for the bounding box works as well. The model for joints is an addition to the detector and only works with the version for which it was made, so `detect --joints` can't be used with another detector. [`species_model/README.md`](../species_model/README.md#onnx-file) documents them for the species model. Beaker refuses species models that were made for version 0.8.0 or earlier, because they expect another value for an unknown location. `tools/finish.py identify OLD.onnx --name NAME --out DIR` in [beaker's repository](../tools/finish.py) converts them. `beaker version` shows which models and environment variables are in use, and the [JSON output](json.md) says which version, model and options each result comes from.
+The model has to have the same inputs and outputs as the one it replaces, but a cutout model without the input for the bounding box works as well. The models for joints and for water and ground are additions to the detector and only work with the version for which they were made, so `animate` and `detect --joints` can't be used with another detector. [`species_model/README.md`](../species_model/README.md#onnx-file) documents them for the species model. Beaker refuses species models that were made for version 0.8.0 or earlier, because they expect another value for an unknown location. `tools/finish.py identify OLD.onnx --name NAME --out DIR` in [beaker's repository](../tools/finish.py) converts them. `beaker version` shows which models and environment variables are in use, and the [JSON output](json.md) says which version, model and options each result comes from.
+
+## Upgrading from 0.8
+
+- **Birds made of birds:** In `--layout mosaic`, the small birds keep the colors of their photos, and nothing of the photo of the large bird is in the picture. So the setting `--adjust tint` is gone. The large bird isn't one of the small ones, and birds that don't help to make it are left out. The [JSON output](json.md) lists those under `left_out`.
+- **Silhouette:** `--layout silhouette` no longer takes the outline of the first photo, but chooses a bird whose outline is easy to recognize. Use `--main PHOTO` for a certain one.
 
 ## Upgrading from 0.7
 

@@ -26,6 +26,19 @@ const WORK: [(Role, &str, f64, &str); 4] = [
     (Role::Cutout, "bird-cutout-768", 2.0, "bird"),
     (Role::Quality, "quality-model-v2.1", 0.3, "photo"),
 ];
+/// The same for the additions to the model that finds birds, without what that model does.
+const ADDITIONS: [(Role, &str, f64, &str); 1] =
+    [(Role::Joints, "bird-joints-v1.0.0", 0.154, "bird")];
+
+/// A line for each of these models.
+fn list(ui: &mut Ui, all: &[(Role, &str, f64, &str)]) {
+    for &(role, _, billions, each) in all {
+        let (title, does) = models::about(role);
+        let note = format!("{does}. {billions:.1} billion multiplications per {each}");
+        let size = format!("{} MB", megabytes(default_model(role).bytes));
+        line(ui, title, &note, End::Text(&size));
+    }
+}
 
 /// `0.4 seconds`, `12 seconds`
 fn seconds(time: f64) -> String {
@@ -85,12 +98,7 @@ impl Sheet for How {
              photos. It can be wrong, especially with rare birds and blurry photos.",
         );
         section(ui, "Four small models");
-        for (role, _, billions, each) in WORK {
-            let (title, does) = models::about(role);
-            let note = format!("{does}. {billions:.1} billion multiplications per {each}");
-            let size = format!("{} MB", megabytes(default_model(role).bytes));
-            line(ui, title, &note, End::Text(&size));
-        }
+        list(ui, &WORK);
         ui.add_space(12.0);
         // Phones differ, so there is only a time if it was measured here.
         let text = match cx.status.speed {
@@ -103,6 +111,14 @@ impl Sheet for How {
                 .into(),
         };
         quiet(ui, &text, pencil());
+        section(ui, "Small additions");
+        ui.add_space(8.0);
+        say(
+            ui,
+            "The model that finds birds sees more in a photo than where they are. A small addition uses this for another task, \
+             while the model looks at the photo once more. So it is much smaller than a model of its own.",
+        );
+        list(ui, &ADDITIONS);
         section(ui, "Collages");
         ui.add_space(8.0);
         say(
@@ -120,10 +136,27 @@ impl Sheet for How {
                  A small addition to the model that finds birds marks these places.{} It learned from about 1,900 birds, and \
                  still misses some places, most often feet. Beaker doesn't draw what it isn't sure of.",
                 match cfg!(target_arch = "wasm32") {
-                    true => " Your browser only downloads it (1 MB) when you use \"Bones\".",
+                    true => " Your browser only downloads it (1 MB) when you use \"Bones\" or let birds move.",
                     false => "",
                 }
             ),
+        );
+        section(ui, "Birds that move");
+        ui.add_space(8.0);
+        say(
+            ui,
+            "In an animation, birds fly, swim and walk through a scene, or move in their places in a collage, but each one is \
+             still a photo. Beaker covers it with a mesh of small triangles, which works like a sheet of rubber. The places \
+             that \"Bones\" shows are its joints: when a wing turns around the shoulder, the mesh stretches, and the picture on \
+             it bends along. Nothing is drawn or added: every feather comes from your photos.",
+        );
+        say(
+            ui,
+            "What a bird does follows from its photo and a few simple rules. If it was flying, it beats its wings, if it was \
+             swimming, it swims, and if it was sitting, it looks around and flicks its tail. A bird only flies away if there \
+             is also a photo of its species in the air. A wing holds still if beaker can't find it, or if moving it would \
+             tear the picture. Only the moments and the places are left to chance. Turn on \"Show why\" to see the joints, and \
+             the reasons for what each bird does. An open circle is only a guess from the outline.",
         );
         section(ui, "What about generative AI?");
         ui.add_space(8.0);
@@ -152,7 +185,7 @@ mod tests {
 
     #[test]
     fn the_numbers_belong_to_the_models_that_are_used() {
-        for (role, name, ..) in WORK {
+        for (role, name, ..) in WORK.into_iter().chain(ADDITIONS) {
             assert_eq!(default_model(role).name, name, "count its operations");
         }
     }

@@ -18,6 +18,7 @@ tables = []
 cuda = ["ort/cuda", "ort/copy-dylibs"]
 
 [dependencies]
+beaker-animation = { path = "../beaker-animation" }
 beaker-collage = { path = "../beaker-collage" }
 log = "0.4"
 image  = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "bmp", "tiff", "rayon"] }

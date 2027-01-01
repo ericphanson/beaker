@@ -11,6 +11,8 @@ use crate::draw::{Finish, Sticker};
 use crate::geometry::{wrap, Point};
 use crate::place::Place;
 
+/// The most different birds.
+pub const BIRDS: usize = 3;
 /// The most birds in a ring.
 const MOST: usize = 48;
 /// Birds in the only ring, and in each of several.
@@ -21,6 +23,12 @@ const SPRAWLING: f32 = 2.1;
 const RADIUS: f32 = 0.48;
 /// The fraction of a bird that may be hidden if it "just touches" its neighbors.
 const TOUCHING: f32 = 0.004;
+/// The fraction of each bird that the rings inside may hide, and the same if a person has chosen the birds of all rings and
+/// wants to recognize them.
+const HIDDEN: [f32; 2] = [0.3, 0.6];
+/// How far the rings inside of a ring may reach then, as a fraction of its radius. With less, one can't recognize the birds
+/// inside, and with more, those of the ring itself.
+const INSIDE: [f32; 2] = [0.33, 0.75];
 /// The fraction of each face that has to be free.
 const FREE: f32 = 0.92;
 
@@ -31,6 +39,8 @@ pub struct Rosette {
     pub rings: Vec<Ring>,
     /// By how many degrees the rosette is turned.
     pub turn: f32,
+    /// Whether one should recognize the birds of every ring. Otherwise, some can be very narrow.
+    pub shows_all: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -61,13 +71,19 @@ impl Ring {
 }
 
 impl Rosette {
-    /// One ring of the only bird, or a ring for each of the best three, or so many rings.
-    pub fn of(birds: &[Bird], count: Option<usize>) -> Self {
-        let chosen = best(birds, count.unwrap_or(3));
-        let count = count.unwrap_or(chosen.len());
+    /// One ring of the only bird, or a ring for each of the best three, or so many rings. If a person has chosen birds, their
+    /// positions are the `stars`, from the outermost ring to the innermost, and each of them has a ring.
+    pub fn of(birds: &[Bird], stars: &[usize], count: Option<usize>) -> Self {
+        let chosen = match stars {
+            [] => best(birds, count.unwrap_or(BIRDS)),
+            stars => stars.to_vec(),
+        };
+        let count = count.unwrap_or(chosen.len()).max(stars.len());
         let mut chosen = Vec::from_iter(chosen.into_iter().cycle().take(count));
-        // Spread wings and long legs look like rays, if there is nothing around them.
-        chosen.sort_by(|a, b| sprawl(&birds[*b]).total_cmp(&sprawl(&birds[*a])));
+        if stars.is_empty() {
+            // Spread wings and long legs look like rays, if there is nothing around them.
+            chosen.sort_by(|a, b| sprawl(&birds[*b]).total_cmp(&sprawl(&birds[*a])));
+        }
         // Rings with unrelated counts would look accidental.
         let count = COUNTS[usize::from(chosen.len() > 1)];
         let mut rings = Vec::from_iter(chosen.into_iter().map(|bird| Ring::new(bird, count)));
@@ -75,14 +91,18 @@ impl Rosette {
             // Nothing is inside of it, so it must fill the middle.
             last.distance = Some(0.0);
         }
-        Self { rings, turn: 0.0 }
+        Self {
+            rings,
+            turn: 0.0,
+            shows_all: stars.len() > 1,
+        }
     }
 
     /// Other rosettes of the same birds: with other counts, and with mirrored pairs in the outermost ring. 0 is the
     /// best guess.
-    pub fn variant(birds: &[Bird], number: u64, rings: Option<usize>) -> Self {
+    pub fn variant(birds: &[Bird], stars: &[usize], number: u64, rings: Option<usize>) -> Self {
         const COUNTS: [[usize; 2]; 4] = [[9, 14], [12, 12], [7, 10], [16, 18]];
-        let mut rosette = Self::of(birds, rings);
+        let mut rosette = Self::of(birds, stars, rings);
         let count = COUNTS[(number / 2 % 4) as usize][usize::from(rosette.rings.len() > 1)];
         for (k, ring) in rosette.rings.iter_mut().enumerate() {
             ring.count = count;
@@ -100,11 +120,12 @@ impl Rosette {
         let [width, height] = size.map(|side| side as f32);
         let center = Point::new(width, height) * 0.5;
         let mut room = RADIUS * width.min(height);
-        for ring in self.rings.iter().filter(|ring| ring.count > 0) {
+        let rings = Vec::from_iter(self.rings.iter().filter(|ring| ring.count > 0));
+        for (k, ring) in rings.iter().enumerate() {
             let Some(bird) = birds.get(ring.bird) else {
                 continue;
             };
-            let plan = Plan::new(bird, ring);
+            let plan = Plan::new(bird, ring, self.shows_all && k + 1 < rings.len());
             let size = room / plan.far;
             let places = plan.places(center, size, self.turn);
             put_in_ring(&mut picture, birds, &places, center, plan.is_under, finish);
@@ -129,7 +150,8 @@ struct Plan<'a> {
 }
 
 impl<'a> Plan<'a> {
-    fn new(bird: &'a Bird, ring: &Ring) -> Self {
+    /// `has_room` tells whether there are rings inside, and one should recognize their birds and those of this one.
+    fn new(bird: &'a Bird, ring: &Ring, has_room: bool) -> Self {
         let count = ring.count.min(MOST);
         let ring = Ring {
             count: if ring.is_paired {
@@ -148,38 +170,59 @@ impl<'a> Plan<'a> {
             hole: 0.0,
         };
         let points = points(bird);
-        if ring.count > 1 {
-            let touching = plan.touching(&points);
-            let (close, is_under) = plan.close(touching);
-            let distance = ring.distance.unwrap_or_else(|| {
-                let sprawls = sprawl(bird) > SPRAWLING;
-                f32::from(sprawls)
-            });
-            let apart = (touching - close).max(0.1 * touching);
-            plan.radius = (close + distance.clamp(-0.5, 3.0) * apart).max(0.0);
-            plan.is_under = is_under;
+        if ring.count < 2 {
+            plan.spread(&points, 0.0, 0.0);
+            return plan;
         }
-        let frame = plan.place(0, plan.radius).frame();
+        let touching = plan.touching(&points);
+        let (close, is_under) = plan.close(touching);
+        plan.is_under = is_under;
+        let apart = (touching - close).max(0.1 * touching);
+        let hidden = HIDDEN[usize::from(has_room)];
+        let mut spread = |distance: f32| {
+            plan.spread(&points, (close + distance * apart).max(0.0), hidden);
+            plan.hole / plan.far
+        };
+        // In steps of a fifth
+        let mut distance = 5 * i32::from(sprawl(bird) > SPRAWLING);
+        let mut inside = spread(match ring.distance {
+            Some(distance) => distance.clamp(-0.5, 3.0),
+            None => distance as f32 / 5.0,
+        });
+        if has_room && ring.distance.is_none() {
+            let by = if inside > INSIDE[1] { -1 } else { 1 };
+            while !(INSIDE[0]..=INSIDE[1]).contains(&inside) && (0..=5).contains(&(distance + by)) {
+                distance += by;
+                inside = spread(distance as f32 / 5.0);
+            }
+        }
+        plan
+    }
+
+    /// Puts the birds at this distance from the center of the ring.
+    fn spread(&mut self, points: &[Point], radius: f32, hidden: f32) {
+        self.radius = radius;
+        let frame = self.place(0, radius).frame();
         let from_center = |points: &[Point]| {
             let mut far = Vec::from_iter(points.iter().map(|p| frame.to_canvas(*p).length()));
             far.sort_by(f32::total_cmp);
             far
         };
-        let extremes = from_center(&bird.outline.extremes);
-        plan.far = extremes.last().map_or(1.0, |far| far.max(0.1));
+        let extremes = from_center(&self.bird.outline.extremes);
+        self.far = extremes.last().map_or(1.0, |far| far.max(0.1));
         // The next ring lies on this one, and must leave the faces free.
         let part = |sorted: Vec<f32>, part: f32| {
             let at = (part * sorted.len() as f32) as usize;
             sorted.get(at).copied()
         };
-        let bodies = part(from_center(&points), 0.3).unwrap_or(0.0);
-        let faces = part(from_center(&bird.face), 0.08).map_or(f32::INFINITY, |far| 1.03 * far);
-        plan.hole = if ring.count > 1 {
+        let bodies = part(from_center(points), hidden).unwrap_or(0.0);
+        let faces = part(from_center(&self.bird.face), 0.08);
+        let faces = faces.map_or(f32::INFINITY, |far| 1.03 * far);
+        self.hole = if self.ring.count > 1 {
             bodies.min(faces)
         } else {
             0.0
         };
-        plan
     }
 
     /// A bird of the ring, with one pixel per unit and the center of the ring at the origin.
@@ -335,7 +378,7 @@ mod tests {
     #[test]
     fn a_ring_looks_the_same_after_each_step() {
         let birds = made_up::birds(1);
-        let mut rosette = Rosette::of(&birds, None);
+        let mut rosette = Rosette::of(&birds, &[], None);
         rosette.rings[0].count = 8;
         let still = rosette.picture(&birds, SIZE, &Finish::PLAIN);
         rosette.turn = 90.0;
@@ -350,10 +393,10 @@ mod tests {
     #[test]
     fn every_face_is_free_in_all_rings() {
         let birds = made_up::birds(3);
-        let rosette = Rosette::of(&birds, None);
+        let rosette = Rosette::of(&birds, &[], None);
         assert_eq!(rosette.rings.len(), 3);
         for ring in &rosette.rings {
-            let plan = Plan::new(&birds[ring.bird], ring);
+            let plan = Plan::new(&birds[ring.bird], ring, false);
             let face = plan.place(0, plan.radius).frame();
             for point in &birds[ring.bird].face {
                 assert!(face.to_canvas(*point).length() > 0.85 * plan.hole);
@@ -361,6 +404,30 @@ mod tests {
             let next = if plan.is_under { -1 } else { 1 };
             let face = &birds[ring.bird].face;
             assert!(plan.covered(face, plan.radius, 0, next) < 0.09);
+        }
+    }
+
+    #[test]
+    fn no_ring_of_chosen_birds_is_too_narrow() {
+        let birds = made_up::birds(8);
+        assert!(!Rosette::of(&birds, &[], None).shows_all);
+        assert!(!Rosette::of(&birds, &[1], Some(3)).shows_all);
+        let rosette = Rosette::of(&birds, &[0, 1, 2], None);
+        assert!(rosette.shows_all);
+        let inside = |ring: &Ring, has_room| {
+            let plan = Plan::new(&birds[ring.bird], ring, has_room);
+            plan.hole / plan.far
+        };
+        for ring in (0..8).map(|bird| Ring::new(bird, 14)) {
+            let at = |distance| {
+                let distance = Some(distance);
+                inside(&Ring { distance, ..ring }, true)
+            };
+            // Birds only move as far as leaves them between just free and just touching.
+            let [least, most] = [at(0.0).min(INSIDE[0]), at(1.0).max(INSIDE[1])];
+            let inside = inside(&ring, true);
+            assert!((least..=most).contains(&inside), "{inside} of {ring:?}");
+            assert!(inside <= INSIDE[1].max(at(0.0)), "{inside} of {ring:?}");
         }
     }
 
@@ -375,6 +442,7 @@ mod tests {
             let rosette = Rosette {
                 rings: vec![ring, Ring::new(9, 5)],
                 turn: 10.0,
+                shows_all: true,
             };
             rosette.picture(&birds, [90, 60], &Finish::default());
         }
