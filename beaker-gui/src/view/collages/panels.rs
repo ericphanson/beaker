@@ -275,7 +275,9 @@ impl Collages {
             }
             for seat in seats {
                 let is_now = now == Some(seat.id);
-                if row.item(is_now, |ui| self.portrait(ui, cx, seat.bird, None, is_now)) {
+                if row.item(is_now, |ui| {
+                    self.portrait(ui, cx, seat.bird, None, is_now, is_now)
+                }) {
                     // A second touch undoes the first.
                     chosen = Some((!is_now).then_some(seat.id));
                 }
@@ -568,7 +570,10 @@ impl Collages {
         row(ui, "birds", 6.0, is_desk, |row| {
             for (bird, reason, seat) in out.into_iter().chain(there) {
                 let is_held = seat.is_some() && seat == self.held;
-                if row.item(is_held, |ui| self.portrait(ui, cx, bird, reason, is_held)) {
+                let is_in = reason.is_none();
+                if row.item(is_held, |ui| {
+                    self.portrait(ui, cx, bird, reason, is_held, is_in)
+                }) {
                     touched = Some((bird, seat));
                 }
             }
@@ -597,6 +602,7 @@ impl Collages {
         number: u32,
         reason: Option<&str>,
         is_held: bool,
+        is_chosen: bool,
     ) -> bool {
         let width = if reason.is_some() { 92.0 } else { PORTRAIT };
         let size = vec2(width, PORTRAIT + if reason.is_some() { 20.0 } else { 4.0 });
@@ -626,12 +632,11 @@ impl Collages {
             }
         }
         widgets::focus_ring(ui, &response, rect);
-        let is_in = reason.is_none();
         let text = match reason {
             Some(reason) => format!("{name}, left out: {reason}. Put it in"),
             None => name,
         };
-        response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_in, &text));
+        response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_chosen, &text));
         response.on_hover_text(&text).clicked()
     }
 }

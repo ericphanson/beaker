@@ -2053,9 +2053,16 @@ fn the_special_bird_of_a_design_is_chosen_under_adjust() {
             let star = |gui: &Gui| gui.state().views.collages.special();
             assert_eq!(star(&gui), None);
             // On a computer, the same birds are also in the list of all.
+            let is_chosen = |gui: &Gui| {
+                let birds = gui.get_all_by_label_contains("Brown Pelican");
+                let toggled = birds.last().unwrap().accesskit_node().toggled();
+                toggled == Some(egui::accesskit::Toggled::True)
+            };
+            assert!(!is_chosen(&gui));
             let birds = gui.get_all_by_label_contains("Brown Pelican");
             birds.last().unwrap().click_accesskit();
             settle(&mut gui);
+            assert!(is_chosen(&gui));
             let item = star(&gui).unwrap();
             let name = gui.state().collection.name(item).1.unwrap();
             assert_eq!(name.english.as_deref(), Some("Brown Pelican"));
@@ -2307,7 +2314,9 @@ fn a_flower_of_another_bird_begins_with_its_own_piece() {
     let photo = "The piece of the photo that is repeated";
     let mut pieces = Vec::new();
     for bird in ["Killdeer", "Red Kite", "Killdeer"] {
-        gui.get_by_label(bird).click_accesskit();
+        // The same birds are also below, under Adjust.
+        let first = gui.get_all_by_label(bird).next().unwrap();
+        first.click_accesskit();
         step(&mut gui);
         click(&mut gui, "Use it");
         settle(&mut gui);
