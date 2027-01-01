@@ -733,10 +733,6 @@ pub fn hear(text: &str, pixels: Option<Uint8Array>) {
                 News::Block(photo, block, picture(size))
             }
             Answer::Cut(number, result) => {
-                if let Some(Order::Cut { cuts, .. }) = &mut page.cuts {
-                    let is_round = result.as_ref().is_ok_and(|(.., is_round)| *is_round);
-                    cutouts::note(cuts, number, is_round);
-                }
                 let cutout = result.and_then(|(about, [width, height], is_round)| {
                     let pixels = pixels.as_ref().map(Uint8Array::to_vec).unwrap_or_default();
                     let pixels = RgbaImage::from_raw(width, height, pixels);
@@ -747,6 +743,9 @@ pub fn hear(text: &str, pixels: Option<Uint8Array>) {
                         is_round,
                     }))
                 });
+                if let Some(Order::Cut { cuts, .. }) = &mut page.cuts {
+                    cutouts::note(cuts, number, &cutout);
+                }
                 News::Cut(number, cutout)
             }
             Answer::Traced(number, traced) => {
