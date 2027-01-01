@@ -8,8 +8,9 @@ use beaker_collage::image::{RgbImage, RgbaImage};
 use beaker_collage::Bird;
 use rayon::prelude::*;
 
+use super::air::{finer, Air};
 use super::explain::Tags;
-use super::paint::{backdrop, front, Stickers};
+use super::paint::{backdrop, front, Layer, Stickers};
 use super::text::Writer;
 use super::Scene;
 use crate::clip::Made;
@@ -19,16 +20,18 @@ use crate::skin::Skin;
 
 /// The palette is chosen from so many frames.
 const SAMPLES: usize = 4;
+/// Clouds drift so slowly that a new picture of them so many times a second is enough. This makes files a fifth smaller.
+const DRIFTS: f32 = 5.0;
 
 pub struct Reel {
     scene: Arc<Scene>,
     skins: Arc<[Skin]>,
     stickers: Stickers,
-    /// What is behind all birds, and what hides the feet of some of them.
+    /// What is behind all birds, and what hides the feet of some of them, if the wind doesn't move them.
     background: RgbaImage,
     front: Option<RgbaImage>,
-    /// What people read if they want to see how it is made.
-    notes: Option<(Writer, Tags)>,
+    air: Option<Air>,
+    notes: Option<Notes>,
     /// The time of a frame in hundredths of a second.
     delay: u16,
     frames: usize,
@@ -37,24 +40,38 @@ pub struct Reel {
     next: usize,
 }
 
+/// What people read if they want to see how it is made.
+struct Notes {
+    writer: Writer,
+    tags: Tags,
+    marks: Vec<Layer>,
+}
+
 impl Reel {
     /// `picture` is the whole picture of the stage, and `own` are the cutouts of the birds in it, in the order of
-    /// [`Stage::birds`](super::Stage::birds). There can be fewer.
+    /// [`Stage::birds`](super::Stage::birds). There can be fewer. Without `air`, the picture stays still.
     pub fn new(
         scene: Arc<Scene>,
         birds: &[Bird],
         skins: Arc<[Skin]>,
         picture: RgbImage,
         own: &[Option<RgbaImage>],
+        air: Option<Air>,
         per_second: f32,
     ) -> Self {
-        let background = backdrop(&scene, picture, scene.size);
+        let size = match &air {
+            Some(_) => finer(&scene, picture.dimensions().into(), scene.size),
+            None => scene.size,
+        };
+        let background = backdrop(&scene, picture, size);
+        let front = front(&scene, &background);
         let stickers = Stickers::new(&scene, birds, &skins).with_own(&scene, own);
         let delay = (100.0 / per_second).round().max(2.0) as u16;
         Self {
-            front: front(&scene, &background),
             stickers,
             background,
+            front,
+            air,
             notes: None,
             delay,
             frames: (100.0 * scene.seconds / f32::from(delay)).round().max(1.0) as usize,
@@ -68,21 +85,12 @@ impl Reel {
     /// Also shows how it is made: the bones of the birds, why each one does what it does, where the water and the ground are, and
     /// the routes.
     pub fn explained(mut self) -> Self {
-        let (scene, canvas) = (&self.scene, &mut self.background);
-        let height = scene.size[1] as f32;
-        let writer = Writer::new(height);
-        let tags = Tags::new(scene, &self.skins, |lines| writer.size(lines));
-        let marks = scene.marks(&self.skins);
-        self.stickers.paint(canvas, &marks, &self.skins, None);
-        if let Some((note, area)) = scene.note(|lines| writer.size(lines)) {
-            writer.plate(canvas, &[note], &area, 1.0);
-        }
-        for word in scene.words() {
-            let high = writer.size(&[word.text]).y;
-            let up = if word.is_above { high } else { 0.0 };
-            writer.word(canvas, word.text, word.at - Point::new(0.0, up));
-        }
-        self.notes = Some((writer, tags));
+        let writer = Writer::new(self.scene.size[1] as f32);
+        self.notes = Some(Notes {
+            tags: Tags::new(&self.scene, &self.skins, |lines| writer.size(lines)),
+            marks: self.scene.marks(&self.skins),
+            writer,
+        });
         self
     }
 
@@ -92,13 +100,35 @@ impl Reel {
     }
 
     pub fn frame(&self, number: usize) -> RgbaImage {
-        let time = self.scene.seconds * number as f32 / self.frames as f32;
-        let mut frame = self.background.clone();
-        let layers = self.scene.layers(time, &self.skins);
-        (self.stickers).paint(&mut frame, &layers, &self.skins, self.front.as_ref());
-        if let Some((writer, tags)) = &self.notes {
-            for shown in self.scene.at(time, &self.skins) {
-                let bones = self.skins[shown.bird].bones(&shown.pose);
+        let (scene, skins) = (&self.scene, &self.skins);
+        let at = |number: usize| scene.seconds * number as f32 / self.frames as f32;
+        let time = at(number);
+        let paint = |canvas: &mut RgbaImage, layers: &[Layer]| {
+            (self.stickers).paint(canvas, layers, skins, self.front.as_ref());
+        };
+        let mut frame = match &self.air {
+            Some(air) => {
+                let each = (100.0 / f32::from(self.delay) / DRIFTS).round().max(1.0) as usize;
+                let each = if air.only_drifts { each } else { 1 };
+                air.draw(scene, at(number / each * each), &self.background)
+            }
+            None => self.background.clone(),
+        };
+        if let Some(Notes { writer, marks, .. }) = &self.notes {
+            paint(&mut frame, marks);
+            if let Some((note, area)) = scene.note(|lines| writer.size(lines)) {
+                writer.plate(&mut frame, &[note], &area, 1.0);
+            }
+            for word in scene.words() {
+                let high = writer.size(&[word.text]).y;
+                let up = if word.is_above { high } else { 0.0 };
+                writer.word(&mut frame, word.text, word.at - Point::new(0.0, up));
+            }
+        }
+        paint(&mut frame, &scene.layers(time, skins));
+        if let Some(Notes { writer, tags, .. }) = &self.notes {
+            for shown in scene.at(time, skins) {
+                let bones = skins[shown.bird].bones(&shown.pose);
                 // Thin on small birds.
                 let width = (shown.size / 40.0).clamp(1.1, 2.0);
                 draw_bones(&mut frame, &bones, |p| shown.to_canvas(p), width);

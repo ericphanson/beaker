@@ -11,7 +11,7 @@ use crate::rig::Rig;
 use crate::skin::{Pose, Skin};
 
 /// The picture has this many times the pixels of the canvas from side to side, so that bending does not blur it.
-const FINER: f32 = 1.5;
+pub(crate) const FINER: f32 = 1.5;
 
 /// A bird that is ready to be drawn in any pose.
 pub struct Puppet {

@@ -221,8 +221,8 @@ impl Set {
                     painter.add(plain(layer, color, part, &to_screen));
                 }
                 Look::Front => whole(&self.front, part.of(1.0)),
-                // Beaker's pictures have no birds of their own.
-                Look::Own(_) | Look::Bones(_) | Look::Tag(_) => {}
+                // Beaker's pictures have no birds of their own, and the page doesn't move them yet.
+                Look::Own(_) | Look::Stage | Look::Bones(_) | Look::Tag(_) => {}
             }
         }
         if let Some((explained, _)) = explained.filter(|_| part.has_marks()) {
