@@ -243,7 +243,7 @@ fn divide(cells: [&mut Vec<usize>; 2], legs: [Leg; 2], Shape { grid, is_in }: &S
     let columns = grid.columns;
     let next = |k: usize, way: usize| match way {
         0 => (k % columns + 1 < columns).then_some(k + 1),
-        1 => (k % columns > 0).then(|| k - 1),
+        1 => (!k.is_multiple_of(columns)).then(|| k - 1),
         2 => (k + columns < grid.len()).then_some(k + columns),
         _ => k.checked_sub(columns),
     };
@@ -268,8 +268,8 @@ fn divide(cells: [&mut Vec<usize>; 2], legs: [Leg; 2], Shape { grid, is_in }: &S
                 end = Some(k);
                 break;
             }
-            for way in 0..4 {
-                let to = next(k, way).filter(|to| room[k][way] > 0 && came[*to] == FREE);
+            for (way, room) in room[k].iter().enumerate() {
+                let to = next(k, way).filter(|to| *room > 0 && came[*to] == FREE);
                 if let Some(to) = to {
                     came[to] = way as u32;
                     open.push_back(to);
