@@ -1,4 +1,4 @@
-//! Where a bird holds on to a wire or a bough.
+//! Where a bird holds on to a wire or a bough, or stands on an edge.
 
 use crate::bird::{pieces, Bird};
 use crate::distance::distances;
@@ -11,14 +11,18 @@ const CELLS: f32 = 96.0;
 const SURE: f32 = 0.5;
 const UNSEEN: f32 = -2.0;
 
-/// The point with which a bird holds on, in units.
-pub fn foot(bird: &Bird) -> Point {
+/// The feet whose places the detector knows, in units.
+pub(crate) fn feet(bird: &Bird) -> Vec<Point> {
     let legs = bird.about.joints.iter().flat_map(|joints| joints.legs);
     let feet = legs
         .map(|[.., foot]| foot)
-        .filter(|foot| foot.seen > UNSEEN && foot.sure > SURE)
-        .map(|foot| bird.to_units(foot.at));
-    let feet = Vec::from_iter(feet);
+        .filter(|foot| foot.seen > UNSEEN && foot.sure > SURE);
+    feet.map(|foot| bird.to_units(foot.at)).collect()
+}
+
+/// The point with which a bird holds on, in units.
+pub fn foot(bird: &Bird) -> Point {
+    let feet = feet(bird);
     if feet.is_empty() {
         return lowest(bird);
     }

@@ -1,13 +1,13 @@
 //! `beaker collage`
 
 use std::collections::BTreeSet;
-use std::iter::repeat_n;
+use std::iter::{self, repeat_n};
 use std::ops::Range;
 use std::path::Path;
 use std::process::ExitCode;
 
 use anyhow::{anyhow, Context, Result};
-use beaker::collage::pattern::{self, Choices, Ground};
+use beaker::collage::pattern::{self, Choices, Drawn, Ground};
 use beaker::collage::print::{self, Inks, Print, Scene, Technique};
 use beaker::collage::{
     arrange, backdrop, credit, credits, decor, from_photo, ground, save_memory, text, Arrangement,
@@ -24,6 +24,7 @@ use beaker::watch::Event;
 use image::{DynamicImage, RgbaImage};
 
 use super::cast::{Cast, Scissors, Told, HIDDEN};
+use super::page::{Before, Finished};
 use super::{check_usage, find, real, save_as, standard_input, Job};
 use crate::cli::{Background, Collage, Decorations, General, Target};
 use crate::progress;
@@ -65,22 +66,33 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
     let has_sizes = args.adjust.contains(&(Dial::Sizes, 1.0))
         || is_branch && !args.adjust.contains(&(Dial::Sizes, 0.0));
     let has_names = has_places_for_names && !args.no_names || has_sizes;
-    let scissors = Scissors::new(&job, &args.search, general, of_photo.is_none(), has_names)?;
+    // The page shows the birds also if the collage itself needs no cutouts.
+    let has_page = args.page.credits.is_some();
+    let cuts = of_photo.is_none() || has_page;
+    let identifies = has_names || has_page && !args.no_names;
+    let mut scissors = Scissors::new(&job, &args.search, general, cuts, identifies)?;
+    if has_page {
+        scissors.find_joints(general)?;
+    }
 
     let mut cast = Cast::default();
+    let mut asides = Vec::new();
     let mut best: Option<(usize, FromPhoto)> = None;
     let is_pattern = matches!(args.layout, Some(Design::Pattern(_)));
     // A bird is never larger than the canvas, but a pattern can show it from up close.
     let most = args.size.into_iter().max().filter(|_| !is_pattern);
     let told = job.each(
         |_, photo, record| {
-            let cut = scissors.cut(photo, record, most)?;
+            let before = Before::of(record, has_names);
+            let mut cut = scissors.cut(photo, record, most)?;
+            let birds = cut.iter_mut().flatten().filter(|_| has_page);
+            let aside = Vec::from_iter(birds.map(|bird| before.set_aside(bird)));
             let piece = |pattern: Pattern| {
                 from_photo(photo, record.birds(), pattern, args.size, &choices(args))
             };
-            Ok((cut, of_photo.and_then(piece)))
+            Ok((cut, aside, of_photo.and_then(piece)))
         },
-        |_, record, (cut, piece)| {
+        |_, record, (cut, aside, piece)| {
             let main = args.main.first();
             let may_be_main = main.is_none_or(|main| is_same(record.photo.as_ref(), main));
             let worse = best.as_ref().map_or(-1.0, |(_, best)| best.score);
@@ -88,6 +100,7 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
                 best = Some((cast.photos.len(), piece));
             }
             cast.add(record, cut);
+            asides.extend(aside);
             save_memory(&mut cast.birds, args.size, is_pattern);
             Ok(())
         },
@@ -133,26 +146,46 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
             count => format!("a photo is given for --main more often than it has birds ({count})"),
         })?);
     }
+    let picture_behind = picture.as_ref();
     let watch = progress::watch();
     watch.tell(Event::Arranging);
-    let made = if best.is_none() && birds.is_empty() {
+    let made = if best.is_none() && (birds.is_empty() || of_photo.is_some()) {
         Err(anyhow!("no birds, so there is no collage"))
     } else {
         // An interruption is an error at once, and other errors are reported after the photos.
         let is_wanted = || !watch.is_stopped();
-        Ok(make(
-            &birds,
-            &main,
-            best,
-            picture.as_ref(),
-            args,
-            &is_wanted,
-        )?)
+        Ok(make(&birds, &main, best, picture_behind, args, &is_wanted)?)
     };
-    let saved = made.and_then(|(picture, shown)| Ok((picture.save(&args.output)?, picture, shown)));
+    let saved = made.and_then(|(picture, shown)| {
+        let file = picture.save(&args.output)?;
+        let page = args.page.credits.as_ref().map(|to| {
+            let boughs = match &shown {
+                Shown::Layout(arrangement, _) => arrangement.setting.boughs.len(),
+                _ => 0,
+            };
+            let finished = Finished {
+                picture: picture.pixels.to_rgba8(),
+                birds: &birds,
+                asides: &asides,
+                photos: &photos,
+                shown: shown.birds(&photos),
+                large: if let Shown::Pattern(drawn) = &shown {
+                    drawn.large
+                } else {
+                    None
+                },
+                design: Some(design_of(birds.len(), args)),
+                backdrop: picture_behind,
+                decorations: shown.decorations(),
+                boughs,
+            };
+            finished.save(args, to)
+        });
+        Ok((file, page.transpose()?.unwrap_or_default(), picture, shown))
+    });
     let mut told = Ok(());
     for (number, photo) in photos.into_iter().enumerate() {
-        let of_photo = saved.as_ref().ok().and_then(|(file, _, shown)| {
+        let of_photo = saved.as_ref().ok().and_then(|(file, pages, _, shown)| {
             let (places, left_out) = shown.of_photo(&photo, &birds, number)?;
             let chosen = (1..)
                 .zip(&main)
@@ -166,6 +199,7 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
                 background: scenery,
                 decorations: shown.decorations().to_vec(),
                 credits: credits_of(args, shown.decorations()),
+                credits_files: pages.clone(),
                 main: chosen,
                 places,
                 left_out,
@@ -179,7 +213,7 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         record.collage = of_photo;
         told = told.and_then(|()| job.tell(&record, &line));
     }
-    let (name, picture, shown) = saved?;
+    let (name, pages, picture, shown) = saved?;
     if !args.photos.json && !general.verbosity.is_silent() {
         let why = if picture.size == args.size {
             ""
@@ -198,7 +232,8 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         let behind = scenery.filter(|_| is_chosen);
         let behind = behind.map(|scenery| format!(" with the background {}", scenery.name()));
         let behind = behind.unwrap_or_default();
-        let line = format!("{all} on {size}{behind}, saved {name}\n");
+        let names = Vec::from_iter(iter::once(name).chain(pages)).join(", ");
+        let line = format!("{all} on {size}{behind}, saved {names}\n");
         told = told.and_then(|()| job.print(&line));
     }
     job.finish(told, None)
@@ -327,7 +362,15 @@ fn check(args: &Collage) -> Result<()> {
         _ => format!("this --layout uses only {} of --main", count(most, "bird")),
     };
     check_usage(args.main.len() <= most, &why)?;
-    check_text("--text", args.text.as_deref())?;
+    let page = &args.page;
+    for (option, text) in [
+        ("--text", &args.text),
+        ("--credits-title", &page.credits_title),
+        ("--credits-note", &page.credits_note),
+        ("--credits-name", &page.credits_name),
+    ] {
+        check_text(option, text.as_deref())?;
+    }
     check_text("--title", title.as_ref().map(|title| title.text.as_str()))
 }
 
@@ -353,13 +396,18 @@ pub fn picture_of(background: &Background) -> Result<Option<Backdrop>> {
     })
 }
 
-/// Where the parts of a collage come from that are not from the PHOTOS.
-pub fn credits_of(args: &Collage, decorations: &[Decoration]) -> Vec<Credit> {
-    let background = match &args.background {
+/// Where the picture behind the birds comes from.
+pub fn behind(background: &Background) -> Option<Credit> {
+    match background {
         Background::Scenery(scenery) => Some(scenery.credit()),
         Background::File(path) => Some(Credit::of(credit::Role::Background, name_of(path))),
         _ => None,
-    };
+    }
+}
+
+/// Where the parts of a collage come from that are not from the PHOTOS.
+pub fn credits_of(args: &Collage, decorations: &[Decoration]) -> Vec<Credit> {
+    let background = behind(&args.background);
     let decorations = decorations.iter().map(|decoration| decoration.credit());
     let font = args.title.title().map(|title| title.font.credit());
     credits(background.into_iter().chain(decorations).chain(font))
@@ -388,10 +436,20 @@ impl Picture {
 enum Shown {
     /// The places of the birds, and what is around them.
     Layout(Box<Arrangement>, Vec<Decoration>),
-    /// The positions of the birds in a pattern.
-    Pattern(Vec<usize>),
+    Pattern(Drawn),
     /// The number of the photo of which there is a piece.
     Photo(usize),
+}
+
+fn design_of(birds: usize, args: &Collage) -> Design {
+    let design = args.layout.clone();
+    design.unwrap_or_else(|| match Design::of(birds) {
+        // One bird is a pattern, unless there is something around it.
+        Design::Pattern(_) if args.decorations.is_some() || args.title.title().is_some() => {
+            Design::Layout(Layout::Packed)
+        }
+        design => design,
+    })
 }
 
 fn make(
@@ -404,15 +462,7 @@ fn make(
 ) -> Result<(Picture, Shown)> {
     let middle = Point::new(args.size[0] as f32, args.size[1] as f32) / 2.0;
     let title = args.title.title();
-    let design = args.layout.clone();
-    let design = design.unwrap_or_else(|| match Design::of(birds.len()) {
-        // One bird is a pattern, unless there is something around it.
-        Design::Pattern(_) if args.decorations.is_some() || title.is_some() => {
-            Design::Layout(Layout::Packed)
-        }
-        design => design,
-    });
-    let (picture, scene, shown) = match (piece, design) {
+    let (picture, scene, shown) = match (piece, design_of(birds.len(), args)) {
         (Some((photo, piece)), _) => {
             let picture = piece.source.picture(&piece.piece, args.size);
             (picture, None, Shown::Photo(photo))
@@ -427,7 +477,11 @@ fn make(
                 Some(backdrop) => backdrop.under(&drawn.picture),
                 None => drawn.picture,
             };
-            (picture, None, Shown::Pattern(drawn.birds))
+            let drawn = Drawn {
+                picture: RgbaImage::default(),
+                ..drawn
+            };
+            (picture, None, Shown::Pattern(drawn))
         }
         (None, Design::Layout(layout)) => {
             let [width, height] = args.size;
@@ -607,19 +661,27 @@ impl Shown {
         }
     }
 
-    fn count(&self, birds: &[Bird]) -> usize {
+    /// The positions of the birds, each once.
+    fn birds(&self, photos: &[Told]) -> Vec<usize> {
         let shown = match self {
             // In some layouts, birds have several places.
             Self::Layout(arrangement, _) => {
                 arrangement.places.iter().map(|place| place.bird).collect()
             }
-            Self::Pattern(birds) => BTreeSet::from_iter(birds.iter().copied()),
-            Self::Photo(_) => return 1,
+            Self::Pattern(drawn) => BTreeSet::from_iter(drawn.birds.iter().copied()),
+            Self::Photo(photo) => BTreeSet::from_iter(photos[*photo].birds.clone()),
         };
-        shown
-            .into_iter()
-            .map(|bird| 1 + birds[bird].about.others)
-            .sum()
+        Vec::from_iter(shown)
+    }
+
+    fn count(&self, birds: &[Bird]) -> usize {
+        match self {
+            Self::Photo(_) => 1,
+            _ => {
+                let shown = self.birds(&[]).into_iter();
+                shown.map(|bird| 1 + birds[bird].about.others).sum()
+            }
+        }
     }
 
     /// Where the birds of a photo are, and why others are left out. `None` if the photo has no birds.
@@ -644,7 +706,10 @@ impl Shown {
             }
             Self::Pattern(_) if mine.is_empty() && *unclear == 0 => return None,
             Self::Pattern(shown) => {
-                let others = mine.clone().filter(|bird| !shown.contains(bird)).count();
+                let others = mine
+                    .clone()
+                    .filter(|bird| !shown.birds.contains(bird))
+                    .count();
                 left_out.extend(repeat_n("not needed for the pattern".to_string(), others));
                 left_out.extend(repeat_n(HIDDEN.to_string(), *unclear));
             }

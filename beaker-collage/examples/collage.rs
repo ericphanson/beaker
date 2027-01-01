@@ -37,7 +37,7 @@ fn main() -> Result<()> {
         let size = json!([1800, 1200]);
         let size = serde_json::from_value(changes.get("size").cloned().unwrap_or(size))?;
         let choices: Choices = serde_json::from_value(changes)?;
-        let Drawn { picture, birds } = pattern.picture(&birds, size, &choices, &|_| true)?;
+        let Drawn { picture, birds, .. } = pattern.picture(&birds, size, &choices, &|_| true)?;
         println!("birds {birds:?}");
         println!("{layout}: {:.1} ms", start.elapsed().as_secs_f64() * 1e3);
         DynamicImage::from(picture).into_rgb8().save(out)?;

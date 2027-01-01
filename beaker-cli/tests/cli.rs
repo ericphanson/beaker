@@ -1609,6 +1609,14 @@ fn collage_has_decorations_that_are_no_birds() {
     };
     let (of_bird, plain) = make(&["--layout=packed"]);
     let (mut told, decorated) = make(&["--decorations=reeds,moon"]);
+    // The page with the credits needs the species and the joints of the birds, but the collage stays the same.
+    let (mut with_page, same) = make(&["--decorations=reeds,moon", "--credits=page.pdf"]);
+    assert!(same == decorated);
+    let pages = with_page.as_object_mut().unwrap().remove("credits_files");
+    assert_eq!(pages, Some(json!(["page.pdf"])));
+    assert_eq!(with_page, told);
+    let page = fs::read(folder.path("page.pdf")).unwrap();
+    assert!(page.starts_with(b"%PDF-"));
     let mut taken = |field: &str| told.as_object_mut().unwrap().remove(field).unwrap();
     assert_eq!(taken("decorations"), json!(["reeds", "moon"]));
     let credits = taken("credits");

@@ -103,6 +103,9 @@ pub struct Record {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub made_by: BTreeMap<String, MadeBy>,
+    /// Who took the photo, and what others may do with it. Somebody who knows it adds it to the record.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub credit: Option<Credit>,
     /// Why the photo could not be processed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -148,6 +151,13 @@ pub struct InCollage {
         skip_serializing_if = "Vec::is_empty"
     )]
     pub credits: Vec<Credit>,
+    /// The files with the pages that show the birds and the credits.
+    #[serde(
+        default,
+        deserialize_with = "or_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub credits_files: Vec<String>,
     /// Which of the birds that a person has chosen for a pattern or as the special one are from this photo, counted from 1.
     #[serde(
         default,

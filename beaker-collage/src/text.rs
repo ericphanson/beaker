@@ -1,6 +1,6 @@
 //! Words as outlines, for captions and for shapes that are filled with birds.
 
-use ab_glyph::{Font, OutlineCurve};
+use ab_glyph::{Font, FontRef, OutlineCurve};
 
 use crate::bird::Names;
 use crate::geometry::{on_curve, Point, Rect};
@@ -24,7 +24,10 @@ impl Line {
     /// If a letter is missing in the font, the whole line is written in another one.
     pub fn new(text: &str, face: Typeface) -> Self {
         let font = face.font();
-        let font = if has_all(font, text) { font } else { &OTHER };
+        Self::with(if has_all(font, text) { font } else { &OTHER }, text)
+    }
+
+    pub fn with(font: &FontRef, text: &str) -> Self {
         let em = font.units_per_em().unwrap_or(1000.0);
         let mut line = Self::default();
         let mut last = None;

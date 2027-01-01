@@ -2,7 +2,9 @@
 # dependencies = ["fonttools", "uharfbuzz"]
 # ///
 """Makes the fonts of titles from the files of Google Fonts: one weight, the Latin alphabet with its accents, and only the
-tables that beaker reads. Usage: uv run make.py FOLDER"""
+tables that beaker reads. Usage: uv run make.py FOLDER
+
+Without FOLDER, it only makes the fonts of the page with the credits, from those of the GUI."""
 
 import io
 import sys
@@ -32,6 +34,13 @@ FONTS = {
     "typewriter": ("SpecialElite", {}),
     "playful": ("Grandstander", {"wght": 800}),
     "sign": ("NationalPark", {"wght": 800}),
+}
+# Those of the page with the credits
+GUI = HERE.parent.parent / "beaker-gui/fonts"
+PAGE = {
+    "literata": ("Literata", {"opsz": 20}),
+    "literata-italic": ("Literata-Italic", {}),
+    "source-sans": ("SourceSans3", {"wght": 400}),
 }
 # The words that beaker fills with birds have always been without.
 UNKERNED = ["sign"]
@@ -65,8 +74,11 @@ def kerning(font):
     return pairs
 
 
-for name, (source, axes) in FONTS.items():
-    font = TTFont(Path(sys.argv[1]) / f"{source}.ttf", recalcTimestamp=False)
+folder = [Path(folder) for folder in sys.argv[1:2]]
+of_titles = [(name, folder[0] / f"{source}.ttf", axes) for name, (source, axes) in FONTS.items() if folder]
+of_page = [(name, GUI / f"{source}.ttf", axes) for name, (source, axes) in PAGE.items()]
+for name, source, axes in of_titles + of_page:
+    font = TTFont(source, recalcTimestamp=False)
     if axes:
         font = instantiateVariableFont(font, axes, overlap=False)
     for table in font["cmap"].tables:

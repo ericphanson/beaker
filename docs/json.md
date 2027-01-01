@@ -73,6 +73,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | `collage.background` | The picture behind the birds if it is one of beaker's, such as `river`, also if beaker chose it (`--background picture`) | |
 | `collage.decorations[]` | What is around the birds if you used `--decorations`, in the order in which it got its place. It's the same for all photos of a collage | |
 | `collage.credits[]` | Where the background, the decorations and the font of the title come from. `role`, `name`, `kind`, `short`, `title`, `author`, `year`, `technique`, `museum`, `license` and `source` as in a line of [`beaker pictures --json`](#pictures), as far as they are known. It's the same for all photos of a collage | |
+| `collage.credits_files[]` | Paths of the page that `--credits` makes: one PDF, or one PNG for each page | |
 | `collage.main[]` | Which of the birds of `--main` are from this photo, counted from 1, if you used the option | |
 | `collage.places[]` | Where the birds from this photo are in the collage, as `x`, `y`, `width` and `height`. Birds that overlap in the photo share one entry. In a pattern (`--layout repeat`), a bird can have several | |
 | `collage.places[].turned_degrees` | How far the bird is turned clockwise | |
@@ -145,6 +146,14 @@ You can pass one or more files with records, or pipe them to stdin. If you combi
 All commands except `detect` reuse the `birds` and the `habitat` in a record, and only run the detector on photos whose record has no `birds`. Detection options such as `--small-birds` are therefore not allowed along with records; pass them to `beaker detect` instead. `detect` always runs detection again. Records that were created with an older model have no `pose` and no `habitat`, but they still work. To add both, pass the records to `beaker detect --json`.
 
 Each command replaces its own results from an earlier run. Everything else is passed through, including fields that beaker doesn't know, either at the top level or in a bird. Unknown fields in nested objects such as `head` are dropped, and integers with 20 or more digits can lose precision.
+
+Beaker doesn't know who took a photo, but you can add a `credit` to its record. `beaker collage --credits` then names the photographer on the page beside the collage. Its fields are `author`, `title`, `license` and `source`, as in the output of [`beaker pictures`](#pictures), and you can leave out those that you don't know:
+
+```bash
+beaker detect heron.jpg --json |
+  jq -c '.credit = {author: "Ada Example", license: "CC BY 4.0", source: "https://example.org/heron"}' |
+  beaker collage --credits credits.pdf
+```
 
 `taken` and `focal_mm` are also kept, even by `detect`, so you can correct them if the camera's clock was wrong. To read them from the photos again, remove them with `jq -c 'del(.taken, .focal_mm)'` and pass the records to `beaker detect --json`.
 

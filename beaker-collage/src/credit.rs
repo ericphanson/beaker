@@ -102,15 +102,15 @@ impl Serialize for Credit {
 
 impl<'de> Deserialize<'de> for Credit {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        use serde::de::Error;
         let mut fields = BTreeMap::<String, Option<String>>::deserialize(deserializer)?;
         let mut take = |field| fields.remove(field).flatten().map(Text::from);
         let role =
             take("role").and_then(|name| Role::ALL.into_iter().find(|role| role.name() == name));
         let kind = take("kind");
         Ok(Self {
-            role: role.ok_or_else(|| D::Error::missing_field("role"))?,
-            name: take("name").ok_or_else(|| D::Error::missing_field("name"))?,
+            // People write only what they know about their photos.
+            role: role.unwrap_or(Role::Photo),
+            name: take("name").unwrap_or_default(),
             kind: kind.and_then(|name| Kind::ALL.into_iter().find(|kind| kind.name() == name)),
             short: take("short"),
             title: take("title"),
@@ -154,6 +154,24 @@ impl Credit {
             "CC0 1.0" | PUBLIC_DOMAIN => Some("public domain"),
             license => Some(license),
         }
+    }
+
+    /// The page with the text of the license, if it is one that the parts of a picture often have.
+    pub fn license_page(&self) -> Option<String> {
+        let license = self.license.as_deref()?;
+        let page = match license {
+            "CC0 1.0" => "https://creativecommons.org/publicdomain/zero/1.0/".into(),
+            "SIL Open Font License" => "https://openfontlicense.org".into(),
+            "Apache License 2.0" => "https://www.apache.org/licenses/LICENSE-2.0".into(),
+            _ => {
+                let (kind, version) = license.strip_prefix("CC ")?.split_once(' ')?;
+                let is_known =
+                    kind.starts_with("BY") && version.starts_with(|c: char| c.is_ascii_digit());
+                let kind = is_known.then(|| kind.to_lowercase())?;
+                format!("https://creativecommons.org/licenses/{kind}/{version}/")
+            }
+        };
+        Some(page)
     }
 
     /// Who made it, when, and the license: `Gustave Courbet, 1866 · public domain`, or `Photo by Peter Heeling · CC0`.
@@ -241,6 +259,8 @@ mod tests {
         assert_eq!(photo.to_string(), "CC BY 4.0");
         photo.author = Some("Ada".into());
         assert_eq!(photo.to_string(), "Photo by Ada · CC BY 4.0");
+        let page = "https://creativecommons.org/licenses/by/4.0/";
+        assert_eq!(photo.license_page().as_deref(), Some(page));
         // It has a title, but no page and no year.
         photo.title = Some("A pond".into());
         photo.license = Some("CC0 1.0".into());

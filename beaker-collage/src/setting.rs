@@ -314,7 +314,7 @@ fn halo(
 }
 
 /// Fills what these edges enclose.
-fn fill(canvas: &mut RgbaImage, edges: &[[Point; 2]], color: [u8; 3], opacity: f32) {
+pub(crate) fn fill(canvas: &mut RgbaImage, edges: &[[Point; 2]], color: [u8; 3], opacity: f32) {
     let bounds = Rect::around(edges.iter().flatten().copied());
     let (left, top) = (bounds.left.floor() - 1.0, bounds.top.floor() - 1.0);
     let sides = [bounds.right - left, bounds.bottom - top].map(|side| side.ceil() + 2.0);

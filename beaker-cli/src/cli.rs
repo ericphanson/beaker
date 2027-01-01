@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use beaker::animation::scene::Plot;
 use beaker::animation::{self, Lively, Side, Wind, SECONDS};
 use beaker::collage::dial::Scale;
+use beaker::collage::page::Paper;
 use beaker::collage::pattern::kaleidoscope::{Kaleidoscope, Way};
 use beaker::collage::print::{Inks, Technique, INKS};
 use beaker::collage::title::{Edge, Spot, Title};
@@ -627,6 +628,9 @@ pub struct Collage {
     pub seed: u64,
 
     #[command(flatten)]
+    pub page: PageOfCredits,
+
+    #[command(flatten)]
     pub search: Search,
 
     #[command(flatten)]
@@ -674,6 +678,45 @@ impl Titling {
             edge: self.title_edge.unwrap_or_default(),
         })
     }
+}
+
+/// A page that names the parts of a collage.
+#[derive(Args, Debug, Clone, Default)]
+#[command(next_help_heading = "Page of credits")]
+pub struct PageOfCredits {
+    /// Also save a page to print and to lie beside the collage, as .pdf or .png. It shows the birds, and the whole plates and
+    /// paintings that the plants and the background come from, and says who made them
+    #[arg(
+        long,
+        value_name = "FILE",
+        value_parser = PathBufValueParser::new().try_map(page)
+    )]
+    pub credits: Option<PathBuf>,
+
+    /// Title of the page. By default, it is the one in the picture, or says what the picture shows
+    #[arg(long, value_name = "TEXT", requires = "credits")]
+    pub credits_title: Option<String>,
+
+    /// A sentence below the title, for example for whom the collage is
+    #[arg(long, value_name = "TEXT", requires = "credits")]
+    pub credits_note: Option<String>,
+
+    /// Who took the photos. Photos with a `credit` in their JSON records keep their own names
+    #[arg(long, value_name = "NAME", requires = "credits")]
+    pub credits_name: Option<String>,
+
+    /// Size of the paper
+    #[arg(
+        long,
+        requires = "credits",
+        default_value = "a4",
+        value_parser = one_of(&Paper::ALL, Paper::name)
+    )]
+    pub credits_paper: Paper,
+
+    /// White paper, instead of a pale color that suits the collage
+    #[arg(long, requires = "credits")]
+    pub credits_white: bool,
 }
 
 /// What an option says about the birds of a scene, for example how many times as often as usual they move.
@@ -865,6 +908,13 @@ fn collage(path: PathBuf) -> Result<Target, &'static str> {
         Ok(Target::File(path))
     } else {
         picture(path)
+    }
+}
+
+fn page(path: PathBuf) -> Result<PathBuf, &'static str> {
+    match has_extension(&path, &["pdf", "png"]) && !path.is_dir() {
+        true => Ok(path),
+        false => Err("name the page to make: end it in .pdf or .png"),
     }
 }
 

@@ -6,8 +6,9 @@
 `just decorations FOLDER`.
 
 decorations.json lists them with their sources. Most are painted on plain paper: what differs from the color of the paper
-around it is kept, and the paper is taken out of the colors at the edges. CUTS has what else each one needs. FOLDER keeps
-the scans, and those that are not in it are downloaded.
+around it is kept, and the paper is taken out of the colors at the edges. CUTS has what else each one needs. The whole scan
+becomes a small picture in plates/, for the page with the credits. FOLDER keeps the scans, and those that are not in it are
+downloaded.
 """
 
 import argparse
@@ -29,6 +30,8 @@ SMALL = (1200, 260_000)
 LARGE = (1700, 400_000)
 QUALITIES = range(86, 66, -4)
 SCALES = [1, 0.88, 0.76, 0.66]
+# The longer side of a small picture of the whole scan.
+PLATE = 500
 # The previews are squares in rows of five.
 PREVIEW = 120
 ACROSS = 5
@@ -948,6 +951,8 @@ def main():
     previews = Image.new("RGBA", (ACROSS * PREVIEW, down * PREVIEW))
     for number, entry in enumerate(entries):
         picture = scan(entry, args.scans)
+        plate = webp(smaller(picture, PLATE).convert("RGB"), 82)
+        (args.to / "plates" / f"{entry['name']}.webp").write_bytes(plate)
         how = CUTS[entry["name"]]
         size = SMALL
         if isinstance(how, list):

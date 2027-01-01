@@ -15,6 +15,7 @@ use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
 use image::{DynamicImage, ImageEncoder};
 
+use crate::collage::page::ROOM;
 use crate::mark::{is_free, made_from, Origin};
 use crate::photo::{is_photo, is_raw, is_unreadable, or_here, parent, real, Photo, Source, INPUT};
 use crate::sort::Sort;
@@ -531,6 +532,19 @@ pub fn marked_gif(mut gif: Vec<u8>) -> Vec<u8> {
     let at = (13 + palette).min(gif.len());
     gif.splice(at..at, comment);
     gif
+}
+
+/// Marks a page of [`collage::page`](crate::collage::page) as created by beaker. It has room for the mark, because the other
+/// parts of a PDF must stay where they are.
+pub fn marked_pdf(mut pdf: Vec<u8>) -> Vec<u8> {
+    let room = [b' '; ROOM];
+    if let Some(at) = pdf.windows(ROOM).position(|part| part == room) {
+        let mark = |rest: &[u8]| Origin::many().mark(rest);
+        let end = at + mark(&[]).len();
+        let mark = mark(&[&pdf[..at], &pdf[end..]].concat());
+        pdf[at..end].copy_from_slice(mark.as_bytes());
+    }
+    pdf
 }
 
 /// Creates the output directory, and checks that it is writable. This is only meant for the start of a run. If a parent

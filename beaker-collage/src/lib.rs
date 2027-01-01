@@ -104,6 +104,7 @@ pub mod made_up;
 pub mod missing;
 pub mod motion;
 mod packing;
+pub mod page;
 pub mod pattern;
 pub mod perch;
 pub mod place;

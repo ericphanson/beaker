@@ -17,6 +17,7 @@ The crate `beaker-collage` arranges and draws birds. It has no models and opens 
 | `dial` | The table of settings that only some designs have, such as the number of rings. The knobs in the GUI and `--adjust` both follow from it |
 | `pattern` | Patterns that repeat a few birds. One module for each: `rosette`, `kaleidoscope` (flower and tiles), `fit` (also Escher), `mosaic`, `border` |
 | `print` | Prints of a finished picture: `scene` (its input), `color` and `press` (choosing and mixing inks), and one module for each technique |
+| `credit`, `page` | Where the parts of a picture come from, and a page that shows them, as PDF or picture |
 | `motion` | Birds that turn toward a point while it moves, and glide to a new arrangement |
 
 `Design` is a layout or a pattern, and `Design::of` is the default for a number of birds. `arrange` leaves out bad birds, calls the layout, brings covered faces to the front, and shrinks the canvas until no bird is enlarged. Only if the longer side would be less than 2,000 pixels, birds are enlarged up to twice, because a collage of a few small birds would otherwise be a stamp. `Style::covered` estimates how large the birds of a layout will be, so that birds with few pixels are left out or get smaller beforehand. If a new layout often shrinks the canvas, check that number first.
@@ -61,6 +62,16 @@ By default, all birds are about equally large. With `Dial::Sizes`, an eagle is l
 ## Where the parts come from
 
 `Credit` says where a part of a picture comes from: title, author, year, license, the page of the museum, and what it is in the picture (`Role`). `Scenery`, `Decoration` and `Typeface` have a method `credit`. A program adds those of the photos, because only it knows them, and `credits` puts all of them in order, each part once. Everything that names the parts uses this list, such as `collage.credits[]` in the [JSON output](json.md#pictures). `Credit::by` and `Display` write it as one line: `Calm Sea, Gustave Courbet, 1866 · public domain`.
+
+### The page beside a picture
+
+`page::Piece` is a finished picture with its birds and with the plates and paintings that it was made from. `Piece::page` arranges them on A4 or US Letter paper, and the result can be saved as a PDF or as pictures. It's meant to be printed and to lie or hang beside the collage, so it looks like a label in a museum rather than a list.
+
+- **Layout** (`page/layout.rs`): up to seven birds stand on the upper edge of the picture, and up to 45 stand around it. Below are the whole plates, not only the plants that were cut out of them. If that is too much for one page, the birds or the plates get pages of their own. The code tries many sizes and takes the best one that has room for all text.
+- **Text** (`page/words.rs`): a fact that nobody knows is left out. The page never shows the name of a file, and no date or place of a photo, because people give such a page away. If all photos are from the same website, its address is written once, and below each bird is the number of its photo. If a license requires its address (CC BY), it's written out, because a printed link can't be clicked.
+- **Birds** look the way they were cut out. They stand on their feet if the detector found them, so a tail can hang over the edge.
+- **Plates:** `plates/` in `backgrounds/` and `decorations/` has a small copy of each whole plate or painting. `just backgrounds` and `just decorations` make them, too.
+- **PDF** (`page/pdf.rs`): text can be selected, sources and licenses are links, and the file only contains the letters that it needs. The metadata has the title and nothing about the photos. `ROOM` is a part that a program can replace with a note. Beaker uses it to recognize its own files.
 
 ## Decorations
 

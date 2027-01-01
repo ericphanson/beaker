@@ -271,6 +271,16 @@ fn names_of(birds: &[&detector::Bird]) -> Option<Names> {
             names.push(name);
         }
     }
+    // Beside the name of a species, that of its genus or family says nothing.
+    let is_wider = |group: &str, name: &Name| {
+        let in_genus = name.scientific.strip_prefix(group);
+        let family = Names::from(name).family;
+        name.scientific != group
+            && (in_genus.is_some_and(|rest| rest.starts_with(' '))
+                || family.as_deref() == Some(group))
+    };
+    let all = names.clone();
+    names.retain(|one| !all.iter().any(|name| is_wider(&one.scientific, name)));
     // More would not fit below a bird.
     let joined = |names: Vec<&str>| match names[..] {
         [first, second] => format!("{first} and {second}"),
@@ -490,6 +500,14 @@ mod tests {
         assert_eq!(family(&[&bird, &other]).unwrap(), "Corvidae");
         let two = about(&[&bird, &other], [0.0; 2], 1.0).names.unwrap();
         assert_eq!(two.traits, None); // A magpie and a crow differ in size
+        let mut group = other.clone();
+        let name = group.species.as_mut().unwrap().name.as_mut().unwrap();
+        name.scientific = "Corvidae".into();
+        assert_eq!(names(&[&bird, &group]).unwrap(), "Pica"); // Magpies are in this family
+        let mut species = bird.clone();
+        let name = species.species.as_mut().unwrap().name.as_mut().unwrap();
+        name.scientific = "Pica pica".into();
+        assert_eq!(names(&[&bird, &species]).unwrap(), "Pica pica"); // `bird` is only known to be a magpie
         let mut third = other.clone();
         let name = third.species.as_mut().unwrap().name.as_mut().unwrap();
         name.scientific = "Larus".into();

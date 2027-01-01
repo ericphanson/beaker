@@ -10,6 +10,9 @@ the fold of a page, scales the picture, and writes its size and its mean color b
 leaves for a small file is blurred a little (`soft`, in pixels). FOLDER keeps the scans. Those that are not in it are
 downloaded, except for the ones without a link to a scan: save the photo from its page as FOLDER/NAME. With names after
 FOLDER, it makes only these pictures and the previews.
+
+plates/ gets a small picture of each whole scan, for the page with the credits of a collage. Of a photo without a link to
+a scan, it shows the same part as the background, because nothing else of it is published.
 """
 
 import argparse
@@ -30,6 +33,10 @@ SCALES = [1, 0.85, 0.72, 0.6]
 # The previews are squares in rows of four.
 PREVIEW = 176
 ACROSS = 4
+# The longer side of a small picture of the whole scan.
+PLATE = 500
+# A line of pixels at the edge of a scan that is darker than this belongs to its border.
+DARK = 45
 # Half of the width of the strip that hides a fold, in pixels.
 FOLD = 9
 AGENT = {"User-Agent": "beaker-tools/0.1"}
@@ -88,6 +95,23 @@ def webp(picture, quality):
     return file.getvalue()
 
 
+def without_border(picture):
+    """Scans of some paintings have a black border."""
+    light = np.asarray(picture.convert("L")).astype(float)
+    sides = []
+    for lines in (light.mean(axis=1), light.mean(axis=0)):
+        inside = np.flatnonzero(lines > DARK)
+        sides.append((inside[0], inside[-1] + 1) if inside.size else (0, lines.size))
+    (top, bottom), (left, right) = sides
+    return picture.crop((left, top, right, bottom))
+
+
+def plate(picture):
+    small = picture.copy()
+    small.thumbnail((PLATE, PLATE), Image.Resampling.LANCZOS)
+    return webp(small, 82)
+
+
 def small_enough(picture, soft):
     for scale in SCALES:
         size = [round(side * scale) for side in picture.size]
@@ -113,6 +137,7 @@ def main():
         if args.names and entry["name"] not in args.names:
             continue
         picture = scan(entry, args.scans)
+        whole = without_border(picture) if entry.get("scan") else None
         if fold := entry.get("fold"):
             picture = without_fold(picture, fold)
         sides = [picture.width, picture.height] * 2
@@ -123,7 +148,10 @@ def main():
         entry["color"] = [round(c) for c in np.asarray(picture).mean(axis=(0, 1))]
         data, how = small_enough(picture, entry.get("soft"))
         entry["size"] = list(Image.open(io.BytesIO(data)).size)
-        (args.to / f"{entry['name']}.webp").write_bytes(data)
+        made = args.to / f"{entry['name']}.webp"
+        made.write_bytes(data)
+        whole = whole or Image.open(made).convert("RGB")
+        (args.to / "plates" / made.name).write_bytes(plate(whole))
         print(f"{entry['name']}: {how}, {len(data)} bytes")
     down = -(-len(entries) // ACROSS)
     previews = Image.new("RGB", (ACROSS * PREVIEW, down * PREVIEW))

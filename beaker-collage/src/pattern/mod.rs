@@ -122,6 +122,8 @@ pub struct Drawn {
     pub picture: RgbaImage,
     /// Positions of the birds that it shows.
     pub birds: Vec<usize>,
+    /// The bird that is made of the others.
+    pub large: Option<usize>,
 }
 
 impl Pattern {
@@ -205,6 +207,7 @@ impl Pattern {
             ..Finish::PLAIN
         };
         let (seed, dials) = (choices.seed, &choices.dials);
+        let mut large = None;
         let (picture, chosen) = match self {
             Self::Rosette => {
                 let mut rosette = Rosette::variant(birds, &stars, seed, dials.count(Dial::Rings));
@@ -260,6 +263,7 @@ impl Pattern {
                     face: dials.get(Dial::Face).unwrap_or(usual.face),
                     ..usual
                 };
+                large = Some(mosaic.bird);
                 mosaic.picture(birds, size, &finish(&[mosaic.bird]))
             }
             Self::Border => {
@@ -282,6 +286,7 @@ impl Pattern {
         Ok(Drawn {
             picture,
             birds: chosen,
+            large,
         })
     }
 

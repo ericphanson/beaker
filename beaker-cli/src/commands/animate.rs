@@ -37,7 +37,9 @@ use serde_json::{json, Value};
 use super::cast::{Cast, Scissors, Told, HIDDEN};
 use super::plan::{self, Named};
 use super::{check_usage, collage, find, pipe, real, standard_input, Job};
-use crate::cli::{Animate, Background, Collage, General, Said, Target, Titling, WAYS};
+use crate::cli::{
+    Animate, Background, Collage, General, PageOfCredits, Said, Target, Titling, WAYS,
+};
 use crate::progress;
 
 /// Frames per second. With fewer, the wings of small birds flicker.
@@ -338,6 +340,7 @@ fn line(its: &InAnimation, nameless: &str) -> String {
                 places: vec![place.clone()],
                 decorations: Vec::new(),
                 credits: Vec::new(),
+                credits_files: Vec::new(),
                 left_out: Vec::new(),
             })
         });
@@ -777,6 +780,7 @@ fn like_collage(args: &Animate, layout: &Layout) -> Collage {
         print: None,
         inks: None,
         seed: args.seed,
+        page: PageOfCredits::default(),
         search: args.search,
         photos: args.photos.clone(),
     }

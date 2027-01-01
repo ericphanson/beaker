@@ -13,10 +13,13 @@ ab_glyph = "0.2.31"
 ab_glyph_rasterizer = "0.1.10"
 anyhow = "1.0"
 fast_image_resize = "5"
-image  = { version = "0.25.10", default-features = false }
+flate2 = "1.1"
+image  = { version = "0.25.10", default-features = false, features = ["jpeg"] }
 libm   = "0.2"
+pdf-writer = { version = "0.16", default-features = false }
 rayon  = "1.10"
 serde  = { version = "1.0", features = ["derive"] }
+subsetter = { version = "0.2", default-features = false }
 
 [dev-dependencies]
 image      = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }

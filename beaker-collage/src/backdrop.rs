@@ -63,6 +63,14 @@ macro_rules! pictures {
                     $(Self::$picture => include_bytes!(concat!("../", $folder, "/", $name, ".webp"))),*
                 }
             }
+
+            /// A small picture of the whole plate or painting, in WebP.
+            #[cfg(not(target_arch = "wasm32"))]
+            pub fn plate(self) -> &'static [u8] {
+                match self {
+                    $(Self::$picture => include_bytes!(concat!("../", $folder, "/plates/", $name, ".webp"))),*
+                }
+            }
         }
     };
 }
@@ -302,6 +310,11 @@ fn scale(picture: [u32; 2], size: [u32; 2]) -> f64 {
 }
 
 impl Backdrop {
+    /// The whole picture.
+    pub fn pixels(&self) -> &RgbaImage {
+        &self.pixels
+    }
+
     /// `focus` is the point that stays visible if the canvas has another shape, in fractions of the width and the height.
     pub fn new(picture: RgbImage, focus: Point) -> Self {
         Self {
