@@ -9,7 +9,7 @@ use beaker_collage::traits::Traits;
 use beaker_collage::{Bird, Scenery};
 use serde::{Deserialize, Serialize};
 
-use crate::reason::{Reason, Source};
+use crate::reason::{capitalized, number, Reason, Source};
 
 /// A picture in which birds can move. Heights are fractions of the height of the upright picture from the top, and widths are
 /// fractions of its width.
@@ -132,6 +132,19 @@ pub struct Needs {
     pub hidden: usize,
 }
 
+/// Where a bird from this habitat is, for a sentence.
+fn place(habitat: Habitat) -> &'static str {
+    match habitat {
+        Habitat::OpenWater => "on open water",
+        Habitat::Wetland => "in a wetland",
+        Habitat::Shore => "at the shore",
+        Habitat::Forest => "in a forest",
+        Habitat::OpenLand => "in open land",
+        Habitat::RockOrSnow => "on rock or snow",
+        Habitat::TownOrGarden => "in a town or garden",
+    }
+}
+
 impl fmt::Display for Needs {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         let count = |count: usize| match count {
@@ -199,57 +212,76 @@ impl Stage {
         (self.water.is_some() || needs.water == 0) && (self.ground.is_some() || needs.ground == 0)
     }
 
-    /// The stage that suits the birds best, and why. `habitats` counts the birds from each habitat.
-    pub fn choose(needs: Needs, habitats: &[(Habitat, usize)]) -> (Self, Reason) {
+    /// How well this picture suits so many birds from a habitat.
+    fn suits(&self, &(habitat, count): &(Habitat, usize)) -> f32 {
+        let place = self.habitats.iter().position(|one| *one == habitat);
+        place.map_or(0.0, |place| count as f32 / (1.0 + 0.4 * place as f32))
+    }
+
+    /// The stage that suits the birds best. `habitats` counts the birds from each habitat.
+    pub fn choose(needs: Needs, habitats: &[(Habitat, usize)]) -> Self {
         let only_sky = needs.water == 0 && needs.ground == 0;
         let score = |stage: &Stage| {
-            let points = |(habitat, count): &(Habitat, usize)| {
-                let place = stage.habitats.iter().position(|one| one == habitat);
-                place.map_or(0.0, |place| *count as f32 / (1.0 + 0.4 * place as f32))
-            };
-            let suits = habitats.iter().map(points);
-            let most = suits
-                .clone()
-                .enumerate()
-                .filter(|(_, points)| *points > 0.0);
-            let most = most.max_by(|(_, a), (_, b)| a.total_cmp(b));
-            let suits = suits.sum::<f32>();
+            let suits = habitats.iter().map(|one| stage.suits(one)).sum::<f32>();
             // Birds in the air have more room if there is nothing else, and water without swimmers looks empty.
             let is_empty = stage.water.is_some() && needs.water == 0
                 || stage.ground.is_some() && needs.ground == 0;
             // Birds with hidden feet need something to stand behind.
             let hides = stage.cover.map_or(0.0, |_| needs.hidden as f32);
-            let score = suits + hides
+            suits + hides
                 - if is_empty { 0.6 } else { 0.0 }
                 - if only_sky && stage.sky < 0.8 {
                     1e3
                 } else {
                     0.0
-                };
-            (score, most.map(|(k, _)| habitats[k]))
+                }
         };
-        let (mut habitat, mut stage, mut most) = (None, Self::from(&STAGES[0]), f32::MIN);
+        let (mut stage, mut most) = (Self::from(&STAGES[0]), f32::MIN);
         for one in STAGES.iter().map(Self::from).filter(|one| one.has(needs)) {
-            let (score, suits) = score(&one);
+            let score = score(&one);
             if score > most {
-                (habitat, stage, most) = (suits, one, score);
+                (stage, most) = (one, score);
             }
         }
+        stage
+    }
+
+    /// Why beaker has chosen this stage for so many birds.
+    pub fn why(&self, needs: Needs, habitats: &[(Habitat, usize)], all: usize) -> Reason {
+        let suits = habitats.iter().filter(|one| self.suits(one) > 0.0);
+        let habitat = suits.max_by(|a, b| self.suits(a).total_cmp(&self.suits(b)));
         let known = match habitat {
             Some((habitat, 1)) => format!("Habitat of one bird: {habitat}"),
             Some((habitat, count)) => format!("Habitat of {count} birds: {habitat}"),
             None => needs.to_string(),
         };
-        let name = stage.scenery.map_or("the first one", Scenery::name);
-        let so = format!("The picture is {name}");
-        let why = match (needs.hidden, stage.cover) {
-            (1.., Some(_)) => {
-                let known = format!("{known}, hidden feet");
-                Reason::new(known, Source::Photo, format!("{so}, with grass in front"))
-            }
-            _ => Reason::new(known, Source::Photo, so),
+        let name = self.scenery.map_or("sky", Scenery::name);
+        let them = if all == 1 { "the bird" } else { "the birds" };
+        let so = format!("{} behind {them}", capitalized(name));
+        let who = |count: usize| match (all, count) {
+            (1, _) => "it is".to_string(),
+            (_, 1) => "one of them is".into(),
+            _ if count == all => "they are".into(),
+            _ => format!("{} of them are", number(count)),
         };
-        (stage, why)
+        let photos = if all == 1 { "photo" } else { "photos" };
+        let because = match habitat {
+            Some((habitat, count)) => {
+                format!("{} {} in your {photos}", who(*count), place(*habitat))
+            }
+            None if needs.water > 0 => {
+                format!("{} in the water in your {photos}", who(needs.water))
+            }
+            None if needs.ground > 0 => format!("{} on the ground", who(needs.ground)),
+            None => "that suits birds in the air and on wires".into(),
+        };
+        if needs.hidden == 0 || self.cover.is_none() {
+            return Reason::new(known, Source::Photo, so).because(&because);
+        }
+        let why = Reason::new(format!("{known}, hidden feet"), Source::Photo, so);
+        let whose = if all == 1 { "its" } else { "some" };
+        let feet = format!("the grass hides that {whose} feet can't be seen");
+        why.because(&because).and(&feet)
     }
 
     /// The part of the picture that a canvas with this ratio of its width to its height shows, in fractions of the picture. A
@@ -330,10 +362,10 @@ mod tests {
             hidden: 0,
         };
         let choose = |needs, habitat| {
-            let (stage, why) = Stage::choose(needs, &[(habitat, 3)]);
-            assert!(why
-                .known
-                .contains(&format!("Habitat of 3 birds: {habitat}")));
+            let stage = Stage::choose(needs, &[(habitat, 3)]);
+            let why = stage.why(needs, &[(habitat, 3)], 5);
+            assert_eq!(why.known, format!("Habitat of 3 birds: {habitat}"));
+            assert!(why.text.unwrap().contains("because three of them are "));
             stage.scenery.unwrap()
         };
         assert_eq!(choose(needs(2, 1), Shore), Scenery::Sea);
@@ -341,10 +373,11 @@ mod tests {
         assert_eq!(choose(needs(0, 3), Forest), Scenery::Woods);
         assert_eq!(choose(needs(0, 0), OpenLand), Scenery::Sky);
         // Nothing has to be known.
-        let (stage, why) = Stage::choose(needs(2, 0), &[]);
+        let stage = Stage::choose(needs(2, 0), &[]);
         assert_eq!(stage.scenery, Some(Scenery::Dusk));
-        assert!(!why.known.contains("Habitat"));
-        assert!(Stage::choose(needs(0, 2), &[]).0.ground.is_some());
+        let why = stage.why(needs(2, 0), &[], 2).text.unwrap();
+        assert!(why.ends_with("because they are in the water in your photos."));
+        assert!(Stage::choose(needs(0, 2), &[]).ground.is_some());
     }
 
     #[test]

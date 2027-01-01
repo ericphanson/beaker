@@ -8,7 +8,7 @@ use super::explain::{Tag, Tags};
 use super::frame::{between, read, write};
 use super::paint::{skin, Layer, Look};
 use super::*;
-use crate::reason::Source;
+use crate::reason::{sentences, Source};
 
 const SECONDS: f32 = 12.0;
 /// The time between two frames of a film.
@@ -385,13 +385,13 @@ fn a_bird_only_leaves_if_another_photo_shows_it_in_the_air() {
     let tags = Tags::new(&scene, &skins, |_| Point::new(90.0, 20.0));
     for (k, shown) in track.iter().enumerate() {
         let verb = match shown {
-            Some(shown) if shown.bird == 2 => "Flies away",
-            _ => "Stands",
+            Some(shown) if shown.bird == 2 => "→ flies away",
+            _ => "→ stands",
         };
         let tags = tags.at(k as f32 * FRAME);
         let mut tags = tags.iter().filter(|tag| tag.actor == gone);
         // Its text changes up to a moment earlier or later than its picture.
-        let is_right = tags.all(|tag| tag.lines[1].starts_with(verb));
+        let is_right = tags.all(|tag| tag.lines[1].ends_with(verb));
         let near = [k.saturating_sub(4), (k + 4).min(track.len() - 1)];
         let changes = is_in_the_air(&track[near[0]]) != is_in_the_air(&track[near[1]]);
         assert!(is_right || changes, "{k}");
@@ -464,7 +464,7 @@ fn a_role_changes_together_with_its_reason() {
     let known = [
         (OnGround, Role::Walk, "On the ground"),
         (Flying, Role::Fly, "Flying"),
-        (InVegetation, Role::Perch, "In vegetation"),
+        (InVegetation, Role::Perch, "In a tree or bush"),
     ];
     for (pose, expected, why) in known {
         assert_eq!(
@@ -474,10 +474,10 @@ fn a_role_changes_together_with_its_reason() {
     }
     let (in_water, why, _) = role(Some(InWater), None);
     assert!(matches!(in_water, Role::Swim | Role::Wade));
-    assert_eq!(why, "In water");
+    assert_eq!(why, "In the water");
     // The detector doesn't know it, and nothing else may be claimed.
     let (_, why, sure) = role(None, None);
-    assert!(why.starts_with("Pose unclear") && sure.is_none(), "{why}");
+    assert!(why == "Visible legs" && sure.is_none(), "{why}");
 }
 
 #[test]
@@ -487,14 +487,26 @@ fn everything_has_a_reason() {
         let scene = Scene::new(birds, &skins, &choice(1, plot));
         for actor in &scene.actors {
             let (_, role) = Role::of(&birds[actor.bird], &skins[actor.bird].rig);
-            assert!(actor.reasons.starts_with(&role), "{:?}", actor.reasons);
+            assert_eq!(actor.reasons[0].known, role[0].known);
+            for why in &actor.reasons {
+                let text = why.text.as_ref();
+                assert!(text.is_none_or(|text| text.starts_with(&why.so) && text.ends_with('.')));
+            }
+            // People read the first ones.
+            let read = sentences(&actor.reasons);
+            assert!(
+                (1..=3).contains(&read.len()) && actor.reasons[0].sentence().unwrap() == read[0]
+            );
             let from = |source: Source| actor.reasons.iter().any(|why| why.from == source);
             // Its size, its place, and what is random about it.
             assert!([Source::Species, Source::Chance].into_iter().all(from));
             assert!(!actor.verb.is_empty() && actor.tag().contains(&role[0].known));
         }
         for (bird, why) in &scene.left_out {
-            assert!(why.so.starts_with("Left out"), "{bird}: {why:?}");
+            let text = why.text.as_ref();
+            let says_why = text.is_some_and(|text| text.starts_with("Not in the scene, because "));
+            // The GUI writes it below a small picture.
+            assert!(says_why && why.known.len() < 27, "{bird}: {why:?}");
         }
         assert!(!scene.reasons.is_empty());
         assert_eq!(scene.actors.len() + scene.left_out.len(), birds.len());
@@ -629,8 +641,8 @@ fn others_take_the_places_of_birds_that_dont_fit_into_a_chosen_picture() {
     let (birds, skins) = birds(&poses);
     // No ground at all, and a strip that is too narrow.
     for (ground, known) in [
-        (None, "No ground in the picture"),
-        (Some([0.97, 1.0]), "Too little ground in the picture"),
+        (None, "No ground in this scene"),
+        (Some([0.97, 1.0]), "Too little ground in this scene"),
     ] {
         let stage = Stage {
             water: Some([0.5, 0.97]),
@@ -676,10 +688,7 @@ fn wires_need_sky() {
     let end = (0.5 - under_sky.part.top) / under_sky.part.size().y * 560.0;
     assert!(lowest(&under_sky) < end);
     // A narrow strip is not enough.
-    let (none, little) = (
-        "No sky marked in the photo",
-        "Too little sky marked in the photo",
-    );
+    let (none, little) = ("No sky marked", "Too little sky marked");
     for (sky, known) in [(0.0, none), (0.05, little)] {
         let without = scene(&many, sky);
         assert!(without.wires.is_empty() && without.left_out.len() == 8);
@@ -778,17 +787,12 @@ fn birds_with_a_missing_part_are_left_out_if_there_are_others() {
     let choice = choice(1, Plot::Roam);
     let scene = Scene::new(&birds, &skins, &choice);
     let why = Vec::from_iter(scene.left_out.iter().map(|(_, why)| why.known.as_str()));
-    assert_eq!(
-        why,
-        [
-            "Cut off by the edge of the photo",
-            "Its head cannot be seen",
-            "It overlaps another bird in its photo"
-        ]
-    );
+    assert_eq!(why, ["Cut off", "Hidden head", "Overlaps another bird"]);
     let scene = Scene::new(&birds[..1], &skins[..1], &choice);
     let flaw = scene.actors[0].flaw.as_deref();
-    assert_eq!(flaw, Some("cut off by the edge of the photo"));
+    assert_eq!(flaw, Some("Cut off"));
+    let why = sentences(&scene.actors[0].reasons);
+    assert_eq!(why[1].bold, "Cut off");
 }
 
 #[test]
@@ -804,7 +808,7 @@ fn birds_without_the_end_of_a_tail_are_there_if_there_are_few_others() {
         shown.sort();
         shown
     };
-    let lost = (0, Some("partly hidden in the photo".to_string()));
+    let lost = (0, Some("Partly hidden".to_string()));
     // Nobody else, one bird that lacks more, two others, and three.
     assert_eq!(shown(1), std::slice::from_ref(&lost));
     assert_eq!(shown(2), std::slice::from_ref(&lost));
@@ -821,7 +825,7 @@ fn birds_with_open_wings_do_not_sit_if_there_are_others() {
     }
     let scene = Scene::new(&birds, &skins, &choice(1, Plot::Roam));
     let why = Vec::from_iter((scene.left_out.iter()).map(|(bird, why)| (*bird, &*why.known)));
-    assert_eq!(why, [(0, "Its wings are open")]);
+    assert_eq!(why, [(0, "Open wings")]);
 }
 
 #[test]

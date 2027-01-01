@@ -6,10 +6,10 @@ use beaker_collage::geometry::{median, Dice, Point, Rect};
 use beaker_collage::pose::Habitat;
 use beaker_collage::setting::Wire;
 use beaker_collage::traits::{Flight, Gait, Traits};
-use beaker_collage::{Bird, Flaw};
+use beaker_collage::Bird;
 
 use super::explain::shared;
-use super::habit::{has_open_wings, hidden_feet, Habit, Role, View};
+use super::habit::{has_open_wings, hidden_feet, Habit, Role, View, ON_GROUND, STANDS, UNCLEAR};
 use super::idle::{Can, Idle};
 use super::route::{
     pitch, Approach, Body, Circle, Flap, Float, Ground, Hover, Pass, Route, Sit, Swim,
@@ -18,7 +18,8 @@ use super::stage::{Needs, Stage};
 use super::trip::Trip;
 use super::{Actor, Choice, Does, Plot, Scene, Zones};
 use crate::act::Act;
-use crate::reason::{Reason, Source};
+use crate::reason::{number, Reason, Source};
+use crate::rig::WINGS_STILL;
 use crate::skin::{Pose, Skin};
 use crate::takeoff::Takeoff;
 
@@ -49,7 +50,7 @@ const BELOW: f32 = 1.2;
 const BLURRED: f32 = 3.0;
 /// What birds that wade do on the water.
 const SHALLOW: &str = "Stays near the edge, where it is shallow";
-const LEFT_OUT: &str = "Left out";
+const LEFT_OUT: &str = "Not in the scene";
 /// Birds without the end of their tail or a foot, or of which beaker doesn't know what they do, are only there if there are fewer
 /// others than this.
 const FEW: usize = 3;
@@ -68,23 +69,34 @@ struct Player<'a> {
     /// Where its feet probably are, even if they can't be seen, in units.
     feet: Vec<Point>,
     size: f32,
-    /// What is wrong with it, if it is there anyway.
-    flaw: Option<String>,
-    /// Why it has this role, this view and this size.
+    /// What is wrong with it, and why it is there anyway.
+    flaw: Option<Reason>,
+    /// Why it has this role.
     reasons: Vec<Reason>,
+    /// Why it has this size.
+    why_size: Option<Reason>,
 }
 
-/// What birds do on a route, in one or two words, and the reasons for the route.
+/// What birds do on a route, and the reasons for the route.
 #[derive(Clone)]
 struct Why {
+    /// In one or two words.
     verb: &'static str,
+    /// What one sees, as the beginning of a sentence.
+    so: String,
+    /// Another cause for that, after what the photo shows.
+    and: Option<&'static str>,
     reasons: Vec<Reason>,
 }
 
 impl Why {
-    fn new(verb: &'static str) -> Self {
-        let reasons = Vec::new();
-        Self { verb, reasons }
+    fn new(verb: &'static str, so: impl Into<String>) -> Self {
+        Self {
+            verb,
+            so: so.into(),
+            and: None,
+            reasons: Vec::new(),
+        }
     }
 
     fn with(mut self, reason: Reason) -> Self {
@@ -169,14 +181,18 @@ impl Sizes {
 }
 
 pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
+    draft(birds, skins, choice, choice.stage.is_some())
+}
+
+/// `is_chosen` is whether somebody has chosen the stage, and not beaker.
+fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Scene {
     let [width, height] = choice.size.map(|side| side as f32);
     let canvas = Point::new(width, height);
     let mut players = Vec::from_iter(birds.iter().zip(skins).enumerate().map(
         |(k, (bird, skin))| {
             let habit = Habit::of(bird);
-            let (role, mut reasons) = Role::of(bird, &skin.rig);
+            let (role, reasons) = Role::of(bird, &skin.rig);
             let (view, why_view) = View::of(bird, &skin.rig);
-            reasons.push(why_view.clone());
             Player {
                 bird: k,
                 role,
@@ -189,6 +205,7 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
                 size: 0.0,
                 flaw: None,
                 reasons,
+                why_size: None,
             }
         },
     ));
@@ -197,6 +214,7 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
         let is_there = choice.there.contains(&player.bird);
         if is_there {
             let why = Reason::new("In the background already", Source::Stage, LEFT_OUT);
+            let why = why.because("it is in the background already");
             left_out.push((player.bird, why));
         }
         !is_there
@@ -220,16 +238,13 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
             return true;
         };
         let is_shown = shows_large || !fault.is_large && without < FEW;
-        let so = match is_shown {
-            true => "Shown, because there are few others",
-            false => LEFT_OUT,
-        };
-        let why = Reason::new(sentence(&fault.known), fault.from, so);
+        let why = |so| Reason::new(fault.known, fault.from, so);
         if is_shown {
-            player.reasons.push(why);
-            player.flaw = Some(fault.known);
+            let but = "but in the scene, because there are few other birds to choose from";
+            let why = why(fault.known).says(&format!(" in your photo, {but}."));
+            player.flaw = Some(why);
         } else {
-            left_out.push((player.bird, why));
+            left_out.push((player.bird, why(LEFT_OUT).because(fault.because)));
         }
         is_shown
     });
@@ -247,10 +262,13 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
         pair = find_pair(birds, &players, &flying, choice.seed)
             .map(|(who, k)| (who, flying.swap_remove(k)));
         left_out.extend(flying.iter().map(|player| {
+            let Reason { known, sure, .. } = &player.reasons[0];
             let why = Reason {
-                so: "Left out, because the others rest".into(),
-                ..player.reasons[0].clone()
+                sure: *sure,
+                ..Reason::new(known, Source::Photo, LEFT_OUT)
             };
+            let why =
+                why.says(", because it flies in your photo, and the birds in this scene rest.");
             (player.bird, why)
         }));
     }
@@ -264,7 +282,9 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
         }
         _ => choice.most,
     };
-    left_out.extend(pick(&mut players, birds, choice.seed, most, chosen));
+    let others = pick(&mut players, birds, choice.seed, most, chosen);
+    let has_others = !others.is_empty();
+    left_out.extend(others);
 
     let count = |is_one: &dyn Fn(&Player) -> bool| players.iter().filter(|one| is_one(one)).count();
     let needs = Needs {
@@ -282,16 +302,21 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
         }
     }
     let (stage, why_stage) = match &choice.stage {
-        Some(stage) => {
+        Some(stage) if is_chosen => {
             let so = "It is behind the birds";
             let known = match stage.scenery {
                 Some(_) => "A chosen picture",
-                None => "A chosen photo",
+                None => "Your own photo",
             };
             let why = Reason::new(known, Source::Person, so);
             (stage.clone(), why)
         }
-        None => Stage::choose(needs, &habitats),
+        stage => {
+            let stage = stage.clone();
+            let stage = stage.unwrap_or_else(|| Stage::choose(needs, &habitats));
+            let why = stage.why(needs, &habitats, players.len());
+            (stage, why)
+        }
     };
     let mut reasons = vec![why_stage];
     let part = stage.part(needs, width / height);
@@ -327,7 +352,7 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
             stage: Some(stage),
             ..choice.clone()
         };
-        let mut scene = plan(birds, skins, &choice);
+        let mut scene = draft(birds, skins, &choice, is_chosen);
         let gone = [(no_water, "water"), (no_ground, "ground"), (no_sky, "sky")];
         for (_, what) in gone.into_iter().filter(|(is_gone, _)| *is_gone) {
             let none = has.lacks("No", what);
@@ -391,14 +416,21 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
         cover: planner.cover.is_some(),
         ..Has::of(&stage)
     };
-    left_out.extend(drop_misfits(&mut players, choice.plot, has));
+    let misfits = drop_misfits(&mut players, choice.plot, has);
+    if choice.stage.is_none() && has_others && !misfits.is_empty() {
+        // Others can take their places.
+        let choice = Choice {
+            stage: Some(stage),
+            ..choice.clone()
+        };
+        return draft(birds, skins, &choice, is_chosen);
+    }
+    left_out.extend(misfits);
     if !has.sky && players.iter().any(|player| player.role == Role::Perch) {
         let known = "No sky, and few other birds";
-        reasons.push(Reason::new(
-            known,
-            Source::Stage,
-            "Only one wire, at the top",
-        ));
+        let why = Reason::new(known, Source::Stage, "Only one wire, at the top");
+        let because = "the background has no sky, and there are few other birds";
+        reasons.push(why.because(because));
     }
 
     let count = players.len().max(1) as f32;
@@ -416,17 +448,20 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
     let usual = match planner.size_of_own(&stage.traits, middle) {
         // The birds in the picture show how far away it is. Specks are no fun, however.
         Some((size, known)) => {
-            let so = "The others are about as large, or a little larger";
-            reasons.push(Reason::new(known, Source::Stage, so));
+            let so = "The birds are about as large as those in the background";
+            let why = Reason::new(known, Source::Stage, so);
+            reasons.push(why.says(", so that they seem to be there together."));
             size.clamp(SPECK * usual, usual)
         }
         None => usual,
     };
+    let mut times_of = Vec::new();
     for player in &mut players {
         let bird = &birds[player.bird];
         let root = player.habit.size(player.role == Role::Fly).map(f32::sqrt);
         let times = root.zip(middle).map_or(1.0, |(own, middle)| own / middle);
         let times = times.clamp(DIFFERENT[0], DIFFERENT[1]);
+        times_of.push(times);
         let Point { x: wide, y: high } = player.bounds.size();
         let room = match player.role {
             Role::Fly => planner.air,
@@ -442,18 +477,14 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
         };
         let coarse = 1.6 * bird.unit;
         player.size = size.min(crisp).min(coarse);
-        let why = player.habit.why_size(player.role == Role::Fly, times);
-        player.reasons.push(why);
-        if player.size < size {
-            let known = if crisp < coarse {
-                "Blurred in its photo"
-            } else {
-                "Small in its photo"
-            };
-            let less = 100.0 * (1.0 - player.size / size);
-            let so = format!("Drawn {less:.0}% smaller");
-            player.reasons.push(Reason::new(known, Source::Photo, so));
-        }
+        player.why_size = (player.size < size).then(|| {
+            let why = |known| Reason::new(known, Source::Photo, "Made smaller");
+            match crisp < coarse {
+                true => why("Blurred in its photo").says(" to hide the blur in your photo."),
+                false => why("Small in its photo")
+                    .because("it is small in your photo and would look blurred otherwise"),
+            }
+        });
     }
     // Birds that stand or swim side by side should leave some room between them.
     for roles in [&[Role::Walk][..], &[Role::Swim, Role::Wade]] {
@@ -468,12 +499,11 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
         }
         if less < 1.0 {
             let count = players.iter_mut().filter(of_these).count();
-            let known = match roles[0] {
-                Role::Walk => format!("{count} birds share the ground"),
-                _ => format!("{count} birds share the water"),
+            let (known, so) = match roles[0] {
+                Role::Walk => ("share the ground", "The birds on the ground are small"),
+                _ => ("share the water", "The birds in the water are small"),
             };
-            let so = format!("They are {:.0}% smaller", 100.0 * (1.0 - less));
-            reasons.push(Reason::new(known, Source::Stage, so));
+            reasons.push(shared_by(count, known, so));
         }
     }
     // The same for birds that circle, whose wings need a lot of room.
@@ -495,10 +525,22 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
         }
         if less < 1.0 {
             let count = players.iter_mut().filter(flying).count();
-            let known = format!("{count} birds share the sky");
-            let so = format!("They are {:.0}% smaller", 100.0 * (1.0 - less));
-            reasons.push(Reason::new(known, Source::Stage, so));
+            let so = "The birds in the sky are small";
+            reasons.push(shared_by(count, "share the sky", so));
         }
+    }
+    let middle = median(players.iter().map(|player| player.size)).unwrap_or(1.0);
+    let others = players.len().saturating_sub(1);
+    for (player, times) in players.iter_mut().zip(times_of) {
+        // The size in the scene can also have other causes.
+        let seen = player.size / middle;
+        let times = match times < 1.0 {
+            true => times.max(seen).min(1.0),
+            false => times.min(seen).max(1.0),
+        };
+        let is_flying = player.role == Role::Fly;
+        let why = || player.habit.why_size(is_flying, times, others);
+        player.why_size = Some(player.why_size.take().unwrap_or_else(why));
     }
     let of = |role: Role| {
         let has_role = |player: &&Player| player.role == role && !player.hides_feet();
@@ -574,11 +616,27 @@ impl Hides {
     }
 }
 
+/// The reason why so many birds are small.
+fn shared_by(count: usize, known: &str, so: &str) -> Reason {
+    let why = Reason::new(format!("{count} birds {known}"), Source::Stage, so);
+    match count {
+        1 => why,
+        2 => why.says(", so that both have room."),
+        _ => why.says(&format!(
+            ", so that all {} of them have room.",
+            number(count)
+        )),
+    }
+}
+
 /// What would spoil a scene about a bird.
 struct Fault {
     /// Such a bird is only there if nobody else is.
     is_large: bool,
-    known: String,
+    /// The beginning of `Partly hidden in your photo`.
+    known: &'static str,
+    /// The end of `Not in the scene, because`.
+    because: &'static str,
     from: Source,
 }
 
@@ -586,28 +644,34 @@ fn fault(bird: &Bird, role: Role, has_heads: bool) -> Option<Fault> {
     let [left, top, right, bottom] = bird.is_cut;
     // In the water, the lower edge isn't seen.
     let is_cut = left || top || right || bottom && role != Role::Swim;
-    let (is_large, known, from) = if bird.about.others > 0 {
-        let known = "it overlaps another bird in its photo";
-        (true, known.into(), Source::Photo)
+    let hides = "something hides a part of it in your photo";
+    let (is_large, known, because, from) = if bird.about.others > 0 {
+        let because = "it overlaps another bird in your photo";
+        (true, "Overlaps another bird", because, Source::Photo)
     } else if bird.is_torn() {
-        (true, Flaw::Torn.to_string(), Source::Outline)
+        (true, "Partly hidden", hides, Source::Outline)
     } else if is_cut {
-        (true, Flaw::CutOff.to_string(), Source::Outline)
+        let because = "the edge of your photo cuts it off";
+        (true, "Cut off", because, Source::Outline)
     } else if has_heads && bird.head.is_none() {
-        (true, Flaw::Headless.to_string(), Source::Photo)
+        let because = "its head can't be seen in your photo";
+        (true, "Hidden head", because, Source::Photo)
     } else if role == Role::Perch && has_open_wings(bird) {
-        (true, "its wings are open".into(), Source::Photo)
+        let because = "its wings are open in your photo, which looks odd on a wire";
+        (true, "Open wings", because, Source::Photo)
     } else if bird.has_lost_part {
-        (false, Flaw::Torn.to_string(), Source::Outline)
+        (false, "Partly hidden", hides, Source::Outline)
     } else if role == Role::Perch && bird.about.pose.is_none() {
         // A swimming pelican would look wrong on a wire.
-        (false, "pose and feet unclear".into(), Source::Photo)
+        let because = "beaker can't tell from your photo what it does, and its feet can't be seen";
+        (false, "Unclear what it does", because, Source::Photo)
     } else {
         return None;
     };
     Some(Fault {
         is_large,
         known,
+        because,
         from,
     })
 }
@@ -625,7 +689,7 @@ struct Has {
 }
 
 /// How the reasons end that are about what somebody has marked in a photo.
-pub const MARKED: &str = "marked in the photo";
+pub const MARKED: &str = "marked";
 
 impl Has {
     fn of(stage: &Stage) -> Self {
@@ -652,10 +716,25 @@ impl Has {
         let place = if self.is_photo {
             MARKED
         } else {
-            "in the picture"
+            "in this scene"
+        };
+        let needs = match what {
+            "water" => "it is in the water in your photo",
+            "ground" => "it needs ground to stand on",
+            _ => "it would sit on a wire",
+        };
+        let has = match (self.is_photo, what) {
+            (true, _) => format!(
+                "{} {what} is {MARKED} in the background",
+                how_much.to_lowercase()
+            ),
+            (false, "sky") => "the background has no sky for one".into(),
+            (false, _) if how_much == "No" => "the background has none".into(),
+            (false, _) => "hardly any is in the picture".into(),
         };
         let known = format!("{how_much} {what} {place}");
-        Reason::new(known, Source::Stage, LEFT_OUT)
+        let why = Reason::new(known, Source::Stage, LEFT_OUT);
+        why.because(&format!("{needs}, and {has}"))
     }
 }
 
@@ -685,9 +764,9 @@ fn drop_repeated(
             photo == shot.photo
         });
         if !is_best {
-            let known = "Same series as another photo";
-            let so = "Left out, because both show the same birds";
-            left_out.push((player.bird, Reason::new(known, Source::Photo, so)));
+            let why = Reason::new("Clearer in another photo", Source::Photo, LEFT_OUT);
+            let why = why.because("you have a better photo from the same moment");
+            left_out.push((player.bird, why));
         }
         is_best
     });
@@ -701,11 +780,10 @@ fn drop_misfits(players: &mut Vec<Player>, plot: Plot, has: Has) -> Vec<(usize, 
     let fault = |player: &Player| match player.role {
         Role::Swim | Role::Wade if !has.water => Some(has.lacks("No", "water")),
         Role::Walk if !has.ground => Some(has.lacks("No", "ground")),
-        Role::Walk if player.hides_feet() && !has.cover && !all_hide => Some(Reason::new(
-            "Hidden feet, and nothing in the picture to stand behind",
-            Source::Photo,
-            LEFT_OUT,
-        )),
+        Role::Walk if player.hides_feet() && !has.cover && !all_hide => {
+            let because = "its feet can't be seen in your photo, and this background has no grass to hide that";
+            Some(Reason::new("Hidden feet", Source::Photo, LEFT_OUT).because(because))
+        }
         _ => None,
     };
     let others = players.iter().filter(|player| {
@@ -729,13 +807,6 @@ fn drop_misfits(players: &mut Vec<Player>, plot: Plot, has: Has) -> Vec<(usize, 
         is_in
     });
     left_out
-}
-
-/// The same text with a capital letter.
-fn sentence(text: &str) -> String {
-    let mut letters = text.chars();
-    let first = letters.next().map(|letter| letter.to_ascii_uppercase());
-    String::from_iter(first.into_iter().chain(letters))
 }
 
 /// Keeps at most so many birds: the clearest ones, of as many species as possible. Returns the others. The bird
@@ -770,14 +841,20 @@ fn pick(
         };
         picked.push(best);
     }
-    let mut number = 0..;
+    let mut position = 0..;
     let mut left_out = Vec::new();
     players.retain(|player| {
-        let is_picked = number.next().is_some_and(|k| picked.contains(&k));
+        let is_picked = position.next().is_some_and(|k| picked.contains(&k));
         if !is_picked {
-            let known = format!("The scene has room for {most}");
-            let so = "Left out, because others are clearer or of other species";
-            left_out.push((player.bird, Reason::new(known, Source::Photo, so)));
+            let because = match most {
+                1 => "there is only room for one bird, and another one is clearer".into(),
+                _ => {
+                    let others = format!("there are {} birds already", number(most));
+                    format!("{others}, which are clearer or of other species")
+                }
+            };
+            let why = Reason::new("Scene is full", Source::Photo, LEFT_OUT);
+            left_out.push((player.bird, why.because(&because)));
         }
         is_picked
     });
@@ -829,6 +906,17 @@ impl Player<'_> {
         let clear = (birds[self.bird].crisp() / CRISP).min(1.0);
         let is_side = matches!(self.view, View::Side { .. });
         clear + if is_side { 0.3 } else { 0.0 }
+    }
+
+    /// Why it stays where it is, although others `go` around.
+    fn why_still(&self, go: &str) -> Reason {
+        let why = self.why_view.clone();
+        match why.known == UNCLEAR {
+            true => why,
+            false => why.because(&format!(
+                "your photo doesn't show it from the side, which beaker needs to make it {go}"
+            )),
+        }
     }
 
     fn body(&self) -> Body {
@@ -929,21 +1017,40 @@ impl Planner<'_> {
         let seconds = self.choice.seconds;
         let seed = self.choice.seed.wrapping_mul(1000) + player.bird as u64;
         let mut dice = Dice::new(seed ^ 0x5ce4e);
-        let mut reasons = player.reasons.clone();
-        let flies = player.role == Role::Fly && player.skin.can_beat();
-        let flap = if flies {
-            let flight = player.habit.flight();
-            let flap = Flap::new(flight, &player.skin.rig, seconds, &mut dice);
-            reasons.push(player.habit.why_flight(flap.so()));
-            Some(flap)
-        } else {
-            if player.role == Role::Fly {
-                let known = "Unclear where its wings are";
-                reasons.push(Reason::new(known, Source::Photo, "Glides all the time"));
-            }
-            None
+        let (first, others) = player.reasons.split_first().expect("a role has a reason");
+        let first = first.clone().so(why.so.as_str());
+        let first = match first.known == "On the ground" && why.so == ON_GROUND {
+            true => first.as_in_photo(),
+            false => first,
         };
+        let mut reasons = vec![match why.and {
+            Some(and) => first.and(and),
+            None => first,
+        }];
+        reasons.extend(player.flaw.clone());
         reasons.extend_from_slice(&why.reasons);
+        let flies = player.role == Role::Fly && player.skin.can_beat();
+        let flap = flies.then(|| {
+            let flight = player.habit.flight();
+            reasons.push(player.habit.why_flight());
+            Flap::new(flight, &player.skin.rig, seconds, &mut dice)
+        });
+        if player.role == Role::Fly && !flies {
+            let known = "Unclear where its wings are";
+            let why = Reason::new(known, Source::Photo, WINGS_STILL);
+            reasons.push(why.because("beaker can't tell where they are in your photo"));
+        }
+        reasons.extend(player.why_size.clone());
+        reasons.extend_from_slice(others);
+        if !reasons.iter().any(|why| why.known == player.why_view.known) {
+            let text = None;
+            reasons.push(Reason {
+                text,
+                ..player.why_view.clone()
+            });
+        }
+        // People read the first ones.
+        reasons.sort_by_key(|why| why.text.is_none());
         let calm = match player.role {
             Role::Perch | Role::Wade => true,
             Role::Walk => player.hides_feet(),
@@ -955,7 +1062,7 @@ impl Planner<'_> {
             name: player.habit.name().map(Into::into),
             role: player.role,
             verb: why.verb,
-            flaw: player.flaw.clone(),
+            flaw: player.flaw.as_ref().map(|why| why.known.clone()),
             reasons,
             body: player.body(),
             base: player.base(),
@@ -1115,7 +1222,7 @@ impl Planner<'_> {
 
     /// Adds the reasons for a place on the water or on the ground, where the bird does something.
     fn why_place(&self, why: Why, place: &str, so: &str) -> Why {
-        let known = format!("{place} in the picture");
+        let known = format!("{place} in the background");
         let why = why.with(Reason::new(known, Source::Stage, so));
         match self.sizes.horizon {
             Some(_) => {
@@ -1142,15 +1249,18 @@ impl Planner<'_> {
         };
         let order = self.shuffled(players.len());
         for (player, lane) in players.iter().zip(order) {
-            let (verb, so) = match (player.view, player.habit.gait()) {
-                (View::Front, _) => ("Stands", None),
-                (_, Gait::Walks) => ("Walks", Some("Goes step by step")),
-                (_, Gait::Runs) => ("Runs", Some("Runs a little and stops")),
-                (_, Gait::Hops | Gait::Climbs) => ("Hops", Some("Hops on the ground")),
-                (_, Gait::Barely) => ("Stands", Some("Stays where it is")),
+            let why = match (player.view, player.habit.gait()) {
+                (View::Front, _) => Why::new("Stands", ON_GROUND).with(player.why_still("walk")),
+                (_, gait) => {
+                    let (verb, so) = match gait {
+                        Gait::Walks => ("Walks", "Walks around"),
+                        Gait::Runs => ("Runs", "Runs around"),
+                        Gait::Hops | Gait::Climbs => ("Hops", "Hops around"),
+                        Gait::Barely => ("Stands", ON_GROUND),
+                    };
+                    Why::new(verb, so).with(player.habit.why_gait())
+                }
             };
-            let mut why = Why::new(verb);
-            why.reasons.extend(so.map(|so| player.habit.why_gait(so)));
             let why = self.why_place(why, "Ground", "Is somewhere on it");
             self.add(&[player], true, why, |planner, dice| {
                 let part = (lane as f32 + dice.between(0.2, 0.8)) / players.len() as f32;
@@ -1165,7 +1275,8 @@ impl Planner<'_> {
             return;
         };
         for player in players {
-            let why = self.why_place(Why::new("Wades"), "Water", SHALLOW);
+            let why = Why::new("Wades", "Wades in shallow water");
+            let why = self.why_place(why, "Water", SHALLOW);
             self.add(&[player], true, why, |planner, dice| {
                 // It is only shallow near the edge.
                 let y = planner.lane(player, zone, dice.between(0.68, 0.95));
@@ -1179,10 +1290,12 @@ impl Planner<'_> {
     fn hide(&mut self, players: &[&Player]) {
         for player in players {
             let so = match self.cover {
-                Some(_) => "Stands behind the grass",
-                None => "Stands at the lower edge of the picture",
+                Some(_) => "Stands in the grass",
+                None => "Stands at the lower edge",
             };
-            let why = Why::new("Stands").with(Reason::new("Hidden feet", Source::Photo, so));
+            let mut why =
+                Why::new("Stands", so).with(Reason::new("Hidden feet", Source::Photo, so));
+            why.and = Some("its feet are hidden");
             self.add(&[player], true, why, |planner, dice| {
                 let high = player.bounds.size().y * player.size;
                 let ([left, right], near) = match &planner.cover {
@@ -1225,10 +1338,12 @@ impl Planner<'_> {
         let order = self.shuffled(players.len());
         for (player, lane) in players.iter().zip(order) {
             let turns = self.turns(player.view);
-            let why = Why::new("Stands");
             let why = match player.role {
-                Role::Wade => self.why_place(why, "Water", SHALLOW),
-                _ => self.why_place(why, "Ground", "Stands there"),
+                Role::Wade => self.why_place(Why::new("Stands", STANDS), "Water", SHALLOW),
+                _ => {
+                    let why = Why::new("Stands", ON_GROUND);
+                    self.why_place(why, "Ground", "Stands there")
+                }
             };
             self.add(&[player], true, why, |planner, dice| {
                 let part = (lane as f32 + dice.between(0.1, 0.9)) / players.len() as f32;
@@ -1252,7 +1367,11 @@ impl Planner<'_> {
             return;
         };
         for player in players {
-            let why = self.why_place(Why::new("Drifts"), "Water", "Drifts a little there");
+            let mut why = Why::new("Drifts", "Drifts on the water");
+            if self.choice.plot != Plot::Rest {
+                why = why.with(player.why_still("swim"));
+            }
+            let why = self.why_place(why, "Water", "Drifts a little there");
             self.add(&[player], true, why, |planner, dice| {
                 let line = planner.lane(player, zone, dice.between(0.2, 0.9));
                 let near = planner.sizes.at(line);
@@ -1280,12 +1399,15 @@ impl Planner<'_> {
         let known = "In the air in another photo of the same species";
         let so = "Flies away and comes back";
         let why = Reason::new(known, Source::Species, so);
-        actor.reasons.insert(1, why);
+        let why = why.because("another of your photos shows this species in flight");
+        let second = 1 + usize::from(actor.flaw.is_some());
+        actor.reasons.insert(second, why);
         let known = "On the ground or in the water in another photo of the same species";
+        let mut reasons = vec![flying.reasons[0].clone().so(so)];
         let so = "Is shown while that bird is away";
-        let mut reasons = flying.reasons[..1].to_vec();
         reasons.push(Reason::new(known, Source::Species, so));
-        reasons.extend_from_slice(&takeoff.reasons[1..]);
+        let others = takeoff.reasons[1..].iter().cloned();
+        reasons.extend(others.map(|why| Reason { text: None, ..why }));
         if let Route::Sit(sit) = &mut actor.route {
             // It may not turn around just before it leaves.
             sit.turns.clear();
@@ -1326,9 +1448,11 @@ impl Planner<'_> {
             let high = away.angle().clamp(0.0, 80.0);
             let turn = if looks_after { 3.0 } else { 16.0 };
             if dice.roll() < 0.9 {
-                let known = "Another bird leaves";
-                let why = Reason::new(known, Source::Chance, "Looks up after it");
-                other.reasons.insert(1, why);
+                let known = "Another bird flies away";
+                let why = Reason::new(known, Source::Chance, "Looks up after a while");
+                let second = 1 + usize::from(other.flaw.is_some());
+                let why = why.because("another bird flies away");
+                other.reasons.insert(second, why);
                 let late = 0.15 + 0.7 * far + dice.between(0.0, 0.25);
                 let nod = -(7.0 + 0.22 * high);
                 idle.glance(leaves + late, dice.between(1.9, 3.2), turn, nod);
@@ -1442,11 +1566,14 @@ impl Planner<'_> {
         }
         let slack = (room - whole) / 2.0 - wide;
         let high = zone[1] - zone[0];
-        let mut why = Why::new("Swims");
-        if pod.len() > 1 {
-            let so = "Swims together with them";
-            why = why.with(Reason::new("Other swimmers", Source::Photo, so));
-        }
+        let why = match pod.len() {
+            0 | 1 => Why::new("Swims", "Swims back and forth"),
+            _ => {
+                let so = "Swims together with them";
+                let why = Reason::new("Other swimmers", Source::Photo, so);
+                Why::new("Swims", "Swims with the others").with(why)
+            }
+        };
         let why = self.why_place(why, "Water", "Swims to one side and back");
         self.add(&pod, true, why, |planner, dice| {
             let center = (left + right) / 2.0 + dice.between(-1.0, 1.0) * slack.max(0.0);
@@ -1509,17 +1636,17 @@ impl Planner<'_> {
                 ),
                 false => Reason::new("Other birds below", Source::Photo, "Flies past above them"),
             };
-            let why = Why::new("Flies past").with(why);
+            let why = Why::new("Flies past", "Flies past").with(why);
             self.add(&[player], false, why, |planner, dice| {
                 vec![planner.pass(player, k, count, dice)]
             });
         }
         for player in coming {
-            let why = Reason {
-                so: "Comes closer from far away".into(),
-                ..player.why_view.clone()
-            };
-            let why = Why::new("Comes closer").with(why);
+            let why = player
+                .why_view
+                .clone()
+                .so("Comes closer instead of flying past");
+            let why = Why::new("Comes closer", "Flies toward you").with(why);
             self.add(&[player], false, why, |planner, dice| {
                 let (seconds, across) = (planner.choice.seconds, planner.canvas.x);
                 let from = Point::new(
@@ -1542,7 +1669,7 @@ impl Planner<'_> {
             });
         }
         for player in hovering {
-            let why = Why::new("Hovers");
+            let why = Why::new("Hovers", "Hovers");
             self.add(&[player], true, why, |planner, dice| {
                 let body = player.body();
                 let margin = Point::new(0.8 + body.half.x, 0.6 + body.half.y) * body.size;
@@ -1570,7 +1697,12 @@ impl Planner<'_> {
         let least = size * (half + 0.9);
         let known = "No birds on the ground or in the water";
         let why = Reason::new(known, Source::Photo, "Circles in the sky");
-        let why = Why::new("Circles").with(why);
+        let so = match group.len() {
+            1 => "Circles in the sky".into(),
+            2 => "Circles with another bird".into(),
+            count => format!("Circles with {} others", number(count - 1)),
+        };
+        let why = Why::new("Circles", so).with(why);
         self.add(group, true, why, |planner, dice| {
             let Point { x: across, y: down } = planner.canvas;
             let down = if is_only_sky { down } else { planner.air };
@@ -1702,13 +1834,26 @@ impl Planner<'_> {
                 Point::new(across, y + tilt),
             ];
             wires.push(Wire(points, (0.0026 * across.min(down)).max(1.2)));
-            self.line_up(&on_wire(number, count), players.len(), less, points);
+            let so = if count == 1 {
+                "Sits on the wire"
+            } else {
+                "Sits on a wire"
+            };
+            let why = Why::new("Sits", so);
+            self.line_up(&on_wire(number, count), players.len(), less, points, why);
         }
         wires
     }
 
     /// The birds of one wire, side by side. `all` counts those of all wires.
-    fn line_up(&mut self, own: &[&Player], all: usize, less: f32, points: [Point; 3]) {
+    fn line_up(
+        &mut self,
+        own: &[&Player],
+        all: usize,
+        less: f32,
+        points: [Point; 3],
+        mut why: Why,
+    ) {
         let across = self.canvas.x;
         // Where each bird looks, when it turns around, and how far it reaches to both sides of its feet.
         let seats = own.iter().enumerate().map(|(k, player)| {
@@ -1737,7 +1882,6 @@ impl Planner<'_> {
         let less = (0.86 * across / used).min(less);
         let shares = Vec::from_iter((0..=own.len()).map(|_| self.dice.between(0.5, 1.0)));
         let gap = (across - less * used).max(0.0) / shares.iter().sum::<f32>();
-        let mut why = Why::new("Sits");
         if less < 0.97 {
             let so = format!("Drawn {:.0}% smaller", 100.0 * (1.0 - less));
             let known = match all {

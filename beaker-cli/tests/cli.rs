@@ -1707,7 +1707,7 @@ fn animate_makes_a_scene_and_says_why_birds_do_what_they_do() {
     let told = folder.beaker(&[SHORT, &["a.jpg", "--no-names"]].concat());
     let line = String::from_utf8(told.stdout).unwrap();
     assert!(
-        line.contains("bird: ") && line.contains("(on the ground, "),
+        line.contains("bird: ") && line.contains("(on the ground, ") && line.contains("% sure)"),
         "{line}"
     );
 
@@ -1720,8 +1720,9 @@ fn animate_makes_a_scene_and_says_why_birds_do_what_they_do() {
     let told = folder.json(&[SHORT, &["."]].concat());
     let count = |photo: &Value| photo["animation"]["birds"].as_array().unwrap().len();
     assert_eq!((count(&told[0]), count(&told[1])), (1, 0));
-    let why = &told[1]["animation"]["left_out"][0]["known"];
-    assert_eq!(why, "Same series as another photo");
+    let why = &told[1]["animation"]["left_out"][0]["text"];
+    let expected = "Not in the scene, because you have a better photo from the same moment.";
+    assert_eq!(why, expected);
 }
 
 #[test]

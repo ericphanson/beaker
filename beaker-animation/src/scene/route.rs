@@ -659,16 +659,6 @@ impl Flap {
         }
     }
 
-    /// What the wings do.
-    pub fn so(&self) -> String {
-        let Rhythm { beats, row, glide } = self.rhythm;
-        if glide > 0.0 {
-            format!("Beats its wings {row:.0} times, {beats:.1} a second, and glides for {glide:.1} seconds")
-        } else {
-            format!("Beats its wings {beats:.1} times a second")
-        }
-    }
-
     /// Beats the wings in this pose, and returns how far the bird is above its route, in units.
     pub fn beat(&self, time: f32, pose: &mut Pose) -> f32 {
         let count = self.first + self.rhythm.beats * time;

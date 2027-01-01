@@ -26,7 +26,7 @@ mod wings;
 pub use act::{Act, Moves};
 pub use bones::{Bone, End, Limb};
 pub use clip::Clip;
-pub use reason::{Reason, Source};
+pub use reason::{sentences, Reason, Sentence, Source};
 pub use rhythm::Rhythm;
 pub use rig::{Fix, Joint, Rig};
 pub use scene::Scene;

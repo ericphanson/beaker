@@ -178,11 +178,11 @@ fn line(its: &InAnimation, nameless: &str) -> String {
         let does = bird.verb.iter().map(|verb| {
             let why = bird.reasons.first().map(|why| {
                 // Nothing is certain.
-                let sure = |sure: f32| format!(", {:.0}%", (100.0 * sure).min(99.0));
+                let sure = |sure: f32| format!(", {:.0}% sure", (100.0 * sure).min(99.0));
                 let sure = why.sure.map(sure).unwrap_or_default();
                 format!(" ({}{sure})", why.known.to_lowercase())
             });
-            let flaw = bird.flaw.iter().map(|flaw| format!(", although {flaw}"));
+            let flaw = bird.flaw.iter().map(|flaw| format!(", but {}", flaw.to_lowercase()));
             let flaw = String::from_iter(flaw);
             format!("{verb}{}{flaw}", why.unwrap_or_default())
         });
@@ -299,7 +299,7 @@ fn of_photos(cast: &Cast, of_photo: impl Fn(&Told) -> InAnimation) -> Vec<Option
 }
 
 fn left_out(why: impl Into<String>) -> Reason {
-    Reason::new(why, Source::Photo, "Left out")
+    Reason::new(why, Source::Photo, "Not in the animation")
 }
 
 /// The number of the series of each photo.
@@ -395,7 +395,7 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
         let others = scene.left_out.iter();
         let others = others.filter(|(bird, _)| photo.birds.contains(bird));
         let others = others.map(|(_, why)| why.clone());
-        let unclear = left_out("It does not stand out from the background");
+        let unclear = left_out(HIDDEN);
         InAnimation {
             file: String::new(),
             background: Some(background.clone()),
@@ -451,7 +451,7 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
         // In some layouts, birds have several places.
         let its = &mut reasons[puppet.place.bird];
         *its = [puppet.skin.reasons(), act.reasons.clone()].concat();
-        its.sort_by_key(|why| why.from == Source::Chance);
+        its.sort_by_key(|why| why.text.is_none());
     }
     if args.explain {
         let cast = puppets

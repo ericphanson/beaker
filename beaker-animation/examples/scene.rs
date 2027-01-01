@@ -186,15 +186,10 @@ fn photo(
 
 fn say(title: &str, reasons: &[Reason]) {
     println!("  {title}");
-    for Reason {
-        known,
-        from,
-        sure,
-        so,
-    } in reasons
-    {
-        let sure = sure.map(|sure| format!(", {:.0}%", (100.0 * sure).min(99.0)));
-        println!("    {known} ({from:?}{}): {so}", sure.unwrap_or_default());
+    for why in reasons {
+        let Reason { known, from, .. } = why;
+        let text = why.text.as_ref().unwrap_or(&why.so);
+        println!("    {text} [{known}, {from:?}]");
     }
 }
 
