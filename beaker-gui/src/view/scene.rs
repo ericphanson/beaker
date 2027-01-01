@@ -548,7 +548,7 @@ impl Scenes {
             .shown
             .as_ref()
             .is_some_and(|set| !set.plan.actors.is_empty());
-        has_birds && !is_paused || self.before.is_some()
+        has_birds && !is_paused || self.shown.is_some() && self.share < 1.0
     }
 }
 
@@ -602,6 +602,7 @@ impl Collages {
 
     /// Shows birds that move through a scene.
     pub(super) fn show_scene(&mut self, ui: &mut Ui, cx: &mut Cx, canvas: Rect) {
+        self.let_go_of_collage();
         let response = ui.interact(canvas, ui.scope_id().with("canvas"), Sense::click());
         let name = format!("Scene: {}", count(self.scenes.count(), "bird"));
         response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
@@ -991,6 +992,9 @@ impl Collages {
             view,
             font: (SMALL - 1.0) * wish.size[0] as f32 / canvas.width(),
             shown,
+            has: (self.scenes.stickers.values())
+                .map(|sticker| sticker.version)
+                .collect(),
         }));
         self.scenes.coming = None;
         self.scenes.asked = Some(Asked {
@@ -1021,6 +1025,10 @@ impl Collages {
         let has_all = shown.is_some_and(|set| set.frames.is_full());
         let is_last = self.scenes.since().is_none() && self.cast.joined().is_none();
         is_last && self.scenes.share == 1.0 && has_all
+    }
+
+    pub fn photo_of(&self, bird: u32) -> usize {
+        self.cast.item(bird).photo
     }
 
     pub fn scene_now(&self) -> Vec<Layer> {

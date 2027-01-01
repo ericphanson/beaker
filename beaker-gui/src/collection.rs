@@ -13,7 +13,7 @@ use beaker::photo::{Glance, Source};
 use beaker::record::Record;
 pub use beaker::series::Rules;
 use beaker::series::{rank, Place, Shot};
-use beaker::species::{words, Name, Rank};
+use beaker::species::{words, Answer, Name, Rank};
 
 pub use filter::{
     along, detail_at, direction, Clause, Doing, Filter, NameClass, When, Yours, HABITATS, MONTHS,
@@ -336,15 +336,18 @@ impl Collection {
         self.change();
     }
 
+    /// What beaker calls a bird. Its photo may not be open any more while the bird is still on the screen.
+    fn species(&self, item: Item) -> Option<&Answer> {
+        let birds = self.photos.get(item.photo)?.birds();
+        birds.get(item.bird?)?.species.as_ref()
+    }
+
     /// The name of a bird: the owner's if there is one, otherwise beaker's.
     pub fn name(&self, item: Item) -> (Rank, Option<&Name>) {
         if let Some(name) = self.own.names.get(&item) {
             return (Rank::Species, Some(name));
         }
-        let bird = item
-            .bird
-            .and_then(|k| self.photos[item.photo].birds().get(k));
-        match bird.and_then(|bird| bird.species.as_ref()) {
+        match self.species(item) {
             Some(answer) => (answer.rank, answer.name.as_ref()),
             None => (Rank::Bird, None),
         }
@@ -654,9 +657,7 @@ impl Collection {
 
     /// Whether beaker has tried to identify a bird, or the owner has named it.
     pub fn is_identified(&self, item: Item) -> bool {
-        let birds = self.photos[item.photo].birds();
-        let bird = item.bird.and_then(|bird| birds.get(bird));
-        self.name(item).1.is_some() || bird.is_some_and(|bird| bird.species.is_some())
+        self.name(item).1.is_some() || self.species(item).is_some()
     }
 
     /// Whether there are birds of this family.

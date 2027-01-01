@@ -549,9 +549,8 @@ impl View for Animated<'_> {
     }
 
     fn drawer(&mut self, cx: &Cx) -> Option<&mut dyn Drawer> {
-        let has_birds = self.0.is_scene() || self.0.has_birds();
         let is_first = cx.nav.steps().is_empty();
-        let has_drawer = is_first && !self.0.list().is_empty() && has_birds;
+        let has_drawer = is_first && !self.0.list().is_empty();
         has_drawer.then_some(self as &mut dyn Drawer)
     }
 
@@ -598,6 +597,8 @@ impl Animated<'_> {
         let has_others = self.0.has_other_photos(cx);
         let panels = match (self.0.holds_bird(), is_scene) {
             (false, true) => [Some(Panel::Scene), Some(Panel::Birds), None],
+            // The birds of a pattern do not move, but those of a scene do.
+            (_, false) if !self.0.has_birds() => [Some(Panel::Scene), None, None],
             (false, false) => [Panel::Scene, Panel::Motion, Panel::Birds].map(Some),
             // There is always something to read about a bird, and about one that is left out, that is the first question.
             (true, true) => {
@@ -760,11 +761,14 @@ impl Collages {
         }
     }
 
+    /// The page Collages may have been left while a finger was down.
+    pub(super) fn let_go_of_collage(&mut self) {
+        (self.touch, self.is_pressed, self.turning) = (None, false, None);
+    }
+
     /// Shows the collage with birds that move.
     pub(super) fn animate(&mut self, ui: &mut Ui, cx: &mut Cx, canvas: Rect) {
-        // The other page may have been left while a finger was down.
-        (self.touch, self.is_pressed, self.turning) = (None, false, None);
-
+        self.let_go_of_collage();
         let id = ui.scope_id().with("canvas");
         let response = ui.interact(canvas, id, Sense::click_and_drag());
         let birds = count(self.stage.count().unwrap_or(1), "bird");
