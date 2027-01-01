@@ -34,7 +34,6 @@ const UP: f32 = 0.18;
 struct Seat<'a, 'b> {
     player: &'a Player<'b>,
     goes_right: bool,
-    turns: Vec<f32>,
     /// How far it reaches to the left and to the right of its feet, in pixels.
     reach: [f32; 2],
 }
@@ -317,8 +316,8 @@ impl Planner<'_> {
             seats.map(move |seat| 0.97 * top / (high(seat.player) * near))
         });
         let less = room.chain(heads).fold(less, f32::min);
-        for (number_of_perch, (groups, gaps)) in all.iter().enumerate() {
-            let perch = &perches[number_of_perch];
+        let mut rows = Vec::new();
+        for ((groups, gaps), perch) in all.iter().zip(perches) {
             let mut best: Option<(usize, Vec<f32>)> = None;
             let aside = if is_empty { 8.0 } else { 1.0 };
             for _ in 0..ROWS {
@@ -332,6 +331,19 @@ impl Planner<'_> {
                     break;
                 }
             }
+            let along = best.map_or(Vec::new(), |(_, along)| along);
+            rows.push(Vec::from_iter(groups.iter().flatten().zip(along)));
+        }
+        // Birds turn around where they have room for it. They don't get more for that, because more motion would change their places.
+        let can_turn = rows.iter().flat_map(|row| self.can_turn(row, less));
+        let can_turn = Vec::from_iter(can_turn);
+        let players = rows.iter().flatten().map(|(seat, _)| seat.player);
+        let turns = self.times(&Vec::from_iter(players), TURNS, 0, 0.0, |player| {
+            can_turn.contains(&player.bird)
+        });
+        let mut turns = turns.into_iter();
+        for (number_of_perch, row) in rows.into_iter().enumerate() {
+            let perch = &perches[number_of_perch];
             let mut why = why[number_of_perch].clone();
             if less < 0.97 {
                 let so = format!("Drawn {:.0}% smaller", 100.0 * (1.0 - less));
@@ -341,8 +353,7 @@ impl Planner<'_> {
                 };
                 why = why.with(Reason::new(known, Source::Stage, so));
             }
-            let along = best.into_iter().flat_map(|(_, along)| along);
-            for (seat, along) in groups.iter().flatten().zip(along) {
+            for (seat, along) in row {
                 let why = match seat.player.is_up {
                     true => why.clone().standing(),
                     false => why.clone(),
@@ -360,7 +371,7 @@ impl Planner<'_> {
                 let route = Route::Sit(Sit {
                     at: perch.at(along) + Point::new(0.0, deep * high),
                     goes_right: seat.goes_right,
-                    turns: seat.turns.clone(),
+                    turns: turns.next().unwrap_or_default(),
                     near,
                 });
                 self.add(&[&own], true, why, |_, _| vec![route.clone()]);
@@ -387,9 +398,6 @@ impl Planner<'_> {
             Some(Side::Right) => 2,
         });
         let near = self.near(perch);
-        let all = Vec::from_iter(groups.iter().flatten().copied());
-        let turns = self.times(&all, TURNS, 0, 0.0, |player| player.view != View::Front);
-        let mut turns = turns.into_iter();
         let count = groups.len();
         let mut rows = Vec::new();
         for (k, group) in groups.into_iter().enumerate() {
@@ -400,20 +408,15 @@ impl Planner<'_> {
             let together = is_left == (self.dice.roll() < INWARD);
             let mut row = Vec::new();
             for player in group {
-                let turns = turns.next().unwrap_or_default();
                 let goes_right = together == (self.dice.roll() < SAME);
                 let foot = player.base().x;
                 let mut reach = [foot - player.bounds.left, player.bounds.right - foot];
                 if goes_right != player.looks_right() {
                     reach.reverse();
                 }
-                if !turns.is_empty() {
-                    reach = [reach[0].max(reach[1]); 2];
-                }
                 row.push(Seat {
                     player,
                     goes_right,
-                    turns,
                     reach: reach.map(|reach| reach * player.size * near),
                 });
             }
@@ -493,6 +496,26 @@ impl Planner<'_> {
             along
         });
         along.collect()
+    }
+
+    /// The birds of a perch that can turn around without touching others, also if their neighbors turn around.
+    fn can_turn(&self, row: &[(&Seat, f32)], less: f32) -> Vec<usize> {
+        let mut areas = Vec::from_iter(row.iter().map(|(seat, along)| {
+            let [left, right] = seat.reach.map(|reach| less * reach);
+            [along - left, along + right]
+        }));
+        let mut can = Vec::new();
+        for (k, (seat, along)) in row.iter().enumerate() {
+            let far = less * seat.reach[0].max(seat.reach[1]);
+            let [left, right] = [along - far, along + far];
+            let is_free = (k == 0 || areas[k - 1][1] <= left)
+                && areas.get(k + 1).is_none_or(|next| right <= next[0]);
+            if is_free && seat.player.view != View::Front {
+                areas[k] = [left, right];
+                can.push(seat.player.bird);
+            }
+        }
+        can
     }
 
     /// How many birds are on the wrong side, or in front of or behind a bird that is in the picture already.

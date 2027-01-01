@@ -1,7 +1,5 @@
 # Stages from people's own photos
 
-**Work in progress.** The head is trained and tested, but beaker doesn't include it yet.
-
 In a scene, birds from several photos move in front of a background. If the background is somebody's own photo, beaker has to know where its water, its ground and its sky are, so that ducks swim on the lake and not on the lawn. It also has to know which photos can be a background at all.
 
 As with the [joints](joints.md), we read this from the detector's feature maps, instead of running another model. The detector stays as it is, so none of its results change. There are two small additions:

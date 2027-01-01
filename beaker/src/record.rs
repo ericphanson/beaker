@@ -7,7 +7,8 @@ use std::io::{self, BufReader, Cursor, Read};
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{anyhow, ensure, Error, Result};
-use beaker_animation::Reason;
+use beaker_animation::scene::Stage;
+use beaker_animation::{Reason, Wish};
 use chrono::NaiveDateTime;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -184,6 +185,9 @@ pub struct InAnimation {
     /// The name of the picture behind the birds, or the path of a photo. `None` for a plain color.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub background: Option<String>,
+    /// Where the sky, the water and the ground are, if the background is a photo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<Stage>,
     /// The birds of this photo that move. Birds that overlap are cut out together and move together.
     pub birds: Vec<Moving>,
     /// Why other birds of this photo are left out.
@@ -217,6 +221,9 @@ pub struct Moving {
     /// Where it is if it stays in its place in a collage.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub place: Option<PlaceInCollage>,
+    /// What somebody wanted of this bird.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wish: Option<Wish>,
     /// Why it does that. The most important reason is the first one.
     #[serde(default, deserialize_with = "or_default")]
     pub reasons: Vec<Reason>,

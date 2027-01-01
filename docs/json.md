@@ -80,17 +80,19 @@ The last column shows which commands add the field. If a field has no entry ther
 | `collage.left_out[]` | Why other birds from this photo are not in the collage. Patterns such as `--layout rosette` have no `places`, and most use only one to three birds | |
 | `animation.file` | Path of the animation. Omitted if it couldn't be made, for example because no bird has a place in the scene | `animate` |
 | `animation.background` | Name of the picture behind the birds, or the path of your own photo. Omitted if the background is one color | |
+| `animation.stage` | Where the `sky`, the `water`, the `ground` and the `horizon` are in your own photo, and how far the water and the ground go `across` it, in the format of [`--stage`](#your-own-photo-as-the-background-of-a-scene) | |
 | `animation.birds[]` | The birds from this photo that move. Birds that overlap in the photo share one entry | |
 | `animation.birds[].name` | The name that `identify` found, in English if there is one. Omitted if even the family is uncertain | |
 | `animation.birds[].verb` | What the bird does in the scene, in one or two words, such as `swims` or `circles`. Omitted with `--layout` | |
 | `animation.birds[].flaw` | What is wrong with the bird in a scene, such as `Partly hidden`. It is there because there are few others. Omitted if nothing is wrong | |
 | `animation.birds[].place` | With `--layout`, where the bird is in the collage: `x`, `y`, `width`, `height`, `turned_degrees`, `mirrored` and `flaw`, as in `collage.places[]` | |
+| `animation.birds[].wish` | `often` and `much`, if `--often` or `--much` names this photo: how often and how much the bird moves, compared with the others. 1 is like them. Omitted otherwise | |
 | `animation.birds[].reasons[]` | Why the bird moves like this, the most important reason first. Each one has the fields `known`, `from`, `sure`, `so` and `text`, which are [explained below](#reasons) | |
 | `animation.left_out[]` | Why other birds from this photo are not in the animation, also with `known`, `from`, `sure`, `so` and `text` | |
 | `animation.reasons[]` | Why the scene has this background, and what else is the same for all birds, also with `known`, `from`, `sure`, `so` and `text` | |
 | `quality` | Quality score from 0 to 100, where higher is better | `quality` |
 | `sharpness` | Sharpness of the whole photo, with `blur`, `resolved` and `pixels` | `quality` |
-| `made_by` | How the results of `detect`, `identify`, `cutout`, `collage`, `animate` and `quality` were computed, for example `{"detect":{"version":"0.8.0","model":"bird-orientation-detector-v3.1.0","small_birds":true}}`. `version` is the version of beaker. With `detect --joints` and `animate`, `joints` has an entry of its own. If you use your own model, `model` is its file name without the extension, followed by its MD5 checksum; for `collage` and `animate`, it is the cutout model. The other fields are the options that change the results, if you used them: `confidence`, `small_birds` and `close_ups` (of how many birds) for `detect`, `accuracy`, `ignore_location` and `only` for `identify`, `any_subject` for `cutout`, and `often`, `much` and `speed` for `animate` | all |
+| `made_by` | How the results of `detect`, `identify`, `cutout`, `collage`, `animate` and `quality` were computed, for example `{"detect":{"version":"0.8.0","model":"bird-orientation-detector-v3.1.0","small_birds":true}}`. `version` is the version of beaker. With `detect --joints` and `animate`, `joints` has an entry of its own. If you use your own model, `model` is its file name without the extension, followed by its MD5 checksum; for `collage` and `animate`, it is the cutout model. The other fields are the options that change the results, if you used them: `confidence`, `small_birds` and `close_ups` (of how many birds) for `detect`, `accuracy`, `ignore_location` and `only` for `identify`, `any_subject` for `cutout`, and `often`, `much` and `speed` for `animate` (for single birds, see `animation.birds[].wish`) | all |
 | `error` | Why the photo could not be processed. Such a record has no other results | all |
 
 ### Reasons
@@ -194,14 +196,24 @@ Without `sharpness`, `cull` can't rank the photos or reject them for a lack of d
 
 ## Your own photo as the background of a scene
 
-`beaker animate` knows where the water, the ground and the sky are in its own pictures. For a photo of your own, describe them in a JSON file, and pass it with `--stage`:
+With `beaker animate --background PHOTO`, birds move through a photo of your own. Beaker finds the water, the ground and the sky in it ([how well this works](models.md#water-and-ground)), and prints where the water and the ground are:
+
+```console
+$ beaker animate photos/ --background lake.jpg
+In lake.jpg, beaker found water from 47% to 80% of its height, but no ground. If this is wrong, describe it with --stage
+```
+
+If beaker is less than 80% sure of something, it counts as neither water nor ground. So in about one of four photos that have room for birds, beaker finds no place for them on the ground or the water, and birds can only fly or sit on wires. To correct this, save the description from the JSON output, edit it, and pass it with `--stage`:
+
+```bash
+beaker animate photos/ --background lake.jpg --json | jq -n 'input.animation.stage' > lake.json
+beaker animate photos/ --background lake.jpg --stage lake.json
+```
+
+You can also write the description yourself:
 
 ```json
 {"photo":"lake.jpg","sky":0.42,"water":[0.47,0.8],"ground":[0.86,1.0],"horizon":0.4}
-```
-
-```bash
-beaker animate photos/ --stage lake.json
 ```
 
 Heights are fractions of the height of the photo from the top, and widths are fractions of its width from the left.

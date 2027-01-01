@@ -83,6 +83,16 @@ impl Lively {
             speed: self.speed.clamp(least.speed, most.speed),
         }
     }
+
+    /// The nearest wish that is possible. Together with what is true of all, it stays in the same range.
+    pub(crate) fn allow(self, wish: Wish) -> Wish {
+        let (all, most) = (self.possible(), Self::MOST);
+        Wish {
+            often: (wish.often).clamp(0.0, most.often / all.often.max(1.0)),
+            much: (wish.much).clamp(0.0, most.much / all.much.max(1.0)),
+            ..wish
+        }
+    }
 }
 
 /// What somebody wants of a single bird, on top of what is true of all. 1 is like the others. A bird that moves more often doesn't

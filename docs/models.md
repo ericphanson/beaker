@@ -2,18 +2,18 @@
 
 This page explains how beaker's models were made, how well their training went, and how far you can trust their results. We trained all of them for beaker. The README of each model has the details, and [Training](training/README.md) explains the decisions behind them: why we chose a network, the photos and the length of the training, what we expected, and what went wrong.
 
-| | [Detector](../detector_model/README.md) | [Poses and habitats](#poses-and-habitats) | [Species](../species_model/README.md) | [Cutouts](../cutout_model/README.md) | [Quality](../quality_model/README.md) | [Joints](#joints) |
-|---|---|---|---|---|---|---|
-| **Purpose** | Find birds, heads, eyes and beaks, and which way the birds are facing | Predict what each bird is doing or sitting on, and the habitat | Identify the species | Remove the background | Score the technical quality of a photo | Find the bill, neck, tail, legs and wings |
-| **Architecture** | D-FINE-S | Two small outputs of the detector | 8 blocks of DINOv2 ViT-S/14 and a location network | HGNetV2 b0 with a small decoder | HGNetV2 b0 | A small addition to the detector |
-| **Parameters** | 10 million, including poses and habitats | | 20 million | 2.3 million | 1.8 million | 0.2 million |
-| **Multiplications** ([`operations.py`](../tools/operations.py)) | 12.6 billion per photo | Included | 6.9 billion per bird | 2.0 billion per bird | 0.3 billion per photo | 0.15 billion per bird, and another run of the detector |
-| **Input (pixels)** | Photo, 640×640 | Same as the detector | Bird, 280×280, and location and date if known | Bird, 768×768, and its bounding box | Photo, 224×224 | Photo, 640×640, and bounding boxes of the birds |
-| **File size** | 13.0 MB | Part of the detector's file | 21.1 MB | 2.8 MB | 2.1 MB | 0.8 MB |
-| **Download for browsers** ([why it is smaller](training/smaller-files.md)) | 6.3 MB | | 10.3 MB | 1.4 MB | 1.1 MB | 0.8 MB, if needed |
-| **Training data** | 410,000 photos, most of them labeled by larger models | The same photos, with the answers of the previous version | 1,439,000 photos with the answers of a larger model, and 29 million observations for the location | 30,000 birds | 121,000 photos, scored by a larger model | 900 birds labeled by a Claude model, and 1,000 by a larger model that learned from those |
-| **Result on test photos** | Finds 90% of the birds, and 96% of those that span at least a tenth of the photo | 93% of the reported poses (92 to 95%) and 85% of the habitats (83 to 87%) are correct | 88.3% correct (87.7 to 88.8%), or 94.1% with location and date (93.7 to 94.5%) | 20.0% have a serious error (17.6 to 22.5%) | Same score as the larger model to within 0.6 points on average, but [not tested as a quality score for birds](#quality) | Finds 89% of the visible joints, and 94% of those are off by less than 10% of the bird's length |
-| **License** | Non-commercial | Non-commercial | Non-commercial | Non-commercial | Apache 2.0 | Non-commercial |
+| | [Detector](../detector_model/README.md) | [Poses and habitats](#poses-and-habitats) | [Species](../species_model/README.md) | [Cutouts](../cutout_model/README.md) | [Quality](../quality_model/README.md) | [Joints](#joints) | [Water and ground](#water-and-ground) |
+|---|---|---|---|---|---|---|---|
+| **Purpose** | Find birds, heads, eyes and beaks, and which way the birds are facing | Predict what each bird is doing or sitting on, and the habitat | Identify the species | Remove the background | Score the technical quality of a photo | Find the bill, neck, tail, legs and wings | Find the sky, the water and the ground in a photo that is the background of a scene |
+| **Architecture** | D-FINE-S | Two small outputs of the detector | 8 blocks of DINOv2 ViT-S/14 and a location network | HGNetV2 b0 with a small decoder | HGNetV2 b0 | A small addition to the detector | A small addition to the detector |
+| **Parameters** | 10 million, including poses and habitats | | 20 million | 2.3 million | 1.8 million | 0.2 million | 0.15 million |
+| **Multiplications** ([`operations.py`](../tools/operations.py)) | 12.6 billion per photo | Included | 6.9 billion per bird | 2.0 billion per bird | 0.3 billion per photo | 0.15 billion per bird, and another run of the detector | 0.15 billion per photo, and another run of the detector |
+| **Input (pixels)** | Photo, 640×640 | Same as the detector | Bird, 280×280, and location and date if known | Bird, 768×768, and its bounding box | Photo, 224×224 | Photo, 640×640, and bounding boxes of the birds | Photo, 640×640 |
+| **File size** | 13.0 MB | Part of the detector's file | 21.1 MB | 2.8 MB | 2.1 MB | 0.8 MB | 0.3 MB |
+| **Download for browsers** ([why it is smaller](training/smaller-files.md)) | 6.3 MB | | 10.3 MB | 1.4 MB | 1.1 MB | 0.8 MB, if needed | 0.3 MB, if needed |
+| **Training data** | 410,000 photos, most of them labeled by larger models | The same photos, with the answers of the previous version | 1,439,000 photos with the answers of a larger model, and 29 million observations for the location | 30,000 birds | 121,000 photos, scored by a larger model | 900 birds labeled by a Claude model, and 1,000 by a larger model that learned from those | 12,000 photos in which people have labeled each pixel, 800 photos of high grass, and 590 photos judged by a Claude model |
+| **Result on test photos** | Finds 90% of the birds, and 96% of those that span at least a tenth of the photo | 93% of the reported poses (92 to 95%) and 85% of the habitats (83 to 87%) are correct | 88.3% correct (87.7 to 88.8%), or 94.1% with location and date (93.7 to 94.5%) | 20.0% have a serious error (17.6 to 22.5%) | Same score as the larger model to within 0.6 points on average, but [not tested as a quality score for birds](#quality) | Finds 89% of the visible joints, and 94% of those are off by less than 10% of the bird's length | In 30 of the 34 photos in which it finds water or ground for birds, at most one bird in ten would be in a wrong place |
+| **License** | Non-commercial | Non-commercial | Non-commercial | Non-commercial | Apache 2.0 | Non-commercial | Non-commercial |
 
 The percentages in parentheses are 95% confidence intervals. "Non-commercial" means that you may only use the model for non-commercial research and education, because of the [licenses of the training photos](../README.md#license).
 
@@ -83,6 +83,14 @@ In the actual test, version 3 still had the thresholds of version 2 and reported
 On 159 test birds from iNaturalist, 94% of the joints that it finds are off by less than 10% of the bird's length, and the median is 1.8%. It doesn't find all of them: 73% of the visible feet and 42% of the visible ankles. Which of two legs or wings is the left one is a guess. The labels were made by a Claude model.
 
 [How it was trained and tested](training/joints.md)
+
+## Water and ground
+
+If one of your own photos is the background of a scene (`beaker animate --background PHOTO`), ducks should swim on its water and not on its lawn. So another small addition to the detector tells for each of 40 x 40 cells of the photo whether it shows sky, water, ground on which birds can stand, or something else. It has 147,000 weights and a file of 0.3 MB, and like the joints, it only works together with this version of the detector and is only downloaded when it is needed. From the cells, beaker reads where the sky ends, and a band of water and one of ground. Only cells of which the model is at least 80% sure count as water or ground.
+
+On 120 test photos by people of whom we used nothing else, it would offer 49 as a background, 34 of them with a band for birds. If birds are put into these bands at random, 5% of them are in a wrong place (0.5 to 12.5%). This is not evenly distributed: in 30 of the 34 photos, it is at most one bird in ten, and in one, a wet beach that it takes for shallow water, it is all of them. It is careful rather than complete, and finds no band in a quarter of the photos that have room for birds. High grass is the most common mistake, because walkers would stand in the middle of it. The labels of the test were made by a Claude model.
+
+[How it was trained and tested](training/stages.md)
 
 ## Species
 

@@ -12,8 +12,8 @@ const playwright = createRequire(new URL('../beaker-gui/web/', import.meta.url))
 const { RUNTIME, BROWSERS = 'chromium firefox' } = process.env;
 const MODELS = Object.values(JSON.parse(readFileSync(join(RUNTIME, 'models.json')))).map(({ file }) => file);
 const QUALITY = MODELS.find(name => name.startsWith('quality')); // The smallest one
-// The joints are an add-on for the detector
-const baseOf = name => (name.startsWith('bird-joints') ? MODELS.find(name => name.startsWith('bird-orientation')) : undefined);
+// The joints and the surfaces are add-ons for the detector
+const baseOf = name => (/^(bird-joints|stage-surfaces)/.test(name) ? MODELS.find(name => name.startsWith('bird-orientation')) : undefined);
 const TYPES = { '.js': 'text/javascript', '.wasm': 'application/wasm' };
 // Does what the page says, in a worker: the page sends the source of a function.
 const WORKER = `import { join, open, program } from '/engine.js';

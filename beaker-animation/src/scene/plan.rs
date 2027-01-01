@@ -162,6 +162,8 @@ struct Planner<'a> {
     /// What birds can stand behind.
     cover: Option<Hides>,
     dice: Dice,
+    /// For when something happens, so that more of it doesn't change where the birds are.
+    times: Dice,
     /// How many birds there are.
     count: usize,
     /// The length of the loop for them, and when something can begin in it.
@@ -461,7 +463,8 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
         bottom: on_canvas(bottom),
     });
     let horizon = stage.horizon.map(on_canvas);
-    let dice = Dice::new(choice.seed.wrapping_mul(0x9e37).wrapping_add(17));
+    let mut dice = Dice::new(choice.seed.wrapping_mul(0x9e37).wrapping_add(17));
+    let times = dice.fork();
     let speed = choice.lively.possible().speed;
     let long = choice.seconds * speed;
     let mut planner = Planner {
@@ -489,6 +492,7 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
             feet: on_canvas(cover.feet),
         }),
         dice,
+        times,
         count: players.len().max(1),
         long,
         moments: Moments::default(),
@@ -641,6 +645,9 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
     };
     let hidden = Vec::from_iter(players.iter().filter(|player| player.hides_feet()));
     planner.set_times(&players, rests);
+    if !rests {
+        planner.hover(&of(Role::Fly));
+    }
     let perches = planner.perch(&of(Role::Perch), of(Role::Perch).len() < players.len());
     planner.hide(&hidden);
     if rests {
@@ -707,7 +714,8 @@ fn chosen(so: &str) -> Reason {
 }
 
 fn wish(choice: &Choice, bird: usize) -> Wish {
-    choice.wishes.get(&bird).copied().unwrap_or_default()
+    let wish = choice.wishes.get(&bird).copied();
+    choice.lively.allow(wish.unwrap_or_default())
 }
 
 /// `Stage::cover` on the canvas.
@@ -1271,10 +1279,10 @@ impl Planner<'_> {
         let [before, after] = QUIET.map(|quiet| quiet / often.max(1.0));
         let mut quiet = Vec::new();
         if self.leaves.is_some() {
-            self.trip = [[0.28, 0.40], [0.76, 0.85]].map(|[a, b]| self.dice.between(a, b) * long);
+            self.trip = [[0.28, 0.40], [0.76, 0.85]].map(|[a, b]| self.times.between(a, b) * long);
             quiet.extend(self.trip.map(|time| [time - before, time + after]));
         }
-        self.pod = self.dice.roll();
+        self.pod = self.times.roll();
         if !rests {
             let swims = |player: &Player| player.may(Way::Swim);
             if players.iter().any(swims) {
@@ -1288,9 +1296,10 @@ impl Planner<'_> {
                     .any(|player| !matches!(player.role, Role::Fly | Role::Perch));
             if passes {
                 let count = (long * often.clamp(1.0, 2.0) / PASSES).round().max(1.0);
-                let first = self.dice.roll();
+                let first = self.times.roll();
                 for k in 0..count as usize {
-                    let time = (first + (k as f32 + self.dice.between(-0.22, 0.22)) / count) * long;
+                    let time =
+                        (first + (k as f32 + self.times.between(-0.22, 0.22)) / count) * long;
                     self.passes.push(time.rem_euclid(long));
                     quiet.push([time - before, time + after]);
                 }
@@ -1298,7 +1307,7 @@ impl Planner<'_> {
         }
         let wishes = players.iter().map(|player| player.wish);
         let wishes = Vec::from_iter(wishes);
-        self.moments = Moments::new(long, often / GAP_IN_SCENE, &wishes, quiet, &mut self.dice);
+        self.moments = Moments::new(long, often / GAP_IN_SCENE, &wishes, quiet, &mut self.times);
     }
 
     /// Gives the moments that are left to the birds. All of them have their places now.
@@ -1376,7 +1385,7 @@ impl Planner<'_> {
         let wishes = Vec::from_iter(wishes);
         let weights = wishes
             .iter()
-            .map(|wish| wish.often.min(1.0) * self.dice.between(0.5, 1.5));
+            .map(|wish| wish.often.min(1.0) * self.times.between(0.5, 1.5));
         let weights = Vec::from_iter(weights);
         let these = (2.0 * players.len() as f32 / self.count as f32).min(1.0);
         // How many times they go somewhere in this part of the moments, and when.
@@ -1391,7 +1400,7 @@ impl Planner<'_> {
                 own.extend(moments.row(parts, away, own, dice));
             }
         };
-        let (moments, dice) = (&mut self.moments, &mut self.dice);
+        let (moments, dice) = (&mut self.moments, &mut self.times);
         let more = wishes.iter().map(|wish| moments.more(*wish, dice));
         let more = Vec::from_iter(more);
         let all = count(moments, these, dice).max(least);
@@ -1425,8 +1434,30 @@ impl Planner<'_> {
     fn track(&self, actor: &Actor, player: &Player) -> Track {
         let seconds = self.long;
         let (half, middle) = (player.bounds.size() / 2.0, player.bounds.center());
+        // A bird that sits or stands can turn around at any time, and somebody can change how often it does. So that its place
+        // and those of the others don't depend on that, it looks to the other side in some of the moments.
+        let mut turned = None;
+        if let Route::Sit(sit) = &actor.route {
+            let sits = |goes_right| {
+                let sit = Sit {
+                    goes_right,
+                    turns: Vec::new(),
+                    ..sit.clone()
+                };
+                Actor {
+                    route: Route::Sit(sit),
+                    ..actor.clone()
+                }
+            };
+            let other = sit.goes_right ^ (player.view != View::Front);
+            turned = Some([sits(sit.goes_right), sits(other)]);
+        }
         let at = |k: usize| {
             let time = seconds * k as f32 / MOMENTS as f32;
+            let actor = match &turned {
+                Some(both) => &both[usize::from((k + player.bird) % 4 == 3)],
+                None => actor,
+            };
             let shown = actor.at(time, seconds, player.skin)?;
             let head = player.skin.rig.head.map(|head| {
                 let (at, reach) = (shown.to_canvas(head.middle), head.radius * shown.size);
@@ -2123,15 +2154,38 @@ impl Planner<'_> {
         self.float(&still);
     }
 
+    /// Birds that stay where they are in the air. They choose first, because the others move at times that depend on how
+    /// lively they are.
+    fn hover(&mut self, players: &[&Player]) {
+        for player in players.iter().filter(|player| player.may(Way::Hover)) {
+            let why = Why::new(Way::Hover, "Hovers", "Hovers");
+            self.add(&[player], true, why, |planner, dice| {
+                let body = player.body();
+                let margin = Point::new(0.8 + body.half.x, 0.6 + body.half.y) * body.size;
+                let [left, right] = half([0.0, planner.canvas.x], player.wish.side);
+                let (left, right) = (left + margin.x, right - margin.x);
+                let at = Point::new(
+                    dice.between(left, right.max(left + 1.0)),
+                    dice.between(margin.y, (0.8 * planner.air).max(margin.y + 1.0)),
+                );
+                vec![Route::Hover(Hover {
+                    at,
+                    sway: [dice.roll(), dice.roll()],
+                    goes_right: player.view == View::Front || at.x < planner.canvas.x / 2.0,
+                })]
+            });
+        }
+    }
+
     fn fly(&mut self, players: &[&Player]) {
         /// So many circle if nobody has chosen what they do.
         const CIRCLE: usize = 9;
-        let (hovering, flying): (Vec<_>, Vec<_>) =
-            (players.iter().copied()).partition(|player| player.may(Way::Hover));
-        let (coming, flying): (Vec<_>, Vec<_>) =
-            (flying.into_iter()).partition(|player| player.may(Way::Approach));
+        let (coming, flying): (Vec<_>, Vec<_>) = (players.iter().copied())
+            .filter(|player| !player.may(Way::Hover))
+            .partition(|player| player.may(Way::Approach));
         // In front of a wide sky, birds circle in small groups. Above others, only some do, and the others pass by.
-        let is_only_sky = self.actors.iter().all(|actor| actor.role == Role::Perch);
+        let mut others = self.actors.iter();
+        let is_only_sky = others.all(|actor| matches!(actor.role, Role::Perch | Role::Fly));
         let is_chosen = |player: &&&Player| player.wish.way == Some(Way::Circle);
         let mut free = match is_only_sky {
             true => CIRCLE.saturating_sub(flying.iter().filter(is_chosen).count()),
@@ -2199,24 +2253,6 @@ impl Planner<'_> {
                     takes: 0.92 * seconds.min(16.0),
                     leaves: false,
                     sway: dice.roll(),
-                })]
-            });
-        }
-        for player in hovering {
-            let why = Why::new(Way::Hover, "Hovers", "Hovers");
-            self.add(&[player], true, why, |planner, dice| {
-                let body = player.body();
-                let margin = Point::new(0.8 + body.half.x, 0.6 + body.half.y) * body.size;
-                let [left, right] = half([0.0, planner.canvas.x], player.wish.side);
-                let (left, right) = (left + margin.x, right - margin.x);
-                let at = Point::new(
-                    dice.between(left, right.max(left + 1.0)),
-                    dice.between(margin.y, (0.8 * planner.air).max(margin.y + 1.0)),
-                );
-                vec![Route::Hover(Hover {
-                    at,
-                    sway: [dice.roll(), dice.roll()],
-                    goes_right: player.view == View::Front || at.x < planner.canvas.x / 2.0,
                 })]
             });
         }
@@ -2321,12 +2357,14 @@ impl Planner<'_> {
         let times = std::mem::take(&mut self.passes);
         // Above nobody else, they have no times yet.
         let times = match times.is_empty() {
-            true => Vec::from_iter((0..2).map(|k| (k as f32 + self.dice.roll()) / 2.0 * self.long)),
+            true => {
+                Vec::from_iter((0..2).map(|k| (k as f32 + self.times.roll()) / 2.0 * self.long))
+            }
             false => times,
         };
         let mut next = 0;
         let number = times.len().max(players.len());
-        let mut comes_back = self.dice.roll() < 0.5;
+        let mut comes_back = self.times.roll() < 0.5;
         for (k, time) in times.iter().enumerate() {
             let count = (number + k) / times.len();
             let group = Vec::from_iter((0..count).map(|k| (next + k) % players.len()));
@@ -2353,7 +2391,7 @@ impl Planner<'_> {
             let mut late = 0.0;
             for k in group {
                 all[k].push((time + late, goes_right, speed));
-                late += self.dice.between(AFTER[0], AFTER[1]);
+                late += self.times.between(AFTER[0], AFTER[1]);
             }
         }
         all

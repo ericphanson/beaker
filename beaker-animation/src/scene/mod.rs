@@ -12,6 +12,7 @@ mod plan;
 mod reel;
 mod route;
 mod stage;
+mod surfaces;
 mod text;
 mod trip;
 
@@ -25,6 +26,7 @@ pub use habit::{Role, View};
 pub use plan::MARKED;
 pub use reel::Reel;
 pub use stage::{Needs, Stage};
+pub use surfaces::CELLS;
 
 use crate::idle::Idle;
 use crate::pace::{Lively, Way, Wish};
