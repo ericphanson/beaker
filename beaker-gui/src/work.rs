@@ -8,8 +8,9 @@ use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
 use anyhow::{ensure, Result};
+use beaker::collage::joints::Joints;
 use beaker::collage::Rect;
-use beaker::geometry::PixelRect;
+use beaker::geometry::{BBox, PixelRect};
 use beaker::models::Role;
 use beaker::overlay::resized;
 use beaker::photo::{Found, Glance, Source};
@@ -28,6 +29,7 @@ use crate::kept::Line;
 use crate::outline::Traced;
 use crate::save::{Plan, Shot};
 
+mod cuts;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
 #[cfg(target_arch = "wasm32")]
@@ -282,7 +284,7 @@ fn copy_name(id: &str, part: Option<PixelRect>, level: u32) -> String {
 }
 
 /// Why there is no cutout of a bird that does not stand out from what is behind it. Its round piece stays.
-const NO_OUTLINE: &str = "it has no clear outline";
+pub const NO_OUTLINE: &str = "it has no clear outline";
 
 /// The name under which a cutout is kept. Another model makes another one. The number goes up when `About` has more to
 /// tell, or when beaker makes other cutouts with the same model.
@@ -290,6 +292,26 @@ fn cutout_name(cut: &Cut) -> String {
     let model = model_name(Role::Cutout);
     let model = &model[..model.len().min(8)];
     format!("{}-{}-4-{model}", crate::kept::id(&cut.path), cut.index)
+}
+
+/// The name under which the joints of a bird are kept.
+fn joints_name(cut: &Cut) -> String {
+    let (id, bird, model) = (
+        crate::kept::id(&cut.path),
+        cut.index,
+        model_name(Role::Joints),
+    );
+    format!("{id}-{bird}-joints-{}", &model[..model.len().min(8)])
+}
+
+/// The joints of a bird for the cache. The next analysis of a photo can find another bird in its place.
+fn joints_file(cut: &Cut, joints: Option<Joints>) -> Option<Vec<u8>> {
+    serde_json::to_vec(&(cut.bird.body.bbox, joints)).ok()
+}
+
+fn read_joints(cut: &Cut, file: &[u8]) -> Option<Option<Joints>> {
+    let (area, joints): (BBox, _) = serde_json::from_slice(file).ok()?;
+    (area == cut.bird.body.bbox).then_some(joints)
 }
 
 /// Makes a picture from a copy that was kept as JPEG.

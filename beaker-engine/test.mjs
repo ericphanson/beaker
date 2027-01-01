@@ -12,12 +12,18 @@ const playwright = createRequire(new URL('../beaker-gui/web/', import.meta.url))
 const { RUNTIME, BROWSERS = 'chromium firefox' } = process.env;
 const MODELS = Object.values(JSON.parse(readFileSync(join(RUNTIME, 'models.json')))).map(({ file }) => file);
 const QUALITY = MODELS.find(name => name.startsWith('quality')); // The smallest one
+// The joints are an add-on for the detector
+const baseOf = name => (name.startsWith('bird-joints') ? MODELS.find(name => name.startsWith('bird-orientation')) : undefined);
 const TYPES = { '.js': 'text/javascript', '.wasm': 'application/wasm' };
 // Does what the page says, in a worker: the page sends the source of a function.
-const WORKER = `import { open, program } from '/engine.js';
+const WORKER = `import { join, open, program } from '/engine.js';
   import { decompress } from '/fzstd.js';
-  onmessage = async ({ data: { source, name, threads, rounds } }) => {
-    const file = decompress(new Uint8Array(await (await fetch('/' + name)).arrayBuffer()));
+  const read = async name => decompress(new Uint8Array(await (await fetch('/' + name)).arrayBuffer()));
+  // Errors in a promise do not reach the page
+  const isRight = async work => work.catch(error => setTimeout(() => { throw error; }));
+  onmessage = ({ data }) => isRight(answer(data));
+  const answer = async ({ source, name, base, threads, rounds }) => {
+    const file = base ? join(await read(base), await read(name)) : await read(name);
     const module = await WebAssembly.compileStreaming(fetch('/' + program(threads)));
     const inputs = shapes => shapes.map(shape => Float32Array.from({ length: shape.reduce((a, b) => a * b) }, (_, i) => Math.sin(i / 50)));
     const start = async () => {
@@ -58,7 +64,7 @@ for (const name of BROWSERS.split(' ')) {
           if (data === 'stop') setTimeout(() => { worker.terminate(); resolve(null); }, 20);
           else resolve(data.result);
         };
-      }), { source: `(${work})`, name, threads, rounds });
+      }), { source: `(${work})`, name, base: baseOf(name), threads, rounds });
     };
     /** The share of a processor that the page and its workers use */
     const use = async () => {

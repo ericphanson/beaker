@@ -1,6 +1,7 @@
 //! Opening a model on a device.
 
 use std::fmt;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::{Mutex, PoisonError};
@@ -20,7 +21,6 @@ use ort::value::{DynValue, Outlet, Tensor, TensorElementType};
 use serde::{Deserialize, Serialize};
 
 use crate::engines::{Answer, Engine, Opened, Other, Way, WAYS};
-use crate::joints;
 use crate::models::ModelFile;
 use crate::watch::{Event, Watch};
 
@@ -82,6 +82,8 @@ pub struct ModelRun {
 pub struct Model {
     pub run: ModelRun,
     opened: Opened,
+    /// How many outputs of an add-on are those of its base.
+    skipped: usize,
 }
 
 impl Model {
@@ -123,6 +125,7 @@ impl Model {
         Ok(open(file, watch, other)?.map(|opened| Self {
             run: ModelRun::new(file, device),
             opened,
+            skipped: 0,
         }))
     }
 
@@ -130,14 +133,50 @@ impl Model {
         Self::of(open_session(file, device, threads)?, file, device)
     }
 
-    /// Opens a model on the processor that also returns these inner values, after its own outputs.
-    pub fn with_inner(file: &ModelFile, threads: Option<usize>, names: &[&str]) -> Result<Self> {
-        let read = || -> Result<Session> {
-            let bytes = joints::with_outputs(std::fs::read(&file.path)?, names);
-            Ok(builder(None, threads)?.commit_from_memory(&bytes)?)
+    /// Opens an add-on together with the model that it extends (see [`Role::base`](crate::models::Role::base)), on the processor. It
+    /// only has the outputs of the add-on.
+    pub fn open_add_on(
+        base: &ModelFile,
+        file: &ModelFile,
+        threads: Option<usize>,
+        watch: &Watch,
+    ) -> Result<Self> {
+        watch.tell(Event::Opening { role: file.role });
+        let start = Instant::now();
+        let read = |file: &ModelFile| {
+            fs::read(&file.path).with_context(|| format!("cannot read {}", file.path.display()))
         };
-        let session = read().with_context(|| cannot_open(file, Device::Cpu))?;
-        Self::of(session, file, Device::Cpu)
+        let own = read(file)?;
+        // Its metadata says for which file it was made. With another one, it might run and find nonsense.
+        let mut texts = own.windows(base.md5.len());
+        ensure!(
+            texts.any(|text| text == base.md5.as_bytes()),
+            "{} was made for another version of {}, and does not work with {} (MD5 {})",
+            file.name,
+            base.role.title(),
+            base.name,
+            base.md5
+        );
+        // If a Protocol Buffers message has a field twice, readers add the lists of the second one to those of the first. An ONNX
+        // file is such a message, so the two files in a row are a model with the steps, weights and outputs of both.
+        let both = [read(base)?, own].concat();
+        let session = builder(None, threads)
+            .and_then(|mut builder| builder.commit_from_memory(&both))
+            .with_context(|| cannot_open(file, Device::Cpu))?;
+        let mut model = Self::of(session, file, Device::Cpu)?;
+        let outputs = model.metadata(&format!("{}.outputs", file.role.name()));
+        let own = outputs.map_or(0, |names| names.split(',').count());
+        model.skipped = model.opened.output_ranks.len().saturating_sub(own);
+        model.opened.output_ranks.drain(..model.skipped);
+        let seconds = start.elapsed().as_secs_f64();
+        model.run.load_seconds = seconds;
+        log::info!("Opened {} on {} in {seconds:.2} s", file.name, Device::Cpu);
+        watch.tell(Event::Opened {
+            role: file.role,
+            device: Device::Cpu,
+            seconds,
+        });
+        Ok(model)
     }
 
     fn of(session: Session, file: &ModelFile, device: Device) -> Result<Self> {
@@ -161,6 +200,7 @@ impl Model {
                     half_input,
                 }),
             },
+            skipped: 0,
         })
     }
 
@@ -203,10 +243,12 @@ impl Model {
             input.shape()
         );
         let outputs = self.opened.engine.infer(input, facts);
-        outputs.with_context(|| Failed {
+        let mut outputs = outputs.with_context(|| Failed {
             what: format!("{} failed", self.run.name),
             device: self.run.device,
-        })
+        })?;
+        outputs.drain(..self.skipped);
+        Ok(outputs)
     }
 }
 
@@ -477,7 +519,6 @@ fn floats(output: &DynValue) -> Result<ArrayD<f32>> {
 pub(crate) mod tests {
     use super::*;
     use crate::models::Role;
-    use std::fs;
 
     // Types of numbers in an ONNX file
     pub const FLOAT: u64 = 1;
@@ -560,16 +601,20 @@ pub(crate) mod tests {
         )
     }
 
-    pub fn open(content: &[u8], device: Device) -> Result<Model> {
-        let folder = tempfile::tempdir()?;
-        let path = folder.path().join("test.onnx");
+    fn saved(folder: &Path, role: Role, content: &[u8]) -> Result<ModelFile> {
+        let path = folder.join(format!("{}.onnx", role.name()));
         fs::write(&path, content)?;
-        let file = ModelFile {
-            role: Role::Detect,
+        Ok(ModelFile {
+            role,
             path,
             name: "test".into(),
             md5: format!("{:x}", md5::compute(content)),
-        };
+        })
+    }
+
+    pub fn open(content: &[u8], device: Device) -> Result<Model> {
+        let folder = tempfile::tempdir()?;
+        let file = saved(folder.path(), Role::Detect, content)?;
         let threads = Some(1);
         Model::open(&file, Options { device, threads }, &Watch::default())
     }
@@ -620,6 +665,31 @@ pub(crate) mod tests {
         let model = open(&onnx_file(FLOAT, TWO_BY_TWO, &[FLOAT]), Device::Cpu).unwrap();
         assert_eq!(model.metadata("beaker.classes").unwrap(), "bird,tête");
         assert_eq!(model.metadata("beaker.threshold"), None);
+    }
+
+    #[test]
+    fn an_add_on_continues_the_model_that_it_was_made_for() {
+        let folder = tempfile::tempdir().unwrap();
+        let output = |name| tensor(name, FLOAT, &TWO_BY_TWO);
+        let base = onnx(
+            &[node("Neg", "photo", "negative", &[])],
+            &[tensor("photo", FLOAT, &TWO_BY_TWO)],
+            &[output("negative")],
+            &[("beaker.classes", "bird")],
+        );
+        let base = saved(folder.path(), Role::Detect, &base).unwrap();
+        let open = |md5: &str| {
+            let facts = [("joints.base_md5", md5), ("joints.outputs", "size")];
+            let steps = [node("Abs", "negative", "size", &[])];
+            let add_on = onnx(&steps, &[], &[output("size")], &facts);
+            let add_on = saved(folder.path(), Role::Joints, &add_on)?;
+            Model::open_add_on(&base, &add_on, Some(1), &Watch::default())
+        };
+        let model = open(&base.md5).unwrap();
+        assert_eq!(model.output_ranks(), [4], "only its own output");
+        assert_eq!(model.infer(-input(), None).unwrap(), [input().into_dyn()]);
+        let error = open(&"0".repeat(32)).err().unwrap().to_string();
+        assert!(error.contains("made for another version"), "{error}");
     }
 
     #[test]

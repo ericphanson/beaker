@@ -13,7 +13,6 @@ use std::time::Instant;
 use anyhow::{anyhow, bail, ensure, Context, Error, Result};
 use beaker::count;
 use beaker::detector::{self, Detector};
-use beaker::joints;
 use beaker::mark::{may_replace, Origin};
 use beaker::models::{self, Role};
 use beaker::outputs::{self, create_folder, encode, Folders, Outputs};
@@ -97,11 +96,8 @@ pub fn open(role: Role, args: &ModelArgs, general: &General) -> Result<Model> {
     Model::open(&file, general.session(), &watch)
 }
 
-/// Opens the detector, together with the model for the joints if there is one.
 pub fn open_detector(args: &ModelArgs, general: &General) -> Result<Detector> {
-    let watch = progress::watch();
-    let file = models::locate(Role::Detect, &args.choice(Role::Detect), &watch)?;
-    joints::from_env(&file, general.session(), &watch)
+    Detector::new(open(Role::Detect, args, general)?)
 }
 
 /// The photos to process in one run, and where the results go.

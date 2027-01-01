@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use egui::{pos2, vec2, Pos2, Rect};
 use serde::{Deserialize, Serialize};
 
-use crate::bones::Bones;
-use crate::collage::cutouts::{Cut, Cutout};
+use crate::bones::{Bone, Bones};
+use crate::collage::cutouts::{Cut, Cutout, Skeleton};
 use crate::collection::{Collection, Item};
 
 /// Closed lines around a bird and its holes, in widths of the photo.
@@ -17,16 +17,35 @@ pub type Lines = Vec<Vec<[f32; 2]>>;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Traced {
     pub lines: Lines,
-    pub bones: Bones,
+    /// Nothing if nobody has asked for them, or why there are none.
+    pub bones: Option<Result<Bones, String>>,
+}
+
+/// Notes an answer about a bird in the list of those that are still wanted. The outline can come before the bones, and until
+/// those are there, the bird stays in the list.
+pub fn note(cuts: &mut Vec<Cut>, number: u32, traced: &Result<Traced, String>) {
+    let lacks_bones = traced.as_ref().is_ok_and(|traced| traced.bones.is_none());
+    cuts.retain(|cut| cut.number != number || cut.with_joints && lacks_bones);
 }
 
 impl Traced {
-    pub fn of(cutout: &Cutout) -> Self {
+    /// `joints` is nothing if nobody has asked for the bones. `width` is that of the photo.
+    pub fn of(cutout: &Cutout, joints: Option<Skeleton>, width: u32) -> Self {
         let small = cutout.at_most(SIDE);
+        let lines = lines(&small);
+        let bones = |joints| match joints {
+            Some(joints) => Bones::of(small.with_joints(joints, width)),
+            None => Bones::default(),
+        };
         Self {
-            lines: lines(&small),
-            bones: Bones::of(small),
+            lines,
+            bones: joints.map(|joints| joints.map(bones)),
         }
+    }
+
+    pub fn bones(&self) -> &[Bone] {
+        let bones = self.bones.as_ref().and_then(|bones| bones.as_ref().ok());
+        bones.map_or(&[], |bones| &bones.all)
     }
 
     /// How long the bird is, in widths of the photo.
@@ -38,7 +57,7 @@ impl Traced {
 }
 
 /// The number of pixels from side to side in which an outline is traced. That is enough for a bird as large as a screen.
-const SIDE: u32 = 480;
+pub const SIDE: u32 = 480;
 /// Specks and holes with a smaller area are left out, in such pixels.
 const SPECK: f32 = 16.0;
 /// How far a line may be from the true one, in such pixels.
@@ -70,14 +89,24 @@ impl Key {
 #[derive(Default)]
 pub struct Outlines {
     /// The number of a cutout is the position here, after `FIRST`.
-    all: Vec<(Key, State)>,
+    all: Vec<Entry>,
 }
 
-enum State {
-    /// Nobody has asked for it, or nobody waits for it any more.
-    Unknown,
-    Asked,
-    Known(Result<Traced, String>),
+struct Entry {
+    key: Key,
+    traced: Option<Result<Traced, String>>,
+    /// Whether the answer that is on its way has the bones. Nothing if none is.
+    asked: Option<bool>,
+}
+
+impl Entry {
+    fn is_missing(&self, with_bones: bool) -> bool {
+        match &self.traced {
+            Some(Ok(traced)) => with_bones && traced.bones.is_none(),
+            Some(Err(_)) => false,
+            None => true,
+        }
+    }
 }
 
 impl Outlines {
@@ -87,16 +116,20 @@ impl Outlines {
     }
 
     fn position(&mut self, key: Key) -> usize {
-        let known = self.all.iter().position(|(other, _)| *other == key);
+        let known = self.all.iter().position(|entry| entry.key == key);
         known.unwrap_or_else(|| {
-            self.all.push((key, State::Unknown));
+            self.all.push(Entry {
+                key,
+                traced: None,
+                asked: None,
+            });
             self.all.len() - 1
         })
     }
 
     /// The birds of a photo to cut out, that of `item` first, if that isn't happening yet. They take the place of those
     /// that were asked for before.
-    pub fn ask(&mut self, collection: &Collection, item: Item) -> Vec<Cut> {
+    pub fn ask(&mut self, collection: &Collection, item: Item, with_bones: bool) -> Vec<Cut> {
         let photo = &collection.photos[item.photo];
         let others = (0..photo.birds().len()).filter(|bird| Some(*bird) != item.bird);
         let birds = Vec::from_iter(item.bird.into_iter().chain(others));
@@ -107,9 +140,9 @@ impl Outlines {
                 continue;
             };
             let position = self.position(key);
-            let state = &self.all[position].1;
-            is_new |= matches!(state, State::Unknown);
-            if !matches!(state, State::Known(_)) {
+            let entry = &self.all[position];
+            if entry.is_missing(with_bones) {
+                is_new |= entry.asked.is_none_or(|has_bones| with_bones && !has_bones);
                 cuts.push(Cut {
                     number: FIRST + position as u32,
                     path: photo.source.path.clone(),
@@ -118,6 +151,7 @@ impl Outlines {
                     bird: photo.birds()[bird].clone(),
                     habitat: photo.record.habitat.map(|habitat| habitat.name),
                     has_round: false,
+                    with_joints: with_bones,
                 });
             }
         }
@@ -126,24 +160,45 @@ impl Outlines {
         }
         self.end(None);
         for cut in &cuts {
-            self.all[(cut.number - FIRST) as usize].1 = State::Asked;
+            self.all[(cut.number - FIRST) as usize].asked = Some(with_bones);
         }
         cuts
     }
 
     /// Takes an answer of `work::cut`.
     pub fn put(&mut self, number: u32, traced: Result<Traced, String>) {
-        if let Some((_, state)) = self.all.get_mut((number - FIRST) as usize) {
-            *state = State::Known(traced);
+        if let Some(entry) = self.all.get_mut((number - FIRST) as usize) {
+            match (&mut entry.traced, traced) {
+                // Without bones, it still has an outline.
+                (Some(Ok(old)), Err(problem)) => old.bones = Some(Err(problem)),
+                (old, new) => *old = Some(new),
+            }
+            // An earlier question can be answered in between.
+            let waits = entry.asked == Some(true) && entry.is_missing(true);
+            entry.asked = entry.asked.filter(|_| waits);
         }
     }
 
     /// No more cutouts come. Those that are missing have this problem, or can be asked for again.
     pub fn end(&mut self, problem: Option<&str>) {
-        for (_, state) in &mut self.all {
-            if matches!(state, State::Asked) {
-                let failed = |problem: &str| State::Known(Err(problem.into()));
-                *state = problem.map_or(State::Unknown, failed);
+        for entry in &mut self.all {
+            let (Some(_), Some(problem)) = (entry.asked.take(), problem) else {
+                continue;
+            };
+            match &mut entry.traced {
+                Some(Ok(traced)) => traced.bones = Some(Err(problem.into())),
+                traced => *traced = Some(Err(problem.into())),
+            }
+        }
+    }
+
+    /// So that birds with a problem are asked for again.
+    pub fn forget_problems(&mut self) {
+        for entry in &mut self.all {
+            match &mut entry.traced {
+                Some(Ok(traced)) if matches!(traced.bones, Some(Err(_))) => traced.bones = None,
+                Some(Err(_)) => entry.traced = None,
+                _ => {}
             }
         }
     }
@@ -151,11 +206,8 @@ impl Outlines {
     /// The outline and the bones of a bird, or why it has none. `None` as long as nobody knows.
     pub fn get(&self, collection: &Collection, item: Item) -> Option<&Result<Traced, String>> {
         let key = Key::of(collection, item)?;
-        let (_, state) = self.all.iter().find(|(other, _)| *other == key)?;
-        match state {
-            State::Known(traced) => Some(traced),
-            _ => None,
-        }
+        let entry = self.all.iter().find(|entry| entry.key == key)?;
+        entry.traced.as_ref()
     }
 }
 
@@ -320,7 +372,7 @@ mod tests {
         for (file, part, bird) in examples::birds() {
             let bytes = std::fs::read(folder.join(file)).unwrap();
             let cutout = Cutout::stored(&bytes, part, 1400, &bird).unwrap();
-            let lines = Traced::of(&cutout).lines;
+            let lines = Traced::of(&cutout, None, 1400).lines;
             let most = lines.iter().map(Vec::len).sum::<usize>();
             assert!((20..3000).contains(&most), "{file}: {most} points");
             let all = Rect::from_points(&Vec::from_iter(

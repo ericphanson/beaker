@@ -111,6 +111,20 @@ impl Sheet for How {
              direction it is facing. This works like a recipe: the same birds with the same settings always result in \
              the same collage. Shuffle only starts from a different number.",
         );
+        section(ui, "Bones");
+        ui.add_space(8.0);
+        say(
+            ui,
+            &format!(
+                "On a photo, \"Bones\" shows where the neck, the back, the tail, the legs and the spread wings of a bird are. \
+                 A small addition to the model that finds birds marks these places.{} It learned from about 1,900 birds, and \
+                 still misses some places, most often feet. Beaker doesn't draw what it isn't sure of.",
+                match cfg!(target_arch = "wasm32") {
+                    true => " Your browser only downloads it (1 MB) when you use \"Bones\".",
+                    false => "",
+                }
+            ),
+        );
         section(ui, "What about generative AI?");
         ui.add_space(8.0);
         say(
