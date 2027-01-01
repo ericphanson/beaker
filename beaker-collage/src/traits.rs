@@ -104,12 +104,18 @@ impl Traits {
     }
 }
 
+/// How many times as large to the eye a bird and the [others](crate::About::others) in its picture are as the bird alone.
+/// The median was 1.5 for 56 pairs, 1.9 for 10 groups of three, and 2.9 for 2 groups of six.
+pub fn together(others: usize) -> f32 {
+    libm::powf(1.0 + others as f32, 0.6)
+}
+
 /// How large to draw these birds compared with each other, so that an eagle is larger than a wren, but the wren can still be
 /// seen. Birds without a name are as large as the usual one.
 pub(crate) fn drawn_sizes(birds: &[&Bird]) -> Vec<f32> {
     let size = |bird: &&Bird| {
         let traits = bird.about.names.as_ref()?.traits?;
-        Some(traits.size(bird.about.pose == Some(Pose::Flying)))
+        Some(traits.size(bird.about.pose == Some(Pose::Flying)) * together(bird.about.others))
     };
     let usual = median(birds.iter().filter_map(size)).unwrap_or(1.0);
     let drawn = |bird| size(bird).map_or(1.0, |size| libm::sqrtf(size / usual).clamp(0.45, 2.2));

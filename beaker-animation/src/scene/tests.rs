@@ -1139,7 +1139,7 @@ fn birds_with_a_missing_part_are_left_out_if_there_are_others() {
     let (mut birds, skins) = birds(&[OnGround; 4]);
     birds[0].is_cut[0] = true;
     birds[1].head = None;
-    birds[2].about.others = 1;
+    birds[2].about.others = 3;
     let choice = choice(1, Plot::Roam);
     let scene = Scene::new(&birds, &skins, &choice);
     let why = Vec::from_iter(scene.left_out.iter().map(|(_, why)| why.known.as_str()));
@@ -1285,6 +1285,47 @@ fn a_species_has_its_own_size_and_gait() {
     let [crane, sparrow, unknown] = [0, 1, 2].map(|bird| of(bird).body.size);
     assert!(crane > 1.7 * sparrow, "{crane} and {sparrow}");
     assert!((sparrow..=crane).contains(&unknown));
+}
+
+#[test]
+fn a_pair_does_the_same_as_in_its_photo_and_is_larger_than_one_bird() {
+    const DUCK: Traits = Traits {
+        mass: 1000.0,
+        life: Life::Swimmer,
+        ..CRANE
+    };
+    let poses = [InWater, InWater, InWater, OnGround, OnGround];
+    let (mut birds, skins) = birds(&poses);
+    for (k, bird) in birds.iter_mut().enumerate() {
+        bird.about.names = Some(Names {
+            scientific: format!("Species {k}"),
+            traits: Some(DUCK),
+            ..magpie()
+        });
+    }
+    for pair in [0, 3] {
+        birds[pair].about.others = 1;
+    }
+    let choice = Choice {
+        stage: Some(Stage::of(Scenery::Waves)),
+        ..choice(1, Plot::Roam)
+    };
+    let scene = Scene::new(&birds, &skins, &choice);
+    assert!(scene.left_out.is_empty(), "{:?}", scene.left_out);
+    let of = |bird: usize| {
+        let mut all = scene.actors.iter();
+        all.find(|actor| actor.bird == bird).unwrap()
+    };
+    assert_eq!((of(0).role, of(3).role), (Role::Swim, Role::Walk));
+    assert!(of(0).ways.contains(&Way::Swim));
+    assert_eq!((&of(3).ways[..], of(3).verb), (&[Way::Stay][..], "Stands"));
+    for (pair, one) in [(0, 1), (3, 4)] {
+        let ratio = of(pair).body.size / of(one).body.size;
+        assert!((1.15..1.35).contains(&ratio), "{pair}: {ratio}");
+        // That isn't because of its species.
+        let text = format!("{:?}", of(pair).reasons);
+        assert!(!text.contains("Larger than"), "{text}");
+    }
 }
 
 #[test]
