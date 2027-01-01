@@ -185,7 +185,7 @@ A picture that somebody chooses can lack a place for some birds. These are left 
 
 ## Photos of places
 
-In front of a painting, birds can have any size that looks good. A photo is different. People know how large a bench or a leaf is, so a bird of the wrong size looks pasted on, and in the first trials, this was more important than everything else.
+In front of a painting, birds can have any size that looks good. A photo of a place is different. People know how large a bench or a leaf is, so a bird of the wrong size looks pasted on, and in the first trials, this was more important than everything else.
 
 **Sizes.** `Stage::eye` is the height of the camera above the ground, 1.6 meters in our photos. Everything that is as high as the camera is at the height of the horizon, wherever it stands. So on the ground at the height `y`, one meter is `(y - horizon) / eye` of the height of the picture, and no other measurement is needed. `Perch::meter` is the same for a bough or a roof, measured with something whose size is known. The roof in "farm" comes toward the camera, so it has one length for each end, and birds get larger along it.
 

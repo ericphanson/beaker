@@ -579,7 +579,7 @@ pub struct Collage {
     /// A color, such as white, "#d0e8f0" or 208,232,240, transparent, or auto for a color that suits the birds.
     /// With --layout flower and tiles, auto is the background of the photo. Or a picture: sky, clouds, dusk, sunset,
     /// sea, night, river, waves, grasses, woods, dunes, mountains, park, farm, common, a file of your own, or picture for one
-    /// of beaker's paintings that suits the birds
+    /// of beaker's pictures that suits the birds
     #[arg(long, value_name = "COLOR|PICTURE", default_value = "auto", value_parser = background)]
     pub background: Background,
 
@@ -741,9 +741,9 @@ pub struct Animate {
     #[arg(long)]
     pub no_names: bool,
 
-    /// The picture behind the birds: sky, clouds, dusk, sunset, sea, night, river, waves, grasses, woods, dunes or mountains,
-    /// which are paintings, or park, farm or common, which are photos, in which birds are as large as they would be there, or
-    /// a photo of your own. By default, beaker chooses one of its paintings that suits the birds. With --layout, it can also be
+    /// The picture behind the birds: sky, clouds, dusk, sunset, sea, night, river, waves, grasses, woods, dunes, mountains, or
+    /// a photo of your own. Or park, farm or common, which are photos of places, in which birds are about as large as they would
+    /// be there. By default, beaker chooses one of the first twelve, which suits the birds. With --layout, it can also be
     /// picture for such a choice, or a color, such as white, "#d0e8f0" or 208,232,240, and by default, it is a color that suits
     /// the birds
     #[arg(long, value_name = "PICTURE|COLOR", default_value = "auto", value_parser = background)]
