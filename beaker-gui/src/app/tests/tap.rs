@@ -43,6 +43,21 @@ fn goes_on(gui: &Gui) -> bool {
     screens.any(|screen| screen.repaint_delay < Duration::from_millis(100))
 }
 
+/// Waits until nothing moves and the page asks for no more frames. What a slow computer finishes late, such as a better
+/// cutout, can still arrange the birds anew after they have come to rest.
+fn be_quiet(gui: &mut Gui) {
+    for _ in 0..40 {
+        rest(gui);
+        let before = corners(gui);
+        gui.run_steps(30);
+        if !goes_on(gui) && corners(gui) == before {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    panic!("something goes on");
+}
+
 fn tap_at(gui: &mut Gui, at: [f32; 2]) {
     touch(gui, TouchPhase::Start, at);
     touch(gui, TouchPhase::End, at);
@@ -51,8 +66,7 @@ fn tap_at(gui: &mut Gui, at: [f32; 2]) {
 #[test]
 fn a_bird_of_a_collage_answers_and_its_neighbors_stay() {
     let mut gui = collages_at(60.0, PHONE);
-    rest(&mut gui);
-    gui.run_steps(60);
+    be_quiet(&mut gui);
     // The first tap opens the panel of the bird, and the second one closes it.
     for _ in 0..2 {
         assert!(!goes_on(&gui), "nobody taps, so nothing is drawn anew");
@@ -72,7 +86,7 @@ fn a_bird_of_a_collage_answers_and_its_neighbors_stay() {
         assert!((0.5..20.0).contains(&far), "{far}");
         assert_eq!(corners(&gui), before);
         assert_eq!(stir::count(&gui.ctx), 0);
-        rest(&mut gui);
+        be_quiet(&mut gui);
     }
 }
 
@@ -94,8 +108,7 @@ fn a_finger_that_moves_a_bird_gets_no_answer() {
 fn a_pattern_answers_where_it_is_tapped() {
     let mut gui = collages_at(60.0, PHONE);
     gui.state_mut().views.collages.choose_design(Kind::Rosette);
-    rest(&mut gui);
-    gui.run_steps(60);
+    be_quiet(&mut gui);
     let before = corners(&gui);
     let canvas = gui.state().views.collages.canvas_on_screen();
     tap_at(&mut gui, canvas.center().into());
