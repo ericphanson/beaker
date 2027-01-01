@@ -5,6 +5,8 @@
 # ///
 """Converts beaker's models for the engine: convert.py DIR MODEL.onnx ...
 
+An add-on (tools/add_on.py) comes after its base, and its file does not repeat the weights of that one.
+
 DIR has the output of build.sh. For each model, it gets a file whose name changes with its content, and an entry in models.json. The
 script runs the result in Node and fails if the outputs differ from those of ONNX Runtime, or if the model has a step that the engine
 does not know.
@@ -30,7 +32,7 @@ import numpy as np
 import onnx
 import onnxruntime
 import zstandard
-from inputs import inputs_for, load, session_for, write
+from inputs import base_of, inputs_for, load, session_for, write
 from onnx import helper, numpy_helper
 
 MAGIC = 0x31424B42
@@ -220,8 +222,11 @@ class Node:
 
 
 class Converter:
-    def __init__(self, model):
-        self.steps, self.constants, self.weights = [], [], {}
+    def __init__(self, model, base=None):
+        self.steps, self.constants = [], []
+        # An add-on starts with the weights of its base, which are not in its file
+        self.weights = dict(base.weights) if base else {}
+        self.known = sum(map(len, self.weights))
         self.views, self.concats, self.frames, self.done = {}, {}, {}, set()
         # Beaker compares the numbers in `beaker.check` only with the outputs of a GPU, but it refuses a species model without it
         self.metadata = {
@@ -1524,7 +1529,7 @@ class Converter:
                 np.array(header + words, np.uint32).tobytes(),
                 parts[0].tobytes(),
                 parts[1].tobytes(),
-                weights,
+                weights[self.known :],
                 facts,
             ]
         )
@@ -1539,24 +1544,25 @@ def pack(content):
     return zstandard.ZstdCompressor(compression_params=options).compress(content)
 
 
-def run(engine, model, inputs):
+def run(engine, model, inputs, base=None):
     """The outputs of a converted model as one array, for one or more runs. `inputs` has the inputs of all runs."""
     with tempfile.TemporaryDirectory() as folder:
         given, answer = Path(folder, "input"), Path(folder, "output")
         write(given, inputs)
         subprocess.run(
-            ["node", HERE / "run.mjs", engine, model, given, answer], check=True
+            ["node", HERE / "run.mjs", engine, model, given, answer, *filter(None, [base])],
+            check=True,
         )
         return np.fromfile(answer, np.float32)
 
 
-def difference(engine, source, model, inputs):
+def difference(engine, source, model, inputs, base=None):
     """The largest difference between the outputs of the engine and of ONNX Runtime, as a part of the largest number in an output"""
     session = session_for(source)
     has_ranks = any(node.op_type == "TopK" for node in onnx.load(source).graph.node)
     feeds = {entry.name: values for entry, values in zip(session.get_inputs(), inputs)}
     theirs = session.run(None, feeds)
-    ours = np.split(run(engine, model, inputs), np.cumsum([o.size for o in theirs]))
+    ours = np.split(run(engine, model, inputs, base), np.cumsum([o.size for o in theirs]))
     assert ours.pop().size == 0
     return compare(
         [mine.reshape(o.shape) for mine, o in zip(ours, theirs)], theirs, has_ranks
@@ -1579,10 +1585,11 @@ def compare(ours, theirs, has_ranks):
 
 
 def main(folder, *sources):
-    folder, index = Path(folder), {}
+    folder, index, known = Path(folder), {}, {}
     engine = folder / "one.wasm"
     for source in map(Path, sources):
-        converter = Converter(load(source))
+        base, its = known.get(base_of(source), (None, None))
+        converter = Converter(load(source), base)
         content = pack(converter.convert())
         digest = hashlib.sha256(content).hexdigest()
         target = folder / f"{source.stem}-{digest[:8]}.model"
@@ -1591,7 +1598,9 @@ def main(folder, *sources):
         worst = float(
             np.max(
                 [
-                    difference(engine, source, target, inputs_for(session, photo))
+                    difference(
+                        engine, source, target, inputs_for(session, photo), its
+                    )
                     for photo in (None, PHOTO)
                 ]
             )
@@ -1606,6 +1615,7 @@ def main(folder, *sources):
             "bytes": len(content),
             "sha256": digest,
         }
+        known[source.resolve()] = converter, target
     (folder / "models.json").write_text(json.dumps(index, indent=1) + "\n")
 
 

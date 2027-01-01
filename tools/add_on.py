@@ -176,8 +176,12 @@ def surfaces(head):
         for k, name in enumerate(node.output):
             if name in ("surfaces", "stage"):
                 node.output[k] = f"{name} logits"
+    last, first = [0, 2, 3, 1], [0, 3, 1, 2]
     chances = [
-        helper.make_node("Softmax", ["surfaces logits"], ["surfaces"], axis=1),
+        # The engine for browsers only has this function for the last axis.
+        helper.make_node("Transpose", ["surfaces logits"], ["by cell"], perm=last),
+        helper.make_node("Softmax", ["by cell"], ["chances"], axis=-1),
+        helper.make_node("Transpose", ["chances"], ["surfaces"], perm=first),
         helper.make_node("Sigmoid", ["stage logits"], ["stage"]),
     ]
     graph.node.extend(chances)

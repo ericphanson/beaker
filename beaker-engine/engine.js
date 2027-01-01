@@ -9,6 +9,9 @@
 // `threads` includes this one. More than one needs a page that is cross-origin isolated. The others are workers of this worker
 // (helper.js): they wait for messages between the runs, so they cost nothing then, and they end with this one.
 
+//
+//   join(base, file)                     the file of an add-on together with the weights of the model to which it belongs
+
 const PAGE = 65536;
 const HEADER = 12; // Words. The one at 6 is the size of the array for the numbers, and at 11 that of the facts
 
@@ -23,6 +26,21 @@ export const program = threads => `${threads > 1 ? 'threads' : 'one'}${WebAssemb
 /** Only for errors that come from the content of the file, so that the caller can download it again */
 const unreadable = () => Object.assign(new Error('this file is not a model for this engine'), { isUnreadable: true });
 
+const headerOf = file => new Uint32Array(file.slice(0, 4 * HEADER).buffer);
+
+export function join(base, file) {
+  const weightsOf = file => {
+    const [,, words, floats, halves, size] = headerOf(file), at = 4 * (HEADER + words + floats) + 2 * halves;
+    return file.subarray(at, at + size);
+  };
+  const weights = weightsOf(base), all = new Uint8Array(file.length + weights.length);
+  const at = weightsOf(file).byteOffset - file.byteOffset;
+  all.set(file.subarray(0, at));
+  all.set(weights, at);
+  all.set(file.subarray(at), at + weights.length);
+  return all;
+}
+
 export async function connect(module, memory) {
   const numbers = () => new Int32Array(memory.buffer);
   const env = {
@@ -35,7 +53,7 @@ export async function connect(module, memory) {
 
 export async function open(module, file, threads = 1) {
   if (file.length < 4 * HEADER) throw unreadable();
-  const header = new Uint32Array(file.slice(0, 4 * HEADER).buffer);
+  const header = headerOf(file);
   const end = file.length - header[11];
   // Four pages are enough for the engine's own numbers. Each helper has a stack of one page
   const pages = Math.ceil((end + 4 * header[6]) / PAGE) + 4 + threads - 1;

@@ -13,19 +13,30 @@ MEAN, SD = np.array(
 )
 
 
-def load(source, base=None):
-    """An ONNX model for one bird at a time: `birds`, a dimension of the species model without a number, becomes 1. An add-on comes
-    after the file of its base, see tools/add_on.py."""
-    model = onnx.load_from_string(b"".join(Path(f).read_bytes() for f in (base, source) if f))
+def base_of(source):
+    """The model to which an add-on belongs, from the directory of another release. See tools/add_on.py."""
+    facts = {p.key.split(".")[-1]: p.value for p in onnx.load(source).metadata_props}
+    if "base" not in facts:
+        return None
+    return next(Path(source).resolve().parents[1].glob(f"*/{facts['base']}.onnx"))
+
+
+def load(source):
+    """An ONNX model for one bird at a time: `birds`, a dimension of the species model without a number, becomes 1."""
+    files = [file for file in (base_of(source), source) if file]
+    model = onnx.load_from_string(b"".join(Path(f).read_bytes() for f in files))
+    # Of an add-on, only its own outputs count
+    for _ in range(len(model.graph.output) - len(onnx.load(source).graph.output)):
+        del model.graph.output[0]
     for entry in model.graph.input:
         for dimension in entry.type.tensor_type.shape.dim:
             dimension.dim_value = dimension.dim_value or 1
     return model
 
 
-def session_for(source, base=None):
+def session_for(source):
     return onnxruntime.InferenceSession(
-        load(source, base).SerializeToString(), providers=["CPUExecutionProvider"]
+        load(source).SerializeToString(), providers=["CPUExecutionProvider"]
     )
 
 
