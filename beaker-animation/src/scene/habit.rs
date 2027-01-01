@@ -6,7 +6,7 @@ use std::ops::RangeInclusive;
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::joints::Mark;
 use beaker_collage::pose::Pose as Seen;
-use beaker_collage::traits::{Flight, Gait, Life, Traits};
+use beaker_collage::traits::{together, Flight, Gait, Life, Traits};
 use beaker_collage::{Bird, Names};
 
 use crate::reason::{rough, weight, Reason, Source};
@@ -37,6 +37,8 @@ pub(super) struct Habit {
     /// Whether that is the name of a species, and not of a genus or a family.
     is_species: bool,
     traits: Option<Traits>,
+    /// See [`About::others`](beaker_collage::About::others).
+    pub others: usize,
 }
 
 impl Habit {
@@ -47,6 +49,7 @@ impl Habit {
             name: names.map(name),
             is_species: names.is_some_and(|names| names.scientific.contains(' ')),
             traits: names.and_then(|names| names.traits),
+            others: bird.about.others,
         }
     }
 
@@ -74,9 +77,10 @@ impl Habit {
         matches!(lives, Some(Life::Swimmer | Life::Diver | Life::Flyer))
     }
 
-    /// The true size to the eye, in centimeters.
+    /// The true size to the eye, in centimeters, of all birds that are together in its picture.
     pub fn size(&self, is_flying: bool) -> Option<f32> {
-        self.traits.map(|traits| traits.size(is_flying))
+        let size = |traits: Traits| traits.size(is_flying) * together(self.others);
+        self.traits.map(size)
     }
 
     /// The reason for something that is typical of this species. `what` is that, for example `soars`.
@@ -244,7 +248,9 @@ fn stands(bird: &Bird, rig: &Rig) -> (bool, String, Reason) {
     /// The belly of a swimmer is about this far below the middle of its body, in units of its girth.
     const BELLY: f32 = 1.7;
     let bounds = Rect::around(bird.outline.extremes.iter().copied());
-    if (bounds.bottom - rig.body.y) / rig.girth > BELLY {
+    // Several birds that overlap are higher together, also if all of them swim.
+    let is_alone = bird.about.others == 0;
+    if is_alone && (bounds.bottom - rig.body.y) / rig.girth > BELLY {
         let why = Reason::new("Body high above the water", Source::Outline, STANDS);
         return (true, "its body is well above the water".into(), why);
     }

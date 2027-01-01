@@ -757,6 +757,7 @@ impl Collages {
         if !blends {
             paint_stage();
         }
+        let mut birds = Vec::new();
         if let Some((set, layers)) = shown {
             set.paint(&painter, canvas, &layers, comes);
             let at = |at: Option<Pos2>| set.bird_at(&layers, canvas, at?);
@@ -765,6 +766,10 @@ impl Collages {
                 .then(|| at(response.interact_pointer_pos()));
             let area_of = |bird: u32| set.area_of(&layers, canvas, bird);
             let marked = self.held_bird().and_then(area_of);
+            if is_paused {
+                let all = set.plan.birds.iter();
+                birds = all.filter_map(|(bird, _)| area_of(*bird)).collect();
+            }
             if let Some(area) = marked {
                 for (width, color) in [(4.5_f32, paper()), (2.0, blue())] {
                     let stroke = Stroke::new(width, color);
@@ -808,7 +813,7 @@ impl Collages {
             rate.paint(&painter, canvas, now, ahead, is_paused);
         }
         if self.scenes.count() > 0 {
-            self.offer_to_play(ui, canvas);
+            self.offer_to_play(ui, cx, canvas, &birds);
         }
     }
 

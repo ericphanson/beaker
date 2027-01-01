@@ -148,7 +148,7 @@ pub enum Command {
     /// The birds move through a scene, and each one does what it did in its photo: some fly, and others swim, walk or sit on a
     /// wire. Their species decide how large they are and how they fly and walk. Beaker chooses a background that suits them. With
     /// --layout, they move in their places in a collage instead. Cutouts, which have transparent parts, are used as they are.
-    Animate(Animate),
+    Animate(Box<Animate>),
     /// Score the technical quality of whole photos from 0 to 100 (higher is better)
     Quality(Quality),
     /// List the models that beaker uses, or download them for offline use
@@ -595,15 +595,15 @@ pub struct Collage {
 
     /// A color, such as white, "#d0e8f0" or 208,232,240, transparent, or auto for a color that suits the birds.
     /// With --layout flower and tiles, auto is the background of the photo, and with branch a painting. Or a picture:
-    /// sky, clouds, dusk, sunset, sea, night, river, waves, grasses, woods, dunes, mountains, park, farm, common, a file of
-    /// your own, or picture for one of beaker's pictures that suits the birds
+    /// sky, clouds, dusk, sunset, sea, night, river, waves, grasses, woods, dunes, mountains, park, farm, common, marsh, forest,
+    /// glade, a file of your own, or picture for one of beaker's pictures that suits the birds
     #[arg(long, value_name = "COLOR|PICTURE", default_value = "auto", value_parser = background)]
     pub background: Background,
 
     /// Put plants and other things from old paintings around the birds: some that suit them (auto), or yours, such as
     /// reeds,moon. Beaker finds a place for each: lilies, reeds, marigold, iris, grass, phlox, mushrooms, campion,
-    /// poppies, thistle, cactus, fern, pine, shells, log, larch, jessamine, winterberry, willow, alder, ardisia, nutmeg,
-    /// maple, kite, balloon or moon
+    /// poppies, thistle, cactus, fern, pine, shells, log, stump, rock, larch, jessamine, winterberry, willow, alder,
+    /// ardisia, nutmeg, apple, maple, kite, balloon or moon
     #[arg(long, value_name = "auto|NAMES", value_parser = decorations)]
     pub decorations: Option<Decorations>,
 
@@ -765,10 +765,10 @@ pub struct Animate {
     pub no_names: bool,
 
     /// The picture behind the birds: sky, clouds, dusk, sunset, sea, night, river, waves, grasses, woods, dunes, mountains, or
-    /// a photo of your own. Or park, farm or common, which are photos of places, in which birds are about as large as they would
-    /// be there. By default, beaker chooses one of the first twelve, which suits the birds. With --layout, it can also be
-    /// picture for such a choice, or a color, such as white, "#d0e8f0" or 208,232,240, and by default, it is a color that suits
-    /// the birds
+    /// a photo of your own. Or park, farm, common, marsh, forest or glade, which are photos of places, in which birds are about
+    /// as large as they would be there. By default, beaker chooses one of the first twelve, which suits the birds. With --layout,
+    /// it can also be picture for such a choice, or a color, such as white, "#d0e8f0" or 208,232,240, and by default, it is a
+    /// color that suits the birds
     #[arg(long, value_name = "PICTURE|COLOR", default_value = "auto", value_parser = background)]
     pub background: Background,
 
@@ -777,7 +777,8 @@ pub struct Animate {
     #[arg(long, value_name = "FILE", conflicts_with = "layout")]
     pub stage: Option<PathBuf>,
 
-    /// How much of the light there the birds get in front of park, farm or common, from 0 to 1. In low sun, they are darker.
+    /// How much of the light there the birds get in front of a photo of a place, such as farm, from 0 to 1. In low sun, they are
+    /// darker.
     /// With 0, they look as in their photos [default: 1]
     #[arg(long, value_name = "AMOUNT", value_parser = light, conflicts_with = "layout")]
     pub light: Option<f32>,
