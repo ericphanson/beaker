@@ -174,6 +174,15 @@ impl Takeoff {
         })
     }
 
+    /// The same, except that the bird climbs more steeply, by so many degrees.
+    pub fn steeper(&self, by: f32) -> Self {
+        Self {
+            climb: self.climb + by,
+            later: (self.later + by).clamp(-LATER, LATER),
+            ..self.clone()
+        }
+    }
+
     /// How long before the change the bird begins to crouch, in seconds. It needs the same time to settle after a landing.
     pub fn begins(&self) -> f32 {
         CROUCH + self.push() + AIR

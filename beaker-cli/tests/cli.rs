@@ -1730,6 +1730,17 @@ fn animate_makes_a_scene_and_says_why_birds_do_what_they_do() {
     );
     assert_ne!(first, make(&["--explain"]).1);
     assert_ne!(first, make(&["--seed=1"]).1);
+    // So much happens in two seconds only if the birds move often.
+    let lively = make(&["--often=10"]).1;
+    assert!(first != lively);
+    for option in ["--much=0", "--speed=2"] {
+        assert!(lively != make(&["--often=10", option]).1, "{option}");
+    }
+    let (told, _) = make(&["--often=0", "--speed=1.3"]);
+    let options = &told[0]["made_by"]["animate"];
+    assert_eq!(options["often"], 0.0);
+    assert_eq!(options["much"], Value::Null, "{options}");
+    assert_eq!(options["speed"], 1.3);
     let (told, _) = make(&["--plot=rest", "--background=sea", "--no-names"]);
     assert_eq!(told[0]["animation"]["background"], "sea");
     assert_eq!(told[0]["animation"]["birds"][0]["name"], Value::Null);
@@ -1788,7 +1799,7 @@ fn animate_finds_the_water_and_the_ground_in_an_own_photo() {
         "{text}"
     );
     assert!(text.contains("but no water"), "{text}");
-    assert!(text.contains("walks"), "{text}");
+    assert!(text.contains("(on the ground, "), "{text}");
 
     // The bird stands on the ground, and there is only water.
     let told = animate(&["--background=lake.webp", "--json"]);
@@ -1811,7 +1822,7 @@ fn animate_finds_the_water_and_the_ground_in_an_own_photo() {
     assert!(told.status.success(), "{}", errors(&told));
     let its = &lines(&told)[0]["animation"];
     assert_eq!(its["stage"], stage);
-    assert_eq!(its["birds"][0]["verb"], "walks");
+    assert_eq!(its["birds"].as_array().unwrap().len(), 1, "{its}");
 }
 
 #[test]
@@ -1940,6 +1951,8 @@ fn animate_never_replaces_another_file_and_refuses_options_without_effect() {
         ),
         (&["--size=3000x100"], 2, "at most 2000"),
         (&["--seconds=1"], 2, "2"),
+        (&["--often=11"], 2, "from 0 to 10"),
+        (&["--speed=0"], 2, "from 0.25 to 2"),
     ] {
         let told = folder.beaker(&[&["animate", "a.jpg"], options].concat());
         assert_eq!(told.status.code(), Some(code), "{options:?}");

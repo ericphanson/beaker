@@ -4,6 +4,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use beaker::animation::scene::Plot;
+use beaker::animation::{Lively, SECONDS};
 use beaker::collage::dial::Scale;
 use beaker::collage::pattern::kaleidoscope::{Kaleidoscope, Way};
 use beaker::collage::print::{Inks, Technique, INKS};
@@ -671,9 +672,22 @@ pub struct Animate {
     #[arg(long, value_name = "WIDTHxHEIGHT", default_value = "840x560", value_parser = frame_size)]
     pub size: [u32; 2],
 
-    /// Length of the animation, which then starts again. [default: 12, or 6 with --layout]
-    #[arg(long, value_name = "SECONDS", value_parser = seconds)]
-    pub seconds: Option<f32>,
+    /// Length of the animation, which then starts again
+    #[arg(long, value_name = "SECONDS", default_value_t = SECONDS, value_parser = seconds)]
+    pub seconds: f32,
+
+    /// How often the birds do something, compared with what is usual: 2 is twice as often, and 0 is never, so that they only
+    /// breathe and blink. Usually, something small happens every two or three seconds, no matter how many birds there are
+    #[arg(long, value_name = "TIMES", value_parser = often)]
+    pub often: Option<f32>,
+
+    /// How large the movements of their bodies are, compared with what is usual, from 0 to 1.5
+    #[arg(long, value_name = "TIMES", value_parser = much)]
+    pub much: Option<f32>,
+
+    /// How fast they move, compared with what is usual, from 0.25 to 2
+    #[arg(long, value_name = "TIMES", value_parser = speed)]
+    pub speed: Option<f32>,
 
     /// What happens in the scene
     #[arg(long, default_value = "roam", value_parser = plot(), conflicts_with = "layout")]
@@ -1218,6 +1232,18 @@ fn frame_size(text: &str) -> Result<[u32; 2], String> {
 
 fn seconds(text: &str) -> Result<f32, String> {
     number(text, 2.0, 60.0)
+}
+
+fn often(text: &str) -> Result<f32, String> {
+    number(text, Lively::LEAST.often, Lively::MOST.often)
+}
+
+fn much(text: &str) -> Result<f32, String> {
+    number(text, Lively::LEAST.much, Lively::MOST.much)
+}
+
+fn speed(text: &str) -> Result<f32, String> {
+    number(text, Lively::LEAST.speed, Lively::MOST.speed)
 }
 
 /// Parses a color name, `#rgb`, `#rrggbb` or `r,g,b`.

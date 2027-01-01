@@ -149,6 +149,8 @@ impl Scene {
     /// Everything that is in front of the stage and its wires at a moment, from back to front.
     pub fn layers(&self, time: f32, skins: &[Skin]) -> Vec<Layer> {
         let shown = self.at(time, skins);
+        // For the birds.
+        let time = time * self.speed;
         // Birds in the air are behind the cover, too. `Scene::at` has sorted them.
         let is_behind = |shown: &Shown| self.cover.is_some_and(|line| shown.depth < 1.5 + line);
         let behind = shown.iter().filter(|shown| is_behind(shown)).count();
@@ -222,7 +224,7 @@ impl Scene {
     /// The bird upside down below the water line, fainter farther down.
     fn reflection(&self, points: &[Point], line: f32, shown: &Shown, time: f32) -> Layer {
         let size = shown.size;
-        let waves = (0.5 * self.seconds).round() / self.seconds;
+        let waves = (0.3 * self.long()).round() / self.long();
         let mirrored = |p: &Point| {
             let down = (line - p.y) * 0.82;
             let sway = libm::sinf(5.2 * down / size + TAU * waves * time);
@@ -262,8 +264,8 @@ impl Scene {
         let mut dice = Dice::new(shown.actor as u64);
         let begins = dice.roll();
         // Rings of a bird that stands still are smaller and slower.
-        let per_second = if wades { 0.35 } else { 0.6 };
-        let rate = (per_second * self.seconds).round().max(1.0) / self.seconds;
+        let per_second = if wades { 0.2 } else { 0.35 };
+        let rate = (per_second * self.long()).round().max(1.0) / self.long();
         let own = half * shown.right.length() / size;
         // The middle of the water line, from which the bird was placed.
         let center = Point::new(shown.base.x, line);

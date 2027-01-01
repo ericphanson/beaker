@@ -9,9 +9,9 @@ use super::explain::{Tag, Tags};
 use super::frame::{between, read, write};
 use super::paint::{skin, Layer, Look};
 use super::*;
+use crate::pace::SECONDS;
 use crate::reason::{sentences, Source};
 
-const SECONDS: f32 = 12.0;
 /// The time between two frames of a film.
 const FRAME: f32 = 0.04;
 
@@ -47,13 +47,23 @@ fn birds(poses: &[Seen]) -> (Vec<Bird>, Vec<Skin>) {
     (birds, skins)
 }
 
+fn magpie() -> Names {
+    Names {
+        english: None,
+        scientific: "Pica pica".into(),
+        family: None,
+        traits: None,
+    }
+}
+
 fn choice(seed: u64, plot: Plot) -> Choice {
     Choice {
         stage: None,
         size: [840, 560],
         seconds: SECONDS,
         seed,
-        moves: Moves::default(),
+        lively: Lively::default(),
+        wishes: BTreeMap::new(),
         plot,
         most: 20,
         there: Vec::new(),
@@ -114,6 +124,57 @@ fn birds_move_without_jumps_and_the_loop_closes() {
                         assert!(!is_in || shown.size < 25.0, "{role:?}: {at:?} at {seconds}");
                     }
                     _ => {}
+                }
+            }
+        }
+    }
+}
+
+/// A film can have any length, and everything in it can be faster and more frequent.
+#[test]
+fn no_pose_jumps_in_scenes_of_any_length() {
+    const STEP: f32 = 0.01;
+    let lively = [
+        Lively::default(),
+        Lively {
+            often: 8.0,
+            much: 1.5,
+            speed: 1.0,
+        },
+    ];
+    let sets = [&MIXED[..], &[OnGround, InWater, OnGround, Flying]];
+    for (number, seconds) in [2.0, 3.0, 5.0, 11.0, SECONDS].into_iter().enumerate() {
+        for (k, set) in sets.iter().enumerate() {
+            let (birds, skins) = birds(set);
+            for plot in [Plot::Roam, Plot::Rest] {
+                let choice = Choice {
+                    seconds,
+                    lively: lively[(number + k) % 2],
+                    ..choice((7 * number + k) as u64, plot)
+                };
+                let scene = Scene::new(&birds, &skins, &choice);
+                let mut last = scene.at(0.0, &skins);
+                for step in 1..=(seconds / STEP).round() as usize + 1 {
+                    let time = step as f32 * STEP;
+                    let shown = scene.at(time, &skins);
+                    for now in &shown {
+                        let same = |last: &&Shown| (last.actor, last.bird) == (now.actor, now.bird);
+                        let Some(last) = last.iter().find(same) else {
+                            continue;
+                        };
+                        let role = scene.actors[now.actor].role;
+                        let off = now.pose.off(&last.pose);
+                        assert!(
+                            off < 1.0,
+                            "{role:?}, {plot:?}: {off} at {time} of {seconds} s"
+                        );
+                        let far = (now.base - last.base).length() / now.size;
+                        assert!(
+                            far < 0.15,
+                            "{role:?}, {plot:?}: {far} at {time} of {seconds} s"
+                        );
+                    }
+                    last = shown;
                 }
             }
         }
@@ -412,12 +473,7 @@ fn a_bird_that_flies_away_leaves_the_picture_and_never_jumps() {
             poses.push(Flying);
             let (mut birds, skins) = birds(&poses);
             for bird in &mut birds {
-                bird.about.names = Some(Names {
-                    english: None,
-                    scientific: "Pica pica".into(),
-                    family: None,
-                    traits: None,
-                });
+                bird.about.names = Some(magpie());
             }
             for size in [[840, 560], [640, 800], [450, 800], [800, 267]] {
                 for seed in 0..6 {
@@ -434,7 +490,8 @@ fn a_bird_that_flies_away_leaves_the_picture_and_never_jumps() {
                     let [width, height] = size.map(|side| side as f32);
                     let is_in =
                         |at: Point| (0.0..width).contains(&at.x) && (0.0..height).contains(&at.y);
-                    let times = (0..=300).map(|k| k as f32 * FRAME);
+                    let count = (SECONDS / FRAME) as usize;
+                    let times = (0..=count).map(|k| k as f32 * FRAME);
                     let track = Vec::from_iter(times.map(at));
                     for pair in track.windows(2) {
                         if let [Some(shown), None] | [None, Some(shown)] = pair {
@@ -442,7 +499,7 @@ fn a_bird_that_flies_away_leaves_the_picture_and_never_jumps() {
                         }
                     }
                     assert!(at(trip.farthest()).is_none(), "{case}");
-                    let begins = trip.takeoff.begins();
+                    let begins = trip.begins();
                     for time in [trip.leaves - begins, trip.lands + begins] {
                         let [a, b] = [-0.001, 0.001].map(|by| at(time + by).unwrap());
                         let far = (a.at - b.at).length() / a.size;
@@ -451,6 +508,96 @@ fn a_bird_that_flies_away_leaves_the_picture_and_never_jumps() {
                 }
             }
         }
+    }
+}
+
+/// For how many seconds the head of each bird is behind another one.
+fn hidden_heads(scene: &Scene, birds: &[Bird], skins: &[Skin]) -> Vec<f32> {
+    const STEP: f32 = 0.2;
+    let mut seconds = vec![0.0; scene.actors.len()];
+    for k in 0..(scene.seconds / STEP) as usize {
+        let shown = scene.at(k as f32 * STEP, skins);
+        for (number, back) in shown.iter().enumerate() {
+            let Some(head) = skins[back.bird].rig.head else {
+                continue;
+            };
+            let head = back.to_canvas(head.middle);
+            let covers = |front: &Shown| {
+                let (off, right, down) = (head - front.at, front.right, front.down);
+                let whole = right.x * down.y - right.y * down.x;
+                let x = (off.x * down.y - off.y * down.x) / whole;
+                let y = (right.x * off.y - right.y * off.x) / whole;
+                birds[front.bird].outline.distance(Point::new(x, y)) < 0.0
+            };
+            if shown[number + 1..].iter().any(covers) {
+                seconds[back.actor] += STEP;
+            }
+        }
+    }
+    seconds
+}
+
+#[test]
+fn nobody_swims_behind_another_bird_for_long() {
+    let (mut birds, _) = birds(&[InWater, InWater, OnGround, OnGround, InWater]);
+    for bird in &mut birds[..2] {
+        // Without its legs, it swims.
+        let body = skin(bird).rig;
+        let line = bird.middle.y + (body.body.y + body.girth) * bird.unit;
+        let (width, pixels) = (bird.pixels.width(), &*bird.pixels);
+        let above = image::imageops::crop_imm(pixels, 0, 0, width, line as u32);
+        *bird = Bird::new(above.to_image(), bird.about.clone()).unwrap();
+    }
+    let skins = Vec::from_iter(birds.iter().map(skin));
+    for scenery in [Scenery::Sea, Scenery::Waves] {
+        for seed in 0..12 {
+            let choice = Choice {
+                stage: Some(Stage::of(scenery)),
+                ..choice(seed, Plot::Roam)
+            };
+            let scene = Scene::new(&birds, &skins, &choice);
+            let roles = scene.actors.iter().map(|actor| actor.role);
+            assert_eq!(roles.clone().filter(|role| *role == Role::Swim).count(), 2);
+            for (role, hidden) in roles.zip(hidden_heads(&scene, &birds, &skins)) {
+                let is_right = role != Role::Swim || hidden < 2.0;
+                assert!(is_right, "{scenery:?} {seed}: {hidden} s");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_bird_flies_away_above_the_others() {
+    let mut poses = vec![InVegetation; 8];
+    poses.push(Flying);
+    let (mut birds, skins) = birds(&poses);
+    for bird in &mut birds {
+        bird.about.names = Some(magpie());
+    }
+    for seed in 0..12 {
+        let scene = Scene::new(&birds, &skins, &choice(seed, Plot::Rest));
+        let leaves = scene.actors.iter().position(|actor| actor.trip.is_some());
+        let shown = scene.at(0.0, &skins);
+        let y = |shown: &&Shown| shown.base.y;
+        let [highest, own] = [
+            shown
+                .iter()
+                .map(|shown| shown.base.y)
+                .fold(f32::MAX, f32::min),
+            shown
+                .iter()
+                .find(|shown| Some(shown.actor) == leaves)
+                .as_ref()
+                .map_or(0.0, y),
+        ];
+        assert!(
+            own < highest + 40.0,
+            "{seed}: at {own}, and another one at {highest}"
+        );
+        let hidden = hidden_heads(&scene, &birds, &skins)
+            .into_iter()
+            .sum::<f32>();
+        assert!(hidden < 0.5, "{seed}: {hidden} s");
     }
 }
 
@@ -1030,7 +1177,16 @@ fn a_species_has_its_own_size_and_gait() {
             traits,
         });
     }
-    let scene = Scene::new(&birds, &skins, &choice(1, Plot::Roam));
+    // Most birds only stand, so these two have to move more often.
+    let wish = Wish {
+        often: 5.0,
+        ..Wish::default()
+    };
+    let choice = Choice {
+        wishes: [(0, wish), (1, wish)].into(),
+        ..choice(1, Plot::Roam)
+    };
+    let scene = Scene::new(&birds, &skins, &choice);
     let of = |bird: usize| {
         scene
             .actors

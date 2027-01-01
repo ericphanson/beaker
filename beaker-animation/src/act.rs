@@ -1,29 +1,16 @@
-//! What a bird does in a loop: it looks around with quick turns of the head and holds still in between, blinks, flicks its
-//! tail, breathes, shifts its weight, and sometimes hops. Every bird does this at other times. The same seed always gives the same loop.
+//! What the birds of a collage do in their places, as a loop: they look around and hold still in between, blink, flick their
+//! tails, breathe, shift their weight, and sometimes hop. Birds in the air beat their wings once to three times, and hold them as
+//! in the photo after that. One after the other does so, as in a scene. The same seed always gives the same loop.
 
-use beaker_collage::geometry::Dice;
+use beaker_collage::geometry::{Dice, Point, Rect};
+use beaker_collage::Place;
 use serde::{Deserialize, Serialize};
 
+use crate::idle::{deal, Can, Idle, Member, SLOWLY};
+use crate::pace::{Lively, Moments, Wish, GAP_IN_COLLAGE};
 use crate::reason::{Reason, Source};
-use crate::rhythm::Rhythm;
-use crate::rig::{Joint, Rig, WINGS_STILL};
-use crate::skin::{smooth, Pose};
-
-/// How long a turn of the head, a blink, a flick of the tail and a hop take, in seconds.
-const TURN: [f32; 2] = [0.10, 0.18];
-const BLINK: f32 = 0.22;
-const FLICK: f32 = 0.42;
-const HOP: f32 = 0.62;
-/// How long a bird holds its head still, in seconds.
-const HOLD: [f32; 2] = [0.45, 1.5];
-/// Some birds are calmer than others: they hold it this many times as long.
-const CALMER: [f32; 2] = [0.75, 1.7];
-/// Breaths per second.
-const BREATHS: [f32; 2] = [0.7, 1.1];
-/// How long it takes to shift the weight, how long a bird stays like that, and how far it leans, in degrees.
-const SHIFT: f32 = 0.6;
-const STAYS: [f32; 2] = [0.8, 2.4];
-const LEAN: [f32; 2] = [1.0, 2.2];
+use crate::rig::{beats, Joint, Rig, WINGS_STILL};
+use crate::skin::{Pose, Skin};
 
 /// How much of each motion a bird shows. 1 is natural, and 0 is none.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -42,222 +29,185 @@ pub struct Moves {
 impl Default for Moves {
     fn default() -> Self {
         Self {
-            nod: 1.0,
-            look: 1.0,
-            blink: 1.0,
-            tail: 1.0,
-            breathe: 1.0,
             hop: 0.0,
-            wings: 1.0,
+            ..Self::all(1.0)
         }
     }
 }
 
-/// Where the head goes, and when.
+impl Moves {
+    pub(crate) fn all(much: f32) -> Self {
+        Self {
+            nod: much,
+            look: much,
+            blink: much,
+            tail: much,
+            breathe: much,
+            hop: much,
+            wings: much,
+        }
+    }
+
+    pub(crate) fn times(self, much: f32) -> Self {
+        Self {
+            nod: self.nod * much,
+            look: self.look * much,
+            blink: self.blink * much,
+            tail: self.tail * much,
+            breathe: self.breathe * much,
+            hop: self.hop * much,
+            wings: self.wings * much,
+        }
+    }
+}
+
+/// How much of their usual beat the wings can make if the head of a neighbor is near.
+const ROOM: [f32; 3] = [1.0, 0.75, 0.5];
+/// A bird in the air turns its head less than others.
+const IN_THE_AIR: f32 = 0.6;
+
+/// A bird of a collage.
 #[derive(Debug, Clone, Copy)]
-struct Look {
-    at: f32,
-    takes: f32,
-    nod: f32,
-    turn: f32,
-    reach: f32,
+pub struct Part<'a> {
+    pub skin: &'a Skin,
+    pub place: Place,
+    pub wish: Wish,
+}
+
+impl Part<'_> {
+    /// Where the head is on the canvas, and its radius.
+    fn head(&self) -> Option<(Point, f32)> {
+        let head = self.skin.rig.head?;
+        let at = self.place.frame().to_canvas(head.middle);
+        Some((at, head.radius * self.place.size))
+    }
+
+    /// How much of their usual beat the wings can make without covering one of these heads, or 0.
+    fn room(&self, heads: &[(Point, f32)]) -> f32 {
+        let (skin, frame) = (self.skin, self.place.frame());
+        let is_wing = |k: &usize| {
+            skin.weights[*k]
+                .wings
+                .iter()
+                .flatten()
+                .any(|share| *share > 0.0)
+        };
+        let wings = Vec::from_iter((0..skin.rest.len()).filter(is_wing));
+        let over = |points: &[Point]| {
+            let covers = |&(at, radius): &(Point, f32)| {
+                let covers = |k: &&usize| (frame.to_canvas(points[**k]) - at).length() < radius;
+                wings.iter().filter(covers).count()
+            };
+            Vec::from_iter(heads.iter().map(covers))
+        };
+        let before = over(&skin.rest);
+        let has_room = |much: &f32| {
+            (0..8).all(|k| {
+                let mut pose = Pose::default();
+                pose.flap(k as f32 / 8.0, *much);
+                let after = over(&skin.bent(&pose));
+                after
+                    .iter()
+                    .zip(&before)
+                    .all(|(after, before)| after <= before)
+            })
+        };
+        if heads.is_empty() {
+            return 1.0;
+        }
+        ROOM.into_iter().find(has_room).unwrap_or(0.0)
+    }
 }
 
 #[derive(Debug, Clone)]
 pub struct Act {
+    /// The length of the loop.
     pub seconds: f32,
-    /// Where in the loop it begins. Otherwise all birds would look up shortly after the beginning, and back at the end.
-    begins: f32,
-    moves: Moves,
-    looks: Vec<Look>,
-    blinks: Vec<f32>,
-    flicks: Vec<f32>,
-    hops: Vec<f32>,
-    breaths: f32,
-    /// When it shifts its weight and when it shifts it back, and how far it leans then.
-    shift: ([f32; 2], f32),
-    /// Where in a breath or a beat of the wings the loop begins, from 0 to 1.
-    phase: f32,
-    is_flying: bool,
-    /// `None` if the wings do not beat.
-    rhythm: Option<Rhythm>,
+    speed: f32,
+    idle: Idle,
     is_cut: bool,
     /// Why it does this.
     pub reasons: Vec<Reason>,
 }
 
 impl Act {
+    /// For a bird that is alone in its picture.
     pub fn new(rig: &Rig, moves: Moves, seconds: f32, seed: u64) -> Self {
-        let mut dice = Dice::new(seed);
-        let looks_at_us = rig.head.is_some_and(|head| head.looks_at_us);
-        let calmer = dice.between(CALMER[0], CALMER[1]);
-        let mut reasons = Vec::new();
-        let (mut looks, mut blinks) = (Vec::new(), Vec::new());
-        let mut at = dice.between(0.1, 0.9);
-        let mut last = [0.0; 2];
-        while rig.head.is_some() && at < seconds - 0.5 {
-            let takes = dice.between(TURN[0], TURN[1]);
-            let is_last = at + calmer * HOLD[1] > seconds - 0.4;
-            // A bird looks somewhere else each time, and the loop ends as it began.
-            let mut next = [0.0; 2];
-            for _ in 0..8 {
-                next = if looks_at_us {
-                    [dice.between(-9.0, 9.0), dice.between(-22.0, 22.0)]
-                } else {
-                    [dice.between(-17.0, 18.0), dice.between(-16.0, 23.0)]
-                };
-                if (next[0] - last[0]).abs() + (next[1] - last[1]).abs() > 16.0 {
-                    break;
-                }
-            }
-            if is_last {
-                next = [0.0; 2];
-            }
-            let reach = if is_last || looks_at_us {
-                0.0
-            } else {
-                dice.between(-0.02, 0.05)
-            };
-            looks.push(Look {
-                at,
-                takes,
-                nod: next[0],
-                turn: next[1],
-                reach,
-            });
-            // Many birds blink while they turn the head.
-            if dice.roll() < 0.4 {
-                blinks.push(at);
-            }
-            if is_last {
-                break;
-            }
-            last = next;
-            at += takes + calmer * dice.between(HOLD[0], HOLD[1]);
-        }
-        if blinks.is_empty() {
-            blinks.push(dice.between(0.2, 0.8) * seconds);
-        }
-        let flicks = if dice.roll() < 0.35 {
-            let at = dice.between(0.2, 0.7) * seconds;
-            vec![at, at + 0.9 * FLICK]
-        } else {
-            vec![dice.between(0.1, 0.8) * seconds]
-        };
-        let stays = dice.between(STAYS[0], STAYS[1]).min(0.4 * seconds);
-        let shifts = dice.between(0.0, (seconds - stays - SHIFT).max(0.0));
-        let side = if dice.roll() < 0.5 { -1.0 } else { 1.0 };
-        let turns = rig.head.is_some() && moves.nod.max(moves.look) > 0.0;
-        if turns {
-            let [least, most] = HOLD.map(|hold| calmer * hold);
-            let so = format!("Looks somewhere else every {least:.1} to {most:.1} seconds");
-            reasons.push(Reason::new("No two birds are alike", Source::Chance, so));
-        }
-        if turns && looks_at_us {
-            let so = "Turns its head to both sides";
-            let reason = Reason::new("Looks at the camera", Source::Photo, so);
-            reasons.push(reason.because("it looks at the camera in your photo"));
-        }
-        if rig.is_cut {
-            let known = "Cut off by the edge of the photo";
-            let reason = Reason::new(known, Source::Photo, "Keeps its body still");
-            reasons.push(reason.because("the edge of your photo cuts it off"));
-        }
-        if !rig.is_flying && rig.tail.is_some() && moves.tail > 0.0 {
-            let from = rig.source(Joint::TailTip);
-            reasons.push(Reason::new("Tail visible", from, "Flicks its tail"));
-        }
-        if rig.flaps && moves.wings == 0.0 {
-            let known = "Motion of wings switched off";
-            let reason = Reason::new(known, Source::Person, WINGS_STILL);
-            reasons.push(reason.because("you switched off the wing beats"));
-        }
-        let rhythm = (rig.flaps && moves.wings > 0.0).then(|| {
-            let (_, reason) = rig.pace();
-            reasons.push(reason);
-            Rhythm::of(rig).in_loop(seconds)
+        let wish = Wish::default();
+        let one = (rig, Point::default(), wish, 1.0);
+        let mut all = Self::plan(&[one], moves, Lively::default(), seconds, seed);
+        all.remove(0)
+    }
+
+    /// For all birds of a collage, from back to front. Something begins every few seconds in the whole picture, no matter how
+    /// many birds there are.
+    pub fn all(parts: &[Part], moves: Moves, lively: Lively, seconds: f32, seed: u64) -> Vec<Self> {
+        let heads = Vec::from_iter(parts.iter().map(Part::head));
+        let whole = Rect::around(parts.iter().map(|part| part.place.at)).size();
+        let longer = whole.x.max(whole.y).max(1.0);
+        let all = parts.iter().enumerate().map(|(k, part)| {
+            let rig = &part.skin.rig;
+            let behind = Vec::from_iter(heads[..k].iter().flatten().copied());
+            let room = if rig.flaps { part.room(&behind) } else { 0.0 };
+            (rig, part.place.at / longer, part.wish, room)
         });
-        Self {
-            reasons,
+        let all = Vec::from_iter(all);
+        Self::plan(&all, moves, lively, seconds, seed)
+    }
+
+    /// Each bird with its place in units of the longer side of the collage, and how far its wings can beat.
+    fn plan(
+        birds: &[(&Rig, Point, Wish, f32)],
+        moves: Moves,
+        lively: Lively,
+        seconds: f32,
+        seed: u64,
+    ) -> Vec<Self> {
+        let Lively { often, much, speed } = lively.possible();
+        let long = seconds * speed;
+        let mut dice = Dice::new(seed);
+        let member = |&(rig, at, wish, room): &(&Rig, Point, Wish, f32)| {
+            let mut moves = moves.times(much * wish.much);
+            moves.wings *= room;
+            if rig.is_flying {
+                moves.nod *= IN_THE_AIR;
+                moves.look *= IN_THE_AIR;
+            }
+            let turns = rig.head.is_some();
+            let looks_at_us = rig.head.is_some_and(|head| head.looks_at_us);
+            Member {
+                can: Can {
+                    look: turns && moves.nod.max(moves.look) > 0.0,
+                    looks_at_us,
+                    preen: turns && !rig.is_flying && !looks_at_us && moves.nod > 0.0,
+                    peck: false,
+                    flick: !rig.is_flying && rig.tail.is_some() && moves.tail > 0.0,
+                    hop: !rig.is_flying && !rig.is_cut && moves.hop > 0.0,
+                    beat: (rig.flaps && moves.wings > 0.0).then(|| rig.beats()),
+                    stays: true,
+                },
+                at,
+                wish,
+                busy: Vec::new(),
+                idle: Idle::new(long, moves, &mut dice.fork()),
+            }
+        };
+        let mut members = Vec::from_iter(birds.iter().map(member));
+        let wishes = Vec::from_iter(birds.iter().map(|(_, _, wish, _)| *wish));
+        let moments = Moments::new(long, often / GAP_IN_COLLAGE, &wishes, Vec::new(), &mut dice);
+        deal(&mut members, moments, &mut dice);
+        let act = |((rig, .., room), member): (&(&Rig, Point, Wish, f32), Member)| Self {
             seconds,
-            begins: dice.roll() * seconds,
-            moves,
-            looks,
-            blinks,
-            flicks,
-            hops: vec![dice.between(0.15, 0.75) * seconds],
-            breaths: dice.between(BREATHS[0], BREATHS[1]),
-            shift: (
-                [shifts, shifts + stays],
-                side * dice.between(LEAN[0], LEAN[1]),
-            ),
-            phase: dice.roll(),
-            is_flying: rig.is_flying,
-            rhythm,
+            speed,
             is_cut: rig.is_cut,
-        }
+            reasons: reasons(rig, moves, &member.can, *room),
+            idle: member.idle,
+        };
+        birds.iter().zip(members).map(act).collect()
     }
 
     pub fn pose(&self, time: f32) -> Pose {
-        let time = (time + self.begins).rem_euclid(self.seconds);
-        let moves = &self.moves;
-        let mut pose = Pose::default();
-        let mut before = Look {
-            at: 0.0,
-            takes: 1.0,
-            nod: 0.0,
-            turn: 0.0,
-            reach: 0.0,
-        };
-        for look in &self.looks {
-            let share = smooth((time - look.at) / look.takes);
-            let between = |a: f32, b: f32| a + (b - a) * share;
-            pose.nod = between(before.nod, look.nod);
-            pose.turn = between(before.turn, look.turn);
-            pose.reach = between(before.reach, look.reach);
-            if share < 1.0 {
-                break;
-            }
-            before = *look;
-        }
-        // Birds in flight hold the head still.
-        let still = if self.is_flying { 0.4 } else { 1.0 };
-        pose.nod *= still * moves.nod;
-        pose.reach *= still * moves.nod;
-        pose.turn *= still * moves.look;
-        // The body follows a little.
-        pose.lean = 0.12 * pose.nod;
-
-        let whole = |per_second: f32| (per_second * self.seconds).round().max(1.0) / self.seconds;
-        let breaths = (time * whole(self.breaths) + self.phase) * std::f32::consts::TAU;
-        pose.breath = 0.012 * moves.breathe * libm::sinf(breaths);
-
-        let part = |starts: &[f32], takes: f32| {
-            let mut parts = starts.iter().map(|start| (time - start) / takes);
-            parts.rfind(|part| (0.0..1.0).contains(part))
-        };
-        if moves.blink > 0.0 {
-            // An eye closes faster than it opens.
-            pose.blink = part(&self.blinks, BLINK).map_or(0.0, |part| match part < 0.35 {
-                true => smooth(part / 0.35),
-                false => smooth((1.0 - part) / 0.45),
-            });
-        }
-        if !self.is_flying {
-            let ([there, back], lean) = self.shift;
-            let share = smooth((time - there) / SHIFT) - smooth((time - back) / SHIFT);
-            pose.lean += lean * share * moves.breathe;
-            pose.tail = part(&self.flicks, FLICK).map_or(0.0, |part| match part < 0.25 {
-                true => 11.0 * smooth(part / 0.25),
-                false => 11.0 * smooth((1.0 - part) / 0.75),
-            }) * moves.tail;
-            if let Some(part) = part(&self.hops, HOP).filter(|_| moves.hop > 0.0) {
-                hop(&mut pose, part, moves.hop);
-            }
-        } else if let Some(rhythm) = self.rhythm {
-            let count = time * rhythm.beats + self.phase * rhythm.round();
-            rhythm.flap(count, moves.wings, &mut pose);
-        }
+        let mut pose = self.idle.pose(time.rem_euclid(self.seconds) * self.speed);
         if self.is_cut {
             (pose.lean, pose.crouch, pose.hop) = (0.0, 0.0, 0.0);
         }
@@ -265,21 +215,105 @@ impl Act {
     }
 }
 
-/// Down, up in an arc, and down again when it lands.
-fn hop(pose: &mut Pose, part: f32, height: f32) {
-    const PUSH: f32 = 0.28;
-    const LAND: f32 = 0.72;
-    if part < PUSH {
-        pose.crouch += 0.07
-            * height
-            * smooth(part / (0.6 * PUSH))
-            * (1.0 - smooth((part - 0.6 * PUSH) / (0.4 * PUSH)));
-    } else if part < LAND {
-        let air = (part - PUSH) / (LAND - PUSH);
-        pose.hop += 0.20 * height * 4.0 * air * (1.0 - air);
-        pose.lean += 2.0 * height * (1.0 - 2.0 * air);
-    } else {
-        let after = (part - LAND) / (1.0 - LAND);
-        pose.crouch += 0.06 * height * smooth(after / 0.3) * (1.0 - smooth((after - 0.3) / 0.7));
+fn reasons(rig: &Rig, moves: Moves, can: &Can, room: f32) -> Vec<Reason> {
+    let mut reasons = Vec::new();
+    if can.look && can.looks_at_us {
+        let so = "Turns its head to both sides";
+        let reason = Reason::new("Looks at the camera", Source::Photo, so);
+        reasons.push(reason.because("it looks at the camera in your photo"));
+    }
+    if rig.is_cut {
+        let known = "Cut off by the edge of the photo";
+        let reason = Reason::new(known, Source::Photo, "Keeps its body still");
+        reasons.push(reason.because("the edge of your photo cuts it off"));
+    }
+    if can.flick {
+        let from = rig.source(Joint::TailTip);
+        reasons.push(Reason::new("Tail visible", from, "Flicks its tail"));
+    }
+    if rig.flaps && moves.wings == 0.0 {
+        let known = "Motion of wings switched off";
+        let reason = Reason::new(known, Source::Person, WINGS_STILL);
+        reasons.push(reason.because("you switched off the wing beats"));
+    }
+    if rig.flaps && moves.wings > 0.0 && room < 1.0 {
+        let so = match room > 0.0 {
+            true => "Beats its wings only a little",
+            false => WINGS_STILL,
+        };
+        let known = "The head of another bird beside it";
+        let reason = Reason::new(known, Source::Outline, so);
+        reasons.push(reason.because("they would cover the head of another bird"));
+    }
+    if can.beat.is_some() {
+        let (rate, reason) = rig.pace();
+        reasons.push(match &reason.text {
+            Some(_) => reason,
+            None => reason.so(beats(SLOWLY * rate)),
+        });
+    }
+    reasons
+}
+
+#[cfg(test)]
+mod tests {
+    use beaker_collage::pose::Pose as Seen;
+    use beaker_collage::{made_up, Bird};
+
+    use super::*;
+    use crate::scene::paint::skin;
+
+    const STEP: f32 = 0.01;
+
+    /// Drawn birds, and some of them fly.
+    fn skins(count: usize) -> Vec<Skin> {
+        let birds = made_up::birds(count).into_iter().enumerate();
+        let skin = |(k, mut bird): (usize, Bird)| {
+            bird.about.pose = (k % 4 == 3).then_some(Seen::Flying);
+            skin(&bird)
+        };
+        birds.map(skin).collect()
+    }
+
+    /// All of them in a row.
+    fn parts(skins: &[Skin]) -> Vec<Part<'_>> {
+        let part = |(k, skin)| Part {
+            skin,
+            place: Place::new(k, Point::new(120.0 * k as f32, 100.0), 50.0),
+            wish: Wish::default(),
+        };
+        skins.iter().enumerate().map(part).collect()
+    }
+
+    /// A GIF can have any length, and everything in it can be faster and more frequent.
+    #[test]
+    fn no_pose_jumps_in_a_loop_of_any_length() {
+        let skins = skins(8);
+        let parts = parts(&skins);
+        let moves = Moves {
+            hop: 1.0,
+            ..Moves::default()
+        };
+        for seed in 0..60 {
+            let seconds = [2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 12.0, 20.0][seed as usize % 8];
+            let lively = Lively {
+                often: [1.0, 3.0, 10.0][seed as usize % 3],
+                much: 1.0 + 0.1 * (seed % 5) as f32,
+                speed: [1.0, 0.5, 1.3, 1.0][seed as usize % 4],
+            };
+            for act in Act::all(&parts, moves, lively, seconds, seed) {
+                let mut last = act.pose(0.0);
+                for step in 1..=(seconds / STEP).round() as usize + 1 {
+                    let time = step as f32 * STEP;
+                    let pose = act.pose(time);
+                    let off = pose.off(&last);
+                    assert!(
+                        off < 1.0,
+                        "{off} at {time} of {seconds} s, seed {seed}: {last:?} {pose:?}"
+                    );
+                    last = pose;
+                }
+            }
+        }
     }
 }
