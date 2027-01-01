@@ -21,6 +21,8 @@ const COUNTS: [usize; 2] = [9, 14];
 const SPRAWLING: f32 = 2.1;
 /// The radius of a rosette, as a fraction of the shorter side of the canvas.
 const RADIUS: f32 = 0.48;
+/// By how much of their size birds overlap if they are as close as leaves the faces free. See [`Ring::distance`].
+pub(super) const OVERLAP: f32 = 0.4;
 /// The fraction of a bird that may be hidden if it "just touches" its neighbors.
 const TOUCHING: f32 = 0.004;
 /// The fraction of each bird that the rings inside may hide, and the same if a person has chosen the birds of all rings and
@@ -116,22 +118,34 @@ impl Rosette {
 
     /// Rings of birds that do not exist, or without birds, are left out.
     pub fn picture(&self, birds: &[Bird], size: [u32; 2], finish: &Finish) -> RgbaImage {
+        self.measured(birds, size, finish).0
+    }
+
+    /// The picture, and how far the birds of the outermost ring are apart in it.
+    pub(super) fn measured(
+        &self,
+        birds: &[Bird],
+        size: [u32; 2],
+        finish: &Finish,
+    ) -> (RgbaImage, Option<f32>) {
         let mut picture = canvas(size, finish);
         let [width, height] = size.map(|side| side as f32);
         let center = Point::new(width, height) * 0.5;
         let mut room = RADIUS * width.min(height);
+        let mut distance = None;
         let rings = Vec::from_iter(self.rings.iter().filter(|ring| ring.count > 0));
         for (k, ring) in rings.iter().enumerate() {
             let Some(bird) = birds.get(ring.bird) else {
                 continue;
             };
             let plan = Plan::new(bird, ring, self.shows_all && k + 1 < rings.len());
+            distance = distance.or(plan.ring.distance);
             let size = room / plan.far;
             let places = plan.places(center, size, self.turn);
             put_in_ring(&mut picture, birds, &places, center, plan.is_under, finish);
             room = plan.hole * size;
         }
-        picture
+        (picture, distance)
     }
 }
 
@@ -196,6 +210,8 @@ impl<'a> Plan<'a> {
                 inside = spread(distance as f32 / 5.0);
             }
         }
+        let decided = ring.distance.unwrap_or(distance as f32 / 5.0);
+        plan.ring.distance = Some(decided);
         plan
     }
 

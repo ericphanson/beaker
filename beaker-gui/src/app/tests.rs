@@ -4986,6 +4986,12 @@ fn a_title_can_have_another_look() {
         }
         settle(&mut gui);
         assert_eq!(tops(&gui), before, "the controls stay where they are");
+        assert!(!sees(&gui, "No font here has 鳥"));
+        for (title, has_unknown) in [("Birds 鳥", true), ("Birds of May", false)] {
+            gui.state_mut().views.collages.set_title(title);
+            settle(&mut gui);
+            assert_eq!(sees(&gui, "No font here has 鳥"), has_unknown);
+        }
         let ctx = gui.ctx.clone();
         gui.state_mut().apply(Action::Show(Over::Collage), &ctx);
         let command = file(&mut gui).command;

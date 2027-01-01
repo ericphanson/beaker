@@ -147,6 +147,11 @@ pub enum Way {
 }
 
 impl Way {
+    /// Whether the piece is also repeated with left and right swapped.
+    pub fn is_mirrored(self) -> bool {
+        !matches!(self, Self::P6 | Self::P4 | Self::P3)
+    }
+
     /// All ways to make wallpaper, the best first.
     pub const WALLPAPER: [Self; 10] = [
         Self::P6m,

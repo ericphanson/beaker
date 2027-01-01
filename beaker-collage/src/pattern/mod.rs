@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 
 use self::border::{Borders, Frieze};
 use self::fit::{Fit, Look, Repeat, Search};
-use self::kaleidoscope::{Head, Kaleidoscope, Source};
+use self::kaleidoscope::{Head, Kaleidoscope, Source, Way};
 use self::mosaic::Mosaic;
 use self::rosette::Rosette;
 use crate::bird::Bird;
@@ -79,7 +79,7 @@ pub struct Choices {
     pub spacing: Option<f32>,
     /// By how many degrees birds that interlock may be turned.
     pub max_turn: Option<f32>,
-    /// Whether birds that interlock may be mirrored.
+    /// Whether left and right may be swapped in a bird. Not every pattern can do without: see [`Pattern::needs_mirrors`].
     pub may_mirror: bool,
     /// See [`Finish::border`] and [`Finish::shadow`].
     pub border: f32,
@@ -122,6 +122,9 @@ pub struct Drawn {
     pub picture: RgbaImage,
     /// Positions of the birds that it shows.
     pub birds: Vec<usize>,
+    /// The number of birds in each ring of a rosette, and the gap between those in the outermost, as in [`Choices`]. Other
+    /// patterns decide nothing that depends on the birds.
+    pub ring: Option<(usize, f32)>,
     /// The bird that is made of the others.
     pub large: Option<usize>,
 }
@@ -159,6 +162,23 @@ impl Pattern {
         self.is_from_photo() || self == Self::Escher
     }
 
+    /// Whether left and right have to be swapped in some birds, because of the pattern itself or of how somebody has adjusted it.
+    pub fn needs_mirrors(self, dials: &Dials) -> bool {
+        match self {
+            Self::Flower => true,
+            Self::Tiles => {
+                let way = dials.choice(Dial::Symmetry).map(|k| Way::WALLPAPER[k]);
+                way.is_none_or(Way::is_mirrored)
+            }
+            Self::Rosette => dials.is_on(Dial::Facing) == Some(true),
+            Self::Border => {
+                let frieze = dials.choice(Dial::Frieze).map(|k| Frieze::ALL[k]);
+                frieze.is_some_and(Frieze::has_mirrored)
+            }
+            Self::Fit | Self::Escher | Self::Mosaic => false,
+        }
+    }
+
     /// How many birds a person can choose for a picture of this size. Borders have one for each of their rows, of which there
     /// are `copies`, or as many as fill the picture.
     pub fn most_stars(self, size: [u32; 2], copies: Option<usize>) -> usize {
@@ -192,7 +212,13 @@ impl Pattern {
         progress: &dyn Fn(f32) -> bool,
     ) -> Result<Drawn> {
         ensure!(!birds.is_empty(), "there are no birds");
+        ensure!(
+            choices.may_mirror || !self.needs_mirrors(&choices.dials),
+            "{} needs mirrored birds",
+            self.name()
+        );
         let stars = self.stars(birds, size, choices);
+        let mut decided = None;
         let finish = |chosen: &[usize]| Finish {
             border: choices.border,
             shadow: choices.shadow,
@@ -212,17 +238,24 @@ impl Pattern {
             Self::Rosette => {
                 let mut rosette = Rosette::variant(birds, &stars, seed, dials.count(Dial::Rings));
                 for ring in &mut rosette.rings {
+                    ring.is_paired &= choices.may_mirror;
                     ring.count = choices.copies.unwrap_or(ring.count);
                     ring.lean = dials.get(Dial::Lean).unwrap_or(ring.lean);
                     if let Some(is_facing) = dials.is_on(Dial::Facing) {
                         ring.is_paired = is_facing;
                         ring.count += usize::from(is_facing) * (ring.count % 2);
                     }
-                    let distance = choices.spacing.map(|spacing| 1.0 + spacing / 0.4);
+                    let distance = choices
+                        .spacing
+                        .map(|spacing| 1.0 + spacing / rosette::OVERLAP);
                     ring.distance = distance.or(ring.distance);
                 }
                 let chosen = Vec::from_iter(rosette.rings.iter().map(|ring| ring.bird));
-                (rosette.picture(birds, size, &finish(&chosen)), chosen)
+                let (picture, distance) = rosette.measured(birds, size, &finish(&chosen));
+                let outermost = rosette.rings.first().zip(distance);
+                let gap = |distance| (distance - 1.0) * rosette::OVERLAP;
+                decided = outermost.map(|(ring, distance)| (ring.count, gap(distance)));
+                (picture, chosen)
             }
             Self::Flower | Self::Tiles => {
                 let bird = match (stars.first(), choices.piece) {
@@ -261,13 +294,17 @@ impl Pattern {
                     count: choices.copies.unwrap_or(usual.count),
                     close: dials.get(Dial::Close).unwrap_or(usual.close),
                     face: dials.get(Dial::Face).unwrap_or(usual.face),
+                    may_mirror: choices.may_mirror,
                     ..usual
                 };
                 large = Some(mosaic.bird);
                 mosaic.picture(birds, size, &finish(&[mosaic.bird]))
             }
             Self::Border => {
-                let mut borders = Borders::of(birds, &stars, size, choices.copies);
+                let all = Frieze::ALL.into_iter();
+                let all = all.filter(|frieze| choices.may_mirror || !frieze.has_mirrored());
+                let all = Vec::from_iter(all);
+                let mut borders = Borders::with(birds, &stars, size, choices.copies, &all);
                 let frieze = dials.choice(Dial::Frieze).map(|k| Frieze::ALL[k]);
                 for band in &mut borders.0 {
                     band.frieze = frieze.unwrap_or(band.frieze);
@@ -286,6 +323,7 @@ impl Pattern {
         Ok(Drawn {
             picture,
             birds: chosen,
+            ring: decided,
             large,
         })
     }
@@ -548,6 +586,64 @@ mod tests {
             let [first, own, other] = pictures;
             let (first, own, other) = (first?.picture, own?.picture, other?.picture);
             assert!(first != own && own != other, "{pattern:?}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn birds_are_not_mirrored_if_nobody_wants_it() -> Result<()> {
+        let birds = made_up::birds(3);
+        let draw = |pattern: Pattern, adjusted: &[(Dial, f32)], seed, may_mirror| {
+            let choices = Choices {
+                ground: Ground::Plain([250, 240, 230]),
+                dials: adjusted.iter().copied().collect(),
+                seed,
+                may_mirror,
+                ..Choices::default()
+            };
+            pattern.picture(&birds, SIZE, &choices, &|_| true)
+        };
+        for pattern in Pattern::ALL {
+            let is_fine = draw(pattern, &[], 0, false).is_ok();
+            assert_eq!(is_fine, !pattern.is_from_photo(), "{pattern:?}");
+        }
+        for (pattern, adjusted, is_fine) in [
+            (Pattern::Tiles, (Dial::Symmetry, 7.0), true),
+            (Pattern::Tiles, (Dial::Symmetry, 1.0), false),
+            (Pattern::Rosette, (Dial::Facing, 0.0), true),
+            (Pattern::Rosette, (Dial::Facing, 1.0), false),
+            (Pattern::Border, (Dial::Frieze, 1.0), false),
+            (Pattern::Border, (Dial::Frieze, 4.0), true),
+        ] {
+            let found = draw(pattern, &[adjusted], 0, false).is_ok();
+            assert_eq!(found, is_fine, "{pattern:?} {adjusted:?}");
+        }
+        // This one usually has pairs.
+        let alone = draw(Pattern::Rosette, &[(Dial::Facing, 0.0)], 1, true)?;
+        assert!(draw(Pattern::Rosette, &[], 1, true)? != alone);
+        assert!(draw(Pattern::Rosette, &[], 1, false)?.ring.is_some());
+        let without = Vec::from_iter(Frieze::ALL.into_iter().filter(|one| !one.has_mirrored()));
+        assert_eq!(without, [Frieze::Hop, Frieze::SpinningHop]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_rosette_says_what_it_has_decided() -> Result<()> {
+        let birds = made_up::birds(3);
+        let draw = |bird: usize, copies, spacing| {
+            let choices = Choices {
+                stars: vec![bird],
+                copies,
+                spacing,
+                ..Choices::default()
+            };
+            Pattern::Rosette.picture(&birds, SIZE, &choices, &|_| true)
+        };
+        for bird in 0..birds.len() {
+            let drawn = draw(bird, None, None)?;
+            let (count, gap) = drawn.ring.context("it says nothing")?;
+            assert!(draw(bird, Some(count), Some(gap))? == drawn, "{bird}");
+            assert_eq!(draw(bird, Some(7), Some(0.0))?.ring, Some((7, 0.0)));
         }
         Ok(())
     }

@@ -46,6 +46,8 @@ pub struct Mosaic {
     pub face: f32,
     /// From 0 for the whole bird to 1 for a portrait.
     pub close: f32,
+    /// Whether left and right may be swapped in small birds.
+    pub may_mirror: bool,
     /// Changes where the small birds are.
     pub seed: u64,
 }
@@ -64,6 +66,7 @@ impl Mosaic {
             count: Self::USUAL,
             face: 0.72,
             close: f32::from(has_head),
+            may_mirror: true,
             seed: 0,
         }
     }
@@ -93,6 +96,15 @@ impl Mosaic {
         let mut shown = BTreeSet::from_iter(seen.map(|one| others[one.bird].0));
         shown.insert(self.bird);
         (picture, shown.into_iter().collect())
+    }
+
+    /// The ways round in which there can be a small bird.
+    fn ways(&self) -> &'static [bool] {
+        if self.may_mirror {
+            &[false, true]
+        } else {
+            &[false]
+        }
     }
 
     /// The small birds, those that lie below others first.
@@ -140,7 +152,7 @@ impl Mosaic {
         for (_, place) in &ranked {
             /// A bird of which less can be seen is left out.
             const SEEN: f32 = 0.12;
-            let wishes = large.wishes(place, small, &cover);
+            let wishes = large.wishes(place, small, self.ways(), &cover);
             let best = chosen.choose(place, &wishes, small, varied(place), self.seed);
             if best.seen > SEEN {
                 laid.push(chosen.take(place, best, &mut cover, small));
@@ -154,14 +166,14 @@ impl Mosaic {
                     apart: large.size(cell, base),
                     cell,
                 };
-                let wishes = large.wishes(&place, small, &cover);
+                let wishes = large.wishes(&place, small, self.ways(), &cover);
                 let best = chosen.choose(&place, &wishes, small, varied(&place), self.seed);
                 laid.push(chosen.take(&place, best, &mut cover, small));
             }
         }
         laid.reverse();
         for eye in &large.eyes {
-            laid.extend(eye.birds(small));
+            laid.extend(eye.birds(small, self.ways()));
         }
         laid
     }
@@ -830,7 +842,7 @@ impl Large {
     }
 
     /// The best way to put each bird in a place, below those that are there. If there are many, only of those that may fit.
-    fn wishes(&self, place: &Place, small: &[Small], cover: &Cover) -> Vec<Wish> {
+    fn wishes(&self, place: &Place, small: &[Small], ways: &[bool], cover: &Cover) -> Vec<Wish> {
         /// How far birds may lie across the direction of the feathers, in degrees.
         const ACROSS: [f32; 5] = [0.0, -18.0, 18.0, -38.0, 38.0];
         /// A bird may also be this much smaller.
@@ -862,7 +874,7 @@ impl Large {
         };
         let better = |a: Wish, b: Wish| if b.cost < a.cost { b } else { a };
         let best = |bird: usize| {
-            let [usual, mirrored] = [false, true].map(|is_mirrored| {
+            let wishes = ways.iter().map(|&is_mirrored| {
                 let all = |shrunk: f32| {
                     let ways = ACROSS.map(|across| wish(bird, is_mirrored, across, shrunk));
                     ways.into_iter().reduce(better).expect("there are ways")
@@ -876,13 +888,13 @@ impl Large {
                 };
                 better(best, smaller)
             });
-            better(usual, mirrored)
+            wishes.reduce(better).expect("there are ways")
         };
         let mut birds = Vec::from_iter(0..small.len());
         if birds.len() > MANY {
             let cost = |bird: usize| {
-                let [usual, mirrored] = [false, true].map(|way| wish(bird, way, 0.0, 1.0).cost);
-                (usual.min(mirrored), bird)
+                let costs = ways.iter().map(|way| wish(bird, *way, 0.0, 1.0).cost);
+                (costs.fold(f32::INFINITY, f32::min), bird)
             };
             let costs = birds.par_iter().with_min_len(64).map(|bird| cost(*bird));
             let mut costs = Vec::from_par_iter(costs);
@@ -1098,7 +1110,7 @@ impl Eye {
         both.collect()
     }
 
-    fn birds(&self, small: &[Small]) -> Vec<Laid> {
+    fn birds(&self, small: &[Small], ways: &[bool]) -> Vec<Laid> {
         /// How many there are in the ring.
         const AROUND: usize = 14;
         let radius = self.radius;
@@ -1125,9 +1137,13 @@ impl Eye {
                     };
                     (unlike / count).sqrt() + 300.0 * out / count + slim
                 };
-                let ways = small.iter().enumerate().flat_map(|(bird, one)| {
-                    let angles = [(false, one.angle), (true, 180.0 - one.angle)];
-                    let ways = angles.into_iter().flat_map(move |(is_mirrored, angle)| {
+                let all = small.iter().enumerate().flat_map(|(bird, one)| {
+                    let all = ways.iter().flat_map(move |&is_mirrored| {
+                        let angle = if is_mirrored {
+                            180.0 - one.angle
+                        } else {
+                            one.angle
+                        };
                         turns.iter().map(move |turn| Laid {
                             at,
                             size,
@@ -1136,9 +1152,9 @@ impl Eye {
                             is_mirrored,
                         })
                     });
-                    ways.map(|laid| (cost(&laid, one), laid))
+                    all.map(|laid| (cost(&laid, one), laid))
                 });
-                let best = ways.reduce(|a, b| if b.0 < a.0 { b } else { a });
+                let best = all.reduce(|a, b| if b.0 < a.0 { b } else { a });
                 best.expect("there are birds").1
             };
         let around = |count: usize| {
@@ -1460,6 +1476,21 @@ mod tests {
         }
         assert!(wrong * 20 < right, "{wrong} of {right}");
         assert_eq!(picture, mosaic.picture(&birds, [300, 300], &finish).0);
+    }
+
+    #[test]
+    fn small_birds_are_only_mirrored_if_they_may() {
+        let birds = made_up::birds(8);
+        let small = Vec::from_iter(birds[1..].iter().map(Small::new));
+        for may_mirror in [true, false] {
+            let mosaic = Mosaic {
+                may_mirror,
+                ..Mosaic::of(&birds, Some(0))
+            };
+            let large = Large::new(&birds[0], [200, 200], &mosaic, &mut Tones::of(&small));
+            let laid = mosaic.lay(&large, &small);
+            assert_eq!(laid.iter().any(|one| one.is_mirrored), may_mirror);
+        }
     }
 
     /// A made-up bird in a single color.

@@ -49,6 +49,13 @@ struct Copy {
     column: usize,
 }
 
+impl Copy {
+    /// Upside down is half a turn and mirrored.
+    fn is_mirrored(&self) -> bool {
+        self.is_mirrored != self.is_upside_down
+    }
+}
+
 impl Frieze {
     pub const ALL: [Self; 7] = [
         Self::Sidle,
@@ -88,6 +95,12 @@ impl Frieze {
         copies.iter().map(copy).collect()
     }
 
+    /// Whether left and right are swapped in some of its birds.
+    pub fn has_mirrored(self) -> bool {
+        let copies = self.copies();
+        copies.iter().any(|copy| copy.is_mirrored())
+    }
+
     fn has_reflections(self) -> bool {
         matches!(self, Self::Jump | Self::SpinningJump)
     }
@@ -110,6 +123,9 @@ pub struct Band {
 pub struct Borders(pub Vec<Band>);
 
 impl Borders {
+    /// The usual [distance](Band::distance): birds overlap a little.
+    pub const DISTANCE: f32 = 0.72;
+
     /// How many borders fill a canvas of this size. A long and low one has only one.
     pub fn filling([width, height]: [u32; 2]) -> usize {
         let count = LONG * height as f32 / width.max(1) as f32;
@@ -124,6 +140,17 @@ impl Borders {
     /// Borders in different ways and on different backgrounds. Usually there are as many as fill the canvas. If a person has
     /// chosen birds, their positions are the `stars`. They take turns, from the top to the bottom.
     pub fn of(birds: &[Bird], stars: &[usize], size: [u32; 2], count: Option<usize>) -> Self {
+        Self::with(birds, stars, size, count, &Frieze::ALL)
+    }
+
+    /// The same with only some ways to stand.
+    pub(super) fn with(
+        birds: &[Bird],
+        stars: &[usize],
+        size: [u32; 2],
+        count: Option<usize>,
+        friezes: &[Frieze],
+    ) -> Self {
         let count = Self::count(size, count);
         let mut chosen = best(birds, count);
         // Tall birds suit single rows, and wide ones those with reflections, where each has half the height.
@@ -140,9 +167,10 @@ impl Borders {
                 stars => stars[k % stars.len()],
             };
             // A bird that comes again stands in another way.
-            let mut friezes = (k..k + 7).map(|k| Frieze::ALL[k % 7]);
-            let new = friezes.find(|frieze| !had.contains(&(bird, *frieze)));
-            let frieze = new.unwrap_or(Frieze::ALL[k % 7]);
+            let at = |k: usize| friezes[k % friezes.len()];
+            let mut all = (k..k + friezes.len()).map(at);
+            let new = all.find(|frieze| !had.contains(&(bird, *frieze)));
+            let frieze = new.unwrap_or(at(k));
             had.push((bird, frieze));
             let suiting = ground::suiting(&[&birds[bird]]);
             let new = suiting.iter().find(|color| !used.contains(color));
@@ -151,7 +179,7 @@ impl Borders {
             Band {
                 bird,
                 frieze,
-                distance: 0.72,
+                distance: Self::DISTANCE,
                 ground,
             }
         };
@@ -201,9 +229,8 @@ impl Band {
                 bird: self.bird,
                 at: Point::new(0.0, up * above),
                 size: 1.0,
-                // Upside down is half a turn and mirrored.
                 turn: if copy.is_upside_down { 180.0 } else { 0.0 },
-                is_mirrored: copy.is_mirrored != copy.is_upside_down,
+                is_mirrored: copy.is_mirrored(),
             }
         };
         let mut places = Vec::from_iter(copies.iter().map(place));

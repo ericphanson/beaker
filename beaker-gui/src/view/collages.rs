@@ -766,6 +766,12 @@ impl Collages {
                 .unwrap_or_default(),
             differs: plan.map(differs).unwrap_or_default(),
             has_text: plan.is_some_and(has_text),
+            lacks: plan.map_or_else(Vec::new, |plan| {
+                let lacks = self.lacks(plan).into_iter();
+                lacks
+                    .filter_map(|(what, lacks, _)| lacks.then_some(what))
+                    .collect()
+            }),
         }
     }
 }
@@ -1166,7 +1172,16 @@ impl Collages {
                     let way = Way::WALLPAPER.iter().position(|known| Some(*known) == way);
                     value = way.map_or(0.0, |way| way as f32 + 1.0);
                 }
-                // What a layout has decided itself.
+                // What a rosette or a layout has decided itself.
+                let ring = self.stage.ring;
+                match (
+                    knob,
+                    ring.filter(|_| !is_own && self.kind() == Kind::Rosette),
+                ) {
+                    (Knob::Copies, Some((count, _))) => value = count as f32,
+                    (Knob::Space, Some((_, gap))) => value = (100.0 * gap).round(),
+                    _ => {}
+                }
                 if let (Knob::Own(dial), false) = (knob, is_own) {
                     let arranged = self.stage.arranged.as_ref();
                     let found = arranged.and_then(|arranged| arranged.dials.own(dial));
@@ -1968,6 +1983,11 @@ impl Collages {
             return;
         }
         let kind = self.kind();
+        let unknown = self.choice.recipe.unknown_letters(kind);
+        if !unknown.is_empty() {
+            pill(ui, canvas, &format!("No font here has {unknown}"), None);
+            return;
+        }
         if pin == Some(self.middle()) {
             pill(
                 ui,
@@ -2393,8 +2413,14 @@ impl Collages {
     }
 
     /// Whether the picture behind the birds, a decoration or a font is still to come. If it cannot be downloaded, the collage
-    /// is saved without it.
+    /// is saved without it, and the sheet for this says so.
     fn waits_for_files(&self, plan: &Plan) -> bool {
+        let mut all = self.lacks(plan).into_iter();
+        all.any(|(_, lacks, is_missing)| lacks && !is_missing)
+    }
+
+    /// For each kind of file, whether a picture of this plan does not have it, and whether it cannot be downloaded.
+    fn lacks(&self, plan: &Plan) -> [(&'static str, bool, bool); 3] {
         let recipe = &self.choice.recipe;
         let kind = self.kind();
         let has_color = matches!(recipe.behind(kind), Paper::Picture(_))
@@ -2402,9 +2428,16 @@ impl Collages {
         let decorations = self.needed();
         let has_fonts = plan.title == recipe.title(kind)
             && (kind != Kind::Word || plan.style.dials == recipe.tuning(kind).dials);
-        has_color && !self.backdrops.is_missing()
-            || !has_fonts && !self.fonts.is_missing()
-            || self.decor.since(&decorations).is_some() && !self.decor.is_missing(&decorations)
+        let has_decorations = self.decor.since(&decorations).is_none();
+        [
+            ("background", has_color, self.backdrops.is_missing()),
+            ("font", !has_fonts, self.fonts.is_missing()),
+            (
+                "decoration",
+                !has_decorations,
+                self.decor.is_missing(&decorations),
+            ),
+        ]
     }
 
     /// While the sheet for saving is open, the file is made, so that it is there when the button is touched.
@@ -2664,6 +2697,10 @@ impl Collages {
 
     pub fn has_print(&self) -> bool {
         self.stage.is_whole()
+    }
+
+    pub fn set_title(&mut self, title: &str) {
+        self.commit(|choice| choice.recipe.title = title.into());
     }
 
     pub fn shown_title(&self) -> &str {

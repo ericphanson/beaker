@@ -68,9 +68,14 @@ impl Sheet for Save {
             }
             Kind::Svg => "The lines themselves, for a plotter or a laser cutter, at any size.",
         };
-        match problem {
-            Some(problem) => quiet(ui, &format!("This does not work: {problem}"), red()),
-            None => quiet(ui, note, pencil()),
+        let lacks = self.offer.lacks.first().filter(|_| file.is_some());
+        match (problem, lacks) {
+            (Some(problem), _) => quiet(ui, &format!("This does not work: {problem}"), red()),
+            (None, Some(what)) => {
+                let text = format!("The {what} did not load, so it is not in this file.");
+                quiet(ui, &text, red());
+            }
+            (None, None) => quiet(ui, note, pencil()),
         }
         if cx.frame.is_desk() && !self.offer.command.is_empty() {
             ui.add_space(12.0);

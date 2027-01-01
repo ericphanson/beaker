@@ -562,7 +562,8 @@ pub struct Collage {
     #[arg(long, value_name = "DEGREES", value_parser = turn)]
     pub max_turn: Option<f32>,
 
-    /// Never swap left and right in a bird
+    /// Never swap left and right in a bird. This does not work with --layout flower, and with tiles only if you --adjust
+    /// symmetry=p6, p4 or p3
     #[arg(long)]
     pub no_mirror: bool,
 

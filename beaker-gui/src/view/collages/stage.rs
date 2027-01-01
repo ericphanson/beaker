@@ -92,6 +92,8 @@ pub struct Stage {
     is_whole: bool,
     /// The birds that it doesn't need.
     unused: Vec<u32>,
+    /// What a rosette has decided: the birds in a ring, and the gap between them.
+    pub ring: Option<(usize, f32)>,
     /// Whether a print stays until the next one is drawn, instead of the birds without it.
     pub keeps_print: bool,
     /// How much of `whole` is there. A print goes away while something in it is moved.
@@ -208,12 +210,13 @@ impl Stage {
                 is_rough,
                 colors,
                 unused,
+                ring,
                 ..
             } => {
                 self.colors = colors;
                 (self.shown, self.drawn) = (number, number);
                 self.problem = None;
-                self.unused = unused;
+                (self.unused, self.ring) = (unused, ring);
                 self.full = Some(full);
                 // One rough picture follows the other without a pause.
                 let since = if is_rough { f64::NEG_INFINITY } else { time };

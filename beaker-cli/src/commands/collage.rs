@@ -338,6 +338,18 @@ fn check(args: &Collage) -> Result<()> {
     ] {
         check_usage(is_right, why)?;
     }
+    if let (Some(Design::Pattern(pattern)), true) = (&args.layout, args.no_mirror) {
+        let why = match pattern {
+            Pattern::Flower => "the petals of a flower are mirrored, so it cannot have --no-mirror",
+            Pattern::Tiles => {
+                "most tiles are mirrored: with --no-mirror, they need --adjust symmetry=p6, p4 or p3"
+            }
+            Pattern::Rosette => "--adjust facing=on needs mirrored birds: leave out --no-mirror",
+            _ => "with --no-mirror, --adjust frieze can only be mixed, one-way or tumbling",
+        };
+        let dials = args.adjust.iter().copied().collect();
+        check_usage(!pattern.needs_mirrors(&dials), why)?;
+    }
     for (dial, _) in &args.adjust {
         let dials = args.layout.as_ref().map_or(&[][..], Dial::of);
         let names = Vec::from_iter(dials.iter().map(|dial| dial.facts().name));

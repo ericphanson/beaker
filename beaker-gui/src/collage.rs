@@ -345,6 +345,7 @@ impl Knob {
     /// The least and the greatest value, and the step for keys.
     pub fn range(self, kind: Kind) -> [f32; 3] {
         match self {
+            Self::Turn if kind == Kind::Counterchange => [0.0, 180.0, 10.0],
             Self::Turn => [0.0, 90.0, 5.0],
             Self::Space => match kind {
                 Kind::Rosette => [-40.0, 60.0, 5.0],
@@ -656,7 +657,8 @@ impl Recipe {
         self.tuning(kind).turn.unwrap_or(kind.style().max_turn)
     }
 
-    /// The value of a knob for a picture of this size, and whether somebody has turned it.
+    /// The value of a knob for a picture of this size, and whether somebody has turned it. A rosette decides the number of its
+    /// birds and the space between them itself, and tells it with the picture.
     pub fn value(&self, knob: Knob, kind: Kind, size: [u32; 2]) -> (f32, bool) {
         let tuning = self.tuning(kind);
         let (own, usual) = match knob {
@@ -664,7 +666,7 @@ impl Recipe {
                 tuning.turn,
                 match kind {
                     Kind::Puzzle => fit::Fit::default().turn,
-                    Kind::Counterchange => 20.0,
+                    Kind::Counterchange => fit::Fit::alternating(0).0.turn,
                     _ => kind.style().max_turn,
                 },
             ),
@@ -673,13 +675,14 @@ impl Recipe {
                 match kind.pattern() {
                     None => 100.0 * kind.style().spacing,
                     Some(Pattern::Fit) => 100.0 * fit::Fit::default().space,
+                    Some(Pattern::Border) => 100.0 * (Borders::DISTANCE - 1.0),
                     Some(_) => 0.0,
                 },
             ),
             Knob::Copies => (
                 tuning.copies.map(|copies| copies as f32),
                 match kind {
-                    Kind::Rosette => 16.0,
+                    Kind::Rosette => 14.0,
                     Kind::Flower => 9.0,
                     Kind::Kaleidoscope => 3.0,
                     Kind::Ribbons => Borders::filling(size) as f32,
@@ -836,6 +839,19 @@ impl Recipe {
         let title = (!title.text.is_empty()).then_some(title.font);
         let word = (kind == Kind::Word).then(|| self.word_font(kind));
         title.into_iter().chain(word).collect()
+    }
+
+    /// The first signs in the title or the word of a design that no font here has. They are not in the picture.
+    pub fn unknown_letters(&self, kind: Kind) -> String {
+        const MOST: usize = 8;
+        let word = if kind == Kind::Word { &self.word } else { "" };
+        let mut unknown = String::new();
+        for letter in text::missing(&(self.title(kind).text + word)) {
+            if !unknown.contains(letter) && unknown.chars().count() < MOST {
+                unknown.push(letter);
+            }
+        }
+        unknown
     }
 
     /// The word in letters that can be drawn.
@@ -1053,6 +1069,8 @@ pub struct Offer {
     pub differs: Vec<&'static str>,
     /// Whether there is a title, or names.
     pub has_text: bool,
+    /// What could not be loaded, and is not in the file.
+    pub lacks: Vec<&'static str>,
 }
 
 /// Everything that determines a picture, for `studio`.
@@ -1835,6 +1853,18 @@ mod tests {
     }
 
     #[test]
+    fn letters_without_a_font_are_known() {
+        let recipe = Recipe {
+            title: "Möwe 鳥鳥".into(),
+            word: "птица 🐦".into(),
+            ..Recipe::default()
+        };
+        assert_eq!(recipe.unknown_letters(Kind::Wrapping), "鳥");
+        assert_eq!(recipe.unknown_letters(Kind::Word), "鳥🐦");
+        assert_eq!(recipe.letters().trim(), "птица");
+    }
+
+    #[test]
     fn a_long_text_is_cut_off() {
         let recipe = Recipe {
             word: "a bird in the hand ".repeat(20),
@@ -1851,6 +1881,30 @@ mod tests {
         let puzzle = |knob| recipe.value(knob, Kind::Puzzle, [2400, 3000]).0;
         assert_eq!([Knob::Space, Knob::Turn].map(puzzle), [12.0, 12.0]);
         assert_eq!(copies(Kind::Ribbons), 13.0);
+        let value = |knob, kind| recipe.value(knob, kind, [2400, 3000]).0;
+        assert_eq!(value(Knob::Space, Kind::Ribbons).round(), -28.0);
+        assert_eq!(value(Knob::Turn, Kind::Counterchange), 180.0);
+        // With the same values, each design looks as it did.
+        let birds = beaker::collage::made_up::birds(4);
+        let list = [(0, 0), (1, 1), (2, 2), (3, 3)];
+        for (kind, knobs) in [
+            (Kind::Ribbons, [Knob::Space, Knob::Copies]),
+            (Kind::Counterchange, [Knob::Turn, Knob::Copies]),
+            (Kind::Puzzle, [Knob::Turn, Knob::Space]),
+        ] {
+            let size = [240, 300];
+            let draw = |choice: &Choice| {
+                let choices = choice.plan(kind, &list, size).choices;
+                let pattern = kind.pattern().unwrap();
+                pattern.picture(&birds, size, &choices, &|_| true).unwrap()
+            };
+            let (usual, mut same) = (Choice::default(), Choice::default());
+            for knob in knobs {
+                let value = usual.recipe.value(knob, kind, size).0;
+                same.recipe.turn(knob, kind, Some(value));
+            }
+            assert!(draw(&usual) == draw(&same), "{kind:?}");
+        }
     }
 
     /// The screen has whole pixels, so its shape is not quite that of the file.
