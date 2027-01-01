@@ -675,10 +675,16 @@ impl Studio {
         let beside = beside.map_or(known, |before| before.beside.clone());
         let size = found.arrangement.size;
         let horizon = plan.sky.and_then(|scenery| scenery.horizon(size));
+        let is_in_sky = |(one, _): &&(Decorated, Hand)| one.what.origin().site == Site::Sky;
+        // Beaker shows at least one of those that it has chosen.
+        let chosen = plan.decorations.iter().filter(|(one, _)| one.is_optional);
+        let needed = chosen
+            .filter(|one| !is_in_sky(one))
+            .map(|(one, _)| one.number);
+        let needed = needed.take(1).next();
         let has_same_sky = stay.is_some_and(|before| before.horizon == horizon);
         let mut all = stay.map_or(BTreeMap::new(), |before| before.all.clone());
         if !has_same_sky {
-            let is_in_sky = |(one, _): &&(Decorated, Hand)| one.what.origin().site == Site::Sky;
             for (one, _) in plan.decorations.iter().filter(is_in_sky) {
                 all.remove(&one.number);
             }
@@ -699,14 +705,17 @@ impl Studio {
             let spot = all.entry(one.number);
             let spot =
                 *spot.or_insert_with(|| decor::spot(one.what, index, birds, arrangement, horizon));
+            let may_stay_away = one.is_optional && needed != Some(one.number);
+            if may_stay_away && !spot.has_room && !hand.is_changed() {
+                continue;
+            }
             let place = Place {
                 bird: index,
                 ..spot.place
             };
             let place = by_hand(place, hand, arrangement.size);
-            let is_touched = Hand { raised: 0, ..*hand } != Hand::default();
             let is_in_front = one.is_in_front.unwrap_or_else(|| {
-                let may_be = is_touched || spot.is_in_front;
+                let may_be = hand.is_changed() || spot.is_in_front;
                 may_be && decor::may_be_in_front(one.what, &place, birds, arrangement)
             });
             arrangement.places.push(place);
@@ -1862,6 +1871,7 @@ mod tests {
             let one = Decorated {
                 what,
                 number,
+                is_optional: false,
                 is_in_front,
             };
             plan.decorations.push((one, Hand::default()));

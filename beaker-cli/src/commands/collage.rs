@@ -349,7 +349,7 @@ fn make(
                     let is_shown = |k: usize| places.iter().any(|place| place.bird == k);
                     let shown = birds.iter().enumerate().filter(|(k, _)| is_shown(*k));
                     let shown = Vec::from_iter(shown.map(|(_, bird)| bird));
-                    (decor::some(&shown, scenery, args.seed), true)
+                    (decor::some(&shown, scenery, &[], args.seed), true)
                 }
             };
             let cutouts = decorations.into_iter().map(|decoration| {

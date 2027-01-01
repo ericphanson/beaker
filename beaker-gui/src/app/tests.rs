@@ -4796,6 +4796,40 @@ fn decorations_move_like_birds_and_the_birds_stay() {
 }
 
 #[test]
+fn beaker_chooses_decorations_and_then_others() {
+    for size in [PHONE, [1280.0, 800.0]] {
+        let mut gui = collages_at(60.0, size);
+        rest(&mut gui);
+        decorate(&mut gui, "Moon");
+        let (ctx, before) = (gui.ctx.clone(), birds(&gui));
+        let there = |gui: &Gui| gui.state().views.collages.decorations();
+        let moon = there(&gui);
+        let mut sets = vec![];
+        for _ in 0..4 {
+            gui.get_by_label("Decorate for me").click_accesskit();
+            rest(&mut gui);
+            let now = there(&gui);
+            // The moon is the person's, and nothing that was there moves.
+            assert!(now.len() > 1 && now[0] == moon[0], "{now:?}");
+            assert_eq!(moved(&before, &birds(&gui)), 0);
+            assert!(sets.last() != Some(&now), "{now:?}");
+            // The panel shows those that are in the picture.
+            let boxes = gui.get_all_by_role(egui::Role::CheckBox);
+            let is_on = |node: &egui_kittest::Node<'_>| {
+                node.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+            };
+            assert_eq!(boxes.filter(is_on).count(), now.len());
+            sets.push(now);
+        }
+        while sets.pop().is_some() {
+            gui.state_mut().apply(Action::Undo, &ctx);
+            rest(&mut gui);
+            assert_eq!(there(&gui), *sets.last().unwrap_or(&moon));
+        }
+    }
+}
+
+#[test]
 fn decorations_wait_until_the_birds_have_their_places() {
     let (mut gui, records) = analyzing_at([390.0, 664.0]);
     send(&mut gui, (0..4).map(|photo| found_in(&records, photo)));
@@ -4808,10 +4842,11 @@ fn decorations_wait_until_the_birds_have_their_places() {
     let there = |gui: &Gui| gui.state().views.collages.decorations();
     assert!(there(&gui).is_empty());
     assert_sees(&gui, &["The decorations come when"]);
+    gui.get_by_label("Decorate for me").click_accesskit();
     send(&mut gui, (4..25).map(|photo| found_in(&records, photo)));
     send(&mut gui, [News::Ended(Ok(()))]);
     rest(&mut gui);
-    assert_eq!(there(&gui).len(), 1);
+    assert!(there(&gui).len() > 1);
     assert_eq!(gui.state().views.collages.birds(), 20);
     assert!(!sees(&gui, "The decorations come when"));
 }

@@ -736,12 +736,21 @@ impl Default for Hand {
     }
 }
 
+impl Hand {
+    /// Whether a person has done more than to touch it.
+    pub fn is_changed(&self) -> bool {
+        Self { raised: 0, ..*self } != Self::default()
+    }
+}
+
 /// A decoration in the collage. A `Hand` can have changed its place, as for birds.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Decorated {
     pub what: Decoration,
     /// It has a number like the birds.
     pub number: u32,
+    /// Whether beaker chose it, so that it stays away if there is no room for it.
+    pub is_optional: bool,
     /// Whether it is in front of the birds. `None` if beaker decides.
     pub is_in_front: Option<bool>,
 }
@@ -781,6 +790,8 @@ pub struct Choice {
     pub hands: BTreeMap<u32, Hand>,
     /// Each of them once, in the order in which they get their places.
     pub decorations: Vec<Decorated>,
+    /// The first decoration of each set that beaker has chosen, so that the next one begins with another.
+    pub tried: Vec<Decoration>,
     /// The bird in the middle.
     pub star: Option<u32>,
     /// The pieces of a photo that the person has chosen, and the number of the bird in that photo.
