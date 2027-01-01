@@ -553,11 +553,11 @@ pub struct Collage {
     #[arg(long, value_name = "COLOR|PICTURE", default_value = "auto", value_parser = background)]
     pub background: Background,
 
-    /// Put plants and other things from old paintings around the birds, such as reeds,moon. Beaker finds a place for each:
-    /// lilies, reeds, marigold, grass, phlox, mushrooms, campion, poppies, thistle, cactus, fern, pine, shells, larch,
-    /// jessamine, winterberry, maple, kite, balloon or moon
-    #[arg(long, value_name = "NAMES", value_delimiter = ',', value_parser = decoration)]
-    pub decorations: Vec<Decoration>,
+    /// Put plants and other things from old paintings around the birds: some that suit them (auto), or yours, such as
+    /// reeds,moon. Beaker finds a place for each: lilies, reeds, marigold, grass, phlox, mushrooms, campion, poppies,
+    /// thistle, cactus, fern, pine, shells, larch, jessamine, winterberry, maple, kite, balloon or moon
+    #[arg(long, value_name = "auto|NAMES", value_parser = decorations)]
+    pub decorations: Option<Decorations>,
 
     /// Color of the paper behind the birds with --layout heart, text and silhouette, and around the photo
     /// with --layout class. [default: red for shapes, white for class]
@@ -811,14 +811,29 @@ fn background(text: &str) -> Result<Background, String> {
     }
 }
 
-fn decoration(text: &str) -> Result<Decoration, String> {
-    let name = text.trim().to_ascii_lowercase();
-    let mut all = Decoration::ALL.iter();
-    let known = all.find(|known| known.name() == name).copied();
-    known.ok_or_else(|| {
-        let names = Vec::from_iter(Decoration::ALL.iter().map(|known| known.name()));
-        format!("expected {}", names.join(", "))
-    })
+/// What is around the birds of a collage.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Decorations {
+    /// Chosen for the birds and the background.
+    Auto,
+    These(Vec<Decoration>),
+}
+
+fn decorations(text: &str) -> Result<Decorations, String> {
+    let text = text.to_ascii_lowercase();
+    if text.trim() == "auto" {
+        return Ok(Decorations::Auto);
+    }
+    let decoration = |name: &str| {
+        let mut all = Decoration::ALL.iter();
+        let known = all.find(|known| known.name() == name.trim()).copied();
+        known.ok_or_else(|| {
+            let names = Vec::from_iter(Decoration::ALL.iter().map(|known| known.name()));
+            format!("expected auto or {}", names.join(", "))
+        })
+    };
+    let all = text.split(',').map(decoration);
+    Ok(Decorations::These(all.collect::<Result<_, _>>()?))
 }
 
 fn layout() -> impl TypedValueParser<Value = Design> {

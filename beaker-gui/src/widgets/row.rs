@@ -21,7 +21,8 @@ pub struct Row<'a> {
 }
 
 impl Row<'_> {
-    /// Shows one thing. The chosen one is scrolled into view when the row appears, or when another one is chosen.
+    /// Shows one thing. The chosen one is scrolled into view when the row appears or gets another width, or when another one
+    /// is chosen.
     pub fn item<R>(&mut self, is_chosen: bool, show: impl FnOnce(&mut Ui) -> R) -> R {
         let left = self.ui.cursor().left();
         let result = show(self.ui);
@@ -62,6 +63,7 @@ impl Row<'_> {
 struct Last {
     widths: Vec<f32>,
     chosen: Option<usize>,
+    room: f32,
     pass: u64,
 }
 
@@ -118,6 +120,7 @@ pub fn row<R>(
     let last = last.unwrap_or(Last {
         widths: vec![],
         chosen: None,
+        room: 0.0,
         pass: 0,
     });
     let room = ui.available_width();
@@ -137,7 +140,9 @@ pub fn row<R>(
             drag: DragScroll::Always,
             ..ScrollSource::default()
         });
-    let before = last.chosen.filter(|_| last.pass + 1 == pass);
+    // With less room, such as beside a panel that has just come, the chosen one could be out of sight.
+    let is_same = last.pass + 1 == pass && (last.room - room).abs() < 1.0;
+    let before = last.chosen.filter(|_| is_same);
     let contents = |ui: &mut Ui| {
         let line = ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
@@ -191,6 +196,7 @@ pub fn row<R>(
     let now = Last {
         widths,
         chosen,
+        room,
         pass,
     };
     ui.data_mut(|data| data.insert_temp(id, now));
@@ -253,6 +259,30 @@ pub fn fade(painter: &Painter, rect: Rect, more: [f32; 2], axis: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui_kittest::Harness;
+
+    #[test]
+    fn the_chosen_thing_stays_in_sight_when_there_is_less_room() {
+        let show = |ui: &mut Ui, (room, chosen): &mut (f32, Rangef)| {
+            ui.allocate_ui(vec2(*room, 100.0), |ui| {
+                row(ui, "things", 8.0, false, |row| {
+                    for k in 0..20 {
+                        let (_, rect) = row.item(k == 9, |ui| ui.allocate_space(vec2(60.0, 40.0)));
+                        if k == 9 {
+                            *chosen = rect.x_range();
+                        }
+                    }
+                });
+            });
+        };
+        let mut gui = Harness::new_ui_state(show, (700.0, Rangef::NOTHING));
+        for room in [700.0, 300.0, 500.0] {
+            gui.state_mut().0 = room;
+            gui.run();
+            let Rangef { min, max } = gui.state().1;
+            assert!(min > 0.0 && max < room, "from {min} to {max} in {room}");
+        }
+    }
 
     #[test]
     fn a_row_fits_or_is_cut_on_every_phone() {

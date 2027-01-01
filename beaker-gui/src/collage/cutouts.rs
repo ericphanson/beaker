@@ -37,6 +37,15 @@ pub struct Cut {
     pub has_round: bool,
 }
 
+/// Notes that one of these birds has a cutout now, or only a round piece. Returns without those that are done.
+pub fn note(cuts: &mut Vec<Cut>, number: u32, is_round: bool) {
+    cuts.retain_mut(|cut| {
+        let is_it = cut.number == number;
+        cut.has_round |= is_it && is_round;
+        !is_it || is_round
+    });
+}
+
 #[derive(Debug, Clone)]
 pub struct Cutout {
     pub pixels: RgbaImage,

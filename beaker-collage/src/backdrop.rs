@@ -3,16 +3,16 @@
 //! [`Scenery`] is a small selection of paintings and photos in the public domain. The program that uses them decodes
 //! them, as it does its own pictures: they are in WebP, for which this crate has no decoder.
 
-use std::sync::LazyLock;
-
 use fast_image_resize::images::{Image, ImageRef};
 use fast_image_resize::{PixelType, ResizeOptions, Resizer};
 use image::{imageops, DynamicImage, RgbImage, RgbaImage};
 use serde::{Deserialize, Serialize};
 
 use crate::geometry::{Point, Rect};
+use crate::pose::Habitat;
 
-/// A selection of pictures with their names, each of which is a file in a folder of this crate.
+/// A selection of pictures with their names, each of which is a file in a folder of this crate. `build.rs` makes the list
+/// of their origins from the JSON file in this folder.
 macro_rules! pictures {
     ($(#[$about:meta])* $kind:ident in $folder:literal: $($picture:ident $name:literal),* $(,)?) => {
         $(#[$about])*
@@ -29,6 +29,11 @@ macro_rules! pictures {
                 match self {
                     $(Self::$picture => $name),*
                 }
+            }
+
+            pub fn origin(self) -> &'static Origin {
+                static ORIGINS: &[Origin] = &include!(concat!(env!("OUT_DIR"), "/", $folder, ".rs"));
+                &ORIGINS[self as usize]
             }
 
             /// The picture in WebP. A website has it as a file of its own.
@@ -67,34 +72,41 @@ pub const PREVIEWS_ACROSS: usize = 4;
 
 /// Where a picture comes from, and what a program can know before it has the picture. `scripts/backgrounds.py` makes the
 /// pictures from this list.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug)]
 pub struct Origin {
     pub name: Scenery,
-    pub title: String,
-    pub author: String,
-    pub year: String,
-    pub license: String,
+    pub title: &'static str,
+    pub author: &'static str,
+    pub year: &'static str,
+    pub license: &'static str,
     /// The page of the museum or the photo.
-    pub source: String,
+    pub source: &'static str,
     /// The point that stays visible in every format, as fractions of the width and the height.
     pub focus: [f32; 2],
+    /// The width and the height in pixels.
+    pub size: [u32; 2],
     /// The mean color.
     pub color: [u8; 3],
+    /// What it shows, for birds of these habitats and for [`decor`](crate::decor). A sky has none.
+    pub habitats: &'static [Habitat],
+    /// Where the sky ends, as a fraction of the height: 0 if the picture has no sky, and `None` if the sky has no clear end.
+    pub horizon: Option<f32>,
 }
 
 impl Scenery {
-    pub fn origin(self) -> &'static Origin {
-        static ORIGINS: LazyLock<Vec<Origin>> = LazyLock::new(|| {
-            let text = include_str!("../backgrounds/backgrounds.json");
-            serde_json::from_str(text).expect("the file is part of beaker")
-        });
-        &ORIGINS[self as usize]
-    }
-
     /// The decoded picture as a background.
     pub fn backdrop(self, picture: RgbImage) -> Backdrop {
         let [x, y] = self.origin().focus;
         Backdrop::new(picture, Point::new(x, y))
+    }
+
+    /// Where the [sky ends](Origin::horizon) on a canvas of this size, in pixels from the top.
+    pub fn horizon(self, size: [u32; 2]) -> Option<f32> {
+        let origin = self.origin();
+        let [x, y] = origin.focus;
+        let [_, top, _, down] = visible(origin.size, Point::new(x, y), size);
+        let at = f64::from(origin.horizon?) * f64::from(origin.size[1]);
+        Some(((at - top) / down).clamp(0.0, 1.0) as f32 * size[1] as f32)
     }
 }
 
@@ -103,6 +115,25 @@ impl Scenery {
 pub struct Backdrop {
     pixels: RgbaImage,
     focus: Point,
+}
+
+/// The part of a picture that fills a canvas of this size: its corner, its width and its height.
+fn visible(picture: [u32; 2], focus: Point, size: [u32; 2]) -> [f64; 4] {
+    let all = picture.map(f64::from);
+    let scale = scale(picture, size);
+    let part = size.map(|side| f64::from(side) / scale);
+    let corner = |k: usize, focus: f32| {
+        let room = (all[k] - part[k]).max(0.0);
+        (f64::from(focus) * all[k] - part[k] / 2.0).clamp(0.0, room)
+    };
+    let [across, down] = [0, 1].map(|k| part[k].min(all[k]));
+    [corner(0, focus.x), corner(1, focus.y), across, down]
+}
+
+/// By how much a picture has to be enlarged to fill a canvas of this size.
+fn scale(picture: [u32; 2], size: [u32; 2]) -> f64 {
+    let [across, down] = [0, 1].map(|k| f64::from(size[k]) / f64::from(picture[k]));
+    across.max(down)
 }
 
 impl Backdrop {
@@ -126,18 +157,14 @@ impl Backdrop {
     }
 
     /// A canvas of this size, filled with the picture. See [`Arrangement::picture_on`](crate::Arrangement::picture_on).
-    pub fn canvas(&self, [width, height]: [u32; 2]) -> RgbaImage {
-        let all = [self.pixels.width(), self.pixels.height()].map(f64::from);
-        let scale = self.scale([width, height]);
-        let part = [f64::from(width) / scale, f64::from(height) / scale];
-        let corner = |k: usize, focus: f32| {
-            let room = (all[k] - part[k]).max(0.0);
-            (f64::from(focus) * all[k] - part[k] / 2.0).clamp(0.0, room)
-        };
-        let (left, top) = (corner(0, self.focus.x), corner(1, self.focus.y));
-        let [across, down] = [0, 1].map(|k| part[k].min(all[k]));
+    pub fn canvas(&self, size: [u32; 2]) -> RgbaImage {
+        let [left, top, across, down] = visible(self.size(), self.focus, size);
         let how = ResizeOptions::new().crop(left, top, across, down);
-        self.resized([width, height], &how)
+        self.resized(size, &how)
+    }
+
+    fn size(&self) -> [u32; 2] {
+        self.pixels.dimensions().into()
     }
 
     /// A canvas of this size, filled with a part of the picture, in fractions of its width and height.
@@ -152,15 +179,16 @@ impl Backdrop {
 
     /// The same with only as many pixels as canvases up to this size need.
     pub fn reduced(self, size: [u32; 2]) -> Self {
-        let scale = self.scale(size);
+        let scale = scale(self.size(), size);
         if scale >= 1.0 {
             return self;
         }
-        let size = [self.pixels.width(), self.pixels.height()];
-        let size = size.map(|side| (f64::from(side) * scale).ceil() as u32);
+        let size = self
+            .size()
+            .map(|side| (f64::from(side) * scale).ceil() as u32);
         Self {
             pixels: self.resized(size, &ResizeOptions::new()),
-            focus: self.focus,
+            ..self
         }
     }
 
@@ -169,12 +197,6 @@ impl Backdrop {
         let mut canvas = self.canvas(pattern.dimensions().into());
         imageops::overlay(&mut canvas, pattern, 0, 0);
         canvas
-    }
-
-    /// By how much the picture has to be enlarged to fill this size.
-    fn scale(&self, [width, height]: [u32; 2]) -> f64 {
-        let across = f64::from(width) / f64::from(self.pixels.width());
-        across.max(f64::from(height) / f64::from(self.pixels.height()))
     }
 
     fn resized(&self, [width, height]: [u32; 2], how: &ResizeOptions) -> RgbaImage {
@@ -220,6 +242,7 @@ mod tests {
             assert!(file.len() < 400_000, "{scenery:?}: {}", file.len());
             let decoder = WebPDecoder::new(Cursor::new(file)).unwrap();
             let (width, height) = decoder.dimensions();
+            assert_eq!([width, height], scenery.origin().size, "{scenery:?}");
             assert!(width.max(height) >= 1500, "{scenery:?}: {width} x {height}");
             let picture = DynamicImage::from_decoder(decoder).unwrap().into_rgb8();
             let color = scenery.backdrop(picture).color();
@@ -254,6 +277,26 @@ mod tests {
             let wide = backdrop.canvas([600, 50]);
             let ends = [wide.get_pixel(5, 25).0[0], wide.get_pixel(595, 25).0[2]];
             assert_eq!(ends, [255; 2]);
+        }
+    }
+
+    #[test]
+    fn the_sky_ends_at_the_same_place_in_every_format() {
+        assert_eq!(Scenery::Sky.horizon([600, 400]), None);
+        // The sky is lighter than the sea.
+        let night = Scenery::Night;
+        let decoder = WebPDecoder::new(Cursor::new(night.file())).unwrap();
+        let picture = DynamicImage::from_decoder(decoder).unwrap().into_rgb8();
+        for size in [[600, 400], [600, 200], [300, 600]] {
+            let canvas = night.backdrop(picture.clone()).canvas(size);
+            let end = night.horizon(size).unwrap();
+            let light = |y: f32| {
+                let row = canvas.rows().nth(y as usize).unwrap();
+                row.map(|pixel| u32::from(pixel.0[1])).sum::<u32>() / size[0]
+            };
+            let near = 0.05 * size[1] as f32;
+            let (above, below) = (light(end - near), light(end + near));
+            assert!(above > below + 20, "{size:?}: {above} {below}");
         }
     }
 

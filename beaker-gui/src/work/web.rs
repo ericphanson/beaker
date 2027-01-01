@@ -28,7 +28,7 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{future_to_promise, spawn_local, JsFuture};
 
 use super::{Excerpt, Job, Known, News, Options, Post, Program, Saved, Want};
-use crate::collage::cutouts::{Cut, Cutout};
+use crate::collage::cutouts::{self, Cut, Cutout};
 use crate::collage::{Closeness, Detail};
 use crate::examples;
 use crate::kept::{Diary, Entry, Kept};
@@ -731,11 +731,7 @@ pub fn hear(text: &str, pixels: Option<Uint8Array>) {
             Answer::Cut(number, result) => {
                 if let Some(Order::Cut { cuts, .. }) = &mut page.cuts {
                     let is_round = result.as_ref().is_ok_and(|(.., is_round)| *is_round);
-                    cuts.retain_mut(|cut| {
-                        let is_it = cut.number == number;
-                        cut.has_round |= is_it && is_round;
-                        !is_it || is_round
-                    });
+                    cutouts::note(cuts, number, is_round);
                 }
                 let cutout = result.and_then(|(about, [width, height], is_round)| {
                     let pixels = pixels.as_ref().map(Uint8Array::to_vec).unwrap_or_default();
