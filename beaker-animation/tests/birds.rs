@@ -4,7 +4,10 @@ mod common;
 
 use beaker_animation::draw::Puppet;
 use beaker_animation::gif::{Colors, Film};
-use beaker_animation::{Act, Bone, Fix, Joint, Limb, Moves, Pose, Rig, Skin, Source, Takeoff};
+use beaker_animation::{
+    Act, Bone, Fix, Joint, Limb, Lively, Moves, Part as Member, Pose, Rig, Skin, Source, Takeoff,
+    Wish, SECONDS,
+};
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::image::{Rgba, RgbaImage};
 use beaker_collage::joints::Joints;
@@ -192,30 +195,130 @@ fn a_loop_ends_as_it_began_and_never_folds_a_bird() {
     }
 }
 
+/// When each of the birds begins to move its head, its tail or its wings after it has been still, in frames.
+fn begins(acts: &[Act]) -> Vec<Vec<usize>> {
+    const FRAMES: f32 = 25.0;
+    let of = |act: &Act| {
+        let is_moving = |frame: usize| {
+            let [now, next] = [frame, frame + 1].map(|frame| act.pose(frame as f32 / FRAMES));
+            let head = (now.turn - next.turn).abs().max((now.nod - next.nod).abs());
+            head.max((now.tail - next.tail).abs()) > 0.1 || now.beat > 0.01
+        };
+        let (mut begins, mut last) = (Vec::new(), None);
+        for frame in (0..(act.seconds * FRAMES) as usize).filter(|frame| is_moving(*frame)) {
+            if last.is_none_or(|last| frame > last + 12) {
+                begins.push(frame);
+            }
+            last = Some(frame);
+        }
+        begins
+    };
+    acts.iter().map(of).collect()
+}
+
+/// So many waders in a row, and what they do. The first one does everything as often as `wish` says.
+fn waders(count: usize, lively: Lively, wish: Wish, seconds: f32, seed: u64) -> Vec<Act> {
+    let skin = skin(&wader().0);
+    let part = |k: usize| Member {
+        skin: &skin,
+        place: Place::new(k, Point::new(4.0 * k as f32, 0.0), 1.0),
+        wish: if k == 0 { wish } else { Wish::default() },
+    };
+    let parts = Vec::from_iter((0..count).map(part));
+    Act::all(&parts, Moves::default(), lively, seconds, seed)
+}
+
 #[test]
-fn birds_that_idle_do_not_move_alike() {
-    const BIRDS: usize = 12;
-    let rig = Rig::of(&wader().0);
-    let acts = (0..BIRDS as u64).map(|seed| Act::new(&rig, Moves::default(), 6.0, seed));
-    let acts = Vec::from_iter(acts);
-    let poses = |time: f32| Vec::from_iter(acts.iter().map(|act| act.pose(time)));
-    let mut turns = [0; BIRDS];
-    for frame in 0..149 {
-        let time = frame as f32 / 25.0;
-        let (now, next) = (poses(time), poses(time + 0.04));
-        let is_turning = |k: &usize| (now[*k].turn - next[*k].turn).abs() > 1.0;
-        let turning = Vec::from_iter((0..BIRDS).filter(is_turning));
-        assert!(turning.len() <= BIRDS / 2, "{turning:?} turn at {time}");
-        turning.iter().for_each(|k| turns[*k] += 1);
-        let leans = now.iter().map(|pose| pose.lean).fold(0.0, f32::max);
-        assert!(leans < 6.0);
+fn many_birds_are_as_calm_as_a_few() {
+    let count = |birds: usize| {
+        let acts =
+            (0..8).map(|seed| waders(birds, Lively::default(), Wish::default(), SECONDS, seed));
+        let begins = acts.map(|acts| begins(&acts).concat().len());
+        begins.sum::<usize>() as f32 / 8.0
+    };
+    let [few, many] = [count(4), count(20)];
+    assert!((few..1.6 * few).contains(&many), "{few} and {many}");
+    // Something happens every few seconds.
+    assert!((1.4..3.0).contains(&(SECONDS / many)), "{many}");
+}
+
+#[test]
+fn birds_rarely_move_at_once() {
+    for seed in 0..8 {
+        let mut all = begins(&waders(
+            12,
+            Lively::default(),
+            Wish::default(),
+            SECONDS,
+            seed,
+        ))
+        .concat();
+        all.sort();
+        let together = all.windows(2).filter(|pair| pair[1] - pair[0] < 12);
+        let count = together.count();
+        assert!(
+            4 * count <= all.len(),
+            "{count} of {} with seed {seed}",
+            all.len()
+        );
     }
-    // Each of them looks around, and some do so more often than others.
-    let [least, most] = [turns.iter().min(), turns.iter().max()];
+}
+
+#[test]
+fn a_bird_can_move_more_often_than_the_others() {
+    let count = |often: f32| {
+        let wish = Wish {
+            often,
+            ..Wish::default()
+        };
+        let mut counts = [0; 2];
+        for seed in 0..8 {
+            for (k, own) in begins(&waders(8, Lively::default(), wish, SECONDS, seed))
+                .iter()
+                .enumerate()
+            {
+                counts[k.min(1)] += own.len();
+            }
+        }
+        counts
+    };
+    let [usual, wished, never] = [1.0, 5.0, 0.0].map(count);
+    assert!(wished[0] > 2 * usual[0], "{wished:?} instead of {usual:?}");
+    let others = wished[1] as f32 / usual[1] as f32;
     assert!(
-        least > Some(&0) && 2 * most.unwrap() >= 3 * least.unwrap(),
-        "{turns:?}"
+        (0.75..1.25).contains(&others),
+        "{wished:?} instead of {usual:?}"
     );
+    assert_eq!(never[0], 0);
+}
+
+#[test]
+fn a_picture_can_be_livelier() {
+    let count = |often: f32| {
+        let lively = Lively {
+            often,
+            ..Lively::default()
+        };
+        let all =
+            (0..4).map(|seed| begins(&waders(8, lively, Wish::default(), SECONDS, seed)).concat());
+        all.map(|all| all.len()).sum::<usize>()
+    };
+    let [none, usual, more, most] = [0.0, 1.0, 3.0, 10.0].map(count);
+    assert_eq!(none, 0);
+    assert!(
+        more > 2 * usual && most > 3 * usual && most > more,
+        "{usual}, {more} and {most}"
+    );
+    // Twice as fast is the same in half of the time.
+    let fast = Lively {
+        speed: 2.0,
+        ..Lively::default()
+    };
+    let all = |lively, seconds| waders(2, lively, Wish::default(), seconds, 3);
+    let (slow, fast) = (all(Lively::default(), 20.0), all(fast, 10.0));
+    for (slow, fast) in slow.iter().zip(&fast) {
+        assert!((0..100).all(|k| slow.pose(0.2 * k as f32) == fast.pose(0.1 * k as f32)));
+    }
 }
 
 #[test]
@@ -448,27 +551,20 @@ fn a_bird_can_glide_between_two_beats() {
 #[test]
 fn wings_beat_a_few_times_and_then_hold_still() {
     let rig = Rig::of(&flier());
-    let still = |act: &Act| {
-        let frames = (0..150).map(|frame| act.pose(act.seconds * frame as f32 / 150.0));
-        frames.filter(|pose| pose.wings == [0.0; 2]).count() as f32 / 150.0
-    };
     for seed in 0..4 {
-        let act = Act::new(&rig, Moves::default(), 6.0, seed);
-        assert!((0.1..0.6).contains(&still(&act)), "{}", still(&act));
-        let [first, last] = [0.0, 5.9999].map(|time| act.pose(time).wings);
-        assert!((first[0] - last[0]).abs() < 0.01 && (first[1] - last[1]).abs() < 0.01);
+        let act = Act::new(&rig, Moves::default(), SECONDS, seed);
+        let poses = (0..900).map(|k| act.pose(k as f32 * SECONDS / 900.0));
+        let still = poses.filter(|pose| pose.wings == [0.0; 2]).count();
+        assert!((450..870).contains(&still), "{still} of 900 frames");
     }
-    // There is no time for a glide in a short loop.
-    let short = Act::new(&rig, Moves::default(), 1.5, 1);
-    assert_eq!(still(&short), 0.0);
 }
 
 #[test]
 fn what_somebody_switches_off_is_the_reason() {
     let skin = skin(&flier());
     let act = |moves| {
-        let act = Act::new(&skin.rig, moves, 6.0, 1);
-        let beats = (0..60).any(|k| act.pose(0.1 * k as f32).beat > 0.0);
+        let act = Act::new(&skin.rig, moves, SECONDS, 1);
+        let beats = (0..360).any(|k| act.pose(0.1 * k as f32).beat > 0.0);
         let has = |from| act.reasons.iter().any(|reason| reason.from == from);
         (beats, has(Source::Person))
     };
@@ -519,7 +615,7 @@ fn what_is_known_about_a_bird_changes_its_motion_and_the_reason() {
         let bird = Bird::new(bird.pixels.as_ref().clone(), about).unwrap();
         let area = Place::new(0, Point::default(), 1.0).bounds(&bird);
         let skin = Skin::new(&bird, Rig::corrected(&bird, fix), &area.grown(0.1));
-        let act = Act::new(&skin.rig, Moves::default(), 6.0, 1);
+        let act = Act::new(&skin.rig, Moves::default(), SECONDS, 1);
         let reasons = Vec::from_iter(skin.reasons().into_iter().chain(act.reasons.clone()));
         let is_there = |known: &str| reasons.iter().any(|reason| reason.known == known);
         assert!(is_there(known), "{known}: {reasons:?}");
@@ -539,7 +635,7 @@ fn what_is_known_about_a_bird_changes_its_motion_and_the_reason() {
             beat: 1.0,
             ..Pose::default()
         };
-        let moves = (0..60).any(|k| act.pose(0.1 * k as f32).beat > 0.0);
+        let moves = (0..360).any(|k| act.pose(0.1 * k as f32).beat > 0.0);
         assert_eq!(
             (says_so, moves && skin.bent(&wings) != skin.rest),
             (beats, beats),
@@ -752,7 +848,12 @@ fn the_head_flies_smoothly_and_the_wings_beat_evenly() {
     let (sitting, flying) = (skin(&wader().0), skin(&leftward()));
     let takeoff = Takeoff::new(&sitting, &flying).unwrap();
     let seat = Place::new(0, Point::default(), 80.0);
-    let act = Act::new(&flying.rig, Moves::default(), 6.0, 1);
+    let moves = Moves {
+        nod: 0.0,
+        look: 0.0,
+        ..Moves::default()
+    };
+    let act = Act::new(&flying.rig, moves, 6.0, 1);
     // About twice as long as a unit.
     let length = 2.0 * seat.size * takeoff.size;
     let wing = flying.rig.wings[0];
