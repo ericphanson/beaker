@@ -143,8 +143,8 @@ impl Planner<'_> {
         let places = std::mem::take(&mut self.places);
         let rows = self.share_places(groups, &places);
         let why = places.iter().map(|perch| {
-            let name = perch.kind.name();
-            let others = places.iter().filter(|other| other.kind == perch.kind);
+            let name = perch.called();
+            let others = places.iter().filter(|other| other.called() == name);
             let so = match others.count() {
                 1 => format!("Sits on the {name}"),
                 _ => format!("Sits on a {name}"),
