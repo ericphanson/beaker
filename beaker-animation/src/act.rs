@@ -164,7 +164,7 @@ impl Act {
         }
         if !rig.is_flying && rig.tail.is_some() && moves.tail > 0.0 {
             let (from, so) = (rig.source(Joint::TailTip), "Flicks it now and then");
-            reasons.push(Reason::new("Tail found", from, so));
+            reasons.push(Reason::new("Tail visible", from, so));
         }
         if rig.flaps && moves.wings == 0.0 {
             let known = "Motion of wings switched off";

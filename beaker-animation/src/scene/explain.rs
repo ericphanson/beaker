@@ -636,7 +636,7 @@ mod tests {
     /// The tags of birds like coins with this radius.
     fn tags(canvas: Point, middles: &[Point], radius: f32) -> Vec<Tag> {
         let still = middles.iter().map(|middle| Still {
-            texts: vec!["Sitting · Tail found".into(), "Sitting".into()],
+            texts: vec!["Sitting · Tail visible".into(), "Sitting".into()],
             area: Rect::around([*middle]).grown(radius),
         });
         let still = Vec::from_iter(still);

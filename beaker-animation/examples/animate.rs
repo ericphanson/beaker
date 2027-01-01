@@ -3,7 +3,6 @@
 //! cargo run --profile fast -p beaker-animation --example animate -- WHAT OUT BIRDS [OPTION=VALUE ...]
 //!
 //! WHAT is one of
-//! - `collage`: a GIF of a collage in which the birds move. `layout=ring` chooses the layout.
 //! - `grid`: a GIF with the birds side by side.
 //! - `rigs`: the joints that were found, and which parts of the bird follow the head, the tail and the feet.
 //! - `poses`: each bird in a row of extreme poses.
@@ -31,9 +30,9 @@ use beaker_animation::clip::Made;
 use beaker_animation::draw::Puppet;
 use beaker_animation::gif::{Colors, Film};
 use beaker_animation::{Act, Clip, Moves, Pose, Rig, Skin, Takeoff};
-use beaker_collage::geometry::{median, Point, Rect};
+use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::image::{self, DynamicImage, Rgba, RgbaImage};
-use beaker_collage::{arrange, ground, About, Bird, Finish, Layout, Place, Style};
+use beaker_collage::{About, Bird, Finish, Place};
 use rayon::prelude::*;
 use serde_json::Value;
 
@@ -67,14 +66,13 @@ fn main() -> Result<()> {
     let args = Vec::from_iter(std::env::args().skip(1));
     let [what, out, birds, rest @ ..] = &args[..] else {
         anyhow::bail!(
-            "usage: animate collage|grid|rigs|poses|frames|beats|walk|takeoff|tears|json|speed OUT BIRDS [OPTION=VALUE ...]"
+            "usage: animate grid|rigs|poses|frames|beats|walk|takeoff|tears|json|speed OUT BIRDS [OPTION=VALUE ...]"
         );
     };
     let pairs = rest.iter().filter_map(|pair| pair.split_once('='));
     let options = Options(pairs.map(|(a, b)| (a.to_owned(), b.to_owned())).collect());
     let birds = read(Path::new(birds), &options)?;
     match what.as_str() {
-        "collage" => collage(out, &birds, &options),
         "grid" => grid(out, &birds, &options),
         "rigs" => rigs(out, &birds, &options),
         "json" => json(out, &birds),
@@ -580,63 +578,15 @@ fn grid(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
         let place = in_cell(bird, cell as f32, ROOM, corner);
         puppet(bird, Rig::of(bird), place, place.size, options)
     });
-    film(out, &below, None, Vec::from_par_iter(puppets), options)
+    film(out, below, Vec::from_par_iter(puppets), options)
 }
 
-fn collage(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
-    let size: String = options.get("size", "900x700".to_owned());
-    let (width, height) = size.split_once('x').context("size=WIDTHxHEIGHT")?;
-    let size = [width.parse()?, height.parse()?];
-    let name: String = options.get("layout", "ring".to_owned());
-    let layout = Layout::ALL.into_iter().find(|layout| layout.name() == name);
-    let style = Style::of(layout.context("there is no such layout")?);
-    let style = Style {
-        seed: options.get("seed", 1),
-        spacing: options.get("spacing", style.spacing),
-        ..style
-    };
-    let found = arrange(birds, size, &style, &|_| true)?;
-    let shown = Vec::from_iter(found.places.iter().map(|place| &birds[place.bird]));
-    let finish = Finish {
-        ground: Some(ground::pale(&shown)),
-        ..finish(options)
-    };
-    let [r, g, b] = finish.ground.unwrap_or_default();
-    let mut below = RgbaImage::from_pixel(found.size[0], found.size[1], Rgba([r, g, b, 255]));
-    found.setting.draw_below(&mut below, &finish);
-    let mut above = RgbaImage::new(found.size[0], found.size[1]);
-    found.setting.draw_above(&mut above, &finish);
-    let typical = median(found.places.iter().map(|place| place.size)).unwrap_or(1.0);
-    let puppets = found.places.par_iter().map(|place| {
-        let bird = &birds[place.bird];
-        Puppet::new(bird, Rig::of(bird), *place, typical, &finish)
-    });
-    film(
-        out,
-        &below,
-        Some(&above),
-        Vec::from_par_iter(puppets),
-        options,
-    )
-}
-
-fn film(
-    out: &str,
-    below: &RgbaImage,
-    above: Option<&RgbaImage>,
-    puppets: Vec<Puppet>,
-    options: &Options,
-) -> Result<()> {
+fn film(out: &str, below: RgbaImage, puppets: Vec<Puppet>, options: &Options) -> Result<()> {
     let start = Instant::now();
     let seconds: f32 = options.get("seconds", 6.0);
     let seed: u64 = options.get("seed", 1);
     let birds = puppets.len();
-    let mut clip = Clip::new(
-        below.clone(),
-        above.cloned(),
-        seconds,
-        options.get("fps", 25.0),
-    );
+    let mut clip = Clip::new(below, None, seconds, options.get("fps", 25.0));
     for (puppet, k) in puppets.into_iter().zip(0..) {
         let act = Act::new(&puppet.skin.rig, options.moves(), seconds, seed * 1000 + k);
         clip.add(puppet, act);

@@ -59,22 +59,6 @@ pub fn draw(painter: &Painter, bones: &[Bone], size: f32, on_screen: impl Fn(Poi
     }
 }
 
-/// What the tag of a bird can say, the longest text first: what it does, and another fact that decides how it moves, unless
-/// that was left to chance.
-pub fn texts(reasons: &[Reason]) -> Vec<String> {
-    let mut known = reasons
-        .iter()
-        .filter(|reason| reason.from != Source::Chance);
-    let Some(first) = known.next() else {
-        return Vec::new();
-    };
-    let more = known
-        .next()
-        .map(|more| format!("{} · {}", first.known, more.known));
-    let texts = [more, Some(first.known.clone())];
-    texts.into_iter().flatten().collect()
-}
-
 /// Nothing is certain.
 fn percent(sure: f32) -> String {
     format!("{:.0}%", (100.0 * sure).clamp(1.0, 99.0))

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use beaker::collage::{Bird, Place, Point};
 use beaker::count;
-use beaker_animation::scene::explain::{beside, Still, Tag};
+use beaker_animation::scene::explain::{beside_all, texts, Still, Tag};
 use beaker_animation::{Bone, Fix, Joint, Moves, Pose, Reason, Rig, Skin, Source};
 use egui::epaint::{Mesh, Vertex};
 use egui::{
@@ -521,8 +521,7 @@ impl Collages {
     /// selected are in the drawer.
     fn explain(&mut self, ui: &Ui, cx: &Cx, canvas: Rect, response: &Response) {
         let now = self.stage.places().iter();
-        let now =
-            now.filter_map(|place| Some((*place, bones::texts(&self.reasons(place.bird as u32)?))));
+        let now = now.filter_map(|place| Some((*place, texts(&self.reasons(place.bird as u32)?))));
         let now = Vec::from_iter(now);
         let tags = &self.animation.tags;
         if (&tags.birds, tags.canvas) != (&now, canvas) {
@@ -572,14 +571,14 @@ impl Collages {
         type Area = beaker::collage::Rect;
         let all = &self.cast.birds;
         let on_canvas = |at: Pos2| Point::new(at.x - canvas.left(), at.y - canvas.top());
-        let still = birds.iter().map(|(place, texts)| {
+        let still = Vec::from_iter(birds.iter().map(|(place, texts)| {
             let corners = place.bounds(&all[place.bird]).corners();
             let corners = corners.map(|at| on_canvas(self.stage.to_screen(canvas, at)));
             Still {
                 texts: texts.clone(),
                 area: Area::around(corners),
             }
-        });
+        }));
         let size = |text: &str| {
             let size = bones::size(ui.painter(), text);
             Point::new(size.x, size.y)
@@ -591,19 +590,12 @@ impl Collages {
             let room = if beats { BEAT } else { 0.0 };
             self.stage.distance(all, place, room, canvas, at)
         };
+        // The joints of some birds are still to come.
+        if still.len() < self.stage.places().len() {
+            return Vec::new();
+        }
         let whole = Point::new(canvas.width(), canvas.height());
-        let mut still = Vec::from_iter(still);
-        // If some birds had none, people would wonder what is different about them.
-        let is_complete = |tags: &Vec<Tag>| tags.len() == self.stage.places().len();
-        let tags = beside(whole, &still, &[], size, distance);
-        if is_complete(&tags) {
-            return tags;
-        }
-        for bird in &mut still {
-            bird.texts.drain(..bird.texts.len().saturating_sub(1));
-        }
-        let tags = beside(whole, &still, &[], size, distance);
-        Some(tags).filter(is_complete).unwrap_or_default()
+        beside_all(whole, &still, size, distance)
     }
 
     /// Orders the meshes of birds that have none for their picture and their corrections.
