@@ -1,5 +1,5 @@
-// Detects, identifies, scores, culls and makes a collage of some photos in a web worker, as an app would.
-import init, { Photo, Finder, Names, Quality, Collage, cull, onProgress, missing } from '/pkg/beaker_web.js';
+// Detects the birds and their joints, identifies, scores, culls and makes a collage of some photos in a web worker, as an app would.
+import init, { Photo, Finder, Joints, Names, Quality, Collage, cull, onProgress, missing } from '/pkg/beaker_web.js';
 
 const lap = {};
 const timed = async (step, work) => {
@@ -17,13 +17,15 @@ onmessage = async ({ data: { names, device, size } }) => {
     onProgress(text => text && progress.add(text.replace(/:.*/, '')));
     const open = (kind, role) => timed(`open ${role}`, () => kind.open(at('/models/'), at('/runtime/'), device));
     const missed = await missing('detect', at('/runtime/'));
-    const finder = await open(Finder, 'detect'), namer = await open(Names, 'identify'), scorer = await open(Quality, 'quality');
+    const finder = await open(Finder, 'detect'), skeletons = await open(Joints, 'joints');
+    const namer = await open(Names, 'identify'), scorer = await open(Quality, 'quality');
     const collage = await open(Collage, 'cutout');
     const lines = [];
     for (const photoName of names) {
       const file = new Uint8Array(await (await fetch('/photos/' + encodeURIComponent(photoName))).arrayBuffer());
       const photo = await timed('decode', () => new Photo(file, photoName));
       await timed('find', () => finder.find(photo, false, 0));
+      await timed('joints', () => skeletons.find(photo));
       await timed('name', () => namer.name(photo));
       const line = await timed('score', () => scorer.score(photo));
       await timed('cut out', () => collage.add(photo, ...size));

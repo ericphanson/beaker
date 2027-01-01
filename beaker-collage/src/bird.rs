@@ -55,6 +55,15 @@ const LEVEL: f32 = 10.0;
 
 /// Smaller specks than the rest of this fraction do not count as pieces.
 pub(crate) const IN_ONE_PIECE: f32 = 0.98;
+/// A piece is loose if it is smaller than this fraction of the largest one, and this far away from it. Distances are in
+/// square roots of the area of the largest piece. `docs/animation.md` has measurements.
+const LOOSE: f32 = 0.15;
+const LOOSE_GAP: f32 = 0.1;
+/// The same for the distance to a joint. A twig can separate the bill, the end of the tail or a foot from the rest.
+const AT_JOINT: f32 = 0.05;
+/// Pixels with less opacity are the soft edge of a piece. It is up to this wide.
+const SOLID: u8 = 64;
+const SOFT: f32 = 0.02;
 
 /// What is known about a bird, in pixels of its picture. All of it is optional, but without a head and
 /// its angle, the bird is never turned.
@@ -191,6 +200,8 @@ pub struct Bird {
     pub is_stand_in: bool,
     /// It is a [`Decoration`](crate::Decoration), which looks painted on the paper and has no border.
     pub is_decoration: bool,
+    /// Whether [`Bird::without_loose_pieces`] dropped a part of its tail or a foot.
+    pub has_lost_part: bool,
     /// The fraction of the bird that is in its largest piece.
     whole: f32,
 }
@@ -225,6 +236,7 @@ impl Bird {
             color: average_color(&pixels),
             is_stand_in: false,
             is_decoration: false,
+            has_lost_part: false,
             whole: largest_piece(&is_in, columns) as f32 / count,
             pixels: Arc::new(pixels),
             about,
@@ -278,7 +290,87 @@ impl Bird {
             color: [0.0; 3],
             is_stand_in: false,
             is_decoration: false,
+            has_lost_part: false,
             whole: 1.0,
+        }
+    }
+
+    /// The bird without small pieces that hang in the air beside it, such as a part of its perch, or the end of the tail
+    /// behind a branch. They stand out as soon as the bird moves. It is as [torn](Self::is_torn) as before.
+    /// Pieces near the joints of the tail and the feet are parts of the bird, and others are background.
+    pub fn without_loose_pieces(self) -> Self {
+        let columns = self.pixels.width() as usize;
+        let is_solid = Vec::from_iter(self.pixels.pixels().map(|p| p.0[3] >= SOLID));
+        let mut pieces = pieces(&is_solid, columns);
+        let largest = (0..pieces.len()).max_by_key(|&k| pieces[k].len());
+        let largest = match largest {
+            Some(largest) if pieces.len() > 1 && self.about.others == 0 => pieces.remove(largest),
+            _ => return self,
+        };
+        let side = (largest.len() as f32).sqrt();
+        let at = |k: &usize| Point::new((k % columns) as f32, (k / columns) as f32);
+        let rim = |piece: &[usize]| {
+            let is_rim = |k: &usize| {
+                let beside = [
+                    k.wrapping_sub(1),
+                    k + 1,
+                    k.wrapping_sub(columns),
+                    k + columns,
+                ];
+                beside.iter().any(|k| is_solid.get(*k) != Some(&true))
+            };
+            Vec::from_iter(piece.iter().filter(|k| is_rim(k)).map(at))
+        };
+        let bird = rim(&largest);
+        let is_near = |points: &[Point], point: Point, reach: f32| {
+            points.iter().any(|p| (*p - point).length() < reach * side)
+        };
+        let joints = self.about.joints;
+        let bill = joints.map(|joints| joints.bill.at);
+        let head = self.about.head.map(|head| head.area);
+        let is_loose = |piece: &[usize]| {
+            let rim = rim(piece);
+            (piece.len() as f32) < LOOSE * largest.len() as f32
+                && !bill.is_some_and(|bill| is_near(&rim, bill, AT_JOINT))
+                && !head.is_some_and(|head| rim.iter().any(|p| head.contains(*p)))
+                && !rim.iter().any(|p| is_near(&bird, *p, LOOSE_GAP))
+        };
+        pieces.retain(|piece| is_loose(piece));
+        if pieces.is_empty() {
+            return self;
+        }
+        // Without joints, a piece could be anything.
+        let is_part = |piece: &Vec<usize>| {
+            joints.is_none_or(|joints| {
+                let (rim, tail) = (rim(piece), [joints.tail_base.at, joints.tail.at]);
+                let along = |k: u8| tail[0] + (tail[1] - tail[0]) * (f32::from(k) / 20.0);
+                let feet = joints.legs.map(|[.., foot]| foot.at);
+                let mut ends = (0..=20).map(along).chain(feet);
+                ends.any(|end| is_near(&rim, end, AT_JOINT))
+            })
+        };
+        let has_lost_part = self.has_lost_part || pieces.iter().any(is_part);
+        let mut pixels = RgbaImage::clone(&self.pixels);
+        let soft = (SOFT * side).ceil() as u32;
+        for piece in &pieces {
+            for k in piece {
+                pixels.as_mut()[4 * k + 3] = 0;
+            }
+            for p in rim(piece) {
+                let [x, y] = [p.x, p.y].map(|at| at as u32);
+                for y in y.saturating_sub(soft)..(y + soft + 1).min(pixels.height()) {
+                    for x in x.saturating_sub(soft)..(x + soft + 1).min(pixels.width()) {
+                        let alpha = &mut pixels.get_pixel_mut(x, y).0[3];
+                        *alpha = if *alpha < SOLID { 0 } else { *alpha };
+                    }
+                }
+            }
+        }
+        let tidy = Self::new(pixels, self.about).expect("the largest piece is visible");
+        Self {
+            whole: self.whole,
+            has_lost_part,
+            ..tidy
         }
     }
 
@@ -477,27 +569,35 @@ pub(crate) fn cut_share(pixels: &RgbaImage) -> [f32; 4] {
     })
 }
 
-/// The number of cells in the largest connected piece, diagonals included.
+/// The number of cells in the largest connected piece.
 pub(crate) fn largest_piece(is_in: &[bool], columns: usize) -> usize {
+    let sizes = pieces(is_in, columns).into_iter().map(|piece| piece.len());
+    sizes.max().unwrap_or(0)
+}
+
+/// The cells of each connected piece, diagonals included.
+fn pieces(is_in: &[bool], columns: usize) -> Vec<Vec<usize>> {
     let mut is_left = is_in.to_vec();
-    let mut largest = 0;
-    let mut open = Vec::new();
+    let mut pieces = Vec::new();
     for first in 0..is_left.len() {
-        let mut size = 0;
-        open.extend(std::mem::take(&mut is_left[first]).then_some(first));
-        while let Some(k) = open.pop() {
-            size += 1;
+        if !std::mem::take(&mut is_left[first]) {
+            continue;
+        }
+        let mut piece = vec![first];
+        let mut done = 0;
+        while let Some(&k) = piece.get(done) {
+            done += 1;
             let (x, y) = (k % columns, k / columns);
             for v in y.saturating_sub(1)..=(y + 1).min(is_in.len() / columns - 1) {
                 for u in x.saturating_sub(1)..=(x + 1).min(columns - 1) {
                     let next = v * columns + u;
-                    open.extend(std::mem::take(&mut is_left[next]).then_some(next));
+                    piece.extend(std::mem::take(&mut is_left[next]).then_some(next));
                 }
             }
         }
-        largest = largest.max(size);
+        pieces.push(piece);
     }
-    largest
+    pieces
 }
 
 /// The outermost points of the bird in all directions, in units, to the pixel.
@@ -722,6 +822,61 @@ mod tests {
     use image::Rgba;
 
     use super::*;
+
+    #[test]
+    fn loose_pieces_go_and_bills_and_large_parts_stay() {
+        // A body, a foot close to it, a wing behind a twig, the tip of the bill, and a leaf with a soft edge.
+        let parts = [
+            [100, 60, 200, 160],
+            [140, 165, 150, 175],
+            [20, 110, 70, 150],
+            [225, 90, 235, 95],
+            [250, 200, 262, 212],
+        ];
+        let is_in = |[left, top, right, bottom]: [u32; 4], by: u32, x: u32, y: u32| {
+            (left - by..right + by).contains(&x) && (top - by..bottom + by).contains(&y)
+        };
+        let pixels = RgbaImage::from_fn(300, 220, |x, y| {
+            let is_soft = is_in(parts[4], 2, x, y);
+            let is_solid = parts.iter().any(|part| is_in(*part, 0, x, y));
+            let alpha = if is_solid {
+                255
+            } else {
+                u8::from(is_soft) * 40
+            };
+            Rgba([90, 130, 170, alpha])
+        });
+        let mut joints = Joints::default();
+        joints.bill.at = Point::new(234.0, 92.0);
+        let bird = |joints: Option<Joints>| {
+            let about = About {
+                joints,
+                ..About::default()
+            };
+            Bird::new(pixels.clone(), about).unwrap()
+        };
+        let visible = |bird: &Bird| bird.pixels.pixels().filter(|p| p.0[3] > 0).count();
+        let (body, foot, wing, bill, leaf) = (10_000, 100, 2_000, 50, 16 * 16);
+        let all = bird(Some(joints));
+        let whole = all.whole;
+        assert_eq!(visible(&all), body + foot + wing + bill + leaf);
+        let tidy = all.without_loose_pieces();
+        assert_eq!(visible(&tidy), body + foot + wing + bill);
+        assert_eq!(tidy.whole, whole);
+        // The leaf is no part of the bird, but it would be if its tail were there.
+        assert!(!tidy.has_lost_part);
+        joints.tail.at = Point::new(256.0, 206.0);
+        joints.tail_base.at = Point::new(200.0, 150.0);
+        assert!(bird(Some(joints)).without_loose_pieces().has_lost_part);
+        // The picture ends where the bird does, and the joints moved along.
+        assert_eq!(tidy.pixels.dimensions(), (215, 115));
+        assert_eq!(tidy.about.joints.unwrap().bill.at, Point::new(214.0, 32.0));
+        // Nobody knows that it is a bill.
+        assert_eq!(
+            visible(&bird(None).without_loose_pieces()),
+            body + foot + wing
+        );
+    }
 
     #[test]
     fn joints_stay_where_they_are_on_the_bird() {

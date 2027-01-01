@@ -153,9 +153,11 @@ impl View for OnePhoto {
         let marks = self.marks(cx, item, open, &seen);
         let painter = ui.painter().with_clip_rect(area);
         let is_marked = super::is_marked(cx, self.is_marked(cx));
-        let is_traced = is_marked && item.bird.is_some() && !layers::slow(cx, photo).is_empty();
+        let is_traced = is_marked && item.bird.is_some() && !layers::slow(cx).is_empty();
         if is_traced {
-            let cuts = self.outlines.ask(cx.collection, item);
+            let cuts = self
+                .outlines
+                .ask(cx.collection, item, cx.settings.layers.has(Layer::Bones));
             if !cuts.is_empty() {
                 cx.act(Action::Cut(cuts));
             }
@@ -196,10 +198,10 @@ impl View for OnePhoto {
         if !one.birds().is_empty() {
             let button = super::mark_with_button(ui, cx, area, self.is_marked(cx));
             if is_marked {
-                layers::switches(ui, cx, &layers::of(cx, photo), area, button);
+                layers::switches(ui, cx, area, button);
             }
-            if is_traced {
-                layers::say_why_not(ui, cx, &self.outlines, item, area);
+            if is_traced && layers::say_why_not(ui, cx, &self.outlines, item, area) {
+                self.outlines.forget_problems();
             }
         }
         let line = controls(ui, cx, area, &mut self.picture, ways, Some(sides));
@@ -532,7 +534,7 @@ impl OnePhoto {
             Part::Bone(k) => {
                 let bone = self
                     .traced(cx, item)
-                    .and_then(|traced| traced.bones.all.get(k));
+                    .and_then(|traced| traced.bones().get(k));
                 bone.map_or(String::new(), |bone| bone.label.clone())
             }
         }
@@ -586,8 +588,10 @@ impl Drawer for OnePhoto {
         };
         note(ui, cx, item, tab);
         if tab == 3 && cx.settings.layers.has(Layer::Bones) {
-            let missing = self.traced(cx, item);
-            if let Some(text) = missing.and_then(|traced| traced.bones.missing.as_ref()) {
+            let bones = self
+                .traced(cx, item)
+                .and_then(|traced| traced.bones.as_ref()?.as_ref().ok());
+            if let Some(text) = bones.and_then(|bones| bones.missing.as_ref()) {
                 say(ui, text, ink());
             }
         }

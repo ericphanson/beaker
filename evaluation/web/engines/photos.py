@@ -24,9 +24,12 @@ runtime, models, *photos = sys.argv[1:]
 converted = json.loads(Path(runtime, "models.json").read_text())
 RUN = Path(__file__).resolve().parents[3] / "beaker-engine" / "run.mjs"
 NAMES = ["orientation", "species", "cutout", "quality"]
+# Without add-ons, which cannot run alone
 models = {
-    next(name for name in NAMES if name in path.stem): path
+    name: path
     for path in Path(models).glob("*/*.onnx")
+    for name in NAMES
+    if name in path.stem
 }
 UNKNOWN = (
     -9999

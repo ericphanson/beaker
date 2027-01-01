@@ -1,11 +1,14 @@
-// Runs a converted model in Node with one thread, for convert.py and test.py: node run.mjs ENGINE.wasm MODEL INPUT OUTPUT
+// Runs a converted model in Node with one thread, for convert.py and test.py: node run.mjs ENGINE.wasm MODEL INPUT OUTPUT [BASE]
 //
 // INPUT has the inputs of any number of runs, one after the other, as 32-bit floats, and OUTPUT gets the outputs in the same way.
+// BASE is the model to which an add-on belongs.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { zstdDecompressSync } from 'node:zlib';
+import { join } from './engine.js';
 
-const [engine, model, input, output] = process.argv.slice(2);
-const file = zstdDecompressSync(readFileSync(model)), all = readFileSync(input), results = [];
+const [engine, model, input, output, base] = process.argv.slice(2);
+const read = path => new Uint8Array(zstdDecompressSync(readFileSync(path)));
+const file = base ? join(read(base), read(model)) : read(model), all = readFileSync(input), results = [];
 const header = new Uint32Array(file.buffer, file.byteOffset, 12);
 const [size, end] = [4 * header[8], file.length - header[11]];
 const memory = new WebAssembly.Memory({ initial: Math.ceil((end + 4 * header[6]) / 65536) + 4 });

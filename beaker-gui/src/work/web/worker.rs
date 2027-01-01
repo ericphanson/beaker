@@ -15,9 +15,11 @@ use std::task::{Poll, Waker};
 
 use anyhow::{anyhow, Context, Result};
 use beaker::collage::cut_out_async;
+use beaker::collage::joints::Joints;
 use beaker::cutout::Cutter;
 use beaker::detector::{self, Bird, Detector};
 use beaker::geometry::PixelRect;
+use beaker::joints::Finder;
 use beaker::models::Role;
 use beaker::overlay::shrunk;
 use beaker::photo::{self, glance, Photo, Place, Source, GLANCE};
@@ -25,24 +27,26 @@ use beaker::quality::{self, Scorer};
 use beaker::record::Record;
 use beaker::session::{self, Model};
 use beaker::species::{Namer, Portraits, FRAME};
-use beaker::watch::{megabytes, Watch};
+use beaker::watch::Watch;
 use egui::ColorImage;
+use futures_lite::future;
 use image::{ImageReader, RgbImage};
 use js_sys::Uint8Array;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
+use super::super::cuts::{problem, Cuts, Step, Told};
 use super::super::{
-    check_part, color_image, copy, copy_name, crop, cutout_name, made_by, tile, tile_from_copy,
-    Excerpt, Options, Want, LEVELS, NO_OUTLINE,
+    check_part, color_image, copy, copy_name, crop, cutout_name, joints_file, joints_name, made_by,
+    read_joints, tile, tile_from_copy, Excerpt, Options, Want, LEVELS, NO_OUTLINE,
 };
-use super::{session_options, Answer, Order, BLOCK};
-use crate::collage::cutouts::{self, Cut, Cutout, MOST};
+use super::{log, session_options, Answer, Order, BLOCK};
+use crate::collage::cutouts::{Cut, Cutout, MOST};
 use crate::collage::Detail;
 use crate::collection::portrait;
 use crate::examples::{self, Example};
 use crate::kept::{id, Entry, Line};
-use crate::outline::{Outlines, Traced};
+use crate::status::SMALL_FILE;
 
 mod save;
 
@@ -263,7 +267,7 @@ pub fn take_order(text: &str) {
                 let running = state.cutting.as_ref().filter(is_same);
                 if let Some(cutting) = running.filter(|_| !cuts.is_empty()) {
                     // The model stays open.
-                    cutting.left.replace(cuts);
+                    cutting.cuts.borrow_mut().replace(cuts);
                 } else {
                     if let Some(cutting) = state.cutting.take() {
                         cutting.stop.store(true, Ordering::Relaxed);
@@ -273,7 +277,7 @@ pub fn take_order(text: &str) {
                             collection,
                             options,
                             stop: AtomicBool::new(false),
-                            left: cuts.into(),
+                            cuts: Cuts::new(cuts).into(),
                         });
                         state.cutting = Some(cutting.clone());
                         spawn_local(cutting.work());
@@ -372,13 +376,16 @@ fn fetch(state: &mut State, options: Options, models: Vec<Role>) {
 }
 
 async fn fetch_all(options: &session::Options, stop: &AtomicBool) -> Result<()> {
-    // The page draws a frame for each event, so it hears of each megabyte, and once a second while nothing arrives.
+    // The page draws a frame for each event, so it hears of each megabyte, or of each tenth of one if the file is small, and
+    // once a second while nothing arrives.
     let (last, times) = (AtomicU64::new(0), AtomicU64::new(0));
     let tell = |event| {
-        let beaker::watch::Event::Downloading { role, done, .. } = event else {
+        let beaker::watch::Event::Downloading { role, done, total } = event else {
             return;
         };
-        let now = 1 + megabytes(done) + ((role as u64) << 32);
+        let is_small = total.is_some_and(|all| all < SMALL_FILE);
+        let step = if is_small { 100_000 } else { 1_000_000 };
+        let now = 1 + done / step + ((role as u64) << 32);
         let is_new = last.swap(now, Ordering::Relaxed) != now;
         if is_new || times.fetch_add(1, Ordering::Relaxed) % 10 == 9 {
             answer(
@@ -1251,8 +1258,8 @@ struct Cutting {
     collection: u32,
     options: Options,
     stop: AtomicBool,
-    /// The birds that are not done. The page can replace them at any time.
-    left: RefCell<Vec<Cut>>,
+    /// The page can replace them at any time.
+    cuts: RefCell<Cuts>,
 }
 
 impl Cutting {
@@ -1264,29 +1271,35 @@ impl Cutting {
             return;
         }
         let result = result.map_err(|error| format!("{error:#}"));
+        if let Err(problem) = &result {
+            log(problem);
+        }
         answer(self.collection, &Answer::AllCut(result), None);
         with(|state| state.cutting = None);
         rest_if_idle();
     }
 
-    fn tell(&self, cut: &Cut, cutout: Result<Cutout>) {
-        let cutout = cutout.map(|cutout| cutout.of(cut));
-        if Outlines::is_own(cut.number) {
-            if !cutout.as_ref().is_ok_and(|cutout| cutout.is_round) {
-                let traced = cutout.map(|cutout| Traced::of(&cutout));
-                let traced = traced.map_err(|error| format!("{error:#}"));
-                answer(self.collection, &Answer::Traced(cut.number, traced), None);
+    fn tell(&self, number: u32, told: Told) {
+        let cutout = match told {
+            Told::Traced(traced) => {
+                return answer(self.collection, &Answer::Traced(number, traced), None)
             }
-            return;
-        }
-        let (cutout, problem) = split(cutout);
+            Told::Cutout(cutout) => cutout,
+        };
         let what = cutout.as_ref().map(|cutout| {
             let size = cutout.pixels.dimensions().into();
             (cutout.about.clone().into(), size, cutout.is_round)
         });
-        let result = what.ok_or(problem.err().unwrap_or_default());
-        let pixels = cutout.as_ref().map(|cutout| &*cutout.pixels);
-        answer_with(self.collection, &Answer::Cut(cut.number, result), pixels);
+        let what = Answer::Cut(number, what.map_err(String::clone));
+        let pixels = cutout.as_ref().ok().map(|cutout| &*cutout.pixels);
+        answer_with(self.collection, &what, pixels);
+    }
+
+    fn put(&self, cut: &Cut, cutout: Result<Cutout>) {
+        let told = self.cuts.borrow_mut().put(cut, cutout);
+        if let Some(told) = told {
+            self.tell(cut.number, told);
+        }
     }
 
     /// Lets pictures be made first. Fails after a stop.
@@ -1305,13 +1318,6 @@ impl Cutting {
         }
     }
 
-    /// The bird to look at next: first those of which nothing can be seen yet.
-    fn next(&self) -> Option<Cut> {
-        let left = self.left.borrow();
-        let next = left.iter().find(|cut| !cut.has_round);
-        next.or(left.first()).cloned()
-    }
-
     async fn cut_all(&self) -> Result<()> {
         let collection = self.collection;
         let tell = move |event| answer(collection, &Answer::Cutting(event), None);
@@ -1319,36 +1325,125 @@ impl Cutting {
             tell: &tell,
             stop: &self.stop,
         };
-        let mut cutter = None;
+        let options = session_options(self.options.device);
+        let saves_memory = session::has_little_memory();
+        let (mut cutter, mut finder) = (None, None);
+        // The model that is being downloaded and opened, and the step for which it is
+        let mut opening = None;
         loop {
             self.turn().await?;
-            let Some(cut) = self.next() else {
+            let Some((step, cut)) = self.cuts.borrow().next() else {
                 return Ok(());
             };
-            let cutout = if !cut.has_round {
-                known(&cut, &self.options).await
-            } else if let Some(cutter) = &cutter {
-                self.cut(&cut, cutter).await?
-            } else {
-                let is_new = |cut: &Cut| !cut.has_round;
-                let options = session_options(self.options.device);
-                let takes_turns = session::takes_turns(&options).await;
-                let has_room = until(|state| {
-                    let has_room = !takes_turns || state.run.is_none();
-                    let is_over = self.stop.load(Ordering::Relaxed);
-                    let has_new = self.left.borrow().iter().any(is_new);
-                    (has_room || is_over || has_new).then_some(has_room)
-                });
-                if has_room.await {
-                    let model = Model::open(Role::Cutout, &options, &watch).await?;
-                    cutter = Some(Cutter::new(model)?);
+            match (step, &cutter, &finder) {
+                (Step::Look, ..) => {
+                    self.look(&cut).await;
+                    continue;
                 }
-                // The page may want something else by now.
+                (Step::Cut, Some(cutter), _) => {
+                    let cutout = self.cut(&cut, cutter).await?;
+                    self.put(&cut, cutout);
+                    continue;
+                }
+                (Step::Joints, _, Some(finder)) => {
+                    self.find_joints(&cut.path, finder, &watch).await?;
+                    continue;
+                }
+                _ => {}
+            }
+            if opening.as_ref().is_none_or(|(of, _)| *of != step) {
+                if !self.has_room(step, &options).await {
+                    continue;
+                }
+                if saves_memory {
+                    (cutter, finder) = (None, None);
+                }
+                let role = match step {
+                    Step::Joints => Role::Joints,
+                    _ => Role::Cutout,
+                };
+                opening = Some((step, Box::pin(Model::open(role, &options, &watch))));
+            }
+            let Some((_, model)) = &mut opening else {
                 continue;
             };
-            let is_round = cutout.as_ref().is_ok_and(|cutout| cutout.is_round);
-            cutouts::note(&mut self.left.borrow_mut(), cut.number, is_round);
-            self.tell(&cut, cutout);
+            // If there is something else to do meanwhile, it goes on after that.
+            let opened = async { Some(model.await) };
+            let other = async {
+                until(|_| self.cuts.borrow().has_before(step).then_some(())).await;
+                None
+            };
+            let Some(opened) = future::or(opened, other).await else {
+                continue;
+            };
+            opening = None;
+            match step {
+                Step::Joints => match opened.and_then(Finder::new) {
+                    Ok(opened) => finder = Some(opened),
+                    Err(error) => {
+                        let problem = problem(&error, &watch)?;
+                        let birds = self.cuts.borrow().without_joints();
+                        self.join(&birds, &Err(problem));
+                    }
+                },
+                _ => cutter = Some(Cutter::new(opened?)?),
+            }
+        }
+    }
+
+    /// Waits until another model can be open. Returns whether it can: before that, the page may want something else.
+    async fn has_room(&self, step: Step, options: &session::Options) -> bool {
+        let takes_turns = session::takes_turns(options).await;
+        until(|state| {
+            let has_room = !takes_turns || state.run.is_none();
+            let is_over = self.stop.load(Ordering::Relaxed);
+            let has_other = self.cuts.borrow().has_before(step);
+            (has_room || is_over || has_other).then_some(has_room)
+        })
+        .await
+    }
+
+    /// Takes what is there about a bird without a model.
+    async fn look(&self, cut: &Cut) {
+        if cut.with_joints {
+            let joints = known_joints(cut, &self.options).await;
+            self.cuts.borrow_mut().know(cut, joints);
+        }
+        let own = self.cuts.borrow().cutout(cut);
+        let cutout = match own {
+            Some(cutout) => Ok(cutout),
+            None => known(cut, &self.options).await,
+        };
+        self.put(cut, cutout);
+    }
+
+    /// Looks for the joints of some birds of a photo that only lack those.
+    async fn find_joints(&self, path: &Path, finder: &Finder, watch: &Watch<'_>) -> Result<()> {
+        let birds = self.cuts.borrow().group(path);
+        let boxes = Vec::from_iter(birds.iter().map(|cut| cut.bird.body.bbox));
+        let found = async { finder.find_async(&*photo_at(path).await?, &boxes).await };
+        let found = found.await;
+        let is_own = is_own(&path.to_string_lossy());
+        for (cut, joints) in birds.iter().zip(found.iter().flatten()) {
+            if let Some(file) = joints_file(cut, *joints).filter(|_| is_own) {
+                store(&format!("copies/{}", joints_name(cut)), &file).await;
+            }
+        }
+        let found = match found {
+            Ok(found) => Ok(found),
+            Err(error) => Err(problem(&error, watch)?),
+        };
+        self.join(&birds, &found);
+        Ok(())
+    }
+
+    fn join(&self, birds: &[Cut], found: &Result<Vec<Option<Joints>>, String>) {
+        if let Err(problem) = found {
+            log(problem);
+        }
+        let told = self.cuts.borrow_mut().join(birds, found);
+        for (number, told) in told {
+            self.tell(number, told);
         }
     }
 
@@ -1382,13 +1477,24 @@ async fn known(cut: &Cut, options: &Options) -> Result<Cutout> {
     let example = example(&cut.path).filter(|_| !options.fresh_examples);
     if let Some((file, part)) = example.and_then(|example| example.cutout(cut.index)) {
         if let Some(file) = example_file(&file).await {
-            let mut bird = cut.bird.clone();
-            bird.joints = bird.joints.or(examples::joints(&cut.path, cut.index));
-            return Cutout::stored(&file, part, cut.width, &bird);
+            return Cutout::stored(&file, part, cut.width, &cut.bird);
         }
     }
     let photo = photo_at(&cut.path).await?;
     Cutout::round(&photo.pixels, &cut.bird).context("the bird is too small")
+}
+
+/// The joints of a bird, if they are there without a model.
+async fn known_joints(cut: &Cut, options: &Options) -> Option<Option<Joints>> {
+    if cut.bird.joints.is_some() {
+        return Some(cut.bird.joints);
+    }
+    if !options.fresh_examples && example(&cut.path).is_some() {
+        return Some(examples::joints(&cut.path, cut.index));
+    }
+    let stored = load(&format!("copies/{}", joints_name(cut))).await;
+    let is_there = !stored.is_undefined();
+    is_there.then(|| read_joints(cut, &Uint8Array::new(&stored).to_vec()))?
 }
 
 /// The lines of a file, without those that were cut off when the page was closed.

@@ -21,7 +21,7 @@ use crate::frame::{self, Away, DrawerSize, Frame, Message};
 use crate::full::FullPhotos;
 use crate::kept::{self, Diary, Entry, Kept};
 use crate::nav::{Nav, Over, Place, Step};
-use crate::outline::Outlines;
+use crate::outline::{self, Outlines};
 use crate::recent::Recent;
 use crate::save::{self, Plan, What};
 use crate::settings::Settings;
@@ -724,15 +724,16 @@ impl App {
                 self.views.collages.put(ctx, number, cutout);
             }
             News::Traced(number, traced) => {
-                cutouts::note(&mut self.cuts, number, false);
+                outline::note(&mut self.cuts, number, &traced);
                 self.views.photo.outlines.put(number, traced);
             }
             News::Excerpt(bird, closeness, detail) => {
                 self.views.collages.see(ctx, bird, closeness, detail);
             }
-            News::Cutting(event) => self.status.hear(event),
+            News::Cutting(event) => self.status.hear_cutting(event),
             News::AllCut(result) => {
                 (self.cutting, self.cuts) = (None, Vec::new());
+                self.status.end_cutting(None);
                 let problem = result.as_ref().err().map(String::as_str);
                 self.views.photo.outlines.end(problem);
                 self.views.collages.end(result);

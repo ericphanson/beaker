@@ -1,15 +1,12 @@
 //! Finds the joints of the birds in photos and prints them as JSON Lines: the photo, its size, the birds, and the times in
 //! milliseconds with and without the joints.
 //!
-//! Run it with `cargo run --profile fast -p beaker --example joints -- joints.onnx photos/*.jpg`. With `--short` before the
-//! photos, it prints only x, y, `seen` and `sure` of each joint, by the names of the photos.
+//! Run it with `cargo run --profile fast -p beaker --example joints -- photos/*.jpg`. With `--short` before the photos, it prints only x, y, `seen` and `sure` of each joint, by the names of the photos.
 
 use std::collections::BTreeMap;
 use std::env;
-use std::path::Path;
 use std::time::Instant;
 
-use anyhow::Context;
 use beaker::collage::joints::Joints;
 use beaker::collage::Point;
 use beaker::detector::Detector;
@@ -21,18 +18,19 @@ use serde_json::json;
 
 fn main() -> anyhow::Result<()> {
     let mut args = env::args_os().skip(1).peekable();
-    let head = args.next().context("usage: joints HEAD.onnx PHOTO...")?;
     let is_short = args.next_if(|arg| arg == "--short").is_some();
     let mut short = BTreeMap::new();
     let threads = Some(2);
     let watch = Watch::default();
-    let file = models::locate(Role::Detect, &Choice::from_env(Role::Detect), &watch)?;
+    let [choice, head] = [Role::Detect, Role::Joints].map(Choice::from_env);
+    let file = models::locate(Role::Detect, &choice, &watch)?;
     let options = Options {
         device: Device::Cpu,
         threads,
     };
-    let plain = Detector::new(Model::open(&file, options, &watch)?)?;
-    let detector = joints::open(&file, Path::new(&head), threads)?;
+    let open = || Detector::new(Model::open(&file, options, &watch)?);
+    let (plain, mut detector) = (open()?, open()?);
+    detector.joints = Some(joints::Finder::open(&choice, &head, threads, &watch)?);
     for path in args {
         let photo = photo::read(path.as_ref())?;
         let time = |detector: &Detector| {

@@ -312,6 +312,11 @@ impl Search {
 
 #[derive(Args, Debug, Clone)]
 pub struct Detect {
+    /// Also find the joints of each bird, such as its neck, feet and wing tips. They are only in the output of --json. This
+    /// runs the detector again for every 8 birds and for each small bird, always on the CPU
+    #[arg(long, requires = "json")]
+    pub joints: bool,
+
     #[command(flatten)]
     pub search: Search,
 
@@ -570,8 +575,8 @@ pub struct Collage {
     pub background: Background,
 
     /// Put plants and other things from old paintings around the birds: some that suit them (auto), or yours, such as
-    /// reeds,moon. Beaker finds a place for each: lilies, reeds, marigold, grass, phlox, mushrooms, campion, poppies,
-    /// thistle, cactus, fern, pine, shells, larch, jessamine, winterberry, maple, kite, balloon or moon
+    /// reeds,moon. Beaker finds a place for each: lilies, reeds, marigold, iris, grass, phlox, mushrooms, campion,
+    /// poppies, thistle, cactus, fern, pine, shells, larch, jessamine, winterberry, willow, maple, kite, balloon or moon
     #[arg(long, value_name = "auto|NAMES", value_parser = decorations)]
     pub decorations: Option<Decorations>,
 
