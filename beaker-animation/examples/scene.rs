@@ -1,0 +1,216 @@
+//! Makes a scene from cutouts that were saved before, for trying out changes without running the models: a GIF, and a contact
+//! sheet with some of its frames. `beaker animate` makes scenes from photos.
+//!
+//! cargo run --profile fast -p beaker-animation --example scene -- OUT BIRDS [OPTION=VALUE ...]
+//!
+//! OUT is the name of the GIF. The sheet gets the same name with `.jpg`. BIRDS is the `birds.json` of the example `birds` of
+//! `beaker`. Options: `which=0,3,5` for some of the birds, `stage=sea`, `plot=rest`, `size=840x560`, `seconds=12`, `seed=1`,
+//! `most=20`, `explain=1`, `every=1.0` for the seconds between the frames of the sheet, and `gif=0` for only the sheet.
+//!
+//! With `photos=STAGES.json`, `stage` is the `name` of one of the photos in that file, which is a list of [`Stage`]s with the path
+//! of the `photo`. `own=BIRDS.json` has the cutouts of the birds in these photos, also from the example `birds`.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Instant;
+
+use anyhow::{Context, Result};
+use beaker_animation::clip::Made;
+use beaker_animation::scene::paint::skin;
+use beaker_animation::scene::{Choice, Plot, Reel, Scene, Stage};
+use beaker_animation::{Moves, Reason, Skin};
+use beaker_collage::image::imageops::{overlay, resize, FilterType};
+use beaker_collage::image::{self, DynamicImage, RgbImage, Rgba, RgbaImage};
+use beaker_collage::{About, Bird, Scenery};
+use rayon::prelude::*;
+use serde_json::Value;
+
+/// Frames per second.
+const FRAMES: f32 = 25.0;
+
+struct Options(BTreeMap<String, String>);
+
+impl Options {
+    fn get<T: std::str::FromStr>(&self, name: &str, otherwise: T) -> T {
+        let text = self.0.get(name).and_then(|text| text.parse().ok());
+        text.unwrap_or(otherwise)
+    }
+}
+
+fn main() -> Result<()> {
+    let args = Vec::from_iter(std::env::args().skip(1));
+    let [out, file, rest @ ..] = &args[..] else {
+        anyhow::bail!("usage: scene OUT BIRDS [OPTION=VALUE ...]");
+    };
+    let pairs = rest.iter().filter_map(|pair| pair.split_once('='));
+    let options = Options(pairs.map(|(a, b)| (a.to_owned(), b.to_owned())).collect());
+    let all = read(file)?;
+    let numbers: Vec<usize> = match options.0.get("which") {
+        Some(which) => which.split(',').map(str::parse).collect::<Result<_, _>>()?,
+        None => (0..all.len()).collect(),
+    };
+    let open = |number: &usize| bird(file, all.get(*number).context("there is no such bird")?);
+    let birds = numbers.iter().map(open).collect::<Result<Vec<_>>>()?;
+    let skins: Arc<[Skin]> = Vec::from_par_iter(birds.par_iter().map(skin)).into();
+
+    let wanted = options.0.get("stage");
+    let (stage, picture, own) = match (options.0.get("photos"), wanted) {
+        (Some(file), Some(wanted)) => {
+            let (stage, picture, own) = photo(file, wanted, options.0.get("own"))?;
+            (Some(stage), Some(picture), own)
+        }
+        (None, Some(wanted)) => {
+            let mut all = Scenery::ALL.iter();
+            let found = all.find(|scenery| scenery.name() == wanted);
+            let found = found.with_context(|| format!("there is no stage `{wanted}`"))?;
+            (Some(Stage::of(*found)), None, Vec::new())
+        }
+        _ => (None, None, Vec::new()),
+    };
+    let size: String = options.get("size", "840x560".into());
+    let (width, height) = size.split_once('x').context("a size is like 840x560")?;
+    let choice = Choice {
+        stage,
+        size: [width.parse()?, height.parse()?],
+        seconds: options.get("seconds", 12.0),
+        seed: options.get("seed", 1),
+        moves: Moves::default(),
+        plot: match options.0.get("plot").map(String::as_str) {
+            Some("rest") => Plot::Rest,
+            _ => Plot::Roam,
+        },
+        most: options.get("most", 20),
+        there: Vec::new(),
+        wanted: Vec::new(),
+        shots: Vec::new(),
+    };
+    let start = Instant::now();
+    let scene = Arc::new(Scene::new(&birds, &skins, &choice));
+    let planned = start.elapsed();
+    let picture = match (picture, scene.stage.scenery) {
+        (Some(picture), _) => picture,
+        (None, scenery) => {
+            let scenery = scenery.context("the photo is missing")?;
+            image::load_from_memory(scenery.file())?.into_rgb8()
+        }
+    };
+    let mut reel = Reel::new(
+        Arc::clone(&scene),
+        &birds,
+        Arc::clone(&skins),
+        picture,
+        &own,
+        FRAMES,
+    );
+    if options.get("explain", 0) == 1 {
+        reel = reel.explained();
+        say("The scene", &scene.reasons);
+        for actor in &scene.actors {
+            say(
+                &format!("Bird {}: {}", actor.bird, actor.tag()),
+                &actor.reasons,
+            );
+        }
+        for (bird, why) in &scene.left_out {
+            say(&format!("Bird {bird}"), std::slice::from_ref(why));
+        }
+    }
+    let start = Instant::now();
+    let count = reel.frames();
+    for k in 0..count {
+        scene.layers(choice.seconds * k as f32 / count as f32, &skins);
+    }
+    let meshes = start.elapsed().as_secs_f32() * 1e3 / count as f32;
+    sheet(&reel, options.get("every", 1.0) * FRAMES).save(Path::new(out).with_extension("jpg"))?;
+    let roles = Vec::from_iter(scene.actors.iter().map(|actor| (actor.bird, actor.role)));
+    println!(
+        "{} with {roles:?}, without {:?}: {planned:.0?} for the plan, {meshes:.2} ms for the meshes of a frame",
+        wanted.map_or_else(|| format!("{:?}", scene.stage.scenery), String::clone),
+        Vec::from_iter(scene.left_out.iter().map(|(bird, _)| bird)),
+    );
+    if options.get("gif", 1) == 1 {
+        let start = Instant::now();
+        let gif = loop {
+            if let Made::All(gif) = reel.step()? {
+                break gif;
+            }
+        };
+        let seconds = start.elapsed().as_secs_f32();
+        println!("{out}: {} kB in {seconds:.1} s", gif.len() / 1000);
+        std::fs::write(out, gif)?;
+    }
+    Ok(())
+}
+
+fn read(file: &str) -> Result<Vec<Value>> {
+    Ok(serde_json::from_str(&std::fs::read_to_string(file)?)?)
+}
+
+/// A bird of a file that the example `birds` has written.
+fn bird(file: &str, known: &Value) -> Result<Bird> {
+    let name = known["file"].as_str().context("a bird has no file")?;
+    let pixels = image::open(Path::new(file).with_file_name(name))?.into_rgba8();
+    let about: About = serde_json::from_value(known.clone())?;
+    let bird = Bird::new(pixels, about);
+    let bird = bird.with_context(|| format!("nothing can be seen in {name}"))?;
+    Ok(bird.without_loose_pieces())
+}
+
+/// A photo as a stage, with the cutouts of the birds in it.
+fn photo(
+    file: &str,
+    wanted: &str,
+    own: Option<&String>,
+) -> Result<(Stage, RgbImage, Vec<Option<RgbaImage>>)> {
+    let found = read(file)?.into_iter().find(|one| one["name"] == wanted);
+    let found = found.with_context(|| format!("there is no photo `{wanted}`"))?;
+    let path = Path::new(found["photo"].as_str().context("a stage has no photo")?);
+    let picture = image::open(path)?.into_rgb8();
+    let stage: Stage = serde_json::from_value(found.clone())?;
+    let prefix = format!("{}-", path.file_stem().unwrap_or_default().display());
+    let mut birds = Vec::new();
+    if let Some(file) = own {
+        for known in read(file)? {
+            if known["file"]
+                .as_str()
+                .unwrap_or_default()
+                .starts_with(&prefix)
+            {
+                birds.push(bird(file, &known)?);
+            }
+        }
+    }
+    let (stage, cutouts) = stage.with_own(&birds);
+    Ok((stage, picture, cutouts))
+}
+
+fn say(title: &str, reasons: &[Reason]) {
+    println!("  {title}");
+    for why in reasons {
+        let Reason { known, from, .. } = why;
+        let text = why.text.as_ref().unwrap_or(&why.so);
+        println!("    {text} [{known}, {from:?}]");
+    }
+}
+
+/// Some frames side by side.
+fn sheet(reel: &Reel, every: f32) -> DynamicImage {
+    const COLUMNS: u32 = 4;
+    const GAP: u32 = 6;
+    let count = (reel.frames() as f32 / every).ceil().max(1.0) as u32;
+    let frame = |k: u32| {
+        let frame = reel.frame((k as f32 * every) as usize);
+        let (width, height) = (frame.width() / 2, frame.height() / 2);
+        resize(&frame, width, height, FilterType::Triangle)
+    };
+    let frames: Vec<RgbaImage> = (0..count).into_par_iter().map(frame).collect();
+    let (width, height) = (frames[0].width() + GAP, frames[0].height() + GAP);
+    let rows = count.div_ceil(COLUMNS);
+    let mut sheet = RgbaImage::from_pixel(COLUMNS * width, rows * height, Rgba([255; 4]));
+    for (k, frame) in (0..).zip(&frames) {
+        let (x, y) = (k % COLUMNS * width, k / COLUMNS * height);
+        overlay(&mut sheet, frame, x.into(), y.into());
+    }
+    DynamicImage::ImageRgba8(sheet).into_rgb8().into()
+}

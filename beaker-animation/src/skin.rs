@@ -281,7 +281,7 @@ impl Skin {
         let (steps, known) = match hindrance {
             Some(known) => (0.0, known),
             None => match skin.untorn(&steps, TORN, &distances) {
-                steps if steps < LEAST_STEP => (0.0, "Its legs would tear off the picture"),
+                steps if steps < LEAST_STEP => (0.0, "Its legs would tear off"),
                 steps => (steps, "Two legs that are apart"),
             },
         };
@@ -293,12 +293,15 @@ impl Skin {
         skin.free = [head, tail, calm, strong, ankles, steps];
         if skin.rig.flaps {
             skin.reasons.extend(skin.beat().reason);
-            skin.rig.flaps = skin.can_beat();
+            if !skin.can_beat() {
+                skin.rig.holds_still();
+            }
         }
         if skin.rig.head.is_some() && head < 0.5 {
-            let so = "Turns its head only a little, or the picture would tear";
+            let so = "Turns its head only a little";
             let reason = Reason::new("Its head touches its body", Source::Outline, so);
-            skin.reasons.push(reason);
+            skin.reasons
+                .push(reason.because("it rests on the body in your photo"));
         }
         skin
     }

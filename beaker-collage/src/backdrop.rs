@@ -9,7 +9,7 @@ use image::{imageops, DynamicImage, RgbImage, RgbaImage};
 use serde::{Deserialize, Serialize};
 
 use crate::bird::Bird;
-use crate::geometry::{Dice, Point};
+use crate::geometry::{Dice, Point, Rect};
 use crate::pose::{Habitat, Pose};
 
 /// A selection of pictures with their names, each of which is a file in a folder of this crate. `build.rs` makes the list
@@ -212,6 +212,16 @@ impl Backdrop {
 
     fn size(&self) -> [u32; 2] {
         self.pixels.dimensions().into()
+    }
+
+    /// A canvas of this size, filled with a part of the picture, in fractions of its width and height.
+    pub fn part(&self, part: Rect, size: [u32; 2]) -> RgbaImage {
+        let [wide, high] = [self.pixels.width(), self.pixels.height()].map(f64::from);
+        let side = |at: f32, whole: f64| (f64::from(at) * whole).clamp(0.0, whole);
+        let (left, top) = (side(part.left, wide), side(part.top, high));
+        let (right, bottom) = (side(part.right, wide), side(part.bottom, high));
+        let how = ResizeOptions::new().crop(left, top, right - left, bottom - top);
+        self.resized(size, &how)
     }
 
     /// The same with only as many pixels as canvases up to this size need.

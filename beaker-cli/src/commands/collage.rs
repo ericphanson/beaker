@@ -285,17 +285,19 @@ fn check(args: &Collage) -> Result<()> {
         };
         check_usage(dials.contains(dial), &why)?;
     }
-    let title = title.as_ref().map(|title| title.text.as_str());
-    for (option, text) in [("--text", args.text.as_deref()), ("--title", title)] {
-        let missing = String::from_iter(text::missing(text.unwrap_or_default()));
-        let why = format!("{option} cannot have {missing}, only Latin, Greek and Cyrillic letters");
-        check_usage(missing.is_empty(), &why)?;
-    }
-    Ok(())
+    check_text("--text", args.text.as_deref())?;
+    check_text("--title", title.as_ref().map(|title| title.text.as_str()))
+}
+
+/// Reports letters that beaker's font for the birds, or for titles, doesn't have.
+pub fn check_text(option: &str, text: Option<&str>) -> Result<()> {
+    let missing = String::from_iter(text::missing(text.unwrap_or_default()));
+    let why = format!("{option} cannot have {missing}, only Latin, Greek and Cyrillic letters");
+    check_usage(missing.is_empty(), &why)
 }
 
 /// The picture behind the birds, if they get one.
-fn picture_of(background: &Background) -> Result<Option<Backdrop>> {
+pub fn picture_of(background: &Background) -> Result<Option<Backdrop>> {
     Ok(match background {
         Background::Scenery(scenery) => {
             let picture = image::load_from_memory(scenery.file())?;
@@ -465,7 +467,7 @@ fn make(
     Ok((picture, shown))
 }
 
-fn style(args: &Collage, layout: Layout, main: Option<usize>) -> Style {
+pub fn style(args: &Collage, layout: Layout, main: Option<usize>) -> Style {
     let layout = match (layout, &args.text) {
         (_, Some(text)) => Layout::Shape(Shape::Text(text.clone())),
         (Layout::Stare(_), _) => Layout::Stare(main),
@@ -510,7 +512,7 @@ fn choices(args: &Collage) -> Choices {
     }
 }
 
-fn finish(
+pub fn finish(
     birds: &[Bird],
     arrangement: &Arrangement,
     backdrop: Option<&Backdrop>,
@@ -598,7 +600,7 @@ impl Shown {
 }
 
 /// Where these birds of a photo are, and why others are left out.
-fn in_collage(
+pub fn in_collage(
     birds: &[Bird],
     arrangement: &Arrangement,
     photo: Range<usize>,
@@ -643,7 +645,7 @@ fn pixels(place: &Place, bird: &Bird, [width, height]: [u32; 2]) -> PixelRect {
 }
 
 /// What a person reads about a photo.
-fn line(
+pub fn line(
     InCollage {
         places, left_out, ..
     }: &InCollage,

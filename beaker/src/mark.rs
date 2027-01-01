@@ -110,6 +110,7 @@ fn unchanged(file: &Path) -> Option<String> {
     let (before, after) = match bytes[0] {
         0xff => (4, 0),
         0x89 => (21, 4),
+        b'G' => (3, 1),
         _ => (0, 0),
     };
     let start = &bytes[..line.start.saturating_sub(before)];

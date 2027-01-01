@@ -51,6 +51,8 @@ pub enum Event {
     Saving { done: usize, all: usize },
     /// Computing the layout of a collage, which takes a second or more.
     Arranging,
+    /// Drawing an animation, with the number of frames that are done.
+    Drawing { done: usize, all: usize },
 }
 
 /// The current step for a photo.
@@ -141,9 +143,9 @@ impl Stage {
             // Sent once before the server has responded.
             Event::Downloading { total: None, .. } => self.pace = Pace::default(),
             Event::Downloading { done, .. } => self.pace.note(done),
-            Event::Checking { done, .. } | Event::Saving { done, .. } => {
-                self.pace.note(done as u64)
-            }
+            Event::Checking { done, .. }
+            | Event::Saving { done, .. }
+            | Event::Drawing { done, .. } => self.pace.note(done as u64),
             _ => {}
         }
         self.event = Some(event);
@@ -190,6 +192,10 @@ impl Stage {
                 role.title()
             ),
             Event::Arranging => "Arranging the birds".into(),
+            Event::Drawing { done, all } => {
+                let text = format!("Drawing the frames: {}", self.pace.line(all as u64));
+                return Some((text, Some(done as f32 / all as f32)));
+            }
             Event::Saving { done, all } => {
                 let text = format!("Saving: {}", self.pace.line(all as u64));
                 return Some((text, Some(done as f32 / all as f32)));

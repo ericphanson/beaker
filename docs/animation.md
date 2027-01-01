@@ -1,8 +1,13 @@
 # Animation
 
-Cutouts of birds can move: they turn their heads, blink, beat their wings, and walk. The crate `beaker-animation` finds the joints of a bird, bends its picture, and writes animated GIFs. It has no models, opens no files, and only moves pixels of the photo.
+Cutouts of birds can move: they turn their heads, blink, beat their wings, and walk. The crate `beaker-animation` finds the joints of a bird, bends its picture, and writes animated GIFs. It has no models, opens no files, and only moves pixels of the photo. `beaker animate` lets birds move through a scene, which [scenes.md](scenes.md) describes, or in their places in a collage:
 
-The joints come from an addition to the detector ([joints.md](training/joints.md)). Without it, beaker guesses them from the outline.
+```bash
+# A GIF of a collage in which the birds move
+beaker animate photos/ -o out.gif --layout ring --size 720x550
+```
+
+The joints come from an addition to the detector ([joints.md](training/joints.md)), which `beaker animate` downloads (0.8 MB). Where it doesn't find them, beaker guesses them from the outline.
 
 ## How it works
 
@@ -16,9 +21,10 @@ The joints come from an addition to the detector ([joints.md](training/joints.md
 | `takeoff.rs` | How a bird leaves the ground, with two photos of it |
 | `grid.rs`, `fill.rs`, `skin.rs` | `Skin` is a mesh over the picture, in which each vertex has weights for the head, the tail, the legs and the wings. `Skin::bent` returns where the vertices are in a `Pose` |
 | `act.rs` | `Act` is a loop of poses: quick turns of the head with pauses, blinks, flicks of the tail, breaths, shifts of weight, hops, and wing beats. A seed always gives the same loop |
-| `bones.rs`, `pins.rs`, `reason.rs` | What "Bones" shows in the GUI: the bones, which follow the mesh, and why the bird moves as it does. A `Reason` is recorded where the decision is made |
+| `bones.rs`, `pins.rs`, `reason.rs` | What `--explain` shows: the bones, which follow the mesh, and why the bird moves as it does. A `Reason` is recorded where the decision is made |
 | `draw.rs` | Draws the mesh without a GPU, for files. The GUI paints the same triangles as a textured mesh |
 | `gif.rs`, `clip.rs` | Animated GIFs with one palette, in which each frame only has the pixels that changed. `Clip` makes them in small steps, so that the GUI can show how far it is, and stop |
+| `scene/` | Birds that move through a picture ([scenes.md](scenes.md)) |
 
 **Joints from the outline.** This is what beaker uses without the joints of the detector. The body is the largest circle that fits into the outline outside of the head. The neck is on the shortest path from the head to the body that stays inside the outline, so it also works for herons. The bill and the crest are whatever is only connected to the body through the head. Thin parts that point down are legs, unless a single long one points exactly away from the head, which is a tail. If in doubt, we choose legs, because a tail that stays still looks fine, but a bird that swings its legs does not.
 
