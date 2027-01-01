@@ -456,7 +456,7 @@ impl Room {
 
 /// Finds a place for a decoration where it belongs and where there is room. It hides at most the feet of birds. `cutout` is
 /// its position in `birds`, which also has the birds and other decorations of the arrangement. What belongs in the sky is
-/// above the [`horizon`](crate::Backdrop::horizon) of the picture behind them, or in the upper half if there is none.
+/// in the upper half, and above the [`horizon`](crate::Backdrop::horizon) of the picture behind them.
 pub fn spot(
     decoration: Decoration,
     cutout: usize,
@@ -512,10 +512,8 @@ pub fn spot(
                         continue;
                     }
                     let is_right = site != Site::Sky
-                        || match horizon {
-                            Some(horizon) => bounds.bottom + at.y <= horizon,
-                            None => bounds.center().y + at.y <= room.view.center().y,
-                        };
+                        || bounds.center().y + at.y <= room.view.center().y
+                            && horizon.is_none_or(|end| bounds.bottom + at.y <= end);
                     for is_in_front in [false, true] {
                         let found = room.score(site, &points, at, is_in_front);
                         let Some((score, has_room)) = found else {
