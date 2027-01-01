@@ -3339,13 +3339,22 @@ fn a_photo_shows_the_outline_of_its_birds() {
     let traced = Traced::of(&cutout, Some(Ok(joints)), 1400);
     send(&mut gui, [News::Traced(number, Ok(traced))]);
     assert!(has(&gui, "Neck, ") && has(&gui, "Beak, "));
-    // Each switch is another attempt for the birds with a problem, and the others keep what they have.
-    send(&mut gui, [News::Traced(number + 1, Err("It rains".into()))]);
-    click(&mut gui, "Outline");
-    assert!(has(&gui, "Neck, "));
-    let is_new =
-        |traced: &Result<Traced, String>| matches!(traced, Err(problem) if problem != "It rains");
-    wait_for(&mut gui, is_new, 1);
+    // Somebody can ask for the birds with a problem again.
+    let problem =
+        "cannot download the model for joints: https://example.org/model.onnx: the server is gone";
+    send(&mut gui, [News::Traced(number, Err(problem.into()))]);
+    assert!(!has(&gui, "example.org"), "the cause is for the tooltip");
+    click(&mut gui, "The bones could not be downloaded. Try again");
+    let is_new = |traced: &Result<Traced, String>| {
+        let bones = traced
+            .as_ref()
+            .ok()
+            .and_then(|traced| traced.bones.as_ref());
+        bones.is_some_and(|bones| matches!(bones, Err(problem) if !problem.contains("example.org")))
+    };
+    wait_for(&mut gui, is_new, 0);
+    gui.step();
+    assert!(has(&gui, "Beaker could not find the bones. Try again"));
 }
 
 #[test]

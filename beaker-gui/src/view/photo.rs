@@ -200,8 +200,8 @@ impl View for OnePhoto {
             if is_marked {
                 layers::switches(ui, cx, area, button);
             }
-            if is_traced {
-                layers::say_why_not(ui, cx, &self.outlines, item, area);
+            if is_traced && layers::say_why_not(ui, cx, &self.outlines, item, area) {
+                self.outlines.forget_problems();
             }
         }
         let line = controls(ui, cx, area, &mut self.picture, ways, Some(sides));

@@ -2,7 +2,8 @@
 
 use beaker::models;
 use egui::{
-    pos2, vec2, Align2, Color32, Painter, Pos2, Rect, Role, Sense, Ui, UiBuilder, Vec2, WidgetInfo,
+    pos2, vec2, Align2, Color32, CursorIcon, Painter, Pos2, Rect, Role, Sense, Ui, UiBuilder, Vec2,
+    WidgetInfo,
 };
 
 use super::capital;
@@ -116,10 +117,10 @@ pub fn slow(cx: &Cx) -> Vec<Layer> {
     all
 }
 
-/// Says below the switches what is still to come, or why the bird has no outline or no bones.
-pub fn say_why_not(ui: &Ui, cx: &Cx, outlines: &Outlines, item: Item, area: Rect) {
+/// Says below the switches what is still to come, or why the bird has no outline or no bones. Returns whether somebody wants
+/// another attempt.
+pub fn say_why_not(ui: &Ui, cx: &Cx, outlines: &Outlines, item: Item, area: Rect) -> bool {
     let wanted = slow(cx);
-    let sentence = |problem: &str| format!("{}.", capital(problem.trim_end_matches('.')));
     let loading = |what: &[Layer]| {
         let is_own = |role| matches!(role, models::Role::Cutout | models::Role::Joints);
         let mut loads = cx.status.loads.iter();
@@ -137,13 +138,16 @@ pub fn say_why_not(ui: &Ui, cx: &Cx, outlines: &Outlines, item: Item, area: Rect
     };
     let traced = match outlines.get(cx.collection, item) {
         Some(Ok(traced)) => traced,
-        Some(Err(problem)) => return say_on(ui, &sentence(problem), area),
-        None => return say_on(ui, &loading(&wanted), area),
+        Some(Err(problem)) => return offer_again(ui, wanted[0], problem, area),
+        None => {
+            say_on(ui, &loading(&wanted), area);
+            return false;
+        }
     };
     let bones = match &traced.bones {
         _ if !wanted.contains(&Layer::Bones) => None,
         None => Some(loading(&[Layer::Bones])),
-        Some(Err(problem)) => Some(sentence(problem)),
+        Some(Err(problem)) => return offer_again(ui, Layer::Bones, problem, area),
         Some(Ok(bones)) if bones.all.is_empty() => Some("No bones found.".into()),
         Some(Ok(_)) => None,
     };
@@ -152,15 +156,46 @@ pub fn say_why_not(ui: &Ui, cx: &Cx, outlines: &Outlines, item: Item, area: Rect
     if let Some(text) = bones.or(outline) {
         say_on(ui, &text, area);
     }
+    false
 }
 
+/// A problem in plain words, and a button for another attempt. The cause is there for those who point at it.
+fn offer_again(ui: &Ui, layer: Layer, problem: &str, area: Rect) -> bool {
+    let what = layer.title().to_lowercase();
+    let text = match problem.contains("cannot download") {
+        true => format!("The {what} could not be downloaded. {AGAIN}"),
+        false => format!("Beaker could not find the {what}. {AGAIN}"),
+    };
+    let place = write_on(ui, &text, area);
+    let end = place.right_bottom() - vec2(8.0, 4.0);
+    let button = widgets::elided(ui.painter(), AGAIN, medium(SMALL), ink(), f32::INFINITY);
+    let start = end.x - button.size().x;
+    widgets::line(ui.painter(), start, end.x, end.y, ink());
+    // There is room for a finger below it.
+    let touched = place.with_max_y(place.top() + 44.0);
+    let response = ui.interact(touched, ui.scope_id().with("again"), Sense::click());
+    widgets::focus_ring(ui, &response, place);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &text));
+    let cause = format!("{}.", capital(problem.trim_end_matches('.')));
+    let response = response.on_hover_text(cause);
+    response.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}
+
+const AGAIN: &str = "Try again";
+
 fn say_on(ui: &Ui, text: &str, area: Rect) {
+    let place = write_on(ui, text, area);
+    let response = ui.interact(place, ui.scope_id().with("outline"), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
+}
+
+/// Writes below the switches, and returns where.
+fn write_on(ui: &Ui, text: &str, area: Rect) -> Rect {
     let (painter, ink) = (ui.painter(), Color32::from_gray(0x12));
-    let galley = widgets::elided(painter, text, medium(SMALL), ink, area.width() - 40.0);
+    let galley = widgets::elided(painter, text, medium(SMALL), ink, area.width() - 36.0);
     let corner = pos2(area.right() - 10.0, area.top() + ROOM + 8.0);
     let place = Align2::RIGHT_TOP.anchor_size(corner, galley.size() + vec2(16.0, 8.0));
     painter.rect_filled(place, 0.0, Color32::from_white_alpha(230));
     painter.galley(place.center() - galley.size() / 2.0, galley, ink);
-    let response = ui.interact(place, ui.scope_id().with("outline"), Sense::hover());
-    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
+    place
 }

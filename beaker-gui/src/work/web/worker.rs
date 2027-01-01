@@ -38,7 +38,7 @@ use super::super::{
     check_part, color_image, copy, copy_name, crop, cutout_name, joints_file, joints_name, made_by,
     read_joints, tile, tile_from_copy, Excerpt, Options, Want, LEVELS, NO_OUTLINE,
 };
-use super::{session_options, Answer, Order, BLOCK};
+use super::{log, session_options, Answer, Order, BLOCK};
 use crate::collage::cutouts::{self, Cut, Cutout, Skeleton, MOST};
 use crate::collage::Detail;
 use crate::collection::portrait;
@@ -1273,6 +1273,9 @@ impl Cutting {
             return;
         }
         let result = result.map_err(|error| format!("{error:#}"));
+        if let Err(problem) = &result {
+            log(problem);
+        }
         answer(self.collection, &Answer::AllCut(result), None);
         with(|state| state.cutting = None);
         rest_if_idle();
@@ -1346,7 +1349,11 @@ impl Cutting {
                     cutter = cutter.filter(|_| !saves_memory);
                     let model = Model::open(Role::Joints, &options, &watch).await;
                     // Without it, there are still outlines
-                    finder = Some(model.and_then(Finder::new));
+                    let opened = model.and_then(Finder::new);
+                    if let Err(error) = &opened {
+                        log(&format!("{error:#}"));
+                    }
+                    finder = Some(opened);
                 }
                 continue;
             }
