@@ -1417,21 +1417,31 @@ fn collage_has_decorations_that_are_no_birds() {
         (told[0]["collage"].clone(), made.into_rgb8())
     };
     let (of_bird, plain) = make(&["--layout=packed"]);
-    let (told, decorated) = make(&["--decorations=reeds,moon"]);
+    let (mut told, decorated) = make(&["--decorations=reeds,moon"]);
+    let named = told.as_object_mut().unwrap().remove("decorations");
+    assert_eq!(named, Some(json!(["reeds", "moon"])));
     assert_eq!(told, of_bird);
     let pairs = plain.pixels().zip(decorated.pixels());
     let changed = pairs.filter(|(a, b)| a != b).count();
     assert!((5_000..90_000).contains(&changed), "{changed}");
+    // Those that beaker has chosen can be repeated by their names.
     let (told, suiting) = make(&["--decorations=auto"]);
-    assert!(told == of_bird && suiting != plain && suiting != decorated);
+    let named = told["decorations"].as_array().unwrap().iter();
+    let named = Vec::from_iter(named.map(|name| name.as_str().unwrap()));
+    let named = format!("--decorations={}", named.join(","));
+    assert!(make(&[&named]) == (told, suiting.clone()));
+    assert!(suiting != plain && suiting != decorated);
     let words = folder.beaker(&[
         "collage",
         "a.jpg",
-        "--decorations=Kite",
+        "--decorations=Kite,fern,shells",
         "--print=cyanotype",
     ]);
     let words = String::from_utf8(words.stdout).unwrap();
-    assert!(words.contains("1 bird on"), "{words}");
+    assert!(
+        words.contains("1 bird, a kite, a fern and shells on"),
+        "{words}"
+    );
     for wrong in [
         &["--decorations=palm"][..],
         &["--decorations=moon", "--layout=escher"],

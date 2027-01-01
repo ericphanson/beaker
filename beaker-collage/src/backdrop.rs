@@ -83,6 +83,8 @@ pub struct Origin {
     pub color: [u8; 3],
     /// What it shows, for birds of these habitats and for [`decor`](crate::decor). A sky has none.
     pub habitats: Vec<Habitat>,
+    /// Where the sky ends, as a fraction of the height: 0 if the picture has no sky, and `None` if the sky has no clear end.
+    pub horizon: Option<f32>,
 }
 
 impl Scenery {
@@ -97,7 +99,10 @@ impl Scenery {
     /// The decoded picture as a background.
     pub fn backdrop(self, picture: RgbImage) -> Backdrop {
         let [x, y] = self.origin().focus;
-        Backdrop::new(picture, Point::new(x, y))
+        Backdrop {
+            horizon: self.origin().horizon,
+            ..Backdrop::new(picture, Point::new(x, y))
+        }
     }
 }
 
@@ -106,6 +111,7 @@ impl Scenery {
 pub struct Backdrop {
     pixels: RgbaImage,
     focus: Point,
+    horizon: Option<f32>,
 }
 
 impl Backdrop {
@@ -114,6 +120,7 @@ impl Backdrop {
         Self {
             pixels: DynamicImage::from(picture).into_rgba8(),
             focus,
+            horizon: None,
         }
     }
 
@@ -129,18 +136,31 @@ impl Backdrop {
     }
 
     /// A canvas of this size, filled with the picture. See [`Arrangement::picture_on`](crate::Arrangement::picture_on).
-    pub fn canvas(&self, [width, height]: [u32; 2]) -> RgbaImage {
+    pub fn canvas(&self, size: [u32; 2]) -> RgbaImage {
+        let [left, top, across, down] = self.visible(size);
+        let how = ResizeOptions::new().crop(left, top, across, down);
+        self.resized(size, &how)
+    }
+
+    /// The part of the picture that a canvas of this size shows: its corner, its width and its height.
+    fn visible(&self, size: [u32; 2]) -> [f64; 4] {
         let all = [self.pixels.width(), self.pixels.height()].map(f64::from);
-        let scale = self.scale([width, height]);
-        let part = [f64::from(width) / scale, f64::from(height) / scale];
+        let scale = self.scale(size);
+        let part = size.map(|side| f64::from(side) / scale);
         let corner = |k: usize, focus: f32| {
             let room = (all[k] - part[k]).max(0.0);
             (f64::from(focus) * all[k] - part[k] / 2.0).clamp(0.0, room)
         };
         let (left, top) = (corner(0, self.focus.x), corner(1, self.focus.y));
         let [across, down] = [0, 1].map(|k| part[k].min(all[k]));
-        let how = ResizeOptions::new().crop(left, top, across, down);
-        self.resized([width, height], &how)
+        [left, top, across, down]
+    }
+
+    /// Where the [sky ends](Origin::horizon) on a canvas of this size, in pixels from the top. `None` if it is unknown.
+    pub fn horizon(&self, size: [u32; 2]) -> Option<f32> {
+        let [_, top, _, down] = self.visible(size);
+        let at = f64::from(self.horizon?) * f64::from(self.pixels.height());
+        Some(((at - top) / down).clamp(0.0, 1.0) as f32 * size[1] as f32)
     }
 
     /// The same with only as many pixels as canvases up to this size need.
@@ -153,7 +173,7 @@ impl Backdrop {
         let size = size.map(|side| (f64::from(side) * scale).ceil() as u32);
         Self {
             pixels: self.resized(size, &ResizeOptions::new()),
-            focus: self.focus,
+            ..self
         }
     }
 
@@ -247,6 +267,27 @@ mod tests {
             let wide = backdrop.canvas([600, 50]);
             let ends = [wide.get_pixel(5, 25).0[0], wide.get_pixel(595, 25).0[2]];
             assert_eq!(ends, [255; 2]);
+        }
+    }
+
+    #[test]
+    fn the_sky_ends_at_the_same_place_in_every_format() {
+        // Its upper half is white.
+        let picture = RgbImage::from_fn(300, 200, |_, y| Rgb([if y < 100 { 255 } else { 0 }; 3]));
+        for focus in [0.3, 0.5, 0.6] {
+            let backdrop = Backdrop::new(picture.clone(), Point::new(0.5, focus));
+            assert_eq!(backdrop.horizon([60, 40]), None);
+            let horizon = Some(0.5);
+            let backdrop = Backdrop {
+                horizon,
+                ..backdrop
+            };
+            for size in [[300, 200], [600, 200], [100, 300]] {
+                let end = backdrop.horizon(size).unwrap() as u32;
+                let canvas = backdrop.canvas(size);
+                let [above, below] = [end - 5, end + 5].map(|y| canvas.get_pixel(9, y).0[0]);
+                assert!(above > 250 && below < 5, "{focus} {size:?}: {end}");
+            }
         }
     }
 

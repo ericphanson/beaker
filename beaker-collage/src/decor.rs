@@ -5,6 +5,7 @@
 //! [`Bird`] without a head, so everything that places, turns and draws birds also works for decorations: a program adds
 //! the cutouts after its birds, and their places to those of an [`Arrangement`].
 
+use std::fmt;
 use std::sync::LazyLock;
 
 use image::RgbaImage;
@@ -13,7 +14,6 @@ use serde::{Deserialize, Serialize};
 use crate::backdrop::{pictures, Scenery};
 use crate::bird::{About, Bird};
 use crate::geometry::{median, Dice, Point, Rect};
-use crate::ground;
 use crate::place::Place;
 use crate::pose::{Habitat, Pose};
 use crate::setting::Setting;
@@ -134,6 +134,20 @@ impl Decoration {
     }
 }
 
+/// Completes a phrase such as `2 birds and a kite`.
+impl fmt::Display for Decoration {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Thistle | Self::Cactus | Self::Fern | Self::Pine | Self::Kite | Self::Balloon => {
+                "a "
+            }
+            Self::Moon => "the ",
+            _ => "",
+        })?;
+        f.write_str(self.name())
+    }
+}
+
 /// The habitat of a bird, or what its pose tells about it.
 fn habitat(about: &About) -> Option<Habitat> {
     let of_pose = |pose: Pose| match pose {
@@ -156,16 +170,18 @@ pub fn suiting(birds: &[&Bird], behind: Option<Scenery>) -> Vec<(Decoration, f32
         count as f32 / birds.len().max(1) as f32
     };
     let [flying, in_water] = [Pose::Flying, Pose::InWater].map(share);
-    // It shows no ground on which a plant could stand.
-    let is_sky = behind == Some(Scenery::Sky);
+    // The others show some ground where a plant could stand, and not only sky or the open sea.
+    let has_ground = !matches!(behind, Some(Scenery::Sky | Scenery::Sunset));
+    let is_night = behind == Some(Scenery::Night);
     let behind = behind.map(Scenery::origin);
-    let is_dark = behind.is_some_and(|origin| ground::is_dark(origin.color));
+    let has_sky = behind.is_none_or(|origin| origin.horizon != Some(0.0));
     let score = |decoration: &Decoration| {
         let Origin { site, .. } = decoration.origin();
         let suits = |habitat: &Habitat| decoration.origin().habitats.contains(habitat);
         let score = match habitats.len() {
-            // Nobody knows where the birds were.
-            0 => 0.5,
+            // Nobody knows where the birds were. Above those that fly, nothing grows.
+            0 if matches!(site, Site::Sky | Site::Anywhere) => 0.5,
+            0 => 0.5 * (1.0 - flying),
             count => habitats.iter().filter(|one| suits(one)).count() as f32 / count as f32,
         };
         let score = score
@@ -176,23 +192,41 @@ pub fn suiting(birds: &[&Bird], behind: Option<Scenery>) -> Vec<(Decoration, f32
             };
         let shown = behind.map_or(&[][..], |origin| &origin.habitats);
         match (decoration, site) {
-            (Decoration::Moon, _) if is_dark => score + 2.0,
-            (_, Site::Sky) if is_dark => 0.0,
-            // The moon can be seen by day, but not often.
-            (Decoration::Moon, _) if behind.is_some() => 0.5 * score,
-            _ if site.is_low() && is_sky => 0.0,
-            _ if shown.iter().any(suits) => score + 1.0,
+            // The habitats don't tell deserts from meadows.
+            (Decoration::Cactus, _) => 0.0,
+            // Most of the other pictures show the light of the sun, and one has a moon.
+            (Decoration::Moon, _) if behind.is_some() && !is_night => 0.0,
+            (Decoration::Kite | Decoration::Balloon, _) if is_night || !has_sky => 0.0,
+            _ if site.is_low() && !has_ground => 0.0,
+            // What the picture shows counts more than the birds.
+            _ if shown.iter().any(suits) => score + 1.5,
             (_, Site::Sky) => score,
             _ if shown.is_empty() => score,
             _ => 0.0,
         }
     };
     let all = Decoration::ALL.iter();
-    all.map(|decoration| (*decoration, score(decoration)))
-        .collect()
+    let mut all = Vec::from_iter(all.map(|decoration| (*decoration, score(decoration))));
+    // What suits only a few of the birds does not belong there.
+    let best = all.iter().map(|(_, score)| *score).fold(0.0, f32::max);
+    for (_, score) in &mut all {
+        if *score <= 0.5 * best {
+            *score = 0.0;
+        }
+    }
+    all
 }
 
-/// Two to four decorations that suit these birds and the picture behind them. All but the first may stay away if there is no
+/// Whether one is from the sea and the other one from fresh water.
+fn are_of_two_waters(one: Decoration, other: Decoration) -> bool {
+    let is_from_lake = |decoration: Decoration| {
+        matches!(decoration.origin().site, Site::InWater | Site::WaterEdge)
+    };
+    let is_pair = |a, b| a == Decoration::Shells && is_from_lake(b);
+    is_pair(one, other) || is_pair(other, one)
+}
+
+/// Up to four decorations that suit these birds and the picture behind them. Some stay away later if there is no
 /// [room](Spot::has_room) for them. Another seed gives other ones.
 pub fn some(birds: &[&Bird], behind: Option<Scenery>, seed: u64) -> Vec<Decoration> {
     let mut dice = Dice::new(seed.wrapping_mul(31) + birds.len() as u64);
@@ -207,11 +241,16 @@ pub fn some(birds: &[&Bird], behind: Option<Scenery>, seed: u64) -> Vec<Decorati
     };
     let mut found = Vec::new();
     for k in 0..count {
-        let has_sky = found.iter().any(Decoration::is_in_sky);
-        // Something low, something high, and so on, as far as there is any. In the sky, there is only one thing.
+        let may_join = |one: &Decoration| {
+            found.iter().all(|other: &Decoration| {
+                // In the sky, there is only one thing, and lilies don't grow where shells are.
+                !(one.is_in_sky() && other.is_in_sky()) && !are_of_two_waters(*one, *other)
+            })
+        };
+        // Something low, something high, and so on, as far as there is any.
         let best = left
             .iter_mut()
-            .filter(|(one, score)| *score > 0.0 && !(has_sky && one.is_in_sky()))
+            .filter(|(one, score)| *score > 0.0 && may_join(one))
             .map(|(one, score)| {
                 let is_its_turn = one.origin().site.is_low() == (k % 2 == 0);
                 (is_its_turn, *one, score)
@@ -250,6 +289,8 @@ const TINY: f32 = 0.5;
 const MARGIN: f32 = 0.025;
 /// How far something that is cut off reaches over the edge, as a fraction of its height.
 const OVER: f32 = 0.06;
+/// What a place is worth where something that belongs in the sky is not in the sky.
+const TOO_LOW: f32 = 0.001;
 /// How much of a decoration may be in front of a body, because cells are coarse.
 const TOUCHED: f32 = 0.02;
 /// What a place is worth that hides too much of the decoration, compared with others.
@@ -380,6 +421,9 @@ impl Room {
         at: Point,
         is_in_front: bool,
     ) -> Option<(f32, bool)> {
+        if is_in_front && matches!(site, Site::Sky | Site::Side | Site::Above | Site::Anywhere) {
+            return None;
+        }
         let cells = Vec::from_iter(points.iter().map(|p| self.at(*p + at)));
         let share = |cell: Cell| {
             let count = cells.iter().filter(|other| **other == cell).count();
@@ -388,8 +432,7 @@ impl Room {
         let [taken, feet] = [Cell::Taken, Cell::Feet].map(share);
         let mut seen = share(Cell::Free) + 0.75 * share(Cell::Near);
         if is_in_front {
-            let is_high = matches!(site, Site::Sky | Site::Side | Site::Above | Site::Anywhere);
-            if is_high || taken > TOUCHED || feet == 0.0 {
+            if taken > TOUCHED || feet == 0.0 {
                 return None;
             }
             // Birds that stood in grass or water have no feet, and something in front of them hides that.
@@ -412,12 +455,14 @@ impl Room {
 }
 
 /// Finds a place for a decoration where it belongs and where there is room. It hides at most the feet of birds. `cutout` is
-/// its position in `birds`, which also has the birds and other decorations of the arrangement.
+/// its position in `birds`, which also has the birds and other decorations of the arrangement. What belongs in the sky is
+/// above the [`horizon`](crate::Backdrop::horizon) of the picture behind them, or in the upper half if there is none.
 pub fn spot(
     decoration: Decoration,
     cutout: usize,
     birds: &[Bird],
     arrangement: &Arrangement,
+    horizon: Option<f32>,
 ) -> Spot {
     let Origin {
         site,
@@ -466,17 +511,26 @@ pub fn spot(
                     if site.is_whole() && !room.holds(bounds, at) {
                         continue;
                     }
+                    let is_right = site != Site::Sky
+                        || match horizon {
+                            Some(horizon) => bounds.bottom + at.y <= horizon,
+                            None => bounds.center().y + at.y <= room.view.center().y,
+                        };
                     for is_in_front in [false, true] {
                         let found = room.score(site, &points, at, is_in_front);
                         let Some((score, has_room)) = found else {
                             continue;
                         };
-                        let score = score * libm::powf(smaller, 0.7);
+                        let mut score = score * libm::powf(smaller, 0.7);
+                        if !is_right {
+                            // As high as possible
+                            score *= TOO_LOW * (room.view.bottom - at.y) / size.y;
+                        }
                         if best.is_none_or(|(best, _)| score > best) {
                             let spot = Spot {
                                 place: Place { at, ..place },
                                 is_in_front,
-                                has_room: has_room && smaller > TINY,
+                                has_room: has_room && is_right && smaller > TINY,
                             };
                             best = Some((score, spot));
                         }
@@ -527,7 +581,7 @@ fn anchors(site: Site, view: Rect, over: f32) -> Vec<(f32, Vec<Point>)> {
                 Site::Sky => [0.0, 0.75],
                 _ => [0.0, 1.0],
             };
-            let down = some(12, view.top + from * size.y, view.top + to * size.y);
+            let down = some(24, view.top + from * size.y, view.top + to * size.y);
             let all = down.flat_map(|y| across(1.0).map(move |x| Point::new(x, y)));
             vec![(0.0, all.collect())]
         }
@@ -549,21 +603,26 @@ fn anchors(site: Site, view: Rect, over: f32) -> Vec<(f32, Vec<Point>)> {
     }
 }
 
-/// Adds the cutouts of decorations to the birds, and finds a place for each. If they are [`some`], all but the first stay away
-/// if there is no room.
+/// Adds the cutouts of decorations to the birds, finds a [`spot`] for each, and returns those that are there. If they are
+/// [`some`], they stay away if there is no room, except for one that is not in the sky.
 pub fn decorate(
     decorations: impl IntoIterator<Item = (Decoration, Bird)>,
     are_some: bool,
     birds: &mut Vec<Bird>,
     arrangement: &mut Arrangement,
-) {
-    for (k, (decoration, cutout)) in decorations.into_iter().enumerate() {
+    horizon: Option<f32>,
+) -> Vec<Decoration> {
+    let mut found = Vec::new();
+    for (decoration, cutout) in decorations {
         birds.push(cutout);
-        let spot = spot(decoration, birds.len() - 1, birds, arrangement);
-        if k == 0 || spot.has_room || !are_some {
+        let spot = spot(decoration, birds.len() - 1, birds, arrangement, horizon);
+        let is_needed = found.is_empty() && !decoration.is_in_sky();
+        if spot.has_room || is_needed || !are_some {
             arrangement.add(spot);
+            found.push(decoration);
         }
     }
+    found
 }
 
 impl Arrangement {
@@ -618,7 +677,7 @@ mod tests {
         };
         let found = |birds: &[Bird], behind, seed| {
             let found = some(&Vec::from_iter(birds), behind, seed);
-            assert!((2..=4).contains(&found.len()), "{behind:?}: {found:?}");
+            assert!((1..=4).contains(&found.len()), "{behind:?}: {found:?}");
             let in_sky = found.iter().filter(|one| one.is_in_sky()).count();
             assert!(in_sky < 2, "{found:?}");
             found
@@ -640,8 +699,17 @@ mod tests {
                 .all(suits(Habitat::OpenWater)));
             let at_night = found(&swimming, Some(Scenery::Night), seed);
             assert!(at_night.contains(&Decoration::Moon), "{at_night:?}");
-            let in_sky = found(&forest, Some(Scenery::Sky), seed);
-            assert!(!in_sky.iter().any(|one| one.origin().site.is_low()));
+            for no_ground in [Scenery::Sky, Scenery::Sunset] {
+                let found = found(&forest, Some(no_ground), seed);
+                assert!(!found.iter().any(|one| one.origin().site.is_low()));
+            }
+            let in_woods = found(&swimming, Some(Scenery::Woods), seed);
+            assert!(!in_woods.iter().any(Decoration::is_in_sky), "{in_woods:?}");
+            // One of four birds is no reason.
+            let mut mixed = with(Some(Habitat::Shore), None);
+            mixed.extend(forest.iter().take(1).cloned());
+            let at_shore = found(&mixed, None, seed);
+            assert!(at_shore.iter().all(suits(Habitat::Shore)), "{at_shore:?}");
             for scenery in Scenery::ALL {
                 found(&unknown, Some(*scenery), seed);
                 found(&forest, Some(*scenery), seed);
@@ -677,8 +745,8 @@ mod tests {
             let style = Style::of(layout);
             let bare = arrange(&birds[..count], [900, 700], &style, &|_| true).unwrap();
             for (k, decoration) in Decoration::ALL.iter().enumerate() {
-                let found = spot(*decoration, count + k, &birds, &bare);
-                assert_eq!(found, spot(*decoration, count + k, &birds, &bare));
+                let found = spot(*decoration, count + k, &birds, &bare, None);
+                assert_eq!(found, spot(*decoration, count + k, &birds, &bare, None));
                 let mut decorated = bare.clone();
                 decorated.add(found);
                 let at = if found.is_in_front { count } else { 0 };
@@ -715,7 +783,7 @@ mod tests {
             // All are larger than the birds, and stand beside the canvas.
             for (decoration, times) in [(Decoration::Pine, 4.0), (Decoration::Moon, 2.0)] {
                 birds.push(cutout(decoration));
-                let spot = spot(decoration, birds.len() - 1, &birds, &bare);
+                let spot = spot(decoration, birds.len() - 1, &birds, &bare, None);
                 for is_in_front in [false, true] {
                     let mut place = spot.place;
                     (place.at.x, place.size) = (-5000.0, times * bare.places[0].size);
@@ -747,17 +815,24 @@ mod tests {
         );
         let bare = bare.unwrap();
         for (k, decoration) in Decoration::ALL.iter().enumerate() {
-            let bounds = spot(*decoration, count + k, &birds, &bare).place;
+            let bounds = spot(*decoration, count + k, &birds, &bare, None).place;
             let bounds = bounds.bounds(&birds[count + k]);
             let [width, height] = bare.size.map(|side| side as f32);
             let is_right = match decoration.origin().site {
                 Site::Ground | Site::WaterEdge => bounds.bottom > 0.95 * height,
                 Site::InWater => bounds.bottom > 0.8 * height && bounds.bottom < height,
                 Site::Side | Site::Above => bounds.left < 0.0 || bounds.right > width,
-                Site::Sky => bounds.top > 0.0 && bounds.bottom < 0.95 * height,
+                Site::Sky => bounds.top > 0.0 && bounds.center().y < 0.5 * height,
                 Site::Anywhere => bounds.top > 0.0 && bounds.bottom < height,
             };
             assert!(is_right, "{decoration:?}: {bounds:?}");
+        }
+        // Where there is no sky, somebody who wants the moon still gets it.
+        let moon = count + Decoration::Moon as usize;
+        for horizon in [300.0, 5.0] {
+            let found = spot(Decoration::Moon, moon, &birds, &bare, Some(horizon));
+            let is_in_sky = found.place.bounds(&birds[moon]).bottom <= horizon;
+            assert_eq!((is_in_sky, found.has_room), (horizon > 5.0, horizon > 5.0));
         }
     }
 }

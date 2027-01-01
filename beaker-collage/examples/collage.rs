@@ -91,9 +91,14 @@ fn main() -> Result<()> {
         let picture = picture.expect("the file is part of beaker").into_rgba8();
         (*decoration, decoration.cutout(picture))
     });
-    decor::decorate(cutouts, are_some, &mut birds, &mut found);
-    let placed = found.places.iter().filter(|place| place.bird >= count);
-    println!("{} of {decorations:?}", placed.count());
+    let picture = scenery.map(|scenery| {
+        let picture = image::load_from_memory(scenery.file())?;
+        anyhow::Ok(scenery.backdrop(picture.into_rgb8()))
+    });
+    let picture = picture.transpose()?;
+    let horizon = picture.as_ref().and_then(|one| one.horizon(found.size));
+    let there = decor::decorate(cutouts, are_some, &mut birds, &mut found, horizon);
+    println!("{there:?} of {decorations:?}");
     time("decorate", start);
     if let Some(changes) = changes.get("print") {
         let start = Instant::now();
@@ -126,11 +131,6 @@ fn main() -> Result<()> {
     }
     let start = Instant::now();
     let shown = Vec::from_iter(birds[..count].iter());
-    let picture = scenery.map(|scenery| {
-        let picture = image::load_from_memory(scenery.file())?;
-        anyhow::Ok(scenery.backdrop(picture.into_rgb8()))
-    });
-    let picture = picture.transpose()?;
     let finish = match &picture {
         Some(picture) => Finish {
             ground: Some(picture.color()),

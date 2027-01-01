@@ -97,12 +97,8 @@ pub fn suiting(birds: &[&Bird]) -> Vec<[u8; 3]> {
 
 /// A color for lines and letters on a background of this color.
 pub fn ink(on: [u8; 3]) -> [u8; 3] {
-    INKS[usize::from(is_dark(on))]
-}
-
-pub fn is_dark(color: [u8; 3]) -> bool {
-    let [lightness, ..] = lab(color);
-    lightness < DARK
+    let [lightness, ..] = lab(on);
+    INKS[usize::from(lightness < DARK)]
 }
 
 /// How much there is to see in a picture, from 0, all gray or all black, to 1, colorful or with strong contrasts.

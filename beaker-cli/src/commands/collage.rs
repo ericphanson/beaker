@@ -9,7 +9,7 @@ use beaker::collage::pattern::{Choices, Ground};
 use beaker::collage::print::{self, Inks, Print, Scene, Technique};
 use beaker::collage::{
     arrange, cut_out, decor, from_photo, ground, save_memory, text, Arrangement, Backdrop, Bird,
-    Design, Finish, Flaw, FromPhoto, Layout, Pattern, Place, Point, Shape, Style,
+    Decoration, Design, Finish, Flaw, FromPhoto, Layout, Pattern, Place, Point, Shape, Style,
 };
 use beaker::count;
 use beaker::cutout::Cutter;
@@ -139,6 +139,7 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
                 shown.of_photo(&record, &birds, number, first..end, unclear)?;
             Some(InCollage {
                 file: file.clone(),
+                decorations: shown.decorations().to_vec(),
                 places,
                 left_out,
             })
@@ -160,8 +161,14 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         };
         let [width, height] = picture.size;
         let size = format!("{width} x {height} pixels{why}");
-        let count = count(shown.count(&birds), "bird");
-        told = told.and_then(|()| job.print(&format!("{count} on {size}, saved {name}\n")));
+        let mut all = count(shown.count(&birds), "bird");
+        let decorations = shown.decorations();
+        for (k, decoration) in decorations.iter().enumerate() {
+            let is_last = k + 1 == decorations.len();
+            all += if is_last { " and " } else { ", " };
+            all += &decoration.to_string();
+        }
+        told = told.and_then(|()| job.print(&format!("{all} on {size}, saved {name}\n")));
     }
     job.finish(told, None)
 }
@@ -286,7 +293,8 @@ impl Picture {
 
 /// Which birds a collage has.
 enum Shown {
-    Layout(Box<Arrangement>),
+    /// The places of the birds, and what is around them.
+    Layout(Box<Arrangement>, Vec<Decoration>),
     /// The positions of the birds in a pattern.
     Pattern(Vec<usize>),
     /// The number of the photo of which there is a piece.
@@ -345,7 +353,9 @@ fn make(
                 let picture = picture.expect("the file is part of beaker");
                 (decoration, decoration.cutout(picture.into_rgba8()))
             });
-            decor::decorate(cutouts, are_some, &mut birds, &mut arrangement);
+            let horizon = backdrop.and_then(|backdrop| backdrop.horizon(arrangement.size));
+            let decorations =
+                decor::decorate(cutouts, are_some, &mut birds, &mut arrangement, horizon);
             if args.print.is_some() {
                 let times = args.size[0] as f32 / arrangement.size[0] as f32;
                 arrangement = arrangement.scaled(times);
@@ -360,11 +370,15 @@ fn make(
                 }
                 _ => arrangement.picture(&birds, &finish),
             };
-            // Decorations are not counted or reported.
+            // Decorations are not birds, and have no photo.
             arrangement
                 .places
                 .retain(|place| !birds[place.bird].is_decoration);
-            (picture, scene, Shown::Layout(arrangement.into()))
+            (
+                picture,
+                scene,
+                Shown::Layout(arrangement.into(), decorations),
+            )
         }
     };
     let Some(technique) = args.print else {
@@ -474,10 +488,17 @@ fn finish(
 }
 
 impl Shown {
+    fn decorations(&self) -> &[Decoration] {
+        match self {
+            Self::Layout(_, decorations) => decorations,
+            _ => &[],
+        }
+    }
+
     fn count(&self, birds: &[Bird]) -> usize {
         let shown = match self {
             // In some layouts, birds have several places.
-            Self::Layout(arrangement) => {
+            Self::Layout(arrangement, _) => {
                 arrangement.places.iter().map(|place| place.bird).collect()
             }
             Self::Pattern(birds) => BTreeSet::from_iter(birds.iter().copied()),
@@ -500,7 +521,7 @@ impl Shown {
     ) -> Option<(Vec<PlaceInCollage>, Vec<String>)> {
         let (mut places, mut left_out) = (Vec::new(), Vec::new());
         match self {
-            Self::Layout(arrangement) => {
+            Self::Layout(arrangement, _) => {
                 (places, left_out) = in_collage(birds, arrangement, mine, unclear);
                 if places.is_empty() && left_out.is_empty() {
                     return None;
