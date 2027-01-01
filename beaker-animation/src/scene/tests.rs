@@ -1670,6 +1670,62 @@ fn birds_are_where_somebody_wants_them() {
 }
 
 #[test]
+fn birds_leave_and_come_when_somebody_wants_it() {
+    let (birds, skins) = birds(&[OnGround, OnGround, InWater, Flying]);
+    let journey = |away: &[[f32; 2]]| Journey {
+        flying: 3,
+        away: away.to_vec(),
+    };
+    let journeys = BTreeMap::from([
+        (0, journey(&[[5.0, 12.0], [20.0, 28.0]])),
+        // It comes in the next loop.
+        (1, journey(&[[31.0, SECONDS + 4.0]])),
+    ]);
+    for (seed, size) in (0..8).zip([[1200, 800], [560, 840]].into_iter().cycle()) {
+        for (plot, speed) in [(Plot::Roam, 1.0), (Plot::Rest, 1.0), (Plot::Rest, 1.5)] {
+            let usual = choice(seed, plot);
+            let choice = Choice {
+                journeys: journeys.clone(),
+                size,
+                lively: Lively {
+                    speed,
+                    ..usual.lively
+                },
+                ..usual
+            };
+            let scene = Scene::new(&birds, &skins, &choice);
+            let shown = |time: f32, bird: usize| {
+                let mut all = scene.at(time.rem_euclid(SECONDS), &skins).into_iter();
+                all.find(|shown| scene.actors[shown.actor].bird == bird)
+            };
+            for (&bird, journey) in &journeys {
+                let case = format!("{bird} {seed} {plot:?} {speed}");
+                let home = shown(journey.away[0][0] - 3.0, bird).expect(&case);
+                for [leaves, lands] in &journey.away {
+                    for time in [leaves - 0.1, lands + 0.1] {
+                        assert_eq!(shown(time, bird).expect(&case).bird, bird, "{case}");
+                    }
+                    for time in [leaves + 0.1, lands - 0.1] {
+                        assert_eq!(shown(time, bird).expect(&case).bird, 3, "{case}");
+                    }
+                    let middle = (leaves + lands) / 2.0;
+                    assert!(shown(middle, bird).is_none(), "{case}");
+                    // It lands where it was.
+                    let now = shown(lands + 2.0, bird).expect(&case);
+                    let off = (now.base - home.base).length() / home.size;
+                    assert!(off < 0.3, "{case}: {off}");
+                }
+            }
+            // Nobody else leaves, and the bird in the air is no other one.
+            for one in &scene.actors {
+                assert_eq!(!one.trips.is_empty(), journeys.contains_key(&one.bird));
+                assert_ne!(one.bird, 3);
+            }
+        }
+    }
+}
+
+#[test]
 fn a_chosen_part_is_shown() {
     let (birds, skins) = birds(&[OnGround, Flying]);
     let part = Rect::around([Point::new(0.4, 0.1), Point::new(0.7, 0.8)]);

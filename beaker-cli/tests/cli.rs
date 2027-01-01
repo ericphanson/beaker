@@ -1998,6 +1998,14 @@ fn animate_follows_a_plan() {
             "it can't circle: in this scene, the bird can only walk or stay",
         ),
         (
+            json!({"birds": {"it": {"photo": "../a.jpg", "acts": [{"time": 3, "does": "leave"}]}}}),
+            "it can't leave: no photo shows it in flight, so add \"flying\"",
+        ),
+        (
+            json!({"birds": {"it": {"photo": "../a.jpg", "flying": "../a.jpg"}}}),
+            "it can't leave: it has to sit, stand or swim in the first photo",
+        ),
+        (
             json!({"part": [0.5, 0.0, 0.1, 1.0]}),
             "part: expected the left, top, right and bottom edge",
         ),

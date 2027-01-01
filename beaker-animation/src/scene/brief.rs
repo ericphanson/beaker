@@ -242,3 +242,51 @@ impl Where {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whoever_leaves_comes_back() {
+        use Does::{Come, Leave};
+        let away = |acts: &[(f32, Does)]| {
+            let acts = acts.iter().map(|&(time, does)| Deed { time, does });
+            let who = Who {
+                acts: acts.collect(),
+                ..serde_json::from_str(r#"{"photo":"crow.jpg"}"#).unwrap()
+            };
+            who.away(36.0)
+        };
+        assert_eq!(away(&[]), Ok(vec![]));
+        // In any order.
+        let twice = [(20.0, Leave), (12.0, Come), (5.0, Leave), (28.0, Come)];
+        assert_eq!(away(&twice), Ok(vec![[5.0, 12.0], [20.0, 28.0]]));
+        // It isn't there at the beginning.
+        assert_eq!(away(&[(5.0, Come), (31.0, Leave)]), Ok(vec![[31.0, 41.0]]));
+        // The other half can be missing.
+        for acts in [
+            [(11.0, Leave)],
+            [(34.5, Leave)],
+            [(2.0, Come)],
+            [(30.0, Come)],
+        ] {
+            let [time, other] = away(&acts).unwrap()[0];
+            let (chosen, free) = match acts[0].1 {
+                Leave => (time, other - time),
+                Come => (other - 36.0, other - time),
+            };
+            assert_eq!(chosen, acts[0].0);
+            assert!((4.0..36.0).contains(&free), "{acts:?}: {free}");
+        }
+        for (acts, hint) in [
+            (&[(3.0, Leave), (5.0, Come)][..], "4 seconds"),
+            (&[(3.0, Leave), (9.0, Come), (10.0, Leave)], "2 seconds"),
+            (&[(3.0, Leave), (9.0, Leave), (20.0, Come)], "take turns"),
+            (&[(36.0, Leave)], "no second 36"),
+        ] {
+            let why = away(acts).unwrap_err();
+            assert!(why.contains(hint), "{why}");
+        }
+    }
+}
