@@ -1573,7 +1573,9 @@ fn birds_in_a_place_have_their_true_size() {
         ..CRANE
     };
     let groups: [(Traits, &[Seen]); 2] = [(CRANE, &[OnGround; 3]), (CROW, &[OnGround; 3])];
-    for scenery in [Scenery::Park, Scenery::Farm, Scenery::Common] {
+    // Nobody stands on the ground of the forest.
+    use Scenery::{Common, Farm, Glade, Marsh, Park};
+    for scenery in [Park, Farm, Common, Marsh, Glade] {
         let (skins, scene) = in_place(scenery, &groups, 1.0);
         let horizon = scene.stage.horizon.unwrap();
         let horizon = (horizon - scene.part.top) / scene.part.size().y * 800.0;
@@ -1598,21 +1600,25 @@ fn birds_in_a_place_have_their_true_size() {
 #[test]
 fn a_thin_twig_holds_only_small_birds() {
     let groups: [(Traits, &[Seen]); 2] = [(SPARROW, &[InVegetation; 2]), (CRANE, &[InVegetation])];
-    let (_, scene) = in_place(Scenery::Common, &groups, 1.0);
-    let role = |bird: usize| scene.actors.iter().find(|one| one.bird == bird).unwrap();
-    assert!(role(0).role == Role::Perch && role(1).role == Role::Perch);
-    assert_eq!(role(2).role, Role::Walk);
-    let why = &role(2).reasons;
-    assert!(
-        why.iter().any(|one| one.known.contains("Too heavy")),
-        "{why:?}"
-    );
+    for scenery in [Scenery::Common, Scenery::Glade] {
+        let (_, scene) = in_place(scenery, &groups, 1.0);
+        let role = |bird: usize| scene.actors.iter().find(|one| one.bird == bird).unwrap();
+        assert!(role(0).role == Role::Perch && role(1).role == Role::Perch);
+        assert_eq!(role(2).role, Role::Walk);
+        let why = &role(2).reasons;
+        assert!(
+            why.iter().any(|one| one.known.contains("Too heavy")),
+            "{why:?}"
+        );
+    }
 }
 
 #[test]
 fn birds_fly_above_the_horizon_of_a_place() {
     let groups: [(Traits, &[Seen]); 2] = [(CRANE, &[Flying; 2]), (SPARROW, &[OnGround; 2])];
-    for scenery in [Scenery::Park, Scenery::Farm, Scenery::Common] {
+    // The camera of the forest was high above the valley, so birds can be lower than it.
+    let places = Scenery::ALL.iter().filter(|scenery| scenery.is_place());
+    for &scenery in places.filter(|scenery| **scenery != Scenery::Forest) {
         let (skins, scene) = in_place(scenery, &groups, 1.0);
         let horizon = scene.stage.horizon.unwrap();
         let horizon = (horizon - scene.part.top) / scene.part.size().y * 800.0;

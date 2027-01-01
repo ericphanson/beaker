@@ -595,8 +595,8 @@ pub struct Collage {
 
     /// A color, such as white, "#d0e8f0" or 208,232,240, transparent, or auto for a color that suits the birds.
     /// With --layout flower and tiles, auto is the background of the photo, and with branch a painting. Or a picture:
-    /// sky, clouds, dusk, sunset, sea, night, river, waves, grasses, woods, dunes, mountains, park, farm, common, a file of
-    /// your own, or picture for one of beaker's pictures that suits the birds
+    /// sky, clouds, dusk, sunset, sea, night, river, waves, grasses, woods, dunes, mountains, park, farm, common, marsh, forest,
+    /// glade, a file of your own, or picture for one of beaker's pictures that suits the birds
     #[arg(long, value_name = "COLOR|PICTURE", default_value = "auto", value_parser = background)]
     pub background: Background,
 
@@ -765,10 +765,10 @@ pub struct Animate {
     pub no_names: bool,
 
     /// The picture behind the birds: sky, clouds, dusk, sunset, sea, night, river, waves, grasses, woods, dunes, mountains, or
-    /// a photo of your own. Or park, farm or common, which are photos of places, in which birds are about as large as they would
-    /// be there. By default, beaker chooses one of the first twelve, which suits the birds. With --layout, it can also be
-    /// picture for such a choice, or a color, such as white, "#d0e8f0" or 208,232,240, and by default, it is a color that suits
-    /// the birds
+    /// a photo of your own. Or park, farm, common, marsh, forest or glade, which are photos of places, in which birds are about
+    /// as large as they would be there. By default, beaker chooses one of the first twelve, which suits the birds. With --layout,
+    /// it can also be picture for such a choice, or a color, such as white, "#d0e8f0" or 208,232,240, and by default, it is a
+    /// color that suits the birds
     #[arg(long, value_name = "PICTURE|COLOR", default_value = "auto", value_parser = background)]
     pub background: Background,
 
@@ -777,7 +777,8 @@ pub struct Animate {
     #[arg(long, value_name = "FILE", conflicts_with = "layout")]
     pub stage: Option<PathBuf>,
 
-    /// How much of the light there the birds get in front of park, farm or common, from 0 to 1. In low sun, they are darker.
+    /// How much of the light there the birds get in front of a photo of a place, such as farm, from 0 to 1. In low sun, they are
+    /// darker.
     /// With 0, they look as in their photos [default: 1]
     #[arg(long, value_name = "AMOUNT", value_parser = light, conflicts_with = "layout")]
     pub light: Option<f32>,
