@@ -3,6 +3,7 @@
 
 use egui::{scroll_area::State, Id, IdSalt, Rect, ScrollArea, Ui};
 
+use super::finger;
 use super::row::Wheel;
 use crate::frame::keyboard;
 
@@ -19,9 +20,10 @@ impl Follow {
     /// salt of the area, and `view` where it is.
     pub fn next(&mut self, ui: &Ui, id: Id, view: Rect) -> Option<f32> {
         let id = ui.make_persistent_id(IdSalt::new(id));
-        let is_dragged = ui.ctx().is_being_dragged(id.with("area"));
+        let area = id.with("area");
+        let is_dragged = ui.ctx().is_being_dragged(area);
         let by = if is_dragged {
-            ui.input(|input| input.pointer.delta().y)
+            ui.input(|input| input.pointer.delta().y) + finger::take(ui, area)
         } else if ui.ctx().dragged_id().is_none()
             && ui.rect_contains_pointer(view)
             && !Wheel::of(ui).is_some_and(|wheel| wheel.moves(ui))
@@ -82,7 +84,10 @@ pub fn scroll(
     if let Some(offset) = goal.or_else(|| follow.next(ui, id, view)) {
         area = area.vertical_scroll_offset(offset);
     }
-    let output = area.show_viewport(ui, contents);
+    let drag = ui.make_persistent_id(IdSalt::new(id)).with("area");
+    let output = area.show_viewport(ui, |ui, visible| {
+        finger::inside(ui, drag, |ui| contents(ui, visible));
+    });
     follow.most = (output.content_size.y - output.inner_rect.height()).max(0.0);
     ui.data_mut(|data| data.insert_temp(id, follow));
     output.content_size.y

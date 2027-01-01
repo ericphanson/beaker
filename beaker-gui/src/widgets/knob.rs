@@ -1,8 +1,8 @@
 //! A knob: a circle with an arc that shows its value. It is turned by dragging to the right or up, anywhere on the
-//! screen, so that the finger does not hide what changes.
+//! screen, so that the finger does not hide what changes. A finger turns it only to the side, because up and down scroll.
 
 use egui::{
-    pos2, vec2, Align2, Color32, CursorIcon, Key, Pos2, Rect, Role, Sense, Shape, Stroke, Ui, Vec2,
+    pos2, vec2, Align2, Color32, CursorIcon, Key, Rect, Role, Sense, Shape, Stroke, Ui, Vec2,
     WidgetInfo,
 };
 
@@ -45,29 +45,15 @@ pub fn knob(
         false => value.clamp(least, most),
     };
     let (rect, response) = ui.allocate_exact_size(vec2(width, SIZE.y), Sense::click_and_drag());
-    let id = response.id;
-    let mut turned = None;
-    let start = |ui: &Ui| ui.data(|data| data.get_temp::<(f32, Pos2)>(id));
-    if response.drag_started() {
-        let at = ui.input(|input| input.pointer.press_origin());
-        let at = at.unwrap_or(rect.center());
-        ui.data_mut(|data| data.insert_temp(id, (value, at)));
-    }
-    if let (true, Some((from, origin)), Some(at)) = (
-        response.dragged() || response.drag_stopped(),
-        start(ui),
-        // A finger that lets go has no latest position.
-        ui.input(|input| input.pointer.interact_pos()),
-    ) {
-        let moved = at - origin;
-        let to = from + (moved.x - moved.y) / TRAVEL * (most - least);
-        let to = within(to);
-        turned = Some(if response.drag_stopped() {
+    let mut turned = super::drag(ui, &response, value).map(|drag| {
+        let by = (drag.by.x - drag.by.y) / TRAVEL * (most - least);
+        let to = within(drag.from + by);
+        if drag.is_done {
             Turned::Done(to)
         } else {
             Turned::To(to)
-        });
-    }
+        }
+    });
     if response.double_clicked() && is_own {
         turned = Some(Turned::Reset);
     }

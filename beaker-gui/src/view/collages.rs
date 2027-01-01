@@ -27,6 +27,7 @@ use std::sync::Arc;
 
 use beaker::collage::dial::Dial;
 use beaker::collage::geometry::wrap;
+use beaker::collage::joints::Joints;
 use beaker::collage::pattern::kaleidoscope::Way;
 use beaker::collage::print::Technique;
 use beaker::collage::{Aiming, Decoration, Look, Point, Scenery, Stance};
@@ -475,9 +476,14 @@ impl Collages {
             Make::Swap(item) => self.swap(item),
             Make::Shuffle => {
                 let kind = self.kind();
+                let others = self.shuffled_decorations();
                 self.commit(|choice| {
                     choice.recipe.tune(kind).seed += 1;
                     choice.pieces.remove(&kind);
+                    if let Some((decorations, tried)) = others {
+                        choice.decorate(decorations);
+                        choice.tried = tried;
+                    }
                 });
             }
             Make::Undo => self.undo(),
@@ -559,6 +565,7 @@ impl Collages {
         }
         (self.before, self.held, self.touch, self.fresh) = (None, None, None, None);
         (self.chooser, self.backgrounds) = Default::default();
+        self.scenes.ask_again();
         self
     }
 
@@ -612,6 +619,14 @@ impl Collages {
         self.side
             .get_or_insert_with(|| Desk::open(ctx))
             .add(number, &cutout.at_most(SMALL_CUTOUT));
+    }
+
+    /// Takes the joints of a bird, if beaker has found them.
+    pub fn put_joints(&mut self, number: u32, joints: Option<Box<Joints>>) {
+        let is_wanted = self.cast.put_joints(number, joints.is_some());
+        if let (true, Some(live), Some(joints)) = (is_wanted, &self.live, joints) {
+            live.order(Order::Joints(number, joints));
+        }
     }
 
     /// Takes a part of a photo from `work::excerpt`.
@@ -748,7 +763,7 @@ impl Collages {
     }
 
     /// Whether a bird is held, and not a decoration.
-    fn holds_bird(&self) -> bool {
+    pub fn holds_bird(&self) -> bool {
         self.held.is_some_and(|held| !self.is_decoration(held))
     }
 
@@ -1128,15 +1143,23 @@ impl Collages {
             .look(cx, source, self.choice.seats.as_deref(), new);
         let seats = self.cast.coming.as_deref().unwrap_or(self.list());
         let (seats, wanted) = (seats.to_vec(), &self.choice.wanted);
+        // Only birds that move need joints.
+        let is_moving = cx.nav.place == Page::Animation;
         let cuts = match self.gives_up() {
             true => Vec::new(),
-            false => self.cast.ask(cx.collection, &seats, wanted),
+            false => self.cast.ask(cx.collection, &seats, wanted, is_moving),
         };
         if new == New::Complete && cuts.is_empty() && !self.cast.is_busy() {
             self.cast.complete(wanted);
             self.listed.clear();
             (self.is_growing, self.planned) = (false, 0);
         }
+        let cuts = match cuts.is_empty() && is_moving && !self.is_growing && !self.gives_up() {
+            true => self
+                .cast
+                .ask_joints(cx.collection, &seats, &self.choice.wanted),
+            false => cuts,
+        };
         if !cuts.is_empty() {
             cx.act(Action::Cut(cuts));
         }
@@ -1284,12 +1307,14 @@ impl Collages {
             self.decor.forget_studio();
             self.fonts.forget_studios();
             self.cast.forget();
-            self.animation.forget();
             self.scenes.forget();
-            let before = self.broken.take();
-            let before = before.filter(|(choice, _)| *choice == self.choice);
-            let times = before.map_or(1, |(_, times)| times + 1);
-            self.broken = Some((self.choice.clone(), times));
+            // If a GIF was too much for it, the birds can still be shown.
+            if !self.animation.forget() {
+                let before = self.broken.take();
+                let before = before.filter(|(choice, _)| *choice == self.choice);
+                let times = before.map_or(1, |(_, times)| times + 1);
+                self.broken = Some((self.choice.clone(), times));
+            }
         }
     }
 
@@ -1706,6 +1731,33 @@ impl Collages {
         self.choice.recipe.tune(kind).looks = Some(Looks::At(inside(at)));
     }
 
+    /// Offers birds that have come later, and those that could not be cut out. Returns whether there are any.
+    fn offer_birds(&mut self, ui: &mut Ui, cx: &Cx, canvas: Rect) -> bool {
+        if self.held.is_some() {
+            return false;
+        }
+        // All birds that are ready are in the scene.
+        let has_late = cx.nav.place != Page::Animation || !self.is_scene();
+        let late = if has_late { self.late() } else { 0 };
+        let new = self.cast.new.len() + late;
+        if new > 0 && !cx.status.is_working() {
+            let text = format!("{} not in it yet", count(new, "bird"));
+            if pill(ui, canvas, &text, Some("Add")) {
+                self.add_new();
+            }
+            return true;
+        }
+        let [cut, all] = self.cast.cut(&self.seats());
+        let is_missing = self.cast.problem.is_some() && cut < all;
+        if is_missing {
+            let text = format!("{} could not be cut out", count(all - cut, "bird"));
+            if pill(ui, canvas, &text, Some("Try again")) {
+                self.cast.problem = None;
+            }
+        }
+        is_missing
+    }
+
     /// At most one line over the lower edge of the canvas: a problem, something to decide, or a hint.
     fn say(&mut self, ui: &mut Ui, cx: &mut Cx, canvas: Rect, pin: Option<Point>, aiming: &Aiming) {
         let time = ui.input(|input| input.time);
@@ -1799,20 +1851,7 @@ impl Collages {
                 return;
             }
         }
-        let new = self.cast.new.len() + self.late();
-        if new > 0 && !cx.status.is_working() {
-            let text = format!("{} not in it yet", count(new, "bird"));
-            if pill(ui, canvas, &text, Some("Add")) {
-                self.add_new();
-            }
-            return;
-        }
-        let [cut, all] = self.cast.cut(&self.seats());
-        if self.cast.problem.is_some() && cut < all {
-            let text = format!("{} could not be cut out", count(all - cut, "bird"));
-            if pill(ui, canvas, &text, Some("Try again")) {
-                self.cast.problem = None;
-            }
+        if self.offer_birds(ui, cx, canvas) {
             return;
         }
         if !cx.settings.knows_collages && kind.pattern().is_none() {
@@ -2251,7 +2290,7 @@ impl Collages {
             return false;
         }
         let is_whole = self.stage.is_whole() || !self.stage.poses().is_empty();
-        let is_open = self.is_open() || self.expected > 0;
+        let is_open = self.is_open() || self.expected > 0 || self.cast.joined().is_some();
         !is_open && self.ordered.is_some() && self.ordered_at().is_none() && is_whole
     }
 
@@ -2481,6 +2520,11 @@ impl Collages {
         self.cast.cut_out_last(last, is_done);
     }
 
+    /// How many times birds have got their joints.
+    pub fn rounds_of_joints(&self) -> u32 {
+        self.cast.joints
+    }
+
     pub fn is_cutting(&self) -> bool {
         self.cast.is_busy()
     }
@@ -2572,6 +2616,10 @@ impl Collages {
         self.choice.hands.len()
     }
 
+    pub fn choose_format(&mut self, format: Format) {
+        self.commit(|choice| choice.recipe.format = Some(format));
+    }
+
     /// As after a browser has stopped the worker that makes the pictures.
     pub fn break_down(&mut self) {
         self.live = Some(Desk::broken());
@@ -2612,14 +2660,15 @@ fn pill(ui: &mut Ui, canvas: Rect, text: &str, button: Option<&str>) -> bool {
     let extra = button.as_ref().map_or(0.0, |button| button.size().x + 22.0);
     let text_line = widgets::elided(painter, text, sans(BODY), ink(), room - extra - 28.0);
     let width = text_line.size().x + extra + 28.0;
+    let below = screen.bottom() - canvas.bottom();
     let center = pos2(
         canvas
             .center()
             .x
             .min(screen.right() - width / 2.0 - 8.0)
             .max(screen.left() + width / 2.0 + 8.0),
-        // On a tall phone there is some room below the picture.
-        screen.bottom() - 26.0 - if is_desk { 170.0 } else { 0.0 },
+        // On a tall phone there is some room below the picture, and on a computer there can be the designs.
+        screen.bottom() - 26.0 - if is_desk { below.min(170.0) } else { 0.0 },
     );
     let rect = Rect::from_center_size(center, vec2(width, 44.0));
     painter.rect_filled(rect, 22.0, ground().gamma_multiply(0.95));

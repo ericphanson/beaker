@@ -825,11 +825,19 @@ pub fn drawer(
             });
         });
         ui.data_mut(|data| data.insert_temp(id, rest));
+        #[cfg(test)]
+        TOO_HIGH.set(height - window.height());
         if !is_typing {
             let below = height - window.height() - rest.scrolled;
             widgets::fade(ui.painter(), window, [rest.scrolled, below], 1);
         }
     });
+}
+
+#[cfg(test)]
+thread_local! {
+    /// By how much the content of the drawer is higher than its place, when it was last shown on a phone.
+    pub static TOO_HIGH: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
 }
 
 /// Where the content of a drawer was before somebody typed. The keyboard leaves room only for the field, and when it has

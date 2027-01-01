@@ -27,6 +27,7 @@ use crate::collection::tests::{bird, record, sources, EGRET, HERON, MAGPIE};
 use crate::collection::{Item, Photo};
 use crate::outline::{Outlines, Traced};
 use crate::parts::Part;
+use crate::widgets::{button, touch};
 
 type Gui<'a> = Harness<'a, App>;
 
@@ -694,15 +695,25 @@ fn cutouts() -> Folders {
             bird: bird.clone(),
             habitat: photo.record.habitat.map(|habitat| habitat.name),
             has_round: true,
+            has_cutout: false,
             with_joints: false,
         });
+        let cuts = Vec::from_iter(cuts);
         let (news, told) = channel();
         let post = Post {
             news,
             ctx: gui.ctx.clone(),
         };
-        let kept = Kept::new(Some(folder.clone())).into();
-        let _work = work::cut(cuts.collect(), Default::default(), kept, post);
+        let kept = Kept::new(Some(folder.clone()));
+        // Otherwise an animation would need the model for the joints.
+        for cut in &cuts {
+            let joints = examples::joints(&cut.path, cut.index);
+            kept.keep_cutout(
+                &work::joints_name(cut),
+                &work::joints_file(cut, joints).unwrap(),
+            );
+        }
+        let _work = work::cut(cuts, Default::default(), kept.into(), post);
         while !matches!(told.recv(), Ok(News::AllCut(_)) | Err(_)) {}
     });
     Folders {
@@ -2248,6 +2259,40 @@ fn a_finger_on_a_knob_changes_the_collage_once() {
     assert!(gui.state().views.collages.is_new());
 }
 
+/// Around one bird, the small pictures of the birds are above the knobs, and together they are too high for the panel.
+#[test]
+fn a_finger_that_moves_up_on_a_knob_scrolls_the_panel() {
+    use egui::TouchPhase::{End, Move, Start};
+    let mut gui = collages([390.0, 660.0]);
+    gui.state_mut().views.collages.choose_design(Kind::Star);
+    settle(&mut gui);
+    click(&mut gui, "Adjust");
+    settle(&mut gui);
+    let knob = |gui: &Gui| {
+        let knobs = gui.get_all_by_role(egui::Role::Slider);
+        knobs.map(|knob| knob.rect()).next().expect("it has knobs")
+    };
+    let (first, label) = (knob(&gui), all(&gui));
+    // Up, and back again.
+    for by in [-80.0, 80.0] {
+        let from = knob(&gui).center();
+        let at = |share: f32| (from + egui::vec2(0.2, 1.0) * by * share).into();
+        touch(&mut gui, Start, at(0.0));
+        for k in 1..=8 {
+            touch(&mut gui, Move, at(k as f32 / 8.0));
+        }
+        touch(&mut gui, End, at(1.0));
+        settle(&mut gui);
+        let moved = knob(&gui).top() - first.top();
+        let most = if by < 0.0 { -20.0 } else { 0.5 };
+        assert!(
+            moved < most && (by < 0.0 || moved > -0.5),
+            "{moved} after {by}"
+        );
+    }
+    assert_eq!(all(&gui), label);
+}
+
 /// A flower of the examples, with the knobs and the photo.
 fn flower(size: [f32; 2]) -> Gui<'static> {
     let mut gui = collages(size);
@@ -2445,6 +2490,8 @@ fn every_view_fits_every_size() {
                     filters: Some(tab),
                     view: Some(tab),
                     collage: Some(tab),
+                    animation: Some(tab),
+                    bird: Some(tab),
                 };
                 step(&mut gui);
                 check_buttons(&gui, size, is_phone, 100 * k + tab);
@@ -2478,41 +2525,6 @@ fn check_buttons(gui: &Gui, size: [f32; 2], is_phone: bool, k: usize) {
             !(is_phone && is_small),
             "{name:?} in step {k} is only {rect:?} on {size:?}"
         );
-    }
-}
-
-/// A finger on a phone.
-fn touch(gui: &mut Gui, phase: egui::TouchPhase, at: [f32; 2]) {
-    let pos = at.into();
-    gui.event(Event::Touch {
-        device_id: egui::TouchDeviceId(0),
-        id: egui::TouchId(0),
-        phase,
-        pos,
-        force: None,
-    });
-    match phase {
-        egui::TouchPhase::Start => {
-            gui.event(Event::PointerMoved(pos));
-            gui.event(button(pos, true));
-        }
-        egui::TouchPhase::Move => gui.event(Event::PointerMoved(pos)),
-        // In a browser, both come in the same frame.
-        _ => {
-            let events = [button(pos, false), Event::PointerGone];
-            gui.input_mut().events.extend(events);
-            gui.run_steps(2);
-        }
-    }
-    gui.step();
-}
-
-fn button(pos: egui::Pos2, pressed: bool) -> Event {
-    Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
     }
 }
 
@@ -5040,6 +5052,21 @@ fn beaker_chooses_decorations_and_then_others() {
             rest(&mut gui);
             assert_eq!(there(&gui), *sets.last().unwrap_or(&moon));
         }
+        // Shuffle only changes those that beaker chose.
+        let touch = |gui: &mut Gui, name: &str| {
+            gui.get_by_label(name).click_accesskit();
+            rest(gui);
+            Vec::from_iter(there(gui).into_iter().map(|(what, _)| what))
+        };
+        assert_eq!(touch(&mut gui, "Shuffle"), [Decoration::Moon]);
+        let chosen = touch(&mut gui, "Decorate for me");
+        let others = touch(&mut gui, "Shuffle");
+        assert!(others.len() > 1 && others[0] == Decoration::Moon);
+        assert!(!others[1..].iter().any(|one| chosen.contains(one)));
+        gui.state_mut().apply(Action::Undo, &ctx);
+        rest(&mut gui);
+        let back = Vec::from_iter(there(&gui).into_iter().map(|(what, _)| what));
+        assert_eq!(back, chosen);
     }
 }
 

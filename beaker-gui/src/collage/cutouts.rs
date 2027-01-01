@@ -36,7 +36,9 @@ pub struct Cut {
     pub habitat: Option<Habitat>,
     /// Whether the round piece of it is there already.
     pub has_round: bool,
-    /// Whether beaker also looks for its joints.
+    /// Whether the cutout is there as well, so that only the joints are missing.
+    pub has_cutout: bool,
+    /// Whether beaker also looks for its joints. A cutout for a collage only gets those that are stored.
     pub with_joints: bool,
 }
 
@@ -50,6 +52,14 @@ pub fn note(cuts: &mut Vec<Cut>, number: u32, is_round: bool) {
         cut.has_round |= is_it && is_round;
         !is_it || is_round
     });
+}
+
+/// Joints in fractions of the photo's width, as pixels of a picture of the bird that is so many pixels wide.
+pub fn joints_on(about: &About, width: u32, joints: Joints) -> Option<Joints> {
+    let part = about.part?;
+    let scale = width as f32 / part.size().x;
+    let corner = Point::new(part.left, part.top);
+    Some(joints.moved(|at| (at - corner) * scale))
 }
 
 #[derive(Debug, Clone)]
@@ -127,12 +137,9 @@ impl Cutout {
 
     /// With the joints that were found on a photo of this width.
     pub fn with_joints(mut self, joints: Joints, width: u32) -> Self {
-        if let Some(part) = self.about.part {
-            let scale = self.pixels.width() as f32 / part.size().x;
-            let corner = Point::new(part.left, part.top);
-            let on_cutout = |at: Point| (at * (1.0 / width as f32) - corner) * scale;
-            self.about.joints = Some(joints.moved(on_cutout));
-        }
+        let joints = joints.moved(|at| at * (1.0 / width as f32));
+        let joints = joints_on(&self.about, self.pixels.width(), joints);
+        self.about.joints = joints.or(self.about.joints);
         self
     }
 

@@ -14,6 +14,7 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
 
 use anyhow::anyhow;
+use beaker::collage::joints::Joints;
 use beaker::collage::{About, Rect as Area};
 use beaker::models::{self, Role};
 use beaker::photo::{is_photo, Found, Glance, Source};
@@ -121,6 +122,7 @@ enum Answer {
     /// What is known about a bird, the size of its picture, and whether that is only round.
     Cut(u32, Result<(Box<About>, [u32; 2], bool), String>),
     Traced(u32, Result<Traced, String>),
+    Joints(u32, Option<Box<Joints>>),
     Cutting(Event),
     AllCut(Result<(), String>),
     Saving(Event),
@@ -752,6 +754,12 @@ pub fn hear(text: &str, pixels: Option<Uint8Array>) {
                     outline::note(cuts, number, &traced);
                 }
                 News::Traced(number, traced)
+            }
+            Answer::Joints(number, joints) => {
+                if let Some(Order::Cut { cuts, .. }) = &mut page.cuts {
+                    cuts.retain(|cut| cut.number != number);
+                }
+                News::Joints(number, joints)
             }
             Answer::Excerpt(bird, closeness, result) => {
                 page.unanswered.retain_mut(|order| match order {

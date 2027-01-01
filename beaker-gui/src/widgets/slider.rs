@@ -48,11 +48,7 @@ impl Slider<'_> {
             .layout_no_wrap(text.into(), medium(BODY), on_it);
         let wide = (galley.size().x + 24.0).max(66.0);
         let way = rect.shrink2(vec2(wide / 2.0, 0.0));
-        let mut new = None;
-        if let Some(pointer) = response.interact_pointer_pos() {
-            let value = ((pointer.x - way.left()) / way.width()).clamp(0.0, 1.0);
-            new = Some((value, !response.drag_stopped() && !response.clicked()));
-        }
+        let mut new = super::slide(ui, &response, value, way.x_range());
         let by = steps(
             ui,
             &response,

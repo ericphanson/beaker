@@ -60,13 +60,26 @@ def circle(x, y, radius, ratio):
     return [(x + radius * math.cos(t), y + radius * ratio * math.sin(t)) for t in turns]
 
 
+def oval(x, y, long, wide, turn, ratio):
+    """Its middle, half of its length and width in percent of the width, and how far it leans to the right in degrees."""
+    along = math.radians(turn)
+    corners = []
+    for k in range(24):
+        t = math.radians(15 * k)
+        up, right = long * math.cos(t), wide * math.sin(t)
+        across = right * math.cos(along) + up * math.sin(along)
+        down = right * math.sin(along) - up * math.cos(along)
+        corners.append(((x + across) / 100, (y + down * ratio) / 100))
+    return corners
+
+
 NOTHING = [points("0,0 0,0.1 0.1,0")]
 # The crop of the shells, which lie on one sheet of paper.
 SHELLS = {"crop": (0.05, 0.5, 0.9, 0.95), "keep": NOTHING}
 
 # crop: left, top, right and bottom, as fractions of the scan. The others are corners in percent of the crop.
 # keep: nothing outside. erase: nothing inside, such as signatures. solid: all inside, such as pale petals.
-# mended: thin things in front that are painted over. behind: samples of the colors behind it, if these are several.
+# mended: thin things in front that are painted over. gray: what loses its color, such as stains. behind: samples of the colors behind it, if these are several.
 # yellow: only yellow things inside.
 # fade: the lowest part of the height, in which the picture gets transparent.
 # clear, full: how different from the paper a color must be to be seen, and to be opaque. closed: the widest gap between
@@ -226,6 +239,68 @@ CUTS = {
     "larch": {},
     "jessamine": {"erase": [points("0,85 40,85 40,100 0,100")]},
     "winterberry": {"crop": (0.05, 0.04, 0.95, 0.965)},
+    "willow": {
+        "keep": [
+            points(
+                "14,7 22,7 30,14 40,13 40,25 43,25 44,18 52,13 60,8 72,6 80,8 91,9 91,12.5 80,14 73,19.5 62,22 60,28 "
+                "59,33 56,36 54,41 52,45 60,44.5 59.5,50 53,54 51,58 49,64 51,67 50,73 57,68 62.5,68 62.5,72 56,77 "
+                "54,80 57,86 60,89 66,89 66,95 62,99.2 47,99.2 45,92 42,84 33,82 33,77 37,75 36,68 36,60 38,59 30,55 "
+                "30,47.5 33,47 29,42 30,35 28,31 18,28 18,21.5 17,20 15,14"
+            )
+        ],
+        # An orange stain.
+        "gray": [
+            points(
+                "51,32.9 52,32.2 53.6,32.2 55,33 56.3,34.2 55.2,34.9 54.2,35.3 54.2,38 52.7,37.8 52.6,35.6 51.6,35.2 50.9,34.6"
+            ),
+            points("49.2,33.6 50.3,32.9 50.9,33.2 50.8,34.8 50.2,35.8 49.3,35.6"),
+        ],
+        "erase": [points("54.4,35.1 55.3,34.9 56.3,34.3 58.5,34 58.5,39.5 53.6,39.5 54.3,37.5")],
+        # The fur of the catkins is as gray as the paper.
+        "solid": [
+            oval(x, y, 0.9 * long, 0.88 * wide, turn, 2092 / 3000)
+            for x, y, long, wide, turn in [
+                (19.8, 13.7, 7.6, 3.2, -19), (25.6, 15, 4.2, 1.9, -17), (33.3, 19.7, 7.4, 3.6, 29), (24.4, 26, 7.2, 3.3, -39),
+                (36.8, 29.3, 6, 3.3, 39), (34.3, 37.5, 7.9, 3.4, -4), (44.8, 39.5, 3, 2, 0), (40.5, 44, 4.5, 2.7, -27),
+                (44.7, 43.6, 5.6, 2.5, -32), (33, 49.9, 3.8, 2.5, -25), (35.5, 54, 5.6, 3.3, -33), (42, 55.5, 5.6, 2.6, -25),
+                (49.2, 24, 5.8, 2.7, -17), (55, 20.3, 5, 2.5, -17), (58.3, 16.5, 3.9, 2.4, -8), (65, 12.5, 4.7, 2.6, 16),
+                (66.5, 17.2, 4.2, 2.3, 90), (71.3, 10.8, 4.8, 2.5, 18), (76.3, 12, 4.6, 2.4, 32), (54.8, 31.8, 4.8, 2.3, 23),
+                (49.3, 36.3, 5.6, 1.9, -8), (52.7, 36.4, 5.6, 1.9, 10), (54.3, 49.2, 6, 2.7, 33), (40, 63.5, 4.5, 2.6, -35),
+                (44, 66.6, 5.6, 3, -30), (40, 69.5, 6, 2.9, -19), (47, 71.2, 5.4, 2.3, 16), (56.3, 72.7, 6.9, 3.1, 43),
+                (40.7, 77.2, 3, 2, -30), (38.6, 80.7, 5.4, 2.5, -52), (47.8, 80, 4.5, 2.2, -20), (61, 94.5, 6.9, 3.2, 24)
+            ]
+        ],
+    },
+    "iris": {
+        "clear": 4,
+        "full": 11,
+        "closed": 3,
+        "erase": [points("0,88 20,88 20,100 0,100")],
+        # The petals are as pale as the paper.
+        "solid": [
+            rounded(points(petal))
+            for petal in [
+                "18,38.8 20,36.8 25,36 29,37 32,39.5 34.5,43 36,46.5 38,50 41,54 43,56.5 40,57 37,55.5 35,52 34,49 "
+                "33.5,46.5 31,43 28,41 24,40.8 20,40.7",
+                "13.8,49.2 16,48.5 18,46.5 21,45.7 26,46.2 29,48.5 31.5,51.5 34,54.5 32,54.3 28.5,51.8 26,50.3 22,49.8 "
+                "18,49.8",
+                "9.8,53.5 11.5,51 13.5,50.9 14.3,52.5 14.8,55 17,55.8 21,56.5 25,57 25,58.3 20,58.7 15,58 11.5,56.3",
+                "19.5,61.6 21,61.5 22.5,62 24,60.5 25.2,60 24.8,62.5 23,63.7 20.8,63.5",
+                "25,57 26.5,54.5 24,55 22.3,54 25,52.2 29,51.9 33,53 36.5,55 37.5,58 37.8,63 39,67 40.8,69 38,69.2 "
+                "35.5,67.8 33.7,66 33,68 30,71 27.5,74 26,76.9 24.5,76.5 22.5,73.5 22.3,71.3 24,69 28,67.5 29.5,66.3 "
+                "27.5,65 25.5,62.5 24.3,59.5",
+                "35.3,44.7 37.5,42 39.5,40 40.5,38 39.5,36 37.3,34.8 37.5,33.8 39.5,34 41.3,36 42,38.5 41.5,41 39.5,43.5 "
+                "39,45.5 39.5,49 41.5,53 43.5,56.5 41,56 38,52 36,48",
+                "50.5,15.8 46,17 43,18.8 42,20.5 42.7,23 45,25 46,25 46.7,22.5 48,20.5 50.2,19.5 50,25 52,28 54.3,28 "
+                "55,25 54.5,20 52.7,14.5 51.3,14.5",
+                "66,22 67.3,17 68.5,10.5 70.3,7.9 72,7.8 73.6,9.5 73.3,12.5 71.2,15.3 69,18 67,21.5",
+                "67,23 70,19 74,16 77,15 79,15.2 80,13 81.8,11.9 82.8,12.5 82.2,14.5 80,17 79,18.5 76,20 73,21 69,22.5",
+                "74,20.5 79,17.5 84,14.5 88,14 92.3,15.2 90,15.8 86.5,18 83,20 79,20.8",
+                "73.5,25 77,25.8 81,27 82.2,29.5 82,32.5 80,35 76,36.2 72,36 74,33 74,29",
+                "68.5,24.3 73,24.5 74,26 71.5,28.5 69,30.5 67,30.2 66.7,29 69,27.5",
+            ]
+        ],
+    },
     "maple": {
         "shade": 0.6,
         "erase": [
@@ -405,6 +480,10 @@ def cut(picture, how):
         mask = (inside(shape, mended) > 0.3).astype(np.uint8)
         pixels = cv2.inpaint(pixels.astype(np.uint8), mask, 7, cv2.INPAINT_TELEA)
         pixels = pixels.astype(np.float32)
+    if gray := how.get("gray"):
+        part = blurred(inside(shape, gray), 3)[..., None]
+        light = pixels.mean(axis=2, keepdims=True) * [0.98, 1, 1.03]
+        pixels = (pixels * (1 - part) + light * part).astype(np.float32)
     if behind := how.get("behind"):
         ground, distance = nearest(pixels, behind)
     else:

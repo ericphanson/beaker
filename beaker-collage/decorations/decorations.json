@@ -42,6 +42,20 @@
   "pivot": [0.52, 1]
  },
  {
+  "name": "iris",
+  "title": "Western Blue Flag (Iris missouriensis)",
+  "author": "Mary Vaux Walcott",
+  "year": "1933",
+  "license": "CC0 1.0",
+  "source": "https://americanart.si.edu/collections/search/artwork/?id=26083",
+  "scan": "https://ids.si.edu/ids/deliveryService?id=SAAM-1970.355.47_2&max=3000",
+  "habitats": ["wetland"],
+  "site": "water_edge",
+  "height": 0.5,
+  "motion": "sways",
+  "pivot": [0.55, 1]
+ },
+ {
   "name": "grass",
   "title": "The Large Piece of Turf",
   "author": "Albrecht Dürer",
@@ -203,7 +217,7 @@
   "license": "CC0 1.0",
   "source": "https://americanart.si.edu/collections/search/artwork/?id=25934",
   "scan": "https://ids.si.edu/ids/deliveryService?id=SAAM-1970.355.558_2&max=3000",
-  "habitats": ["town_or_garden", "forest"],
+  "habitats": ["town_or_garden", "forest", "wetland"],
   "site": "above",
   "height": null,
   "motion": "swings",
@@ -222,6 +236,20 @@
   "height": null,
   "motion": "sways",
   "pivot": [0.5, 1]
+ },
+ {
+  "name": "willow",
+  "title": "Pussy Willow (Salix discolor)",
+  "author": "Mary Vaux Walcott",
+  "year": "1920",
+  "license": "CC0 1.0",
+  "source": "https://americanart.si.edu/collections/search/artwork/?id=26246",
+  "scan": "https://ids.si.edu/ids/deliveryService?id=SAAM-1970.355.460_2&max=3000",
+  "habitats": ["wetland"],
+  "site": "side",
+  "height": null,
+  "motion": "sways",
+  "pivot": [0.55, 1]
  },
  {
   "name": "maple",
