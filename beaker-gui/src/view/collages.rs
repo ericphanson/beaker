@@ -828,7 +828,8 @@ impl Collages {
         }
         let [joined, birds] = match self.cast.joined() {
             _ if !is_moving => [0, 0],
-            _ if cut < all || status.is_working() => [0, all],
+            // After the last cutout, it takes a moment until somebody looks for the joints.
+            _ if cut < all || status.is_working() || self.cast.is_busy() => [0, all],
             joined => joined.unwrap_or_default(),
         };
         let bones = birds - joined;
