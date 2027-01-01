@@ -37,6 +37,11 @@ impl Point {
         self.dot(self).sqrt()
     }
 
+    /// To a tenth of a pixel.
+    pub(crate) fn rounded(self) -> Self {
+        Self::new(rounded(self.x, 1), rounded(self.y, 1))
+    }
+
     /// The same direction with length 1. The origin stays where it is.
     pub fn unit(self) -> Self {
         self / self.length().max(1e-6)
@@ -82,6 +87,12 @@ impl Div<f32> for Point {
     fn div(self, by: f32) -> Self {
         Self::new(self.x / by, self.y / by)
     }
+}
+
+/// With so many digits after the point. Rounding the result again changes nothing.
+pub(crate) fn rounded(number: f32, digits: u32) -> f32 {
+    let times = 10_u32.pow(digits) as f32;
+    (number * times).round() / times
 }
 
 /// The same angle between -180 and 180.

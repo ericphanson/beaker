@@ -710,7 +710,7 @@ enum Chosen {
 }
 
 /// What a bird does depends on its photo, and not on when beaker found it.
-fn key_of(collection: &Collection, Item { photo, bird }: Item) -> u64 {
+fn key_of(collection: &Collection, Item { photo, bird }: Item) -> u32 {
     // The photo may be closed.
     let photo = collection.photos.get(photo);
     let name = photo.map(|photo| photo.file_name()).unwrap_or_default();

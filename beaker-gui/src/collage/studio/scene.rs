@@ -45,7 +45,7 @@ pub struct Wish {
 pub struct Candidate {
     pub bird: u32,
     /// See `beaker_animation::key`.
-    pub key: u64,
+    pub key: u32,
     pub names: Option<Names>,
 }
 

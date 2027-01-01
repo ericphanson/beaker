@@ -4,30 +4,30 @@
 use beaker_collage::geometry::Dice;
 
 /// A number for a bird that stays the same, whoever else is there: from the file name of its photo, without the folder, and its
-/// position among the birds in it.
-pub fn key(photo: &str, bird: usize) -> u64 {
+/// position among the birds in it. Files and links that describe a scene contain it, and some programs round integers from 2^53 on.
+pub fn key(photo: &str, bird: usize) -> u32 {
     // FNV-1a
     let name = photo.rsplit(['/', '\\']).next().unwrap_or_default();
     let add = |sum: u64, byte: u8| (sum ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
     let sum = name.bytes().fold(0xcbf2_9ce4_8422_2325, add);
-    mix(sum ^ bird as u64)
+    short(mix(sum ^ bird as u64))
 }
 
 /// Keys for so many birds. Without any, they get their positions. Photos from two folders can have the same name, and then the
-/// second bird gets another key.
-pub(crate) fn distinct(keys: &[u64], count: usize) -> Vec<u64> {
-    let mut all: Vec<u64> = Vec::new();
+/// second bird gets another key. Keys that are different already stay the same.
+pub fn distinct(keys: &[u32], count: usize) -> Vec<u32> {
+    let mut all: Vec<u32> = Vec::new();
     for k in 0..count {
-        let mut own = keys.get(k).copied().unwrap_or(k as u64);
+        let mut own = keys.get(k).copied().unwrap_or(k as u32);
         while all.contains(&own) {
-            own = mix(own);
+            own = short(mix(own.into()));
         }
         all.push(own);
     }
     all
 }
 
-/// The key of the picture itself, for what isn't about a single bird.
+/// The key of the picture itself, for what isn't about a single bird. No bird can have it.
 pub(crate) const PICTURE: u64 = u64::MAX;
 
 /// What dice decide.
@@ -75,8 +75,8 @@ pub(crate) enum For {
 pub(crate) struct Own(u64);
 
 impl Own {
-    pub fn new(seed: u64, key: u64) -> Self {
-        Self(mix(mix(seed) ^ key))
+    pub fn new(seed: u64, key: impl Into<u64>) -> Self {
+        Self(mix(mix(seed) ^ key.into()))
     }
 
     pub fn dice(self, what: For) -> Dice {
@@ -119,6 +119,10 @@ fn mix(number: u64) -> u64 {
     z ^ (z >> 31)
 }
 
+fn short(number: u64) -> u32 {
+    (number >> 32) as u32
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -131,5 +135,6 @@ mod tests {
         let twice = distinct(&[7, 7, 8], 3);
         assert_eq!((twice[0], twice[2]), (7, 8));
         assert_ne!(twice[1], 7);
+        assert_eq!(distinct(&twice, 3), twice);
     }
 }

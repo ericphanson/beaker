@@ -257,6 +257,9 @@ pub struct Moving {
     /// What somebody wanted of this bird.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wish: Option<Wish>,
+    /// What chance decides about this bird depends on this number and on `--seed`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seed: Option<u32>,
     /// Why it does that. The most important reason is the first one.
     #[serde(default, deserialize_with = "or_default")]
     pub reasons: Vec<Reason>,

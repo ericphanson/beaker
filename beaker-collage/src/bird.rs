@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::distance::{signed_distances, smoothed};
 use crate::flaw::{self, Flaw};
-use crate::geometry::{elevation, Point, Rect};
+use crate::geometry::{elevation, rounded, Point, Rect};
 use crate::joints::Joints;
 use crate::place::Place;
 use crate::pose::{Habitat, Pose};
@@ -129,6 +129,26 @@ mod saved_pose {
 }
 
 impl About {
+    /// With a few digits, so that files and links which describe a bird are short, and lead to exactly the same picture. This is
+    /// more precise than the models. [`Bird::new`] does it once, and nothing changes if it is done again.
+    pub fn rounded(mut self) -> Self {
+        let parts = [&mut self.head, &mut self.bill].into_iter().flatten();
+        for Part { area, confidence } in parts.chain(&mut self.eyes) {
+            *area = area.map(Point::rounded);
+            *confidence = rounded(*confidence, 2);
+        }
+        for number in [&mut self.head_angle, &mut self.body_angle, &mut self.detail] {
+            *number = number.map(|number| rounded(number, 1));
+        }
+        for sure in [&mut self.pose_sure, &mut self.habitat_sure] {
+            *sure = sure.map(|sure| rounded(sure, 2));
+        }
+        let in_photo = |p: Point| Point::new(rounded(p.x, 5), rounded(p.y, 5));
+        self.part = self.part.map(|part| part.map(in_photo));
+        self.joints = self.joints.map(Joints::rounded);
+        self
+    }
+
     pub fn is_flying(&self) -> bool {
         self.pose == Some(Pose::Flying)
     }
@@ -211,6 +231,7 @@ impl Bird {
     /// Measures a bird. `pixels` must be in sRGB. Returns `None` if nothing in the picture is visible.
     pub fn new(pixels: RgbaImage, about: About) -> Option<Self> {
         let (pixels, about) = trimmed(pixels, about)?;
+        let about = about.rounded();
         let (width, height) = pixels.dimensions();
         let longest = width.max(height) as f32;
         let (cover, columns) = coverage(&pixels);
@@ -456,6 +477,7 @@ impl Bird {
             part.area = part.area.map(scaled);
         }
         about.joints = about.joints.map(|joints| joints.moved(scaled));
+        *about = std::mem::take(about).rounded();
     }
 }
 
@@ -906,6 +928,43 @@ mod tests {
         let bird = Bird::new(pixels, about).unwrap();
         let foot = |bird: &Bird| bird.about.joints.unwrap().legs[1][2].at;
         assert_eq!(foot(&bird), Point::new(40.0, 70.0));
+    }
+
+    #[test]
+    fn a_bird_from_a_short_file_is_exactly_the_same() {
+        let pixels = RgbaImage::from_pixel(333, 217, Rgba([90, 130, 170, 255]));
+        let part = |left: f32, top: f32, confidence: f32| {
+            let size = Point::new(61.234_56, 47.891_23);
+            let corner = Point::new(left, top);
+            let area = Rect::around([corner, corner + size]);
+            Part { area, confidence }
+        };
+        let third = |k: usize| k as f32 * 7.0 / 3.0;
+        let marks = std::array::from_fn(|k| crate::joints::Mark {
+            at: Point::new(third(k), 200.0 - third(k)),
+            seen: third(k) - 9.0,
+            sure: third(k) / 40.0,
+        });
+        let about = About {
+            head: Some(part(200.123_45, 20.987_65, 0.876_54)),
+            eyes: vec![part(231.777_77, 31.333_33, 0.666_66)],
+            head_angle: Some(-17.345_67),
+            body_angle: Some(341.987_65),
+            detail: Some(8.765_43),
+            part: Some(part(0.123_456_7, 0.765_432_1, 0.0).area),
+            pose_sure: Some(0.987_654),
+            joints: Some(Joints::from_marks(marks)),
+            ..About::default()
+        };
+        let bird = Bird::new(pixels.clone(), about).unwrap();
+        let text = serde_json::to_string(&bird.about).unwrap();
+        // 200.1 and not 200.12345
+        let digits = text.split(|c: char| !c.is_ascii_digit());
+        assert!(digits.clone().all(|digits| digits.len() <= 5), "{text}");
+        let again = Bird::new(pixels, serde_json::from_str(&text).unwrap()).unwrap();
+        assert_eq!(again.about, bird.about);
+        assert_eq!((again.head, again.gaze), (bird.head, bird.gaze));
+        assert_eq!(again.face, bird.face);
     }
 
     #[test]

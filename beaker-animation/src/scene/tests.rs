@@ -1836,36 +1836,38 @@ fn a_bird_that_is_put_in_finds_a_place_between_the_others() {
 }
 
 #[test]
-fn how_a_bird_blinks_does_not_depend_on_the_list() {
-    let (birds, skins) = birds(&[OnGround; 5]);
-    // Nobody does more than blinking and breathing here, because the rest also depends on where the others are.
-    let choice = Choice {
-        keys: vec![11, 12, 13, 14, 15],
-        lively: Lively {
-            often: 0.0,
-            ..Lively::default()
-        },
-        ..choice(3, Plot::Rest)
-    };
-    let scene = Scene::new(&birds, &skins, &choice);
-    let turned = |k: usize| 4 - k;
-    let other = Choice {
-        keys: (0..5).map(|k| choice.keys[turned(k)]).collect(),
-        ..choice.clone()
-    };
-    let all = Vec::from_iter((0..5).map(|k| birds[turned(k)].clone()));
-    let their = Vec::from_iter((0..5).map(|k| skins[turned(k)].clone()));
-    let other = Scene::new(&all, &their, &other);
-    for actor in &scene.actors {
-        let same = other
-            .actors
-            .iter()
-            .find(|one| turned(one.bird) == actor.bird);
-        let same = same.expect("it is there, too");
-        for k in 0..40 {
-            let time = k as f32 * 0.9;
-            assert_eq!(actor.idle.pose(time), same.idle.pose(time));
+fn a_scene_does_not_depend_on_the_order_of_the_list() {
+    for (birds, skins, choice) in with_others() {
+        // Numbers in no order, as they come from the names of files
+        let keys =
+            Vec::from_iter((0..birds.len() as u32).map(|k| (k + 1).wrapping_mul(0x9e37_79b9)));
+        let last = birds.len() - 1;
+        let turned = |k: usize| last - k;
+        let backward = (
+            Vec::from_iter(birds.iter().rev().cloned()),
+            Vec::from_iter(skins.iter().rev().cloned()),
+            Vec::from_iter(keys.iter().rev().copied()),
+        );
+        let scene = |birds: &[Bird], skins: &[Skin], keys: &[u32]| {
+            let choice = Choice {
+                keys: keys.to_vec(),
+                ..choice.clone()
+            };
+            Scene::new(birds, skins, &choice)
+        };
+        let before = scene(&birds, &skins, &keys);
+        let mut after = scene(&backward.0, &backward.1, &backward.2);
+        for actor in &mut after.actors {
+            actor.bird = turned(actor.bird);
+            if let Some(trip) = &mut actor.trip {
+                trip.flying = turned(trip.flying);
+            }
         }
+        assert_eq!(
+            format!("{:?}", before.actors),
+            format!("{:?}", after.actors)
+        );
+        assert_eq!(format!("{:?}", before.wind), format!("{:?}", after.wind));
     }
 }
 

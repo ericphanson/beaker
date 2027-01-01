@@ -59,7 +59,7 @@ pub fn joints_on(about: &About, width: u32, joints: Joints) -> Option<Joints> {
     let part = about.part?;
     let scale = width as f32 / part.size().x;
     let corner = Point::new(part.left, part.top);
-    Some(joints.moved(|at| (at - corner) * scale))
+    Some(joints.moved(|at| (at - corner) * scale).rounded())
 }
 
 #[derive(Debug, Clone)]

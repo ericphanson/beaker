@@ -3,6 +3,7 @@
 use std::ops::Range;
 
 use anyhow::Result;
+use beaker::animation::{distinct, key};
 use beaker::collage::{cut_out, Bird};
 use beaker::cutout::Cutter;
 use beaker::joints;
@@ -11,6 +12,7 @@ use beaker::photo::Photo;
 use beaker::record::Record;
 use beaker::species::{self, Namer};
 
+use super::plan::Named;
 use super::{open, Finder, Job};
 use crate::cli::{General, ModelArgs, Search};
 use crate::progress;
@@ -119,14 +121,19 @@ pub struct Told {
 }
 
 impl Cast {
-    /// What chance decides about a bird in an animation depends on its photo, and not on the other ones.
-    pub fn keys(&self) -> Vec<u64> {
+    /// What chance decides about a bird in an animation depends on its photo, or on its seed or its name in a plan, and not on
+    /// the other birds.
+    pub fn keys(&self, named: &Named) -> Vec<u32> {
         let photos = self.photos.iter();
         let keys = photos.flat_map(|told| {
             let name = &told.record.photo;
-            (0..told.birds.len()).map(move |bird| beaker::animation::key(name, bird))
+            (0..told.birds.len()).map(move |bird| key(name, bird))
         });
-        keys.collect()
+        let mut keys = Vec::from_iter(keys);
+        for (&bird, (name, who)) in named {
+            keys[bird] = who.seed.unwrap_or_else(|| key(name, 0));
+        }
+        distinct(&keys, keys.len())
     }
 
     pub fn add(&mut self, record: Record, cut: Vec<Option<Bird>>) {

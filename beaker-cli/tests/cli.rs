@@ -2016,6 +2016,49 @@ fn animate_follows_a_plan() {
 }
 
 #[test]
+fn a_scene_comes_back_when_its_files_and_names_have_changed() {
+    let folder = Folder::with(&[(ONE, "a.jpg"), (ONE, "z.jpg")]);
+    save_two_birds(&folder.path("b.jpg"));
+    save_two_birds(&folder.path("c.jpg"));
+    let film = |birds: Value| {
+        let plan = json!({"size": [240, 160], "seconds": 3, "plot": "roam", "birds": birds});
+        fs::write(folder.path("plan.json"), plan.to_string()).unwrap();
+        let told = folder.json(&["animate", "--plan=plan.json"]);
+        let photos = told.iter().map(|photo| &photo["animation"]["birds"]);
+        let birds = photos.flat_map(|birds| birds.as_array().unwrap());
+        let seeds = Vec::from_iter(birds.map(|bird| bird["seed"].as_u64().unwrap()));
+        (seeds, fs::read(folder.path("animation.gif")).unwrap())
+    };
+    // The two birds of a photo are in the order of their names.
+    let (left, right) = ([0.26, 0.5], [0.74, 0.5]);
+    let (seeds, before) = film(json!({
+        "crow": {"photo": "a.jpg"},
+        "left": {"photo": "b.jpg", "bird": left},
+        "right": {"photo": "b.jpg", "bird": right},
+    }));
+    let [crow, one, two] = seeds[..] else {
+        panic!("{seeds:?}");
+    };
+    // Programs such as jq calculate with them.
+    assert!(seeds.iter().all(|seed| *seed <= u32::MAX.into()));
+    let (seeds, after) = film(json!({
+        "1": {"photo": "c.jpg", "bird": right, "seed": two},
+        "2": {"photo": "c.jpg", "bird": left, "seed": one},
+        "3": {"photo": "z.jpg", "seed": crow},
+    }));
+    assert_eq!(seeds, [two, one, crow]);
+    assert!(after == before);
+    // Otherwise, the new names decide.
+    let (seeds, other) = film(json!({
+        "1": {"photo": "c.jpg", "bird": right},
+        "2": {"photo": "c.jpg", "bird": left},
+        "3": {"photo": "z.jpg"},
+    }));
+    assert!(seeds.iter().all(|seed| ![crow, one, two].contains(seed)));
+    assert!(other != before);
+}
+
+#[test]
 fn animate_lets_the_birds_of_a_collage_move_in_their_places() {
     let folder = Folder::with(&[("example-2-birds.jpg", "a.jpg"), (ONE, "b.jpg")]);
     let layout = ["a.jpg", "b.jpg", "--layout=ring"];

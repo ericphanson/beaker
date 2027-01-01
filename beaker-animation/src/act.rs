@@ -71,7 +71,7 @@ const IN_THE_AIR: f32 = 0.6;
 #[derive(Debug, Clone, Copy)]
 pub struct Part<'a> {
     /// The [key](crate::key) of the bird.
-    pub key: u64,
+    pub key: u32,
     pub skin: &'a Skin,
     pub place: Place,
     pub wish: Wish,
@@ -138,7 +138,7 @@ impl Act {
     pub fn new(rig: &Rig, moves: Moves, seconds: f32, seed: u64) -> Self {
         let wish = Wish::default();
         let one = (rig, Point::default(), wish, 1.0);
-        let own = Own::new(seed, 0);
+        let own = Own::new(seed, 0_u32);
         let mut all = Self::plan(&[one], &[own], moves, Lively::default(), seconds, seed);
         all.remove(0)
     }
@@ -298,7 +298,7 @@ mod tests {
     /// All of them in a row.
     fn parts(skins: &[Skin]) -> Vec<Part<'_>> {
         let part = |(k, skin)| Part {
-            key: k as u64,
+            key: k as u32,
             skin,
             place: Place::new(k, Point::new(120.0 * k as f32, 100.0), 50.0),
             wish: Wish::default(),

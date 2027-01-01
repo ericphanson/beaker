@@ -422,7 +422,7 @@ fn choice(plot: Plot, most: usize, seed: u64, options: &Options) -> Choice {
 
 fn acts(skins: &[Skin], seconds: f32, seed: u64, options: &Options) -> Vec<Act> {
     let parts = skins.iter().enumerate().map(|(k, skin)| Part {
-        key: k as u64,
+        key: k as u32,
         skin,
         place: Place::new(k, Point::new((k % 5) as f32, (k / 5) as f32) * 4.0, 1.0),
         wish: Wish::default(),

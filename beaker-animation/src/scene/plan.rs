@@ -280,8 +280,8 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
 fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Scene {
     let [width, height] = choice.size.map(|side| side as f32);
     let canvas = Point::new(width, height);
-    let owns = distinct(&choice.keys, birds.len()).into_iter();
-    let owns = Vec::from_iter(owns.map(|key| Own::new(choice.seed, key)));
+    let keys = distinct(&choice.keys, birds.len());
+    let owns = Vec::from_iter(keys.iter().map(|&key| Own::new(choice.seed, key)));
     let mut players = Vec::from_iter(birds.iter().zip(skins).enumerate().map(
         |(k, (bird, skin))| {
             let habit = Habit::of(bird);
@@ -340,6 +340,8 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
     let (new, others): (Vec<_>, Vec<_>) =
         (players.into_iter()).partition(|player| changes.new.contains(&player.bird));
     players = others;
+    // The same birds have the same places in any order.
+    players.sort_by_key(|player| keys[player.bird]);
     let heads = players
         .iter()
         .filter(|player| birds[player.bird].head.is_some());

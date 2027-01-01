@@ -214,7 +214,7 @@ impl Work {
         }
         self.acting = acting;
         let parts = birds.iter().map(|(bird, place)| Part {
-            key: u64::from(*bird),
+            key: *bird,
             skin: &self.birds[bird].skin,
             place: *place,
             wish: Wish::default(),
@@ -391,7 +391,7 @@ impl Studio {
             if gif.birds.is_empty() {
                 let parts = gif.puppets.iter().filter_map(|(puppet, bird)| {
                     Some(Part {
-                        key: u64::from((*bird)?),
+                        key: (*bird)?,
                         skin: &puppet.skin,
                         place: puppet.place,
                         wish: Wish::default(),

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::geometry::Point;
+use crate::geometry::{rounded, Point};
 
 /// Where a joint is, or the best guess if it is hidden.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
@@ -50,6 +50,23 @@ impl Joints {
         let mark = |mark: Mark| Mark {
             at: to(mark.at),
             ..mark
+        };
+        Self {
+            bill: mark(self.bill),
+            neck: mark(self.neck),
+            tail_base: mark(self.tail_base),
+            tail: mark(self.tail),
+            legs: self.legs.map(|leg| leg.map(mark)),
+            wings: self.wings.map(|wing| wing.map(mark)),
+        }
+    }
+
+    /// See [`About::rounded`](crate::About::rounded).
+    pub fn rounded(self) -> Self {
+        let mark = |mark: Mark| Mark {
+            at: mark.at.rounded(),
+            seen: rounded(mark.seen, 1),
+            sure: rounded(mark.sure, 2),
         };
         Self {
             bill: mark(self.bill),

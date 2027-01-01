@@ -225,7 +225,7 @@ fn collage(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
 
 fn acts(puppets: &[Puppet], seconds: f32, seed: u64, options: &Options) -> Vec<Act> {
     let parts = puppets.iter().map(|puppet| Part {
-        key: puppet.place.bird as u64,
+        key: puppet.place.bird as u32,
         skin: &puppet.skin,
         place: puppet.place,
         wish: Wish::default(),

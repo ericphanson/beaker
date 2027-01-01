@@ -199,8 +199,8 @@ pub struct Choice {
     /// there is only one of each.
     pub shots: Vec<Shot>,
     /// The [key](crate::key) of each bird. What chance decides about a bird depends on the seed and on its key. Without keys, it
-    /// depends on the positions in the list.
-    pub keys: Vec<u64>,
+    /// depends on the positions in the list. With them, the order of the list doesn't matter.
+    pub keys: Vec<u32>,
     pub changes: Changes,
 }
 

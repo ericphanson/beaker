@@ -91,6 +91,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | `animation.birds[].flaw` | What is wrong with the bird in a scene, such as `Partly hidden`. It is there because there are few others. Omitted if nothing is wrong | |
 | `animation.birds[].place` | With `--layout`, where the bird is in the collage: `x`, `y`, `width`, `height`, `turned_degrees`, `mirrored` and `flaw`, as in `collage.places[]` | |
 | `animation.birds[].wish` | What you want of this bird: `often` and `much` (how often and how much it moves, where 1 is like the others), and `way` and `side`. Omitted if none of `--often`, `--much`, `--way` and `--side` names this photo | |
+| `animation.birds[].seed` | What chance decides about this bird depends on this number (below 2^32) and on `--seed`, and not on the other birds. It comes from the name of the photo and the position of the bird there. In a plan, it can be set | |
 | `animation.birds[].reasons[]` | Why the bird moves like this, the most important reason first. Each one has the fields `known`, `from`, `sure`, `so` and `text`, which are [explained below](#reasons) | |
 | `animation.left_out[]` | Why other birds from this photo are not in the animation, also with `known`, `from`, `sure`, `so` and `text` | |
 | `animation.reasons[]` | Why the scene has this background, and what else is the same for all birds, also with `known`, `from`, `sure`, `so` and `text` | |
@@ -238,6 +239,7 @@ An option on the command line has priority over the plan. A name in `birds` is o
 | photo | Path of the photo that shows it. This is the only required field. Birds with different names can come from the same photo |
 | bird | A point on the bird, if the photo shows several: fractions of its width and height from the top left. Birds that overlap in the photo stay together |
 | way, side, often, much | Like the options with these names, but for this bird |
+| seed | The `seed` of the bird in the [output](#fields), a number below 2^32. With it, the bird does the same under another name or from another file. Without it, its name in the plan counts |
 
 Only the birds in the plan are in the scene, unless you ask for more: with `beaker animate --plan plan.json --birds 12 photos/`, beaker adds birds from `photos/` until there are 12. Paths are relative to the directory of the plan, or to the current directory if the plan is piped.
 

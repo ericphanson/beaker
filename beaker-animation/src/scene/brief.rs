@@ -41,4 +41,6 @@ pub struct Who {
     pub much: Option<f32>,
     pub way: Option<Way>,
     pub side: Option<Side>,
+    /// What chance decides about it. Without it, its name does. See [`key`](crate::key).
+    pub seed: Option<u32>,
 }

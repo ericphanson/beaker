@@ -30,7 +30,7 @@ mod wings;
 pub use act::{Act, Moves, Part};
 pub use bones::{Bone, End, Limb};
 pub use clip::Clip;
-pub use dice::key;
+pub use dice::{distinct, key};
 pub use pace::{Lively, Side, Way, Wish, SECONDS};
 pub use reason::{sentences, Reason, Sentence, Source};
 pub use rhythm::Rhythm;

@@ -892,7 +892,8 @@ mod tests {
                 sizes.fold(f32::MAX, f32::min)
             };
             let [wren, crow, eagle, nobody] = [0, 1, 2, 3].map(least);
-            let is_right = wren < 0.9 * crow && wren < 0.7 * eagle && crow.max(nobody) < eagle;
+            let others = crow.max(nobody);
+            let is_right = wren < 0.9 * crow && wren < 0.7 * eagle && 1.05 * others < eagle;
             assert!(is_right, "{layout:?}: {wren} {crow} {eagle} {nobody}");
         }
     }
@@ -988,8 +989,8 @@ mod tests {
             let new = flying.places.iter().find(|new| new.bird == old.bird);
             (old.at.y, new.unwrap().at.y)
         }));
-        // The highest of each row has no room above it.
-        assert!(pairs.iter().all(|(old, new)| new <= old));
+        // The highest of each row has no room above it, and stays there except for rounding.
+        assert!(pairs.iter().all(|(old, new)| *new < old + 0.01));
         assert!(pairs.iter().any(|(old, new)| *new < old - 10.0));
     }
 
