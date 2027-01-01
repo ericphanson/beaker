@@ -754,7 +754,8 @@ visitors wait on slow connections and slow processors.
   "Beaker 0.7 of 1.5 MB". If the download fails, the button says so, and the page tries again after 1, 2, 4 and up to 30
   seconds, or as soon as the browser is online again.
 - **The backgrounds of collages** come one at a time, when somebody chooses them, and their previews (21 KB) when the tab
-  "Paper" is opened. The service worker keeps them, too, so a background that was used once also works offline.
+  "Paper" is opened. The same is true for the decorations and the tab "Decor" (previews of 79 KB, and 48 to 260 KB for each
+  decoration). The service worker keeps them, too, so a background that was used once also works offline.
 - **After the first visit the site also works offline**, except for the models. The service worker ignores them, because a
   model is too large to be kept without asking. The page has to keep them itself, by their path. Do not rely on the browser's
   cache: every deployment changes the ETag of all files, so browsers download them again.

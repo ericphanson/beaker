@@ -152,10 +152,14 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       while (!backgrounds().length) await page.waitForTimeout(50);
       await isThere();
       assert.deepEqual(backgrounds(), ['night.webp']);
+      // Decorations are in a folder of their own.
+      await page.waitForFunction(() => beaker.background('decorations/reeds'), null, { timeout: 30_000 });
+      assert.deepEqual(backgrounds(), ['night.webp', 'reeds.webp']);
       server.close();
       await page.reload();
       await complete(page);
       await isThere();
+      await page.waitForFunction(() => beaker.background('decorations/reeds'));
       await page.waitForFunction(() => beaker.background('sea') || beaker.isMissing('sea'));
       assert.ok(await page.evaluate(() => beaker.isMissing('sea') && !beaker.isMissing('night')));
       await page.context().close();

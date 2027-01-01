@@ -13,8 +13,8 @@ use beaker::collage::pattern::kaleidoscope::{Kaleidoscope, Way};
 use beaker::collage::pattern::{fit, Choices, Ground, Pattern};
 use beaker::collage::print::{Inks, Print, Technique};
 use beaker::collage::{
-    ground, part_of, text, Design, Finish, Flaw, Gaze, Layout, Names, Point, Rect, Scenery, Shape,
-    Stance, Style,
+    ground, part_of, text, Decoration, Design, Finish, Flaw, Gaze, Layout, Names, Point, Rect,
+    Scenery, Shape, Stance, Style,
 };
 use beaker::photo::Photo;
 use beaker::sort::Sort;
@@ -169,6 +169,11 @@ impl Kind {
 
     pub fn style(self) -> Style {
         Style::of(self.layout(WORD, None))
+    }
+
+    /// Whether every bird has one place, so that it can be moved by hand, and decorations can be beside it.
+    pub fn is_loose(self) -> bool {
+        self.pattern().is_none() && !matches!(self, Self::Word | Self::Wrapping)
     }
 
     /// Whether the birds lie on a sheet of paper in some shape, which has a color of its own.
@@ -731,6 +736,16 @@ impl Default for Hand {
     }
 }
 
+/// A decoration in the collage. A `Hand` can have changed its place, as for birds.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Decorated {
+    pub what: Decoration,
+    /// It has a number like the birds.
+    pub number: u32,
+    /// Whether it is in front of the birds. `None` if beaker decides.
+    pub is_in_front: Option<bool>,
+}
+
 /// Which birds beaker chooses.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Source {
@@ -764,6 +779,8 @@ pub struct Choice {
     /// Birds that the person has taken out.
     pub out: Vec<u32>,
     pub hands: BTreeMap<u32, Hand>,
+    /// Each of them once, in the order in which they get their places.
+    pub decorations: Vec<Decorated>,
     /// The bird in the middle.
     pub star: Option<u32>,
     /// The pieces of a photo that the person has chosen, and the number of the bird in that photo.
@@ -813,6 +830,17 @@ impl Choice {
         self.out.retain(|out| *out != bird);
     }
 
+    /// Has these decorations. Those that were there before stay as they are.
+    pub fn decorate(&mut self, new: Vec<Decorated>) {
+        for old in std::mem::replace(&mut self.decorations, new) {
+            let mut all = self.decorations.iter_mut();
+            match all.find(|one| one.number == old.number) {
+                Some(one) => one.is_in_front = old.is_in_front,
+                None => _ = self.hands.remove(&old.number),
+            }
+        }
+    }
+
     /// Whether the bird of a seat is shown whatever it looks like beside the others.
     pub fn stays(&self, seat: u32) -> bool {
         self.wanted.contains(&seat) || self.kept.contains(&seat)
@@ -835,6 +863,8 @@ pub enum Make {
     Grow(f32),
     /// Puts it in the middle, or makes it the one whose shape is filled.
     Star,
+    /// Puts a decoration in front of the birds or behind them.
+    InFront(bool),
     /// Lets go of it.
     Done,
     /// The kind of file to save.
@@ -882,6 +912,10 @@ pub struct Plan {
     pub print: Option<Print>,
     pub title: String,
     pub hands: Vec<(u32, Hand)>,
+    /// What is around the birds, and what a person did to it.
+    pub decorations: Vec<(Decorated, Hand)>,
+    /// The picture with the sky in which some of them are, also while it is being downloaded.
+    pub sky: Option<Scenery>,
     /// Where the birds look instead, in fractions.
     pub look: Option<Point>,
     /// Enlarge birds rather than make the picture smaller.
@@ -976,8 +1010,18 @@ impl Choice {
         };
         let mut hands = Vec::from_iter(birds.iter().filter_map(hand));
         hands.order_by_key(|(_, hand)| hand.raised);
+        let decorations = self.decorations.iter().filter(|_| kind.is_loose());
+        let decorations = decorations.map(|one| {
+            let hand = self.hands.get(&one.number);
+            (*one, hand.copied().unwrap_or_default())
+        });
         let wanted = birds.iter().filter(|(seat, _)| self.stays(*seat));
         Plan {
+            decorations: decorations.collect(),
+            sky: match paper {
+                Paper::Picture(scenery) => Some(scenery),
+                _ => None,
+            },
             wanted: wanted.map(|(_, bird)| *bird).collect(),
             names: Vec::new(),
             hands,
@@ -1173,6 +1217,10 @@ impl Plan {
             Paper::Transparent => add("--background transparent".into()),
             Paper::Color(ground) => add(format!("--background {}", color(ground))),
             Paper::Picture(scenery) => add(format!("--background {}", scenery.name())),
+        }
+        if !self.decorations.is_empty() {
+            let names = self.decorations.iter().map(|(one, _)| one.what.name());
+            add(format!("--decorations {}", Vec::from_iter(names).join(",")));
         }
         if let Some(print) = &self.print {
             add(format!("--print {}", print.technique.name()));

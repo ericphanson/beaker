@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use beaker::collage::dial::Dial;
 use beaker::collage::pattern::kaleidoscope::{Kaleidoscope, Way};
-use beaker::collage::Scenery;
+use beaker::collage::{Decoration, Scenery};
 use beaker::models::Role;
 use beaker::photo::Glance;
 use beaker::record::Record;
@@ -4685,6 +4685,128 @@ fn a_picture_can_be_behind_the_birds() {
     }
 }
 
+/// Chooses a decoration in its panel, or takes it away.
+fn decorate(gui: &mut Gui, name: &str) {
+    let is_open = gui.query_by_label("Moon").is_some();
+    if let Some(tab) = gui.query_by_role_and_label(egui::Role::Tab, "Decor") {
+        if !is_open {
+            tab.click();
+            step(gui);
+        }
+    }
+    gui.get_by_role_and_label(egui::Role::CheckBox, name)
+        .click_accesskit();
+    rest(gui);
+}
+
+#[test]
+fn decorations_move_like_birds_and_the_birds_stay() {
+    use egui::TouchPhase::{End, Move, Start};
+    for size in [PHONE, [1280.0, 800.0]] {
+        let mut gui = collages_at(60.0, size);
+        rest(&mut gui);
+        let (ctx, before) = (gui.ctx.clone(), birds(&gui));
+        let count = gui.state().views.collages.birds();
+        let there = |gui: &Gui| gui.state().views.collages.decorations();
+        for (k, name) in ["Moon", "Fern"].into_iter().enumerate() {
+            decorate(&mut gui, name);
+            assert_eq!(there(&gui).len(), k + 1);
+            assert_eq!(birds(&gui).len(), before.len() + k + 1);
+            assert_sees(&gui, &["Take out", "Flip", "Done"]);
+        }
+        assert_eq!(moved(&before, &birds(&gui)), 0);
+        assert_eq!(gui.state().views.collages.birds(), count);
+
+        // The fern is held. The birds and the moon stay when it is moved.
+        let all = birds(&gui);
+        let at = gui
+            .state()
+            .views
+            .collages
+            .a_point_of_decoration(Decoration::Fern);
+        let first = there(&gui)[1].1;
+        let by = inward(&gui, at, [30.0, 60.0]);
+        let to = |part: f32| [0, 1].map(|k| at[k] + part * by[k]);
+        touch(&mut gui, Start, at);
+        for k in 1..=20 {
+            touch(&mut gui, Move, to(k as f32 / 20.0));
+            gui.step();
+        }
+        touch(&mut gui, End, to(1.0));
+        rest(&mut gui);
+        assert_eq!(moved(&all, &birds(&gui)), 1);
+        let last = there(&gui)[1].1;
+        let off = [0, 1].map(|k| last[k] - first[k] - by[k]);
+        assert!(off[0].hypot(off[1]) < 12.0, "{off:?}");
+        click(&mut gui, "Flip");
+        rest(&mut gui);
+        assert_eq!(moved(&all, &birds(&gui)), 1);
+        for _ in 0..2 {
+            gui.state_mut().apply(Action::Undo, &ctx);
+        }
+        rest(&mut gui);
+        assert_eq!(moved(&all, &birds(&gui)), 0);
+
+        // The moon stays where it is without the fern, and the other way round.
+        decorate(&mut gui, "Fern");
+        assert_eq!(moved(&birds(&gui), &all), 0);
+        assert_eq!(there(&gui).len(), 1);
+        gui.state_mut().apply(Action::Undo, &ctx);
+        rest(&mut gui);
+        let moon = gui
+            .state()
+            .views
+            .collages
+            .a_point_of_decoration(Decoration::Moon);
+        touch(&mut gui, Start, moon);
+        touch(&mut gui, End, moon);
+        click(&mut gui, "Take out");
+        rest(&mut gui);
+        assert_eq!(moved(&birds(&gui), &all), 0);
+        assert_eq!(there(&gui).len(), 1);
+        assert_eq!(gui.state().views.collages.birds(), count);
+
+        // A pattern has none, and they come back after it.
+        gui.state_mut().views.collages.choose_design(Kind::Rosette);
+        rest(&mut gui);
+        assert!(there(&gui).is_empty() && !sees(&gui, "Moon"));
+        gui.state_mut().views.collages.choose_design(Kind::Page);
+        rest(&mut gui);
+        assert_eq!(there(&gui).len(), 1);
+        if size != PHONE {
+            continue;
+        }
+        gui.state_mut().apply(Action::Show(Over::Collage), &ctx);
+        let offer = file(&mut gui);
+        assert!(
+            offer.command.contains("--decorations fern"),
+            "{}",
+            offer.command
+        );
+    }
+}
+
+#[test]
+fn decorations_wait_until_the_birds_have_their_places() {
+    let (mut gui, records) = analyzing_at([390.0, 664.0]);
+    send(&mut gui, (0..4).map(|photo| found_in(&records, photo)));
+    let before = wait_for_birds(&mut gui);
+    gui.get_by_role_and_label(egui::Role::Tab, "Decor").click();
+    step(&mut gui);
+    gui.get_by_role_and_label(egui::Role::CheckBox, "Reeds")
+        .click_accesskit();
+    assert_eq!(moved(&before, &wait_for_birds(&mut gui)), 0);
+    let there = |gui: &Gui| gui.state().views.collages.decorations();
+    assert!(there(&gui).is_empty());
+    assert_sees(&gui, &["The decorations come when"]);
+    send(&mut gui, (4..25).map(|photo| found_in(&records, photo)));
+    send(&mut gui, [News::Ended(Ok(()))]);
+    rest(&mut gui);
+    assert_eq!(there(&gui).len(), 1);
+    assert_eq!(gui.state().views.collages.birds(), 20);
+    assert!(!sees(&gui, "The decorations come when"));
+}
+
 /// The birds come first, then the design with its knobs, and the print with its own.
 #[test]
 fn the_knobs_are_where_their_choice_is() {
@@ -4695,7 +4817,9 @@ fn the_knobs_are_where_their_choice_is() {
         let is_desk = size[0] > 1000.0;
         if !is_desk {
             // After the four places
-            let names = ["Birds", "Design", "Adjust", "Print", "Paper", "Format"];
+            let names = [
+                "Birds", "Design", "Adjust", "Print", "Paper", "Decor", "Format",
+            ];
             assert_eq!(tabs[4..], names);
             assert_sees(&gui, &["Side by side", "Circle"]);
             click(&mut gui, "Print");
