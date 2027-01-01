@@ -2,13 +2,13 @@
 //! says the same: a line in a GUI, the JSON of a command, and a document beside the picture.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::fmt;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// What a part is in a picture.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Role {
     /// The photo of a bird.
     Photo,
@@ -18,6 +18,8 @@ pub enum Role {
 }
 
 impl Role {
+    const ALL: [Self; 4] = [Self::Photo, Self::Background, Self::Decoration, Self::Font];
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Photo => "photo",
@@ -29,8 +31,7 @@ impl Role {
 }
 
 /// How a picture was made.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Painting,
     Print,
@@ -38,34 +39,83 @@ pub enum Kind {
     Photo,
 }
 
+impl Kind {
+    const ALL: [Self; 4] = [Self::Painting, Self::Print, Self::Drawing, Self::Photo];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Painting => "painting",
+            Self::Print => "print",
+            Self::Drawing => "drawing",
+            Self::Photo => "photo",
+        }
+    }
+}
+
 type Text = Cow<'static, str>;
 
-/// Where one part comes from. What nobody knows is missing.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// Where one part comes from. What nobody knows is missing, also in JSON.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Credit {
     pub role: Role,
     /// Its name in beaker, or that of a file.
     pub name: Text,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<Kind>,
     /// What one sees in it, if the title says something else, such as that of the plate that a plant was cut out of.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub short: Option<Text>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<Text>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub author: Option<Text>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub year: Option<Text>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub technique: Option<Text>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub museum: Option<Text>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub license: Option<Text>,
     /// The page of the museum, the photo or the font.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<Text>,
+}
+
+/// The website's program contains this, and what serde derives is several times as large.
+impl Serialize for Credit {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let fields = [
+            ("role", Some(self.role.name())),
+            ("name", Some(&*self.name)),
+            ("kind", self.kind.map(Kind::name)),
+            ("short", self.short.as_deref()),
+            ("title", self.title.as_deref()),
+            ("author", self.author.as_deref()),
+            ("year", self.year.as_deref()),
+            ("technique", self.technique.as_deref()),
+            ("museum", self.museum.as_deref()),
+            ("license", self.license.as_deref()),
+            ("source", self.source.as_deref()),
+        ];
+        let known = fields.into_iter().filter(|(_, value)| value.is_some());
+        serializer.collect_map(known)
+    }
+}
+
+impl<'de> Deserialize<'de> for Credit {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        let mut fields = BTreeMap::<String, Option<String>>::deserialize(deserializer)?;
+        let mut take = |field| fields.remove(field).flatten().map(Text::from);
+        let role =
+            take("role").and_then(|name| Role::ALL.into_iter().find(|role| role.name() == name));
+        let kind = take("kind");
+        Ok(Self {
+            role: role.ok_or_else(|| D::Error::missing_field("role"))?,
+            name: take("name").ok_or_else(|| D::Error::missing_field("name"))?,
+            kind: kind.and_then(|name| Kind::ALL.into_iter().find(|kind| kind.name() == name)),
+            short: take("short"),
+            title: take("title"),
+            author: take("author"),
+            year: take("year"),
+            technique: take("technique"),
+            museum: take("museum"),
+            license: take("license"),
+            source: take("source"),
+        })
+    }
 }
 
 impl Credit {
