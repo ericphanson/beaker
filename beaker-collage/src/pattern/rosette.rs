@@ -61,9 +61,11 @@ impl Ring {
 }
 
 impl Rosette {
-    /// One ring of the only bird, or a ring for each of the best three.
-    pub fn of(birds: &[Bird]) -> Self {
-        let mut chosen = best(birds, 3);
+    /// One ring of the only bird, or a ring for each of the best three, or so many rings.
+    pub fn of(birds: &[Bird], count: Option<usize>) -> Self {
+        let chosen = best(birds, count.unwrap_or(3));
+        let count = count.unwrap_or(chosen.len());
+        let mut chosen = Vec::from_iter(chosen.into_iter().cycle().take(count));
         // Spread wings and long legs look like rays, if there is nothing around them.
         chosen.sort_by(|a, b| sprawl(&birds[*b]).total_cmp(&sprawl(&birds[*a])));
         // Rings with unrelated counts would look accidental.
@@ -78,9 +80,9 @@ impl Rosette {
 
     /// Other rosettes of the same birds: with other counts, and with mirrored pairs in the outermost ring. 0 is the
     /// best guess.
-    pub fn variant(birds: &[Bird], number: u64) -> Self {
+    pub fn variant(birds: &[Bird], number: u64, rings: Option<usize>) -> Self {
         const COUNTS: [[usize; 2]; 4] = [[9, 14], [12, 12], [7, 10], [16, 18]];
-        let mut rosette = Self::of(birds);
+        let mut rosette = Self::of(birds, rings);
         let count = COUNTS[(number / 2 % 4) as usize][usize::from(rosette.rings.len() > 1)];
         for (k, ring) in rosette.rings.iter_mut().enumerate() {
             ring.count = count;
@@ -333,7 +335,7 @@ mod tests {
     #[test]
     fn a_ring_looks_the_same_after_each_step() {
         let birds = made_up::birds(1);
-        let mut rosette = Rosette::of(&birds);
+        let mut rosette = Rosette::of(&birds, None);
         rosette.rings[0].count = 8;
         let still = rosette.picture(&birds, SIZE, &Finish::PLAIN);
         rosette.turn = 90.0;
@@ -348,7 +350,7 @@ mod tests {
     #[test]
     fn every_face_is_free_in_all_rings() {
         let birds = made_up::birds(3);
-        let rosette = Rosette::of(&birds);
+        let rosette = Rosette::of(&birds, None);
         assert_eq!(rosette.rings.len(), 3);
         for ring in &rosette.rings {
             let plan = Plan::new(&birds[ring.bird], ring);

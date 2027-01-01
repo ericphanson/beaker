@@ -6,6 +6,8 @@ use std::sync::mpsc::channel;
 use std::sync::Once;
 use std::time::{Duration, Instant};
 
+use beaker::collage::dial::Dial;
+use beaker::collage::pattern::kaleidoscope::{Kaleidoscope, Way};
 use beaker::collage::Scenery;
 use beaker::models::Role;
 use beaker::photo::Glance;
@@ -4635,25 +4637,89 @@ fn the_knobs_are_where_their_choice_is() {
 fn all_knobs_fit_on_a_phone() {
     let mut gui = collages(PHONE);
     click(&mut gui, "Adjust");
-    click(&mut gui, "More");
-    for kind in [Kind::Puzzle, Kind::Rosette] {
+    for (kind, pages) in [
+        // Where the birds look can be chosen first, and then how far they turn for that.
+        (Kind::Page, &[1, 3][..]),
+        (Kind::Mosaic, &[4]),
+        // There is more than fits beside each other.
+        (Kind::Puzzle, &[4, 2]),
+        (Kind::Rosette, &[4, 2]),
+    ] {
         gui.state_mut().views.collages.choose_design(kind);
         settle(&mut gui);
-        for width in [360.0, 375.0, 390.0, 430.0] {
-            gui.set_size(egui::vec2(width, 740.0));
-            gui.run_steps(5);
-            let knobs = gui.get_all_by_role(egui::Role::Slider);
-            let knobs = Vec::from_iter(knobs.map(|knob| knob.rect()));
-            assert_eq!(knobs.len(), if kind == Kind::Puzzle { 5 } else { 4 });
-            for (k, knob) in knobs.iter().enumerate() {
-                assert!(
-                    knob.left() > 0.0 && knob.right() < width,
-                    "{width} {knobs:?}"
-                );
-                assert!(k == 0 || knob.left() > knobs[k - 1].right());
+        for (page, count) in pages.iter().enumerate() {
+            if page > 0 {
+                click(&mut gui, "More");
+            }
+            for width in [360.0, 375.0, 390.0, 430.0] {
+                gui.set_size(egui::vec2(width, 740.0));
+                gui.run_steps(5);
+                let knobs = gui.get_all_by_role(egui::Role::Slider);
+                let knobs = Vec::from_iter(knobs.map(|knob| knob.rect()));
+                assert_eq!(knobs.len(), *count, "{kind:?} {page}");
+                for (k, knob) in knobs.iter().enumerate() {
+                    assert!(
+                        knob.left() > 0.0 && knob.right() < width,
+                        "{width} {knobs:?}"
+                    );
+                    assert!(k == 0 || knob.left() > knobs[k - 1].right());
+                }
             }
         }
+        assert!(!sees(&gui, "More"), "{kind:?}");
     }
+    let paired = |gui: &Gui| gui.state().views.collages.dial(Dial::Facing);
+    click(&mut gui, "Bill to bill");
+    settle(&mut gui);
+    assert_eq!(paired(&gui), 1.0);
+    click(&mut gui, "Bill to bill");
+    click(&mut gui, "Back");
+    assert_eq!(paired(&gui), 0.0);
+    assert_sees(&gui, &["Rings: 3"]);
+}
+
+/// The symmetry is chosen from pictures of the same piece of the photo.
+#[test]
+fn a_symmetry_keeps_the_piece() {
+    let mut gui = flower([1440.0, 900.0]);
+    gui.state_mut()
+        .views
+        .collages
+        .choose_design(Kind::Kaleidoscope);
+    settle(&mut gui);
+    let piece = |gui: &Gui| {
+        gui.state()
+            .views
+            .collages
+            .piece()
+            .expect("there is a piece")
+    };
+    let first = piece(&gui);
+    let (name, way) = match first.way {
+        Way::P4 => ("Pinwheel", Way::P6),
+        _ => ("Windmill", Way::P4),
+    };
+    for _ in 0..2 {
+        // It can be below the edge.
+        gui.get_by_label(name).click_accesskit();
+        settle(&mut gui);
+        assert_eq!(piece(&gui), Kaleidoscope { way, ..first });
+        gui.get_by_label(name).click_accesskit();
+        settle(&mut gui);
+        assert_eq!(piece(&gui), first);
+    }
+    // A piece that somebody has moved has no other symmetry without that choice, either.
+    gui.get_by_label(name).click_accesskit();
+    settle(&mut gui);
+    gui.get_by_label("The piece of the photo that is repeated")
+        .focus();
+    step(&mut gui);
+    press(&mut gui, Key::ArrowRight);
+    settle(&mut gui);
+    assert!(piece(&gui).at != first.at && piece(&gui).way == way);
+    gui.get_by_label(name).click_accesskit();
+    settle(&mut gui);
+    assert_eq!(piece(&gui).way, first.way);
 }
 
 #[test]

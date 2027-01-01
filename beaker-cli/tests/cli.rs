@@ -1333,6 +1333,60 @@ fn collage_has_layouts_with_names_and_texts() {
 }
 
 #[test]
+fn collage_has_dials_and_a_special_bird() {
+    let folder = Folder::with(&[(ONE, "a.jpg"), ("example-no-bg.png", "b.png")]);
+    // Which of the two are in the pattern
+    let shown = |extra: &[&str]| {
+        let photos = ["collage", "a.jpg", "b.png", "--size=300x200"];
+        let told = folder.json(&[&photos[..], &["--layout=rosette"], extra].concat());
+        [0, 1].map(|k| told[k]["collage"].get("left_out").is_none())
+    };
+    assert_eq!(shown(&[]), [true, true]);
+    assert_eq!(shown(&["--main=b.png"]), [false, true]);
+    assert_eq!(shown(&["--main=./a.jpg"]), [true, false]);
+    let one = shown(&["--adjust=rings=1,lean=20"]);
+    assert!(one[0] != one[1], "{one:?}");
+    let [wrong, unusable] = [2, 1].map(Some);
+    for (options, code, text) in [
+        (["--layout=rosette", "--main=c.jpg"], wrong, "no such photo"),
+        (["--layout=group", "--main=a.jpg"], wrong, "special bird"),
+        (
+            ["--layout=rosette", "--adjust=tint=5"],
+            wrong,
+            "only rings, lean, facing",
+        ),
+        (
+            ["--layout=rosette", "--adjust=rings=9"],
+            wrong,
+            "from 1 to 5",
+        ),
+        (
+            ["--layout=border", "--adjust=frieze=up"],
+            wrong,
+            "bill-to-bill",
+        ),
+        (["--layout=ring", "--adjust=rings=2"], wrong, "no effect"),
+        (
+            ["--layout=stare", "--main=none.jpg"],
+            unusable,
+            "no bird in the photo of --main",
+        ),
+    ] {
+        if options[1].ends_with("none.jpg") {
+            let gray = image::RgbImage::from_pixel(300, 200, image::Rgb([128; 3]));
+            gray.save(folder.path("none.jpg")).unwrap();
+        }
+        let told = folder.beaker(&[&["collage", "."], &options[..]].concat());
+        assert_eq!(told.status.code(), code, "{options:?}");
+        assert!(
+            errors(&told).contains(text),
+            "{options:?}: {}",
+            errors(&told)
+        );
+    }
+}
+
+#[test]
 fn collage_has_patterns_and_prints() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
     // One bird gets a pattern by default. A flower comes from the photo itself.

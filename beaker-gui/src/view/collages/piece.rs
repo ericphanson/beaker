@@ -369,6 +369,12 @@ impl Collages {
         let Point { x, y } = piece.middle();
         let size = self.original.size;
         let piece = piece.moved_to(Point::new(x.clamp(0.0, size.x), y.clamp(0.0, size.y)));
+        // A symmetry that somebody has chosen does not belong to the piece.
+        let plan = self
+            .original
+            .plan(&self.choice, self.kind(), &[(bird, bird)], self.size);
+        let way = plan.choices.piece.map_or(piece.way, |own| own.way);
+        let piece = Kaleidoscope { way, ..piece };
         self.choice.pieces.insert(self.kind(), (bird, piece));
     }
 
