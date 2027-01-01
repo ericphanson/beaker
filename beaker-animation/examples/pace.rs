@@ -17,7 +17,7 @@ use anyhow::Result;
 use beaker_animation::scene::{Choice, Plot, Role, Scene, Shown, Stage};
 use beaker_animation::{Act, Moves, Part, Pose, Skin, Wish, SECONDS};
 use beaker_collage::geometry::Point;
-use beaker_collage::{Bird, Place, Scenery};
+use beaker_collage::{Bird, Place};
 use rayon::prelude::*;
 use serde_json::json;
 
