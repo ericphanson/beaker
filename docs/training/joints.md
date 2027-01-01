@@ -270,6 +270,24 @@ With many more birds, a larger head may be worth it, which it wasn't with 550. T
 
 3. **Should the head be wider?** A head with 160 instead of 96 channels would need 2.4% instead of 1.2% of the detector's multiplications for each bird, and 1.4 MB instead of 740 kB. It is trained once with each of the two seeds, with the marked birds and wings that are chosen by the first two questions. We take it only if feet or wings are better with a 95% interval without zero, and the other one isn't worse by more than 2 points. Otherwise the head keeps 96 channels. No other size is tried.
 
+### When the first two rules contradicted each other
+
+With all 13,675 marked birds, the first two rules don't give one answer. The first rule keeps all birds unless one of the measures is worse by more than 2 points than with 1,000. That is the case if the marks for wings are masked, but not if they count. The second rule is decided "with the number of marked birds that is kept", and we hadn't seen that this number can differ between the two variants. With 1,000 birds, marked wings aren't better, so they would be masked. With all birds they are better, so they would count.
+
+| Marked birds | Marks for wings | Feet | Wings |
+|---|---|---|---|
+| None | | 66.3% | 80.1% |
+| 1,000 | masked | 70.0% | 83.2% |
+| 1,000 | count | 71.5% | 82.5% |
+| All | masked | 74.4% | 78.8% |
+| All | count | 73.3% | 82.5% |
+
+Two candidates are left: **A**, 1,000 birds with the wings masked, and **B**, all birds with wings that count. Another rule decides between them. It was written on January 1, 2027 at 03:00 UTC, with these results in view:
+
+- The measure is the share of the 545 birds of the cross-validation with a cutout whose rig can beat all visible wings or walk, which is what the joints are for. It is the mean of the same two seeds, with the same rig and the same limit for the visibility (0.6) for both.
+- The number of A was already known, 29.8%. Nobody has computed the number of B.
+- We take B only if its number is higher, and otherwise A. There is no third measure, and there are no more seeds.
+
 ## Limitations
 
 - The head misses more than a quarter of the legs and feet that the labelers saw. Of the 37 legs and feet of flying test birds, it finds only 28%.
