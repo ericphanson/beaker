@@ -79,12 +79,17 @@ def choose(table: pd.DataFrame, sizes: dict, most: int, rng) -> pd.DataFrame:
     return pd.concat(chosen)
 
 
-def page(photo: Image.Image, box) -> tuple[Image.Image, list[float]]:
-    """A square picture of the bird with rulers from 0 to 100, and the part of the photo in it, in pixels."""
-    x0, y0, x1, y1 = np.array(box) * [*photo.size, *photo.size]
+def around(box) -> list[int]:
+    """The square that the picture of a bird shows, in pixels."""
+    x0, y0, x1, y1 = box
     half = max(x1 - x0, y1 - y0) / 2 * AROUND
     x, y = (x0 + x1) / 2, (y0 + y1) / 2
-    part = [round(v) for v in (x - half, y - half, x + half, y + half)]
+    return [round(v) for v in (x - half, y - half, x + half, y + half)]
+
+
+def page(photo: Image.Image, box) -> tuple[Image.Image, list[float]]:
+    """A square picture of the bird with rulers from 0 to 100, and the part of the photo in it, in pixels."""
+    part = around(np.array(box) * [*photo.size, *photo.size])
     seen = photo.crop(part).resize((SIDE, SIDE), Image.Resampling.LANCZOS)
     whole = Image.new("RGB", (SIDE + EDGE, SIDE + EDGE), "white")
     whole.paste(seen, (EDGE, EDGE))

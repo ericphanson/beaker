@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 import torch
 from head import Head, centers, decoded, loss
-from labels import NAMES, errors, in_photo, read, table
+from labels import KIND, NAMES, errors, in_photo, read, read_marks, table
 
 SIDE = 640
 
@@ -25,24 +25,39 @@ SIDE = 640
 class Views:
     """The stored views of some birds, with the joints as fractions of the box that the detector found."""
 
-    def __init__(self, features: Path, split: str, birds: pd.DataFrame, truth: dict):
+    def __init__(
+        self,
+        features: Path,
+        split: str,
+        birds: pd.DataFrame,
+        truth: dict,
+        chance: dict | None = None,
+    ):
+        """`chance` is how likely each joint is visible, for birds that the teacher marked."""
         rows = [json.loads(line) for line in (features / f"{split}.jsonl").open()]
         by_name = {bird.name: bird for bird in birds.itertuples()}
         self.rows = [r for r in rows if r["found"] and r["bird"] in by_name]
         at = [r["at"] for r in self.rows]
-        # The cells stay in the file, so that several runs share the memory for them.
-        self.at = np.array(at)
-        self.cells = np.load(features / f"{split}-cells.npy", "r")
+        # The cells stay in their files, so that several runs share the memory for them: each view has the number of its file
+        # and its place there.
+        self.at = np.array([(0, k) for k in at]).reshape(-1, 2)
+        self.cells = [np.load(features / f"{split}-cells.npy", "r")]
         queries = np.load(features / f"{split}-queries.npy")[at]
         self.queries = torch.from_numpy(queries.astype("f4"))
         self.boxes = torch.tensor([r["box"] for r in self.rows], dtype=torch.float32)
-        points = []
+        points, known = [], []
         for r in self.rows:
             bird = by_name[r["bird"]]
             goal = truth.get(r["bird"], np.full((16, 2), np.nan))
+            known.append(~np.isinf(goal[:, 0]))
+            goal = np.where(np.isinf(goal), np.nan, goal)
             points.append(to_box(in_photo(goal, bird), r))
+        self.known = torch.tensor(np.stack(known))
         self.points = torch.tensor(np.stack(points), dtype=torch.float32)
-        self.visible = self.points[..., 0].isfinite()
+        self.visible = self.points[..., 0].isfinite().float()
+        if chance:
+            likely = np.stack([chance[r["bird"]] for r in self.rows])
+            self.visible *= torch.tensor(likely, dtype=torch.float32)
         self.birds = by_name
 
     def only(self, names: list[str] | None, random: int) -> "Views":
@@ -57,30 +72,36 @@ class Views:
         few = copy.copy(self)
         keep = np.array([is_wanted(row["view"]) for row in self.rows])
         few.rows = [row for row, k in zip(self.rows, keep) if k]
-        for name in ("at", "queries", "boxes", "points", "visible"):
+        for name in ("at", "queries", "boxes", "points", "visible", "known"):
             setattr(few, name, getattr(self, name)[keep])
         return few
 
+    def without(self, joints: list[int]) -> "Views":
+        """As if nobody had looked for these joints."""
+        few = copy.copy(self)
+        few.visible, few.known = self.visible.clone(), self.known.clone()
+        few.visible[:, joints], few.known[:, joints] = 0, False
+        return few
+
+    def plus(self, other: "Views") -> "Views":
+        both = copy.copy(self)
+        both.rows, both.birds = self.rows + other.rows, self.birds | other.birds
+        both.cells = self.cells + other.cells
+        both.at = np.concatenate([self.at, other.at + [len(self.cells), 0]])
+        for name in ("queries", "boxes", "points", "visible", "known"):
+            setattr(both, name, torch.cat([getattr(self, name), getattr(other, name)]))
+        return both
+
     def on(self, device: str) -> "Views":
-        """With all numbers in the memory of a GPU. On the CPU, the cells stay in their file."""
-        if device == "cpu":
-            return self
+        """With all numbers in the memory of a GPU except the cells, which stay in their files and go there in batches."""
         moved = copy.copy(self)
-        for name in ("queries", "boxes", "points", "visible"):
+        for name in ("queries", "boxes", "points", "visible", "known"):
             setattr(moved, name, getattr(self, name).to(device))
-        shape = (len(self.at), *self.cells.shape[1:])
-        moved.cells = torch.empty(shape, dtype=torch.int8, device=device)
-        for k in range(0, len(self.at), 512):
-            part = torch.from_numpy(self.cells[self.at[k : k + 512]])
-            moved.cells[k : k + 512] = part.to(device)
-        moved.at = np.arange(len(self.at))
         return moved
 
     def batch(self, index):
-        at = self.at[index.numpy()]
-        cells = self.cells[at]
-        if isinstance(cells, np.ndarray):
-            cells = torch.from_numpy(cells)
+        cells = np.stack([self.cells[file][k] for file, k in self.at[index.numpy()]])
+        cells = torch.from_numpy(cells).to(self.queries.device)
         return cells.float() / 32, self.queries[index], self.boxes[index]
 
 
@@ -147,16 +168,21 @@ def fit(views: Views, args, look=None, log=None) -> Head:
     torch.manual_seed(args.seed)
     rng = np.random.default_rng(args.seed)
     head = Head(
-        views.cells.shape[1], args.width, args.dilations, args.dropout, args.heat
+        views.cells[0].shape[1], args.width, args.dilations, args.dropout, args.heat
     ).to(args.device)
     best = torch.optim.AdamW(head.parameters(), args.rate, weight_decay=args.decay)
-    at = centers(views.cells.shape[-1], args.room).to(args.device)
+    at = centers(views.cells[0].shape[-1], args.room).to(args.device)
     names = np.array([r["bird"] for r in views.rows])
-    groups = [np.flatnonzero(names == name) for name in np.unique(names)]
+    # The rows of each bird. They are sorted once, because there can be 100,000.
+    order = np.argsort(names, kind="stable")
+    each, first = np.unique(names[order], return_index=True)
+    groups = []
+    for name, rows in zip(each, np.split(order, first[1:])):
+        groups += [rows] * (1 if name.startswith("mark") else args.often)
     parts = max(1, round(len(groups) / args.batch))
     steps, mean, start, step = args.epochs * parts, copy.deepcopy(head), time.time(), 0
     for epoch in range(1, args.epochs + 1):
-        # Each bird once in every epoch, in one of its views.
+        # Each bird once in every epoch, in one of its views, and labeled ones more often if we want that.
         totals = []
         for part in np.array_split(rng.permutation(len(groups)), parts):
             index = torch.tensor([rng.choice(groups[g]) for g in part])
@@ -165,9 +191,8 @@ def fit(views: Views, args, look=None, log=None) -> Head:
                 group["lr"] = args.rate * warm * (1 + np.cos(np.pi * step / steps)) / 2
             head.train()
             place, seen = head(*views.batch(index))
-            total = loss(
-                place, seen, views.points[index], views.visible[index], at, args.spread
-            )
+            labels = [v[index] for v in (views.points, views.visible, views.known)]
+            total = loss(place, seen, *labels, at, args.spread)
             best.zero_grad()
             total.backward()
             torch.nn.utils.clip_grad_norm_(head.parameters(), 1.0)
@@ -192,7 +217,13 @@ def options() -> argparse.ArgumentParser:
     parser.add_argument("dir", type=Path)
     parser.add_argument("--features", type=Path, required=True)
     parser.add_argument("--labels", type=Path, nargs="+", required=True)
-    parser.add_argument("--birds", type=int, default=600)
+    parser.add_argument("--birds", type=int, default=10_000)
+    parser.add_argument("--marked", type=Path, help="DIR of more_birds.py")
+    parser.add_argument("--marks", type=Path, help="of the teacher, for its birds")
+    parser.add_argument("--marked-features", type=Path)
+    parser.add_argument(
+        "--leave-out", nargs="*", default=[], help="joints that the teacher mistakes"
+    )
     parser.add_argument("--views", nargs="+", help="whole, close or random")
     parser.add_argument("--random", type=int, default=1000, help="random views")
     parser.add_argument("--width", type=int, default=64)
@@ -206,6 +237,9 @@ def options() -> argparse.ArgumentParser:
     parser.add_argument("--room", type=float, default=1.15)
     parser.add_argument("--heat", type=float, default=1.0)
     parser.add_argument("--spread", type=float, default=0.035)
+    parser.add_argument(
+        "--often", type=int, default=1, help="how often labeled birds are in an epoch"
+    )
     parser.add_argument("--keep", type=float, default=0.99, help="of the mean head")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", default="cpu", help="cpu or cuda")
@@ -229,12 +263,19 @@ def main() -> None:
     dev_birds = labeled[labeled.split == "dev"]
     dev = Views(args.features, "dev", dev_birds, truth)
     train = train.only(args.views, args.random)
-    at = centers(train.cells.shape[-1], args.room).to(args.device)
+    if args.marks:
+        points, chance = read_marks(args.marks)
+        marked = pd.read_parquet(args.marked / "birds.parquet")
+        marked = marked[marked.name.isin(points)]
+        more = Views(args.marked_features, "marked", marked, points, chance)
+        out = [k for k, name in enumerate(KIND) if name in args.leave_out]
+        train = train.plus(more.without(out))
+    at = centers(train.cells[0].shape[-1], args.room).to(args.device)
     train, dev = train.on(args.device), dev.on(args.device)
 
     def look(head: Head) -> dict:
         found = outputs(head, dev)
-        gap = loss(*found, dev.points, dev.visible, at, args.spread)
+        gap = loss(*found, dev.points, dev.visible, dev.known, at, args.spread)
         joints = said(*found, dev, at)
         return {"dev": round(float(gap), 4), **summary(joints, truth, dev_birds)}
 
