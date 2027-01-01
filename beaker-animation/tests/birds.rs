@@ -6,7 +6,8 @@ use beaker_animation::{Act, Bone, Fix, Joint, Limb, Moves, Pose, Rig, Skin, Sour
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::image::{Rgba, RgbaImage};
 use beaker_collage::joints::{Joints, Mark};
-use beaker_collage::{made_up, About, Bird, Finish, Part, Place};
+use beaker_collage::traits::{Flight, Gait, Life, Traits};
+use beaker_collage::{made_up, About, Bird, Finish, Names, Part, Place};
 
 fn skin(bird: &Bird) -> Skin {
     let bounds = Place::new(0, Point::default(), 1.0).bounds(bird);
@@ -580,7 +581,46 @@ fn a_bird_can_glide_between_two_beats() {
     assert!(farthest(1.0) > 1.5 * farthest(0.5));
 }
 
-/// A bird that flies away from the camera, with wings to both sides.
+#[test]
+fn heavy_birds_beat_their_wings_more_slowly() {
+    let of = |mass: Option<f32>| {
+        let bird = flier();
+        let traits = mass.map(|mass| Traits {
+            mass,
+            wing: 300.0,
+            company: 0.0,
+            life: Life::Mixed,
+            gait: Gait::Walks,
+            flight: Flight::Flaps,
+            is_nocturnal: false,
+        });
+        let about = About {
+            names: Some(Names {
+                traits,
+                ..Names::default()
+            }),
+            ..bird.about.clone()
+        };
+        let rig = Rig::of(&Bird::new(bird.pixels.as_ref().clone(), about).unwrap());
+        let (rate, reason) = rig.pace();
+        assert_eq!(rate, rig.beats());
+        (rate, reason.from, reason.known)
+    };
+    let [wren, crow, swan] = [9.0, 500.0, 9000.0].map(|mass| of(Some(mass)));
+    assert!(wren.0 > crow.0 + 0.3 && crow.0 > swan.0 + 0.1);
+    assert_eq!(
+        [wren.2, crow.2, swan.2],
+        [
+            "Small bird, 9 g",
+            "Medium-sized bird, 500 g",
+            "Large bird, 9.0 kg"
+        ]
+    );
+    assert_eq!([wren.1, swan.1], [Source::Species; 2]);
+    // Otherwise the wings in the photo decide.
+    assert_eq!(of(None).1, Source::Photo);
+}
+
 #[test]
 fn wings_beat_a_few_times_and_then_hold_still() {
     let rig = Rig::of(&flier());
@@ -669,7 +709,7 @@ fn what_is_known_about_a_bird_changes_its_motion_and_the_reason() {
         }
         let says_so = reasons
             .iter()
-            .any(|reason| reason.so.starts_with("Beats them"));
+            .any(|reason| reason.so.starts_with("Beats its wings"));
         let wings = Pose {
             wings: [1.0; 2],
             beat: 1.0,
@@ -685,6 +725,7 @@ fn what_is_known_about_a_bird_changes_its_motion_and_the_reason() {
     }
 }
 
+/// A bird that flies away from the camera, with wings to both sides.
 fn flier() -> Bird {
     let is_in = |x: f32, y: f32| {
         let body = ((x - 300.0) / 40.0).powi(2) + ((y - 150.0) / 45.0).powi(2) < 1.0;

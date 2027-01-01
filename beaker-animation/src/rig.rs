@@ -41,10 +41,17 @@ const LONG_TAIL: f32 = 2.5;
 /// something hides its tail.
 const LEAST_TAIL: f32 = 1.45;
 
-/// Beats of the wings per second, for wings that are this many times as long as the radius of the head: those of larks, ducks
-/// and parrots, and those of eagles, cranes and vultures.
+/// Beats of the wings per second.
 pub(crate) const FASTEST: f32 = 2.1;
 pub(crate) const SLOWEST: f32 = 1.4;
+/// The mass in grams of birds that beat their wings that fast, such as sparrows and eagles. The rate falls with the sixth
+/// root of the mass.
+const MASS: [f32; 2] = [15.0, 3000.0];
+/// What is called a small and a large bird.
+const SMALL_BIRD: f32 = 60.0;
+const LARGE_BIRD: f32 = 600.0;
+/// If the species is unknown, the length of the wings decides, in radiuses of the head: those of larks, ducks and parrots,
+/// and those of eagles, cranes and vultures.
 const WINGS: [f32; 2] = [8.0, 15.0];
 /// What is called slow and quick.
 const SLOW: f32 = 1.6;
@@ -103,6 +110,8 @@ pub struct Rig {
     pub flaps: bool,
     /// Whether the edge of the photo cuts off a part of the bird. The rest of it must not move away from that edge.
     pub is_cut: bool,
+    /// What the species weighs, in grams.
+    pub mass: Option<f32>,
     /// How we know where the joints are, apart from those that were only guessed from the outline.
     pub sources: Vec<(Joint, Source)>,
     /// What decides whether the bird flies and whether its wings beat.
@@ -191,14 +200,32 @@ impl Rig {
         bird.about.is_flying() || has_wings()
     }
 
-    /// How often the wings beat in a second. Large birds beat them more slowly, and they have long wings and a small head.
-    /// It is slower than in nature, so that a film has at least ten frames for a beat.
+    /// How often the wings beat in a second. Large birds beat them more slowly. If the species is unknown, they are those with
+    /// long wings and a small head, but wings that point at the camera look short. All beat them more slowly than in nature,
+    /// because that looks restless, and a film needs at least ten frames for a beat.
     pub fn beats(&self) -> f32 {
         self.pace().0
     }
 
     /// The same with the reason.
     pub fn pace(&self) -> (f32, Reason) {
+        if let Some(mass) = self.mass {
+            let in_nature = |mass: f32| libm::powf(mass, -1.0 / 6.0);
+            let [light, heavy] = MASS.map(in_nature);
+            let share = ((in_nature(mass) - heavy) / (light - heavy)).clamp(0.0, 1.0);
+            let rate = SLOWEST + (FASTEST - SLOWEST) * share;
+            let size = match mass {
+                ..SMALL_BIRD => "Small",
+                LARGE_BIRD.. => "Large",
+                _ => "Medium-sized",
+            };
+            let weight = match mass {
+                ..1000.0 => format!("{mass:.0} g"),
+                _ => format!("{:.1} kg", mass / 1000.0),
+            };
+            let known = format!("{size} bird, {weight}");
+            return (rate, Reason::new(known, Source::Species, beats(rate)));
+        }
         let length =
             |wing: &Wing| (wing.wrist - wing.shoulder).length() + (wing.tip - wing.wrist).length();
         let longest = self.wings.iter().map(length).fold(0.0, f32::max);
@@ -360,6 +387,9 @@ impl Rig {
             is_flying,
             flaps,
             is_cut: bird.is_cut.contains(&true),
+            mass: (about.names.as_ref())
+                .and_then(|names| names.traits)
+                .map(|traits| traits.mass),
             reasons,
             // The first source that is known for a joint counts.
             sources: fix
@@ -486,7 +516,7 @@ pub(crate) fn beats(rate: f32) -> String {
         QUICK.. => "quickly, ",
         _ => "",
     };
-    format!("Beats them {how}{rate:.1} times a second")
+    format!("Beats its wings {how}{rate:.1} times a second")
 }
 
 fn capitalized(text: &str) -> String {

@@ -179,6 +179,7 @@ fn json(out: &str, birds: &[Bird]) -> Result<()> {
             "wings": Vec::from_iter(rig.wings.iter().map(|wing| [wing.shoulder, wing.wrist, wing.tip].map(at))),
             "is_flying": rig.is_flying,
             "flaps": rig.flaps,
+            "beats": rig.beats(),
             "stride": Skin::new(bird, rig.clone(), &Place::new(0, Point::default(), 1.0).bounds(bird)).stride(),
         })
     };

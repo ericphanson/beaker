@@ -865,6 +865,34 @@ impl Collages {
                 }
             });
         }
+        let reasons = self.reasons(bird).filter(|_| cx.settings.shows_bones);
+        let why = |ui: &mut Ui| {
+            if let Some(reasons) = reasons {
+                ui.label(RichText::new("Why it moves like this").font(bold(SMALL)));
+                ui.add_space(6.0);
+                bones::list(ui, &reasons);
+            }
+        };
+        // On a phone, the reasons would be out of sight below the rest.
+        if !cx.frame.is_desk() {
+            ui.add_space(8.0);
+            why(ui);
+            self.show_reset(ui, bird);
+            ui.add_space(6.0);
+            quiet(ui, "Drag a joint to where it belongs.");
+            return;
+        }
+        self.show_reset(ui, bird);
+        ui.add_space(12.0);
+        quiet(
+            ui,
+            "Drag a joint to where it belongs. If no tail can be seen, drag its tip into the body.",
+        );
+        ui.add_space(16.0);
+        why(ui);
+    }
+
+    fn show_reset(&mut self, ui: &mut Ui, bird: u32) {
         ui.add_space(6.0);
         let has_fix = self.choice.fixes.contains_key(&bird);
         let look = if has_fix { Look::Plain } else { Look::Off };
@@ -873,22 +901,6 @@ impl Collages {
         let back = back.height(height).font(sans(BODY));
         if back.show(ui).clicked() && has_fix {
             self.commit(|choice| _ = choice.fixes.remove(&bird));
-        }
-        if cx.frame.is_desk() {
-            ui.add_space(12.0);
-            quiet(
-                ui,
-                "Drag a joint to where it belongs. If no tail can be seen, drag its tip into the body.",
-            );
-        } else {
-            ui.add_space(6.0);
-            quiet(ui, "Drag a joint to where it belongs.");
-        }
-        if let Some(reasons) = self.reasons(bird).filter(|_| cx.settings.shows_bones) {
-            ui.add_space(16.0);
-            ui.label(RichText::new("Why it moves like this").font(bold(SMALL)));
-            ui.add_space(6.0);
-            bones::list(ui, &reasons);
         }
     }
 }
