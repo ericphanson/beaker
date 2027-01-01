@@ -467,7 +467,7 @@ pub trait View {
         false
     }
 
-    /// How much is done of what the view waits for, from 0 to 1, if it waits.
+    /// How much is done of something that a person has asked for, from 0 to 1.
     fn progress(&self) -> Option<f32> {
         None
     }

@@ -64,6 +64,40 @@ for (const name of (process.env.BROWSERS ?? 'chromium,webkit').split(',')) {
   });
 }
 
+// What somebody sees who opens the page Animation on a phone right after adding photos
+test('one line fills once until the scene is complete, and then the GIF is ready', async context => {
+  const profile = mkdtempSync(join(tmpdir(), 'profile-'));
+  const browser = await playwright.webkit.launchPersistentContext(profile, { viewport: { width: 390, height: 844 } });
+  const server = await serve(() => SITE);
+  closeAfter(context, browser, server, profile);
+  const [page] = browser.pages();
+  await page.goto(`${server.address}#photos`);
+  await started(page);
+  await add(page, photos.slice(0, 6));
+  await page.evaluate(() => { location.hash = '#animation'; });
+  const seen = [];
+  const isReady = () => seen.length > 0 && seen.at(-1)[1];
+  for (let quiet = 0, end = Date.now() + 180_000; quiet < 20 && Date.now() < end; quiet = isReady() ? quiet + 1 : 0) {
+    const shot = await page.screenshot({ clip: { x: 0, y: 760, width: 390, height: 40 } });
+    seen.push(await page.evaluate(async shot => {
+      const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${shot}`)).blob());
+      const canvas = new OffscreenCanvas(390, 40).getContext('2d');
+      canvas.drawImage(picture, 0, 0);
+      const isDark = (x, y) => canvas.getImageData(x, y, 1, 1).data[1] < 90;
+      let length = 0;
+      while (length < 390 && isDark(length, 33)) length++;
+      return [length, isDark(304, 5)]; // The line above the tabs, and whether "Save GIF" can be touched
+    }, shot.toString('base64')));
+    await page.waitForTimeout(50);
+  }
+  const lengths = seen.map(([length]) => length);
+  const falls = lengths.filter((length, k) => length < lengths[k - 1]).length;
+  const changes = seen.filter(([, ready], k) => k > 0 && ready !== seen[k - 1][1]).length;
+  if (falls !== 1 || changes !== 1) await page.screenshot({ path: join(SITE, '../photos-line.png') });
+  assert.ok(Math.max(...lengths) > 250, `${lengths}`);
+  assert.deepEqual([falls, changes], [1, 1], JSON.stringify(seen));
+});
+
 // In a private window, WebKit stores neither photos nor models.
 test('a private window finds the birds in photos that are added later, too', async context => {
   const browser = await playwright.webkit.launch();
