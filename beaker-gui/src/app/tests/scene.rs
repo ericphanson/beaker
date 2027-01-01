@@ -17,11 +17,21 @@ pub(super) fn at_scene(frames: f32, size: [f32; 2]) -> Gui<'static> {
     gui
 }
 
-/// Until the scene that was ordered last is on the screen and goes on.
+/// Until the scene that was ordered last is on the screen and goes on, and nothing else is on its way. What a slow computer
+/// finishes late, such as the bones, can still lead to another scene, and the button to play comes after that.
 fn wait(gui: &mut Gui) {
     gui.run_steps(2);
-    wait_until(gui, |gui| gui.state().views.collages.is_scene_done());
-    gui.run_steps(20);
+    for _ in 0..20 {
+        wait_until(gui, |gui| {
+            let app = gui.state();
+            app.views.collages.is_scene_done() && !app.status.wait.is_on()
+        });
+        gui.run_steps(20);
+        if !gui.state().status.wait.is_on() {
+            return;
+        }
+    }
+    panic!("beaker goes on working: {}", all(gui));
 }
 
 fn layers(gui: &Gui) -> Vec<Layer> {
@@ -705,7 +715,17 @@ fn a_paused_animation_has_a_large_button_to_play_it() {
 
             // A bird can still be selected, and then nothing covers it.
             let at = match way {
-                "Collage" => gui.state().views.collages.a_bird(),
+                "Collage" => {
+                    // At the lower edge there can be a question.
+                    let collages = &gui.state().views.collages;
+                    let canvas = collages.canvas_on_screen();
+                    let free = canvas.with_max_y(canvas.bottom() - 0.3 * canvas.height());
+                    let is_free =
+                        |at: egui::Pos2| free.contains(at) && !button.expand(10.0).contains(at);
+                    let mut birds = collages.where_birds_are().into_values();
+                    let bird = birds.find(|at| is_free((*at).into()));
+                    bird.expect("a bird beside the button")
+                }
                 _ => {
                     let birds = gui.state().views.collages.birds_in_scene().into_iter();
                     let mut free = birds.filter(|(_, at)| !button.contains((*at).into()));

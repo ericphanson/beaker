@@ -32,8 +32,10 @@ pub struct Credits {
     typed: Option<([String; 3], f64)>,
     /// What was ordered last, and its number.
     ordered: Option<(u64, Order)>,
-    /// Whether the last order is carried out, and nothing has changed since.
+    /// Whether the last order is carried out.
     is_done: bool,
+    /// Whether something else is wanted since then, so that the file of the last page is not offered.
+    is_old: bool,
     /// The last page stays until the next one is there.
     page: Option<Made>,
     problem: Option<String>,
@@ -44,6 +46,7 @@ pub struct Credits {
 impl Credits {
     pub fn write(&mut self, words: [String; 2]) {
         self.words = words;
+        self.is_old = true;
     }
 
     pub fn take(
@@ -100,6 +103,7 @@ impl Collages {
             page,
             problem,
             is_done,
+            is_old,
             ordered,
             ..
         } = &self.credits;
@@ -110,7 +114,9 @@ impl Collages {
             words: words.clone(),
             title: page.map(|page| page.title.clone()).unwrap_or_default(),
             picture: page.and_then(|page| page.picture.clone()),
-            file: page.filter(|_| *is_done).map(|page| page.file.clone()),
+            file: page
+                .filter(|_| *is_done && !is_old)
+                .map(|page| page.file.clone()),
             pages: page.map_or(1, |page| page.pages),
             has_own: ordered.as_ref().is_some_and(has_own),
             problem: problem
@@ -177,10 +183,10 @@ impl Collages {
             wide: (WIDEST * ui.pixels_per_point().min(3.0)) as u32,
         };
         let last = self.credits.ordered.as_ref();
-        if last.is_some_and(|(_, last)| *last == order) {
+        self.credits.is_old = last.is_none_or(|(_, last)| *last != order);
+        if !self.credits.is_old {
             return;
         }
-        self.credits.is_done = false;
         let rest = since + PAUSE - time;
         if last.is_some_and(|(_, last)| last.words != order.words) && rest > 0.0 {
             let rest = std::time::Duration::from_secs_f64(rest);
@@ -193,6 +199,7 @@ impl Collages {
         let number = last.map_or(0, |(number, _)| *number) + 1;
         live.order(studio::Order::Page(number, order.clone().into()));
         self.credits.ordered = Some((number, order));
+        (self.credits.is_done, self.credits.is_old) = (false, false);
     }
 }
 

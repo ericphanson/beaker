@@ -77,6 +77,9 @@ pub struct Animation {
     /// How many of its frames are still to come.
     #[cfg(test)]
     due: u32,
+    /// The birds whose mesh was ordered and has not come.
+    #[cfg(test)]
+    meshless: BTreeSet<u32>,
     /// The furthest that any joint went at once when there were other frames: of birds that kept their meshes, and of those that
     /// got others at the same moment.
     #[cfg(test)]
@@ -350,6 +353,8 @@ impl Animation {
                 let mesh = read(&bytes).and_then(|mut layers| layers.pop());
                 if let Some(mesh) = mesh {
                     let bird = actor.bird;
+                    #[cfg(test)]
+                    self.meshless.remove(&bird);
                     let new = Moving::new(*actor, mesh);
                     self.coming.remove(&bird);
                     let moves = self.actors.get(&bird).is_some_and(Moving::has_begun);
@@ -1147,6 +1152,8 @@ impl Collages {
             if self.animation.asked.get(&bird) != Some(&new) {
                 live.order(Any::Animation(Order::Skin { bird, area, fix }));
                 self.animation.asked.insert(bird, new);
+                #[cfg(test)]
+                self.animation.meshless.insert(bird);
             }
         }
         if !birds.is_empty() {
@@ -1540,7 +1547,8 @@ impl Collages {
         let mut birds = places
             .filter(|place| !self.is_decoration(place.bird as u32))
             .peekable();
-        animation.due == 0 && birds.peek().is_some() && birds.all(can_move)
+        let has_all = animation.due == 0 && animation.meshless.is_empty();
+        has_all && birds.peek().is_some() && birds.all(can_move)
     }
 
     pub fn round_on_screen(&self) -> Option<u32> {

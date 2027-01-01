@@ -1783,6 +1783,23 @@ fn drop_here(ctx: &egui::Context) {
     );
 }
 
+/// egui measures how long a finger was down from frame to frame. If a frame takes longer than a tap may, no tap would count.
+/// So a finger that had neither moved nor been held in the last frame, and is lifted now, has tapped.
+fn keep_tap(ctx: &egui::Context, input: &egui::RawInput) {
+    use egui::Event::PointerButton;
+    let is_up = |event: &egui::Event| matches!(event, PointerButton { pressed: false, .. });
+    let could_tap = ctx.input(|input| {
+        let pointer = &input.pointer;
+        pointer.any_down() && pointer.could_any_button_be_click()
+    });
+    let usual = egui::InputOptions::default().max_click_duration;
+    let longest = match could_tap && input.events.iter().any(is_up) {
+        true => f64::INFINITY,
+        false => usual,
+    };
+    ctx.options_mut(|options| options.input_options.max_click_duration = longest);
+}
+
 /// Lifts a finger that the system has taken away, for example because it opened the list of apps. eframe leaves it down,
 /// and then whatever it held would jump to the next touch. The small step to the side keeps this from being a click.
 #[cfg(any(target_arch = "wasm32", test))]
@@ -1823,12 +1840,15 @@ impl eframe::App for App {
         self.show(ui);
     }
 
-    /// The parts of the screen that a phone covers, such as the line at the bottom.
-    #[cfg(target_arch = "wasm32")]
-    fn raw_input_hook(&mut self, _: &egui::Context, input: &mut egui::RawInput) {
-        input.safe_area_insets = Some(crate::web::covered());
-        crate::web::follow_trackpad(&mut input.events);
-        lift_cancelled(&mut input.events);
+    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        #[cfg(target_arch = "wasm32")]
+        {
+            // The parts of the screen that a phone covers, such as the line at the bottom.
+            input.safe_area_insets = Some(crate::web::covered());
+            crate::web::follow_trackpad(&mut input.events);
+            lift_cancelled(&mut input.events);
+        }
+        keep_tap(ctx, input);
     }
 
     /// The usual way out takes ONNX Runtime apart while a thread may still load a model with it, which crashes.

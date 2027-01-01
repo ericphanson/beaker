@@ -2635,6 +2635,11 @@ impl Collages {
         self.turn(Knob::Own(dial), Turned::Done(value));
     }
 
+    /// Turns the knob "How many".
+    pub fn set_copies(&mut self, count: f32) {
+        self.turn(Knob::Copies, Turned::Done(count));
+    }
+
     pub fn item(&self, bird: u32) -> Item {
         self.cast.item(bird)
     }

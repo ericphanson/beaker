@@ -91,8 +91,8 @@ struct Taps {
     way: Way,
     /// The seconds since two taps. One that follows soon adds its answer to that of the first, so that nothing jumps.
     since: [f32; 2],
-    /// The time of the last frame.
-    seen: f64,
+    /// The time of the last frame in which it was drawn, and its number.
+    seen: (f64, u64),
 }
 
 /// A frame that takes longer does not shorten the answer.
@@ -100,12 +100,12 @@ const LONGEST: f32 = 0.05;
 
 /// Call it when a thing was tapped, or chosen with the keyboard.
 pub fn tap(ctx: &Context, id: Id, way: Way) {
-    let time = ctx.input(|input| input.time);
+    let seen = (ctx.input(|input| input.time), ctx.cumulative_pass_nr());
     ctx.data_mut(|data| {
         let new = Taps {
             way,
             since: [f32::INFINITY; 2],
-            seen: time,
+            seen,
         };
         let taps = data.get_temp_mut_or(id.with("taps"), new);
         if let Some(over) = taps.since.iter_mut().find(|since| **since >= way.long()) {
@@ -126,12 +126,13 @@ pub fn count(ctx: &Context) -> usize {
 pub fn now(ctx: &Context, id: Id) -> Option<Stir> {
     let id = id.with("taps");
     let mut taps = ctx.data(|data| data.get_temp::<Taps>(id))?;
-    let time = ctx.input(|input| input.time);
-    let (long, passed) = (taps.way.long(), (time - taps.seen) as f32);
+    let seen = (ctx.input(|input| input.time), ctx.cumulative_pass_nr());
+    let (long, passed) = (taps.way.long(), (seen.0 - taps.seen.0) as f32);
+    // However long the last frame took, the answer goes on. But nothing answers that was out of sight in the meantime.
+    let was_away = seen.1 > taps.seen.1 + 1;
     taps.since = taps.since.map(|since| since + passed.min(LONGEST));
-    taps.seen = time;
-    // It can also have been out of sight.
-    if passed > 1.0 || taps.since.iter().all(|since| *since >= long) {
+    taps.seen = seen;
+    if was_away || taps.since.iter().all(|since| *since >= long) {
         ctx.data_mut(|data| data.remove::<Taps>(id));
         return None;
     }
@@ -337,7 +338,7 @@ mod tests {
     fn taps(kind: Kind, since: [f32; 2]) -> Taps {
         let pivot = [0.5; 2];
         let way = Way { kind, pivot };
-        let seen = 0.0;
+        let seen = (0.0, 0);
         Taps { way, since, seen }
     }
 
@@ -345,6 +346,28 @@ mod tests {
     fn corner(kind: Kind, since: [f32; 2]) -> Pos2 {
         let stir = taps(kind, since).stir(false);
         stir.at(pos2(0.0, 0.0), pos2(50.0, 50.0), 100.0)
+    }
+
+    /// Runs a frame at this time.
+    fn frame(ctx: &Context, time: f64, run: impl FnMut(&mut Ui)) {
+        let input = egui::RawInput {
+            time: Some(time),
+            ..Default::default()
+        };
+        ctx.run_ui(input, run).textures_delta.clear();
+    }
+
+    #[test]
+    fn a_tap_is_answered_however_slow_the_next_frame_is() {
+        let (ctx, id) = (Context::default(), Id::unique("bird"));
+        frame(&ctx, 0.0, |ui| tap(ui.ctx(), id, Way::PRESS));
+        frame(&ctx, 3.0, |ui| {
+            let stir = now(ui.ctx(), id).expect("an answer");
+            assert!(stir.grown < 1.0, "{stir:?}");
+        });
+        // What is out of sight for a while does nothing when it comes back.
+        frame(&ctx, 3.1, |_| ());
+        frame(&ctx, 3.2, |ui| assert_eq!(now(ui.ctx(), id), None));
     }
 
     #[test]

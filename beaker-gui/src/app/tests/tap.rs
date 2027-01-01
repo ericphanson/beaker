@@ -5,6 +5,7 @@ use egui::{Pos2, Role, Shape, TouchPhase};
 use super::animation::go;
 use super::scene::at_scene;
 use super::*;
+use crate::collage::animation::Way;
 use crate::nav::Step;
 use crate::stir;
 
@@ -15,8 +16,9 @@ fn corners(gui: &Gui) -> Vec<Vec<Pos2>> {
 
 fn corners_on(gui: &Gui, canvas: egui::Rect) -> Vec<Vec<Pos2>> {
     let on_canvas = |mesh: &egui::Mesh| {
-        let middle = mesh.calc_bounds().center();
-        canvas.contains(middle).then(|| {
+        // Of a bird at the edge of a scene, there can be only a small part.
+        let is_there = mesh.calc_bounds().intersects(canvas.shrink(1.0));
+        is_there.then(|| {
             let corners = mesh.vertices.iter();
             corners.map(|one| one.pos - canvas.min.to_vec2()).collect()
         })
@@ -170,12 +172,21 @@ fn a_bird_in_its_photo_gets_a_little_larger() {
 /// Taps something while the animation is paused. At most so many pictures move, and then they are where they were.
 fn taps_while_paused(gui: &mut Gui, picture: &str, at: [f32; 2], most: usize) {
     let all = |gui: &Gui| corners_on(gui, gui.get_by_label_contains(picture).rect());
-    // The birds come to rest in the picture at which it was paused.
+    // The birds come to rest in the picture at which it was paused. Until all have the meshes that were ordered before that,
+    // some can still move by a pixel.
+    let has_all = |gui: &Gui| {
+        let collages = &gui.state().views.collages;
+        match collages.way() {
+            Way::Places => collages.can_all_move(),
+            _ => collages.is_scene_done(),
+        }
+    };
     let mut before = all(gui);
-    for _ in 0..40 {
+    loop {
+        wait_until(gui, has_all);
         gui.run_steps(30);
         let now = all(gui);
-        let is_still = now == before;
+        let is_still = now == before && has_all(gui);
         before = now;
         if is_still {
             break;

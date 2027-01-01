@@ -924,11 +924,13 @@ fn true_sizes_follow_the_names_of_the_birds() {
             settle(gui);
         };
         switch(&mut gui);
+        rest(&mut gui);
         let found = size(&gui);
         switch(&mut gui);
         found
     });
-    assert!(1.5 * sizes[0] < sizes[1], "{sizes:?}");
+    // The photo has too few pixels for an albatross of its full size.
+    assert!(1.3 * sizes[0] < sizes[1], "{sizes:?}");
 }
 
 /// A bird, where it is, how far it is turned, and whether it is mirrored.
@@ -2022,6 +2024,39 @@ fn birds_look_only_at_the_circle() {
     assert!((egui::Pos2::from(pin) - egui::Pos2::from(gap)).length() < 1.0);
 }
 
+/// Whether something notices a tap with frames at these times. The finger comes in the second one and goes in the last.
+fn is_tapped(times: &[f64]) -> bool {
+    let (ctx, at) = (egui::Context::default(), egui::pos2(20.0, 20.0));
+    let mut is_tapped = false;
+    for (k, time) in times.iter().enumerate() {
+        let mut input = egui::RawInput {
+            time: Some(*time),
+            ..Default::default()
+        };
+        if k == 1 {
+            input.events = vec![Event::PointerMoved(at), button(at, true)];
+        } else if k + 1 == times.len() {
+            input.events = vec![button(at, false)];
+        }
+        super::keep_tap(&ctx, &input);
+        let mut output = ctx.run_ui(input, |ui| {
+            let (rect, id) = (ui.max_rect(), ui.scope_id().with("bird"));
+            is_tapped |= ui.interact(rect, id, egui::Sense::click()).clicked();
+        });
+        output.textures_delta.clear();
+    }
+    is_tapped
+}
+
+#[test]
+fn a_tap_counts_however_slow_the_frames_are() {
+    assert!(is_tapped(&[0.0, 0.1, 0.2]));
+    assert!(is_tapped(&[0.0, 0.1, 3.0]));
+    assert!(is_tapped(&[0.0, 2.0, 2.1, 5.0]));
+    // This finger stays down, and beaker had the time to notice.
+    assert!(!is_tapped(&[0.0, 0.1, 0.5, 1.0, 1.1]));
+}
+
 #[test]
 fn a_finger_that_the_system_takes_away_is_lifted() {
     let pos = egui::pos2(10.0, 20.0);
@@ -2235,14 +2270,25 @@ fn several_birds_are_chosen_for_a_pattern_one_after_the_other() {
 fn birds_that_a_large_bird_does_not_need_are_pale() {
     for size in [[390.0, 844.0], [1280.0, 800.0]] {
         let mut gui = collages(size);
+        // All birds of the examples, and only room for about 60. With more room, each of them is of use somewhere.
+        let photos = gui.state().collection.photos.iter().enumerate();
+        let birds = photos.flat_map(|(photo, one)| {
+            let birds = 0..one.birds().len();
+            birds.map(move |bird| Item::bird(photo, bird))
+        });
+        let of = Action::Make(Make::Of(birds.collect()));
+        let ctx = gui.ctx.clone();
+        gui.state_mut().apply(of, &ctx);
         cut_out(&mut gui);
         if size[0] < 500.0 {
             click(&mut gui, "Birds");
         } else {
             click_first(&mut gui, "Birds");
         }
-        let all = places(&gui).len();
-        gui.state_mut().views.collages.choose_design(Kind::Mosaic);
+        let all = chosen(&gui).len();
+        let collages = &mut gui.state_mut().views.collages;
+        collages.choose_design(Kind::Mosaic);
+        collages.set_copies(60.0);
         settle(&mut gui);
         let unused = gui
             .query_all_by_label_contains(", not used in this picture")
@@ -3845,9 +3891,14 @@ fn a_page_with_the_credits_follows_the_collage_and_what_is_typed() {
     // Whoever writes no title gets that one.
     click(&mut gui, &title);
     gui.event(Event::Text("Herons".into()));
-    gui.run_steps(2);
     let (second, usual) = page(&mut gui, "Herons");
     assert!(!Arc::ptr_eq(&first, &second) && usual == title);
+    // A letter that is deleted at once changes nothing, and nobody waits for another page.
+    gui.event(Event::Text("!".into()));
+    gui.step();
+    assert!(gui.state().views.collages.leaf().file.is_none());
+    gui.key_press(Key::Backspace);
+    assert!(Arc::ptr_eq(&second, &page(&mut gui, "Herons").0));
     // One of the papers of the collage has the same name.
     let white = gui.get_all_by_label("White").last();
     white.unwrap().click_accesskit();
@@ -5102,7 +5153,15 @@ fn a_picture_can_be_behind_the_birds() {
             gui.get_by_role_and_label(egui::Role::Tab, "Paper").click();
         }
         settle(&mut gui);
-        gui.get_by_label("Sunset").click_accesskit();
+        // The panel has a few that suit the birds, and the page has all.
+        let all = format!("All {}", Scenery::ALL.len());
+        gui.get_by_label(&all).click_accesskit();
+        settle(&mut gui);
+        let mut tiles = gui.get_all_by_label_contains("Sunset: ");
+        tiles.next().unwrap().click_accesskit();
+        drop(tiles);
+        settle(&mut gui);
+        click(&mut gui, "Done");
         settle(&mut gui);
         let sunset = Paper::Picture(Scenery::Sunset);
         assert_eq!(paper(&gui), Some(sunset));
