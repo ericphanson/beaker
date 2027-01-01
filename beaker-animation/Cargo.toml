@@ -1,6 +1,6 @@
 [package]
 name         = "beaker-animation"
-description  = "Finds the joints of birds in cutouts"
+description  = "Moves cutouts of birds: joints, a mesh that bends, motions, and animated GIFs"
 version.workspace      = true
 edition.workspace      = true
 rust-version.workspace = true
@@ -9,6 +9,14 @@ repository.workspace   = true
 authors.workspace      = true
 
 [dependencies]
+anyhow = "1.0"
 beaker-collage = { path = "../beaker-collage" }
+color_quant = "1.1"
+gif    = "0.14"
 libm   = "0.2"
 serde  = { version = "1.0", features = ["derive"] }
+
+[dev-dependencies]
+image      = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
+rayon      = "1.10"
+serde_json = "1"
