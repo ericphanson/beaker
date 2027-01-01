@@ -153,6 +153,18 @@ impl Status {
         self.stage.hear(event);
     }
 
+    /// The same for cutouts, which open one model at a time. If they need another one first, nobody waits for the last one.
+    pub fn hear_cutting(&mut self, event: Event) {
+        if let Event::Waiting { role }
+        | Event::Downloading { role, .. }
+        | Event::Opening { role }
+        | Event::Preparing { role } = event
+        {
+            self.end_cutting(Some(role));
+        }
+        self.hear(event);
+    }
+
     fn note_load(&mut self, event: Event) {
         let load = match event {
             Event::Opened { role, .. } => {
@@ -228,10 +240,20 @@ impl Status {
         !self.fetching.is_empty()
     }
 
-    /// Nobody waits for these models any more, whether they were opened or not.
-    pub fn end_loads(&mut self, roles: &[Role]) {
-        let is_over = |role| roles.contains(&role) && !self.fetching.contains(&role);
-        self.loads.retain(|load| !is_over(load.role));
+    /// Nobody waits for the models of the cutouts any more, whether they were opened or not, apart from the one that comes next.
+    pub fn end_cutting(&mut self, next: Option<Role>) {
+        // The joints also need the file of the detector, but the photos may be waiting for it.
+        let is_analyzing = self.is_working();
+        let fetching = &self.fetching;
+        self.loads.retain(|load| {
+            let is_own = match load.role {
+                Role::Cutout | Role::Joints => true,
+                role => role == Role::Detect && !is_analyzing,
+            };
+            !is_own || next == Some(load.role) || fetching.contains(&load.role)
+        });
+        let is_loading = self.loads.iter().any(|load| load.role == Role::Detect);
+        self.is_loading_detector &= is_loading;
     }
 
     /// The numbers restart when work begins.
@@ -463,9 +485,21 @@ mod tests {
         status.loads[0].moved -= 2 * PATIENCE;
         assert_eq!(status.short().unwrap(), "Waiting for data");
         // The connection was gone when beaker looked for the bones, but it goes on with the other model.
-        status.fetching = vec![Role::Identify];
-        status.end_loads(&[Role::Joints, Role::Identify]);
-        let left = Vec::from_iter(status.loads.iter().map(|load| load.role));
-        assert_eq!(left, [Role::Identify]);
+        status.end_cutting(None);
+        let left = |status: &Status| Vec::from_iter(status.loads.iter().map(|load| load.role));
+        assert_eq!(left(&status), [Role::Identify]);
+        // The joints of one bird wait while another one is cut out, and the other way round.
+        for role in [Role::Joints, Role::Cutout, Role::Joints] {
+            status.hear_cutting(download(role, 300_000));
+            assert_eq!(left(&status), [Role::Identify, role]);
+        }
+        // The program for the desktop gets the detector on its own, and then the addition for the joints.
+        status.hear_cutting(download(Role::Detect, 300_000));
+        status.hear_cutting(download(Role::Joints, 300_000));
+        assert_eq!(left(&status), [Role::Identify, Role::Joints]);
+        // Whoever downloads the models for later still sees how far that is.
+        status.fetching = vec![Role::Joints];
+        status.end_cutting(None);
+        assert_eq!(left(&status), [Role::Identify, Role::Joints]);
     }
 }

@@ -16,7 +16,7 @@ use crate::photo::Photo;
 use crate::session::Model;
 
 /// How many birds the model takes at a time.
-pub(crate) const BIRDS: usize = 8;
+pub const BIRDS: usize = 8;
 
 /// Finds the joints of birds that beaker has found before.
 pub struct Finder {

@@ -21,6 +21,13 @@ pub struct Traced {
     pub bones: Option<Result<Bones, String>>,
 }
 
+/// Notes an answer about a bird in the list of those that are still wanted. The outline can come before the bones, and until
+/// those are there, the bird stays in the list.
+pub fn note(cuts: &mut Vec<Cut>, number: u32, traced: &Result<Traced, String>) {
+    let lacks_bones = traced.as_ref().is_ok_and(|traced| traced.bones.is_none());
+    cuts.retain(|cut| cut.number != number || cut.with_joints && lacks_bones);
+}
+
 impl Traced {
     /// `joints` is nothing if nobody has asked for the bones. `width` is that of the photo.
     pub fn of(cutout: &Cutout, joints: Option<Skeleton>, width: u32) -> Self {

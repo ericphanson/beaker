@@ -35,7 +35,7 @@ use js_sys::Uint8Array;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
-use super::super::cuts::{Cuts, Step, Told};
+use super::super::cuts::{problem, Cuts, Step, Told};
 use super::super::{
     check_part, color_image, copy, copy_name, crop, cutout_name, joints_file, joints_name, made_by,
     read_joints, tile, tile_from_copy, Excerpt, Options, Want, LEVELS, NO_OUTLINE,
@@ -1346,7 +1346,7 @@ impl Cutting {
                     continue;
                 }
                 (Step::Joints, _, Some(finder)) => {
-                    self.find_joints(&cut.path, finder).await;
+                    self.find_joints(&cut.path, finder, &watch).await?;
                     continue;
                 }
                 _ => {}
@@ -1381,8 +1381,9 @@ impl Cutting {
                 Step::Joints => match opened.and_then(Finder::new) {
                     Ok(opened) => finder = Some(opened),
                     Err(error) => {
-                        let birds = self.cuts.borrow().without_joints(None);
-                        self.join(&birds, Err(error));
+                        let problem = problem(&error, &watch)?;
+                        let birds = self.cuts.borrow().without_joints();
+                        self.join(&birds, &Err(problem));
                     }
                 },
                 _ => cutter = Some(Cutter::new(opened?)?),
@@ -1405,17 +1406,20 @@ impl Cutting {
     /// Takes what is there about a bird without a model.
     async fn look(&self, cut: &Cut) {
         if cut.with_joints {
-            if let Some(joints) = known_joints(cut, &self.options).await {
-                self.cuts.borrow_mut().know(cut, joints);
-            }
+            let joints = known_joints(cut, &self.options).await;
+            self.cuts.borrow_mut().know(cut, joints);
         }
-        let cutout = known(cut, &self.options).await;
+        let own = self.cuts.borrow().cutout(cut);
+        let cutout = match own {
+            Some(cutout) => Ok(cutout),
+            None => known(cut, &self.options).await,
+        };
         self.put(cut, cutout);
     }
 
-    /// Looks for the joints of all birds of a photo that only lack those.
-    async fn find_joints(&self, path: &Path, finder: &Finder) {
-        let birds = self.cuts.borrow().without_joints(Some(path));
+    /// Looks for the joints of some birds of a photo that only lack those.
+    async fn find_joints(&self, path: &Path, finder: &Finder, watch: &Watch<'_>) -> Result<()> {
+        let birds = self.cuts.borrow().group(path);
         let boxes = Vec::from_iter(birds.iter().map(|cut| cut.bird.body.bbox));
         let found = async { finder.find_async(&*photo_at(path).await?, &boxes).await };
         let found = found.await;
@@ -1425,15 +1429,19 @@ impl Cutting {
                 store(&format!("copies/{}", joints_name(cut)), &file).await;
             }
         }
-        self.join(&birds, found);
+        let found = match found {
+            Ok(found) => Ok(found),
+            Err(error) => Err(problem(&error, watch)?),
+        };
+        self.join(&birds, &found);
+        Ok(())
     }
 
-    fn join(&self, birds: &[Cut], found: Result<Vec<Option<Joints>>>) {
-        let found = found.map_err(|error| format!("{error:#}"));
-        if let Err(problem) = &found {
+    fn join(&self, birds: &[Cut], found: &Result<Vec<Option<Joints>>, String>) {
+        if let Err(problem) = found {
             log(problem);
         }
-        let told = self.cuts.borrow_mut().join(birds, &found);
+        let told = self.cuts.borrow_mut().join(birds, found);
         for (number, told) in told {
             self.tell(number, told);
         }

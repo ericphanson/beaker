@@ -30,7 +30,7 @@ use beaker::watch::{Event, Watch};
 use egui::{ColorImage, Rect, TextureHandle, TextureOptions};
 use image::RgbImage;
 
-use super::cuts::{Cuts, Step, Told};
+use super::cuts::{problem, Cuts, Step, Told};
 use super::{
     check_part, color_image, copy, copy_name, crop, cutout_name, joints_file, joints_name, made_by,
     read_joints, tile, tile_from_copy, Excerpt, Known, News, Options, Post, Program, Want, LEVELS,
@@ -661,7 +661,8 @@ fn cut_all(
         }
     };
     let look = |cut: &Cut| {
-        if let Some(joints) = known_joints(cut, kept).filter(|_| cut.with_joints) {
+        if cut.with_joints {
+            let joints = known_joints(cut, kept);
             all().know(cut, joints);
         }
         let known = kept.cutout(&cutout_name(cut));
@@ -724,15 +725,19 @@ fn cut_all(
                 put(&cut, cutout.context(NO_OUTLINE));
             }
             Step::Joints => {
-                let birds = all().without_joints(Some(&cut.path));
+                let birds = all().group(&cut.path);
                 let boxes = Vec::from_iter(birds.iter().map(|cut| cut.bird.body.bbox));
                 let finder = finder.get_or_insert_with(|| {
                     let [detector, head] = [Role::Detect, Role::Joints].map(Choice::from_env);
                     Finder::open(&detector, &head, options.threads, watch)
                 });
                 let finder = finder.as_ref().map_err(|error| anyhow!("{error:#}"));
-                let found = finder.and_then(|finder| finder.find(&photo?, &boxes));
-                let found = found.map_err(|error| format!("{error:#}"));
+                let photo = photo.map(|photo| &open.insert((cut.path.clone(), photo)).1);
+                let found = finder.and_then(|finder| finder.find(photo?, &boxes));
+                let found = match found {
+                    Ok(found) => Ok(found),
+                    Err(error) => Err(problem(&error, watch)?),
+                };
                 for (cut, joints) in birds.iter().zip(found.iter().flatten()) {
                     if let Some(file) = joints_file(cut, *joints) {
                         kept.keep_cutout(&joints_name(cut), &file);

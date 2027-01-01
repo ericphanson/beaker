@@ -32,7 +32,7 @@ use crate::collage::cutouts::{self, Cut, Cutout};
 use crate::collage::{Closeness, Detail};
 use crate::examples;
 use crate::kept::{Diary, Entry, Kept};
-use crate::outline::Traced;
+use crate::outline::{self, Traced};
 use crate::save::{Plan, Shot};
 use crate::view::Pick;
 use crate::web;
@@ -749,7 +749,7 @@ pub fn hear(text: &str, pixels: Option<Uint8Array>) {
             }
             Answer::Traced(number, traced) => {
                 if let Some(Order::Cut { cuts, .. }) = &mut page.cuts {
-                    cutouts::note(cuts, number, false);
+                    outline::note(cuts, number, &traced);
                 }
                 News::Traced(number, traced)
             }
