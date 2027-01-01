@@ -72,6 +72,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | `collage.file` | Path of the collage | `collage` |
 | `collage.background` | The picture behind the birds if it is one of beaker's, such as `river`, also if beaker chose it (`--background picture`) | |
 | `collage.decorations[]` | What is around the birds if you used `--decorations`, in the order in which it got its place. It's the same for all photos of a collage | |
+| `collage.main[]` | Which of the birds of `--main` are from this photo, counted from 1, if you used the option | |
 | `collage.places[]` | Where the birds from this photo are in the collage, as `x`, `y`, `width` and `height`. Birds that overlap in the photo share one entry. In a pattern (`--layout repeat`), a bird can have several | |
 | `collage.places[].turned_degrees` | How far the bird is turned clockwise | |
 | `collage.places[].mirrored` | Whether left and right are swapped, which is done before turning | |

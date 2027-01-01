@@ -76,8 +76,8 @@ impl Original {
     pub fn choose(&mut self, choice: &Choice, birds: &[(u32, u32)], known: &[Bird], stays: bool) {
         let is_there = |own: u32| birds.iter().any(|(_, bird)| *bird == own);
         let mut own = choice.pieces.values().map(|(bird, _)| *bird);
-        let star = |star: u32| birds.iter().find(|(seat, _)| *seat == star);
-        let star = choice.star.and_then(star).map(|(_, bird)| *bird);
+        let star = |star: &u32| birds.iter().find(|(seat, _)| seat == star);
+        let star = choice.stars.iter().find_map(star).map(|(_, bird)| *bird);
         let all = Vec::from_iter(birds.iter().map(|(_, bird)| *bird));
         let bird = own.find(|own| is_there(*own)).or(star).or_else(|| {
             let last = self.bird.filter(|last| is_there(*last));

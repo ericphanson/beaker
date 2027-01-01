@@ -205,12 +205,13 @@ impl Kind {
             Self::Star => "In the middle",
             Self::Silhouette => "Its outline",
             Self::Mosaic => "The large one",
+            Self::Rosette | Self::Ribbons | Self::Puzzle => "Birds",
             kind if kind.is_of_one() => "Bird",
             _ => return None,
         })
     }
 
-    /// Whether the birds that beaker likes best make all of the picture, or the one that a person has chosen.
+    /// Whether the birds that beaker likes best make all of the picture, or those that a person has chosen.
     pub fn is_of_one(self) -> bool {
         matches!(
             self,
@@ -890,8 +891,10 @@ pub struct Choice {
     pub decorations: Vec<Decorated>,
     /// The first decoration of each set that beaker has chosen, so that the next one begins with another.
     pub tried: Vec<Decoration>,
-    /// The bird in the middle.
-    pub star: Option<u32>,
+    /// The seats of the birds that the person has chosen in Adjust, in this order: the one in the middle, or those that a
+    /// pattern repeats. A design uses as many of them as it [can](Self::most_stars). Without any, beaker chooses, and its own
+    /// choice never gets in here.
+    pub stars: Vec<u32>,
     /// The pieces of a photo that the person has chosen, and the number of the bird in that photo.
     pub pieces: BTreeMap<Kind, (u32, Kaleidoscope)>,
     /// What the person has corrected about the joints of birds. By the number of the bird, not of its seat, because another
@@ -921,8 +924,10 @@ impl Choice {
                 let stance = None;
                 self.hands.insert(bird, Hand { stance, ..hand });
             }
-            if self.star == Some(seat) {
-                self.star = Some(bird);
+            self.stars.retain(|star| *star != bird);
+            let stars = self.stars.iter_mut();
+            for star in stars.filter(|star| **star == seat) {
+                *star = bird;
             }
         }
     }
@@ -937,7 +942,7 @@ impl Choice {
         }
         self.empty.retain(|bird, _| !gone.contains(bird));
         self.hands.retain(|bird, _| !gone.contains(bird));
-        self.star = self.star.filter(|star| !gone.contains(star));
+        self.stars.retain(|star| !gone.contains(star));
         self.pieces.retain(|_, (bird, _)| !gone.contains(bird));
         self.fixes.retain(|bird, _| !gone.contains(bird));
         self.background = self.background.filter(|photo| !gone.contains(photo));
@@ -1056,18 +1061,33 @@ impl Choice {
         hand
     }
 
+    /// How many birds a person can choose in Adjust for a picture of this size.
+    pub fn most_stars(&self, kind: Kind, size: [u32; 2]) -> usize {
+        let copies = self.recipe.tuning(kind).copies;
+        let pattern = kind.pattern();
+        pattern.map_or(1, |pattern| pattern.most_stars(size, copies))
+    }
+
     /// The picture of these birds in a design, which is not always the chosen one. The birds come with their seats.
     pub fn plan(&self, kind: Kind, birds: &[(u32, u32)], size: [u32; 2]) -> Plan {
         let recipe = &self.recipe;
         let tuning = recipe.tuning(kind);
         let own = self.pieces.get(&kind);
         let its = own.and_then(|(own, _)| birds.iter().position(|(_, bird)| bird == own));
-        let place = |star: u32| birds.iter().position(|(seat, _)| *seat == star);
-        let (birds, star) = match its.or(self.star.and_then(place)) {
-            Some(star) if kind.is_of_one() => (&birds[star..=star], Some(0)),
-            star => (birds, star),
+        let place = |star: &u32| birds.iter().position(|(seat, _)| seat == star);
+        let mut stars = match its {
+            Some(its) => vec![its],
+            None => self.stars.iter().filter_map(place).collect(),
         };
-        let layout = kind.layout(&recipe.letters(), star);
+        stars.truncate(self.most_stars(kind, size));
+        let chosen = Vec::from_iter(stars.iter().map(|star| birds[*star]));
+        let birds = if kind.is_of_one() && !chosen.is_empty() {
+            stars = (0..chosen.len()).collect();
+            &chosen
+        } else {
+            birds
+        };
+        let layout = kind.layout(&recipe.letters(), stars.first().copied());
         let usual = Style::of(layout.clone());
         let style = Style {
             gaze: recipe.looks(kind).gaze(),
@@ -1099,7 +1119,7 @@ impl Choice {
             may_mirror: !recipe.is_never_mirrored,
             border: recipe.border.unwrap_or(0.0),
             shadow: recipe.shadow.unwrap_or(0.0),
-            star,
+            stars,
             piece: own.filter(|_| its.is_some()).map(|(_, piece)| *piece),
             repeat: None,
             seed: tuning.seed,
@@ -1181,13 +1201,19 @@ impl Plan {
         Some(choices.piece?.repeated(self.is_wallpaper(), choices))
     }
 
-    /// The bird in the middle, or the one that is special in another way, if a person has chosen it.
-    pub fn star(&self) -> Option<u32> {
-        let star = match &self.design {
-            Design::Layout(layout) => layout.clone().star().copied(),
-            Design::Pattern(_) => self.choices.star,
+    /// The bird in the middle, or those that are special in another way, if a person has chosen them.
+    pub fn stars(&self) -> Vec<u32> {
+        let stars = match &self.design {
+            Design::Layout(layout) => layout
+                .clone()
+                .star()
+                .map(|star| *star)
+                .into_iter()
+                .collect(),
+            Design::Pattern(_) => self.choices.stars.clone(),
         };
-        self.birds.get(star?).copied()
+        let birds = stars.iter().filter_map(|star| self.birds.get(*star));
+        birds.copied().collect()
     }
 
     /// Until the picture behind the birds is there, they are on its mean color.
@@ -1213,7 +1239,7 @@ impl Plan {
 
     /// Whether a person has chosen something else since they chose this pattern. More birds for the same one don't count.
     pub fn is_replaced_by(&self, newer: &Self) -> bool {
-        let key = |plan: &Self| (plan.design.clone(), plan.choices.clone(), plan.star());
+        let key = |plan: &Self| (plan.design.clone(), plan.choices.clone(), plan.stars());
         matches!(self.design, Design::Pattern(_)) && key(self) != key(newer)
     }
 
@@ -1247,9 +1273,9 @@ impl Plan {
         options.into_iter().flatten().collect()
     }
 
-    /// The same picture as a command for the terminal, without what only the GUI can do. `main` is the photo of the
-    /// [special bird](Self::star).
-    pub fn command(&self, photos: &[String], main: Option<&str>) -> String {
+    /// The same picture as a command for the terminal, without what only the GUI can do. `main` are the photos
+    /// of the [special birds](Self::stars).
+    pub fn command(&self, photos: &[String], main: &[String]) -> String {
         let usual = Style::of(self.style.layout.clone());
         let mut command = String::from("beaker collage");
         let mut add = |text: String| {
@@ -1356,7 +1382,7 @@ impl Plan {
             }
         }
         // From a single photo, it is the only one anyway.
-        if let Some(main) = main.filter(|_| photos.len() > 1) {
+        for main in main.iter().filter(|_| photos.len() > 1) {
             add(format!("--main {}", quoted(main)));
         }
         if !self.style.may_mirror {
@@ -1467,7 +1493,7 @@ mod tests {
         let mut choice = Choice {
             seats: Some(vec![1, 2, 3]),
             hands: [(2, hand)].into(),
-            star: Some(2),
+            stars: vec![3, 2],
             out: vec![7],
             ..Choice::default()
         };
@@ -1476,7 +1502,8 @@ mod tests {
         let plan = choice.plan(Kind::Page, &[(1, 1), (7, 5), (3, 3)], [300, 200]);
         // Until its picture is there, another bird is in its seat.
         assert_eq!((plan.birds, plan.hands), (vec![1, 5, 3], vec![(5, hand)]));
-        assert_eq!((plan.wanted, plan.choices.star), (vec![5], Some(1)));
+        assert_eq!((plan.wanted, plan.choices.stars), (vec![5], vec![2]));
+        assert_eq!(choice.stars, [3, 7]);
         assert!(choice.out.is_empty() && choice.hands.contains_key(&7));
     }
 
@@ -1520,7 +1547,7 @@ mod tests {
                 }
                 choice.recipe.tune(kind).looks = Some(Looks::Outward);
                 let plan = choice.plan(kind, &seats(0..7), size);
-                let command = plan.command(&["a bird.jpg".into()], None);
+                let command = plan.command(&["a bird.jpg".into()], &[]);
                 let words = shell_words(&command);
                 let cli = Cli::try_parse_from(words).unwrap_or_else(|e| panic!("{command}: {e}"));
                 let Command::Collage(args) = cli.command else {
@@ -1561,14 +1588,21 @@ mod tests {
         let mut choice = Choice::default();
         let photos = ["a.jpg", "b c.jpg"].map(String::from);
         for kind in Kind::ALL {
-            choice.star = None;
+            choice.stars = Vec::new();
             let plan = choice.plan(kind, &seats(0..7), [300, 200]);
-            assert_eq!(plan.star(), None);
-            choice.star = Some(4);
+            assert!(plan.stars().is_empty());
+            choice.stars = vec![4, 1, 6, 0, 5];
             let plan = choice.plan(kind, &seats(0..7), [300, 200]);
-            assert_eq!(plan.star(), kind.star().map(|_| 4), "{kind:?}");
-            let command = plan.command(&photos, plan.star().map(|_| "b c.jpg"));
-            assert_eq!(command.contains("--main 'b c.jpg'"), kind.star().is_some());
+            let count = match kind {
+                Kind::Ribbons => 5,
+                Kind::Puzzle => 4,
+                Kind::Rosette => 3,
+                kind => usize::from(kind.star().is_some()),
+            };
+            assert_eq!(plan.stars(), choice.stars[..count], "{kind:?}");
+            let main = vec![photos[1].clone(); count];
+            let command = plan.command(&photos, &main);
+            assert_eq!(command.matches(" --main 'b c.jpg'").count(), count);
         }
     }
 
@@ -1587,7 +1621,7 @@ mod tests {
                 );
                 let has_picture = print.is_none() && !is_full;
                 assert_eq!(plan.paper == sea, has_picture, "{kind:?} {print:?}");
-                let command = plan.command(&["a.jpg".into()], None);
+                let command = plan.command(&["a.jpg".into()], &[]);
                 assert_eq!(command.contains("--background sea"), has_picture);
                 // The command has the same defaults.
                 assert!(!command.contains("--border"), "{command}");
@@ -1631,7 +1665,7 @@ mod tests {
     #[test]
     fn a_pattern_of_one_bird_uses_the_chosen_one() {
         let choice = Choice {
-            star: Some(3),
+            stars: vec![3],
             ..Choice::default()
         };
         for kind in Kind::ALL {
@@ -1645,7 +1679,7 @@ mod tests {
     fn another_choice_replaces_a_pattern_but_more_birds_do_not() {
         let plan = |kind, star, seed, count| {
             let mut choice = Choice {
-                star,
+                stars: Vec::from_iter(star),
                 ..Choice::default()
             };
             choice.recipe.tune(kind).seed = seed;
@@ -1751,7 +1785,7 @@ mod tests {
         let birds = beaker::collage::made_up::birds(3);
         let plan = Choice::default().plan(Kind::Ribbons, &[(0, 0), (1, 1), (2, 2)], [2400, 3000]);
         let rows = [[2400, 3000], [390, 487], [390, 488], [195, 243]]
-            .map(|size| Borders::of(&birds, size, plan.choices.copies).0.len());
+            .map(|size| Borders::of(&birds, &[], size, plan.choices.copies).0.len());
         assert_eq!(rows, [rows[0]; 4]);
     }
 }

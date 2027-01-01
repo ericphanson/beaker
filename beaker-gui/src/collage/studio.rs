@@ -2073,7 +2073,7 @@ mod tests {
     fn the_bird_in_the_middle_stays_there_when_another_one_is_taken_out() {
         let mut studio = studio(7);
         let mut choice = Choice {
-            star: Some(5),
+            stars: vec![5],
             ..Choice::default()
         };
         choice.hand(4).at = Some(Point::new(0.2, 0.2));

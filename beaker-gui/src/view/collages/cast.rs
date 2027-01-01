@@ -1059,7 +1059,7 @@ mod tests {
         let choice = &mut Choice {
             seats: Some(vec![0, 3]),
             wanted: BTreeSet::from([0, 3]),
-            star: Some(0),
+            stars: vec![0],
             ..Choice::default()
         };
         choice.drop(&gone);

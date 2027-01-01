@@ -141,6 +141,13 @@ pub struct InCollage {
         skip_serializing_if = "Vec::is_empty"
     )]
     pub decorations: Vec<Decoration>,
+    /// Which of the birds that a person has chosen for a pattern or as the special one are from this photo, counted from 1.
+    #[serde(
+        default,
+        deserialize_with = "or_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub main: Vec<usize>,
     /// Where the birds of this photo are in the collage. Birds that overlap are cut out together and share one place.
     pub places: Vec<PlaceInCollage>,
     /// The reasons why birds of this photo are not in the collage.

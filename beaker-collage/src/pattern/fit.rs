@@ -19,7 +19,7 @@ use crate::ground::{lab, suiting};
 use crate::place::Place;
 
 /// The most birds in a repeat.
-const MOST: usize = 4;
+pub const MOST: usize = 4;
 /// The part of a bird that others may cover, because outlines are only known to a pixel.
 const ALLOWED: f32 = 0.002;
 /// The sizes at which outlines are compared, in pixels per unit: for one or two birds and for more, and then

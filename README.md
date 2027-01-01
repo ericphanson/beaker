@@ -181,10 +181,11 @@ There are 13 layouts, and `beaker collage --help` lists them all. In `stare`, ev
 
 There are also 7 patterns, which repeat the birds that suit them best. `rosette` has up to three rings of birds. `flower` and `tiles` are kaleidoscopes of a piece of the photo itself, with the leaves and the sky, and beaker takes the photo in which this works best. You can also [choose the piece](docs/reference.md#flowers-and-wallpaper) with `--piece`. In `fit`, birds interlock without touching each other, and in `escher`, one bird interlocks with itself. `mosaic` is a bird made of birds, and `border` has friezes, one above the other. Use `--copies` to change how often a bird is repeated.
 
-To choose the bird in the middle of `stare`, the silhouette, the large bird of `mosaic`, or the one that another pattern repeats, pass its photo with `--main`. Most layouts and patterns also have settings of their own, such as the number of wires or rings. Many layouts can draw large species larger than small ones, for which beaker identifies the birds. `beaker collage --help` lists all of these settings for `--adjust`, and the reference [describes them](docs/reference.md#settings-of-the-layouts-and-patterns):
+To choose the bird in the middle of `stare`, the silhouette, the large bird of `mosaic`, or the one that another pattern repeats, pass its photo with `--main`. Repeat the option for several birds: up to three in `rosette`, from the outermost ring to the innermost, four in `fit`, and one for each row in `border`, where they take turns. Most layouts and patterns also have settings of their own, such as the number of wires or rings. Many layouts can draw large species larger than small ones, for which beaker identifies the birds. `beaker collage --help` lists all of these settings for `--adjust`, and the reference [describes them](docs/reference.md#settings-of-the-layouts-and-patterns):
 
 ```bash
 beaker collage photos/ --layout mosaic --main heron.jpg --adjust close=0   # all of the heron, not only its head
+beaker collage photos/ --layout border --main heron.jpg --main wren.jpg   # the two birds take turns
 beaker collage photos/ --layout rosette --adjust rings=2,lean=20
 beaker collage photos/ --layout text --text HERON --adjust letters=poster
 beaker collage photos/ --layout pairs --adjust sizes=yes   # an eagle is larger than a wren
