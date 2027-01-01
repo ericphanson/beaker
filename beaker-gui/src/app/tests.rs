@@ -5027,7 +5027,8 @@ fn beaker_chooses_decorations_and_then_others() {
         assert_eq!(touch(&mut gui, "Shuffle"), [Decoration::Moon]);
         let chosen = touch(&mut gui, "Decorate for me");
         let others = touch(&mut gui, "Shuffle");
-        assert!(others.len() > 1 && others[0] == Decoration::Moon && others != chosen);
+        assert!(others.len() > 1 && others[0] == Decoration::Moon);
+        assert!(!others[1..].iter().any(|one| chosen.contains(one)));
         gui.state_mut().apply(Action::Undo, &ctx);
         rest(&mut gui);
         let back = Vec::from_iter(there(&gui).into_iter().map(|(what, _)| what));

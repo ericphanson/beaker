@@ -138,11 +138,14 @@ impl Collages {
         (has_any && !self.is_open()).then(|| self.other_decorations())
     }
 
-    /// The person's own decorations and a new choice, and what was [tried](crate::collage::Choice::tried) after that.
+    /// The person's own decorations and a new choice, which repeats as little as possible, and what was
+    /// [tried](crate::collage::Choice::tried) after that.
     fn other_decorations(&mut self) -> (Vec<Decorated>, Vec<Decoration>) {
-        let mut decorations = self.choice.decorations.clone();
-        decorations.retain(|one| self.is_own(one));
+        let all = self.choice.decorations.iter().cloned();
+        let (mut decorations, old): (Vec<_>, Vec<_>) = all.partition(|one| self.is_own(one));
         let own = Vec::from_iter(decorations.iter().map(|one| one.what));
+        let is_old = |one: &&Decoration| old.iter().any(|old| old.what == **one);
+        let old_ones = |set: &&Vec<Decoration>| set.iter().filter(is_old).count();
         let (birds, scenery) = self.surroundings();
         let mut tried = self.choice.tried.clone();
         // The first set is that of `--decorations auto`.
@@ -151,12 +154,13 @@ impl Collages {
         let sets = Vec::from_iter(sets);
         let first = |set: &Vec<Decoration>| set.first().copied();
         let is_new = |set: &&Vec<Decoration>| first(set).is_some_and(|one| !tried.contains(&one));
-        let new = sets.iter().find(is_new).unwrap_or_else(|| {
+        let new = sets.iter().filter(is_new).min_by_key(old_ones);
+        let new = new.unwrap_or_else(|| {
             // All have had their turn.
             let last = tried.pop();
             tried.clear();
-            let other = sets.iter().find(|set| first(set) != last);
-            other.unwrap_or(&sets[0])
+            let others = sets.iter().filter(|set| first(set) != last);
+            others.min_by_key(old_ones).unwrap_or(&sets[0])
         });
         tried.extend(first(new));
         decorations.extend(new.iter().map(|&what| Decorated {
