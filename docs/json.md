@@ -72,6 +72,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | `collage.file` | Path of the collage | `collage` |
 | `collage.background` | The picture behind the birds if it is one of beaker's, such as `river`, also if beaker chose it (`--background picture`) | |
 | `collage.decorations[]` | What is around the birds if you used `--decorations`, in the order in which it got its place. It's the same for all photos of a collage | |
+| `collage.credits[]` | Where the background, the decorations and the font of the title come from. `role`, `name`, `kind`, `short`, `title`, `author`, `year`, `technique`, `museum`, `license` and `source` as in a line of [`beaker pictures --json`](#pictures), as far as they are known. It's the same for all photos of a collage | |
 | `collage.main[]` | Which of the birds of `--main` are from this photo, counted from 1, if you used the option | |
 | `collage.places[]` | Where the birds from this photo are in the collage, as `x`, `y`, `width` and `height`. Birds that overlap in the photo share one entry. In a pattern (`--layout repeat`), a bird can have several | |
 | `collage.places[].turned_degrees` | How far the bird is turned clockwise | |
@@ -80,6 +81,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | `collage.left_out[]` | Why other birds from this photo are not in the collage. Patterns such as `--layout rosette` have no `places`, and most use only one to three birds | |
 | `animation.file` | Path of the animation. Omitted if it couldn't be made, for example because no bird has a place in the scene | `animate` |
 | `animation.background` | Name of the picture behind the birds, or the path of your own photo. Omitted if the background is one color | |
+| `animation.credits[]` | Where the background comes from. `role`, `name`, `kind`, `short`, `title`, `author`, `year`, `technique`, `museum`, `license` and `source` as in a line of [`beaker pictures --json`](#pictures), as far as they are known | |
 | `animation.stage` | Where the `sky`, the `water`, the `ground` and the `horizon` are in your own photo, and how far the water and the ground go `across` it, in the format of [`--stage`](#your-own-photo-as-the-background-of-a-scene) | |
 | `animation.birds[]` | The birds from this photo that move. Birds that overlap in the photo share one entry | |
 | `animation.birds[].name` | The name that `identify` found, in English if there is one. Omitted if even the family is uncertain | |
@@ -244,6 +246,28 @@ Each object in `perches` is something on which birds sit:
 
 Beaker finds the birds that are in the photo already. They stay where they are, the others can go behind them, and if beaker knows their species, all birds get the right size compared with them.
 
+## Pictures
+
+`beaker pictures` lists the backgrounds and decorations that come with beaker, for `--background` and `--decorations`. With `--json`, it prints one line for each picture:
+
+```json
+{"role":"decoration","name":"reeds","kind":"print","short":"Reeds","title":"Yellow-breasted Rail","author":"Robert Havell after John James Audubon","year":"1836","museum":"National Gallery of Art, Washington","license":"CC0 1.0","source":"https://www.nga.gov/artworks/32470","group":"waterside","habitats":["wetland","open_water"]}
+```
+
+| Field | Meaning |
+|:--|:--|
+| role | `background` or `decoration`. In `collage.credits[]`, it can also be `font` |
+| name | Its name in beaker. In `collage.credits[]`, the file name if the background is a photo of your own, of which nothing else is known |
+| kind | `painting`, `print`, `drawing` or `photo` |
+| short | What one sees in it, for decorations. Their `title` is that of the whole picture, from which they were cut out |
+| title, author, year | Of the painting, print or photo. `author` is omitted if nobody knows who made it, and `year` for photos that were taken for beaker |
+| technique | How it was made, such as `Lithograph with watercolor`. Omitted if the museum doesn't say that |
+| museum | Omitted for photos that are not from a museum |
+| license | `CC0 1.0` or `Public domain` for pictures. You may use all of them for anything |
+| source | The page of the museum or the photographer. Omitted for photos that were taken for beaker |
+| group | What it shows: `sky`, `water`, `woods`, `fields`, `mountains` or `town` for backgrounds, and `waterside`, `flowers`, `ground`, `boughs` or `sky` for decorations |
+| habitats | Habitats of the birds that it suits. Empty for a sky, which suits all birds |
+
 ## Recipes
 
 These examples use [jq](https://jqlang.org):
@@ -279,6 +303,9 @@ beaker identify --json birds.jsonl > names.jsonl
 
 # Print what each bird does in an animation, and why
 beaker animate --json names.jsonl | jq -r '.photo as $p | .animation.birds[]? | [$p, .name, .verb, .reasons[0].known] | @tsv'
+
+# List where the background and the decorations of a collage come from
+beaker collage photos/ --background picture --decorations --json | head -n 1 | jq -r '.collage.credits[] | "\(.title), \(.author): \(.source)"'
 
 # Count the birds of each species
 jq -r '.birds[]?.species | select(.rank == "species") | .english' names.jsonl | sort | uniq -c | sort -n

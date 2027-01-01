@@ -40,6 +40,7 @@ pub mod cutout;
 pub mod detect;
 pub mod identify;
 pub mod models_list;
+pub mod pictures;
 pub mod quality;
 pub mod version;
 
@@ -61,6 +62,7 @@ pub fn run(cli: &Cli) -> Result<ExitCode> {
         Command::Animate(args) => animate::run(args, &cli.general),
         Command::Identify(args) => identify::run(args, &cli.general),
         Command::Models(args) => models_list::run(args),
+        Command::Pictures(args) => pictures::run(args),
         Command::Version => version::run(),
     };
     match done {

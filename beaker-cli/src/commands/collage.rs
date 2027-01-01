@@ -10,8 +10,9 @@ use anyhow::{anyhow, Context, Result};
 use beaker::collage::pattern::{self, Choices, Ground};
 use beaker::collage::print::{self, Inks, Print, Scene, Technique};
 use beaker::collage::{
-    arrange, backdrop, decor, from_photo, ground, save_memory, text, Arrangement, Backdrop, Bird,
-    Decoration, Design, Dial, Finish, Flaw, FromPhoto, Layout, Pattern, Place, Point, Shape, Style,
+    arrange, backdrop, credit, credits, decor, from_photo, ground, save_memory, text, Arrangement,
+    Backdrop, Bird, Credit, Decoration, Design, Dial, Finish, Flaw, FromPhoto, Layout, Pattern,
+    Place, Point, Shape, Style,
 };
 use beaker::count;
 use beaker::geometry::PixelRect;
@@ -150,6 +151,7 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
                 file: file.clone(),
                 background: scenery,
                 decorations: shown.decorations().to_vec(),
+                credits: credits_of(args, shown.decorations()),
                 main: chosen,
                 places,
                 left_out,
@@ -335,6 +337,18 @@ pub fn picture_of(background: &Background) -> Result<Option<Backdrop>> {
         }
         _ => None,
     })
+}
+
+/// Where the parts of a collage come from that are not from the PHOTOS.
+pub fn credits_of(args: &Collage, decorations: &[Decoration]) -> Vec<Credit> {
+    let background = match &args.background {
+        Background::Scenery(scenery) => Some(scenery.credit()),
+        Background::File(path) => Some(Credit::of(credit::Role::Background, name_of(path))),
+        _ => None,
+    };
+    let decorations = decorations.iter().map(|decoration| decoration.credit());
+    let font = args.title.title().map(|title| title.font.credit());
+    credits(background.into_iter().chain(decorations).chain(font))
 }
 
 /// The finished collage, and as vector graphics if it is saved as an SVG.

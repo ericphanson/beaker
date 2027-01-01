@@ -86,6 +86,7 @@
 pub mod aim;
 pub mod backdrop;
 pub mod bird;
+pub mod credit;
 pub mod decor;
 pub mod dial;
 mod distance;
@@ -121,6 +122,7 @@ use serde::{Deserialize, Serialize};
 pub use aim::{Aiming, Gaze, Look};
 pub use backdrop::{Backdrop, Scenery};
 pub use bird::{About, Bird, Names, Part};
+pub use credit::{credits, Credit};
 pub use decor::Decoration;
 pub use dial::{Dial, Dials};
 pub use draw::{draw, Finish};
