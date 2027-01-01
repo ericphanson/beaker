@@ -23,6 +23,7 @@ use anyhow::{ensure, Context, Result};
 use beaker::collage::decor::{self, Site, Spot};
 use beaker::collage::dial::Dial;
 use beaker::collage::draw::Sticker;
+use beaker::collage::pattern::fit::Search;
 use beaker::collage::pattern::kaleidoscope::{Head, Kaleidoscope, Layer, Source};
 use beaker::collage::pattern::{Choices, Ground, Pattern};
 use beaker::collage::print::{self, Scene};
@@ -46,6 +47,7 @@ const QUALITY: u8 = 93;
 /// How many pictures are remembered, and how many arrangements.
 const PICTURES: usize = 100;
 const ARRANGEMENTS: usize = 16;
+const SEARCHES: usize = 4;
 /// Numbers from here on belong to birds that stand in for those that are still to come.
 const STAND_INS: u32 = 1 << 31;
 /// How many different ones there are.
@@ -271,6 +273,8 @@ pub struct Studio {
     on_plain: Option<(OnColor, Source)>,
     /// The piece in the last picture.
     piece: Option<Kaleidoscope>,
+    /// The last searches for how birds interlock, with what each depends on. Some may not have come to an end.
+    searches: VecDeque<(Puzzle, Search)>,
     /// The last bird that was sent as an `Answer::Cutout`, and its version.
     told: Option<(u32, u32)>,
     /// The files of the pictures behind birds. One of them is decoded, in as many pixels as this size needs.
@@ -282,6 +286,9 @@ pub struct Studio {
 
 /// The number of a bird, its version, and a color.
 type OnColor = (u32, u32, [u8; 3]);
+
+/// A pattern of birds that interlock, its birds with their versions, and the choices that matter for the search.
+type Puzzle = (Pattern, Vec<(u32, u32)>, Choices);
 
 /// The photo of a bird.
 struct Photo {
@@ -477,6 +484,10 @@ impl Studio {
     /// Does the next piece of work. Returns `None` if nothing is left. `is_wanted` stops it at once.
     pub fn step(&mut self, is_wanted: &(dyn Fn() -> bool + Sync)) -> Option<Vec<Told>> {
         if let Some(mut show) = self.show.take() {
+            if matches!(show.steps.front(), Some(Step::Whole)) && self.searches(&show.plan) {
+                self.show = Some(show);
+                return Some(Vec::new());
+            }
             let told = match show.steps.pop_front() {
                 Some(step) => Some(self.show_step(&mut show, step, is_wanted)),
                 None => self.sticker(&show).map(Ok),
@@ -502,12 +513,20 @@ impl Studio {
 
     fn rest(&mut self, is_wanted: &(dyn Fn() -> bool + Sync)) -> Option<Vec<Told>> {
         if let Some((number, plan, kind)) = self.save.take() {
+            if self.searches(&plan) {
+                self.save = Some((number, plan, kind));
+                return Some(Vec::new());
+            }
             return Some(vec![match self.file(&plan, kind, is_wanted) {
                 Ok((bytes, size)) => (Answer::Saved(number, Ok(size)), Some(bytes)),
                 Err(error) => (Answer::Saved(number, Err(format!("{error:#}"))), None),
             }]);
         }
         let (id, plan) = self.previews.pop_front()?;
+        if self.searches(&plan) {
+            self.previews.push_front((id, plan));
+            return Some(Vec::new());
+        }
         let picture = self.picture(&plan, [PREVIEW; 2], None, is_wanted);
         let piece = self.piece.take();
         Some(vec![match picture {
@@ -518,6 +537,46 @@ impl Studio {
             }
             Err(_) => (Answer::Preview(id, None, None), None),
         }])
+    }
+
+    /// What the search for how the birds of a plan interlock depends on. `None` if they don't.
+    fn puzzle(&self, plan: &Plan) -> Option<Puzzle> {
+        let Design::Pattern(pattern @ (Pattern::Fit | Pattern::Escher)) = plan.design else {
+            return None;
+        };
+        let birds = plan.birds.iter();
+        let birds = birds.filter_map(|number| Some((*number, self.birds.get(number)?.version)));
+        let mut dials = plan.choices.dials.clone();
+        dials.set(Dial::Tones, None);
+        let choices = Choices {
+            dials,
+            ground: Ground::default(),
+            copies: None,
+            border: 0.0,
+            shadow: 0.0,
+            ..plan.choices.clone()
+        };
+        Some((pattern, birds.collect(), choices))
+    }
+
+    /// Does a part of the search for how the birds of a plan interlock. Returns whether something is left, so that newer orders
+    /// don't have to wait.
+    fn searches(&mut self, plan: &Plan) -> bool {
+        let Some(puzzle) = self.puzzle(plan) else {
+            return false;
+        };
+        let mut searches = self.searches.iter_mut();
+        if let Some((_, search)) = searches.find(|(known, _)| *known == puzzle) {
+            return search.step();
+        }
+        let (_, birds) = self.birds_of(plan);
+        // Whoever draws the pattern reports why there is none.
+        let Ok(Some(search)) = puzzle.0.search(&birds, &puzzle.2) else {
+            return false;
+        };
+        self.searches.truncate(SEARCHES - 1);
+        self.searches.push_front((puzzle, search));
+        true
     }
 
     /// The birds of a plan that are here, and their numbers.
@@ -1250,7 +1309,14 @@ impl Studio {
             return Ok(source.picture(&piece, size));
         }
         let (_, birds) = self.birds_of(plan);
-        let drawn = pattern.picture(&birds, size, &plan.choices, &|_| is_wanted())?;
+        let puzzle = self.puzzle(plan);
+        let mut searches = self.searches.iter();
+        let search = searches.find(|(known, _)| Some(known) == puzzle.as_ref());
+        let choices = Choices {
+            repeat: search.map(|(_, search)| search.best()),
+            ..plan.choices.clone()
+        };
+        let drawn = pattern.picture(&birds, size, &choices, &|_| is_wanted())?;
         Ok(drawn.picture)
     }
 
@@ -1549,6 +1615,52 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_newer_order_stops_the_search_for_how_birds_interlock() -> Result<()> {
+        let birds = made_up::birds(4);
+        let mut studio = Studio::default();
+        for (number, bird) in (0..).zip(&birds) {
+            studio.add(number, bird.clone());
+        }
+        let size = [150, 100];
+        let show = |number: u64, count: u32| Order::Show {
+            number,
+            plan: Choice::default()
+                .plan(
+                    Design::Puzzle,
+                    &[(0, 0), (1, 1), (2, 2)][..count as usize],
+                    size,
+                )
+                .into(),
+            view: size,
+            is_rough: false,
+            stays: None,
+        };
+        studio.take(show(1, 3));
+        assert_eq!(studio.step(&|| true).map(|told| told.len()), Some(0));
+        studio.take(show(2, 2));
+        let told = std::iter::from_fn(|| studio.step(&|| true)).flatten();
+        let told = Vec::from_iter(told.map(|(answer, picture)| (answer.number(), picture)));
+        let [(Some(2), Some(picture))] = &told[..] else {
+            panic!("{} answers", told.len());
+        };
+        // It is the same as without steps.
+        let Order::Show { plan, .. } = show(2, 2) else {
+            unreachable!();
+        };
+        let drawn = Pattern::Fit.picture(&birds[..2], size, &plan.choices, &|_| true)?;
+        assert!(*picture == premultiplied(drawn.picture));
+        // The file needs no search of its own.
+        studio.take(Order::Save {
+            number: 3,
+            plan,
+            kind: Kind::Png,
+        });
+        let told = studio.step(&|| true).unwrap();
+        assert!(matches!(told[..], [(Answer::Saved(3, Ok(_)), _)]));
+        Ok(())
     }
 
     #[test]
