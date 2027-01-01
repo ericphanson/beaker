@@ -169,8 +169,8 @@ impl Who {
                 return Err(format!("there have to be {least} seconds between {what}"));
             }
         }
-        let away = acts.chunks_exact(2);
-        Ok(away.map(|pair| [pair[0].time, pair[1].time]).collect())
+        let (away, _) = acts.as_chunks();
+        Ok(away.iter().map(|[a, b]| [a.time, b.time]).collect())
     }
 }
 
