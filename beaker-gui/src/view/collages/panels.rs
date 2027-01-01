@@ -12,7 +12,7 @@ use egui::{
 
 use super::backdrops::part;
 use super::cast::Seat;
-use super::choose::close_up;
+use super::choose::{close_up, picture_of};
 use super::film::{tile, Film, NAME};
 use super::lettering::FIELD;
 use super::{stage, Collages};
@@ -541,10 +541,8 @@ impl Collages {
 
     fn paper(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let (kind, is_desk) = (self.kind(), cx.frame.is_desk());
-        let suiting = self.stage.arranged.as_ref();
-        let suiting = suiting.map_or(Vec::new(), |arranged| arranged.colors.clone());
-        let mut own = suiting.iter().copied();
-        let auto = own.next().unwrap_or(ground::PAPER);
+        let own = self.stage.colors.iter().copied().skip(1);
+        let auto = self.stage.color();
         let mut papers = vec![(Paper::Auto, auto, "Suits the birds".to_string())];
         papers.extend(own.map(|color| (Paper::Color(color), color, "Color of a bird".into())));
         let fixed = PAPERS.into_iter();
@@ -555,20 +553,48 @@ impl Collages {
             Paper::Transparent | Paper::Picture(_) if !has_background => Paper::Auto,
             paper => paper,
         };
+        // A flower can be cut from the photo, which then is its paper.
+        let photo = self.original.bird().filter(|_| kind.is_from_photo());
+        let is_of_photo = photo.is_some() && self.choice.recipe.is_of_photo();
+        let is_from_bird = photo.is_some();
+        let photo = photo.map(|bird| picture_of(ui, cx, self.cast.item(bird), SWATCH));
         let mut chosen = None;
         let none = (Paper::Transparent, None, "Transparent".into());
         let papers = papers
             .into_iter()
             .map(|(paper, color, name)| (paper, Some(color), name));
         row(ui, "papers", 4.0, is_desk, |row| {
+            if let Some(photo) = photo {
+                let paint = |painter: &Painter, place: Rect| {
+                    let shape =
+                        RectShape::filled(place, 6.0, photo.map_or(hair(), |_| Color32::WHITE));
+                    painter.add(match photo {
+                        Some(photo) => shape.with_texture(photo.texture, photo.uv),
+                        None => shape,
+                    });
+                };
+                let swatch =
+                    |ui: &mut Ui| swatch(ui, "Its photo", SWATCH, RADIO, is_of_photo, paint);
+                if row.item(is_of_photo, swatch) {
+                    chosen = Some(None);
+                }
+            }
             for (paper, color, name) in papers.chain(has_background.then_some(none)) {
-                let is_now = paper == now;
+                let is_now = paper == now && !is_of_photo;
                 let paint = plain(color);
                 if row.item(is_now, |ui| swatch(ui, &name, SWATCH, RADIO, is_now, paint)) {
-                    chosen = Some(paper);
+                    chosen = Some(Some(paper));
                 }
             }
         });
+        if is_from_bird {
+            ui.add_space(6.0);
+            let text = match is_of_photo {
+                true => "Photo: the bird and what is around it",
+                false => "Cutout: only the bird, on this color",
+            };
+            super::quiet(ui, text);
+        }
         if has_background {
             if self.sceneries.is_empty() || !self.is_open() {
                 // While birds are still to come, the order stays.
@@ -596,13 +622,13 @@ impl Collages {
                     };
                     let name = title(scenery.name());
                     if row.item(is_now, |ui| swatch(ui, &name, side, RADIO, is_now, paint)) {
-                        chosen = Some(Paper::Picture(scenery));
+                        chosen = Some(Some(Paper::Picture(scenery)));
                     }
                 }
             });
         }
         if let Some(paper) = chosen {
-            self.commit(|choice| choice.recipe.paper = paper);
+            self.commit(|choice| choice.recipe.take_paper(paper, kind));
         }
         if has_sheet {
             let usual = if kind == Kind::Heart {
@@ -615,7 +641,7 @@ impl Collages {
             let colors = [ground::HEART, ground::MAT]
                 .into_iter()
                 .filter(|c| *c != usual);
-            let colors = colors.chain(suiting.iter().copied().skip(1));
+            let colors = colors.chain(self.stage.colors.iter().copied().skip(1));
             sheets.extend(colors.map(|color| (Some(color), color, "Color".into())));
             let mut chosen = None;
             ui.add_space(6.0);
