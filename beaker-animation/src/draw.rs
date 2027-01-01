@@ -6,6 +6,7 @@ use beaker_collage::image::{Rgba, RgbaImage};
 use beaker_collage::{Bird, Place};
 
 use crate::bones::Bone;
+use crate::live::Mesh;
 use crate::reason::Source;
 use crate::rig::Rig;
 use crate::skin::{Pose, Skin};
@@ -60,6 +61,29 @@ impl Puppet {
             size: [width as usize, height as usize],
             bones: None,
         }
+    }
+
+    /// Where its vertices are on the canvas.
+    pub(crate) fn points(&self, pose: &Pose) -> Vec<Point> {
+        let frame = self.place.frame();
+        let bent = self.skin.bent(pose);
+        bent.iter().map(|p| frame.to_canvas(*p)).collect()
+    }
+
+    pub(crate) fn mesh(&self) -> Mesh {
+        Mesh {
+            places: self.uv.clone(),
+            triangles: self.skin.triangles.clone(),
+        }
+    }
+
+    pub(crate) fn picture(&self) -> RgbaImage {
+        let [width, height] = self.size.map(|side| side as u32);
+        RgbaImage::from_fn(width, height, |x, y| {
+            let [r, g, b, alpha] = self.picture[y as usize * self.size[0] + x as usize];
+            let [r, g, b] = [r, g, b].map(|value| (value * 255.0 / alpha.max(1.0)).round() as u8);
+            Rgba([r, g, b, alpha.round() as u8])
+        })
     }
 
     pub fn draw(&self, canvas: &mut RgbaImage, pose: &Pose) {

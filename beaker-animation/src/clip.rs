@@ -19,12 +19,12 @@ pub enum Made {
 }
 
 pub struct Clip {
-    below: RgbaImage,
-    above: Option<RgbaImage>,
-    cast: Vec<(Puppet, Act)>,
-    seconds: f32,
+    pub(crate) below: RgbaImage,
+    pub(crate) above: Option<RgbaImage>,
+    pub(crate) cast: Vec<(Puppet, Act)>,
+    pub(crate) seconds: f32,
     /// How fast the birds are, where 1 is natural.
-    speed: f32,
+    pub(crate) speed: f32,
     /// The time of a frame in hundredths of a second.
     delay: u16,
     frames: usize,

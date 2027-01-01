@@ -534,6 +534,20 @@ pub fn marked_gif(mut gif: Vec<u8>) -> Vec<u8> {
     gif
 }
 
+/// Marks a script, or a page with one, that shows birds of several photos as created by beaker. The mark is a line of the comment
+/// with which the script begins.
+pub fn marked_script(mut script: Vec<u8>) -> Vec<u8> {
+    const FIRST: &[u8] = b"Made with beaker";
+    let first = script.windows(FIRST.len()).position(|part| part == FIRST);
+    let Some(first) = first else { return script };
+    let line = script[first..].iter().position(|byte| *byte == b'\n');
+    let at = first + line.map_or(0, |line| line + 1);
+    script.splice(at..at, *b" * ");
+    let mark = Origin::many().mark(&script);
+    script.splice(at + 3..at + 3, mark.into_bytes());
+    script
+}
+
 /// Marks a page of [`collage::page`](crate::collage::page) as created by beaker. It has room for the mark, because the other
 /// parts of a PDF must stay where they are.
 pub fn marked_pdf(mut pdf: Vec<u8>) -> Vec<u8> {
@@ -1064,6 +1078,27 @@ mod tests {
             let mut edited = gif.clone();
             edited[at] ^= 1;
             fs::write(&file, edited).unwrap();
+            assert!(!may_replace(&file), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_mark_of_a_script_is_in_its_comment() {
+        let script = "/* Two birds. Made with beaker, https://github.com/ericphanson/beaker\n * Pictures:\n */\nplay();\n";
+        let page = format!("<style>/* as wide as the window */ canvas {{ width: 9px }}</style><script>\n{script}</script>");
+        let folder = tempdir().unwrap();
+        for (name, text) in [("birds.js", script), ("birds.html", &page)] {
+            let marked = String::from_utf8(marked_script(text.into())).unwrap();
+            let lines = Vec::from_iter(marked.lines().filter(|line| !text.contains(line)));
+            assert!(
+                lines.len() == 1 && lines[0].starts_with(" * beaker: made from"),
+                "{lines:?}"
+            );
+            assert!(marked.contains("beaker\n * beaker: made from"), "{marked}");
+            let file = folder.path().join(name);
+            save_bytes(&file, marked.as_bytes(), may_replace).unwrap();
+            assert!(made_from(&file).is_some() && may_replace(&file));
+            fs::write(&file, marked.replace("play", "pause")).unwrap();
             assert!(!may_replace(&file), "{name}");
         }
     }

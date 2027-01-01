@@ -9,6 +9,7 @@ use std::sync::Arc;
 use anyhow::{anyhow, bail, Context, Result};
 use beaker::animation::clip::Made;
 use beaker::animation::draw::Puppet;
+use beaker::animation::live::{About, Live, Staged};
 use beaker::animation::scene::air::Air;
 use beaker::animation::scene::explain::label;
 use beaker::animation::scene::paint::skin;
@@ -24,7 +25,7 @@ use beaker::count;
 use beaker::detector::whole;
 use beaker::mark::may_replace;
 use beaker::models::{self, Role};
-use beaker::outputs::{marked_gif, save_bytes};
+use beaker::outputs::{marked_gif, marked_script, save_bytes};
 use beaker::photo::{self, name_of, Photo};
 use beaker::record::{InAnimation, InCollage, Moving, Record};
 use beaker::series::{rank, Rules, Shot};
@@ -44,11 +45,19 @@ use crate::progress;
 
 /// Frames per second. With fewer, the wings of small birds flicker.
 const FRAMES: f32 = 25.0;
+/// The length of an animation for a website, in seconds. A longer one is hardly larger there, so it has time for long pauses.
+const LONG: f32 = 120.0;
+/// Each frame of a GIF is a picture, so a longer one would be huge.
+const LONGEST_GIF: f32 = 60.0;
 /// The width of the bones in a collage, in pixels.
 const BONES: f32 = 1.6;
 
 pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
-    let (args, brief) = &plan::read(args)?;
+    let (mut args, brief) = plan::read(args)?;
+    if args.output.live().is_some() && brief.seconds.is_none() && !args.typed.contains("seconds") {
+        args.seconds = LONG;
+    }
+    let (args, brief) = (&args, &brief);
     check(args)?;
     let own = own_photo(args)?;
     let mut found = find(&args.photos, None, standard_input())?;
@@ -187,7 +196,13 @@ fn check(args: &Animate) -> Result<()> {
             "this --background is only for collages: use a --layout with it, or choose a picture that --help lists",
         ),
     };
-    check_usage(is_right, why)
+    check_usage(is_right, why)?;
+    let is_live = args.output.live().is_some();
+    check_usage(
+        is_live || args.seconds <= LONGEST_GIF,
+        "a GIF can have at most 60 seconds: end --output in .js or .html for a longer animation",
+    )?;
+    check_usage(!(is_live && args.explain), "--explain only works for a GIF")
 }
 
 /// The photos that are mentioned in one of the options.
@@ -303,7 +318,10 @@ fn options(args: &Animate) -> Value {
 
 /// Saves a GIF, and returns its name and size.
 fn save(output: &Target, gif: Vec<u8>) -> Result<(String, usize)> {
-    let gif = marked_gif(gif);
+    let gif = match output.live() {
+        Some(_) => marked_script(gif),
+        None => marked_gif(gif),
+    };
     let name = if let Target::File(path) = output {
         save_bytes(path, &gif, may_replace)?;
         name_of(path)
@@ -580,15 +598,16 @@ fn in_scene(
         bail!(Vec::from_iter(unmet).join("; "));
     }
     unmet.iter().for_each(|text| log::warn!("{text}"));
-    let (picture, own, from) = match set {
+    let (picture, own, from, file) = match set {
         Some(Set { photo, own, .. }) => {
             let credit = Credit::of(credit::Role::Background, name_of(&photo.path));
-            (photo.pixels, own, credit)
+            (photo.pixels, own, credit, None)
         }
         None => {
             let scenery = scene.stage.scenery.context("the picture is missing")?;
             let picture = image::load_from_memory(scenery.file())?.into_rgb8();
-            (picture, Vec::new(), scenery.credit())
+            let file = Some(scenery.file().to_vec());
+            (picture, Vec::new(), scenery.credit(), file)
         }
     };
     let plants = scene.plants.iter();
@@ -610,13 +629,22 @@ fn in_scene(
             Ok(plant.cutout(picture.into_rgba8()))
         });
         let plants = plants.collect::<Result<Vec<_>>>()?;
-        let reel = Reel::new(Arc::clone(&scene), birds, skins, picture, &own, air, FRAMES);
-        let mut reel = reel.with_plants(&plants);
-        if args.explain {
-            reel = reel.explained();
+        if let Some(kind) = args.output.live() {
+            let names = scene.actors.iter().map(|actor| actor.name.as_deref());
+            let about = About::birds(&Vec::from_iter(names), from_where.clone());
+            let scene = Arc::clone(&scene);
+            let staged = Staged::new(scene, birds, skins, picture, file, own, air)?;
+            let mut live = Live::new(Box::new(staged.with_plants(&plants)?), about, kind);
+            Ok(drawn(|| live.step(), 100, watch)?)
+        } else {
+            let reel = Reel::new(Arc::clone(&scene), birds, skins, picture, &own, air, FRAMES);
+            let mut reel = reel.with_plants(&plants);
+            if args.explain {
+                reel = reel.explained();
+            }
+            let frames = reel.frames();
+            Ok(drawn(|| reel.step(), frames, watch)?)
         }
-        let frames = reel.frames();
-        Ok(drawn(|| reel.step(), frames, watch)?)
     };
 
     let moving = |bird: usize| {
@@ -728,11 +756,23 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
         label(&mut above, birds, &Vec::from_iter(cast));
     }
     let mut clip = Clip::new(below, Some(above), args.seconds, FRAMES);
+    let named = puppets.iter().map(|puppet| {
+        let names = birds[puppet.place.bird].about.names.as_ref()?;
+        Some(names.english.as_deref().unwrap_or(&names.scientific))
+    });
+    let named = Vec::from_iter(named);
     for (puppet, act) in puppets.into_iter().zip(acts) {
         clip.add(puppet, act);
     }
     let frames = clip.frames();
-    let gif = drawn(|| clip.step(), frames, watch)?;
+    let gif = match args.output.live() {
+        Some(kind) => {
+            let about = About::birds(&named, collage::credits_of(&like, &[]));
+            let mut live = Live::new(Box::new(clip), about, kind);
+            drawn(|| live.step(), 100, watch)?
+        }
+        None => drawn(|| clip.step(), frames, watch)?,
+    };
 
     let background = match &like.background {
         Background::Scenery(scenery) => Some(scenery.name().to_string()),

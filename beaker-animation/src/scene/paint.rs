@@ -18,7 +18,7 @@ use crate::skin::{smooth, Skin};
 const TAU: f32 = std::f32::consts::TAU;
 
 /// What is on the triangles of a layer. Things that aren't birds, such as plants, will be another kind.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Look {
     /// The picture of a bird. The triangles are those of its [`Skin`].
     Bird(usize),
@@ -54,7 +54,7 @@ const WHITE: [u8; 3] = [255; 3];
 const DARK: [u8; 3] = [24, 30, 40];
 
 impl Layer {
-    pub(super) fn new(look: Look) -> Self {
+    pub(crate) fn new(look: Look) -> Self {
         Self {
             look,
             points: Vec::new(),
@@ -149,6 +149,18 @@ impl Scene {
 
     /// Everything that is in front of the stage at a moment, from back to front.
     pub fn layers(&self, time: f32, skins: &[Skin], air: Option<&Air>) -> Vec<Layer> {
+        let named = self.named(time, skins, air).into_iter();
+        named.map(|(_, layer)| layer).collect()
+    }
+
+    /// The same with a name for each layer: the actor, or a greater number if it has none, and its position in what
+    /// belongs to that.
+    pub(crate) fn named(
+        &self,
+        time: f32,
+        skins: &[Skin],
+        air: Option<&Air>,
+    ) -> Vec<([usize; 2], Layer)> {
         let shown = self.seen(time, skins, air);
         // For the birds.
         let time = time * self.speed;
@@ -160,13 +172,14 @@ impl Scene {
         own.retain(|(_, own)| self.is_in_place(own));
         own.sort_by(|(_, a), (_, b)| a.bottom.total_cmp(&b.bottom));
         let mut own = own.into_iter().peekable();
-        let mut layers: Vec<Layer> = Vec::new();
+        let [is_front, is_own, is_wires, is_plant] = [0, 1, 2, 3].map(|k| self.actors.len() + k);
+        let mut layers: Vec<([usize; 2], Layer)> = Vec::new();
         let mut before_wires = 0;
         let before_plants =
             (shown.iter().position(|shown| shown.depth >= IN_FRONT)).unwrap_or(shown.len());
         for k in 0..=shown.len() {
             if k == behind {
-                let front = Layer::new(Look::Front);
+                let front = ([is_front, 0], Layer::new(Look::Front));
                 layers.extend(self.cover.is_some().then_some(front));
                 before_wires = layers.len();
             }
@@ -175,8 +188,8 @@ impl Scene {
             while let Some((number, own)) = own.next_if(|(_, own)| is_before(own)) {
                 let is_near = |p: &Point| own.contains(*p);
                 // Only birds have to be covered, and the front has no vertices.
-                if layers.iter().any(|layer| layer.points.iter().any(is_near)) {
-                    layers.push(Layer {
+                if (layers.iter()).any(|(_, layer)| layer.points.iter().any(is_near)) {
+                    let layer = Layer {
                         points: vec![
                             Point::new(own.left, own.top),
                             Point::new(own.right, own.top),
@@ -185,19 +198,22 @@ impl Scene {
                         ],
                         triangles: vec![[0, 1, 2], [0, 2, 3]],
                         ..Layer::new(Look::Own(number))
-                    });
+                    };
+                    layers.push(([is_own, number], layer));
                 }
             }
             if k == before_plants {
-                layers.extend(self.standing());
+                let plants = self.standing().enumerate();
+                layers.extend(plants.map(|(k, layer)| ([is_plant, k], layer)));
             }
             if let Some(next) = next {
-                self.show(next, skins, time, &mut layers);
+                let its = self.show(next, skins, time).into_iter().enumerate();
+                layers.extend(its.map(|(k, layer)| ([next.actor, k], layer)));
             }
         }
         let wires = self.wires();
         if !wires.points.is_empty() {
-            layers.insert(before_wires, wires);
+            layers.insert(before_wires, ([is_wires, 0], wires));
         }
         layers
     }
@@ -223,17 +239,18 @@ impl Scene {
     }
 
     /// A bird with its shadow, or with its reflection and the ripples around it.
-    fn show(&self, shown: &Shown, skins: &[Skin], time: f32, layers: &mut Vec<Layer>) {
+    fn show(&self, shown: &Shown, skins: &[Skin], time: f32) -> Vec<Layer> {
         let actor = &self.actors[shown.actor];
         let bent = skins[shown.bird].bent(&shown.pose);
         let points = Vec::from_iter(bent.iter().map(|p| shown.to_canvas(*p)));
         let bird = Layer::new(Look::Bird(shown.bird));
+        let mut layers = Vec::new();
         if let Some(ground) = shown.ground {
             layers.push(shadow(shown, ground, actor.body.half));
         }
         let Some(line) = shown.water else {
             layers.push(Layer { points, ..bird });
-            return;
+            return layers;
         };
         let wades = actor.role == Role::Wade;
         let hull = if wades { 0.18 } else { actor.body.hull };
@@ -245,6 +262,7 @@ impl Scene {
             ..bird
         });
         layers.push(self.ripples(shown, line, hull, wades, time, true));
+        layers
     }
 
     /// The bird upside down below the water line, fainter farther down.
@@ -411,12 +429,17 @@ fn area(bird: &Bird) -> Rect {
 /// The picture of a bird for a scene, and where each vertex of its skin is in it, as fractions of its size. `size` is the largest
 /// size at which the bird is shown, in pixels per unit. [`Scene::light`] still has to shine on it.
 pub fn picture(bird: &Bird, skin: &Skin, size: f32) -> (RgbaImage, Vec<Point>) {
+    pictured(bird, &skin.rest, size)
+}
+
+/// The same for these points, which are in units of the bird.
+pub(crate) fn pictured(bird: &Bird, points: &[Point], size: f32) -> (RgbaImage, Vec<Point>) {
     let upright = Place::new(0, Point::default(), size.min(1.5 * bird.unit));
     let sticker = Sticker::new(bird, &upright, upright.size, &Finish::PLAIN);
     let picture = sticker.picture();
     let (width, height) = picture.dimensions();
     let corner = Point::new(sticker.corner[0] as f32, sticker.corner[1] as f32);
-    let uv = skin.rest.iter().map(|p| {
+    let uv = points.iter().map(|p| {
         let at = *p * upright.size - corner;
         Point::new(at.x / width as f32, at.y / height as f32)
     });

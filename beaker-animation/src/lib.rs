@@ -14,6 +14,7 @@ pub mod gif;
 mod grid;
 mod idle;
 pub mod limbs;
+pub mod live;
 mod pace;
 mod pins;
 mod reason;

@@ -1852,6 +1852,29 @@ fn animate_makes_a_scene_and_says_why_birds_do_what_they_do() {
     assert!(told.stdout.starts_with(b"GIF89a"));
     assert!(errors(&told).contains("1 bird for 2 seconds, saved to stdout"));
 
+    // For a website. Beaker replaces its own files, also these.
+    for (name, begins) in [
+        ("birds.js", "/* Animation of 1 bird"),
+        ("birds.html", "<!DOCTYPE html>"),
+    ] {
+        for _ in 0..2 {
+            let told = folder.json(&[SHORT, &["a.jpg", "-o", name]].concat());
+            assert_eq!(told[0]["animation"]["file"], name);
+        }
+        let text = fs::read_to_string(folder.path(name)).unwrap();
+        assert!(
+            text.starts_with(begins) && text.contains("Animation of 1 bird: "),
+            "{}",
+            &text[..300]
+        );
+    }
+    let told = folder.beaker(&["animate", "a.jpg", "--seconds=61"]);
+    assert!(
+        errors(&told).contains("at most 60 seconds"),
+        "{}",
+        errors(&told)
+    );
+
     // Two photos from the same moment show the same bird.
     let folder = Folder::with(&[(ONE, "a.jpg"), (ONE, "b.jpg")]);
     let told = folder.json(&[SHORT, &["."]].concat());
@@ -1989,7 +2012,7 @@ fn animate_follows_a_plan() {
         ),
         (
             json!({"seconds": 1}),
-            "seconds: expected a number from 2 to 60",
+            "seconds: expected a number from 2 to 180",
         ),
         (
             json!({"birds": {"it": {"photo": "../c.jpg"}}}),

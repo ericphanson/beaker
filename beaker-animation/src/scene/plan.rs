@@ -1257,7 +1257,8 @@ fn drop_repeated(
         if let Some(shot) = choice.shots.get(player.bird) {
             let one = (worth(player), shot.photo);
             let best = best.entry((shot.series, flies(player))).or_insert(one);
-            if one.0 > best.0 {
+            // Of two that are as good, it is the first photo.
+            if one.0 > best.0 || one.0 == best.0 && one.1 < best.1 {
                 *best = one;
             }
         }

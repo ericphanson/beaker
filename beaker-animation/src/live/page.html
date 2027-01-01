@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TITLE</title>
+<style>
+  html, body { height: 100%; margin: 0; background: #16181c; color: #e8e8e8; }
+  body { display: grid; place-items: center; }
+  /* As large as possible, but all of it is in the window. */
+  canvas { display: block; width: min(100vw, calc(100vh * WIDTH / HEIGHT)); height: auto; }
+</style>
+</head>
+<body>
+<canvas id="scene" width="WIDTH" height="HEIGHT">TEXT</canvas>
+<script data-canvas="#scene">
+SCRIPT</script>
+</body>
+</html>

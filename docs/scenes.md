@@ -27,6 +27,7 @@ Three rules decided most of what follows:
 | `explain.rs`, `text.rs` | The tags beside the birds, the marks on the stage, and their letters |
 | `frame.rs` | `Scene::frame` returns everything that a program has to draw at a moment, and `write` and `read` turn it into bytes and back, for a program that computes frames in one place and draws them in another |
 | `reel.rs` | A GIF of a scene, made in steps, so that a program can show how far it is |
+| `../live/` | A scene or a moving collage as a [script for a website](website.md), which draws it on a canvas |
 
 `Scene::new` needs the cutouts (`Bird`), their meshes (`paint::skin`) and a `Choice` with the size, the length, the seed, the plot and optionally a stage. Everything that beaker knows about a bird comes from `Bird::about`: the pose, the habitat, the joints, the name and the traits of its species. Each of them can be missing, and each use has a default that moves less.
 
@@ -300,6 +301,18 @@ We considered four more outputs for the detector: the view, the line of the wate
 
 The labels were useful in another way. Birds with hidden feet used to be placed by the lower edge of their picture, but the joints also have an estimate for feet that can't be seen. With it, the median error fell from 0.124 to 0.044 units on the 66 birds that we labeled, and from 0.062 to 0.033 on the 38 birds of the dev set of the joints.
 
+## A scene as a script
+
+[website.md](website.md) explains how to put an animation on a website. The file has each picture once, and how everything moves. A GIF of 36 seconds in front of the dunes has 17 MB, and the script for two minutes has 0.8 MB: 340 KB for the background, which is beaker's own WebP file, 150 KB for the birds, and 80 KB for everything that moves. Base64 adds a third to that.
+
+**Movement as a sum of shapes.** In each frame, every vertex of a bird has a new place, which would be over 1,000 numbers per bird. But the vertices don't go their own ways. Where they all are at a moment is nearly a sum of a few shapes, each multiplied by a number that changes over time. `live/shapes.rs` finds these shapes with a principal component analysis of 300 moments. A constant and the two coordinates in the picture are always among them, so they cover wherever the bird is, and how it is turned and stretched. Head, tail, legs, eyes and wings need 2 to 13 more. The stage, which moves in the wind, needs about 40. If a frame is more than 0.6 pixels off, its moment is added, and the shapes are found again. A program doesn't have to know how birds or the wind move to draw this, so the script doesn't change if they move in a new way.
+
+**Curves.** The number for each shape is a curve over time (`live/curves.rs`). It has as few points as are enough to stay within 0.08 pixels of the real curve, from 2.5 per second for a slow bird to 40 for wings. The script draws a smooth line through them, so the motion is as smooth as the screen. All numbers are whole ones, and an adaptive range coder (`live/numbers.rs`) stores each in as few bits as it is surprising.
+
+**Pictures.** A cutout with transparency is large as a PNG. So its colors are a JPEG, in which the transparent part has the colors of the nearest plumage, and a PNG only has the opacity.
+
+**Drawing.** `live/player.js` is the other half. It puts the shapes into the memory of the graphics card once. In each frame, it only computes one number per curve, and the vertex shader adds up the shapes. On our server, this takes 0.3 ms per frame, or 2 ms with a processor that is 6 times slower. Compared with the frames of a GIF before its colors are reduced, the mean difference is below 2.5 of 255 in Chromium and WebKit, mostly because the browser samples a larger picture of the background.
+
 ## Speed
 
 Measured on a server without a GPU, with three threads and a canvas of 800 x 580 pixels:
@@ -320,6 +333,6 @@ The GUI only needs the meshes. Making a mesh for a bird takes longer, and happen
 - The rule for swimming and standing fails for some birds that sit high on the water, such as coots, and for wading birds whose legs are under water.
 - The pose of a bird can be wrong. Then it does the wrong thing, and with `--explain`, you can see why.
 - No bird is too heavy for a wire. Of the 105 birds on wires, 4 weigh more than a kilogram and clearly perch in their photos, such as a cormorant and a vulture.
-- GIFs have 256 colors, and a scene with much sky shows that. A film of 36 seconds has 3 to 20 MB. WebP or a video would be smaller and smoother. Whether the GUI should save them is an open question.
+- GIFs have 256 colors, and a scene with much sky shows that. A film of 36 seconds has 3 to 20 MB. A [script for a website](website.md) is smaller and smoother.
 - Nocturnal birds and birds that like company are known (`traits`), but scenes don't use that yet. Owls could prefer the night, and only social birds could fly in groups.
 - Plants stand still, and all other birds are behind them. Scenes have none of the other decorations of a collage, such as reeds and the kite, because birds can't sit on them.

@@ -643,9 +643,11 @@ dependencies = [
  "beaker-collage",
  "color_quant",
  "gif",
+ "image",
  "libm",
  "rayon",
  "serde",
+ "serde_json",
 ]
 
 [[package]]

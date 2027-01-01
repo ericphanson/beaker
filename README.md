@@ -230,6 +230,7 @@ beaker animate photos/ -o branch.gif --decorations auto    # they sit on a branc
 beaker animate photos/ -o why.gif --explain                # also show why each bird does what it does
 beaker animate photos/ -o ring.gif --layout ring           # a collage whose birds move in their places
 beaker animate --plan plan.json -o mine.gif                # a scene that you describe in a JSON file
+beaker animate photos/ -o birds.js                         # a script that draws the animation on your website
 ```
 
 Beaker cuts the birds out of your photos, and lets each one do what it did in its photo: flying birds circle or fly past, and others swim, walk around or sit on a wire. Only the pixels of the photos move. Beaker doesn't draw any new parts of a bird, so it leaves out birds that are cut off or partly hidden. It uses only one photo of each series of similar shots, because the others show the same birds. The species decides how large a bird is next to the others, how fast it beats its wings, and whether it walks or hops. With `--plot rest`, one of the birds flies away and comes back if another photo shows the same species in flight.
@@ -243,6 +244,8 @@ The animation is calm. All birds breathe and sway a little. Now and then, one of
 Beaker also decides what each bird does and where. To change that for the bird in a photo, use `--way` and `--side`, such as `--way osprey.jpg=circle --side heron.jpg=left`. Each bird can only do what suits its photo and its species: a bird that stands on the ground can walk or stay there, but it can't fly.
 
 It is a GIF of 36 seconds that repeats without a jump. Use `--seconds`, `--size` and `--birds` to change its length, its size and how many birds it can have. The same photos and options always give the same animation. To get a different one, use `--seed`.
+
+For a website, end the output file in `.js` or `.html`. Then the animation isn't a film: the browser draws the birds on a canvas, so it is smooth and sharp, and a file of two minutes has less than a tenth of the size of a GIF. [docs/website.md](./docs/website.md) explains how to put it into your page.
 
 ## Output files
 

@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use beaker::animation::live::Kind;
 use beaker::animation::scene::Plot;
 use beaker::animation::{self, Lively, Side, Wind, SECONDS};
 use beaker::collage::dial::Scale;
@@ -250,6 +251,17 @@ pub enum Target {
 }
 
 impl Target {
+    /// What kind of file for a website it is, if it is one.
+    pub fn live(&self) -> Option<Kind> {
+        let is =
+            |extension| matches!(self, Target::File(path) if has_extension(path, &[extension]));
+        match (is("js"), is("html")) {
+            (true, _) => Some(Kind::Script),
+            (_, true) => Some(Kind::Page),
+            _ => None,
+        }
+    }
+
     /// Whether it can only hold one image.
     pub fn is_single(&self) -> bool {
         !matches!(self, Target::Folder(_))
@@ -732,7 +744,8 @@ pub struct Said<T> {
 #[derive(Args, Debug, Clone)]
 #[command(mut_arg("photos", |photos| photos.required(false).required_unless_present("plan")))]
 pub struct Animate {
-    /// Save the animation here, as .gif; `-` is standard output
+    /// Save the animation here. A .gif can be used everywhere; `-` writes one to standard output. A .js is a script that draws the
+    /// animation on a website, which is smaller, smoother and sharper, and an .html is a page with it. See docs/website.md
     #[arg(
         short,
         long,
@@ -746,7 +759,7 @@ pub struct Animate {
     #[arg(long, value_name = "WIDTHxHEIGHT", default_value = "840x560", value_parser = frame_size)]
     pub size: [u32; 2],
 
-    /// Length of the animation, which then starts again
+    /// Length of the animation, which then starts again. A GIF has at most 60 seconds. For a website, the default is 120
     #[arg(long, value_name = "SECONDS", default_value_t = SECONDS, value_parser = seconds)]
     pub seconds: f32,
 
@@ -929,10 +942,10 @@ fn page(path: PathBuf) -> Result<PathBuf, &'static str> {
 fn animation(path: PathBuf) -> Result<Target, &'static str> {
     if path == Path::new("-") {
         Ok(Target::StandardOutput)
-    } else if has_extension(&path, &["gif"]) && !path.is_dir() {
+    } else if has_extension(&path, &["gif", "js", "html"]) && !path.is_dir() {
         Ok(Target::File(path))
     } else {
-        Err("name the animation to make: end it in .gif")
+        Err("name the animation to make: end it in .gif, .js or .html")
     }
 }
 
@@ -1382,7 +1395,7 @@ pub(crate) fn frame_size(text: &str) -> Result<[u32; 2], String> {
 }
 
 pub(crate) fn seconds(text: &str) -> Result<f32, String> {
-    number(text, 2.0, 60.0)
+    number(text, 2.0, 180.0)
 }
 
 pub(crate) fn often(text: &str) -> Result<Said<f32>, String> {
