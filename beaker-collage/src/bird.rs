@@ -57,9 +57,9 @@ const LEVEL: f32 = 10.0;
 pub(crate) const IN_ONE_PIECE: f32 = 0.98;
 /// A piece is loose if it is smaller than this fraction of the largest one, and this far away from it. Distances are in
 /// square roots of the area of the largest piece. `docs/scenes.md` has measurements.
-const LOOSE: f32 = 0.05;
+const LOOSE: f32 = 0.15;
 const LOOSE_GAP: f32 = 0.1;
-/// The same for the distance to the tip of the bill, which a twig can separate from the head.
+/// The same for the distance to the tip of the bill. A twig can separate the head or the bill from the rest.
 const AT_BILL: f32 = 0.05;
 /// Pixels with less opacity are the soft edge of a piece. It is up to this wide.
 const SOLID: u8 = 64;
@@ -292,8 +292,8 @@ impl Bird {
         }
     }
 
-    /// The bird without small pieces that hang in the air beside it, such as a part of its perch, or a foot below a
-    /// twig. They stand out as soon as the bird moves.
+    /// The bird without small pieces that hang in the air beside it, such as a part of its perch, or the end of the tail
+    /// behind a branch. They stand out as soon as the bird moves. It is as [torn](Self::is_torn) as before.
     pub fn without_loose_pieces(self) -> Self {
         let columns = self.pixels.width() as usize;
         let is_solid = Vec::from_iter(self.pixels.pixels().map(|p| p.0[3] >= SOLID));
@@ -322,10 +322,12 @@ impl Bird {
             points.iter().any(|p| (*p - point).length() < reach * side)
         };
         let bill = self.about.joints.map(|joints| joints.bill.at);
+        let head = self.about.head.map(|head| head.area);
         let is_loose = |piece: &[usize]| {
             let rim = rim(piece);
             (piece.len() as f32) < LOOSE * largest.len() as f32
                 && !bill.is_some_and(|bill| is_near(&rim, bill, AT_BILL))
+                && !head.is_some_and(|head| rim.iter().any(|p| head.contains(*p)))
                 && !rim.iter().any(|p| is_near(&bird, *p, LOOSE_GAP))
         };
         pieces.retain(|piece| is_loose(piece));
@@ -348,7 +350,11 @@ impl Bird {
                 }
             }
         }
-        Self::new(pixels, self.about).expect("the largest piece is visible")
+        let tidy = Self::new(pixels, self.about).expect("the largest piece is visible");
+        Self {
+            whole: self.whole,
+            ..tidy
+        }
     }
 
     /// Converts a point in the picture to units.
@@ -802,11 +808,11 @@ mod tests {
 
     #[test]
     fn loose_pieces_go_and_bills_and_large_parts_stay() {
-        // A body, a foot close to it, a tail behind a twig, a tip of the bill, and a leaf with a soft edge.
+        // A body, a foot close to it, a wing behind a twig, the tip of the bill, and a leaf with a soft edge.
         let parts = [
             [100, 60, 200, 160],
             [140, 165, 150, 175],
-            [50, 130, 80, 160],
+            [20, 110, 70, 150],
             [225, 90, 235, 95],
             [250, 200, 262, 212],
         ];
@@ -833,18 +839,20 @@ mod tests {
             Bird::new(pixels.clone(), about).unwrap()
         };
         let visible = |bird: &Bird| bird.pixels.pixels().filter(|p| p.0[3] > 0).count();
-        let (body, foot, tail, bill, leaf) = (10_000, 100, 900, 50, 16 * 16);
+        let (body, foot, wing, bill, leaf) = (10_000, 100, 2_000, 50, 16 * 16);
         let all = bird(Some(joints));
-        assert_eq!(visible(&all), body + foot + tail + bill + leaf);
+        let whole = all.whole;
+        assert_eq!(visible(&all), body + foot + wing + bill + leaf);
         let tidy = all.without_loose_pieces();
-        assert_eq!(visible(&tidy), body + foot + tail + bill);
+        assert_eq!(visible(&tidy), body + foot + wing + bill);
+        assert_eq!(tidy.whole, whole);
         // The picture ends where the bird does, and the joints moved along.
-        assert_eq!(tidy.pixels.dimensions(), (185, 115));
-        assert_eq!(tidy.about.joints.unwrap().bill.at, Point::new(184.0, 32.0));
+        assert_eq!(tidy.pixels.dimensions(), (215, 115));
+        assert_eq!(tidy.about.joints.unwrap().bill.at, Point::new(214.0, 32.0));
         // Nobody knows that it is a bill.
         assert_eq!(
             visible(&bird(None).without_loose_pieces()),
-            body + foot + tail
+            body + foot + wing
         );
     }
 
