@@ -4,7 +4,9 @@
 
 To move the head, the tail, the legs and the wings of a cutout, beaker has to know where they begin and end. We want to read that from the detector, instead of running another model: a small head gets the final feature of a bird's query and the detector's feature maps inside its box, and returns the joints. The detector itself stays as it is, so none of its results change.
 
-On the test birds, the head finds 89% of the visible joints, and 92% of those are off by less than 10% of the bird's length. For each bird, it needs 1.2% of the multiplications of one run of the detector.
+On the birds of the last test, the head finds 89% of the visible joints, and 94% of those are off by less than 10% of the bird's length. For each bird, it needs 1.2% of the multiplications of one run of the detector.
+
+There are two rounds. The first part of this page describes the first head and its test, and [the second round](#second-round) the one that replaces it.
 
 ## Joints
 
@@ -377,15 +379,55 @@ The constant for the legs of flying birds is a separate question, which doesn't 
 
 `detector_model/joints/second_test.py` checks the criteria. The number for the first one comes from the rigs of the branch.
 
+### Results of the second test
+
+The test ran once, on January 1, 2027 at 03:35 UTC. The new head passes all six criteria, and it would also have passed the narrower margins that we had first. 159 of the 160 birds count, because one picture shows only the head and the neck of a bird.
+
+| Criterion | Limit | New head | First round | Difference | |
+|---|---|---|---|---|---|
+| 1. Birds whose rig can beat all visible wings or walk | more | 33.3% | 27.0% | +6.3 (2.5 to 10.7) | passed |
+| 2. Visible feet within 10% | at most 1 point less | 69.5% | 63.0% | +6.5 (−0.7 to 13.4) | passed |
+| 3. Flying birds with all visible wings in place | at most 4 points less | 83.9% | 80.4% | +3.6 (−4.8 to 12.3) | passed |
+| 4. Hidden feet that are reported | at most 3 points more | 11.0% | 8.5% | +2.4 (−1.4 to 6.9) | passed |
+| 4. Hidden joints that are reported | at most 14% | 8.1% | 8.3% | −0.1 (−2.2 to 2.0) | passed |
+| 5. Found joints within 10% | at least 88% | 94.1% | 92.1% | +2.0 (0.5 to 3.6) | passed |
+| 5. Median error | at most 3.5% | 1.8% | 2.0% | −0.2 (−0.3 to −0.1) | passed |
+| 6. Birds with a joint over 20% off | at most 20% | 11.3% | 17.0% | −5.7 (−10.7 to −1.3) | passed |
+
+With the new head, the rigs of 11 more birds can move, and that of one bird no longer can. With perfect joints, 37% of the birds could, so the new head brings about 60% of what was possible.
+
+The false feet are the closest criterion. They rise in standing birds, from 11 to 17% of the hidden ones, while 77 instead of 68% of the visible ones are found within 10%. In the cross-validation, the false ones didn't rise, and with 83 hidden feet this may be chance, but it may also be the price of the better feet.
+
+**The constant for the legs of flying birds** meets its rule. If their legs and feet count above −0.5, 21 instead of 12 of their 31 visible feet are found within 10% (+29 points), and 11 instead of 4 of the 81 hidden ones are reported (14%). So beaker should use it.
+
+The 25 birds that were labeled twice agree better than those of the first round: 99.5% of the joints are within 10%, with a median of 0.8%, and both labelings agree about the visibility of 96%.
+
+| Joint | Labels | Median | Below 5% | Below 10% | Found | False |
+|---|---|---|---|---|---|---|
+| Bill | 148 | 0.7 | 95% | 97% | 96% | 55% |
+| Neck | 158 | 2.1 | 91% | 98% | 99% | – |
+| Base of the tail | 145 | 2.3 | 77% | 96% | 93% | 29% |
+| Tip of the tail | 146 | 1.6 | 84% | 90% | 98% | 46% |
+| Leg | 111 | 1.7 | 90% | 98% | 80% | 5% |
+| Ankle | 53 | 1.3 | 100% | 100% | 42% | 1% |
+| Foot | 154 | 1.7 | 87% | 95% | 73% | 11% |
+| Shoulder | 112 | 2.5 | 84% | 96% | 91% | – |
+| Wrist | 119 | 3.0 | 74% | 87% | 95% | – |
+| Wing tip | 121 | 1.4 | 88% | 90% | 95% | – |
+| All | 1267 | 1.8 | 86% | 94% | 89% | 8% |
+
+The numbers can't be compared with those of the first test, because these are other birds and folded wings don't count here.
+
 ## Limitations
 
-- The head misses more than a quarter of the legs and feet that the labelers saw. Of the 37 legs and feet of flying test birds, it finds only 28%.
-- Wrists of folded wings are often more than 5% off. The labelers agree less about them, too.
-- Sometimes both sides end up in the same place. If the head finds both wrists of a test bird, that is wrong for 1 in 13 birds, and for 1 in 28 with the tips of the wings. In long-legged birds that fly, the head can mistake the feet for the tail, and in silhouettes the front of the bird for its back.
-- About 40% of the birds have at least one joint that is off by more than 10%, and 15 to 20% have one that is off by more than 20%. An animation must be able to cope with that, for example by leaving out a wing whose parts have impossible lengths.
+- The head misses 20% of the legs and 27% of the feet that the labelers saw in the second test, and more than half of the ankles. In flying birds, it finds only about 40% of the feet, or two thirds with their own limit.
+- Wrists are the least accurate joint, and those of folded wings are often more than 5% off. The labelers agree less about them, too.
+- Sometimes both sides end up in the same place. In the second test, that is so for the tips of both wings in 3 of 55 birds (5 of 54 with the first head). In long-legged birds that fly, the head can mistake the feet for the tail, and in silhouettes the front of the bird for its back.
+- 27% of the birds have at least one joint that is off by more than 10%, and 11% have one that is off by more than 20%. An animation must be able to cope with that, for example by leaving out a wing whose parts have impossible lengths.
+- The results for the rig are for one version of its rules, which were chosen with the joints of the first head.
 - The labels come from a language model. Where the head and a label disagree, the label is sometimes wrong.
 
-We looked at the ten test birds with the largest errors after the results were written down:
+After the results of the first test were written down, we looked at its ten birds with the largest errors:
 
 - In five flying birds, joints of both wings are on the same wing. In three of them, the other wing is blurred, seen from its edge or partly hidden, and in two it is easy to see.
 - In four birds, the tip of a wing and the tip of the tail are mixed up, or the tip of a wing is on the body. One of these is a dead owl with a spread wing, and one is also among the five above.
