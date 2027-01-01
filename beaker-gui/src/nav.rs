@@ -2,8 +2,8 @@
 //! so that the back button, the back gesture and a reload work. `docs/window.md` has the grammar and the rules for the
 //! history.
 
-use crate::view::collages::library::Shelf;
 use crate::collection::{Collection, Item, Query, Within};
+use crate::view::collages::library::Shelf;
 
 #[cfg(target_arch = "wasm32")]
 use crate::web::History;

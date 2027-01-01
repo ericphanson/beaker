@@ -9,8 +9,8 @@ use egui::{Color32, Context, Painter, Pos2, Rect, Role, Stroke, TextureHandle, U
 use image::{imageops, RgbaImage};
 
 use super::backdrops::{background, is_missing, part, texture, DECORATIONS};
-use super::panels::{chip, swatch, title};
 use super::library::Shelf;
+use super::panels::{chip, swatch, title};
 use super::{quiet, Collages};
 use crate::collage::studio::Desk;
 use crate::collage::{Decorated, Hand, Make, Paper};

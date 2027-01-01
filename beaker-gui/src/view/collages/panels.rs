@@ -593,7 +593,20 @@ impl Collages {
             }
             for (paper, color, name) in papers.chain(has_background.then_some(none)) {
                 let is_now = paper == now && !is_of_photo;
-                let paint = plain(color);
+                let paint = |painter: &Painter, place: Rect| {
+                    plain(color)(painter, place);
+                    if paper == Paper::Auto {
+                        let [r, g, b] = color.unwrap_or_default().map(f32::from);
+                        let is_light = 0.3 * r + 0.6 * g + 0.1 * b > 128.0;
+                        let ink = if is_light {
+                            Color32::BLACK
+                        } else {
+                            Color32::WHITE
+                        };
+                        let (at, middle) = (place.center(), egui::Align2::CENTER_CENTER);
+                        painter.text(at, middle, "Auto", style::medium(12.0), ink);
+                    }
+                };
                 if row.item(is_now, |ui| swatch(ui, &name, SWATCH, RADIO, is_now, paint)) {
                     chosen = Some(Some(paper));
                 }

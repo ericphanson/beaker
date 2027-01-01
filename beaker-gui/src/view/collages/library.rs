@@ -473,7 +473,15 @@ impl Collages {
                     let (is_in, is_beakers) = self.has_card(shelf, k);
                     let card = &self.library.cards[shelf as usize][k];
                     if row.item(is_in, |ui| {
-                        picture(ui, card, vec2(side, side), is_in, is_beakers, false, |_, _| {})
+                        picture(
+                            ui,
+                            card,
+                            vec2(side, side),
+                            is_in,
+                            is_beakers,
+                            false,
+                            |_, _| {},
+                        )
                     }) {
                         chosen = Some(k);
                     }
@@ -531,7 +539,7 @@ impl Collages {
         let (start, mut tops, mut chosen) = (ui.cursor().top(), Vec::new(), None);
         for (number, (name, cards)) in self.groups(shelf, across).into_iter().enumerate() {
             tops.push(ui.cursor().top() - start);
-            ui.add_space(if number == 0 { 4.0 } else { 14.0 });
+            ui.add_space(if number == 0 { 4.0 } else { 10.0 });
             let heading = egui::RichText::new(&name).font(serif(NAME)).color(ink());
             ui.label(heading);
             ui.add_space(6.0);
@@ -561,7 +569,7 @@ impl Collages {
                         }
                     }
                 });
-                ui.add_space(4.0);
+                ui.add_space(8.0);
             }
         }
         ui.add_space(20.0);
@@ -575,7 +583,11 @@ impl Collages {
     fn cards_in(&mut self, ui: &mut Ui, cx: &mut Cx, shelf: Shelf, area: Rect, across: usize) {
         let head = area.with_max_y(area.top() + 50.0);
         let names = Vec::from_iter(self.groups(shelf, across).into_iter().map(|(name, _)| name));
-        let now = self.library.tops.iter().rposition(|top| *top <= self.library.top + 24.0);
+        let now = self
+            .library
+            .tops
+            .iter()
+            .rposition(|top| *top <= self.library.top + 24.0);
         let builder = UiBuilder::new().max_rect(head.shrink2(vec2(0.0, 5.0)));
         ui.scope_builder(builder, |ui| {
             row(ui, ("groups", shelf), 6.0, false, |row| {
@@ -589,7 +601,13 @@ impl Collages {
                 }
             });
         });
-        widgets::line(ui.painter(), area.left(), area.right(), head.bottom(), hair());
+        widgets::line(
+            ui.painter(),
+            area.left(),
+            area.right(),
+            head.bottom(),
+            hair(),
+        );
         let goal = self.library.goal.take();
         within(ui, area.with_min_y(head.bottom() + 1.0), "library", |ui| {
             let name = format!("{shelf:?}");
@@ -642,27 +660,37 @@ impl Collages {
                 let wide = (0.46 * area.width()).clamp(360.0, 640.0);
                 let list = area.with_min_x(area.right() - wide);
                 let left = area.with_max_x(list.left());
-                let left = left.shrink2(vec2(margin, 8.0)).with_max_x(left.right() - 12.0);
+                let left = left
+                    .shrink2(vec2(margin, 8.0))
+                    .with_max_x(left.right() - 12.0);
                 let about = left.with_min_y(left.bottom() - 48.0);
                 let canvas = left.with_max_y(about.top() - 12.0);
                 let canvas = self.small_canvas(ui, cx, canvas, Align2::CENTER_CENTER);
                 let about = about.translate(vec2(0.0, canvas.bottom() + 12.0 - about.top()));
-                self.about_chosen(ui, cx, shelf, about.intersect(canvas.expand2(vec2(0.0, 999.0))));
+                self.about_chosen(
+                    ui,
+                    cx,
+                    shelf,
+                    about.intersect(canvas.expand2(vec2(0.0, 999.0))),
+                );
                 let across = if shelf == Shelf::Backgrounds { 3 } else { 4 };
                 self.cards_in(ui, cx, shelf, list.shrink2(vec2(margin, 0.0)), across);
             }
             _ if is_second() => {
                 let about = area.with_min_y(area.bottom() - 104.0);
-                let list = area.with_max_y(about.top()).shrink2(vec2(margin, 0.0));
-                let across = if shelf == Shelf::Backgrounds { 2 } else { 3 };
-                self.cards_in(ui, cx, shelf, list, across);
-                widgets::line(ui.painter(), area.left(), area.right(), about.top(), hair());
                 let inner = about.shrink2(vec2(margin, 8.0));
                 let small = inner.with_max_x(inner.left() + 0.4 * inner.width());
+                // Before the list: what is touched there is ordered in the next frame, when its file is there.
                 let canvas = self.small_canvas(ui, cx, small, Align2::LEFT_CENTER);
+                widgets::line(ui.painter(), area.left(), area.right(), about.top(), hair());
                 let text = inner.with_min_x(canvas.right() + 12.0);
                 let text = Rect::from_center_size(text.center(), vec2(text.width(), 46.0));
                 self.about_chosen(ui, cx, shelf, text);
+                let list = area.with_max_y(about.top()).shrink2(vec2(margin, 0.0));
+                let [wide, high] = self.format(cx.frame).size(self.screen);
+                let is_upright = shelf == Shelf::Decorations || 10 * wide < 9 * high;
+                let across = if is_upright { 3 } else { 2 };
+                self.cards_in(ui, cx, shelf, list, across);
             }
             _ => {
                 let [across, down] = self.format(cx.frame).size(self.screen);
@@ -670,7 +698,8 @@ impl Collages {
                 let high = (width * down as f32 / across as f32).min(0.4 * area.height());
                 let top = Rect::from_min_size(area.min + vec2(margin, 4.0), vec2(width, high));
                 self.small_canvas(ui, cx, top, Align2::CENTER_CENTER);
-                let about = Rect::from_min_size(top.left_bottom() + vec2(0.0, 8.0), vec2(width, 46.0));
+                let about =
+                    Rect::from_min_size(top.left_bottom() + vec2(0.0, 8.0), vec2(width, 46.0));
                 self.about_chosen(ui, cx, shelf, about);
                 let list = area.with_min_y(about.bottom()).shrink2(vec2(margin, 0.0));
                 self.cards_in(ui, cx, shelf, list, 3);
@@ -715,7 +744,10 @@ fn picture(
         let uv = covering(credit.shape, inner);
         let shape = RectShape::filled(inner, round, Color32::WHITE);
         painter.add(shape.with_texture(card.picture.id(), uv));
-        birds(&painter.with_clip_rect(place.intersect(painter.clip_rect())), place);
+        birds(
+            &painter.with_clip_rect(place.intersect(painter.clip_rect())),
+            place,
+        );
         let (line, kind) = (Stroke::new(1.0_f32, hair()), StrokeKind::Inside);
         painter.rect_stroke(place, round, line, kind);
         if is_in {
@@ -724,7 +756,7 @@ fn picture(
         }
         if has_name {
             let note = match (is_beakers, credit.is_photo) {
-                (true, _) => "Beaker's choice",
+                (true, _) => "Auto",
                 (_, true) => "Photo",
                 _ => "",
             };
@@ -743,7 +775,11 @@ fn picture(
     };
     let name = format!("{}: {}", credit.name, credit.line());
     response.widget_info(|| WidgetInfo::selected(role, true, is_in, &name));
-    response.on_hover_text(&credit.name).clicked()
+    if has_name {
+        response.clicked()
+    } else {
+        response.on_hover_text(&credit.name).clicked()
+    }
 }
 
 /// The way to a background from one's own photos.
@@ -795,7 +831,9 @@ impl Sheet for About {
             return;
         };
         if !credit.is_photo {
-            let text = egui::RichText::new(&credit.title).font(serif(NAME)).color(ink());
+            let text = egui::RichText::new(&credit.title)
+                .font(serif(NAME))
+                .color(ink());
             ui.add(egui::Label::new(text).wrap());
             ui.add_space(4.0);
         }
