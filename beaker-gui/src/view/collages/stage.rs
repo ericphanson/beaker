@@ -237,29 +237,25 @@ impl Stage {
     /// The bird at a point of the screen: the one in front, or the nearest if the point is a little beside them.
     pub fn bird_at(&self, birds: &[Bird], at: Pos2) -> Option<u32> {
         let canvas = self.canvas.filter(|canvas| canvas.contains(at))?;
-        let scale = canvas.width() / self.size(canvas).x;
-        let at = self.to_canvas(canvas, at);
-        let away = |place: &Place| {
-            let own = place.frame().to_bird(at);
-            (birds[place.bird].outline.distance(own) * place.size * scale).max(0.0)
-        };
+        let away = |place: &Place| self.distance(birds, place, 0.0, canvas, at).max(0.0);
         let all = self.poses.iter().rev().map(|place| (away(place), place));
         let near = all.filter(|(away, _)| *away < REACH);
         let (_, hit) = near.min_by(|a, b| a.0.total_cmp(&b.0))?;
         Some(hit.bird as u32)
     }
 
-    /// Whether a point of the canvas is on another bird than this one.
-    pub fn is_on_other(&self, birds: &[Bird], number: u32, canvas: Rect, at: Pos2) -> bool {
-        let at = self.to_canvas(canvas, at);
-        let mut others = self
-            .poses
-            .iter()
-            .filter(|place| place.bird != number as usize);
-        others.any(|place| {
-            let own = place.frame().to_bird(at);
-            birds[place.bird].outline.distance(own) < 0.0
-        })
+    /// How far a point of the screen is from a bird with this much room around it, in units. It is negative inside.
+    pub fn distance(
+        &self,
+        birds: &[Bird],
+        place: &Place,
+        room: f32,
+        canvas: Rect,
+        at: Pos2,
+    ) -> f32 {
+        let scale = canvas.width() / self.size(canvas).x;
+        let own = place.frame().to_bird(self.to_canvas(canvas, at));
+        (birds[place.bird].outline.distance(own) - room) * place.size * scale
     }
 
     /// The box around a bird, on the screen.

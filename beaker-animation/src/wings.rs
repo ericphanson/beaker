@@ -513,6 +513,7 @@ mod tests {
             is_flying: true,
             flaps: true,
             is_cut: false,
+            mass: None,
             sources: Vec::new(),
             reasons: Vec::new(),
         })

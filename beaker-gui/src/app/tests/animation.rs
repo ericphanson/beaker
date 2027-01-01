@@ -210,33 +210,13 @@ fn a_joint_that_is_dragged_changes_only_its_bird() {
 }
 
 #[test]
-fn bones_tags_and_reasons_show_how_the_birds_are_moved() {
+fn bones_and_reasons_show_how_the_birds_are_moved() {
     for size in [PHONE, [1280.0, 800.0]] {
         let mut gui = animation(size);
         let shown = |gui: &Gui| gui.state().settings.shows_bones;
         assert!(!shown(&gui));
         click(&mut gui, "Show bones");
         assert!(shown(&gui) && gui.state().settings.boxes.is_none());
-        gui.run_steps(3);
-        let (tags, heads) = gui.state().views.collages.tags();
-        // There is less room on a phone.
-        let least = if size == PHONE {
-            2
-        } else {
-            birds(&gui).len() / 2
-        };
-        assert!(tags.len() >= least, "{} tags", tags.len());
-        for (text, place) in &tags {
-            assert!(!text.is_empty() && place.max.x < size[0]);
-            assert!(!heads.iter().any(|head| head.intersects(*place)), "{text}");
-        }
-        // The birds move, and the tags don't.
-        let before = shapes(&gui);
-        gui.run_steps(60);
-        assert!(!others(&before, &shapes(&gui)).is_empty());
-        assert_eq!(gui.state().views.collages.tags().0, tags);
-
-        // The list begins with what the bird does.
         let bird = select(&mut gui);
         let is_flying = gui.state().views.collages.is_flying(bird);
         let so = if is_flying {
@@ -244,22 +224,59 @@ fn bones_tags_and_reasons_show_how_the_birds_are_moved() {
         } else {
             "Stays where its feet are"
         };
-        assert_sees(&gui, &[so]);
+        assert_sees(&gui, &["Why it moves like this", so]);
         // What somebody has chosen is the reason now.
         click(&mut gui, if is_flying { "Sitting" } else { "Flying" });
         wait_until(&mut gui, |gui| gui.state().views.collages.can_all_move());
         assert_sees(&gui, &["your choice"]);
         assert!(!sees(&gui, so));
         click(&mut gui, "Hide bones");
-        gui.run_steps(3);
         assert!(!sees(&gui, "your choice"));
     }
     let mut gui = animation([1280.0, 800.0]);
     press(&mut gui, Key::B);
-    assert_sees(
-        &gui,
-        &["Hide bones", "Filled points were found in the photo"],
-    );
+    assert_sees(&gui, &["Hide bones", "Point at a bird"]);
+    // The pointer doesn't have to select a bird.
+    let at = gui.state().views.collages.a_bird();
+    gui.hover_at(at.into());
+    gui.run_steps(20);
+    assert_sees(&gui, &["from the photo"]);
+    assert_eq!(gui.state().views.collages.selected(), None);
+}
+
+/// Shows the bones, and returns the tags. None covers a head, and all stay while the birds move.
+fn tags(gui: &mut Gui) -> Vec<(String, egui::Rect)> {
+    go(gui, Place::Animation);
+    click(gui, "Show bones");
+    gui.run_steps(3);
+    let (tags, heads) = gui.state().views.collages.tags();
+    for (text, place) in &tags {
+        let is_on_head = heads.iter().any(|head| head.intersects(*place));
+        assert!(!text.is_empty() && !is_on_head, "{text}");
+    }
+    let before = shapes(gui);
+    gui.run_steps(60);
+    assert!(!others(&before, &shapes(gui)).is_empty());
+    assert_eq!(gui.state().views.collages.tags().0, tags);
+    click(gui, "Hide bones");
+    tags
+}
+
+#[test]
+fn all_birds_have_a_tag_or_none_has() {
+    let mut gui = collages_at(20.0, [1280.0, 800.0]);
+    let all = birds(&gui).len();
+    assert!(all > 15 && tags(&mut gui).is_empty());
+    while birds(&gui).len() > 4 {
+        go(&mut gui, Place::Collages);
+        let at = gui.state().views.collages.a_bird();
+        touch(&mut gui, egui::TouchPhase::Start, at);
+        touch(&mut gui, egui::TouchPhase::End, at);
+        gui.run_steps(3);
+        click(&mut gui, "Take out");
+        rest(&mut gui);
+    }
+    assert_eq!(tags(&mut gui).len(), 4);
 }
 
 #[test]
