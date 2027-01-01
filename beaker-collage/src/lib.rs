@@ -129,6 +129,7 @@ pub use dial::{Dial, Dials};
 pub use draw::{draw, Finish};
 pub use flaw::Flaw;
 pub use geometry::{Point, Rect};
+pub use layouts::foot::foot;
 pub use pattern::Pattern;
 pub use perch::Perch;
 pub use place::{Place, Stance};
