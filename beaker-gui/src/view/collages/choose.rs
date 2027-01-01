@@ -16,6 +16,7 @@ use crate::collage::Source;
 use crate::collection::{around, Group, Item, Query};
 use crate::frame::Frame;
 use crate::style::{field, hair, ink, paper, pencil, sans, serif, BODY, SMALL};
+use crate::tiles::Picture;
 use crate::view::{Action, Cx, Tab, Tone};
 use crate::widgets::{self, columns, row, Button, Did, Grid, Tile, Tiles};
 
@@ -403,10 +404,15 @@ fn part_of(
     Some(around(photo.size()?, bird, false, 1.0, 0.8))
 }
 
+/// A bird from close by, in its photo.
+pub fn picture_of(ui: &Ui, cx: &mut Cx, item: Item, side: f32) -> Option<Picture> {
+    let part = part_of(cx.collection, item);
+    cx.picture(ui, egui::Vec2::splat(side), item.photo, part)
+}
+
 /// Paints a bird from close by, as a round piece of its photo.
 pub fn close_up(ui: &Ui, cx: &mut Cx, place: Rect, item: Item, opacity: f32) {
-    let part = part_of(cx.collection, item);
-    let picture = cx.picture(ui, place.size(), item.photo, part);
+    let picture = picture_of(ui, cx, item, place.width());
     let painter = ui.painter();
     let (center, radius) = (place.center(), place.width() / 2.0);
     let Some(picture) = picture else {
