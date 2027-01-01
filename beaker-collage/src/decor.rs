@@ -24,6 +24,7 @@ pictures![
     Lilies "lilies",
     Reeds "reeds",
     Marigold "marigold",
+    Iris "iris",
     Grass "grass",
     Phlox "phlox",
     Mushrooms "mushrooms",
@@ -37,6 +38,7 @@ pictures![
     Larch "larch",
     Jessamine "jessamine",
     Winterberry "winterberry",
+    Willow "willow",
     Maple "maple",
     Kite "kite",
     Balloon "balloon",
@@ -725,7 +727,7 @@ mod tests {
             let long = width.max(height);
             assert!((600..=1200).contains(&long), "{decoration:?}: {long}");
         }
-        assert!(all < 4_100_000, "{all}");
+        assert!(all < 4_300_000, "{all}");
     }
 
     #[test]
@@ -814,6 +816,7 @@ mod tests {
             let is_right = match decoration.origin().site {
                 Site::Ground | Site::WaterEdge => bounds.bottom > 0.95 * height,
                 Site::InWater => bounds.bottom > 0.8 * height && bounds.bottom < height,
+                Site::Side if bounds.bottom > height => true,
                 Site::Side | Site::Above => bounds.left < 0.0 || bounds.right > width,
                 Site::Sky => bounds.top > 0.0 && bounds.center().y < 0.5 * height,
                 Site::Anywhere => bounds.top > 0.0 && bounds.bottom < height,

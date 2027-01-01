@@ -117,13 +117,35 @@ impl Collages {
         if self.decorates_soon {
             return;
         }
-        let is_changed = |number| self.choice.hands.get(&number).is_some_and(Hand::is_changed);
-        let is_own = |one: &Decorated| {
-            !one.is_optional || one.is_in_front.is_some() || is_changed(one.number)
-        };
-        let mut decorations = self.choice.decorations.clone();
-        decorations.retain(is_own);
+        let (decorations, tried) = self.other_decorations();
+        self.held = None;
+        self.commit(|choice| {
+            choice.decorate(decorations);
+            choice.tried = tried;
+        });
+    }
+
+    /// Whether the person has chosen or changed a decoration.
+    fn is_own(&self, one: &Decorated) -> bool {
+        let hand = self.choice.hands.get(&one.number);
+        !one.is_optional || one.is_in_front.is_some() || hand.is_some_and(Hand::is_changed)
+    }
+
+    /// For Shuffle: others in place of those that beaker chose, if there are any.
+    pub fn shuffled_decorations(&mut self) -> Option<(Vec<Decorated>, Vec<Decoration>)> {
+        let mut all = self.choice.decorations.iter();
+        let has_any = all.any(|one| !self.is_own(one));
+        (has_any && !self.is_open()).then(|| self.other_decorations())
+    }
+
+    /// The person's own decorations and a new choice, which repeats as little as possible, and what was
+    /// [tried](crate::collage::Choice::tried) after that.
+    fn other_decorations(&mut self) -> (Vec<Decorated>, Vec<Decoration>) {
+        let all = self.choice.decorations.iter().cloned();
+        let (mut decorations, old): (Vec<_>, Vec<_>) = all.partition(|one| self.is_own(one));
         let own = Vec::from_iter(decorations.iter().map(|one| one.what));
+        let is_old = |one: &&Decoration| old.iter().any(|old| old.what == **one);
+        let old_ones = |set: &&Vec<Decoration>| set.iter().filter(is_old).count();
         let (birds, scenery) = self.surroundings();
         let mut tried = self.choice.tried.clone();
         // The first set is that of `--decorations auto`.
@@ -132,12 +154,13 @@ impl Collages {
         let sets = Vec::from_iter(sets);
         let first = |set: &Vec<Decoration>| set.first().copied();
         let is_new = |set: &&Vec<Decoration>| first(set).is_some_and(|one| !tried.contains(&one));
-        let new = sets.iter().find(is_new).unwrap_or_else(|| {
+        let new = sets.iter().filter(is_new).min_by_key(old_ones);
+        let new = new.unwrap_or_else(|| {
             // All have had their turn.
             let last = tried.pop();
             tried.clear();
-            let other = sets.iter().find(|set| first(set) != last);
-            other.unwrap_or(&sets[0])
+            let others = sets.iter().filter(|set| first(set) != last);
+            others.min_by_key(old_ones).unwrap_or(&sets[0])
         });
         tried.extend(first(new));
         decorations.extend(new.iter().map(|&what| Decorated {
@@ -146,11 +169,7 @@ impl Collages {
             is_optional: true,
             is_in_front: None,
         }));
-        self.held = None;
-        self.commit(|choice| {
-            choice.decorate(decorations);
-            choice.tried = tried;
-        });
+        (decorations, tried)
     }
 
     /// All decorations, from the one that suits the birds and the background best.

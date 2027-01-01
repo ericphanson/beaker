@@ -56,13 +56,14 @@ By default, all birds are about equally large. With `Dial::Sizes`, an eagle is l
 
 ## Decorations
 
-`decorations/` has 20 plants and other things that were cut out of old paintings, prints and photographs. `decorations.json` lists them with their sources, and `just decorations FOLDER` cuts them out of the scans in a folder, or downloads those that are missing. `build.rs` turns this list and the one of the backgrounds into Rust, so that the website's program needs no code to read them. No collage has decorations unless somebody asks for them.
+`decorations/` has 22 plants and other things that were cut out of old paintings, prints and photographs. `decorations.json` lists them with their sources, and `just decorations FOLDER` cuts them out of the scans in a folder, or downloads those that are missing. `build.rs` turns this list and the one of the backgrounds into Rust, so that the website's program needs no code to read them. No collage has decorations unless somebody asks for them.
 
 | Name | From | Artist | Museum |
 |---|---|---|---|
 | `lilies` | Common American Swan, 1838 | Robert Havell after John James Audubon | [National Gallery of Art](https://www.nga.gov/artworks/32552) |
 | `reeds` | Yellow-breasted Rail, 1836 | Robert Havell after John James Audubon | [National Gallery of Art](https://www.nga.gov/artworks/32470) |
 | `marigold` | Marsh Marigold (Caltha palustris), 1924 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26116) |
+| `iris` | Western Blue Flag (Iris missouriensis), 1933 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26083) |
 | `grass` | The Large Piece of Turf, 1503 | Albrecht Dürer | [Albertina, via Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Albrecht_D%C3%BCrer_-_The_Large_Piece_of_Turf,_1503_-_Google_Art_Project.jpg) |
 | `phlox` | Prairie Titlark, 1830 | Robert Havell after John James Audubon | [National Gallery of Art](https://www.nga.gov/artworks/30599) |
 | `mushrooms` | Untitled (Study of Mushrooms), 1880 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26503) |
@@ -76,6 +77,7 @@ By default, all birds are about equally large. With `Dial::Sizes`, an eagle is l
 | `larch` | Western Larch (Larix occidentalis), 1923 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26546) |
 | `jessamine` | Carolina Jessamine (Gelsemium sempervirens), 1926 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=25934) |
 | `winterberry` | Winterberry (Ilex verticillata), 1920 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26577) |
+| `willow` | Pussy Willow (Salix discolor), 1920 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26246) |
 | `maple` | Untitled (Autumn Leaves), 1877 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26507) |
 | `kite` | Kite Flying, about 1766 | Suzuki Harunobu | [The Metropolitan Museum of Art](https://www.metmuseum.org/art/collection/search/54541) |
 | `balloon` | Aerostation, about 1785 | Unknown artist | [Smithsonian Libraries](https://library.si.edu/digital-library/book/scrapbookofearly00upco) |
@@ -136,7 +138,7 @@ The page is one large picture of the user's birds. It is there as soon as Collag
   - `Studio::decorate` adds them after the birds have their places, so no bird moves. It keeps their places as long as the birds stay (`Spots`). Only what is in the sky gets a new one if the background gets another horizon.
   - While birds are still to come, decorations wait. Otherwise, every new arrangement would move them.
   - A decoration that a person moves in front of the head of a bird goes behind it (`decor::may_be_in_front`), unless the person has touched "To the front".
-  - **"Decorate for me"** chooses with the rules of `--decorations auto`, and the first time it chooses the same. After that, it begins with a plant that it has not chosen yet for this collage (`Choice::tried`), until all have had their turn. What a person has added, moved or changed stays, and counts as one of the two to four. Those without room are left out (`Decorated::is_optional`), except for the first one on the ground, in the water or on a branch.
+  - **"Decorate for me"** chooses with the rules of `--decorations auto`, and the first time it chooses the same. After that, it begins with a plant that it has not chosen yet for this collage (`Choice::tried`), until all have had their turn. Shuffle also chooses others. What a person has added, moved or changed stays, and counts as one of the two to four. Those without room are left out (`Decorated::is_optional`), except for the first one on the ground, in the water or on a branch.
 - **The title** is shown in every font, so that nobody has to know their names. On the website, each font is a file of 13 to 61 KB, which is downloaded when its tile comes into sight. Until the font that a person has chosen is there, for example after the next visit, the title is in the usual one, and saving waits for it. If a font lacks a letter, the whole title is in Noto Sans. Patterns have no title yet. On a phone, the field, the fonts and the other choices just fit into the drawer without scrolling, so a fourth row would be out of sight.
 - **Files** are made ahead, so that saving is quick. `Order::Save` has a number and the round of the cutouts, and an answer with an older one is ignored. If a studio breaks twice on the same choice, the page says so and does not try again until something is changed.
 - **Birds that are repeated,** as in Word and Gift wrap, or in Heart and Silhouette with the knob "Repeat", cannot be moved, because their places belong to the design. The last bird cannot be taken out.
