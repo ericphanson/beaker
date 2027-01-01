@@ -24,6 +24,7 @@ use beaker::collage::print::Technique;
 use beaker::collage::{Aiming, Decoration, Look, Point, Scenery, Stance};
 use beaker::count;
 use beaker::sort::{gather, Sort};
+use beaker::species::Name;
 use egui::{
     pos2, vec2, Align2, Context, CursorIcon, Key, Pos2, Rect, RichText, Role, Sense, Ui, UiBuilder,
     Vec2, WidgetInfo,
@@ -1922,10 +1923,15 @@ impl Collages {
             for (font, _) in &waiting {
                 plan.without_font(*font);
             }
-            let names = |bird: &u32| Some(collection.name(self.cast.item(*bird)).1?.into());
+            let name = |bird: &u32| {
+                let name = collection.name(self.cast.item(*bird)).1?.clone();
+                // Nothing is drawn again when beaker only becomes more certain.
+                let probability = 1.0;
+                Some(Name { probability, ..name })
+            };
             let has_sizes = plan.style.dials.is_on(Dial::Sizes) == Some(true);
             if kind.has_names() && plan.style.has_names || has_sizes {
-                plan.names = plan.birds.iter().map(names).collect();
+                plan.names = plan.birds.iter().map(name).collect();
             }
             plan
         };

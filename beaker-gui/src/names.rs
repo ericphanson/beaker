@@ -18,17 +18,25 @@ struct Species {
 /// smaller without them.
 pub fn take_families() -> bool {
     #[cfg(not(feature = "tables"))]
-    {
-        static ARE_HERE: OnceLock<()> = OnceLock::new();
-        if ARE_HERE.get().is_none() {
-            let [families, traits] = ["families", "traits"].map(list);
-            let (Some(families), Some(traits)) = (families, traits) else {
-                return false;
-            };
-            beaker::species::set_tables(families, traits);
-            ARE_HERE.get_or_init(|| ());
-        }
+    if !has_families() {
+        let [families, traits] = ["families", "traits"].map(list);
+        let (Some(families), Some(traits)) = (families, traits) else {
+            return false;
+        };
+        beaker::species::set_tables(families, traits);
+        ARE_HERE.get_or_init(|| ());
     }
+    true
+}
+
+#[cfg(not(feature = "tables"))]
+static ARE_HERE: OnceLock<()> = OnceLock::new();
+
+/// Whether the library has the families and traits.
+pub fn has_families() -> bool {
+    #[cfg(not(feature = "tables"))]
+    return ARE_HERE.get().is_some();
+    #[cfg(feature = "tables")]
     true
 }
 

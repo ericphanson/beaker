@@ -33,6 +33,27 @@ function assemble(title) {
 }
 const versions = ['one', 'two', 'three'].map(assemble);
 
+// The colors of a part of the page, as soon as they stay the same.
+async function colors(page, clip) {
+  const look = async () => {
+    const shot = await page.screenshot({ clip });
+    return page.evaluate(async shot => {
+      const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${shot}`)).blob());
+      const canvas = new OffscreenCanvas(64, 8).getContext('2d');
+      canvas.imageSmoothingQuality = 'high';
+      canvas.drawImage(picture, 0, 0, 64, 8);
+      return [...canvas.getImageData(0, 0, 64, 8).data];
+    }, shot.toString('base64'));
+  };
+  let last, now = await look();
+  while (String(now) !== String(last)) {
+    await page.waitForTimeout(2000);
+    [last, now] = [now, await look()];
+  }
+  return now;
+}
+const differs = (one, other) => Math.max(...one.map((value, k) => Math.abs(value - other[k])));
+
 for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(',')) {
   describe(name, () => {
     let browser, context, page, server, site;
@@ -147,7 +168,6 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
     test('species are in the same order when the list of families arrives late', { skip: name === 'firefox', timeout: 90_000 }, async () => {
       const app = join(versions[0], 'app-one');
       const texts = Object.fromEntries(['families', 'traits'].map(name => [name, readFileSync(join(app, `${name}.txt`), 'utf8')]));
-      const differs = (one, other) => Math.max(...one.map((value, k) => Math.abs(value - other[k])));
       // The list is there in the first frame, or soon after that, or later than birds wait for it.
       const look = async when => {
         let isBroken = when !== 'at once';
@@ -165,25 +185,8 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
         }
         await page.goto(server.address);
         await hasPrograms(page);
-        // The colors of the photos in this part of the page, as soon as they stay the same. The birds at the top move.
-        const colors = async () => {
-          const shot = await page.screenshot({ clip: { x: 0, y: 560, width: 1280, height: 180 } });
-          return page.evaluate(async shot => {
-            const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${shot}`)).blob());
-            const canvas = new OffscreenCanvas(64, 8).getContext('2d');
-            canvas.imageSmoothingQuality = 'high';
-            canvas.drawImage(picture, 0, 0, 64, 8);
-            return [...canvas.getImageData(0, 0, 64, 8).data];
-          }, shot.toString('base64'));
-        };
-        const settled = async () => {
-          let last, now = await colors();
-          while (String(now) !== String(last)) {
-            await page.waitForTimeout(2000);
-            [last, now] = [now, await colors()];
-          }
-          return now;
-        };
+        // The photos, because the birds at the top move
+        const settled = () => colors(page, { x: 0, y: 560, width: 1280, height: 180 });
         if (when === 'soon') {
           await page.waitForTimeout(2000);
           isBroken = false;
@@ -232,6 +235,24 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       }
       assert.equal(await page.evaluate(() => beaker.list('families')), undefined);
       await page.context().close();
+      server.close();
+    });
+
+    test('birds have their true sizes in a collage while the page has no tables of the species', { skip: name === 'firefox', timeout: 60_000 }, async () => {
+      const server = await serve(path => (/families|traits/.test(path) ? null : versions[0]));
+      const look = async dials => {
+        const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+        const settings = { collage: { kind: 'Circle', tuned: { Circle: { dials } } } };
+        await page.addInitScript(settings => { localStorage['beaker settings'] = settings; }, JSON.stringify(settings));
+        await page.goto(`${server.address}#collages`);
+        await hasPrograms(page);
+        await page.waitForFunction(() => beaker.isMissing('families'), null, { timeout: 20_000 });
+        const now = await colors(page, { x: 160, y: 140, width: 700, height: 470 });
+        assert.equal(await page.evaluate(() => beaker.list('families')), undefined);
+        await page.context().close();
+        return now;
+      };
+      assert.ok(differs(await look(''), await look('sizes=yes')) > 60, 'the sizes are the same');
       server.close();
     });
 
