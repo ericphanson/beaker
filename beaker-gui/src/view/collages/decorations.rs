@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use beaker::collage::{decor, Bird, Decoration};
+use beaker::collage::{decor, Bird, Decoration, Scenery};
 use beaker::sort::Sort;
 use egui::{Color32, Context, Painter, Pos2, Rect, Role, Stroke, TextureHandle, Ui, Vec2};
 use image::{imageops, RgbaImage};
@@ -12,16 +12,17 @@ use super::backdrops::{background, is_missing, part, texture, DECORATIONS};
 use super::panels::{chip, swatch, title};
 use super::{quiet, Collages};
 use crate::collage::studio::Desk;
-use crate::collage::{Decorated, Make, Paper};
+use crate::collage::{Decorated, Hand, Make, Paper};
 use crate::examples;
 use crate::frame::Frame;
 use crate::style::{field, ink};
 use crate::view::Cx;
-use crate::widgets::row;
+use crate::widgets::{self, row, Button};
 
 /// The side of a decoration to choose.
 const DECORATION: f32 = 60.0;
 const DECORATION_ON_DESK: f32 = 56.0;
+const FOR_ME: &str = "Decorate for me";
 
 impl Collages {
     /// Decorations to add or to take away. Those that suit the birds come first.
@@ -35,6 +36,13 @@ impl Collages {
             self.offered = self.suiting();
         }
         let is_desk = cx.frame.is_desk();
+        if is_desk {
+            let button = Button::new(FOR_ME).height(widgets::touch_height(ui));
+            if button.show(ui).clicked() {
+                self.decorate_for_me();
+            }
+            ui.add_space(10.0);
+        }
         let side = if is_desk {
             DECORATION_ON_DESK
         } else {
@@ -75,23 +83,79 @@ impl Collages {
         if let Some(what) = chosen {
             self.toggle(what);
         }
-        // Elsewhere, there is room for it beside the other buttons.
-        if let Some((text, make)) = self.other_layer().filter(|_| cx.frame == Frame::Hand) {
-            ui.add_space(4.0);
-            if chip(ui, text, false) {
+        if is_desk {
+            return;
+        }
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            if chip(ui, FOR_ME, false) {
+                self.decorate_for_me();
+            }
+            // Elsewhere, there is room for it beside the other buttons.
+            let other = self.other_layer().filter(|_| cx.frame == Frame::Hand);
+            if let Some((_, make)) = other.filter(|(text, _)| chip(ui, text, false)) {
                 self.make(make, cx.collection);
             }
-        }
+        });
     }
 
-    /// All decorations, from the one that suits the birds and the background best.
-    fn suiting(&self) -> Vec<Decoration> {
+    /// The birds, and the picture behind them.
+    fn surroundings(&self) -> (Vec<&Bird>, Option<Scenery>) {
         let birds = self.ready().into_iter();
-        let birds = Vec::from_iter(birds.map(|(_, bird)| &self.cast.birds[bird as usize]));
+        let birds = birds.map(|(_, bird)| &self.cast.birds[bird as usize]);
         let scenery = match self.choice.recipe.paper {
             Paper::Picture(scenery) => Some(scenery),
             _ => None,
         };
+        (birds.collect(), scenery)
+    }
+
+    /// Adds decorations that suit the birds and the background. The next time, others take their place. Those that the person
+    /// has chosen or changed stay.
+    fn decorate_for_me(&mut self) {
+        self.decorates_soon = self.is_open();
+        if self.decorates_soon {
+            return;
+        }
+        let is_changed = |number| self.choice.hands.get(&number).is_some_and(Hand::is_changed);
+        let is_own = |one: &Decorated| {
+            !one.is_optional || one.is_in_front.is_some() || is_changed(one.number)
+        };
+        let mut decorations = self.choice.decorations.clone();
+        decorations.retain(is_own);
+        let own = Vec::from_iter(decorations.iter().map(|one| one.what));
+        let (birds, scenery) = self.surroundings();
+        let mut tried = self.choice.tried.clone();
+        // The first set is that of `--decorations auto`.
+        let seed = self.choice.recipe.tuning(self.kind()).seed + tried.len() as u64;
+        let sets = (seed..seed + 30).map(|seed| decor::some(&birds, scenery, &own, seed));
+        let sets = Vec::from_iter(sets);
+        let first = |set: &Vec<Decoration>| set.first().copied();
+        let is_new = |set: &&Vec<Decoration>| first(set).is_some_and(|one| !tried.contains(&one));
+        let new = sets.iter().find(is_new).unwrap_or_else(|| {
+            // All have had their turn.
+            let last = tried.pop();
+            tried.clear();
+            let other = sets.iter().find(|set| first(set) != last);
+            other.unwrap_or(&sets[0])
+        });
+        tried.extend(first(new));
+        decorations.extend(new.iter().map(|&what| Decorated {
+            what,
+            number: self.cast.decoration(what),
+            is_optional: true,
+            is_in_front: None,
+        }));
+        self.held = None;
+        self.commit(|choice| {
+            choice.decorate(decorations);
+            choice.tried = tried;
+        });
+    }
+
+    /// All decorations, from the one that suits the birds and the background best.
+    fn suiting(&self) -> Vec<Decoration> {
+        let (birds, scenery) = self.surroundings();
         let mut all = decor::suiting(&birds, scenery);
         all.order_by(|a, b| b.1.total_cmp(&a.1));
         all.into_iter().map(|(decoration, _)| decoration).collect()
@@ -102,6 +166,10 @@ impl Collages {
         if !self.can_move() {
             return;
         }
+        if self.decorates_soon && !self.is_open() {
+            self.decorate_for_me();
+        }
+        self.forget_those_without_room();
         self.decor.look(&self.choice.decorations, time);
         for &Decorated { what, number, .. } in &self.choice.decorations {
             let is_there = self.cast.birds[number as usize].is_decoration;
@@ -110,6 +178,24 @@ impl Collages {
                 self.cast.keep(number, outline);
             }
         }
+    }
+
+    /// Takes those out of the choice that beaker chose and that have no room in the picture.
+    fn forget_those_without_room(&mut self) {
+        let Some((number, _, asked)) = &self.ordered else {
+            return;
+        };
+        let arranged = self.stage.arranged.as_ref();
+        if asked.is_rough || arranged.is_none_or(|arranged| arranged.number != *number) {
+            return;
+        }
+        let was_asked = |one: &Decorated| {
+            let mut all = asked.plan.decorations.iter();
+            all.any(|(other, _)| other.number == one.number)
+        };
+        self.choice.decorations.retain(|one| {
+            !one.is_optional || !was_asked(one) || self.stage.is_in_front(one.number).is_some()
+        });
     }
 
     /// Adds a decoration, or takes it away. Nothing else moves.
@@ -122,6 +208,7 @@ impl Collages {
             decorations.push(Decorated {
                 what,
                 number,
+                is_optional: false,
                 is_in_front: None,
             });
         }

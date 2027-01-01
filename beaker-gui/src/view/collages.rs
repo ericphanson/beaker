@@ -173,6 +173,8 @@ pub struct Collages {
     decor: Decor,
     /// The decorations in the order in which they suit the birds.
     offered: Vec<Decoration>,
+    /// Whether beaker chooses decorations as soon as all birds have their places.
+    decorates_soon: bool,
     chooser: Chooser,
     /// While birds are chosen, the first one is shown as it is, and not as a pattern.
     is_first_plain: bool,
@@ -615,8 +617,7 @@ impl Collages {
         let own = &collection.own().names;
         let is_own = |number: &u32| own.contains_key(&self.cast.item(*number));
         let differs = |plan: &Plan| {
-            let hands = plan.decorations.iter().map(|(_, hand)| hand);
-            let is_moved = hands.into_iter().any(|hand| *hand != Hand::default());
+            let is_moved = plan.decorations.iter().any(|(_, hand)| hand.is_changed());
             let differs = [
                 (!plan.title.is_empty(), "leaves out the title"),
                 (
@@ -1687,7 +1688,8 @@ impl Collages {
             let text = if self.decor.is_missing(decorations) {
                 Some("The decoration did not load. Trying again…")
             } else {
-                let is_late = !decorations.is_empty() && self.decorations_wait(cx);
+                let is_late = !decorations.is_empty() || self.decorates_soon;
+                let is_late = is_late && self.decorations_wait(cx);
                 is_late.then_some("The decorations come when all birds have their places")
             };
             if let Some(text) = text {
