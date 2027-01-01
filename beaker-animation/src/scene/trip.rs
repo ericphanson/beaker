@@ -15,8 +15,6 @@ pub(crate) struct Trip {
     pub flying: usize,
     /// Why this photo is used.
     pub reasons: Vec<Reason>,
-    /// Where the bird is before it leaves, and after it has come back.
-    pub seat: Place,
     /// When the photos change, in seconds after the beginning of the loop.
     pub leaves: f32,
     pub lands: f32,
@@ -32,11 +30,12 @@ impl Trip {
         if time < self.leaves - begins || time > self.lands + begins {
             return Some(shown);
         }
-        let idle = &shown.pose;
-        let moment = if time < (self.leaves + self.lands) / 2.0 {
-            self.takeoff.at(time - self.leaves, &self.seat, idle)
+        // A bird that swims drifts a little, also while it crouches.
+        let (seat, idle) = (Self::seat_of(&shown), &shown.pose);
+        let moment = if time < self.farthest() {
+            self.takeoff.at(time - self.leaves, &seat, idle)
         } else {
-            self.takeoff.landing(time - self.lands, &self.seat, idle)
+            self.takeoff.landing(time - self.lands, &seat, idle)
         };
         let place = moment.place;
         let far = 2.5 * place.size;
@@ -48,7 +47,7 @@ impl Trip {
         let [right, down] = [Point::new(1.0, 0.0), Point::new(0.0, 1.0)]
             .map(|axis| frame.to_canvas(axis) - frame.to_canvas(Point::default()));
         // How far it has gone up, in its own size.
-        let up = ((self.seat.at.y - place.at.y) / shown.size).max(0.0);
+        let up = ((seat.at.y - place.at.y) / shown.size).max(0.0);
         Some(Shown {
             bird: if moment.is_flying {
                 self.flying
@@ -65,6 +64,11 @@ impl Trip {
             water: shown.water.filter(|_| !moment.is_flying),
             ..shown
         })
+    }
+
+    /// When the bird is at the edge of its way, and begins to come back from the other side. Nobody may see it then.
+    pub fn farthest(&self) -> f32 {
+        (self.leaves + self.lands) / 2.0
     }
 
     /// The place of a bird that is shown like this.

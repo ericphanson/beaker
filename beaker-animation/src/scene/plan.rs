@@ -12,7 +12,7 @@ use super::explain::shared;
 use super::habit::{has_open_wings, hidden_feet, Habit, Role, View, ON_GROUND, STANDS, UNCLEAR};
 use super::idle::{Can, Idle};
 use super::route::{
-    pitch, Approach, Body, Circle, Flap, Float, Ground, Hover, Pass, Route, Sit, Swim,
+    pitch, Approach, Body, Circle, Flap, Float, Ground, Hover, Pass, Route, Sit, Swim, SWAY,
 };
 use super::stage::{Needs, Stage};
 use super::trip::Trip;
@@ -48,6 +48,8 @@ const FULL_SKY: f32 = 0.16;
 const BELOW: f32 = 1.2;
 /// A bird is clearly blurred up to this detail, as in the output of `beaker detect`.
 const BLURRED: f32 = 3.0;
+/// In a shorter loop, nobody can fly away and come back in peace, in seconds.
+const SHORTEST_TRIP: f32 = 5.0;
 /// What birds that wade do on the water.
 const SHALLOW: &str = "Stays near the edge, where it is shallow";
 const LEFT_OUT: &str = "Not in the scene";
@@ -260,17 +262,9 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
             (players.into_iter()).partition(|player| player.role == Role::Fly);
         players = resting;
         pair = find_pair(birds, &players, &flying, choice.seed)
+            .filter(|_| choice.seconds >= SHORTEST_TRIP)
             .map(|(who, k)| (who, flying.swap_remove(k)));
-        left_out.extend(flying.iter().map(|player| {
-            let Reason { known, sure, .. } = &player.reasons[0];
-            let why = Reason {
-                sure: *sure,
-                ..Reason::new(known, Source::Photo, LEFT_OUT)
-            };
-            let why =
-                why.says(", because it flies in your photo, and the birds in this scene rest.");
-            (player.bird, why)
-        }));
+        left_out.extend(flying.iter().map(Player::not_at_rest));
     }
 
     let chosen = pair.as_ref().map(|(who, _)| *who);
@@ -557,8 +551,9 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
         planner.stand(&of(Role::Wade), shallow);
         planner.float(&of(Role::Swim));
         if let Some((who, flying)) = &pair {
-            if let Some(who) = players.iter().find(|player| player.bird == *who) {
-                planner.trip(who, flying);
+            match players.iter().find(|player| player.bird == *who) {
+                Some(who) => planner.trip(who, flying),
+                None => left_out.push(flying.not_at_rest()),
             }
         }
     } else {
@@ -917,6 +912,17 @@ impl Player<'_> {
                 "your photo doesn't show it from the side, which beaker needs to make it {go}"
             )),
         }
+    }
+
+    /// Why it isn't in a scene in which nobody flies.
+    fn not_at_rest(&self) -> (usize, Reason) {
+        let Reason { known, sure, .. } = &self.reasons[0];
+        let why = Reason {
+            sure: *sure,
+            ..Reason::new(known, Source::Photo, LEFT_OUT)
+        };
+        let because = "because it flies in your photo, and the birds in this scene rest";
+        (self.bird, why.says(&format!(", {because}.")))
     }
 
     fn body(&self) -> Body {
@@ -1396,6 +1402,32 @@ impl Planner<'_> {
             return;
         };
         let actor = &mut self.actors[number];
+        if let Route::Sit(sit) = &mut actor.route {
+            // It may not turn around just before it leaves.
+            sit.turns.clear();
+        }
+        let sits = |actor: &Actor, time: f32| actor.at(time, seconds, who.skin);
+        let Some(shown) = sits(actor, leaves) else {
+            return;
+        };
+        let mut trip = Trip {
+            takeoff,
+            flying: flying.bird,
+            reasons: Vec::new(),
+            leaves,
+            lands,
+            canvas: self.canvas,
+        };
+        // For a small bird, the edge of the picture is far away, so it has to fly faster to be outside in time.
+        let middle = trip.farthest();
+        let ends = [middle - 0.01, middle + 0.01].map(|time| (time, sits(actor, time)));
+        let is_seen = |trip: &Trip| {
+            let mut ends = ends.iter();
+            ends.any(|(time, shown)| shown.is_some_and(|shown| trip.at(*time, shown).is_some()))
+        };
+        while is_seen(&trip) {
+            trip.takeoff.speed *= 1.1;
+        }
         let known = "In the air in another photo of the same species";
         let so = "Flies away and comes back";
         let why = Reason::new(known, Source::Species, so);
@@ -1406,27 +1438,12 @@ impl Planner<'_> {
         let mut reasons = vec![flying.reasons[0].clone().so(so)];
         let so = "Is shown while that bird is away";
         reasons.push(Reason::new(known, Source::Species, so));
-        let others = takeoff.reasons[1..].iter().cloned();
+        let others = trip.takeoff.reasons[1..].iter().cloned();
         reasons.extend(others.map(|why| Reason { text: None, ..why }));
-        if let Route::Sit(sit) = &mut actor.route {
-            // It may not turn around just before it leaves.
-            sit.turns.clear();
-        }
-        let Some(shown) = actor.at(leaves, seconds, who.skin) else {
-            return;
-        };
-        actor.trip = Some(Trip {
-            takeoff: takeoff.clone(),
-            flying: flying.bird,
-            reasons,
-            seat: Trip::seat_of(&shown),
-            leaves,
-            lands,
-            canvas: self.canvas,
-        });
         let (home, goes_right) = (shown.at, shown.right.x > 0.0);
         let seat = Trip::seat_of(&shown);
-        let up = takeoff.at(1.1, &seat, &Pose::default()).place.at;
+        let up = trip.takeoff.at(1.1, &seat, &Pose::default()).place.at;
+        actor.trip = Some(Trip { reasons, ..trip });
 
         // The nearest ones look up first, and most of them look after it for a while.
         let mut dice = self.dice.fork();
@@ -1688,13 +1705,21 @@ impl Planner<'_> {
 
     /// Birds on one circle, evenly distributed over it, so that they circle each other.
     fn circle(&mut self, group: &[&Player], groups: usize, is_only_sky: bool) {
-        let size = group.iter().map(|player| player.size).fold(0.0, f32::max);
-        let half = group
-            .iter()
-            .map(|player| player.body().half.x)
-            .fold(0.0, f32::max);
+        /// How much larger the circle can become, because the birds sway and each one has its own circle.
+        const FARTHEST: f32 = 1.04 * (1.0 + SWAY);
+        /// How far a bird can be above or below its circle, in its own size, if there is enough room for that.
+        const BOBS: f32 = 0.7;
+        /// The least height of the circle, compared with its width.
+        const FLATTEST: f32 = 0.2;
+        const DEEP: f32 = 0.22;
+        let most =
+            |of: fn(&Player) -> f32| group.iter().map(|player| of(player)).fold(0.0, f32::max);
+        let size = most(|player| player.size);
+        let half = Point::new(
+            most(|player| player.body().half.x * player.size),
+            most(|player| player.body().half.y * player.size),
+        );
         let laps = (self.choice.seconds / 11.0).round().max(1.0);
-        let least = size * (half + 0.9);
         let known = "No birds on the ground or in the water";
         let why = Reason::new(known, Source::Photo, "Circles in the sky");
         let so = match group.len() {
@@ -1704,35 +1729,60 @@ impl Planner<'_> {
         };
         let why = Why::new("Circles", so).with(why);
         self.add(group, true, why, |planner, dice| {
-            let Point { x: across, y: down } = planner.canvas;
-            let down = if is_only_sky { down } else { planner.air };
-            let flat = dice.between(0.30, 0.46);
-            let room = (across / 2.0 - 0.8 * half * size).min(0.42 * down / flat);
-            let share = if groups == 1 { 0.86 } else { 0.62 };
-            let wide = dice.between(0.8, 1.0) * (share * room).max(least).min(5.2 * size.max(1.0));
-            let reach = Point::new(wide + 0.9 * half * size, flat * wide + 0.9 * size);
-            let within = |dice: &mut Dice, reach: f32, side: f32| match 2.0 * reach < side {
-                true => dice.between(reach, side - reach),
-                false => side / 2.0,
+            // Half of the room that there is.
+            let high = if is_only_sky {
+                planner.canvas.y
+            } else {
+                planner.air
+            };
+            let sides = Point::new(planner.canvas.x, 0.96 * high) / 2.0;
+            // On a smaller circle, a bird would seem to turn on the spot. If even that one is too large for the picture, the
+            // birds are smaller, which is the same as if the picture was larger.
+            let least = 0.5 * half.x + 0.9 * size;
+            let needs = Point::new(
+                FARTHEST * least + half.x,
+                FLATTEST * FARTHEST * least + half.y + 0.2 * BOBS * size,
+            );
+            let less = (sides.x / needs.x).min(sides.y / needs.y).min(1.0);
+            let sides = sides / less;
+            let room = (sides.x - half.x) / FARTHEST;
+            let share = if groups == 1 { 1.0 } else { 0.7 };
+            let wide = (dice.between(0.8, 1.0) * share * room).min(5.2 * size);
+            let wide = wide.max(least);
+            let free = sides.y - half.y;
+            let bobs = (free - FLATTEST * FARTHEST * wide) / (BOBS * size);
+            let bobs = bobs.clamp(0.2, 1.0) * size;
+            let flattest = ((free - BOBS * bobs) / (FARTHEST * wide)).max(FLATTEST);
+            let flat = dice.between(0.30, 0.46).min(flattest);
+            let reach = Point::new(
+                FARTHEST * wide + half.x,
+                flat * FARTHEST * wide + half.y + BOBS * bobs,
+            );
+            let within = |dice: &mut Dice, reach: f32, side: f32| match reach < side {
+                true => dice.between(reach, 2.0 * side - reach),
+                false => side,
             };
             let center = Point::new(
-                within(dice, reach.x, across),
-                within(dice, reach.y, 0.96 * down),
+                within(dice, reach.x, sides.x),
+                // It is larger at the top, where it is nearer.
+                within(dice, reach.y, sides.y) + DEEP * half.y,
             );
             let laps = if dice.roll() < 0.5 { laps } else { -laps };
             let phase = dice.roll();
             let sway = dice.roll();
             let circle = |k: usize, dice: &mut Dice| {
                 let part = k as f32 / group.len() as f32;
+                let off = Point::new(0.0, dice.between(-0.3, 0.3) * bobs);
                 Route::Circle(Circle {
-                    center: center + Point::new(0.0, dice.between(-0.3, 0.3) * size),
-                    wide: wide * dice.between(0.92, 1.04),
+                    center: (center + off) * less,
+                    wide: wide * dice.between(0.92, 1.04) * less,
                     flat,
                     laps,
                     phase: phase + part,
-                    rise: dice.between(0.15, 0.4) * size,
+                    rise: dice.between(0.15, 0.4) * bobs * less,
                     sway: [sway, sway + dice.between(-0.15, 0.15), dice.roll()],
-                    deep: 0.22,
+                    near: less,
+                    deep: DEEP,
                 })
             };
             (0..group.len()).map(|k| circle(k, dice)).collect()

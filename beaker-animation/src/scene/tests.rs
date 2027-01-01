@@ -402,6 +402,90 @@ fn a_bird_only_leaves_if_another_photo_shows_it_in_the_air() {
     assert!((first.base - last.base).length() < 0.01 * first.size);
 }
 
+#[test]
+fn a_bird_that_flies_away_leaves_the_picture_and_never_jumps() {
+    for pose in [OnGround, InWater] {
+        for count in [3, 11] {
+            let mut poses = vec![pose; count];
+            poses.push(Flying);
+            let (mut birds, skins) = birds(&poses);
+            for bird in &mut birds {
+                bird.about.names = Some(Names {
+                    english: None,
+                    scientific: "Pica pica".into(),
+                    family: None,
+                    traits: None,
+                });
+            }
+            for size in [[840, 560], [640, 800], [450, 800], [800, 267]] {
+                for seed in 0..6 {
+                    let choice = Choice {
+                        size,
+                        ..choice(seed, Plot::Rest)
+                    };
+                    let scene = Scene::new(&birds, &skins, &choice);
+                    let case = format!("{count} {pose:?} {size:?} {seed}");
+                    let mut gone = scene.actors.iter().filter(|actor| actor.trip.is_some());
+                    let actor = gone.next().expect(&case);
+                    let trip = actor.trip.as_ref().unwrap();
+                    let at = |time: f32| actor.at(time, SECONDS, &skins[actor.bird]);
+                    let [width, height] = size.map(|side| side as f32);
+                    let is_in =
+                        |at: Point| (0.0..width).contains(&at.x) && (0.0..height).contains(&at.y);
+                    let times = (0..=300).map(|k| k as f32 * FRAME);
+                    let track = Vec::from_iter(times.map(at));
+                    for pair in track.windows(2) {
+                        if let [Some(shown), None] | [None, Some(shown)] = pair {
+                            assert!(!is_in(shown.at), "{case}: disappears at {:?}", shown.at);
+                        }
+                    }
+                    assert!(at(trip.farthest()).is_none(), "{case}");
+                    let begins = trip.takeoff.begins();
+                    for time in [trip.leaves - begins, trip.lands + begins] {
+                        let [a, b] = [-0.001, 0.001].map(|by| at(time + by).unwrap());
+                        let far = (a.at - b.at).length() / a.size;
+                        assert!(far < 0.01, "{case}: jumps by {far} at {time}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn heads_of_circling_birds_stay_in_the_picture() {
+    for count in [1, 2, 3, 5, 9] {
+        let (birds, skins) = birds(&vec![Flying; count]);
+        for size in [[640, 800], [450, 800], [800, 800], [840, 560], [800, 267]] {
+            for seed in 0..12 {
+                let choice = Choice {
+                    size,
+                    ..choice(seed, Plot::Roam)
+                };
+                let scene = Scene::new(&birds, &skins, &choice);
+                let [width, height] = size.map(|side| side as f32);
+                let circles = |actor: &Actor| matches!(actor.route, Route::Circle(_));
+                for actor in scene.actors.iter().filter(|actor| circles(actor)) {
+                    let skin = &skins[actor.bird];
+                    let head = skin.rig.head.unwrap();
+                    for k in 0..120 {
+                        let shown = actor.at(k as f32 * 0.1, SECONDS, skin).unwrap();
+                        let at = shown.to_canvas(head.middle);
+                        // Three quarters of it are in the picture at least.
+                        let far = 0.5 * head.radius * shown.size;
+                        let is_in = (far..width - far).contains(&at.x)
+                            && (far..height - far).contains(&at.y);
+                        assert!(
+                            is_in,
+                            "{count} birds, {size:?}, {seed}: a head is at {at:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// How far the point in the middle is from the smooth curve that fits best to all of them, a polynomial of the third degree.
 fn off_path(path: &[Point]) -> f32 {
     let reach = (path.len() / 2) as f32;
