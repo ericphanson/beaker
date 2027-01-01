@@ -738,10 +738,16 @@ impl Collages {
         }
         ui.add_space(if is_desk { 12.0 } else { 4.0 });
         let shows_why = cx.settings.shows_bones;
-        if shows_why {
+        let hint = |ui: &mut Ui| {
             let verb = if is_desk { "Point at" } else { "Tap" };
-            let text = format!("{verb} a bird to see why it does what it does.");
-            super::quiet(ui, &text);
+            super::quiet(
+                ui,
+                &format!("{verb} a bird to see why it does what it does."),
+            );
+        };
+        // On a phone, it is beside the button.
+        if shows_why && (is_desk || photo.is_none()) {
+            hint(ui);
             ui.add_space(if is_desk { 12.0 } else { 4.0 });
         }
         // A phone has room for one line.
@@ -778,7 +784,11 @@ impl Collages {
         } else {
             let row = ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
-                places(ui) | say(ui)
+                let is_touched = places(ui);
+                if shows_why {
+                    hint(ui);
+                }
+                is_touched | say(ui)
             });
             row.inner
         };
