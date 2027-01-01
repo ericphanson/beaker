@@ -204,16 +204,64 @@ This table compares the head with the second labeling and the rig, for the 196 b
 
 A second labeling is 11 points better than the head (9 to 13). Most of that is from joints that the head doesn't find, in particular feet and legs. The head is about as good as a second labeling only for ankles, about which the labelers agree least.
 
-## Second round: rules
+## Second round
+
+The films showed what the head lacks: both wings of a bird often end up on one wing, and almost half of the visible feet aren't found. All numbers in this part are from the cross-validation on the 550 training birds of the first round, with these two measures:
+
+- **Feet:** the share of the labeled feet of standing birds that are found within 10%, with the limit for the visibility at which 15% of the hidden feet are reported.
+- **Wings:** the share of flying birds with all visible wings in place, which means that the shoulder is within 10% and the tip within 15%. It counts the places only, and not whether the head calls a wing visible.
+
+### More labels
+
+An agent for each of five batches marked 325 more birds, for about 2,100 tokens per bird. We didn't choose them at random:
+
+- 173 have spread wings. Five heads from the cross-validation looked at about 1,000 new birds, and we took those about which they disagree most, or whose second wing they find uncertain. Only about 130 birds were really uncertain, and the others are ordinary.
+- 127 stand and seemed to show both legs on a small picture. In only 64 of them, both legs got a label, because the other leg is hidden after all.
+- 25 are random.
+
+The wrists and tips of folded wings have no labels this time, and don't count in the loss. Six birds weren't usable. A second agent labeled 20 of the hard birds: 97% of the joints are within 10%, among them all feet and wing tips, and both agree about the visibility of 98%.
+
+### What didn't help
+
+| Variant | Feet | Wings | Feet within 10%, reported or not |
+|---|---|---|---|
+| Head of the first round | 66% | 75% | 87% |
+| The same with another seed | 67% | 79% | 87% |
+| 220 instead of 440 birds | 58% | 72% | 84% |
+| 110 birds | 48% | 69% | 76% |
+| A fixed order of the two sides in the loss | 60% | 71% | 81% |
+| Another way to decide the visibility, which compares the place with the whole bird | 68% | 75% | 87% |
+| Three times the weight for the visibility | 66% | 75% | 87% |
+| Trained for 1.7 times as many steps | 66% | 76% | 86% |
+| With the 325 new birds | 68% | 80% | 87% |
+| The same with another seed | 64% | 81% | 87% |
+
+Only differences of about 5 points for feet and 7 for wings are more than chance. The labels use the better of both assignments of the sides, and a fixed order, for example the wing on the left of the body's axis first, makes the head much worse, probably because the order changes suddenly when a bird turns. More labels help wings a little, but feet no longer get better after about 300 birds.
+
+### What better joints can't change
+
+The joints are only one of the things that decide whether an animation can move a bird. With the labels instead of the head, the rig lets 37% of the 550 birds beat all visible wings or walk. With the head of the first round, it is 26%, so a perfect head would add 11 points, and nearly all of them come from the wings.
+
+Of the 109 standing birds with a label on both legs, 58 can walk even with perfect joints. The other 51 can't, for reasons in the photo or in the rules of the rig:
+
+| Reason | Birds |
+|---|---|
+| The legs touch each other in the cutout, so they can't move separately | 31 |
+| A leg is shorter than 5% of the bird | 7 |
+| A leg doesn't point down | 6 |
+| A joint is outside of the cutout | 5 |
+| Both legs are at most 5% apart | 1 |
+| Both legs are shorter than 5% of the bird | 1 |
+
+The same is true for wings: of 204 flying birds, 146 can beat all visible wings with perfect joints. In most of the other 58, the wing can hardly move in this view, the cutout shows only one wing, or it overlaps another bird.
+
+### Teacher, and the rules for what it may mark
 
 This section was written on January 1, 2027 at 01:53 UTC, when the teacher was measured, and before any head was trained with birds that it had marked.
 
 **The teacher** is DINOv2 (ViT-B/14), fine-tuned on our labels. It is much larger than the detector, so beaker can't use it, but it can mark the joints of thousands of other birds from which the head learns. Five teachers were trained in the same cross-validation as the head. The rule for which joints they may mark was written down after the first fold and before the other four. For legs and feet, it asked for at least 6 points more standing feet with the same share of false ones, and a 95% interval without zero. That was met. For wings, it asked for a higher share of birds with all visible wings in place in each of the five folds. That wasn't met: the teacher is better in four folds and by 15 points over all, but in the first fold it has 28 of 34 birds right, and the head has 29. This fold was already known when the rule was written, so the rule was badly chosen. We keep to it nevertheless, and the marks for wings don't count as confirmed.
 
-Two questions are left, which are about the head and not about the teacher. All results are from the cross-validation on the 550 birds of the first round, and each variant counts as the mean of two seeds. The teacher of a fold hasn't seen its birds, and no photographer of the held-out birds has a marked bird in the training. Two measures decide:
-
-- **Feet:** the share of the labeled feet of standing birds that are found within 10%, with the limit for the visibility at which 15% of the hidden feet are reported.
-- **Wings:** the share of flying birds with all visible wings in place, which means that the shoulder is within 10% and the tip within 15%.
+Two questions are left, which are about the head and not about the teacher. All results are from the cross-validation on the 550 birds of the first round, and each variant counts as the mean of two seeds. The teacher of a fold hasn't seen its birds, and no photographer of the held-out birds has a marked bird in the training. The two measures above decide.
 
 1. **Do marked birds help?** We first add 1,000 of them for each fold. They help if feet or wings are better than without marked birds, and neither is worse by more than 2 points. If they don't help with wings marked or masked, we stop there. If they help, we add all marked birds. These are kept unless feet or wings are worse than with 1,000 by more than 2 points, or both are worse.
 2. **Do the marks for wings count?** They do only if more birds have all visible wings in place than with these marks masked in the loss, compared bird by bird, with a 95% interval without zero, and if feet are worse by at most 2 points. Otherwise the wings are masked. This is decided with the number of marked birds that is kept after the first question, and there is no third variant.
