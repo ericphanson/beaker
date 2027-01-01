@@ -1,13 +1,15 @@
 //! Birds that are drawn instead of photographed, because their joints are known.
 
+mod common;
+
 use beaker_animation::draw::Puppet;
 use beaker_animation::gif::{Colors, Film};
 use beaker_animation::{Act, Bone, Fix, Joint, Limb, Moves, Pose, Rig, Skin, Source, Takeoff};
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::image::{Rgba, RgbaImage};
-use beaker_collage::joints::{Joints, Mark};
-use beaker_collage::traits::{Flight, Gait, Life, Traits};
-use beaker_collage::{made_up, About, Bird, Finish, Names, Part, Place};
+use beaker_collage::joints::Joints;
+use beaker_collage::{made_up, About, Bird, Finish, Part, Place};
+use common::{flier, wader, with_joints};
 
 fn skin(bird: &Bird) -> Skin {
     let bounds = Place::new(0, Point::default(), 1.0).bounds(bird);
@@ -20,22 +22,6 @@ fn moved(skin: &Skin, from: Point, pose: &Pose) -> Point {
     let nearest = (0..skin.rest.len()).min_by(|a, b| away(a).total_cmp(&away(b)));
     let nearest = nearest.unwrap();
     skin.bent(pose)[nearest] - skin.rest[nearest]
-}
-
-#[test]
-fn joints_are_where_they_were_drawn() {
-    for bird in made_up::birds(16) {
-        let rig = Rig::of(&bird);
-        let (head, size) = bird.head.unwrap();
-        let found = rig.head.unwrap();
-        assert!((found.middle - head).length() < 0.3 * size);
-        assert!((found.neck - rig.body).length() < (found.middle - rig.body).length());
-        // The tail points away from the head, and the legs point down.
-        if let Some(tail) = rig.tail {
-            assert!((tail.to - rig.body).dot(found.middle - rig.body) < 0.0);
-        }
-        assert!(rig.legs.iter().all(|leg| leg.foot.y > leg.hip.y));
-    }
 }
 
 #[test]
@@ -311,7 +297,7 @@ fn a_skin_is_the_same_after_it_was_sent() {
 
 #[test]
 fn bones_move_with_the_picture() {
-    let (bird, joints) = wader();
+    let (bird, _) = wader();
     let skin = skin(&bird);
     let still = skin.bones(&Pose::default());
     let limbs = |bones: &[Bone]| Vec::from_iter(bones.iter().map(|bone| bone.limb));
@@ -349,19 +335,6 @@ fn bones_move_with_the_picture() {
     let (before, after) = (neck(&Pose::default()), neck(&nod));
     let [neck, head] = [0, 1].map(|k| (after[k] - before[k]).length());
     assert!(neck < 0.05 && head > 0.05, "{neck} {head}");
-    // The detector has found them, but not what a person has moved or what was only guessed.
-    let source = |bird: &Bird, fix: &Fix, joint| Rig::corrected(bird, fix).source(joint);
-    let mut fix = Fix::default();
-    assert_eq!(source(&bird, &fix, Joint::Foot(0)), Source::Photo);
-    fix.set(Joint::Foot(0), bird.to_units(joints.legs[0][2].at));
-    assert_eq!(source(&bird, &fix, Joint::Foot(0)), Source::Person);
-    let mut about = bird.about.clone();
-    about.joints = None;
-    let bird = Bird::new(bird.pixels.as_ref().clone(), about).unwrap();
-    let guessed = Rig::of(&bird).bones();
-    let ends = guessed.iter().flat_map(|bone| bone.ends);
-    let ends = ends.filter(|end| end.joint != Joint::Head);
-    assert!(ends.into_iter().all(|end| end.from == Source::Outline));
 }
 
 #[test]
@@ -410,62 +383,6 @@ fn a_corrected_joint_is_where_it_was_put() {
     assert!(feet > 6);
 }
 
-fn mark(x: f32, y: f32) -> Mark {
-    Mark {
-        at: Point::new(x, y),
-        seen: 1.0,
-        sure: 0.9,
-    }
-}
-
-/// The bird with joints at these places of its picture.
-fn with_joints(bird: &Bird, change: impl Fn(&mut Joints)) -> Bird {
-    let mut bird = bird.clone();
-    let mut joints = Joints::default();
-    change(&mut joints);
-    bird.about.joints = Some(joints);
-    bird
-}
-
-/// A wader on two long legs.
-fn wader() -> (Bird, Joints) {
-    let is_in = |x: f32, y: f32| {
-        let body = ((x - 200.0) / 110.0).powi(2) + ((y - 120.0) / 60.0).powi(2) < 1.0;
-        let head = (x - 320.0).powi(2) + (y - 60.0).powi(2) < 30.0 * 30.0;
-        let tail = (40.0..110.0).contains(&x) && (110.0..135.0).contains(&y);
-        let legs = [180.0, 230.0].map(|leg| (x - leg).abs() < 7.0 && (120.0..350.0).contains(&y));
-        body || head || tail || legs.contains(&true)
-    };
-    let color = |x, y| Rgba([90, 80, 70, if is_in(x as f32, y as f32) { 255 } else { 0 }]);
-    let part = |left, top, right, bottom| Part {
-        area: Rect {
-            left,
-            top,
-            right,
-            bottom,
-        },
-        confidence: 0.9,
-    };
-    let about = About {
-        head: Some(part(290.0, 30.0, 350.0, 90.0)),
-        eyes: vec![part(323.0, 50.0, 331.0, 58.0)],
-        head_angle: Some(0.0),
-        body_angle: Some(-10.0),
-        joints: Some(Joints {
-            bill: mark(350.0, 60.0),
-            neck: mark(290.0, 90.0),
-            tail_base: mark(105.0, 122.0),
-            tail: mark(42.0, 122.0),
-            legs: [180.0, 230.0].map(|x| [180.0, 260.0, 345.0].map(|y| mark(x, y))),
-            wings: Default::default(),
-        }),
-        ..About::default()
-    };
-    let bird = Bird::new(RgbaImage::from_fn(400, 360, color), about).unwrap();
-    let joints = bird.about.joints.unwrap();
-    (bird, joints)
-}
-
 #[test]
 fn legs_bend_at_the_ankles() {
     let (bird, joints) = wader();
@@ -484,35 +401,6 @@ fn legs_bend_at_the_ankles() {
         assert!(moved(&skin, leg.foot, &crouch).length() < 0.03);
         assert!((moved(&skin, leg.hip, &crouch).y - 0.07).abs() < 0.02);
     }
-}
-
-#[test]
-fn joints_that_cannot_be_right_are_not_used() {
-    let (bird, joints) = wader();
-    let rig = |change: fn(&mut Joints)| {
-        let bird = with_joints(&bird, |own| {
-            *own = joints;
-            change(own);
-        });
-        Rig::of(&bird)
-    };
-    assert_eq!(rig(|_| {}).legs.len(), 2);
-    let is_apart = |rig: Rig| match &rig.legs[..] {
-        [one, other] => (one.foot - other.foot).length() > 0.2,
-        _ => false,
-    };
-    // Both legs in one place. The outline shows where the other one is only if its foot was seen, too.
-    assert_eq!(rig(|own| own.legs[1] = own.legs[0]).legs.len(), 1);
-    // The foot is known, and the place where the leg begins is not.
-    assert!(is_apart(rig(|own| own.legs[1][0].seen = -1.0)));
-    assert_eq!(rig(|own| own.legs[1][2].seen = -1.0).legs.len(), 1);
-    assert_eq!(rig(|own| own.legs[1][2].at.y = 700.0).legs.len(), 1);
-    let ankles = rig(|own| own.legs[1][1].at.x = 40.0).legs;
-    let ankles = Vec::from_iter(ankles.iter().map(|leg| leg.ankle.is_some()));
-    assert_eq!(ankles, [true, false]);
-    assert_eq!(rig(|own| own.tail.sure = 0.5).tail, None);
-    // The neck is always somewhere.
-    assert!(rig(|own| own.neck.sure = 0.2).head.is_some());
 }
 
 #[test]
@@ -579,46 +467,6 @@ fn a_bird_can_glide_between_two_beats() {
     assert_eq!(farthest(0.0), 0.0);
     assert!(farthest(0.5) > 0.05);
     assert!(farthest(1.0) > 1.5 * farthest(0.5));
-}
-
-#[test]
-fn heavy_birds_beat_their_wings_more_slowly() {
-    let of = |mass: Option<f32>| {
-        let bird = flier();
-        let traits = mass.map(|mass| Traits {
-            mass,
-            wing: 300.0,
-            company: 0.0,
-            life: Life::Mixed,
-            gait: Gait::Walks,
-            flight: Flight::Flaps,
-            is_nocturnal: false,
-        });
-        let about = About {
-            names: Some(Names {
-                traits,
-                ..Names::default()
-            }),
-            ..bird.about.clone()
-        };
-        let rig = Rig::of(&Bird::new(bird.pixels.as_ref().clone(), about).unwrap());
-        let (rate, reason) = rig.pace();
-        assert_eq!(rate, rig.beats());
-        (rate, reason.from, reason.known)
-    };
-    let [wren, crow, swan] = [9.0, 500.0, 9000.0].map(|mass| of(Some(mass)));
-    assert!(wren.0 > crow.0 + 0.3 && crow.0 > swan.0 + 0.1);
-    assert_eq!(
-        [wren.2, crow.2, swan.2],
-        [
-            "Small bird, 9 g",
-            "Medium-sized bird, 500 g",
-            "Large bird, 9.0 kg"
-        ]
-    );
-    assert_eq!([wren.1, swan.1], [Source::Species; 2]);
-    // Otherwise the wings in the photo decide.
-    assert_eq!(of(None).1, Source::Photo);
 }
 
 #[test]
@@ -726,89 +574,6 @@ fn what_is_known_about_a_bird_changes_its_motion_and_the_reason() {
 }
 
 /// A bird that flies away from the camera, with wings to both sides.
-fn flier() -> Bird {
-    let is_in = |x: f32, y: f32| {
-        let body = ((x - 300.0) / 40.0).powi(2) + ((y - 150.0) / 45.0).powi(2) < 1.0;
-        let wings = (y - 140.0).abs() < 22.0 * (1.0 - ((x - 300.0) / 290.0).powi(4));
-        body || wings
-    };
-    let color = |x, y| Rgba([90, 80, 70, if is_in(x as f32, y as f32) { 255 } else { 0 }]);
-    let part = Part {
-        area: Rect {
-            left: 280.0,
-            top: 100.0,
-            right: 320.0,
-            bottom: 140.0,
-        },
-        confidence: 0.9,
-    };
-    let wing = |side: f32| [40.0, 150.0, 280.0].map(|x| mark(300.0 + side * x, 140.0));
-    let about = About {
-        head: Some(part),
-        body_angle: Some(-90.0),
-        pose: Some(beaker_collage::pose::Pose::Flying),
-        joints: Some(Joints {
-            neck: mark(300.0, 135.0),
-            tail_base: mark(300.0, 170.0),
-            tail: mark(300.0, 192.0),
-            wings: [wing(-1.0), wing(1.0)],
-            ..Joints::default()
-        }),
-        ..About::default()
-    };
-    Bird::new(RgbaImage::from_fn(600, 260, color), about).unwrap()
-}
-
-#[test]
-fn one_certain_wing_is_enough_to_believe_in_the_other() {
-    let bird = flier();
-    let known = bird.about.joints.unwrap();
-    // How many tips of wings are exactly where the detector has found them.
-    let count = |sure: [f32; 2]| {
-        let bird = with_joints(&bird, |joints| {
-            *joints = known;
-            for (wing, sure) in joints.wings.iter_mut().zip(sure) {
-                wing[1].sure = sure;
-            }
-        });
-        let found = known.wings.map(|[.., tip]| bird.to_units(tip.at));
-        let rig = Rig::of(&bird);
-        let is_found = |tip: Point| found.iter().any(|at| (*at - tip).length() < 1e-4);
-        rig.wings.iter().filter(|wing| is_found(wing.tip)).count()
-    };
-    assert_eq!(count([0.9, 0.4]), 2);
-    assert_eq!(count([0.4, 0.9]), 2);
-    assert_eq!(count([0.9, 0.3]), 1);
-    assert_eq!(count([0.4, 0.4]), 0);
-}
-
-#[test]
-fn legs_in_the_air_have_bones_and_stay_still() {
-    let wings = flier().about.joints.unwrap();
-    let legs = |seen: f32, is_flying: bool| {
-        let mut bird = with_joints(&flier(), |joints| {
-            *joints = wings;
-            // They point backward, and the detector isn't sure that they can be seen.
-            let neck = wings.neck.at;
-            joints.legs[0] = [(0.0, 25.0), (15.0, 40.0), (38.0, 43.0)].map(|(x, y)| Mark {
-                seen,
-                ..mark(neck.x + x, neck.y + y)
-            });
-        });
-        if !is_flying {
-            bird.about.pose = Some(beaker_collage::pose::Pose::OnGround);
-            bird.about.joints.as_mut().unwrap().wings = Default::default();
-        }
-        let rig = Rig::of(&bird);
-        let bones = rig.bones();
-        let count = bones.iter().filter(|bone| bone.limb == Limb::Leg(0));
-        (rig.legs.len(), count.count())
-    };
-    assert_eq!(legs(-1.0, true), (0, 1));
-    assert_eq!(legs(-1.5, true), (0, 0));
-    assert_eq!(legs(-1.0, false), (0, 0));
-}
-
 #[test]
 fn both_wings_beat_and_the_body_stays() {
     let bird = flier();
@@ -851,26 +616,6 @@ fn both_wings_beat_and_the_body_stays() {
     assert!(rig.is_flying && !rig.flaps);
     let act = Act::new(&rig, Moves::default(), 4.0, 1);
     assert!((0..40).all(|k| act.pose(k as f32 / 10.0).beat == 0.0));
-}
-
-#[test]
-fn joints_stay_on_a_smaller_picture() {
-    let mut bird = flier();
-    let tip = |bird: &Bird| bird.to_units(bird.about.joints.unwrap().wings[1][2].at);
-    let before = tip(&bird);
-    assert!(
-        (before.x
-            - bird
-                .outline
-                .extremes
-                .iter()
-                .map(|p| p.x)
-                .fold(0.0, f32::max))
-        .abs()
-            < 0.1
-    );
-    bird.shrink(2.0);
-    assert!((tip(&bird) - before).length() < 0.02);
 }
 
 /// An owl has a large head right on its body, so the middle of the body can be exactly at the edge of the head.

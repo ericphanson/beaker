@@ -8,6 +8,7 @@ pub mod act;
 mod bones;
 pub mod clip;
 pub mod draw;
+mod fill;
 pub mod gif;
 mod grid;
 pub mod limbs;
