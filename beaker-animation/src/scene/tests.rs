@@ -251,8 +251,16 @@ fn birds_on_wires_have_room_also_when_they_turn_around() {
     for (count, wires) in [(4, 1..=2), (7, 2..=3), (12, 2..=4)] {
         let (birds, skins) = birds(&vec![InVegetation; count]);
         for seed in 0..6 {
-            let scene = Scene::new(&birds, &skins, &choice(seed, Plot::Rest));
-            assert!(wires.contains(&scene.wires.len()), "{}", scene.wires.len());
+            let choice = Choice {
+                stage: Some(Stage::of(Scenery::Sky)),
+                ..choice(seed, Plot::Rest)
+            };
+            let scene = Scene::new(&birds, &skins, &choice);
+            assert!(
+                wires.contains(&scene.perches.len()),
+                "{}",
+                scene.perches.len()
+            );
             for k in 0..24 {
                 let areas = areas(&scene, &birds, &skins, k as f32 * SECONDS / 24.0);
                 assert_eq!(areas.len(), count);
@@ -394,7 +402,11 @@ fn how_lively_birds_are_does_not_change_their_places() {
             let at = match (&actor.route, choice.plot) {
                 // It sways around this point.
                 (Route::Hover(hover), _) => hover.at,
-                (Route::Sit(_), _) | (_, Plot::Rest) => shown.base,
+                // It comes back after it has hopped to the side.
+                (Route::Sit(_), _) | (_, Plot::Rest) => {
+                    let aside = actor.idle.aside(scene.begin) * shown.size;
+                    shown.base - Point::new(aside, 0.0)
+                }
                 // The others can be anywhere on their ways.
                 _ => return None,
             };
@@ -459,7 +471,7 @@ fn birds_do_what_their_photos_show() {
     }
     let (birds, skins) = self::birds(&[InVegetation; 3]);
     let scene = Scene::new(&birds, &skins, &choice(1, Plot::Roam));
-    assert!(!scene.wires.is_empty());
+    assert!(!scene.perches.is_empty());
     assert!(scene.actors.iter().all(|actor| actor.role == Role::Perch));
 }
 
@@ -473,9 +485,11 @@ fn every_stage_takes_all_birds_that_have_a_place_there() {
             ..choice(1, Plot::Roam)
         };
         let scene = Scene::new(&birds, &skins, &choice);
+        // A bird from the ground can also stand on a bridge, but not on a fence if its species isn't known.
+        let is_broad = |perch: &Perch| perch.kind.is_broad();
         let has_place = [
             true,
-            scene.stage.ground.is_some(),
+            scene.stage.ground.is_some() || scene.stage.perches.iter().any(is_broad),
             scene.stage.water.is_some(),
         ];
         for (bird, has_place) in has_place.into_iter().enumerate() {
@@ -982,24 +996,24 @@ fn wires_need_sky() {
         Scene::new(&birds, &skins, &choice)
     };
     let lowest = |scene: &Scene| {
-        let ends = scene.wires.iter().flat_map(|wire| wire.0);
+        let ends = scene.perches.iter().flat_map(|wire| &wire.line);
         ends.map(|end| end.y).fold(0.0, f32::max)
     };
     let many = [[InVegetation; 8], [OnGround; 8]].concat();
     let under_sky = scene(&many, 0.5);
-    assert!(under_sky.left_out.is_empty() && !under_sky.wires.is_empty());
+    assert!(under_sky.left_out.is_empty() && !under_sky.perches.is_empty());
     let end = (0.5 - under_sky.part.top) / under_sky.part.size().y * 560.0;
     assert!(lowest(&under_sky) < end);
     // A narrow strip is not enough.
     let (none, little) = ("No sky marked", "Too little sky marked");
     for (sky, known) in [(0.0, none), (0.05, little)] {
         let without = scene(&many, sky);
-        assert!(without.wires.is_empty() && without.left_out.len() == 8);
+        assert!(without.perches.is_empty() && without.left_out.len() == 8);
         assert_eq!(without.left_out[0].1.known, known);
     }
     // One wire is better than an empty picture.
     let few = scene(&many[..9], 0.0);
-    assert_eq!(few.wires.len(), 1);
+    assert_eq!(few.perches.len(), 1);
     assert!(lowest(&few) < 0.45 * 560.0, "{}", lowest(&few));
 }
 
@@ -1393,4 +1407,90 @@ fn a_way_that_contradicts_the_photo_changes_nothing() {
             assert_eq!(verbs(&scene), verbs(&usual));
         }
     }
+}
+
+/// Birds that sit in front of a picture with something to sit on, with the plot where they rest.
+fn on(scenery: Scenery, poses: &[Seen], seed: u64) -> (Vec<Bird>, Vec<Skin>, Scene) {
+    let (birds, skins) = birds(poses);
+    let choice = Choice {
+        stage: Some(Stage::of(scenery)),
+        size: [1200, 800],
+        ..choice(seed, Plot::Rest)
+    };
+    let scene = Scene::new(&birds, &skins, &choice);
+    (birds, skins, scene)
+}
+
+#[test]
+fn birds_sit_on_what_is_in_the_picture() {
+    for scenery in [Scenery::River] {
+        for (count, seed) in [1, 3, 6, 12]
+            .into_iter()
+            .flat_map(|n| (0..6).map(move |k| (n, k)))
+        {
+            let (birds, skins, scene) = on(scenery, &vec![InVegetation; count], seed);
+            let [perch] = &scene.perches[..] else {
+                panic!("{scenery:?}: {:?}", scene.perches)
+            };
+            assert!(!perch.is_drawn && scene.actors.len() == count);
+            for shown in scene.at(0.0, &skins) {
+                // The feet are a little below the line, never above it.
+                let at = shown.base;
+                let line = perch
+                    .line
+                    .windows(2)
+                    .find(|ends| (ends[0].x..=ends[1].x).contains(&at.x));
+                let [from, to] = line.expect("it is above the perch")[..] else {
+                    unreachable!()
+                };
+                let y = from.y + (to.y - from.y) * (at.x - from.x) / (to.x - from.x);
+                let below = (at.y - y) / shown.size;
+                assert!((0.0..0.2).contains(&below), "{scenery:?}: {below}");
+            }
+            for k in 0..12 {
+                let areas = areas(&scene, &birds, &skins, k as f32 * SECONDS / 12.0);
+                for (n, a) in areas.iter().enumerate() {
+                    assert!(a.top >= 0.0 && a.bottom <= 800.0, "{a:?}");
+                    let a = a.grown(-4.0);
+                    let covers = |b: &Rect| a.left < b.right && b.left < a.right;
+                    assert!(!areas[n + 1..].iter().any(covers), "{count} birds: {a:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn birds_sit_in_uneven_groups() {
+    let (mut close, mut alone, mut lopsided) = (0, 0, 0);
+    for seed in 0..20 {
+        let (birds, skins, scene) = on(Scenery::River, &[InVegetation; 6], seed);
+        let mut areas = areas(&scene, &birds, &skins, 0.0);
+        areas.sort_by(|a, b| a.left.total_cmp(&b.left));
+        let wide = areas.iter().map(|area| area.size().x).sum::<f32>() / 6.0;
+        let gaps = Vec::from_iter(areas.windows(2).map(|two| two[1].left - two[0].right));
+        close += usize::from(gaps.iter().any(|gap| *gap < 0.5 * wide));
+        alone += usize::from(gaps.iter().any(|gap| *gap > 1.3 * wide));
+        let ends = [areas[0].left, 1200.0 - areas[5].right];
+        lopsided += usize::from((ends[0] - ends[1]).abs() > 150.0);
+    }
+    assert!(close >= 10 && alone >= 10, "{close} close, {alone} alone");
+    assert!((4..=16).contains(&lopsided), "{lopsided}");
+}
+
+#[test]
+fn birds_from_the_ground_are_also_above_it() {
+    // There is no ground in front of the bridge.
+    let (_, _, scene) = on(Scenery::River, &[OnGround, InVegetation], 1);
+    assert!(scene.left_out.is_empty());
+    assert!(scene.actors.iter().all(|actor| actor.role == Role::Perch));
+    let why = Vec::from_iter(scene.actors[0].reasons.iter().filter_map(Reason::sentence));
+    let why = why
+        .iter()
+        .map(|sentence| format!("{}{}", sentence.bold, sentence.rest));
+    let why = why.collect::<Vec<_>>().join(" ");
+    assert!(
+        why.contains("because the background has no ground"),
+        "{why}"
+    );
 }

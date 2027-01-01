@@ -51,6 +51,7 @@ winresource = "0.1"
 [dev-dependencies]
 beaker-cli = { path = "../beaker-cli" }
 egui_kittest = { version = "0.38", features = ["eframe"] }
+gif = "0.14"
 tempfile = "3.8"
 
 # The tests cut out many birds and arrange many collages, which takes minutes without optimization

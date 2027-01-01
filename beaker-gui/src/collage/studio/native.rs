@@ -7,6 +7,7 @@ use std::thread;
 
 use beaker::collage::pattern::kaleidoscope::{Head, Layer};
 use beaker::collage::{Decoration, Scenery, Typeface};
+use image::RgbImage;
 
 use super::{Order, Studio, Told};
 use crate::collage::cutouts::Cutout;
@@ -17,6 +18,7 @@ enum Message {
     Photo(u32, Head, Closeness, Detail),
     Scenery(Scenery, Vec<u8>),
     Decoration(u32, Decoration, Vec<u8>),
+    Background(u32, RgbImage),
     Order(Order),
 }
 
@@ -83,6 +85,11 @@ impl Desk {
         let _ = self.orders.send(message);
     }
 
+    /// The pixels of a person's own photo, which is behind a scene.
+    pub fn put_behind(&self, photo: u32, pixels: RgbImage) {
+        let _ = self.orders.send(Message::Background(photo, pixels));
+    }
+
     /// A studio on a thread has all fonts.
     pub fn install(&self, _: Typeface, _: &[u8]) {}
 
@@ -126,6 +133,7 @@ fn work(
                 Message::Decoration(number, decoration, file) => {
                     studio.lend(number, decoration, &file);
                 }
+                Message::Background(photo, pixels) => studio.put_behind(photo, pixels),
                 Message::Order(order) => studio.take(order),
             }
             message = inbox.try_recv().ok();

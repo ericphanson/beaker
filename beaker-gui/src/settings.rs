@@ -102,6 +102,8 @@ pub struct Settings {
     pub collage: crate::collage::Recipe,
     /// Whether somebody has found out that the birds of a collage can be touched.
     pub knows_collages: bool,
+    /// The same for an animation.
+    pub knows_animations: bool,
     /// How shots are chosen.
     pub rules: Rules,
     pub kinds: KindOrder,
@@ -112,6 +114,8 @@ pub struct Settings {
     /// Whether boxes around birds and heads, and arrows for where they point, are drawn on photos. Until somebody has
     /// chosen, only a single photo on a computer has them.
     pub boxes: Option<bool>,
+    /// Whether the animation shows how it is made: bones, tags and reasons.
+    pub shows_bones: bool,
     /// What is drawn then.
     pub layers: Layers,
     /// Whether the GUI is always light (`false`) or dark, or follows the system.

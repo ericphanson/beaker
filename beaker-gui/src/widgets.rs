@@ -92,9 +92,12 @@ pub fn has_keys(ctx: &egui::Context) -> bool {
     !(is_covered || ctx.text_edit_focused() || Popup::is_any_open(ctx))
 }
 
-/// Whether a key without Ctrl or Alt was pressed, if keys are for the view.
+/// Whether a key without Ctrl or Alt was pressed, if keys are for the view. The space bar is for the button that has the focus.
 pub fn pressed(ui: &Ui, key: Key) -> bool {
-    has_keys(ui) && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key))
+    let is_for_button = key == Key::Space && ui.memory(|memory| memory.focused().is_some());
+    has_keys(ui)
+        && !is_for_button
+        && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key))
 }
 
 /// Whether the screen is that of a phone, where everything that can be touched needs more room and there is no keyboard.
@@ -136,6 +139,9 @@ pub fn touch_height(ctx: &egui::Context) -> f32 {
     }
 }
 
+/// The radius of the dot on a button.
+const DOT: f32 = 5.0;
+
 /// How a button looks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Look {
@@ -164,6 +170,7 @@ pub struct Button<'a> {
     count: usize,
     selected: Option<bool>,
     icon: Option<Icon>,
+    dot: Option<Color32>,
     /// The text begins at the left, as in a text field.
     is_field: bool,
     fill: Option<Color32>,
@@ -185,6 +192,7 @@ impl<'a> Button<'a> {
             count: 0,
             selected: None,
             icon: None,
+            dot: None,
             is_field: false,
             fill: None,
             color: ink(),
@@ -245,6 +253,12 @@ impl<'a> Button<'a> {
     /// Puts an icon before the text.
     pub fn icon(mut self, icon: Option<Icon>) -> Self {
         self.icon = icon;
+        self
+    }
+
+    /// Puts a dot before the text: the color of what the button is for.
+    pub fn dot(mut self, color: Color32) -> Self {
+        self.dot = Some(color);
         self
     }
 
@@ -310,7 +324,8 @@ impl egui::Widget for Button<'_> {
         };
         let gap = if self.text.is_empty() { 0.0 } else { 6.0 };
         let icon_width = self.icon.map_or(0.0, |_| Icon::SIDE + gap);
-        let content = icon_width + text.size().x + count_width + key_width + menu_width;
+        let dot_width = self.dot.map_or(0.0, |_| 2.0 * DOT + 7.0);
+        let content = icon_width + dot_width + text.size().x + count_width + key_width + menu_width;
         // Short words such as "All" are still wide enough for a finger.
         let least = if is_phone(ui) { 44.0 } else { 0.0 };
         let width = self
@@ -359,6 +374,11 @@ impl egui::Widget for Button<'_> {
                 let center = pos2(x + Icon::SIDE / 2.0, rect.center().y);
                 icon.paint(&painter, center, color, false);
                 x += icon_width;
+            }
+            if let Some(dot) = self.dot {
+                let center = pos2(x + DOT, rect.center().y);
+                painter.circle_filled(center, DOT, dot);
+                x += dot_width;
             }
             let mut put = |galley: Arc<Galley>| {
                 let y = rect.center().y - galley.size().y / 2.0;

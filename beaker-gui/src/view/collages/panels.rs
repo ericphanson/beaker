@@ -6,8 +6,9 @@ use beaker::collage::print::Technique;
 use beaker::collage::{backdrop, ground, Scenery, Typeface};
 use beaker::sort::Sort;
 use egui::epaint::RectShape;
+use egui::text::LayoutJob;
 use egui::{
-    pos2, vec2, Color32, Id, Painter, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
+    pos2, vec2, Align, Color32, Id, Painter, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
 };
 
 use super::backdrops::part;
@@ -129,7 +130,7 @@ impl Drawer for Collages {
             ui.add_space(3.0);
         }
         match panel {
-            Panel::Birds => self.members(ui, cx),
+            Panel::Birds => self.members(ui, cx, None),
             Panel::Design => self.designs(ui, cx),
             Panel::Adjust => self.adjust(ui, cx),
             Panel::Title => self.title(ui, cx),
@@ -741,18 +742,32 @@ impl Collages {
         }
     }
 
-    fn members(&mut self, ui: &mut Ui, cx: &mut Cx) {
+    /// The birds to choose from. In a scene, birds can also be `without_place`, for these reasons.
+    pub fn members(&mut self, ui: &mut Ui, cx: &mut Cx, without_place: Option<Vec<(u32, String)>>) {
         let mut touched = None;
+        let is_scene = without_place.is_some();
         // Those that are out come first, because the others can be seen in the picture.
         let seats = self.seats();
-        let left_out = self.left_out(&seats);
+        let left_out = match without_place {
+            // The collage may have been arranged with others.
+            Some(_) => Vec::from_iter(seats.iter().filter_map(|seat| Some((seat.bird, seat.out?)))),
+            None => self.left_out(&seats),
+        };
         let is_out = |bird: u32| left_out.iter().any(|(other, _)| *other == bird);
         let unused = self.unused(&seats);
         let own = self.choice.out.iter().map(|&bird| (bird, "Taken out"));
         let out = own.chain(left_out.iter().copied());
         let out = Vec::from_iter(out.map(|(bird, why)| (bird, Some(why), None)));
+        let without_place = without_place.unwrap_or_default();
+        let reason = |seat: &Seat| {
+            let mut all = without_place.iter();
+            let (_, why) = all.find(|(bird, _)| seat.shown == Some(*bird))?;
+            Some(&**why)
+        };
         let there = seats.iter().filter(|seat| !is_out(seat.bird));
-        let there = there.map(|seat| (seat.bird, None, Some(seat.id)));
+        let there = there.map(|seat| (seat.bird, reason(seat), Some(seat.id)));
+        let mut there = Vec::from_iter(there);
+        there.sort_by_key(|(_, reason, _)| reason.is_none());
         // On a computer, many portraits would push it off the screen.
         let is_desk = cx.frame.is_desk();
         let choose = |ui: &mut Ui, cx: &mut Cx, wide: Option<f32>| {
@@ -763,14 +778,21 @@ impl Collages {
             }
         };
         if is_desk {
+            if is_scene {
+                self.show_most(ui);
+                ui.add_space(6.0);
+            }
             choose(ui, cx, None);
             ui.add_space(10.0);
         }
         row(ui, "birds", 6.0, is_desk, |row| {
+            if is_scene && !is_desk {
+                row.item(false, |ui| self.show_most(ui));
+            }
             for (bird, reason, seat) in out.into_iter().chain(there) {
                 let is_held = seat.is_some() && seat == self.held;
-                let is_in = reason.is_none();
-                let is_used = !unused.contains(&bird);
+                let is_in = seat.is_some();
+                let is_used = is_scene || !unused.contains(&bird);
                 if row.item(is_held, |ui| {
                     self.portrait(ui, cx, bird, PORTRAIT, reason, [is_held, is_in, is_used])
                 }) {
@@ -785,7 +807,8 @@ impl Collages {
             None => {}
         }
         if !is_desk {
-            ui.add_space(8.0);
+            // Two lines below a bird leave less room.
+            ui.add_space(if without_place.is_empty() { 8.0 } else { 4.0 });
             choose(ui, cx, Some(ui.available_width()));
         }
         if let Some(problem) = &self.cast.problem {
@@ -805,8 +828,17 @@ impl Collages {
         reason: Option<&str>,
         [is_held, is_chosen, is_used]: [bool; 3],
     ) -> bool {
-        let width = if reason.is_some() { 92.0 } else { side };
-        let size = vec2(width, side + if reason.is_some() { 20.0 } else { 4.0 });
+        let reason_below = reason.map(|reason| {
+            let mut job = LayoutJob::simple(reason.into(), sans(SMALL), pencil(), 92.0);
+            (job.wrap.max_rows, job.halign) = (2, Align::Center);
+            job.sections[0].format.line_height = Some(15.0);
+            ui.painter().layout_job(job)
+        });
+        let (width, below) = match &reason_below {
+            Some(text) => (92.0, text.size().y - 1.0),
+            None => (side, 4.0),
+        };
+        let size = vec2(width, side + below);
         let (rect, response) = ui.allocate_exact_size(size, Sense::click());
         let item = self.cast.item(number);
         let name = cx.collection.name(item).1;
@@ -826,15 +858,14 @@ impl Collages {
                 ui.painter()
                     .circle_stroke(place.center(), place.width() / 2.0, ring);
             }
-            if let Some(reason) = reason {
-                let painter = ui.painter();
-                let text = widgets::elided(painter, reason, sans(SMALL), pencil(), width);
-                let at = pos2(rect.center().x - text.size().x / 2.0, place.bottom() + 3.0);
-                painter.galley(at, text, pencil());
+            if let Some(text) = reason_below {
+                let at = pos2(rect.center().x, place.bottom() + 1.0);
+                ui.painter().galley(at, text, pencil());
             }
         }
         widgets::focus_ring(ui, &response, rect);
         let text = match reason {
+            Some(reason) if is_chosen => format!("{name}, left out: {reason}"),
             Some(reason) => format!("{name}, left out: {reason}. Put it in"),
             None if is_used => name,
             None => format!("{name}, not used in this picture"),
@@ -912,7 +943,7 @@ fn sort_titles(dial: Dial) -> &'static [&'static str] {
 }
 
 /// Paints a color, or that there is none.
-fn plain(color: Option<[u8; 3]>) -> impl FnOnce(&Painter, Rect) {
+pub fn plain(color: Option<[u8; 3]>) -> impl FnOnce(&Painter, Rect) {
     move |painter, place| match color {
         Some([r, g, b]) => {
             painter.rect_filled(place, 6.0, Color32::from_rgb(r, g, b));

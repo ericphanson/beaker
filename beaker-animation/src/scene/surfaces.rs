@@ -153,6 +153,7 @@ impl Stage {
             birds,
             traits: Vec::new(),
             cover: None,
+            perches: Vec::new(),
         }
     }
 
@@ -209,6 +210,7 @@ impl Stage {
             birds,
             traits: Vec::new(),
             cover: None,
+            perches: Vec::new(),
         }
     }
 }
