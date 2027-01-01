@@ -80,7 +80,20 @@ impl Default for Open {
 /// When so many photos can be seen, beaker asks for its models.
 const ENOUGH: usize = 8;
 
+/// A list often comes to rest a little below its top.
+const AT_TOP: f32 = 4.0;
+
 const UNDO: Option<(&str, Action)> = Some(("Undo", Action::Undo));
+
+/// The families of birds, which are a file of the website.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Families {
+    /// Birds wait for them.
+    Awaited,
+    /// Birds are shown without them.
+    Late,
+    Known,
+}
 
 pub struct App {
     /// What was opened. Nothing if the first screen is shown.
@@ -106,8 +119,7 @@ pub struct App {
     /// The first photos of the series that the owner is done with.
     passed: HashSet<usize>,
 
-    /// Whether the families of birds are known, which are a file of the website.
-    has_families: bool,
+    families: Families,
     /// What is shown, for which version of the collection and which query.
     shown: Shown,
     shown_for: Option<(u64, Query)>,
@@ -190,7 +202,10 @@ impl App {
             has_asked: false,
             read: 0,
             has_fetched_first: false,
-            has_families: crate::names::has_families(),
+            families: match crate::names::take_families() {
+                true => Families::Known,
+                false => Families::Awaited,
+            },
             has_fetched: false,
             quiet_since: None,
             is_selecting: false,
@@ -526,6 +541,17 @@ impl App {
         ));
     }
 
+    /// Whether the birds can change their places without moving what somebody is looking at.
+    fn may_sort_again(&self, ctx: &egui::Context) -> bool {
+        if self.is_moving {
+            ctx.request_repaint(); // To ask again when it has come to rest
+            return false;
+        }
+        let is_list = self.nav.place == Place::Species && self.nav.steps().is_empty();
+        let is_at_top = is_list && self.nav.over.is_none() && self.scrolled < AT_TOP;
+        is_at_top || self.nav.place != self.page.0
+    }
+
     /// Takes the news from the background.
     fn hear(&mut self, ctx: &egui::Context) {
         // What somebody clicks or types is about what was on the screen, so nothing changes in that moment.
@@ -539,13 +565,20 @@ impl App {
         let mut has_changed = false;
         // What is known about birds waits for the families, or the birds would change their places when these arrive. But it
         // does not wait for long, because the download can fail.
-        let has_families = crate::names::has_families();
-        if has_families && !self.has_families {
-            self.has_families = true;
-            self.collection.change();
+        let may_take = match self.families {
+            Families::Awaited => true,
+            Families::Late => self.may_sort_again(ctx),
+            Families::Known => false,
+        };
+        if may_take && crate::names::take_families() {
+            self.families = Families::Known;
+            self.collection.renew_families();
         }
-        let goes_on = has_families || crate::names::are_families_late();
-        while room > 0 && (goes_on || self.collection.photos.is_empty()) {
+        if self.families == Families::Awaited && crate::names::are_families_late() {
+            self.families = Families::Late;
+        }
+        let goes_on = self.families != Families::Awaited;
+        while room > 0 && goes_on {
             let news = self.news.try_recv().ok();
             let of_save = || self.saving.as_ref()?.news.try_recv().ok();
             let Some(news) = news.or_else(of_save) else {

@@ -144,15 +144,16 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       assert.deepEqual(more(), ['Literata-Italic.ttf.zst', 'Literata.ttf.zst', 'SourceSans3.ttf.zst', ...lists]);
     });
 
-    test('species are in the same order when the list of families arrives late', { skip: name === 'firefox', timeout: 60_000 }, async () => {
+    test('species are in the same order when the list of families arrives late', { skip: name === 'firefox', timeout: 90_000 }, async () => {
       const app = join(versions[0], 'app-one');
       const texts = Object.fromEntries(['families', 'traits'].map(name => [name, readFileSync(join(app, `${name}.txt`), 'utf8')]));
-      const look = async isLate => {
-        let isBroken = isLate;
+      const differs = (one, other) => Math.max(...one.map((value, k) => Math.abs(value - other[k])));
+      // The list is there in the first frame, or soon after that, or later than birds wait for it.
+      const look = async when => {
+        let isBroken = when !== 'at once';
         const server = await serve(path => isBroken && path.includes('families') ? null : versions[0]);
         const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
-        // Or else the page has the lists in its first frame.
-        if (!isLate) {
+        if (when === 'at once') {
           await page.addInitScript(texts => {
             const replace = () => {
               if (!window.beaker?.list) return setTimeout(replace, 1);
@@ -164,10 +165,7 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
         }
         await page.goto(server.address);
         await hasPrograms(page);
-        await page.waitForTimeout(2000);
-        isBroken = false;
-        await page.waitForFunction(() => beaker.list('families'), null, { timeout: 20_000 });
-        // The colors of the photos in the first row. The birds above them move.
+        // The colors of the photos in this part of the page, as soon as they stay the same. The birds at the top move.
         const colors = async () => {
           const shot = await page.screenshot({ clip: { x: 0, y: 560, width: 1280, height: 180 } });
           return page.evaluate(async shot => {
@@ -178,19 +176,44 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
             return [...canvas.getImageData(0, 0, 64, 8).data];
           }, shot.toString('base64'));
         };
-        let last, now = await colors();
-        while (String(now) !== String(last)) {
+        const settled = async () => {
+          let last, now = await colors();
+          while (String(now) !== String(last)) {
+            await page.waitForTimeout(2000);
+            [last, now] = [now, await colors()];
+          }
+          return now;
+        };
+        if (when === 'soon') {
           await page.waitForTimeout(2000);
-          [last, now] = [now, await colors()];
+          isBroken = false;
         }
+        if (when === 'late') {
+          // Nothing moves while somebody is further down.
+          await page.waitForFunction(() => beaker.isMissing('families'), null, { timeout: 20_000 });
+          const first = await settled();
+          await page.mouse.move(219, 600); // Between two birds, because the one below the pointer looks different
+          await page.mouse.wheel(0, 300);
+          const before = await settled();
+          isBroken = false;
+          await page.waitForFunction(() => beaker.list('families'), null, { timeout: 20_000 });
+          assert.ok(differs(before, await settled()) < 4, 'birds change their places while somebody looks at them');
+          await page.mouse.click(246, 53); // "Species" leads to the top
+          await page.waitForTimeout(1000);
+          assert.ok(differs(first, await settled()) > 30, 'the order is the same without the list, so this tests nothing');
+        }
+        await page.waitForFunction(() => beaker.list('families'), null, { timeout: 20_000 });
+        const now = await settled();
         await page.context().close();
         server.close();
         return now;
       };
-      const [late, usual] = [await look(true), await look(false)];
-      // Either the page or a worker makes the small pictures, which are slightly different.
-      const most = Math.max(...late.map((value, k) => Math.abs(value - usual[k])));
-      assert.ok(most < 30, `colors differ by ${most}`);
+      const usual = await look('at once');
+      for (const when of ['soon', 'late']) {
+        // Either the page or a worker makes the small pictures, which are slightly different.
+        const most = differs(usual, await look(when));
+        assert.ok(most < 30, `if the list comes ${when}, colors differ by ${most}`);
+      }
     });
 
     test('birds are shown soon if the tables of the species do not arrive', { skip: name === 'firefox', timeout: 60_000 }, async () => {

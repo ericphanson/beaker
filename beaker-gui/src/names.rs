@@ -14,9 +14,9 @@ struct Species {
     position: usize,
 }
 
-/// Whether the library knows the families and traits of birds. The program of the website's page is smaller without them,
-/// and asks for the files with them here.
-pub fn has_families() -> bool {
+/// Gives the library the families and traits of birds, if the files with them are here. The program of the website's page is
+/// smaller without them.
+pub fn take_families() -> bool {
     #[cfg(not(feature = "tables"))]
     {
         static ARE_HERE: OnceLock<()> = OnceLock::new();
@@ -52,7 +52,7 @@ fn all() -> Option<&'static [Species]> {
         #[cfg(not(target_arch = "wasm32"))]
         let text = include_str!("../assets/species.txt");
         #[cfg(target_arch = "wasm32")]
-        let text = &list("species").filter(|_| has_families())?;
+        let text = &list("species").filter(|_| take_families())?;
         SPECIES.get_or_init(|| read(text));
     }
     SPECIES.get().map(Vec::as_slice)

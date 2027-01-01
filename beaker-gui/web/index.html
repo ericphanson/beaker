@@ -76,6 +76,9 @@
     beaker.fail = fail;
     const compiled = await compiling;
     beaker.load(); // Not before, because compiling both programs at once delays the GUI on slow processors
+    // By now, the tables are usually here or about to come. Without them, the first picture has no birds, and drawing it
+    // takes longer than this on a slow device.
+    await Promise.race([beaker.tablesAreHere, new Promise(resolve => setTimeout(resolve, 100))]);
     const ready = app.default({ module_or_path: compiled });
     beaker.begin(app, ready);
     await ready;

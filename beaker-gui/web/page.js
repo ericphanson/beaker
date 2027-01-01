@@ -519,6 +519,8 @@ function loadTables() {
   });
   return loading;
 }
+// On a later visit, they come from the cache and need no connection, so they can come before the program has been compiled.
+globalThis.caches?.match(TABLES.at(-1)).then(isStored => isStored && loadTables(), () => {});
 const FONTS = ['SourceSans3', 'Literata', 'Literata-Italic'].map(name => new URL(`${name}.ttf`, import.meta.url).href);
 let letters;
 function askForLetters() {
