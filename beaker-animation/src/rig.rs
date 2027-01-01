@@ -50,7 +50,8 @@ const WINGS: [f32; 2] = [8.0, 15.0];
 /// What follows from the pose, and from the joints of the wings.
 const IN_AIR: &str = "Stays in the air";
 const ON_FEET: &str = "Stays where its feet are";
-const WINGS_TURN: &str = "Each wing turns around its shoulder and its wrist";
+const WING_TURNS: &str = "It turns around its shoulder and its wrist";
+const WINGS_TURN: &str = "Each one turns around its shoulder and its wrist";
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Line {
@@ -271,28 +272,21 @@ impl Rig {
         let about = &bird.about;
         let limbs = Limbs::of(bird);
         let has_wings = limbs.as_ref().is_some_and(|limbs| !limbs.wings.is_empty());
+        let seen = |pose: Pose, so: &str| Reason {
+            sure: about.pose_sure,
+            ..Reason::new(capitalized(&pose.to_string()), Source::Photo, so)
+        };
         let (is_flying, reason) = match (fix.is_flying, about.pose) {
             (Some(true), _) => (true, Reason::new("Flying", Source::Person, IN_AIR)),
             (Some(false), _) => (false, Reason::new("Sitting", Source::Person, ON_FEET)),
-            (None, Some(Pose::Flying)) => (true, Reason::new("Flying", Source::Photo, IN_AIR)),
+            (None, Some(pose @ Pose::Flying)) => (true, seen(pose, IN_AIR)),
             (None, _) if has_wings => {
                 let reason = Reason::new("Spread wings", Source::Photo, IN_AIR);
                 let sure = limbs.as_ref().map_or(0.0, |limbs| limbs.sure);
                 (true, reason.sure(sure))
             }
-            (None, Some(pose)) => {
-                let known = match pose {
-                    Pose::InWater => "In water",
-                    Pose::InVegetation => "On a plant",
-                    Pose::OnStructure => "On something built",
-                    _ => "On the ground",
-                };
-                (false, Reason::new(known, Source::Photo, ON_FEET))
-            }
-            (None, None) => {
-                let known = "No sign that it flies";
-                (false, Reason::new(known, Source::Photo, ON_FEET))
-            }
+            (None, Some(pose)) => (false, seen(pose, ON_FEET)),
+            (None, None) => (false, Reason::new("Pose unclear", Source::Photo, ON_FEET)),
         };
         let mut reasons = vec![reason];
         // The outline does not tell whether the wings of a bird in flight can be seen.
@@ -425,21 +419,28 @@ impl Rig {
                 rig.wings.extend(others.into_iter().take(missing));
                 let reason = match (found, count) {
                     (0, 0) => {
-                        let so = "Its wings turn around the body as a whole";
+                        let so = "They turn around the body as a whole";
                         Reason::new("No joints found in its wings", Source::Outline, so)
                     }
                     (_, 0) => {
-                        let wings = if found == 1 { "one wing" } else { "both wings" };
-                        let known = format!("Joints of {wings} found");
-                        Reason::new(known, Source::Photo, WINGS_TURN).sure(limbs.sure)
+                        let (known, so) = match found {
+                            1 => ("One wing found", WING_TURNS),
+                            _ => ("Both wings found", WINGS_TURN),
+                        };
+                        Reason::new(known, Source::Photo, so).sure(limbs.sure)
                     }
                     (0, _) => Reason::new("Shape of its wings", Source::Outline, WINGS_TURN),
                     _ => {
-                        let known = "Joints of one wing, and the shape of the other one";
+                        let known = "One wing found, and the shape of the other one";
                         Reason::new(known, Source::Outline, WINGS_TURN)
                     }
                 };
                 rig.reasons.push(reason);
+                if rig.wings.len() == 1 {
+                    let known = "One wing wasn't found";
+                    let so = "It holds still while the other one beats";
+                    rig.reasons.push(Reason::new(known, Source::Outline, so));
+                }
             }
             _ if is_flying => {}
             limbs => {
@@ -469,6 +470,11 @@ impl Rig {
         rig.body = fix.get(Joint::Body).unwrap_or(body);
         rig
     }
+}
+
+fn capitalized(text: &str) -> String {
+    let (first, rest) = text.split_at(1);
+    first.to_uppercase() + rest
 }
 
 /// The largest circle in the bird that is not on its head.

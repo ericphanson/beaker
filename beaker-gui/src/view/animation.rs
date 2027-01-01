@@ -9,13 +9,15 @@ use std::time::Duration;
 
 use beaker::collage::{Bird, Place, Point};
 use beaker::count;
-use beaker_animation::{Fix, Joint, Moves, Pose, Rig, Skin};
+use beaker_animation::scene::explain::{beside, Still, Tag};
+use beaker_animation::{Bone, Fix, Joint, Moves, Pose, Rig, Skin, Source};
 use egui::epaint::{Mesh, Vertex};
 use egui::{
     pos2, vec2, Color32, Key, Pos2, Rect, Response, Role, Sense, Stroke, TextureId, Ui, WidgetInfo,
 };
 
 use super::{pill, quiet, Collages, Wish};
+use crate::bones;
 use crate::collage::animation::{act, Make, Motion, Move, MOST, SECONDS};
 use crate::collage::studio::animation::{Answer, Order};
 use crate::collage::studio::Order as Any;
@@ -24,8 +26,8 @@ use crate::collection::Item;
 use crate::nav;
 use crate::sheets::collage::can_share;
 use crate::style::{blue, paper, sans, BODY};
-use crate::view::{Action, Cx, Drawer, Tab, Title, Tone, Verb, View};
-use crate::widgets::{self, row, Button, Look, Segmented, Slider};
+use crate::view::{toggle_bones, Action, Cx, Drawer, Tab, Title, Tone, Verb, View};
+use crate::widgets::{self, row, Button, Icon, Look, Segmented, Slider};
 
 /// How long the birds need to begin to move, in seconds.
 const BEGIN: f32 = 0.6;
@@ -35,6 +37,8 @@ const FRAME: u64 = 33;
 const REACH: f32 = 28.0;
 /// How far a joint goes with an arrow key, in units of the bird.
 const STEP: f32 = 0.02;
+/// How long the pointer stays on a bird before its reasons appear, in seconds.
+const STAY: f64 = 0.15;
 
 /// Bends the picture of a bird. It gets the number of the bird, its texture, which area that shows in units of the bird, and
 /// where a point of the bird is on the screen.
@@ -55,6 +59,26 @@ pub struct Animation {
     gif: Option<Gif>,
     /// The number of the last GIF.
     number: u64,
+    /// The tags of the birds, and what their places depend on. `None` while the birds fly to other places.
+    tags: Tags,
+    /// The bird under the pointer, and since when.
+    pointed: (Option<u32>, f64),
+}
+
+struct Tags {
+    all: Option<Vec<Tag>>,
+    birds: Vec<(Place, Vec<String>)>,
+    canvas: Rect,
+}
+
+impl Default for Tags {
+    fn default() -> Self {
+        Self {
+            all: None,
+            birds: Vec::new(),
+            canvas: Rect::NOTHING,
+        }
+    }
 }
 
 /// A bird that can move.
@@ -143,18 +167,18 @@ impl Animation {
     }
 }
 
-/// The picture of a bird over its mesh.
+/// The picture of a bird over its mesh, whose vertices are at `bent`.
 fn mesh(
     skin: &Skin,
-    pose: &Pose,
+    bent: &[Point],
     texture: TextureId,
     [left, top, width, height]: [f32; 4],
     on_screen: &dyn Fn(Point) -> Pos2,
 ) -> Mesh {
     let mut mesh = Mesh::with_texture(texture);
-    let bent = skin.bent(pose).into_iter().zip(&skin.rest);
+    let bent = bent.iter().zip(&skin.rest);
     mesh.vertices = Vec::from_iter(bent.map(|(at, rest)| Vertex {
-        pos: on_screen(at),
+        pos: on_screen(*at),
         uv: pos2((rest.x - left) / width, (rest.y - top) / height),
         color: Color32::WHITE,
     }));
@@ -215,16 +239,23 @@ impl View for Animated<'_> {
         let is_paused = collages.animation.is_paused();
         let play = make(if is_paused { "Play" } else { "Pause" }, Make::Play);
         let mut verbs = vec![play.key(Key::Space, "Space")];
+        let bones = || {
+            let is_on = cx.settings.shows_bones;
+            let name = if is_on { "Hide bones" } else { "Show bones" };
+            let verb = Verb::new(name, toggle_bones(cx)).key(Key::B, "B");
+            verb.symbol(Icon::Bones, is_on)
+        };
         if collages.held.is_some() {
             verbs.extend(collages.undo_verbs(cx));
             let done = Verb::new("Done", Action::Make(collage::Make::Done));
-            verbs.extend([Verb::Space, done.look(Look::Main)]);
+            verbs.extend([Verb::Space, bones(), done.look(Look::Main)]);
             return verbs;
         }
         let Some(gif) = &collages.animation.gif else {
             verbs.extend(collages.undo_verbs(cx));
             let save = make("Save GIF", Make::Gif).look(Look::Main);
-            verbs.extend([Verb::Space, save.enabled(collages.scene().is_some())]);
+            let save = save.enabled(collages.scene().is_some());
+            verbs.extend([Verb::Space, bones(), save]);
             return verbs;
         };
         match &gif.done {
@@ -400,12 +431,24 @@ impl Collages {
         let hand = |seat: super::Seat| Some((seat.shown?, *self.choice.hands.get(&seat.id)?));
         let hands = self.seats().into_iter().filter_map(hand).collect();
         let painted = RefCell::new(Vec::new());
+        let shows_bones = cx.settings.shows_bones;
+        let bones = RefCell::new(Vec::new());
         let animation = &self.animation;
         let bend =
             |bird, texture, area: [f32; 4], on_screen: &dyn Fn(Point) -> Pos2| -> Option<Mesh> {
                 painted.borrow_mut().push((bird, texture, area));
                 let (skin, pose) = animation.pose(bird, moves)?;
-                Some(mesh(skin, &pose, texture, area, on_screen))
+                let bent = skin.bent(&pose);
+                // The joints of the bird that is corrected are drawn below.
+                if shows_bones && held != Some(bird) {
+                    let mut own = skin.bones_in(&bent);
+                    for end in own.iter_mut().flat_map(|bone| &mut bone.ends) {
+                        let at = on_screen(end.at);
+                        end.at = Point::new(at.x, at.y);
+                    }
+                    bones.borrow_mut().push(own);
+                }
+                Some(mesh(skin, &bent, texture, area, on_screen))
             };
         let wish = Wish {
             look,
@@ -422,7 +465,9 @@ impl Collages {
             bend: Some(&bend),
         };
         self.stage.paint(ui, canvas, &self.cast.birds, &wish);
-        self.order_skins(painted.into_inner());
+        let painted = painted.into_inner();
+        self.draw_bones(ui, canvas, &bones.into_inner());
+        self.order_skins(painted);
         if is_moving && self.has_birds() {
             let soon = Duration::from_millis(FRAME);
             ui.ctx().request_repaint_after(soon);
@@ -444,7 +489,112 @@ impl Collages {
                 cx.act(Action::Go(nav::Place::Collages));
             }
         }
+        if shows_bones && self.has_birds() {
+            self.explain(ui, cx, canvas, &response);
+        }
         canvas
+    }
+
+    fn draw_bones(&self, ui: &Ui, canvas: Rect, birds: &[Vec<Bone>]) {
+        let painter = ui.painter().with_clip_rect(canvas);
+        for bones in birds {
+            let ends = bones.iter().flat_map(|bone| bone.ends);
+            let ends = Vec::from_iter(ends.map(|end| pos2(end.at.x, end.at.y)));
+            let size = Rect::from_points(&ends).size().length();
+            bones::draw(&painter, bones, size, |at| pos2(at.x, at.y));
+        }
+    }
+
+    /// Draws a tag beside each bird, and the reasons for the motions of the one that is asked about.
+    fn explain(&mut self, ui: &Ui, cx: &Cx, canvas: Rect, response: &Response) {
+        let moves = self.choice.recipe.motion.moves();
+        let reasons = |bird: u32| {
+            let skin = &self.animation.actors.get(&bird)?.skin;
+            let own = act(&skin.rig, moves, bird).reasons;
+            let mut all = Vec::from_iter(skin.reasons().into_iter().chain(own));
+            all.sort_by_key(|reason| reason.from == Source::Chance);
+            Some(all)
+        };
+        let now = self.stage.places().iter();
+        let now =
+            now.filter_map(|place| Some((*place, bones::texts(&reasons(place.bird as u32)?))));
+        let now = Vec::from_iter(now);
+        let tags = &self.animation.tags;
+        if (&tags.birds, tags.canvas) != (&now, canvas) {
+            self.animation.tags = Tags {
+                all: None,
+                birds: now,
+                canvas,
+            };
+            ui.ctx().request_repaint();
+        } else if tags.all.is_none() {
+            self.animation.tags.all = Some(self.find_tags(ui, canvas, &now));
+        }
+        let time = ui.input(|input| input.time);
+        let hovered = response
+            .contains_pointer()
+            .then(|| ui.input(|input| input.pointer.hover_pos()));
+        let hovered = hovered
+            .flatten()
+            .and_then(|at| self.stage.bird_at(&self.cast.birds, at));
+        if self.animation.pointed.0 != hovered {
+            self.animation.pointed = (hovered, time);
+        }
+        // On the way of the pointer across the picture, nothing appears.
+        let left = self.animation.pointed.1 + STAY - time;
+        if hovered.is_some() && left > 0.0 {
+            ui.ctx()
+                .request_repaint_after(Duration::from_secs_f64(left));
+        }
+        let hovered = hovered.filter(|_| left <= 0.0);
+        let asked = hovered
+            .or(self.held_bird())
+            .filter(|_| self.animation.drag.is_none());
+        let painter = ui.painter().with_clip_rect(canvas.expand(1.0));
+        for tag in self.animation.tags.all.iter().flatten() {
+            bones::tag(&painter, on_screen(canvas, tag), &tag.text);
+        }
+        let Some((bird, reasons)) = asked.and_then(|bird| Some((bird, reasons(bird)?))) else {
+            return;
+        };
+        if let Some(area) = self.stage.area_of(&self.cast.birds, bird) {
+            let title = cx.collection.title_of(self.cast.item(bird));
+            let room = ui.ctx().content_rect().shrink(8.0);
+            bones::reasons(ui, area, room, &title, &reasons);
+        }
+    }
+
+    fn find_tags(&self, ui: &Ui, canvas: Rect, birds: &[(Place, Vec<String>)]) -> Vec<Tag> {
+        type Area = beaker::collage::Rect;
+        let all = &self.cast.birds;
+        let on_canvas = |at: Pos2| Point::new(at.x - canvas.left(), at.y - canvas.top());
+        let still = birds.iter().map(|(place, texts)| {
+            let bird = place.bird as u32;
+            let to_screen = |at| self.stage.to_screen(canvas, place.frame().to_canvas(at));
+            let actor = self.animation.actors.get(&bird);
+            let head = actor.and_then(|actor| actor.skin.rig.head).map(|head| {
+                let middle = to_screen(head.middle);
+                let side = to_screen(head.middle + Point::new(head.radius, 0.0));
+                Area::around([on_canvas(middle)]).grown(middle.distance(side))
+            });
+            let corners = place.bounds(&all[place.bird]).corners();
+            let corners = corners.map(|at| on_canvas(self.stage.to_screen(canvas, at)));
+            Still {
+                texts: texts.clone(),
+                area: Area::around(corners),
+                head,
+            }
+        });
+        let size = |text: &str| {
+            let size = bones::size(ui.painter(), text);
+            Point::new(size.x, size.y)
+        };
+        let is_on_other = |bird: usize, at: Point| {
+            let (own, at) = (birds[bird].0.bird as u32, canvas.min + vec2(at.x, at.y));
+            self.stage.is_on_other(all, own, canvas, at)
+        };
+        let whole = Point::new(canvas.width(), canvas.height());
+        beside(whole, &Vec::from_iter(still), &[], size, is_on_other)
     }
 
     /// Orders the meshes of birds that have none for their picture and their corrections.
@@ -608,12 +758,9 @@ impl Collages {
             }
         }
         for (joint, at) in &joints {
-            let (at, is_found) = (
-                on_screen(*at),
-                *joint != Joint::TailTip || rig.tail.is_some(),
-            );
+            let (at, is_found) = (on_screen(*at), rig.source(*joint) != Source::Outline);
             painter.circle_filled(at, 8.0, paper());
-            // A tail that was not found has only a ring, which can be dragged to where it is.
+            // A joint that was only guessed from the outline is a ring. It can be dragged to where it is.
             match is_found {
                 true => painter.circle_filled(at, 6.0, blue()),
                 false => painter.circle_stroke(at, 5.5, Stroke::new(2.0_f32, blue())),
@@ -665,7 +812,17 @@ impl Collages {
                 self.commit(|_| {});
             }
         }
-        if is_desk {
+        if cx.settings.shows_bones {
+            ui.add_space(if is_desk { 12.0 } else { 6.0 });
+            let points = "Filled points were found in the photo, and open ones were guessed from the outline.";
+            quiet(ui, points);
+            ui.add_space(if is_desk { 8.0 } else { 4.0 });
+            let verb = if is_desk { "Point at" } else { "Touch" };
+            quiet(
+                ui,
+                &format!("{verb} a bird to read why it moves like this."),
+            );
+        } else if is_desk {
             ui.add_space(12.0);
             quiet(
                 ui,
@@ -719,6 +876,11 @@ impl Collages {
     }
 }
 
+fn on_screen(canvas: Rect, tag: &Tag) -> Rect {
+    let corners = tag.area.corners();
+    Rect::from_points(&corners.map(|at| canvas.min + vec2(at.x, at.y)))
+}
+
 /// The box around a bird in its own units, as it was photographed.
 fn upright(bird: &Bird) -> beaker::collage::Rect {
     Place::new(0, Point::default(), 1.0).bounds(bird)
@@ -766,6 +928,21 @@ impl Collages {
         let joints = self.joints(bird, moves).into_iter();
         let at = |at| self.stage.to_screen(canvas, place.frame().to_canvas(at));
         joints.map(|(joint, own)| (joint, at(own).into())).collect()
+    }
+
+    /// The tags and the heads of all birds, on the screen.
+    pub fn tags(&self) -> (Vec<(String, Rect)>, Vec<Rect>) {
+        let canvas = self.stage.canvas.unwrap();
+        let head = |place: &Place| {
+            let head = self.animation.actors[&(place.bird as u32)].skin.rig.head?;
+            let sides = [-1.0, 1.0].map(|side| head.middle + Point::new(side, side) * head.radius);
+            let to_screen = |at| self.stage.to_screen(canvas, place.frame().to_canvas(at));
+            Some(Rect::from_points(&sides.map(to_screen)))
+        };
+        let heads = self.stage.poses().iter().filter_map(head).collect();
+        let tags = self.animation.tags.all.iter().flatten();
+        let tags = tags.map(|tag| (tag.text.clone(), on_screen(canvas, tag)));
+        (tags.collect(), heads)
     }
 
     pub fn selected(&self) -> Option<u32> {

@@ -10,6 +10,7 @@ pub struct Reason {
     pub known: String,
     pub from: Source,
     /// How sure the model is, from 0 to 1. `None` if this isn't the answer of a model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sure: Option<f32>,
     /// What the bird does because of it, for example `Circles in the sky`.
     pub so: String,
@@ -17,6 +18,7 @@ pub struct Reason {
 
 /// How beaker knows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Source {
     /// The detector has seen it in the photo of the bird: what the bird does, where it lives and where its joints are.
     Photo,

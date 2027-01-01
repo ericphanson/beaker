@@ -11,6 +11,7 @@
 )]
 
 mod app;
+mod bones;
 mod collage;
 mod collection;
 // Only the site has them, but tests and the list of sources use them everywhere.

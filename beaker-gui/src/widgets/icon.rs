@@ -14,6 +14,7 @@ pub enum Icon {
     Back,
     Scissors,
     Boxes,
+    Bones,
 }
 
 impl Icon {
@@ -99,6 +100,14 @@ impl Icon {
                     ]);
                 }
                 painter.circle_filled(at(0.0, 0.0), 2.6, color);
+            }
+            // Two bones and their joints.
+            Icon::Bones => {
+                let joints = [at(-6.5, 6.0), at(-1.5, -5.0), at(7.0, 0.5)];
+                line(&joints);
+                for joint in joints {
+                    painter.circle_filled(joint, 2.6, color);
+                }
             }
             Icon::Find => {
                 painter.circle_stroke(at(-1.5, -1.5), 5.6, stroke);

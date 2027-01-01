@@ -288,6 +288,84 @@ impl Tags {
     }
 }
 
+/// A bird that stays in its place, as in a collage.
+#[derive(Debug, Clone)]
+pub struct Still {
+    /// What its tag can say, the longest text first. All but the last one are only used if the bird is about as wide.
+    pub texts: Vec<String>,
+    /// The box around the bird as it is in its photo, on the canvas.
+    pub area: Rect,
+    pub head: Option<Rect>,
+}
+
+/// The tags of birds that stay in their places, in collages where they are close together. None covers a head, another bird,
+/// another tag or one of the places that are `taken`, so some birds have none. `size` measures the box around a text, and
+/// `is_on_other` tells whether a point of the canvas is on another bird than this one.
+pub fn beside(
+    canvas: Point,
+    birds: &[Still],
+    taken: &[Rect],
+    size: impl Fn(&str) -> Point,
+    is_on_other: impl Fn(usize, Point) -> bool,
+) -> Vec<Tag> {
+    /// From the middle of the bird to its sides.
+    const ASIDE: [f32; 5] = [0.0, -0.5, 0.5, -1.0, 1.0];
+    // Heads move a little.
+    let head = |bird: &Still| Some(bird.head?.grown(0.3 * bird.head?.size().x));
+    let heads = Vec::from_iter(birds.iter().filter_map(head));
+    let mut tags: Vec<Tag> = Vec::new();
+    for (actor, Still { texts, area, .. }) in birds.iter().enumerate() {
+        let wide = area.size().x;
+        let place = |(k, text): (usize, &String)| {
+            let size = size(text);
+            let gap = GAP * size.y;
+            if k + 1 < texts.len() && size.x > 1.1 * wide {
+                return None;
+            }
+            // Below it, above it, or on its lower part.
+            let heights = [
+                area.bottom + gap,
+                area.top - gap - size.y,
+                area.bottom - size.y,
+            ];
+            let mut places = heights.into_iter().flat_map(|top| {
+                ASIDE.map(|aside| {
+                    let off = aside * 0.5 * (wide - size.x).max(0.0);
+                    let most = (canvas.x - size.x - gap).max(gap);
+                    let left = (area.center().x + off - size.x / 2.0).clamp(gap, most);
+                    let corner = Point::new(left, top);
+                    Rect::around([corner, corner + size])
+                })
+            });
+            let is_free = |place: &Rect| {
+                let near = place.grown(0.5 * gap);
+                let others = heads
+                    .iter()
+                    .chain(taken)
+                    .chain(tags.iter().map(|tag| &tag.area));
+                let mut others = others.filter(|other| shared(&near, other) > 0.0);
+                let points = [0.05, 0.35, 0.65, 0.95].map(|x| {
+                    [0.1, 0.9].map(|y| Point::new(place.left + x * size.x, place.top + y * size.y))
+                });
+                let is_in = place.top >= 0.0 && place.bottom <= canvas.y;
+                is_in
+                    && others.next().is_none()
+                    && !points.as_flattened().iter().any(|p| is_on_other(actor, *p))
+            };
+            let area = places.find(is_free)?;
+            Some(Tag {
+                actor,
+                text: text.clone(),
+                area,
+                opacity: 1.0,
+            })
+        };
+        let found = texts.iter().enumerate().find_map(place);
+        tags.extend(found);
+    }
+    tags
+}
+
 /// Averages boxes over a while, and lowers the opacity of tags whose birds are mostly outside of the canvas.
 fn calm(boxes: &[Option<(Rect, f32)>], canvas: Point) -> Vec<Option<(Rect, f32)>> {
     let count = boxes.len();

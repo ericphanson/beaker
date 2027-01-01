@@ -64,6 +64,8 @@ pub struct Settings {
     /// Whether boxes around birds and heads, and arrows for where they point, are drawn on photos. Until somebody has
     /// chosen, only a single photo on a computer has them.
     pub boxes: Option<bool>,
+    /// Whether the animation shows how it is made: bones, tags and reasons.
+    pub shows_bones: bool,
     /// Whether the GUI is always light (`false`) or dark, or follows the system.
     pub is_dark: Option<bool>,
     /// Which gray is behind single photos, an index into `style::STAGES`.

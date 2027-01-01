@@ -111,6 +111,22 @@ impl Sheet for How {
              direction it is facing. This works like a recipe: the same birds with the same settings always result in \
              the same collage. Shuffle only starts from a different number.",
         );
+        section(ui, "Birds that move");
+        ui.add_space(8.0);
+        say(
+            ui,
+            "In an animation, each bird is still a single photo. The model that finds the birds also finds their joints, such \
+             as the neck, the ankles and the tips of the wings. Beaker covers the bird with a mesh of small triangles, \
+             which works like a sheet of rubber. When a wing turns around the shoulder, the mesh stretches, and the picture \
+             on it bends along. Nothing is drawn or added: every feather comes from your photo.",
+        );
+        say(
+            ui,
+            "What a bird does follows from a few simple rules. If it was flying in the photo, it beats its wings, and if it \
+             was sitting, it looks around and flicks its tail. When it does that is left to chance, so the birds don't all \
+             move at once. A wing holds still if beaker can't find it, or if moving it would tear the picture. Turn on \
+             \"Show bones\" to see the joints, and the reasons for what each bird does.",
+        );
         section(ui, "What about generative AI?");
         ui.add_space(8.0);
         say(

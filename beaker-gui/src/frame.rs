@@ -651,11 +651,23 @@ fn show_verb(ui: &mut Ui, cx: &mut Cx, verb: Verb, wide: Option<f32>) {
             key,
             count,
             icon,
+            is_symbol,
             fills,
         } => {
             let height = if cx.frame.is_desk() { 38.0 } else { 44.0 };
             let mut button = Button::new(&text).look(look).count(count).icon(icon);
             button = button.height(height).font(medium(BODY)).wide(wide);
+            if let Some(is_on) = is_symbol {
+                button = match cx.frame.is_desk() {
+                    true => button.icon(None),
+                    false => Button::new("")
+                        .icon(icon)
+                        .height(height)
+                        .wide(Some(height))
+                        .on(is_on)
+                        .name(&text),
+                };
+            }
             if fills && wide.is_none() && !cx.frame.is_desk() {
                 button = button.field().wide(Some(ui.available_width()));
             }
