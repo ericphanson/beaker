@@ -317,6 +317,7 @@ impl Knob {
                 Dial::Frieze => "Rows",
                 Dial::Symmetry => "Symmetry",
                 Dial::Letters => "Font",
+                Dial::Sizes => "True sizes",
             },
         }
     }
@@ -997,8 +998,8 @@ pub struct Plan {
     /// Otherwise this is 0.
     pub places: usize,
     pub wanted: Vec<u32>,
-    /// What stands below the birds, in the same order, in a design that has names. Without them, these are the names that
-    /// beaker gave the birds when it cut them out.
+    /// The names of the birds, in the same order, if they stand below the birds or decide about their sizes. Without them, these
+    /// are the names that beaker gave the birds when it cut them out.
     pub names: Vec<Option<Names>>,
     pub design: Design,
     pub style: Style,

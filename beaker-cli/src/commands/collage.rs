@@ -59,7 +59,9 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         args.layout,
         Some(Design::Layout(Layout::Class | Layout::Plate))
     );
-    let has_names = has_places_for_names && !args.no_names;
+    // The species also tell how large the birds are.
+    let has_sizes = args.adjust.contains(&(Dial::Sizes, 1.0));
+    let has_names = has_places_for_names && !args.no_names || has_sizes;
     let scissors = Scissors::new(&job, &args.search, general, of_photo.is_none(), has_names)?;
 
     let mut cast = Cast::default();

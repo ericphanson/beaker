@@ -30,6 +30,14 @@ Birds that the detector reports as flying have this in `About::pose`. They may b
 - `Fit::search` looks for the densest arrangement in which birds keep their distance (`Fit::space`). With density alone, legs and tails lie across neighbors, and the picture looks crowded, because no bird is visible as a whole. The search also prefers arrangements in which different birds alternate, because rows of the same bird look like stripes.
 - A print starts from a `Scene`. `Scene::of` draws an arrangement for it, with a narrow gap where birds overlap. The inks and the paper are chosen from the colors of the birds and of what was around them in the photo (`About::surroundings`, which `cut_out` fills in). `Lines` and `Spiral` can also be saved as SVG.
 
+## True sizes
+
+By default, all birds are about equally large. With `Dial::Sizes`, an eagle is larger than a wren. Their true sizes differ by a factor of about eight, so we use the square root of the species' size (`Traits::size`), compared with the median of the birds in the picture. Birds without a name have the median size.
+
+- **Few pixels:** a bird from a small part of a photo can be enlarged to twice its pixels for its true size. If the picture then has less detail than its size in pixels allows, `Arrangement::fitted` makes it smaller.
+- **Which layouts have it:** those in which the sizes of the birds are free. In `Group` and `Class`, every face has to be visible, and large wings would hide the others. In a shape, the birds fill the space evenly, so almost nothing would change. In `Flock`, the size shows the distance.
+- **Test:** we made 42 collages of birds that we hadn't used before, 6 for each layout, with and without true sizes. An AI judge that didn't know which was which compared them. The sizes looked more natural with the setting in 39 of 42 pairs, and less natural in 1. The picture looked better in 27 pairs (71% of those with a difference, 95% interval 55 to 83%) and worse in 11. The ring and the wires lost 4 of 6 pairs each, because a few birds of very different sizes leave gaps in a ring, and a large bird in flight covers others on a wire. That is one reason why the setting is off by default.
+
 ## Backgrounds
 
 `backgrounds/` has twelve pictures that are in the public domain: paintings, Japanese prints and photographs of skies, water and land. `backgrounds.json` lists them with their sources, and `just backgrounds FOLDER` makes the WebP files from the scans in a folder, or downloads those that are missing.
@@ -150,7 +158,7 @@ The page is one large picture of the user's birds. It is there as soon as Collag
 What is missing:
 
 - The command to copy has the photos, not the birds. `beaker collage` takes all birds of these photos, chooses again which to leave out, and does not know which ones were moved, turned, flipped or enlarged.
-- A bird that comes in the place of another one can overlap its neighbors a little, until Shuffle arranges all of them anew.
+- A bird that comes in the place of another one can overlap its neighbors a little, until Shuffle arranges all of them anew. With true sizes, it also keeps the size of the other one until then, and so does a bird whose name was corrected.
 - The four control points of a flock, and any other shape than the ones of the library, cannot be drawn by hand.
 - A collage is not stored as such. Only the recipe is, so moved birds are forgotten when the GUI is closed.
 - A person can drag the piece of a kaleidoscope, enlarge it and turn it, but not choose another symmetry. Shuffle does.
