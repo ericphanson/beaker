@@ -6,6 +6,7 @@ use beaker_collage::setting::Wire;
 use beaker_collage::traits::{Flight, Gait, Traits};
 use beaker_collage::{Bird, Flaw};
 
+use super::explain::shared;
 use super::habit::{has_open_wings, hidden_feet, Habit, Role, View};
 use super::idle::{Can, Idle};
 use super::route::{
@@ -466,6 +467,7 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
         reasons,
         size: choice.size,
         seconds: choice.seconds,
+        begin: if rests { 0.0 } else { planner.begin() },
         stage,
         part,
         wires,
@@ -772,6 +774,28 @@ impl Planner<'_> {
             Some(shown.bounds(half, middle))
         };
         (0..MOMENTS).map(at).collect()
+    }
+
+    /// The moment at which the loop begins: the first one at which most can be seen of the birds, because some fly past, and the
+    /// first frame is what people see while the rest is on its way.
+    fn begin(&self) -> f32 {
+        let canvas = Rect::around([Point::default(), self.canvas]);
+        let seen = |k: usize| {
+            let birds = Vec::from_iter(self.tracks.iter().filter_map(|track| track[k].as_ref()));
+            let alone = birds.iter().enumerate().map(|(number, bird)| {
+                let covered = birds[..number].iter().map(|other| shared(bird, other));
+                shared(bird, &canvas) - covered.sum::<f32>()
+            });
+            alone.sum::<f32>()
+        };
+        let mut best = (0, seen(0));
+        for k in 1..MOMENTS {
+            let seen = seen(k);
+            if seen > best.1 + 0.05 {
+                best = (k, seen);
+            }
+        }
+        self.choice.seconds * best.0 as f32 / MOMENTS as f32
     }
 
     /// How much birds cover each other or crowd together, and how far they are outside if they shouldn't be.

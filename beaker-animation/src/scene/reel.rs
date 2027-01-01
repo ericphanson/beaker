@@ -1,13 +1,15 @@
 //! A GIF of a scene, made in steps, so that a program can show how far it is, and stop.
 
+use std::sync::Arc;
+
 use anyhow::Result;
 use beaker_collage::geometry::Point;
 use beaker_collage::image::{RgbImage, RgbaImage};
-use beaker_collage::{Backdrop, Bird};
+use beaker_collage::Bird;
 use rayon::prelude::*;
 
 use super::explain::Tags;
-use super::paint::{front, Stickers};
+use super::paint::{backdrop, front, Stickers};
 use super::text::Writer;
 use super::Scene;
 use crate::clip::Made;
@@ -18,9 +20,9 @@ use crate::skin::Skin;
 /// The palette is chosen from so many frames.
 const SAMPLES: usize = 4;
 
-pub struct Reel<'a> {
-    scene: &'a Scene,
-    skins: &'a [Skin],
+pub struct Reel {
+    scene: Arc<Scene>,
+    skins: Arc<[Skin]>,
     stickers: Stickers,
     /// What is behind all birds, and what hides the feet of some of them.
     background: RgbaImage,
@@ -35,26 +37,22 @@ pub struct Reel<'a> {
     next: usize,
 }
 
-impl<'a> Reel<'a> {
+impl Reel {
     /// `picture` is the whole picture of the stage, and `own` are the cutouts of the birds in it, in the order of
     /// [`Stage::birds`](super::Stage::birds). There can be fewer.
     pub fn new(
-        scene: &'a Scene,
+        scene: Arc<Scene>,
         birds: &[Bird],
-        skins: &'a [Skin],
+        skins: Arc<[Skin]>,
         picture: RgbImage,
         own: &[Option<RgbaImage>],
         per_second: f32,
     ) -> Self {
-        // The middle isn't used for a part.
-        let mut background = Backdrop::new(picture, Point::default()).part(scene.part, scene.size);
-        let stickers = Stickers::new(scene, birds, skins).with_own(scene, own);
-        stickers.paint(&mut background, &[scene.wires()], skins, None);
+        let background = backdrop(&scene, picture, scene.size);
+        let stickers = Stickers::new(&scene, birds, &skins).with_own(&scene, own);
         let delay = (100.0 / per_second).round().max(2.0) as u16;
         Self {
-            front: front(scene, &background),
-            scene,
-            skins,
+            front: front(&scene, &background),
             stickers,
             background,
             notes: None,
@@ -62,18 +60,20 @@ impl<'a> Reel<'a> {
             frames: (100.0 * scene.seconds / f32::from(delay)).round().max(1.0) as usize,
             film: None,
             next: 0,
+            scene,
+            skins,
         }
     }
 
     /// Also shows how it is made: the bones of the birds, why each one does what it does, where the water and the ground are, and
     /// the routes.
     pub fn explained(mut self) -> Self {
-        let (scene, canvas) = (self.scene, &mut self.background);
+        let (scene, canvas) = (&self.scene, &mut self.background);
         let height = scene.size[1] as f32;
         let writer = Writer::new(height);
-        let tags = Tags::new(scene, self.skins, |lines| writer.size(lines));
-        let marks = scene.marks(self.skins);
-        self.stickers.paint(canvas, &marks, self.skins, None);
+        let tags = Tags::new(scene, &self.skins, |lines| writer.size(lines));
+        let marks = scene.marks(&self.skins);
+        self.stickers.paint(canvas, &marks, &self.skins, None);
         if let Some((note, area)) = scene.note(|lines| writer.size(lines)) {
             writer.plate(canvas, &[note], &area, 1.0);
         }
@@ -94,10 +94,10 @@ impl<'a> Reel<'a> {
     pub fn frame(&self, number: usize) -> RgbaImage {
         let time = self.scene.seconds * number as f32 / self.frames as f32;
         let mut frame = self.background.clone();
-        let layers = self.scene.layers(time, self.skins);
-        (self.stickers).paint(&mut frame, &layers, self.skins, self.front.as_ref());
+        let layers = self.scene.layers(time, &self.skins);
+        (self.stickers).paint(&mut frame, &layers, &self.skins, self.front.as_ref());
         if let Some((writer, tags)) = &self.notes {
-            for shown in self.scene.at(time, self.skins) {
+            for shown in self.scene.at(time, &self.skins) {
                 let bones = self.skins[shown.bird].bones(&shown.pose);
                 // Thin on small birds.
                 let width = (shown.size / 40.0).clamp(1.1, 2.0);

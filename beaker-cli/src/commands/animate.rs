@@ -3,6 +3,7 @@
 use std::iter::repeat_n;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use anyhow::{anyhow, Context, Result};
 use beaker::animation::clip::Made;
@@ -302,7 +303,7 @@ fn left_out(why: impl Into<String>) -> Reason {
 /// The birds move through a scene.
 fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Result<Film> {
     let birds = &cast.birds;
-    let skins: Vec<Skin> = birds.par_iter().map(skin).collect();
+    let skins: Arc<[Skin]> = Vec::from_par_iter(birds.par_iter().map(skin)).into();
     let stage = match (&set, &args.background) {
         (Some(set), _) => Some(set.stage.clone()),
         (None, Background::Scenery(scenery)) => Some(Stage::of(*scenery)),
@@ -317,7 +318,7 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
         plot: args.plot,
         most: args.birds.into(),
     };
-    let scene = Scene::new(birds, &skins, &choice);
+    let scene = Arc::new(Scene::new(birds, &skins, &choice));
     if scene.actors.is_empty() {
         let why = scene.left_out.first();
         let why = why.map_or("no birds".into(), |(_, why)| why.known.to_lowercase());
@@ -331,7 +332,7 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
             (picture, Vec::new(), scenery.name().to_string())
         }
     };
-    let mut reel = Reel::new(&scene, birds, &skins, picture, &own, FRAMES);
+    let mut reel = Reel::new(Arc::clone(&scene), birds, skins, picture, &own, FRAMES);
     if args.explain {
         reel = reel.explained();
     }

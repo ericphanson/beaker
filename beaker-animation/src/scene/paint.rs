@@ -6,9 +6,9 @@ use std::collections::BTreeMap;
 use beaker_collage::draw::{Finish, Sticker};
 use beaker_collage::geometry::{Dice, Point, Rect};
 use beaker_collage::image::imageops::{overlay, resize, FilterType};
-use beaker_collage::image::{Rgba, RgbaImage};
+use beaker_collage::image::{RgbImage, Rgba, RgbaImage};
 use beaker_collage::setting::Wire;
-use beaker_collage::{Bird, Place};
+use beaker_collage::{Backdrop, Bird, Place};
 use rayon::prelude::*;
 
 use super::{Role, Scene, Shown};
@@ -28,6 +28,10 @@ pub enum Look {
     Own(usize),
     /// The part of the stage that hides what is behind it. It covers the canvas and has no triangles. See [`front`].
     Front,
+    /// The bones of a bird, each from one point to the next, in the order of [`Rig::bones`].
+    Bones(usize),
+    /// A text of [`Tags::texts`](super::explain::Tags::texts). The two points are corners of the box around it.
+    Tag(usize),
 }
 
 /// A picture or a color on triangles.
@@ -46,7 +50,7 @@ const WHITE: [u8; 3] = [255; 3];
 const DARK: [u8; 3] = [24, 30, 40];
 
 impl Layer {
-    fn new(look: Look) -> Self {
+    pub(super) fn new(look: Look) -> Self {
         Self {
             look,
             points: Vec::new(),
@@ -283,13 +287,28 @@ impl Scene {
     }
 }
 
+/// The picture of the stage in this size, with the wires.
+pub fn backdrop(scene: &Scene, picture: RgbImage, size: [u32; 2]) -> RgbaImage {
+    // The middle isn't used for a part.
+    let mut canvas = Backdrop::new(picture, Point::default()).part(scene.part, size);
+    let times = size[0] as f32 / scene.size[0] as f32;
+    let mut wires = scene.wires();
+    for point in &mut wires.points {
+        *point = *point * times;
+    }
+    if let Look::Plain(color) = wires.look {
+        fill_plain(&mut canvas, &wires, color);
+    }
+    canvas
+}
+
 /// The part of a stage that hides the feet of birds behind it, for example the grass on a dune: everything below the sky. `stage`
-/// is the canvas without birds. `None` if nobody is behind anything.
+/// is the result of [`backdrop`]. `None` if nobody is behind anything.
 pub fn front(scene: &Scene, stage: &RgbaImage) -> Option<RgbaImage> {
     /// Grass has more color than the sky, by this much. Whether something is light or dark doesn't matter, or clouds would hide
     /// the birds as well.
     const OTHER: [f32; 2] = [0.12, 0.26];
-    let line = scene.cover?;
+    let line = scene.cover? * stage.height() as f32 / scene.size[1] as f32;
     let width = stage.width() as usize;
     let hue = |pixel: &Rgba<u8>| {
         let [r, g, b, _] = pixel.0.map(f32::from);
@@ -363,18 +382,26 @@ fn area(bird: &Bird) -> Rect {
         .grown(0.04)
 }
 
+/// The picture of a bird for a scene, and where each vertex of its skin is in it, as fractions of its size. `size` is the largest
+/// size at which the bird is shown, in pixels per unit.
+pub fn picture(bird: &Bird, skin: &Skin, size: f32) -> (RgbaImage, Vec<Point>) {
+    let upright = Place::new(0, Point::default(), size.min(1.5 * bird.unit));
+    let sticker = Sticker::new(bird, &upright, upright.size, &Finish::PLAIN);
+    let picture = sticker.picture();
+    let (width, height) = picture.dimensions();
+    let corner = Point::new(sticker.corner[0] as f32, sticker.corner[1] as f32);
+    let uv = skin.rest.iter().map(|p| {
+        let at = *p * upright.size - corner;
+        Point::new(at.x / width as f32, at.y / height as f32)
+    });
+    let uv = uv.collect();
+    (picture, uv)
+}
+
 impl Picture {
-    /// `size` is the largest size at which the bird is shown, in pixels per unit.
     fn new(bird: &Bird, skin: &Skin, size: f32) -> Self {
-        let upright = Place::new(0, Point::default(), size.min(1.5 * bird.unit));
-        let sticker = Sticker::new(bird, &upright, upright.size, &Finish::PLAIN);
-        let picture = sticker.picture();
+        let (picture, uv) = picture(bird, skin, size);
         let (width, height) = picture.dimensions();
-        let corner = Point::new(sticker.corner[0] as f32, sticker.corner[1] as f32);
-        let uv = skin.rest.iter().map(|p| {
-            let at = *p * upright.size - corner;
-            Point::new(at.x / width as f32, at.y / height as f32)
-        });
         let premultiplied = |pixel: &Rgba<u8>| {
             let [r, g, b, alpha] = pixel.0.map(f32::from);
             [
@@ -385,7 +412,7 @@ impl Picture {
             ]
         };
         Self {
-            uv: uv.collect(),
+            uv,
             pixels: picture.pixels().map(premultiplied).collect(),
             size: [width as usize, height as usize],
         }
@@ -422,10 +449,7 @@ impl Stickers {
             .par_iter()
             .zip(skins)
             .enumerate()
-            .map(|(k, (bird, skin))| {
-                let size = 1.25 * scene.size_of(k)?;
-                Some(Picture::new(bird, skin, size))
-            });
+            .map(|(k, (bird, skin))| Some(Picture::new(bird, skin, scene.largest(k)?)));
         Self {
             pictures: pictures.collect(),
             own: Vec::new(),
@@ -507,16 +531,12 @@ impl Stickers {
                     }
                     continue;
                 }
-                Look::Plain([r, g, b]) => {
-                    let color = [r, g, b, 255].map(f32::from);
-                    let paint = |k: [usize; 3], shares: [f32; 3]| {
-                        let all = k.into_iter().zip(shares);
-                        let opacity = all.map(|(k, share)| layer.opacity[k] * share).sum();
-                        (color, opacity)
-                    };
-                    fill(canvas, &layer.points, &layer.triangles, paint);
+                Look::Plain(color) => {
+                    fill_plain(canvas, layer, color);
                     continue;
                 }
+                // `Reel` draws these.
+                Look::Bones(_) | Look::Tag(_) => continue,
             };
             let (Some(picture), skin) = (&self.pictures[bird], &skins[bird]) else {
                 continue;
@@ -536,6 +556,17 @@ impl Stickers {
             }
         }
     }
+}
+
+/// Paints a layer in a plain color.
+fn fill_plain(canvas: &mut RgbaImage, layer: &Layer, [r, g, b]: [u8; 3]) {
+    let color = [r, g, b, 255].map(f32::from);
+    let paint = |k: [usize; 3], shares: [f32; 3]| {
+        let all = k.into_iter().zip(shares);
+        let opacity = all.map(|(k, share)| layer.opacity[k] * share).sum();
+        (color, opacity)
+    };
+    fill(canvas, &layer.points, &layer.triangles, paint);
 }
 
 /// Fills triangles. They are drawn on a layer of their own first, because their edges would show otherwise. `paint` gives the

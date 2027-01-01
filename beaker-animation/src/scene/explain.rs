@@ -132,7 +132,7 @@ impl Tagged {
 }
 
 /// How much of the smaller one of two boxes is in the other one.
-fn shared(a: &Rect, b: &Rect) -> f32 {
+pub(super) fn shared(a: &Rect, b: &Rect) -> f32 {
     let wide = (a.right.min(b.right) - a.left.max(b.left)).max(0.0);
     let high = (a.bottom.min(b.bottom) - a.top.max(b.top)).max(0.0);
     let area = |r: &Rect| r.size().x * r.size().y;
@@ -292,9 +292,31 @@ impl Tags {
         cost * opacity
     }
 
+    /// What tags can say: for each actor, what it does, and what it does while it is away.
+    pub fn texts(&self) -> Vec<Vec<String>> {
+        let texts = self.birds.iter().flat_map(|tag| tag.lines.clone());
+        texts.map(Option::unwrap_or_default).collect()
+    }
+
     /// The tags that can be seen at a moment.
     pub fn at(&self, time: f32) -> Vec<Tag> {
-        let tag = |(actor, tag): (usize, &Tagged)| {
+        let tag = |(text, area, opacity): (usize, Rect, f32)| {
+            let actor = text / 2;
+            Tag {
+                actor,
+                lines: self.birds[actor].lines[text % 2]
+                    .clone()
+                    .unwrap_or_default(),
+                area,
+                opacity,
+            }
+        };
+        self.places(time).map(tag).collect()
+    }
+
+    /// Where they are, and how opaque, each with the position of its text in [`Tags::texts`].
+    pub(super) fn places(&self, time: f32) -> impl Iterator<Item = (usize, Rect, f32)> + '_ {
+        let place = move |(actor, tag): (usize, &Tagged)| {
             let count = tag.boxes.len();
             let at = time.rem_euclid(self.seconds) / self.seconds * count as f32;
             let (first, part) = (at.floor(), at - at.floor());
@@ -308,15 +330,12 @@ impl Tags {
                 bottom: mix(a.bottom, b.bottom),
             };
             let opacity = mix(from, to);
-            let lines = &tag.lines[usize::from(tag.is_away[first as usize % count])];
-            (opacity > 0.01).then_some(Tag {
-                actor,
-                lines: lines.clone()?,
-                area: tag.area(tag.side, &bird, self.canvas).0,
-                opacity,
-            })
+            let is_away = tag.is_away[first as usize % count];
+            tag.lines[usize::from(is_away)].as_ref()?;
+            let area = tag.area(tag.side, &bird, self.canvas).0;
+            (opacity > 0.01).then_some((2 * actor + usize::from(is_away), area, opacity))
         };
-        self.birds.iter().enumerate().filter_map(tag).collect()
+        self.birds.iter().enumerate().filter_map(place)
     }
 }
 

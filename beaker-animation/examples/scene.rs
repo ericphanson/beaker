@@ -12,6 +12,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::{Context, Result};
@@ -51,7 +52,7 @@ fn main() -> Result<()> {
     };
     let open = |number: &usize| bird(file, all.get(*number).context("there is no such bird")?);
     let birds = numbers.iter().map(open).collect::<Result<Vec<_>>>()?;
-    let skins: Vec<Skin> = birds.par_iter().map(skin).collect();
+    let skins: Arc<[Skin]> = Vec::from_par_iter(birds.par_iter().map(skin)).into();
 
     let wanted = options.0.get("stage");
     let (stage, picture, own) = match (options.0.get("photos"), wanted) {
@@ -82,7 +83,7 @@ fn main() -> Result<()> {
         most: options.get("most", 20),
     };
     let start = Instant::now();
-    let scene = Scene::new(&birds, &skins, &choice);
+    let scene = Arc::new(Scene::new(&birds, &skins, &choice));
     let planned = start.elapsed();
     let picture = match (picture, scene.stage.scenery) {
         (Some(picture), _) => picture,
@@ -91,7 +92,14 @@ fn main() -> Result<()> {
             image::load_from_memory(scenery.file())?.into_rgb8()
         }
     };
-    let mut reel = Reel::new(&scene, &birds, &skins, picture, &own, FRAMES);
+    let mut reel = Reel::new(
+        Arc::clone(&scene),
+        &birds,
+        Arc::clone(&skins),
+        picture,
+        &own,
+        FRAMES,
+    );
     if options.get("explain", 0) == 1 {
         reel = reel.explained();
         say("The scene", &scene.reasons);

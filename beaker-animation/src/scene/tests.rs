@@ -1,9 +1,12 @@
+use std::sync::Arc;
+
 use beaker_collage::pose::Pose::{self as Seen, Flying, InVegetation, InWater, OnGround};
 use beaker_collage::traits::{Flight, Gait, Life, Traits};
 use beaker_collage::{made_up, Names, Place, Scenery};
 
 use super::explain::{Tag, Tags};
-use super::paint::skin;
+use super::frame::{between, read, write};
+use super::paint::{skin, Layer, Look};
 use super::*;
 use crate::reason::Source;
 
@@ -647,12 +650,22 @@ fn a_scene_becomes_a_gif() {
         ..choice(1, Plot::Roam)
     };
     let scene = Scene::new(&birds, &skins, &choice);
+    let (scene, skins) = (Arc::new(scene), Arc::from(skins));
     let picture = || {
         let file = scene.stage.scenery.unwrap().file();
         image::load_from_memory(file).unwrap().into_rgb8()
     };
-    let plain = Reel::new(&scene, &birds, &skins, picture(), &[], 20.0);
-    let mut reel = Reel::new(&scene, &birds, &skins, picture(), &[], 20.0).explained();
+    let reel = || {
+        Reel::new(
+            Arc::clone(&scene),
+            &birds,
+            Arc::clone(&skins),
+            picture(),
+            &[],
+            20.0,
+        )
+    };
+    let (plain, mut reel) = (reel(), reel().explained());
     assert!(plain.frame(0) != reel.frame(0));
     let mut shares = Vec::new();
     let gif = loop {
@@ -719,4 +732,58 @@ fn a_species_has_its_own_size_and_gait() {
     let [crane, sparrow, unknown] = [0, 1, 2].map(|bird| of(bird).body.size);
     assert!(crane > 1.7 * sparrow, "{crane} and {sparrow}");
     assert!((sparrow..=crane).contains(&unknown));
+}
+
+#[test]
+fn most_birds_can_be_seen_when_a_scene_begins() {
+    for (skins, scene) in scenes() {
+        let canvas = Rect::around([Point::default(), Point::new(840.0, 560.0)]);
+        let seen = |time: f32| {
+            let shown = scene.at(time, &skins).into_iter();
+            shown.filter(|shown| canvas.contains(shown.base)).count()
+        };
+        let most = (0..48).map(|k| seen(k as f32 * SECONDS / 48.0)).max();
+        assert!(seen(0.0) + 1 >= most.unwrap(), "{} of {most:?}", seen(0.0));
+    }
+}
+
+#[test]
+fn frames_survive_as_bytes_and_have_others_between_them() {
+    for (skins, scene) in scenes() {
+        let tags = Tags::new(&scene, &skins, |_| Point::new(90.0, 20.0));
+        let frame = |time: f32| scene.frame(time, &skins, Some(&tags));
+        let (first, next) = (frame(3.0), frame(3.0 + FRAME));
+        let is_same = |a: &[Layer], b: &[Layer]| {
+            let parts =
+                |layer: &Layer| (layer.look, layer.opacity.clone(), layer.triangles.clone());
+            a.len() == b.len()
+                && a.iter()
+                    .zip(b)
+                    .all(|(a, b)| parts(a) == parts(b) && a.points == b.points)
+        };
+        assert!(is_same(&first, &read(&write(&first)).unwrap()));
+        assert!(is_same(&first, &between(&first, &next, 0.0)));
+        // Nothing is farther from both frames than they are from each other.
+        for (a, half) in first.iter().zip(between(&first, &next, 0.5)) {
+            let same = next
+                .iter()
+                .filter(|b| (b.look, b.points.len()) == (a.look, a.points.len()));
+            let is_between = |b: &Layer| {
+                let points = a.points.iter().zip(&b.points).zip(&half.points);
+                points
+                    .clone()
+                    .all(|((a, b), half)| ((*a + *b) / 2.0 - *half).length() < 0.01)
+            };
+            assert!(half.points == a.points || same.clone().any(is_between));
+        }
+        // Each bird that can be seen has its bones, and no text is missing.
+        let texts = tags.texts();
+        let is_there = |layer: &Layer| match layer.look {
+            Look::Tag(text) => !texts[text].is_empty() && layer.points.len() == 2,
+            Look::Bones(bird) => layer.points.len() == 2 * skins[bird].rig.bones().len(),
+            _ => true,
+        };
+        assert!(first.iter().all(is_there));
+    }
+    assert!(read(&[1, 0, 0, 0, 7]).is_none());
 }

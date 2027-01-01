@@ -5,6 +5,7 @@
 //! explains the choices.
 
 pub mod explain;
+pub mod frame;
 mod habit;
 mod idle;
 pub mod paint;
@@ -110,6 +111,8 @@ pub struct Scene {
     pub size: [u32; 2],
     /// How long the loop is.
     pub seconds: f32,
+    /// The moment of the routes at which it begins.
+    begin: f32,
     pub stage: Stage,
     /// The part of the stage's picture that is behind the birds, in fractions of the picture.
     pub part: Rect,
@@ -172,14 +175,14 @@ impl Scene {
         plan::plan(birds, skins, choice)
     }
 
-    /// The usual size of a bird, in pixels per unit. It can be a little larger when it is near. `None` if the bird is left out.
-    fn size_of(&self, bird: usize) -> Option<f32> {
+    /// The size of a bird when it is near, in pixels per unit. `None` if the bird is left out.
+    pub fn largest(&self, bird: usize) -> Option<f32> {
         let sizes = self.actors.iter().filter_map(|actor| {
             let trip = actor.trip.as_ref().filter(|trip| trip.flying == bird);
             let flying = trip.map(|trip| trip.seat.size * trip.takeoff.size);
             flying.or((actor.bird == bird).then_some(actor.body.size))
         });
-        sizes.reduce(f32::max)
+        Some(1.25 * sizes.reduce(f32::max)?)
     }
 
     /// All birds that can be seen at a moment, from back to front.
@@ -187,7 +190,7 @@ impl Scene {
         let shown = self.actors.iter().enumerate();
         let shown = shown.filter_map(|(k, actor)| {
             let skin = &skins[actor.bird];
-            let shown = actor.at(time, self.seconds, skin)?;
+            let shown = actor.at(self.begin + time, self.seconds, skin)?;
             Some(Shown { actor: k, ..shown })
         });
         let mut shown = Vec::from_iter(shown);
