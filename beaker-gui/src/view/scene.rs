@@ -27,6 +27,7 @@ use crate::collage::animation::Way;
 use crate::collage::studio::scene::{Answer, Explained, Order, Planned, Wish, FRAMES};
 use crate::collage::studio::{Desk, Order as Any};
 use crate::style::{blue, hair, paper, pencil, sans, BODY, SMALL};
+use crate::view::photo::capital;
 use crate::view::Cx;
 use crate::widgets::{self, row};
 use crate::{bones, why};
@@ -484,13 +485,13 @@ impl Scenes {
     }
 
     /// The reasons why birds are not in the scene, with how many there are for each. The most common one is the first.
-    pub fn left_out(&self) -> Vec<(&str, usize)> {
+    pub fn left_out(&self) -> Vec<(&Reason, usize)> {
         let all = self.shown.iter().flat_map(|set| &set.plan.left_out);
-        let mut reasons: Vec<(&str, usize)> = Vec::new();
+        let mut reasons: Vec<(&Reason, usize)> = Vec::new();
         for (_, why) in all {
-            match reasons.iter_mut().find(|(known, _)| *known == why.known) {
+            match reasons.iter_mut().find(|(other, _)| *other == why) {
                 Some((_, count)) => *count += 1,
-                None => reasons.push((&why.known, 1)),
+                None => reasons.push((why, 1)),
             }
         }
         reasons.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
@@ -711,7 +712,11 @@ impl Collages {
             (false, why) => usize::from(!why),
         };
         for (why, count) in self.scenes.left_out().into_iter().take(lines) {
-            super::quiet(ui, &format!("{count} left out: {why}"));
+            let text = format!("{count} left out: {}", why.known.to_lowercase());
+            match why.so.strip_prefix("Left out, because ") {
+                Some(because) => why::more(ui, &text, &capital(because)),
+                None => super::quiet(ui, &text),
+            }
         }
         if shows_why && is_desk {
             ui.add_space(12.0);

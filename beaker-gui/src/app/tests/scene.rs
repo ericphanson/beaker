@@ -133,6 +133,9 @@ fn a_scene_shows_how_it_is_made() {
     click(&mut gui, "Hide bones");
     gui.run_steps(20);
     assert!(!has(&gui, bones));
+    // Why birds are not in it.
+    click_first(&mut gui, "left out: the scene has room for");
+    assert_sees(&gui, &["Others are clearer or of other species"]);
 }
 
 #[test]

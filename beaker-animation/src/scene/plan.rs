@@ -540,11 +540,7 @@ fn fault(bird: &Bird, role: Role, has_heads: bool) -> Option<Fault> {
         (false, Flaw::Torn.to_string(), Source::Outline)
     } else if role == Role::Perch && bird.about.pose.is_none() {
         // A swimming pelican would look wrong on a wire.
-        (
-            false,
-            "its pose and its feet are unclear".into(),
-            Source::Photo,
-        )
+        (false, "pose and feet unclear".into(), Source::Photo)
     } else {
         return None;
     };
@@ -605,8 +601,9 @@ fn pick(
     players.retain(|player| {
         let is_picked = number.next().is_some_and(|k| picked.contains(&k));
         if !is_picked {
-            let known = format!("{} others are clearer or of other species", choice.most);
-            left_out.push((player.bird, Reason::new(known, Source::Photo, LEFT_OUT)));
+            let known = format!("The scene has room for {}", choice.most);
+            let so = "Left out, because others are clearer or of other species";
+            left_out.push((player.bird, Reason::new(known, Source::Photo, so)));
         }
         is_picked
     });

@@ -19,6 +19,10 @@ const PER_SECOND: f32 = 12.0;
 const CALM: usize = 7;
 /// Between a bird and its tag, in heights of the tag.
 const GAP: f32 = 0.3;
+/// A tag has to be nearer to its own bird than to all others, by so many of its heights, or people take it for the tag of another
+/// bird. A tag that isn't for most of the time is left out.
+const NEARER: f32 = 0.5;
+const OFTEN: f32 = 0.5;
 /// The same for birds that stay in their places: the largest gap, and the smallest one to other birds.
 const FAR: f32 = 1.0;
 const CLEAR: f32 = 0.7;
@@ -139,6 +143,13 @@ pub(super) fn shared(a: &Rect, b: &Rect) -> f32 {
     wide * high / area(a).min(area(b)).max(1.0)
 }
 
+/// How far two boxes are from each other.
+fn apart(a: &Rect, b: &Rect) -> f32 {
+    let aside = (a.left - b.right).max(b.left - a.right).max(0.0);
+    let above = (a.top - b.bottom).max(b.top - a.bottom).max(0.0);
+    Point::new(aside, above).length()
+}
+
 /// The box around a bird without its edges, because there is nothing of the bird in the corners.
 fn body(bird: &Rect) -> Rect {
     bird.grown(-0.15 * bird.size().x.min(bird.size().y))
@@ -213,14 +224,28 @@ impl Tags {
         tags
     }
 
+    /// From 0 to 1, how clear it is at a moment that the tag with this number belongs to its bird.
+    fn is_clear(&self, number: usize, area: &Rect, k: usize) -> f32 {
+        let tag = &self.birds[number];
+        let Some((bird, _)) = &tag.boxes[k] else {
+            return 0.0;
+        };
+        let others = self.birds.iter().enumerate();
+        let others = others.filter(|(other, _)| *other != number);
+        let others = others.filter_map(|(_, other)| other.boxes[k].as_ref());
+        let others = others.map(|(other, _)| apart(area, &body(other)));
+        let lead = others.fold(f32::MAX, f32::min) - apart(area, bird);
+        smooth(lead / (NEARER * tag.size.y))
+    }
+
     /// Where two tags meet, for example because a bird flies past another one, the later one fades for a while. So does a tag that
-    /// gets in front of another bird, or of something in the picture that is `taken`.
+    /// gets in front of another bird, or of something in the picture that is `taken`, or that could belong to another bird.
     fn make_way(&mut self, taken: &[Rect]) {
         for number in 0..self.birds.len() {
-            let (before, rest) = self.birds.split_at_mut(number);
+            let (before, rest) = self.birds.split_at(number);
             let (tag, after) = (&rest[0], &rest[1..]);
             let Tagged { boxes, .. } = tag;
-            let covered = |k: usize| {
+            let clear = |k: usize| {
                 let (bird, _) = boxes[k].as_ref()?;
                 let (area, _) = tag.area(tag.side, bird, self.canvas);
                 let near = area.grown(GAP * tag.size.y);
@@ -232,12 +257,22 @@ impl Tags {
                 let birds = before.iter().chain(after);
                 let birds = birds.filter_map(|other| Some(&other.boxes[k].as_ref()?.0));
                 let birds = birds.chain(taken).map(|bird| shared(&near, &body(bird)));
-                Some(tags.chain(birds).fold(0.0, f32::max))
+                let covered = tags.chain(birds).fold(0.0, f32::max);
+                Some((1.0 - smooth(covered / 0.25)) * self.is_clear(number, &area, k))
             };
-            let covered = Vec::from_iter((0..boxes.len()).map(covered));
-            for (now, covered) in rest[0].boxes.iter_mut().zip(covered) {
-                if let (Some((_, opacity)), Some(covered)) = (now, covered) {
-                    *opacity *= 1.0 - smooth(covered / 0.25);
+            let clear = Vec::from_iter((0..boxes.len()).map(clear));
+            let sum = |all: &mut dyn Iterator<Item = f32>| all.sum::<f32>();
+            let seen = sum(&mut boxes.iter().flatten().map(|(_, opacity)| *opacity));
+            let boxes = &mut self.birds[number].boxes;
+            for (now, clear) in boxes.iter_mut().zip(&clear) {
+                if let (Some((_, opacity)), Some(clear)) = (now, clear) {
+                    *opacity *= clear;
+                }
+            }
+            let left = sum(&mut boxes.iter().flatten().map(|(_, opacity)| *opacity));
+            if left < OFTEN * seen {
+                for (_, opacity) in boxes.iter_mut().flatten() {
+                    *opacity = 0.0;
                 }
             }
         }
@@ -282,6 +317,7 @@ impl Tags {
         };
         let (area, moved) = tag.area(side, bird, self.canvas);
         let mut cost = moved / tag.size.y + 0.5 * shared(&area, bird);
+        cost += 2.0 * (1.0 - self.is_clear(number, &area, k));
         cost += heads
             .iter()
             .map(|head| 4.0 * shared(&area, head))

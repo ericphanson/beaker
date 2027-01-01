@@ -5,8 +5,8 @@ use std::sync::Arc;
 use beaker_animation::{Reason, Source};
 use egui::text::LayoutJob;
 use egui::{
-    pos2, vec2, Color32, Galley, LayerId, Order, Painter, Rect, Role, Sense, TextFormat, Ui, Vec2,
-    WidgetInfo,
+    pos2, vec2, Color32, CursorIcon, Galley, LayerId, Order, Painter, Rect, RichText, Role, Sense,
+    TextFormat, Ui, Vec2, WidgetInfo,
 };
 
 use crate::bones::percent;
@@ -80,6 +80,22 @@ pub fn list(ui: &mut Ui, reasons: &[Reason]) {
     let mut job = LayoutJob::default();
     listed(&mut job, reasons, [ink(), pencil()]);
     ui.add(egui::Label::new(job).wrap());
+}
+
+/// A quiet sentence that a touch continues with another one.
+pub fn more(ui: &mut Ui, text: &str, rest: &str) {
+    let id = ui.scope_id().with(text);
+    let is_open = ui.data(|data| data.get_temp(id).unwrap_or(false));
+    let text = match is_open {
+        true => format!("{text}\n{rest}"),
+        false => format!("{text}…"),
+    };
+    let text = RichText::new(text).font(sans(SMALL)).color(pencil());
+    let label = egui::Label::new(text).wrap().sense(Sense::click());
+    let response = ui.add(label).on_hover_cursor(CursorIcon::PointingHand);
+    if response.clicked() {
+        ui.data_mut(|data| data.insert_temp(id, !is_open));
+    }
 }
 
 /// Lists beside a bird why it moves as it does. It can be larger than the picture, but it stays in `room`, and covers as little
