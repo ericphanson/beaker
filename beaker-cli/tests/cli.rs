@@ -1447,7 +1447,7 @@ fn collage_has_dials_and_a_special_bird() {
         (["--layout=rosette", "--main=c.jpg"], wrong, "no such photo"),
         (["--layout=group", "--main=a.jpg"], wrong, "special bird"),
         (
-            ["--layout=rosette", "--adjust=tint=5"],
+            ["--layout=rosette", "--adjust=close=5"],
             wrong,
             "only rings, lean, facing",
         ),
