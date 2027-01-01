@@ -55,7 +55,7 @@ The loss is the cross-entropy with the fractions of the four kinds in each cell.
 
 ![Losses by epoch, accuracy by the number of training photos, and birds in a wrong place by how certain the head has to be](../models/stages-training.svg)
 
-The first plot shows two seeds. The loss on val2017 hardly improves in the last four epochs. Both seeds get 91.5% of the cells of val2017 right, and 2.0% of the birds are in a wrong place.
+The first plot shows two seeds. The loss on val2017 hardly improves in the last four epochs. The second seed gets 91.5% instead of 91.6% of the cells of val2017 right, and with both, 2.0% of the birds are in a wrong place.
 
 The second plot is for heads without the photos of high grass, which were trained for 10 or 12 epochs. So with fewer photos, they also trained for fewer steps. More photos still help, but not much: with 12,000 instead of 5,000 photos, 0.5 points more of the cells are right, and 1.8% instead of 2.0% of the birds are in a wrong place.
 
