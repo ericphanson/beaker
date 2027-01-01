@@ -31,6 +31,7 @@ use crate::cli::{Cli, Command, General, ModelArgs, Output, Photos, Search, Targe
 use crate::progress;
 
 pub mod boxes;
+pub mod cast;
 pub mod collage;
 pub mod crop;
 pub mod cull;

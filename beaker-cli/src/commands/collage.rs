@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::iter::repeat_n;
+use std::ops::Range;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -9,23 +10,21 @@ use anyhow::{anyhow, Context, Result};
 use beaker::collage::pattern::{self, Choices, Ground};
 use beaker::collage::print::{self, Inks, Print, Scene, Technique};
 use beaker::collage::{
-    arrange, cut_out, decor, from_photo, ground, save_memory, text, Arrangement, Backdrop, Bird,
-    Decoration, Design, Dial, Finish, Flaw, FromPhoto, Layout, Pattern, Place, Point, Shape, Style,
+    arrange, decor, from_photo, ground, save_memory, text, Arrangement, Backdrop, Bird, Decoration,
+    Design, Dial, Finish, Flaw, FromPhoto, Layout, Pattern, Place, Point, Shape, Style,
 };
 use beaker::count;
-use beaker::cutout::Cutter;
 use beaker::geometry::PixelRect;
 use beaker::mark::may_replace;
-use beaker::models::Role;
 use beaker::outputs;
 use beaker::photo::{self, name_of};
-use beaker::record::{InCollage, PlaceInCollage, Record};
-use beaker::species::{self, Namer};
+use beaker::record::{InCollage, PlaceInCollage};
 use beaker::watch::Event;
 use image::{DynamicImage, RgbaImage};
 
-use super::{check_usage, find, open, real, save_as, standard_input, Finder, Job};
-use crate::cli::{Background, Collage, Decorations, General, ModelArgs, Target};
+use super::cast::{Cast, Scissors, Told, HIDDEN};
+use super::{check_usage, find, real, save_as, standard_input, Job};
+use crate::cli::{Background, Collage, Decorations, General, Target};
 use crate::progress;
 
 pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
@@ -50,92 +49,57 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         true
     })?;
     job.saves = true;
-    let finder = Finder::new(&job, &ModelArgs::default(), &args.search)?;
     // Flowers and tiles need no cutouts, unless they are on a plain color.
     let of_photo = match args.layout {
         Some(Design::Pattern(pattern)) if args.background == Background::Auto => Some(pattern),
         _ => None,
     };
     let of_photo = of_photo.filter(|pattern| pattern.is_from_photo());
-    let cutter = match of_photo {
-        Some(_) => None,
-        None => Some(Cutter::new(open(
-            Role::Cutout,
-            &ModelArgs::default(),
-            general,
-        )?)?),
-    };
     let has_places_for_names = matches!(
         args.layout,
         Some(Design::Layout(Layout::Class | Layout::Plate))
     );
-    let namer = (has_places_for_names && !args.no_names).then(|| {
-        let model = open(Role::Identify, &ModelArgs::default(), general)?;
-        Namer::new(model, species::SURE)
-    });
-    let namer = namer.transpose()?;
+    let has_names = has_places_for_names && !args.no_names;
+    let scissors = Scissors::new(&job, &args.search, general, of_photo.is_none(), has_names)?;
 
-    let (mut records, mut birds) = (Vec::new(), Vec::new());
+    let mut cast = Cast::default();
     let mut best: Option<(usize, FromPhoto)> = None;
     let is_pattern = matches!(args.layout, Some(Design::Pattern(_)));
     // A bird is never larger than the canvas, but a pattern can show it from up close.
     let most = args.size.into_iter().max().filter(|_| !is_pattern);
     let told = job.each(
         |_, photo, record| {
-            finder.find(photo, record)?;
-            if let (Some(namer), Some(birds)) = (&namer, &mut record.birds) {
-                // The input may have names from `beaker identify`.
-                if birds.iter().any(|bird| bird.species.is_none()) {
-                    record.location_source =
-                        Some(namer.name(photo, record.taken, birds, None, false)?);
-                    record.set_made_by("identify", &namer.model.run, ());
-                }
-            }
+            let cut = scissors.cut(photo, record, most)?;
             let piece = |pattern: Pattern| {
                 from_photo(photo, record.birds(), pattern, args.size, &choices(args))
             };
-            let cut = |cutter: &Cutter| cut_out(photo, record.birds(), cutter, most);
-            let mut cut = cutter.as_ref().map(cut).transpose()?.unwrap_or_default();
-            for bird in cut.iter_mut().flatten() {
-                bird.about.habitat = record.habitat.map(|habitat| habitat.name);
-            }
             Ok((cut, of_photo.and_then(piece)))
         },
         |_, record, (cut, piece)| {
             let may_be_main = is_main(record.photo.as_ref());
-            let unclear = cut.iter().filter(|bird| bird.is_none()).count();
-            birds.extend(cut.into_iter().flatten());
             let worse = best.as_ref().map_or(-1.0, |(_, best)| best.score);
             if let Some(piece) = piece.filter(|piece| may_be_main && piece.score > worse) {
-                best = Some((records.len(), piece));
+                best = Some((cast.photos.len(), piece));
             }
-            records.push(Told {
-                record,
-                unclear,
-                end: birds.len(),
-            });
-            save_memory(&mut birds, args.size, is_pattern);
+            cast.add(record, cut);
+            save_memory(&mut cast.birds, args.size, is_pattern);
             Ok(())
         },
     );
-    if told.is_err() || records.is_empty() {
+    let Cast { birds, photos } = cast;
+    if told.is_err() || photos.is_empty() {
         return job.finish(told, None);
     }
 
     // The best bird of the photo that has to be the special one.
     let main = args.main.as_ref().filter(|_| of_photo.is_none());
     let main = main.map(|_| {
-        let number = records
+        let photo = photos
             .iter()
-            .position(|told| is_main(told.record.photo.as_ref()));
-        let (first, end) = number.map_or((0, 0), |number| {
-            let first = number
-                .checked_sub(1)
-                .map_or(0, |before| records[before].end);
-            (first, records[number].end)
-        });
-        let best = pattern::best(&birds[first..end], 1);
-        let best = best.first().map(|best| first + best);
+            .find(|told| is_main(told.record.photo.as_ref()));
+        let mine = photo.map_or(0..0, |told| told.birds.clone());
+        let best = pattern::best(&birds[mine.clone()], 1);
+        let best = best.first().map(|best| mine.start + best);
         best.context("no bird in the photo of --main stands out from the background")
     });
     let main = main.transpose()?;
@@ -157,19 +121,9 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
     };
     let saved = made.and_then(|(picture, shown)| Ok((picture.save(&args.output)?, picture, shown)));
     let mut told = Ok(());
-    let mut first = 0;
-    for (
-        number,
-        Told {
-            mut record,
-            unclear,
-            end,
-        },
-    ) in records.into_iter().enumerate()
-    {
+    for (number, photo) in photos.into_iter().enumerate() {
         let of_photo = saved.as_ref().ok().and_then(|(file, _, shown)| {
-            let (places, left_out) =
-                shown.of_photo(&record, &birds, number, first..end, unclear)?;
+            let (places, left_out) = shown.of_photo(&photo, &birds, number)?;
             Some(InCollage {
                 file: file.clone(),
                 decorations: shown.decorations().to_vec(),
@@ -177,9 +131,9 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
                 left_out,
             })
         });
-        first = end;
         let line = of_photo.as_ref().map_or("no birds".to_string(), line);
-        if let (Some(_), Some(cutter)) = (&of_photo, &cutter) {
+        let mut record = photo.record;
+        if let (Some(_), Some(cutter)) = (&of_photo, &scissors.cutter) {
             record.set_made_by("collage", &cutter.model.run, ());
         }
         record.collage = of_photo;
@@ -204,15 +158,6 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         told = told.and_then(|()| job.print(&format!("{all} on {size}, saved {name}\n")));
     }
     job.finish(told, None)
-}
-
-/// A photo whose birds are cut out.
-struct Told {
-    record: Record,
-    /// How many birds do not stand out from the background.
-    unclear: usize,
-    /// The position after its last bird in the list of all.
-    end: usize,
 }
 
 /// Reports options that contradict each other.
@@ -571,30 +516,33 @@ impl Shown {
     /// Where the birds of a photo are, and why others are left out. `None` if the photo has no birds.
     fn of_photo(
         &self,
-        record: &Record,
+        photo: &Told,
         birds: &[Bird],
         number: usize,
-        mine: std::ops::Range<usize>,
-        unclear: usize,
     ) -> Option<(Vec<PlaceInCollage>, Vec<String>)> {
+        let Told {
+            record,
+            birds: mine,
+            unclear,
+        } = photo;
         let (mut places, mut left_out) = (Vec::new(), Vec::new());
         match self {
             Self::Layout(arrangement, _) => {
-                (places, left_out) = in_collage(birds, arrangement, mine, unclear);
+                (places, left_out) = in_collage(birds, arrangement, mine.clone(), *unclear);
                 if places.is_empty() && left_out.is_empty() {
                     return None;
                 }
             }
-            Self::Pattern(_) if mine.is_empty() && unclear == 0 => return None,
+            Self::Pattern(_) if mine.is_empty() && *unclear == 0 => return None,
             Self::Pattern(shown) => {
-                let others = mine.filter(|bird| !shown.contains(bird)).count();
+                let others = mine.clone().filter(|bird| !shown.contains(bird)).count();
                 left_out.extend(repeat_n(
                     "other birds suit the pattern better".to_string(),
                     others,
                 ));
-                left_out.extend(repeat_n(HIDDEN.to_string(), unclear));
+                left_out.extend(repeat_n(HIDDEN.to_string(), *unclear));
             }
-            Self::Photo(photo) if *photo == number => {}
+            Self::Photo(its) if *its == number => {}
             Self::Photo(_) if record.birds().is_empty() => return None,
             Self::Photo(_) => left_out.push("another photo suits the pattern better".to_string()),
         }
@@ -602,13 +550,11 @@ impl Shown {
     }
 }
 
-const HIDDEN: &str = "does not stand out from the background";
-
 /// Where these birds of a photo are, and why others are left out.
 fn in_collage(
     birds: &[Bird],
     arrangement: &Arrangement,
-    photo: std::ops::Range<usize>,
+    photo: Range<usize>,
     unclear: usize,
 ) -> (Vec<PlaceInCollage>, Vec<String>) {
     let flaw_of = |bird: usize| {
