@@ -5,8 +5,9 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use beaker::collage::{Bird, Names, Point, Scenery};
+use beaker::collage::{backdrop, Bird, Names, Point, Scenery};
 use beaker_animation::clip::Made;
+use beaker_animation::scene::air::{finer, Air};
 use beaker_animation::scene::explain::Tags;
 use beaker_animation::scene::paint::{self, Layer, Look};
 use beaker_animation::scene::{frame, Choice, Plot, Reel, Stage};
@@ -81,7 +82,8 @@ pub enum Order {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Answer {
     Planned(Box<Planned>),
-    /// The picture behind the birds, or the part of it that is in front of their feet.
+    /// The picture behind the birds, or the part of it that is in front of their feet. After the first one, its mesh follows as for
+    /// a bird, if the wind moves it.
     Stage {
         number: u64,
         is_front: bool,
@@ -182,7 +184,9 @@ struct Set {
     tags: Option<Tags>,
     font: f32,
     view: [u32; 2],
-    /// Whether the page has the picture behind the birds.
+    /// What the wind does to the picture behind them. `None` if nothing in it moves.
+    air: Option<Air>,
+    /// Whether the page has that picture.
     has_stage: bool,
 }
 
@@ -311,7 +315,7 @@ impl Studio {
         let loops = (SECONDS * FRAMES) as u32;
         all.extend((from..from + count).map(|frame| {
             let time = (frame % loops) as f32 / FRAMES;
-            let layers = frame::write(&scene.frame(time, skins, None, tags));
+            let layers = frame::write(&scene.frame(time, skins, set.air.as_ref(), tags));
             let answer = Answer::Frame {
                 number,
                 frame,
@@ -443,8 +447,10 @@ impl Studio {
         let filmed = gif.map(|gif| gif.scene);
         work.scenes
             .retain(|set| set.number == shown || Some(set.number) == filmed);
+        let maps = examples::picture(backdrop::WIND);
         work.scenes.push(Set {
             number,
+            air: maps.and_then(|maps| Air::new(&scene, &maps.into_rgb8())),
             has_stage: planned.actors.is_empty(),
             scene: scene.into(),
             photo,
@@ -476,17 +482,30 @@ impl Studio {
     fn picture_of_stage(&mut self) -> Option<Vec<Told>> {
         let set = self.scene.scenes.last().filter(|set| !set.has_stage)?;
         let whole = self.whole_stage(set)?;
-        let (number, size) = (set.number, set.view);
+        let number = set.number;
+        let size = match &set.air {
+            Some(_) => finer(&set.scene, whole.dimensions().into(), set.view),
+            None => set.view,
+        };
         let behind = paint::backdrop(&set.scene, whole, size);
         let front = paint::front(&set.scene, &behind);
-        let pictures = [(false, Some(behind)), (true, front)].into_iter();
-        let told = pictures.filter_map(|(is_front, picture)| {
+        let mesh = set.air.as_ref().map(|air| Layer {
+            look: Look::Stage,
+            points: air.uv.clone(),
+            opacity: Vec::new(),
+            triangles: air.triangles.clone(),
+        });
+        let mesh = frame::write(&Vec::from_iter(mesh));
+        let pictures = [(false, Some(behind), mesh), (true, front, Vec::new())].into_iter();
+        let told = pictures.filter_map(|(is_front, picture, mesh)| {
             let answer = Answer::Stage {
                 number,
                 is_front,
                 size,
             };
-            Some(told(answer, Some(premultiplied(picture?))))
+            let mut bytes = premultiplied(picture?);
+            bytes.extend(mesh);
+            Some(told(answer, Some(bytes)))
         });
         let told = told.collect();
         self.scene.scenes.last_mut()?.has_stage = true;
@@ -549,7 +568,15 @@ impl Studio {
         let whole = self.whole_stage(set);
         let whole = whole.context("the picture behind the birds is missing")?;
         let (scene, skins) = (set.scene.clone(), set.skins.clone());
-        let reel = Reel::new(scene, &set.birds, skins, whole, &[], None, OF_GIF);
+        let reel = Reel::new(
+            scene,
+            &set.birds,
+            skins,
+            whole,
+            &[],
+            set.air.clone(),
+            OF_GIF,
+        );
         gif.reel = Some(match gif.is_explained {
             true => reel.explained(),
             false => reel,

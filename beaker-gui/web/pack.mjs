@@ -14,6 +14,7 @@ const MOST = { 'beaker-gui_bg.wasm': 1_675_000 };
 await Promise.all(process.argv.slice(2).map(async file => {
   const small = await promisify(zstdCompress)(await readFile(file), { params });
   const most = MOST[basename(file)];
-  if (small.length > most) throw new Error(`${file} has ${small.length} bytes when compressed, and the limit is ${most}`);
+  if (most) console.log(`${basename(file)} has ${small.length} bytes when compressed, and the limit is ${most}`);
+  if (small.length > most) throw new Error(`${file} is too large`);
   await writeFile(`${file}.zst`, small);
 }));

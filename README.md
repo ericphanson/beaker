@@ -20,6 +20,7 @@ The models run locally, so your photos never leave your computer. Note that the 
 | `beaker animate` | Let the birds from many photos move around in a scene, as an animated GIF |
 | `beaker quality` | Score the technical quality of whole photos |
 | `beaker models` | List the models, or download them for offline use |
+| `beaker pictures` | List the backgrounds and decorations that come with beaker, with their artists and sources |
 
 There is also a [GUI](#gui) for all of this, which you can [try in your browser](https://ericphanson.github.io/beaker/), and a [Rust library](#rust-library).
 

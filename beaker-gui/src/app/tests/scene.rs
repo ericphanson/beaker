@@ -62,6 +62,25 @@ fn birds_move_through_a_scene_until_they_are_paused() {
 }
 
 #[test]
+fn grasses_move_in_the_wind() {
+    let mut gui = at_scene(30.0, [1280.0, 800.0]);
+    let stage = |gui: &Gui| {
+        let mut layers = layers(gui).into_iter();
+        let stage = layers.find(|layer| layer.look == Look::Stage);
+        stage.map(|stage| stage.points)
+    };
+    click(&mut gui, "Grasses");
+    wait(&mut gui);
+    let first = stage(&gui);
+    assert!(first.is_some());
+    gui.run_steps(30);
+    assert_ne!(stage(&gui), first);
+    click(&mut gui, "Sea");
+    wait(&mut gui);
+    assert_eq!(stage(&gui), None);
+}
+
+#[test]
 fn the_same_choices_give_the_same_scene() {
     let begin = |gui: &mut Gui, step: &str| {
         click(gui, step);
