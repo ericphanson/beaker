@@ -59,6 +59,8 @@ Such a bird is no longer complete, though. If a dropped piece was at the tail or
 
 We chose the rule with the same pieces, so these numbers are a little too good.
 
+**Series.** A burst shows the same bird again and again, and three killdeers in the same pose look like a mistake. So a scene only uses one photo of each series, as `beaker cull` groups them: photos in the same directory that are at most two seconds apart. It is the clearest photo whose birds have a place in the scene. All birds in that photo stay, because they are different ones. In a scene at rest, a bird can also have a photo from the same series in which it flies away. If your own photo is the background, the others of its series aren't used. The GUI chooses the birds itself and passes only one photo of each series, unless you add more.
+
 **Unclear birds.** Sometimes beaker knows neither the pose of a bird nor where its legs are. It would sit on a wire, which can contradict the photo: in one of our examples, this was a pelican that swims. It is left out if there are at least three others. Of 331 birds in our scenes, 105 would sit on a wire, and 15 of these are unclear. 13 of the 15 are left out anyway, because they overlap another bird.
 
 **Open wings.** A bird that holds its wings open in the photo would sit on its wire like that for the whole scene. It is left out if there are others. The feathers of a closed wing hide the shoulder, so beaker looks at how clearly the detector sees a shoulder. The detector is certain above 0, but it is often too careful, so the limit is -1. We chose it with the photos of our own scenes. Of 314 sitting birds from CUB-200, the rule finds four: a crow, a hummingbird and a warbler with open wings, and a woodpecker whose wings are closed.

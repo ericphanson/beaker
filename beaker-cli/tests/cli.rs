@@ -1714,6 +1714,14 @@ fn animate_makes_a_scene_and_says_why_birds_do_what_they_do() {
     let told = folder.beaker(&[SHORT, &["a.jpg", "-o", "-"]].concat());
     assert!(told.stdout.starts_with(b"GIF89a"));
     assert!(errors(&told).contains("1 bird for 2 seconds, saved to stdout"));
+
+    // Two photos from the same moment show the same bird.
+    let folder = Folder::with(&[(ONE, "a.jpg"), (ONE, "b.jpg")]);
+    let told = folder.json(&[SHORT, &["."]].concat());
+    let count = |photo: &Value| photo["animation"]["birds"].as_array().unwrap().len();
+    assert_eq!((count(&told[0]), count(&told[1])), (1, 0));
+    let why = &told[1]["animation"]["left_out"][0]["known"];
+    assert_eq!(why, "Same series as another photo");
 }
 
 #[test]

@@ -1,5 +1,7 @@
 //! Who does what in a scene, and where. Each route is the best of some random ones, so that birds rarely cover each other.
 
+use std::collections::BTreeMap;
+
 use beaker_collage::geometry::{median, Dice, Point, Rect};
 use beaker_collage::pose::Habitat;
 use beaker_collage::setting::Wire;
@@ -195,6 +197,11 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
     let heads = birds.iter().filter(|bird| bird.head.is_some()).count();
     let has_heads = 2 * heads > birds.len();
     let fault = |player: &Player| fault(&birds[player.bird], player.role, has_heads);
+    let has = choice.stage.as_ref().map(Has::of);
+    left_out.extend(drop_repeated(&mut players, choice, |player| {
+        let is_fine = fault(player).is_none() && has.is_none_or(|has| has.suits(player.role));
+        (is_fine, player.worth(birds))
+    }));
     let faults = Vec::from_iter(players.iter().map(fault));
     let without = faults.iter().filter(|fault| fault.is_none()).count();
     let is_small = |fault: &Option<Fault>| fault.as_ref().is_some_and(|fault| !fault.is_large);
@@ -219,8 +226,8 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
         }
         is_shown
     });
-    if let Some(stage) = &choice.stage {
-        left_out.extend(drop_misfits(&mut players, choice.plot, Has::of(stage)));
+    if let Some(has) = has {
+        left_out.extend(drop_misfits(&mut players, choice.plot, has));
     }
 
     // Birds in the air don't rest. One of them can be the same bird as one that does.
@@ -624,6 +631,15 @@ impl Has {
         }
     }
 
+    fn suits(&self, role: Role) -> bool {
+        match role {
+            Role::Swim | Role::Wade => self.water,
+            Role::Walk => self.ground,
+            Role::Perch => self.sky,
+            Role::Fly => true,
+        }
+    }
+
     /// `how_much` is `No` or `Too little`.
     fn lacks(&self, how_much: &str, what: &str) -> Reason {
         let place = if self.is_photo {
@@ -634,6 +650,41 @@ impl Has {
         let known = format!("{how_much} {what} {place}");
         Reason::new(known, Source::Stage, LEFT_OUT)
     }
+}
+
+/// Keeps the best photo of each series. Returns the birds of the others. In a scene at rest, a bird in the air can be the same as
+/// one that rests, so the series has a photo for each.
+fn drop_repeated(
+    players: &mut Vec<Player>,
+    choice: &Choice,
+    worth: impl Fn(&Player) -> (bool, f32),
+) -> Vec<(usize, Reason)> {
+    let flies = |player: &Player| choice.plot == Plot::Rest && player.role == Role::Fly;
+    let mut best: BTreeMap<(usize, bool), ((bool, f32), usize)> = BTreeMap::new();
+    for player in players.iter() {
+        if let Some(shot) = choice.shots.get(player.bird) {
+            let one = (worth(player), shot.photo);
+            let best = best.entry((shot.series, flies(player))).or_insert(one);
+            if one.0 > best.0 {
+                *best = one;
+            }
+        }
+    }
+    let mut left_out = Vec::new();
+    players.retain(|player| {
+        let shot = choice.shots.get(player.bird);
+        let is_best = shot.is_none_or(|shot| {
+            let (_, photo) = best[&(shot.series, flies(player))];
+            photo == shot.photo
+        });
+        if !is_best {
+            let known = "Same series as another photo";
+            let so = "Left out, because both show the same birds";
+            left_out.push((player.bird, Reason::new(known, Source::Photo, so)));
+        }
+        is_best
+    });
+    left_out
 }
 
 /// Takes away the birds that have no place in such a picture. Returns them with the reasons.
@@ -689,20 +740,13 @@ fn pick(
     most: usize,
     chosen: Option<usize>,
 ) -> Vec<(usize, Reason)> {
-    /// A bird that looks sharp at this size, in pixels per unit, is sharp enough.
-    const CRISP: f32 = 150.0;
     if players.len() <= most {
         return Vec::new();
     }
     let mut dice = Dice::new(seed ^ 0x51c7);
     let mut score = |player: &Player| {
-        let clear = (birds[player.bird].crisp() / CRISP).min(1.0);
-        let is_side = matches!(player.view, View::Side { .. });
         let is_chosen = chosen == Some(player.bird);
-        clear
-            + if is_side { 0.3 } else { 0.0 }
-            + if is_chosen { 1e3 } else { 0.0 }
-            + dice.between(0.0, 0.3)
+        player.worth(birds) + if is_chosen { 1e3 } else { 0.0 } + dice.between(0.0, 0.3)
     };
     let scores = Vec::from_iter(players.iter().map(&mut score));
     let mut picked: Vec<usize> = Vec::new();
@@ -771,6 +815,15 @@ fn find_pair(
 }
 
 impl Player<'_> {
+    /// How good its photo is.
+    fn worth(&self, birds: &[Bird]) -> f32 {
+        /// A bird that looks sharp at this size, in pixels per unit, is sharp enough.
+        const CRISP: f32 = 150.0;
+        let clear = (birds[self.bird].crisp() / CRISP).min(1.0);
+        let is_side = matches!(self.view, View::Side { .. });
+        clear + if is_side { 0.3 } else { 0.0 }
+    }
+
     fn body(&self) -> Body {
         let axis = self.skin.rig.axis;
         let goes_right = !matches!(self.view, View::Side { goes_right: false });

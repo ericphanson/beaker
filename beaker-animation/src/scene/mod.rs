@@ -173,6 +173,16 @@ pub struct Choice {
     pub most: usize,
     /// The birds of the list that are in the photo behind the scene already.
     pub there: Vec<usize>,
+    /// Which photo each bird is from. Only one photo of each series is used, because the others show the same birds. Empty if
+    /// there is only one of each.
+    pub shots: Vec<Shot>,
+}
+
+/// The number of a photo, and of its series.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Shot {
+    pub photo: usize,
+    pub series: usize,
 }
 
 impl Scene {

@@ -56,6 +56,7 @@ fn choice(seed: u64, plot: Plot) -> Choice {
         plot,
         most: 20,
         there: Vec::new(),
+        shots: Vec::new(),
     }
 }
 
@@ -713,6 +714,45 @@ fn heads_are_in_the_picture_if_the_ground_begins_at_its_top() {
             let top = areas.iter().map(|area| area.top).fold(f32::MAX, f32::min);
             assert!(top >= 0.0, "{pose:?}, {seed}: {top}");
         }
+    }
+}
+
+#[test]
+fn a_series_has_one_photo_in_a_scene() {
+    let poses = [
+        OnGround, Flying, OnGround, InWater, OnGround, OnGround, OnGround,
+    ];
+    let (birds, skins) = birds(&poses);
+    // Four photos are of one series, and the first one has two birds.
+    let photos = [(0, 0), (1, 0), (0, 0), (2, 0), (3, 0), (4, 1), (5, 2)];
+    let shots = photos.map(|(photo, series)| Shot { photo, series });
+    let scene = |stage: Option<Stage>, plot: Plot| {
+        let choice = Choice {
+            stage,
+            shots: shots.to_vec(),
+            ..choice(1, plot)
+        };
+        Scene::new(&birds, &skins, &choice)
+    };
+    let of = |scene: &Scene| {
+        let of = scene.actors.iter().map(|actor| shots[actor.bird]);
+        let photos = of.filter(|shot| shot.series == 0).map(|shot| shot.photo);
+        let mut photos = Vec::from_iter(photos);
+        photos.dedup();
+        photos
+    };
+    for plot in [Plot::Roam, Plot::Rest] {
+        let any = scene(None, plot);
+        assert_eq!(of(&any).len(), 1);
+        assert!(any.actors.len() + any.left_out.len() >= birds.len() - 1);
+        let sea = Stage {
+            ground: None,
+            ..Stage::of(Scenery::Sea)
+        };
+        let sea = scene(Some(sea), plot);
+        // The photos that have no place there don't keep the others away.
+        let shown = of(&sea);
+        assert!(shown == [1] || shown == [2], "{shown:?}");
     }
 }
 

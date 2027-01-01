@@ -366,6 +366,8 @@ impl Studio {
             there: (0..numbers.len())
                 .filter(|k| there.contains(&numbers[*k]))
                 .collect(),
+            // The collage has only one photo of each series, unless a person wants more.
+            shots: Vec::new(),
         };
         let scene = Scene::new(&birds, &skins, &choice);
         let scale = view[0] as f32 / scene.size[0] as f32;

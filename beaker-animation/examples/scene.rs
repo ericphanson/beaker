@@ -82,6 +82,7 @@ fn main() -> Result<()> {
         },
         most: options.get("most", 20),
         there: Vec::new(),
+        shots: Vec::new(),
     };
     let start = Instant::now();
     let scene = Arc::new(Scene::new(&birds, &skins, &choice));

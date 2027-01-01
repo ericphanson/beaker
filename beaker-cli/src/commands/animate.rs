@@ -10,7 +10,7 @@ use beaker::animation::clip::Made;
 use beaker::animation::draw::Puppet;
 use beaker::animation::scene::explain::label;
 use beaker::animation::scene::paint::skin;
-use beaker::animation::scene::{Actor, Choice, Reel, Stage};
+use beaker::animation::scene::{self, Actor, Choice, Reel, Stage};
 use beaker::animation::{Act, Clip, Moves, Reason, Rig, Scene, Skin, Source};
 use beaker::collage::geometry::median;
 use beaker::collage::{arrange, backdrop, save_memory, Bird, Design, Layout, Place, Shape};
@@ -19,6 +19,7 @@ use beaker::mark::may_replace;
 use beaker::outputs::{marked_gif, save_bytes};
 use beaker::photo::{self, name_of, Photo};
 use beaker::record::{InAnimation, InCollage, Moving, Record};
+use beaker::series::{rank, Rules, Shot};
 use beaker::watch::{Event, Watch};
 use image::{Rgba, RgbaImage};
 use rayon::prelude::*;
@@ -301,6 +302,20 @@ fn left_out(why: impl Into<String>) -> Reason {
     Reason::new(why, Source::Photo, "Left out")
 }
 
+/// The number of the series of each photo.
+fn series_of(photos: &[Told]) -> Vec<usize> {
+    let shots = photos.iter().map(|Told { record, .. }| {
+        let (taken, focal) = (record.taken, record.focal_mm);
+        Shot::new(Path::new(&record.photo), taken, focal, record.birds())
+    });
+    let shots = Vec::from_iter(shots);
+    let mut series = vec![0; photos.len()];
+    for (photo, place) in rank(&Vec::from_iter(&shots), &Rules::default()).concat() {
+        series[photo] = place.series;
+    }
+    series
+}
+
 /// The birds move through a scene.
 fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Result<Film> {
     let birds = &cast.birds;
@@ -310,13 +325,23 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
         (None, Background::Scenery(scenery)) => Some(Stage::of(*scenery)),
         _ => None,
     };
-    let there = set.as_ref().map_or(Vec::new(), |set| {
-        let background = set.photo.path.canonicalize().ok();
-        let is_it =
-            |photo: &&Told| Path::new(&photo.record.photo).canonicalize().ok() == background;
-        let own = cast.photos.iter().filter(is_it);
-        own.flat_map(|photo| photo.birds.clone()).collect()
+    let series = series_of(&cast.photos);
+    let shots = cast.photos.iter().zip(&series).enumerate();
+    let shots = shots.flat_map(|(photo, (told, &series))| {
+        repeat_n(scene::Shot { photo, series }, told.birds.len())
     });
+    let shots = Vec::from_iter(shots);
+    let own = set.as_ref().and_then(|set| {
+        let background = set.photo.path.canonicalize().ok()?;
+        let is_it = |photo: &Told| {
+            let path = Path::new(&photo.record.photo).canonicalize();
+            path.is_ok_and(|path| path == background)
+        };
+        Some(series[cast.photos.iter().position(is_it)?])
+    });
+    // Other photos of the same series show the same birds.
+    let there = (0..birds.len()).filter(|&bird| Some(shots[bird].series) == own);
+    let there = there.collect();
     let choice = Choice {
         stage,
         size: args.size,
@@ -326,6 +351,7 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
         plot: args.plot,
         most: args.birds.into(),
         there,
+        shots,
     };
     let scene = Arc::new(Scene::new(birds, &skins, &choice));
     if scene.actors.is_empty() {
