@@ -27,7 +27,10 @@ const KEYS: [(&str, &str); 14] = [
     ("K  X  U", "Keep, reject, or leave the choice to beaker"),
     ("V", "Show only the best shots of each series"),
     ("1 to 5", "Give stars"),
-    ("B", "Show or hide boxes, directions and bones of birds"),
+    (
+        "B",
+        "Show or hide boxes, outlines, directions and bones of birds",
+    ),
     ("Ctrl Z", "Undo; with Shift, redo"),
     (
         "Ctrl S",

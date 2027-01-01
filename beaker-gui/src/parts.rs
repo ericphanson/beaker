@@ -6,6 +6,7 @@ use beaker::geometry::BBox;
 use egui::{pos2, vec2, Color32, Event, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, Vec2};
 
 use crate::collection::Item;
+use crate::settings::{Layer, Layers};
 use crate::style::{medium, serif, BODY, NAME};
 use crate::widgets::{self, Finger};
 
@@ -18,11 +19,25 @@ pub struct Parts {
 }
 
 impl Parts {
-    pub const ALL: Parts = Parts {
-        body: true,
-        head: true,
-        looks: true,
-    };
+    pub fn of(layers: Layers) -> Self {
+        Self {
+            body: layers.has(Layer::Boxes),
+            head: layers.has(Layer::Boxes),
+            looks: layers.has(Layer::Facing),
+        }
+    }
+
+    /// Where outlines are not drawn, there are boxes instead.
+    pub fn without_outlines(layers: Layers) -> Self {
+        match Self::of(layers) {
+            parts if parts == Self::default() => Self {
+                body: true,
+                head: true,
+                looks: false,
+            },
+            parts => parts,
+        }
+    }
 }
 
 /// White on every photo, because of a dark edge on both sides.
@@ -31,6 +46,14 @@ const EDGE: Color32 = Color32::from_black_alpha(110);
 fn line(painter: &Painter, points: Vec<Pos2>, width: f32) {
     let shape = |width: f32, color| Shape::line(points.clone(), Stroke::new(width, color));
     painter.extend([shape(width + 2.0, EDGE), shape(width, Color32::WHITE)]);
+}
+
+/// A closed line, such as the outline of a bird.
+pub fn closed(painter: &Painter, points: Vec<Pos2>) {
+    for (width, color) in [(3.5, EDGE), (1.5, Color32::WHITE)] {
+        let stroke = Stroke::new(width, color);
+        painter.add(Shape::closed_line(points.clone(), stroke));
+    }
 }
 
 fn arrow(painter: &Painter, [from, to]: [Pos2; 2]) {
@@ -311,9 +334,9 @@ impl Asked {
 /// The space between an arrow and its label, and between a label and the edge of a box that is around it.
 const BESIDE: f32 = 8.0;
 
-/// Where a label of this size goes: at the edge of a box or beside an arrow, in `room` and not on `button`. It covers as
-/// little as possible of the heads.
-fn beside(mark: &Mark, size: Vec2, room: Rect, button: Rect, heads: &[Rect]) -> Rect {
+/// Where a label of this size goes: at the edge of a box or beside an arrow, in `room`. It covers as little as possible of
+/// the heads.
+fn beside(mark: &Mark, size: Vec2, room: Rect, heads: &[Rect]) -> Rect {
     let gap = if mark.is_arrow() { BESIDE } else { 0.0 };
     let seen = mark.rect().intersect(room);
     let mut places = vec![
@@ -332,9 +355,7 @@ fn beside(mark: &Mark, size: Vec2, room: Rect, button: Rect, heads: &[Rect]) -> 
     let most = (room.max - size).max(room.min);
     let places = places.into_iter().map(|at| {
         let x = at.x.clamp(room.left(), most.x);
-        let place = Rect::from_min_size(pos2(x, at.y), size);
-        let left = button.left() - BESIDE - place.right();
-        place.translate(vec2(if place.intersects(button) { left } else { 0.0 }, 0.0))
+        Rect::from_min_size(pos2(x, at.y), size)
     });
     let free = places.filter(|place| room.contains_rect(*place));
     let covered = |place: &Rect| -> f32 {
@@ -346,15 +367,14 @@ fn beside(mark: &Mark, size: Vec2, room: Rect, button: Rect, heads: &[Rect]) -> 
 }
 
 /// Says at a mark what it is. The label is white with square corners, as the marks are, so nobody takes it for a button.
-pub fn label(painter: &Painter, mark: &Mark, text: &str, room: Rect, button: Rect, heads: &[Rect]) {
+pub fn label(painter: &Painter, mark: &Mark, text: &str, room: Rect, heads: &[Rect]) {
     let font = match mark.part {
         Part::Bird => serif(NAME),
         _ => medium(BODY),
     };
     let ink = Color32::from_gray(0x12);
-    let widest = room.width() - button.width() - BESIDE - 16.0;
-    let text = widgets::elided(painter, text, font, ink, widest);
-    let place = beside(mark, text.size() + vec2(16.0, 6.0), room, button, heads);
+    let text = widgets::elided(painter, text, font, ink, room.width() - 16.0);
+    let place = beside(mark, text.size() + vec2(16.0, 6.0), room, heads);
     painter.rect_filled(place.expand(1.0), 0.0, EDGE);
     painter.rect_filled(place, 0.0, Color32::WHITE);
     painter.galley(place.center() - text.size() / 2.0, text, ink);
@@ -384,7 +404,7 @@ mod tests {
             ..Bird::default()
         };
         let photo = Rect::from_min_size(pos2(100.0, 100.0), Vec2::splat(400.0 * scale));
-        let marks = marks(photo, scale, &bird, Parts::ALL).into_iter();
+        let marks = marks(photo, scale, &bird, Parts::of(Layers::default())).into_iter();
         marks.map(|mark| (Item::bird(0, 0), mark)).collect()
     }
 
@@ -444,9 +464,8 @@ mod tests {
     }
 
     #[test]
-    fn a_label_is_in_the_view_and_covers_neither_the_button_nor_the_head() {
+    fn a_label_is_in_the_view_and_does_not_cover_the_head() {
         let view = Rect::from_min_size(pos2(0.0, 0.0), vec2(390.0, 500.0));
-        let button = Rect::from_min_size(pos2(336.0, 10.0), vec2(44.0, 44.0));
         let (room, size) = (view.shrink(8.0), vec2(180.0, 30.0));
         for step in 0..400 {
             let corner = vec2((step % 20) as f32 * 20.0, (step / 20) as f32 * 25.0);
@@ -462,9 +481,8 @@ mod tests {
                     if !room.intersects(mark.rect().expand(1.0)) {
                         continue;
                     }
-                    let place = beside(mark, size, room, button, &[head]);
+                    let place = beside(mark, size, room, &[head]);
                     assert!(room.contains_rect(place), "{mark:?} {place}");
-                    assert!(!place.intersects(button), "{mark:?} {place}");
                     if scale < 1.0 {
                         assert!(!place.intersects(head.shrink(1.0)), "{mark:?} {place}");
                     }

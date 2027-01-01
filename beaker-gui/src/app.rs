@@ -12,6 +12,7 @@ use beaker::sort::Sort;
 use beaker::watch::{self, megabytes, Stage};
 use egui::{Event, FocusDirection, Key, Modifiers, Ui, ViewportCommand};
 
+use crate::collage::cutouts::{self, Cut};
 use crate::collage::{animation, Make};
 use crate::collection::{title, Collection, Edit, Filter, Item, Query, Shown, Within};
 use crate::examples;
@@ -20,6 +21,7 @@ use crate::frame::{self, Away, DrawerSize, Frame, Message};
 use crate::full::FullPhotos;
 use crate::kept::{self, Diary, Entry, Kept};
 use crate::nav::{Nav, Over, Place, Step};
+use crate::outline::Outlines;
 use crate::recent::Recent;
 use crate::save::{self, Plan, What};
 use crate::settings::Settings;
@@ -142,8 +144,10 @@ pub struct App {
     status: Status,
     work: Option<Handle>,
     saving: Option<Saving>,
-    /// Cuts out the birds of the collage.
+    /// Cuts out the birds of the collage, and those of the photo that is open.
     cutting: Option<work::Cutting>,
+    /// Those that have no cutout yet.
+    cuts: Vec<Cut>,
     /// What is being written.
     wanted: Option<(Plan, Vec<Item>)>,
     dialog: Option<(Pick, Receiver<Vec<PathBuf>>)>,
@@ -218,6 +222,7 @@ impl App {
             work: None,
             saving: None,
             cutting: None,
+            cuts: Vec::new(),
             wanted: None,
             dialog: None,
             news,
@@ -339,7 +344,7 @@ impl App {
         // The numbers of the photos are other ones now.
         self.wanted = None;
         self.dialog.take_if(|(pick, _)| *pick == Pick::Target);
-        self.cutting = None;
+        (self.cutting, self.cuts) = (None, Vec::new());
         (self.collection, self.is_known) = (Collection::default(), false);
         (self.shown, self.shown_for, self.is_held) = (Shown::default(), None, false);
         (self.views, self.message, self.is_selecting) = (Views::default(), None, false);
@@ -669,13 +674,22 @@ impl App {
             News::Saving(event) => self.status.saving.get_or_insert_default().hear(event),
             News::Saved(result) => self.saved(result),
             News::Shared => self.status.handed = Some("Shared"),
-            News::Cut(number, cutout) => self.views.collages.put(ctx, number, cutout),
+            News::Cut(number, cutout) => {
+                let is_round = cutout.as_ref().is_ok_and(|cutout| cutout.is_round);
+                cutouts::note(&mut self.cuts, number, is_round);
+                match Outlines::is_own(number) {
+                    true => self.views.photo.outlines.put(number, cutout),
+                    false => self.views.collages.put(ctx, number, cutout),
+                }
+            }
             News::Excerpt(bird, closeness, detail) => {
                 self.views.collages.see(ctx, bird, closeness, detail);
             }
             News::Cutting(event) => self.status.hear(event),
             News::AllCut(result) => {
-                self.cutting = None;
+                (self.cutting, self.cuts) = (None, Vec::new());
+                let problem = result.as_ref().err().map(String::as_str);
+                self.views.photo.outlines.end(problem);
                 self.views.collages.end(result);
             }
             News::Given(Ok(name)) => self.say(ctx, format!("Saved {name}"), None),
@@ -1086,9 +1100,20 @@ impl App {
                 self.views.collages.make(make, &self.collection);
             }
             Action::Cut(cuts) => {
+                let is_outline = |cut: &Cut| Outlines::is_own(cut.number);
+                let is_for_photo = cuts.iter().any(is_outline);
+                self.cuts.retain(|cut| is_outline(cut) != is_for_photo);
+                let others = std::mem::replace(&mut self.cuts, cuts);
+                self.cuts.extend(others);
+                // The collage waits until the photo that is open has its outlines.
+                if !is_for_photo {
+                    let last = self.cuts.iter().rev();
+                    let count = last.take_while(|cut| is_outline(cut)).count();
+                    self.cuts.rotate_right(count);
+                }
                 // This stops the work before it.
                 self.cutting = Some(work::cut(
-                    cuts,
+                    self.cuts.clone(),
                     self.settings.options.clone(),
                     self.kept.clone(),
                     self.post.clone(),

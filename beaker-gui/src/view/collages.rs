@@ -447,10 +447,7 @@ impl Collages {
             }
             Make::Star => {
                 if let Some(held) = self.held.take() {
-                    self.commit(|choice| {
-                        choice.star = Some(held);
-                        choice.pieces.clear();
-                    });
+                    self.make_special(Some(held));
                 }
             }
             Make::Flip => {
@@ -786,6 +783,14 @@ impl Collages {
             self.past.push(before);
             self.future.clear();
         }
+    }
+
+    /// The bird of this seat is the one in the middle, the large one and so on. `None` leaves that to beaker.
+    fn make_special(&mut self, seat: Option<u32>) {
+        self.commit(|choice| {
+            choice.star = seat;
+            choice.pieces.clear();
+        });
     }
 
     fn design(&mut self, kind: Kind) {
@@ -2106,6 +2111,12 @@ impl Collages {
         let (seat, bird) = ready.find(is_there).expect("it is there");
         self.held = Some(seat);
         self.cast.item(bird)
+    }
+
+    pub fn special(&self) -> Option<Item> {
+        let seats = self.seats().into_iter();
+        let mut special = seats.filter(|seat| Some(seat.id) == self.choice.star);
+        special.next().map(|seat| self.cast.item(seat.bird))
     }
 
     pub fn is_out(&self, seat: u32) -> bool {

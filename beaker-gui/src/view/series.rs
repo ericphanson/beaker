@@ -275,7 +275,8 @@ impl View for OneSeries {
                     let one = &cx.collection.photos[photo];
                     let scale = seen.place.width() / one.size().map_or(1.0, |size| size[0] as f32);
                     let painter = ui.painter().with_clip_rect(view);
-                    parts::draw(&painter, seen.place, scale, &one.birds()[bird], Parts::ALL);
+                    let what = Parts::without_outlines(cx.settings.layers);
+                    parts::draw(&painter, seen.place, scale, &one.birds()[bird], what);
                 }
             }
             label(ui, cx, view, row, photo, pane == 0);

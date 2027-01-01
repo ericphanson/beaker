@@ -188,6 +188,7 @@ fn line(its: &InAnimation, nameless: &str) -> String {
             collage::line(&InCollage {
                 file: String::new(),
                 places: vec![place.clone()],
+                decorations: Vec::new(),
                 left_out: Vec::new(),
             })
         });
@@ -478,7 +479,7 @@ fn like_collage(args: &Animate, layout: &Layout) -> Collage {
         border: None,
         shadow: None,
         background: args.background.clone(),
-        decorations: Vec::new(),
+        decorations: None,
         paper: None,
         print: None,
         inks: None,
