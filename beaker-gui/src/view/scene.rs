@@ -36,8 +36,9 @@ use crate::view::{Action, Cx};
 use crate::widgets::{self, row, Button, Icon};
 use crate::{bones, why};
 
-/// How long a scene needs to cover the last one, in seconds.
-const FADE: f32 = 0.8;
+/// How long a scene needs to cover the last one, and how long the first one needs to appear, in seconds.
+const FADE: f32 = 1.6;
+const APPEAR: f32 = 0.8;
 /// The longer side of a scene in pixels. A GIF is as large.
 const LONGEST: f32 = 800.0;
 /// Screens show 60 pictures a second. Some can show more, which would only use up the battery.
@@ -467,7 +468,8 @@ impl Scenes {
     }
 
     fn set(&mut self, number: u64) -> Option<&mut Set> {
-        let mut sets = self.coming.iter_mut().chain(&mut self.shown);
+        let sets = self.coming.iter_mut().chain(&mut self.shown);
+        let mut sets = sets.chain(&mut self.before);
         sets.find(|set| set.plan.number == number)
     }
 
@@ -563,7 +565,8 @@ impl Scenes {
             let birds = Vec::from_iter(birds.map(|(bird, _)| *bird));
             self.stickers.retain(|bird, _| birds.contains(bird));
         }
-        self.share = (self.share + seconds / FADE).min(1.0);
+        let fade = self.before.as_ref().map_or(APPEAR, |_| FADE);
+        self.share = (self.share + seconds / fade).min(1.0);
         if self.share == 1.0 {
             self.before = None;
         }
@@ -576,7 +579,9 @@ impl Scenes {
             self.before.as_mut().map(|set| set.frames.go_on(seconds));
         }
         if let Some(live) = live {
-            for set in self.shown.iter_mut().chain(&mut self.coming) {
+            // The one before also goes on until it is covered.
+            let sets = self.shown.iter_mut().chain(&mut self.coming);
+            for set in sets.chain(&mut self.before) {
                 set.order(live, is_explained);
             }
         }
@@ -1074,6 +1079,22 @@ impl Collages {
 
     pub fn seed(&self) -> u64 {
         self.choice.recipe.motion.seed
+    }
+
+    /// Takes a photo for the background, without saying where birds have a place in it.
+    pub fn put_photo_behind(&mut self, photo: usize) {
+        let item = crate::collection::Item { photo, bird: None };
+        let number = self.cast.number(item);
+        self.commit(|choice| {
+            choice.background = Some(number);
+            choice.bands.entry(number).or_default();
+        });
+    }
+
+    /// Whether the birds are in front of a person's own photo.
+    pub fn is_before_photo(&self) -> bool {
+        let shown = self.scenes.shown.as_ref();
+        shown.is_some_and(|set| set.wish.photo.is_some())
     }
 
     /// Whether the photo behind the scene was asked for and has not come.

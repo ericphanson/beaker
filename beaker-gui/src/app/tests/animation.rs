@@ -316,7 +316,7 @@ fn all_birds_have_a_tag_or_none_has() {
     }
     assert_eq!(tags(&mut gui).len(), 4);
     go(&mut gui, Place::Collages);
-    decorate(&mut gui, "Moon");
+    decorate(&mut gui, "Fern");
     assert_eq!(tags(&mut gui).len(), 4);
 }
 

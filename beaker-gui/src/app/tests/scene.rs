@@ -1,5 +1,7 @@
 //! Birds that move through a scene, on the page of the animation.
 
+use std::sync::Mutex;
+
 use beaker_animation::scene::paint::{Layer, Look};
 
 use super::*;
@@ -129,14 +131,23 @@ fn a_bird_that_was_taken_out_of_a_scene_comes_back() {
     }
 }
 
-/// Goes on only as long as the page asks for another frame, as on a screen.
+/// Draws a frame only when one was asked for, as on a screen.
 fn watch_alone(gui: &mut Gui, is_there: impl Fn(&Gui) -> bool) {
+    let next = Arc::new(Mutex::new(Some(Instant::now())));
+    let asked = next.clone();
+    gui.ctx.set_request_repaint_callback(move |info| {
+        let mut next = asked.lock().unwrap();
+        let at = Instant::now().checked_add(info.delay);
+        *next = next.into_iter().chain(at).min();
+    });
     let start = Instant::now();
     while !is_there(gui) {
-        assert!(start.elapsed() < Duration::from_secs(60), "{}", all(gui));
-        match gui.ctx.has_requested_repaint() {
-            true => gui.step(),
-            false => std::thread::sleep(Duration::from_millis(10)),
+        assert!(start.elapsed() < Duration::from_secs(40), "{}", all(gui));
+        let is_due = |at: &mut Instant| *at <= Instant::now();
+        let due = next.lock().unwrap().take_if(is_due);
+        match due {
+            Some(_) => gui.step(),
+            None => std::thread::sleep(Duration::from_millis(5)),
         }
     }
 }
@@ -262,14 +273,14 @@ fn open_again(gui: &mut Gui) {
 #[test]
 fn the_photo_behind_a_scene_comes_after_other_photos_were_added() {
     let mut gui = at_scene(30.0, PHONE);
-    choose_photo(&mut gui);
-    gui.get_by_label("Done").click();
-    while !gui.state().views.collages.waits_for_photo() {
-        gui.step();
-    }
+    gui.state_mut().views.collages.put_photo_behind(0);
+    gui.step();
+    assert!(gui.state().views.collages.waits_for_photo());
     open_again(&mut gui);
-    wait(&mut gui);
-    assert_sees(&gui, &["Save GIF"]);
+    wait_until(&mut gui, |gui| {
+        let collages = &gui.state().views.collages;
+        collages.is_scene_done() && collages.is_before_photo()
+    });
 }
 
 #[test]
