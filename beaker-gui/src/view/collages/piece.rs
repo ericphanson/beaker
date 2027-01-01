@@ -4,7 +4,6 @@
 use std::collections::{BTreeMap, HashMap};
 
 use beaker::collage::geometry::wrap;
-use beaker::collage::ground::{self, suiting};
 use beaker::collage::pattern::best_head;
 use beaker::collage::pattern::kaleidoscope::{Head, Kaleidoscope};
 use beaker::collage::{Bird, Point, Rect as Area};
@@ -57,8 +56,8 @@ pub struct Original {
     /// The pieces that the studio has found, by bird, whether they are for wallpaper, and seed. They stay the same on
     /// another paper.
     found: HashMap<(u32, bool, u64), Kaleidoscope>,
-    /// The bird without its photo, the area that it has there, and a color that suits it.
-    cutout: Option<(u32, TextureHandle, Area, [u8; 3])>,
+    /// The bird without its photo, and the area that it has there.
+    cutout: Option<(u32, TextureHandle, Area)>,
     /// The middle of what the picker shows.
     middle: Option<Point>,
 }
@@ -279,7 +278,6 @@ impl Original {
     pub fn take_cutout(
         &mut self,
         ctx: &Context,
-        bird: &Bird,
         number: u32,
         area: Area,
         [width, height]: [u32; 2],
@@ -287,8 +285,7 @@ impl Original {
     ) {
         let picture = ColorImage::from_rgba_premultiplied([width as usize, height as usize], bytes);
         let texture = ctx.load_texture("cutout", picture, SMOOTH);
-        let color = suiting(&[bird]).first().copied();
-        self.cutout = Some((number, texture, area, color.unwrap_or(ground::PAPER)));
+        self.cutout = Some((number, texture, area));
     }
 }
 
@@ -425,15 +422,15 @@ impl Collages {
         };
         let own = self.original.cutout.as_ref();
         let own = own.filter(|(number, ..)| *number == bird);
-        let is_photo = paper.is_of_photo() && !self.original.is_gone;
+        let is_photo = self.choice.recipe.is_of_photo() && !self.original.is_gone;
         if is_photo {
             for (detail, texture) in self.original.details.values() {
                 show(&painter, texture, on_area(detail.area), &corners, dark);
             }
-        } else if let Some((_, texture, area, suiting)) = own {
+        } else if let Some((_, texture, area)) = own {
             let [r, g, b] = match paper {
                 Paper::Color(color) => color,
-                _ => *suiting,
+                _ => self.stage.color(),
             };
             let color = Color32::from_rgb(r, g, b);
             painter.rect_filled(rect, 0.0, color * dark);
