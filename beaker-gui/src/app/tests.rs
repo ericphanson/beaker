@@ -5068,6 +5068,62 @@ fn backgrounds_that_suit_the_birds_come_first() {
     }
 }
 
+#[test]
+fn a_few_birds_sit_on_a_branch() {
+    for size in [PHONE, [1280.0, 800.0]] {
+        let mut gui = collages_at(60.0, size);
+        let ctx = gui.ctx.clone();
+        gui.state_mut().views.collages.choose_design(Kind::Branch);
+        rest(&mut gui);
+        let plants = |gui: &Gui| gui.state().views.collages.plants().to_vec();
+        assert!((2..=4).contains(&birds(&gui).len()));
+        assert!([1, 2].contains(&plants(&gui).len()));
+        let paper = gui.state().views.collages.shown_paper();
+        assert!(matches!(paper, Some(Paper::Picture(_))), "{paper:?}");
+
+        // The others stay where they are when a bird is taken out.
+        let before = birds(&gui);
+        let at = gui.state().views.collages.a_bird();
+        touch(&mut gui, egui::TouchPhase::Start, at);
+        touch(&mut gui, egui::TouchPhase::End, at);
+        rest(&mut gui);
+        assert_sees(&gui, &["Flip", "Done"]);
+        click(&mut gui, "Take out");
+        rest(&mut gui);
+        assert_eq!(moved(&before, &birds(&gui)), 1, "only that one is gone");
+        assert_eq!(birds(&gui).len(), before.len() - 1);
+        gui.state_mut().apply(Action::Undo, &ctx);
+        rest(&mut gui);
+        assert_eq!(moved(&before, &birds(&gui)), 0);
+
+        // Two plants can be chosen.
+        if size == PHONE {
+            gui.get_by_role_and_label(egui::Role::Tab, "Adjust").click();
+            step(&mut gui);
+        }
+        for (name, all) in [
+            ("Alder", &["alder"][..]),
+            ("Log", &["alder", "log"]),
+            ("Ardisia", &["alder", "ardisia"]),
+            ("Alder", &["ardisia"]),
+        ] {
+            // A plant with the same name under Decor comes after it.
+            let mut boxes = gui.get_all_by_role_and_label(egui::Role::CheckBox, name);
+            boxes.next().unwrap().click_accesskit();
+            drop(boxes);
+            rest(&mut gui);
+            let plants = plants(&gui);
+            let names = Vec::from_iter(plants.iter().map(|plant| plant.name()));
+            assert_eq!(names, all);
+        }
+        gui.state_mut().apply(Action::Show(Over::Collage), &ctx);
+        let command = file(&mut gui).command;
+        for option in ["--layout branch", "bough=ardisia,second=none"] {
+            assert!(command.contains(option), "{command}");
+        }
+    }
+}
+
 /// Chooses a decoration in its panel, or takes it away.
 fn decorate(gui: &mut Gui, name: &str) {
     let is_open = gui.query_by_label("Moon").is_some();
@@ -5292,6 +5348,7 @@ fn all_knobs_fit_on_a_phone() {
         (Kind::Circle, Some("To the middle"), &[3, 2]),
         (Kind::Guide, None, &[2, 2]),
         (Kind::Wires, None, &[2, 2]),
+        (Kind::Branch, None, &[2, 2]),
         (Kind::Puzzle, None, &[4, 2]),
         (Kind::Rosette, None, &[4, 2]),
     ] {

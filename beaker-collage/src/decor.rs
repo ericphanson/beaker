@@ -7,7 +7,7 @@
 
 use std::fmt;
 
-use image::RgbaImage;
+use image::{imageops, RgbaImage};
 use serde::{Deserialize, Serialize};
 
 use crate::backdrop::{pictures, Scenery};
@@ -160,6 +160,14 @@ pub struct Origin {
 impl Decoration {
     fn is_in_sky(&self) -> bool {
         self.origin().site == Site::Sky
+    }
+
+    /// A small version from the picture with [all of them](PREVIEWS).
+    pub fn preview(self, previews: &RgbaImage) -> Bird {
+        let side = previews.width() / PREVIEWS_ACROSS as u32;
+        let (number, across) = (self as u32, PREVIEWS_ACROSS as u32);
+        let [x, y] = [number % across, number / across].map(|k| k * side);
+        self.cutout(imageops::crop_imm(previews, x, y, side, side).to_image())
     }
 
     /// The decoded picture as something to place and draw like a bird.
@@ -670,10 +678,13 @@ pub fn decorate(
 }
 
 impl Arrangement {
-    /// Adds the [boughs](Setting::boughs) of the layout behind the birds. `cutout` has the cutout of a decoration.
-    pub fn plant(&mut self, birds: &mut Vec<Bird>, cutout: impl Fn(Decoration) -> Bird) {
+    /// Adds the [boughs](Setting::boughs) of the layout behind the birds, if `cutout` has the cutouts of these decorations.
+    pub fn plant(&mut self, birds: &mut Vec<Bird>, cutout: impl Fn(Decoration) -> Option<Bird>) {
         for planted in self.setting.boughs.iter().rev() {
-            birds.push(cutout(planted.decoration));
+            let Some(cutout) = cutout(planted.decoration) else {
+                continue;
+            };
+            birds.push(cutout);
             let last = birds.len() - 1;
             self.places.insert(0, planted.place(last, &birds[last]));
         }
