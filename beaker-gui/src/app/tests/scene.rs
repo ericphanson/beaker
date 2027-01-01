@@ -342,7 +342,7 @@ fn a_bird_that_is_left_out_of_a_scene_says_why() {
     click_first(&mut gui, ", left out: ");
     gui.run_steps(5);
     // It has a place among the birds, so it isn't put in, but selected.
-    assert_sees(&gui, &["Others are clearer or of other species", "Done"]);
+    assert_sees(&gui, &["others are clearer or of other species", "Done"]);
     let count = gui.state().views.collages.birds_in_scene().len();
     click(&mut gui, "Take out");
     wait(&mut gui);
