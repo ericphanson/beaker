@@ -151,7 +151,7 @@ Nine readers who knew nothing about beaker said what they understood, six with t
 
 ## In the GUI
 
-The page Animation shows a scene while it is made. It has three choices: "On the move" and "At rest" are the two kinds of scene (`Plot`), and "Collage" is the collage whose birds move in their places ([animation.md](animation.md#the-page-animation-of-the-gui)). The scene has the birds that beaker has chosen for the collage, at most 12 of them, and the shape of the collage. Shuffle changes the seed. A bird can be taken out or replaced with another photo, and it then does what that photo shows.
+The page Animation shows a scene while it is made. It has three choices: "On the move" and "At rest" are the two kinds of scene (`Plot`), and "Collage" is the collage whose birds move in their places ([animation.md](animation.md#the-page-animation-of-the-gui)). The scene has the birds that beaker has chosen for the collage, and its shape. It has at most 12 birds, or up to 20 with "How many". Birds that somebody has put in come first. Shuffle changes the seed. A bird can be taken out or replaced with another photo, and it then does what that photo shows.
 
 | File in `beaker-gui/src/` | Task |
 |---|---|

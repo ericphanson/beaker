@@ -28,6 +28,7 @@ All paths are relative to `beaker-gui/src/`.
 | `picture.rs`, `parts.rs` | The large photo, from all of it to the eye at 100%, with zoom and pan, and what beaker found drawn on it, with a label for the mark that somebody asks about |
 | `outline.rs` | The outlines of the birds in the open photo, traced from their cutouts |
 | `collage.rs`, `collage/`, `view/collages.rs`, `view/collages/` | The collage maker, see [collage.md](collage.md#the-collage-maker-of-beakers-gui) |
+| `view/animation.rs`, `view/scene.rs`, `view/frames.rs`, `view/background.rs`, `why.rs` | The page Animation, see [animation.md](animation.md#the-page-animation-of-the-gui) and [scenes.md](scenes.md#in-the-gui) |
 | `names.rs` | The names of all species that beaker knows |
 | `view.rs`, `view/` | One module per view |
 

@@ -2,7 +2,7 @@
 
 Cutouts of birds can move: they turn their heads, blink, beat their wings, and walk. The crate `beaker-animation` finds the joints of a bird, bends its picture, and writes animated GIFs. It has no models, opens no files, and only moves pixels of the photo. The page "Animation" of the GUI and `beaker animate` let birds move through a scene, which [scenes.md](scenes.md) describes, or in their places in a collage ("Collage" on the page, and `--layout` in the command).
 
-The joints come from a small addition to the detector ([joints.md](training/joints.md)), which `beaker animate` downloads (0.8 MB). Where it doesn't find them, beaker guesses them from the outline. On the page Animation, only the example photos have joints from the detector yet: they are in `beaker-gui/examples/joints.json`.
+The joints come from a small addition to the detector ([joints.md](training/joints.md)), which is only downloaded (0.8 MB) when birds are to move or their joints are shown. Where it doesn't find them, beaker guesses them from the outline.
 
 ```bash
 # A GIF of a collage in which the birds move
@@ -153,27 +153,42 @@ We looked at the 40 birds only once, after everything else was finished. One was
 
 ## The page "Animation" of the GUI
 
-Scenes are described in [scenes.md](scenes.md#in-the-gui). With "Collage", the page shows the collage of the page Collages, with the same birds, places, design and background. Both pages share one `Collages` with one `Choice`, so every change on one of them shows on the other, and "Undo" works across both. There are two exceptions. A print is a single picture, so the birds move without it. Patterns such as the kaleidoscope have no separate birds, and the page says that they do not move.
+The page has three ways in which birds can move. "On the move" and "At rest" are scenes, which [scenes.md](scenes.md#in-the-gui) describes. With "Collage", the page shows the collage of the page Collages, with the same birds, places, design and background. Both pages share one `Collages` with one `Choice`, so every change on one of them shows on the other, and "Undo" works across both. There are two exceptions. A print is a single picture, so the birds move without it, and the page says so. Patterns such as the kaleidoscope have no separate birds, and the page says that they don't move.
 
 | File in `beaker-gui/src/` | Task |
 |---|---|
-| `view/animation.rs` | The page: the pictures on their meshes, the joints under a finger, and the buttons. It is a module of `view/collages.rs`, because it uses the same private state |
+| `view/animation.rs` | The page: the pictures on their meshes, the joints under a finger, and the tabs. It is a module of `view/collages.rs`, because it uses the same private state |
 | `collage/animation.rs` | What can be chosen (`Motion`, a part of the `Recipe`, so it is kept in the settings) |
 | `view/frames.rs` | The clock: which frames are there, which ones to order, and what is between two of them. Scenes use it, too |
-| `collage/studio/animation.rs` | Everything else, on a thread or in a web worker: finding the joints, computing the weights, bending the birds, and drawing a GIF frame by frame |
+| `collage/studio/animation.rs` | Everything else, in a thread or in a web worker: choosing the joints, computing the weights, bending the birds, and drawing a GIF frame by frame |
+| `why.rs` | The reasons of "Show why" as sentences |
 | `app/tests/animation.rs` | The tests |
+
+**Tabs.** On a phone, no tab is so high that it has to be scrolled, because a finger that scrolls would turn the knobs. A computer shows all of them beside the picture.
+
+| Tab | Scenes | Collage |
+|---|---|---|
+| Scene | The way, the background, "Show why" | The way, the design, "Show why" |
+| Motion | "How often", "How much" and "Speed" | The same, and which motions there are |
+| Birds | "How many", and a picture of each bird, also of those that are left out, with the reason | The birds of the collage |
+
+- **The three knobs** are the `Lively` of the library: how often something happens, how far birds move, and how fast. Every default is calm, and the knobs make the picture livelier. Their scales aren't linear, so that the default and round values are easy to reach. While a knob is turned, the old motion goes on.
+- **A bird that is touched** has tabs of its own: its joints, other photos of it, and why it does what it does. A hint says so once, for four seconds, unless somebody has touched a bird before.
+- **Joints from the detector.** Once the birds are cut out and are to move, beaker looks for their joints (`Cut::with_joints`), and keeps them together with the cutouts. Until then, the birds move with the joints from their outlines, and then all of them change at once. The joints of the example photos are already known (`examples/joints.json`).
+
+How a collage moves:
 
 - **Drawing.** The studio bends the birds ahead of time, 30 times for each second of the animation, and the page moves everything evenly between two of these frames. It paints the meshes with the textures that the page Collages uses. So the page's program doesn't contain the rules for motion, and a slow computation doesn't hold up the page. About half a second of frames is there in advance. If none is left, the birds stop until there are 8 again.
   - **What the studio sends.** For each bird an `Actor`: its bones, its joints, and the mesh as it is in the photo. Each frame then has the points of all meshes and bones in units of the birds, in the same format as the frames of scenes (`scene::frame`). The page knows where each bird is in the collage, so a bird that is moved there needs no new frames.
   - **Versions.** Each mesh has its own version, which the frames name. If a bird gets a sharper picture, it keeps the old mesh until there is a frame for the new one. If a joint is corrected, the bird is as in its photo until then.
-  - **Rounds.** If the motions or the birds change, the frames are made again from the present moment on (`Animation::order_frames`), and the studio drops what was ordered before. Until the new ones are there, the old ones are shown.
+  - **Rounds.** If the motions or the birds change, the frames are made again from the present moment on (`Animation::order_frames`), and the studio drops what was ordered before. Until the new ones are there, the old ones are shown. The birds then go from the old motion to the new one in 0.6 seconds, so none of them jumps.
   - **Standing still.** Until the mesh of a bird is there, it stands still. If the animation is paused or all motions are off, nothing is drawn any more.
-- **Loop.** Each bird has its own loop of 6 seconds, which depends on its number, so a GIF shows what was on the screen. Hops are off unless somebody switches them on.
+- **Loop.** After 36 seconds, everything begins again. The birds share one plan for this time, so that usually only one of them does something, and a GIF shows what was on the screen. Hops are off unless somebody switches them on.
 - **Less motion.** If the system asks for less motion, the animation starts paused, and all birds are as in their photos.
 - **Joints.** Touching a bird shows its joints. Each one can be dragged or moved with the arrow keys, and there is a switch between "Sitting" and "Flying". Corrections are kept in `Choice::fixes`, so they can be undone. They belong to the number of the bird and not to its seat, because another photo in the same seat has other joints, and the first one gets its own back. The studio then finds the other joints again: once the tail is where it should be, the leg beside it is a leg.
-- **GIF.** It is 800 pixels wide or high, with 25 frames per second. It has a background even if the collage has none, because a GIF has no half-transparent pixels. A change to the collage or its motion stops it.
+- **GIF.** It is 800 pixels wide or high, with 25 frames per second. It has a background even if the collage has none, because a GIF has no half-transparent pixels. A change to the collage or its motion stops it, but the pages can be left while it is made.
 
-**Time per frame.** With 20 birds, a frame keeps the page's thread busy for 2.1 to 2.5 ms (median) on a page of 390 x 844 points with two pixels per point, and for 2.3 ms on one of 1280 x 800 points. When the page still bent the birds itself, it took 2.7 to 2.9 ms. With the bones, a frame takes 2.3 instead of 3.5 ms. If the browser slows the thread down four times, it takes 11 instead of 12.5 ms. This was Chromium on a busy server without a GPU, which only drew 16 to 27 frames per second, so small differences mean little. We haven't measured it on a real phone or computer yet. While the animation is paused, no frames are drawn.
+**Time per frame.** With 20 birds, a frame keeps the page's thread busy for 2.1 to 2.5 ms (median) on a page of 390 x 844 points with two pixels per point, and for 2.3 ms on one of 1280 x 800 points. If the browser slows the thread down four times, it takes 11 ms. This was Chromium on a busy server without a GPU, which only drew 16 to 27 frames per second, so small differences mean little. On one iPhone, the page showed 60 frames per second, and none was late. While the animation is paused, no frames are drawn.
 
 ## Ways to bend a cutout
 
@@ -238,7 +253,6 @@ Instead, we labeled joints ourselves and trained a small head for beaker's detec
 - About 40% of the visible feet aren't used. Such a foot isn't held in place, which shows when the bird hops.
 - Sometimes, tail feathers or feet beside the body are taken for the second wing.
 - Wings beat more slowly than in nature.
-- On the page Animation, only the birds of the examples have joints from the detector. Those of other photos are guessed from the outline until the first of the [next steps](#next-steps) is done.
 - There is one joint for the neck. Long necks bend, but they don't stretch or fold.
 - Folded wings never open. A take-off needs a second photo, and most birds can't walk.
 - Several birds that overlap in a photo are one cutout without a known head, so they only breathe and hop.
@@ -271,19 +285,3 @@ This is the wish list for another training of the head, the most important wish 
 8. **Ankles.** Only 42% of the visible ones are found. Without them, legs turn at the hip, which looks stiff but not wrong.
 
 More labels of the same kind would help little: after about 300 birds, they no longer made the feet better ([joints.md](training/joints.md)). And whether a bird can walk depends more on legs that touch in the photo than on the joints.
-
-## Next steps
-
-1. **Joints for everybody's photos on the page Animation.** The work for "Bones" on the page of a photo already finds them on every device (`work/cuts.rs`). The page Animation has to ask for them as well.
-2. **The page Animation within the size limit.** The page's program can have 1,660,000 bytes, and with this page it is larger (see the table). A web worker already computes the frames of scenes and collages, so the rules for motion are no longer in the page. Most of what is left is the page itself and the code for the messages between the page and its workers.
-3. **Other formats:** animated WebP has more colors and is smaller, and MP4 is what messengers expect. Neither has been tried.
-
-| The page's program | Bytes (Zstandard) |
-|---|---|
-| main at 9a5eeb45 (#155) | 1,646,821 |
-| With the page Animation, at 780cbb43 | 1,710,441 |
-| Also with the bones on the page of a photo, and the rig in the page, at 8c3ff3db | 1,727,590 |
-| main at da0c6356 (#162) | 1,649,448 |
-| Also with the bones on the page of a photo, but found in the worker | 1,650,356 |
-| With scenes and main up to #164, at 2f521164 | 1,728,918 |
-| The same, but the studio bends the birds of a collage, at c2c38d43 | 1,709,673 |
