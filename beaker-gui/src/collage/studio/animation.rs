@@ -148,8 +148,8 @@ struct Gif {
     clip: Option<Clip>,
     /// The birds that are not in `clip` yet, from back to front.
     birds: VecDeque<(u32, Bird, Place)>,
-    /// Those that are ready, and whether they are decorations.
-    puppets: Vec<(Puppet, bool)>,
+    /// Those that are ready, with their numbers unless they are decorations.
+    puppets: Vec<(Puppet, Option<u32>)>,
     /// The size of a typical bird, for the borders.
     typical: f32,
     finish: Finish,
@@ -214,6 +214,7 @@ impl Work {
         }
         self.acting = acting;
         let parts = birds.iter().map(|(bird, place)| Part {
+            key: u64::from(*bird),
             skin: &self.birds[bird].skin,
             place: *place,
             wish: Wish::default(),
@@ -385,16 +386,16 @@ impl Studio {
             let fix = fix.map_or_else(Fix::default, |(_, fix)| fix.clone());
             let rig = Rig::corrected(&bird, &fix);
             let puppet = Puppet::new(&bird, rig, place, gif.typical, &gif.finish);
-            gif.puppets.push((puppet, bird.is_decoration));
+            let number = (!bird.is_decoration).then_some(number);
+            gif.puppets.push((puppet, number));
             if gif.birds.is_empty() {
-                let birds = gif
-                    .puppets
-                    .iter()
-                    .filter(|(_, is_decoration)| !is_decoration);
-                let parts = birds.map(|(puppet, _)| Part {
-                    skin: &puppet.skin,
-                    place: puppet.place,
-                    wish: Wish::default(),
+                let parts = gif.puppets.iter().filter_map(|(puppet, bird)| {
+                    Some(Part {
+                        key: u64::from((*bird)?),
+                        skin: &puppet.skin,
+                        place: puppet.place,
+                        wish: Wish::default(),
+                    })
                 });
                 let mut acts = acts(&Vec::from_iter(parts), gif.how).into_iter();
                 // Plants and the moon stand still.
@@ -403,10 +404,10 @@ impl Studio {
                     ..Motion::default()
                 };
                 let (still, _) = still.how();
-                for (puppet, is_decoration) in std::mem::take(&mut gif.puppets) {
-                    let act = match is_decoration {
-                        true => Some(Act::new(&puppet.skin.rig, still, SECONDS, 0)),
-                        false => acts.next(),
+                for (puppet, bird) in std::mem::take(&mut gif.puppets) {
+                    let act = match bird {
+                        None => Some(Act::new(&puppet.skin.rig, still, SECONDS, 0)),
+                        Some(_) => acts.next(),
                     };
                     clip.add(puppet, act.expect("each bird has one"));
                 }

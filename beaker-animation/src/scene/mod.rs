@@ -197,6 +197,23 @@ pub struct Choice {
     /// Which photo each bird is from. Only one photo of each series is used, because the others show the same birds. Empty if
     /// there is only one of each.
     pub shots: Vec<Shot>,
+    /// The [key](crate::key) of each bird. What chance decides about a bird depends on the seed and on its key. Without keys, it
+    /// depends on the positions in the list.
+    pub keys: Vec<u64>,
+    pub changes: Changes,
+}
+
+/// What somebody has changed since the birds got their places. All others stay where they are.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Changes {
+    /// Birds that were taken out. Nobody gets their places.
+    pub out: Vec<usize>,
+    /// Birds that were put in one by one, in this order. If there is no place for one of them, all birds get new places.
+    pub wanted: Vec<usize>,
+    /// Birds that weren't in the list then. They are only there if there is room for more, or if they are `wanted`.
+    pub new: Vec<usize>,
+    /// How many birds there are at most now, if not as many as before.
+    pub most: Option<usize>,
 }
 
 /// The number of a photo, and of its series.

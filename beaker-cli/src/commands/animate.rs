@@ -12,9 +12,9 @@ use beaker::animation::draw::Puppet;
 use beaker::animation::scene::air::Air;
 use beaker::animation::scene::explain::label;
 use beaker::animation::scene::paint::skin;
-use beaker::animation::scene::{self, Actor, Choice, Reel, Stage};
+use beaker::animation::scene::{self, Actor, Changes, Choice, Reel, Stage};
 use beaker::animation::{
-    Act, Clip, Lively, Moves, Part, Reason, Rig, Scene, Skin, Source, Way, Wish,
+    key, Act, Clip, Lively, Moves, Part, Reason, Rig, Scene, Skin, Source, Way, Wish,
 };
 use beaker::collage::geometry::median;
 use beaker::collage::{
@@ -534,7 +534,14 @@ fn in_scene(
     let there = (0..birds.len()).filter(|&bird| Some(shots[bird].series) == own);
     let there = there.collect();
     let wishes = wishes(cast, named, args);
+    let mut keys = cast.keys();
+    for (&bird, (name, _)) in named {
+        // Another photo of this bird doesn't change what chance decides about it.
+        keys[bird] = key(name, 0);
+    }
     let choice = Choice {
+        keys,
+        changes: Changes::default(),
         stage,
         size: args.size,
         seconds: args.seconds,
@@ -666,7 +673,9 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
     };
     let puppets: Vec<_> = places.par_iter().map(puppet).collect();
     let wishes = wishes(cast, &Named::new(), args);
+    let keys = cast.keys();
     let parts = Vec::from_iter(puppets.iter().map(|puppet| Part {
+        key: keys[puppet.place.bird],
         skin: &puppet.skin,
         place: puppet.place,
         wish: wishes.get(&puppet.place.bird).copied().unwrap_or_default(),

@@ -66,6 +66,37 @@ impl Sizes {
     }
 }
 
+/// How many times as large as they would be there birds are, by what they do.
+#[derive(Clone, Copy)]
+pub(super) struct Larger {
+    /// In the air, on a perch, and on the ground or the water. `None` if nobody is there.
+    times: [Option<f32>; 3],
+    /// The largest of the last two.
+    most: f32,
+}
+
+impl Larger {
+    fn of(&self, role: Role) -> Option<f32> {
+        self.times[match role {
+            Role::Fly => 0,
+            Role::Perch => 1,
+            _ => 2,
+        }]
+    }
+
+    pub fn why(&self) -> Reason {
+        let so = "The birds are as large as they would be there";
+        let why = Reason::new("Scale of the background", Source::Stage, so);
+        match self.most > 1.15 {
+            true => why.says(&format!(
+                ", and then up to {:.1} times as large, so that you can see them.",
+                self.most
+            )),
+            false => why.says("."),
+        }
+    }
+}
+
 impl Planner<'_> {
     /// How large this bird will probably be, compared with its full size. Only in a place whose scale is known, because it makes a
     /// great difference there.
@@ -92,58 +123,53 @@ impl Planner<'_> {
         })
     }
 
-    /// The full size of each bird if the scale of the place is known, in pixels for one of its units, and the reason. `side` is
-    /// the shorter side of the canvas.
-    pub fn real_sizes(&self, players: &[Player], side: f32) -> Option<(Vec<f32>, Reason)> {
-        let meter = self.sizes.meter?;
-        // How large they look where they probably are.
-        let looks = |player: &Player| player.true_size() * meter * self.near_of(player);
+    /// How much larger than in reality these birds have to be so that one can see them, if the scale of the place is known. Others
+    /// are there already that are `most` times as large. `side` is the shorter side of the canvas.
+    pub fn larger(&self, players: &[Player], most: f32, side: f32) -> Option<Larger> {
+        self.sizes.meter?;
         let of = |is_one: fn(Role) -> bool| {
-            median(
-                players
-                    .iter()
-                    .filter(|player| is_one(player.role))
-                    .map(looks),
-            )
+            let these = players.iter().filter(|player| is_one(player.role));
+            median(these.map(|player| self.looks(player)))
         };
-        let larger = |middle: Option<f32>, seen: f32| {
-            middle.map_or(1.0, |middle| {
-                libm::powf(seen * side / middle, 0.8).clamp(1.0, LARGER)
-            })
-        };
-        let sit = larger(of(|role| role == Role::Perch), SEEN[1]);
-        let stand = larger(of(|role| !matches!(role, Role::Perch | Role::Fly)), SEEN[0]);
-        let most = sit.max(stand);
+        let larger =
+            |middle: f32, seen: f32| libm::powf(seen * side / middle, 0.8).clamp(1.0, LARGER);
+        let sit = of(|role| role == Role::Perch).map(|middle| larger(middle, SEEN[1]));
+        let stand = of(|role| !matches!(role, Role::Perch | Role::Fly));
+        let stand = stand.map(|middle| larger(middle, SEEN[0]));
+        let most = [sit, stand].into_iter().flatten().fold(most, f32::max);
         let count = players.iter().filter(|player| player.role == Role::Fly);
         let count = count.count().max(1) as f32;
-        let fly = of(|role| role == Role::Fly).map_or(1.0, |middle| {
+        let fly = of(|role| role == Role::Fly).map(|middle| {
             let [least, largest] = IN_AIR.map(|part| part * side / libm::powf(count, 0.25));
             (most * middle).clamp(least, largest) / middle
         });
-        let sizes = players.iter().map(|player| {
-            let times = match player.role {
-                Role::Fly => fly,
-                Role::Perch => sit,
-                _ => stand,
-            };
-            let looks = times * looks(player);
-            let speck = SPECK * side;
-            let looks = if looks < speck {
-                (looks * speck).sqrt()
-            } else {
-                looks
-            };
-            looks / self.near_of(player)
+        Some(Larger {
+            times: [fly, sit, stand],
+            most,
+        })
+    }
+
+    /// The full size of a bird in such a place, in pixels for one of its units.
+    pub fn real_size(&self, player: &Player, larger: &Larger, side: f32) -> f32 {
+        let times = larger.of(player.role).or_else(|| {
+            // It is the first one there.
+            let own = self.larger(std::slice::from_ref(player), larger.most, side)?;
+            own.of(player.role)
         });
-        let so = "The birds are as large as they would be there";
-        let why = Reason::new("Scale of the background", Source::Stage, so);
-        let why = match most > 1.15 {
-            true => why.says(&format!(
-                ", and then up to {most:.1} times as large, so that you can see them."
-            )),
-            false => why.says("."),
+        let looks = times.unwrap_or(1.0) * self.looks(player);
+        let speck = SPECK * side;
+        let looks = if looks < speck {
+            (looks * speck).sqrt()
+        } else {
+            looks
         };
-        Some((sizes.collect(), why))
+        looks / self.near_of(player)
+    }
+
+    /// How large a bird would look where it probably is.
+    fn looks(&self, player: &Player) -> f32 {
+        let meter = self.sizes.meter.unwrap_or(1.0);
+        player.true_size() * meter * self.near_of(player)
     }
 
     /// The far edge of a zone for this bird. A small bird in a place whose scale is known is nearer, because nobody would see it at
