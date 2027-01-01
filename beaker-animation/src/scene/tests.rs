@@ -379,39 +379,40 @@ fn the_same_seed_gives_the_same_scene() {
 #[test]
 fn how_lively_birds_are_does_not_change_their_places() {
     let (birds, skins) = birds(&[&MIXED[..], &[InVegetation; 4]].concat());
-    let usual = Lively::default();
-    let others = [
-        Lively {
-            often: 2.5,
-            ..usual
-        },
-        Lively { much: 0.5, ..usual },
-        Lively {
-            speed: 0.5,
-            ..usual
-        },
-    ];
+    let places = |choice: &Choice| {
+        let scene = Scene::new(&birds, &skins, choice);
+        let shown = scene.at(0.0, &skins).into_iter();
+        let place = |shown: Shown| (scene.actors[shown.actor].bird, (shown.base, shown.size));
+        BTreeMap::from_iter(shown.map(place))
+    };
     for seed in 0..6 {
-        let places = |lively: Lively| {
-            let choice = Choice {
-                lively,
-                ..choice(seed, Plot::Rest)
-            };
-            let scene = Scene::new(&birds, &skins, &choice);
-            let shown = scene.at(0.0, &skins).into_iter();
-            Vec::from_iter(
-                shown.map(|shown| (scene.actors[shown.actor].bird, shown.base, shown.size)),
-            )
+        let usual = choice(seed, Plot::Rest);
+        let before = places(&usual);
+        let change = |change: &dyn Fn(&mut Choice)| {
+            let mut choice = usual.clone();
+            change(&mut choice);
+            choice
         };
-        let before = places(usual);
-        for lively in others {
-            for (bird, at, size) in places(lively) {
-                let mut same = before.iter().filter(|(other, ..)| *other == bird);
-                let far = same.next().map(|(_, home, _)| (at - *home).length() / size);
-                assert!(
-                    far.is_some_and(|far| far < 0.5),
-                    "{seed} {bird} {lively:?}: {far:?}"
-                );
+        let wish = |often, much| {
+            change(&|choice| {
+                let wish = Wish { often, much };
+                choice.wishes.insert(1, wish);
+            })
+        };
+        for other in [
+            change(&|choice| choice.lively.often = 2.5),
+            change(&|choice| choice.lively.much = 0.5),
+            change(&|choice| choice.lively.speed = 0.5),
+            wish(3.0, 1.0),
+            wish(0.0, 1.0),
+            wish(1.0, 0.3),
+        ] {
+            let after = places(&other);
+            assert!(after.keys().eq(before.keys()));
+            for (bird, (at, size)) in after {
+                let far = (at - before[&bird].0).length() / size;
+                let (lively, wishes) = (other.lively, &other.wishes);
+                assert!(far < 0.5, "{seed} {bird} {lively:?} {wishes:?}: {far}");
             }
         }
     }
