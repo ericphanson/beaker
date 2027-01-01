@@ -27,11 +27,12 @@ pub fn dial(
     let is_in = |range: [f32; 2], angle: f32| {
         (angle - range[0]).rem_euclid(360.0) <= (range[1] - range[0]).rem_euclid(360.0)
     };
+    let is_dragged = super::drag(ui, &response, 0.0).is_some_and(|drag| !drag.is_done);
     if let Some(pointer) = response.interact_pointer_pos() {
         let here = angle(pointer);
         if response.clicked() && before.is_some_and(|range| is_in(range, here)) {
             *range = None;
-        } else if response.dragged() || response.clicked() {
+        } else if is_dragged || response.clicked() {
             *range = Some(around(here));
         }
     }
