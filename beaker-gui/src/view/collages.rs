@@ -21,7 +21,7 @@ use beaker::collage::dial::Dial;
 use beaker::collage::geometry::wrap;
 use beaker::collage::pattern::kaleidoscope::Way;
 use beaker::collage::print::Technique;
-use beaker::collage::{Aiming, Decoration, Look, Point, Stance};
+use beaker::collage::{Aiming, Decoration, Look, Point, Scenery, Stance};
 use beaker::count;
 use beaker::sort::Sort;
 use egui::{
@@ -174,6 +174,8 @@ pub struct Collages {
     is_dragging: bool,
     backdrops: Backdrops,
     decor: Decor,
+    /// The pictures behind the birds in the order in which they suit the birds.
+    sceneries: Vec<Scenery>,
     /// The decorations in the order in which they suit the birds.
     offered: Vec<Decoration>,
     /// Whether beaker chooses decorations as soon as all birds have their places.
