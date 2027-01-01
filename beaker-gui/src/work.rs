@@ -168,6 +168,19 @@ impl Options {
     }
 }
 
+/// The files of a model. The detector has two more, for bones and for water and ground. They are never shown as models of their
+/// own.
+pub fn files(role: Role) -> impl Iterator<Item = Role> {
+    let more = [Role::Joints, Role::Surfaces].into_iter();
+    std::iter::once(role).chain(more.filter(move |file| file.base() == Some(role)))
+}
+
+/// How many bytes of a model have to be downloaded, with all its files.
+pub fn missing_of(role: Role, options: &Options) -> Option<u64> {
+    let missing = files(role).filter_map(|file| missing(file, options));
+    missing.reduce(|a, b| a + b)
+}
+
 /// How photos are analyzed.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -203,7 +216,7 @@ impl Default for Options {
             sure: species::SURE.into(),
             near: None,
             anywhere: false,
-            // Browsers download the models one after the other, and this one is small and comes last.
+            // Browsers download the models one after the other, and this one is small and comes after the others.
             quality: cfg!(target_arch = "wasm32"),
             device: Device::Auto,
             threads: None,

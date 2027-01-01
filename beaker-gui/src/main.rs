@@ -132,7 +132,7 @@ mod native {
             ..Choice::default()
         };
         let roles = [Role::Detect, Role::Identify, Role::Cutout, Role::Quality];
-        for role in roles.into_iter().chain([Role::Joints, Role::Surfaces]) {
+        for role in roles.into_iter().flat_map(crate::work::files) {
             if let Err(error) = locate(role, &choice, &Default::default()) {
                 eprintln!("{error:#}");
                 std::process::exit(1);

@@ -4,7 +4,7 @@ use beaker::watch::{grouped, megabytes};
 use beaker::{count, models::Role};
 use egui::{RichText, Ui};
 
-use super::{bar, fact, line, main, quiet, say, End, Sheet};
+use super::{bar, fact, line, main, models::load, quiet, say, End, Sheet};
 use crate::collection::Item;
 use crate::nav::Step;
 use crate::status::{Load, State, Status};
@@ -169,25 +169,22 @@ fn progress(ui: &mut Ui, cx: &mut Cx) {
 
 /// The models that are on their way, and what comes after them.
 fn models(ui: &mut Ui, status: &Status, options: &Options) {
-    let title = |role| match role {
-        Role::Detect => "Model for finding birds",
-        Role::Identify => "Model for names",
-        Role::Quality => "Model for technical quality",
-        Role::Cutout => "Model for cutouts",
-        Role::Joints => "Model for bones",
-        Role::Surfaces => "Model for water and ground",
-    };
-    for load in &status.loads {
-        bar(ui, title(load.role), &load.numbers(), load.share());
+    let all = [
+        (Role::Detect, "Model for finding birds"),
+        (Role::Identify, "Model for names"),
+        (Role::Cutout, "Model for cutouts"),
+        (Role::Quality, "Model for technical quality"),
+    ];
+    for (role, title) in all {
+        let missing = work::missing_of(role, options);
+        if let Some(load) = load(role, status, options) {
+            bar(ui, title, &load.numbers(), load.share());
+        } else if let Some(bytes) = missing.filter(|_| status.fetching.contains(&role)) {
+            fact(ui, title, &format!("{} MB", megabytes(bytes)));
+        }
     }
     if status.loads.iter().any(Load::is_stuck) {
         quiet(ui, "No data arrives. What has arrived is kept.", pencil());
-    }
-    for &role in &status.fetching {
-        let is_loading = status.loads.iter().any(|load| load.role == role);
-        if let Some(bytes) = work::missing(role, options).filter(|_| !is_loading) {
-            fact(ui, title(role), &format!("{} MB", megabytes(bytes)));
-        }
     }
 }
 

@@ -89,7 +89,7 @@ fn ways(ui: &mut Ui, cx: &mut Cx) -> egui::Pos2 {
     let roles = &roles[..if cx.settings.options.names { 2 } else { 1 }];
     let missing: u64 = roles
         .iter()
-        .filter_map(|&role| work::missing(role, &cx.settings.options))
+        .filter_map(|&role| work::missing_of(role, &cx.settings.options))
         .sum();
     let mut text = String::new();
     if missing > 0 {
