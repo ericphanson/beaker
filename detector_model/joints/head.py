@@ -82,8 +82,9 @@ def goals(points: torch.Tensor, at: torch.Tensor, spread: float) -> torch.Tensor
     return (-gap / (2 * spread**2)).softmax(-1)
 
 
-def loss(place, seen, points, visible, at, spread=0.035, fine=2.0, weight=0.5):
-    """The better of both ways to assign the two legs, and of both ways to assign the wings."""
+def loss(place, seen, points, visible, known, at, spread=0.035, fine=2.0, weight=0.5):
+    """The better of both ways to assign the two legs, and of both ways to assign the wings. Joints that aren't `known`
+    have no label, and don't count."""
     chance = place.log_softmax(-1)
 
     def cost(order: list[int], said: list[int]) -> torch.Tensor:
@@ -96,6 +97,7 @@ def loss(place, seen, points, visible, at, spread=0.035, fine=2.0, weight=0.5):
         hidden = F.binary_cross_entropy_with_logits(
             seen[:, said], there.float(), reduction="none"
         )
+        hidden = hidden * known[:, order]
         return (gap * there).sum(1) + weight * hidden.sum(1)
 
     total = cost([0, 1, 2, 3], [0, 1, 2, 3])
