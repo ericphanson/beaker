@@ -374,6 +374,8 @@ fn nothing_moves_under_a_click() {
 #[test]
 fn a_photo_that_failed_can_be_read_again() {
     let mut gui = analyzed();
+    // At the end of the line
+    wait_for(&mut gui, "1 failed");
     click(&mut gui, "1 failed");
     assert_sees(&gui, &["Finished 7 photos", "6.jpg"]);
     click(&mut gui, "Read the failed photos again");
@@ -1517,6 +1519,59 @@ fn analyzing_at(size: [f32; 2]) -> (Gui<'static>, Vec<Record>) {
     gui.state_mut().apply(Action::Go(Place::Collages), &ctx);
     gui.run_steps(5);
     (gui, records)
+}
+
+/// On the page of collages and on that of animations, which waits for more.
+#[test]
+fn one_line_fills_once_until_everything_is_there() {
+    for place in [Place::Collages, Place::Animation] {
+        let (mut gui, records) = analyzing_at(PHONE);
+        let ctx = gui.ctx.clone();
+        gui.state_mut().apply(Action::Go(place), &ctx);
+        let (mut shares, mut ready) = (Vec::new(), Vec::new());
+        // Every single frame counts.
+        let mut go_on = |gui: &mut Gui| {
+            gui.step();
+            shares.push(gui.state().status.wait.share());
+            let button = gui.query_by_label("Save GIF");
+            ready.push(button.is_some_and(|button| !button.accesskit_node().is_disabled()));
+        };
+        for photo in 0..25 {
+            gui.state().post.send(found_in(&records, photo));
+            go_on(&mut gui);
+            go_on(&mut gui);
+        }
+        gui.state().post.send(News::Ended(Ok(())));
+        let start = Instant::now();
+        let mut rests = 0;
+        while rests < 100 {
+            assert!(start.elapsed().as_secs() < 120, "{}", all(&gui));
+            std::thread::sleep(Duration::from_millis(5));
+            go_on(&mut gui);
+            rests = if gui.state().status.wait.share().is_some() {
+                0
+            } else {
+                rests + 1
+            };
+        }
+        let end = shares.iter().position(Option::is_none).unwrap();
+        assert!(shares[..end].is_sorted(), "{place:?}: {shares:?}");
+        assert_eq!(shares[end - 1], Some(1.0));
+        assert!(
+            shares[end..].iter().all(Option::is_none),
+            "{place:?}: {shares:?}"
+        );
+        ready.dedup();
+        let is_moving = place == Place::Animation;
+        assert_eq!(
+            ready,
+            if is_moving {
+                vec![false, true]
+            } else {
+                vec![false]
+            }
+        );
+    }
 }
 
 fn found_in(records: &[Record], photo: usize) -> News {
@@ -4737,10 +4792,10 @@ fn names_that_change_are_not_finished() {
     let failed = News::Analyzed(6, Err("it is cut short".into()));
     send(&mut gui, [News::Known(known), failed]);
     assert_sees(&gui, &["Names in 5 of 7"]);
-    let share = gui.state().status.share();
+    let share = gui.state().status.wait.share();
     send(&mut gui, [News::Analyzed(0, answers().swap_remove(0))]);
     assert_sees(&gui, &["Names in 6 of 7"]);
-    assert!(gui.state().status.share() > share);
+    assert!(gui.state().status.wait.share() > share);
     // The program for the names can break, and then the rest is still to be done.
     send(&mut gui, [News::Ended(Ok(()))]);
     let ctx = gui.ctx.clone();

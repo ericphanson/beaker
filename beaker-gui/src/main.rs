@@ -38,6 +38,7 @@ mod stir;
 mod style;
 mod tiles;
 mod view;
+mod wait;
 mod why;
 mod widgets;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
