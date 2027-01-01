@@ -32,9 +32,9 @@ use image::RgbImage;
 
 use super::cuts::{problem, Cuts, Step, Told};
 use super::{
-    check_part, color_image, copy, copy_name, crop, cutout_name, joints_file, joints_name, made_by,
-    read_joints, tile, tile_from_copy, Excerpt, Known, News, Options, Post, Program, Want, LEVELS,
-    NO_OUTLINE,
+    check_part, color_image, copy, copy_name, crop, cutout_name, files, joints_file, joints_name,
+    made_by, read_joints, tile, tile_from_copy, Excerpt, Known, News, Options, Post, Program, Want,
+    LEVELS, NO_OUTLINE,
 };
 use crate::collage::cutouts::{Cut, Cutout, MOST};
 use crate::collage::Detail;
