@@ -714,7 +714,9 @@ fn place_of(photo: &Option<Background>) -> Option<(u32, &Stage)> {
 
 /// What a bird does depends on its photo, and not on when beaker found it.
 fn key_of(collection: &Collection, Item { photo, bird }: Item) -> u64 {
-    let name = collection.photos[photo].file_name();
+    // The photo may be closed.
+    let photo = collection.photos.get(photo);
+    let name = photo.map(|photo| photo.file_name()).unwrap_or_default();
     beaker_animation::key(&name, bird.unwrap_or_default())
 }
 
