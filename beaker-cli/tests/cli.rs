@@ -1644,6 +1644,30 @@ fn collage_has_decorations_that_are_no_birds() {
 }
 
 #[test]
+fn collage_puts_birds_on_a_bough() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    let make = |options: &[&str]| {
+        let all = ["collage", "a.jpg", "--size=600x400", "--layout=branch"];
+        let told = folder.json(&[&all, options].concat());
+        let made = image::open(folder.path("collage.png")).unwrap();
+        (told[0]["collage"].clone(), made.into_rgb8())
+    };
+    // The painting and the plant that beaker has chosen can be repeated by their names.
+    let (told, made) = make(&[]);
+    let background = told["background"].as_str().expect("it has a painted sky");
+    let plants = told["decorations"].as_array().unwrap();
+    let [plant] = &plants[..] else {
+        panic!("one bird has one bough: {plants:?}");
+    };
+    let background = format!("--background={background}");
+    let plant = format!("--adjust=bough={}", plant.as_str().unwrap());
+    assert!(make(&[&background, &plant]) == (told, made));
+    let (told, _) = make(&["--background=white", "--adjust=bough=alder,second=log"]);
+    assert_eq!(told["decorations"], json!(["alder", "log"]));
+    assert_eq!(told["background"], Value::Null);
+}
+
+#[test]
 fn collage_repeats_a_piece_that_is_chosen_by_hand() {
     let folder = Folder::with(&[(ONE, "a.jpg"), (ONE, "b.jpg")]);
     let make = |options: &[&str]| {

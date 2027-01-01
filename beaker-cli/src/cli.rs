@@ -585,18 +585,18 @@ pub struct Collage {
     pub piece: Option<Kaleidoscope>,
 
     /// Width of the white border around each bird, in percent of its size; 0 for none. [default: 2.2, 0.8 on a picture,
-    /// or 0 in patterns]
+    /// or 0 in branch and patterns]
     #[arg(long, value_name = "PERCENT", value_parser = border)]
     pub border: Option<f32>,
 
-    /// Darkness of the shadows, in percent; 0 for none. [default: 100, or 0 in patterns]
+    /// Darkness of the shadows, in percent; 0 for none. [default: 100, or 0 in branch and patterns]
     #[arg(long, value_name = "PERCENT", value_parser = shadow)]
     pub shadow: Option<f32>,
 
     /// A color, such as white, "#d0e8f0" or 208,232,240, transparent, or auto for a color that suits the birds.
-    /// With --layout flower and tiles, auto is the background of the photo. Or a picture: sky, clouds, dusk, sunset,
-    /// sea, night, river, waves, grasses, woods, dunes, mountains, a file of your own, or picture for one of beaker's
-    /// pictures that suits the birds
+    /// With --layout flower and tiles, auto is the background of the photo, and with branch a painting. Or a picture:
+    /// sky, clouds, dusk, sunset, sea, night, river, waves, grasses, woods, dunes, mountains, a file of your own, or
+    /// picture for one of beaker's pictures that suits the birds
     #[arg(long, value_name = "COLOR|PICTURE", default_value = "auto", value_parser = background)]
     pub background: Background,
 
@@ -1151,7 +1151,7 @@ fn inks(text: &str) -> Result<Inks, String> {
         .ok_or_else(|| format!("expected at most {most} inks, not {count}"))
 }
 
-const LAYOUTS: [(&str, &str, Layout); 13] = [
+const LAYOUTS: [(&str, &str, Layout); 14] = [
     (
         "packed",
         "Side by side, all over the canvas",
@@ -1180,6 +1180,11 @@ const LAYOUTS: [(&str, &str, Layout); 13] = [
         Layout::Plate,
     ),
     ("wires", "On wires, in small parties", Layout::Wires),
+    (
+        "branch",
+        "A few of them on a bough from an old print",
+        Layout::Branch,
+    ),
     ("heart", "In a heart", Layout::Shape(Shape::Heart)),
     (
         "text",

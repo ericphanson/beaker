@@ -206,6 +206,31 @@ pub fn best(birds: &[&Bird], seed: u64) -> Scenery {
     best.expect("there are pictures").0
 }
 
+/// Paintings that leave room for the plants of [`Layout::Branch`](crate::Layout::Branch).
+const CALM: [Scenery; 8] = [
+    Scenery::Sky,
+    Scenery::Clouds,
+    Scenery::Dusk,
+    Scenery::Sunset,
+    Scenery::Sea,
+    Scenery::River,
+    Scenery::Woods,
+    Scenery::Mountains,
+];
+
+/// A painting behind birds on a bough. Each can be there, but more often one that suits the birds.
+pub fn behind_boughs(birds: &[&Bird], seed: u64) -> Scenery {
+    let mut dice = Dice::new(seed.wrapping_mul(37));
+    let all = suiting(birds).into_iter();
+    let all = all.filter(|(scenery, _)| CALM.contains(scenery));
+    let all = all.map(|(scenery, score)| {
+        let chance = 1.0 + 0.5 * score;
+        (scenery, libm::powf(dice.roll().max(1e-6), 1.0 / chance))
+    });
+    let first = all.max_by(|a, b| a.1.total_cmp(&b.1));
+    first.expect("there are pictures").0
+}
+
 impl Scenery {
     /// The decoded picture as a background.
     pub fn backdrop(self, picture: RgbImage) -> Backdrop {

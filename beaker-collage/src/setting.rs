@@ -6,6 +6,7 @@ use image::{Rgba, RgbaImage};
 use rayon::prelude::*;
 
 use crate::bird::Outline;
+use crate::bough::Planted;
 use crate::dial::{Dial, Dials};
 use crate::draw::{over, SHADOW};
 use crate::geometry::{on_curve, Point, Rect};
@@ -42,6 +43,8 @@ pub struct Setting {
     /// paper.
     pub paper: Option<Outline>,
     pub wires: Vec<Wire>,
+    /// Plants behind the birds. A program that has their pictures adds them with [`Arrangement::plant`](crate::Arrangement::plant).
+    pub boughs: Vec<Planted>,
     /// The opening of a mat (the cardboard around a picture in a frame), which covers all else, also
     /// birds.
     pub mat: Option<Rect>,
@@ -113,6 +116,10 @@ impl Setting {
             points.iter_mut().for_each(|p| *p = *p * times);
             *width *= times;
         }
+        for bough in &mut self.boughs {
+            bough.at = bough.at * times;
+            bough.width *= times;
+        }
         self.mat = self.mat.map(|mat| mat.map(|p| p * times));
         for caption in &mut self.captions {
             caption.at = caption.at * times;
@@ -130,6 +137,7 @@ impl Setting {
         for Wire(points, _) in &mut self.wires {
             points.iter_mut().for_each(|p| *p += by);
         }
+        self.boughs.iter_mut().for_each(|bough| bough.at += by);
         self.mat = self.mat.map(|mat| mat.map(|p| p + by));
         for caption in &mut self.captions {
             caption.at += by;

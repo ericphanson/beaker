@@ -30,6 +30,11 @@ pub enum Dial {
     Rows,
     Depth,
     Sizes,
+    Bough,
+    Second,
+    Right,
+    Zoom,
+    Size,
 }
 
 /// How the values of a dial are written.
@@ -58,7 +63,7 @@ pub struct Facts {
 }
 
 impl Dial {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 22] = [
         Self::Close,
         Self::Face,
         Self::Rings,
@@ -76,6 +81,11 @@ impl Dial {
         Self::Rows,
         Self::Depth,
         Self::Sizes,
+        Self::Bough,
+        Self::Second,
+        Self::Right,
+        Self::Zoom,
+        Self::Size,
     ];
 
     /// What can be turned about a design. The first ones matter most.
@@ -95,6 +105,14 @@ impl Dial {
                 Layout::Stare(_) => &[Self::Middle, Self::Sizes],
                 Layout::Ring => &[Self::Hole, Self::Sizes],
                 Layout::Wires => &[Self::Wires, Self::Sizes],
+                Layout::Branch => &[
+                    Self::Bough,
+                    Self::Second,
+                    Self::Right,
+                    Self::Zoom,
+                    Self::Size,
+                    Self::Sizes,
+                ],
                 Layout::Plate => &[Self::Rows, Self::Sizes],
                 Layout::Class => &[Self::Rows],
                 Layout::Flock(_) => &[Self::Depth],
@@ -129,6 +147,11 @@ impl Dial {
             Self::Rows => ("rows", (Count, [1.0, 16.0, 1.0]), None),
             Self::Depth => ("depth", (Percent, [0.0, 90.0, 5.0]), None),
             Self::Sizes => ("sizes", words(&SWITCH), Some(0.0)),
+            Self::Bough => ("bough", words(&BOUGHS), None),
+            Self::Second => ("second", words(&SECONDS), None),
+            Self::Right => ("right", words(&SWITCH), None),
+            Self::Zoom => ("plant-size", (Percent, [60.0, 180.0, 10.0]), Some(100.0)),
+            Self::Size => ("bird-size", (Percent, [50.0, 250.0, 10.0]), Some(100.0)),
         };
         Facts {
             name,
@@ -158,6 +181,11 @@ impl Dial {
             Self::Rows => "number of rows, if the birds have room",
             Self::Depth => "how much smaller the birds far away are",
             Self::Sizes => "draw large species larger than small ones",
+            Self::Bough => "plant on which the birds sit",
+            Self::Second => "another plant",
+            Self::Right => "the bough comes in from the right",
+            Self::Zoom => "size of the plants",
+            Self::Size => "size of the birds",
         }
     }
 
@@ -219,6 +247,31 @@ pub const SYMMETRIES: [&str; 11] = [
 
 /// The names of [the fonts for words](crate::Typeface::WIDE).
 pub const LETTERS: [&str; 5] = ["sign", "poster", "playful", "tall", "script"];
+
+/// A word for the plants that suit the birds, and the names of all that have [places for birds](crate::bough::Bough).
+pub const BOUGHS: [&str; 8] = [
+    "auto",
+    "log",
+    "larch",
+    "jessamine",
+    "winterberry",
+    "alder",
+    "ardisia",
+    "nutmeg",
+];
+
+/// The same for a second plant, which can be missing.
+pub const SECONDS: [&str; 9] = [
+    "auto",
+    "none",
+    "log",
+    "larch",
+    "jessamine",
+    "winterberry",
+    "alder",
+    "ardisia",
+    "nutmeg",
+];
 
 /// The values that a person has chosen, as in [`Facts::range`]. They are written as in a command, such as `rings=2,lean=20`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -316,15 +369,16 @@ mod tests {
     use crate::pattern::kaleidoscope::Way;
     use crate::pattern::{Choices, Ground};
     use crate::Typeface;
-    use crate::{arrange, made_up, Style};
+    use crate::{arrange, made_up, Decoration, Style};
 
     /// The layouts that have dials of their own. A word is a shape, too.
-    fn layouts() -> [Layout; 7] {
+    fn layouts() -> [Layout; 8] {
         [
             Layout::Shape(Shape::Heart),
             Layout::Stare(None),
             Layout::Ring,
             Layout::Wires,
+            Layout::Branch,
             Layout::Class,
             Layout::Plate,
             Layout::FLOCK,
@@ -352,6 +406,10 @@ mod tests {
         assert_eq!(FRIEZES.len(), Frieze::ALL.len() + 1);
         assert_eq!(SYMMETRIES[1..], Way::WALLPAPER.map(Way::name));
         assert_eq!(LETTERS, Typeface::WIDE.map(Typeface::name));
+        let boughs = Decoration::ALL.iter();
+        let boughs = boughs.filter(|plant| plant.origin().bough.is_some());
+        let boughs = Vec::from_iter(boughs.map(|plant| plant.name()));
+        assert_eq!((&BOUGHS[1..], &SECONDS[2..]), (&boughs[..], &boughs[..]));
 
         let text = "rings=2,lean=-12.5,frieze=one-way";
         let dials = Dials::from(format!("{text},tint=72,lean=900,"));
