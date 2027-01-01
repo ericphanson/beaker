@@ -10,6 +10,7 @@ use std::sync::Arc;
 use beaker::collage::dial::{Dial, Dials, Scale, SWITCH};
 use beaker::collage::pattern::border::Borders;
 use beaker::collage::pattern::kaleidoscope::{Kaleidoscope, Way};
+use beaker::collage::pattern::mosaic::Mosaic;
 use beaker::collage::pattern::{fit, rosette, Choices, Ground, Pattern};
 use beaker::collage::print::{Inks, Print, Technique};
 use beaker::collage::title::{Edge, Spot, Title};
@@ -325,7 +326,6 @@ impl Knob {
             Self::Inks => "Inks",
             Self::Own(dial) => match dial {
                 Dial::Close => "Close-up",
-                Dial::Tint => "Color",
                 Dial::Face => "Fine face",
                 Dial::Rings => "Rings",
                 Dial::Lean => "Lean",
@@ -666,7 +666,7 @@ impl Recipe {
                     Kind::Kaleidoscope => 3.0,
                     Kind::Ribbons => Borders::filling(size) as f32,
                     Kind::Puzzle => fit::Look::default().count as f32,
-                    Kind::Mosaic => 300.0,
+                    Kind::Mosaic => Mosaic::USUAL as f32,
                     _ => 24.0,
                 },
             ),

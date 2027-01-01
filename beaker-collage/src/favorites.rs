@@ -34,7 +34,7 @@ impl<'a> Favorites<'a> {
             Design::Layout(Layout::Stare(_)) => stare::most_striking,
             Design::Layout(Layout::Shape(Shape::Bird(_))) => shape::clearest,
             Design::Layout(_) => return Vec::new(),
-            Design::Pattern(Pattern::Mosaic) => return vec![Mosaic::of(self.birds).bird],
+            Design::Pattern(Pattern::Mosaic) => return vec![Mosaic::of(self.birds, None).bird],
             Design::Pattern(Pattern::Flower | Pattern::Tiles) => {
                 return vec![first_head(self.birds, &self.ranked)];
             }

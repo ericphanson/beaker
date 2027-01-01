@@ -368,7 +368,8 @@ impl Collages {
                     if !has_room {
                         ui.multiply_opacity(0.4);
                     }
-                    let is_touched = self.portrait(ui, cx, seat.bird, side, None, [is_now, is_now]);
+                    let is_touched =
+                        self.portrait(ui, cx, seat.bird, side, None, [is_now, is_now, true]);
                     if let Some(place) = place.filter(|_| most > 1) {
                         let corner = ui.min_rect().left_top() + vec2(side - 9.0, side - 9.0);
                         let number = (place + 1).to_string();
@@ -763,6 +764,7 @@ impl Collages {
         let seats = self.in_row();
         let left_out = self.left_out(&seats);
         let is_out = |bird: u32| left_out.iter().any(|(other, _)| *other == bird);
+        let unused = self.unused(&seats);
         let own = self.choice.out.iter().map(|&bird| (bird, "Taken out"));
         let out = own.chain(left_out.iter().copied());
         let out = Vec::from_iter(out.map(|(bird, why)| (bird, Some(why), None)));
@@ -785,8 +787,9 @@ impl Collages {
             for (bird, reason, seat) in out.into_iter().chain(there) {
                 let is_held = seat.is_some() && seat == self.held;
                 let is_in = reason.is_none();
+                let is_used = !unused.contains(&bird);
                 if row.item(is_held, |ui| {
-                    self.portrait(ui, cx, bird, PORTRAIT, reason, [is_held, is_in])
+                    self.portrait(ui, cx, bird, PORTRAIT, reason, [is_held, is_in, is_used])
                 }) {
                     touched = Some((bird, seat));
                 }
@@ -808,7 +811,8 @@ impl Collages {
         }
     }
 
-    /// A bird in a circle, and why it is not in the collage. Returns whether it was touched.
+    /// A bird in a circle, and why it is not in the collage. One that a pattern doesn't use is pale. Returns whether it was
+    /// touched.
     fn portrait(
         &self,
         ui: &mut Ui,
@@ -816,7 +820,7 @@ impl Collages {
         number: u32,
         side: f32,
         reason: Option<&str>,
-        [is_held, is_chosen]: [bool; 2],
+        [is_held, is_chosen, is_used]: [bool; 3],
     ) -> bool {
         let width = if reason.is_some() { 92.0 } else { side };
         let size = vec2(width, side + if reason.is_some() { 20.0 } else { 4.0 });
@@ -831,7 +835,8 @@ impl Collages {
                 vec2(side, side),
             )
             .shrink(2.0);
-            let opacity = if reason.is_some() { 0.45 } else { 1.0 };
+            let is_there = reason.is_none() && is_used;
+            let opacity = if is_there { 1.0 } else { 0.45 };
             close_up(ui, cx, place, item, opacity);
             if is_held {
                 let ring = Stroke::new(3.0_f32, blue());
@@ -848,7 +853,8 @@ impl Collages {
         widgets::focus_ring(ui, &response, rect);
         let text = match reason {
             Some(reason) => format!("{name}, left out: {reason}. Put it in"),
-            None => name,
+            None if is_used => name,
+            None => format!("{name}, not used in this picture"),
         };
         response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_chosen, &text));
         response.on_hover_text(&text).clicked()

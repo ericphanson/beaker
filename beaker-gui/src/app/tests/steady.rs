@@ -39,9 +39,10 @@ const USUAL: Speed = Speed {
     pace: FRAMES / 2,
     is_backwards: false,
 };
+/// The birds of the first photos come last, but before beaker loses its patience.
 const BACKWARDS: Speed = Speed {
+    pace: FRAMES / 5,
     is_backwards: true,
-    ..USUAL
 };
 /// Nobody waits so long for the five birds among which beaker would like to choose.
 const SLOW: Speed = Speed {
@@ -605,7 +606,10 @@ fn a_design_for_more_birds_than_there_are_changes_once() {
         replay.places.clear();
         send(&mut replay.gui, [News::Ended(Ok(()))]);
         // The first frames still show the picture before.
-        while replay.collages().shown_design() != then {
+        for _ in 0..20 * FRAMES {
+            if replay.collages().shown_design() == then {
+                break;
+            }
             replay.first = None;
             replay.pass(1);
         }
