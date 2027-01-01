@@ -2023,6 +2023,57 @@ fn birds_are_chosen_beside_the_collage() {
 }
 
 #[test]
+fn the_special_bird_of_a_design_is_chosen_under_adjust() {
+    for size in [[390.0, 844.0], [1280.0, 800.0]] {
+        let mut gui = collages(size);
+        cut_out(&mut gui);
+        if size[0] < 500.0 {
+            click(&mut gui, "Adjust");
+        }
+        for (kind, question) in [
+            (Kind::Mosaic, "The large one"),
+            (Kind::Star, "In the middle"),
+            (Kind::Rosette, "Bird"),
+            (Kind::Page, ""),
+        ] {
+            gui.state_mut().views.collages.choose_design(kind);
+            settle(&mut gui);
+            if question.is_empty() {
+                assert!(!sees(&gui, "Auto"), "{kind:?}");
+                continue;
+            }
+            assert_sees(&gui, &[question, "Auto"]);
+            if size[0] < 500.0 {
+                // The row of birds doesn't push the names of the knobs out of sight.
+                let knob = gui.query_all_by_role(egui::accesskit::Role::Slider).next();
+                let end = gui.get_by_label("Save").rect().top() - 12.0;
+                let knob = knob.unwrap().rect();
+                assert!(knob.bottom() <= end, "{kind:?}: {knob:?}, {end}");
+            }
+            let star = |gui: &Gui| gui.state().views.collages.special();
+            assert_eq!(star(&gui), None);
+            // On a computer, the same birds are also in the list of all.
+            let is_chosen = |gui: &Gui| {
+                let birds = gui.get_all_by_label_contains("Brown Pelican");
+                let toggled = birds.last().unwrap().accesskit_node().toggled();
+                toggled == Some(egui::accesskit::Toggled::True)
+            };
+            assert!(!is_chosen(&gui));
+            let birds = gui.get_all_by_label_contains("Brown Pelican");
+            birds.last().unwrap().click_accesskit();
+            settle(&mut gui);
+            assert!(is_chosen(&gui));
+            let item = star(&gui).unwrap();
+            let name = gui.state().collection.name(item).1.unwrap();
+            assert_eq!(name.english.as_deref(), Some("Brown Pelican"));
+            gui.get_by_label("Auto").click_accesskit();
+            settle(&mut gui);
+            assert_eq!(star(&gui), None);
+        }
+    }
+}
+
+#[test]
 fn a_bird_is_swapped_for_another_photo_of_it() {
     for size in [[390.0, 844.0], [1280.0, 800.0]] {
         let mut gui = collages(size);
@@ -2263,7 +2314,9 @@ fn a_flower_of_another_bird_begins_with_its_own_piece() {
     let photo = "The piece of the photo that is repeated";
     let mut pieces = Vec::new();
     for bird in ["Killdeer", "Red Kite", "Killdeer"] {
-        gui.get_by_label(bird).click_accesskit();
+        // The same birds are also below, under Adjust.
+        let first = gui.get_all_by_label(bird).next().unwrap();
+        first.click_accesskit();
         step(&mut gui);
         click(&mut gui, "Use it");
         settle(&mut gui);
