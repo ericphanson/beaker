@@ -93,27 +93,15 @@ class Views:
         return both
 
     def on(self, device: str) -> "Views":
-        """With all numbers in the memory of a GPU. On the CPU, the cells stay in their file."""
-        if device == "cpu":
-            return self
+        """With all numbers in the memory of a GPU except the cells, which stay in their files and go there in batches."""
         moved = copy.copy(self)
         for name in ("queries", "boxes", "points", "visible", "known"):
             setattr(moved, name, getattr(self, name).to(device))
-        shape = (len(self.at), *self.cells[0].shape[1:])
-        cells = torch.empty(shape, dtype=torch.int8, device=device)
-        for k in range(0, len(self.at), 512):
-            cells[k : k + 512] = self.stored(self.at[k : k + 512]).to(device)
-        moved.cells = [cells]
-        moved.at = np.stack([np.zeros(len(cells), int), np.arange(len(cells))], 1)
         return moved
 
-    def stored(self, at: np.ndarray) -> torch.Tensor:
-        return torch.from_numpy(np.stack([self.cells[file][k] for file, k in at]))
-
     def batch(self, index):
-        at = self.at[index.numpy()]
-        is_moved = isinstance(self.cells[0], torch.Tensor)
-        cells = self.cells[0][at[:, 1]] if is_moved else self.stored(at)
+        cells = np.stack([self.cells[file][k] for file, k in self.at[index.numpy()]])
+        cells = torch.from_numpy(cells).to(self.queries.device)
         return cells.float() / 32, self.queries[index], self.boxes[index]
 
 
