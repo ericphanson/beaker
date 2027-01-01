@@ -296,9 +296,11 @@ impl Model {
             include_bytes!("engines/check.jpg"),
             include_bytes!("engines/check2.jpg"),
         ];
-        // The second input: where the bird is in the photo, or where and when the photo was taken
+        // The second input: where the birds are in the photo, or where and when the photo was taken
+        let boxes = [[0.27, 0.38, 0.8, 0.82], [0.2, 0.1, 0.8, 0.86]];
         let places = match role {
-            Role::Cutout => [[0.27, 0.38, 0.8, 0.82], [0.2, 0.1, 0.8, 0.86]].map(Vec::from),
+            Role::Cutout => boxes.map(Vec::from),
+            Role::Joints => boxes.map(|bird| bird.repeat(8)),
             _ => [[UNKNOWN_FACT; 3], [-33.87, 151.21, 98.0]].map(Vec::from),
         };
         let [mean, sd] = match role {

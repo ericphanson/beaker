@@ -7,7 +7,8 @@
 
     tools/finish.py ROLE ROUNDED.onnx --name NAME [--like RELEASED.onnx] [--set KEY=VALUE ...] --out DIR
 
-ROLE is detect, identify, cutout or quality, and ROUNDED.onnx comes from tools/fewer_bits/quantize.py. The weights stay as they are.
+ROLE is detect, identify, cutout, quality or joints, and ROUNDED.onnx comes from tools/fewer_bits/quantize.py, or for the joints from
+tools/with_joints.py. The weights stay as they are.
 What changes:
 
 - The names inside the graph become short.
@@ -44,12 +45,15 @@ UNKNOWN = -9999.0
 # Mean and standard deviation of each channel
 IMAGENET = [[0.485, 0.456, 0.406], [0.229, 0.224, 0.225]]
 AS_IT_IS = [[0, 0, 0], [1, 1, 1]]
+# The joints are found for up to eight birds at a time
+BIRDS = np.repeat(BOXES[:, None], 8, axis=1)
 # How each model wants its photos, and its second input
 INPUTS = {
     "detect": (IMAGENET, None),
     "identify": (IMAGENET, PLACES),
     "cutout": (AS_IT_IS, BOXES),
     "quality": (AS_IT_IS, None),
+    "joints": (IMAGENET, BIRDS),
 }
 
 node = helper.make_node

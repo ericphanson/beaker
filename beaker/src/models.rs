@@ -49,6 +49,26 @@ const KNOWN: &[Known] = &[
         sha256: "e6dc4d5394db4a8c0ecd1b89752a287ebb6c77c408edf9c3119b73d0c2000671",
         bytes: 21_104_861,
     },
+    // Only the head, which needs the inner maps of the detector
+    #[cfg(not(target_arch = "wasm32"))]
+    Known {
+        role: Role::Joints,
+        name: "bird-joints-head-v1.0.0",
+        url: "https://github.com/ericphanson/beaker/releases/download/bird-joints-model-v1.0.0/bird-joints-head-v1.0.0.onnx",
+        md5: "515fefa31a1e02a89876286d8dff0afb",
+        sha256: "002509a3d0157ce74aabf86f4bf4949e6a800cb7b1f1429852ed6d5d8af6ae7d",
+        bytes: 740_482,
+    },
+    // The detector and the head in one file, which `tools/with_joints.py` makes
+    #[cfg(target_arch = "wasm32")]
+    Known {
+        role: Role::Joints,
+        name: "bird-joints-model-v1.0.0",
+        url: "https://github.com/ericphanson/beaker/releases/download/bird-joints-model-v1.0.0/bird-joints-model-v1.0.0.onnx",
+        md5: "56385084ddb24c5e29646dda4437f59b",
+        sha256: "5711790103620de0bb036a77e160cdcb335d608945ec8ed409dbbcf54bd28e7d",
+        bytes: 13_762_265,
+    },
 ];
 
 /// The cutout model for subjects that are not birds. The default one was trained on birds alone.
@@ -74,6 +94,7 @@ pub enum Role {
     Cutout,
     Quality,
     Identify,
+    Joints,
 }
 
 impl Role {
@@ -83,6 +104,7 @@ impl Role {
             Role::Cutout => "cutout",
             Role::Quality => "quality",
             Role::Identify => "identify",
+            Role::Joints => "joints",
         }
     }
 
@@ -93,6 +115,7 @@ impl Role {
             Role::Cutout => "the cutout model",
             Role::Quality => "the quality model",
             Role::Identify => "the species model",
+            Role::Joints => "the model for joints",
         }
     }
 }

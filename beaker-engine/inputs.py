@@ -28,7 +28,7 @@ def session_for(source):
 
 
 def inputs_for(session, photo=None):
-    """One array for each input of the model: made up, or the middle of a photo with a place, or with the box of a bird."""
+    """One array for each input of the model: made up, or the middle of a photo with a place, or with the boxes of birds."""
     entries = session.get_inputs()
     if not photo:
         return [
@@ -47,7 +47,8 @@ def inputs_for(session, photo=None):
     names = [e.name for e in entries]
     if names[0] == "photo":  # The other models expect numbers from 0 to 1
         values = (values - MEAN) / SD
-    others = {"place": [[40, -74, 150]], "box": [[0.2, 0.2, 0.8, 0.8]]}
+    box = [0.2, 0.2, 0.8, 0.8]
+    others = {"place": [[40, -74, 150]], "box": [box], "birds": [[box] * 8]}
     return [np.float32(values), *(np.float32(others[name]) for name in names[1:])]
 
 

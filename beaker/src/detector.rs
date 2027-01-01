@@ -26,8 +26,8 @@ use crate::species::Answer;
 const SURE: f32 = 0.7;
 
 // Mean and standard deviation of ImageNet, by which the input is normalized.
-const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
-const SD: [f32; 3] = [0.229, 0.224, 0.225];
+pub(crate) const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
+pub(crate) const SD: [f32; 3] = [0.229, 0.224, 0.225];
 
 // All rules and constants below were compared with simpler alternatives. See evaluation/detector/RESULTS.md.
 
@@ -41,7 +41,7 @@ const MOST_TILES: u32 = 3;
 const TILE_OVERLAP: f32 = 0.2;
 
 /// Margin on each side of the bird in a close-up, as a fraction of the longer side of its box.
-const CLOSE_UP_MARGIN: f32 = 0.125;
+pub(crate) const CLOSE_UP_MARGIN: f32 = 0.125;
 /// Close-ups that would enlarge the bird by less than this factor are skipped to save time.
 const CLOSE_UP_GAIN: f32 = 1.3;
 
@@ -430,10 +430,9 @@ impl Detector {
             let (outputs, inner) = outputs.split_at(outputs.len().min(5));
             let boxes = network.read(outputs, region, options.confidence)?;
             if let Some(joints) = joints {
-                let birds = &boxes[BIRD];
-                let found = joints.read(&outputs[0], inner, region, birds)?;
-                let areas = birds.iter().map(|bird| bird.bbox);
-                known.borrow_mut().extend(areas.zip(found));
+                let areas = Vec::from_iter(boxes[BIRD].iter().map(|bird| bird.bbox));
+                let found = joints.read(&outputs[0], inner, region, &areas)?;
+                known.borrow_mut().extend(areas.into_iter().zip(found));
             }
             Ok(boxes)
         };
@@ -444,11 +443,25 @@ impl Detector {
             bird.sharpness = judge(bird, photo);
             let known = known.borrow();
             let its = known.iter().find(|(area, _)| *area == bird.body.bbox);
-            bird.joints = its.map(|(_, joints)| *joints);
+            bird.joints = its.and_then(|(_, joints)| *joints);
         }
         // We only evaluated the habitat for photos with birds.
         let habitat = habitat.into_inner().flatten().filter(|_| !birds.is_empty());
         Ok(Detections { birds, habitat })
+    }
+
+    /// Looks at a region of the photo again, for the joints of these birds.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) async fn joints_in(
+        &self,
+        photo: &Photo,
+        region: PixelRect,
+        birds: &[BBox],
+    ) -> Result<Vec<Option<Joints>>> {
+        let joints = self.joints.as_ref().context("it has no head for joints")?;
+        let input = image_input(&photo.pixels, Some(region), self.network.input, MEAN, SD)?;
+        let outputs = self.model.ask(input, None).await?;
+        joints.read(&outputs[0], &outputs[5..], region, birds)
     }
 }
 

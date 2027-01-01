@@ -1,19 +1,27 @@
-//! Finding the joints of birds: a small head reads the inner maps of the detector, so the photo is not looked at twice.
-//! `docs/training/joints.md` describes the head.
+//! Finding the joints of birds: a small head reads the inner maps of the detector. `docs/training/joints.md` describes it.
+//!
+//! - A detector from [`open`] finds the joints together with the birds, so the photo is not looked at twice.
+//! - A [`Finder`] finds them later, for birds that are known. Then nobody has to wait for the joints, or to download the head,
+//!   unless something needs them.
 //!
 //! The detector's file does not list its inner maps as outputs. [`with_outputs`] adds them while the file is loaded, so
-//! that it stays the same on the disk. So far, this only works in ONNX Runtime on the processor.
+//! that it stays the same on the disk. This only works in ONNX Runtime on the processor. Browsers get a file with both models,
+//! which `tools/with_joints.py` makes.
 
 use anyhow::{ensure, Context, Result};
 use beaker_collage::joints::{Joints, Mark};
 use beaker_collage::Point;
 use ndarray::ArrayD;
 
-use crate::detector::Found;
-use crate::geometry::PixelRect;
+use crate::detector::CLOSE_UP_MARGIN;
+use crate::geometry::{BBox, PixelRect};
+use crate::photo::Photo;
 
 /// The final features of the detector's queries, and four of its maps, with 80, 80, 40 and 20 cells from side to side.
 pub const INNER: [&str; 5] = ["c30", "653", "784", "7aa", "7d0"];
+/// How many birds the file for browsers takes at a time.
+#[cfg(target_arch = "wasm32")]
+const BIRDS: usize = 8;
 /// The environment variable with the path of the head.
 pub const VARIABLE: &str = "BEAKER_JOINTS_MODEL_PATH";
 
@@ -22,6 +30,9 @@ const GRID: usize = 32;
 const ROOM: f32 = 1.15;
 /// Cells within this distance from the most likely one count for the place, as a fraction of the box.
 const REACH: f32 = 0.09;
+/// Two boxes are about the same bird if the distances between their sides add up to less than this part of its width and
+/// height.
+const SAME: f32 = 0.1;
 
 /// The bytes of an ONNX file with these inner values as additional outputs.
 ///
@@ -54,15 +65,15 @@ pub fn with_outputs(mut file: Vec<u8>, names: &[&str]) -> Vec<u8> {
 pub struct Head(run::Head);
 
 impl Head {
-    /// The joints of birds in a region of a photo, in pixels of the photo. `boxes` is the first output of the detector, and
-    /// `inner` are the values of [`INNER`].
+    /// The joints of birds in a region of a photo, in pixels of the photo. `None` if the detector has no such box there.
+    /// `boxes` is the first output of the detector, and `inner` are the values of [`INNER`].
     pub(crate) fn read(
         &self,
         boxes: &ArrayD<f32>,
         inner: &[ArrayD<f32>],
         region: PixelRect,
-        birds: &[Found],
-    ) -> Result<Vec<Joints>> {
+        birds: &[BBox],
+    ) -> Result<Vec<Option<Joints>>> {
         let queries = boxes.shape().get(1).copied().unwrap_or(0);
         ensure!(
             boxes.shape() == [1, queries, 4] && inner.len() == INNER.len(),
@@ -71,22 +82,22 @@ impl Head {
         let (width, height) = (region.width as f32, region.height as f32);
         let corner = Point::new(region.x as f32, region.y as f32);
         let box_of = |query: usize| [0, 1, 2, 3].map(|k| boxes[[0, query, k]]);
-        let joints = |bird: &Found| {
+        let joints = |bird: &BBox| {
+            let bird = fractions(bird, region);
             // The query from which this box comes. Boxes of birds end at the edge of the region.
-            let away = |query: &usize| {
-                let [x, y, w, h] = box_of(*query);
+            let away = |query: usize| -> f32 {
+                let [x, y, w, h] = box_of(query);
                 let sides = [x - w / 2.0, y - h / 2.0, x + w / 2.0, y + h / 2.0];
-                let its = [
-                    (bird.bbox.x1 - corner.x) / width,
-                    (bird.bbox.y1 - corner.y) / height,
-                    (bird.bbox.x2 - corner.x) / width,
-                    (bird.bbox.y2 - corner.y) / height,
-                ];
-                let pairs = sides.into_iter().zip(its);
+                let pairs = sides.into_iter().zip(bird);
                 pairs.map(|(a, b)| (a.clamp(0.0, 1.0) - b).abs()).sum()
             };
-            let query = (0..queries).min_by(|a, b| f32::total_cmp(&away(a), &away(b)));
-            let query = query.context("the detector has no boxes")?;
+            let all = (0..queries).map(|query| (query, away(query)));
+            let (query, away) = all
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .context("the detector has no boxes")?;
+            if away >= SAME * (bird[2] - bird[0] + bird[3] - bird[1]) {
+                return Ok(None);
+            }
             let its = box_of(query);
             let (places, seen) = self.0.run(inner, query, its)?;
             let mut marks = [Mark::default(); Joints::COUNT];
@@ -101,9 +112,54 @@ impl Head {
                 let at = corner + at;
                 *mark = Mark { at, seen, sure };
             }
-            Ok(Joints::from_marks(marks))
+            Ok(Some(Joints::from_marks(marks)))
         };
         birds.iter().map(joints).collect()
+    }
+}
+
+/// The left, top, right and bottom side of a bird as fractions of a region.
+fn fractions(bird: &BBox, region: PixelRect) -> [f32; 4] {
+    let (x, y) = (region.x as f32, region.y as f32);
+    let (width, height) = (region.width as f32, region.height as f32);
+    [
+        (bird.x1 - x) / width,
+        (bird.y1 - y) / height,
+        (bird.x2 - x) / width,
+        (bird.y2 - y) / height,
+    ]
+}
+
+/// Finds the joints of birds that beaker has found before. It looks at the photo once more, which takes as long as finding the
+/// birds.
+pub struct Finder(run::Finder);
+
+impl Finder {
+    /// The joints of each of these birds, in pixels of the photo. `None` if the detector does not find the bird again.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn find(&self, photo: &Photo, birds: &[BBox]) -> Result<Vec<Option<Joints>>> {
+        crate::ask::now(self.find_async(photo, birds))
+    }
+
+    /// `find` for a browser, where running a model does not block.
+    pub async fn find_async(&self, photo: &Photo, birds: &[BBox]) -> Result<Vec<Option<Joints>>> {
+        let (width, height) = photo.pixels.dimensions();
+        let whole = PixelRect {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        };
+        let mut all = self.0.look(photo, whole, birds).await?;
+        for (bird, joints) in birds.iter().zip(&mut all) {
+            // Small birds can only be seen from near.
+            let near = bird.padded(CLOSE_UP_MARGIN).square_pixels(width, height);
+            if let (None, Some(near)) = (&joints, near) {
+                let bird = std::slice::from_ref(bird);
+                *joints = self.0.look(photo, near, bird).await?.pop().flatten();
+            }
+        }
+        Ok(all)
     }
 }
 
@@ -146,11 +202,37 @@ mod run {
 
     use super::{Joints, GRID, INNER};
     use crate::detector::Detector;
-    use crate::models::ModelFile;
+    use crate::geometry::{BBox, PixelRect};
+    use crate::models::{locate, Choice, ModelFile, Role};
+    use crate::photo::Photo;
     use crate::session::{builder, Model, Options};
     use crate::watch::Watch;
 
     pub struct Head(Mutex<Session>);
+
+    /// The detector with the head.
+    pub struct Finder(Detector);
+
+    impl super::Finder {
+        /// Opens the detector and the head on the processor.
+        pub fn open(threads: Option<usize>, watch: &Watch) -> Result<Self> {
+            let [detector, head] = [Role::Detect, Role::Joints]
+                .map(|role| locate(role, &Choice::from_env(role), watch));
+            let detector = open(&detector?, &head?.path, threads)?;
+            Ok(Self(Finder(detector)))
+        }
+    }
+
+    impl Finder {
+        pub async fn look(
+            &self,
+            photo: &Photo,
+            region: PixelRect,
+            birds: &[BBox],
+        ) -> Result<Vec<Option<Joints>>> {
+            self.0.joints_in(photo, region, birds).await
+        }
+    }
 
     /// Opens the detector, which also finds joints if [`VARIABLE`](super::VARIABLE) is set.
     pub fn from_env(detector: &ModelFile, options: Options, watch: &Watch) -> Result<Detector> {
@@ -212,12 +294,24 @@ mod run {
     }
 }
 
-/// Browsers cannot do this yet.
+/// The file for browsers has both models, and does what [`Head::read`] does.
 #[cfg(target_arch = "wasm32")]
 mod run {
-    use anyhow::Result;
-    use ndarray::ArrayD;
+    use anyhow::{ensure, Context, Result};
+    use beaker_collage::joints::Mark;
+    use beaker_collage::Point;
+    use ndarray::{Array2, ArrayD};
 
+    use super::{Joints, BIRDS};
+    use crate::detector::{MEAN, SD};
+    use crate::geometry::{BBox, PixelRect};
+    use crate::input::image_input;
+    use crate::models::Role;
+    use crate::photo::Photo;
+    use crate::session::{Model, Options};
+    use crate::watch::Watch;
+
+    /// Only the file with both models finds joints.
     pub enum Head {}
 
     impl Head {
@@ -228,6 +322,62 @@ mod run {
             _: [f32; 4],
         ) -> Result<(Vec<f32>, Vec<f32>)> {
             match *self {}
+        }
+    }
+
+    pub struct Finder {
+        model: Model,
+        size: (usize, usize),
+    }
+
+    impl super::Finder {
+        pub async fn open(options: &Options, watch: &Watch<'_>) -> Result<Self> {
+            let model = Model::open(Role::Joints, options, watch).await?;
+            let size = model.input_size().context("the model has no size")?;
+            Ok(Self(Finder { model, size }))
+        }
+    }
+
+    impl Finder {
+        pub async fn look(
+            &self,
+            photo: &Photo,
+            region: PixelRect,
+            birds: &[BBox],
+        ) -> Result<Vec<Option<Joints>>> {
+            let input = image_input(&photo.pixels, Some(region), self.size, MEAN, SD)?;
+            let corner = Point::new(region.x as f32, region.y as f32);
+            let mut all = Vec::new();
+            for group in birds.chunks(BIRDS) {
+                // The model always takes so many.
+                let same = group.iter().cycle().take(BIRDS);
+                let boxes = same.flat_map(|bird| super::fractions(bird, region));
+                let boxes = Array2::from_shape_vec((1, 4 * BIRDS), boxes.collect())?;
+                let outputs = self.model.ask(input.clone(), Some(boxes)).await?;
+                let [joints, seen] = &outputs[..] else {
+                    anyhow::bail!("this is not the model for the joints");
+                };
+                ensure!(
+                    joints.shape() == [1, BIRDS, Joints::COUNT, 3]
+                        && seen.shape() == [1, BIRDS, Joints::COUNT],
+                    "this is not the model for the joints"
+                );
+                for bird in 0..group.len() {
+                    let marks: [Mark; Joints::COUNT] = std::array::from_fn(|k| {
+                        let [x, y, sure] = [0, 1, 2].map(|what| joints[[0, bird, k, what]]);
+                        let chance = seen[[0, bird, k]].clamp(1e-6, 1.0 - 1e-6);
+                        let at = Point::new(x * region.width as f32, y * region.height as f32);
+                        Mark {
+                            at: corner + at,
+                            seen: (chance / (1.0 - chance)).ln(),
+                            sure,
+                        }
+                    });
+                    let is_found = marks.iter().any(|mark| mark.sure > 0.0);
+                    all.push(is_found.then(|| Joints::from_marks(marks)));
+                }
+            }
+            Ok(all)
         }
     }
 }
