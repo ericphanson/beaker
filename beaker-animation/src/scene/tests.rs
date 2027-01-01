@@ -1764,7 +1764,7 @@ fn birds_do_small_things_when_somebody_wants_it() {
         };
         let told = &scenes[1];
         assert!(
-            (5.0..8.0).contains(&pose(told, 6.0).nod),
+            (10.0..13.0).contains(&pose(told, 6.0).nod),
             "{}",
             pose(told, 6.0).nod
         );
