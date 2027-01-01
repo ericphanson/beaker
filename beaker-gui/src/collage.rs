@@ -1288,7 +1288,10 @@ mod tests {
         let of_few = Kind::ALL.map(Kind::is_of_one);
         assert!(of_few.is_sorted(), "{of_few:?}");
         // Previews know a design by its number.
-        assert!(Kind::ALL.iter().enumerate().all(|(k, kind)| *kind as usize == k));
+        assert!(Kind::ALL
+            .iter()
+            .enumerate()
+            .all(|(k, kind)| *kind as usize == k));
         for kind in Kind::ALL {
             assert_eq!(kind.star().is_some(), kind.which().is_some(), "{kind:?}");
         }

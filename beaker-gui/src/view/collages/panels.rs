@@ -9,8 +9,8 @@ use egui::{
     WidgetInfo,
 };
 
-use super::choose::close_up;
 use super::cast::Seat;
+use super::choose::close_up;
 use super::film::{tile, Film};
 use super::{stage, Collages};
 use crate::collage::{Format, Kind, Knob, Looks, Paper, MOST_LETTERS, PAPERS};
