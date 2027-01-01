@@ -9,6 +9,7 @@
 //! - `frames`: some frames of the loop of each bird, or of one beat of the wings with `beat=2` as its strength.
 //! - `beats`: nine frames from the lowest to the highest place of the wings, for judging how far they can go. Frame 5 is the
 //!   photo, 3 and 7 are the ends of a calm beat, and 1 and 9 those of the strongest one. `cell=330 room=0.62`.
+//! - `steps`: the photo and eight moments of a walk, close to the legs, for judging whether they look right.
 //! - `walk`: a GIF in which each bird that can walk does so in a row of its own.
 //! - `takeoff`: a GIF in which birds leave the ground and come back, each in a row of its own, or with
 //!   `apart=0` one after the other from the same ground. `which` has pairs of a bird that sits and the same bird in flight.
@@ -66,7 +67,7 @@ fn main() -> Result<()> {
     let args = Vec::from_iter(std::env::args().skip(1));
     let [what, out, birds, rest @ ..] = &args[..] else {
         anyhow::bail!(
-            "usage: animate grid|rigs|poses|frames|beats|walk|takeoff|tears|json|speed OUT BIRDS [OPTION=VALUE ...]"
+            "usage: animate grid|rigs|poses|frames|beats|steps|walk|takeoff|tears|json|speed OUT BIRDS [OPTION=VALUE ...]"
         );
     };
     let pairs = rest.iter().filter_map(|pair| pair.split_once('='));
@@ -79,6 +80,7 @@ fn main() -> Result<()> {
         "tears" => tears(&birds),
         "speed" => speed(&birds),
         "walk" => walk(out, &birds, &options),
+        "steps" => steps(out, &birds, &options),
         "takeoff" => takeoff(out, &birds, &options),
         "poses" | "frames" | "beats" => sheet(out, &birds, &options, what),
         _ => anyhow::bail!("there is no `{what}`"),
@@ -170,6 +172,8 @@ fn json(out: &str, birds: &[Bird]) -> Result<()> {
             let p = p * bird.unit + bird.middle;
             serde_json::json!([p.x, p.y])
         };
+        let area = Place::new(0, Point::default(), 1.0).bounds(bird);
+        let skin = Skin::new(bird, rig.clone(), &area);
         serde_json::json!({
             "neck": rig.head.map(|head| at(head.neck)),
             "tail": rig.tail.map(|tail| [at(tail.from), at(tail.to)]),
@@ -178,7 +182,8 @@ fn json(out: &str, birds: &[Bird]) -> Result<()> {
             "is_flying": rig.is_flying,
             "flaps": rig.flaps,
             "beats": rig.beats(),
-            "stride": Skin::new(bird, rig.clone(), &Place::new(0, Point::default(), 1.0).bounds(bird)).stride(),
+            "stride": skin.stride(),
+            "walks": skin.walks,
         })
     };
     let rigs = Vec::from_par_iter(birds.par_iter().map(rig));
@@ -345,6 +350,48 @@ fn sheet(out: &str, birds: &[Bird], options: &Options, what: &str) -> Result<()>
         image::imageops::replace(&mut canvas, strip, 0, i64::from(cell) * row as i64);
     }
     Ok(DynamicImage::from(canvas).into_rgb8().save(out)?)
+}
+
+fn steps(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
+    const COLUMNS: u32 = 9;
+    let cell: u32 = options.get("cell", 200);
+    let mut canvas = RgbaImage::from_pixel(cell * COLUMNS, cell * birds.len() as u32, GROUND);
+    let rows = birds.par_iter().map(|bird| {
+        let rig = Rig::of(bird);
+        let joints = rig.legs.iter().flat_map(|leg| [leg.hip, leg.foot]);
+        let legs = Rect::around(joints.chain([rig.body]));
+        let side = 1.25 * legs.size().x.max(legs.size().y);
+        let size = cell as f32 / side.max(0.5);
+        let middle = (legs.corners()[0] + legs.corners()[2]) / 2.0;
+        let mut row = RgbaImage::from_pixel(cell * COLUMNS, cell, GROUND);
+        let mut puppet = puppet(
+            bird,
+            rig,
+            Place::new(0, Point::default(), size),
+            size,
+            options,
+        );
+        for column in 0..COLUMNS {
+            let turns = (column.saturating_sub(1)) as f32 / (COLUMNS - 1) as f32;
+            let (pose, by) = match column {
+                0 => Default::default(),
+                _ => puppet.skin.walk(turns).unwrap_or_default(),
+            };
+            let corner =
+                Point::new((column * cell) as f32, 0.0) + Point::new(0.5, 0.5) * cell as f32;
+            puppet.place.at = corner + (Point::new(0.0, by.y) - middle) * size;
+            let mut one = RgbaImage::from_pixel(cell * COLUMNS, cell, GROUND);
+            puppet.draw(&mut one, &pose);
+            let own = image::imageops::crop_imm(&one, column * cell, 0, cell, cell).to_image();
+            image::imageops::replace(&mut row, &own, i64::from(column * cell), 0);
+        }
+        (row, puppet.skin.stride(), puppet.skin.walks.known.clone())
+    });
+    for (k, (row, stride, known)) in Vec::from_par_iter(rows).into_iter().enumerate() {
+        println!("{k} {stride:.2} {known}");
+        image::imageops::replace(&mut canvas, &row, 0, i64::from(k as u32 * cell));
+    }
+    Ok(canvas.save(out)?)
 }
 
 fn walk(out: &str, birds: &[Bird], options: &Options) -> Result<()> {

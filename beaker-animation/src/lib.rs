@@ -7,6 +7,7 @@
 pub mod act;
 mod bones;
 pub mod clip;
+mod cut;
 pub mod draw;
 pub mod gif;
 mod grid;
