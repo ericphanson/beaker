@@ -288,6 +288,8 @@ Two candidates are left: **A**, 1,000 birds with the wings masked, and **B**, al
 - The number of A was already known, 29.8%. Nobody has computed the number of B.
 - We take B only if its number is higher, and otherwise A. There is no third measure, and there are no more seeds.
 
+The result is a tie: the rigs of 29.8% of the birds can move with either candidate, and the difference is 0.0 points (−1.6 to 1.6). So the two can't be told apart, and the rule chose **A**. Without marked birds, the share is 26.4%, and with perfect joints it would be 37.4%.
+
 ## Limitations
 
 - The head misses more than a quarter of the legs and feet that the labelers saw. Of the 37 legs and feet of flying test birds, it finds only 28%.
