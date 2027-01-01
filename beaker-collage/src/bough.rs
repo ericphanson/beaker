@@ -19,6 +19,8 @@ pub struct Bough {
     /// How it looks good on a canvas that is a little wider than high. Other canvases begin with this.
     pub stand: Stand,
     pub perches: &'static [Twig],
+    /// Its bones, each after the one from which it grows. The wind moves them. A log has none.
+    pub limbs: &'static [Limb],
 }
 
 /// A place for a plant on a canvas. It can also be mirrored.
@@ -41,6 +43,20 @@ pub struct Twig {
     pub line: &'static [[f32; 2]],
     /// The mass of the heaviest bird that it holds, in grams. A crow doesn't sit on a thin twig.
     pub holds: f32,
+}
+
+/// A bone of a plant: a part of a branch, a leaf or a fruit.
+#[derive(Debug)]
+pub struct Limb {
+    /// Where it ends. It begins at the end of the one from which it grows.
+    pub at: [f32; 2],
+    /// The position of that one in the list. The first one is the root, which is only a point.
+    pub from: usize,
+    /// A fruit that hangs keeps its direction while its twig turns.
+    pub hangs: bool,
+    /// Another one that it touches or crosses in the picture. Together with the whole leaf or branch to which it belongs, it goes along
+    /// with that one, which comes before them in the list.
+    pub on: Option<usize>,
 }
 
 /// A plant at its place on a canvas, which is known before somebody has its picture.

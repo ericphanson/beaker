@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::backdrop::{pictures, Scenery};
 use crate::bird::{About, Bird};
-use crate::bough::{Bough, Stand, Twig};
+use crate::bough::{Bough, Limb, Stand, Twig};
 use crate::credit::{Credit, Kind, Role};
 use crate::geometry::{median, Dice, Point, Rect};
 use crate::place::Place;

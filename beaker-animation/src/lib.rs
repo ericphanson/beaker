@@ -22,6 +22,7 @@ pub mod rig;
 pub mod scene;
 pub mod skin;
 mod spread;
+pub mod sway;
 mod takeoff;
 mod walk;
 mod wind;

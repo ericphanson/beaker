@@ -118,12 +118,43 @@ fn bough(value: &Value) -> Option<String> {
     };
     let stand = value.get("stand")?;
     Some(format!(
-        "Bough {{ height: {}, stand: Stand {{ at: {}, width: {}, turn: {} }}, perches: &{} }}",
+        "Bough {{ height: {}, stand: Stand {{ at: {}, width: {}, turn: {} }}, perches: &{}, limbs: &{} }}",
         number(value.get("height")?)?,
         point(stand.get("at")?)?,
         number(stand.get("width")?)?,
         number(stand.get("turn")?)?,
         list(value.get("perches")?, perch)?,
+        limbs(value)?,
+    ))
+}
+
+/// The bones of a plant, if it has any: where each one ends and from which one it grows, and in two other lists, which of them
+/// hang, and which rest on another one.
+fn limbs(value: &Value) -> Option<String> {
+    let all = |field: &str| match value.get(field) {
+        Some(list) => list.as_array().cloned(),
+        None => Some(Vec::new()),
+    };
+    let hanging = all("hanging")?;
+    let resting = all("resting")?;
+    let limbs = all("bones")?.into_iter().enumerate().map(|(k, limb)| {
+        let limb = limb.as_array()?;
+        let from = limb.get(2).map_or(Some(0), Value::as_u64)?;
+        let its = resting.iter().find(|one| one[0] == k);
+        let on = match its {
+            Some(its) => format!("Some({})", its[1].as_u64()?),
+            None => "None".into(),
+        };
+        Some(format!(
+            "Limb {{ at: [{:?}, {:?}], from: {from}, hangs: {}, on: {on} }}",
+            limb[0].as_f64()?,
+            limb[1].as_f64()?,
+            hanging.iter().any(|one| *one == k),
+        ))
+    });
+    Some(format!(
+        "[{}]",
+        limbs.collect::<Option<Vec<_>>>()?.join(", ")
     ))
 }
 
