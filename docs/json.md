@@ -93,7 +93,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | `animation.reasons[]` | Why the scene has this background, and what else is the same for all birds, also with `known`, `from`, `sure`, `so` and `text` | |
 | `quality` | Quality score from 0 to 100, where higher is better | `quality` |
 | `sharpness` | Sharpness of the whole photo, with `blur`, `resolved` and `pixels` | `quality` |
-| `made_by` | How the results of `detect`, `identify`, `cutout`, `collage`, `animate` and `quality` were computed, for example `{"detect":{"version":"0.8.0","model":"bird-orientation-detector-v3.1.0","small_birds":true}}`. `version` is the version of beaker. With `detect --joints` and `animate`, `joints` has an entry of its own. If you use your own model, `model` is its file name without the extension, followed by its MD5 checksum; for `collage` and `animate`, it is the cutout model. The other fields are the options that change the results, if you used them: `confidence`, `small_birds` and `close_ups` (of how many birds) for `detect`, `accuracy`, `ignore_location` and `only` for `identify`, `any_subject` for `cutout`, and `often`, `much` and `speed` for `animate` (for single birds, see `animation.birds[].wish`) | all |
+| `made_by` | How the results of `detect`, `identify`, `cutout`, `collage`, `animate` and `quality` were computed, for example `{"detect":{"version":"0.8.0","model":"bird-orientation-detector-v3.1.0","small_birds":true}}`. `version` is the version of beaker. With `detect --joints` and `animate`, `joints` has an entry of its own. If you use your own model, `model` is its file name without the extension, followed by its MD5 checksum; for `collage` and `animate`, it is the cutout model. The other fields are the options that change the results, if you used them: `confidence`, `small_birds` and `close_ups` (of how many birds) for `detect`, `accuracy`, `ignore_location` and `only` for `identify`, `any_subject` for `cutout`, and `often`, `much`, `speed` and `light` for `animate` (for single birds, see `animation.birds[].wish`) | all |
 | `error` | Why the photo could not be processed. Such a record has no other results | all |
 
 ### Reasons
@@ -227,6 +227,8 @@ Heights are fractions of the height of the photo from the top, and widths are fr
 | ground | The far and the near edge of the ground on which birds can stand. Omit it if there is none |
 | across | The left and the right end of the water and the ground, if they don't go from side to side, such as `[0.1,0.7]` |
 | horizon | The height of the horizon, or where it would be without the trees or hills in front of it. It can be negative, if the camera looked down. Birds get smaller toward it. Without it, all birds have about the same distance |
+| eye | How high the camera was above the water or the ground, in meters, such as `1.6`. With it and the `horizon`, birds are as large as they would be there, or somewhat larger if you could hardly see them |
+| light | The light there, such as `{"gain":0.66,"haze":0.08,"air":[200,145,90]}`. `gain` is the brightness of the birds, where 1 is that of their photos, and `haze` is how much of the color `air` is in front of them, from 0 to 1. `--light` sets how much of it they get |
 | perches | Where birds can sit, such as on a wall. If it is missing, beaker strings wires in front of the sky |
 
 Each object in `perches` is something on which birds sit:
@@ -236,6 +238,8 @@ Each object in `perches` is something on which birds sit:
 | kind | `bough`, `fence`, `railing`, `post`, `bench`, `wall`, `bridge` or `roof` (or `wire`). It decides which birds from the ground can also be there, and how the feet stand on it |
 | line | The edge on which the feet are, from left to right, such as `[[0.1,0.62],[0.4,0.6]]`. A single point, such as the top of a post, has room for one bird |
 | stands | The height in the photo at which it stands on the ground. Birds on it get smaller if that is far away. Omit it if it is near |
+| meter | How long one meter is at the left and at the right end of the line, as a part of the width of the photo, such as `[0.12,0.12]`. It is used together with `eye` |
+| holds | The mass of the heaviest bird that it holds, in grams. Omit it if it holds all of them |
 
 Beaker finds the birds that are in the photo already. They stay where they are, the others can go behind them, and if beaker knows their species, all birds get the right size compared with them.
 

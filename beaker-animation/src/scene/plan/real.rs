@@ -1,0 +1,240 @@
+//! Birds in front of a place whose scale is known. They are as large as they would be there: a wren on a near twig is large, and a
+//! crow on a roof is small. That does more for such a scene than anything else, because birds of any other size look pasted on.
+//! Only if they would be hard to see, they are somewhat larger.
+
+use beaker_collage::geometry::median;
+use beaker_collage::Perch;
+
+use super::{Planner, Player, Sizes};
+use crate::pace::Way;
+use crate::reason::{Reason, Source};
+use crate::scene::habit::{Role, ON_GROUND};
+use crate::scene::stage::Stage;
+
+/// The true size to the eye of a bird about which nothing is known, in centimeters: that of a thrush.
+pub const UNKNOWN: f32 = 12.0;
+
+/// Parts of the shorter side of the canvas, for birds that stand or swim, and for those that sit. If they look smaller than this,
+/// they are made larger, but don't quite reach it, and at most [`LARGER`] times. Among leaves and twigs, a bird has to be larger
+/// to be found.
+const SEEN: [f32; 2] = [0.055, 0.065];
+const LARGER: f32 = 2.5;
+/// A bird prefers to stand no farther away than where it looks this large.
+const CLEAR: f32 = 0.032;
+/// A single bird that is still smaller than this is made somewhat larger.
+const SPECK: f32 = 0.018;
+/// Birds in the air can be at any distance. They look as large as those on the ground or on a perch, but the one in the middle has
+/// at least the first size, and at most the second one.
+const IN_AIR: [f32; 2] = [0.045, 0.095];
+/// How far down in their zone birds probably are.
+const MIDDLE: f32 = 0.6;
+
+/// How long one meter is where the water or the ground is at the height `y`. A camera at eye level sees everything that is as high
+/// as itself at the height of the horizon.
+pub fn meter(horizon: Option<f32>, eye: Option<f32>, y: f32) -> Option<f32> {
+    let below = y - horizon?;
+    Some(below / eye.filter(|eye| *eye > 0.0)?).filter(|_| below > 0.0)
+}
+
+impl Sizes {
+    /// The sizes in a place whose scale is known, and `None` if it isn't known for everything that is used: `zones` are the water
+    /// and the ground, and `places` is what birds sit on.
+    pub fn real(
+        horizon: Option<f32>,
+        eye: Option<f32>,
+        zones: &[[f32; 2]],
+        places: &[Perch],
+    ) -> Option<Self> {
+        let of_place = |perch: &Perch| perch.meter.map(|[left, right]| (left + right) / 2.0);
+        let meters: Option<Vec<f32>> = places.iter().map(of_place).collect();
+        let edge = zones.iter().map(|zone| zone[1]).reduce(f32::max);
+        let on_surface = edge.and_then(|edge| meter(horizon, eye, edge));
+        let meter = match (on_surface, &meters?[..]) {
+            (Some(meter), _) => meter,
+            // Nobody swims or walks there.
+            (None, meters @ [_, ..]) => meters.iter().sum::<f32>() / meters.len() as f32,
+            (None, []) => return None,
+        };
+        Some(Self {
+            horizon: horizon.filter(|_| on_surface.is_some()),
+            edge: edge.unwrap_or_default(),
+            at_edge: 1.0,
+            power: 1.0,
+            meter: Some(meter),
+        })
+    }
+}
+
+/// How many times as large as they would be there birds are, by what they do.
+#[derive(Clone, Copy)]
+pub(super) struct Larger {
+    /// In the air, on a perch, and on the ground or the water. `None` if nobody is there.
+    times: [Option<f32>; 3],
+    /// The largest of the last two.
+    most: f32,
+}
+
+impl Larger {
+    fn of(&self, role: Role) -> Option<f32> {
+        self.times[match role {
+            Role::Fly => 0,
+            Role::Perch => 1,
+            _ => 2,
+        }]
+    }
+
+    pub fn why(&self) -> Reason {
+        let so = "The birds are as large as they would be there";
+        let why = Reason::new("Scale of the background", Source::Stage, so);
+        match self.most > 1.15 {
+            true => why.says(&format!(
+                ", and then up to {:.1} times as large, so that you can see them.",
+                self.most
+            )),
+            false => why.says("."),
+        }
+    }
+}
+
+impl Planner<'_> {
+    /// How large this bird will probably be, compared with its full size. Only in a place whose scale is known, because it makes a
+    /// great difference there.
+    pub fn near_of(&self, player: &Player) -> f32 {
+        let Some(meter) = self.sizes.meter else {
+            return 1.0;
+        };
+        let zone = match player.role {
+            Role::Swim | Role::Wade => self.water,
+            Role::Walk => self.ground,
+            Role::Perch => {
+                let meters = self.places.iter().filter_map(|perch| perch.meter);
+                let meters = Vec::from_iter(meters.map(|[left, right]| (left + right) / 2.0));
+                return match &meters[..] {
+                    [] => 1.0,
+                    meters => meters.iter().sum::<f32>() / meters.len() as f32 / meter,
+                };
+            }
+            Role::Fly => None,
+        };
+        zone.map_or(1.0, |[far, near]| {
+            let far = self.visible_from(player, [far, near]);
+            self.sizes.at(far + MIDDLE * (near - far))
+        })
+    }
+
+    /// How much larger than in reality these birds have to be so that one can see them, if the scale of the place is known. Others
+    /// are there already that are `most` times as large. `side` is the shorter side of the canvas.
+    pub fn larger(&self, players: &[Player], most: f32, side: f32) -> Option<Larger> {
+        self.sizes.meter?;
+        let of = |is_one: fn(Role) -> bool| {
+            let these = players.iter().filter(|player| is_one(player.role));
+            median(these.map(|player| self.looks(player)))
+        };
+        let larger = |middle: f32, seen: f32| {
+            libm::powf(seen * side / middle, 0.8).clamp(1.0, LARGER)
+        };
+        let sit = of(|role| role == Role::Perch).map(|middle| larger(middle, SEEN[1]));
+        let stand = of(|role| !matches!(role, Role::Perch | Role::Fly));
+        let stand = stand.map(|middle| larger(middle, SEEN[0]));
+        let most = [sit, stand].into_iter().flatten().fold(most, f32::max);
+        let count = players.iter().filter(|player| player.role == Role::Fly);
+        let count = count.count().max(1) as f32;
+        let fly = of(|role| role == Role::Fly).map(|middle| {
+            let [least, largest] = IN_AIR.map(|part| part * side / libm::powf(count, 0.25));
+            (most * middle).clamp(least, largest) / middle
+        });
+        Some(Larger {
+            times: [fly, sit, stand],
+            most,
+        })
+    }
+
+    /// The full size of a bird in such a place, in pixels for one of its units.
+    pub fn real_size(&self, player: &Player, larger: &Larger, side: f32) -> f32 {
+        let times = larger.of(player.role).or_else(|| {
+            // It is the first one there.
+            let own = self.larger(std::slice::from_ref(player), larger.most, side)?;
+            own.of(player.role)
+        });
+        let looks = times.unwrap_or(1.0) * self.looks(player);
+        let speck = SPECK * side;
+        let looks = if looks < speck {
+            (looks * speck).sqrt()
+        } else {
+            looks
+        };
+        looks / self.near_of(player)
+    }
+
+    /// How large a bird would look where it probably is.
+    fn looks(&self, player: &Player) -> f32 {
+        let meter = self.sizes.meter.unwrap_or(1.0);
+        player.true_size() * meter * self.near_of(player)
+    }
+
+    /// The far edge of a zone for this bird. A small bird in a place whose scale is known is nearer, because nobody would see it at
+    /// the far edge, but every bird has a good part of the zone.
+    pub fn visible_from(&self, player: &Player, [far, near]: [f32; 2]) -> f32 {
+        const LEAST: f32 = 0.4;
+        let (Some(meter), Some(horizon)) = (self.sizes.meter, self.sizes.horizon) else {
+            return far;
+        };
+        let size = player.true_size() * meter;
+        let needs = CLEAR * self.canvas.x.min(self.canvas.y) / size;
+        let y = horizon + (self.sizes.edge - horizon) * needs;
+        far.max(y.min(near - LEAST * (near - far)))
+    }
+}
+
+impl Player<'_> {
+    /// Its size to the eye, in meters.
+    fn true_size(&self) -> f32 {
+        self.habit.size(self.role == Role::Fly).unwrap_or(UNKNOWN) / 100.0
+    }
+
+    /// Whether one of these holds it. A crow doesn't sit on a thin twig.
+    pub fn is_held(&self, perches: &[Perch]) -> bool {
+        perches.iter().any(|perch| self.fits(perch))
+    }
+
+    /// Whether this perch holds it.
+    pub fn fits(&self, perch: &Perch) -> bool {
+        /// Nothing is known about it, and most birds are small.
+        const USUAL: f32 = 60.0;
+        let mass = self.habit.traits().map_or(USUAL, |traits| traits.mass);
+        perch.holds.is_none_or(|most| mass <= most)
+    }
+
+    /// A bird that sits in its photo stands on the ground if everything in the picture is too thin for it, or so far away that
+    /// nobody would see it there.
+    pub fn go_down(&mut self, stage: &Stage, canvas: f32) {
+        let can_stand = stage.ground.is_some() && !self.skin.rig.legs.is_empty();
+        let [Perch { kind, .. }, ..] = stage.perches[..] else {
+            return;
+        };
+        if self.role != Role::Perch || !can_stand {
+            return;
+        }
+        let name = kind.name();
+        let size = 100.0 * self.true_size();
+        let mut held = stage
+            .perches
+            .iter()
+            .filter(|perch| self.fits(perch))
+            .peekable();
+        let (known, because) = if held.peek().is_none() {
+            let because = format!("the {name} in the picture is too thin for it");
+            (format!("Too heavy for the {name}"), because)
+        } else if !held.any(|perch| stage.shows(size, perch, canvas)) {
+            let because = format!("the {name} is so far away that you could hardly see it there");
+            (format!("Distance of the {name}"), because)
+        } else {
+            return;
+        };
+        let why = Reason::new(known, Source::Stage, ON_GROUND).because(&because);
+        self.role = Role::Walk;
+        self.ways = vec![Way::Stay];
+        self.wish.way = None;
+        self.reasons.push(why);
+    }
+}

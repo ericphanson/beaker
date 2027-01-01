@@ -76,6 +76,9 @@ impl Planner<'_> {
         const INWARD: f32 = 0.75;
         let mut free = Vec::new();
         for perch in 0..self.perches.len() {
+            if !player.fits(&self.perches[perch]) {
+                continue;
+            }
             let long = self.perches[perch].length();
             for k in 0..if long > 0.0 { PLACES } else { 1 } {
                 let along = (k as f32 + 0.5) / PLACES as f32 * long;
@@ -94,7 +97,7 @@ impl Planner<'_> {
     fn is_free(&self, player: &Player, place: Place) -> bool {
         let perch = &self.perches[place.perch];
         let at = perch.at(place.along);
-        let near = self.near(perch);
+        let near = self.ruler(perch).near(place.along);
         let reach = player.reach(place.goes_right).map(|reach| reach * near);
         let beside = BESIDE * (reach[0] + reach[1]);
         let [left, right] = [at.x - reach[0], at.x + reach[1]];

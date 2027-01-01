@@ -28,6 +28,9 @@ Birds that the detector reports as flying have this in `About::pose`. They may b
 - A `Kaleidoscope` is the piece that they repeat. `Choices::piece` is one that a person has chosen. Its coordinates are fractions of the width of the photo, so it stays the same with another resolution, and also on a plain color (`About::part` is the part of the photo that a cutout shows). `Source::piece` returns the piece that would be drawn. `Kaleidoscope::area` and `density` tell which part of the photo a picture needs, and how many pixels of it, so a program only has to keep that part. A `Source` can have several `Layer`s, such as the whole photo with few pixels and a small part of it with many.
 - A bird without a visible eye or bill can become a flower, too. `Head::guess` starts from the middle of its head or its body instead.
 - `Fit::search` looks for the densest arrangement in which birds keep their distance (`Fit::space`). With density alone, legs and tails lie across neighbors, and the picture looks crowded, because no bird is visible as a whole. The search also prefers arrangements in which different birds alternate, because rows of the same bird look like stripes.
+- A `Mosaic` only reads the large bird to decide which small one goes where. Nothing of its photo is in the picture, and no small bird is recolored, so the large one is as colorful as the others allow. `Tones` brings its colors into their range. Places are filled from the top to the bottom, so each bird is chosen by the part that can be seen: about 26 points of it are compared with the colors below them, in several directions. Where the large bird has a strong color, hue counts more than lightness, and the same bird may appear more often. Heads lie on the tails of the birds ahead of them. `Mosaic::of` prefers a large bird whose markings the others can show.
+- The eye of the large bird is made of birds as well: a disc, a ring, and one light bird where the photo shows a reflection. `circle` measures how large the eye is in the photo, because the area from the detector is often larger. The eye is enlarged if one couldn't see its birds otherwise.
+- With more birds, the large one stays where it is, and so do the places of the small ones. But one more bird also changes others, because each depends on those above it. In three tests with 40 and 41 birds, 56 to 91% of the picture stayed the same, and with 30 and 41 birds about a quarter.
 - A print starts from a `Scene`. `Scene::of` draws an arrangement for it, with a narrow gap where birds overlap. The inks and the paper are chosen from the colors of the birds and of what was around them in the photo (`About::surroundings`, which `cut_out` fills in). `Lines` and `Spiral` can also be saved as SVG.
 
 ## True sizes
@@ -42,12 +45,12 @@ By default, all birds are about equally large. With `Dial::Sizes`, an eagle is l
 
 ## Backgrounds
 
-`backgrounds/` has twelve pictures that are in the public domain: paintings, Japanese prints and photographs of skies, water and land. `backgrounds.json` lists them with their sources, and `just backgrounds FOLDER` makes the WebP files from the scans in a folder, or downloads those that are missing.
+`backgrounds/` has twelve pictures that are in the public domain, which are paintings, Japanese prints and photographs of skies, water and land, and three photos of places that Eric P. Hanson took for beaker (CC0). `backgrounds.json` lists them with their sources, and `just backgrounds FOLDER` makes the WebP files from the scans in a folder, or downloads those that are missing.
 
 - **What makes a good one:** Birds are the subject, so a background needs large quiet areas and little contrast. Dark, white and colorful birds all have to stand out from it. We compared about 50 pictures behind the same birds. We left out most photographs of forests, reeds and waves, because they have as much fine detail as feathers, and pictures in the colors of the birds.
 - **`Backdrop`** fills a canvas of any shape with a picture. Its `focus` is a point that stays visible. A program decodes the file, because the crate has no decoder for WebP. `Arrangement::picture_on` draws birds on the canvas, and `Backdrop::under` puts it behind a pattern.
 - **Birds on a picture** have a white border of 0.8% instead of 2.2% (`Finish::on_picture`). Without any border, dark birds merge with each other and with dark pictures. With the usual one, they look like stickers. Names have a soft halo, so that they can be read on light and dark parts of the picture.
-- **`backdrop::suiting`** scores the pictures for some birds, for the order in the GUI and for `--background picture`, which takes one of the best (`backdrop::best`).
+- **`backdrop::suiting`** scores the pictures for some birds, for the order in the GUI and for `--background picture`, which takes one of the best (`backdrop::best`). It never takes one of the photos of places, because birds only look at home there if they have their true size, as in a scene.
   - A picture suits a bird if it shows the habitat of the bird's photo, or if birds from there look right in front of it (`suits` in `backgrounds.json`). If the habitat is unknown, the pose tells something about it, as for decorations.
   - The sky suits every bird half as well, so birds from many habitats get the sky. Birds in flight also add to pictures with a high sky.
   - The night counts half, because most birds are seen by day.
@@ -56,7 +59,7 @@ By default, all birds are about equally large. With `Dial::Sizes`, an eagle is l
 
 ## Decorations
 
-`decorations/` has 22 plants and other things that were cut out of old paintings, prints and photographs. `decorations.json` lists them with their sources, and `just decorations FOLDER` cuts them out of the scans in a folder, or downloads those that are missing. `build.rs` turns this list and the one of the backgrounds into Rust, so that the website's program needs no code to read them. No collage has decorations unless somebody asks for them.
+`decorations/` has 26 plants and other things that were cut out of old paintings, prints and photographs. `decorations.json` lists them with their sources, and `just decorations FOLDER` cuts them out of the scans in a folder, or downloads those that are missing. `build.rs` turns this list and the one of the backgrounds into Rust, so that the website's program needs no code to read them. No collage has decorations unless somebody asks for them.
 
 | Name | From | Artist | Museum |
 |---|---|---|---|
@@ -74,10 +77,14 @@ By default, all birds are about equally large. With `Dial::Sizes`, an eagle is l
 | `fern` | Three fern fronds, 19th century | Unknown artist | [Wellcome Collection](https://wellcomecollection.org/works/ccfgcanx) |
 | `pine` | Ponderosa pine, about 1857 | Unknown artist | [Wellcome Collection](https://wellcomecollection.org/works/v9ynte87) |
 | `shells` | Snails, about 1575 | Joris Hoefnagel | [National Gallery of Art](https://www.nga.gov/artworks/69870) |
+| `log` | The Fallen Tree, 1804 | Robert Hills | [Yale Center for British Art, via Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Robert_Hills_-_The_Fallen_Tree_-_B1977.14.5910_-_Yale_Center_for_British_Art.jpg) |
 | `larch` | Western Larch (Larix occidentalis), 1923 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26546) |
 | `jessamine` | Carolina Jessamine (Gelsemium sempervirens), 1926 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=25934) |
 | `winterberry` | Winterberry (Ilex verticillata), 1920 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26577) |
 | `willow` | Pussy Willow (Salix discolor), 1920 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26246) |
+| `alder` | Hazel Alder (Alnus regosa), 1920 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26066) |
+| `ardisia` | Ardisia solanacea, branch with flowers and fruit, 1685 | Hendrik van Rheede | [Wellcome Collection](https://wellcomecollection.org/works/ypy84zcw) |
+| `nutmeg` | Myristica malabarica, branch with fruit and flowers, 1683 | Hendrik van Rheede | [Wellcome Collection](https://wellcomecollection.org/works/hxhmzq2r) |
 | `maple` | Untitled (Autumn Leaves), 1877 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26507) |
 | `kite` | Kite Flying, about 1766 | Suzuki Harunobu | [The Metropolitan Museum of Art](https://www.metmuseum.org/art/collection/search/54541) |
 | `balloon` | Aerostation, about 1785 | Unknown artist | [Smithsonian Libraries](https://library.si.edu/digital-library/book/scrapbookofearly00upco) |

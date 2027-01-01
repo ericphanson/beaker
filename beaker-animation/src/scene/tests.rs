@@ -66,6 +66,7 @@ fn choice(seed: u64, plot: Plot) -> Choice {
         lively: Lively::default(),
         wishes: BTreeMap::new(),
         plot,
+        light: 1.0,
         most: 20,
         there: Vec::new(),
         wanted: Vec::new(),
@@ -1494,4 +1495,102 @@ fn birds_from_the_ground_are_also_above_it() {
         why.contains("because the background has no ground"),
         "{why}"
     );
+}
+
+/// A scene in front of a photo of a place, with birds of one species for each group of poses.
+fn in_place(scenery: Scenery, groups: &[(Traits, &[Seen])], light: f32) -> (Vec<Skin>, Scene) {
+    let poses = groups.iter().flat_map(|(_, poses)| poses.iter().copied());
+    let (mut birds, skins) = birds(&Vec::from_iter(poses));
+    let species = groups
+        .iter()
+        .flat_map(|(traits, poses)| poses.iter().map(move |_| *traits));
+    for (k, (bird, traits)) in birds.iter_mut().zip(species).enumerate() {
+        bird.about.names = Some(Names {
+            scientific: format!("Species {k}"),
+            traits: Some(traits),
+            ..magpie()
+        });
+    }
+    let choice = Choice {
+        stage: Some(Stage::of(scenery)),
+        size: [1200, 800],
+        light,
+        ..choice(3, Plot::Rest)
+    };
+    let scene = Scene::new(&birds, &skins, &choice);
+    (skins, scene)
+}
+
+#[test]
+fn birds_in_a_place_have_their_true_size() {
+    const CROW: Traits = Traits {
+        mass: 500.0,
+        life: Life::Ground,
+        ..CRANE
+    };
+    let groups: [(Traits, &[Seen]); 2] = [(CRANE, &[OnGround; 3]), (CROW, &[OnGround; 3])];
+    for scenery in [Scenery::Park, Scenery::Farm, Scenery::Common] {
+        let (skins, scene) = in_place(scenery, &groups, 1.0);
+        let horizon = scene.stage.horizon.unwrap();
+        let horizon = (horizon - scene.part.top) / scene.part.size().y * 800.0;
+        // The size divided by the distance below the horizon is the same wherever a bird stands.
+        let times = |shown: &Shown| shown.size / (shown.base.y - horizon);
+        let shown = scene.at(0.0, &skins);
+        assert_eq!(shown.len(), 6, "{scenery:?}");
+        let (cranes, crows): (Vec<_>, Vec<_>) = shown.iter().partition(|one| one.bird < 3);
+        let mean = |all: &[&Shown]| all.iter().map(|one| times(one)).sum::<f32>() / 3.0;
+        for (all, mean) in [(&cranes, mean(&cranes)), (&crows, mean(&crows))] {
+            for one in all {
+                let off = (times(one) / mean - 1.0).abs();
+                assert!(off < 0.05, "{scenery:?}: {off}");
+            }
+        }
+        // Ten times the mass is 2.15 times the length.
+        let ratio = mean(&cranes) / mean(&crows);
+        assert!((ratio / 2.154 - 1.0).abs() < 0.05, "{scenery:?}: {ratio}");
+    }
+}
+
+#[test]
+fn a_thin_twig_holds_only_small_birds() {
+    let groups: [(Traits, &[Seen]); 2] = [(SPARROW, &[InVegetation; 2]), (CRANE, &[InVegetation])];
+    let (_, scene) = in_place(Scenery::Common, &groups, 1.0);
+    let role = |bird: usize| scene.actors.iter().find(|one| one.bird == bird).unwrap();
+    assert!(role(0).role == Role::Perch && role(1).role == Role::Perch);
+    assert_eq!(role(2).role, Role::Walk);
+    let why = &role(2).reasons;
+    assert!(
+        why.iter().any(|one| one.known.contains("Too heavy")),
+        "{why:?}"
+    );
+}
+
+#[test]
+fn birds_fly_above_the_horizon_of_a_place() {
+    let groups: [(Traits, &[Seen]); 2] = [(CRANE, &[Flying; 2]), (SPARROW, &[OnGround; 2])];
+    for scenery in [Scenery::Park, Scenery::Farm, Scenery::Common] {
+        let (skins, scene) = in_place(scenery, &groups, 1.0);
+        let horizon = scene.stage.horizon.unwrap();
+        let horizon = (horizon - scene.part.top) / scene.part.size().y * 800.0;
+        for k in 0..36 {
+            for shown in scene.at(k as f32, &skins) {
+                let is_low = shown.at.y > horizon + 0.5 * shown.size;
+                assert!(shown.bird > 1 || !is_low, "{scenery:?}: {:?}", shown.at);
+            }
+        }
+    }
+}
+
+#[test]
+fn only_photos_of_places_have_a_light() {
+    let light = |scenery, light| {
+        let (_, scene) = in_place(scenery, &[(SPARROW, &[OnGround])], light);
+        scene.light
+    };
+    for &scenery in Scenery::ALL {
+        assert!(light(scenery, 0.0).is_none(), "{scenery:?}");
+        assert_eq!(light(scenery, 1.0).is_none(), !scenery.is_place());
+    }
+    let [half, all] = [0.5, 1.0].map(|part| light(Scenery::Farm, part).gain);
+    assert!(all < half && half < 1.0);
 }

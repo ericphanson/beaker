@@ -64,6 +64,9 @@ pictures![
     Woods "woods",
     Dunes "dunes",
     Mountains "mountains",
+    Park "park",
+    Farm "farm",
+    Common "common",
 ];
 
 /// All pictures in one small file in WebP: squares in rows of [`PREVIEWS_ACROSS`], in the order of [`Scenery::ALL`].
@@ -78,10 +81,11 @@ pub struct Origin {
     pub name: Scenery,
     pub title: &'static str,
     pub author: &'static str,
-    pub year: &'static str,
+    /// `None` for a photo that was taken for beaker.
+    pub year: Option<&'static str>,
     pub license: &'static str,
-    /// The page of the museum or the photo.
-    pub source: &'static str,
+    /// The page of the museum or the photo. `None` if beaker is the source.
+    pub source: Option<&'static str>,
     /// The point that stays visible in every format, as fractions of the width and the height.
     pub focus: [f32; 2],
     /// The width and the height in pixels.
@@ -131,16 +135,23 @@ pub fn suiting(birds: &[&Bird]) -> Vec<(Scenery, f32)> {
     Scenery::ALL.iter().map(|one| (*one, score(one))).collect()
 }
 
-/// A picture that suits these birds best. If several do, the seed decides.
+/// A painting, a print or the sky that suits these birds best. If several do, the seed decides.
 pub fn best(birds: &[&Bird], seed: u64) -> Scenery {
     let mut dice = Dice::new(seed.wrapping_mul(31) + birds.len() as u64);
     let all = suiting(birds).into_iter();
+    let all = all.filter(|(scenery, _)| !scenery.is_place());
     let all = all.map(|(scenery, score)| (scenery, score * dice.between(0.8, 1.0)));
     let best = all.max_by(|a, b| a.1.total_cmp(&b.1));
     best.expect("there are pictures").0
 }
 
 impl Scenery {
+    /// Whether it is a photo of a place, taken at the height of somebody's eyes. Birds only look at home there if they are as large
+    /// as they would be, which they are in a scene. So a collage has such a background only if somebody chooses it.
+    pub fn is_place(self) -> bool {
+        matches!(self, Self::Park | Self::Farm | Self::Common)
+    }
+
     /// The decoded picture as a background.
     pub fn backdrop(self, picture: RgbImage) -> Backdrop {
         let [x, y] = self.origin().focus;
@@ -274,10 +285,13 @@ mod tests {
             let origin = scenery.origin();
             assert_eq!(origin.name, *scenery);
             assert_eq!(origin.license, "CC0 1.0");
-            assert!(origin.source.starts_with("https://"));
-            for text in [&origin.title, &origin.author, &origin.year] {
-                assert!(!text.is_empty(), "{scenery:?}");
-            }
+            assert!(!origin.title.is_empty() && !origin.author.is_empty());
+            // Only the photos that were taken for beaker come from nowhere else.
+            let is_place = scenery.is_place();
+            let has_link = |source: &str| source.starts_with("https://");
+            assert_eq!(origin.source.is_none(), is_place, "{scenery:?}");
+            assert!(origin.source.is_none_or(has_link), "{scenery:?}");
+            assert_eq!(origin.year.is_none(), is_place, "{scenery:?}");
         }
     }
 
@@ -299,7 +313,7 @@ mod tests {
                 assert!(is.abs_diff(should) <= 2, "{scenery:?}: {color:?}");
             }
         }
-        assert!(all < 4_000_000, "{all}");
+        assert!(all < 5_000_000, "{all}");
     }
 
     /// Red on the left, green in the middle, and blue on the right.

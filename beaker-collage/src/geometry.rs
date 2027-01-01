@@ -253,6 +253,11 @@ impl Dice {
         Self(self.next())
     }
 
+    /// A seed for other dice.
+    pub(crate) fn seed(&mut self) -> u64 {
+        self.next()
+    }
+
     /// A whole number less than `count`.
     pub fn below(&mut self, count: usize) -> usize {
         (self.next() % count.max(1) as u64) as usize
