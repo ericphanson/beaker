@@ -160,6 +160,7 @@ The page has three ways in which birds can move. "On the move" and "At rest" are
 | Tab | Scenes | Collage |
 |---|---|---|
 | Scene | The way, the background, "Show why" | The way, the design, "Show why" |
+| Plants | The plants on which birds sit | No such tab, because they belong to the design |
 | Motion | "How often", "How much" and "Speed" | The same, and which motions there are |
 | Birds | "How many", and a picture of each bird, also of those that are left out, with the reason | The birds of the collage |
 

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use beaker::collage::{backdrop, Bird, Names, Point, Scenery};
+use beaker::collage::{backdrop, bough, Bird, Decoration, Names, Point, Scenery};
 use beaker_animation::clip::Made;
 use beaker_animation::scene::air::{finer, Air};
 use beaker_animation::scene::explain::Tags;
@@ -15,7 +15,7 @@ use beaker_animation::{Bone, Fix, Lively, Reason, Scene, Skin};
 use image::RgbImage;
 use serde::{Deserialize, Serialize};
 
-use super::{animation, premultiplied, Member, Studio, Told, STALE};
+use super::{animation, premultiplied, Member, Studio, Told, PLANTS, STALE};
 use crate::collage::animation::{OF_GIF, SECONDS};
 use crate::examples;
 
@@ -31,6 +31,8 @@ pub struct Wish {
     /// `None` for the picture that suits them, or if there is another photo.
     pub scenery: Option<Scenery>,
     pub photo: Option<Background>,
+    /// As in `animation::Motion`.
+    pub plants: Option<Vec<Decoration>>,
     pub plot: Plot,
     pub lively: Lively,
     /// How many birds there are at most.
@@ -97,6 +99,12 @@ pub enum Answer {
         is_front: bool,
         size: [u32; 2],
     },
+    /// The picture of one of `Planned::plants`, by its position. Its mesh follows as for a bird.
+    Plant {
+        number: u64,
+        plant: usize,
+        size: [u32; 2],
+    },
     /// The picture of a bird, and after that its mesh, whose points are fractions of the picture (see `frame::write`).
     Bird {
         bird: u32,
@@ -120,6 +128,10 @@ pub struct Planned {
     /// The picture of beaker behind the birds, unless it is another photo.
     pub scenery: Option<Scenery>,
     pub has_front: bool,
+    /// The plants to which the layers refer. The studio needs their files, see `Desk::plant`.
+    pub plants: Vec<Decoration>,
+    /// Whether beaker would choose plants for this stage. See `Stage::suits_plants`.
+    pub suits_plants: bool,
     /// The birds to which the layers refer, and the version of the picture of each one that can be seen.
     pub birds: Vec<(u32, Option<u32>)>,
     /// Without any, there is no picture, either.
@@ -196,6 +208,8 @@ struct Set {
     air: Option<Air>,
     /// Whether the page has that picture.
     has_stage: bool,
+    /// How many pictures of plants it has.
+    planted: usize,
 }
 
 /// A picture of a bird that the page still has to get.
@@ -354,8 +368,10 @@ impl Studio {
             }
             return Some(vec![told(self.plan(coming), None)]);
         }
-        let of_stage = self.picture_of_stage().or_else(|| self.picture_of_bird());
-        of_stage.or_else(|| self.film_scene())
+        let of_stage = self.picture_of_stage();
+        let of_stage = of_stage.or_else(|| self.picture_of_plant());
+        let others = of_stage.or_else(|| self.picture_of_bird());
+        others.or_else(|| self.film_scene())
     }
 
     fn plan(&mut self, coming: Coming) -> Answer {
@@ -390,6 +406,14 @@ impl Studio {
             let some = all.filter(|(_, number)| some.contains(number));
             Vec::from_iter(some.map(|(k, _)| k))
         };
+        let plants = match &wish.plants {
+            None => Vec::new(),
+            Some(chosen) if !chosen.is_empty() => chosen.clone(),
+            // Only somebody who chooses a plant gets one in front of a photo.
+            _ if stage.as_ref().is_some_and(|stage| !stage.suits_plants()) => Vec::new(),
+            _ => vec![bough::suiting(&Vec::from_iter(&birds), wish.seed)],
+        };
+        let [width, height] = wish.size.map(|side| side as f32);
         let choice = Choice {
             stage,
             size: wish.size,
@@ -407,8 +431,8 @@ impl Studio {
             most: wish.most,
             there: of(&there),
             wanted: of(&wish.wanted),
+            plants: bough::stand(&plants, Point::new(width, height), wish.seed),
             // The collage has only one photo of each series, unless a person wants more.
-            plants: Vec::new(),
             shots: Vec::new(),
             keys,
             changes: Changes::default(),
@@ -451,6 +475,10 @@ impl Studio {
             size: scene.size,
             scenery: scene.stage.scenery,
             has_front: scene.cover.is_some(),
+            plants: (scene.plants.iter())
+                .map(|plant| plant.planted.decoration)
+                .collect(),
+            suits_plants: scene.stage.suits_plants(),
             birds: versions,
             actors: (scene.actors.iter())
                 .map(|actor| Acting {
@@ -477,6 +505,7 @@ impl Studio {
             number,
             air: maps.and_then(|maps| Air::new(&scene, &maps.into_rgb8())),
             has_stage: planned.actors.is_empty(),
+            planted: 0,
             scene: scene.into(),
             photo,
             numbers,
@@ -537,6 +566,28 @@ impl Studio {
         Some(told)
     }
 
+    /// The picture of the next plant in the newest scene, if its file is there.
+    fn picture_of_plant(&mut self) -> Option<Vec<Told>> {
+        let set = self.scene.scenes.last()?;
+        let (number, k) = (set.number, set.planted);
+        let plant = set.scene.plants.get(k)?;
+        let cutout = self
+            .birds
+            .get(&(PLANTS + plant.planted.decoration as u32))?;
+        let scale = set.view[0] as f32 / set.scene.size[0] as f32;
+        let (mut picture, mesh) = paint::plant(plant, &cutout.bird, scale);
+        set.scene.light.shine(&mut picture);
+        let answer = Answer::Plant {
+            number,
+            plant: k,
+            size: picture.dimensions().into(),
+        };
+        let mut bytes = premultiplied(picture);
+        bytes.extend(frame::write(&[mesh]));
+        self.scene.scenes.last_mut()?.planted += 1;
+        Some(vec![told(answer, Some(bytes))])
+    }
+
     fn picture_of_bird(&mut self) -> Option<Vec<Told>> {
         let Picture {
             number,
@@ -595,6 +646,12 @@ impl Studio {
         let whole = self.whole_stage(set);
         let whole = whole.context("the picture behind the birds is missing")?;
         let (scene, skins) = (set.scene.clone(), set.skins.clone());
+        let plants = scene.plants.iter().map(|plant| {
+            let plant = self.birds.get(&(PLANTS + plant.planted.decoration as u32));
+            plant.map(|plant| plant.bird.clone())
+        });
+        let plants = plants.collect::<Option<Vec<_>>>();
+        let plants = plants.context("the picture of a plant is missing")?;
         let reel = Reel::new(
             scene,
             &set.birds,
@@ -604,6 +661,7 @@ impl Studio {
             set.air.clone(),
             OF_GIF,
         );
+        let reel = reel.with_plants(&plants);
         gif.reel = Some(match gif.is_explained {
             true => reel.explained(),
             false => reel,

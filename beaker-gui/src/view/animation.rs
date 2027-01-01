@@ -676,6 +676,7 @@ impl View for Animated<'_> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Panel {
     Scene,
+    Plants,
     Motion,
     Birds,
     Photos,
@@ -687,6 +688,7 @@ impl Panel {
     fn title(self) -> &'static str {
         match self {
             Self::Scene => "Scene",
+            Self::Plants => "Plants",
             Self::Motion => "Motion",
             Self::Birds => "Birds",
             Self::Photos => "Other photos of",
@@ -700,25 +702,26 @@ impl Animated<'_> {
     fn panels(&self, cx: &Cx) -> Vec<Panel> {
         let (is_scene, shows_why) = (self.0.is_scene(), cx.settings.shows_bones);
         let has_others = self.0.has_other_photos(cx);
-        let panels = match (self.0.holds_bird(), is_scene) {
+        match (self.0.holds_bird(), is_scene) {
             // The birds of a pattern do not move, but those of a scene do.
-            (_, false) if !self.0.has_birds() => [Some(Panel::Scene), None, None],
-            (false, _) => [Panel::Scene, Panel::Motion, Panel::Birds].map(Some),
+            (_, false) if !self.0.has_birds() => vec![Panel::Scene],
+            (false, true) => vec![Panel::Scene, Panel::Plants, Panel::Motion, Panel::Birds],
+            (false, false) => vec![Panel::Scene, Panel::Motion, Panel::Birds],
             // There is always something to read about a bird. About one that is left out, that is the first question, and also for
             // somebody who has asked for the reasons.
             (true, true) => {
-                let photos = has_others.then_some(Panel::Photos);
+                let mut panels = Vec::from_iter(has_others.then_some(Panel::Photos));
                 let bird = self.0.held_bird();
                 let without_place = self.0.scenes.without_place();
                 match shows_why || without_place.iter().any(|(out, _)| Some(*out) == bird) {
-                    true => [Some(Panel::Why), photos, None],
-                    false => [photos, Some(Panel::Why), None],
+                    true => panels.insert(0, Panel::Why),
+                    false => panels.push(Panel::Why),
                 }
+                panels
             }
-            (true, false) if shows_why => [Some(Panel::Why), Some(Panel::Joints), None],
-            (true, false) => [Some(Panel::Joints), None, None],
-        };
-        panels.into_iter().flatten().collect()
+            (true, false) if shows_why => vec![Panel::Why, Panel::Joints],
+            (true, false) => vec![Panel::Joints],
+        }
     }
 }
 
@@ -744,6 +747,7 @@ impl Drawer for Animated<'_> {
         let bird = self.0.held_bird();
         match (panel, bird) {
             (Panel::Scene, _) => self.0.show_ways(ui, cx),
+            (Panel::Plants, _) => self.0.show_plants(ui, cx),
             (Panel::Motion, _) => self.0.show_motion(ui, cx),
             (Panel::Birds, _) => self.0.show_birds(ui, cx),
             (Panel::Photos, _) => self.0.other_photos(ui, cx),

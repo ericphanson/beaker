@@ -2,6 +2,7 @@
 
 use std::sync::Mutex;
 
+use beaker::collage::Decoration;
 use beaker_animation::scene::paint::{Layer, Look};
 
 use super::animation::{go, knob, turn};
@@ -78,6 +79,55 @@ fn grasses_move_in_the_wind() {
     click(&mut gui, "Sea");
     wait(&mut gui);
     assert_eq!(stage(&gui), None);
+}
+
+#[test]
+fn birds_sit_on_plants_in_a_scene() {
+    // On a desktop, the plants are below the backgrounds, which fill a low window.
+    for size in [PHONE, [1280.0, 1200.0]] {
+        let mut gui = at_scene(30.0, size);
+        let plants = |gui: &Gui| {
+            let layers = layers(gui).into_iter();
+            let is_plant = |layer: &Layer| matches!(layer.look, Look::Plant(_));
+            layers.filter(is_plant).count()
+        };
+        assert_eq!(plants(&gui), 0);
+        if size == PHONE {
+            open_tab(&mut gui, "Plants");
+        }
+        click(&mut gui, "Plants that suit");
+        wait(&mut gui);
+        assert_eq!(plants(&gui), 1);
+        // The chosen one stays with the next scene.
+        click(&mut gui, "Larch");
+        click(&mut gui, "Shuffle");
+        wait(&mut gui);
+        assert_eq!(plants(&gui), 1);
+        let wish = gui.state().views.collages.wish_of_scene();
+        assert_eq!(wish.plants, Some(vec![Decoration::Larch]));
+        click(&mut gui, "Save GIF");
+        wait_until(&mut gui, |gui| gui.state().views.collages.gif().is_some());
+        if size == PHONE {
+            // The last one that was chosen is in sight when somebody comes back.
+            // Some of them are beyond the edge, where a finger doesn't reach them yet.
+            for name in ["Apple", "Larch", "Nutmeg"] {
+                gui.get_by_label(name).click_accesskit();
+                gui.run_steps(3);
+            }
+            wait(&mut gui);
+            let wish = gui.state().views.collages.wish_of_scene();
+            let two = [Decoration::Apple, Decoration::Nutmeg];
+            assert_eq!(wish.plants.as_deref(), Some(&two[..]));
+            for tab in ["Motion", "Plants"] {
+                open_tab(&mut gui, tab);
+            }
+            let place = gui.get_by_label("Nutmeg").rect();
+            assert!(place.left() > 0.0 && place.right() < size[0], "{place:?}");
+        }
+        gui.get_by_label("No plants").click_accesskit();
+        wait(&mut gui);
+        assert_eq!(plants(&gui), 0);
+    }
 }
 
 #[test]

@@ -448,33 +448,78 @@ impl Collages {
         ui.add_space(6.0);
     }
 
-    /// The plants on which birds can sit. One or two can be chosen.
+    /// The plants on which the birds of a branch can sit.
     fn boughs(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        const DIALS: [Dial; 2] = [Dial::Bough, Dial::Second];
         let dials = self.choice.recipe.tuning(Kind::Branch).dials;
         let plant = |dial: Dial| {
             let name = dial.text(dials.own(dial)?);
             let mut all = Decoration::ALL.iter().copied();
             all.find(|plant| plant.name() == name)
         };
-        let now = [Dial::Bough, Dial::Second].map(plant);
-        let now = Vec::from_iter(now.into_iter().flatten());
-        let side = if cx.frame.is_desk() {
-            PORTRAIT
-        } else {
-            SMALL_PORTRAIT
+        let now = Vec::from_iter(DIALS.into_iter().filter_map(plant));
+        if cx.frame != Frame::Hand {
+            super::quiet(ui, "Plants");
+            ui.add_space(6.0);
+        }
+        if let Some(plants) = self.plant_row(ui, cx, Some(&now), false) {
+            let plants = plants.unwrap_or_default();
+            self.commit(|choice| {
+                let dials = &mut choice.recipe.tune(Kind::Branch).dials;
+                let value = |dial: Dial, k: usize| {
+                    let name = plants.get(k).map_or("none", |plant| plant.name());
+                    dial.value(name).filter(|_| !plants.is_empty())
+                };
+                for (k, dial) in DIALS.into_iter().enumerate() {
+                    dials.set(dial, value(dial, k));
+                }
+            });
+        }
+        ui.add_space(6.0);
+    }
+
+    /// All plants on which birds can sit. One or two can be chosen, or none if `is_optional`: then the first choice is to have no
+    /// plants. An empty list stands for plants that suit the birds. Returns what somebody has chosen.
+    pub fn plant_row(
+        &mut self,
+        ui: &mut Ui,
+        cx: &mut Cx,
+        now: Option<&[Decoration]>,
+        is_optional: bool,
+    ) -> Option<Option<Vec<Decoration>>> {
+        let is_desk = cx.frame.is_desk();
+        // The knobs below have more room without the pictures.
+        let is_short = is_desk && now.is_none();
+        let side = match is_desk {
+            true if is_short => widgets::touch_height(ui).min(40.0),
+            true => PORTRAIT,
+            false => SMALL_PORTRAIT,
         };
         let previews = self.decor.previews(ui.ctx()).map(|previews| previews.id());
         let mut chosen = None;
-        let (is_hand, question) = (cx.frame == Frame::Hand, "Plants");
-        if !is_hand {
-            super::quiet(ui, question);
-            ui.add_space(6.0);
-        }
-        row(ui, "boughs", 4.0, cx.frame.is_desk(), |row| {
+        row(ui, "boughs", 4.0, is_desk, |row| {
             row.is_still = true;
-            if auto_first(row, side, is_hand.then_some(question), now.is_empty()) {
-                chosen = Some(Vec::new());
+            let is_auto = now.is_some_and(<[_]>::is_empty);
+            let suits = if is_optional {
+                if chip_beside(row, side, ["None", "No plants"], now.is_none()) {
+                    chosen = Some(None);
+                }
+                chip_beside(row, side, ["Auto", "Plants that suit"], is_auto)
+            } else {
+                auto_first(
+                    row,
+                    side,
+                    (cx.frame == Frame::Hand).then_some("Plants"),
+                    is_auto,
+                )
+            };
+            if suits {
+                chosen = Some(Some(Vec::new()));
             }
+            if is_short {
+                return;
+            }
+            let now = now.unwrap_or_default();
             for &plant in Decoration::ALL {
                 if plant.origin().bough.is_none() {
                     continue;
@@ -492,33 +537,23 @@ impl Collages {
                     }
                 };
                 let name = title(plant.name());
-                if row.item(is_in, |ui| {
+                let is_last = now.last() == Some(&plant);
+                if row.item(is_last, |ui| {
                     swatch(ui, &name, side, Role::CheckBox, is_in, paint)
                 }) {
                     // A second touch undoes the first, and a third plant comes in place of the second one.
-                    let mut plants = now.clone();
+                    let mut plants = now.to_vec();
                     plants.retain(|other| *other != plant);
                     if !is_in {
                         plants.truncate(1);
                         plants.push(plant);
                     }
-                    chosen = Some(plants);
+                    chosen =
+                        Some(Some(plants).filter(|plants| !(is_optional && plants.is_empty())));
                 }
             }
         });
-        if let Some(plants) = chosen {
-            self.commit(|choice| {
-                let dials = &mut choice.recipe.tune(Kind::Branch).dials;
-                let value = |dial: Dial, k: usize| {
-                    let name = plants.get(k).map_or("none", |plant| plant.name());
-                    dial.value(name).filter(|_| !plants.is_empty())
-                };
-                for (k, dial) in [Dial::Bough, Dial::Second].into_iter().enumerate() {
-                    dials.set(dial, value(dial, k));
-                }
-            });
-        }
-        ui.add_space(6.0);
+        chosen
     }
 
     /// Shows a knob, or a switch, and sets `change` if it is turned.
@@ -967,20 +1002,26 @@ fn chip_width(ui: &Ui, text: &str) -> f32 {
 /// Starts a row of pictures with this height: what they are, if that is not above them, and a [`chip`] for no choice. They
 /// are in the middle beside the pictures. Returns whether the chip was touched.
 fn auto_first(row: &mut Row, side: f32, question: Option<&str>, is_on: bool) -> bool {
-    let beside = |ui: &mut Ui, high: f32| ui.add_space((side - high) / 2.0);
     if let Some(question) = question {
         row.item(false, |ui| {
             ui.vertical(|ui| {
-                beside(ui, SMALL * 1.3);
+                ui.add_space((side - SMALL * 1.3) / 2.0);
                 super::quiet(ui, question);
             })
         });
     }
-    let auto = |ui: &mut Ui| {
-        beside(ui, widgets::touch_height(ui).min(40.0));
-        chip(ui, "Auto", is_on)
+    chip_beside(row, side, ["Auto"; 2], is_on)
+}
+
+/// A [`chip`] in a row of pictures with this height, and its name for screen readers.
+fn chip_beside(row: &mut Row, side: f32, [text, name]: [&str; 2], is_on: bool) -> bool {
+    let chip = |ui: &mut Ui| {
+        let height = widgets::touch_height(ui).min(40.0);
+        ui.add_space((side - height) / 2.0);
+        let chip = Button::new(text).name(name).on(is_on);
+        chip.height(height).font(sans(BODY)).show(ui).clicked()
     };
-    row.item(is_on, |ui| ui.vertical(auto).inner)
+    row.item(is_on, |ui| ui.vertical(chip).inner)
 }
 
 /// A choice in a word or two. Returns whether it was touched.

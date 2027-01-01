@@ -93,7 +93,7 @@ struct Asked {
     joints: u32,
 }
 
-/// The picture of a bird or of a stage, and the mesh over it.
+/// The picture of a bird, of a plant or of a stage, and the mesh over it.
 struct Sticker {
     version: u32,
     texture: TextureHandle,
@@ -108,6 +108,8 @@ struct Set {
     /// The picture behind the birds, and the part of it that is in front of them. Without a mesh if nothing in it moves.
     behind: Option<Sticker>,
     front: Option<Sticker>,
+    /// In the order of `Planned::plants`.
+    plants: Vec<Option<Sticker>>,
     /// In the order of `Planned::birds`, as soon as all are there.
     stickers: Vec<Option<Arc<Sticker>>>,
     explained: Option<(Explained, Vec<Layer>)>,
@@ -137,11 +139,13 @@ impl PartialEq for Film {
 
 impl Set {
     fn new(plan: Planned, wish: Wish) -> Self {
+        let plants = plan.plants.iter().map(|_| None).collect();
         Self {
             plan,
             wish,
             behind: None,
             front: None,
+            plants,
             stickers: Vec::new(),
             explained: None,
             frames: Frames::default(),
@@ -156,6 +160,7 @@ impl Set {
         }
         let has_pictures = self.behind.is_some()
             && (self.front.is_some() || !self.plan.has_front)
+            && self.plants.iter().all(Option::is_some)
             && self.frames.is_ready();
         let sticker = |(bird, version): &(u32, Option<u32>)| {
             let Some(version) = version else {
@@ -247,8 +252,15 @@ impl Set {
                 Look::Front => {
                     self.paint_stage(painter, canvas, &self.front, layers, part.of(1.0));
                 }
-                // Beaker's pictures have no birds of their own, the stage is there already, and the page has no plants yet.
-                Look::Own(_) | Look::Plant(_) | Look::Stage | Look::Bones(_) | Look::Tag(_) => {}
+                Look::Plant(plant) => {
+                    if let Some(Some(sticker)) = self.plants.get(plant) {
+                        let opacity = |opacity| part.of(opacity);
+                        let mesh = picture(layer, sticker, Color32::WHITE, opacity, &to_screen);
+                        painter.extend(mesh);
+                    }
+                }
+                // Beaker's pictures have no birds of their own, and the stage is there already.
+                Look::Own(_) | Look::Stage | Look::Bones(_) | Look::Tag(_) => {}
             }
         }
         if let Some((explained, _)) = explained.filter(|_| part.has_marks()) {
@@ -445,7 +457,7 @@ fn plain(layer: &Layer, [r, g, b]: [u8; 3], part: Part, to_screen: &dyn Fn(Point
     }
 }
 
-/// A bird or a stage, if its mesh and its picture belong together.
+/// A bird, a plant or a stage, if its mesh and its picture belong together.
 fn picture(
     layer: &Layer,
     sticker: &Sticker,
@@ -514,6 +526,17 @@ impl Scenes {
                         true => set.front = sticker,
                         false => set.behind = sticker,
                     }
+                }
+            }
+            Answer::Plant {
+                number,
+                plant,
+                size,
+            } => {
+                let picture = sticker("plant", 0, size);
+                let set = self.set(number);
+                if let Some(own) = set.and_then(|set| set.plants.get_mut(plant)) {
+                    *own = picture;
                 }
             }
             Answer::Bird {
@@ -991,6 +1014,28 @@ impl Collages {
         }
     }
 
+    /// The plants on which the birds of a scene can sit.
+    pub(super) fn show_plants(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        let now = self.choice.recipe.motion.plants.clone();
+        if let Some(plants) = self.plant_row(ui, cx, now.as_deref(), true) {
+            self.commit(|choice| choice.recipe.motion.plants = plants);
+        }
+        let shown = self.scenes.shown.as_ref().map(|set| &set.plan);
+        let is_empty =
+            self.scenes.since().is_none() && shown.is_some_and(|plan| plan.plants.is_empty());
+        if is_empty && now.is_some() {
+            ui.add_space(if cx.frame.is_desk() { 12.0 } else { 6.0 });
+            let suits = shown.is_some_and(|plan| plan.suits_plants);
+            super::quiet(
+                ui,
+                match suits || now.is_some_and(|plants| !plants.is_empty()) {
+                    true => "No bird can sit on them.",
+                    false => "Choose a plant to put it in front of a photo.",
+                },
+            );
+        }
+    }
+
     /// Photos that were chosen for the background before, with their names and their pictures in a row of this height.
     pub(super) fn own_backgrounds(
         &self,
@@ -1048,6 +1093,12 @@ impl Collages {
             let missing = missing.and_then(|set| set.plan.scenery);
             if missing.is_some_and(|scenery| is_missing(scenery.name())) {
                 let text = "The background did not load. Trying again…";
+                pill(ui, canvas, text, None);
+                return;
+            }
+            let plants = self.scenes.coming.iter().flat_map(|set| &set.plan.plants);
+            if self.decor.is_missing(&Vec::from_iter(plants.copied())) {
+                let text = "The plants did not load. Trying again…";
                 pill(ui, canvas, text, None);
                 return;
             }
@@ -1119,6 +1170,11 @@ impl Collages {
         if let Some(scenery) = chosen {
             self.backdrops.fetch(scenery, live);
         }
+        if let Some(set) = &self.scenes.coming {
+            self.decor
+                .look(&set.plan.plants, ui.input(|input| input.time));
+            self.decor.plant(live, &set.plan.plants);
+        }
         let ready = self.ready();
         let motion = self.motion();
         let [width, height] = self.format(cx.frame).size(self.screen);
@@ -1142,6 +1198,7 @@ impl Collages {
                 .collect(),
             scenery: motion.scenery.filter(|_| photo.is_none()),
             photo,
+            plants: motion.plants.clone(),
             plot: motion.way.plot(),
             lively: motion.lively,
             most: motion.most,
@@ -1167,11 +1224,13 @@ impl Collages {
                     let Wish { plot, seed, .. } = *wish;
                     (plot, seed, wish.scenery, wish.size, wish.lively, wish.most)
                 };
+                let has_others = old.plants != wish.plants;
                 let stage = |wish: &Wish| {
                     let photo = wish.photo.as_ref();
                     photo.map(|photo| (photo.number, photo.stage.clone()))
                 };
-                let is_chosen = chosen(old) != chosen(&wish) || stage(old) != stage(&wish);
+                let is_chosen =
+                    has_others || chosen(old) != chosen(&wish) || stage(old) != stage(&wish);
                 let is_other = (round, fits, joints, view)
                     != (asked.round, asked.fits, asked.joints, asked.view);
                 // While photos are analyzed, birds that are new wait until all are there.
