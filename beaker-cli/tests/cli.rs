@@ -1422,6 +1422,8 @@ fn collage_has_decorations_that_are_no_birds() {
     let pairs = plain.pixels().zip(decorated.pixels());
     let changed = pairs.filter(|(a, b)| a != b).count();
     assert!((5_000..90_000).contains(&changed), "{changed}");
+    let (told, suiting) = make(&["--decorations=auto"]);
+    assert!(told == of_bird && suiting != plain && suiting != decorated);
     let words = folder.beaker(&[
         "collage",
         "a.jpg",

@@ -11,6 +11,7 @@ use image::{imageops, DynamicImage, RgbImage, RgbaImage};
 use serde::{Deserialize, Serialize};
 
 use crate::geometry::Point;
+use crate::pose::Habitat;
 
 /// A selection of pictures with their names, each of which is a file in a folder of this crate.
 macro_rules! pictures {
@@ -80,6 +81,8 @@ pub struct Origin {
     pub focus: [f32; 2],
     /// The mean color.
     pub color: [u8; 3],
+    /// What it shows, for birds of these habitats and for [`decor`](crate::decor). A sky has none.
+    pub habitats: Vec<Habitat>,
 }
 
 impl Scenery {

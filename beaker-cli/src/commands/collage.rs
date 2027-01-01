@@ -24,7 +24,7 @@ use beaker::watch::Event;
 use image::{DynamicImage, RgbaImage};
 
 use super::{check_usage, find, open, save_as, standard_input, Finder, Job};
-use crate::cli::{Background, Collage, General, ModelArgs, Target};
+use crate::cli::{Background, Collage, Decorations, General, ModelArgs, Target};
 use crate::progress;
 
 pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
@@ -231,7 +231,7 @@ fn check(args: &Collage) -> Result<()> {
             "flower, tiles and escher fill the canvas, so the --background cannot be a picture",
         ),
         (
-            args.decorations.is_empty() || !(is_pattern || continues),
+            args.decorations.is_none() || !(is_pattern || continues),
             "--decorations have no place in a pattern: use another --layout",
         ),
         (
@@ -304,7 +304,7 @@ fn make(
     let design = args.layout.clone();
     let design = design.unwrap_or_else(|| match Design::of(birds.len()) {
         // One bird is a pattern, unless there is something around it.
-        Design::Pattern(_) if !args.decorations.is_empty() => Design::Layout(Layout::Packed),
+        Design::Pattern(_) if args.decorations.is_some() => Design::Layout(Layout::Packed),
         design => design,
     });
     let (picture, scene, shown) = match (piece, design) {
@@ -325,12 +325,27 @@ fn make(
                 arrange(birds, args.size, &style(args, layout), &|_| is_wanted())?;
             let finish = finish(birds, &arrangement, backdrop, args);
             let mut birds = birds.to_vec();
-            for decoration in &args.decorations {
-                let picture = image::load_from_memory(decoration.file())?;
-                birds.push(decoration.cutout(picture.into_rgba8()));
-                let spot = decor::spot(*decoration, birds.len() - 1, &birds, &arrangement);
-                arrangement.add(spot);
-            }
+            let (decorations, are_some) = match &args.decorations {
+                None => (Vec::new(), false),
+                Some(Decorations::These(these)) => (these.clone(), false),
+                Some(Decorations::Auto) => {
+                    let places = &arrangement.places;
+                    let is_shown = |k: usize| places.iter().any(|place| place.bird == k);
+                    let shown = birds.iter().enumerate().filter(|(k, _)| is_shown(*k));
+                    let shown = Vec::from_iter(shown.map(|(_, bird)| bird));
+                    let scenery = match args.background {
+                        Background::Scenery(scenery) => Some(scenery),
+                        _ => None,
+                    };
+                    (decor::some(&shown, scenery, args.seed), true)
+                }
+            };
+            let cutouts = decorations.into_iter().map(|decoration| {
+                let picture = image::load_from_memory(decoration.file());
+                let picture = picture.expect("the file is part of beaker");
+                (decoration, decoration.cutout(picture.into_rgba8()))
+            });
+            decor::decorate(cutouts, are_some, &mut birds, &mut arrangement);
             if args.print.is_some() {
                 let times = args.size[0] as f32 / arrangement.size[0] as f32;
                 arrangement = arrangement.scaled(times);

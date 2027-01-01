@@ -114,8 +114,8 @@ def main():
     (args.to / "previews.webp").write_bytes(data)
     print(f"previews: {len(data)} bytes")
     text = json.dumps(entries, ensure_ascii=False, indent=1)
-    # Numbers that belong together stay on one line.
-    text = re.sub(r"\[[\d\s.,]+\]", lambda found: " ".join(found[0].split()), text)
+    # What belongs together stays on one line.
+    text = re.sub(r"\[[^][{}]*\]", lambda found: " ".join(found[0].split()), text)
     file.write_text(text.replace("[ ", "[").replace(" ]", "]") + "\n")
 
 

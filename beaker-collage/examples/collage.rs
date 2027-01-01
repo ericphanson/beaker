@@ -5,7 +5,8 @@
 //! `birds.json` is a list of objects with a `file` and the fields of `About`. STYLE is JSON with the
 //! fields of `Style` that should differ from the defaults, such as `{"layout": {"shape": {"text": "2026"}}}`.
 //! `"print": {"technique": "spiral"}` prints the result. Instead of a layout, there can be a pattern, such as
-//! `rosette`, for which STYLE has `size` and the fields of `Choices`.
+//! `rosette`, for which STYLE has `size` and the fields of `Choices`. `"background": "sea"` puts a picture behind the birds, and
+//! `"decorations": ["reeds"]` something around them. A number in place of the names is a seed, and the names suit the birds.
 
 use std::path::Path;
 use std::time::Instant;
@@ -70,14 +71,29 @@ fn main() -> Result<()> {
     let mut found = arrange(&birds, size, &style, &|_| true)?;
     time("arrange", start);
     let start = Instant::now();
-    let decorations = changes.get("decorations").cloned().unwrap_or(json!([]));
     let count = birds.len();
-    for decoration in serde_json::from_value::<Vec<Decoration>>(decorations)? {
-        let picture = image::load_from_memory(decoration.file())?;
-        birds.push(decoration.cutout(picture.into_rgba8()));
-        let spot = decor::spot(decoration, birds.len() - 1, &birds, &found);
-        found.add(spot);
-    }
+    let background = changes.get("background").cloned();
+    let scenery = background
+        .map(serde_json::from_value::<Scenery>)
+        .transpose()?;
+    // A number is the seed for decorations that suit the birds.
+    let (decorations, are_some) = match changes.get("decorations") {
+        Some(Value::Number(seed)) => {
+            let all = Vec::from_iter(&birds);
+            let seed = seed.as_u64().context("a seed is a whole number")?;
+            (decor::some(&all, scenery, seed), true)
+        }
+        Some(named) => (serde_json::from_value(named.clone())?, false),
+        None => (Vec::<Decoration>::new(), false),
+    };
+    let cutouts = decorations.iter().map(|decoration| {
+        let picture = image::load_from_memory(decoration.file());
+        let picture = picture.expect("the file is part of beaker").into_rgba8();
+        (*decoration, decoration.cutout(picture))
+    });
+    decor::decorate(cutouts, are_some, &mut birds, &mut found);
+    let placed = found.places.iter().filter(|place| place.bird >= count);
+    println!("{} of {decorations:?}", placed.count());
     time("decorate", start);
     if let Some(changes) = changes.get("print") {
         let start = Instant::now();
@@ -110,10 +126,6 @@ fn main() -> Result<()> {
     }
     let start = Instant::now();
     let shown = Vec::from_iter(birds[..count].iter());
-    let background = changes.get("background").cloned();
-    let scenery = background
-        .map(serde_json::from_value::<Scenery>)
-        .transpose()?;
     let picture = scenery.map(|scenery| {
         let picture = image::load_from_memory(scenery.file())?;
         anyhow::Ok(scenery.backdrop(picture.into_rgb8()))
