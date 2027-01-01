@@ -110,7 +110,7 @@ the version before.
   so they also need `--commit COMMIT`. Those of pull requests name GitHub's temporary merge commit.
 - **Repeating:** if the values differ a lot, run the command again. The new runs are added to those before if the name and the commit
   are the same.
-- **The build has a limit for the most important size.** It fails if the page's program is larger than 1.68 MB when
+- **The build has a limit for the most important size.** It fails if the page's program is larger than 1.67 MB when
   compressed (`beaker-gui/web/pack.mjs`), because on a slow connection nearly all of the time to open is spent on this download.
 
 [waits.mjs](../evaluation/web/waits.mjs) makes the visit, in Chromium at the size of a phone. It stops with an error if a step fails,

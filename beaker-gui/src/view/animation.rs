@@ -3,7 +3,7 @@
 //! module draws them. `docs/animation.md` explains how.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -77,7 +77,7 @@ pub struct Animation {
     /// How many of its frames are still to come.
     #[cfg(test)]
     due: u32,
-    /// The furthest that any point went at once when the birds began to move in another way.
+    /// The furthest that any joint went at once when there were other frames.
     #[cfg(test)]
     jump: f32,
     actors: HashMap<u32, Moving>,
@@ -408,8 +408,15 @@ impl Animation {
         let round = self.frames.round();
         let is_new = std::mem::replace(&mut self.shown, round) != round;
         let is_there = |_: &u32, new: &mut Moving| new.find(&layers).is_some();
+        #[cfg(test)]
+        let before = self.places_of_joints();
+        // Nothing can lead from the old mesh of a bird to the new one, but it goes on at the same moment.
+        let mut replaced = BTreeSet::new();
         for (bird, mut new) in self.coming.extract_if(is_there) {
-            new.awake = self.actors.get(&bird).map_or(0.0, |old| old.awake);
+            if let Some(old) = self.actors.get(&bird) {
+                new.awake = if old.before.is_some() { 1.0 } else { old.awake };
+                replaced.insert(bird);
+            }
             self.actors.insert(bird, new);
         }
         let mut goes_on = is_moving;
@@ -422,20 +429,29 @@ impl Animation {
                 own.awake = (own.awake + seconds / BEGIN).min(1.0);
                 goes_on |= own.awake < 1.0;
             }
-            #[cfg(test)]
-            let was = own.now[0].clone();
-            match is_new {
+            match is_new && !replaced.contains(bird) {
                 true => own.change(points),
                 false => own.follow(points),
             }
-            #[cfg(test)]
-            if is_new {
-                let ways = was.iter().zip(&own.now[0]);
-                let ways = ways.map(|(was, now)| (*now - *was).length());
-                self.jump = ways.fold(self.jump, f32::max);
-            }
+        }
+        #[cfg(test)]
+        for (bird, now) in self.places_of_joints() {
+            let was = before
+                .get(&bird)
+                .filter(|was| is_new && was.len() == now.len());
+            let ways = was.into_iter().flatten().zip(now);
+            let ways = ways.map(|(was, now)| (now - *was).length());
+            self.jump = ways.fold(self.jump, f32::max);
         }
         goes_on
+    }
+
+    #[cfg(test)]
+    fn places_of_joints(&self) -> HashMap<u32, Vec<Point>> {
+        let actors = self.actors.iter();
+        actors
+            .map(|(bird, own)| (*bird, own.now[1].clone()))
+            .collect()
     }
 
     /// Orders the next frames with these birds. They are made again if the birds or their motions are others now.
@@ -1468,8 +1484,16 @@ impl Collages {
         self.animation.shown
     }
 
-    pub fn furthest_jump(&self) -> f32 {
-        self.animation.jump
+    pub fn versions_of_meshes(&self) -> BTreeMap<u32, u32> {
+        let actors = self.animation.actors.iter();
+        actors
+            .map(|(bird, own)| (*bird, own.actor.version))
+            .collect()
+    }
+
+    /// Since the last time.
+    pub fn furthest_jump(&mut self) -> f32 {
+        std::mem::take(&mut self.animation.jump)
     }
 
     /// The birds as they are bent now.

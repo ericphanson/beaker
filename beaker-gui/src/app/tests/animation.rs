@@ -505,8 +505,22 @@ fn birds_do_not_jump_when_they_move_in_another_way() {
             far = ways.map(|(a, b)| (*a - *b).length()).fold(far, f32::max);
         }
     }
-    let jump = gui.state().views.collages.furthest_jump();
+    let jump = gui.state_mut().views.collages.furthest_jump();
     assert!(0.0 < jump && jump < 0.03, "{jump}");
+
+    // They also stay as they are if they get sharper pictures, which have other meshes.
+    click(&mut gui, "Pause");
+    watch(&mut gui, 10);
+    let versions = |gui: &Gui| gui.state().views.collages.versions_of_meshes();
+    let before = versions(&gui);
+    gui.state_mut().views.collages.furthest_jump();
+    gui.set_size([2000.0, 1400.0].into());
+    wait_until(&mut gui, |gui| {
+        let now = versions(gui);
+        gui.state().views.collages.can_all_move() && now.iter().zip(&before).all(|(a, b)| a != b)
+    });
+    let jump = gui.state_mut().views.collages.furthest_jump();
+    assert!(jump < 0.03, "{jump}");
     assert!(far > 0.05, "nothing has moved: {far}");
 }
 
