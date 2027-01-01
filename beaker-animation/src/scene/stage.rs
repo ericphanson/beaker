@@ -19,29 +19,31 @@ pub struct Stage {
     #[serde(skip)]
     pub scenery: Option<Scenery>,
     /// Its width divided by its height. A file may leave it to the program that opens the picture.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_unknown")]
     pub ratio: f32,
     /// Where the sky ends: 0 if there is none, and 1 if there is nothing else.
     pub sky: f32,
     /// The far and the near edge of the water on which birds can swim.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub water: Option<[f32; 2]>,
     /// The same for the ground on which they can stand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ground: Option<[f32; 2]>,
     /// The left and the right end of the water and of the ground.
     #[serde(default = "whole")]
     pub across: [f32; 2],
     /// The height of the camera's eyes, which can be above the picture. Birds that are farther below it are nearer and larger.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub horizon: Option<f32>,
     /// The habitats that it looks like, the most similar one first.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub habitats: Vec<Habitat>,
     /// The left, top, right and bottom edge of each bird that is in the photo. They stay where they are.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub birds: Vec<[f32; 4]>,
     /// What is typical of the species of each of them, in the same order, so that the others get a suitable size. Empty if nobody
     /// knows their species.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub traits: Vec<Option<Traits>>,
     /// Something behind which birds can stand.
     #[serde(skip)]
@@ -71,6 +73,10 @@ const GRASS: Cover = Cover {
 
 const fn whole() -> [f32; 2] {
     [0.0, 1.0]
+}
+
+fn is_unknown(ratio: &f32) -> bool {
+    *ratio == 0.0
 }
 
 use Habitat::{Forest, OpenLand, OpenWater, RockOrSnow, Shore, TownOrGarden, Wetland};
@@ -164,6 +170,17 @@ impl Stage {
     pub fn of(scenery: Scenery) -> Self {
         let mut stages = STAGES.iter().filter(|(one, ..)| *one == scenery);
         stages.next().expect("every picture has a stage").into()
+    }
+
+    /// Only what a person can correct, for a file that describes a photo. Beaker finds the rest itself.
+    pub fn outline(&self) -> Self {
+        Self {
+            ratio: 0.0,
+            habitats: Vec::new(),
+            birds: Vec::new(),
+            traits: Vec::new(),
+            ..self.clone()
+        }
     }
 
     /// Adds the birds in the picture of the stage, which were cut out of it. Returns the cutouts in the order of

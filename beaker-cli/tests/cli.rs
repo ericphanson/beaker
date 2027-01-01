@@ -6,6 +6,8 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+use beaker::animation::scene::Stage;
+use beaker::collage::backdrop::Scenery;
 use beaker::models::{default_model, locate, Choice, Role};
 use beaker::outputs::Outputs;
 use beaker::photo::Source;
@@ -1796,6 +1798,45 @@ fn animate_makes_a_scene_and_says_why_birds_do_what_they_do() {
 }
 
 #[test]
+fn animate_lets_people_say_how_a_single_bird_moves() {
+    let folder = Folder::with(&[(ONE, "a.jpg"), ("example-2-birds.jpg", "b.jpg")]);
+    let make = |options: &[&str]| {
+        let told = folder.json(&[SHORT, &["a.jpg", "b.jpg"], options].concat());
+        (told, fs::read(folder.path("animation.gif")).unwrap())
+    };
+    for layout in [&[][..], &["--layout=ring"]] {
+        let (_, usual) = make(layout);
+        let (told, lively) = make(&[layout, &["--often=./a.jpg=10", "--much=a.jpg=1.3"]].concat());
+        assert!(usual != lively, "{layout:?}");
+        let birds = told[0]["animation"]["birds"].as_array().unwrap();
+        assert!(!birds.is_empty());
+        for bird in birds {
+            assert_eq!(bird["wish"], json!({"often": 10.0, "much": 1.3}));
+        }
+        // It isn't true of the others.
+        for bird in told[1]["animation"]["birds"].as_array().unwrap() {
+            assert_eq!(bird["wish"], Value::Null);
+        }
+        assert_eq!(told[0]["made_by"]["animate"]["often"], Value::Null);
+    }
+    // If there is only room for one, it is the one of which somebody has said how it moves.
+    for (k, option) in ["--much=a.jpg=0.5", "--much=b.jpg=0.5"].iter().enumerate() {
+        let (told, _) = make(&["--birds=1", option]);
+        let shown = [0, 1].map(|photo| told[photo]["animation"]["birds"] != json!([]));
+        assert_eq!(shown, [k == 0, k == 1]);
+    }
+    for (option, hint) in [
+        ("--often=c.jpg=2", "no such photo"),
+        ("--much=a.jpg=2", "from 0 to 1.5"),
+        ("--often=b.jpg=2", "not one of the PHOTOS"),
+    ] {
+        let told = folder.beaker(&["animate", "a.jpg", option]);
+        assert_eq!(told.status.code(), Some(2));
+        assert!(errors(&told).contains(hint), "{}", errors(&told));
+    }
+}
+
+#[test]
 fn animate_lets_the_birds_of_a_collage_move_in_their_places() {
     let folder = Folder::with(&[("example-2-birds.jpg", "a.jpg"), (ONE, "b.jpg")]);
     let layout = ["a.jpg", "b.jpg", "--layout=ring"];
@@ -1817,7 +1858,46 @@ fn animate_lets_the_birds_of_a_collage_move_in_their_places() {
 }
 
 #[test]
-fn animate_takes_an_own_photo_if_somebody_says_where_its_water_is() {
+fn animate_finds_the_water_and_the_ground_in_an_own_photo() {
+    let folder = Folder::with(&[(ONE, "a.jpg"), ("example-2-birds.jpg", "grass.jpg")]);
+    fs::write(folder.path("lake.webp"), Scenery::Sunset.file()).unwrap();
+    let animate = |options: &[&str]| folder.beaker(&[SHORT, &["a.jpg"], options].concat());
+
+    let told = animate(&["--background=grass.jpg"]);
+    let text = String::from_utf8(told.stdout.clone()).unwrap();
+    assert!(
+        text.starts_with("In grass.jpg, beaker found ground from "),
+        "{text}"
+    );
+    assert!(text.contains("but no water"), "{text}");
+    assert!(text.contains("(on the ground, "), "{text}");
+
+    // The bird stands on the ground, and there is only water.
+    let told = animate(&["--background=lake.webp", "--json"]);
+    assert_eq!(told.status.code(), Some(1));
+    let its = &lines(&told)[0]["animation"];
+    assert_eq!(its["left_out"][0]["known"], "No ground marked");
+    let mut stage = its["stage"].clone();
+    let edges = [&stage["sky"], &stage["water"][0], &stage["water"][1]];
+    let known = Stage::of(Scenery::Sunset);
+    let [far, near] = known.water.unwrap();
+    for (found, known) in edges.into_iter().zip([known.sky, far, near]) {
+        let found = found.as_f64().unwrap();
+        assert!((found - f64::from(known)).abs() < 0.03, "{stage}");
+    }
+
+    // Somebody can correct what beaker has found.
+    stage["ground"] = json!([0.9, 1.0]);
+    fs::write(folder.path("lake.json"), stage.to_string()).unwrap();
+    let told = animate(&["--background=lake.webp", "--stage=lake.json", "--json"]);
+    assert!(told.status.success(), "{}", errors(&told));
+    let its = &lines(&told)[0]["animation"];
+    assert_eq!(its["stage"], stage);
+    assert_eq!(its["birds"].as_array().unwrap().len(), 1, "{its}");
+}
+
+#[test]
+fn animate_takes_the_description_of_an_own_photo() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
     image::RgbImage::from_fn(600, 400, |_, y| {
         image::Rgb([90, 120, if y < 200 { 220 } else { 90 }])
@@ -1827,10 +1907,6 @@ fn animate_takes_an_own_photo_if_somebody_says_where_its_water_is() {
     let animate =
         |options: &[&str]| folder.beaker(&[SHORT, &["a.jpg", "--json"], options].concat());
     let own = "--background=meadow.png";
-    let told = animate(&[own]);
-    assert_eq!(told.status.code(), Some(2));
-    assert!(errors(&told).contains("--stage"), "{}", errors(&told));
-
     fs::create_dir(folder.path("stages")).unwrap();
     for (stage, options, problem) in [
         (
@@ -2085,7 +2161,7 @@ fn the_documentation_lists_exactly_the_fields_that_are_printed() {
             "--main=ready.png",
         ],
         &["collage", "many", "--background=picture"],
-        SHORT,
+        &[SHORT, &["--much=in/sub/two.jpg=0.5"]].concat(),
         &[SHORT, &["many", "--layout=ring"]].concat(),
         &["quality"],
     ] {
@@ -2100,7 +2176,8 @@ fn the_documentation_lists_exactly_the_fields_that_are_printed() {
         .crop_imm(0, 0, width / 2, height)
         .save(folder.path("half.png"))
         .unwrap();
-    for line in folder.json(&[SHORT, &["half.png"]].concat()) {
+    let own = "--background=in/sub/two.jpg";
+    for line in folder.json(&[SHORT, &["half.png", own]].concat()) {
         fields_of(&line, "", &mut printed);
     }
 

@@ -49,7 +49,7 @@ const KNOWN: &[Known] = &[
         sha256: "e6dc4d5394db4a8c0ecd1b89752a287ebb6c77c408edf9c3119b73d0c2000671",
         bytes: 21_104_861,
     },
-    // An add-on for the detector, see `Role::base`
+    // The add-ons for the detector, see `Role::base`
     Known {
         role: Role::Joints,
         name: "bird-joints-v1.0.0",
@@ -57,6 +57,14 @@ const KNOWN: &[Known] = &[
         md5: "40895d18a479f0c3c54ad0e719a55d47",
         sha256: "cd3d4f63f81922426fe2c44444dd464fced891e5836aa1256be1ec93f1c46450",
         bytes: 785_399,
+    },
+    Known {
+        role: Role::Surfaces,
+        name: "stage-surfaces-v1.0.0",
+        url: "https://github.com/ericphanson/beaker/releases/download/stage-surfaces-v1.0.0/stage-surfaces-v1.0.0.onnx",
+        md5: "ac9149157988536a699a72161e10aaf1",
+        sha256: "689851377d4ade7996e8866d67fc8340bafc2957f14575b8c7e00289b52225c2",
+        bytes: 344_338,
     },
 ];
 
@@ -84,13 +92,14 @@ pub enum Role {
     Quality,
     Identify,
     Joints,
+    Surfaces,
 }
 
 impl Role {
     /// The model that an add-on extends. An add-on is a small file with a head that reads the inner maps of this model, and only works
     /// with exactly this one. `tools/add_on.py` makes it.
     pub fn base(self) -> Option<Role> {
-        (self == Role::Joints).then_some(Role::Detect)
+        matches!(self, Role::Joints | Role::Surfaces).then_some(Role::Detect)
     }
 
     pub fn name(self) -> &'static str {
@@ -100,6 +109,7 @@ impl Role {
             Role::Quality => "quality",
             Role::Identify => "identify",
             Role::Joints => "joints",
+            Role::Surfaces => "surfaces",
         }
     }
 
@@ -111,6 +121,7 @@ impl Role {
             Role::Quality => "the quality model",
             Role::Identify => "the species model",
             Role::Joints => "the model for joints",
+            Role::Surfaces => "the model for water and ground",
         }
     }
 }
@@ -784,7 +795,7 @@ mod tests {
     #[test]
     fn known_models_are_well_formed() {
         let roles = [Role::Detect, Role::Cutout, Role::Quality, Role::Identify];
-        for role in roles.into_iter().chain([Role::Joints]) {
+        for role in roles.into_iter().chain([Role::Joints, Role::Surfaces]) {
             assert_eq!(default_model(role).role, role);
         }
         for known in known() {

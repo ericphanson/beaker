@@ -658,7 +658,8 @@ fn chosen(so: &str) -> Reason {
 }
 
 fn wish(choice: &Choice, bird: usize) -> Wish {
-    choice.wishes.get(&bird).copied().unwrap_or_default()
+    let wish = choice.wishes.get(&bird).copied();
+    choice.lively.allow(wish.unwrap_or_default())
 }
 
 /// `Stage::cover` on the canvas.
