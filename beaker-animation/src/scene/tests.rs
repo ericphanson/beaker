@@ -336,7 +336,7 @@ fn birds_with_hidden_feet_never_float_above_the_grass() {
     }
     for seed in 0..8 {
         let scene = Scene::new(&birds, &skins, &choice(seed, Plot::Roam));
-        let ridge = scene.stage.cover.unwrap().ridge;
+        let ridge = &scene.stage.cover.as_ref().unwrap().ridge;
         for area in areas(&scene, &birds, &skins, 2.0) {
             let across = area.center().x / scene.size[0] as f32;
             let across = scene.part.left + scene.part.size().x * across;
@@ -2317,7 +2317,7 @@ fn a_thin_twig_holds_only_small_birds() {
 fn birds_fly_above_the_horizon_of_a_place() {
     let groups: [(Traits, &[Seen]); 2] = [(CRANE, &[Flying; 2]), (SPARROW, &[OnGround; 2])];
     // The camera of the forest was high above the valley, so birds can be lower than it.
-    let places = Scenery::ALL.iter().filter(|scenery| scenery.is_place());
+    let places = Scenery::ALL.iter().filter(|scenery| scenery.is_ours());
     for &scenery in places.filter(|scenery| **scenery != Scenery::Forest) {
         let (skins, scene) = in_place(scenery, &groups, 1.0);
         let Some(horizon) = scene.stage.horizon else {
@@ -2341,8 +2341,7 @@ fn only_photos_of_places_have_a_light() {
     };
     for scenery in Stage::sceneries() {
         assert!(light(scenery, 0.0).is_none(), "{scenery:?}");
-        use Scenery::{Desert, Harbor, Ice, Sunrise};
-        let is_real = scenery.is_place() || [Harbor, Ice, Desert, Sunrise].contains(&scenery);
+        let is_real = Stage::of(scenery).light.is_some();
         assert_eq!(light(scenery, 1.0).is_none(), !is_real, "{scenery:?}");
     }
     let [half, all] = [0.5, 1.0].map(|part| light(Scenery::Farm, part).gain);

@@ -5,7 +5,6 @@ use std::fmt;
 use beaker_collage::credit;
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::image::RgbaImage;
-use beaker_collage::perch::Kind;
 use beaker_collage::pose::Habitat;
 use beaker_collage::traits::Traits;
 use beaker_collage::{Bird, Perch, Scenery};
@@ -60,674 +59,45 @@ pub struct Stage {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub traits: Vec<Option<Traits>>,
     /// Something behind which birds can stand.
-    #[serde(skip)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover: Option<Cover>,
 }
 
 /// Something in a picture that hides the feet of birds behind it.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Cover {
     /// The height of its upper edge, at even distances from the left to the right edge of the picture.
-    pub ridge: &'static [f32],
+    pub ridge: Vec<f32>,
     /// The left and the right end of the place for the birds.
     pub across: [f32; 2],
     /// The height at which the feet of large birds are.
     pub feet: f32,
 }
 
-/// Where the grass in the dunes is dense, measured in the picture.
-const GRASS: Cover = Cover {
-    ridge: &[
-        0.628, 0.625, 0.659, 0.662, 0.650, 0.658, 0.644, 0.653, 0.638, 0.645, 0.646, 0.642, 0.642,
-        0.652, 0.671, 0.655, 0.645, 0.650, 0.641, 0.632, 0.639,
-    ],
-    across: [0.05, 0.97],
-    feet: 0.70,
-};
-
-/// Where birds can sit in a picture of beaker, measured in the picture. See [`Perch`].
-struct Seats {
-    scenery: Scenery,
-    name: &'static str,
-    kind: Kind,
-    stands: Option<f32>,
-    meter: Option<[f32; 2]>,
-    holds: Option<f32>,
-    line: &'static [[f32; 2]],
-}
-
-const BRIDGE: Seats = Seats {
-    scenery: Scenery::River,
-    name: "bridge",
-    kind: Kind::Bridge,
-    stands: Some(0.68),
-    meter: None,
-    holds: None,
-    line: &[
-        [0.04, 0.485],
-        [0.13, 0.476],
-        [0.32, 0.470],
-        [0.53, 0.464],
-        [0.70, 0.457],
-        [0.85, 0.459],
-        [0.98, 0.468],
-    ],
-};
-const BOUGH: Seats = Seats {
-    scenery: Scenery::Park,
-    name: "big bough",
-    kind: Kind::Bough,
-    stands: None,
-    meter: Some([0.118; 2]),
-    holds: None,
-    line: &[
-        [0.442, 0.262],
-        [0.496, 0.274],
-        [0.529, 0.262],
-        [0.562, 0.248],
-        [0.595, 0.235],
-        [0.620, 0.229],
-        [0.645, 0.230],
-        [0.674, 0.235],
-        [0.690, 0.242],
-        [0.711, 0.257],
-        [0.728, 0.274],
-        [0.744, 0.290],
-    ],
-};
-const PERCHES: &[Seats] = &[
-    BRIDGE,
-    BOUGH,
-    Seats {
-        name: "right bough",
-        meter: Some([0.120; 2]),
-        line: &[
-            [0.781, 0.300],
-            [0.847, 0.290],
-            [0.868, 0.286],
-            [0.910, 0.287],
-            [0.943, 0.306],
-        ],
-        ..BOUGH
-    },
-    Seats {
-        name: "low bough",
-        meter: Some([0.117; 2]),
-        line: &[
-            [0.578, 0.422],
-            [0.595, 0.412],
-            [0.653, 0.419],
-            [0.682, 0.394],
-            [0.723, 0.359],
-            [0.765, 0.328],
-        ],
-        ..BOUGH
-    },
-    // The ridge comes toward the camera.
-    Seats {
-        scenery: Scenery::Farm,
-        name: "ridge",
-        kind: Kind::Roof,
-        stands: None,
-        meter: Some([0.0096, 0.0213]),
-        holds: None,
-        line: &[
-            [0.384, 0.415],
-            [0.424, 0.410],
-            [0.496, 0.401],
-            [0.546, 0.394],
-            [0.595, 0.386],
-            [0.645, 0.378],
-            [0.694, 0.371],
-            [0.744, 0.364],
-            [0.794, 0.358],
-            [0.843, 0.351],
-            [0.893, 0.343],
-            [0.942, 0.335],
-            [1.000, 0.325],
-        ],
-    },
-    // A thin twig of a willow, near the camera.
-    Seats {
-        scenery: Scenery::Common,
-        name: "twig",
-        kind: Kind::Bough,
-        stands: None,
-        meter: Some([0.45; 2]),
-        holds: Some(40.0),
-        line: &[
-            [0.194, 0.190],
-            [0.218, 0.185],
-            [0.246, 0.172],
-            [0.278, 0.161],
-            [0.300, 0.157],
-            [0.332, 0.148],
-            [0.358, 0.138],
-        ],
-    },
-    // A bare bough in the mist, in front of treetops far below.
-    Seats {
-        scenery: Scenery::Forest,
-        name: "bare bough",
-        kind: Kind::Bough,
-        stands: None,
-        meter: Some([0.157; 2]),
-        holds: None,
-        line: &[
-            [0.757, 0.776],
-            [0.768, 0.787],
-            [0.783, 0.788],
-            [0.804, 0.807],
-            [0.822, 0.830],
-            [0.839, 0.853],
-            [0.865, 0.879],
-        ],
-    },
-    // An arching twig of a maple, near the camera.
-    Seats {
-        scenery: Scenery::Glade,
-        name: "twig",
-        kind: Kind::Bough,
-        stands: None,
-        meter: Some([0.355; 2]),
-        holds: Some(120.0),
-        line: &[
-            [0.335, 0.252],
-            [0.360, 0.245],
-            [0.390, 0.235],
-            [0.405, 0.233],
-            [0.449, 0.224],
-            [0.477, 0.219],
-            [0.498, 0.216],
-            [0.507, 0.212],
-            [0.552, 0.222],
-            [0.585, 0.244],
-            [0.610, 0.277],
-        ],
-    },
-    Seats {
-        scenery: Scenery::Glade,
-        name: "high twig",
-        kind: Kind::Bough,
-        stands: None,
-        meter: Some([0.355; 2]),
-        holds: Some(60.0),
-        line: &[
-            [0.675, 0.149],
-            [0.700, 0.151],
-            [0.725, 0.160],
-            [0.750, 0.178],
-            [0.775, 0.203],
-        ],
-    },
-    Seats {
-        scenery: Scenery::Benches,
-        name: "bench",
-        kind: Kind::Bench,
-        stands: None,
-        meter: Some([0.071; 2]),
-        holds: None,
-        line: &[[0.791, 0.748], [0.860, 0.749]],
-    },
-    // It goes on to the right, but there is no room for heads.
-    Seats {
-        scenery: Scenery::Benches,
-        name: "bough",
-        kind: Kind::Bough,
-        stands: None,
-        meter: Some([0.12; 2]),
-        holds: None,
-        line: &[
-            [0.315, 0.184],
-            [0.337, 0.199],
-            [0.357, 0.205],
-            [0.385, 0.178],
-            [0.420, 0.139],
-            [0.449, 0.122],
-        ],
-    },
-    Seats {
-        scenery: Scenery::Tower,
-        name: "parapet",
-        kind: Kind::Wall,
-        stands: None,
-        meter: Some([0.032; 2]),
-        holds: None,
-        line: &[[0.131, 0.321], [0.278, 0.356]],
-    },
-    Seats {
-        scenery: Scenery::Tower,
-        name: "flagpole",
-        kind: Kind::Post,
-        stands: None,
-        meter: Some([0.031; 2]),
-        holds: None,
-        line: &[[0.184, 0.072]],
-    },
-    Seats {
-        scenery: Scenery::Tower,
-        name: "roof",
-        kind: Kind::Roof,
-        stands: None,
-        meter: Some([0.034; 2]),
-        holds: None,
-        line: &[[0.124, 0.743], [0.436, 0.789]],
-    },
-    Seats {
-        scenery: Scenery::Window,
-        name: "left ledge",
-        kind: Kind::Wall,
-        stands: None,
-        meter: Some([0.446; 2]),
-        holds: None,
-        line: &[[0.042, 0.658], [0.215, 0.658]],
-    },
-    Seats {
-        scenery: Scenery::Window,
-        name: "right ledge",
-        kind: Kind::Wall,
-        stands: None,
-        meter: Some([0.446; 2]),
-        holds: None,
-        line: &[[0.855, 0.658], [1.000, 0.658]],
-    },
-    // The top of the near post. Nobody sits on the bench far behind it, where birds would be too small beside these.
-    Seats {
-        scenery: Scenery::Railing,
-        name: "knob",
-        kind: Kind::Post,
-        stands: None,
-        meter: Some([0.61; 2]),
-        holds: None,
-        line: &[[0.774, 0.764]],
-    },
-    // Up to the post, it would be too close to the lower edge of the picture.
-    Seats {
-        scenery: Scenery::Railing,
-        name: "railing",
-        kind: Kind::Railing,
-        stands: None,
-        meter: Some([0.45, 0.59]),
-        holds: None,
-        line: &[
-            [0.132, 0.901],
-            [0.377, 0.926],
-            [0.528, 0.941],
-            [0.608, 0.949],
-        ],
-    },
-    Seats {
-        scenery: Scenery::Harbor,
-        name: "leftmost post",
-        kind: Kind::Post,
-        stands: None,
-        meter: Some([0.17; 2]),
-        holds: None,
-        line: &[[0.0625, 0.646]],
-    },
-    Seats {
-        scenery: Scenery::Harbor,
-        name: "left post",
-        kind: Kind::Post,
-        stands: None,
-        meter: Some([0.17; 2]),
-        holds: None,
-        line: &[[0.222, 0.63]],
-    },
-    Seats {
-        scenery: Scenery::Harbor,
-        name: "thin post",
-        kind: Kind::Post,
-        stands: None,
-        meter: Some([0.17; 2]),
-        holds: Some(600.0),
-        line: &[[0.355, 0.7155]],
-    },
-    Seats {
-        scenery: Scenery::Harbor,
-        name: "tall post",
-        kind: Kind::Post,
-        stands: None,
-        meter: Some([0.17; 2]),
-        holds: None,
-        line: &[[0.584, 0.574]],
-    },
-    Seats {
-        scenery: Scenery::Harbor,
-        name: "middle post",
-        kind: Kind::Post,
-        stands: None,
-        meter: Some([0.17; 2]),
-        holds: None,
-        line: &[[0.633, 0.6535]],
-    },
-    Seats {
-        scenery: Scenery::Harbor,
-        name: "right post",
-        kind: Kind::Post,
-        stands: None,
-        meter: Some([0.17; 2]),
-        holds: None,
-        line: &[[0.811, 0.65]],
-    },
-    Seats {
-        scenery: Scenery::Desert,
-        name: "raised branch",
-        kind: Kind::Bough,
-        stands: None,
-        meter: Some([0.14; 2]),
-        holds: None,
-        line: &[[0.699, 0.748], [0.712, 0.756], [0.726, 0.771]],
-    },
-    Seats {
-        scenery: Scenery::Desert,
-        name: "fallen branch",
-        kind: Kind::Bough,
-        stands: None,
-        meter: Some([0.14; 2]),
-        holds: None,
-        line: &[
-            [0.866, 0.847],
-            [0.89, 0.841],
-            [0.935, 0.841],
-            [0.954, 0.848],
-        ],
-    },
-    Seats {
-        scenery: Scenery::Sunrise,
-        name: "near chimney",
-        kind: Kind::Roof,
-        stands: None,
-        meter: Some([0.056; 2]),
-        holds: None,
-        line: &[[0.104, 0.527], [0.143, 0.527]],
-    },
-    Seats {
-        scenery: Scenery::Sunrise,
-        name: "dark chimney",
-        kind: Kind::Roof,
-        stands: None,
-        meter: Some([0.05; 2]),
-        holds: None,
-        line: &[[0.338, 0.493], [0.351, 0.49], [0.365, 0.501]],
-    },
-    Seats {
-        scenery: Scenery::Sunrise,
-        name: "left ridge",
-        kind: Kind::Roof,
-        stands: None,
-        meter: Some([0.05; 2]),
-        holds: None,
-        line: &[[0.155, 0.562], [0.2, 0.567], [0.25, 0.566], [0.319, 0.562]],
-    },
-    Seats {
-        scenery: Scenery::Sunrise,
-        name: "low chimney",
-        kind: Kind::Roof,
-        stands: None,
-        meter: Some([0.042; 2]),
-        holds: None,
-        line: &[[0.527, 0.601], [0.56, 0.601]],
-    },
-    Seats {
-        scenery: Scenery::Sunrise,
-        name: "tall chimney",
-        kind: Kind::Post,
-        stands: None,
-        meter: Some([0.042; 2]),
-        holds: None,
-        line: &[[0.645, 0.503]],
-    },
-    Seats {
-        scenery: Scenery::Sunrise,
-        name: "right ridge",
-        kind: Kind::Roof,
-        stands: None,
-        meter: Some([0.05; 2]),
-        holds: None,
-        line: &[[0.84, 0.548], [0.92, 0.545], [0.99, 0.541]],
-    },
+/// The pictures among which beaker chooses. The first one of several that suit equally well is used most. Photos of places are only
+/// used if somebody chooses them, as in collages.
+const CHOSEN: [Scenery; 12] = [
+    Scenery::Sea,
+    Scenery::Dusk,
+    Scenery::Sunset,
+    Scenery::River,
+    Scenery::Waves,
+    Scenery::Night,
+    Scenery::Dunes,
+    Scenery::Mountains,
+    Scenery::Woods,
+    Scenery::Grasses,
+    Scenery::Sky,
+    Scenery::Clouds,
 ];
 
-/// What is known about a photo of a place. `docs/scenes.md` says how it was measured.
-struct Place {
-    scenery: Scenery,
-    /// See [`Stage::eye`]. `None` if nobody can stand or swim in the picture.
-    eye: Option<f32>,
-    /// See [`Stage::across`].
-    across: [f32; 2],
-    light: Light,
-}
-
-const WHOLE: [f32; 2] = whole();
-const PLACES: &[Place] = &[
-    Place {
-        scenery: Scenery::Park,
-        eye: Some(1.6),
-        across: WHOLE,
-        light: Light {
-            gain: 0.97,
-            haze: 0.02,
-            air: [150, 160, 150],
-        },
-    },
-    Place {
-        scenery: Scenery::Farm,
-        eye: Some(1.6),
-        across: WHOLE,
-        light: Light {
-            gain: 0.66,
-            haze: 0.08,
-            air: [200, 145, 90],
-        },
-    },
-    Place {
-        scenery: Scenery::Common,
-        eye: Some(1.6),
-        across: WHOLE,
-        light: Light {
-            gain: 0.60,
-            haze: 0.06,
-            air: [165, 165, 135],
-        },
-    },
-    Place {
-        scenery: Scenery::Marsh,
-        eye: Some(5.3),
-        across: WHOLE,
-        light: Light {
-            gain: 1.0,
-            haze: 0.02,
-            air: [165, 190, 220],
-        },
-    },
-    Place {
-        scenery: Scenery::Forest,
-        eye: None,
-        across: WHOLE,
-        light: Light {
-            gain: 0.8,
-            haze: 0.12,
-            air: [170, 195, 190],
-        },
-    },
-    Place {
-        scenery: Scenery::Glade,
-        eye: Some(1.3),
-        across: WHOLE,
-        light: Light {
-            gain: 0.9,
-            haze: 0.0,
-            air: [200, 205, 200],
-        },
-    },
-    Place {
-        scenery: Scenery::Benches,
-        eye: Some(1.42),
-        across: [0.42, 1.0],
-        light: Light {
-            gain: 0.72,
-            haze: 0.03,
-            air: [150, 165, 190],
-        },
-    },
-    Place {
-        scenery: Scenery::Tower,
-        eye: None,
-        across: WHOLE,
-        light: Light {
-            gain: 0.6,
-            haze: 0.03,
-            air: [160, 175, 205],
-        },
-    },
-    Place {
-        scenery: Scenery::Window,
-        eye: None,
-        across: WHOLE,
-        light: Light {
-            gain: 0.85,
-            haze: 0.03,
-            air: [200, 160, 100],
-        },
-    },
-    Place {
-        scenery: Scenery::Railing,
-        eye: None,
-        across: WHOLE,
-        light: Light {
-            gain: 0.62,
-            haze: 0.02,
-            air: [150, 160, 185],
-        },
-    },
-    Place {
-        scenery: Scenery::Harbor,
-        eye: None,
-        across: WHOLE,
-        light: Light {
-            gain: 0.7,
-            haze: 0.04,
-            air: [235, 200, 180],
-        },
-    },
-    Place {
-        scenery: Scenery::Ice,
-        eye: Some(1.5),
-        across: [0.0, 0.68],
-        light: Light {
-            gain: 0.78,
-            haze: 0.03,
-            air: [190, 195, 195],
-        },
-    },
-    Place {
-        scenery: Scenery::Desert,
-        eye: Some(1.05),
-        across: WHOLE,
-        light: Light {
-            gain: 0.88,
-            haze: 0.0,
-            air: [200, 200, 200],
-        },
-    },
-    Place {
-        scenery: Scenery::Sunrise,
-        eye: None,
-        across: WHOLE,
-        light: Light {
-            gain: 0.7,
-            haze: 0.04,
-            air: [110, 130, 180],
-        },
-    },
-];
-
-const fn whole() -> [f32; 2] {
+fn whole() -> [f32; 2] {
     [0.0, 1.0]
 }
 
 fn is_unknown(ratio: &f32) -> bool {
     *ratio == 0.0
-}
-
-use Habitat::{Forest, OpenLand, OpenWater, RockOrSnow, Shore, TownOrGarden, Wetland};
-
-/// A picture of beaker: its ratio, the end of the sky, the horizon, the water, the ground and the habitats.
-type Known = (
-    Scenery,
-    f32,
-    f32,
-    Option<f32>,
-    Option<[f32; 2]>,
-    Option<[f32; 2]>,
-    &'static [Habitat],
-);
-
-/// The first one of several that suit equally well is used most.
-#[rustfmt::skip]
-const STAGES: &[Known] = &[
-    (Scenery::Sea,       1.265, 0.80, Some(0.79), Some([0.815, 0.93]), Some([0.94, 1.0]), &[Shore, OpenWater]),
-    (Scenery::Dusk,      1.400, 0.62, Some(0.60), Some([0.66, 1.0]),   None,              &[OpenWater, Wetland, Shore]),
-    (Scenery::Sunset,    1.499, 0.72, Some(0.71), Some([0.74, 1.0]),   None,              &[OpenWater]),
-    (Scenery::River,     1.512, 0.50, Some(0.50), Some([0.78, 1.0]),   None,              &[Wetland, TownOrGarden, OpenWater]),
-    (Scenery::Waves,     1.550, 0.40, Some(0.20), Some([0.44, 0.84]),  Some([0.88, 1.0]), &[Shore, Wetland]),
-    (Scenery::Night,     1.775, 0.32, Some(0.30), Some([0.36, 0.84]),  None,              &[OpenWater]),
-    (Scenery::Dunes,     0.941, 0.66, Some(0.55), None,                Some([0.78, 1.0]), &[Shore, OpenLand]),
-    (Scenery::Mountains, 1.595, 0.55, Some(0.45), None,                Some([0.72, 1.0]), &[RockOrSnow, OpenLand]),
-    (Scenery::Woods,     0.861, 0.72, Some(0.66), None,                Some([0.88, 1.0]), &[Forest, TownOrGarden]),
-    (Scenery::Grasses,   1.536, 1.00, None,       None,                None,              &[Wetland, OpenLand]),
-    (Scenery::Sky,       1.604, 1.00, None,       None,                None,              &[OpenLand, Shore, OpenWater]),
-    (Scenery::Clouds,    1.440, 0.82, None,       None,                None,              &[OpenLand, OpenWater]),
-    (Scenery::Park,      1.333, 0.00, Some(0.50), None,                Some([0.68, 1.0]), &[TownOrGarden, Forest]),
-    (Scenery::Farm,      1.333, 0.46, Some(0.473), None,               Some([0.78, 1.0]), &[OpenLand, TownOrGarden]),
-    (Scenery::Common,    1.333, 0.49, Some(0.50), None,                Some([0.70, 0.97]), &[OpenLand, TownOrGarden]),
-    (Scenery::Marsh,     1.345, 0.36, Some(0.363), Some([0.505, 0.575]), Some([0.885, 0.955]), &[Wetland, OpenLand]),
-    (Scenery::Forest,    1.335, 0.40, Some(0.40), None,                None,              &[Forest]),
-    (Scenery::Glade,     1.500, 0.00, Some(0.33), None,                Some([0.56, 0.95]), &[Forest, TownOrGarden]),
-    (Scenery::Benches,   1.297, 0.45, Some(0.694), None,               Some([0.74, 0.99]), &[TownOrGarden, OpenLand]),
-    (Scenery::Tower,     1.248, 0.46, Some(1.415), None,               None,              &[TownOrGarden, RockOrSnow]),
-    (Scenery::Window,    1.303, 0.00, None,        None,               None,              &[TownOrGarden, RockOrSnow]),
-    (Scenery::Harbor,    0.854, 0.58, Some(0.715), None,               None,              &[OpenWater, Shore, TownOrGarden]),
-    (Scenery::Ice,       1.500, 0.44, Some(0.455), None,               Some([0.76, 0.97]), &[Wetland, OpenWater, RockOrSnow]),
-    (Scenery::Desert,    1.493, 0.62, Some(0.655), None,               Some([0.865, 0.985]), &[OpenLand]),
-    (Scenery::Sunrise,   1.444, 0.45, Some(0.50), None,                None,              &[TownOrGarden]),
-    (Scenery::Railing,   1.268, 0.52, Some(0.85), None,                None,              &[TownOrGarden, OpenLand]),
-];
-
-impl From<&Known> for Stage {
-    fn from(known: &Known) -> Self {
-        let (scenery, ratio, sky, horizon, water, ground, habitats) = *known;
-        let place = PLACES.iter().find(|place| place.scenery == scenery);
-        Self {
-            scenery: Some(scenery),
-            ratio,
-            sky,
-            water,
-            ground,
-            across: place.map_or(WHOLE, |place| place.across),
-            horizon,
-            eye: place.and_then(|place| place.eye),
-            light: place.map(|place| place.light),
-            habitats: habitats.to_vec(),
-            perches: {
-                let its = PERCHES.iter().filter(|seats| seats.scenery == scenery);
-                let perch = |seats: &Seats| Perch {
-                    name: Some(seats.name.into()),
-                    kind: seats.kind,
-                    line: seats.line.iter().map(|[x, y]| Point::new(*x, *y)).collect(),
-                    stands: seats.stands,
-                    meter: seats.meter,
-                    holds: seats.holds,
-                    is_drawn: false,
-                };
-                its.map(perch).collect()
-            },
-            birds: Vec::new(),
-            traits: Vec::new(),
-            cover: (scenery == Scenery::Dunes).then_some(GRASS),
-        }
-    }
 }
 
 /// What birds sit on in a picture with these places, for a sentence.
@@ -808,19 +178,23 @@ impl Stage {
 
     /// The pictures in which birds can move, in the order of [`Scenery::ALL`]. The others are only for collages.
     pub fn sceneries() -> impl Iterator<Item = Scenery> {
-        let is_known = |scenery: &Scenery| STAGES.iter().any(|(one, ..)| one == scenery);
-        Scenery::ALL.iter().copied().filter(is_known)
+        let has_stage = |scenery: &Scenery| scenery.origin().stage.is_some();
+        Scenery::ALL.iter().copied().filter(has_stage)
     }
 
     /// # Panics
     ///
     /// If the picture isn't one of [`Stage::sceneries`].
     pub fn of(scenery: Scenery) -> Self {
-        let mut stages = STAGES.iter().filter(|(one, ..)| *one == scenery);
-        stages
-            .next()
-            .expect("birds can move in this picture")
-            .into()
+        let origin = scenery.origin();
+        let stage = origin.stage.expect("birds can move in this picture");
+        let stage: Self = serde_json::from_str(stage).expect("a test reads all of them");
+        let [width, height] = origin.size.map(|side| side as f32);
+        Self {
+            scenery: Some(scenery),
+            ratio: width / height,
+            ..stage
+        }
     }
 
     /// Whether plants from old prints look good in front of it. In front of a photo, only somebody who chooses a plant gets it.
@@ -852,6 +226,14 @@ impl Stage {
         if !sides.into_iter().flatten().all(is_part) {
             let why = "heights and widths are fractions from 0 to 1, and the far edge of the water or of the ground comes \
                        before the near one";
+            return Some(why.into());
+        }
+        if self
+            .cover
+            .as_ref()
+            .is_some_and(|cover| cover.ridge.len() < 2)
+        {
+            let why = "the ridge of a cover needs at least two heights, for the left and the right edge of the picture";
             return Some(why.into());
         }
         let names = self.perches.iter().filter_map(|perch| perch.name.as_ref());
@@ -933,7 +315,10 @@ impl Stage {
             let is_empty = stage.water.is_some() && needs.water == 0
                 || stage.ground.is_some() && needs.ground == 0;
             // Birds with hidden feet need something to stand behind.
-            let hides = stage.cover.map_or(0.0, |_| needs.hidden as f32);
+            let hides = match stage.cover {
+                Some(_) => needs.hidden as f32,
+                None => 0.0,
+            };
             let has_air = !only_sky || stage.sky >= 0.8;
             // Birds that sit look more at home on something that is in the picture than on a wire, but there can be several wires.
             let sits = (1..=MANY * stage.perches.len()).contains(&needs.perched);
@@ -946,11 +331,12 @@ impl Stage {
                     _ => 0.0,
                 }
         };
-        let (mut stage, mut most) = (Self::from(&STAGES[0]), f32::MIN);
-        // Photos of places are only used if somebody chooses them, as in collages.
-        let has_light = |scenery| PLACES.iter().any(|place| place.scenery == scenery);
-        let ours = STAGES.iter().filter(|(one, ..)| !has_light(*one));
-        for one in ours.map(Self::from).filter(|one| one.has(needs)) {
+        let (mut stage, mut most) = (Self::of(CHOSEN[0]), f32::MIN);
+        for one in CHOSEN
+            .map(Self::of)
+            .into_iter()
+            .filter(|one| one.has(needs))
+        {
             let score = score(&one);
             if score > most {
                 (stage, most) = (one, score);
@@ -1198,6 +584,8 @@ impl Stage {
 
 #[cfg(test)]
 mod tests {
+    use Habitat::{Forest, OpenLand, Shore, Wetland};
+
     use super::*;
 
     #[test]
@@ -1209,7 +597,19 @@ mod tests {
             let stage = Stage::of(scenery);
             let picture = image::load_from_memory(scenery.file()).unwrap();
             let ratio = picture.width() as f32 / picture.height() as f32;
-            assert!((stage.ratio - ratio).abs() < 0.001, "{scenery:?}: {ratio}");
+            assert_eq!(stage.ratio, ratio, "{scenery:?}");
+            let text = serde_json::to_string(&stage).unwrap();
+            let same = serde_json::from_str::<Stage>(&text).unwrap();
+            assert_eq!(
+                same,
+                Stage {
+                    scenery: None,
+                    ..stage.clone()
+                }
+            );
+            // Somebody who adds a picture has to say how well it suits, compared with the others.
+            let has_habitats = !stage.habitats.is_empty();
+            assert_eq!(CHOSEN.contains(&scenery), has_habitats, "{scenery:?}");
             assert_eq!(stage.mistake(), None, "{scenery:?}");
             assert!(
                 stage.perches.iter().all(|perch| perch.name.is_some()),

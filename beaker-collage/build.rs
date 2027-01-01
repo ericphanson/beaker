@@ -9,8 +9,10 @@ use serde_json::{Map, Value};
 /// A folder with pictures, and with a list of them as a JSON file.
 struct List {
     folder: &'static str,
-    /// The type in Rust.
+    /// The type in Rust, what its documentation says, and the role in a credit.
     pictures: &'static str,
+    about: &'static str,
+    role: &'static str,
     /// The fields that the other list doesn't have.
     own: &'static [&'static str],
     /// The folders in this one that have a file for each picture, which a script makes from it.
@@ -21,19 +23,24 @@ const LISTS: [List; 2] = [
     List {
         folder: "backgrounds",
         pictures: "Scenery",
-        own: &["focus", "size", "color", "habitats", "suits", "horizon"],
+        about: "A picture that comes with beaker.",
+        role: "Background",
+        own: &[
+            "focus", "size", "color", "habitats", "suits", "horizon", "stage",
+        ],
         made: &["small", "plates", "wind"],
     },
     List {
         folder: "decorations",
         pictures: "Decoration",
+        about: "Something to put around the birds that comes with beaker.",
+        role: "Decoration",
         own: &["habitats", "site", "height", "motion", "pivot", "bough"],
         made: &["small", "plates"],
     },
 ];
 /// The fields that both lists have.
-const IN_BOTH: [&str; 11] = [
-    "name",
+const IN_BOTH: [&str; 10] = [
     "title",
     "author",
     "year",
@@ -45,8 +52,8 @@ const IN_BOTH: [&str; 11] = [
     "short",
     "group",
 ];
-/// What only the scripts need.
-const LEFT_OUT: [&str; 4] = ["scan", "crop", "fold", "soft"];
+/// What is known in another way, and what only the scripts need.
+const LEFT_OUT: [&str; 5] = ["name", "scan", "crop", "fold", "soft"];
 
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
@@ -55,26 +62,37 @@ fn main() {
         let file = format!("{folder}/{folder}.json");
         println!("cargo::rerun-if-changed={file}");
         let text = fs::read_to_string(&file).map_err(|error| error.to_string());
-        let origins = text.and_then(|text| list.origins(&text));
-        let origins = origins.unwrap_or_else(|error| panic!("beaker-collage/{file}: {error}"));
+        let rust = text.and_then(|text| list.rust(&text));
+        let rust = rust.unwrap_or_else(|error| panic!("beaker-collage/{file}: {error}"));
         let to = format!("{}/{folder}.rs", env::var("OUT_DIR").unwrap());
-        fs::write(&to, origins).expect(&to);
+        fs::write(&to, rust).expect(&to);
     }
 }
 
 impl List {
-    /// The list in Rust, or what is wrong with it.
-    fn origins(&self, text: &str) -> Result<String, String> {
+    /// The list in Rust, for the macro `pictures!`, or what is wrong with it.
+    fn rust(&self, text: &str) -> Result<String, String> {
         let entries: Vec<Map<String, Value>> =
             serde_json::from_str(text).map_err(|error| error.to_string())?;
         let entries = entries.iter().map(|entry| {
             let name = entry.get("name").and_then(Value::as_str);
             let name = name.ok_or("an entry has no name")?;
             let origin = self.origin(name, entry);
-            origin.map_err(|problem| format!("the entry \"{name}\" {problem}"))
+            let origin = origin.map_err(|problem| format!("the entry \"{name}\" {problem}"))?;
+            let picture = in_rust(name).ok_or("an entry has an empty name")?;
+            Ok(format!("{picture} {name:?} {origin}"))
         });
-        let entries = entries.collect::<Result<Vec<_>, _>>()?;
-        Ok(format!("[{}]", entries.join(",\n")))
+        let entries = entries.collect::<Result<Vec<_>, String>>()?.join(",\n");
+        let Self {
+            folder,
+            pictures,
+            about,
+            role,
+            ..
+        } = self;
+        Ok(format!(
+            "pictures! {{\n/// {about}\n{pictures} in {folder:?} as {role}:\n{entries}\n}}"
+        ))
     }
 
     fn origin(&self, name: &str, entry: &Map<String, Value>) -> Result<String, String> {
@@ -93,10 +111,10 @@ impl List {
         }
         let values = fields.into_iter().map(|field| {
             let value = match (entry.get(field), field) {
-                (None, "bough") => return Ok("bough: None".into()),
+                (None, "bough" | "stage") => return Ok(format!("{field}: None")),
                 (value, _) => value.ok_or(format!("has no `{field}`"))?,
             };
-            let value = rust(self.pictures, field, value)
+            let value = rust(field, value)
                 .ok_or_else(|| format!("has a wrong kind of value for `{field}`: {value}"))?;
             Ok(format!("{field}: {value}"))
         });
@@ -111,9 +129,8 @@ impl List {
 }
 
 /// The value of a field in Rust, or nothing if it is of the wrong kind.
-fn rust(pictures: &str, field: &str, value: &Value) -> Option<String> {
+fn rust(field: &str, value: &Value) -> Option<String> {
     Some(match field {
-        "name" => name(pictures, value)?,
         "site" => name("Site", value)?,
         "kind" => name("Kind", value)?,
         "group" => name("Group", value)?,
@@ -122,6 +139,8 @@ fn rust(pictures: &str, field: &str, value: &Value) -> Option<String> {
         "size" | "color" => list(value, |one| Some(one.as_u64()?.to_string()))?,
         "focus" | "pivot" => list(value, |one| Some(format!("{:?}", one.as_f64()?)))?,
         "bough" => format!("Some({})", bough(value)?),
+        // `beaker_animation::Stage` reads it, as it does for the photos of other people.
+        "stage" => format!("Some({:?})", value.to_string()),
         "height" | "horizon" if value.is_null() => "None".into(),
         "height" | "horizon" => format!("Some({:?})", value.as_f64()?),
         "year" | "source" | "museum" | "technique" | "short" if value.is_null() => "None".into(),
@@ -165,7 +184,12 @@ fn list(value: &Value, item: impl Fn(&Value) -> Option<String>) -> Option<String
 
 /// `open_water` of the type `Habitat` is `Habitat::OpenWater`.
 fn name(kind: &str, value: &Value) -> Option<String> {
-    let words = value.as_str()?.split('_');
+    Some(format!("{kind}::{}", in_rust(value.as_str()?)?))
+}
+
+/// `OpenWater` for `open_water`.
+fn in_rust(name: &str) -> Option<String> {
+    let words = name.split('_');
     let words = words.map(|word| Some(word.get(..1)?.to_uppercase() + &word[1..]));
-    Some(format!("{kind}::{}", words.collect::<Option<String>>()?))
+    words.collect()
 }

@@ -20,39 +20,7 @@ use crate::pose::{Habitat, Pose};
 use crate::setting::Setting;
 use crate::Arrangement;
 
-pictures![
-    /// Something to put around the birds that comes with beaker.
-    Decoration in "decorations" as Decoration:
-    Lilies "lilies",
-    Reeds "reeds",
-    Marigold "marigold",
-    Iris "iris",
-    Grass "grass",
-    Phlox "phlox",
-    Mushrooms "mushrooms",
-    Campion "campion",
-    Poppies "poppies",
-    Thistle "thistle",
-    Cactus "cactus",
-    Fern "fern",
-    Pine "pine",
-    Shells "shells",
-    Log "log",
-    Stump "stump",
-    Rock "rock",
-    Larch "larch",
-    Jessamine "jessamine",
-    Winterberry "winterberry",
-    Willow "willow",
-    Alder "alder",
-    Ardisia "ardisia",
-    Nutmeg "nutmeg",
-    Apple "apple",
-    Maple "maple",
-    Kite "kite",
-    Balloon "balloon",
-    Moon "moon",
-];
+include!(concat!(env!("OUT_DIR"), "/decorations.rs"));
 
 /// All decorations in one small file in WebP: squares in rows of [`PREVIEWS_ACROSS`], in the order of [`Decoration::ALL`].
 #[cfg(not(target_arch = "wasm32"))]
@@ -132,7 +100,6 @@ pub enum Motion {
 /// Where a decoration comes from, and where it suits.
 #[derive(Debug)]
 pub struct Origin {
-    pub name: Decoration,
     /// The painting or print from which it was cut out.
     pub title: &'static str,
     pub author: &'static str,
@@ -732,7 +699,6 @@ mod tests {
     fn every_decoration_has_an_origin() {
         for decoration in Decoration::ALL {
             let origin = decoration.origin();
-            assert_eq!(origin.name, *decoration);
             assert!(FREE.contains(&origin.license), "{decoration:?}");
             assert!(origin.source.unwrap().starts_with("https://"));
             for text in [origin.title, origin.author] {

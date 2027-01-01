@@ -633,12 +633,12 @@ impl Collages {
         }
     }
 
-    /// All pictures, from the one that suits the birds best. Photos of places are last: beaker doesn't choose them by itself.
+    /// All pictures, from the one that suits the birds best. Our own photos are last: beaker doesn't choose them by itself.
     pub fn suiting_sceneries(&self) -> Vec<Scenery> {
         let (birds, _) = self.surroundings();
         let mut all = backdrop::suiting(&birds);
         all.order_by(|a, b| b.1.total_cmp(&a.1));
-        all.order_by_key(|(scenery, _)| scenery.is_place());
+        all.order_by_key(|(scenery, _)| scenery.is_ours());
         all.into_iter().map(|(scenery, _)| scenery).collect()
     }
 

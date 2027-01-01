@@ -188,40 +188,13 @@ All routes are loops. At the end, each bird is where it was at the beginning, in
 
 ## The stage
 
-These are the pictures that come with beaker. Heights are fractions of the height of the picture from the top, and `water` and `ground` have a far and a near edge.
+Each picture that comes with beaker has one entry in `beaker-collage/backgrounds/backgrounds.json`. Its `stage` says where the sky, the water and the ground are, in the same format as the description of a photo of your own ([json.md](json.md#your-own-photo-as-the-background-of-a-scene)). `beaker pictures --json` prints it, so there are many examples for your own photos. A picture without a stage can only be behind a collage, including one whose birds move in their places (`--layout`).
 
-| Picture | Sky ends at | Horizon | Water | Ground | Suits birds from |
-|---|---|---|---|---|---|
-| sea | 0.80 | 0.79 | 0.815 to 0.93 | 0.94 to 1.0 | shore, open water |
-| dusk | 0.62 | 0.60 | 0.66 to 1.0 | | open water, wetland, shore |
-| sunset | 0.72 | 0.71 | 0.74 to 1.0 | | open water |
-| river | 0.50 | 0.50 | 0.78 to 1.0 | | wetland, town or garden, open water |
-| waves | 0.40 | 0.20 | 0.44 to 0.84 | 0.88 to 1.0 | shore, wetland |
-| night | 0.32 | 0.30 | 0.36 to 0.84 | | open water |
-| dunes | 0.66 | 0.55 | | 0.78 to 1.0 | shore, open land |
-| mountains | 0.55 | 0.45 | | 0.72 to 1.0 | rock or snow, open land |
-| woods | 0.72 | 0.66 | | 0.88 to 1.0 | forest, town or garden |
-| grasses | 1.0 | | | | wetland, open land |
-| sky | 1.0 | | | | open land, shore, open water |
-| clouds | 0.82 | | | | open land, open water |
-| park | 0 | 0.50 | | 0.68 to 1.0 | town or garden, forest |
-| farm | 0.46 | 0.473 | | 0.78 to 1.0 | open land, town or garden |
-| common | 0.49 | 0.50 | | 0.70 to 0.97 | open land, town or garden |
-| marsh | 0.36 | 0.363 | 0.505 to 0.575 | 0.885 to 0.955 | wetland, open land |
-| forest | 0.40 | 0.40 | | | forest |
-| glade | 0 | 0.33 | | 0.56 to 0.95 | forest, town or garden |
-| railing | 0.52 | 0.85 | | | town or garden, open land |
-| benches | 0.45 | 0.694 | | 0.74 to 0.99 | town or garden, open land |
-| tower | 0.46 | 1.415 | | | town or garden, rock or snow |
-| window | 0 | | | | town or garden, rock or snow |
-| harbor | 0.58 | 0.715 | | | open water, shore, town or garden |
-| ice | 0.44 | 0.455 | | 0.76 to 0.97 | wetland, open water, rock or snow |
-| desert | 0.62 | 0.655 | | 0.865 to 0.985 | open land |
-| sunrise | 0.45 | 0.50 | | | town or garden |
+Beaker chooses one of the 12 pictures in `CHOSEN` (`stage.rs`), for which `habitats` in the stage says which birds suit them. The other stages are photos of real places, and a painting of roofs, in which birds are as large as they would be there. They only appear if somebody asks for them. For a collage, beaker never chooses the photos that were taken for it (`Scenery::is_ours`). Nobody swims in "ice", because most of the lake is frozen.
 
-The last 14 are photos of real places. Beaker never chooses them by itself for a scene, so they only appear if somebody asks for them. It can choose the last four for a collage, but not the others (`Scenery::is_place`). Nobody swims in "ice", because most of the lake is frozen. The other backgrounds have no stage, so they can only be behind a collage, including one whose birds move in their places (`--layout`).
+**A new picture** needs an entry without `size` and `color`, which `just backgrounds FOLDER NAME` adds. It also makes the picture and everything that follows from it: two small ones, the previews, and a map of what moves in the wind. All lists in the programs follow from the entries.
 
-**Which one is chosen.** First, the stage needs a place for the birds: water if some swim, ground if some walk. Among those that have it, beaker takes the one that looks most like the habitats in the photos. Water without swimmers and ground without walkers count against a picture, because they look empty, unless up to seven birds sit on something there. Without a habitat, beaker takes the first one in the table that suits. If birds hide their feet, each of them counts for the dunes, where they can stand behind the grass. If some birds are on the ground and others on the water, only the sea and the waves are left.
+**Which one is chosen.** First, the stage needs a place for the birds: water if some swim, ground if some walk. Among those that have it, beaker takes the one that looks most like the habitats in the photos. Water without swimmers and ground without walkers count against a picture, because they look empty, unless up to seven birds sit on something there. Without a habitat, beaker takes the first one in `CHOSEN` that suits. If birds hide their feet, each of them counts for the dunes, where they can stand behind the grass. If some birds are on the ground and others on the water, only the sea and the waves are left.
 
 A picture that somebody chooses can lack a place for some birds. These are left out with a reason, such as "No water in this scene", because a duck on a meadow would contradict its photo.
 
@@ -229,7 +202,7 @@ A picture that somebody chooses can lack a place for some birds. These are left 
 
 **The part of the picture.** If birds swim or walk, beaker enlarges the part of its own picture with the water and the ground, so that there is enough room for them. Of an own photo, a scene shows as much as the shape of the canvas allows. Of a photo of a place, it shows less if the birds would be too small: down to 70% of that in a wide picture, and down to half in a tall one, which is mostly for a phone, where it is still sharp. In a narrow canvas, the middle is best if all birds sit on one wire, but the arched window has a ledge at each side, and neither was visible. Then the canvas moves to one of them: one whole ledge counts more than two halves.
 
-**Places to sit** are in `PERCHES` in `stage.rs`, measured in the picture. Each has a kind, a line for the feet, and the height at which it stands, or the length of a meter there. A thin twig also has the mass that it holds. Heavier birds stand on the ground instead, and so do birds that could hardly be seen, for example on a distant roof on a phone. Everything in one picture on which birds can sit has to be about equally far away. In "railing", a bird on the bench in the distance would be a sixth as large as on the iron rail in front, and on a phone, most of the birds sat there as dots while the rail was empty. So nobody sits on that bench. We also tried the fence in the picture "woods". It is so faint in the painting that half of the birds seemed to hang in the air, so it isn't used.
+**Places to sit** are the `perches` of a stage, measured in the picture. Each has a kind, a line for the feet, and the height at which it stands, or the length of a meter there. A thin twig also has the mass that it holds. Heavier birds stand on the ground instead, and so do birds that could hardly be seen, for example on a distant roof on a phone. Everything in one picture on which birds can sit has to be about equally far away. In "railing", a bird on the bench in the distance would be a sixth as large as on the iron rail in front, and on a phone, most of the birds sat there as dots while the rail was empty. So nobody sits on that bench. We also tried the fence in the picture "woods". It is so faint in the painting that half of the birds seemed to hang in the air, so it isn't used.
 
 ## Photos of places
 
@@ -243,24 +216,7 @@ In front of a painting, birds can have any size that looks good. A photo of a pl
 
 **Light.** A heron from a photo at noon looks pasted into the evening. So `Stage::light` makes birds darker (`gain`) and puts a little air of the color near the horizon in front of them (`haze` and `air`). This is the same for the whole bird, so all of its colors stay in the same order and people still recognize the species. We started with the square root of the brightness of the ground, compared with a medium gray, and then compared several values by eye. "Farm" became darker than that, because the sun is behind the birds.
 
-| Picture | `gain` | Start | `haze` |
-|---|---|---|---|
-| park | 0.97 | 1.06 | 0.02 |
-| farm | 0.66 | 0.88 | 0.08 |
-| common | 0.60 | 0.62 | 0.06 |
-| marsh | 1.0 | | 0.02 |
-| forest | 0.8 | | 0.12 |
-| glade | 0.9 | | 0 |
-| railing | 0.62 | | 0.02 |
-| benches | 0.72 | | 0.03 |
-| tower | 0.6 | | 0.03 |
-| window | 0.85 | | 0.03 |
-| harbor | 0.7 | | 0.04 |
-| ice | 0.78 | | 0.03 |
-| desert | 0.88 | | 0 |
-| sunrise | 0.7 | | 0.04 |
-
-From "marsh" on, we chose the values by eye only. The birds in "marsh" and "glade" are near, and the air is clear. With a `haze` of 0.05 to 0.08, black birds looked transparent there. In "forest", the bough is in the mist, and so are the birds.
+The values for "park", "farm" and "common" began at 1.06, 0.88 and 0.62, and became 0.97, 0.66 and 0.60. We chose the others by eye only. The birds in "marsh" and "glade" are near, and the air is clear. With a `haze` of 0.05 to 0.08, black birds looked transparent there. In "forest", the bough is in the mist, and so are the birds.
 
 `Choice::light` is the part of it that birds get: 1 is all of it, and 0 leaves them as they are in their photos. Collages and prints never use it.
 

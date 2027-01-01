@@ -308,6 +308,7 @@ Heights are fractions of the height of the photo from the top, and widths are fr
 | eye | How high the camera was above the water or the ground, in meters, such as `1.6`. With it and the `horizon`, birds are as large as they would be there, or somewhat larger if you could hardly see them |
 | light | The light there, such as `{"gain":0.66,"haze":0.08,"air":[200,145,90]}`. `gain` is the brightness of the birds, where 1 is that of their photos, and `haze` is how much of the color `air` is in front of them, from 0 to 1. `--light` sets how much of it they get |
 | perches | Where birds can sit, such as on a wall. If it is missing, beaker strings wires in front of the sky |
+| cover | Something that hides the feet of the birds behind it, such as high grass: `{"ridge":[0.63,0.66,0.64],"across":[0.05,0.97],"feet":0.7}`. `ridge` has the heights of its upper edge at even distances from the left to the right edge of the photo, `across` is where birds can be behind it, and `feet` is the height at which the feet of large birds are |
 
 Each object in `perches` is something on which birds sit:
 
@@ -343,6 +344,7 @@ Beaker finds the birds that are in the photo already. They stay where they are, 
 | source | The page of the museum or the photographer. Omitted for photos that were taken for beaker |
 | group | What it shows: `sky`, `water`, `woods`, `fields`, `mountains` or `town` for backgrounds, and `waterside`, `flowers`, `ground`, `boughs` or `sky` for decorations |
 | habitats | Habitats of the birds that it suits. Empty for a sky, which suits all birds |
+| stage | For backgrounds of scenes, where birds can move in it, in [the same format](#your-own-photo-as-the-background-of-a-scene) as for your own photo |
 
 ## Recipes
 

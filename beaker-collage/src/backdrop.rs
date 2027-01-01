@@ -13,10 +13,10 @@ use crate::credit::{Credit, Kind, Role};
 use crate::geometry::{Dice, Point, Rect};
 use crate::pose::{Habitat, Pose};
 
-/// A selection of pictures with their names, each of which is a file in a folder of this crate. `build.rs` makes the list
-/// of their origins from the JSON file in this folder.
+/// A selection of pictures with their names, each of which is a file in a folder of this crate. `build.rs` calls it with what is in
+/// the JSON file in this folder.
 macro_rules! pictures {
-    ($(#[$about:meta])* $kind:ident in $folder:literal as $role:ident: $($picture:ident $name:literal),* $(,)?) => {
+    ($(#[$about:meta])* $kind:ident in $folder:literal as $role:ident: $($picture:ident $name:literal $origin:expr),*) => {
         $(#[$about])*
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
         #[serde(rename_all = "snake_case")]
@@ -34,7 +34,7 @@ macro_rules! pictures {
             }
 
             pub fn origin(self) -> &'static Origin {
-                static ORIGINS: &[Origin] = &include!(concat!(env!("OUT_DIR"), "/", $folder, ".rs"));
+                static ORIGINS: &[Origin] = &[$($origin),*];
                 &ORIGINS[self as usize]
             }
 
@@ -60,7 +60,7 @@ macro_rules! pictures {
             #[cfg(not(target_arch = "wasm32"))]
             pub fn file(self) -> &'static [u8] {
                 match self {
-                    $(Self::$picture => include_bytes!(concat!("../", $folder, "/", $name, ".webp"))),*
+                    $(Self::$picture => include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/", $folder, "/", $name, ".webp"))),*
                 }
             }
 
@@ -68,7 +68,7 @@ macro_rules! pictures {
             #[cfg(not(target_arch = "wasm32"))]
             pub fn small(self) -> &'static [u8] {
                 match self {
-                    $(Self::$picture => include_bytes!(concat!("../", $folder, "/small/", $name, ".webp"))),*
+                    $(Self::$picture => include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/", $folder, "/small/", $name, ".webp"))),*
                 }
             }
 
@@ -76,7 +76,7 @@ macro_rules! pictures {
             #[cfg(not(target_arch = "wasm32"))]
             pub fn plate(self) -> &'static [u8] {
                 match self {
-                    $(Self::$picture => include_bytes!(concat!("../", $folder, "/plates/", $name, ".webp"))),*
+                    $(Self::$picture => include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/", $folder, "/plates/", $name, ".webp"))),*
                 }
             }
         }
@@ -84,46 +84,7 @@ macro_rules! pictures {
 }
 pub(crate) use pictures;
 
-pictures![
-    /// A picture that comes with beaker.
-    Scenery in "backgrounds" as Background:
-    Sky "sky",
-    Clouds "clouds",
-    Dusk "dusk",
-    Sunset "sunset",
-    Sea "sea",
-    Night "night",
-    River "river",
-    Waves "waves",
-    Grasses "grasses",
-    Woods "woods",
-    Dunes "dunes",
-    Mountains "mountains",
-    Park "park",
-    Farm "farm",
-    Common "common",
-    Marsh "marsh",
-    Forest "forest",
-    Glade "glade",
-    Beeches "beeches",
-    Ferns "ferns",
-    Brook "brook",
-    Jungle "jungle",
-    Boulders "boulders",
-    Granite "granite",
-    Snow "snow",
-    Lake "lake",
-    Ice "ice",
-    Mist "mist",
-    Desert "desert",
-    Harbor "harbor",
-    Sunrise "sunrise",
-    Bois "bois",
-    Railing "railing",
-    Benches "benches",
-    Tower "tower",
-    Window "window",
-];
+include!(concat!(env!("OUT_DIR"), "/backgrounds.rs"));
 
 /// All pictures in one small file in WebP: squares in rows of [`PREVIEWS_ACROSS`], in the order of [`Scenery::ALL`].
 #[cfg(not(target_arch = "wasm32"))]
@@ -167,7 +128,6 @@ impl Group {
 /// pictures from this list.
 #[derive(Debug)]
 pub struct Origin {
-    pub name: Scenery,
     pub title: &'static str,
     pub author: &'static str,
     /// `None` if beaker doesn't tell it.
@@ -195,6 +155,8 @@ pub struct Origin {
     pub suits: &'static [Habitat],
     /// Where the sky ends, as a fraction of the height: 0 if the picture has no sky, and `None` if the sky has no clear end.
     pub horizon: Option<f32>,
+    /// Where birds can move in it, in the JSON of `--stage`, which `beaker_animation::Stage` reads. `None` if it is only for collages.
+    pub stage: Option<&'static str>,
     /// What moves in it if there is wind, as a small map in WebP, which `scripts/wind.py` explains. The website's program has these
     /// maps, too, because they are so small.
     pub wind: &'static [u8],
@@ -239,7 +201,7 @@ pub fn suiting(birds: &[&Bird]) -> Vec<(Scenery, f32)> {
 pub fn best(birds: &[&Bird], seed: u64) -> Scenery {
     let mut dice = Dice::new(seed.wrapping_mul(31) + birds.len() as u64);
     let all = suiting(birds).into_iter();
-    let all = all.filter(|(scenery, _)| !scenery.is_place());
+    let all = all.filter(|(scenery, _)| !scenery.is_ours());
     let all = all.map(|(scenery, score)| (scenery, score * dice.between(0.8, 1.0)));
     let best = all.max_by(|a, b| a.1.total_cmp(&b.1));
     best.expect("there are pictures").0
@@ -271,14 +233,10 @@ pub fn behind_boughs(birds: &[&Bird], seed: u64) -> Scenery {
 }
 
 impl Scenery {
-    /// Whether it is a photo of a place, taken at the height of somebody's eyes. Birds only look at home there if they are as large
-    /// as they would be, which they are in a scene. So a collage has such a background only if somebody chooses it.
-    pub fn is_place(self) -> bool {
-        use Scenery::*;
-        matches!(
-            self,
-            Park | Farm | Common | Marsh | Forest | Glade | Railing | Benches | Tower | Window
-        )
+    /// Whether the photo was taken for beaker. These are for scenes, where birds are as large as they would be there. Otherwise, they
+    /// don't look at home in front of them, so a collage only has one if somebody chooses it.
+    pub fn is_ours(self) -> bool {
+        self.origin().source.is_none()
     }
 
     /// The decoded picture as a background.
@@ -424,15 +382,12 @@ mod tests {
     fn every_picture_has_an_origin() {
         for scenery in Scenery::ALL {
             let origin = scenery.origin();
-            assert_eq!(origin.name, *scenery);
             assert!(FREE.contains(&origin.license), "{scenery:?}");
             let has_page = |source: &str| source.starts_with("https://");
             assert!(origin.source.is_none_or(has_page), "{scenery:?}");
             for text in [origin.title, origin.author] {
                 assert!(!text.is_empty(), "{scenery:?}");
             }
-            // Only the photos that were taken for beaker come from nowhere else.
-            assert_eq!(origin.source.is_none(), scenery.is_place(), "{scenery:?}");
             let is_photo = origin.kind == Kind::Photo;
             let is_known = [origin.year, origin.source, origin.museum];
             let is_known = is_known.iter().all(Option::is_some);

@@ -686,7 +686,7 @@ fn draft(
             .map(|plant| plant.after(in_picture))
             .collect(),
         places,
-        cover: stage.cover.map(|cover| Hides {
+        cover: stage.cover.as_ref().map(|cover| Hides {
             ridge: {
                 let last = (cover.ridge.len() - 1) as f32;
                 let at = |x: f32| (x / last - part.left) / part.size().x * width;

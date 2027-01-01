@@ -111,6 +111,23 @@ def small_enough(picture, soft):
     raise ValueError("this picture has too much detail")
 
 
+def lines(value, level=0):
+    """JSON in which what belongs together stays on one line: what is short, and lists of numbers or points."""
+    text = json.dumps(value, ensure_ascii=False)
+    short = len(text) < 120 and level > 1
+    if short or not isinstance(value, (dict, list)) or not re.search(r"[a-z{]", text):
+        return text
+    if isinstance(value, dict):
+        parts = [
+            f"{json.dumps(key)}: {lines(part, level + 1)}" for key, part in value.items()
+        ]
+    else:
+        parts = [lines(part, level + 1) for part in value]
+    start, end = text[0], text[-1]
+    apart = "\n" + " " * (level + 1)
+    return start + apart + ("," + apart).join(parts) + "\n" + " " * level + end
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scans", type=Path)
@@ -140,10 +157,7 @@ def main():
         whole = whole or Image.open(made).convert("RGB")
         (args.to / "plates" / made.name).write_bytes(plate(whole))
         print(f"{entry['name']}: {how}, {len(data)} bytes")
-    text = json.dumps(entries, ensure_ascii=False, indent=1)
-    # What belongs together stays on one line.
-    text = re.sub(r"\[[^][{}]*\]", lambda found: " ".join(found[0].split()), text)
-    file.write_text(text.replace("[ ", "[").replace(" ]", "]") + "\n")
+    file.write_text(lines(entries) + "\n")
 
 
 if __name__ == "__main__":

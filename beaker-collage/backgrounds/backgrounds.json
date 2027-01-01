@@ -18,7 +18,8 @@
   "color": [158, 168, 172],
   "habitats": [],
   "suits": [],
-  "horizon": null
+  "horizon": null,
+  "stage": {"sky": 1, "habitats": ["open_land", "shore", "open_water"]}
  },
  {
   "name": "clouds",
@@ -39,7 +40,8 @@
   "color": [183, 182, 176],
   "habitats": ["open_land"],
   "suits": ["town_or_garden"],
-  "horizon": 0.8
+  "horizon": 0.8,
+  "stage": {"sky": 0.82, "habitats": ["open_land", "open_water"]}
  },
  {
   "name": "dusk",
@@ -60,7 +62,8 @@
   "color": [203, 196, 196],
   "habitats": ["shore"],
   "suits": ["open_water"],
-  "horizon": 0.58
+  "horizon": 0.58,
+  "stage": {"sky": 0.62, "horizon": 0.6, "water": [0.66, 1], "habitats": ["open_water", "wetland", "shore"]}
  },
  {
   "name": "sunset",
@@ -81,7 +84,8 @@
   "color": [144, 111, 63],
   "habitats": ["shore"],
   "suits": ["open_water"],
-  "horizon": 0.72
+  "horizon": 0.72,
+  "stage": {"sky": 0.72, "horizon": 0.71, "water": [0.74, 1], "habitats": ["open_water"]}
  },
  {
   "name": "sea",
@@ -102,7 +106,8 @@
   "color": [183, 175, 151],
   "habitats": ["shore"],
   "suits": ["open_water"],
-  "horizon": 0.8
+  "horizon": 0.8,
+  "stage": {"sky": 0.8, "horizon": 0.79, "water": [0.815, 0.93], "ground": [0.94, 1], "habitats": ["shore", "open_water"]}
  },
  {
   "name": "night",
@@ -123,7 +128,8 @@
   "color": [49, 80, 92],
   "habitats": ["shore"],
   "suits": [],
-  "horizon": 0.32
+  "horizon": 0.32,
+  "stage": {"sky": 0.32, "horizon": 0.3, "water": [0.36, 0.84], "habitats": ["open_water"]}
  },
  {
   "name": "river",
@@ -144,7 +150,21 @@
   "color": [172, 180, 181],
   "habitats": ["wetland"],
   "suits": ["open_water"],
-  "horizon": 0.45
+  "horizon": 0.45,
+  "stage": {
+   "sky": 0.5,
+   "horizon": 0.5,
+   "water": [0.78, 1],
+   "habitats": ["wetland", "town_or_garden", "open_water"],
+   "perches": [
+    {
+     "name": "bridge",
+     "kind": "bridge",
+     "stands": 0.68,
+     "line": [[0.04, 0.485], [0.13, 0.476], [0.32, 0.47], [0.53, 0.464], [0.7, 0.457], [0.85, 0.459], [0.98, 0.468]]
+    }
+   ]
+  }
  },
  {
   "name": "waves",
@@ -166,7 +186,8 @@
   "color": [194, 183, 158],
   "habitats": ["shore"],
   "suits": ["open_water"],
-  "horizon": 0.35
+  "horizon": 0.35,
+  "stage": {"sky": 0.4, "horizon": 0.2, "water": [0.44, 0.84], "ground": [0.88, 1], "habitats": ["shore", "wetland"]}
  },
  {
   "name": "grasses",
@@ -188,7 +209,8 @@
   "color": [196, 189, 174],
   "habitats": ["open_land"],
   "suits": ["wetland", "town_or_garden"],
-  "horizon": null
+  "horizon": null,
+  "stage": {"sky": 1, "habitats": ["wetland", "open_land"]}
  },
  {
   "name": "woods",
@@ -209,7 +231,8 @@
   "color": [175, 195, 168],
   "habitats": ["forest"],
   "suits": ["town_or_garden"],
-  "horizon": 0
+  "horizon": 0,
+  "stage": {"sky": 0.72, "horizon": 0.66, "ground": [0.88, 1], "habitats": ["forest", "town_or_garden"]}
  },
  {
   "name": "dunes",
@@ -230,7 +253,18 @@
   "color": [182, 181, 169],
   "habitats": ["shore", "open_land"],
   "suits": [],
-  "horizon": 0.63
+  "horizon": 0.63,
+  "stage": {
+   "sky": 0.66,
+   "horizon": 0.55,
+   "ground": [0.78, 1],
+   "habitats": ["shore", "open_land"],
+   "cover": {
+    "feet": 0.7,
+    "across": [0.05, 0.97],
+    "ridge": [0.628, 0.625, 0.659, 0.662, 0.65, 0.658, 0.644, 0.653, 0.638, 0.645, 0.646, 0.642, 0.642, 0.652, 0.671, 0.655, 0.645, 0.65, 0.641, 0.632, 0.639]
+   }
+  }
  },
  {
   "name": "mountains",
@@ -251,7 +285,8 @@
   "color": [170, 145, 128],
   "habitats": ["rock_or_snow"],
   "suits": [],
-  "horizon": 0.45
+  "horizon": 0.45,
+  "stage": {"sky": 0.55, "horizon": 0.45, "ground": [0.72, 1], "habitats": ["rock_or_snow", "open_land"]}
  },
  {
   "name": "park",
@@ -272,7 +307,34 @@
   "color": [108, 114, 98],
   "habitats": ["town_or_garden", "forest"],
   "suits": [],
-  "horizon": 0.0
+  "horizon": 0.0,
+  "stage": {
+   "sky": 0,
+   "horizon": 0.5,
+   "eye": 1.6,
+   "ground": [0.68, 1],
+   "light": {"gain": 0.97, "haze": 0.02, "air": [150, 160, 150]},
+   "perches": [
+    {
+     "name": "big bough",
+     "kind": "bough",
+     "meter": 0.118,
+     "line": [[0.442, 0.262], [0.496, 0.274], [0.529, 0.262], [0.562, 0.248], [0.595, 0.235], [0.62, 0.229], [0.645, 0.23], [0.674, 0.235], [0.69, 0.242], [0.711, 0.257], [0.728, 0.274], [0.744, 0.29]]
+    },
+    {
+     "name": "right bough",
+     "kind": "bough",
+     "meter": 0.12,
+     "line": [[0.781, 0.3], [0.847, 0.29], [0.868, 0.286], [0.91, 0.287], [0.943, 0.306]]
+    },
+    {
+     "name": "low bough",
+     "kind": "bough",
+     "meter": 0.117,
+     "line": [[0.578, 0.422], [0.595, 0.412], [0.653, 0.419], [0.682, 0.394], [0.723, 0.359], [0.765, 0.328]]
+    }
+   ]
+  }
  },
  {
   "name": "farm",
@@ -292,7 +354,22 @@
   "color": [123, 105, 85],
   "habitats": ["open_land"],
   "suits": ["town_or_garden"],
-  "horizon": 0.46
+  "horizon": 0.46,
+  "stage": {
+   "sky": 0.46,
+   "horizon": 0.473,
+   "eye": 1.6,
+   "ground": [0.78, 1],
+   "light": {"gain": 0.66, "haze": 0.08, "air": [200, 145, 90]},
+   "perches": [
+    {
+     "name": "ridge",
+     "kind": "roof",
+     "meter": [0.0096, 0.0213],
+     "line": [[0.384, 0.415], [0.424, 0.41], [0.496, 0.401], [0.546, 0.394], [0.595, 0.386], [0.645, 0.378], [0.694, 0.371], [0.744, 0.364], [0.794, 0.358], [0.843, 0.351], [0.893, 0.343], [0.942, 0.335], [1, 0.325]]
+    }
+   ]
+  }
  },
  {
   "name": "common",
@@ -312,7 +389,23 @@
   "color": [104, 111, 95],
   "habitats": ["open_land"],
   "suits": ["town_or_garden"],
-  "horizon": 0.49
+  "horizon": 0.49,
+  "stage": {
+   "sky": 0.49,
+   "horizon": 0.5,
+   "eye": 1.6,
+   "ground": [0.7, 0.97],
+   "light": {"gain": 0.6, "haze": 0.06, "air": [165, 165, 135]},
+   "perches": [
+    {
+     "name": "twig",
+     "kind": "bough",
+     "meter": 0.45,
+     "holds": 40,
+     "line": [[0.194, 0.19], [0.218, 0.185], [0.246, 0.172], [0.278, 0.161], [0.3, 0.157], [0.332, 0.148], [0.358, 0.138]]
+    }
+   ]
+  }
  },
  {
   "name": "marsh",
@@ -332,7 +425,15 @@
   "color": [123, 141, 158],
   "habitats": ["wetland", "shore"],
   "suits": ["open_water"],
-  "horizon": 0.363
+  "horizon": 0.363,
+  "stage": {
+   "sky": 0.36,
+   "horizon": 0.363,
+   "eye": 5.3,
+   "water": [0.505, 0.575],
+   "ground": [0.885, 0.955],
+   "light": {"gain": 1, "haze": 0.02, "air": [165, 190, 220]}
+  }
  },
  {
   "name": "forest",
@@ -352,7 +453,20 @@
   "color": [125, 139, 124],
   "habitats": ["forest"],
   "suits": [],
-  "horizon": 0.4
+  "horizon": 0.4,
+  "stage": {
+   "sky": 0.4,
+   "horizon": 0.4,
+   "light": {"gain": 0.8, "haze": 0.12, "air": [170, 195, 190]},
+   "perches": [
+    {
+     "name": "bare bough",
+     "kind": "bough",
+     "meter": 0.157,
+     "line": [[0.757, 0.776], [0.768, 0.787], [0.783, 0.788], [0.804, 0.807], [0.822, 0.83], [0.839, 0.853], [0.865, 0.879]]
+    }
+   ]
+  }
  },
  {
   "name": "glade",
@@ -372,7 +486,30 @@
   "color": [111, 113, 93],
   "habitats": ["forest"],
   "suits": ["town_or_garden"],
-  "horizon": 0.0
+  "horizon": 0.0,
+  "stage": {
+   "sky": 0,
+   "horizon": 0.33,
+   "eye": 1.3,
+   "ground": [0.56, 0.95],
+   "light": {"gain": 0.9, "haze": 0, "air": [200, 205, 200]},
+   "perches": [
+    {
+     "name": "twig",
+     "kind": "bough",
+     "meter": 0.355,
+     "holds": 120,
+     "line": [[0.335, 0.252], [0.36, 0.245], [0.39, 0.235], [0.405, 0.233], [0.449, 0.224], [0.477, 0.219], [0.498, 0.216], [0.507, 0.212], [0.552, 0.222], [0.585, 0.244], [0.61, 0.277]]
+    },
+    {
+     "name": "high twig",
+     "kind": "bough",
+     "meter": 0.355,
+     "holds": 60,
+     "line": [[0.675, 0.149], [0.7, 0.151], [0.725, 0.16], [0.75, 0.178], [0.775, 0.203]]
+    }
+   ]
+  }
  },
  {
   "name": "beeches",
@@ -561,7 +698,15 @@
   "color": [130, 139, 141],
   "habitats": ["wetland"],
   "suits": ["open_water", "rock_or_snow"],
-  "horizon": 0.455
+  "horizon": 0.455,
+  "stage": {
+   "sky": 0.44,
+   "horizon": 0.455,
+   "eye": 1.5,
+   "ground": [0.76, 0.97],
+   "across": [0, 0.68],
+   "light": {"gain": 0.78, "haze": 0.03, "air": [190, 195, 195]}
+  }
  },
  {
   "name": "mist",
@@ -603,7 +748,23 @@
   "color": [168, 163, 157],
   "habitats": ["open_land"],
   "suits": [],
-  "horizon": 0.64
+  "horizon": 0.64,
+  "stage": {
+   "sky": 0.62,
+   "horizon": 0.655,
+   "eye": 1.05,
+   "ground": [0.865, 0.985],
+   "light": {"gain": 0.88, "haze": 0, "air": [200, 200, 200]},
+   "perches": [
+    {"name": "raised branch", "kind": "bough", "meter": 0.14, "line": [[0.699, 0.748], [0.712, 0.756], [0.726, 0.771]]},
+    {
+     "name": "fallen branch",
+     "kind": "bough",
+     "meter": 0.14,
+     "line": [[0.866, 0.847], [0.89, 0.841], [0.935, 0.841], [0.954, 0.848]]
+    }
+   ]
+  }
  },
  {
   "name": "harbor",
@@ -624,7 +785,20 @@
   "color": [202, 182, 165],
   "habitats": ["shore", "town_or_garden"],
   "suits": ["open_water"],
-  "horizon": 0.6
+  "horizon": 0.6,
+  "stage": {
+   "sky": 0.58,
+   "horizon": 0.715,
+   "light": {"gain": 0.7, "haze": 0.04, "air": [235, 200, 180]},
+   "perches": [
+    {"name": "leftmost post", "kind": "post", "meter": 0.17, "line": [[0.0625, 0.646]]},
+    {"name": "left post", "kind": "post", "meter": 0.17, "line": [[0.222, 0.63]]},
+    {"name": "thin post", "kind": "post", "meter": 0.17, "holds": 600, "line": [[0.355, 0.7155]]},
+    {"name": "tall post", "kind": "post", "meter": 0.17, "line": [[0.584, 0.574]]},
+    {"name": "middle post", "kind": "post", "meter": 0.17, "line": [[0.633, 0.6535]]},
+    {"name": "right post", "kind": "post", "meter": 0.17, "line": [[0.811, 0.65]]}
+   ]
+  }
  },
  {
   "name": "sunrise",
@@ -645,7 +819,25 @@
   "color": [93, 105, 127],
   "habitats": ["town_or_garden"],
   "suits": [],
-  "horizon": 0.435
+  "horizon": 0.435,
+  "stage": {
+   "sky": 0.45,
+   "horizon": 0.5,
+   "light": {"gain": 0.7, "haze": 0.04, "air": [110, 130, 180]},
+   "perches": [
+    {"name": "near chimney", "kind": "roof", "meter": 0.056, "line": [[0.104, 0.527], [0.143, 0.527]]},
+    {"name": "dark chimney", "kind": "roof", "meter": 0.05, "line": [[0.338, 0.493], [0.351, 0.49], [0.365, 0.501]]},
+    {
+     "name": "left ridge",
+     "kind": "roof",
+     "meter": 0.05,
+     "line": [[0.155, 0.562], [0.2, 0.567], [0.25, 0.566], [0.319, 0.562]]
+    },
+    {"name": "low chimney", "kind": "roof", "meter": 0.042, "line": [[0.527, 0.601], [0.56, 0.601]]},
+    {"name": "tall chimney", "kind": "post", "meter": 0.042, "line": [[0.645, 0.503]]},
+    {"name": "right ridge", "kind": "roof", "meter": 0.05, "line": [[0.84, 0.548], [0.92, 0.545], [0.99, 0.541]]}
+   ]
+  }
  },
  {
   "name": "bois",
@@ -687,7 +879,21 @@
   "color": [99, 109, 120],
   "habitats": ["town_or_garden"],
   "suits": ["open_land"],
-  "horizon": 0.85
+  "horizon": 0.85,
+  "stage": {
+   "sky": 0.52,
+   "horizon": 0.85,
+   "light": {"gain": 0.62, "haze": 0.02, "air": [150, 160, 185]},
+   "perches": [
+    {"name": "knob", "kind": "post", "meter": 0.61, "line": [[0.774, 0.764]]},
+    {
+     "name": "railing",
+     "kind": "railing",
+     "meter": [0.45, 0.59],
+     "line": [[0.132, 0.901], [0.377, 0.926], [0.528, 0.941], [0.608, 0.949]]
+    }
+   ]
+  }
  },
  {
   "name": "benches",
@@ -708,7 +914,24 @@
   "color": [94, 103, 105],
   "habitats": ["town_or_garden"],
   "suits": ["open_land"],
-  "horizon": 0.694
+  "horizon": 0.694,
+  "stage": {
+   "sky": 0.45,
+   "horizon": 0.694,
+   "eye": 1.42,
+   "ground": [0.74, 0.99],
+   "across": [0.42, 1],
+   "light": {"gain": 0.72, "haze": 0.03, "air": [150, 165, 190]},
+   "perches": [
+    {"name": "bench", "kind": "bench", "meter": 0.071, "line": [[0.791, 0.748], [0.86, 0.749]]},
+    {
+     "name": "bough",
+     "kind": "bough",
+     "meter": 0.12,
+     "line": [[0.315, 0.184], [0.337, 0.199], [0.357, 0.205], [0.385, 0.178], [0.42, 0.139], [0.449, 0.122]]
+    }
+   ]
+  }
  },
  {
   "name": "tower",
@@ -728,7 +951,17 @@
   "color": [113, 134, 159],
   "habitats": ["town_or_garden"],
   "suits": ["rock_or_snow"],
-  "horizon": 0.0
+  "horizon": 0.0,
+  "stage": {
+   "sky": 0.46,
+   "horizon": 1.415,
+   "light": {"gain": 0.6, "haze": 0.03, "air": [160, 175, 205]},
+   "perches": [
+    {"name": "parapet", "kind": "wall", "meter": 0.032, "line": [[0.131, 0.321], [0.278, 0.356]]},
+    {"name": "flagpole", "kind": "post", "meter": 0.031, "line": [[0.184, 0.072]]},
+    {"name": "roof", "kind": "roof", "meter": 0.034, "line": [[0.124, 0.743], [0.436, 0.789]]}
+   ]
+  }
  },
  {
   "name": "window",
@@ -748,6 +981,14 @@
   "color": [105, 98, 84],
   "habitats": ["town_or_garden"],
   "suits": ["rock_or_snow"],
-  "horizon": 0.0
+  "horizon": 0.0,
+  "stage": {
+   "sky": 0,
+   "light": {"gain": 0.85, "haze": 0.03, "air": [200, 160, 100]},
+   "perches": [
+    {"name": "left ledge", "kind": "wall", "meter": 0.446, "line": [[0.042, 0.658], [0.215, 0.658]]},
+    {"name": "right ledge", "kind": "wall", "meter": 0.446, "line": [[0.855, 0.658], [1, 0.658]]}
+   ]
+  }
  }
 ]
