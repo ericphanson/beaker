@@ -263,7 +263,8 @@ impl Actor {
 
     fn at(&self, time: f32, seconds: f32, skin: &Skin) -> Option<Shown> {
         let time = time.rem_euclid(seconds);
-        let spot = self.route.spot(time, seconds, skin, &self.body)?;
+        let mut spot = self.route.spot(time, seconds, skin, &self.body)?;
+        spot.at.x += self.idle.aside(time) * self.body.size * spot.near;
         let mut pose = self.idle.pose(time);
         (pose.swing, pose.lift) = (spot.pose.swing, spot.pose.lift);
         let mut above = 0.0;
