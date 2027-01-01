@@ -79,6 +79,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | `animation.birds[]` | The birds from this photo that move. Birds that overlap in the photo share one entry | |
 | `animation.birds[].name` | The name that `identify` found, in English if there is one. Omitted if even the family is uncertain | |
 | `animation.birds[].verb` | What the bird does in the scene, in one or two words, such as `swims` or `circles`. Omitted with `--layout` | |
+| `animation.birds[].flaw` | What is wrong with the bird in a scene, such as `partly hidden in the photo`. It is there because there are few others. Omitted if nothing is wrong | |
 | `animation.birds[].place` | With `--layout`, where the bird is in the collage: `x`, `y`, `width`, `height`, `turned_degrees`, `mirrored` and `flaw`, as in `collage.places[]` | |
 | `animation.birds[].reasons[]` | Why the bird moves like this, the most important reason first. Each has the fields `known`, `from`, `sure` and `so`, which are [explained below](#reasons) | |
 | `animation.left_out[]` | Why other birds from this photo are not in the animation, with the same fields (`known`, `from`, `sure`, `so`) | |
@@ -104,6 +105,20 @@ The last column shows which commands add the field. If a field has no entry ther
 | so | What follows from it |
 
 The texts are for people, and can change in any version. `beaker animate --explain` shows the most important ones in the animation.
+
+### Joints
+
+Beaker can also find the joints of each bird, but it doesn't download the model for this yet. If you have it, set `BEAKER_JOINTS_MODEL_PATH` to its path. Then the commands that run the detector also print `birds[].joints`, which has the fields `bill` (its tip), `neck` (its base), `tail_base`, `tail` (its tip), `legs` and `wings`. Each of the two `legs` is a list of three joints: where the leg leaves the feathers, the ankle and the foot. Each of the two `wings` has the shoulder, the wrist and the tip. Which leg or wing is the left one is a guess. [joints.md](training/joints.md) describes the joints in detail. Each joint looks like this:
+
+```json
+{"at":{"x":131.5,"y":165.3},"seen":7.1,"sure":0.89}
+```
+
+| Field of a joint | Meaning |
+|:--|:--|
+| at | Where it is, in pixels of the photo. If the joint is hidden, this is the best guess |
+| seen | Above 0 if the joint can be seen. For the bill, the neck and the tail this is not reliable |
+| sure | How certain the place is, from 0 to 1 |
 
 ### Omitted fields
 

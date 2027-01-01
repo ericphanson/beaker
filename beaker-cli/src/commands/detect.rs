@@ -4,11 +4,10 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 use beaker::count;
-use beaker::detector::{line, Detector};
-use beaker::models::Role;
+use beaker::detector::line;
 use beaker::record::Record;
 
-use super::{open, Job};
+use super::{open_detector, Job};
 use crate::cli::{Detect, General};
 
 pub fn run(args: &Detect, general: &General) -> Result<ExitCode> {
@@ -17,7 +16,7 @@ pub fn run(args: &Detect, general: &General) -> Result<ExitCode> {
         true
     };
     let job = Job::new(&args.photos, general, None, |_| Ok(()), plan)?;
-    let detector = Detector::new(open(Role::Detect, &args.model, general)?)?;
+    let detector = open_detector(&args.model, general)?;
     let (mut birds, mut with_birds, mut photos) = (0, 0, 0);
     let told = job.each(
         |_, photo, record| {
