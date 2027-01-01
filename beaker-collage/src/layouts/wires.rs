@@ -29,8 +29,12 @@ const THICK: f32 = 0.0022;
 const PARTY: [usize; 6] = [1, 2, 2, 3, 3, 4];
 /// The least space at the ends of a wire, as a fraction of its length.
 const END: f32 = 0.025;
-/// Arrangements to choose from.
+/// Arrangements to choose from. If birds cover each other even in the best one, which then is worse than `GOOD`, all birds
+/// become smaller for the next round, which ends with the first good one.
 const TRIES: usize = 80;
+const ROUNDS: usize = 6;
+const GOOD: f32 = 0.15;
+const SMALLER: f32 = 0.92;
 /// Cells along the longer side of a bird, for finding its feet.
 const CELLS: f32 = 96.0;
 
@@ -62,8 +66,13 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
     let step = canvas.y / (count as f32 + 0.45);
 
     let mut best: Option<(f32, Vec<Place>, Vec<Wire>)> = None;
-    for k in 0..TRIES {
+    for k in 0..ROUNDS * TRIES {
+        let (round, k) = (k / TRIES, k % TRIES);
         (task.progress)(k as f32 / TRIES as f32)?;
+        if round > 0 && best.as_ref().is_some_and(|(bad, ..)| *bad <= GOOD) {
+            break;
+        }
+        let size = size * libm::powf(SMALLER, round as f32);
         let seed = task.style.seed.wrapping_mul(TRIES as u64);
         let mut dice = Dice::new(seed.wrapping_add(k as u64));
         let wire = |k: usize| {
@@ -187,7 +196,7 @@ fn perched(
     places
 }
 
-/// How much birds touch each other or leave the canvas, in sizes.
+/// How much birds touch each other or leave the canvas, in sizes (of the smaller one).
 fn badness(task: &Task, places: &[Place]) -> f32 {
     let posed = |place: &Place| Posed::new(task.birds[place.bird], *place, 0.0);
     let posed = Vec::from_iter(places.iter().map(posed));
@@ -196,7 +205,7 @@ fn badness(task: &Task, places: &[Place]) -> f32 {
         let size = one.place.size;
         let gap = 0.05 * size;
         for two in &posed[..k] {
-            bad += (gap - one.gap(two, gap).distance).max(0.0) / size;
+            bad += (gap - one.gap(two, gap).distance).max(0.0) / size.min(two.place.size);
         }
         let bounds = one.place.bounds(one.bird);
         let outside = [-bounds.top, bounds.bottom - task.canvas.y];

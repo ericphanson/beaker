@@ -811,8 +811,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn large_species_are_larger_if_somebody_wants_true_sizes() {
+    /// The same birds as species of these masses in grams.
+    fn of_masses(birds: Vec<Bird>, masses: &[f32]) -> Vec<Bird> {
         let traits = |mass: f32| traits::Traits {
             mass,
             wing: 100.0,
@@ -822,17 +822,22 @@ mod tests {
             flight: traits::Flight::Flaps,
             is_nocturnal: false,
         };
-        // The same bird as a wren, a crow, an eagle, and without a name.
-        let masses = [10.0, 500.0, 5000.0, 0.0].into_iter().cycle().take(8);
-        let nameless = vec![made_up::birds(1).remove(0); 8];
-        let mut birds = nameless.clone();
-        for (bird, mass) in birds.iter_mut().zip(masses) {
+        let mut birds = birds;
+        for (bird, mass) in birds.iter_mut().zip(masses.iter().cycle()) {
             bird.about.names = Some(bird::Names {
                 scientific: "Avis".into(),
-                traits: (mass > 0.0).then(|| traits(mass)),
+                traits: (*mass > 0.0).then(|| traits(*mass)),
                 ..Default::default()
             });
         }
+        birds
+    }
+
+    #[test]
+    fn large_species_are_larger_if_somebody_wants_true_sizes() {
+        // The same bird as a wren, a crow, an eagle, and without a name.
+        let nameless = vec![made_up::birds(1).remove(0); 8];
+        let birds = of_masses(nameless.clone(), &[10.0, 500.0, 5000.0, 0.0]);
         for layout in Layout::ALL {
             let style = Style::of(layout.clone());
             let sized = Style {
@@ -854,6 +859,27 @@ mod tests {
             let [wren, crow, eagle, nobody] = [0, 1, 2, 3].map(least);
             let is_right = wren < 0.9 * crow && wren < 0.7 * eagle && crow.max(nobody) < eagle;
             assert!(is_right, "{layout:?}: {wren} {crow} {eagle} {nobody}");
+        }
+    }
+
+    #[test]
+    fn a_large_bird_covers_no_other_on_a_wire() {
+        let birds = of_masses(made_up::birds(7), &[20.0, 20.0, 20.0, 20.0, 9000.0]);
+        for seed in 0..12 {
+            let style = Style {
+                dials: [(Dial::Sizes, 1.0)].into_iter().collect(),
+                seed,
+                ..Style::of(Layout::Wires)
+            };
+            let places = arranged(&birds, [900, 1200], &style).places;
+            let posed = |place: &Place| place::Posed::new(&birds[place.bird], *place, 0.0);
+            let posed = Vec::from_iter(places.iter().map(posed));
+            for (k, one) in posed.iter().enumerate() {
+                for two in &posed[..k] {
+                    let over = -one.gap(two, 0.0).distance / one.place.size.min(two.place.size);
+                    assert!(over < 0.03, "{seed}: {over}");
+                }
+            }
         }
     }
 
