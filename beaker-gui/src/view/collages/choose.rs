@@ -15,6 +15,7 @@ use super::Collages;
 use crate::collage::Source;
 use crate::collection::{around, Group, Item, Query};
 use crate::frame::Frame;
+use crate::stir;
 use crate::style::{field, hair, ink, paper, pencil, sans, serif, BODY, SMALL};
 use crate::tiles::Picture;
 use crate::view::{Action, Cx, Tab, Tone};
@@ -375,10 +376,12 @@ impl Collages {
                 let place = Rect::from_min_size(rect.min, vec2(side, side));
                 if ui.is_rect_visible(rect) {
                     let part = part_of(cx.collection, item);
-                    cx.paint(ui, place, item.photo, part);
-                    if is_it {
-                        widgets::flag(ui.painter(), place);
-                    }
+                    stir::press(ui, response.id, place, response.clicked(), |ui| {
+                        cx.paint(ui, place, item.photo, part);
+                        if is_it {
+                            widgets::flag(ui.painter(), place);
+                        }
+                    });
                     let text = widgets::elided(ui.painter(), note, sans(SMALL), pencil(), side);
                     let at = pos2(place.left(), place.bottom() + 3.0);
                     ui.painter().galley(at, text, pencil());

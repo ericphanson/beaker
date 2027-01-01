@@ -1,5 +1,6 @@
 mod animation;
 mod scene;
+mod tap;
 
 use std::collections::BTreeMap;
 use std::fs;

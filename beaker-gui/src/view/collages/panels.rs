@@ -20,6 +20,7 @@ use super::{stage, Collages};
 use crate::collage::{Format, Kind, Knob, Looks, Paper, MOST_LETTERS, PAPERS};
 use crate::frame::{DrawerSize, Frame};
 use crate::nav::Step;
+use crate::stir;
 use crate::style::{self, blue, hair, ink, pencil, sans, BODY, SMALL};
 use crate::view::{Action, Cx, Drawer, Tab, Tone};
 use crate::widgets::{self, knob, row, Button, Turned, KNOB};
@@ -852,12 +853,14 @@ impl Collages {
             .shrink(2.0);
             let is_there = reason.is_none() && is_used;
             let opacity = if is_there { 1.0 } else { 0.45 };
-            close_up(ui, cx, place, item, opacity);
-            if is_held {
-                let ring = Stroke::new(3.0_f32, blue());
-                ui.painter()
-                    .circle_stroke(place.center(), place.width() / 2.0, ring);
-            }
+            stir::press(ui, response.id, place, response.clicked(), |ui| {
+                close_up(ui, cx, place, item, opacity);
+                if is_held {
+                    let ring = Stroke::new(3.0_f32, blue());
+                    let (middle, radius) = (place.center(), place.width() / 2.0);
+                    ui.painter().circle_stroke(middle, radius, ring);
+                }
+            });
             if let Some(text) = reason_below {
                 let at = pos2(rect.center().x, place.bottom() + 1.0);
                 ui.painter().galley(at, text, pencil());
@@ -965,13 +968,15 @@ pub fn swatch(
     let gap = if widgets::is_phone(ui) { 0.0 } else { 6.0 };
     let (rect, response) = ui.allocate_exact_size(vec2(side, side + gap), Sense::click());
     let place = Rect::from_center_size(rect.center(), vec2(side, side)).shrink(4.0);
-    let painter = ui.painter();
-    paint(painter, place);
-    painter.rect_stroke(place, 6.0, Stroke::new(1.0_f32, hair()), StrokeKind::Inside);
-    if is_chosen {
-        let ring = Stroke::new(3.0_f32, blue());
-        painter.rect_stroke(place, 6.0, ring, StrokeKind::Outside);
-    }
+    stir::press(ui, response.id, place, response.clicked(), |ui| {
+        let painter = ui.painter();
+        paint(painter, place);
+        painter.rect_stroke(place, 6.0, Stroke::new(1.0_f32, hair()), StrokeKind::Inside);
+        if is_chosen {
+            let ring = Stroke::new(3.0_f32, blue());
+            painter.rect_stroke(place, 6.0, ring, StrokeKind::Outside);
+        }
+    });
     widgets::focus_ring(ui, &response, rect);
     response.widget_info(|| WidgetInfo::selected(role, true, is_chosen, name));
     response.on_hover_text(name).clicked()

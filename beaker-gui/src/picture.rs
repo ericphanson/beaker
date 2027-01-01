@@ -5,10 +5,12 @@
 //! background, also for the photos that may come next, so that nothing has to be waited for. Everything else is cut
 //! out of the photo itself.
 
-use beaker::geometry::PixelRect;
-use egui::{pos2, vec2, Color32, Id, Pos2, Rect, Role, Sense, TextureId, Ui, Vec2, WidgetInfo};
+use beaker::geometry::{BBox, PixelRect};
+use egui::{pos2, vec2, Color32, Context, Id, Pos2, Rect, Role, Sense, TextureHandle};
+use egui::{TextureId, Ui, Vec2, WidgetInfo};
 
 use crate::collection::Sight;
+use crate::stir::{self, Bulge, Way};
 use crate::view::Cx;
 use crate::work::Full;
 
@@ -106,6 +108,15 @@ pub struct Picture {
     back: Option<(f32, f64)>,
     /// The time of the last movement.
     moves: f64,
+    /// A bird that answers to a tap, with its photo and its box in pixels of the photo.
+    tapped: Option<(usize, Rect)>,
+}
+
+/// The pictures of a photo that were painted in a frame, one above the other, and how far they were slid.
+#[derive(Default)]
+struct Painted {
+    slid: Vec2,
+    all: Vec<(TextureId, Rect, Rect)>,
 }
 
 impl Default for Picture {
@@ -119,6 +130,7 @@ impl Default for Picture {
             slid: 0.0,
             back: None,
             moves: 0.0,
+            tapped: None,
         }
     }
 }
@@ -318,10 +330,15 @@ impl Picture {
         }
         let (slid, way) = (vec2(self.slid, 0.0), view.width() + GAP);
         let is_at_rest = self.flight.is_none() && self.slid == 0.0;
-        if self.paint(ui, cx, view, scene, size, [goal, now], slid) {
+        let mut painted = Painted {
+            slid,
+            ..Painted::default()
+        };
+        if self.paint(ui, cx, view, scene, size, [goal, now], &mut painted) {
             let line = view.with_min_y(view.bottom() - 3.0);
             crate::widgets::alive(ui, line);
         }
+        self.answer(ui, view, scene.photo, now, size, &painted);
         if self.slid != 0.0 {
             let side = usize::from(self.slid < 0.0);
             if let Some(photo) = scene.beside[side] {
@@ -346,6 +363,43 @@ impl Picture {
             pointer: response.hover_pos(),
             beside,
             is_at_rest,
+        }
+    }
+
+    /// A bird that was tapped gets a little larger. `bbox` is in pixels of the photo.
+    pub fn tap(&mut self, ctx: &Context, photo: usize, bbox: BBox) {
+        let area = Rect::from_min_max(pos2(bbox.x1, bbox.y1), pos2(bbox.x2, bbox.y2));
+        self.tapped = Some((photo, area));
+        stir::tap(ctx, Self::id(photo, area), Way::SWELL);
+    }
+
+    fn id(photo: usize, area: Rect) -> Id {
+        Id::unique("bird in a photo").with((photo, area.min.x as i32, area.min.y as i32))
+    }
+
+    /// Paints the bird that answers above the photo at rest, which it covers.
+    fn answer(
+        &mut self,
+        ui: &Ui,
+        view: Rect,
+        photo: usize,
+        place: Rect,
+        size: Vec2,
+        painted: &Painted,
+    ) {
+        let Some((_, area)) = self.tapped.filter(|(tapped, _)| *tapped == photo) else {
+            return;
+        };
+        let Some(stir) = stir::now(ui.ctx(), Self::id(photo, area)) else {
+            self.tapped = None;
+            return;
+        };
+        let scale = place.width() / size.x;
+        let at = |at: Pos2| place.min + painted.slid + at.to_vec2() * scale;
+        let area = Rect::from_min_max(at(area.min), at(area.max));
+        let painter = ui.painter().with_clip_rect(view);
+        for &(texture, uv, at) in &painted.all {
+            Bulge { area, stir }.paint(&painter, texture, uv, at);
         }
     }
 
@@ -490,12 +544,14 @@ impl Picture {
         scene: &Scene,
         size: Vec2,
         [goal, now]: [Rect; 2],
-        slid: Vec2,
+        painted: &mut Painted,
     ) -> bool {
-        let (photo, dots) = (scene.photo, ui.pixels_per_point());
+        let (photo, dots, slid) = (scene.photo, ui.pixels_per_point(), painted.slid);
         let painter = ui.painter().with_clip_rect(view);
-        let draw = |texture: TextureId, uv: Rect, at: Rect| {
-            painter.image(texture, at.translate(slid), uv, Color32::WHITE);
+        let mut draw = |texture: TextureId, uv: Rect, at: Rect| {
+            let at = at.translate(slid);
+            painter.image(texture, at, uv, Color32::WHITE);
+            painted.all.push((texture, uv, at));
         };
         let fit = scale(view.size(), None, size, Near::Photo, dots);
         let whole = place(view, scene, size, Near::Photo, [1.0, dots], Vec2::ZERO);
@@ -544,7 +600,8 @@ impl Picture {
         let scale = goal.width() / size.x * dots;
         if scale > 0.999 {
             if let Some(full) = full {
-                close(ui, &painter, &full, view, goal, size);
+                let all = close(ui, &painter, &full, view, goal, size);
+                painted.all.extend(all);
                 return false;
             }
             return cx.full.is_slow(photo);
@@ -614,8 +671,15 @@ fn neighbor(ui: &Ui, cx: &mut Cx, view: Rect, photo: usize, slid: Vec2, dots: f3
     }
 }
 
-/// Paints the pixels of a photo that are in `view`, as many of them as are there already.
-fn close(ui: &Ui, painter: &egui::Painter, full: &Full, view: Rect, place: Rect, size: Vec2) {
+/// Paints the pixels of a photo that are in `view`, as many of them as are there already, and returns the pictures.
+fn close(
+    ui: &Ui,
+    painter: &egui::Painter,
+    full: &Full,
+    view: Rect,
+    place: Rect,
+    size: Vec2,
+) -> Vec<(TextureId, Rect, Rect)> {
     let scale = place.width() / size.x;
     let all = Rect::from_min_size(Pos2::ZERO, size);
     let part = Rect::from_min_max(
@@ -624,12 +688,14 @@ fn close(ui: &Ui, painter: &egui::Painter, full: &Full, view: Rect, place: Rect,
     );
     let part = part.intersect(all);
     if !part.is_positive() {
-        return;
+        return Vec::new();
     }
-    for (texture, own) in full.close(ui.ctx(), part) {
+    let paint = |(texture, own): (TextureHandle, Rect)| {
         let at = Rect::from_min_size(place.min + own.min.to_vec2() * scale, own.size() * scale);
         painter.image(texture.id(), at, EVERYTHING, Color32::WHITE);
-    }
+        (texture.id(), EVERYTHING, at)
+    };
+    full.close(ui.ctx(), part).into_iter().map(paint).collect()
 }
 
 /// Where a part of a photo is after the whole photo has gone from one place to another.
@@ -698,7 +764,6 @@ impl Magnifier {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use beaker::geometry::BBox;
 
     const VIEW: Rect = Rect::from_min_max(pos2(0.0, 50.0), pos2(1000.0, 850.0));
 

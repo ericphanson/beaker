@@ -4,7 +4,7 @@ use beaker::sharpness::Verdict;
 use beaker::sort::Sort;
 use egui::{pos2, vec2, Key, Rect, Sense, Ui, WidgetInfo};
 
-use super::photo::{controls, go_with_keys, ground, next, ways, CONTROLS};
+use super::photo::{bird_at, controls, go_with_keys, ground, next, ways, CONTROLS};
 use super::{Action, Aside, Cx, Title, Verb, View};
 use crate::collection::Item;
 use crate::frame::Frame;
@@ -257,7 +257,11 @@ impl View for OneSeries {
                 own.follow(other);
             }
             let seen = ui.push_id(pane, |ui| own.show(ui, cx, view, &scene)).inner;
-            if seen.touched.is_some() {
+            if let Some(at) = seen.touched {
+                let birds = cx.collection.photos[scene.photo].birds();
+                if let Some(bird) = bird_at(birds, at) {
+                    own.tap(ui.ctx(), scene.photo, birds[bird].body.bbox);
+                }
                 own.go(next(ways, own.near));
             }
             if !own.is_like(other) {

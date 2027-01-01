@@ -59,6 +59,7 @@ use crate::collage::{
 use crate::collection::{Collection, Item};
 use crate::frame::Frame;
 use crate::nav::{Over, Place as Page, Step};
+use crate::stir::Way;
 use crate::style::{bold, ground, hair, ink, pencil, sans, BODY, SMALL};
 use crate::view::Action;
 use crate::widgets::{self, Button, Look as Tone, Turned};
@@ -790,6 +791,24 @@ impl Collages {
         seats.into_iter().find(|one| one.id == seat)?.shown
     }
 
+    /// What was tapped moves a little. In a pattern, nobody knows which bird it is.
+    fn answer(&mut self, ui: &Ui, at: Option<Pos2>) {
+        let Some(at) = at else {
+            return;
+        };
+        let birds = &self.cast.birds;
+        let number = self.stage.bird_at(birds, at);
+        let mut decorations = self.choice.decorations.iter();
+        let decoration = decorations.find(|one| Some(one.number) == number);
+        let way = match decoration {
+            Some(one) => Way::of(one.what.origin()),
+            None => Way::of_bird(number.unwrap_or_default()),
+        };
+        if number.is_some() || self.stage.is_whole() && self.stage.poses().is_empty() {
+            self.stage.tap(ui.ctx(), birds, number, at, way);
+        }
+    }
+
     /// The seat of the bird at a point of the screen, or a decoration.
     fn seat_at(&self, at: Option<Pos2>) -> Option<u32> {
         let shown = self.stage.bird_at(&self.cast.birds, at?)?;
@@ -1406,6 +1425,7 @@ impl Collages {
             let bird = self.stage.bird_at(&self.cast.birds, at);
             let bird = bird.filter(|bird| !self.is_decoration(*bird));
             self.chooser.goal = bird.map(|bird| self.cast.item(bird));
+            self.answer(ui, Some(at));
         }
         if self.stage.is_whole() && kind.pattern().is_some() {
             self.stage.leave_birds();
@@ -1654,6 +1674,7 @@ impl Collages {
             }
             // A second touch lets go of it.
             self.held = if seat == self.held { None } else { seat };
+            self.answer(ui, at);
         } else if self.touch.is_none() {
             let (begins, is_long) = (response.drag_started(), response.long_touched());
             let seat = self.seat_at(origin.filter(|_| begins || is_long));

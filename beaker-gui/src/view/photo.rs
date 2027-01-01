@@ -18,6 +18,7 @@ use crate::outline::{Outlines, Traced};
 use crate::parts::{self, Asked, Part, Parts};
 use crate::picture::{prepare, Near, Picture, Scene, Seen};
 use crate::settings::Layer;
+use crate::stir;
 use crate::style::{
     blue, bold, field, ink, italic, pencil, rail, red, sans, serif, BODY, NAME, SMALL, STAGES,
     TITLE,
@@ -171,6 +172,10 @@ impl View for OnePhoto {
         self.name_marks(ui, cx, area, about);
         self.asked.follow(ui, about, item, seen.pointer);
         if let Some(at) = seen.touched {
+            if let Some(bird) = bird_at(one.birds(), at) {
+                let bbox = one.birds()[bird].body.bbox;
+                self.picture.tap(ui.ctx(), photo, bbox);
+            }
             let other = bird_at(one.birds(), at).filter(|bird| Some(*bird) != item.bird);
             let at = seen.place.min + at.to_vec2() * scale;
             // Another bird is chosen, and then the title has its name.
@@ -295,7 +300,7 @@ pub fn go_with_keys(ui: &Ui, picture: &mut Picture, ways: &[(Near, &str)]) {
     }
 }
 
-fn bird_at(birds: &[Bird], at: Pos2) -> Option<usize> {
+pub fn bird_at(birds: &[Bird], at: Pos2) -> Option<usize> {
     let holds = |(_, bird): &(usize, &Bird)| {
         let bbox = bird.body.bbox;
         (bbox.x1..bbox.x2).contains(&at.x) && (bbox.y1..bbox.y2).contains(&at.y)
@@ -385,12 +390,13 @@ fn faces(ui: &mut Ui, cx: &mut Cx, below: Rect, item: Item, picture: &mut Pictur
                 ui.painter().rect_filled(rect.expand(by), 0.0, color);
             }
         }
-        cx.paint(
-            ui,
-            rect,
-            item.photo,
-            Some(around(size, bird, true, 1.0, 0.7)),
-        );
+        let part = Some(around(size, bird, true, 1.0, 0.7));
+        stir::press(ui, response.id, rect, response.clicked(), |ui| {
+            cx.paint(ui, rect, item.photo, part);
+        });
+        if response.clicked() {
+            picture.tap(ui.ctx(), item.photo, bird.body.bbox);
+        }
         widgets::focus_ring(ui, &response, rect);
         let name = format!(
             "Bird {}: {}",
@@ -427,12 +433,14 @@ impl OnePhoto {
                     let bird = item.bird.map(|bird| &one.birds()[bird]);
                     let part = one.size().zip(bird);
                     let part = part.map(|(size, bird)| around(size, bird, false, 1.0, 0.8));
-                    cx.paint(ui, rect, photo, part);
-                    if is_open {
-                        let line = Stroke::new(3.0_f32, ink());
-                        ui.painter()
-                            .rect_stroke(rect, 0.0, line, StrokeKind::Inside);
-                    }
+                    stir::press(ui, id, rect, response.clicked(), |ui| {
+                        cx.paint(ui, rect, photo, part);
+                        if is_open {
+                            let line = Stroke::new(3.0_f32, ink());
+                            ui.painter()
+                                .rect_stroke(rect, 0.0, line, StrokeKind::Inside);
+                        }
+                    });
                     widgets::focus_ring(ui, &response, rect);
                     let name = format!("Photo {} of {}", k + 1, photos.len());
                     response.widget_info(|| {
