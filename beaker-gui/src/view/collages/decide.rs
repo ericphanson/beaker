@@ -16,8 +16,9 @@ use crate::view::Cx;
 
 /// The special birds are chosen among so many.
 const ENOUGH: usize = 5;
-/// After so many seconds, those that are cut out by then have to do, and after so many, round pieces of their photos. Only then
-/// does the speed of the device matter.
+/// So many have to do if beaker has waited for the first number of seconds, and whatever is there after the second one, even if
+/// these are only round pieces of photos. Otherwise, the speed of the device doesn't matter.
+const FEWER: usize = 3;
 const PATIENCE: [f64; 2] = [4.0, 8.0];
 /// Cutouts that were made before come one right after the other. As long as no pause is longer, beaker waits for all birds if no
 /// more are to be found, and arranges them together. So whoever opens the collage again sees the same one.
@@ -120,20 +121,23 @@ impl Collages {
         let seats = self.in_order(cx);
         let is_settled = |seat: &Seat| seat.shown.is_some_and(|bird| self.cast.is_settled(bird));
         let has_all = !self.is_growing && seats.iter().all(is_settled);
+        let [is_late, is_too_late] = PATIENCE.map(|most| waited > most);
+        let count = if is_late { count.min(FEWER) } else { count };
         let first = if has_all { seats.len() } else { count };
         let is_enough = seats.len() >= count && seats.iter().take(first).all(is_settled);
-        let [is_late, is_too_late] = PATIENCE.map(|most| waited > most);
-        let ready = seats.iter().filter_map(|seat| Some((seat.id, seat.shown?)));
-        let mut cut = Vec::from_iter(ready.clone());
-        cut.retain(|(_, bird)| self.cast.is_cut(*bird));
-        cut.truncate(first);
-        if !cut.is_empty() && (is_enough || is_late) {
-            return Some(cut);
-        }
         // Without the model, there are only round pieces.
-        let has_no_others = is_enough || is_too_late || self.cast.problem.is_some();
-        let round = Vec::from_iter(ready.take(first));
-        (!round.is_empty() && has_no_others).then_some(round)
+        if !is_enough && !is_too_late && self.cast.problem.is_none() {
+            return None;
+        }
+        let ready = seats.iter().filter_map(|seat| Some((seat.id, seat.shown?)));
+        let ready = Vec::from_iter(ready);
+        let mut best = ready.clone();
+        best.retain(|(_, bird)| self.cast.is_cut(*bird));
+        if best.is_empty() {
+            best = ready;
+        }
+        best.truncate(first);
+        (!best.is_empty()).then_some(best)
     }
 
     /// The seats with birds, in the order in which beaker looks at them: that of the photos as long as more are analyzed, and then

@@ -23,6 +23,7 @@ use anyhow::{ensure, Context, Result};
 use beaker::collage::decor::{self, Site, Spot};
 use beaker::collage::dial::Dial;
 use beaker::collage::draw::Sticker;
+use beaker::collage::faces::{hidden, uncover};
 use beaker::collage::pattern::fit::Search;
 use beaker::collage::pattern::kaleidoscope::{Head, Kaleidoscope, Layer, Source};
 use beaker::collage::pattern::{Choices, Ground, Pattern};
@@ -50,6 +51,8 @@ const ARRANGEMENTS: usize = 16;
 const SEARCHES: usize = 4;
 /// How many colors that suit the birds are offered.
 const COLORS: usize = 4;
+/// If more of a face is hidden by another bird, the birds are arranged anew once all are there.
+const HIDDEN: f32 = 0.25;
 /// Numbers from here on belong to birds that stand in for those that are still to come.
 const STAND_INS: u32 = 1 << 31;
 /// How many different ones there are.
@@ -903,7 +906,8 @@ impl Studio {
         let from_shown = || {
             let shown = shown?;
             let gaps = gaps(&shown.task.birds, &task.birds)?;
-            // Once all birds are there, they stay if every place has a bird that beaker would not leave out.
+            // Once all birds are there, they stay if every place has a bird that beaker would not leave out, and nobody hides
+            // the face of another.
             let is_complete = shown.task.is_open && !task.is_open;
             let has_flaws = || {
                 let wanted = task.wanted.iter();
@@ -911,8 +915,8 @@ impl Studio {
                 let wanted = Vec::from_iter(wanted.filter_map(place));
                 !left_out(birds, &wanted, task.size, &task.style).is_empty()
             };
-            let has_changed = !gaps.is_empty() || is_complete && has_flaws();
-            if has_changed && may_have_gaps != Some(true) {
+            let may_move = may_have_gaps != Some(true);
+            if may_move && (!gaps.is_empty() || is_complete && has_flaws()) {
                 return None;
             }
             // Always from the first one, because a bird would get smaller each time that somebody tries another photo of it.
@@ -922,6 +926,13 @@ impl Studio {
                 false => first.without(&gaps).into(),
             };
             let mut arrangement = self.with_others(&first, task, birds)?;
+            if is_complete && may_move {
+                uncover(birds, &mut arrangement.places);
+                let hidden = hidden(birds, &arrangement.places).into_iter();
+                if hidden.fold(0.0, f32::max) > HIDDEN {
+                    return None;
+                }
+            }
             if first.task.is_open && !task.is_open {
                 // The first bird decided about the size.
                 arrangement = arrangement.fitted(birds, task.size);
@@ -1918,6 +1929,50 @@ mod tests {
                 "{design:?}"
             );
         }
+    }
+
+    #[test]
+    fn birds_that_fill_all_places_stay_unless_one_hides_the_face_of_another() {
+        let mut stays = [0; 2];
+        for design in open_designs() {
+            let mut studio = studio(9);
+            let birds = Vec::from_iter(0..9);
+            let mut before = None;
+            for count in 1..=9 {
+                let plan = Plan {
+                    places: 9,
+                    ..plan(design, &birds[..count])
+                };
+                before = Some(arranged(&mut studio, &plan, true));
+            }
+            let before = before.unwrap();
+            let now = arranged(&mut studio, &plan(design, &birds), true);
+            let is_free = |found: &Found| {
+                let its = found
+                    .numbers
+                    .iter()
+                    .map(|number| &studio.birds[number].bird);
+                let its = Vec::from_iter(its.cloned());
+                let mut places = found.arrangement.places.clone();
+                uncover(&its, &mut places);
+                let mut hidden = hidden(&its, &places).into_iter();
+                hidden.all(|hidden| hidden <= HIDDEN)
+            };
+            assert!(is_free(&now), "{design:?}");
+            let at = |found: Found| {
+                let width = found.arrangement.size[0] as f32;
+                let places = by_number(found).into_iter();
+                let at = places.map(|(bird, place)| (bird, place.at * (1.0 / width)));
+                Vec::from_iter(at)
+            };
+            let was_free = is_free(&before);
+            let [before, now] = [before, now].map(at);
+            let mut pairs = before.iter().zip(&now);
+            let has_moved = pairs.any(|(before, now)| (before.1 - now.1).length() > 0.01);
+            assert_eq!(has_moved, !was_free, "{design:?}");
+            stays[usize::from(was_free)] += 1;
+        }
+        assert!(stays[1] > 0, "{stays:?}");
     }
 
     /// The birds have the same places, but these can be others in the list.

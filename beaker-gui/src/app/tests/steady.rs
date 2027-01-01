@@ -576,7 +576,8 @@ fn the_first_picture_comes_soon() {
     for design in DESIGNS {
         assert!(frames(1, design, FAST) < 3, "{design:?}");
         assert!(frames(12, design, USUAL) < 3 * FRAMES, "{design:?}");
-        assert!(frames(12, design, SLOW) < 5 * FRAMES, "{design:?}");
+        let most = if design.is_none() { 5 } else { 9 };
+        assert!(frames(12, design, SLOW) < most * FRAMES, "{design:?}");
         let stuck = Speed {
             pace: 1000 * FRAMES,
             ..USUAL
