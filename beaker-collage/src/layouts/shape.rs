@@ -13,7 +13,7 @@ use crate::place::Place;
 use crate::setting::Setting;
 use crate::text::Line;
 use crate::typeface::Typeface;
-use crate::{Dial, Shape, Style};
+use crate::{Dial, Dials, Shape, Style};
 
 /// How much of the canvas a shape takes up at most.
 const FILLED: f32 = 0.93;
@@ -35,6 +35,8 @@ const LEADING: f32 = 0.06;
 const MOST_WORDS: usize = 10;
 /// With fewer birds per letter, birds appear several times.
 const PER_LETTER: usize = 6;
+/// The most birds in all if each appears several times, because more take too long.
+const MOST: usize = 240;
 /// The sizes of birds in narrow parts, compared with those in wide ones, in the order in which they are
 /// tried. No bird is where even the smallest are too large.
 const NARROW: [f32; 5] = [1.0, 0.85, 0.7, 0.55, 0.42];
@@ -46,8 +48,9 @@ const COVERED: f32 = 0.7;
 pub(crate) fn arrange(task: &Task, shape: &Shape) -> Result<Arranged> {
     let canvas = task.canvas;
     let mut center = canvas / 2.0;
-    let mut repeated = task.clone();
     let mut without_legs = None;
+    let count = task.birds.len().max(1);
+    let mut enough = count;
     let paper = match shape {
         Shape::Heart => {
             let (paper, bounds) = heart(canvas);
@@ -57,13 +60,7 @@ pub(crate) fn arrange(task: &Task, shape: &Shape) -> Result<Arranged> {
         Shape::Text(text) => {
             let paper = text_shape(canvas, text, letters(&task.style))?;
             let letters = text.split_whitespace().map(|word| word.chars().count());
-            let enough = PER_LETTER * letters.sum::<usize>();
-            let count = task.birds.len().max(1);
-            let all = || (0..count.max(enough)).map(|k| k % count);
-            repeated.birds = all().map(|k| task.birds[k]).collect();
-            repeated.weights = all().map(|k| task.weights[k]).collect();
-            repeated.largest = all().map(|k| task.largest[k]).collect();
-            repeated.sides = all().map(|_| None).collect();
+            enough = enough.max(PER_LETTER * letters.sum::<usize>());
             paper
         }
         Shape::Bird(bird) => {
@@ -86,17 +83,31 @@ pub(crate) fn arrange(task: &Task, shape: &Shape) -> Result<Arranged> {
             Outline::on_canvas(canvas, |p| size * edge(frame.to_bird(p)))
         }
     };
-    let count = repeated.birds.len() as f32;
+    let [_, highest, _] = Dial::Times.facts().range;
+    let most = (MOST / count).clamp(1, highest as usize);
+    if let Some(times) = task.style.dials.count(Dial::Times) {
+        enough = count * times.min(most);
+    }
+    let all = || (0..enough).map(|k| k % count);
+    let repeated = Task {
+        birds: all().map(|k| task.birds[k]).collect(),
+        weights: all().map(|k| task.weights[k]).collect(),
+        largest: all().map(|k| task.largest[k]).collect(),
+        sides: vec![None; enough],
+        ..task.clone()
+    };
     let look = |at: Point| task.look(center, (at - center).angle() + 90.0);
     let room = without_legs.as_ref().unwrap_or(&paper);
-    let weight = weights(canvas, room, count);
+    let weight = weights(canvas, room, enough as f32);
     let first = spread(&repeated, room, &weight, &look);
     let mut places = grow(&repeated, Room::Within(room), &look, &first)?;
     for place in &mut places {
-        place.bird %= task.birds.len().max(1);
+        place.bird %= count;
     }
     let setting = Setting {
         paper: Some(paper),
+        dials: Dials::from_iter([(Dial::Times, enough.div_ceil(count) as f32)]),
+        limits: vec![(Dial::Times, [1.0, most as f32])],
         ..Setting::default()
     };
     Ok((places, center, setting))
@@ -213,13 +224,13 @@ pub(crate) fn clearest(birds: &[&Bird]) -> usize {
     best.map_or(0, |(bird, _)| bird)
 }
 
-/// Words, on as many lines as let the letters be largest.
 /// The font that a person has chosen for a word, or the usual one.
 fn letters(style: &Style) -> Typeface {
     let chosen = style.dials.count(Dial::Letters).unwrap_or(0);
     Typeface::WIDE[chosen]
 }
 
+/// Words, on as many lines as let the letters be largest.
 fn text_shape(canvas: Point, text: &str, font: Typeface) -> Result<Outline> {
     let words = Vec::from_iter(text.split_whitespace());
     let mut options = Vec::new();

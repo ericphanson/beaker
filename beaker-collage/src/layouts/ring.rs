@@ -13,7 +13,7 @@ use crate::geometry::{Dice, Point, Rect};
 use crate::place::{Place, Posed};
 use crate::seats::{assign, seat};
 use crate::setting::Setting;
-use crate::Gaze;
+use crate::{Dial, Gaze};
 
 /// The free space in the middle, from its center to its edge, and the space at the edges of the
 /// canvas, as fractions of the shorter side of the canvas.
@@ -105,7 +105,7 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
         center: middle,
         lower: 0.0,
         size: short / 4.0,
-        hole: HOLE * short,
+        hole: hole(task) * short,
     };
     ring.divide(&counts(task));
 
@@ -200,10 +200,17 @@ fn alone(task: &Task, k: usize, bird: &Bird) -> Place {
     Place { at, ..place }
 }
 
+/// The free space that a person has chosen, or the usual one, as in [`HOLE`].
+fn hole(task: &Task) -> f32 {
+    let across = task.style.dials.get(Dial::Hole);
+    across.map_or(HOLE, |across| across / 2.0)
+}
+
 /// How many birds stand on each oval, from the outside inward.
 fn counts(task: &Task) -> Vec<usize> {
     let short = task.canvas.x.min(task.canvas.y);
     let count = task.birds.len();
+    let hole = hole(task) * short;
     let need = |(bird, weight): (&&Bird, &f32)| {
         let size = Rect::around(bird.outline.extremes.iter().copied()).size();
         (size.x + size.y) / 2.0 * weight * INTERLOCKED
@@ -216,7 +223,7 @@ fn counts(task: &Task) -> Vec<usize> {
         let length = move |k: usize| {
             let inward = (k as f32 + 0.5) * need * size;
             let radii = half - Point::new(inward, inward);
-            let has_hole = radii.x.min(radii.y) > HOLE * short + 0.5 * need * size;
+            let has_hole = radii.x.min(radii.y) > hole + 0.5 * need * size;
             if has_hole {
                 std::f32::consts::PI * (radii.x + radii.y)
             } else {

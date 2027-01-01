@@ -9,6 +9,8 @@ use crate::geometry::Point;
 use crate::packing::{pack, Room};
 use crate::place::{Place, Posed};
 use crate::setting::Setting;
+use crate::traits::drawn_sizes;
+use crate::Dial;
 
 /// How much larger the star is than others.
 const LARGER: f32 = 1.5;
@@ -33,9 +35,14 @@ pub(crate) fn arrange(task: &Task, star: Option<usize>) -> Result<Arranged> {
     let mut birds = task.birds.clone();
     birds[star] = &as_photographed;
     let mut weights = task.weights.clone();
-    weights[star] = LARGER;
+    let own = match task.style.dials.is_on(Dial::Sizes) {
+        Some(true) => drawn_sizes(&task.birds)[star],
+        _ => 1.0,
+    };
+    let larger = own * task.style.dials.get(Dial::Middle).unwrap_or(LARGER);
+    weights[star] = larger;
     let areas = weights.iter().map(|weight| weight * weight).sum::<f32>();
-    let size = (COVERED * task.canvas.x * task.canvas.y / areas).sqrt() * LARGER;
+    let size = (COVERED * task.canvas.x * task.canvas.y / areas).sqrt() * larger;
     let (head, _) = task.birds[star].head.unwrap_or_default();
     let mut face = Place::new(star, middle, size).frame().to_canvas(head);
     let packed = Task {
@@ -91,4 +98,55 @@ fn most_striking(birds: &[&Bird]) -> usize {
         a.cmp(&b).then(sharp.total_cmp(&sharper))
     };
     (0..birds.len()).max_by(compare).unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bird::Names;
+    use crate::traits::{Flight, Gait, Life, Traits};
+    use crate::{arrange, made_up, Layout, Style};
+
+    #[test]
+    fn the_middle_bird_is_larger_than_others_of_its_size() {
+        let mut birds = made_up::birds(7);
+        for (k, bird) in birds.iter_mut().enumerate() {
+            let traits = Traits {
+                mass: if k < 2 { 10.0 } else { 500.0 },
+                wing: 100.0,
+                company: 0.0,
+                life: Life::Percher,
+                gait: Gait::Hops,
+                flight: Flight::Flaps,
+                is_nocturnal: false,
+            };
+            bird.about.names = Some(Names {
+                traits: Some(traits),
+                ..Names::default()
+            });
+        }
+        // How much larger the bird in the middle is than a usual one.
+        let larger = |star, middle, has_true_sizes| {
+            let dials = [
+                (Dial::Middle, middle),
+                (Dial::Sizes, f32::from(has_true_sizes)),
+            ];
+            let style = Style {
+                dials: dials.into_iter().collect(),
+                ..Style::of(Layout::Stare(Some(star)))
+            };
+            let places = arrange(&birds, [600, 400], &style, &|_| true)
+                .unwrap()
+                .places;
+            let size = |k| places.iter().find(|place| place.bird == k).unwrap().size;
+            size(star) / size(6)
+        };
+        for has_true_sizes in [false, true] {
+            let by = larger(0, 300.0, has_true_sizes) / larger(0, 150.0, has_true_sizes);
+            assert!(by > 1.4, "{by}"); // The others are enlarged where there is room
+        }
+        let [wren, crow] =
+            [0, 5].map(|star| larger(star, 150.0, true) / larger(star, 150.0, false));
+        assert!(wren < 0.7 && crow > 0.9, "{wren} {crow}");
+    }
 }

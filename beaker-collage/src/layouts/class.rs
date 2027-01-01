@@ -14,7 +14,7 @@ use crate::seats::assign;
 use crate::setting::{Caption, Lettering, Setting};
 use crate::text::{captions, Line};
 use crate::typeface::Typeface;
-use crate::Gaze;
+use crate::{Dial, Dials, Gaze};
 
 /// How much heads count for the sizes of the birds, and their size, as a fraction of the distance
 /// between two heads in a row.
@@ -32,6 +32,12 @@ const CELLS: f32 = 26.0;
 /// Up to how much of a face may be hidden, and how far a bird may rise, in distances between heads.
 const HIDDEN: f32 = 0.02;
 const RAISED: f32 = 0.5;
+/// The space above a head that would be cut off without it, in sizes of the head.
+const ABOVE_HEAD: f32 = 0.3;
+/// In a number of rows that somebody has chosen, birds have at least this fraction of their usual size.
+const KEPT: f32 = 0.5;
+/// And they take up at least this fraction of the width of the photo.
+const NARROWEST: f32 = 0.22;
 
 /// The mat at the sides and at the top, as fractions of the width and the height of the canvas.
 const MAT: [f32; 2] = [0.05, 0.06];
@@ -48,34 +54,62 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
     let canvas = task.canvas;
     let count = task.birds.len();
     let has_names = task.style.has_names && task.birds.iter().any(|bird| name(bird).is_some());
-    let mut photo = Rect {
+    let whole = Rect {
         left: 0.0,
         top: 0.0,
         right: canvas.x,
         bottom: canvas.y,
     };
-    let mut rows = rows(count, photo.size());
-    let mut size = 0.0;
-    if has_names {
-        // The names need about as much room wherever everybody stands, and the photo gets the rest.
-        let many = ((count as f32 - 16.0) / 24.0).clamp(0.0, 1.0);
-        size = (TEXT[0] + (TEXT[1] - TEXT[0]) * many) * canvas.x.min(canvas.y);
-        let anybody = Vec::from_iter(0..count);
+    // The names need about as much room wherever everybody stands, and the photo gets the rest.
+    let many = ((count as f32 - 16.0) / 24.0).clamp(0.0, 1.0);
+    let largest = (TEXT[0] + (TEXT[1] - TEXT[0]) * many) * canvas.x.min(canvas.y);
+    let anybody = Vec::from_iter(0..count);
+    let framed = |rows: &[usize]| {
+        let mut size = largest;
         loop {
-            let lines = caption(task, &rows, &anybody, size).len() as f32;
+            let lines = caption(task, rows, &anybody, size).len() as f32;
             let needed = (lines + 1.5) * LEADING * size;
             if needed < LONGEST * canvas.y || size < 1.0 {
-                photo = Rect {
+                let photo = Rect {
                     left: MAT[0] * canvas.x,
                     top: MAT[1] * canvas.y,
                     right: (1.0 - MAT[0]) * canvas.x,
                     bottom: canvas.y - needed,
                 };
-                break;
+                return (photo, size);
             }
             size *= 0.9;
         }
-        rows = self::rows(count, photo.size());
+    };
+    let (mut photo, mut size) = (whole, 0.0);
+    let mut rows = rows(count, photo.size(), None);
+    if has_names {
+        (photo, size) = framed(&rows);
+        rows = self::rows(count, photo.size(), None);
+    }
+    // Somebody can choose another number of rows, unless the birds get much smaller or stand in a narrow tower. A single row
+    // is a picture of its own.
+    let usual = rows.len();
+    let least = KEPT * step(&rows, photo.size());
+    let is_fine = |number: &usize| {
+        let rows = self::rows(count, photo.size(), Some(*number));
+        let step = step(&rows, photo.size());
+        let widest = rows.iter().copied().max().unwrap_or(1) as f32;
+        step >= least && widest * step >= NARROWEST * photo.size().x
+    };
+    let most = (usual + 1..=count).take_while(is_fine).last();
+    let most = most.unwrap_or(usual);
+    let limits = vec![(Dial::Rows, [1.0, most as f32])];
+    let own = task.style.dials.count(Dial::Rows);
+    let own = own.map(|own| own.clamp(1, most));
+    if let Some(own) = own.filter(|own| *own != usual) {
+        rows = self::rows(count, photo.size(), Some(own));
+        if has_names {
+            (photo, size) = framed(&rows);
+        }
+    }
+    let highest = photo.top;
+    if has_names {
         // A few birds need less height.
         let Point { x: wide, y: high } = photo.size();
         let step = wide / (rows[0] as f32 + 0.35);
@@ -84,8 +118,13 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
         photo.top += 0.45 * empty;
         photo.bottom -= 0.55 * empty;
     }
-    let (places, seats) = seated(task, &rows, photo)?;
-    let mut setting = Setting::default();
+    let (mut places, seats) = seated(task, &rows, photo)?;
+    whole_heads(task, &mut places, &mut photo, highest);
+    let mut setting = Setting {
+        dials: Dials::from_iter([(Dial::Rows, rows.len() as f32)]),
+        limits,
+        ..Setting::default()
+    };
     if has_names {
         setting.mat = Some(photo);
         // Now that everybody has a seat, the lines may break elsewhere.
@@ -112,14 +151,15 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
 
 /// How many birds stand in each row, from the back, for a photo of this size. Rows differ by one bird if
 /// possible, so that the heads of one are between those of the next.
-fn rows(count: usize, photo: Point) -> Vec<usize> {
+fn rows(count: usize, photo: Point, own: Option<usize>) -> Vec<usize> {
     let shape = |rows: &usize| {
         let step = photo.x / count.div_ceil(*rows) as f32;
         let needed = step * (ABOVE + BELOW + RISE * (rows - 1) as f32);
         (photo.y / needed).max(needed / photo.y)
     };
     let best = |a: &usize, b: &usize| shape(a).total_cmp(&shape(b));
-    let rows = (1..=count.max(1)).min_by(best).unwrap_or(1);
+    let best = (1..=count.max(1)).min_by(best).unwrap_or(1);
+    let rows = own.map_or(best, |own| own.clamp(1, count.max(1)));
     let mut counts = vec![count / rows; rows];
     // First those between the others get one more, the second row from the front first.
     let order = (0..rows).rev().skip(1).step_by(2);
@@ -128,12 +168,45 @@ fn rows(count: usize, photo: Point) -> Vec<usize> {
     counts
 }
 
-/// The places from back to front, and the bird in each seat, row by row from the back.
-fn seated(task: &Task, rows: &[usize], photo: Rect) -> Result<(Vec<Place>, Vec<usize>)> {
+/// The distance between two heads in a row, for rows with so many birds in a photo of this size.
+fn step(rows: &[usize], photo: Point) -> f32 {
     let widest = rows.iter().copied().max().unwrap_or(1) as f32;
     let behind = (rows.len() - 1) as f32;
+    (photo.x / (widest + 0.35)).min(photo.y / (ABOVE + BELOW + 0.5 * behind))
+}
+
+/// Who has risen to be seen may be too high for the photo. It gets higher, up to `highest`, and if that is not enough,
+/// everybody gets smaller, so that no head is cut off.
+fn whole_heads(task: &Task, places: &mut [Place], photo: &mut Rect, highest: f32) {
+    // The top of each head, and the same with some space above it.
+    let tops = places.iter().map(|place| {
+        let (bird, frame) = (task.birds[place.bird], place.frame());
+        let face = bird.face.iter().map(|p| frame.to_canvas(*p).y);
+        let top = face.reduce(f32::min);
+        let top = top.unwrap_or_else(|| place.bounds(bird).top);
+        let head = bird.head.map_or(0.0, |(_, size)| size * place.size);
+        [top, top - ABOVE_HEAD * head]
+    });
+    let tops = tops.reduce(|a, b| [0, 1].map(|k| a[k].min(b[k])));
+    let Some([_, needed]) = tops.filter(|[top, _]| *top < photo.top) else {
+        return;
+    };
+    photo.top = needed.max(highest);
+    let foot = Point::new(photo.center().x, photo.bottom);
+    let smaller = (photo.bottom - photo.top) / (photo.bottom - needed);
+    if smaller < 1.0 {
+        for place in places {
+            place.at = foot + (place.at - foot) * smaller;
+            place.size *= smaller;
+        }
+    }
+}
+
+/// The places from back to front, and the bird in each seat, row by row from the back.
+fn seated(task: &Task, rows: &[usize], photo: Rect) -> Result<(Vec<Place>, Vec<usize>)> {
+    let behind = (rows.len() - 1) as f32;
     let Point { x: wide, y: high } = photo.size();
-    let step = (wide / (widest + 0.35)).min(high / (ABOVE + BELOW + 0.5 * behind));
+    let step = step(rows, photo.size());
     let rise = if behind > 0.0 {
         ((high - (ABOVE + BELOW) * step) / behind).min(1.3 * step)
     } else {
@@ -325,14 +398,54 @@ fn wrapped(text: &str, widest: f32) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bird::Names;
+    use crate::{arrange, made_up, Layout, Style};
+
+    #[test]
+    fn no_number_of_rows_cuts_off_a_head() {
+        let mut birds = made_up::birds(60);
+        for (k, bird) in birds.iter_mut().enumerate() {
+            bird.about.names = Some(Names {
+                english: Some(format!("{} Plover", "Red-capped ".repeat(k % 3))),
+                ..Names::default()
+            });
+        }
+        for (count, size, has_names) in [
+            (2, [900, 600], false),
+            (16, [900, 675], true),
+            (16, [600, 900], false),
+            (60, [900, 600], false),
+            (60, [1200, 500], false),
+        ] {
+            for number in 0..=16 {
+                let dials = [(Dial::Rows, number as f32)];
+                let style = Style {
+                    dials: dials.into_iter().filter(|_| number > 0).collect(),
+                    has_names,
+                    ..Style::of(Layout::Class)
+                };
+                let found = arrange(&birds[..count], size, &style, &|_| true).unwrap();
+                let top = found.setting.mat.map_or(0.0, |mat| mat.top);
+                for place in &found.places {
+                    let frame = place.frame();
+                    let face = birds[place.bird].face.iter();
+                    let highest = face.map(|p| frame.to_canvas(*p).y).fold(f32::MAX, f32::min);
+                    let what = format!("{count} birds in {number} rows at {size:?}");
+                    assert!(highest >= top, "{what}: {highest} is above {top}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn rows_are_filled_evenly() {
         let photo = Point::new(1620.0, 830.0);
-        assert_eq!(rows(1, photo), [1]);
-        assert_eq!(rows(16, photo), [5, 6, 5]);
+        assert_eq!(rows(1, photo, None), [1]);
+        assert_eq!(rows(16, photo, None), [5, 6, 5]);
+        assert_eq!(rows(16, photo, Some(2)), [8, 8]);
+        assert_eq!(rows(3, photo, Some(9)), [1, 1, 1]);
         for count in 1..120 {
-            let rows = rows(count, photo);
+            let rows = rows(count, photo, None);
             assert_eq!(rows.iter().sum::<usize>(), count);
             let (least, most) = (rows.iter().min(), rows.iter().max());
             assert!(most.unwrap() - least.unwrap() <= 1, "{rows:?}");
