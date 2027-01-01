@@ -184,6 +184,15 @@ struct KindInfo {
     words: String,
 }
 
+fn words_of(name: Option<&Name>) -> String {
+    let family = name.and_then(Name::family);
+    let family = family.map(|family| [family.scientific, family.english, family.order]);
+    let own = name.map(|name| [Some(&*name.scientific), name.english.as_deref()]);
+    let all = own.into_iter().flatten().flatten();
+    let words = all.chain(family.into_iter().flatten()).flat_map(words);
+    Vec::from_iter(words).join(" ")
+}
+
 impl KindInfo {
     fn is_of(&self, family: &str) -> bool {
         let own = self.name.as_ref().and_then(Name::family);
@@ -310,20 +319,21 @@ impl Collection {
         if let Some(&kind) = self.kind_by_name.get(key) {
             return kind;
         }
-        let family = name.as_ref().and_then(Name::family);
-        let family = family.map(|family| [family.scientific, family.english, family.order]);
-        let own = name
-            .iter()
-            .flat_map(|name| [Some(&*name.scientific), name.english.as_deref()]);
-        let all = own.flatten().chain(family.into_iter().flatten());
-        let words = all.flat_map(words);
         self.kind_by_name.insert(key.into(), self.kinds.len());
         self.kinds.push(KindInfo {
             rank,
-            words: Vec::from_iter(words).join(" "),
+            words: words_of(name.as_ref()),
             name,
         });
         self.kinds.len() - 1
+    }
+
+    /// After the library has got the families of birds.
+    pub fn renew_families(&mut self) {
+        for kind in &mut self.kinds {
+            kind.words = words_of(kind.name.as_ref());
+        }
+        self.change();
     }
 
     /// The name of a bird: the owner's if there is one, otherwise beaker's.

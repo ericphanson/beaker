@@ -1016,7 +1016,11 @@ fn missing(birds: &[Bird], own: usize, size: [u32; 2]) -> Option<&'static str> {
 /// What is typical of the species, which the photo may not show.
 fn species(ui: &mut Ui, cx: &Cx, item: Item) {
     let Some(traits) = typical::of(cx.collection, item) else {
-        say(ui, "Beaker does not know which species it is.", pencil());
+        let text = match crate::names::has_families() {
+            true => "Beaker does not know which species it is.",
+            false => "Beaker has not loaded this yet.",
+        };
+        say(ui, text, pencil());
         return;
     };
     let size = format!(

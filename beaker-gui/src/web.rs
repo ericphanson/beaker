@@ -66,8 +66,8 @@ extern "C" {
     /// Whether this file could not be loaded. The next frame after a few seconds tries it again.
     #[wasm_bindgen(js_name = isMissing)]
     pub fn is_missing(name: &str) -> bool;
-    /// `assets/species.txt`, in the same way.
-    pub fn species() -> Option<Vec<u8>>;
+    /// The list with this name, in the same way: `species` from `assets`, or the tables of the library.
+    pub fn list(name: &str) -> Option<Vec<u8>>;
     /// Loads the complete fonts for `has_letters`.
     #[wasm_bindgen(js_name = askForLetters)]
     fn ask_for_letters();

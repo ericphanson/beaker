@@ -9,7 +9,7 @@ use chrono::{Datelike, NaiveDateTime};
 use serde::{Deserialize, Serialize};
 
 use super::filter::{along, Clause, Filter, Sieve, Yours, HABITATS};
-use super::{merit, Collection, Item, KindInfo};
+use super::{merit, Collection, Item, KindInfo, Photo};
 
 /// Everything, or only some of the birds.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -335,7 +335,10 @@ impl Collection {
                 let quality = |photo: usize| self.photos[photo].record.quality.unwrap_or(-1.0);
                 photos.order_by(|&a, &b| quality(b).total_cmp(&quality(a)));
             }
-            PhotoOrder::File => photos.sort_by_cached_key(|&photo| self.photos[photo].file_name()),
+            PhotoOrder::File => {
+                let names = Vec::from_iter(self.photos.iter().map(Photo::file_name));
+                photos.order_by_key(|&photo| &names[photo]);
+            }
         }
     }
 

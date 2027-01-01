@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use beaker::collage::motion::{Motion, Pose};
 use beaker::collage::{Aiming, Bird, Flaw, Look, Place, Point};
-use beaker::sort::Sort;
+use beaker::sort::{gather, Sort};
 use egui::epaint::{Mesh, Vertex};
 use egui::{
     pos2, vec2, Color32, ColorImage, Context, Painter, Pos2, Rect, Shape, Stroke, TextureHandle,
@@ -409,7 +409,7 @@ impl Stage {
         let target = wish.look.map(|look| (look, wish.aiming));
         let turned = wish.hands.iter();
         let turned = turned.filter_map(|(bird, hand)| Some((*bird as usize, hand.stance?)));
-        self.motion.turned = turned.collect();
+        self.motion.turned = gather(turned);
         if let Some((bird, size)) = wish.turning {
             if let Some(hand) = wish.hands.get(&bird) {
                 let bird = bird as usize;

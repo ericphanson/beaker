@@ -14,19 +14,56 @@ struct Species {
     position: usize,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-fn file() -> Option<Vec<u8>> {
-    Some(include_bytes!("../assets/species.txt").to_vec())
+/// Gives the library the families and traits of birds, if the files with them are here. The program of the website's page is
+/// smaller without them.
+pub fn take_families() -> bool {
+    #[cfg(not(feature = "tables"))]
+    if !has_families() {
+        let [families, traits] = ["families", "traits"].map(list);
+        let (Some(families), Some(traits)) = (families, traits) else {
+            return false;
+        };
+        beaker::species::set_tables(families, traits);
+        ARE_HERE.get_or_init(|| ());
+    }
+    true
 }
+
+#[cfg(not(feature = "tables"))]
+static ARE_HERE: OnceLock<()> = OnceLock::new();
+
+/// Whether the library has the families and traits.
+pub fn has_families() -> bool {
+    #[cfg(not(feature = "tables"))]
+    return ARE_HERE.get().is_some();
+    #[cfg(feature = "tables")]
+    true
+}
+
+/// Whether it takes too long to wait for the families and traits, or they could not be loaded. They can still come.
+pub fn are_families_late() -> bool {
+    #[cfg(not(feature = "tables"))]
+    return ["families", "traits"]
+        .into_iter()
+        .any(crate::web::is_missing);
+    #[cfg(feature = "tables")]
+    false
+}
+
 #[cfg(target_arch = "wasm32")]
-use crate::web::species as file;
+fn list(name: &str) -> Option<String> {
+    Some(String::from_utf8(crate::web::list(name)?).expect("the list is text"))
+}
 
 /// Nothing if the website has not loaded the list yet.
 fn all() -> Option<&'static [Species]> {
     static SPECIES: OnceLock<Vec<Species>> = OnceLock::new();
     if SPECIES.get().is_none() {
-        let text = String::from_utf8(file()?).expect("the list is text");
-        SPECIES.get_or_init(|| read(&text));
+        #[cfg(not(target_arch = "wasm32"))]
+        let text = include_str!("../assets/species.txt");
+        #[cfg(target_arch = "wasm32")]
+        let text = &list("species").filter(|_| take_families())?;
+        SPECIES.get_or_init(|| read(text));
     }
     SPECIES.get().map(Vec::as_slice)
 }

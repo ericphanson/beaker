@@ -14,11 +14,12 @@ use beaker::collage::pattern::{fit, Choices, Ground, Pattern};
 use beaker::collage::print::{Inks, Print, Technique};
 use beaker::collage::title::{Edge, Spot, Title};
 use beaker::collage::{
-    ground, part_of, text, Decoration, Design, Finish, Flaw, Gaze, Layout, Names, Point, Rect,
-    Scenery, Shape, Stance, Style, Typeface,
+    ground, part_of, text, Decoration, Design, Finish, Flaw, Gaze, Layout, Point, Rect, Scenery,
+    Shape, Stance, Style, Typeface,
 };
 use beaker::photo::Photo;
 use beaker::sort::Sort;
+use beaker::species::Name;
 use image::RgbImage;
 use serde::{Deserialize, Serialize};
 
@@ -990,8 +991,9 @@ pub struct Plan {
     pub places: usize,
     pub wanted: Vec<u32>,
     /// The names of the birds, in the same order, if they stand below the birds or decide about their sizes. Without them, these
-    /// are the names that beaker gave the birds when it cut them out.
-    pub names: Vec<Option<Names>>,
+    /// are the names that beaker gave the birds when it cut them out. The studio knows the families and sizes of the species,
+    /// and the page of the website may still be waiting for them.
+    pub names: Vec<Option<Name>>,
     pub design: Design,
     pub style: Style,
     pub choices: Choices,

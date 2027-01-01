@@ -207,17 +207,17 @@ const LATIN: Files = [
 
 fn fonts([sans, serif, italic]: Files) -> FontDefinitions {
     let faces = [
-        ("Sans", sans, "wght", 400.0),
-        ("Medium", sans, "wght", 500.0),
-        ("Bold", sans, "wght", 600.0),
-        ("Serif", serif, "opsz", 18.0),
-        ("Display", serif, "opsz", 36.0),
-        ("Italic", italic, "opsz", 18.0),
+        ("Sans", sans, Some(("wght", 400.0))),
+        ("Medium", sans, Some(("wght", 500.0))),
+        ("Bold", sans, Some(("wght", 600.0))),
+        ("Serif", serif, Some(("opsz", 18.0))),
+        ("Display", serif, Some(("opsz", 36.0))),
+        ("Italic", italic, None),
     ];
     let mut fonts = FontDefinitions::empty();
-    for (name, bytes, axis, value) in faces {
+    for (name, bytes, axis) in faces {
         let tweak = FontTweak {
-            coords: VariationCoords::new([(axis, value)]),
+            coords: VariationCoords::new(axis),
             ..FontTweak::default()
         };
         let data = FontData::from_static(bytes).tweak(tweak);

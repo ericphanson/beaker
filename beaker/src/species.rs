@@ -34,6 +34,13 @@ const GUESSES: usize = 5;
 /// downscaled copy of the photo. This is 24 times the input size of the model, so no detail is lost.
 const LARGEST: f64 = 8192.0;
 
+/// Gives the library the texts of `families.txt` and `traits.txt`, in a program without the feature `tables`. Only the
+/// first call has an effect.
+pub fn set_tables(families: String, traits: String) {
+    families::set(families.leak());
+    traits::set(traits.leak());
+}
+
 /// The taxonomic rank to which a bird was identified.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
