@@ -1,16 +1,32 @@
-//! Finds the joints of a [`Bird`](beaker_collage::Bird), so that they can be shown, and later moved. This crate has no models and
-//! opens no files, so it also works in a browser.
+//! Moves cutouts of birds. This crate has no models and opens no files, so it also works in a browser.
 //!
-//! [`Rig::of`] combines what the detector has found with what the outline of the bird shows, and leaves out what cannot be
-//! right. [`Rig::bones`] are the lines between the joints.
+//! [`Rig::of`] finds the joints of a [`Bird`](beaker_collage::Bird), [`Skin`] is a mesh over its picture that follows them,
+//! [`Pose`] says how the bird deviates from its photo at a moment, and [`Act`] is a loop of poses. `docs/animation.md`
+//! explains the choices.
 
+pub mod act;
 mod bones;
+pub mod clip;
+pub mod draw;
+mod fill;
+pub mod gif;
 mod grid;
 pub mod limbs;
+mod pins;
 mod reason;
+mod rhythm;
 pub mod rig;
+pub mod skin;
 mod spread;
+mod takeoff;
+mod walk;
+mod wings;
 
+pub use act::{Act, Moves};
 pub use bones::{Bone, End, Limb};
+pub use clip::Clip;
 pub use reason::{Reason, Source};
+pub use rhythm::Rhythm;
 pub use rig::{Fix, Joint, Rig};
+pub use skin::{Pose, Skin};
+pub use takeoff::{Moment, Takeoff};
