@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use beaker::collage::{backdrop, bough, Bird, Decoration, Names, Point, Scenery};
+use beaker::collage::{bough, Bird, Decoration, Names, Point, Scenery};
 use beaker_animation::clip::Made;
 use beaker_animation::scene::air::{finer, Air};
 use beaker_animation::scene::explain::Tags;
@@ -500,10 +500,11 @@ impl Studio {
         let filmed = gif.map(|gif| gif.scene);
         work.scenes
             .retain(|set| set.number == shown || Some(set.number) == filmed);
-        let maps = examples::picture(backdrop::WIND);
+        let map = scene.stage.scenery.map(|one| one.origin().wind);
+        let map = map.and_then(examples::picture);
         work.scenes.push(Set {
             number,
-            air: maps.and_then(|maps| Air::new(&scene, &maps.into_rgb8())),
+            air: map.and_then(|map| Air::new(&scene, &map.into_rgb8())),
             has_stage: planned.actors.is_empty(),
             planted: 0,
             scene: scene.into(),

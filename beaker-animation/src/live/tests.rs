@@ -3,7 +3,6 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use beaker_collage::backdrop::WIND;
 use beaker_collage::image::{Rgba, RgbaImage};
 use beaker_collage::pose::Pose::{Flying, InWater, OnGround};
 use beaker_collage::{bough, made_up, Decoration, Scenery};
@@ -408,7 +407,7 @@ fn scene(
     };
     let scene = Arc::new(Scene::new(&birds, &skins, &choice));
     let decoded = |file| image::load_from_memory(file).unwrap().into_rgb8();
-    let air = Air::new(&scene, &decoded(WIND));
+    let air = Air::new(&scene, &decoded(scenery.origin().wind));
     let (file, picture) = (scenery.file(), decoded(scenery.file()));
     let cutout = |plant: &Plant| {
         let plant = plant.planted.decoration;

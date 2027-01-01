@@ -4,7 +4,6 @@
 
 use beaker_collage::geometry::{Dice, Point, Rect};
 use beaker_collage::image::{RgbImage, Rgba, RgbaImage};
-use beaker_collage::Scenery;
 
 use super::paint::{Layer, Look};
 use super::route::Route;
@@ -116,21 +115,14 @@ enum How {
 type Swings = [[f32; 4]; SWINGS.len()];
 
 impl Air {
-    /// `maps` is the decoded [`WIND`](beaker_collage::backdrop::WIND). Each pixel of a map is a part of the whole picture of the
-    /// stage. Its red and its green say where this place goes, to the right and down, and its blue says how: 128 is for clouds, 255
-    /// for water, and 0 for everything else. For water, only the green counts. `None` if nothing behind the birds moves, or there is
-    /// no wind.
-    pub fn new(scene: &Scene, maps: &RgbImage) -> Option<Self> {
-        let scenery = scene.stage.scenery?;
-        let number = Scenery::ALL.iter().position(|one| *one == scenery)?;
+    /// `map` is the decoded [`Origin::wind`](beaker_collage::backdrop::Origin::wind) of the picture behind the birds. Each of its
+    /// pixels is a part of the whole picture. Its red and its green say where this place goes, to the right and down, and its blue
+    /// says how: 128 is for clouds, 255 for water, and 0 for everything else. For water, only the green counts. `None` if nothing
+    /// behind the birds moves, or there is no wind.
+    pub fn new(scene: &Scene, map: &RgbImage) -> Option<Self> {
         if scene.wind.strength == 0.0 {
             return None;
         }
-        let map = Map {
-            maps,
-            high: maps.height() as usize / Scenery::ALL.len(),
-            number,
-        };
         let size = Point::new(scene.size[0] as f32, scene.size[1] as f32);
         let cell = size.x.max(size.y) / (POINTS - 1.0);
         let [across, down] = [size.x, size.y].map(|side| (side / cell).round().max(1.0));
@@ -146,7 +138,9 @@ impl Air {
         let rows = (0..down as usize).flat_map(|row| {
             let [here, next] = [row, row + 1].map(|row| part.top + row as f32 / down * whole.y);
             let is_wet = [here, next].into_iter().any(|y| {
-                let mut kinds = columns.iter().map(|x| map.at(part.left + x * whole.x, y).1);
+                let mut kinds = columns
+                    .iter()
+                    .map(|x| moves(map, part.left + x * whole.x, y).1);
                 kinds.any(|kind| kind == WATER)
             });
             let more = if is_wet {
@@ -168,7 +162,7 @@ impl Air {
         let place = |(uv, apart): (Point, f32)| {
             let at = Point::new(uv.x * size.x, uv.y * size.y);
             let (x, y) = (part.left + uv.x * whole.x, part.top + uv.y * whole.y);
-            let (way, kind) = map.at(x, y);
+            let (way, kind) = moves(map, x, y);
             let room = EDGE * size.y;
             let (far, how) = match kind {
                 CLOUD => (way * DRIFTS, How::Drifts),
@@ -415,45 +409,34 @@ pub fn finer(scene: &Scene, picture: [u32; 2], size: [u32; 2]) -> [u32; 2] {
     size.map(|side| (side as f32 * times).round() as u32)
 }
 
-/// The map of one picture.
-struct Map<'a> {
-    maps: &'a RgbImage,
-    high: usize,
-    number: usize,
-}
-
-impl Map<'_> {
-    /// Where a place of the picture goes, compared with the farthest way that is possible, and what it is.
-    fn at(&self, x: f32, y: f32) -> (Point, u8) {
-        let wide = self.maps.width() as usize;
-        let near = |part: f32, count: usize| {
-            let at = (part * count as f32 - 0.5).clamp(0.0, (count - 1) as f32);
-            let share = at.fract();
-            [
-                (at as usize, 1.0 - share),
-                ((at as usize + 1).min(count - 1), share),
-            ]
-        };
-        let (across, down) = (near(x, wide), near(y, self.high));
-        let pixels = [0, 1, 2, 3].map(|k| {
-            let ((x, a), (y, b)) = (across[k % 2], down[k / 2]);
-            let y = self.number * self.high + y;
-            (self.maps.get_pixel(x as u32, y as u32).0, a * b)
-        });
-        let nearest = (pixels.iter()).max_by(|a, b| a.1.total_cmp(&b.1));
-        let kind = nearest.map_or(0, |(pixel, _)| pixel[2]);
-        // What is beside it and moves in another way stays still, as far as this place is concerned.
-        let same = pixels.iter().filter(|(pixel, _)| pixel[2] == kind);
-        let way = same.fold(Point::default(), |sum, ([red, green, _], share)| {
-            sum + Point::new(f32::from(*red) - STILL, f32::from(*green) - STILL) * *share
-        });
-        let way = if way.length() < NOTHING {
-            Point::default()
-        } else {
-            way
-        };
-        (way / 127.0, kind)
-    }
+/// Where a place of the picture goes, compared with the farthest way that is possible, and what it is.
+fn moves(map: &RgbImage, x: f32, y: f32) -> (Point, u8) {
+    let near = |part: f32, count: u32| {
+        let at = (part * count as f32 - 0.5).clamp(0.0, (count - 1) as f32);
+        let share = at.fract();
+        [
+            (at as u32, 1.0 - share),
+            ((at as u32 + 1).min(count - 1), share),
+        ]
+    };
+    let (across, down) = (near(x, map.width()), near(y, map.height()));
+    let pixels = [0, 1, 2, 3].map(|k| {
+        let ((x, a), (y, b)) = (across[k % 2], down[k / 2]);
+        (map.get_pixel(x, y).0, a * b)
+    });
+    let nearest = (pixels.iter()).max_by(|a, b| a.1.total_cmp(&b.1));
+    let kind = nearest.map_or(0, |(pixel, _)| pixel[2]);
+    // What is beside it and moves in another way stays still, as far as this place is concerned.
+    let same = pixels.iter().filter(|(pixel, _)| pixel[2] == kind);
+    let way = same.fold(Point::default(), |sum, ([red, green, _], share)| {
+        sum + Point::new(f32::from(*red) - STILL, f32::from(*green) - STILL) * *share
+    });
+    let way = if way.length() < NOTHING {
+        Point::default()
+    } else {
+        way
+    };
+    (way / 127.0, kind)
 }
 
 /// How much of each of the [`WAVES`] a place has, so far to the right of the middle of the picture and so far below the horizon, in

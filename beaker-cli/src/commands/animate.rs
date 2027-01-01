@@ -659,10 +659,9 @@ fn in_scene(
         let why = Vec::from_iter(why).join(", ");
         Err(anyhow!("no bird has a place in the scene: {why}"))
     } else {
-        let air = Air::new(
-            &scene,
-            &image::load_from_memory(backdrop::WIND)?.into_rgb8(),
-        );
+        let map = scene.stage.scenery.map(|one| one.origin().wind);
+        let map = map.map(image::load_from_memory).transpose()?;
+        let air = map.and_then(|map| Air::new(&scene, &map.into_rgb8()));
         let plants = scene.plants.iter().map(|plant| {
             let plant = plant.planted.decoration;
             let picture = image::load_from_memory(plant.file())?;

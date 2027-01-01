@@ -1,21 +1,35 @@
 //! Turns the lists of backgrounds and decorations into Rust, so that programs, above all the website's, contain no code
 //! that reads JSON for them.
 
+use std::path::Path;
 use std::{env, fs};
 
 use serde_json::{Map, Value};
 
-const LISTS: [(&str, &str, &[&str]); 2] = [
-    (
-        "backgrounds",
-        "Scenery",
-        &["focus", "size", "color", "habitats", "suits", "horizon"],
-    ),
-    (
-        "decorations",
-        "Decoration",
-        &["habitats", "site", "height", "motion", "pivot", "bough"],
-    ),
+/// A folder with pictures, and with a list of them as a JSON file.
+struct List {
+    folder: &'static str,
+    /// The type in Rust.
+    pictures: &'static str,
+    /// The fields that the other list doesn't have.
+    own: &'static [&'static str],
+    /// The folders in this one that have a file for each picture, which a script makes from it.
+    made: &'static [&'static str],
+}
+
+const LISTS: [List; 2] = [
+    List {
+        folder: "backgrounds",
+        pictures: "Scenery",
+        own: &["focus", "size", "color", "habitats", "suits", "horizon"],
+        made: &["small", "plates", "wind"],
+    },
+    List {
+        folder: "decorations",
+        pictures: "Decoration",
+        own: &["habitats", "site", "height", "motion", "pivot", "bough"],
+        made: &["small", "plates"],
+    },
 ];
 /// The fields that both lists have.
 const IN_BOTH: [&str; 11] = [
@@ -36,50 +50,64 @@ const LEFT_OUT: [&str; 4] = ["scan", "crop", "fold", "soft"];
 
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
-    for (folder, pictures, own) in LISTS {
+    for list in LISTS {
+        let folder = list.folder;
         let file = format!("{folder}/{folder}.json");
         println!("cargo::rerun-if-changed={file}");
         let text = fs::read_to_string(&file).map_err(|error| error.to_string());
-        let origins = text.and_then(|text| origins(&text, pictures, own));
+        let origins = text.and_then(|text| list.origins(&text));
         let origins = origins.unwrap_or_else(|error| panic!("beaker-collage/{file}: {error}"));
         let to = format!("{}/{folder}.rs", env::var("OUT_DIR").unwrap());
         fs::write(&to, origins).expect(&to);
     }
 }
 
-/// The list in Rust, or what is wrong with it.
-fn origins(text: &str, pictures: &str, own: &[&str]) -> Result<String, String> {
-    let entries: Vec<Map<String, Value>> =
-        serde_json::from_str(text).map_err(|error| error.to_string())?;
-    let entries = entries.iter().map(|entry| {
-        let of_entry = |problem| match entry.get("name") {
-            Some(name) => format!("the entry {name} {problem}"),
-            None => format!("an entry {problem}"),
-        };
-        origin(entry, pictures, own).map_err(of_entry)
-    });
-    let entries = entries.collect::<Result<Vec<_>, _>>()?;
-    Ok(format!("[{}]", entries.join(",\n")))
-}
-
-fn origin(entry: &Map<String, Value>, pictures: &str, own: &[&str]) -> Result<String, String> {
-    let fields = Vec::from_iter(IN_BOTH.iter().chain(own).copied());
-    for field in entry.keys().map(String::as_str) {
-        if !fields.contains(&field) && !LEFT_OUT.contains(&field) {
-            return Err(format!("has the unknown field `{field}`"));
-        }
+impl List {
+    /// The list in Rust, or what is wrong with it.
+    fn origins(&self, text: &str) -> Result<String, String> {
+        let entries: Vec<Map<String, Value>> =
+            serde_json::from_str(text).map_err(|error| error.to_string())?;
+        let entries = entries.iter().map(|entry| {
+            let name = entry.get("name").and_then(Value::as_str);
+            let name = name.ok_or("an entry has no name")?;
+            let origin = self.origin(name, entry);
+            origin.map_err(|problem| format!("the entry \"{name}\" {problem}"))
+        });
+        let entries = entries.collect::<Result<Vec<_>, _>>()?;
+        Ok(format!("[{}]", entries.join(",\n")))
     }
-    let fields = fields.into_iter().map(|field| {
-        let value = match (entry.get(field), field) {
-            (None, "bough") => return Ok("bough: None".into()),
-            (value, _) => value.ok_or(format!("has no `{field}`"))?,
-        };
-        let value = rust(pictures, field, value)
-            .ok_or_else(|| format!("has a wrong kind of value for `{field}`: {value}"))?;
-        Ok(format!("{field}: {value}"))
-    });
-    let fields = fields.collect::<Result<Vec<_>, String>>()?;
-    Ok(format!("Origin {{ {} }}", fields.join(", ")))
+
+    fn origin(&self, name: &str, entry: &Map<String, Value>) -> Result<String, String> {
+        let fields = Vec::from_iter(IN_BOTH.iter().chain(self.own).copied());
+        for field in entry.keys().map(String::as_str) {
+            if !fields.contains(&field) && !LEFT_OUT.contains(&field) {
+                return Err(format!("has the unknown field `{field}`"));
+            }
+        }
+        let folder = self.folder;
+        for made in self.made {
+            let file = format!("{made}/{name}.webp");
+            if !Path::new(folder).join(&file).exists() {
+                return Err(format!("has no file {file}. `just {folder}` makes it"));
+            }
+        }
+        let values = fields.into_iter().map(|field| {
+            let value = match (entry.get(field), field) {
+                (None, "bough") => return Ok("bough: None".into()),
+                (value, _) => value.ok_or(format!("has no `{field}`"))?,
+            };
+            let value = rust(self.pictures, field, value)
+                .ok_or_else(|| format!("has a wrong kind of value for `{field}`: {value}"))?;
+            Ok(format!("{field}: {value}"))
+        });
+        let mut values = values.collect::<Result<Vec<_>, String>>()?;
+        if self.made.contains(&"wind") {
+            let folder = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join(folder);
+            let file = folder.join(format!("wind/{name}.webp"));
+            values.push(format!("wind: include_bytes!({file:?})"));
+        }
+        Ok(format!("Origin {{ {} }}", values.join(", ")))
+    }
 }
 
 /// The value of a field in Rust, or nothing if it is of the wrong kind.

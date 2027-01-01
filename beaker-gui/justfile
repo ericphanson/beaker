@@ -48,18 +48,15 @@ backgrounds folder *names:
     uv run scripts/backgrounds.py {{ quote(folder) }} {{ names }}
     just small
 
-# Make the maps that say what moves in these backgrounds (see scripts/wind.py)
-wind:
-    uv run scripts/wind.py
-
 # Make the decorations of collages from the scans in a folder (see scripts/decorations.py)
 decorations folder:
     uv run scripts/decorations.py {{ quote(folder) }}
     just small
 
-# Make the small pictures of backgrounds and decorations for the page with all of them
+# Make what follows from the finished backgrounds and decorations: small pictures, and the maps that say what the wind moves
 small:
     uv run scripts/small.py
+    uv run scripts/wind.py
 
 # Make the icons of the GUI and the website from one of the example photos
 icon:

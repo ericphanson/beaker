@@ -29,7 +29,6 @@ use beaker_animation::draw::Puppet;
 use beaker_animation::scene::air::Air;
 use beaker_animation::scene::{Changes, Choice, Plot, Reel, Scene, Stage};
 use beaker_animation::{Act, Clip, Moves, Part, Reason, Rig, Skin, Wish};
-use beaker_collage::backdrop::WIND;
 use beaker_collage::geometry::median;
 use beaker_collage::image::imageops::{overlay, resize, FilterType};
 use beaker_collage::image::{self, DynamicImage, RgbImage, Rgba, RgbaImage};
@@ -117,7 +116,9 @@ fn main() -> Result<()> {
             image::load_from_memory(scenery.file())?.into_rgb8()
         }
     };
-    let air = Air::new(&scene, &image::load_from_memory(WIND)?.into_rgb8());
+    let map = scene.stage.scenery.map(|one| one.origin().wind);
+    let map = map.map(image::load_from_memory).transpose()?;
+    let air = map.and_then(|map| Air::new(&scene, &map.into_rgb8()));
     let plants = scene.plants.iter().map(|plant| {
         let plant = plant.planted.decoration;
         let picture = image::load_from_memory(plant.file())?;

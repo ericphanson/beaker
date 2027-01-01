@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
-use beaker_collage::backdrop::WIND;
 use beaker_collage::bough::{self, Planted};
 use beaker_collage::decor::Decoration;
+use beaker_collage::image::RgbImage;
 use beaker_collage::pose::Pose::{self as Seen, Flying, InVegetation, InWater, OnGround};
 use beaker_collage::text::missing;
 use beaker_collage::traits::{Flight, Gait, Life, Traits};
@@ -2379,24 +2379,24 @@ fn birds_that_are_new_change_nothing_for_the_others() {
     assert!(joined > 40, "{joined} of 48");
 }
 
+fn wind_map(scenery: Scenery) -> RgbImage {
+    let map = image::load_from_memory(scenery.origin().wind);
+    map.unwrap().into_rgb8()
+}
+
 /// Birds in front of one of beaker's pictures, and what the wind moves in it.
 fn windy(scenery: Scenery, choice: Choice) -> (Scene, Vec<Skin>, Option<Air>) {
-    let maps = image::load_from_memory(WIND).unwrap().into_rgb8();
     let (birds, skins) = birds(&[OnGround, Flying]);
     let stage = Some(Stage::of(scenery));
     let scene = Scene::new(&birds, &skins, &Choice { stage, ..choice });
-    let air = Air::new(&scene, &maps);
+    let air = Air::new(&scene, &wind_map(scenery));
     (scene, skins, air)
 }
 
 #[test]
 fn the_wind_moves_grass_clouds_and_water_and_nothing_else() {
-    let (width, height) = image::load_from_memory(WIND)
-        .unwrap()
-        .to_rgb8()
-        .dimensions();
-    assert_eq!((width, height), (160, 112 * Scenery::ALL.len() as u32));
     for scenery in Stage::sceneries() {
+        assert_eq!(wind_map(scenery).dimensions(), (160, 112));
         let air = windy(scenery, choice(1, Plot::Rest)).2;
         let moves = matches!(
             scenery,
@@ -2520,10 +2520,9 @@ fn a_moving_picture_has_no_gaps_and_no_folds_and_ends_as_it_began() {
 
 #[test]
 fn birds_on_a_twig_go_with_it() {
-    let maps = image::load_from_memory(WIND).unwrap().into_rgb8();
     let groups: [(Traits, &[Seen]); 2] = [(SPARROW, &[InVegetation; 2]), (CRANE, &[OnGround; 2])];
     let (skins, scene) = in_place(Scenery::Common, &groups, 1.0);
-    let air = Air::new(&scene, &maps).unwrap();
+    let air = Air::new(&scene, &wind_map(Scenery::Common)).unwrap();
     let size = Point::new(scene.size[0] as f32, scene.size[1] as f32);
     let rest = air
         .uv

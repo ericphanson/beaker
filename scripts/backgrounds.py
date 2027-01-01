@@ -9,7 +9,7 @@ backgrounds.json lists them with their sources. For each one, the script cuts of
 the fold of a page, scales the picture, and writes its size and its mean color back to the list. A picture with too many
 leaves for a small file is blurred a little (`soft`, in pixels). FOLDER keeps the scans. Those that are not in it are
 downloaded, except for the ones without a link to a scan: save the photo from its page as FOLDER/NAME. With names after
-FOLDER, it makes only these pictures and the previews.
+FOLDER, it makes only these pictures. Afterwards, `just` runs small.py and wind.py for everything that follows from them.
 
 plates/ gets a small picture of each whole scan, for the page with the credits of a collage. Of a photo without a link to
 a scan, it shows the same part as the background, because nothing else of it is published.
@@ -30,9 +30,6 @@ SIDE = 2400
 MOST = 360_000
 QUALITIES = range(84, 56, -4)
 SCALES = [1, 0.85, 0.72, 0.6]
-# The previews are squares in rows of four.
-PREVIEW = 176
-ACROSS = 4
 # The longer side of a small picture of the whole scan.
 PLATE = 500
 # A line of pixels at the edge of a scan that is darker than this belongs to its border.
@@ -77,16 +74,6 @@ def without_fold(picture, at):
     part = np.linspace(0, 1, 2 * FOLD)[None, :, None]
     pixels[:, at - FOLD : at + FOLD] = left * (1 - part) + right * part + grain
     return Image.fromarray(pixels.round().clip(0, 255).astype(np.uint8))
-
-
-def square(picture, focus):
-    side = min(picture.size)
-    corner = [
-        round(min(max(f * all - side / 2, 0), all - side))
-        for f, all in zip(focus, picture.size)
-    ]
-    box = (corner[0], corner[1], corner[0] + side, corner[1] + side)
-    return picture.crop(box).resize((PREVIEW, PREVIEW), Image.Resampling.LANCZOS)
 
 
 def webp(picture, quality):
@@ -153,16 +140,6 @@ def main():
         whole = whole or Image.open(made).convert("RGB")
         (args.to / "plates" / made.name).write_bytes(plate(whole))
         print(f"{entry['name']}: {how}, {len(data)} bytes")
-    down = -(-len(entries) // ACROSS)
-    previews = Image.new("RGB", (ACROSS * PREVIEW, down * PREVIEW))
-    for number, entry in enumerate(entries):
-        row, column = divmod(number, ACROSS)
-        picture = Image.open(args.to / f"{entry['name']}.webp").convert("RGB")
-        place = (column * PREVIEW, row * PREVIEW)
-        previews.paste(square(picture, entry["focus"]), place)
-    data = webp(previews, 72)
-    (args.to / "previews.webp").write_bytes(data)
-    print(f"previews: {len(data)} bytes")
     text = json.dumps(entries, ensure_ascii=False, indent=1)
     # What belongs together stays on one line.
     text = re.sub(r"\[[^][{}]*\]", lambda found: " ".join(found[0].split()), text)

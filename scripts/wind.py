@@ -2,16 +2,16 @@
 # requires-python = ">=3.12"
 # dependencies = ["numpy", "opencv-python-headless", "pillow"]
 # ///
-"""Makes beaker-collage/backgrounds/wind.webp, which says what moves in the backgrounds of scenes. Run it with `just wind`, also after
-the list of backgrounds has changed.
+"""Makes beaker-collage/backgrounds/wind, where each background has a small map that says what moves in it in a scene. `just small`
+runs it, also after `just backgrounds`.
 
-The file has a small map for each background, in the order of backgrounds.json, one below the other. Each pixel is a part of the whole
-picture. Red and green are where this part goes, to the right and down, if the wind comes from the left: 128 is nowhere, and 1 and 255
-are as far as possible. Blue is how: 0 for leaves that go to and fro in the wind, 128 for clouds that drift all the time, and 255 for
-water. There, green is how much the waves move it, from 128 to 255, and red isn't used. beaker-animation/src/scene/air.rs reads it.
+Each pixel of a map is a part of the whole picture. Red and green are where this part goes, to the right and down, if the wind comes
+from the left: 128 is nowhere, and 1 and 255 are as far as possible. Blue is how: 0 for leaves that go to and fro in the wind, 128 for
+clouds that drift all the time, and 255 for water. There, green is how much the waves move it, from 128 to 255, and red isn't used.
+beaker-animation/src/scene/air.rs reads it.
 
-Rules say what moves in simple pictures. In photos with trunks, boughs and houses, somebody has drawn outlines, too, and wind/ has the
-finished maps. A background without a rule and without a map stays still.
+Rules say what moves in simple pictures. In photos with trunks, boughs and houses, somebody has drawn outlines, too, and this script
+keeps the finished maps. A background without a rule and without a map gets one in which nothing moves.
 """
 
 import json
@@ -81,19 +81,18 @@ def sunset(picture, x, y):
     return 0 * x, 0.6 * ramp(y, 0.72, 0.74), np.where(y > 0.72, WATER, SWAYS)
 
 
+RULES = {"clouds": clouds, "grasses": grasses, "dunes": dunes, "sunset": sunset}
+
+
 def map_of(name):
-    finished = Path(__file__).parent / "wind" / f"{name}.png"
-    if finished.exists():
-        return np.asarray(Image.open(finished).convert("RGB"))
     still = np.full((*SIZE[::-1], 3), (128, 128, SWAYS), np.uint8)
-    moves = {"clouds": clouds, "grasses": grasses, "dunes": dunes, "sunset": sunset}.get(name)
-    if moves is None:
+    if name not in RULES:
         return still
     picture = Image.open(PICTURES / f"{name}.webp").convert("RGB")
     size = (WIDTH, round(WIDTH * picture.height / picture.width))
     picture = np.asarray(picture.resize(size, Image.Resampling.BOX))
     y, x = np.mgrid[0 : size[1], 0 : size[0]].astype(np.float32)
-    *way, kind = moves(picture, x / size[0], y / size[1])
+    *way, kind = RULES[name](picture, x / size[0], y / size[1])
     for k, far in enumerate(way):
         small = cv2.resize(far, SIZE, interpolation=cv2.INTER_AREA)
         still[..., k] = (128 + 127 * small).round().clip(1, 255)
@@ -102,11 +101,17 @@ def map_of(name):
 
 
 def main():
+    folder = PICTURES / "wind"
     entries = json.loads((PICTURES / "backgrounds.json").read_text())
-    maps = np.concatenate([map_of(entry["name"]) for entry in entries])
-    file = PICTURES / "wind.webp"
-    Image.fromarray(maps).save(file, "WEBP", lossless=True, quality=100, method=6)
-    print(f"{file.relative_to(ROOT)}: {len(entries)} maps, {file.stat().st_size:,} bytes")
+    names = [entry["name"] for entry in entries]
+    for name in names:
+        file = folder / f"{name}.webp"
+        if name in RULES or not file.exists():
+            Image.fromarray(map_of(name)).save(file, lossless=True, quality=100, method=6)
+    sizes = {file.stem: file.stat().st_size for file in folder.iterdir()}
+    for name in sizes.keys() - names:
+        (folder / f"{name}.webp").unlink()
+    print(f"wind: {len(names)} maps, {sum(sizes.values()):,} bytes")
 
 
 if __name__ == "__main__":
