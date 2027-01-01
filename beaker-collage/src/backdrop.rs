@@ -9,13 +9,14 @@ use image::{imageops, DynamicImage, RgbImage, RgbaImage};
 use serde::{Deserialize, Serialize};
 
 use crate::bird::Bird;
+use crate::credit::{Credit, Kind, Role};
 use crate::geometry::{Dice, Point, Rect};
 use crate::pose::{Habitat, Pose};
 
 /// A selection of pictures with their names, each of which is a file in a folder of this crate. `build.rs` makes the list
 /// of their origins from the JSON file in this folder.
 macro_rules! pictures {
-    ($(#[$about:meta])* $kind:ident in $folder:literal: $($picture:ident $name:literal),* $(,)?) => {
+    ($(#[$about:meta])* $kind:ident in $folder:literal as $role:ident: $($picture:ident $name:literal),* $(,)?) => {
         $(#[$about])*
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
         #[serde(rename_all = "snake_case")]
@@ -37,6 +38,24 @@ macro_rules! pictures {
                 &ORIGINS[self as usize]
             }
 
+            pub fn credit(self) -> Credit {
+                let origin = self.origin();
+                // Of some old pictures, nobody knows who made them.
+                let author = Some(origin.author).filter(|author| *author != "Unknown");
+                Credit {
+                    kind: Some(origin.kind),
+                    short: origin.short.map(Into::into),
+                    title: Some(origin.title.into()),
+                    author: author.map(Into::into),
+                    year: origin.year.map(Into::into),
+                    technique: origin.technique.map(Into::into),
+                    museum: origin.museum.map(Into::into),
+                    license: Some(origin.license.into()),
+                    source: origin.source.map(Into::into),
+                    ..Credit::of(Role::$role, self.name())
+                }
+            }
+
             /// The picture in WebP. A website has it as a file of its own.
             #[cfg(not(target_arch = "wasm32"))]
             pub fn file(self) -> &'static [u8] {
@@ -51,7 +70,7 @@ pub(crate) use pictures;
 
 pictures![
     /// A picture that comes with beaker.
-    Scenery in "backgrounds":
+    Scenery in "backgrounds" as Background:
     Sky "sky",
     Clouds "clouds",
     Dusk "dusk",
@@ -71,6 +90,39 @@ pictures![
 pub const PREVIEWS: &[u8] = include_bytes!("../backgrounds/previews.webp");
 pub const PREVIEWS_ACROSS: usize = 4;
 
+/// What a picture shows, for a list of all of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Group {
+    Sky,
+    Water,
+    Woods,
+    Fields,
+    Mountains,
+    Town,
+}
+
+impl Group {
+    pub const ALL: [Self; 6] = [
+        Self::Sky,
+        Self::Water,
+        Self::Woods,
+        Self::Fields,
+        Self::Mountains,
+        Self::Town,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Sky => "sky",
+            Self::Water => "water",
+            Self::Woods => "woods",
+            Self::Fields => "fields",
+            Self::Mountains => "mountains",
+            Self::Town => "town",
+        }
+    }
+}
+
 /// Where a picture comes from, and what a program can know before it has the picture. `scripts/backgrounds.py` makes the
 /// pictures from this list.
 #[derive(Debug)]
@@ -78,10 +130,19 @@ pub struct Origin {
     pub name: Scenery,
     pub title: &'static str,
     pub author: &'static str,
-    pub year: &'static str,
+    /// `None` if beaker doesn't tell it.
+    pub year: Option<&'static str>,
     pub license: &'static str,
-    /// The page of the museum or the photo.
-    pub source: &'static str,
+    /// The page of the museum or the photo. `None` for a photo that was taken for beaker.
+    pub source: Option<&'static str>,
+    /// `None` if it is not from a museum.
+    pub museum: Option<&'static str>,
+    /// How it was made, if the museum says more than the [kind](Self::kind).
+    pub technique: Option<&'static str>,
+    pub kind: Kind,
+    /// What one sees in it, if the title doesn't say that.
+    pub short: Option<&'static str>,
+    pub group: Group,
     /// The point that stays visible in every format, as fractions of the width and the height.
     pub focus: [f32; 2],
     /// The width and the height in pixels.
@@ -274,10 +335,15 @@ mod tests {
             let origin = scenery.origin();
             assert_eq!(origin.name, *scenery);
             assert_eq!(origin.license, "CC0 1.0");
-            assert!(origin.source.starts_with("https://"));
-            for text in [&origin.title, &origin.author, &origin.year] {
+            let has_page = |source: &str| source.starts_with("https://");
+            assert!(origin.source.is_none_or(has_page), "{scenery:?}");
+            for text in [origin.title, origin.author] {
                 assert!(!text.is_empty(), "{scenery:?}");
             }
+            let is_photo = origin.kind == Kind::Photo;
+            let is_known = [origin.year, origin.source, origin.museum];
+            let is_known = is_known.iter().all(Option::is_some);
+            assert!(is_photo || is_known, "{scenery:?}");
         }
     }
 

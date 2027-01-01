@@ -45,7 +45,7 @@ By default, all birds are about equally large. With `Dial::Sizes`, an eagle is l
 
 ## Backgrounds
 
-`backgrounds/` has twelve pictures that are in the public domain: paintings, Japanese prints and photographs of skies, water and land. `backgrounds.json` lists them with their sources, and `just backgrounds FOLDER` makes the WebP files from the scans in a folder, or downloads those that are missing.
+`backgrounds/` has twelve pictures that are in the public domain: paintings, Japanese prints and photographs of skies, water and land. `backgrounds.json` lists them with their sources, which `beaker pictures` prints, and `just backgrounds FOLDER` makes the WebP files from the scans in a folder, or downloads those that are missing.
 
 - **What makes a good one:** Birds are the subject, so a background needs large quiet areas and little contrast. Dark, white and colorful birds all have to stand out from it. We compared about 50 pictures behind the same birds. We left out most photographs of forests, reeds and waves, because they have as much fine detail as feathers, and pictures in the colors of the birds.
 - **`Backdrop`** fills a canvas of any shape with a picture. Its `focus` is a point that stays visible. A program decodes the file, because the crate has no decoder for WebP. `Arrangement::picture_on` draws birds on the canvas, and `Backdrop::under` puts it behind a pattern.
@@ -57,9 +57,13 @@ By default, all birds are about equally large. With `Dial::Sizes`, an eagle is l
   - We tested this on 40 sets of birds that we had not used before. An AI judge that didn't know the rules compared the chosen picture with a random other one. The birds looked more at home in front of the chosen one in 28 of the 40 pairs (70%, 95% interval 55 to 82%), and 26 of the chosen ones looked better. In most of the others, the sky was behind water birds. So we let the habitats count more, and compared the two versions on 20 other sets for which they chose differently: the new one won 13 times, and looked better 17 times. One rule is newer than both tests: the grasses do not count as a high sky.
 - **Prints** have no picture behind them, because the paper is a part of them. `flower`, `tiles` and `escher` have none because they fill the canvas (`Pattern::fills_canvas`).
 
+## Where the parts come from
+
+`Credit` says where a part of a picture comes from: title, author, year, license, the page of the museum, and what it is in the picture (`Role`). `Scenery`, `Decoration` and `Typeface` have a method `credit`. A program adds those of the photos, because only it knows them, and `credits` puts all of them in order, each part once. Everything that names the parts uses this list, such as `collage.credits[]` in the [JSON output](json.md#pictures). `Credit::by` and `Display` write it as one line: `Calm Sea, Gustave Courbet, 1866 · public domain`.
+
 ## Decorations
 
-`decorations/` has 26 plants and other things that were cut out of old paintings, prints and photographs. `decorations.json` lists them with their sources, and `just decorations FOLDER` cuts them out of the scans in a folder, or downloads those that are missing. `build.rs` turns this list and the one of the backgrounds into Rust, so that the website's program needs no code to read them. No collage has decorations unless somebody asks for them.
+`decorations/` has 26 plants and other things that were cut out of old paintings, prints and photographs. `decorations.json` lists them with their sources, which `beaker pictures` prints, too, and `just decorations FOLDER` cuts them out of the scans in a folder, or downloads those that are missing. `build.rs` turns this list and the one of the backgrounds into Rust, so that the website's program needs no code to read them. No collage has decorations unless somebody asks for them.
 
 | Name | From | Artist | Museum |
 |---|---|---|---|

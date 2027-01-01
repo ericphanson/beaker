@@ -138,6 +138,8 @@ pub enum Command {
     Quality(Quality),
     /// List the models that beaker uses, or download them for offline use
     Models(Models),
+    /// List the backgrounds and decorations that come with beaker, with their artists and sources
+    Pictures(Pictures),
     /// Show the version, the default models, and settings from environment variables
     Version,
 }
@@ -783,6 +785,13 @@ pub struct Models {
     /// Download all models that have not been downloaded yet
     #[arg(long)]
     pub download: bool,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct Pictures {
+    /// Print one line of JSON for each picture. docs/json.md explains the fields
+    #[arg(long)]
+    pub json: bool,
 }
 
 fn target(path: PathBuf) -> Result<Target, &'static str> {

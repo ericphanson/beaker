@@ -16,7 +16,9 @@ use beaker::animation::{
     Act, Clip, Lively, Moves, Part, Reason, Rig, Scene, Skin, Source, Way, Wish,
 };
 use beaker::collage::geometry::median;
-use beaker::collage::{arrange, backdrop, save_memory, Bird, Design, Layout, Place, Shape};
+use beaker::collage::{
+    arrange, backdrop, credit, save_memory, Bird, Credit, Design, Layout, Place, Shape,
+};
 use beaker::count;
 use beaker::detector::whole;
 use beaker::mark::may_replace;
@@ -305,6 +307,7 @@ fn line(its: &InAnimation, nameless: &str) -> String {
                 main: Vec::new(),
                 places: vec![place.clone()],
                 decorations: Vec::new(),
+                credits: Vec::new(),
                 left_out: Vec::new(),
             })
         });
@@ -531,12 +534,15 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
     };
     let scene = Arc::new(Scene::new(birds, &skins, &choice));
     warn(cast, &scene, &choice.wishes);
-    let (picture, own, background) = match set {
-        Some(Set { photo, own, .. }) => (photo.pixels, own, name_of(&photo.path)),
+    let (picture, own, from) = match set {
+        Some(Set { photo, own, .. }) => {
+            let credit = Credit::of(credit::Role::Background, name_of(&photo.path));
+            (photo.pixels, own, credit)
+        }
         None => {
             let scenery = scene.stage.scenery.context("the picture is missing")?;
             let picture = image::load_from_memory(scenery.file())?.into_rgb8();
-            (picture, Vec::new(), scenery.name().to_string())
+            (picture, Vec::new(), scenery.credit())
         }
     };
     let gif = if scene.actors.is_empty() {
@@ -584,7 +590,8 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
         let unclear = left_out(HIDDEN);
         InAnimation {
             file: String::new(),
-            background: Some(background.clone()),
+            background: Some(from.name.to_string()),
+            credits: vec![from.clone()],
             stage: scene.stage.scenery.is_none().then(|| scene.stage.outline()),
             birds: photo.birds.clone().filter_map(moving).collect(),
             left_out: others.chain(repeat_n(unclear, photo.unclear)).collect(),
@@ -691,6 +698,7 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
         InAnimation {
             file: String::new(),
             background: background.clone(),
+            credits: collage::credits_of(&like, &[]),
             stage: None,
             birds: moving,
             left_out: others.into_iter().map(left_out).collect(),
