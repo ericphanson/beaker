@@ -32,6 +32,18 @@ beaker animate photos/ -o out.gif --layout ring --size 720x550
 
 **No torn birds.** Where a bill lies on the breast, the mesh has the head right beside the body, and a nod would tear them apart. So `Skin::new` tries the largest motions of the head, the tail, the wings and the ankles, and if neighbors in the mesh would move more than 0.05 units apart, this bird makes smaller ones. A unit is about half the length of the bird. Without this, and before the box of the bill limited what counts as bill, the picture was torn (more than 0.08 units) in 6 of the 31 example birds, 2 of the 30 dev birds, and 5 of the 40 test birds. Now it is torn in none of them, with or without the joints of the detector. Of the 545 birds with which the joints were trained, one is torn by 0.08 units when it crouches, which only happens in hops. The limit uses nearly the same measure as this count, so the count doesn't show whether a motion looks right. `animate -- tears` counts torn birds.
 
+**Loose pieces.** A twig in front of a bird separates the end of its tail or a foot from the rest, and sometimes a leaf or a piece of the perch is in the cutout. In a moving picture, such a piece looks like a speck that follows the bird. `Bird::without_loose_pieces` drops pieces that are smaller than 15% of the largest one and not close to it (0.1 or more of the square root of its area), unless they are at the head or the bill. Collages keep these pieces. No head or bill is lost in 499 cutouts of random photos from CUB-200, and a bird without the end of its tail looks better than one whose tail hangs in the air.
+
+Such a bird is no longer complete, though, so `Bird::has_lost_part` says whether a dropped piece was at the tail or at a foot. Without joints from the detector, beaker can't tell such a piece from background, so every dropped piece counts. In the 499 cutouts, 58 pieces of 43 birds are dropped. By eye, 38 of them are parts of the bird, 14 are background, and 6 are unclear:
+
+| A piece counts as a part of the bird if it is | Parts found (of 38) | Background taken for a part (of 14) |
+|---|---|---|
+| within 0.05 of a foot or of the line from the base of the tail to its tip (used) | 32 | 3 |
+| larger than 2% of the largest piece | 28 | 4 |
+| larger than 1% of the largest piece | 34 | 7 |
+
+We chose the rule with the same pieces, so these numbers are a little too good.
+
 **Turning the head toward the viewer** treats the skull as a ball. The middle of the face moves against the direction of the bill, and the bill gets shorter. This works for up to about 25 degrees, because the other side of the face is not in the photo.
 
 **Blinking** squeezes the eye to a line and stretches the skin above and below it. Eyes at the very edge of the head stay open, because closing them would dent the head.
