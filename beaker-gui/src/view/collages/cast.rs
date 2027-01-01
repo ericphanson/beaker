@@ -63,6 +63,15 @@ struct Member {
     scale: f32,
 }
 
+/// What a page needs of the birds besides their cutouts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Needs {
+    /// For birds that move.
+    pub joints: bool,
+    /// A round piece of the photo until the bird is cut out.
+    pub rounds: bool,
+}
+
 /// What happens to birds that beaker finds while the collage is open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum New {
@@ -126,6 +135,8 @@ pub struct Cast {
     settled: BTreeSet<u32>,
     /// No bird is whole, so the best ones are shown as they are.
     takes_all: bool,
+    /// What was ordered with them.
+    needs: Needs,
     /// The birds whose joints beaker looks for now, and those that wait for nothing any more.
     joining: BTreeSet<u32>,
     joined: BTreeSet<u32>,
@@ -185,6 +196,24 @@ impl Cast {
 
     pub fn is_cut(&self, number: u32) -> bool {
         self.members[number as usize].picture == Picture::Cut
+    }
+
+    /// Whether a bird is cut out, and its joints are known as well, or nobody finds them.
+    fn can_move(&self, number: u32) -> bool {
+        // Without the model, round pieces have to do.
+        self.is_cut(number) && self.joined.contains(&number) || self.problem.is_some()
+    }
+
+    /// The bird that a scene shows in a seat: the one before until the new one can move.
+    pub fn mover(&self, seat: &Seat) -> Option<u32> {
+        let mut bird = seat.shown?;
+        for _ in 0..=self.before.len() {
+            if self.can_move(bird) && self.has_picture(bird) {
+                return Some(bird);
+            }
+            bird = *self.before.get(&bird)?;
+        }
+        None
     }
 
     /// Whether no better picture of a bird comes.
@@ -309,6 +338,13 @@ impl Cast {
         let there = seats.iter().filter(|seat| seat.out.is_none());
         let is_done = |seat: &&Seat| self.is_settled(seat.bird);
         [there.clone().filter(is_done).count(), there.count()]
+    }
+
+    /// How many birds can move, or will not get any joints.
+    pub fn moving(&self, seats: &[Seat]) -> usize {
+        let there = seats.iter().filter(|seat| seat.out.is_none());
+        let can_move = |seat: &&Seat| self.is_settled(seat.bird) && self.can_move(seat.bird);
+        there.filter(can_move).count()
     }
 
     pub fn is_busy(&self) -> bool {
@@ -513,13 +549,14 @@ impl Cast {
         left
     }
 
-    /// The birds to cut out next, if there are others than before. They replace those before.
+    /// What is left to do for the birds with these seats, if that is something else than before. It replaces what was ordered
+    /// before.
     pub fn ask(
         &mut self,
         collection: &Collection,
         seats: &[u32],
         wanted: &BTreeSet<u32>,
-        with_joints: bool,
+        needs: Needs,
     ) -> Vec<Cut> {
         let is_out = |&seat: &u32| {
             let mut tries = self.tries(seat, seats, wanted);
@@ -535,69 +572,56 @@ impl Cast {
         if !self.is_busy() && (left.is_empty() || self.problem.is_some()) {
             self.settled.extend(seats);
         }
-        // Whoever cuts out the others goes on until all are done.
+        let without_joints = match needs.joints {
+            true => self.without_joints(seats, wanted),
+            false => Vec::new(),
+        };
+        let lacks_joints = |bird: &u32| !self.joining.contains(bird);
+        let has_left = !left.is_empty() || without_joints.iter().any(lacks_joints);
+        // Whoever cuts out the others goes on until all are done, unless a person has come to a page that needs more.
         let is_free = !self.is_busy() && self.problem.is_none();
-        if left.is_empty() || !is_urgent && !is_free {
+        let needs_more = needs.joints && !self.needs.joints || needs.rounds && !self.needs.rounds;
+        if !has_left || !(is_urgent || is_free || needs_more) {
             return Vec::new();
         }
-        let cuts = left.iter().filter_map(|&(number, _)| {
-            let Member { item, picture, .. } = &self.members[number as usize];
-            let photo = &collection.photos[item.photo];
-            Some(Cut {
-                number,
-                path: photo.source.path.clone(),
-                width: photo.size()?[0],
-                index: item.bird?,
-                bird: photo.birds().get(item.bird?)?.clone(),
-                habitat: photo.record.habitat.map(|habitat| habitat.name),
-                has_round: *picture == Picture::Round,
-                has_cutout: false,
-                with_joints,
-            })
-        });
-        let cuts = Vec::from_iter(cuts);
+        let left = left.into_iter().map(|(bird, _)| bird);
+        let cuts = left.chain(without_joints);
+        let cuts = Vec::from_iter(cuts.filter_map(|bird| self.order(collection, bird, needs)));
         if !cuts.is_empty() {
-            self.asked = cuts.iter().map(|cut| cut.number).collect();
-            self.problem = None;
-            // The new order replaces the one for the joints.
-            self.joining.clear();
+            let (cut, others): (Vec<_>, Vec<_>) = cuts.iter().partition(|cut| cut.has_cutout);
+            self.joining = cut.iter().map(|cut| cut.number).collect();
+            self.asked = others.iter().map(|cut| cut.number).collect();
+            (self.needs, self.problem) = (needs, None);
         }
         cuts
     }
 
-    /// The birds whose joints beaker looks for next, once all are cut out. A bird gets those that are stored with its cutout.
-    pub fn ask_joints(
-        &mut self,
-        collection: &Collection,
-        seats: &[u32],
-        wanted: &BTreeSet<u32>,
-    ) -> Vec<Cut> {
-        if self.is_busy() || !self.joining.is_empty() || self.problem.is_some() {
-            return Vec::new();
-        }
-        let birds = self.seats(seats, wanted).into_iter();
-        let birds = birds.filter(|seat| seat.out.is_none());
+    /// The birds that are cut out, and whose joints nobody has looked for yet.
+    fn without_joints(&self, seats: &[u32], wanted: &BTreeSet<u32>) -> Vec<u32> {
+        let seats = self.seats(seats, wanted).into_iter();
+        let birds = seats.filter(|seat| seat.out.is_none());
         let birds = birds.filter_map(|seat| seat.shown);
-        let birds = birds.filter(|bird| !self.joined.contains(bird));
-        let birds = birds.filter(|&bird| self.members[bird as usize].picture == Picture::Cut);
-        let cuts = birds.filter_map(|number| {
-            let item = self.members[number as usize].item;
-            let photo = collection.photos.get(item.photo)?;
-            Some(Cut {
-                number,
-                path: photo.source.path.clone(),
-                width: photo.size()?[0],
-                index: item.bird?,
-                bird: photo.birds().get(item.bird?)?.clone(),
-                habitat: None,
-                has_round: true,
-                has_cutout: true,
-                with_joints: true,
-            })
-        });
-        let cuts = Vec::from_iter(cuts);
-        self.joining = cuts.iter().map(|cut| cut.number).collect();
-        cuts
+        birds
+            .filter(|bird| self.is_cut(*bird) && !self.joined.contains(bird))
+            .collect()
+    }
+
+    /// What is left to do for a bird and its joints.
+    fn order(&self, collection: &Collection, number: u32, needs: Needs) -> Option<Cut> {
+        let Member { item, picture, .. } = &self.members[number as usize];
+        let photo = collection.photos.get(item.photo)?;
+        Some(Cut {
+            number,
+            path: photo.source.path.clone(),
+            width: photo.size()?[0],
+            index: item.bird?,
+            bird: photo.birds().get(item.bird?)?.clone(),
+            habitat: photo.record.habitat.map(|habitat| habitat.name),
+            has_round: *picture != Picture::None,
+            has_cutout: *picture == Picture::Cut,
+            with_round: needs.rounds,
+            with_joints: needs.joints,
+        })
     }
 
     /// Takes the answer about the joints of a bird. Returns whether it is still wanted.
@@ -611,9 +635,9 @@ impl Cast {
         is_wanted
     }
 
-    /// All birds change at once, and not one after the other.
+    /// All birds of a collage change at once, and not one after the other. In a scene, each comes when it is done.
     fn end_joints(&mut self) {
-        if self.joining.is_empty() {
+        if self.joining.is_empty() && !self.is_busy() {
             self.joints += u32::from(std::mem::take(&mut self.has_joints));
         }
     }
@@ -661,7 +685,9 @@ impl Cast {
             }
             self.fits += u32::from(was_swapped);
             member.picture = Picture::Cut;
-            if bird.about.joints.is_some() {
+            if cutout.lacks_joints(self.needs.joints) {
+                self.joining.insert(number);
+            } else if bird.about.joints.is_some() {
                 self.joined.insert(number);
             }
         }

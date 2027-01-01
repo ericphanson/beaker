@@ -10,9 +10,10 @@ use beaker::collage::backdrop::PREVIEWS_ACROSS;
 use beaker::collage::{Names, Point, Scenery};
 use beaker::count;
 use beaker::geometry::PixelRect;
+use beaker::sort::Sort;
 use beaker_animation::scene::frame::read;
 use beaker_animation::scene::paint::{Layer, Look};
-use beaker_animation::scene::MARKED;
+use beaker_animation::scene::{Stage, MARKED};
 use beaker_animation::{Bone, Reason};
 use egui::epaint::{Mesh, RectShape, Vertex, WHITE_UV};
 use egui::{
@@ -22,13 +23,15 @@ use egui::{
 
 use super::backdrops::{is_missing, part};
 use super::cast::Seat;
-use super::decide::ENOUGH;
+use super::decide::{enough, Patience, ENOUGH};
 use super::frames::Frames;
 use super::panels::{chip, plain as colored, swatch, title, RADIO};
 use super::stage::SMOOTH;
 use super::{busy, pill, Collages, PATIENCE};
 use crate::collage::animation::Way;
-use crate::collage::studio::scene::{Answer, Candidate, Explained, Order, Planned, Wish};
+use crate::collage::studio::scene::{
+    Answer, Background, Candidate, Explained, Order, Planned, Wish,
+};
 use crate::collage::studio::{Desk, Order as Any};
 use crate::collage::{Base, Detail};
 use crate::collection::{Collection, Item};
@@ -58,11 +61,15 @@ pub struct Scenes {
     share: f32,
     /// Whether birds that are in both have the same places.
     keeps_places: bool,
+    /// How much of the first picture behind the birds can be seen. It is there before them.
+    place: f32,
     photo: Option<Photo>,
     /// The newest picture of each bird.
     stickers: HashMap<u32, Arc<Sticker>>,
     last: f64,
     rate: Rate,
+    /// How long beaker has waited for the birds of the first scene.
+    patience: Patience,
     #[cfg(test)]
     canvas: Option<Rect>,
 }
@@ -88,11 +95,8 @@ struct Asked {
     since: f64,
     wish: Wish,
     view: [u32; 2],
-    /// How many birds were cut out.
+    /// How many birds were cut out. Without the model, they are round pieces of photos.
     cut: usize,
-    /// As in `super::Asked`.
-    fits: u32,
-    joints: u32,
 }
 
 /// The picture of a bird or of a stage, and the mesh over it.
@@ -211,26 +215,43 @@ impl Set {
         }
     }
 
-    /// Draws its part of the birds, and of what is in front of them. Returns the layers.
-    fn paint(&self, painter: &Painter, canvas: Rect, part: Part) -> Vec<Layer> {
+    /// Draws its part of the birds, and of what is in front of them. `other` is the scene with which it blends. Returns the
+    /// layers.
+    fn paint(
+        &self,
+        painter: &Painter,
+        canvas: Rect,
+        part: Part,
+        other: Option<&Self>,
+    ) -> Vec<Layer> {
         let to_screen = self.to_screen(canvas);
         let explained = self.explained.as_ref().filter(|_| self.is_explained);
         for mark in explained.iter().flat_map(|(_, marks)| marks) {
-            if let Look::Plain(color) = mark.look {
+            if let Look::Plain(color, _) = mark.look {
                 painter.add(plain(mark, color, part, &to_screen));
             }
         }
+        // A bird that comes or leaves does so evenly.
+        let part_of = |bird: usize| {
+            let (number, _) = self.plan.birds[bird];
+            match other {
+                Some(other) if other.acting(number).is_none() => part.alone(),
+                _ => part,
+            }
+        };
         let layers = self.frames.layers();
         for layer in &layers {
             match layer.look {
                 Look::Bird(bird) => {
                     let sticker = self.stickers.get(bird).and_then(Option::as_ref);
                     if let Some(sticker) = sticker {
+                        let part = part_of(bird);
                         let opacity = |opacity| part.of(opacity);
                         painter.extend(picture(layer, sticker, opacity, &to_screen));
                     }
                 }
-                Look::Plain(color) => {
+                Look::Plain(color, bird) => {
+                    let part = bird.map_or(part, part_of);
                     painter.add(plain(layer, color, part, &to_screen));
                 }
                 Look::Front => {
@@ -376,6 +397,13 @@ impl Part {
         }
     }
 
+    /// For what is only in one of the scenes.
+    fn alone(self) -> Self {
+        match self {
+            Self::Over(share) | Self::Goes(share) | Self::Comes(share) => Self::Over(share),
+        }
+    }
+
     /// Bones and tags are only drawn for one of the two.
     fn has_marks(self) -> bool {
         matches!(self, Self::Over(1.0) | Self::Comes(_))
@@ -433,6 +461,11 @@ fn picture(
 }
 
 impl Scenes {
+    /// Whether the scene that was ordered last is on the screen and covers the one before.
+    fn has_come(&self) -> bool {
+        self.since().is_none() && self.share == 1.0
+    }
+
     /// Takes an answer of the studio.
     pub fn take(&mut self, ctx: &Context, answer: Answer, bytes: Option<Vec<u8>>) {
         let bytes = bytes.unwrap_or_default();
@@ -606,6 +639,7 @@ impl Scenes {
         let seconds = (now - self.last).clamp(0.0, 0.1) as f32;
         self.last = now;
         let (mut is_same, mut keeps_places) = (false, false);
+        let mut is_new = self.share < 1.0;
         if let Some((coming, shown)) = self.coming.as_mut().zip(self.shown.as_ref()) {
             // Only its pictures are others.
             is_same = coming.wish == shown.wish;
@@ -617,6 +651,7 @@ impl Scenes {
         }
         let coming = self.coming.as_mut();
         if coming.is_some_and(|coming| coming.is_complete(&self.stickers)) {
+            is_new = true;
             let before = std::mem::replace(&mut self.shown, self.coming.take());
             let is_sudden = is_same || crate::is_calm();
             self.before = before.filter(|_| !is_sudden);
@@ -631,6 +666,14 @@ impl Scenes {
         if self.share == 1.0 {
             self.before = None;
         }
+        let stage = self.shown.as_ref().or(self.coming.as_ref());
+        let has_stage = stage.is_some_and(|set| set.behind.is_some());
+        let is_appearing = has_stage && self.place < 1.0;
+        self.place = match has_stage {
+            true if crate::is_calm() => 1.0,
+            true => (self.place + seconds / APPEAR).min(1.0),
+            false => 0.0,
+        };
         if !is_paused {
             let missed = self
                 .shown
@@ -650,7 +693,8 @@ impl Scenes {
             .shown
             .as_ref()
             .is_some_and(|set| !set.plan.actors.is_empty());
-        has_birds && !is_paused || self.shown.is_some() && self.share < 1.0
+        // When it has come, the next one can be ordered.
+        has_birds && !is_paused || self.shown.is_some() && is_new || is_appearing
     }
 }
 
@@ -661,6 +705,11 @@ enum Chosen {
     Photo(u32),
     /// Another one of these.
     Other,
+}
+
+/// The photo behind a scene, and where birds have a place in it.
+fn place_of(photo: &Option<Background>) -> Option<(u32, &Stage)> {
+    photo.as_ref().map(|photo| (photo.number, &photo.stage))
 }
 
 /// What a bird does depends on its photo, and not on when beaker found it.
@@ -725,24 +774,32 @@ impl Collages {
             .painter()
             .with_clip_rect(canvas.intersect(ui.clip_rect()));
         let Scenes {
+            coming,
             shown,
             before,
             share,
             keeps_places,
+            place,
             ..
         } = &self.scenes;
         if *share < 1.0 || shown.as_ref().is_none_or(|set| set.behind.is_none()) {
             painter.rect_filled(canvas, 0.0, paper());
         }
-        let share = share * share * (3.0 - 2.0 * share);
+        let smooth = |share: f32| share * share * (3.0 - 2.0 * share);
+        let (share, place) = (smooth(*share), smooth(*place));
         let blends = before.is_some() && *keeps_places;
         let (goes, comes) = match blends {
             true => (Part::Goes(1.0 - share), Part::Comes(share)),
             false => (Part::Over(1.0), Part::Over(share)),
         };
         let paint_stage = || {
-            if let Some(shown) = shown {
-                shown.paint_stage(&painter, canvas, share);
+            let share = if before.is_some() {
+                share
+            } else {
+                share.max(place)
+            };
+            if let Some(set) = shown.as_ref().or(coming.as_ref()) {
+                set.paint_stage(&painter, canvas, share);
             }
         };
         if let Some(before) = before {
@@ -751,12 +808,15 @@ impl Collages {
             if blends {
                 paint_stage();
             }
-            before.paint(&painter, canvas, goes);
+            before.paint(&painter, canvas, goes, shown.as_ref().filter(|_| blends));
         }
         if !blends {
             paint_stage();
         }
-        let layers = shown.as_ref().map(|set| set.paint(&painter, canvas, comes));
+        let other = before.as_ref().filter(|_| blends);
+        let layers = shown
+            .as_ref()
+            .map(|set| set.paint(&painter, canvas, comes, other));
         let mut birds = Vec::new();
         if let Some((set, layers)) = shown.as_ref().zip(layers) {
             let at = |at: Option<Pos2>| set.bird_at(&layers, canvas, at?);
@@ -789,7 +849,7 @@ impl Collages {
             }
             if let Some(bird) = touched {
                 let mut seats = self.seats().into_iter();
-                let seat = seats.find(|seat| seat.shown.is_some() && seat.shown == bird);
+                let seat = seats.find(|seat| bird.is_some() && self.cast.mover(seat) == bird);
                 let seat = seat.map(|seat| seat.id);
                 self.held = if seat == self.held { None } else { seat };
             }
@@ -890,7 +950,11 @@ impl Collages {
             None => {}
         }
         ui.add_space(if is_desk { 12.0 } else { 6.0 });
-        let left_out = self.scenes.left_out();
+        // Nobody knows who has no place before all have come.
+        let left_out = match cx.status.wait.is_on() {
+            true => Vec::new(),
+            false => self.scenes.left_out(),
+        };
         let count = left_out.iter().map(|(_, count)| count).sum::<usize>();
         let say = |ui: &mut Ui| {
             if !is_desk && left_out.len() > 1 {
@@ -983,7 +1047,10 @@ impl Collages {
                 }
                 return;
             }
-            busy(ui, canvas, since);
+            // The line below the page is enough.
+            if !cx.status.wait.is_on() {
+                busy(ui, canvas, since);
+            }
             let missing = self
                 .scenes
                 .coming
@@ -1001,11 +1068,11 @@ impl Collages {
             return;
         }
         let Some(shown) = &self.scenes.shown else {
-            if waiting.is_none_or(|since| since > PATIENCE) {
+            if self.scenes.place == 0.0 && waiting.is_none_or(|since| since > PATIENCE) {
                 let text = match (&cx.status.program, self.is_waiting()) {
                     (Some(program), _) => program.text(),
                     (_, true) => "Reading your photos…".into(),
-                    _ if self.ready().is_empty() => "These birds cannot be shown".into(),
+                    _ if self.present() == 0 => "These birds cannot be shown".into(),
                     _ => "Setting the scene…".into(),
                 };
                 let middle = Align2::CENTER_CENTER;
@@ -1033,19 +1100,40 @@ impl Collages {
         }
     }
 
-    /// The scene to which birds come now, or from which some go. Nobody may have looked at it since there are other birds: then
-    /// it is `None`, and all of them get new places.
+    /// The birds that can be in a scene, with their seats. Each one comes when it is cut out and its joints are known, because a
+    /// bird that is there shouldn't change any more.
+    pub(super) fn movers(&self) -> Vec<(u32, u32)> {
+        let seats = self.seats().into_iter();
+        let movers = seats.filter_map(|seat| Some((seat.id, self.cast.mover(&seat)?)));
+        movers.collect()
+    }
+
+    /// The scene in which the first birds got their places. Nobody may have looked at it since most of these birds were replaced
+    /// by others: then it is `None`, and all of them get new places.
+    fn last_base(&self, movers: &[(u32, u32)]) -> Option<&Wish> {
+        let base = self.scenes.asked.as_ref()?.wish.base();
+        let is_there = |one: &&Candidate| movers.iter().any(|(_, bird)| *bird == one.bird);
+        let stay = base.birds.iter().filter(is_there).count();
+        (2 * stay >= base.birds.len()).then_some(base)
+    }
+
+    /// Whether birds that can move still have to come into the scene.
+    pub(super) fn scene_lacks_birds(&self) -> bool {
+        let Some(asked) = &self.scenes.asked else {
+            return true;
+        };
+        let known = &asked.wish.birds;
+        let is_new = |(_, bird): &(u32, u32)| !known.iter().any(|one| one.bird == *bird);
+        self.movers().iter().any(is_new)
+    }
+
+    /// The scene to which birds come now, or from which some go.
     pub(super) fn base_of_scene(&self) -> Option<Base> {
         let last = &self.scenes.asked.as_ref()?.wish;
         let Base { wish, most } = match &self.choice.base {
             Some(base) => base.clone(),
             None => {
-                let has = |bird: u32| last.birds.iter().any(|one| one.bird == bird);
-                let has_all = self.ready().iter().all(|(_, bird)| has(*bird));
-                if !has_all && !self.is_open() {
-                    return None;
-                }
-                let wish = Box::new(last.base().clone());
+                let wish = Box::new(self.last_base(&self.movers())?.clone());
                 let most = wish.most;
                 Base { wish, most }
             }
@@ -1061,8 +1149,17 @@ impl Collages {
         let actors = self.scenes.shown.iter().flat_map(|set| &set.plan.actors);
         let there = Vec::from_iter(actors.filter_map(|actor| actor.birds.first()));
         let seats = self.seats().into_iter();
-        let seats = seats.filter(|seat| seat.shown.is_some_and(|bird| there.contains(&&bird)));
+        let is_there = |bird: u32| there.contains(&&bird);
+        let seats = seats.filter(|seat| self.cast.mover(seat).is_some_and(is_there));
         seats.map(|seat| seat.id).collect()
+    }
+
+    /// How many birds beaker can still find, as long as it looks for more.
+    fn coming_to_scene(&self, cx: &Cx) -> usize {
+        match self.is_growing {
+            true => self.cast.to_come(cx),
+            false => 0,
+        }
     }
 
     /// Orders another scene if what it depends on has changed.
@@ -1095,10 +1192,42 @@ impl Collages {
         if let Some(scenery) = chosen {
             self.backdrops.fetch(scenery, live);
         }
-        let ready = self.ready();
+        let time = ui.input(|input| input.time);
+        let mut ready = self.movers();
+        // Those that will be in the collage, as far as anybody knows now.
+        let sure = self.present() + self.coming_to_scene(cx);
+        let to_come = sure.saturating_sub(ready.len());
+        if ready.is_empty() {
+            return;
+        }
+        if self.scenes.asked.is_none() {
+            let (waited, is_quick) = self.scenes.patience.wait(to_come, time);
+            let is_enough = ready.len() >= enough(ENOUGH.min(sure), waited);
+            if !is_enough || is_quick && !self.is_growing {
+                return;
+            }
+        }
         let motion = self.motion();
         let [width, height] = self.format(cx.frame).size(self.screen);
         let times = LONGEST / width.max(height) as f32;
+        let settled = self.settled();
+        let base = settled.base.as_ref().map(|base| &*base.wish);
+        let base = base.or_else(|| self.last_base(&ready));
+        let birds = ready.iter().map(|(_, bird)| *bird);
+        let of_base = base.iter().flat_map(|base| &base.birds);
+        let birds = birds.chain(of_base.map(|one| one.bird));
+        let photo = self.background_of_scene(cx.collection, birds);
+        let scenery = motion.scenery.filter(|_| photo.is_none());
+        let plot = motion.way.plot();
+        let base = base.filter(|base| {
+            let is_same = (base.plot, base.seed, base.scenery) == (plot, motion.seed, scenery);
+            settled.base.is_some() || is_same && place_of(&base.photo) == place_of(&photo)
+        });
+        if let Some(old) = base.and(self.scenes.asked.as_ref()) {
+            // They come one after the other, and nobody makes room for one that comes later.
+            let place = |bird: u32| old.wish.birds.iter().position(|one| one.bird == bird);
+            ready.order_by_key(|(_, bird)| place(*bird).unwrap_or(usize::MAX));
+        }
         let its = |(_, bird): &(u32, u32)| {
             let item = self.cast.item(*bird);
             Candidate {
@@ -1107,75 +1236,66 @@ impl Collages {
                 names: cx.collection.name(item).1.map(Names::from),
             }
         };
-        let fixes = self.choice.fixes.iter();
         let is_ready = |bird: &u32| ready.iter().any(|(_, ready)| ready == bird);
-        let settled = self.settled();
-        let base = settled.base.as_ref().map(|base| base.wish.clone());
-        let birds = ready.iter().map(|(_, bird)| *bird);
-        let of_base = base.iter().flat_map(|base| &base.birds);
-        let birds = birds.chain(of_base.map(|one| one.bird));
-        let photo = self.background_of_scene(cx.collection, birds);
+        let fixes = self.choice.fixes.iter();
         let wanted = &self.choice.wanted;
-        // Until there is a picture of a bird that somebody has put in, nobody else comes in its place.
-        let waits =
-            |seat: &Seat| base.is_some() && seat.shown.is_none() && wanted.contains(&seat.id);
+        // Until a bird that somebody has put in can move, nobody else comes in its place.
+        let waits = |seat: &Seat| {
+            base.is_some() && wanted.contains(&seat.id) && self.cast.mover(seat).is_none()
+        };
         let waiting = self.seats().into_iter().filter(waits).count();
-        let wish = Wish {
+        let mut wish = Wish {
             birds: ready.iter().map(its).collect(),
             fixes: fixes
                 .filter(|(bird, _)| is_ready(bird))
                 .map(|(bird, fix)| (*bird, fix.clone()))
                 .collect(),
-            scenery: motion.scenery.filter(|_| photo.is_none()),
+            scenery,
             photo,
-            plot: motion.way.plot(),
+            plot,
             lively: motion.lively,
             most: settled.most().saturating_sub(waiting).max(1),
+            to_come: base.map_or(to_come, |base| base.to_come),
             wanted: (ready.iter())
                 .filter(|(seat, _)| wanted.contains(seat))
                 .map(|(_, bird)| *bird)
                 .collect(),
             seed: motion.seed,
             size: [width, height].map(|side| (side as f32 * times).round() as u32),
-            base,
+            base: base.cloned().map(Box::new),
         };
+        let birds = |wish: &Wish| (wish.birds.clone(), wish.most, wish.wanted.clone());
+        if base.is_some_and(|base| birds(base) == birds(&wish)) {
+            // Nobody has come or gone.
+            wish.base = None;
+        }
         let pixels = ui.pixels_per_point();
         let view = [canvas.width(), canvas.height()];
         let view = view.map(|side| ((side * pixels).round() as u32).max(16));
         let cut = ready.iter().filter(|(_, bird)| self.cast.is_cut(*bird));
-        let (cut, fits) = (cut.count(), self.cast.fits);
-        let joints = self.cast.joints;
-        let (is_open, since) = (self.is_open(), self.scenes.since());
-        let is_due = match &self.scenes.asked {
-            None if self.is_growing => ready.len() >= ENOUGH,
-            None => !is_open || ready.len() >= ENOUGH.min(self.present()),
-            Some(asked) => {
-                let old = &asked.wish;
-                let chosen = |wish: &Wish| {
-                    let Wish { plot, seed, .. } = *wish;
-                    (plot, seed, wish.scenery, wish.size, wish.lively, wish.most)
-                };
-                let stage = |wish: &Wish| {
-                    let photo = wish.photo.as_ref();
-                    photo.map(|photo| (photo.number, photo.stage.clone()))
-                };
-                let is_chosen = chosen(old) != chosen(&wish) || stage(old) != stage(&wish);
-                let is_other =
-                    (cut, fits, joints, view) != (asked.cut, asked.fits, asked.joints, asked.view);
-                // While photos are analyzed, birds that are new wait until all are there.
-                let is_gone = old.birds.iter().any(|one| !is_ready(&one.bird));
-                is_chosen
-                    || is_gone
-                    || !is_open && (&old.birds, &old.wanted) != (&wish.birds, &wish.wanted)
-                    || old
-                        .fixes
-                        .iter()
-                        .any(|(bird, fix)| wish.fixes.get(bird) != Some(fix))
-                    || !is_open && old.fixes != wish.fixes
-                    || !is_open && is_other && since.is_none()
-            }
-        };
-        if !is_due || ready.is_empty() {
+        let cut = cut.count();
+        let is_due = self.scenes.asked.as_ref().is_none_or(|asked| {
+            let old = &asked.wish;
+            let chosen = |wish: &Wish| {
+                let Wish { plot, seed, .. } = *wish;
+                (plot, seed, wish.scenery, wish.size, wish.lively, wish.most)
+            };
+            let is_chosen = chosen(old) != chosen(&wish)
+                || place_of(&old.photo) != place_of(&wish.photo)
+                || old.wanted != wish.wanted;
+            let is_other = |one: &Candidate| {
+                !is_ready(&one.bird) || old.fixes.get(&one.bird) != wish.fixes.get(&one.bird)
+            };
+            // Nobody has to wait for what a person has decided. All others come as soon as the last ones are there, and if there
+            // is no room for more, all that are left come at the end.
+            let is_time = !self.is_open() || self.scenes.count() < wish.most;
+            is_chosen
+                || old.birds.iter().any(is_other)
+                || self.scenes.has_come()
+                    && is_time
+                    && (&old.birds, asked.cut, asked.view) != (&wish.birds, cut, view)
+        });
+        if !is_due {
             return;
         }
         let number = self.scenes.asked.as_ref().map_or(0, |asked| asked.number);
@@ -1191,15 +1311,14 @@ impl Collages {
                 .map(|sticker| sticker.version)
                 .collect(),
         }));
+        self.scenes.patience.end();
         self.scenes.coming = None;
         self.scenes.asked = Some(Asked {
             number,
-            since: ui.input(|input| input.time),
+            since: time,
             wish,
             view,
             cut,
-            fits,
-            joints,
         });
     }
 }
@@ -1225,6 +1344,16 @@ impl Collages {
         let has_all = shown.is_some_and(|set| set.frames.is_full());
         let is_last = self.scenes.since().is_none() && self.cast.joined().is_none();
         is_last && self.scenes.share == 1.0 && has_all
+    }
+
+    /// Whether the studio still works on the scene that was ordered last.
+    pub fn is_scene_coming(&self) -> bool {
+        self.scenes.since().is_some()
+    }
+
+    /// Whether a scene is on the screen, and no other one comes.
+    pub fn is_scene_covering(&self) -> bool {
+        self.scenes.shown.is_some() && self.scenes.has_come()
     }
 
     /// What the scene on the screen depends on.

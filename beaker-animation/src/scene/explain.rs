@@ -667,8 +667,8 @@ impl Scene {
         const DASH: f32 = 7.0;
         // White on dark is legible on any picture.
         let mut marks = [
-            (Layer::plain(DARK), 0.40, 2.0, 1.4),
-            (Layer::plain(LIGHT), 0.85, 1.0, 0.0),
+            (Layer::plain(DARK, None), 0.40, 2.0, 1.4),
+            (Layer::plain(LIGHT, None), 0.85, 1.0, 0.0),
         ];
         let scale = self.size[1] as f32 / 600.0;
         for (mark, opacity, width, lower) in &mut marks {

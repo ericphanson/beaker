@@ -150,6 +150,7 @@ impl Outlines {
                     index: bird,
                     bird: photo.birds()[bird].clone(),
                     habitat: photo.record.habitat.map(|habitat| habitat.name),
+                    with_round: false,
                     has_round: false,
                     has_cutout: false,
                     with_joints: with_bones,

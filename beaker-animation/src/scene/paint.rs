@@ -21,7 +21,8 @@ const TAU: f32 = std::f32::consts::TAU;
 pub enum Look {
     /// The picture of a bird. The triangles are those of its [`Skin`].
     Bird(usize),
-    Plain([u8; 3]),
+    /// A color, and the bird whose shadow or ripple it is.
+    Plain([u8; 3], Option<usize>),
     /// One of the birds in the picture of the stage, by its position in [`Stage::birds`](super::Stage::birds). The four vertices are
     /// the corners of its box. It is drawn again, because another bird is behind it.
     Own(usize),
@@ -60,15 +61,15 @@ impl Layer {
         }
     }
 
-    pub(super) fn plain(color: [u8; 3]) -> Self {
-        Self::new(Look::Plain(color))
+    pub(super) fn plain(color: [u8; 3], bird: Option<usize>) -> Self {
+        Self::new(Look::Plain(color, bird))
     }
 
     /// An ellipse that is most opaque in its middle.
-    fn soft(center: Point, half: Point, opacity: f32) -> Self {
+    fn soft(center: Point, half: Point, opacity: f32, bird: usize) -> Self {
         const AROUND: u32 = 28;
         const RINGS: [(f32, f32); 3] = [(0.45, 0.80), (0.75, 0.32), (1.0, 0.0)];
-        let mut layer = Self::plain(DARK);
+        let mut layer = Self::plain(DARK, Some(bird));
         layer.points.push(center);
         layer.opacity.push(opacity);
         for (ring, (reach, share)) in (0..).zip(RINGS) {
@@ -133,7 +134,7 @@ impl Layer {
 impl Scene {
     /// The wires that beaker draws. They never move.
     fn wires(&self) -> Layer {
-        let mut layer = Layer::plain([58, 60, 66]);
+        let mut layer = Layer::plain([58, 60, 66], None);
         let width = (0.0026 * self.size[0].min(self.size[1]) as f32).max(1.2);
         for perch in self.perches.iter().filter(|perch| perch.is_drawn) {
             layer.line(
@@ -264,7 +265,7 @@ impl Scene {
     ) -> Layer {
         const RINGS: usize = 3;
         const POINTS: usize = 20;
-        let mut layer = Layer::plain(WHITE);
+        let mut layer = Layer::plain(WHITE, Some(shown.bird));
         let size = shown.size;
         let mut dice = Dice::new(shown.actor as u64);
         let begins = dice.roll();
@@ -340,7 +341,7 @@ pub fn front(scene: &Scene, stage: &RgbaImage) -> Option<RgbaImage> {
 fn shadow(shown: &Shown, (below, air): (Point, f32), half: Point) -> Layer {
     let wide = (shown.right.length() * half.x * 0.85).max(0.3 * shown.size);
     let spot = Point::new(wide, 0.17 * half.x * shown.size) * (1.0 - 0.6 * air).max(0.4);
-    Layer::soft(below, spot, 0.40 / (1.0 + 3.0 * air))
+    Layer::soft(below, spot, 0.40 / (1.0 + 3.0 * air), shown.bird)
 }
 
 /// The opacity of each vertex of a bird that is partly under water.
@@ -537,7 +538,7 @@ impl Stickers {
                     }
                     continue;
                 }
-                Look::Plain(color) => {
+                Look::Plain(color, _) => {
                     fill_plain(canvas, layer, color);
                     continue;
                 }

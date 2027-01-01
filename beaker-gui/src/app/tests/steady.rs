@@ -63,6 +63,17 @@ struct Replay {
     places: BTreeMap<u32, [f32; 2]>,
     /// In how many pictures a bird had another place than before. A cutout fits its place a little differently than the round piece.
     moves: usize,
+    scene: Seen,
+}
+
+/// What has been seen of a scene since the first birds were there.
+#[derive(Default)]
+struct Seen {
+    /// How many birds were known in each scene, and where those are that had a place in the last one.
+    known: Vec<usize>,
+    shapes: BTreeMap<u32, Vec<beaker::collage::Point>>,
+    /// Whether a GIF could be made, whenever that has changed.
+    is_ready: Vec<bool>,
 }
 
 impl Replay {
@@ -83,6 +94,7 @@ impl Replay {
             first: None,
             places: BTreeMap::new(),
             moves: 0,
+            scene: Seen::default(),
         };
         replay.open(records);
         replay.go(Place::Collages);
@@ -160,7 +172,7 @@ impl Replay {
             self.gui.step();
             // Every picture is waited for, so that none is missed.
             let start = Instant::now();
-            while self.collages().is_drawing() {
+            while self.collages().is_drawing() || self.collages().is_scene_coming() {
                 assert!(start.elapsed().as_secs() < 60, "a picture takes too long");
                 std::thread::sleep(Duration::from_millis(2));
                 self.gui.step();
@@ -173,7 +185,7 @@ impl Replay {
     fn cut(&mut self) {
         let cuts = self.gui.state().cuts.clone();
         let post = self.gui.state().post.clone();
-        for cut in cuts.iter().filter(|cut| !cut.has_round) {
+        for cut in cuts.iter().filter(|cut| cut.with_round && !cut.has_round) {
             post.send(News::Cut(cut.number, Ok(cutout(cut, true).into())));
         }
         self.waited += 1;
@@ -186,9 +198,20 @@ impl Replay {
         };
         if let Some(cut) = next {
             self.waited = 0;
-            post.send(News::Cut(cut.number, Ok(cutout(cut, false).into())));
+            post.send(match cut.has_cutout {
+                true => News::Joints(cut.number, None),
+                false => News::Cut(cut.number, Ok(cutout(cut, false).into())),
+            });
         }
-        if cuts.len() == 1 {
+        if let [Cut {
+            with_joints,
+            has_cutout,
+            ..
+        }] = cuts[..]
+        {
+            if with_joints && !has_cutout {
+                return;
+            }
             post.send(News::AllCut(Ok(())));
         }
     }
@@ -201,7 +224,7 @@ impl Replay {
     #[track_caller]
     fn look(&mut self) {
         if self.gui.state().nav.place != Place::Collages {
-            return;
+            return self.look_at_scene();
         }
         let Some((design, special, ground)) = self.collages().decided_now() else {
             return;
@@ -245,6 +268,30 @@ impl Replay {
         };
         self.moves += usize::from(self.places.iter().any(has_moved));
         self.places = places;
+    }
+
+    /// Birds that are in a scene stay where they are when others come.
+    #[track_caller]
+    fn look_at_scene(&mut self) {
+        let button = self.gui.query_by_label("Save GIF");
+        let is_ready = button.is_some_and(|button| !button.accesskit_node().is_disabled());
+        if self.scene.is_ready.last() != Some(&is_ready) {
+            self.scene.is_ready.push(is_ready);
+        }
+        let collages = self.collages();
+        if !collages.is_scene_covering() {
+            return;
+        }
+        let known = collages.wish_of_scene().birds.len();
+        let shapes = collages.shapes_in_scene();
+        if self.scene.known.last() != Some(&known) {
+            self.scene.known.push(known);
+        }
+        for (bird, before) in &self.scene.shapes {
+            let now = shapes.get(bird);
+            assert_eq!(now, Some(before), "bird {bird} has left its place");
+        }
+        self.scene.shapes = shapes;
     }
 
     /// The analysis is over. Cuts out the birds that are left, and waits until the collage stays as it is.
@@ -585,6 +632,38 @@ fn the_first_picture_comes_soon() {
             ..USUAL
         };
         assert!(frames(12, design, stuck) < 9 * FRAMES, "{design:?}");
+    }
+}
+
+#[test]
+fn a_scene_begins_with_a_few_birds_that_stay_where_they_are() {
+    for speed in [FAST, USUAL, SLOW] {
+        let mut replay = Replay::new(16, None, speed);
+        replay.go(Place::Animation);
+        replay.analyze([0]);
+        click(&mut replay.gui, "Pause");
+        for photo in 1..16 {
+            replay.analyze([photo]);
+            let cuts = &replay.gui.state().cuts;
+            assert!(cuts.iter().all(|cut| !cut.with_round));
+        }
+        send(&mut replay.gui, [News::Ended(Ok(()))]);
+        for _ in 0..200 * FRAMES {
+            if replay.gui.state().cuts.is_empty() && replay.collages().is_scene_done() {
+                break;
+            }
+            replay.pass(1);
+        }
+        replay.pass(FRAMES);
+        let Seen {
+            known, is_ready, ..
+        } = &replay.scene;
+        // With slow cutouts, nobody waits for more than one or two.
+        let least = if speed == FAST { 5 } else { 1 };
+        assert!((least..=5).contains(&known[0]), "{speed:?}: {known:?}");
+        assert!(known.is_sorted() && known.ends_with(&[16]), "{known:?}");
+        assert_eq!(*is_ready, [false, true], "{speed:?}");
+        assert!(replay.collages().count_in_scene() > 5);
     }
 }
 

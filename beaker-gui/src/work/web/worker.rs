@@ -242,6 +242,7 @@ pub fn take_order(text: &str) {
                     failed: RefCell::new(failed.into_iter().collect()),
                     taken: RefCell::default(),
                     is_helped: Cell::default(),
+                    lets_cut: Cell::default(),
                     portraits: RefCell::default(),
                     miniatures: RefCell::default(),
                 });
@@ -698,6 +699,8 @@ struct Run {
     taken: RefCell<HashSet<usize>>,
     /// Whether there is a second detector.
     is_helped: Cell<bool>,
+    /// The models take turns, and now it is the turn of those that cut out birds.
+    lets_cut: Cell<bool>,
     /// What the other models need of the photos that were searched, so that these don't have to be decoded again.
     portraits: RefCell<HashMap<usize, Portraits>>,
     miniatures: RefCell<HashMap<usize, RgbImage>>,
@@ -865,10 +868,16 @@ impl Run {
         if takes_turns {
             // Only one model is open at a time, and opening the next one takes long.
             let mut batch = with(|state| state.seen.len()).clamp(FIRST, 2 * FIRST);
+            let mut has_cut = false;
             loop {
                 self.search(&mut detector, batch).await?;
                 batch = (2 * batch).min(MOST_IN_BATCH);
-                let is_last = self.left(is_new).is_empty();
+                let left = self.left(is_new).len();
+                let is_last = left == 0;
+                if left < batch + batch / 2 {
+                    // Two more changes of the model for a few photos would take longer than they do.
+                    batch = left;
+                }
                 for role in [Role::Identify, Role::Quality] {
                     let is_wanted = role == Role::Identify || is_last;
                     while is_wanted && !self.describe(&mut models, &[role]).await? && is_last {
@@ -878,6 +887,7 @@ impl Run {
                 if is_last {
                     return Ok(());
                 }
+                has_cut = has_cut || self.let_cut(&session).await?;
             }
         }
         // The other models look at a photo while the detector has the next one. Each part goes on until its own end, also after
@@ -904,6 +914,28 @@ impl Run {
         };
         let both = futures_lite::future::zip(search, help);
         futures_lite::future::zip(both, describe).await.1
+    }
+
+    /// Lets the first birds of a collage or a scene be cut out, if somebody waits for them. All others are cut out after the
+    /// last photo. Returns whether they are.
+    async fn let_cut(&self, session: &session::Options) -> Result<bool> {
+        let is_wanted = with(|state| state.cutting.is_some());
+        if !is_wanted || session::missing(Role::Cutout, session).await.is_some() {
+            return Ok(false);
+        }
+        self.lets_cut.set(true);
+        ring();
+        until(|state| {
+            let cutting = state.cutting.as_ref();
+            let is_over = cutting.is_none_or(|cutting| cutting.cuts.borrow().has_enough());
+            (is_over || self.is_stopped()).then_some(())
+        })
+        .await;
+        self.lets_cut.set(false);
+        match self.is_stopped() {
+            true => Err(anyhow!("it was stopped")),
+            false => Ok(true),
+        }
     }
 
     /// The most urgent photo that was not searched, unless a detector is looking at it.
@@ -1276,6 +1308,8 @@ impl Cutting {
         }
         answer(self.collection, &Answer::AllCut(result), None);
         with(|state| state.cutting = None);
+        // The search for birds may wait for the first ones.
+        ring();
         rest_if_idle();
     }
 
@@ -1330,6 +1364,7 @@ impl Cutting {
         };
         let options = session_options(self.options.device);
         let saves_memory = session::has_little_memory();
+        let takes_turns = session::takes_turns(&options).await;
         let (mut cutter, mut finder) = (None, None);
         // The model that is being downloaded and opened, and the step for which it is
         let mut opening = None;
@@ -1338,11 +1373,14 @@ impl Cutting {
             let Some((step, cut)) = self.cuts.borrow().next() else {
                 return Ok(());
             };
+            if step == Step::Look {
+                self.look(&cut).await;
+                continue;
+            }
+            if takes_turns && !self.has_turn(step).await {
+                continue;
+            }
             match (step, &cutter, &finder) {
-                (Step::Look, ..) => {
-                    self.look(&cut).await;
-                    continue;
-                }
                 (Step::Cut, Some(cutter), _) => {
                     let cutout = self.cut(&cut, cutter).await?;
                     self.put(&cut, cutout);
@@ -1355,9 +1393,6 @@ impl Cutting {
                 _ => {}
             }
             if opening.as_ref().is_none_or(|(of, _)| *of != step) {
-                if !self.has_room(step, &options).await {
-                    continue;
-                }
                 if saves_memory {
                     (cutter, finder) = (None, None);
                 }
@@ -1394,14 +1429,15 @@ impl Cutting {
         }
     }
 
-    /// Waits until another model can be open. Returns whether it can: before that, the page may want something else.
-    async fn has_room(&self, step: Step, options: &session::Options) -> bool {
-        let takes_turns = session::takes_turns(options).await;
+    /// Waits until the models that search photos are done, or let the first birds be cut out. Returns false if the page wants
+    /// something else before that.
+    async fn has_turn(&self, step: Step) -> bool {
         until(|state| {
-            let has_room = !takes_turns || state.run.is_none();
-            let is_over = self.stop.load(Ordering::Relaxed);
-            let has_other = self.cuts.borrow().has_before(step);
-            (has_room || is_over || has_other).then_some(has_room)
+            let cuts = self.cuts.borrow();
+            let may = |run: &Rc<Run>| run.lets_cut.get() && !cuts.has_enough();
+            let has_turn = state.run.as_ref().is_none_or(may);
+            let is_over = self.stop.load(Ordering::Relaxed) || cuts.has_before(step);
+            (has_turn || is_over).then_some(has_turn)
         })
         .await
     }
@@ -1421,7 +1457,11 @@ impl Cutting {
         let own = self.cuts.borrow().cutout(cut);
         let cutout = match own {
             Some(cutout) => Ok(cutout),
-            None => known(cut, &self.options).await,
+            None => match known(cut, &self.options).await {
+                Some(cutout) => cutout,
+                None if cut.with_round => round(cut).await,
+                None => return self.cuts.borrow_mut().skip(cut),
+            },
         };
         self.put(cut, cutout);
     }
@@ -1475,11 +1515,11 @@ impl Cutting {
 }
 
 /// The best cutout that is there without a model.
-async fn known(cut: &Cut, options: &Options) -> Result<Cutout> {
+async fn known(cut: &Cut, options: &Options) -> Option<Result<Cutout>> {
     let stored = load(&format!("copies/{}", cutout_name(cut))).await;
     if !stored.is_undefined() {
         if let Some(cutout) = Cutout::read(&Uint8Array::new(&stored).to_vec()) {
-            return Ok(cutout);
+            return Some(Ok(cutout));
         }
     }
     // The examples come with theirs.
@@ -1488,9 +1528,14 @@ async fn known(cut: &Cut, options: &Options) -> Result<Cutout> {
         if let Some(file) = example_file(&file).await {
             let mut bird = cut.bird.clone();
             bird.joints = bird.joints.or(examples::joints(&cut.path, cut.index));
-            return Cutout::stored(&file, part, cut.width, &bird);
+            return Some(Cutout::stored(&file, part, cut.width, &bird));
         }
     }
+    None
+}
+
+/// The round piece of the photo that a page shows until the bird is cut out.
+async fn round(cut: &Cut) -> Result<Cutout> {
     let photo = photo_at(&cut.path).await?;
     Cutout::round(&photo.pixels, &cut.bird).context("the bird is too small")
 }

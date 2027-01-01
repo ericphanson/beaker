@@ -35,6 +35,8 @@ pub struct Wish {
     pub lively: Lively,
     /// How many birds there are at most.
     pub most: usize,
+    /// How many more birds probably come. See `beaker_animation::scene::Choice`.
+    pub to_come: usize,
     /// Those that a person has put in.
     pub wanted: Vec<u32>,
     pub seed: u64,
@@ -59,7 +61,7 @@ impl Wish {
             (wish.plot, wish.seed, wish.size, wish.scenery, photo)
         }
         fn birds(wish: &Wish) -> impl PartialEq + '_ {
-            (&wish.birds, wish.most, &wish.wanted)
+            (&wish.birds, wish.most, &wish.wanted, wish.to_come)
         }
         stage(self) == stage(other) && birds(self.base()) == birds(other.base())
     }
@@ -448,7 +450,7 @@ impl Studio {
             there: those(&|bird| there.contains(&bird)),
             wanted: those(&|bird| base.wanted.contains(&bird)),
             // The collage has only one photo of each series, unless a person wants more.
-            to_come: 0,
+            to_come: base.to_come,
             shots: Vec::new(),
             keys,
             changes,

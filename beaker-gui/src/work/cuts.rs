@@ -1,6 +1,6 @@
 //! Which birds are still to be cut out, and what comes first. `native` and `web` do the work.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use anyhow::{Error, Result};
@@ -11,11 +11,14 @@ use beaker::watch::Watch;
 use crate::collage::cutouts::{Cut, Cutout};
 use crate::outline::{Outlines, Traced, SIDE};
 
+/// So many birds are done before the others, so that there is something to see soon: a collage and a scene begin with them.
+pub const ENOUGH: usize = 5;
+
 /// What a bird needs next. Beaker takes the steps in this order: what needs no model is never behind a model that is still
-/// opened, and a bird that only lacks its joints never holds up another one.
+/// opened, and a bird that only lacks its joints never holds up another one, except the [first](ENOUGH) ones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Step {
-    /// What is stored about it, or a round piece of its photo.
+    /// What is stored about it, or a round piece of its photo if a page shows one.
     Look,
     Cut,
     Joints,
@@ -50,8 +53,12 @@ pub struct Cuts {
     /// The joints that are stored, by the numbers of the birds for which somebody has looked: nothing if there are none, and
     /// `Some(None)` if the detector does not find any.
     joints: HashMap<u32, Option<Option<Joints>>>,
-    /// The birds that only lack their joints. The page has their outlines.
+    /// The birds of a photo that only lack their joints. The page has their outlines.
     cutouts: HashMap<u32, Cutout>,
+    /// The birds without a cutout for which somebody has looked.
+    seen: HashSet<u32>,
+    /// The birds of a collage that were cut out first, without those that beaker doesn't choose because a part is missing.
+    first: Vec<u32>,
 }
 
 impl Cuts {
@@ -68,30 +75,57 @@ impl Cuts {
         let is_left = |number: &u32| left.iter().any(|cut| cut.number == *number);
         self.joints.retain(|number, _| is_left(number));
         self.cutouts.retain(|number, _| is_left(number));
+        // It may want round pieces only now.
+        let needs_none = |number: &u32| {
+            !left
+                .iter()
+                .any(|cut| cut.number == *number && cut.with_round)
+        };
+        self.seen
+            .retain(|number| is_left(number) && needs_none(number));
         self.left = left;
     }
 
     fn step(&self, cut: &Cut) -> Step {
         let number = &cut.number;
         let has_looked = !cut.with_joints || self.joints.contains_key(number);
+        // They were looked up before the bird was cut out, and the page gets them in another answer.
+        let has_joints = cut.has_cutout && matches!(self.joints.get(number), Some(Some(_)));
         match cut.has_cutout || self.cutouts.contains_key(number) {
-            true if has_looked => Step::Joints,
-            false if cut.has_round => Step::Cut,
+            true if has_looked && !has_joints => Step::Joints,
+            false if cut.has_round || self.seen.contains(number) => Step::Cut,
             // The bones may have been asked for while the bird was cut out.
             _ => Step::Look,
         }
     }
 
     pub fn next(&self) -> Option<(Step, Cut)> {
+        let has_enough = self.first.len() >= ENOUGH;
+        let rank = |(step, cut): &(Step, &Cut)| {
+            let is_first = has_enough && self.first.contains(&cut.number);
+            (*step > Step::Look && !is_first, *step)
+        };
         let steps = self.left.iter().map(|cut| (self.step(cut), cut));
-        let (step, cut) = steps.min_by_key(|(step, _)| *step)?;
+        let (step, cut) = steps.min_by_key(rank)?;
         Some((step, cut.clone()))
     }
 
     /// Whether another bird comes before those that need this step.
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub fn has_before(&self, step: Step) -> bool {
-        self.left.iter().any(|cut| self.step(cut) < step)
+        self.next().is_some_and(|(next, _)| next != step)
+    }
+
+    /// Whether the first birds are done. Others can wait for a model that is needed more urgently.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub fn has_enough(&self) -> bool {
+        let is_left = |number: &u32| self.left.iter().any(|cut| cut.number == *number);
+        self.first.len() >= ENOUGH && !self.first.iter().any(is_left)
+    }
+
+    /// Nothing is stored about a bird, and nobody needs a round piece.
+    pub fn skip(&mut self, cut: &Cut) {
+        self.seen.insert(cut.number);
     }
 
     /// Takes the joints that are stored, or nothing if there are none.
@@ -118,15 +152,32 @@ impl Cuts {
         let joints = self.joints.get(&number).copied().flatten();
         let is_outline = Outlines::is_own(number);
         self.cutouts.remove(&number);
+        let mut waits = is_round;
         for own in self.left.iter_mut().filter(|own| own.number == number) {
             own.has_round |= is_round;
-            let lacks_joints = is_outline && own.with_joints && joints.is_none();
-            if let (true, false, Ok(cutout)) = (lacks_joints, is_round, &cutout) {
+            let Ok(cutout) = &cutout else {
+                continue;
+            };
+            if is_round || !own.with_joints {
+                continue;
+            }
+            if !is_outline {
+                // The page gets an answer about the joints in any case.
+                own.has_cutout = joints.flatten().is_none();
+                waits = own.has_cutout;
+            } else if joints.is_none() {
                 self.cutouts.insert(number, cutout.at_most(SIDE));
+                waits = true;
             }
         }
-        let waits = is_round || self.cutouts.contains_key(&number);
         self.left.retain(|own| own.number != number || waits);
+        if !is_outline && self.first.len() < ENOUGH {
+            let bird = cutout.as_ref().ok().filter(|_| !is_round);
+            let bird = bird.and_then(Cutout::small);
+            if bird.is_some_and(|bird| bird.missing_part().is_none()) {
+                self.first.push(number);
+            }
+        }
         let cutout = cutout.map_err(|error| format!("{error:#}"));
         if !is_outline {
             let joints = joints.flatten().filter(|_| !is_round);
@@ -136,9 +187,8 @@ impl Cuts {
             };
             return Some(Told::Cutout(cutout.map(with_joints).map(Box::new)));
         }
-        // The round piece has no outline.
         let trace = |cutout: Cutout| Traced::of(&cutout, joints.map(Ok), cut.width);
-        (!is_round).then(|| Told::Traced(cutout.map(trace)))
+        Some(Told::Traced(cutout.map(trace)))
     }
 
     /// The birds that only lack their joints. They are still here until `join`.
@@ -203,6 +253,7 @@ mod tests {
             index: 0,
             bird: examples::birds().remove(0).2,
             habitat: None,
+            with_round: number < PHOTO,
             has_round: false,
             has_cutout: false,
             with_joints,
@@ -227,6 +278,10 @@ mod tests {
         assert_eq!((next, cut.number), (step, number));
         if step == Step::Look && cut.with_joints {
             cuts.know(&cut, None);
+        }
+        if is_round && !cut.with_round {
+            cuts.skip(&cut);
+            return None;
         }
         cuts.put(&cut, cutout(is_round))
     }
@@ -282,7 +337,29 @@ mod tests {
         let known = whole.about.joints.unwrap();
         assert!(cuts.next().is_none());
 
-        // For the others, the model is only asked once all birds are cut out. Another bird has none.
+        // If there are none in the store, the page gets its cutout first, and then the joints, whatever the store says.
+        for (stored, step) in [(None, Step::Joints), (Some(None), Step::Look)] {
+            let mut cuts = Cuts::new(vec![cut(0, "photo.jpg", true)]);
+            let (_, own) = cuts.next().unwrap();
+            assert!(cuts.know(&own, stored).is_none());
+            let told = cuts.put(&own, cutout(false));
+            assert!(
+                matches!(told, Some(Told::Cutout(Ok(cutout))) if cutout.about.joints.is_none())
+            );
+            let (next, own) = cuts.next().unwrap();
+            assert_eq!((next, own.has_cutout), (step, true));
+            let told = match stored {
+                Some(_) => cuts.know(&own, stored),
+                None => Some(cuts.join(&[own], &Ok(vec![joints()])).remove(0).1),
+            };
+            let Some(Told::Joints(found)) = told else {
+                panic!("the page waits for them");
+            };
+            assert_eq!(found.is_some(), stored.is_none());
+            assert!(cuts.next().is_none());
+        }
+
+        // When the birds of a collage begin to move, all are cut out already. Another bird has no joints.
         let without_joints = |number| Cut {
             has_cutout: true,
             ..cut(number, "photo.jpg", true)
@@ -312,6 +389,42 @@ mod tests {
         let (_, own) = cuts.next().unwrap();
         let told = cuts.know(&own, Some(None));
         assert!(matches!(told, Some(Told::Joints(None))) && cuts.next().is_none());
+    }
+
+    #[test]
+    fn the_first_birds_are_done_before_the_others() {
+        let all = (0..8).map(|k| cut(k, &format!("{k}.jpg"), true));
+        let mut cuts = Cuts::new(all.collect());
+        for k in 0..8 {
+            put(&mut cuts, Step::Look, k, true);
+        }
+        for k in 0..5 {
+            assert!(!cuts.has_enough());
+            put(&mut cuts, Step::Cut, k, false);
+        }
+        // A model that is opened for their joints is not behind the other birds.
+        assert!(!cuts.has_before(Step::Joints));
+        for k in 0..5 {
+            assert!(!cuts.has_enough());
+            let (step, own) = cuts.next().unwrap();
+            assert_eq!((step, own.number), (Step::Joints, k));
+            cuts.join(&[own], &Ok(vec![joints()]));
+        }
+        assert!(cuts.has_enough());
+        // The others need each model only once more.
+        for k in 5..8 {
+            put(&mut cuts, Step::Cut, k, false);
+        }
+        assert_eq!(cuts.next().unwrap().0, Step::Joints);
+        // Without joints, five birds are enough as soon as they are cut out.
+        let all = (0..6).map(|k| cut(k, "photo.jpg", false));
+        let mut cuts = Cuts::new(all.collect());
+        (0..6).for_each(|k| _ = put(&mut cuts, Step::Look, k, true));
+        for k in 0..5 {
+            assert!(!cuts.has_enough());
+            put(&mut cuts, Step::Cut, k, false);
+        }
+        assert!(cuts.has_enough() && cuts.next().is_some());
     }
 
     #[test]

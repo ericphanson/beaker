@@ -751,8 +751,7 @@ impl App {
             News::Saved(result) => self.saved(result),
             News::Shared => self.status.handed = Some("Shared"),
             News::Cut(number, cutout) => {
-                let is_round = cutout.as_ref().is_ok_and(|cutout| cutout.is_round);
-                cutouts::note(&mut self.cuts, number, is_round);
+                cutouts::note(&mut self.cuts, number, &cutout);
                 self.views.collages.put(ctx, number, cutout);
             }
             News::Traced(number, traced) => {

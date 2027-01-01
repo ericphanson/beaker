@@ -12,9 +12,9 @@ use super::cast::{best_first, Seat};
 use super::Collages;
 use crate::collage::Kind;
 use crate::view::Cx;
+/// The special birds are chosen among so many, and a scene begins with so many.
+pub use crate::work::cuts::ENOUGH;
 
-/// The special birds are chosen among so many.
-pub const ENOUGH: usize = 5;
 /// So many have to do if beaker has waited for the first number of seconds, and whatever is there after the second one, even if
 /// these are only round pieces of photos. Otherwise, the speed of the device doesn't matter.
 const FEWER: usize = 3;
@@ -25,24 +25,58 @@ const PAUSE: f64 = 0.5;
 /// How many strong colors are offered as paper.
 const COLORS: usize = 4;
 
+/// How long beaker has waited for cutouts.
+#[derive(Default)]
+pub struct Patience {
+    since: Option<f64>,
+    /// How many birds are still to be cut out, and since when it has been so many.
+    left: (usize, f64),
+}
+
+impl Patience {
+    /// Waits until somebody [ends](Self::end) it. `left` birds are still to come. Returns for how long beaker has waited, and
+    /// whether cutouts that were made before still come one right after the other.
+    pub fn wait(&mut self, left: usize, time: f64) -> (f64, bool) {
+        let waited = time - *self.since.get_or_insert(time);
+        if left != self.left.0 || waited == 0.0 {
+            self.left = (left, time);
+        }
+        let is_quick = time - self.left.1 < PAUSE && waited < PATIENCE[0];
+        (waited, left > 0 && is_quick)
+    }
+
+    pub fn is_waiting(&self) -> bool {
+        self.since.is_some()
+    }
+
+    pub fn end(&mut self) {
+        self.since = None;
+    }
+}
+
+/// With how many birds a scene begins instead of `count` after so many seconds.
+pub fn enough(count: usize, waited: f64) -> usize {
+    match PATIENCE.map(|most| waited > most) {
+        [_, true] => 1,
+        [true, _] => count.min(FEWER),
+        _ => count,
+    }
+}
+
 impl Collages {
     /// Decides what is not decided yet, as soon as enough birds are cut out. No picture that needs a decision is made before it.
     pub fn decide(&mut self, cx: &Cx, time: f64) {
         let has_colors = !self.choice.decided.colors.is_empty();
         let kinds = self.without_special_bird();
         if has_colors && kinds.is_empty() || self.ready().is_empty() {
-            self.since = None;
+            self.patience.end();
             return;
         }
-        let waited = time - *self.since.get_or_insert(time);
         let seats = self.seats();
         let is_left = |seat: &&Seat| seat.out.is_none() && !self.cast.is_settled(seat.bird);
         let left = seats.iter().filter(is_left).count();
-        if left != self.last_cut.0 || waited == 0.0 {
-            self.last_cut = (left, time);
-        }
-        let is_quick = time - self.last_cut.1 < PAUSE && waited < PATIENCE[0];
-        if !self.is_growing && left > 0 && is_quick {
+        let (waited, is_quick) = self.patience.wait(left, time);
+        if !self.is_growing && is_quick {
             return;
         }
         let small = |cast: &super::Cast, birds: &[(u32, u32)]| {

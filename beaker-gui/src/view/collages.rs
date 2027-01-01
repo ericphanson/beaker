@@ -43,8 +43,9 @@ use egui::{
 
 use self::backdrops::Backdrops;
 use self::background::Backgrounds;
-use self::cast::{Cast, New, Seat};
+use self::cast::{Cast, Needs, New, Seat};
 use self::choose::Chooser;
+use self::decide::Patience;
 use self::decorations::Decor;
 use self::film::Film;
 use self::fonts::Fonts;
@@ -176,10 +177,8 @@ pub struct Collages {
     planned: usize,
     /// Whether all birds have come, and the next picture is the one that stays.
     settles: bool,
-    /// Since when beaker waits for cutouts to decide something.
-    since: Option<f64>,
-    /// How many birds are still to be cut out, and since when it has been so many.
-    last_cut: (usize, f64),
+    /// How long beaker has waited for cutouts to decide something.
+    patience: Patience,
     /// The birds in the previews with their seats, and how many of them were cut out.
     sample: Vec<(u32, u32)>,
     sampled: usize,
@@ -332,7 +331,7 @@ impl View for Collages {
         self.hear(ui.ctx());
         let time = ui.input(|input| input.time);
         self.look(cx, time);
-        if self.since.is_some() {
+        if self.patience.is_waiting() {
             // Beaker doesn't wait for cutouts for ever.
             ui.ctx().request_repaint_after(WAIT);
         }
@@ -856,14 +855,15 @@ impl Collages {
         } else if !self.cast.is_busy() {
             cut = all;
         }
-        let [joined, birds] = match self.cast.joined() {
-            _ if !is_moving => [0, 0],
-            _ if cut < all || status.is_working() => [0, all],
-            joined => joined.unwrap_or_default(),
+        let is_over = !status.is_working() && !self.cast.is_busy() && self.cast.joined().is_none();
+        let joined = match is_moving && !is_over {
+            true => self.cast.moving(&seats),
+            false => all,
         };
-        let bones = birds - joined;
+        let bones = all.saturating_sub(joined);
         let is_scene = is_moving && self.is_scene() && !seats.is_empty();
-        let is_coming = status.wait.is_on() && self.scenes.since().is_some();
+        let is_coming = self.scenes.since().is_some() || self.scene_lacks_birds();
+        let is_coming = status.wait.is_on() && is_coming;
         let has_scene = is_scene && (cut < all || bones > 0 || is_coming);
         let seconds = wait::PER_CUTOUT * (all - cut) as f32
             + wait::PER_BONES * bones as f32
@@ -871,7 +871,7 @@ impl Collages {
         let step = if cut < all {
             (wait::Step::Cut, format!("Cutouts {cut} of {all}"))
         } else if bones > 0 {
-            (wait::Step::Bones, format!("Bones {joined} of {birds}"))
+            (wait::Step::Bones, format!("Bones {joined} of {all}"))
         } else {
             (wait::Step::Scene, "Setting the scene".into())
         };
@@ -1278,23 +1278,21 @@ impl Collages {
             seats.extend(others);
         }
         let wanted = &self.choice.wanted;
-        // Only birds that move need joints.
+        // Only birds that move need joints. In a scene, each one comes when it is cut out.
         let is_moving = cx.nav.place == Page::Animation;
+        let needs = Needs {
+            joints: is_moving,
+            rounds: !(is_moving && self.is_scene()) || self.cast.problem.is_some(),
+        };
         let cuts = match self.gives_up() {
             true => Vec::new(),
-            false => self.cast.ask(cx.collection, &seats, wanted, is_moving),
+            false => self.cast.ask(cx.collection, &seats, wanted, needs),
         };
         let has_all = cuts.is_empty() && !self.cast.is_busy();
         if new == New::Complete && has_all && (self.is_growing || self.cast.coming.is_some()) {
             self.cast.complete(wanted);
             (self.is_growing, self.settles, self.planned) = (false, true, 0);
         }
-        let cuts = match cuts.is_empty() && is_moving && !self.is_growing && !self.gives_up() {
-            true => self
-                .cast
-                .ask_joints(cx.collection, &seats, &self.choice.wanted),
-            false => cuts,
-        };
         if !cuts.is_empty() {
             cx.act(Action::Cut(cuts));
         }

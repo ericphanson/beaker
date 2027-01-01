@@ -52,13 +52,16 @@ impl Scene {
 }
 
 /// Layers as bytes: for each of them five numbers, which are its kind, which one it is, and how long its lists are, and then the
-/// lists.
+/// lists. The kind of a shadow also says whose it is.
 pub fn write(layers: &[Layer]) -> Vec<u8> {
     let mut bytes = Vec::new();
     for layer in layers {
         let (kind, which) = match layer.look {
             Look::Bird(bird) => (0, bird as u32),
-            Look::Plain([r, g, b]) => (1, u32::from_le_bytes([r, g, b, 0])),
+            Look::Plain([r, g, b], bird) => {
+                let bird = bird.map_or(0, |bird| bird as u32 + 1);
+                (1 | bird << 8, u32::from_le_bytes([r, g, b, 0]))
+            }
             Look::Own(number) => (2, number as u32),
             Look::Front => (3, 0),
             Look::Bones(bird) => (4, bird as u32),
@@ -100,9 +103,10 @@ pub fn read(bytes: &[u8]) -> Option<Vec<Layer>> {
         let which = which?;
         let number = which as usize;
         let [r, g, b, _] = which.to_le_bytes();
-        let look = match kind {
+        let bird = (kind >> 8).checked_sub(1);
+        let look = match kind & 255 {
             0 => Look::Bird(number),
-            1 => Look::Plain([r, g, b]),
+            1 => Look::Plain([r, g, b], bird.map(|bird| bird as usize)),
             2 => Look::Own(number),
             3 => Look::Front,
             4 => Look::Bones(number),

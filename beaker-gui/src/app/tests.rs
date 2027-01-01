@@ -706,6 +706,7 @@ fn cutouts() -> Folders {
             index,
             bird: bird.clone(),
             habitat: photo.record.habitat.map(|habitat| habitat.name),
+            with_round: true,
             has_round: true,
             has_cutout: false,
             with_joints: false,

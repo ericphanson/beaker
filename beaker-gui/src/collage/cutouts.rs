@@ -34,23 +34,30 @@ pub struct Cut {
     pub index: usize,
     pub bird: detector::Bird,
     pub habitat: Option<Habitat>,
-    /// Whether the round piece of it is there already.
+    /// Whether a page shows a round piece of the photo until the bird is cut out, and whether it has that already.
+    pub with_round: bool,
     pub has_round: bool,
     /// Whether the cutout is there as well, so that only the joints are missing.
     pub has_cutout: bool,
-    /// Whether beaker also looks for its joints. A cutout for a collage only gets those that are stored.
+    /// Whether beaker also looks for its joints. Those that are not stored come after the cutout.
     pub with_joints: bool,
 }
 
 /// The joints of a bird in pixels of its photo, if beaker finds them, or why it cannot look for them.
 pub type Skeleton = Result<Option<Joints>, String>;
 
-/// Notes that one of these birds has a cutout now, or only a round piece. Returns without those that are done.
-pub fn note(cuts: &mut Vec<Cut>, number: u32, is_round: bool) {
+/// Notes that one of these birds has a cutout now, or only a round piece, and removes it if nothing else is to come.
+pub fn note(cuts: &mut Vec<Cut>, number: u32, cutout: &Result<Box<Cutout>, String>) {
     cuts.retain_mut(|cut| {
-        let is_it = cut.number == number;
-        cut.has_round |= is_it && is_round;
-        !is_it || is_round
+        if cut.number != number {
+            return true;
+        }
+        let Ok(cutout) = cutout else {
+            return false;
+        };
+        cut.has_round |= cutout.is_round;
+        cut.has_cutout = cutout.lacks_joints(cut.with_joints);
+        cutout.is_round || cut.has_cutout
     });
 }
 
@@ -68,6 +75,13 @@ pub struct Cutout {
     pub about: About,
     /// A piece of the photo in place of a cutout.
     pub is_round: bool,
+}
+
+impl Cutout {
+    /// Whether another answer says which joints the bird has, if somebody wants them.
+    pub fn lacks_joints(&self, with_joints: bool) -> bool {
+        with_joints && !self.is_round && self.about.joints.is_none()
+    }
 }
 
 impl Cutout {

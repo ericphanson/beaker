@@ -38,8 +38,9 @@ fn main() -> Result<()> {
     };
     let options = Options::new(rest);
     let odd = usize::from(options.get("set", "dev".to_string()) == "test");
-    let [first, all, most, scenes] = [("first", 5), ("all", 20), ("most", 12), ("scenes", 100)]
-        .map(|(name, usual)| options.get(name, usual));
+    let [first, all, most, scenes]: [usize; 4] =
+        [("first", 5), ("all", 20), ("most", 12), ("scenes", 100)]
+            .map(|(name, usual)| options.get(name, usual));
     let size = options.get("size", "840x560".to_string());
     let size = size.split_once('x').expect("a size such as 840x560");
     let size = [size.0.parse()?, size.1.parse()?];
@@ -135,9 +136,13 @@ fn main() -> Result<()> {
         }
         let side = scene.size[0].min(scene.size[1]) as f32;
         let count = scene.actors.len();
+        let sizes = scene
+            .actors
+            .iter()
+            .filter_map(|actor| scene.largest(actor.bird));
         Sums {
             birds: count as f32,
-            size: median(scene.actors.iter().map(|actor| actor.body.size)).unwrap_or(0.0) / side,
+            size: median(sizes).unwrap_or(0.0) / side,
             covered: covered as f32 / seen.max(1) as f32,
             empty: f32::from(u8::from(count < 6)),
         }

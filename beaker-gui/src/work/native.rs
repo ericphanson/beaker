@@ -674,6 +674,9 @@ fn cut_all(
         }
         let known = kept.cutout(&cutout_name(cut));
         let known = known.and_then(|file| Cutout::read(&file));
+        if known.is_none() && !cut.with_round {
+            return all().skip(cut);
+        }
         let round = || {
             let photo = photo::read(&cut.path)?;
             Cutout::round(&photo.pixels, &cut.bird).context("the bird is too small")
