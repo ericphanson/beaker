@@ -260,6 +260,102 @@ const PERCHES: &[Seats] = &[
             [0.775, 0.203],
         ],
     },
+    Seats {
+        scenery: Scenery::Benches,
+        name: "bench",
+        kind: Kind::Bench,
+        stands: None,
+        meter: Some([0.071; 2]),
+        holds: None,
+        line: &[[0.791, 0.748], [0.860, 0.749]],
+    },
+    // It goes on to the right, but there is no room for heads.
+    Seats {
+        scenery: Scenery::Benches,
+        name: "bough",
+        kind: Kind::Bough,
+        stands: None,
+        meter: Some([0.12; 2]),
+        holds: None,
+        line: &[
+            [0.315, 0.184],
+            [0.337, 0.199],
+            [0.357, 0.205],
+            [0.385, 0.178],
+            [0.420, 0.139],
+            [0.449, 0.122],
+        ],
+    },
+    Seats {
+        scenery: Scenery::Tower,
+        name: "parapet",
+        kind: Kind::Wall,
+        stands: None,
+        meter: Some([0.032; 2]),
+        holds: None,
+        line: &[[0.131, 0.321], [0.278, 0.356]],
+    },
+    Seats {
+        scenery: Scenery::Tower,
+        name: "flagpole",
+        kind: Kind::Post,
+        stands: None,
+        meter: Some([0.031; 2]),
+        holds: None,
+        line: &[[0.184, 0.072]],
+    },
+    Seats {
+        scenery: Scenery::Tower,
+        name: "roof",
+        kind: Kind::Roof,
+        stands: None,
+        meter: Some([0.034; 2]),
+        holds: None,
+        line: &[[0.124, 0.743], [0.436, 0.789]],
+    },
+    Seats {
+        scenery: Scenery::Window,
+        name: "left ledge",
+        kind: Kind::Wall,
+        stands: None,
+        meter: Some([0.446; 2]),
+        holds: None,
+        line: &[[0.042, 0.658], [0.215, 0.658]],
+    },
+    Seats {
+        scenery: Scenery::Window,
+        name: "right ledge",
+        kind: Kind::Wall,
+        stands: None,
+        meter: Some([0.446; 2]),
+        holds: None,
+        line: &[[0.855, 0.658], [1.000, 0.658]],
+    },
+    // The top of the near post. Nobody sits on the bench far behind it, where birds would be too small beside these.
+    Seats {
+        scenery: Scenery::Railing,
+        name: "knob",
+        kind: Kind::Post,
+        stands: None,
+        meter: Some([0.61; 2]),
+        holds: None,
+        line: &[[0.774, 0.764]],
+    },
+    // Up to the post, it would be too close to the lower edge of the picture.
+    Seats {
+        scenery: Scenery::Railing,
+        name: "railing",
+        kind: Kind::Railing,
+        stands: None,
+        meter: Some([0.45, 0.59]),
+        holds: None,
+        line: &[
+            [0.132, 0.901],
+            [0.377, 0.926],
+            [0.528, 0.941],
+            [0.608, 0.949],
+        ],
+    },
 ];
 
 /// What is known about a photo of a place. `docs/scenes.md` says how it was measured.
@@ -267,13 +363,17 @@ struct Place {
     scenery: Scenery,
     /// See [`Stage::eye`]. `None` if nobody can stand or swim in the picture.
     eye: Option<f32>,
+    /// See [`Stage::across`].
+    across: [f32; 2],
     light: Light,
 }
 
+const WHOLE: [f32; 2] = whole();
 const PLACES: &[Place] = &[
     Place {
         scenery: Scenery::Park,
         eye: Some(1.6),
+        across: WHOLE,
         light: Light {
             gain: 0.97,
             haze: 0.02,
@@ -283,6 +383,7 @@ const PLACES: &[Place] = &[
     Place {
         scenery: Scenery::Farm,
         eye: Some(1.6),
+        across: WHOLE,
         light: Light {
             gain: 0.66,
             haze: 0.08,
@@ -292,6 +393,7 @@ const PLACES: &[Place] = &[
     Place {
         scenery: Scenery::Common,
         eye: Some(1.6),
+        across: WHOLE,
         light: Light {
             gain: 0.60,
             haze: 0.06,
@@ -301,6 +403,7 @@ const PLACES: &[Place] = &[
     Place {
         scenery: Scenery::Marsh,
         eye: Some(5.3),
+        across: WHOLE,
         light: Light {
             gain: 1.0,
             haze: 0.02,
@@ -310,6 +413,7 @@ const PLACES: &[Place] = &[
     Place {
         scenery: Scenery::Forest,
         eye: None,
+        across: WHOLE,
         light: Light {
             gain: 0.8,
             haze: 0.12,
@@ -319,10 +423,51 @@ const PLACES: &[Place] = &[
     Place {
         scenery: Scenery::Glade,
         eye: Some(1.3),
+        across: WHOLE,
         light: Light {
             gain: 0.9,
             haze: 0.0,
             air: [200, 205, 200],
+        },
+    },
+    Place {
+        scenery: Scenery::Benches,
+        eye: Some(1.42),
+        across: [0.42, 1.0],
+        light: Light {
+            gain: 0.72,
+            haze: 0.03,
+            air: [150, 165, 190],
+        },
+    },
+    Place {
+        scenery: Scenery::Tower,
+        eye: None,
+        across: WHOLE,
+        light: Light {
+            gain: 0.6,
+            haze: 0.03,
+            air: [160, 175, 205],
+        },
+    },
+    Place {
+        scenery: Scenery::Window,
+        eye: None,
+        across: WHOLE,
+        light: Light {
+            gain: 0.85,
+            haze: 0.03,
+            air: [200, 160, 100],
+        },
+    },
+    Place {
+        scenery: Scenery::Railing,
+        eye: None,
+        across: WHOLE,
+        light: Light {
+            gain: 0.62,
+            haze: 0.02,
+            air: [150, 160, 185],
         },
     },
 ];
@@ -369,6 +514,10 @@ const STAGES: &[Known] = &[
     (Scenery::Marsh,     1.345, 0.36, Some(0.363), Some([0.505, 0.575]), Some([0.885, 0.955]), &[Wetland, OpenLand]),
     (Scenery::Forest,    1.335, 0.40, Some(0.40), None,                None,              &[Forest]),
     (Scenery::Glade,     1.500, 0.00, Some(0.33), None,                Some([0.56, 0.95]), &[Forest, TownOrGarden]),
+    (Scenery::Benches,   1.297, 0.45, Some(0.694), None,               Some([0.74, 0.99]), &[TownOrGarden, OpenLand]),
+    (Scenery::Tower,     1.248, 0.46, Some(1.415), None,               None,              &[TownOrGarden, RockOrSnow]),
+    (Scenery::Window,    1.303, 0.00, None,        None,               None,              &[TownOrGarden, RockOrSnow]),
+    (Scenery::Railing,   1.268, 0.52, Some(0.85), None,                None,              &[TownOrGarden, OpenLand]),
 ];
 
 impl From<&Known> for Stage {
@@ -381,7 +530,7 @@ impl From<&Known> for Stage {
             sky,
             water,
             ground,
-            across: whole(),
+            across: place.map_or(WHOLE, |place| place.across),
             horizon,
             eye: place.and_then(|place| place.eye),
             light: place.map(|place| place.light),
@@ -707,17 +856,22 @@ impl Stage {
         const ACROSS: f32 = 0.85;
         /// A smaller part than this would hardly show where the birds are.
         const WHERE: f32 = 0.78;
-        /// The same for a place whose scale is known, where birds can be small.
-        const PLACE: f32 = 0.7;
-        /// The middle of interest is at least this far from the edge, and this part of what they sit on has to stay visible for it.
+        /// The same for a place whose scale is known, where birds can be small, for tall and for wide pictures. Phones are so small
+        /// that half of a photo is still sharp there.
+        const PLACE: [f32; 2] = [0.5, 0.7];
+        /// The middle of interest is at least this far from the edge, or this part of what a narrow canvas shows, and this part of
+        /// what they sit on has to stay visible for it.
         const ASIDE: f32 = 0.1;
+        const ASIDE_NARROW: f32 = 0.2;
         const MOSTLY: f32 = 0.75;
+        /// So much beside a perch belongs to it.
+        const MARGIN: f32 = 0.05;
         /// This much of the picture can be seen below the lower end of what they sit on.
         const BELOW: f32 = 0.03;
         let sits = self.perches.iter().filter(|_| needs.perched > 0);
         let wanted = self.enough(needs, canvas);
         let least = match self.scenery {
-            _ if wanted.is_some() => PLACE,
+            _ if wanted.is_some() => PLACE[usize::from(canvas >= 1.0)],
             Some(_) if sits.clone().next().is_some() => WHERE,
             Some(_) => LEAST,
             None => 1.0,
@@ -736,6 +890,10 @@ impl Stage {
         let top = points.iter().map(|at| at.y).reduce(f32::min);
         let ends = points.iter().map(|at| at.x);
         let ends = ends.clone().reduce(f32::min).zip(ends.reduce(f32::max));
+        let spans = Vec::from_iter(sits.clone().filter_map(|perch| {
+            let (from, to) = (perch.line.first()?.x, perch.line.last()?.x);
+            Some([from, to])
+        }));
         let stands = sits.filter_map(|perch| perch.stands);
         let stands = stands.fold(0.0, f32::max).min(1.0 - BELOW) + BELOW;
         let focus = self.scenery.map(|scenery| scenery.origin().focus);
@@ -773,15 +931,43 @@ impl Stage {
             (None, _) => (self.across[0] + self.across[1]) / 2.0,
         };
         let left = (x - wide / 2.0).clamp(0.0, 1.0 - wide);
-        let left = match (focus, ends) {
-            // The sun above a roof should be in the picture as well, if there is room for both.
-            (Some(focus), Some((from, to))) if wanted.is_some() => {
-                let nearest = left.clamp((focus + ASIDE - wide).max(0.0), (focus - ASIDE).max(0.0));
-                let seen = |left: f32| (to.min(left + wide) - from.max(left)).max(0.0);
-                match seen(nearest) > MOSTLY * seen(left) {
-                    true => nearest.min(1.0 - wide),
-                    false => left,
-                }
+        // How much of what they sit on is visible if the canvas begins here. One whole ledge is better than two halves.
+        let seen_with = |margin: f32, left: f32| -> f32 {
+            let perches = spans.iter().map(|[from, to]| {
+                let visible = (to + margin).min(left + wide) - (from - margin).max(left);
+                visible.max(0.0).powi(2)
+            });
+            perches.sum::<f32>().sqrt()
+        };
+        let seen = |left: f32| seen_with(MARGIN, left);
+        // In the middle between two ledges, neither may be visible.
+        let sides = spans
+            .iter()
+            .flat_map(|[from, to]| [from - MARGIN, to + MARGIN - wide]);
+        let sides = sides.map(|left| left.clamp(0.0, 1.0 - wide));
+        let best = sides.max_by(|a, b| {
+            let near = |x: &f32| -(x - left).abs();
+            let order = seen(*a).total_cmp(&seen(*b));
+            order.then(near(a).total_cmp(&near(b)))
+        });
+        let left = match best {
+            Some(best) if seen(left) < MOSTLY * seen(best) => best,
+            _ => left,
+        };
+        let left = match focus {
+            // The sun above a roof should be in the picture as well, as far as there is room for both.
+            Some(focus) if wanted.is_some() && ends.is_some() => {
+                let aside = ASIDE.min(ASIDE_NARROW * wide);
+                let nearest = left.clamp((focus + aside - wide).max(0.0), (focus - aside).max(0.0));
+                let nearest = nearest.min(1.0 - wide);
+                let has_both = |at: &f32| {
+                    let sun = (focus - at).min(at + wide - focus);
+                    sun > 0.5 * aside
+                        && seen(*at) > MOSTLY * seen(left)
+                        && seen_with(0.0, *at) >= MOSTLY * seen_with(0.0, left)
+                };
+                let mut steps = (0..10).map(|k| nearest + (left - nearest) * k as f32 / 10.0);
+                steps.find(has_both).unwrap_or(left)
             }
             _ => left,
         };
@@ -802,6 +988,7 @@ mod tests {
     fn every_stage_has_room() {
         // Birds that are in the painting would hang still in the air.
         assert!(Stage::sceneries().all(|scenery| scenery != Scenery::Jungle));
+        let mut cramped = Vec::new();
         for scenery in Stage::sceneries() {
             let stage = Stage::of(scenery);
             let picture = image::load_from_memory(scenery.file()).unwrap();
@@ -817,7 +1004,9 @@ mod tests {
                 assert!(stage.horizon.unwrap() < far, "{scenery:?}");
             }
             for perch in &stage.perches {
-                let is_in = |at: &Point| (0.0..=1.0).contains(&at.x) && at.y > 0.12;
+                // Small birds on a distant post need less room for their heads.
+                let least = if scenery.is_place() { 0.07 } else { 0.12 };
+                let is_in = |at: &Point| (0.0..=1.0).contains(&at.x) && at.y > least;
                 assert!(perch.line.iter().all(is_in), "{scenery:?}");
                 let lowest = perch.line.iter().map(|at| at.y).fold(0.0, f32::max);
                 let is_measured = perch.meter.is_some() && scenery.is_place();
@@ -825,6 +1014,14 @@ mod tests {
                 assert!(is_above || is_measured, "{scenery:?}");
                 assert!(perch.line.is_sorted_by(|a, b| a.x < b.x), "{scenery:?}");
             }
+            // Birds on a distant bench would be dots beside those on a near railing.
+            let meters = stage.perches.iter().filter_map(|perch| perch.meter);
+            let meters = Vec::from_iter(meters.map(|[left, right]| (left + right) / 2.0));
+            let [least, most] = [f32::min, f32::max].map(|f| meters.iter().copied().reduce(f));
+            let is_even = least
+                .zip(most)
+                .is_none_or(|(least, most)| most < 3.0 * least);
+            assert!(is_even, "{scenery:?}: {meters:?}");
             for canvas in [0.5, 0.8, 1.0, 1.5, 2.2] {
                 let perched = Needs {
                     perched: 3,
@@ -847,16 +1044,23 @@ mod tests {
                         let down = (at.y - part.top) / part.size().y;
                         (0.12..0.95).contains(&down)
                     };
-                    let has_room = |perch: &Perch| perch.line.iter().all(is_low);
-                    assert!(
-                        needs.perched == 0
-                            || stage.perches.is_empty()
-                            || stage.perches.iter().any(has_room),
-                        "{scenery:?}, {canvas}: {part:?}"
-                    );
+                    // And not only a small piece of a ledge is visible at the side.
+                    let wide = |perch: &Perch| {
+                        let (from, to) = (perch.line[0].x, perch.line[perch.line.len() - 1].x);
+                        let seen = to.min(part.right) - from.max(part.left);
+                        seen >= 0.7 * (to - from).min(part.size().x)
+                    };
+                    let has_room = |perch: &Perch| perch.line.iter().all(is_low) && wide(perch);
+                    let is_fine = needs.perched == 0
+                        || stage.perches.is_empty()
+                        || stage.perches.iter().any(has_room);
+                    if !is_fine {
+                        cramped.push(format!("{scenery:?}, {canvas}: {part:?}"));
+                    }
                 }
             }
         }
+        assert!(cramped.is_empty(), "{}", cramped.join("\n"));
     }
 
     #[test]

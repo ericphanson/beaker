@@ -119,6 +119,10 @@ pictures![
     Harbor "harbor",
     Sunrise "sunrise",
     Bois "bois",
+    Railing "railing",
+    Benches "benches",
+    Tower "tower",
+    Window "window",
 ];
 
 /// All pictures in one small file in WebP: squares in rows of [`PREVIEWS_ACROSS`], in the order of [`Scenery::ALL`].
@@ -271,8 +275,11 @@ impl Scenery {
     /// Whether it is a photo of a place, taken at the height of somebody's eyes. Birds only look at home there if they are as large
     /// as they would be, which they are in a scene. So a collage has such a background only if somebody chooses it.
     pub fn is_place(self) -> bool {
-        use Scenery::{Common, Farm, Forest, Glade, Marsh, Park};
-        matches!(self, Park | Farm | Common | Marsh | Forest | Glade)
+        use Scenery::*;
+        matches!(
+            self,
+            Park | Farm | Common | Marsh | Forest | Glade | Railing | Benches | Tower | Window
+        )
     }
 
     /// The decoded picture as a background.
@@ -431,7 +438,7 @@ mod tests {
     #[test]
     fn every_picture_is_small_and_has_the_color_of_the_list() {
         let mut all = PREVIEWS.len();
-        assert!(all < 100_000, "{all}");
+        assert!(all < 120_000, "{all}");
         for scenery in Scenery::ALL {
             let file = scenery.file();
             all += file.len();

@@ -1735,9 +1735,9 @@ fn birds_in_a_place_have_their_true_size() {
         ..CRANE
     };
     let groups: [(Traits, &[Seen]); 2] = [(CRANE, &[OnGround; 3]), (CROW, &[OnGround; 3])];
-    // Nobody stands on the ground of the forest.
-    use Scenery::{Common, Farm, Glade, Marsh, Park};
-    for scenery in [Park, Farm, Common, Marsh, Glade] {
+    // Nobody stands on the ground of the others.
+    use Scenery::{Benches, Common, Farm, Glade, Marsh, Park};
+    for scenery in [Park, Farm, Common, Marsh, Glade, Benches] {
         let (skins, scene) = in_place(scenery, &groups, 1.0);
         let horizon = scene.stage.horizon.unwrap();
         let horizon = (horizon - scene.part.top) / scene.part.size().y * 800.0;
@@ -1782,7 +1782,9 @@ fn birds_fly_above_the_horizon_of_a_place() {
     let places = Scenery::ALL.iter().filter(|scenery| scenery.is_place());
     for &scenery in places.filter(|scenery| **scenery != Scenery::Forest) {
         let (skins, scene) = in_place(scenery, &groups, 1.0);
-        let horizon = scene.stage.horizon.unwrap();
+        let Some(horizon) = scene.stage.horizon else {
+            continue; // A wall
+        };
         let horizon = (horizon - scene.part.top) / scene.part.size().y * 800.0;
         for k in 0..36 {
             for shown in scene.at(k as f32, &skins) {

@@ -203,8 +203,12 @@ These are the pictures that come with beaker. Heights are fractions of the heigh
 | marsh | 0.36 | 0.363 | 0.505 to 0.575 | 0.885 to 0.955 | wetland, open land |
 | forest | 0.40 | 0.40 | | | forest |
 | glade | 0 | 0.33 | | 0.56 to 0.95 | forest, town or garden |
+| railing | 0.52 | 0.85 | | | town or garden, open land |
+| benches | 0.45 | 0.694 | | 0.74 to 0.99 | town or garden, open land |
+| tower | 0.46 | 1.415 | | | town or garden, rock or snow |
+| window | 0 | | | | town or garden, rock or snow |
 
-The last six are photos of real places (`Scenery::is_place`). Beaker never chooses them by itself, so they only appear if somebody asks for them. The other backgrounds have no stage, so they can only be behind a collage, including one whose birds move in their places (`--layout`).
+The last ten are photos of real places (`Scenery::is_place`). Beaker never chooses them by itself, so they only appear if somebody asks for them. The other backgrounds have no stage, so they can only be behind a collage, including one whose birds move in their places (`--layout`).
 
 **Which one is chosen.** First, the stage needs a place for the birds: water if some swim, ground if some walk. Among those that have it, beaker takes the one that looks most like the habitats in the photos. Water without swimmers and ground without walkers count against a picture, because they look empty, unless up to seven birds sit on something there. Without a habitat, beaker takes the first one in the table that suits. If birds hide their feet, each of them counts for the dunes, where they can stand behind the grass. If some birds are on the ground and others on the water, only the sea and the waves are left.
 
@@ -212,15 +216,17 @@ A picture that somebody chooses can lack a place for some birds. These are left 
 
 **Your own photo.** A small addition to the detector sees sky, water and ground in the 40 x 40 cells of a photo (`beaker::surfaces`, [how it was trained and tested](training/stages.md)). `Stage::of_photo` reads the end of the sky and the bands of water and ground from them, with the same rules as in the test. A cell only counts as water or ground if the model is at least 80% sure, so a good photo can have neither. That's why people have to be able to add a band and not only to correct its edges: in the GUI, which doesn't use the model yet, they mark all bands themselves, and `--stage` takes a file with their description instead ([json.md](json.md#your-own-photo-as-the-background-of-a-scene)). The birds in the photo stay where they are, and the same birds aren't added again in front of it. The command also cuts them out, so that others can go behind them (`Stage::with_own`). A photo in which birds hang in the air isn't a good stage, because these birds never move.
 
-**The part of the picture.** If birds swim or walk, beaker enlarges the part of its own picture with the water and the ground, so that there is enough room for them. Of an own photo, a scene shows as much as the shape of the canvas allows.
+**The part of the picture.** If birds swim or walk, beaker enlarges the part of its own picture with the water and the ground, so that there is enough room for them. Of an own photo, a scene shows as much as the shape of the canvas allows. Of a photo of a place, it shows less if the birds would be too small: down to 70% of that in a wide picture, and down to half in a tall one, which is mostly for a phone, where it is still sharp. In a narrow canvas, the middle is best if all birds sit on one wire, but the arched window has a ledge at each side, and neither was visible. Then the canvas moves to one of them: one whole ledge counts more than two halves.
 
-**Places to sit** are in `PERCHES` in `stage.rs`, measured in the picture. Each has a kind, a line for the feet, and the height at which it stands, or the length of a meter there. A thin twig also has the mass that it holds. Heavier birds stand on the ground instead, and so do birds that could hardly be seen, for example on a distant roof on a phone. We also tried the fence in the picture "woods". It is so faint in the painting that half of the birds seemed to hang in the air, so it isn't used.
+**Places to sit** are in `PERCHES` in `stage.rs`, measured in the picture. Each has a kind, a line for the feet, and the height at which it stands, or the length of a meter there. A thin twig also has the mass that it holds. Heavier birds stand on the ground instead, and so do birds that could hardly be seen, for example on a distant roof on a phone. Everything in one picture on which birds can sit has to be about equally far away. In "railing", a bird on the bench in the distance would be a sixth as large as on the iron rail in front, and on a phone, most of the birds sat there as dots while the rail was empty. So nobody sits on that bench. We also tried the fence in the picture "woods". It is so faint in the painting that half of the birds seemed to hang in the air, so it isn't used.
 
 ## Photos of places
 
 In front of a painting, birds can have any size that looks good. A photo of a place is different. People know how large a bench or a leaf is, so a bird of the wrong size looks pasted on, and in the first trials, this was more important than everything else.
 
-**Sizes.** `Stage::eye` is the height of the camera above the ground. It is 1.6 meters in most of our photos, and 1.3 in "glade". "Marsh" was taken from higher up: with 5.3 meters, the rushes at its near edge are about 70 cm high. Everything that is as high as the camera is at the height of the horizon, wherever it stands. So on the ground at the height `y`, one meter is `(y - horizon) / eye` of the height of the picture, and no other measurement is needed. `Perch::meter` is the same for a bough or a roof, measured with something whose size is known. Nothing beside the bare bough in "forest" has a known size, so its scale is an estimate. The roof in "farm" comes toward the camera, so it has one length for each end, and birds get larger along it.
+**Sizes.** `Stage::eye` is the height of the camera above the ground. It is 1.6 meters in most of our photos, 1.4 in "benches", and 1.3 in "glade". "Marsh" was taken from higher up: with 5.3 meters, the rushes at its near edge are about 70 cm high. Everything that is as high as the camera is at the height of the horizon, wherever it stands. So on the ground at the height `y`, one meter is `(y - horizon) / eye` of the height of the picture, and no other measurement is needed. `Perch::meter` is the same for a bough or a roof, measured with something whose size is known. Nothing beside the bare bough in "forest" has a known size, so its scale is an estimate. The roof in "farm" and the iron rail in "railing" come toward the camera, so they have one length for each end, and birds get larger along them. In "tower", the camera looks up, so the horizon is below the picture. For "window", we counted bricks.
+
+**Where nobody stands.** The trunk of a large tree covers the left third of "benches". Nobody can walk behind it, because a scene has no layers of its background yet. So `Stage::across` ends the water and the ground beside it.
 
 **Larger than in nature.** At true sizes, a robin on a lawn has 15 pixels on a laptop, and nobody finds it. So birds on the ground, and separately those that sit, are enlarged if the one in the middle would be small, up to 2.5 times (`SEEN` and `LARGER` in `plan/real.rs`). Small birds also prefer the near part of the ground. Birds in the air can be at any distance, so they only have to match the others. They stay above the horizon, because below it they would fly lower than the eyes of a person.
 
@@ -234,8 +240,12 @@ In front of a painting, birds can have any size that looks good. A photo of a pl
 | marsh | 1.0 | | 0.02 |
 | forest | 0.8 | | 0.12 |
 | glade | 0.9 | | 0 |
+| railing | 0.62 | | 0.02 |
+| benches | 0.72 | | 0.03 |
+| tower | 0.6 | | 0.03 |
+| window | 0.85 | | 0.03 |
 
-For the last three, we chose the values by eye only. The birds in "marsh" and "glade" are near, and the air is clear. With a `haze` of 0.05 to 0.08, black birds looked transparent there. In "forest", the bough is in the mist, and so are the birds.
+From "marsh" on, we chose the values by eye only. The birds in "marsh" and "glade" are near, and the air is clear. With a `haze` of 0.05 to 0.08, black birds looked transparent there. In "forest", the bough is in the mist, and so are the birds.
 
 `Choice::light` is the part of it that birds get: 1 is all of it, and 0 leaves them as they are in their photos. Collages and prints never use it.
 
