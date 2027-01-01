@@ -74,12 +74,12 @@ test('one line fills once until the scene is complete, and then the GIF is ready
   await page.goto(`${server.address}#photos`);
   await started(page);
   await add(page, photos.slice(0, 6));
-  await page.evaluate(() => { location.hash = '#animation'; });
   const seen = [];
   const isReady = () => seen.length > 0 && seen.at(-1)[1];
   for (let quiet = 0, end = Date.now() + 180_000; quiet < 20 && Date.now() < end; quiet = isReady() ? quiet + 1 : 0) {
     const shot = await page.screenshot({ clip: { x: 0, y: 760, width: 390, height: 40 } });
     seen.push(await page.evaluate(async shot => {
+      if (!location.hash.startsWith('#animation')) location.hash = '#animation'; // New photos open the page Photos
       const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${shot}`)).blob());
       const canvas = new OffscreenCanvas(390, 40).getContext('2d');
       canvas.drawImage(picture, 0, 0);
@@ -91,7 +91,8 @@ test('one line fills once until the scene is complete, and then the GIF is ready
     await page.waitForTimeout(50);
   }
   const lengths = seen.map(([length]) => length);
-  const falls = lengths.filter((length, k) => length < lengths[k - 1]).length;
+  // What moves along the line can cover a pixel or two at its end
+  const falls = lengths.filter((length, k) => length < lengths[k - 1] - 3).length;
   const changes = seen.filter(([, ready], k) => k > 0 && ready !== seen[k - 1][1]).length;
   if (falls !== 1 || changes !== 1) await page.screenshot({ path: join(SITE, '../photos-line.png') });
   assert.ok(Math.max(...lengths) > 250, `${lengths}`);
