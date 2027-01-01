@@ -2,7 +2,7 @@
 //! special birds. Everything is decided here, once and early, and stays in `Decided`, because a person looks at the collage
 //! while more birds come.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
 use beaker::collage::ground::{pale, suiting};
 use beaker::collage::{Bird, Favorites};
@@ -11,7 +11,6 @@ use beaker::sort::{gather, Sort};
 use super::cast::{best_first, Seat};
 use super::Collages;
 use crate::collage::Kind;
-use crate::collection::Item;
 use crate::view::Cx;
 
 /// The special birds are chosen among so many.
@@ -150,9 +149,7 @@ impl Collages {
             seats.order_by_key(item);
         } else {
             let ranked = best_first(cx.collection, seats.iter().map(item).collect());
-            let places = ranked.into_iter().zip(0..);
-            let places = HashMap::<Item, usize>::from_iter(places);
-            seats.order_by_key(|seat| places.get(&item(seat)).copied());
+            seats.order_by_key(|seat| ranked.iter().position(|one| *one == item(seat)));
         }
         seats
     }

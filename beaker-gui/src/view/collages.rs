@@ -2162,7 +2162,7 @@ impl Collages {
         if !is_open || self.sample.is_empty() || !self.sample.iter().all(is_there) {
             let mut all = birds.clone();
             let place = |bird: &(u32, u32)| self.sample.iter().position(|one| one == bird);
-            all.sort_by_key(|bird| place(bird).unwrap_or(usize::MAX));
+            all.order_by_key(|bird| place(bird).unwrap_or(usize::MAX));
             self.sampled = all.iter().filter(|one| self.cast.is_cut(one.1)).count();
             self.sample = all;
         }
