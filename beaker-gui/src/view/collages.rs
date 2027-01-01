@@ -10,6 +10,8 @@ mod choose;
 mod decorations;
 mod film;
 mod fonts;
+#[path = "frames.rs"]
+mod frames;
 mod lettering;
 mod panels;
 mod piece;
