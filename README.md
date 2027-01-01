@@ -177,9 +177,16 @@ beaker collage bird.jpg -o lines.svg --layout packed --print lines
 
 Beaker cuts the birds out of all photos and arranges them in one picture by their outlines. Birds are mirrored and turned a little so that they face the same way. Use `--gaze` to make them look somewhere else, `--max-turn` to limit how far they are turned, and `--no-mirror` to never swap left and right. Birds that look into the camera are not turned. Beaker leaves out birds that are cut off at the edge of the photo or partly hidden in it, and those whose head it cannot find, unless there are no others. If there are enough other birds, it also leaves out those that are blurred or very small. It prints the reason for each of them.
 
-There are 13 layouts, and `beaker collage --help` lists them all. In `stare`, everybody looks at one bird, and in `pairs`, two birds at a time touch bills. `group` is like a band photo, and `class` like a school photo, with the names in rows underneath. `wires` puts the birds on wires. In `heart`, `text` and `silhouette`, they fill a shape. The silhouette is that of a bird in the first photo, or of the clearest bird if you pass a directory. `repeat` makes a tile for wrapping paper. In `flock`, small birds far away become large ones nearby. `class` and `plate` identify the birds, unless you use `--no-names` or the input already has names from `beaker identify --json`.
+There are 13 layouts, and `beaker collage --help` lists them all. In `stare`, everybody looks at one bird, and in `pairs`, two birds at a time touch bills. `group` is like a band photo, and `class` like a school photo, with the names in rows underneath. `wires` puts the birds on wires. In `heart`, `text` and `silhouette`, they fill a shape. For the silhouette, beaker uses the clearest bird. `repeat` makes a tile for wrapping paper. In `flock`, small birds far away become large ones nearby. `class` and `plate` identify the birds, unless you use `--no-names` or the input already has names from `beaker identify --json`.
 
 There are also 7 patterns, which repeat the birds that suit them best. `rosette` has up to three rings of birds. `flower` and `tiles` are kaleidoscopes of a piece of the photo itself, with the leaves and the sky, and beaker takes the photo in which this works best. You can also [choose the piece](docs/reference.md#flowers-and-wallpaper) with `--piece`. In `fit`, birds interlock without touching each other, and in `escher`, one bird interlocks with itself. `mosaic` is a bird made of birds, and `border` has friezes, one above the other. Use `--copies` to change how often a bird is repeated.
+
+To choose the bird in the middle of `stare`, the silhouette, the large bird of `mosaic`, or the one that another pattern repeats, pass its photo with `--main`. Patterns also have settings of their own, such as the number of rings, which `beaker collage --help` lists under `--adjust`:
+
+```bash
+beaker collage photos/ --layout mosaic --main heron.jpg --adjust close=0   # all of the heron, not only its head
+beaker collage photos/ --layout rosette --adjust rings=2,lean=20
+```
 
 With `--print`, a collage looks as if it was printed by hand: in overlapping dots of two to four inks, as one unbroken line for each color, as a spiral, as a cyanotype or as an engraving. Beaker chooses the inks and the paper to suit the birds, or you can choose them with `--inks yellow,medium-blue` and `--background`. Lines and spirals can also be saved as `.svg`, for example for a pen plotter.
 

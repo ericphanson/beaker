@@ -155,6 +155,21 @@ fn what_is_changed_in_the_collage_shows_in_the_animation() {
 }
 
 #[test]
+fn decorations_stand_still_between_the_birds() {
+    let mut gui = collages_at(60.0, [1280.0, 800.0]);
+    rest(&mut gui);
+    let there = birds(&gui).len();
+    decorate(&mut gui, "Fern");
+    let places = in_picture(&gui);
+    assert_eq!(places.len(), there + 1);
+    // The fern is still selected, but it has no joints.
+    go(&mut gui, Place::Animation);
+    assert_sees(&gui, &["Save GIF", "Nod"]);
+    assert_eq!(moved(&places, &in_picture(&gui)), 0);
+    assert_eq!(shapes(&gui).len(), there);
+}
+
+#[test]
 fn a_joint_that_is_dragged_changes_only_its_bird() {
     for size in [PHONE, [1280.0, 800.0]] {
         let mut gui = animation(size);

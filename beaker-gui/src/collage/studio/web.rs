@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 
 use beaker::collage::pattern::kaleidoscope::{Head, Layer};
-use beaker::collage::{About, Rect, Scenery};
+use beaker::collage::{About, Decoration, Rect, Scenery};
 use image::{RgbImage, RgbaImage};
 use js_sys::Uint8Array;
 use serde::{Deserialize, Serialize};
@@ -34,6 +34,7 @@ enum Message {
     Bird(u32, Box<About>, [u32; 2]),
     Photo(u32, Head, Closeness, Rect, [u32; 2]),
     Scenery(Scenery),
+    Decoration(u32, Decoration),
     Order(Order),
 }
 
@@ -100,6 +101,12 @@ impl Desk {
         self.send(&Message::Scenery(scenery), Some(Uint8Array::from(file)));
     }
 
+    /// The file of a decoration that has this number.
+    pub fn lend(&self, number: u32, decoration: Decoration, file: &[u8]) {
+        let message = Message::Decoration(number, decoration);
+        self.send(&message, Some(Uint8Array::from(file)));
+    }
+
     pub fn order(&self, order: Order) {
         self.send(&Message::Order(order), None);
     }
@@ -153,6 +160,10 @@ pub fn studio_take(text: &str, bytes: Option<Uint8Array>) {
         Message::Scenery(scenery) => {
             let file = bytes.map(|bytes| bytes.to_vec()).unwrap_or_default();
             studio.hang(scenery, file);
+        }
+        Message::Decoration(number, decoration) => {
+            let file = bytes.map(|bytes| bytes.to_vec()).unwrap_or_default();
+            studio.lend(number, decoration, &file);
         }
         Message::Order(order) => studio.take(order),
     });

@@ -8,13 +8,14 @@ pub mod studio;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use beaker::collage::dial::{Dial, Dials, Scale, SWITCH};
 use beaker::collage::pattern::border::Borders;
 use beaker::collage::pattern::kaleidoscope::{Kaleidoscope, Way};
 use beaker::collage::pattern::{fit, Choices, Ground, Pattern};
 use beaker::collage::print::{Inks, Print, Technique};
 use beaker::collage::{
-    ground, part_of, text, Design, Finish, Flaw, Gaze, Layout, Names, Point, Rect, Scenery, Shape,
-    Stance, Style,
+    ground, part_of, text, Decoration, Design, Finish, Flaw, Gaze, Layout, Names, Point, Rect,
+    Scenery, Shape, Stance, Style,
 };
 use beaker::photo::Photo;
 use beaker::sort::Sort;
@@ -172,6 +173,11 @@ impl Kind {
         Style::of(self.layout(WORD, None))
     }
 
+    /// Whether every bird has one place, so that it can be moved by hand, and decorations can be beside it.
+    pub fn is_loose(self) -> bool {
+        self.pattern().is_none() && !matches!(self, Self::Word | Self::Wrapping)
+    }
+
     /// Whether the birds lie on a sheet of paper in some shape, which has a color of its own.
     pub fn has_sheet(self) -> bool {
         matches!(
@@ -237,6 +243,23 @@ impl Kind {
             Self::Counterchange => &[Knob::Copies, Knob::Turn],
         }
     }
+
+    /// What only this design has.
+    pub fn dials(self) -> &'static [Dial] {
+        Dial::of(&match self.pattern() {
+            Some(pattern) => Design::Pattern(pattern),
+            None => Design::Layout(self.layout(WORD, None)),
+        })
+    }
+
+    /// What is chosen from a few pictures, if this design has that.
+    pub fn sorts(self) -> Option<Dial> {
+        let mut dials = self.dials().iter().copied();
+        dials.find(|dial| {
+            let has_words = matches!(dial.facts().scale, Scale::Words(_));
+            has_words && !Knob::Own(*dial).is_switch()
+        })
+    }
 }
 
 /// The word until somebody writes another one.
@@ -258,6 +281,8 @@ pub enum Knob {
     Piece,
     /// How far the piece is turned from where beaker found it. This goes round.
     Angle,
+    /// What only some designs have.
+    Own(Dial),
 }
 
 /// The smallest piece of a photo, as a fraction of its width.
@@ -279,6 +304,18 @@ impl Knob {
             Self::Shadow => "Shadow",
             Self::Coarse => "Coarse",
             Self::Inks => "Inks",
+            Self::Own(dial) => match dial {
+                Dial::Close => "Close-up",
+                Dial::Tint => "Color",
+                Dial::Face => "Fine face",
+                Dial::Rings => "Rings",
+                Dial::Lean => "Lean",
+                Dial::Facing => "Bill to bill",
+                Dial::Birds => "Kinds",
+                Dial::Tones => "Light and dark",
+                Dial::Frieze => "Rows",
+                Dial::Symmetry => "Symmetry",
+            },
         }
     }
 
@@ -306,6 +343,7 @@ impl Knob {
             Self::Inks => [1.0, 4.0, 1.0],
             Self::Piece => [0.0, -SMALLEST.log2(), 0.1],
             Self::Angle => [-180.0, 180.0, 5.0],
+            Self::Own(dial) => dial.facts().range,
         }
     }
 
@@ -318,11 +356,22 @@ impl Knob {
             };
         }
         let value = value.round_ties_even();
-        match self {
-            Self::Turn | Self::Angle => format!("{value:.0}°"),
-            Self::Copies | Self::Inks => format!("{value:.0}"),
-            _ => format!("{value:.0}%"),
+        let scale = match self {
+            Self::Turn | Self::Angle => Scale::Degrees,
+            Self::Copies | Self::Inks => Scale::Count,
+            Self::Own(dial) => dial.facts().scale,
+            _ => Scale::Percent,
+        };
+        match scale {
+            Scale::Degrees => format!("{value:.0}°"),
+            Scale::Percent => format!("{value:.0}%"),
+            Scale::Count | Scale::Words(_) => format!("{value:.0}"),
         }
+    }
+
+    /// Whether it is only on or off.
+    pub fn is_switch(self) -> bool {
+        matches!(self, Self::Own(dial) if dial.facts().scale == Scale::Words(&SWITCH))
     }
 }
 
@@ -447,6 +496,7 @@ pub struct Tuning {
     pub space: Option<f32>,
     pub copies: Option<usize>,
     pub looks: Option<Looks>,
+    pub dials: Dials,
     pub seed: u64,
 }
 
@@ -584,6 +634,15 @@ impl Recipe {
             Knob::Inks => (self.inks.map(|inks| inks as f32), 3.0),
             // The piece belongs to one photo, and not to the recipe: see `view::collages::piece`.
             Knob::Piece | Knob::Angle => (None, 0.0),
+            Knob::Own(dial) => (
+                tuning.dials.own(dial),
+                dial.facts().usual.unwrap_or(match dial {
+                    Dial::Close => 100.0,
+                    // So that there is more to find in other arrangements. See `Rosette::variant`.
+                    Dial::Facing => (tuning.seed % 2) as f32,
+                    _ => 3.0,
+                }),
+            ),
         };
         (own.unwrap_or(usual), own.is_some())
     }
@@ -601,6 +660,10 @@ impl Recipe {
             Knob::Coarse => self.coarseness = part.unwrap_or(1.0),
             Knob::Inks => self.inks = count,
             Knob::Piece | Knob::Angle => {}
+            Knob::Own(dial) => {
+                let value = value.map(f32::round);
+                self.tune(kind).dials.set(dial, value);
+            }
         }
     }
 
@@ -621,6 +684,11 @@ impl Recipe {
     /// The knobs of a design: those that matter, and the others.
     pub fn knobs(&self, kind: Kind) -> (Vec<Knob>, Vec<Knob>) {
         let mut first = kind.knobs().to_vec();
+        let own = kind
+            .dials()
+            .iter()
+            .filter(|dial| kind.sorts() != Some(**dial));
+        first.extend(own.map(|dial| Knob::Own(*dial)));
         if kind.pattern().is_none() && self.looks(kind) == Looks::Photo {
             first.retain(|knob| *knob != Knob::Turn);
         }
@@ -672,6 +740,16 @@ impl Default for Hand {
     }
 }
 
+/// A decoration in the collage. A `Hand` can have changed its place, as for birds.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Decorated {
+    pub what: Decoration,
+    /// It has a number like the birds.
+    pub number: u32,
+    /// Whether it is in front of the birds. `None` if beaker decides.
+    pub is_in_front: Option<bool>,
+}
+
 /// Which birds beaker chooses.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Source {
@@ -705,6 +783,8 @@ pub struct Choice {
     /// Birds that the person has taken out.
     pub out: Vec<u32>,
     pub hands: BTreeMap<u32, Hand>,
+    /// Each of them once, in the order in which they get their places.
+    pub decorations: Vec<Decorated>,
     /// The bird in the middle.
     pub star: Option<u32>,
     /// The pieces of a photo that the person has chosen, and the number of the bird in that photo.
@@ -758,6 +838,17 @@ impl Choice {
         self.out.retain(|out| *out != bird);
     }
 
+    /// Has these decorations. Those that were there before stay as they are.
+    pub fn decorate(&mut self, new: Vec<Decorated>) {
+        for old in std::mem::replace(&mut self.decorations, new) {
+            let mut all = self.decorations.iter_mut();
+            match all.find(|one| one.number == old.number) {
+                Some(one) => one.is_in_front = old.is_in_front,
+                None => _ = self.hands.remove(&old.number),
+            }
+        }
+    }
+
     /// Whether the bird of a seat is shown whatever it looks like beside the others.
     pub fn stays(&self, seat: u32) -> bool {
         self.wanted.contains(&seat) || self.kept.contains(&seat)
@@ -780,6 +871,8 @@ pub enum Make {
     Grow(f32),
     /// Puts it in the middle, or makes it the one whose shape is filled.
     Star,
+    /// Puts a decoration in front of the birds or behind them.
+    InFront(bool),
     /// Lets go of it.
     Done,
     /// The kind of file to save.
@@ -828,6 +921,10 @@ pub struct Plan {
     pub print: Option<Print>,
     pub title: String,
     pub hands: Vec<(u32, Hand)>,
+    /// What is around the birds, and what a person did to it.
+    pub decorations: Vec<(Decorated, Hand)>,
+    /// The picture with the sky in which some of them are, also while it is being downloaded.
+    pub sky: Option<Scenery>,
     /// Where the birds look instead, in fractions.
     pub look: Option<Point>,
     /// Enlarge birds rather than make the picture smaller.
@@ -892,6 +989,7 @@ impl Choice {
             star,
             piece: own.filter(|_| its.is_some()).map(|(_, piece)| *piece),
             seed: tuning.seed,
+            dials: tuning.dials,
         };
         let paper = match recipe.paper {
             Paper::Transparent | Paper::Picture(_) if !recipe.has_background(kind) => Paper::Auto,
@@ -921,8 +1019,18 @@ impl Choice {
         };
         let mut hands = Vec::from_iter(birds.iter().filter_map(hand));
         hands.order_by_key(|(_, hand)| hand.raised);
+        let decorations = self.decorations.iter().filter(|_| kind.is_loose());
+        let decorations = decorations.map(|one| {
+            let hand = self.hands.get(&one.number);
+            (*one, hand.copied().unwrap_or_default())
+        });
         let wanted = birds.iter().filter(|(seat, _)| self.stays(*seat));
         Plan {
+            decorations: decorations.collect(),
+            sky: match paper {
+                Paper::Picture(scenery) => Some(scenery),
+                _ => None,
+            },
             wanted: wanted.map(|(_, bird)| *bird).collect(),
             names: Vec::new(),
             hands,
@@ -959,7 +1067,16 @@ impl Plan {
     /// The piece of a photo that is repeated, if it is known.
     pub fn piece(&self) -> Option<Kaleidoscope> {
         let choices = &self.choices;
-        Some(choices.piece?.repeated(self.is_wallpaper(), choices.copies))
+        Some(choices.piece?.repeated(self.is_wallpaper(), choices))
+    }
+
+    /// The bird in the middle, or the one that is special in another way, if a person has chosen it.
+    pub fn star(&self) -> Option<u32> {
+        let star = match &self.design {
+            Design::Layout(layout) => layout.clone().star().copied(),
+            Design::Pattern(_) => self.choices.star,
+        };
+        self.birds.get(star?).copied()
     }
 
     /// Until the picture behind the birds is there, they are on its mean color.
@@ -993,8 +1110,9 @@ impl Plan {
         }
     }
 
-    /// The same picture as a command for the terminal, without what only the GUI can do.
-    pub fn command(&self, photos: &[String]) -> String {
+    /// The same picture as a command for the terminal, without what only the GUI can do. `main` is the photo of the
+    /// [special bird](Self::star).
+    pub fn command(&self, photos: &[String], main: Option<&str>) -> String {
         let usual = Style::of(self.style.layout.clone());
         let mut command = String::from("beaker collage");
         let mut add = |text: String| {
@@ -1057,7 +1175,16 @@ impl Plan {
                 if let Some(copies) = self.choices.copies {
                     add(format!("--copies {copies}"));
                 }
-                if let Some(piece) = &self.choices.piece {
+                let piece = self.piece();
+                let mut dials = self.choices.dials.clone();
+                if piece.is_some() {
+                    // It is a part of the piece.
+                    dials.set(Dial::Symmetry, None);
+                }
+                if dials != Dials::default() {
+                    add(format!("--adjust {dials}"));
+                }
+                if let Some(piece) = &piece {
                     let Kaleidoscope { at, side, .. } = piece;
                     let angle = piece.angle.rem_euclid(360.0);
                     let way = match piece.way {
@@ -1087,6 +1214,10 @@ impl Plan {
                 }
             }
         }
+        // From a single photo, it is the only one anyway.
+        if let Some(main) = main.filter(|_| photos.len() > 1) {
+            add(format!("--main {}", quoted(main)));
+        }
         if !self.style.may_mirror {
             add("--no-mirror".into());
         }
@@ -1095,6 +1226,10 @@ impl Plan {
             Paper::Transparent => add("--background transparent".into()),
             Paper::Color(ground) => add(format!("--background {}", color(ground))),
             Paper::Picture(scenery) => add(format!("--background {}", scenery.name())),
+        }
+        if !self.decorations.is_empty() {
+            let names = self.decorations.iter().map(|(one, _)| one.what.name());
+            add(format!("--decorations {}", Vec::from_iter(names).join(",")));
         }
         if let Some(print) = &self.print {
             add(format!("--print {}", print.technique.name()));
@@ -1223,16 +1358,17 @@ mod tests {
                 choice.pieces.insert(kind, (3, piece));
             }
             for (part, print) in [(0.0, None), (0.7, None), (1.0, Some(Technique::Lines))] {
-                for knob in kind.knobs() {
+                let own = kind.dials().iter().map(|dial| Knob::Own(*dial));
+                for knob in kind.knobs().iter().copied().chain(own) {
                     let [least, most, _] = knob.range(kind);
                     let value = least + part * (most - least);
-                    choice.recipe.turn(*knob, kind, Some(value));
+                    choice.recipe.turn(knob, kind, Some(value));
                 }
                 choice.recipe.print = print;
                 choice.recipe.inks = print.map(|_| 2);
                 choice.recipe.tune(kind).looks = Some(Looks::Outward);
                 let plan = choice.plan(kind, &seats(0..7), size);
-                let command = plan.command(&["a bird.jpg".into()]);
+                let command = plan.command(&["a bird.jpg".into()], None);
                 let words = shell_words(&command);
                 let cli = Cli::try_parse_from(words).unwrap_or_else(|e| panic!("{command}: {e}"));
                 let Command::Collage(args) = cli.command else {
@@ -1242,11 +1378,35 @@ mod tests {
                 assert_eq!(args.print, print);
                 let is_it = |own: Kaleidoscope| own.at == piece.at && own.angle == 270.0;
                 assert_eq!(args.piece.is_some_and(is_it), kind.is_from_photo());
+                if kind == Kind::Kaleidoscope {
+                    let ways = [(0.0, Way::P4m), (0.7, Way::P4), (1.0, Way::Pmm)];
+                    assert!(ways.contains(&(part, args.piece.unwrap().way)), "{command}");
+                } else {
+                    let dials = Dials::from_iter(args.adjust.iter().copied());
+                    assert_eq!(dials, choice.recipe.tuning(kind).dials);
+                    assert_eq!(dials.all().len(), kind.dials().len());
+                }
                 match args.text {
                     Some(text) => assert_eq!((text.as_str(), kind), ("It's 2026", Kind::Word)),
                     None => assert_eq!(args.layout, Some(plan.design)),
                 }
             }
+        }
+    }
+
+    #[test]
+    fn the_command_says_which_bird_is_special() {
+        let mut choice = Choice::default();
+        let photos = ["a.jpg", "b c.jpg"].map(String::from);
+        for kind in Kind::ALL {
+            choice.star = None;
+            let plan = choice.plan(kind, &seats(0..7), [300, 200]);
+            assert_eq!(plan.star(), None);
+            choice.star = Some(4);
+            let plan = choice.plan(kind, &seats(0..7), [300, 200]);
+            assert_eq!(plan.star(), kind.star().map(|_| 4), "{kind:?}");
+            let command = plan.command(&photos, plan.star().map(|_| "b c.jpg"));
+            assert_eq!(command.contains("--main 'b c.jpg'"), kind.star().is_some());
         }
     }
 
@@ -1265,7 +1425,7 @@ mod tests {
                 );
                 let has_picture = print.is_none() && !is_full;
                 assert_eq!(plan.paper == sea, has_picture, "{kind:?} {print:?}");
-                let command = plan.command(&["a.jpg".into()]);
+                let command = plan.command(&["a.jpg".into()], None);
                 assert_eq!(command.contains("--background sea"), has_picture);
                 // The command has the same defaults.
                 assert!(!command.contains("--border"), "{command}");

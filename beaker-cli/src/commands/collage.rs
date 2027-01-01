@@ -3,14 +3,15 @@
 use std::collections::BTreeSet;
 use std::iter::repeat_n;
 use std::ops::Range;
+use std::path::Path;
 use std::process::ExitCode;
 
-use anyhow::{anyhow, Result};
-use beaker::collage::pattern::{Choices, Ground};
+use anyhow::{anyhow, Context, Result};
+use beaker::collage::pattern::{self, Choices, Ground};
 use beaker::collage::print::{self, Inks, Print, Scene, Technique};
 use beaker::collage::{
     arrange, decor, from_photo, ground, save_memory, text, Arrangement, Backdrop, Bird, Decoration,
-    Design, Finish, Flaw, FromPhoto, Layout, Pattern, Place, Point, Shape, Style,
+    Design, Dial, Finish, Flaw, FromPhoto, Layout, Pattern, Place, Point, Shape, Style,
 };
 use beaker::count;
 use beaker::geometry::PixelRect;
@@ -22,7 +23,7 @@ use beaker::watch::Event;
 use image::{DynamicImage, RgbaImage};
 
 use super::cast::{Cast, Scissors, Told, HIDDEN};
-use super::{check_usage, find, save_as, standard_input, Job};
+use super::{check_usage, find, real, save_as, standard_input, Job};
 use crate::cli::{Background, Collage, Decorations, General, Target};
 use crate::progress;
 
@@ -33,6 +34,13 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
     let is_single = found.photos.len() < 2 && found.input.is_none();
     let why = "--piece is a part of one photo, so give only that photo";
     check_usage(args.piece.is_none() || is_single, why)?;
+    let is_main = |photo: &Path| {
+        args.main
+            .as_ref()
+            .is_none_or(|main| real(photo) == real(main))
+    };
+    let has_main = args.main.is_none() || found.photos.iter().any(|photo| is_main(&photo.path));
+    check_usage(has_main, "the photo of --main is not one of the PHOTOS")?;
     let output = Some(&args.output);
     let mut job = Job::of_found(found, &args.photos, general, output, |record| {
         record.collage = None;
@@ -68,8 +76,9 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
             Ok((cut, of_photo.and_then(piece)))
         },
         |_, record, (cut, piece)| {
+            let may_be_main = is_main(record.photo.as_ref());
             let worse = best.as_ref().map_or(-1.0, |(_, best)| best.score);
-            if let Some(piece) = piece.filter(|piece| piece.score > worse) {
+            if let Some(piece) = piece.filter(|piece| may_be_main && piece.score > worse) {
                 best = Some((cast.photos.len(), piece));
             }
             cast.add(record, cut);
@@ -82,6 +91,18 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         return job.finish(told, None);
     }
 
+    // The best bird of the photo that has to be the special one.
+    let main = args.main.as_ref().filter(|_| of_photo.is_none());
+    let main = main.map(|_| {
+        let photo = photos
+            .iter()
+            .find(|told| is_main(told.record.photo.as_ref()));
+        let mine = photo.map_or(0..0, |told| told.birds.clone());
+        let best = pattern::best(&birds[mine.clone()], 1);
+        let best = best.first().map(|best| mine.start + best);
+        best.context("no bird in the photo of --main stands out from the background")
+    });
+    let main = main.transpose()?;
     let watch = progress::watch();
     watch.tell(Event::Arranging);
     let made = if best.is_none() && birds.is_empty() {
@@ -89,7 +110,14 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
     } else {
         // An interruption is an error at once, and other errors are reported after the photos.
         let is_wanted = || !watch.is_stopped();
-        Ok(make(&birds, best, backdrop.as_ref(), args, &is_wanted)?)
+        Ok(make(
+            &birds,
+            main,
+            best,
+            backdrop.as_ref(),
+            args,
+            &is_wanted,
+        )?)
     };
     let saved = made.and_then(|(picture, shown)| Ok((picture.save(&args.output)?, picture, shown)));
     let mut told = Ok(());
@@ -150,6 +178,12 @@ fn check(args: &Collage) -> Result<()> {
     );
     let continues = matches!(args.layout, Some(Design::Layout(Layout::Repeat)));
     let is_pattern = matches!(args.layout, Some(Design::Pattern(_)));
+    let has_star = matches!(
+        args.layout,
+        Some(Design::Layout(
+            Layout::Stare(_) | Layout::Shape(Shape::Bird(_))
+        ))
+    );
     for (is_right, why) in [
         (
             !args.output.is_jpeg() || !is_transparent,
@@ -196,11 +230,25 @@ fn check(args: &Collage) -> Result<()> {
             "--piece needs --layout flower or --layout tiles",
         ),
         (
+            args.main.is_none() || is_pattern || has_star,
+            "--main needs a layout with a special bird: stare, silhouette or a pattern",
+        ),
+        (
             !args.output.is_svg() || has_vectors,
             "an SVG needs --print lines or --print spiral",
         ),
     ] {
         check_usage(is_right, why)?;
+    }
+    for (dial, _) in &args.adjust {
+        let dials = args.layout.as_ref().map_or(&[][..], Dial::of);
+        let names = Vec::from_iter(dials.iter().map(|dial| dial.facts().name));
+        let name = dial.facts().name;
+        let why = match &names[..] {
+            [] => format!("--adjust {name} has no effect with this --layout"),
+            _ => format!("this --layout has no {name}, only {}", names.join(", ")),
+        };
+        check_usage(dials.contains(dial), &why)?;
     }
     check_text(args.text.as_deref())
 }
@@ -258,6 +306,7 @@ enum Shown {
 
 fn make(
     birds: &[Bird],
+    main: Option<usize>,
     piece: Option<(usize, FromPhoto)>,
     backdrop: Option<&Backdrop>,
     args: &Collage,
@@ -276,7 +325,11 @@ fn make(
             (picture, None, Shown::Photo(photo))
         }
         (None, Design::Pattern(pattern)) => {
-            let drawn = pattern.picture(birds, args.size, &choices(args), &|_| is_wanted())?;
+            let choices = Choices {
+                star: main,
+                ..choices(args)
+            };
+            let drawn = pattern.picture(birds, args.size, &choices, &|_| is_wanted())?;
             let picture = match backdrop {
                 Some(backdrop) => backdrop.under(&drawn.picture),
                 None => drawn.picture,
@@ -284,8 +337,9 @@ fn make(
             (picture, None, Shown::Pattern(drawn.birds))
         }
         (None, Design::Layout(layout)) => {
-            let mut arrangement =
-                arrange(birds, args.size, &style(args, layout), &|_| is_wanted())?;
+            let mut arrangement = arrange(birds, args.size, &style(args, layout, main), &|_| {
+                is_wanted()
+            })?;
             let finish = finish(birds, &arrangement, backdrop, args);
             let mut birds = birds.to_vec();
             let scenery = match args.background {
@@ -371,13 +425,11 @@ fn make(
     Ok((picture, shown))
 }
 
-pub fn style(args: &Collage, layout: Layout) -> Style {
+pub fn style(args: &Collage, layout: Layout, main: Option<usize>) -> Style {
     let layout = match (layout, &args.text) {
         (_, Some(text)) => Layout::Shape(Shape::Text(text.clone())),
-        // The person chose which photo comes first.
-        (Layout::Shape(Shape::Bird(None)), _) if args.photos.photos[0].is_file() => {
-            Layout::Shape(Shape::Bird(Some(0)))
-        }
+        (Layout::Stare(_), _) => Layout::Stare(main),
+        (Layout::Shape(Shape::Bird(_)), _) if main.is_some() => Layout::Shape(Shape::Bird(main)),
         (layout, _) => layout,
     };
     let usual = Style::of(layout);
@@ -412,6 +464,7 @@ fn choices(args: &Collage) -> Choices {
         star: None,
         piece: args.piece,
         seed: args.seed,
+        dials: args.adjust.iter().copied().collect(),
     }
 }
 

@@ -1,13 +1,13 @@
 //! Where the example photos, the fonts and the models come from.
 
-use beaker::collage::Scenery;
+use beaker::collage::{Decoration, Scenery};
 use egui::{OpenUrl, Ui};
 
 use super::{line, line_with, quiet, say, section, End, Sheet};
 use crate::collection::around;
 use crate::examples;
 use crate::style::pencil;
-use crate::view::collages::scenery_title;
+use crate::view::collages;
 use crate::view::Cx;
 
 #[derive(Default)]
@@ -95,7 +95,21 @@ impl Sheet for Licenses {
         for scenery in Scenery::ALL {
             let origin = scenery.origin();
             let note = format!("By {}, {}, {}", origin.author, origin.year, origin.license);
-            let title = format!("{}: {}", scenery_title(*scenery), origin.title);
+            let title = format!("{}: {}", collages::title(scenery.name()), origin.title);
+            if line(ui, &title, &note, End::Text("Source")) {
+                open(ui, origin.source);
+            }
+        }
+        section(ui, "The decorations of collages");
+        ui.add_space(8.0);
+        say(
+            ui,
+            "They were cut out of old paintings, prints and photographs in the public domain, so you may use them for anything.",
+        );
+        for decoration in Decoration::ALL {
+            let origin = decoration.origin();
+            let note = format!("By {}, {}, {}", origin.author, origin.year, origin.license);
+            let title = format!("{}: {}", collages::title(decoration.name()), origin.title);
             if line(ui, &title, &note, End::Text("Source")) {
                 open(ui, origin.source);
             }
