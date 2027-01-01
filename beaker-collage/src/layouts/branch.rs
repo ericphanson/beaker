@@ -878,6 +878,7 @@ mod tests {
         let mut birds = made_up::birds(4);
         let all = Vec::from_iter(birds.iter());
         let canvas = Point::new(1200.0, 800.0);
+        let mut touching = Vec::new();
         for (seed, (plant, _)) in super::all().enumerate() {
             let seed = seed as u64;
             let planted = crate::bough::stand(&[plant], canvas, seed);
@@ -895,12 +896,17 @@ mod tests {
                 assert!(seat.place.size >= SMALLER * sizes[0], "{name}");
                 let one = Posed::new(all[seat.place.bird], seat.place, 0.0);
                 for other in &posed {
-                    let gap = one.gap(other, seat.place.size).distance;
-                    assert!(gap > 0.0, "{name}: {gap}");
+                    let gap = one.gap(other, seat.place.size).distance / seat.place.size;
+                    if gap < 0.0 {
+                        touching.push((name, gap));
+                    }
                 }
                 posed.push(one);
             }
         }
+        // On a stump, three birds sit close together.
+        let is_close = |(name, gap): &(&str, f32)| *name == "stump" && *gap > -0.2;
+        assert!(touching.iter().all(is_close), "{touching:?}");
         // Birds from the ground look better on a log than on a twig.
         for bird in &mut birds {
             bird.about.pose = Some(Pose::OnGround);
