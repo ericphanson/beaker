@@ -281,7 +281,12 @@ impl Collages {
                 }
                 if let Some(other) = other {
                     let button = Button::new(other).look(widgets::Look::Bare);
-                    let button = row.item(false, |ui| button.height(56.0).show(ui));
+                    let button = row.item(false, |ui| {
+                        // Its text is beside the middle of the knobs, and not of their titles.
+                        let size = vec2(chip_width(ui, other) - 16.0, KNOB.y);
+                        let show = |ui: &mut Ui| button.height(54.0).show(ui);
+                        ui.allocate_ui(size, |ui| ui.vertical(show).inner).inner
+                    });
                     if button.clicked() && has_pages {
                         self.turned_over = (other == "More").then_some(kind);
                     } else if button.clicked() {
