@@ -2,6 +2,7 @@
 //! over the water, a sandpiper runs and stops, and a sparrow hops.
 
 use beaker_collage::geometry::{Point, Rect};
+use beaker_collage::joints::Mark;
 use beaker_collage::pose::Pose as Seen;
 use beaker_collage::Bird;
 
@@ -165,6 +166,9 @@ impl View {
     pub fn of(bird: &Bird, rig: &Rig) -> Self {
         let along = Point::toward(rig.axis);
         let is_level = along.x.abs() > 0.3;
+        if is_foreshortened(bird, rig) {
+            return Self::Front;
+        }
         if bird.looks_at_us() && along.x.abs() < 0.6 || !is_level && bird.gaze.is_none() {
             return Self::Front;
         }
@@ -175,6 +179,29 @@ impl View {
         };
         Self::Side { goes_right }
     }
+}
+
+/// Whether the bird points toward the camera or away from it, according to its joints: from left to right, the bill is close to the
+/// tip of the tail, and the neck is close to the base of the tail. Either of them alone would also be the case for many birds in
+/// profile, such as an ostrich, whose long legs and neck make its trunk look short, or one that feeds.
+fn is_foreshortened(bird: &Bird, rig: &Rig) -> bool {
+    /// In units of the longer side of the bird, from `docs/training/details.md`.
+    const SHORT: f32 = 0.74;
+    /// In units of the girth of the body.
+    const TRUNK: f32 = 1.2;
+    /// Uncertain joints are often in the same place. Then, a bird that stands should rather stay where it is, but one in the air
+    /// has to go somewhere.
+    const SURE: f32 = 0.5;
+    let Some(joints) = &bird.about.joints else {
+        return false;
+    };
+    if rig.is_flying && joints.neck.sure.min(joints.tail_base.sure) < SURE {
+        return false;
+    }
+    let across = |a: Mark, b: Mark| (bird.to_units(a.at).x - bird.to_units(b.at).x).abs();
+    let size = Rect::around(bird.outline.extremes.iter().copied()).size();
+    across(joints.bill, joints.tail) < SHORT * size.x.max(size.y)
+        && across(joints.neck, joints.tail_base) < TRUNK * rig.girth
 }
 
 #[cfg(test)]

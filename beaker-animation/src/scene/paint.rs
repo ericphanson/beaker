@@ -1,9 +1,11 @@
 //! What has to be drawn in a frame, as meshes: birds with their pictures, and soft shapes in plain colors for shadows, ripples
 //! and reflections. A GUI can paint them with a GPU. [`Stickers`] paints them for files.
 
+use std::collections::BTreeMap;
+
 use beaker_collage::draw::{Finish, Sticker};
 use beaker_collage::geometry::{Dice, Point, Rect};
-use beaker_collage::image::imageops::overlay;
+use beaker_collage::image::imageops::{overlay, resize, FilterType};
 use beaker_collage::image::{Rgba, RgbaImage};
 use beaker_collage::setting::Wire;
 use beaker_collage::{Bird, Place};
@@ -21,6 +23,9 @@ pub enum Look {
     /// The picture of a bird. The triangles are those of its [`Skin`].
     Bird(usize),
     Plain([u8; 3]),
+    /// One of the birds in the picture of the stage, by its position in [`Stage::birds`](super::Stage::birds). The four vertices are
+    /// the corners of its box. It is drawn again, because another bird is behind it.
+    Own(usize),
     /// The part of the stage that hides what is behind it. It covers the canvas and has no triangles. See [`front`].
     Front,
 }
@@ -122,17 +127,46 @@ impl Scene {
         // Birds behind the cover have their feet at its line, and those in the air are behind it, too.
         let is_behind = |shown: &Shown| self.cover.is_some_and(|line| shown.depth < 1.5 + line);
         let behind = shown.iter().filter(|shown| is_behind(shown)).count();
-        let mut layers = Vec::new();
-        for (k, shown) in shown.iter().enumerate() {
+        let mut own = Vec::from_iter(self.own.iter().enumerate());
+        // Those in the air are behind everything else, as they are in the picture.
+        own.retain(|(_, own)| self.is_in_place(own));
+        own.sort_by(|(_, a), (_, b)| a.bottom.total_cmp(&b.bottom));
+        let mut own = own.into_iter().peekable();
+        let mut layers: Vec<Layer> = Vec::new();
+        for k in 0..=shown.len() {
             if k == behind && self.cover.is_some() {
                 layers.push(Layer::new(Look::Front));
             }
-            self.show(shown, skins, time, &mut layers);
-        }
-        if behind == shown.len() && self.cover.is_some() {
-            layers.push(Layer::new(Look::Front));
+            let next = shown.get(k);
+            let is_before = |own: &Rect| next.is_none_or(|next| 1.0 + own.bottom < next.depth);
+            while let Some((number, own)) = own.next_if(|(_, own)| is_before(own)) {
+                let is_near = |p: &Point| own.contains(*p);
+                // Only birds have to be covered, and the front has no vertices.
+                if layers.iter().any(|layer| layer.points.iter().any(is_near)) {
+                    layers.push(Layer {
+                        points: vec![
+                            Point::new(own.left, own.top),
+                            Point::new(own.right, own.top),
+                            Point::new(own.right, own.bottom),
+                            Point::new(own.left, own.bottom),
+                        ],
+                        triangles: vec![[0, 1, 2], [0, 2, 3]],
+                        ..Layer::new(Look::Own(number))
+                    });
+                }
+            }
+            if let Some(next) = next {
+                self.show(next, skins, time, &mut layers);
+            }
         }
         layers
+    }
+
+    /// Whether a bird in the picture stands or swims, so that others can be behind it.
+    fn is_in_place(&self, own: &Rect) -> bool {
+        let y = self.part.top + own.bottom / self.size[1] as f32 * self.part.size().y;
+        let zones = [self.stage.water, self.stage.ground];
+        (zones.into_iter().flatten()).any(|[far, near]| (far - 0.02..=near + 0.05).contains(&y))
     }
 
     /// A bird with its shadow, or with its reflection and the ripples around it.
@@ -231,35 +265,35 @@ impl Scene {
 /// The part of a stage that hides the feet of birds behind it, for example the grass on a dune: everything below the sky. `stage`
 /// is the canvas without birds. `None` if nobody is behind anything.
 pub fn front(scene: &Scene, stage: &RgbaImage) -> Option<RgbaImage> {
-    /// Colors that differ this much from the sky above belong to something else.
-    const OTHER: [f32; 2] = [26.0, 60.0];
+    /// Grass has more color than the sky, by this much. Whether something is light or dark doesn't matter, or clouds would hide
+    /// the birds as well.
+    const OTHER: [f32; 2] = [0.12, 0.26];
     let line = scene.cover?;
-    let (width, height) = stage.dimensions();
-    // The lower part of the sky, from which the color can't change much until the grass begins.
-    let sky = [0.55, 0.75].map(|part| (part * line) as u32);
+    let width = stage.width() as usize;
+    let hue = |pixel: &Rgba<u8>| {
+        let [r, g, b, _] = pixel.0.map(f32::from);
+        [r, g, b].map(|value| 3.0 * value / (r + g + b).max(1.0))
+    };
+    // The lower part of the sky.
+    let [first, last] = [0.55, 0.75].map(|part| (part * line) as usize);
+    let sky = stage
+        .pixels()
+        .skip(first * width)
+        .take((last - first).max(1) * width);
+    let count = sky.len() as f32;
+    let sum = sky.map(hue).fold([0.0; 3], |sum: [f32; 3], hue| {
+        std::array::from_fn(|k| sum[k] + hue[k])
+    });
+    let sky = sum.map(|sum| sum / count);
     let mut front = stage.clone();
-    for x in 0..width {
-        let mut sum = [0.0; 3];
-        for y in sky[0]..sky[1] {
-            let pixel = stage.get_pixel(x, y).0;
-            sum.iter_mut()
-                .zip(pixel)
-                .for_each(|(sum, value)| *sum += f32::from(value));
-        }
-        let sky_color = sum.map(|sum| sum / (sky[1] - sky[0]).max(1) as f32);
-        for y in 0..height {
-            let pixel = &mut front.get_pixel_mut(x, y).0;
-            let off = |k: usize| f32::from(pixel[k]) - sky_color[k];
-            // Clouds are lighter or darker than the sky, and grass has another color as well.
-            let light = (off(0) + off(1) + off(2)) / 3.0;
-            let hue = (0..3).map(|k| (off(k) - light).abs()).sum::<f32>();
-            let other = 0.4 * light.abs() + 1.6 * hue;
-            let is_low = smooth((y as f32 / line - 0.75) / 0.05).max(0.0);
-            let is_ground = smooth((y as f32 / line - 1.0) / 0.03);
-            let share =
-                (is_low * smooth((other - OTHER[0]) / (OTHER[1] - OTHER[0]))).max(is_ground);
-            pixel[3] = (255.0 * share).round() as u8;
-        }
+    for (_, y, pixel) in front.enumerate_pixels_mut() {
+        let own = hue(pixel);
+        let other = (0..3).map(|k| (own[k] - sky[k]).abs()).sum::<f32>();
+        let y = y as f32 / line;
+        let is_low = smooth((y - 0.75) / 0.05);
+        let is_grass = smooth((other - OTHER[0]) / (OTHER[1] - OTHER[0]));
+        let is_ground = smooth((y - 0.98) / 0.02);
+        pixel.0[3] = (255.0 * (is_low * is_grass).max(is_ground)).round() as u8;
     }
     Some(front)
 }
@@ -292,6 +326,8 @@ pub struct Picture {
 /// The pictures of all birds of a scene.
 pub struct Stickers {
     pictures: Vec<Picture>,
+    /// Those that are in the picture of the stage, as large as on the canvas, and where they are.
+    own: Vec<Option<(RgbaImage, [i64; 2])>>,
 }
 
 /// The mesh of a bird for a scene, in which birds have no border and no shadow around them.
@@ -370,7 +406,53 @@ impl Stickers {
             });
         Self {
             pictures: pictures.collect(),
+            own: Vec::new(),
         }
+    }
+
+    /// The colors of the birds, for a palette with few colors such as that of a GIF. The birds are small, and without this, most
+    /// colors would go to the background. Each bird has the same number of pixels, and rare colors, such as a green head, have
+    /// more than their share of them.
+    pub fn colors(&self, pixels: usize) -> RgbaImage {
+        const WIDTH: usize = 256;
+        let each = pixels / self.pictures.len().max(1);
+        let mut all = Vec::new();
+        for picture in &self.pictures {
+            let opaque = picture.pixels.iter().filter(|pixel| pixel[3] > 250.0);
+            let mut kinds: BTreeMap<[u8; 3], Vec<[u8; 3]>> = BTreeMap::new();
+            for &[r, g, b, _] in opaque {
+                let color = [r, g, b].map(|value| value as u8);
+                kinds
+                    .entry(color.map(|value| value >> 4))
+                    .or_default()
+                    .push(color);
+            }
+            let share = |colors: &Vec<_>| (colors.len() as f32).sqrt();
+            let whole = kinds.values().map(share).sum::<f32>().max(1.0);
+            for colors in kinds.values() {
+                let count = (each as f32 * share(colors) / whole).round() as usize;
+                all.extend((0..count).map(|k| colors[k * colors.len() / count]));
+            }
+        }
+        let rows = (all.len() / WIDTH) as u32;
+        RgbaImage::from_fn(WIDTH as u32, rows, |x, y| {
+            let [r, g, b] = all[y as usize * WIDTH + x as usize];
+            Rgba([r, g, b, 255])
+        })
+    }
+
+    /// Adds the cutouts of the birds that are in the picture of the stage, in the order of [`Scene::own`]. Each is as wide and as
+    /// high as its box there. Other birds go in front of those that are `None`.
+    pub fn with_own(mut self, scene: &Scene, cutouts: &[Option<RgbaImage>]) -> Self {
+        let placed = |(cutout, area): (&Option<RgbaImage>, &Rect)| {
+            let [left, top, right, bottom] =
+                [area.left, area.top, area.right, area.bottom].map(|side| side.round() as i64);
+            let size = [right - left, bottom - top].map(|side| side.max(1) as u32);
+            let cutout = resize(cutout.as_ref()?, size[0], size[1], FilterType::CatmullRom);
+            Some((cutout, [left, top]))
+        };
+        self.own = cutouts.iter().zip(&scene.own).map(placed).collect();
+        self
     }
 
     /// Paints a frame onto the stage. `front` is the part of the stage that hides what is behind it.
@@ -387,6 +469,12 @@ impl Stickers {
                 Look::Front => {
                     if let Some(front) = front {
                         overlay(canvas, front, 0, 0);
+                    }
+                    continue;
+                }
+                Look::Own(number) => {
+                    if let Some(Some((cutout, [x, y]))) = self.own.get(number) {
+                        overlay(canvas, cutout, *x, *y);
                     }
                     continue;
                 }
