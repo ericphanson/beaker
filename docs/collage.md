@@ -123,6 +123,7 @@ The museums have released their scans under CC0 1.0 or marked them with the Publ
 - **Feet:** the detector knows where they are (`layouts/foot.rs`). If it doesn't see them, the bird sits on the lowest point on the side of its belly, as on wires, so a tail that hangs down is no foot. Pieces of the perch in the photo that hang in the air are removed (`Bird::without_loose_pieces`).
 - **What it looks like:** there are no borders and no shadows (`Finish::of`), because they make stickers of the birds. Birds sit upright and lean a little on a slope. Behind them is a painting with a calm sky (`backdrop::behind_boughs`), unless somebody chooses another background.
 - **Programs draw the plants:** the layout only says where they are (`Setting::boughs`), and `Arrangement::plant` adds their cutouts behind the birds. So a program can load the picture of a plant when it needs it.
+- **In an animation,** the plants move in the [wind](scenes.md#wind), and the birds go along with them. `--wind` of `beaker animate --layout branch` makes it stronger or weaker.
 
 ## In a GUI
 
