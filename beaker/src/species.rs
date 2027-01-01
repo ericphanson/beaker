@@ -20,6 +20,7 @@ use crate::input::{numbers, shrunk, values};
 use crate::photo::{Photo, Place};
 use crate::session::Model;
 use crate::sort::Sort;
+use crate::traits::{self, Flight, Gait, Life, Traits};
 
 /// The default target accuracy of the names, in percent.
 pub const SURE: &str = "98";
@@ -72,10 +73,10 @@ impl Name {
 pub struct Answer {
     /// The lowest rank for which the name is certain enough.
     pub rank: Rank,
-    /// `None` for `Rank::Bird`. JSON also has its `family`, which is not read back.
+    /// `None` for `Rank::Bird`. JSON also has its `family` and its `traits`, which are not read back.
     #[serde(
         flatten,
-        serialize_with = "with_family",
+        serialize_with = "with_facts",
         deserialize_with = "name_if_any"
     )]
     pub name: Option<Name>,
@@ -84,19 +85,51 @@ pub struct Answer {
     pub guesses: Vec<Name>,
 }
 
-fn with_family<S: Serializer>(name: &Option<Name>, output: S) -> Result<S::Ok, S::Error> {
+/// Adds what beaker's tables say about the bird.
+fn with_facts<S: Serializer>(name: &Option<Name>, output: S) -> Result<S::Ok, S::Error> {
     #[derive(Serialize)]
-    struct WithFamily<'a> {
+    struct WithFacts<'a> {
         #[serde(flatten)]
         name: &'a Name,
         #[serde(skip_serializing_if = "Option::is_none")]
         family: Option<&'static Family>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        traits: Option<InUnits>,
     }
-    let name = name.as_ref().map(|name| WithFamily {
+    let name = name.as_ref().map(|name| WithFacts {
         name,
         family: name.family(),
+        traits: traits::of(&name.scientific).map(InUnits::from),
     });
     name.serialize(output)
+}
+
+/// [`Traits`] for people and scripts, without the lengths that are only estimated from the mass.
+#[derive(Serialize)]
+struct InUnits {
+    mass_grams: f64,
+    wing_mm: f64,
+    life: Life,
+    gait: Gait,
+    flight: Flight,
+    social: bool,
+    nocturnal: bool,
+}
+
+impl From<Traits> for InUnits {
+    fn from(traits: Traits) -> Self {
+        // The table isn't more precise than two digits.
+        let two_digits = |value: f32| format!("{value:.1e}").parse().unwrap_or_default();
+        Self {
+            mass_grams: two_digits(traits.mass),
+            wing_mm: two_digits(traits.wing),
+            life: traits.life,
+            gait: traits.gait,
+            flight: traits.flight,
+            social: traits.is_social(),
+            nocturnal: traits.is_nocturnal,
+        }
+    }
 }
 
 /// Reports an error if a name is invalid. By default, a flattened `Option` would silently become `None`.
@@ -896,7 +929,7 @@ mod tests {
     }
 
     #[test]
-    fn json_has_the_family_of_the_name_and_ignores_it_when_read() {
+    fn json_has_facts_about_the_name_and_ignores_them_when_read() {
         let json = |birds: &[(Rank, &str, &str, f32)]| {
             let answer = named(birds).remove(0).species.unwrap();
             let json = serde_json::to_value(&answer).unwrap();
@@ -908,9 +941,15 @@ mod tests {
             "scientific": "Corvidae", "english": "Crows, Jays, and Magpies", "order": "Passeriformes",
         });
         assert_eq!(magpie["family"], family);
+        let traits = serde_json::json!({
+            "mass_grams": 240.0, "wing_mm": 200.0, "life": "ground", "gait": "walks", "flight": "flaps",
+            "social": true, "nocturnal": false,
+        });
+        assert_eq!(magpie["traits"], traits);
         assert_eq!(magpie["scientific"], "Pica pica");
         for unknown in [UNKNOWN, (Rank::Species, "Avis ruber", "Red Bird", 1.0)] {
-            assert_eq!(json(&[unknown]).get("family"), None);
+            let unknown = json(&[unknown]);
+            assert_eq!((unknown.get("family"), unknown.get("traits")), (None, None));
         }
     }
 
