@@ -82,7 +82,7 @@ The last column shows which commands add the field. If a field has no entry ther
 
 ### Joints
 
-Beaker can also find the joints of each bird, but it doesn't download the model for this yet. If you have it, set `BEAKER_JOINTS_MODEL_PATH` to its path. Then the commands that run the detector run it on the processor, and also print `birds[].joints`. This has the fields `bill` (its tip), `neck` (its base), `tail_base`, `tail` (its tip), `legs` and `wings`. Each of the two `legs` is a list of three joints: where the leg leaves the feathers, the ankle and the foot. Each of the two `wings` has the shoulder, the wrist and the tip. Which leg or wing is the left one is a guess. [joints.md](training/joints.md) describes the joints in detail. Each joint looks like this:
+With `beaker detect --json --joints`, each bird also has `birds[].joints`, unless the detector doesn't find the bird a second time. This has the fields `bill` (its tip), `neck` (its base), `tail_base`, `tail` (its tip), `legs` and `wings`. Each of the two `legs` is a list of three joints: where the leg leaves the feathers, the ankle and the foot. Each of the two `wings` has the shoulder, the wrist and the tip. Which leg or wing is the left one is a guess. [joints.md](training/joints.md) describes the joints in detail. Each joint looks like this:
 
 ```json
 {"at":{"x":131.5,"y":165.3},"seen":7.1,"sure":0.89}
