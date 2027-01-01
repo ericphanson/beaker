@@ -13,6 +13,7 @@ mod plan;
 mod reel;
 mod route;
 mod stage;
+mod surfaces;
 mod text;
 mod trip;
 
@@ -24,6 +25,7 @@ use serde::{Deserialize, Serialize};
 pub use habit::{Role, View};
 pub use reel::Reel;
 pub use stage::{Needs, Stage};
+pub use surfaces::CELLS;
 
 use crate::act::{Act, Moves};
 use crate::reason::Reason;
