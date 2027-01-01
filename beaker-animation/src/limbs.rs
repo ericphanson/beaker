@@ -37,6 +37,9 @@ const FROM_TAIL: f32 = 0.1;
 /// The same for a wing of which only the outline is known, and for feet, even if they are probably hidden.
 const NEAR_OTHERS: f32 = 0.12;
 const UNSEEN: f32 = -2.0;
+/// Hips and feet of birds in the air count as visible from this value on. The detector is too careful there
+/// (`docs/training/joints.md`).
+const SEEN_IN_AIR: f32 = -1.25;
 /// The outline and the detector mean the same foot if they are at most this far apart.
 const SAME: f32 = 0.08;
 
@@ -79,6 +82,8 @@ pub struct Limbs {
     pub neck: Option<Point>,
     pub tail: Option<Line>,
     pub legs: Vec<Leg>,
+    /// The same if the bird is in the air, where legs point anywhere.
+    pub trailing: Vec<Leg>,
     /// Only spread wings.
     pub wings: Vec<Wing>,
     /// How likely the place of their least certain joint is.
@@ -109,10 +114,13 @@ impl Limbs {
         let tail = [known.tail_base, known.tail];
         let is_tail = tail.iter().all(|mark| is_sure(mark, SURE_TAIL));
 
-        let leg = |[hip, ankle, foot]: [Mark; 3]| {
+        let leg = |[hip, ankle, foot]: [Mark; 3], is_in_air: bool| {
             let length = away(hip.at, foot.at);
-            let is_down = (foot.at - hip.at).y > DOWN * length * unit;
-            let is_leg = can_be_seen(&hip) && can_be_seen(&foot);
+            let is_down = is_in_air || (foot.at - hip.at).y > DOWN * length * unit;
+            let least = if is_in_air { SEEN_IN_AIR } else { 0.0 };
+            let is_leg = [hip, foot]
+                .iter()
+                .all(|mark| mark.seen > least && is_sure(mark, SURE));
             let (upper, lower) = (away(hip.at, ankle.at), away(ankle.at, foot.at));
             let is_between = upper.min(lower) > PART * length && upper + lower < DETOUR * length;
             let has_ankle = can_be_seen(&ankle) && is_between;
@@ -124,13 +132,17 @@ impl Limbs {
             let is_leg = is_leg && is_down && (LEG[0]..=LEG[1]).contains(&length);
             is_leg.then_some((hip.sure.min(foot.sure), leg))
         };
-        let mut legs = Vec::from_iter(known.legs.into_iter().filter_map(leg));
-        if let [(first, one), (second, other)] = legs[..] {
-            let gap = away(one.hip, other.hip).max(away(one.foot, other.foot));
-            if gap < APART {
-                legs.remove(if first < second { 0 } else { 1 });
+        let [legs, trailing] = [false, true].map(|is_in_air| {
+            let legs = known.legs.into_iter();
+            let mut legs = Vec::from_iter(legs.filter_map(|marks| leg(marks, is_in_air)));
+            if let [(first, one), (second, other)] = legs[..] {
+                let gap = away(one.hip, other.hip).max(away(one.foot, other.foot));
+                if gap < APART {
+                    legs.remove(if first < second { 0 } else { 1 });
+                }
             }
-        }
+            Vec::from_iter(legs.into_iter().map(|(_, leg)| leg))
+        });
 
         let wing = |marks: [Mark; 3], is_known: &dyn Fn([&Mark; 3]) -> bool| {
             let [shoulder, wrist, tip] = marks.map(|mark| mark.at);
@@ -176,7 +188,8 @@ impl Limbs {
                 from: known.tail_base.at,
                 to: known.tail.at,
             }),
-            legs: legs.into_iter().map(|(_, leg)| leg).collect(),
+            legs,
+            trailing,
             sure: wings.iter().map(|(sure, _)| *sure).fold(1.0, f32::min),
             wings: wings.into_iter().map(|(_, wing)| wing).collect(),
             is_spread: known.wings.iter().any(|[shoulder, ..]| shoulder.seen > 0.0),

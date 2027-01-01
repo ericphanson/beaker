@@ -783,6 +783,33 @@ fn one_certain_wing_is_enough_to_believe_in_the_other() {
 }
 
 #[test]
+fn legs_in_the_air_have_bones_and_stay_still() {
+    let wings = flier().about.joints.unwrap();
+    let legs = |seen: f32, is_flying: bool| {
+        let mut bird = with_joints(&flier(), |joints| {
+            *joints = wings;
+            // They point backward, and the detector isn't sure that they can be seen.
+            let neck = wings.neck.at;
+            joints.legs[0] = [(0.0, 25.0), (15.0, 40.0), (38.0, 43.0)].map(|(x, y)| Mark {
+                seen,
+                ..mark(neck.x + x, neck.y + y)
+            });
+        });
+        if !is_flying {
+            bird.about.pose = Some(beaker_collage::pose::Pose::OnGround);
+            bird.about.joints.as_mut().unwrap().wings = Default::default();
+        }
+        let rig = Rig::of(&bird);
+        let bones = rig.bones();
+        let count = bones.iter().filter(|bone| bone.limb == Limb::Leg(0));
+        (rig.legs.len(), count.count())
+    };
+    assert_eq!(legs(-1.0, true), (0, 1));
+    assert_eq!(legs(-1.5, true), (0, 0));
+    assert_eq!(legs(-1.0, false), (0, 0));
+}
+
+#[test]
 fn both_wings_beat_and_the_body_stays() {
     let bird = flier();
     let known = bird.about.joints.unwrap();

@@ -103,6 +103,8 @@ pub struct Rig {
     /// From its base to its tip.
     pub tail: Option<Line>,
     pub legs: Vec<Leg>,
+    /// Those of a bird in the air, which don't move by themselves.
+    pub trailing: Vec<Leg>,
     /// Only spread wings. If there are none although the bird flaps, nobody knows where their joints are.
     pub wings: Vec<Wing>,
     pub is_flying: bool,
@@ -275,12 +277,19 @@ impl Rig {
         joints
     }
 
+    /// One of the legs of a bird on its feet or in the air.
+    fn leg(&self, number: usize) -> Option<&Leg> {
+        self.legs.iter().chain(&self.trailing).nth(number)
+    }
+
     /// Where a joint is, if the bird has it.
     pub fn at(&self, joint: Joint) -> Option<Point> {
         match joint {
             Joint::Head => Some(self.head?.middle),
             Joint::Bill => self.head?.bill,
-            Joint::Hip(k) => Some(self.legs.get(k)?.hip),
+            Joint::Hip(k) => Some(self.leg(k)?.hip),
+            Joint::Ankle(k) => self.leg(k)?.ankle,
+            Joint::Foot(k) => Some(self.leg(k)?.foot),
             Joint::Body => Some(self.body),
             _ => {
                 // Nobody can move the tail of a bird in flight, but it has one.
@@ -383,6 +392,7 @@ impl Rig {
             faces_right,
             tail: None,
             legs: Vec::new(),
+            trailing: Vec::new(),
             wings: Vec::new(),
             is_flying,
             flaps,
@@ -443,6 +453,12 @@ impl Rig {
         }
         if let Some((tail, from)) = rig.tail.as_mut().zip(fix.get(Joint::TailBase)) {
             tail.from = from;
+        }
+        if let Some(limbs) = limbs.as_ref().filter(|_| is_flying) {
+            rig.trailing.clone_from(&limbs.trailing);
+            let joints = |k| [Joint::Hip(k), Joint::Ankle(k), Joint::Foot(k)];
+            let mut joints = (0..rig.trailing.len()).flat_map(joints);
+            rig.sources.extend(from_photo(&mut joints));
         }
         match limbs {
             Some(limbs) if flaps => {

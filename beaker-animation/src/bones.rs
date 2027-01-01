@@ -16,7 +16,7 @@ pub enum Limb {
     Neck,
     Back,
     Tail,
-    /// The leg with this number of [`Rig::legs`].
+    /// The leg with this number of [`Rig::legs`], or of [`Rig::trailing`] in the air.
     Leg(usize),
     /// The wing with this number of [`Rig::wings`].
     Wing(usize),
@@ -55,7 +55,7 @@ impl Rig {
         if self.tail.is_some() {
             lines.push((Limb::Tail, [Joint::TailBase, Joint::TailTip]));
         }
-        for (k, leg) in self.legs.iter().enumerate() {
+        for (k, leg) in self.legs.iter().chain(&self.trailing).enumerate() {
             let (hip, ankle, foot) = (Joint::Hip(k), Joint::Ankle(k), Joint::Foot(k));
             match leg.ankle {
                 Some(_) => {

@@ -28,6 +28,8 @@ const TORN: f32 = 0.05;
 /// The longest step for which this is checked: how far a leg swings and how far its ankle bends, in degrees.
 const STEP: f32 = 25.0;
 const LIFT: f32 = 60.0;
+/// A bird that can make less than this part of it stands. Its steps would hardly be seen, and often one of its legs is none.
+const LEAST_STEP: f32 = 0.4;
 /// Legs that are closer than this, in cells of the grid, can't be told apart well enough to move them past each other.
 const APART: f32 = 3.0;
 
@@ -283,7 +285,7 @@ impl Skin {
         let (steps, known) = match hindrance {
             Some(known) => (0.0, known),
             None => match skin.untorn(&steps, TORN, &distances) {
-                0.0 => (0.0, "Its legs would tear off the picture"),
+                steps if steps < LEAST_STEP => (0.0, "Its legs would tear off the picture"),
                 steps => (steps, "Two legs that are apart"),
             },
         };

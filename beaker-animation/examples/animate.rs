@@ -174,6 +174,7 @@ fn json(out: &str, birds: &[Bird]) -> Result<()> {
             "neck": rig.head.map(|head| at(head.neck)),
             "tail": rig.tail.map(|tail| [at(tail.from), at(tail.to)]),
             "legs": Vec::from_iter(rig.legs.iter().map(|leg| [Some(at(leg.hip)), leg.ankle.map(at), Some(at(leg.foot))])),
+            "trailing": Vec::from_iter(rig.trailing.iter().map(|leg| [at(leg.hip), at(leg.foot)])),
             "wings": Vec::from_iter(rig.wings.iter().map(|wing| [wing.shoulder, wing.wrist, wing.tip].map(at))),
             "is_flying": rig.is_flying,
             "flaps": rig.flaps,

@@ -509,6 +509,7 @@ mod tests {
                 to: tail,
             }),
             legs: Vec::new(),
+            trailing: Vec::new(),
             wings: wings.to_vec(),
             is_flying: true,
             flaps: true,
