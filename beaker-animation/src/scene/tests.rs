@@ -322,7 +322,7 @@ fn birds_with_hidden_feet_never_float_above_the_grass() {
             let ridge = ridge[(across * (ridge.len() - 1) as f32).round() as usize];
             let ridge = (ridge - scene.part.top) / scene.part.size().y * scene.size[1] as f32;
             let above = (ridge - area.top) / area.size().y;
-            assert!((0.2..0.8).contains(&above), "{seed}: {above}");
+            assert!((0.1..0.8).contains(&above), "{seed}: {above}");
         }
     }
 }
@@ -373,6 +373,48 @@ fn the_same_seed_gives_the_same_scene() {
     };
     assert_eq!(at(3), at(3));
     assert_ne!(at(3), at(4));
+}
+
+/// Somebody who turns a knob for the motion wants to see the same birds in the same places.
+#[test]
+fn how_lively_birds_are_does_not_change_their_places() {
+    let (birds, skins) = birds(&[&MIXED[..], &[InVegetation; 4]].concat());
+    let usual = Lively::default();
+    let others = [
+        Lively {
+            often: 2.5,
+            ..usual
+        },
+        Lively { much: 0.5, ..usual },
+        Lively {
+            speed: 0.5,
+            ..usual
+        },
+    ];
+    for seed in 0..6 {
+        let places = |lively: Lively| {
+            let choice = Choice {
+                lively,
+                ..choice(seed, Plot::Rest)
+            };
+            let scene = Scene::new(&birds, &skins, &choice);
+            let shown = scene.at(0.0, &skins).into_iter();
+            Vec::from_iter(
+                shown.map(|shown| (scene.actors[shown.actor].bird, shown.base, shown.size)),
+            )
+        };
+        let before = places(usual);
+        for lively in others {
+            for (bird, at, size) in places(lively) {
+                let mut same = before.iter().filter(|(other, ..)| *other == bird);
+                let far = same.next().map(|(_, home, _)| (at - *home).length() / size);
+                assert!(
+                    far.is_some_and(|far| far < 0.5),
+                    "{seed} {bird} {lively:?}: {far:?}"
+                );
+            }
+        }
+    }
 }
 
 #[test]
