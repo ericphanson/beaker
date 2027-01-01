@@ -483,7 +483,7 @@ impl Scenes {
         self.shown.as_ref().map_or(0, |set| set.plan.actors.len())
     }
 
-    /// The reasons why birds are not in the scene, with how many there are for each.
+    /// The reasons why birds are not in the scene, with how many there are for each. The most common one is the first.
     pub fn left_out(&self) -> Vec<(&str, usize)> {
         let all = self.shown.iter().flat_map(|set| &set.plan.left_out);
         let mut reasons: Vec<(&str, usize)> = Vec::new();
@@ -493,6 +493,7 @@ impl Scenes {
                 None => reasons.push((&why.known, 1)),
             }
         }
+        reasons.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
         reasons
     }
 
@@ -704,10 +705,13 @@ impl Collages {
             super::quiet(ui, &text);
             ui.add_space(if is_desk { 12.0 } else { 4.0 });
         }
-        if is_desk || !shows_why {
-            for (why, count) in self.scenes.left_out() {
-                super::quiet(ui, &format!("{count} left out: {why}"));
-            }
+        // A phone has room for one line.
+        let lines = match (is_desk, shows_why) {
+            (true, _) => usize::MAX,
+            (false, why) => usize::from(!why),
+        };
+        for (why, count) in self.scenes.left_out().into_iter().take(lines) {
+            super::quiet(ui, &format!("{count} left out: {why}"));
         }
         if shows_why && is_desk {
             ui.add_space(12.0);
