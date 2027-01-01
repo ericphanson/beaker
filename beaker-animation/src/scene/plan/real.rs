@@ -33,7 +33,8 @@ const MIDDLE: f32 = 0.6;
 /// as itself at the height of the horizon.
 pub fn meter(horizon: Option<f32>, eye: Option<f32>, y: f32) -> Option<f32> {
     let below = y - horizon?;
-    Some(below / eye.filter(|eye| *eye > 0.0)?).filter(|_| below > 0.0)
+    let eye = eye.filter(|eye| *eye > 0.0)?;
+    (below > 0.0).then_some(below / eye)
 }
 
 impl Sizes {
