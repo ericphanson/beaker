@@ -23,6 +23,8 @@ use crate::reason::{Reason, Source};
 use crate::skin::{Pose, Skin};
 use crate::takeoff::Takeoff;
 
+/// The mean time between two moments at which something begins, in seconds.
+const GAP: f32 = 2.4;
 /// How many moments of the loop are compared, and how many routes for each bird.
 const MOMENTS: usize = 64;
 const TRIES: usize = 40;
@@ -1035,11 +1037,9 @@ impl Planner<'_> {
                 }
             }
         }
-        let wishes = players
-            .iter()
-            .map(|player| wish(self.choice, player.bird).often);
+        let wishes = players.iter().map(|player| wish(self.choice, player.bird));
         let wishes = Vec::from_iter(wishes);
-        self.moments = Moments::new(long, often, &wishes, &quiet, &mut self.dice);
+        self.moments = Moments::new(long, often / GAP, &wishes, quiet, &mut self.dice);
     }
 
     /// Gives the moments that are left to the birds. All of them have their places now.
@@ -1107,23 +1107,41 @@ impl Planner<'_> {
         goes_on: f32,
         can: impl Fn(&Player) -> bool,
     ) -> Vec<Vec<f32>> {
-        let weights = players.iter().map(|player| match can(player) {
-            true => wish(self.choice, player.bird).often * self.dice.between(0.5, 1.5),
-            false => 0.0,
+        let wishes = players.iter().map(|player| match can(player) {
+            true => wish(self.choice, player.bird),
+            false => Wish {
+                often: 0.0,
+                ..Wish::default()
+            },
         });
+        let wishes = Vec::from_iter(wishes);
+        let weights = wishes
+            .iter()
+            .map(|wish| wish.often.min(1.0) * self.dice.between(0.5, 1.5));
         let weights = Vec::from_iter(weights);
         let these = (2.0 * players.len() as f32 / self.count as f32).min(1.0);
-        let all = part * these * self.moments.count as f32 / (2.0 + goes_on);
-        let all = (all + self.dice.roll()).floor().max(least as f32) as usize;
-        let counts = share(all, &weights, &mut self.dice);
-        let rest = self.moments.rest;
-        let away = [AWAY[0].min(0.4 * rest).max(2.2), AWAY[1].min(rest).max(5.0)];
-        let times = counts.into_iter().map(|count| {
-            let mut own = Vec::new();
+        // How many times they go somewhere in this part of the moments, and when.
+        let count = |moments: &Moments, these: f32, dice: &mut Dice| {
+            (these * part * moments.count / (2.0 + goes_on) + dice.roll()).floor() as usize
+        };
+        let take = |moments: &mut Moments, count: usize, own: &mut Vec<f32>, dice: &mut Dice| {
+            let rest = moments.rest;
+            let away = [AWAY[0].min(0.4 * rest).max(2.2), AWAY[1].min(rest).max(5.0)];
             for _ in 0..count {
-                let parts = if self.dice.roll() < goes_on { 3 } else { 2 };
-                own.extend(self.moments.row(parts, away, &own, &mut self.dice));
+                let parts = if dice.roll() < goes_on { 3 } else { 2 };
+                own.extend(moments.row(parts, away, own, dice));
             }
+        };
+        let (moments, dice) = (&mut self.moments, &mut self.dice);
+        let more = wishes.iter().map(|wish| moments.more(*wish, dice));
+        let more = Vec::from_iter(more);
+        let all = count(moments, these, dice).max(least);
+        let times = share(all, &weights, dice).into_iter().zip(more);
+        let times = times.map(|(usual, mut more)| {
+            let mut own = Vec::new();
+            take(moments, usual, &mut own, dice);
+            let others = count(&more, 1.0, dice);
+            take(&mut more, others, &mut own, dice);
             own.sort_by(f32::total_cmp);
             own
         });
@@ -1274,13 +1292,12 @@ impl Planner<'_> {
             |player: &Player| player.view != View::Front && player.habit.gait() != Gait::Barely;
         let times = self.times(players, WALKS, 1, 0.3, can);
         for ((player, lane), goes) in players.iter().zip(order).zip(times) {
-            let (verb, so) = match (player.view, player.habit.gait()) {
+            let (verb, so) = match player.habit.gait() {
+                Gait::Barely => ("Stands", Some("Stays where it is")),
                 _ if goes.is_empty() => ("Stands", None),
-                (View::Front, _) => ("Stands", None),
-                (_, Gait::Walks) => ("Walks", Some("Goes step by step")),
-                (_, Gait::Runs) => ("Runs", Some("Runs a little and stops")),
-                (_, Gait::Hops | Gait::Climbs) => ("Hops", Some("Hops on the ground")),
-                (_, Gait::Barely) => ("Stands", Some("Stays where it is")),
+                Gait::Walks => ("Walks", Some("Goes step by step")),
+                Gait::Runs => ("Runs", Some("Runs a little and stops")),
+                Gait::Hops | Gait::Climbs => ("Hops", Some("Hops on the ground")),
             };
             let mut why = Why::new(verb);
             why.reasons.extend(so.map(|so| player.habit.why_gait(so)));

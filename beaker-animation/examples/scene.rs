@@ -31,7 +31,7 @@ use beaker_animation::{Act, Clip, Moves, Part, Reason, Rig, Skin, Wish};
 use beaker_collage::geometry::median;
 use beaker_collage::image::imageops::{overlay, resize, FilterType};
 use beaker_collage::image::{self, DynamicImage, RgbImage, Rgba, RgbaImage};
-use beaker_collage::{arrange, Arrangement, Bird, Finish, Layout, Place, Scenery, Style};
+use beaker_collage::{arrange, Bird, Finish, Layout, Place, Scenery, Style};
 use rayon::prelude::*;
 
 use cutouts::{bird, list, lively, read, skin, Options};
@@ -198,9 +198,12 @@ fn collage(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
     };
     let puppets = Vec::from_par_iter(places.par_iter().map(puppet));
     let seconds = options.get("seconds", 40.0);
-    let acts = acts(&puppets, &arrangement, seconds, seed, options);
+    let acts = acts(&puppets, seconds, seed, options);
     let mut clip = Clip::new(below, Some(above), seconds, FRAMES);
     for (puppet, act) in puppets.into_iter().zip(acts) {
+        if options.get("why", 0) == 1 {
+            say(&format!("Bird {}", puppet.place.bird), &act.reasons);
+        }
         clip.add(puppet, act);
     }
     let every = options.get("every", 1.0) * FRAMES;
@@ -212,17 +215,10 @@ fn collage(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
     Ok(())
 }
 
-fn acts(
-    puppets: &[Puppet],
-    arrangement: &Arrangement,
-    seconds: f32,
-    seed: u64,
-    options: &Options,
-) -> Vec<Act> {
-    let side = arrangement.size.into_iter().max().unwrap_or(1) as f32;
+fn acts(puppets: &[Puppet], seconds: f32, seed: u64, options: &Options) -> Vec<Act> {
     let parts = puppets.iter().map(|puppet| Part {
-        rig: &puppet.skin.rig,
-        at: puppet.place.at / side,
+        skin: &puppet.skin,
+        place: puppet.place,
         wish: Wish::default(),
     });
     let parts = Vec::from_iter(parts);

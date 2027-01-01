@@ -8,9 +8,9 @@ use super::explain::{Tag, Tags};
 use super::frame::{between, read, write};
 use super::paint::{skin, Layer, Look};
 use super::*;
+use crate::pace::SECONDS;
 use crate::reason::Source;
 
-const SECONDS: f32 = 12.0;
 /// The time between two frames of a film.
 const FRAME: f32 = 0.04;
 
@@ -52,7 +52,8 @@ fn choice(seed: u64, plot: Plot) -> Choice {
         size: [840, 560],
         seconds: SECONDS,
         seed,
-        moves: Moves::default(),
+        lively: Lively::default(),
+        wishes: BTreeMap::new(),
         plot,
         most: 20,
         there: Vec::new(),
@@ -112,6 +113,57 @@ fn birds_move_without_jumps_and_the_loop_closes() {
                         assert!(!is_in || shown.size < 25.0, "{role:?}: {at:?} at {seconds}");
                     }
                     _ => {}
+                }
+            }
+        }
+    }
+}
+
+/// A film can have any length, and everything in it can be faster and more frequent.
+#[test]
+fn no_pose_jumps_in_scenes_of_any_length() {
+    const STEP: f32 = 0.01;
+    let lively = [
+        Lively::default(),
+        Lively {
+            often: 8.0,
+            much: 1.5,
+            speed: 1.0,
+        },
+    ];
+    let sets = [&MIXED[..], &[OnGround, InWater, OnGround, Flying]];
+    for (number, seconds) in [2.0, 3.0, 5.0, 11.0, SECONDS].into_iter().enumerate() {
+        for (k, set) in sets.iter().enumerate() {
+            let (birds, skins) = birds(set);
+            for plot in [Plot::Roam, Plot::Rest] {
+                let choice = Choice {
+                    seconds,
+                    lively: lively[(number + k) % 2],
+                    ..choice((7 * number + k) as u64, plot)
+                };
+                let scene = Scene::new(&birds, &skins, &choice);
+                let mut last = scene.at(0.0, &skins);
+                for step in 1..=(seconds / STEP).round() as usize + 1 {
+                    let time = step as f32 * STEP;
+                    let shown = scene.at(time, &skins);
+                    for now in &shown {
+                        let same = |last: &&Shown| (last.actor, last.bird) == (now.actor, now.bird);
+                        let Some(last) = last.iter().find(same) else {
+                            continue;
+                        };
+                        let role = scene.actors[now.actor].role;
+                        let off = now.pose.off(&last.pose);
+                        assert!(
+                            off < 1.0,
+                            "{role:?}, {plot:?}: {off} at {time} of {seconds} s"
+                        );
+                        let far = (now.base - last.base).length() / now.size;
+                        assert!(
+                            far < 0.15,
+                            "{role:?}, {plot:?}: {far} at {time} of {seconds} s"
+                        );
+                    }
+                    last = shown;
                 }
             }
         }
@@ -903,7 +955,16 @@ fn a_species_has_its_own_size_and_gait() {
             traits,
         });
     }
-    let scene = Scene::new(&birds, &skins, &choice(1, Plot::Roam));
+    // Most birds only stand, so these two have to move more often.
+    let wish = Wish {
+        often: 5.0,
+        ..Wish::default()
+    };
+    let choice = Choice {
+        wishes: [(0, wish), (1, wish)].into(),
+        ..choice(1, Plot::Roam)
+    };
+    let scene = Scene::new(&birds, &skins, &choice);
     let of = |bird: usize| {
         scene
             .actors

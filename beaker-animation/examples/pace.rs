@@ -14,10 +14,10 @@ mod cutouts;
 use std::collections::BTreeMap;
 
 use anyhow::Result;
-use beaker_animation::scene::{Choice, Plot, Role, Scene, Stage};
+use beaker_animation::scene::{Choice, Plot, Role, Scene, Shown, Stage};
 use beaker_animation::{Act, Moves, Part, Pose, Skin, Wish};
 use beaker_collage::geometry::Point;
-use beaker_collage::{Bird, Scenery};
+use beaker_collage::{Bird, Place, Scenery};
 use rayon::prelude::*;
 use serde_json::json;
 
@@ -198,9 +198,50 @@ fn of_collage(
     acts.par_iter().enumerate().map(track).collect()
 }
 
+/// For how many seconds each bird is hidden: another one covers the middle of its head, or a quarter of it. Birds that are in
+/// front of it in the air count separately.
+fn hidden(birds: &[Bird], skins: &[Skin], scene: &Scene) -> Vec<[f32; 2]> {
+    const STEP: f32 = 0.2;
+    let some = |bird: usize| {
+        let all = points(&birds[bird], &skins[bird]);
+        let head = skins[bird].rig.head.map(|head| head.middle);
+        let some = all.iter().step_by(8).map(|k| skins[bird].rest[*k]);
+        (head, Vec::from_iter(some))
+    };
+    let points = Vec::from_par_iter((0..birds.len()).into_par_iter().map(some));
+    let at = |k: usize| {
+        let mut seconds = vec![[0.0; 2]; scene.actors.len()];
+        let shown = scene.at(k as f32 * STEP, skins);
+        for (number, back) in shown.iter().enumerate() {
+            let covers = |front: &Shown, p: Point| {
+                let (off, right, down) = (back.to_canvas(p) - front.at, front.right, front.down);
+                let whole = right.x * down.y - right.y * down.x;
+                let x = (off.x * down.y - off.y * down.x) / whole;
+                let y = (right.x * off.y - right.y * off.x) / whole;
+                birds[front.bird].outline.distance(Point::new(x, y)) < 0.0
+            };
+            let (head, body) = &points[back.bird];
+            for front in &shown[number + 1..] {
+                let count = body.iter().filter(|p| covers(front, **p)).count();
+                if 4 * count > body.len() || head.is_some_and(|head| covers(front, head)) {
+                    let is_flying = skins[front.bird].rig.is_flying;
+                    seconds[back.actor][usize::from(is_flying)] = STEP;
+                }
+            }
+        }
+        seconds
+    };
+    let count = (scene.seconds / STEP) as usize;
+    let all = Vec::from_par_iter((0..count).into_par_iter().map(at));
+    let of = |actor: usize| [0, 1].map(|k| all.iter().map(|one| one[actor][k]).sum());
+    (0..scene.actors.len()).map(of).collect()
+}
+
 /// What several pictures have in common.
 #[derive(Default)]
 struct Sum {
+    /// From [`hidden`].
+    hidden: Vec<[f32; 2]>,
     pictures: f32,
     seconds: f32,
     birds: usize,
@@ -282,8 +323,14 @@ impl Sum {
                 format!("{beating:.0}%, {:.1} s", 1.0 / rows)
             }
         };
+        let hidden = [0, 1].map(|k| {
+            let all = self.hidden.iter().map(|one| one[k]);
+            let sum = all.clone().sum::<f32>() / self.pictures;
+            format!("{sum:.1} s, {:.0} s", all.fold(0.0, f32::max))
+        });
+        let hidden = hidden.join(" | ");
         format!(
-            "| {title} | {:.2} | {usual:.1} / {long:.1} s | {:.0}% | {:.1} | {:.1} / {:.1} / {:.1} s | {:.0}% | {:.1} / {:.1}% | {:.1} | {wings} |",
+            "| {title} | {:.2} | {usual:.1} / {long:.1} s | {:.0}% | {:.1} | {:.1} / {:.1} / {:.1} s | {:.0}% | {:.1} / {:.1}% | {:.1} | {wings} | {hidden} |",
             self.begun as f32 / self.seconds,
             100.0 * close,
             self.moving / self.pictures,
@@ -298,8 +345,8 @@ impl Sum {
     }
 }
 
-const HEAD: &str = "| | Begin per second | Gap, median / 90% | Within 0.5 s | Moving at once | Rest of a bird, 10 / 50 / 90% | Only breathe | Size, median / 90% of its length | Blinks per second | Wings beat, a row every |
-|---|---|---|---|---|---|---|---|---|---|";
+const HEAD: &str = "| | Begin per second | Gap, median / 90% | Within 0.5 s | Moving at once | Rest of a bird, 10 / 50 / 90% | Only breathe | Size, median / 90% of its length | Blinks per second | Wings beat, a row every | Birds are hidden, per picture and the longest | The same behind birds in the air |
+|---|---|---|---|---|---|---|---|---|---|---|---|";
 
 fn main() -> Result<()> {
     let args = Vec::from_iter(std::env::args().skip(1));
@@ -325,6 +372,7 @@ fn main() -> Result<()> {
                 let tracks = match plot {
                     Some(plot) => {
                         let scene = Scene::new(&birds, &skins, &choice(plot, most, seed, &options));
+                        sum.hidden.extend(hidden(&birds, &skins, &scene));
                         of_scene(&birds, &skins, &scene)
                     }
                     None => {
@@ -374,8 +422,8 @@ fn choice(plot: Plot, most: usize, seed: u64, options: &Options) -> Choice {
 
 fn acts(skins: &[Skin], seconds: f32, seed: u64, options: &Options) -> Vec<Act> {
     let parts = skins.iter().enumerate().map(|(k, skin)| Part {
-        rig: &skin.rig,
-        at: Point::new((k % 5) as f32 / 5.0, (k / 5) as f32 / 5.0),
+        skin,
+        place: Place::new(k, Point::new((k % 5) as f32, (k / 5) as f32) * 4.0, 1.0),
         wish: Wish::default(),
     });
     let parts = Vec::from_iter(parts);

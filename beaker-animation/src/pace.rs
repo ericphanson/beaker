@@ -5,8 +5,9 @@
 use beaker_collage::geometry::Dice;
 use serde::{Deserialize, Serialize};
 
-/// The mean time between two moments in a picture with many birds, in seconds. A single bird has twice as much.
-const GAP: f32 = 2.4;
+/// The usual length of a loop in seconds. In a shorter one, people soon notice that everything happens again.
+pub const SECONDS: f32 = 36.0;
+
 /// The shortest gap, compared with the mean one, and how many times the mean one the longest can be.
 const SHORTEST: f32 = 0.2;
 const LONGEST: f32 = 3.2;
@@ -87,8 +88,9 @@ pub(crate) struct Moments {
     /// The length of the loop.
     pub long: f32,
     /// How many there are in a loop without quiet times, and how long a bird rests between two on average.
-    pub count: usize,
+    pub count: f32,
     pub rest: f32,
+    quiet: Vec<[f32; 2]>,
     free: Vec<f32>,
 }
 
@@ -98,13 +100,20 @@ pub(crate) fn ahead(from: f32, to: f32, long: f32) -> f32 {
 }
 
 impl Moments {
-    /// `birds` are how often each bird moves, where 1 is usual. Nothing begins in the times `quiet`, each from one moment to
-    /// another.
-    pub fn new(long: f32, often: f32, birds: &[f32], quiet: &[[f32; 2]], dice: &mut Dice) -> Self {
+    /// `pace` is how many there are in a second in a picture with many birds. A single bird has half as many. Nothing begins in
+    /// the times `quiet`, each from one moment to another. A bird that should move more often has the others from
+    /// [`Moments::more`].
+    pub fn new(
+        long: f32,
+        pace: f32,
+        birds: &[Wish],
+        quiet: Vec<[f32; 2]>,
+        dice: &mut Dice,
+    ) -> Self {
         let number = birds.len().max(1) as f32;
-        let mean = birds.iter().sum::<f32>() / number;
-        let all = often * mean * long / (GAP * (1.0 + 1.0 / number));
-        let loud = loud(long, quiet);
+        let usual = birds.iter().map(|wish| wish.often.min(1.0)).sum::<f32>();
+        let all = pace * usual * long / (number + 1.0);
+        let loud = loud(long, &quiet);
         let time = loud.iter().map(|[from, to]| to - from).sum::<f32>();
         // Most of what would begin in the quiet times begins in the others.
         let count = all.min(CLOSER * all * time / long).round() as usize;
@@ -133,10 +142,23 @@ impl Moments {
         }
         Self {
             long,
-            count: all.round() as usize,
-            rest: long * number / all.max(1.0),
+            count: all,
+            rest: (number + 1.0) / pace,
+            quiet,
             free,
         }
+    }
+
+    /// Those that only this bird gets, because it should move more often than the others.
+    pub fn more(&self, wish: Wish, dice: &mut Dice) -> Self {
+        let pace = 2.0 * (wish.often - 1.0).max(0.0) / self.rest;
+        Self::new(
+            self.long,
+            pace,
+            &[Wish::default()],
+            self.quiet.clone(),
+            dice,
+        )
     }
 
     /// All that are left, in their order.

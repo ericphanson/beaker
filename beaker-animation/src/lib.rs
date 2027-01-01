@@ -28,7 +28,7 @@ mod wings;
 pub use act::{Act, Moves, Part};
 pub use bones::{Bone, End, Limb};
 pub use clip::Clip;
-pub use pace::{Lively, Wish};
+pub use pace::{Lively, Wish, SECONDS};
 pub use reason::{Reason, Source};
 pub use rhythm::Rhythm;
 pub use rig::{Fix, Joint, Rig};
