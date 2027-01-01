@@ -114,6 +114,8 @@ async fn cut_group(
     let (width, height) = photo.pixels.dimensions();
     // What comes below is about the part of the photo that starts at this corner, after scaling it.
     let (mut corner, mut scale) = ([0; 2], 1.0);
+    // At which edges of the photo the boxes of the detector end. The cutout can end earlier, at a dark frame for example.
+    let mut reaches_edge = [false; 4];
     let (mut least, mut place) = (0.0, None);
     let ready = photo.with_alpha().zip(photo.alpha.clone());
     let (pixels, mask) = if let Some(ready) = ready {
@@ -127,6 +129,13 @@ async fn cut_group(
             return Ok(None);
         };
         corner = [near.x, near.y];
+        let [right, bottom] = [width, height].map(|side| side as f32);
+        reaches_edge = [
+            all.x1 < 2.0,
+            all.y1 < 2.0,
+            all.x2 > right - 2.0,
+            all.y2 > bottom - 2.0,
+        ];
         if let Some(most) = most {
             scale = (most as f32 / all.width().max(all.height())).min(1.0);
         }
@@ -155,6 +164,7 @@ async fn cut_group(
         x + bounds.width + 2 >= mask.width(),
         y + bounds.height + 2 >= mask.height(),
     ];
+    let at_edge: [bool; 4] = std::array::from_fn(|side| at_edge[side] || reaches_edge[side]);
     let mut pixels = crop_imm(&pixels, x, y, bounds.width, bounds.height).to_image();
     if let Some(profile) = &photo.icc_profile {
         colors_to_srgb(photo, &mut pixels, Channels::Rgba, profile);
