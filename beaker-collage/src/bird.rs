@@ -588,7 +588,7 @@ pub(crate) fn largest_piece(is_in: &[bool], columns: usize) -> usize {
 }
 
 /// The cells of each connected piece, diagonals included.
-fn pieces(is_in: &[bool], columns: usize) -> Vec<Vec<usize>> {
+pub(crate) fn pieces(is_in: &[bool], columns: usize) -> Vec<Vec<usize>> {
     let mut is_left = is_in.to_vec();
     let mut pieces = Vec::new();
     for first in 0..is_left.len() {
