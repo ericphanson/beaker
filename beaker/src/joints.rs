@@ -248,6 +248,14 @@ mod run {
         // It takes a few milliseconds on one thread.
         let session = builder(None, Some(1)).and_then(|mut builder| builder.commit_from_file(head));
         let session = session.with_context(|| format!("cannot open {}", head.display()))?;
+        // It can't read the maps of another detector.
+        if let Some(own) = session.metadata()?.custom("beaker.detector") {
+            ensure!(
+                model.metadata("beaker.name").as_ref() == Some(&own),
+                "{} only works with the detector {own}",
+                head.display()
+            );
+        }
         let mut detector = Detector::new(model)?;
         detector.joints = Some(super::Head(Head(Mutex::new(session))));
         Ok(detector)

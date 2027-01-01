@@ -1,6 +1,7 @@
 """Writes the inputs of a model for compare.mjs and run.mjs: python inputs.py MODEL.onnx OUTPUT [PHOTO]"""
 
 import sys
+from pathlib import Path
 
 import numpy as np
 import onnx
@@ -12,18 +13,19 @@ MEAN, SD = np.array(
 )
 
 
-def load(source):
-    """An ONNX model for one bird at a time: `birds`, a dimension of the species model without a number, becomes 1."""
-    model = onnx.load(source)
+def load(source, base=None):
+    """An ONNX model for one bird at a time: `birds`, a dimension of the species model without a number, becomes 1. An add-on comes
+    after the file of its base, see tools/add_on.py."""
+    model = onnx.load_from_string(b"".join(Path(f).read_bytes() for f in (base, source) if f))
     for entry in model.graph.input:
         for dimension in entry.type.tensor_type.shape.dim:
             dimension.dim_value = dimension.dim_value or 1
     return model
 
 
-def session_for(source):
+def session_for(source, base=None):
     return onnxruntime.InferenceSession(
-        load(source).SerializeToString(), providers=["CPUExecutionProvider"]
+        load(source, base).SerializeToString(), providers=["CPUExecutionProvider"]
     )
 
 
