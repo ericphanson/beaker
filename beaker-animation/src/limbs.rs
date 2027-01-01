@@ -1,7 +1,7 @@
 //! Which of the joints that the detector has found can be used. About 40% of birds have at least one joint in a wrong place,
 //! so a limb whose joints cannot all be right is left out. Then it does not move, or the outline tells where it is.
 //!
-//! All limits were chosen on birds with labeled joints (`docs/animation.md`). Lengths are fractions of the longer side of the
+//! All limits were chosen on birds with labeled joints (`docs/training/joints.md`). Lengths are fractions of the longer side of the
 //! bird.
 
 use beaker_collage::geometry::Point;

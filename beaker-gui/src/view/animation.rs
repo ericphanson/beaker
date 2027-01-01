@@ -28,6 +28,7 @@ use crate::nav;
 use crate::sheets::collage::can_share;
 use crate::style::{blue, bold, paper, sans, BODY, SMALL};
 use crate::view::{toggle_bones, Action, Cx, Drawer, Tab, Title, Tone, Verb, View};
+use crate::why;
 use crate::widgets::{self, row, Button, Icon, Look, Segmented, Slider};
 
 /// How long the birds need to begin to move, in seconds.
@@ -560,7 +561,7 @@ impl Collages {
         let asked = hovered.filter(|bird| Some(*bird) != self.held_bird());
         let painter = ui.painter().with_clip_rect(canvas.expand(1.0));
         for tag in self.animation.tags.all.iter().flatten() {
-            bones::tag(&painter, on_screen(canvas, tag), &tag.lines.concat());
+            why::tag(&painter, on_screen(canvas, tag), &tag.lines.concat());
         }
         let Some((bird, reasons)) = asked.and_then(|bird| Some((bird, self.reasons(bird)?))) else {
             return;
@@ -568,7 +569,7 @@ impl Collages {
         if let Some(area) = self.stage.area_of(&self.cast.birds, bird) {
             let title = cx.collection.title_of(self.cast.item(bird));
             let room = ui.ctx().content_rect().shrink(8.0);
-            bones::beside(ui, area, room, &title, &reasons);
+            why::beside(ui, area, room, &title, &reasons);
         }
     }
 
@@ -586,7 +587,7 @@ impl Collages {
             }
         }));
         let size = |text: &str| {
-            let size = bones::size(ui.painter(), text);
+            let size = why::size(ui.painter(), text);
             Point::new(size.x, size.y)
         };
         let distance = |bird: usize, at: Point| {
@@ -864,7 +865,7 @@ impl Collages {
             if let Some(reasons) = reasons {
                 ui.label(RichText::new("Why it moves like this").font(bold(SMALL)));
                 ui.add_space(6.0);
-                bones::list(ui, &reasons);
+                why::list(ui, &reasons);
             }
         };
         // On a phone, the reasons would be out of sight below the rest.
