@@ -7,11 +7,12 @@ use std::process::ExitCode;
 use anyhow::{anyhow, Context, Result};
 use beaker::animation::clip::Made;
 use beaker::animation::draw::Puppet;
+use beaker::animation::scene::explain::label;
 use beaker::animation::scene::paint::skin;
 use beaker::animation::scene::{Actor, Choice, Reel, Stage};
 use beaker::animation::{Act, Clip, Moves, Reason, Rig, Scene, Skin, Source};
 use beaker::collage::geometry::median;
-use beaker::collage::{arrange, save_memory, Design, Layout, Place, Shape};
+use beaker::collage::{arrange, save_memory, Bird, Design, Layout, Place, Shape};
 use beaker::count;
 use beaker::mark::may_replace;
 use beaker::outputs::{marked_gif, save_bytes};
@@ -53,7 +54,15 @@ pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
     // A bird is never larger than the canvas.
     let most = args.size.into_iter().max();
     let told = job.each(
-        |_, photo, record| scissors.cut(photo, record, most),
+        |_, photo, record| {
+            let cut = scissors.cut(photo, record, most)?;
+            let tidy = |bird: Option<Bird>| match &args.layout {
+                // It keeps the places that it has in the collage.
+                Some(_) => bird,
+                None => bird.map(Bird::without_loose_pieces),
+            };
+            Ok(Vec::from_iter(cut.into_iter().map(tidy)))
+        },
         |_, record, cut| {
             cast.add(record, cut);
             save_memory(&mut cast.birds, args.size, true);
@@ -321,7 +330,7 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
     let moving = |bird: usize| {
         let moving = |actor: &Actor, verb: &str, reasons: &[Reason]| Moving {
             name: actor.name.clone(),
-            verb: Some(verb.into()),
+            verb: Some(verb.to_lowercase()),
             place: None,
             reasons: reasons.to_vec(),
         };
@@ -382,14 +391,24 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
         puppet.bones = args.explain.then_some(BONES);
         let seed = args.seed.wrapping_mul(1000).wrapping_add(k as u64);
         let act = Act::new(&puppet.skin.rig, Moves::default(), seconds(args), seed);
-        (place.bird, puppet, act)
+        (puppet, act)
     };
     let puppets: Vec<_> = places.par_iter().enumerate().map(puppet).collect();
     let mut reasons = vec![Vec::new(); birds.len()];
-    let mut clip = Clip::new(below, Some(above), seconds(args), FRAMES);
-    for (bird, puppet, act) in puppets {
+    for (puppet, act) in &puppets {
         // In some layouts, birds have several places.
-        reasons[bird] = [puppet.skin.reasons(), act.reasons.clone()].concat();
+        let its = &mut reasons[puppet.place.bird];
+        *its = [puppet.skin.reasons(), act.reasons.clone()].concat();
+        its.sort_by_key(|why| why.from == Source::Chance);
+    }
+    if args.explain {
+        let cast = puppets
+            .iter()
+            .map(|(puppet, _)| (puppet, &reasons[puppet.place.bird][..]));
+        label(&mut above, birds, &Vec::from_iter(cast));
+    }
+    let mut clip = Clip::new(below, Some(above), seconds(args), FRAMES);
+    for (puppet, act) in puppets {
         clip.add(puppet, act);
     }
     let frames = clip.frames();

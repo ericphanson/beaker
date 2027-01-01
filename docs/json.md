@@ -75,14 +75,14 @@ The last column shows which commands add the field. If a field has no entry ther
 | `collage.places[].flaw` | Why the bird would have been left out if there were enough others | |
 | `collage.left_out[]` | Why other birds from this photo are not in the collage. Patterns such as `--layout rosette` have no `places`, and most use only one to three birds | |
 | `animation.file` | Path of the animation | `animate` |
-| `animation.background` | Name of the picture behind the birds, or the file name of your own photo. Omitted if the background is one color | |
+| `animation.background` | Name of the picture behind the birds, or the path of your own photo. Omitted if the background is one color | |
 | `animation.birds[]` | The birds from this photo that move. Birds that overlap in the photo share one entry | |
 | `animation.birds[].name` | The name that `identify` found, in English if there is one. Omitted if even the family is uncertain | |
-| `animation.birds[].verb` | What the bird does in the scene, in one or two words, such as `Swims` or `Circles`. Omitted with `--layout` | |
-| `animation.birds[].place` | With `--layout`, where the bird is in the collage, with the same fields as `collage.places[]` | |
-| `animation.birds[].reasons[]` | [Why the bird moves like this](#reasons), the most important reason first | |
-| `animation.left_out[]` | Why other birds from this photo are not in the animation, as reasons | |
-| `animation.reasons[]` | Why the scene has this background, and what else is the same for all birds | |
+| `animation.birds[].verb` | What the bird does in the scene, in one or two words, such as `swims` or `circles`. Omitted with `--layout` | |
+| `animation.birds[].place` | With `--layout`, where the bird is in the collage: `x`, `y`, `width`, `height`, `turned_degrees`, `mirrored` and `flaw`, as in `collage.places[]` | |
+| `animation.birds[].reasons[]` | Why the bird moves like this, the most important reason first. Each has the fields `known`, `from`, `sure` and `so`, which are [explained below](#reasons) | |
+| `animation.left_out[]` | Why other birds from this photo are not in the animation, with the same fields (`known`, `from`, `sure`, `so`) | |
+| `animation.reasons[]` | Why the scene has this background, and what else is the same for all birds, with the same fields (`known`, `from`, `sure`, `so`) | |
 | `quality` | Quality score from 0 to 100, where higher is better | `quality` |
 | `sharpness` | Sharpness of the whole photo, with `blur`, `resolved` and `pixels` | `quality` |
 | `made_by` | How the results of `detect`, `identify`, `cutout`, `collage`, `animate` and `quality` were computed, for example `{"detect":{"version":"0.8.0","model":"bird-orientation-detector-v3.1.0","small_birds":true}}`. `version` is the version of beaker. If you use your own model, `model` is its file name without the extension, followed by its MD5 checksum; for `collage` and `animate`, it is the cutout model. The other fields are the options that change the results, if you used them: `confidence`, `small_birds` and `close_ups` (of how many birds) for `detect`, `accuracy`, `ignore_location` and `only` for `identify`, and `any_subject` for `cutout` | all |

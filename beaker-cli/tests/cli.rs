@@ -1567,11 +1567,12 @@ fn animate_makes_a_scene_and_says_why_birds_do_what_they_do() {
     }
     let mut file = gif::DecodeOptions::new().read_info(&first[..]).unwrap();
     assert_eq!((file.width(), file.height()), (240, 160));
-    let mut frames = 0;
-    while file.read_next_frame().unwrap().is_some() {
-        frames += 1;
+    // In hundredths of a second. A frame that is the same as the one before only makes that one longer.
+    let mut time = 0;
+    while let Some(frame) = file.read_next_frame().unwrap() {
+        time += frame.delay;
     }
-    assert_eq!((frames, file.repeat()), (50, gif::Repeat::Infinite));
+    assert_eq!((time, file.repeat()), (200, gif::Repeat::Infinite));
 
     // Now the animation lies among the photos. It is replaced by the same one, and by another one if the options say so.
     let (again, second) = make(&[]);
@@ -1662,7 +1663,8 @@ fn animate_takes_an_own_photo_if_somebody_says_where_its_water_is() {
         match problem {
             None => {
                 assert!(told.status.success(), "{}", errors(&told));
-                assert_eq!(lines(&told)[0]["animation"]["background"], "meadow.png");
+                let name = lines(&told)[0]["animation"]["background"].to_string();
+                assert!(name.ends_with("meadow.png\""), "{name}");
             }
             Some(problem) => {
                 assert_eq!(told.status.code(), Some(1), "{stage}");
