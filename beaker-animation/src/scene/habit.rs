@@ -115,7 +115,7 @@ impl Habit {
             }
             Some(Flight::Flaps) => like_others(
                 "beats its wings all the time",
-                "Beats its wings nearly all the time",
+                "Beats its wings most of the time",
             ),
             Some(Flight::Never) => self.typical("can't fly", "Beats its wings"),
             None => self.typical("", "Beats its wings"),

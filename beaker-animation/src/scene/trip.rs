@@ -10,7 +10,8 @@ use crate::takeoff::Takeoff;
 
 #[derive(Debug, Clone)]
 pub(crate) struct Trip {
-    pub takeoff: Takeoff,
+    /// How it leaves, and how it comes back.
+    pub ways: [Takeoff; 2],
     /// The bird with the photo in which it flies.
     pub flying: usize,
     /// Why this photo is used.
@@ -22,20 +23,30 @@ pub(crate) struct Trip {
     pub canvas: Point,
 }
 
+/// A bird leaves and lands more slowly than it could, because that is the quickest thing in a scene.
+const SLOWER: f32 = 0.7;
+
 impl Trip {
+    /// How long before it leaves the ground it begins to crouch. It needs the same time to settle after the landing.
+    pub fn begins(&self) -> f32 {
+        self.ways[0].begins() / SLOWER
+    }
+
     /// Where the bird is, and in which photo, from the moment at which it crouches until it has settled again. `shown` is
     /// how it would sit otherwise. `None` if it can't be seen.
     pub fn at(&self, time: f32, shown: Shown) -> Option<Shown> {
-        let begins = self.takeoff.begins();
+        let begins = self.begins();
         if time < self.leaves - begins || time > self.lands + begins {
             return Some(shown);
         }
         // A bird that swims drifts a little, also while it crouches.
         let (seat, idle) = (Self::seat_of(&shown), &shown.pose);
         let moment = if time < self.farthest() {
-            self.takeoff.at(time - self.leaves, &seat, idle)
+            let since = SLOWER * (time - self.leaves);
+            self.ways[0].at(since, &seat, idle)
         } else {
-            self.takeoff.landing(time - self.lands, &seat, idle)
+            let since = SLOWER * (time - self.lands);
+            self.ways[1].landing(since, &seat, idle)
         };
         let place = moment.place;
         let far = 2.5 * place.size;

@@ -118,6 +118,34 @@ impl Pose {
     }
 }
 
+#[cfg(test)]
+impl Pose {
+    /// How much it differs from another one, compared with what can change in 10 milliseconds. Above 1, it is a jump.
+    pub(crate) fn off(&self, other: &Self) -> f32 {
+        let beat = |pose: &Self| pose.wings.map(|wing| wing * pose.beat);
+        let pairs = |a: [f32; 2], b: [f32; 2], most: f32| [0, 1].map(|k| (a[k] - b[k]) / most);
+        let own = [
+            (self.nod - other.nod) / 3.0,
+            (self.turn - other.turn) / 3.0,
+            (self.reach - other.reach) / 0.01,
+            (self.blink - other.blink) / 0.3,
+            (self.tail - other.tail) / 2.0,
+            (self.breath - other.breath) / 0.005,
+            (self.lean - other.lean) / 2.0,
+            (self.crouch - other.crouch) / 0.04,
+            (self.hop - other.hop) / 0.06,
+            (self.beat - other.beat) / 0.3,
+        ];
+        let limbs = [
+            pairs(beat(self), beat(other), 0.8),
+            pairs(self.swing, other.swing, 6.0),
+            pairs(self.lift, other.lift, 8.0),
+        ];
+        let off = own.into_iter().chain(limbs.into_iter().flatten());
+        off.map(f32::abs).fold(0.0, f32::max)
+    }
+}
+
 /// How the parts of a bird are joined at a vertex.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Weights {
@@ -674,6 +702,12 @@ fn closed(p: Point, eye: &Eye, lids: f32, facing: f32, blink: f32) -> Point {
 pub(crate) fn smooth(x: f32) -> f32 {
     let x = x.clamp(0.0, 1.0);
     x * x * (3.0 - 2.0 * x)
+}
+
+/// The same, but it also begins and ends softly.
+pub(crate) fn soft(x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * x * (10.0 - 15.0 * x + 6.0 * x * x)
 }
 
 /// How far a point is from the line of a leg, which goes on to the toes.

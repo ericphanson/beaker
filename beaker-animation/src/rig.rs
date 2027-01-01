@@ -568,7 +568,7 @@ impl Rig {
 }
 
 /// How often the wings beat, in words.
-fn beats(rate: f32) -> String {
+pub(crate) fn beats(rate: f32) -> String {
     format!("Beats its wings {rate:.1} times a second")
 }
 

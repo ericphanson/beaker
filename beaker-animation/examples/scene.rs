@@ -5,59 +5,56 @@
 //!
 //! OUT is the name of the GIF. The sheet gets the same name with `.jpg`. BIRDS is the `birds.json` of the example `birds` of
 //! `beaker`. Options: `which=0,3,5` for some of the birds, `stage=sea`, `plot=rest`, `size=840x560`, `seconds=12`, `seed=1`,
-//! `most=20`, `explain=1`, `every=1.0` for the seconds between the frames of the sheet, and `gif=0` for only the sheet.
+//! `most=20`, `often=1`, `much=1`, `speed=1`, `explain=1`, `every=1.0` for the seconds between the frames of the sheet, `gif=0`
+//! for only the sheet, and `raw=FILE` for all frames as RGB pixels, for a program that makes a video.
+//!
+//! With `layout=ring`, or another name of a layout in capital letters or not, the birds of a collage move in their places.
 //!
 //! With `photos=STAGES.json`, `stage` is the `name` of one of the photos in that file, which is a list of [`Stage`]s with the path
 //! of the `photo`. `own=BIRDS.json` has the cutouts of the birds in these photos, also from the example `birds`.
 
+#[path = "common/cutouts.rs"]
+mod cutouts;
+
 use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::{BufWriter, Write};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::{Context, Result};
 use beaker_animation::clip::Made;
-use beaker_animation::scene::paint::skin;
+use beaker_animation::draw::Puppet;
 use beaker_animation::scene::{Choice, Plot, Reel, Scene, Stage};
-use beaker_animation::{Moves, Reason, Skin};
+use beaker_animation::{Act, Clip, Moves, Part, Reason, Rig, Skin, Wish};
+use beaker_collage::geometry::median;
 use beaker_collage::image::imageops::{overlay, resize, FilterType};
 use beaker_collage::image::{self, DynamicImage, RgbImage, Rgba, RgbaImage};
-use beaker_collage::{About, Bird, Scenery};
+use beaker_collage::{arrange, Bird, Finish, Layout, Place, Scenery, Style};
 use rayon::prelude::*;
-use serde_json::Value;
+
+use cutouts::{bird, list, lively, read, skin, Options};
 
 /// Frames per second.
 const FRAMES: f32 = 25.0;
-
-struct Options(BTreeMap<String, String>);
-
-impl Options {
-    fn get<T: std::str::FromStr>(&self, name: &str, otherwise: T) -> T {
-        let text = self.0.get(name).and_then(|text| text.parse().ok());
-        text.unwrap_or(otherwise)
-    }
-}
 
 fn main() -> Result<()> {
     let args = Vec::from_iter(std::env::args().skip(1));
     let [out, file, rest @ ..] = &args[..] else {
         anyhow::bail!("usage: scene OUT BIRDS [OPTION=VALUE ...]");
     };
-    let pairs = rest.iter().filter_map(|pair| pair.split_once('='));
-    let options = Options(pairs.map(|(a, b)| (a.to_owned(), b.to_owned())).collect());
-    let all = read(file)?;
-    let numbers: Vec<usize> = match options.0.get("which") {
-        Some(which) => which.split(',').map(str::parse).collect::<Result<_, _>>()?,
-        None => (0..all.len()).collect(),
-    };
-    let open = |number: &usize| bird(file, all.get(*number).context("there is no such bird")?);
-    let birds = numbers.iter().map(open).collect::<Result<Vec<_>>>()?;
+    let options = Options::new(rest);
+    let birds = read(file, &options)?;
+    if options.find("layout").is_some() {
+        return collage(out, &birds, &options);
+    }
     let skins: Arc<[Skin]> = Vec::from_par_iter(birds.par_iter().map(skin)).into();
 
-    let wanted = options.0.get("stage");
-    let (stage, picture, own) = match (options.0.get("photos"), wanted) {
+    let wanted = options.find("stage");
+    let (stage, picture, own) = match (options.find("photos"), wanted) {
         (Some(file), Some(wanted)) => {
-            let (stage, picture, own) = photo(file, wanted, options.0.get("own"))?;
+            let (stage, picture, own) = photo(file, wanted, options.find("own"))?;
             (Some(stage), Some(picture), own)
         }
         (None, Some(wanted)) => {
@@ -68,15 +65,14 @@ fn main() -> Result<()> {
         }
         _ => (None, None, Vec::new()),
     };
-    let size: String = options.get("size", "840x560".into());
-    let (width, height) = size.split_once('x').context("a size is like 840x560")?;
     let choice = Choice {
         stage,
-        size: [width.parse()?, height.parse()?],
+        size: size(&options)?,
         seconds: options.get("seconds", 12.0),
         seed: options.get("seed", 1),
-        moves: Moves::default(),
-        plot: match options.0.get("plot").map(String::as_str) {
+        lively: lively(&options),
+        wishes: BTreeMap::new(),
+        plot: match options.find("plot") {
             Some("rest") => Plot::Rest,
             _ => Plot::Roam,
         },
@@ -122,48 +118,121 @@ fn main() -> Result<()> {
         scene.layers(choice.seconds * k as f32 / count as f32, &skins);
     }
     let meshes = start.elapsed().as_secs_f32() * 1e3 / count as f32;
-    sheet(&reel, options.get("every", 1.0) * FRAMES).save(Path::new(out).with_extension("jpg"))?;
+    let every = options.get("every", 1.0) * FRAMES;
+    sheet(|k| reel.frame(k), reel.frames(), every).save(Path::new(out).with_extension("jpg"))?;
+    raw(|k| reel.frame(k), reel.frames(), &options)?;
     let roles = Vec::from_iter(scene.actors.iter().map(|actor| (actor.bird, actor.role)));
     println!(
         "{} with {roles:?}, without {:?}: {planned:.0?} for the plan, {meshes:.2} ms for the meshes of a frame",
-        wanted.map_or_else(|| format!("{:?}", scene.stage.scenery), String::clone),
+        wanted.map_or_else(|| format!("{:?}", scene.stage.scenery), str::to_owned),
         Vec::from_iter(scene.left_out.iter().map(|(bird, _)| bird)),
     );
     if options.get("gif", 1) == 1 {
-        let start = Instant::now();
-        let gif = loop {
-            if let Made::All(gif) = reel.step()? {
-                break gif;
-            }
-        };
-        let seconds = start.elapsed().as_secs_f32();
-        println!("{out}: {} kB in {seconds:.1} s", gif.len() / 1000);
-        std::fs::write(out, gif)?;
+        save(out, || reel.step())?;
     }
     Ok(())
 }
 
-fn read(file: &str) -> Result<Vec<Value>> {
-    Ok(serde_json::from_str(&std::fs::read_to_string(file)?)?)
+fn size(options: &Options) -> Result<[u32; 2]> {
+    let size: String = options.get("size", "840x560".into());
+    let (width, height) = size.split_once('x').context("a size is like 840x560")?;
+    Ok([width.parse()?, height.parse()?])
 }
 
-/// A bird of a file that the example `birds` has written.
-fn bird(file: &str, known: &Value) -> Result<Bird> {
-    let name = known["file"].as_str().context("a bird has no file")?;
-    let pixels = image::open(Path::new(file).with_file_name(name))?.into_rgba8();
-    let about: About = serde_json::from_value(known.clone())?;
-    let bird = Bird::new(pixels, about);
-    let bird = bird.with_context(|| format!("nothing can be seen in {name}"))?;
-    Ok(bird.without_loose_pieces())
+fn save(out: &str, mut step: impl FnMut() -> Result<Made>) -> Result<()> {
+    let start = Instant::now();
+    let gif = loop {
+        if let Made::All(gif) = step()? {
+            break gif;
+        }
+    };
+    let seconds = start.elapsed().as_secs_f32();
+    println!("{out}: {} kB in {seconds:.1} s", gif.len() / 1000);
+    Ok(std::fs::write(out, gif)?)
+}
+
+fn raw(frame: impl Fn(usize) -> RgbaImage + Sync, count: usize, options: &Options) -> Result<()> {
+    let Some(file) = options.find("raw") else {
+        return Ok(());
+    };
+    let mut file = BufWriter::new(File::create(file)?);
+    for first in (0..count).step_by(30) {
+        let some = (first..(first + 30).min(count)).into_par_iter();
+        let some = some.map(|k| DynamicImage::from(frame(k)).into_rgb8());
+        for frame in Vec::from_par_iter(some) {
+            file.write_all(&frame)?;
+        }
+    }
+    Ok(file.flush()?)
+}
+
+/// Like `beaker animate --layout`.
+fn collage(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
+    let layout: String = options.get("layout", "ring".into());
+    let layouts = [Layout::Ring, Layout::Packed, Layout::Group, Layout::Wires];
+    let mut layouts = layouts.into_iter();
+    let layout = layouts.find(|one| format!("{one:?}").eq_ignore_ascii_case(&layout));
+    let seed = options.get("seed", 1);
+    let style = Style {
+        seed,
+        ..Style::of(layout.context("there is no such layout")?)
+    };
+    let arrangement = arrange(birds, size(options)?, &style, &|_| true)?;
+    let wanted: String = options.get("stage", "sky".into());
+    let mut all = Scenery::ALL.iter();
+    let scenery = all.find(|scenery| scenery.name() == wanted);
+    let scenery = scenery.context("there is no such picture")?;
+    let backdrop = scenery.backdrop(image::load_from_memory(scenery.file())?.into_rgb8());
+    let finish = Finish {
+        ground: Some(backdrop.color()),
+        ..Finish::on_picture()
+    };
+    let mut below = backdrop.canvas(arrangement.size);
+    let mut above = RgbaImage::new(below.width(), below.height());
+    arrangement.setting.draw_below(&mut below, &finish);
+    arrangement.setting.draw_above(&mut above, &finish);
+    let places = &arrangement.places;
+    let typical = median(places.iter().map(|place| place.size)).unwrap_or(1.0);
+    let puppet = |place: &Place| {
+        let bird = &birds[place.bird];
+        Puppet::new(bird, Rig::of(bird), *place, typical, &finish)
+    };
+    let puppets = Vec::from_par_iter(places.par_iter().map(puppet));
+    let seconds = options.get("seconds", 40.0);
+    let acts = acts(&puppets, seconds, seed, options);
+    let mut clip = Clip::new(below, Some(above), seconds, FRAMES);
+    for (puppet, act) in puppets.into_iter().zip(acts) {
+        if options.get("why", 0) == 1 {
+            say(&format!("Bird {}", puppet.place.bird), &act.reasons);
+        }
+        clip.add(puppet, act);
+    }
+    let every = options.get("every", 1.0) * FRAMES;
+    sheet(|k| clip.frame(k), clip.frames(), every).save(Path::new(out).with_extension("jpg"))?;
+    raw(|k| clip.frame(k), clip.frames(), options)?;
+    if options.get("gif", 1) == 1 {
+        save(out, || clip.step())?;
+    }
+    Ok(())
+}
+
+fn acts(puppets: &[Puppet], seconds: f32, seed: u64, options: &Options) -> Vec<Act> {
+    let parts = puppets.iter().map(|puppet| Part {
+        skin: &puppet.skin,
+        place: puppet.place,
+        wish: Wish::default(),
+    });
+    let parts = Vec::from_iter(parts);
+    Act::all(&parts, Moves::default(), lively(options), seconds, seed)
 }
 
 /// A photo as a stage, with the cutouts of the birds in it.
 fn photo(
     file: &str,
     wanted: &str,
-    own: Option<&String>,
+    own: Option<&str>,
 ) -> Result<(Stage, RgbImage, Vec<Option<RgbaImage>>)> {
-    let found = read(file)?.into_iter().find(|one| one["name"] == wanted);
+    let found = list(file)?.into_iter().find(|one| one["name"] == wanted);
     let found = found.with_context(|| format!("there is no photo `{wanted}`"))?;
     let path = Path::new(found["photo"].as_str().context("a stage has no photo")?);
     let picture = image::open(path)?.into_rgb8();
@@ -171,7 +240,7 @@ fn photo(
     let prefix = format!("{}-", path.file_stem().unwrap_or_default().display());
     let mut birds = Vec::new();
     if let Some(file) = own {
-        for known in read(file)? {
+        for known in list(file)? {
             if known["file"]
                 .as_str()
                 .unwrap_or_default()
@@ -195,12 +264,12 @@ fn say(title: &str, reasons: &[Reason]) {
 }
 
 /// Some frames side by side.
-fn sheet(reel: &Reel, every: f32) -> DynamicImage {
+fn sheet(draw: impl Fn(usize) -> RgbaImage + Sync, frames: usize, every: f32) -> DynamicImage {
     const COLUMNS: u32 = 4;
     const GAP: u32 = 6;
-    let count = (reel.frames() as f32 / every).ceil().max(1.0) as u32;
+    let count = (frames as f32 / every).ceil().max(1.0) as u32;
     let frame = |k: u32| {
-        let frame = reel.frame((k as f32 * every) as usize);
+        let frame = draw((k as f32 * every) as usize);
         let (width, height) = (frame.width() / 2, frame.height() / 2);
         resize(&frame, width, height, FilterType::Triangle)
     };
