@@ -21,6 +21,7 @@ pub struct Brief {
     pub much: Option<f32>,
     pub speed: Option<f32>,
     pub wind: Option<f32>,
+    pub light: Option<f32>,
     /// The name of one of beaker's pictures, or the path of a photo.
     pub background: Option<String>,
     /// The file that describes the photo.

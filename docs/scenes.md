@@ -15,6 +15,8 @@ Three rules decided most of what follows:
 | `habit.rs` | `Role::of` decides what a bird does (fly, swim, wade, walk or perch), and `View::of` from which side the photo shows it. Both return their reasons |
 | `stage.rs` | `Stage` describes where the water, the ground and the sky are in a picture, and `Stage::choose` finds the one that suits the birds |
 | `plan.rs` | `Scene::new` leaves out bad birds, sets their sizes, and finds a route for each bird |
+| `plan/real.rs` | How large birds are in front of a photo whose scale is known |
+| `light.rs` | The light of a place, in which birds look darker in the evening |
 | `plan/perch.rs` | Birds that sit, and on what: a place in the picture or a wire. Each is a `Perch` (`beaker-collage/src/perch.rs`), a line for the feet |
 | `route.rs` | The routes: where a bird is at a moment, how large, and how it is turned |
 | `../idle.rs`, `../pace.rs` | What a bird does in its place, such as looking around or pecking, and when. Collages use them, too |
@@ -181,6 +183,11 @@ These are the pictures that come with beaker. Heights are fractions of the heigh
 | grasses | 1.0 | | | | wetland, open land |
 | sky | 1.0 | | | | open land, shore, open water |
 | clouds | 0.82 | | | | open land, open water |
+| park | 0 | 0.50 | | 0.68 to 1.0 | town or garden, forest |
+| farm | 0.46 | 0.473 | | 0.78 to 1.0 | open land, town or garden |
+| common | 0.49 | 0.50 | | 0.70 to 0.97 | open land, town or garden |
+
+The last three are photos of real places (`Scenery::is_place`). Beaker never chooses them by itself, so they only appear if somebody asks for them.
 
 **Which one is chosen.** First, the stage needs a place for the birds: water if some swim, ground if some walk. Among those that have it, beaker takes the one that looks most like the habitats in the photos. Water without swimmers and ground without walkers count against a picture, because they look empty, unless up to seven birds sit on something there. Without a habitat, beaker takes the first one in the table that suits. If birds hide their feet, each of them counts for the dunes, where they can stand behind the grass. If some birds are on the ground and others on the water, only the sea and the waves are left.
 
@@ -190,7 +197,27 @@ A picture that somebody chooses can lack a place for some birds. These are left 
 
 **The part of the picture.** If birds swim or walk, beaker enlarges the part of its own picture with the water and the ground, so that there is enough room for them. Of an own photo, a scene shows as much as the shape of the canvas allows.
 
-**Places to sit** are in `PERCHES` in `stage.rs`, measured in the picture. Each has a kind, a line for the feet, and the height at which it stands. We also tried the fence in the picture "woods". It is so faint in the painting that half of the birds seemed to hang in the air, so it isn't used.
+**Places to sit** are in `PERCHES` in `stage.rs`, measured in the picture. Each has a kind, a line for the feet, and the height at which it stands, or the length of a meter there. A thin twig also has the mass that it holds. Heavier birds stand on the ground instead, and so do birds that could hardly be seen, for example on a distant roof on a phone. We also tried the fence in the picture "woods". It is so faint in the painting that half of the birds seemed to hang in the air, so it isn't used.
+
+## Photos of places
+
+In front of a painting, birds can have any size that looks good. A photo of a place is different. People know how large a bench or a leaf is, so a bird of the wrong size looks pasted on, and in the first trials, this was more important than everything else.
+
+**Sizes.** `Stage::eye` is the height of the camera above the ground, 1.6 meters in our photos. Everything that is as high as the camera is at the height of the horizon, wherever it stands. So on the ground at the height `y`, one meter is `(y - horizon) / eye` of the height of the picture, and no other measurement is needed. `Perch::meter` is the same for a bough or a roof, measured with something whose size is known. The roof in "farm" comes toward the camera, so it has one length for each end, and birds get larger along it.
+
+**Larger than in nature.** At true sizes, a robin on a lawn has 15 pixels on a laptop, and nobody finds it. So birds on the ground, and separately those that sit, are enlarged if the one in the middle would be small, up to 2.5 times (`SEEN` and `LARGER` in `plan/real.rs`). Small birds also prefer the near part of the ground. Birds in the air can be at any distance, so they only have to match the others. They stay above the horizon, because below it they would fly lower than the eyes of a person.
+
+**Light.** A heron from a photo at noon looks pasted into the evening. So `Stage::light` makes birds darker (`gain`) and puts a little air of the color near the horizon in front of them (`haze` and `air`). This is the same for the whole bird, so all of its colors stay in the same order and people still recognize the species. We started with the square root of the brightness of the ground, compared with a medium gray, and then compared several values by eye. "Farm" became darker than that, because the sun is behind the birds.
+
+| Picture | `gain` | Start | `haze` |
+|---|---|---|---|
+| park | 0.97 | 1.06 | 0.02 |
+| farm | 0.66 | 0.88 | 0.08 |
+| common | 0.60 | 0.62 | 0.06 |
+
+`Choice::light` is the part of it that birds get: 1 is all of it, and 0 leaves them as they are in their photos. Collages and prints never use it.
+
+**What is missing.** Leaves and the glare of the sun should cover birds that are behind them.
 
 ## How beaker shows its decisions
 

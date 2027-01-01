@@ -32,7 +32,6 @@ use beaker::surfaces::Finder;
 use beaker::watch::{Event, Watch};
 use image::{Rgba, RgbaImage};
 use rayon::prelude::*;
-use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::cast::{Cast, Scissors, Told, HIDDEN};
@@ -292,7 +291,8 @@ fn options(args: &Animate) -> Value {
     // As they were typed: 1.3 instead of 1.2999999523162842
     let typed = |it: Option<f32>| it.and_then(|it| it.to_string().parse::<f64>().ok());
     let [often, much] = [&args.often, &args.much].map(|option| typed(said(option, None)));
-    json!({"often": often, "much": much, "speed": typed(args.speed), "wind": typed(args.wind)})
+    let [speed, wind, light] = [args.speed, args.wind, args.light].map(typed);
+    json!({"often": often, "much": much, "speed": speed, "wind": wind, "light": light})
 }
 
 /// Saves a GIF, and returns its name and size.
@@ -344,41 +344,25 @@ fn line(its: &InAnimation, nameless: &str) -> String {
     Vec::from_iter(shown.chain(left)).join("; ")
 }
 
-/// The file of `--stage`.
-#[derive(Deserialize)]
-struct Described {
-    /// The path of the photo, relative to the directory of this file.
-    photo: Option<PathBuf>,
-    #[serde(flatten)]
-    stage: Stage,
-}
-
-/// Reads the file of `--stage`.
-fn described(file: &Path) -> Result<Described> {
+/// Reads the file of `--stage`. The photo in it is a path relative to the directory of the file.
+fn described(file: &Path) -> Result<(Option<PathBuf>, Stage)> {
     let name = file.display();
     let text = std::fs::read_to_string(file).with_context(|| format!("cannot read {name}"))?;
-    let mut described: Described =
-        serde_json::from_str(&text).with_context(|| format!("cannot use {name}"))?;
-    let stage = &described.stage;
-    let parts = [
-        Some([0.0, stage.sky]),
-        stage.water,
-        stage.ground,
-        Some(stage.across),
-    ];
-    let is_right = parts
-        .into_iter()
-        .flatten()
-        .all(|[first, last]| 0.0 <= first && first <= last && last <= 1.0);
-    if !is_right {
-        return Err(anyhow!(
-            "cannot use {name}: heights and widths are fractions from 0 to 1, and the far edge of the water or of the \
-             ground comes before the near one"
-        ));
+    let read = || {
+        let mut fields: serde_json::Map<String, Value> = serde_json::from_str(&text)?;
+        let photo: Option<PathBuf> = match fields.remove("photo") {
+            Some(photo) => serde_json::from_value(photo)?,
+            None => None,
+        };
+        Ok((photo, serde_json::from_value(fields.into())?))
+    };
+    let read: serde_json::Result<(Option<PathBuf>, Stage)> = read();
+    let (photo, stage) = read.with_context(|| format!("cannot use {name}"))?;
+    if let Some(mistake) = stage.mistake() {
+        return Err(anyhow!("cannot use {name}: {mistake}"));
     }
     let folder = file.parent().unwrap_or(Path::new(""));
-    described.photo = described.photo.map(|photo| folder.join(photo));
-    Ok(described)
+    Ok((photo.map(|photo| folder.join(photo)), stage))
 }
 
 /// Somebody's own photo as the picture of a scene, and its description if there is one.
@@ -390,7 +374,7 @@ struct Own {
 fn own_photo(args: &Animate) -> Result<Option<Own>> {
     let described = args.stage.as_deref().map(described).transpose()?;
     let (photo, stage) = match described {
-        Some(described) => (described.photo, Some(described.stage)),
+        Some((photo, stage)) => (photo, Some(stage)),
         None => (None, None),
     };
     let path = match (&args.background, photo) {
@@ -561,6 +545,7 @@ fn in_scene(
         wanted: named.keys().chain(wishes.keys()).copied().collect(),
         wishes,
         plot: args.plot,
+        light: args.light.unwrap_or(1.0),
         most: args.birds.into(),
         there,
         shots,
