@@ -166,6 +166,7 @@ let hasProgram;
 const programIsHere = new Promise(resolve => { hasProgram = resolve; });
 
 navigator.serviceWorker?.addEventListener('message', ({ data: { url, loaded, size } }) => {
+  if (url?.endsWith('/beaker-gui_bg.wasm') && loaded === size) loadTables();
   if (url !== PROGRAM || !size || module) return;
   // Beaker draws the whole page each time, so it only hears of every tenth of a megabyte.
   const isNew = Math.floor(loaded / 1e5) !== Math.floor(coming.done / 1e5) || loaded === size;
@@ -180,6 +181,7 @@ async function script(url) {
 }
 
 async function load() {
+  await loadTables(); // Photos are only shown once these are here, so they don't share the connection
   for (let wait = 1000; !module; wait = Math.min(2 * wait, LONGEST_WAIT)) {
     try {
       [module] = await Promise.all([WebAssembly.compileStreaming(fetch(PROGRAM)), ...SCRIPTS.map(script)]);
@@ -496,21 +498,26 @@ function file(url) {
 
 const background = name => `${BACKGROUNDS}${name}.webp`, font = name => `${TITLES}${name}.ttf`;
 const list = name => new URL(`${name}.txt`, import.meta.url).href;
-// What the library knows about all species. It is not in the page's program, so that the first picture is there earlier. But
-// it comes before the program of the workers, and photos wait for it, because their order depends on it. If it is not here
-// after a while, they go on without it. A version is only used offline once it has its tables: see index.html.
+// What the library knows about all species. It is not in the page's program, so that the first picture is there earlier. It
+// comes while that program is compiled, and before the program of the workers. Photos wait for it, because their order depends
+// on it. If it is not here after a while, they go on without it. A version is only used offline once it has its tables: see
+// index.html.
 const TABLES = ['families', 'traits'].map(list);
 const LONGEST_FOR_TABLES = 5000;
-let hasTables;
+let hasTables, loading;
 const tablesAreHere = new Promise(resolve => { hasTables = resolve; });
 const areHere = () => TABLES.every(url => files.get(url));
 function loadTables() {
-  TABLES.forEach(file);
-  setTimeout(() => {
-    if (areHere()) return;
-    TABLES.filter(url => !files.get(url)).forEach(url => missing.add(url));
-    beaker.wake?.();
-  }, LONGEST_FOR_TABLES);
+  loading ??= new Promise(resolve => {
+    TABLES.forEach(file);
+    tablesAreHere.then(resolve);
+    setTimeout(() => {
+      TABLES.filter(url => !files.get(url)).forEach(url => missing.add(url));
+      if (!areHere()) beaker.wake?.();
+      resolve();
+    }, LONGEST_FOR_TABLES);
+  });
+  return loading;
 }
 const FONTS = ['SourceSans3', 'Literata', 'Literata-Italic'].map(name => new URL(`${name}.ttf`, import.meta.url).href);
 let letters;
@@ -525,7 +532,6 @@ export const beaker = {
   font: name => file(font(name)),
   isMissing: name => [background, font, list].some(url => missing.has(url(name))),
   list: name => file(list(name)),
-  loadTables,
   tablesAreHere,
   // Loads the program of the workers.
   load,

@@ -75,7 +75,6 @@
     window.beaker = beaker;
     beaker.fail = fail;
     const compiled = await compiling;
-    beaker.loadTables();
     beaker.load(); // Not before, because compiling both programs at once delays the GUI on slow processors
     const ready = app.default({ module_or_path: compiled });
     beaker.begin(app, ready);
