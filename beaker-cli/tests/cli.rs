@@ -1935,17 +1935,17 @@ fn animate_lets_people_say_how_a_single_bird_moves() {
         let shown = [0, 1].map(|photo| told[photo]["animation"]["birds"] != json!([]));
         assert_eq!(shown, [k == 0, k == 1]);
     }
-    // The photo shows it on the ground, where it can choose between two ways.
+    // The photo shows it on the ground, where it can choose between three ways.
     let (told, usual) = make(&["--way=a.jpg=stay", "--side=a.jpg=left"]);
     let bird = &told[0]["animation"]["birds"][0];
     assert_eq!(bird["way"], "stay", "{bird}");
-    assert_eq!(bird["ways"], json!(["walk", "stay"]), "{bird}");
+    assert_eq!(bird["ways"], json!(["wander", "walk", "stay"]), "{bird}");
     assert_eq!(bird["wish"]["side"], "left", "{bird}");
     let (_, other) = make(&["--way=a.jpg=stay", "--side=a.jpg=right"]);
     assert!(usual != other);
     let told = folder.beaker(&[SHORT, &["a.jpg", "--way=a.jpg=circle"]].concat());
     assert!(told.status.success());
-    let hint = "the bird can only walk or stay";
+    let hint = "the bird can only wander or walk or stay";
     assert!(errors(&told).contains(hint), "{}", errors(&told));
     for (option, hint) in [
         ("--often=c.jpg=2", "no such photo"),
@@ -2050,7 +2050,7 @@ fn animate_follows_a_plan() {
         ),
         (
             json!({"seconds": 2, "birds": {"it": {"photo": "../a.jpg", "way": "circle"}}}),
-            "it can't circle: in this scene, the bird can only walk or stay",
+            "it can't circle: in this scene, the bird can only wander or walk or stay",
         ),
         (
             json!({"birds": {"it": {"photo": "../a.jpg", "acts": [{"time": 3, "does": "leave"}]}}}),

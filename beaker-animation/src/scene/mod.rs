@@ -52,8 +52,8 @@ pub struct Actor {
     /// The name of its species, or of its genus or family if the species is uncertain.
     pub name: Option<String>,
     pub role: Role,
-    /// What it does in this scene, and all that somebody can choose for it with a [`Wish`], because its photo, its species and the
-    /// [`Plot`] allow it.
+    /// What it does in this scene, and all that somebody can choose for it with a [`Wish`], because its photo and its species
+    /// allow it. The first one is what it does by itself in this [`Plot`].
     pub way: Way,
     pub ways: Vec<Way>,
     /// What it does in this scene in one or two words, for example `Circles`.
@@ -184,8 +184,11 @@ pub struct Zones {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Plot {
-    /// Birds circle, fly by, swim along and walk around.
+    /// Each bird does what its photo shows. Those that swim or walk go their own ways through the picture and rest now and then,
+    /// others stay and look around, and somebody flies past.
     #[default]
+    Natural,
+    /// Birds circle, fly by, swim along together and walk around a little.
     Roam,
     /// Birds sit, stand and swim in their places, and look around now and then. If one of them is also in the air in another
     /// photo, it flies away after a while, the others look up, and it comes back.

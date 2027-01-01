@@ -141,6 +141,8 @@ pub enum Way {
     Drift,
     /// It walks, runs or hops to other places and back, on the ground or in shallow water.
     Walk,
+    /// It goes its own way through the picture, and rests now and then: it paddles and glides, or walks, runs or hops far.
+    Wander,
     /// It stays where it stands.
     Stay,
     Sit,

@@ -133,7 +133,7 @@ impl Planner<'_> {
                     continue;
                 }
             };
-            player.ways.push(Way::Sit);
+            player.ways.insert(0, Way::Sit);
             player.role = Role::Perch;
             player.is_up = true;
             let so = "Is not on the ground, as in your photo";

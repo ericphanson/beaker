@@ -783,8 +783,9 @@ pub struct Animate {
     pub wind: Option<f32>,
 
     /// What the bird in a photo does in the scene, such as osprey.jpg=circle. It can circle, pass (fly past), hover, approach
-    /// (fly toward you), swim, drift (stay in its place on the water), walk, stay or sit. What is possible depends on its photo,
-    /// its species and --plot. The output of --json lists it as `ways`
+    /// (fly toward you), swim (to one side and back, together with others), drift (stay in its place on the water), walk (a few
+    /// steps), wander (swim or walk its own way through the picture), stay or sit. What is possible depends on its photo and its
+    /// species. The output of --json lists it as `ways`, and the first one is what it does by itself
     #[arg(long, value_name = "PHOTO=WAY", value_parser = way, conflicts_with = "layout")]
     pub way: Vec<Said<animation::Way>>,
 
@@ -794,7 +795,7 @@ pub struct Animate {
     pub side: Vec<Said<Side>>,
 
     /// What happens in the scene
-    #[arg(long, default_value = "roam", value_parser = plot(), conflicts_with = "layout")]
+    #[arg(long, default_value = "natural", value_parser = plot(), conflicts_with = "layout")]
     pub plot: Plot,
 
     /// Show at most this many birds in the scene, from 1 to 50. If there are more, beaker chooses the clearest ones, of as
@@ -1173,7 +1174,11 @@ fn layout_that_moves() -> impl TypedValueParser<Value = Layout> {
 
 fn plot() -> impl TypedValueParser<Value = Plot> {
     let names = [
-        PossibleValue::new("roam").help("Birds circle, fly past, swim and walk around"),
+        PossibleValue::new("natural").help(
+            "Each bird does what its photo shows: those that swim or walk go their own ways through the picture, and others \
+             stay and look around",
+        ),
+        PossibleValue::new("roam").help("Birds circle, fly past, swim along together and walk around a little"),
         PossibleValue::new("rest").help(
             "Birds stay in their places and look around. If another photo shows one of them in flight, it flies away and \
              comes back",
@@ -1181,7 +1186,8 @@ fn plot() -> impl TypedValueParser<Value = Plot> {
     ];
     PossibleValuesParser::new(names).map(|name| match name.as_str() {
         "rest" => Plot::Rest,
-        _ => Plot::Roam,
+        "roam" => Plot::Roam,
+        _ => Plot::Natural,
     })
 }
 
@@ -1415,7 +1421,7 @@ fn times(text: &str, least: f32, most: f32) -> Result<Said<f32>, String> {
 }
 
 /// The values of `--way` and `--side`.
-pub const WAYS: [(animation::Way, &str); 9] = [
+pub const WAYS: [(animation::Way, &str); 10] = [
     (animation::Way::Circle, "circle"),
     (animation::Way::Pass, "pass"),
     (animation::Way::Hover, "hover"),
@@ -1423,6 +1429,7 @@ pub const WAYS: [(animation::Way, &str); 9] = [
     (animation::Way::Swim, "swim"),
     (animation::Way::Drift, "drift"),
     (animation::Way::Walk, "walk"),
+    (animation::Way::Wander, "wander"),
     (animation::Way::Stay, "stay"),
     (animation::Way::Sit, "sit"),
 ];

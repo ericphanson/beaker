@@ -9,7 +9,7 @@ use beaker_collage::traits::{Flight, Gait, Life, Traits};
 use beaker_collage::{made_up, Names, Place, Scenery};
 
 use super::air::{finer, Air};
-use super::explain::{Tag, Tags};
+use super::explain::{shared, Tag, Tags};
 use super::frame::{between, read, write};
 use super::paint::{skin, Layer, Look};
 use super::*;
@@ -47,6 +47,22 @@ fn birds(poses: &[Seen]) -> (Vec<Bird>, Vec<Skin>) {
     for (bird, pose) in birds.iter_mut().zip(poses) {
         bird.about.pose = Some(*pose);
     }
+    let skins = birds.iter().map(skin).collect();
+    (birds, skins)
+}
+
+/// Takes away the legs of a bird in water, so that it swims.
+fn swims(bird: &mut Bird) {
+    let body = skin(bird).rig;
+    let line = bird.middle.y + (body.body.y + body.girth) * bird.unit;
+    let (width, pixels) = (bird.pixels.width(), &*bird.pixels);
+    let above = image::imageops::crop_imm(pixels, 0, 0, width, line as u32);
+    *bird = Bird::new(above.to_image(), bird.about.clone()).unwrap();
+}
+
+fn swimmers(count: usize) -> (Vec<Bird>, Vec<Skin>) {
+    let (mut birds, _) = birds(&vec![InWater; count]);
+    birds.iter_mut().for_each(swims);
     let skins = birds.iter().map(skin).collect();
     (birds, skins)
 }
@@ -99,7 +115,7 @@ fn scenes() -> Vec<(Vec<Skin>, Scene)> {
     let mut scenes = Vec::new();
     for (number, set) in (0..).zip(sets) {
         let (birds, skins) = birds(set);
-        for plot in [Plot::Roam, Plot::Rest] {
+        for plot in [Plot::Natural, Plot::Roam, Plot::Rest] {
             let scene = Scene::new(&birds, &skins, &choice(number, plot));
             scenes.push((skins.clone(), scene));
         }
@@ -140,6 +156,84 @@ fn birds_move_without_jumps_and_the_loop_closes() {
                 }
             }
         }
+    }
+}
+
+/// What people said three times about the first films: the birds are too still.
+#[test]
+fn swimmers_and_walkers_get_somewhere_and_nobody_goes_through_somebody_else() {
+    let sets = [birds(&MIXED), swimmers(6), birds(&[OnGround; 5])];
+    let all = (0..6).flat_map(|seed| sets.iter().map(move |set| (seed, set)));
+    for (seed, (birds, skins)) in all {
+        let scene = Scene::new(birds, skins, &choice(seed, Plot::Natural));
+        let tracks = (0..scene.actors.len()).map(|actor| track(&scene, skins, actor));
+        let tracks = Vec::from_iter(tracks);
+        for (actor, track) in scene.actors.iter().zip(&tracks) {
+            if !matches!(actor.role, Role::Swim | Role::Walk) {
+                continue;
+            }
+            assert_eq!(actor.way, Way::Wander, "{}", actor.verb);
+            let at = Vec::from_iter(track.iter().flatten().map(|shown| shown.base.x));
+            let far = at.iter().copied().fold(f32::MIN, f32::max)
+                - at.iter().copied().fold(f32::MAX, f32::min);
+            // A bird is about two units long.
+            let long = far / (2.0 * actor.body.size);
+            assert!(
+                long > 1.0,
+                "seed {seed}: {} only {long} lengths",
+                actor.verb
+            );
+        }
+        let on_it = |shown: &&Shown| shown.water.is_some() || shown.ground.is_some();
+        let area = |shown: &Shown| {
+            let bounds = Rect::around(birds[shown.bird].outline.extremes.iter().copied());
+            shown.bounds(bounds.size() / 2.0, bounds.center())
+        };
+        for (k, one) in tracks.iter().enumerate() {
+            for other in &tracks[..k] {
+                let both = one.iter().zip(other).filter(|(a, b)| {
+                    let both = a.as_ref().filter(on_it).zip(b.as_ref().filter(on_it));
+                    both.is_some_and(|(a, b)| {
+                        let (a_area, b_area) = (area(a), area(b));
+                        let high = a_area.size().y.min(b_area.size().y);
+                        let is_level = (a.depth - b.depth).abs() < 0.05 * high;
+                        is_level && shared(&a_area, &b_area) > 0.15
+                    })
+                });
+                assert_eq!(both.count(), 0, "seed {seed}: two birds in one place");
+            }
+        }
+    }
+}
+
+/// The plot only chooses what birds do by themselves.
+#[test]
+fn a_wish_counts_more_than_the_plot() {
+    let (birds, skins) = swimmers(3);
+    for plot in [Plot::Natural, Plot::Roam, Plot::Rest] {
+        let wish = |way| Wish {
+            way: Some(way),
+            ..Wish::default()
+        };
+        let choice = Choice {
+            wishes: [(0, wish(Way::Drift)), (1, wish(Way::Wander))].into(),
+            ..choice(1, plot)
+        };
+        let scene = Scene::new(&birds, &skins, &choice);
+        let way = |bird| {
+            scene
+                .actors
+                .iter()
+                .find(|one| one.bird == bird)
+                .unwrap()
+                .way
+        };
+        let usual = match plot {
+            Plot::Natural => Way::Wander,
+            Plot::Roam => Way::Swim,
+            Plot::Rest => Way::Drift,
+        };
+        assert_eq!([0, 1, 2].map(way), [Way::Drift, Way::Wander, usual]);
     }
 }
 
@@ -246,7 +340,10 @@ fn birds_rarely_cover_each_other() {
             }
         }
         let share = covered as f32 / seen as f32;
-        assert!(share < 0.08, "{share} of {} birds", scene.actors.len());
+        // Those that go far pass each other.
+        let goes = scene.actors.iter().any(|actor| actor.way == Way::Wander);
+        let most = if goes { 0.12 } else { 0.08 };
+        assert!(share < most, "{share} of {} birds", scene.actors.len());
     }
 }
 
@@ -638,14 +735,7 @@ fn hidden_heads(scene: &Scene, birds: &[Bird], skins: &[Skin]) -> Vec<f32> {
 #[test]
 fn nobody_swims_behind_another_bird_for_long() {
     let (mut birds, _) = birds(&[InWater, InWater, OnGround, OnGround, InWater]);
-    for bird in &mut birds[..2] {
-        // Without its legs, it swims.
-        let body = skin(bird).rig;
-        let line = bird.middle.y + (body.body.y + body.girth) * bird.unit;
-        let (width, pixels) = (bird.pixels.width(), &*bird.pixels);
-        let above = image::imageops::crop_imm(pixels, 0, 0, width, line as u32);
-        *bird = Bird::new(above.to_image(), bird.about.clone()).unwrap();
-    }
+    birds[..2].iter_mut().for_each(swims);
     let skins = Vec::from_iter(birds.iter().map(skin));
     for scenery in [Scenery::Sea, Scenery::Waves] {
         for seed in 0..12 {

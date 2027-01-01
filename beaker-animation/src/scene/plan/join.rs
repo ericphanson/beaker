@@ -16,7 +16,7 @@ const APART: f32 = 0.03;
 
 impl Planner<'_> {
     /// Gives a bird a free place, and something to do there. Returns whether there is one.
-    pub fn join(&mut self, player: Player, rests: bool) -> bool {
+    pub fn join(&mut self, player: Player) -> bool {
         // What was decided for all is decided for this bird alone now.
         self.all = player.own;
         let mut dice = player.own.dice(For::Moments);
@@ -24,7 +24,7 @@ impl Planner<'_> {
         self.count = 1;
         let count = self.actors.len();
         // The wind stays as it is.
-        _ = self.settle(&[player], rests);
+        _ = self.settle(&[player]);
         self.actors.len() > count
     }
 

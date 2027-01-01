@@ -75,17 +75,21 @@ We chose the rule with the same pieces, so these numbers are a little too good.
 
 **Chosen birds.** A program can pass birds that somebody has picked one by one (`Choice::wanted`). They come before clearer ones, also if something is wrong with them, and are only left out if the scene has no place for what they do, for example no water.
 
-**Ways.** People can also choose what a single bird does, and on which side it is (`Wish::way` and `Wish::side`). Each bird only has the choices that its photo, its species and the plot allow (`Actor::ways`), so a program can offer exactly these, and ignores any other wish:
+**Ways.** People can also choose what a single bird does, and on which side it is (`Wish::way` and `Wish::side`). Each bird only has the choices that its photo and its species allow (`Actor::ways`), so a program can offer exactly these, and ignores any other wish. The plot only decides what it does without a wish, which is the first one of these:
 
 | The bird | Ways |
 |---|---|
 | Flies, seen from the side | Circle or pass, also above birds on the ground or on the water. Hover, if the species does that |
 | Flies, seen from the front or from behind | Approach. Hover, if the species does that |
-| Swims | Swim with the others, or drift in its place |
-| Stands on the ground or in shallow water | Walk around, or stay. Sit, if the stage has something that suits the species |
+| Swims | Wander, which is to swim its own way, swim to one side and back with the others, or drift in its place |
+| Stands on the ground or in shallow water | Wander, which is to go far with pauses, walk a few steps, or stay. Sit, if the stage has something that suits the species |
 | Sits | Sit |
 
-Birds on water or on the ground that are seen from the front only drift or stay, and so do all of them in a scene at rest. A bird that hides its feet or hardly walks only stays. Birds that stay, walk, drift, hover or sit can be on the left or on the right, and the others need the whole width. In 800 scenes with 1 to 20 birds, half of the birds got a random wish. Of 3,014 wishes, one wasn't followed: in a loop of 12 seconds, a bird had no time left for a walk. Of 1,376 birds with a side, 4 were on the other one, all on a wire where most birds should be on the same side.
+**Natural.** This is the usual plot. Every bird that can wander does so, at its own pace and with its own pauses. A swimmer paddles for a few seconds, glides until it is slow, and rests or turns around before it goes on. A bird on the ground goes a good part of the way through the picture with stops in between, and its legs are beside each other when it stands. A bird whose feet are hidden goes along behind the grass. Two birds whose feet are at nearly the same height avoid each other, and otherwise the nearer one passes in front.
+
+Two kinds of birds move less. If the legs of a bird [can't be moved one by one](animation.md), it goes in small hops in the pose of its photo, so it goes less than half as long as others. A bird whose bill points back to its tail stays, because most of these sleep or look over their backs. We chose this rule with 67 CC0 birds on the ground or in water. It found six of them, of which five slept or looked back, and one was unclear. Among 160 other birds, it found three: one looked back, and two were seen almost from the front. Beaker can't tell yet whether a bird preens its breast. A rule for bills that point to the body only found birds that looked at the camera among the 160, so we left it out.
+
+Birds on water or on the ground that are seen from the front only drift or stay, and so do all birds without a wish in a scene at rest. A bird that hardly walks only stays. Birds that stay, wander, walk, drift, hover or sit can be on the left or on the right, and the others need the whole width. In 800 scenes with 1 to 20 birds, half of the birds got a random wish. Of 3,014 wishes, one wasn't followed: in a loop of 12 seconds, a bird had no time left for a walk. Of 1,376 birds with a side, 4 were on the other one, all on a wire where most birds should be on the same side.
 
 **Unclear birds.** Sometimes beaker knows neither the pose of a bird nor where its legs are. It would sit on a wire, which can contradict the photo: in one of our examples, this was a pelican that swims. It is left out if there are at least three others. Of 331 birds in our scenes, 105 would sit on a wire, and 15 of these were unclear. 13 of the 15 overlap another bird, and beaker didn't know a pose of such birds yet.
 

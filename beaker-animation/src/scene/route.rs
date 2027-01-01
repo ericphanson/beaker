@@ -92,6 +92,7 @@ pub(crate) enum Route {
     Approach(Approach),
     Float(Float),
     Swim(Swim),
+    Paddle(Paddle),
     Ground(Ground),
     Sit(Sit),
 }
@@ -106,7 +107,7 @@ impl Route {
             Self::Approach(approach) => Some(approach.middle()),
             Self::Float(float) => Some(float.at),
             Self::Sit(sit) => Some(sit.at),
-            Self::Swim(_) | Self::Ground(_) => None,
+            Self::Swim(_) | Self::Paddle(_) | Self::Ground(_) => None,
         }
     }
 
@@ -121,7 +122,7 @@ impl Route {
                 approach.from += by;
                 approach.to += by;
             }
-            Self::Float(_) | Self::Swim(_) | Self::Ground(_) | Self::Sit(_) => {}
+            Self::Float(_) | Self::Swim(_) | Self::Paddle(_) | Self::Ground(_) | Self::Sit(_) => {}
         }
     }
 
@@ -387,6 +388,262 @@ impl Swim {
     }
 }
 
+/// Where a bird stops on its way through the picture, and for how long it rests there, in seconds.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Stop {
+    pub at: f32,
+    pub rests: f32,
+}
+
+/// What decides how far a bird goes that goes its own way.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Tour {
+    /// How far it can go to the left, which is negative, and to the right.
+    pub room: [f32; 2],
+    /// How far it comes in a second, in the same unit.
+    pub speed: f32,
+    /// How much longer it takes to begin and to stop, and to turn around, in seconds.
+    pub begins: f32,
+    pub around: f32,
+    /// Which part of the time it is on its way.
+    pub part: f32,
+    /// It only stops at whole numbers.
+    pub is_whole: bool,
+}
+
+impl Tour {
+    /// For how long it goes without a rest, in seconds.
+    const WITHOUT: [f32; 2] = [2.2, 7.0];
+    /// The shortest rest. Some are many times as long.
+    const SHORTEST: f32 = 0.4;
+
+    /// The stops of a loop. With the last one, it is back at 0, where it began. Empty if it can't go anywhere.
+    pub fn stops(&self, seconds: f32, dice: &mut Dice) -> Vec<Stop> {
+        let most = self.part * seconds * self.speed;
+        let [left, right] = self.room;
+        // First to the side where there is more room, and sometimes beyond its place on the way back.
+        let [first, second] = if right > -left {
+            [right, left]
+        } else {
+            [left, right]
+        };
+        let mut ends = Vec::new();
+        let mut whole = 0.0;
+        let mut at = 0.0;
+        while ends.len() < 6 && (ends.is_empty() || whole + f32::abs(at) < 0.7 * most) {
+            let is_first = ends.len() % 2 == 0;
+            let end = match is_first {
+                true => first * dice.between(0.6, 1.0),
+                false => second * dice.between(0.0, 1.0),
+            };
+            whole += f32::abs(end - at);
+            at = end;
+            ends.push(end);
+        }
+        ends.push(0.0);
+        whole += f32::abs(at);
+        let less = (most / whole.max(1e-3)).min(1.0);
+        let mut places = Vec::new();
+        let mut at = 0.0;
+        for end in ends {
+            let end = less * end;
+            let takes = f32::abs(end - at) / self.speed;
+            let count = (takes / dice.between(Self::WITHOUT[0], Self::WITHOUT[1])).ceil();
+            for k in 1..=count as usize {
+                let part = match k as f32 == count {
+                    true => 1.0,
+                    false => (k as f32 + dice.between(-0.3, 0.3)) / count,
+                };
+                let place = at + part * (end - at);
+                places.push(if self.is_whole { place.round() } else { place });
+            }
+            at = end;
+        }
+        places.dedup();
+        if places.len() < 2 {
+            return Vec::new();
+        }
+        let before = |k: usize| places[(k + places.len() - 1) % places.len()];
+        let way = |k: usize| places[k] - before(k);
+        let takes = (0..places.len()).map(|k| {
+            let turns = way(k) * way((k + places.len() - 1) % places.len()) < 0.0;
+            way(k).abs() / self.speed + self.begins + if turns { self.around } else { 0.0 }
+        });
+        let left = seconds - takes.sum::<f32>();
+        let shortest = Self::SHORTEST.min(0.5 * left / places.len() as f32);
+        if shortest <= 0.0 {
+            // The pauses are too short. A shorter way has fewer of them.
+            let less = Self {
+                part: 0.8 * self.part,
+                ..*self
+            };
+            return less.stops(seconds, dice);
+        }
+        let weights = Vec::from_iter(places.iter().map(|_| -libm::logf(1.0 - dice.roll())));
+        let each = (left - shortest * places.len() as f32) / weights.iter().sum::<f32>().max(1e-3);
+        let stop = |(at, weight): (&f32, &f32)| Stop {
+            at: *at,
+            rests: shortest + weight * each,
+        };
+        places.iter().zip(&weights).map(stop).collect()
+    }
+}
+
+/// Where a swimmer goes without a rest.
+#[derive(Debug, Clone, Copy)]
+struct Leg {
+    /// When it sets off, in seconds since the first one, and how long it is on its way.
+    starts: f32,
+    takes: f32,
+    from: Point,
+    to: Point,
+    /// How large it is at both ends.
+    near: [f32; 2],
+    /// It turns around first.
+    turns: bool,
+}
+
+/// On its own way over the water: a bird paddles somewhere, glides until it is slow, and rests for a while before it goes on.
+#[derive(Debug, Clone)]
+pub(crate) struct Paddle {
+    begins: f32,
+    legs: Vec<Leg>,
+    sway: [f32; 3],
+}
+
+impl Paddle {
+    /// How long it takes to turn around.
+    const AROUND: f32 = 0.9;
+    /// The parts of the time of a leg after which it is fast, and after which it glides.
+    const FAST: f32 = 0.14;
+    const GLIDES: f32 = 0.58;
+    /// How far it comes with its highest speed in the same time, if it comes as far as 1 in a leg.
+    const WHOLE: f32 = Self::FAST / 2.0 + (Self::GLIDES - Self::FAST) + (1.0 - Self::GLIDES) / 3.0;
+    /// How often it paddles in a second, and how far each stroke pushes it, in units.
+    const STROKES: f32 = 0.9;
+    const PUSH: f32 = 0.018;
+
+    /// `from` is where it begins, and `line` gives the height of the water line and the size of the bird at the end of a way that
+    /// is so long. `fastest` is in sizes per second.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        from: Point,
+        near: f32,
+        room: [f32; 2],
+        fastest: f32,
+        part: f32,
+        size: f32,
+        seconds: f32,
+        dice: &mut Dice,
+        mut line: impl FnMut(f32, &mut Dice) -> (f32, f32),
+    ) -> Self {
+        let speed = fastest * size * near * Self::WHOLE;
+        let tour = Tour {
+            room,
+            speed,
+            begins: 0.0,
+            around: 0.5 * Self::AROUND,
+            part,
+            is_whole: false,
+        };
+        let stops = tour.stops(seconds, dice);
+        let mut legs: Vec<Leg> = Vec::new();
+        let (mut at, mut size) = (from, near);
+        let mut starts = 0.0;
+        let last = stops.len().saturating_sub(2);
+        let mut before = stops.get(last).map_or(0.0, |stop| -stop.at);
+        for (k, stop) in stops.iter().enumerate() {
+            let x = from.x + stop.at;
+            let (to, near) = match k + 1 == stops.len() {
+                true => (from, near),
+                false => {
+                    let (y, near) = line(x - at.x, dice);
+                    (Point::new(x, y), near)
+                }
+            };
+            let way = to.x - at.x;
+            let turns = way * before < 0.0;
+            let takes = way.abs() / speed;
+            legs.push(Leg {
+                starts,
+                takes,
+                from: at,
+                to,
+                near: [size, near],
+                turns,
+            });
+            starts += takes + stop.rests + if turns { tour.around } else { 0.0 };
+            (at, size, before) = (to, near, way);
+        }
+        if legs.is_empty() {
+            legs.push(Leg {
+                starts,
+                takes: 1.0,
+                from,
+                to: from,
+                near: [near; 2],
+                turns: false,
+            });
+        }
+        Self {
+            begins: dice.roll() * seconds,
+            legs,
+            sway: [dice.roll(), dice.roll(), dice.roll()],
+        }
+    }
+
+    /// When it is on its way, and for how long.
+    pub fn busy(&self, seconds: f32) -> Vec<[f32; 2]> {
+        let busy = |leg: &Leg| [(self.begins + leg.starts).rem_euclid(seconds), leg.takes];
+        self.legs.iter().map(busy).collect()
+    }
+
+    /// How much of its way it has covered after this part of the time, and how fast it is compared with its highest speed.
+    fn along(part: f32) -> (f32, f32) {
+        let (gone, speed) = if part < Self::FAST {
+            (part * part / (2.0 * Self::FAST), part / Self::FAST)
+        } else if part < Self::GLIDES {
+            (part - Self::FAST / 2.0, 1.0)
+        } else {
+            let long = 1.0 - Self::GLIDES;
+            let left = ((1.0 - part) / long).max(0.0);
+            (Self::WHOLE - long / 3.0 * left.powi(3), left * left)
+        };
+        (gone / Self::WHOLE, speed)
+    }
+
+    fn spot(&self, time: f32, seconds: f32, body: &Body) -> Spot {
+        let part = time / seconds;
+        let time = ahead(self.begins, time, seconds);
+        let now = self.legs.iter().rposition(|leg| leg.starts <= time);
+        let leg = &self.legs[now.unwrap_or(0)];
+        let gone = time - leg.starts;
+        let late = if leg.turns { 0.5 * Self::AROUND } else { 0.0 };
+        let (along, speed) = Self::along(((gone - late) / leg.takes).clamp(0.0, 1.0));
+        let near = leg.near[0] + along * (leg.near[1] - leg.near[0]);
+        let size = body.size * near;
+        let side = if leg.to.x < leg.from.x { -1.0 } else { 1.0 };
+        // It is never quite still, and each stroke pushes it a little.
+        let stroke = ((Self::STROKES * seconds).round() * part + self.sway[2]).fract();
+        let push = Self::PUSH * speed.min(1.0) * wave(stroke);
+        let slow = waves(seconds, 13.0) * part;
+        let aside = 0.05 * wave(slow + self.sway[0]) + side * push;
+        let bob = BOB * wave((BOBS * seconds).round() * part + self.sway[2]);
+        let way = leg.to - leg.from;
+        let at = leg.from + way * along + Point::new(aside, bob) * size;
+        let mut spot = Spot::new(at, near);
+        spot.width = side;
+        if leg.turns && gone < Self::AROUND {
+            let part = gone / Self::AROUND;
+            spot.width *= -turned(libm::cosf(soft(part) * std::f32::consts::PI));
+        }
+        spot.turn = LEAN * wave((LEANS * seconds).round() * part + self.sway[1])
+            + 0.5 * speed * wave(stroke + 0.25);
+        spot.speed = speed * way.x / (Self::WHOLE * leg.takes.max(1e-3)) / size;
+        spot
+    }
+}
+
 /// What a bird on the ground does for a while.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Doing {
@@ -413,6 +670,9 @@ pub(crate) struct Ground {
     pub step: f32,
     pub near: f32,
     pub gait: Gait,
+    /// Which part of a step it has done when it stands, and how far that is. With a quarter, its legs are beside each other.
+    pub stands: f32,
+    ahead: f32,
     /// When the first stretch begins. They fill the whole loop.
     pub begins: f32,
     pub stretches: Vec<Stretch>,
@@ -534,7 +794,7 @@ impl Ground {
         let side = room.signum();
         // Where it is after each of them, in steps. They are whole, so that both feet are on the ground.
         let mut places = Vec::new();
-        let mut last = 0.0;
+        let mut last = 0.0_f32;
         for k in 0..goes.len() {
             let others = (0..=most.max(0.0) as usize).map(|place| place as f32);
             let others =
@@ -547,14 +807,112 @@ impl Ground {
             };
             places.push(last);
         }
-        let mut stretches = Vec::new();
-        let mut at = 0.0;
         let before = places.iter().rev().nth(1).copied().unwrap_or_default();
-        let mut goes_right = if before > 0.0 { side < 0.0 } else { side > 0.0 };
+        let goes_right = if before > 0.0 { side < 0.0 } else { side > 0.0 };
+        let places = (places.iter().enumerate()).map(|(k, place)| (side * place, next(k)));
+        Self {
+            from,
+            step,
+            near,
+            gait,
+            stands: 0.0,
+            ahead: 0.0,
+            begins: goes.first().copied().unwrap_or_default(),
+            stretches: Self::stretches(places, goes_right, rate, seconds),
+        }
+    }
+
+    /// Goes far, to both sides of `from`, and rests now and then. `part` is the part of the time in which it goes.
+    #[allow(clippy::too_many_arguments)]
+    pub fn wander(
+        from: Point,
+        near: f32,
+        gait: Gait,
+        wades: bool,
+        room: [f32; 2],
+        part: f32,
+        body: &Body,
+        skin: &Skin,
+        seconds: f32,
+        dice: &mut Dice,
+    ) -> Self {
+        /// Nobody waits for a bird that wades to one place and back, but this one wants to get somewhere.
+        const WADES: f32 = 1.4;
+        let hops = matches!(gait, Gait::Hops | Gait::Climbs);
+        let can_walk = !hops && skin.stride() > 0.0;
+        let faster = if wades { WADES } else { 1.0 };
+        let rate = faster * rate(gait, can_walk, wades) * dice.between(0.9, 1.15);
+        let stands = if can_walk { 0.25 } else { 0.0 };
+        let step = Stride::new(gait, skin, 1.0).ahead * body.size * near;
+        let tour = Tour {
+            room: room.map(|room| (room / step.max(1e-3)).trunc()),
+            speed: rate,
+            begins: Self::RAMP,
+            around: Self::AROUND,
+            part,
+            is_whole: true,
+        };
+        let stops = tour.stops(seconds, dice);
+        let last = stops.len().saturating_sub(2);
+        let goes_right = match stops.get(last) {
+            Some(stop) => stop.at < 0.0,
+            None => room[1] > -room[0],
+        };
+        // Each time from when it sets off until it sets off again.
+        let (mut at, mut right) = (0.0, goes_right);
+        let places = Vec::from_iter(stops.iter().map(|stop| {
+            let way = stop.at - at;
+            let turns = (way > 0.0) != right;
+            (at, right) = (stop.at, way > 0.0);
+            let around = if turns { Self::AROUND } else { 0.0 };
+            (stop.at, way.abs() / rate + Self::RAMP + around + stop.rests)
+        }));
+        let mut stretches = Self::stretches(places.into_iter(), goes_right, rate, seconds);
+        if stops.is_empty() && part > 0.0 {
+            // Without any room, it looks to the other side for a while.
+            let back = dice.between(0.3, 0.7) * seconds;
+            let turn = |from: f32, until: f32, goes_right| {
+                let stretch = |until, doing, goes_right| Stretch {
+                    until,
+                    doing,
+                    goes_right,
+                    at: 0.0,
+                };
+                [
+                    stretch(from + Self::AROUND, Doing::TurnAround, goes_right),
+                    stretch(until, Doing::Stand, !goes_right),
+                ]
+            };
+            stretches = [
+                turn(0.0, back, goes_right),
+                turn(back, seconds, !goes_right),
+            ]
+            .concat();
+        }
+        Self {
+            from,
+            step,
+            near,
+            gait,
+            stands,
+            ahead: Stride::new(gait, skin, stands).ahead,
+            begins: dice.roll() * seconds,
+            stretches,
+        }
+    }
+
+    /// What a bird does that goes to these places, in steps to the right of its own, and sets off again after so many seconds.
+    fn stretches(
+        places: impl Iterator<Item = (f32, f32)>,
+        mut goes_right: bool,
+        rate: f32,
+        seconds: f32,
+    ) -> Vec<Stretch> {
+        let mut stretches = Vec::new();
+        let mut at = 0.0_f32;
         let mut until = 0.0;
-        for (k, place) in places.iter().enumerate() {
+        for (to, next) in places {
             let begin = until;
-            let to = side * place;
             let way = to - at;
             let mut add = |takes: f32, doing, goes_right, at| {
                 until += takes;
@@ -574,7 +932,7 @@ impl Ground {
                 add(takes, Doing::Go(way.abs()), goes_right, at);
             }
             at = to;
-            until = begin + next(k);
+            until = begin + next;
             stretches.push(Stretch {
                 until,
                 doing: Doing::Stand,
@@ -590,14 +948,7 @@ impl Ground {
                 at,
             });
         }
-        Self {
-            from,
-            step,
-            near,
-            gait,
-            begins: goes.first().copied().unwrap_or_default(),
-            stretches,
-        }
+        stretches
     }
 
     /// When it doesn't stand, and for how long.
@@ -636,9 +987,17 @@ impl Ground {
             _ => 0.0,
         };
         let size = body.size * self.near;
-        let stride = Stride::new(self.gait, skin, steps);
+        let mut stride = Stride::new(self.gait, skin, self.stands + steps);
+        if self.stands > 0.0 {
+            // It puts down its foot before it stands.
+            let lifts = match now.doing {
+                Doing::Go(_) => smooth((part.min(1.0 - part) * takes / 0.25).min(1.0)),
+                _ => 0.0,
+            };
+            stride.pose.lift = stride.pose.lift.map(|lift| lifts * lift);
+        }
         let side = if now.goes_right { 1.0 } else { -1.0 };
-        let gone = now.at * self.step + side * stride.ahead * size;
+        let gone = now.at * self.step + side * (stride.ahead - self.ahead) * size;
         let at = self.from + Point::new(gone, -stride.up * size);
         let mut spot = Spot::new(at, self.near);
         (spot.width, spot.air, spot.pose) = (side, stride.air, stride.pose);
@@ -702,6 +1061,7 @@ impl Route {
             Self::Approach(approach) => return approach.spot(time, seconds),
             Self::Float(swim) => swim.spot(part, seconds, body),
             Self::Swim(swim) => swim.spot(part, seconds, body),
+            Self::Paddle(paddle) => paddle.spot(time, seconds, body),
             Self::Ground(ground) => ground.spot(time, seconds, skin, body),
             Self::Sit(sit) => sit.spot(time, body),
         })

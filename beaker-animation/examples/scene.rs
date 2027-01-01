@@ -97,7 +97,8 @@ fn main() -> Result<()> {
         wishes: BTreeMap::new(),
         plot: match options.find("plot") {
             Some("rest") => Plot::Rest,
-            _ => Plot::Roam,
+            Some("roam") => Plot::Roam,
+            _ => Plot::Natural,
         },
         light: options.get("light", 1.0),
         most: options.get("most", 20),
