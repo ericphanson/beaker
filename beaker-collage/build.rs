@@ -18,7 +18,19 @@ const LISTS: [(&str, &str, &[&str]); 2] = [
     ),
 ];
 /// The fields that both lists have.
-const IN_BOTH: [&str; 6] = ["name", "title", "author", "year", "license", "source"];
+const IN_BOTH: [&str; 11] = [
+    "name",
+    "title",
+    "author",
+    "year",
+    "license",
+    "source",
+    "museum",
+    "technique",
+    "kind",
+    "short",
+    "group",
+];
 /// What only the scripts need.
 const LEFT_OUT: [&str; 3] = ["scan", "crop", "fold"];
 
@@ -75,6 +87,8 @@ fn rust(pictures: &str, field: &str, value: &Value) -> Option<String> {
     Some(match field {
         "name" => name(pictures, value)?,
         "site" => name("Site", value)?,
+        "kind" => name("Kind", value)?,
+        "group" => name("Group", value)?,
         "motion" => name("Motion", value)?,
         "habitats" | "suits" => format!("&{}", list(value, |one| name("Habitat", one))?),
         "size" | "color" => list(value, |one| Some(one.as_u64()?.to_string()))?,
@@ -82,6 +96,10 @@ fn rust(pictures: &str, field: &str, value: &Value) -> Option<String> {
         "bough" => format!("Some({})", bough(value)?),
         "height" | "horizon" if value.is_null() => "None".into(),
         "height" | "horizon" => format!("Some({:?})", value.as_f64()?),
+        "year" | "source" | "museum" | "technique" | "short" if value.is_null() => "None".into(),
+        "year" | "source" | "museum" | "technique" | "short" => {
+            format!("Some({:?})", value.as_str()?)
+        }
         _ => format!("{:?}", value.as_str()?),
     })
 }

@@ -706,6 +706,27 @@ fn models_and_version_need_no_photo() {
 }
 
 #[test]
+fn pictures_lists_where_they_come_from() {
+    let folder = Folder::new();
+    let text = folder.beaker(&["pictures"]).stdout;
+    let text = String::from_utf8(text).unwrap();
+    let line = "background  sea          Calm Sea, Gustave Courbet, 1866 · public domain  https://";
+    assert!(text.lines().any(|one| one.starts_with(line)), "{text}");
+    let line = "decoration  reeds        Yellow-breasted Rail, Robert Havell";
+    assert!(text.lines().any(|one| one.starts_with(line)), "{text}");
+    let told = folder.json(&["pictures"]);
+    assert_eq!(told.len(), text.lines().count());
+    for picture in told {
+        for field in [
+            "role", "name", "kind", "title", "license", "source", "group",
+        ] {
+            assert!(picture[field].is_string(), "{picture}");
+        }
+        assert!(picture["habitats"].is_array(), "{picture}");
+    }
+}
+
+#[test]
 fn cull_keeps_the_best_shot_and_leaves_the_photos_alone() {
     let folder = Folder::new();
     let photo = fs::read(Path::new("..").join(ONE)).unwrap();
@@ -1585,8 +1606,11 @@ fn collage_has_decorations_that_are_no_birds() {
     };
     let (of_bird, plain) = make(&["--layout=packed"]);
     let (mut told, decorated) = make(&["--decorations=reeds,moon"]);
-    let named = told.as_object_mut().unwrap().remove("decorations");
-    assert_eq!(named, Some(json!(["reeds", "moon"])));
+    let mut taken = |field: &str| told.as_object_mut().unwrap().remove(field).unwrap();
+    assert_eq!(taken("decorations"), json!(["reeds", "moon"]));
+    let credits = taken("credits");
+    assert_eq!(credits[0]["title"], "Yellow-breasted Rail");
+    assert_eq!(credits[1]["author"], "Lewis M. Rutherfurd");
     assert_eq!(told, of_bird);
     let pairs = plain.pixels().zip(decorated.pixels());
     let changed = pairs.filter(|(a, b)| a != b).count();

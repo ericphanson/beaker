@@ -5,6 +5,7 @@ use std::sync::{LazyLock, OnceLock};
 use ab_glyph::{Font, FontRef};
 use serde::{Deserialize, Serialize};
 
+use crate::credit::{Credit, Role};
 use crate::text::Line;
 
 macro_rules! typefaces {
@@ -87,6 +88,17 @@ impl Typeface {
         match self {
             Self::Typewriter => "Apache License 2.0",
             _ => "SIL Open Font License",
+        }
+    }
+
+    pub fn credit(self) -> Credit {
+        let [family, author, source] = self.origin();
+        Credit {
+            title: Some(family.into()),
+            author: Some(author.into()),
+            license: Some(self.license().into()),
+            source: Some(source.into()),
+            ..Credit::of(Role::Font, self.name())
         }
     }
 

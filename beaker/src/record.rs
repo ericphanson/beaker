@@ -15,7 +15,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::ser::{Formatter, Serializer};
 use serde_json::{json, Map, Value};
 
-use crate::collage::{Decoration, Scenery};
+use crate::collage::{Credit, Decoration, Scenery};
 use crate::detector::{or_default, Bird, Detections};
 use crate::geometry::PixelRect;
 use crate::models;
@@ -141,6 +141,13 @@ pub struct InCollage {
         skip_serializing_if = "Vec::is_empty"
     )]
     pub decorations: Vec<Decoration>,
+    /// Where the background, the decorations and the font of the title come from.
+    #[serde(
+        default,
+        deserialize_with = "or_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub credits: Vec<Credit>,
     /// Which of the birds that a person has chosen for a pattern or as the special one are from this photo, counted from 1.
     #[serde(
         default,
@@ -185,6 +192,13 @@ pub struct InAnimation {
     /// The name of the picture behind the birds, or the path of a photo. `None` for a plain color.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub background: Option<String>,
+    /// Where the background comes from.
+    #[serde(
+        default,
+        deserialize_with = "or_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub credits: Vec<Credit>,
     /// Where the sky, the water and the ground are, if the background is a photo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stage: Option<Stage>,
@@ -535,7 +549,7 @@ mod tests {
     use super::*;
     use std::io::Write as _;
 
-    const FULL: &str = r#"{"photo":"day/M\u00f6we \ud83d\udc26.jpg","relative":"b/a.jpg","width":6000,"height":4000,"taken":"2026-05-01T06:00:00.120","focal_mm":600.1,"birds":[{"number":1,"bbox":{"x1":0.1,"y1":2.0,"x2":1234.5677,"y2":3999.9},"confidence":0.95,"angle_degrees":323.7,"pose":{"name":"in_vegetation","confidence":0.93},"head":{"bbox":{"x1":1.0,"y1":2.0,"x2":3.0,"y2":4.0},"confidence":0.7},"sharpness":{"part":"head","verdict":"too_small","blur":43.8,"resolved":40.8,"pixels":30,"detail":8.25},"species":{"rank":"species","scientific":"Pica pica","english":"Eurasian Magpie","probability":0.99,"family":{"scientific":"Corvidae","english":"Crows, Jays, and Magpies","order":"Passeriformes"},"traits":{"mass_grams":240.0,"wing_mm":200.0,"life":"ground","gait":"walks","flight":"flaps","social":true,"nocturnal":false},"guesses":[{"scientific":"Pica pica","probability":0.99}]},"crops":["day/a_crop-head.jpg"],"ring":"K7"},{"number":2,"bbox":{"x1":1.0,"y1":2.0,"x2":3.0,"y2":4.0},"confidence":0.5,"species":{"rank":"bird","guesses":[]}}],"habitat":{"name":"open_water","confidence":0.8},"location_source":"photo","cull":{"series":3,"rank":1,"of":5,"keep":true,"lacks_detail":false},"boxes":"day/a_boxes.jpg","cutout":{"file":"day/a_cutout.png","fraction":0.21,"bounds":{"x":1,"y":2,"width":3,"height":4}},"collage":{"file":"c.png","decorations":["reeds","moon"],"places":[{"x":1,"y":2,"width":3,"height":4,"turned_degrees":-12.5,"mirrored":true,"flaw":"too blurred"}],"left_out":["too small"]},"quality":71.2,"sharpness":{"blur":43.8,"resolved":40.8,"pixels":4000},"zoo":null,"id":12345678901234567,"note":{"b":[1.0,2],"a":0.1}}"#;
+    const FULL: &str = r#"{"photo":"day/M\u00f6we \ud83d\udc26.jpg","relative":"b/a.jpg","width":6000,"height":4000,"taken":"2026-05-01T06:00:00.120","focal_mm":600.1,"birds":[{"number":1,"bbox":{"x1":0.1,"y1":2.0,"x2":1234.5677,"y2":3999.9},"confidence":0.95,"angle_degrees":323.7,"pose":{"name":"in_vegetation","confidence":0.93},"head":{"bbox":{"x1":1.0,"y1":2.0,"x2":3.0,"y2":4.0},"confidence":0.7},"sharpness":{"part":"head","verdict":"too_small","blur":43.8,"resolved":40.8,"pixels":30,"detail":8.25},"species":{"rank":"species","scientific":"Pica pica","english":"Eurasian Magpie","probability":0.99,"family":{"scientific":"Corvidae","english":"Crows, Jays, and Magpies","order":"Passeriformes"},"traits":{"mass_grams":240.0,"wing_mm":200.0,"life":"ground","gait":"walks","flight":"flaps","social":true,"nocturnal":false},"guesses":[{"scientific":"Pica pica","probability":0.99}]},"crops":["day/a_crop-head.jpg"],"ring":"K7"},{"number":2,"bbox":{"x1":1.0,"y1":2.0,"x2":3.0,"y2":4.0},"confidence":0.5,"species":{"rank":"bird","guesses":[]}}],"habitat":{"name":"open_water","confidence":0.8},"location_source":"photo","cull":{"series":3,"rank":1,"of":5,"keep":true,"lacks_detail":false},"boxes":"day/a_boxes.jpg","cutout":{"file":"day/a_cutout.png","fraction":0.21,"bounds":{"x":1,"y":2,"width":3,"height":4}},"collage":{"file":"c.png","decorations":["reeds","moon"],"credits":[{"role":"decoration","name":"moon","kind":"photo","title":"Full Moon"}],"places":[{"x":1,"y":2,"width":3,"height":4,"turned_degrees":-12.5,"mirrored":true,"flaw":"too blurred"}],"left_out":["too small"]},"quality":71.2,"sharpness":{"blur":43.8,"resolved":40.8,"pixels":4000},"zoo":null,"id":12345678901234567,"note":{"b":[1.0,2],"a":0.1}}"#;
 
     fn open(bytes: &[u8]) -> Option<Lines> {
         let input = Box::new(Cursor::new(bytes.to_vec()));
