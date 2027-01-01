@@ -17,8 +17,9 @@ const APART: f32 = 3.0;
 const LEAST_SEEN: f32 = 0.35;
 /// The same if the middle of a leg is less than this inside of the bird, in cells of the grid.
 const LEAST_DEPTH: f32 = 0.25;
-/// Half of the width of a leg, as a part of its length. Of two that are wider, mostly the feet can be seen.
-const WIDEST: f32 = 0.3;
+/// Half of the width of a leg, as a part of its length. If one of them is wider, mostly feet can be seen, which can't be told
+/// apart well, or something else that the bird stands on or holds.
+const WIDEST: f32 = 0.112;
 /// How far the part above the hip that both legs need goes up, compared to the girth of the bird.
 const ABOVE: f32 = 0.3;
 /// Where the lines of two legs are closer than this, compared to both widths, one of them covers the other.
@@ -110,11 +111,11 @@ impl Legs {
                 let is_hidden = |leg: &Leg| depth(bird, leg) < LEAST_DEPTH * grid.cell;
                 let is_short =
                     |leg: usize| widths[leg] > WIDEST * (both[leg].foot - both[leg].hip).length();
-                are_apart = gap(both, cells, grid) > APART * grid.cell;
+                are_apart = (APART * grid.cell..f32::INFINITY).contains(&gap(both, cells, grid));
                 match is_visible && !both.iter().any(is_hidden) {
                     _ if are_apart => None,
                     false => Some("One leg covers the other"),
-                    true if is_short(0) && is_short(1) => Some("Its legs are too short"),
+                    true if is_short(0) || is_short(1) => Some("Its legs are too short"),
                     true => None,
                 }
             }
