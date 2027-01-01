@@ -19,6 +19,7 @@ mod trip;
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::setting::Wire;
 use beaker_collage::Bird;
+use serde::{Deserialize, Serialize};
 
 pub use habit::{Role, View};
 pub use reel::Reel;
@@ -145,7 +146,7 @@ pub struct Zones {
 }
 
 /// What happens in a scene.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Plot {
     /// Birds circle, fly by, swim along and walk around.
     #[default]

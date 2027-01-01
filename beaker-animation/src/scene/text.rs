@@ -19,11 +19,24 @@ pub(super) struct Writer {
     scale: PxScale,
 }
 
+/// The size of a plate that somebody else writes on with a font of this size, which has about the same width as Noto Sans.
+pub(super) fn plate(lines: &[String], font: f32) -> Point {
+    /// The height of Noto Sans, in sizes of the font.
+    const HEIGHT: f32 = 1.362;
+    let writer = Writer::of_size(HEIGHT * font);
+    writer.size(lines) + MARGIN * 2.0 * (font / 16.0 - 1.0)
+}
+
 impl Writer {
     /// The letters suit a canvas of this height.
     pub fn new(height: f32) -> Self {
+        Self::of_size(22.0 * (height / 600.0).max(0.8))
+    }
+
+    /// From the top of the tallest letters to the bottom of the lowest ones, there are so many pixels.
+    fn of_size(size: f32) -> Self {
         let font = FontRef::try_from_slice(NOTO_SANS).expect("a bundled font is valid");
-        let scale = PxScale::from(22.0 * (height / 600.0).max(0.8));
+        let scale = PxScale::from(size);
         Self { font, scale }
     }
 

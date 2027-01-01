@@ -6,7 +6,7 @@ use beaker_collage::image::RgbaImage;
 use beaker_collage::Bird;
 
 use super::paint::Layer;
-use super::text::Writer;
+use super::text::{plate, Writer};
 use super::{Actor, Scene};
 use crate::draw::Puppet;
 use crate::reason::{Reason, Source};
@@ -145,6 +145,11 @@ fn body(bird: &Rect) -> Rect {
 }
 
 impl Tags {
+    /// For a program that writes them itself. `font` is the size of its letters, in pixels of the canvas.
+    pub fn of_font(scene: &Scene, skins: &[Skin], font: f32) -> Self {
+        Self::new(scene, skins, |lines| plate(lines, font))
+    }
+
     /// `size` measures the box around some lines of text, in pixels of the canvas.
     pub fn new(scene: &Scene, skins: &[Skin], size: impl Fn(&[String]) -> Point) -> Self {
         /// With more birds, their names would cover too much.

@@ -12,7 +12,7 @@ use beaker_collage::{Backdrop, Bird, Place};
 use rayon::prelude::*;
 
 use super::{Role, Scene, Shown};
-use crate::rig::Rig;
+use crate::rig::{Fix, Rig};
 use crate::skin::{smooth, Skin};
 
 const TAU: f32 = std::f32::consts::TAU;
@@ -373,7 +373,12 @@ pub struct Stickers {
 
 /// The mesh of a bird for a scene, in which birds have no border and no shadow around them.
 pub fn skin(bird: &Bird) -> Skin {
-    Skin::new(bird, Rig::of(bird), &area(bird))
+    corrected(bird, &Fix::default())
+}
+
+/// The same with what somebody has corrected.
+pub fn corrected(bird: &Bird, fix: &Fix) -> Skin {
+    Skin::new(bird, Rig::corrected(bird, fix), &area(bird))
 }
 
 fn area(bird: &Bird) -> Rect {

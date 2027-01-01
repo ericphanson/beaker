@@ -46,7 +46,8 @@ const BLURRED: f32 = 3.0;
 /// What birds that wade do on the water.
 const SHALLOW: &str = "Stays near the edge, where it is shallow";
 const LEFT_OUT: &str = "Left out";
-/// Birds without the end of their tail or a foot are only there if there are fewer others than this.
+/// Birds without the end of their tail or a foot, or of which beaker doesn't know what they do, are only there if there are fewer
+/// others than this.
 const FEW: usize = 3;
 
 /// What is known about a bird before it has a route.
@@ -506,6 +507,13 @@ fn fault(bird: &Bird, role: Role, has_heads: bool) -> Option<Fault> {
         (true, "its wings are open".into(), Source::Photo)
     } else if bird.has_lost_part {
         (false, Flaw::Torn.to_string(), Source::Outline)
+    } else if role == Role::Perch && bird.about.pose.is_none() {
+        // A swimming pelican would look wrong on a wire.
+        (
+            false,
+            "its pose and its feet are unclear".into(),
+            Source::Photo,
+        )
     } else {
         return None;
     };
