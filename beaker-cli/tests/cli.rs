@@ -1882,6 +1882,105 @@ fn animate_lets_people_say_how_a_single_bird_moves() {
 }
 
 #[test]
+fn animate_follows_a_plan() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    save_two_birds(&folder.path("b.jpg"));
+    fs::create_dir(folder.path("plans")).unwrap();
+    let plan = |plan: &Value| fs::write(folder.path("plans/plan.json"), plan.to_string()).unwrap();
+    let film = || fs::read(folder.path("animation.gif")).unwrap();
+    let size = || {
+        let film = film();
+        let film = gif::DecodeOptions::new().read_info(&film[..]).unwrap();
+        (film.width(), film.height())
+    };
+    let follow = ["animate", "--plan=plans/plan.json"];
+    let birds = |told: &Value| told["animation"]["birds"].as_array().unwrap().clone();
+
+    // An empty plan changes nothing.
+    folder.json(&[SHORT, &["."]].concat());
+    let usual = film();
+    plan(&json!({}));
+    folder.json(&[&follow[..], &SHORT[1..], &["."]].concat());
+    assert!(film() == usual);
+
+    // It says the same as the options, and the same bird can be there twice. Paths begin where the plan is.
+    let two = json!({
+        "size": [240, 160], "seconds": 2, "plot": "rest", "much": 0.5,
+        "birds": {
+            "one": {"photo": "../a.jpg", "side": "left", "often": 2},
+            "other": {"photo": "../a.jpg", "side": "right", "way": "stay"},
+        }
+    });
+    plan(&two);
+    let told = folder.json(&follow);
+    assert_eq!((told.len(), size()), (1, (240, 160)));
+    let [one, other] = &birds(&told[0])[..] else {
+        panic!("{}", told[0]);
+    };
+    assert_eq!(
+        one["wish"],
+        json!({"often": 2.0, "much": 1.0, "side": "left"})
+    );
+    assert_eq!(
+        (&other["wish"]["side"], &other["way"]),
+        (&json!("right"), &json!("stay"))
+    );
+    assert_eq!(told[0]["made_by"]["animate"]["much"], 0.5);
+
+    // An option has priority, and the other photos are only used if somebody asks for more birds.
+    let told = folder.json(&[&follow[..], &["--size=200x160", "--much=1.5", "b.jpg"]].concat());
+    assert_eq!((told.len(), size()), (1, (200, 160)));
+    assert_eq!(told[0]["made_by"]["animate"]["much"], 1.5);
+    let told = folder.json(&[&follow[..], &["--birds=3", "b.jpg"]].concat());
+    let count = Vec::from_iter(told.iter().map(|photo| birds(photo).len()));
+    assert_eq!(count, [1, 2], "{told:?}");
+
+    // From a pipe, paths begin in the current directory.
+    let goose = json!({"size": [240, 160], "seconds": 2, "birds": {"bird": {"photo": "a.jpg"}}});
+    let input = goose.to_string();
+    let told = fed(
+        &folder,
+        &["animate", "--plan=-", "--json"],
+        input.as_bytes(),
+    );
+    assert!(told.status.success(), "{}", errors(&told));
+    assert_eq!(birds(&lines(&told)[0]).len(), 1);
+
+    for (wrong, hint) in [
+        (json!({"brids": {}}), "unknown field `brids`"),
+        (
+            json!({"birds": {"it": {"photo": "../a.jpg", "sied": "left"}}}),
+            "unknown field `sied`",
+        ),
+        (
+            json!({"seconds": 1}),
+            "seconds: expected a number from 2 to 60",
+        ),
+        (
+            json!({"birds": {"it": {"photo": "../c.jpg"}}}),
+            "it: no such photo",
+        ),
+        (
+            json!({"birds": {"it": {"photo": "../b.jpg"}}}),
+            "b.jpg, so say with \"bird\" which one: [0.26, 0.",
+        ),
+        (
+            json!({"birds": {"it": {"photo": "../a.jpg", "bird": [0.0, 0.0]}}}),
+            "it: no bird at [0, 0]",
+        ),
+        (
+            json!({"seconds": 2, "birds": {"it": {"photo": "../a.jpg", "way": "circle"}}}),
+            "it can't circle: in this scene, the bird can only walk or stay",
+        ),
+    ] {
+        plan(&wrong);
+        let told = folder.beaker(&follow);
+        assert!(errors(&told).contains(hint), "{}", errors(&told));
+        assert!(!told.status.success(), "{wrong}");
+    }
+}
+
+#[test]
 fn animate_lets_the_birds_of_a_collage_move_in_their_places() {
     let folder = Folder::with(&[("example-2-birds.jpg", "a.jpg"), (ONE, "b.jpg")]);
     let layout = ["a.jpg", "b.jpg", "--layout=ring"];
