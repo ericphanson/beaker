@@ -82,7 +82,7 @@ pub fn knob(
     }
 
     let center = pos2(rect.center().x, rect.top() + 27.0);
-    let share = ((value - least) / (most - least)).clamp(0.0, 1.0);
+    let share = ((value - least) / (most - least).max(1e-3)).clamp(0.0, 1.0);
     let color = if is_own { blue() } else { ink() };
     let painter = ui.painter();
     painter.circle_filled(center, 26.0, field());

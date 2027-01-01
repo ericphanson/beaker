@@ -9,13 +9,15 @@ use crate::distance::distances;
 use crate::geometry::{Dice, Point, Rect};
 use crate::place::{Place, Posed};
 use crate::setting::{Setting, Wire};
-use crate::Gaze;
+use crate::{Dial, Dials, Gaze};
 
 /// How much heads count for the sizes of the birds.
 const HEADS: f32 = 0.4;
 /// The most wires, and with fewer of them a picture is calmer, so that birds can be a little smaller.
 const WIRES: usize = 9;
 const NEARLY: f32 = 0.8;
+/// With more wires than usual that somebody has chosen, birds have at least this fraction of their usual size.
+const KEPT: f32 = 0.5;
 /// The most that birds cover of the length of a wire, and of the space between two wires (four of five
 /// birds with half of what hangs down).
 const COVERED: f32 = 0.70;
@@ -61,7 +63,14 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
     };
     let largest = (1..=WIRES).map(size).fold(0.0, f32::max);
     let count = (1..=WIRES).find(|wires| size(*wires) >= NEARLY * largest);
-    let count = count.unwrap_or(1);
+    let usual = count.unwrap_or(1);
+    // Somebody can choose another number. All birds on a single wire are a picture of its own.
+    let most = (usual..=WIRES.min(even.len().max(usual)))
+        .take_while(|wires| size(*wires) >= KEPT * size(usual))
+        .last();
+    let most = most.unwrap_or(usual);
+    let own = task.style.dials.count(Dial::Wires);
+    let count = own.map_or(usual, |own| own.clamp(1, most));
     let size = size(count);
     let step = canvas.y / (count as f32 + 0.45);
 
@@ -100,6 +109,8 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
     let (_, places, wires) = best.expect("there are some tries");
     let setting = Setting {
         wires,
+        dials: Dials::from_iter([(Dial::Wires, count as f32)]),
+        limits: vec![(Dial::Wires, [1.0, most as f32])],
         ..Setting::default()
     };
     Ok((places, canvas / 2.0, setting))

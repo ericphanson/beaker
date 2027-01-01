@@ -21,13 +21,14 @@ use std::sync::Arc;
 
 use anyhow::{ensure, Context, Result};
 use beaker::collage::decor::{self, Site, Spot};
+use beaker::collage::dial::Dial;
 use beaker::collage::draw::Sticker;
 use beaker::collage::pattern::kaleidoscope::{Head, Kaleidoscope, Layer, Source};
 use beaker::collage::pattern::{Choices, Ground, Pattern};
 use beaker::collage::print::{self, Scene};
 use beaker::collage::{
-    arrange_with, ground, made_up, Arrangement, Backdrop, Bird, Decoration, Design, Finish, Flaw,
-    Layout, Look, Names, Place, Point, Rect, Scenery, Shape, Style,
+    arrange_with, ground, made_up, Arrangement, Backdrop, Bird, Decoration, Design, Dials, Finish,
+    Flaw, Layout, Look, Names, Place, Point, Rect, Scenery, Shape, Style,
 };
 use beaker::sort::Sort;
 use image::codecs::jpeg::JpegEncoder;
@@ -121,6 +122,9 @@ pub struct Arranged {
     pub left_out: Vec<(u32, Flaw)>,
     /// The rows between the names, in which birds stay when they turn.
     pub rows: Vec<[f32; 2]>,
+    /// What the layout has decided about its dials, and which values look good with these birds.
+    pub dials: Dials,
+    pub limits: Vec<(Dial, [f32; 2])>,
     /// The point around which they are arranged.
     pub center: Point,
     pub ground: Option<[u8; 3]>,
@@ -994,6 +998,8 @@ impl Studio {
                         .map(|(bird, flaw)| (numbers[*bird], *flaw))
                         .collect(),
                     rows: found.setting.rows.clone(),
+                    dials: found.setting.dials.clone(),
+                    limits: found.setting.limits.clone(),
                     center: found.center,
                     ground,
                     is_on_picture: matches!(plan.paper, Paper::Picture(_)),
