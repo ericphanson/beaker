@@ -8,7 +8,10 @@ the list of backgrounds has changed.
 The file has a small map for each background, in the order of backgrounds.json, one below the other. Each pixel is a part of the whole
 picture. Red and green are where this part goes, to the right and down, if the wind comes from the left: 128 is nowhere, and 1 and 255
 are as far as possible. Blue is how: 0 for leaves that go to and fro in the wind, and 128 for clouds that drift all the time.
-beaker-animation/src/scene/air.rs reads it. Backgrounds without a function here stay still.
+beaker-animation/src/scene/air.rs reads it.
+
+Rules say what moves in simple pictures. In photos with trunks, boughs and houses, somebody has drawn outlines, too, and wind/ has the
+finished maps. A background without a rule and without a map stays still.
 """
 
 import json
@@ -74,6 +77,9 @@ def dunes(picture, x, y):
 
 
 def map_of(name):
+    finished = Path(__file__).parent / "wind" / f"{name}.png"
+    if finished.exists():
+        return np.asarray(Image.open(finished).convert("RGB"))
     still = np.full((*SIZE[::-1], 3), (128, 128, SWAYS), np.uint8)
     moves = {"clouds": clouds, "grasses": grasses, "dunes": dunes}.get(name)
     if moves is None:
