@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::bones::Pin;
 use crate::grid::Grid;
 use crate::limbs::Leg;
+use crate::reason::{Reason, Source};
 use crate::rig::{is_beyond_neck, legs, Eye, Joint, Line, Rig, Shape};
 use crate::wings::{fields, from_line, Beat, CALM, STRONG};
 
@@ -156,6 +157,10 @@ pub struct Skin {
     lids: Vec<f32>,
     /// Where the joints are in the mesh.
     pub(crate) pins: Vec<(Joint, Pin)>,
+    /// Whether it can walk, and why. This only matters if it is supposed to.
+    pub walks: Reason,
+    /// Why some parts move less than others.
+    reasons: Vec<Reason>,
 }
 
 impl Skin {
@@ -221,19 +226,21 @@ impl Skin {
             let room = -bird.outline.distance(eye.at) / eye.radius;
             (0.92 * room).min(LIDS)
         });
-        let (weights, can_walk) = weights(bird, &rig, &shape, &rest);
+        let (weights, hindrance) = weights(bird, &rig, &shape, &rest);
         let mut skin = Self {
             parts: [triangles.len(), 0, 0],
             free: [1.0; 6],
             lids: lids.collect(),
             pins: Vec::new(),
+            walks: Reason::new("", Source::Outline, ""),
+            reasons: Vec::new(),
             weights,
             rest,
             triangles,
             ground,
             rig,
         };
-        if can_walk {
+        if hindrance.is_none() {
             skin.part_legs(&distances);
         }
         skin.sort_wings();
@@ -273,11 +280,28 @@ impl Skin {
             step([0.0; 2], [LIFT, 0.0]),
             step([0.0; 2], [0.0, LIFT]),
         ];
-        let steps = match can_walk {
-            true => skin.untorn(&steps, TORN, &distances),
-            false => 0.0,
+        let (steps, known) = match hindrance {
+            Some(known) => (0.0, known),
+            None => match skin.untorn(&steps, TORN, &distances) {
+                0.0 => (0.0, "Its legs would tear off the picture"),
+                steps => (steps, "Two legs that are apart"),
+            },
         };
+        let so = match steps > 0.0 {
+            true => "Can walk",
+            false => "Can't walk, so it stands or hops",
+        };
+        skin.walks = Reason::new(known, skin.rig.source(Joint::Foot(0)), so);
         skin.free = [head, tail, calm, strong, ankles, steps];
+        if skin.rig.flaps {
+            skin.reasons.extend(skin.beat().reason);
+            skin.rig.flaps = skin.can_beat();
+        }
+        if skin.rig.head.is_some() && head < 0.5 {
+            let so = "Turns its head only a little, or the picture would tear";
+            let reason = Reason::new("Its head touches its body", Source::Outline, so);
+            skin.reasons.push(reason);
+        }
         skin
     }
 
@@ -463,6 +487,17 @@ impl Skin {
     /// Where each vertex is in this pose, in units.
     pub fn bent(&self, pose: &Pose) -> Vec<Point> {
         self.bent_with(pose, &self.beat())
+    }
+
+    /// What decides how the bird moves, whatever it does. [`Act`](crate::Act) and [`Takeoff`](crate::Takeoff) have reasons of
+    /// their own.
+    pub fn reasons(&self) -> Vec<Reason> {
+        self.rig
+            .reasons
+            .iter()
+            .chain(&self.reasons)
+            .cloned()
+            .collect()
     }
 
     /// Whether its wings can beat. Some can't go far enough in the picture without looking broken, so the bird glides.
@@ -772,8 +807,13 @@ fn gap(legs: &[(Leg, Vec<usize>)], grid: &Grid) -> f32 {
     gaps.fold(f32::INFINITY, f32::min)
 }
 
-/// The weights of these points, and whether the legs are far enough apart to walk.
-fn weights(bird: &Bird, rig: &Rig, shape: &Shape, points: &[Point]) -> (Vec<Weights>, bool) {
+/// The weights of these points, and what keeps the bird from walking.
+fn weights(
+    bird: &Bird,
+    rig: &Rig,
+    shape: &Shape,
+    points: &[Point],
+) -> (Vec<Weights>, Option<&'static str>) {
     let Shape { grid, is_in } = shape;
     let cells = 0..grid.len();
     let from_body = grid.paths(is_in, &[shape.nearest(rig.body)]);
@@ -849,7 +889,13 @@ fn weights(bird: &Bird, rig: &Rig, shape: &Shape, points: &[Point]) -> (Vec<Weig
     });
 
     let mut carried = Vec::from_iter(is_in.iter().map(|is_in| is_in.then_some(1.0)));
-    let can_walk = gap(&legs, grid) > APART * grid.cell;
+    let hindrance = match legs.len() {
+        0 => Some("No legs found"),
+        1 => Some("Only one leg found"),
+        2 if gap(&legs, grid) > APART * grid.cell => None,
+        2 => Some("Its legs touch"),
+        _ => Some("Too many legs found"),
+    };
     let (mut ankles, mut feet) = (Vec::new(), Vec::new());
     for (leg, cells) in legs {
         let length = (leg.foot - leg.hip).length();
@@ -903,5 +949,5 @@ fn weights(bird: &Bird, rig: &Rig, shape: &Shape, points: &[Point]) -> (Vec<Weig
             wings: shares,
         }
     };
-    (points.iter().map(weights).collect(), can_walk)
+    (points.iter().map(weights).collect(), hindrance)
 }

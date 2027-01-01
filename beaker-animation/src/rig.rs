@@ -6,12 +6,13 @@
 use std::f32::consts::PI;
 
 use beaker_collage::geometry::{wrap, Point, Rect};
+use beaker_collage::pose::Pose;
 use beaker_collage::{Bird, Part};
 use serde::{Deserialize, Serialize};
 
 use crate::grid::Grid;
 use crate::limbs::{Leg, Limbs, Wing};
-use crate::reason::Source;
+use crate::reason::{Reason, Source};
 use crate::wings;
 
 /// An eye with less confidence is often a dark spot on the plumage.
@@ -45,6 +46,11 @@ const LEAST_TAIL: f32 = 1.45;
 pub(crate) const FASTEST: f32 = 2.1;
 pub(crate) const SLOWEST: f32 = 1.4;
 const WINGS: [f32; 2] = [8.0, 15.0];
+
+/// What follows from the pose, and from the joints of the wings.
+const IN_AIR: &str = "Stays in the air";
+const ON_FEET: &str = "Stays where its feet are";
+const WINGS_TURN: &str = "Each wing turns around its shoulder and its wrist";
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Line {
@@ -95,6 +101,8 @@ pub struct Rig {
     pub is_cut: bool,
     /// How we know where the joints are, apart from those that were only guessed from the outline.
     pub sources: Vec<(Joint, Source)>,
+    /// What decides whether the bird flies and whether its wings beat.
+    pub reasons: Vec<Reason>,
 }
 
 /// A point of a rig. A person can move all of them but the head, the bill and the hips.
@@ -182,16 +190,26 @@ impl Rig {
     /// How often the wings beat in a second. Large birds beat them more slowly, and they have long wings and a small head.
     /// It is slower than in nature, so that a film has at least ten frames for a beat.
     pub fn beats(&self) -> f32 {
+        self.pace().0
+    }
+
+    /// The same with the reason.
+    pub fn pace(&self) -> (f32, Reason) {
+        let beats = |rate: f32| format!("Beats them {rate:.1} times a second");
         let length =
             |wing: &Wing| (wing.wrist - wing.shoulder).length() + (wing.tip - wing.wrist).length();
         let longest = self.wings.iter().map(length).fold(0.0, f32::max);
         let heads = self.head.map_or(0.0, |head| longest / head.radius);
         if heads == 0.0 {
-            return (SLOWEST + FASTEST) / 2.0;
+            let rate = (SLOWEST + FASTEST) / 2.0;
+            let known = "Nobody knows how long its wings are";
+            return (rate, Reason::new(known, Source::Chance, beats(rate)));
         }
         let [short, long] = WINGS;
         let share = ((heads - short) / (long - short)).clamp(0.0, 1.0);
-        FASTEST + (SLOWEST - FASTEST) * share
+        let rate = FASTEST + (SLOWEST - FASTEST) * share;
+        let known = format!("Its wings are {:.0} times as long as its head", heads / 2.0);
+        (rate, Reason::new(known, Source::Photo, beats(rate)))
     }
 
     /// The joints that a person can move, and where they are. A tail that was not found has a tip nevertheless, where it
@@ -248,12 +266,46 @@ impl Rig {
         let about = &bird.about;
         let limbs = Limbs::of(bird);
         let has_wings = limbs.as_ref().is_some_and(|limbs| !limbs.wings.is_empty());
-        let is_flying = fix.is_flying.unwrap_or(has_wings || about.is_flying());
+        let (is_flying, reason) = match (fix.is_flying, about.pose) {
+            (Some(true), _) => (true, Reason::new("Flying", Source::Person, IN_AIR)),
+            (Some(false), _) => (false, Reason::new("Sitting", Source::Person, ON_FEET)),
+            (None, Some(Pose::Flying)) => (true, Reason::new("Flying", Source::Photo, IN_AIR)),
+            (None, _) if has_wings => {
+                let reason = Reason::new("Spread wings", Source::Photo, IN_AIR);
+                let sure = limbs.as_ref().map_or(0.0, |limbs| limbs.sure);
+                (true, reason.sure(sure))
+            }
+            (None, Some(pose)) => {
+                let known = match pose {
+                    Pose::InWater => "In water",
+                    Pose::InVegetation => "On a plant",
+                    Pose::OnStructure => "On something built",
+                    _ => "On the ground",
+                };
+                (false, Reason::new(known, Source::Photo, ON_FEET))
+            }
+            (None, None) => {
+                let known = "No sign that it flies";
+                (false, Reason::new(known, Source::Photo, ON_FEET))
+            }
+        };
+        let mut reasons = vec![reason];
         // The outline does not tell whether the wings of a bird in flight can be seen.
         let is_spread = limbs.as_ref().is_none_or(|limbs| limbs.is_spread);
         // Wings must not pull along another bird that overlaps this one in the photo.
         let is_alone = about.others == 0;
-        let flaps = is_flying && is_alone && (has_wings || is_spread || fix.is_flying.is_some());
+        let why = match is_flying {
+            true if !is_alone => Some((
+                "Overlaps another bird",
+                "Holds its wings still, so that they don't pull at the other bird",
+            )),
+            true if !has_wings && !is_spread && fix.is_flying.is_none() => {
+                Some(("Its wings are hidden or folded", "Holds them still"))
+            }
+            _ => None,
+        };
+        let flaps = is_flying && why.is_none();
+        reasons.extend(why.map(|(known, so)| Reason::new(known, Source::Photo, so)));
 
         let eyes = about.eyes.iter().filter(|eye| eye.confidence >= SURE_EYE);
         let eyes = Vec::from_iter(eyes.map(|eye| Eye {
@@ -302,6 +354,7 @@ impl Rig {
             is_flying,
             flaps,
             is_cut: bird.is_cut.contains(&true),
+            reasons,
             // The first source that is known for a joint counts.
             sources: fix
                 .joints
@@ -363,7 +416,25 @@ impl Rig {
                 rig.sources.extend(from_photo(&mut joints));
                 let others = wings::from_outline(bird, &rig, &limbs, &shape);
                 let missing = 2 - rig.wings.len();
+                let (found, count) = (rig.wings.len(), others.len().min(missing));
                 rig.wings.extend(others.into_iter().take(missing));
+                let reason = match (found, count) {
+                    (0, 0) => {
+                        let so = "Its wings turn around the body as a whole";
+                        Reason::new("No joints found in its wings", Source::Outline, so)
+                    }
+                    (_, 0) => {
+                        let wings = if found == 1 { "one wing" } else { "both wings" };
+                        let known = format!("Joints of {wings} found");
+                        Reason::new(known, Source::Photo, WINGS_TURN).sure(limbs.sure)
+                    }
+                    (0, _) => Reason::new("Shape of its wings", Source::Outline, WINGS_TURN),
+                    _ => {
+                        let known = "Joints of one wing, and the shape of the other one";
+                        Reason::new(known, Source::Outline, WINGS_TURN)
+                    }
+                };
+                rig.reasons.push(reason);
             }
             _ if is_flying => {}
             limbs => {

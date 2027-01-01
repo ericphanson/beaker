@@ -7,6 +7,7 @@
 use beaker_collage::geometry::{elevation, Point};
 use beaker_collage::Place;
 
+use crate::reason::{Reason, Source};
 use crate::rhythm::Rhythm;
 use crate::rig::Rig;
 use crate::skin::{smooth, Pose, Skin};
@@ -59,6 +60,8 @@ pub struct Takeoff {
     /// Whether the second photo shows the bird from the side. If it doesn't, the bird seems to slide, so another photo is
     /// better if there is one.
     pub is_from_side: bool,
+    /// Why it looks like this.
+    pub reasons: Vec<Reason>,
     /// Which way the sitting bird goes in its photo, and whether the flying one has to be mirrored for that.
     goes_right: bool,
     is_mirrored: bool,
@@ -80,6 +83,9 @@ fn goes_right(rig: &Rig) -> bool {
         rig.faces_right
     }
 }
+
+/// What [`lengths`] measures.
+const SAME: [&str; 3] = ["bill", "back", "head"];
 
 /// What has the same length in both photos of a bird, the best one first: from the eye to the tip of the bill, the back from
 /// the neck to the tail, and the head, whose box is lower if the bird stretches its neck forward.
@@ -121,8 +127,32 @@ impl Takeoff {
         if one.is_cut || other.is_cut || one.is_flying || !other.is_flying {
             return None;
         }
-        let mut ratios = lengths(one).into_iter().zip(lengths(other));
-        let size = ratios.find_map(|(a, b)| Some(a? / b?)).unwrap_or(1.0);
+        let so = "Takes off: the photos change when it leaves the ground";
+        let known = "A second photo shows it in flight";
+        let mut reasons = vec![Reason::new(known, Source::Photo, so)];
+        let ratios = lengths(one).into_iter().zip(lengths(other));
+        let mut ratios = ratios.zip(SAME);
+        let size = ratios.find_map(|((a, b), part)| Some((a? / b?, part)));
+        let size = size.map_or(1.0, |(size, part)| {
+            let known = format!("The length of its {part} in both photos");
+            let so = "Both photos show the bird in the same size";
+            reasons.push(Reason::new(known, Source::Photo, so));
+            size
+        });
+        let is_mirrored = goes_right(one) != goes_right(other);
+        if is_mirrored {
+            let so = "The flying photo is mirrored, so that it flies to where it looked";
+            reasons.push(Reason::new(
+                "Faces the other way in flight",
+                Source::Photo,
+                so,
+            ));
+        }
+        let is_from_side = is_from_side(one, other);
+        if !is_from_side {
+            let so = "Seems to slide a little, because there is no photo from the side";
+            reasons.push(Reason::new("Flies toward the camera", Source::Photo, so));
+        }
         let [from, to] = [one, other].map(|rig| elevation(rig.axis));
         // The sitting bird turns toward the leap as far as it can, and the flying one begins with that angle.
         let first = (0.6 * STEEP - from).clamp(-TURNS[0], TURNS[0]);
@@ -133,9 +163,10 @@ impl Takeoff {
             climb,
             rhythm: Rhythm::of(other),
             size,
-            is_from_side: is_from_side(one, other),
+            is_from_side,
+            reasons,
             goes_right: goes_right(one),
-            is_mirrored: goes_right(one) != goes_right(other),
+            is_mirrored,
             turned: [first, second],
             later: (climb - to).clamp(-LATER, LATER),
             joined: [shoulders(one), shoulders(other)],

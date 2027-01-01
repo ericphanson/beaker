@@ -9,6 +9,7 @@ use beaker_collage::geometry::Point;
 use beaker_collage::Bird;
 
 use crate::limbs::{Limbs, Wing};
+use crate::reason::{Reason, Source};
 use crate::rig::{is_beyond_neck, Rig, Shape};
 use crate::skin::smooth;
 
@@ -108,6 +109,8 @@ pub struct Beat {
     parts: Vec<[Part; 2]>,
     /// The lowest and the highest angle, compared with the photo, for calm and for strong beats.
     ranges: [[f32; 2]; 2],
+    /// Why they go so far, see [`Beat::within`].
+    pub reason: Option<Reason>,
 }
 
 impl Beat {
@@ -209,7 +212,11 @@ impl Beat {
             let [lowest, highest] = [until(-2.0, &limits), until(2.0, &limits)];
             [aim[0].min(0.0).max(lowest), aim[1].max(0.0).min(highest)]
         });
-        Self { ranges, parts }
+        Self {
+            ranges,
+            parts,
+            reason: None,
+        }
     }
 
     /// The angles of a beat that can be made without tearing the picture. `free` is how much of a calm and of a strong beat
@@ -226,11 +233,24 @@ impl Beat {
             self.ranges[1] = calm;
         }
         let further = |k| between(calm, self.ranges[1], k as f32 / 10.0);
-        let enough = (0..10).map(further).find(|range| self.seen(*range) >= SEEN);
-        self.ranges[0] = enough.unwrap_or(self.ranges[1]);
-        if self.seen(self.ranges[0]) < HARDLY_SEEN {
+        let enough = (0..10).find(|k| self.seen(further(*k)) >= SEEN);
+        self.ranges[0] = enough.map_or(self.ranges[1], further);
+        let [low, high] = self.ranges[0];
+        let (known, so) = if self.seen(self.ranges[0]) < HARDLY_SEEN {
             self.ranges = [[0.0; 2]; 2];
-        }
+            let so = "Glides, because a beat would hardly show or look torn";
+            ("Its wings can hardly move in this view", so.into())
+        } else if enough == Some(0) {
+            let so = format!("They beat through {:.0} degrees", high - low);
+            ("Its wings show well in this view", so)
+        } else {
+            let so = format!(
+                "They beat further, through {:.0} degrees, so that it shows",
+                high - low
+            );
+            ("Its wings hardly change in this view", so)
+        };
+        self.reason = (!self.parts.is_empty()).then(|| Reason::new(known, Source::Photo, so));
         self
     }
 
@@ -494,6 +514,7 @@ mod tests {
             flaps: true,
             is_cut: false,
             sources: Vec::new(),
+            reasons: Vec::new(),
         })
     }
 
@@ -530,6 +551,23 @@ mod tests {
         let [one, other] = [one, other].map(|[wrist, tip]| wrist + tip);
         assert!(one.y < -0.2 && other.y > 0.2, "{one:?} {other:?}");
         assert!(one.x.abs() < 1e-4 && (one.y + other.y).abs() < 1e-4);
+    }
+
+    #[test]
+    fn wings_hold_still_if_a_beat_would_hardly_show() {
+        let wings = [
+            wing([0.1, 0.0], [0.6, 0.0], [1.4, 0.0]),
+            wing([-0.1, 0.0], [-0.6, 0.0], [-1.4, 0.0]),
+        ];
+        let beats = |free| {
+            let beat = beat(wings, Point::default(), Point::default()).within(free);
+            let reason = beat.reason.as_ref().unwrap();
+            (beat.is_visible(), reason.known.clone(), reason.so.clone())
+        };
+        let (is_visible, known, so) = beats([1.0; 2]);
+        assert!(is_visible && known.ends_with("show well in this view") && so.contains("beat"));
+        let (is_visible, known, so) = beats([0.1; 2]);
+        assert!(!is_visible && known.contains("hardly move") && so.starts_with("Glides"));
     }
 
     #[test]

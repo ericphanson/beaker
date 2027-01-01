@@ -560,6 +560,8 @@ fn a_foot_that_carries_the_bird_stays_on_the_ground() {
     let one_leg = skin(|own| own.legs[1][2].seen = -1.0);
     assert!(one_leg.walk(0.0).is_none());
     assert_eq!(one_leg.stride(), 0.0);
+    let known = [&walker, &one_leg].map(|skin| skin.walks.known.as_str());
+    assert_eq!(known, ["Two legs that are apart", "Only one leg found"]);
 }
 
 #[test]
@@ -598,16 +600,72 @@ fn wings_beat_a_few_times_and_then_hold_still() {
 }
 
 #[test]
-fn wings_hold_still_if_another_bird_overlaps_them() {
+fn what_is_known_about_a_bird_changes_its_motion_and_the_reason() {
+    type Change = fn(&mut About);
+    let person = Fix {
+        is_flying: Some(false),
+        ..Fix::default()
+    };
+    let none = Fix::default();
+    let changes: [(&str, &Fix, Change, bool, bool); 5] = [
+        ("Flying", &none, |_| {}, true, true),
+        ("Spread wings", &none, |about| about.pose = None, true, true),
+        // Its wings would pull along the other bird.
+        (
+            "Overlaps another bird",
+            &none,
+            |about| about.others = 1,
+            true,
+            false,
+        ),
+        (
+            "In water",
+            &none,
+            |about| {
+                about.pose = Some(beaker_collage::pose::Pose::InWater);
+                about.joints = None;
+            },
+            false,
+            false,
+        ),
+        ("Sitting", &person, |_| {}, false, false),
+    ];
     let bird = flier();
-    let mut about = bird.about.clone();
-    about.others = 1;
-    let bird = Bird::new(bird.pixels.as_ref().clone(), about).unwrap();
-    let skin = skin(&bird);
-    let mut pose = Pose::default();
-    pose.flap(0.25, 1.0);
-    assert!(skin.rig.is_flying && !skin.can_beat());
-    assert_eq!(skin.bent(&pose), skin.rest);
+    let all = changes.map(|(known, ..)| known);
+    for (known, fix, change, flies, beats) in changes {
+        let mut about = bird.about.clone();
+        change(&mut about);
+        let bird = Bird::new(bird.pixels.as_ref().clone(), about).unwrap();
+        let area = Place::new(0, Point::default(), 1.0).bounds(&bird);
+        let skin = Skin::new(&bird, Rig::corrected(&bird, fix), &area.grown(0.1));
+        let act = Act::new(&skin.rig, Moves::default(), 6.0, 1);
+        let reasons = Vec::from_iter(skin.reasons().into_iter().chain(act.reasons.clone()));
+        let is_there = |known: &str| reasons.iter().any(|reason| reason.known == known);
+        assert!(is_there(known), "{known}: {reasons:?}");
+        assert_eq!(
+            is_there("Flying") || is_there("Spread wings"),
+            flies,
+            "{known}"
+        );
+        for other in all.into_iter().skip(2).filter(|other| *other != known) {
+            assert!(!is_there(other), "{known}: {reasons:?}");
+        }
+        let says_so = reasons
+            .iter()
+            .any(|reason| reason.so.starts_with("Beats its wings"));
+        let wings = Pose {
+            wings: [1.0; 2],
+            beat: 1.0,
+            ..Pose::default()
+        };
+        let moves = (0..60).any(|k| act.pose(0.1 * k as f32).beat > 0.0);
+        assert_eq!(
+            (says_so, moves && skin.bent(&wings) != skin.rest),
+            (beats, beats),
+            "{known}"
+        );
+        assert_eq!(skin.rig.is_flying, flies, "{known}");
+    }
 }
 
 fn flier() -> Bird {

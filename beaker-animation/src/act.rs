@@ -4,6 +4,7 @@
 use beaker_collage::geometry::Dice;
 use serde::{Deserialize, Serialize};
 
+use crate::reason::{Reason, Source};
 use crate::rhythm::Rhythm;
 use crate::rig::Rig;
 use crate::skin::{smooth, Pose};
@@ -81,6 +82,8 @@ pub struct Act {
     /// `None` if the wings do not beat.
     rhythm: Option<Rhythm>,
     is_cut: bool,
+    /// Why it does this.
+    pub reasons: Vec<Reason>,
 }
 
 impl Act {
@@ -88,6 +91,7 @@ impl Act {
         let mut dice = Dice::new(seed);
         let looks_at_us = rig.head.is_some_and(|head| head.looks_at_us);
         let calmer = dice.between(CALMER[0], CALMER[1]);
+        let mut reasons = Vec::new();
         let (mut looks, mut blinks) = (Vec::new(), Vec::new());
         let mut at = dice.between(0.1, 0.9);
         let mut last = [0.0; 2];
@@ -143,7 +147,34 @@ impl Act {
         let stays = dice.between(STAYS[0], STAYS[1]).min(0.4 * seconds);
         let shifts = dice.between(0.0, (seconds - stays - SHIFT).max(0.0));
         let side = if dice.roll() < 0.5 { -1.0 } else { 1.0 };
+        if rig.head.is_some() {
+            let [least, most] = HOLD.map(|hold| calmer * hold);
+            let so = format!("Looks somewhere else every {least:.1} to {most:.1} seconds");
+            reasons.push(Reason::new("No two birds are alike", Source::Chance, so));
+        }
+        if looks_at_us {
+            let so = "Turns its head to both sides";
+            reasons.push(Reason::new("Looks at the camera", Source::Photo, so));
+        }
+        if rig.is_cut {
+            let so = "Its body doesn't move, so that the edge stays straight";
+            let known = "Cut off by the edge of the photo";
+            reasons.push(Reason::new(known, Source::Photo, so));
+        }
+        let rhythm = rig.flaps.then(|| {
+            let (_, reason) = rig.pace();
+            let rhythm = Rhythm::of(rig).in_loop(seconds);
+            let (rate, row, glide) = (rhythm.beats, rhythm.row, rhythm.glide);
+            let so = if glide > 0.0 {
+                format!("Beats its wings {row:.0} times, {rate:.1} a second, and glides for {glide:.1} seconds")
+            } else {
+                format!("Beats its wings {rate:.1} times a second")
+            };
+            reasons.push(Reason { so, ..reason });
+            rhythm
+        });
         Self {
+            reasons,
             seconds,
             begins: dice.roll() * seconds,
             moves,
@@ -158,7 +189,7 @@ impl Act {
             ),
             phase: dice.roll(),
             is_flying: rig.is_flying,
-            rhythm: rig.flaps.then(|| Rhythm::of(rig).in_loop(seconds)),
+            rhythm,
             is_cut: rig.is_cut,
         }
     }
