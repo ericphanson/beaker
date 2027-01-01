@@ -80,8 +80,12 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       const names = ['app-one/beaker-gui_bg.wasm.zst', 'app-one/beaker-work_bg.wasm.zst'];
       assert.deepEqual(programs.map(({ path }) => path), names);
       assert.ok(programs[1].start >= programs[0].end, 'they share the connection');
-      const { loaded, size } = await page.evaluate(() => told.findLast(({ url }) => url.includes('beaker-work')));
-      assert.equal(loaded, size, 'the page does not hear that the download has ended');
+      // The last message can come after the program.
+      const hasEnded = () => {
+        const { loaded, size } = told.findLast(({ url }) => url.includes('beaker-work')) ?? {};
+        return size && loaded === size;
+      };
+      await page.waitForFunction(hasEnded, null, { timeout: 5000 });
     });
 
     test('a sheet closes when its file is downloaded', async () => {
