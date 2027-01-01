@@ -26,7 +26,7 @@ const LISTS: [List; 2] = [
         about: "A picture that comes with beaker.",
         role: "Background",
         own: &[
-            "focus", "size", "color", "habitats", "suits", "horizon", "stage",
+            "focus", "size", "color", "habitats", "suits", "sky", "stage",
         ],
         made: &["small", "plates", "wind"],
     },
@@ -112,8 +112,14 @@ impl List {
         let values = fields.into_iter().map(|field| {
             let value = match (entry.get(field), field) {
                 (None, "bough" | "stage") => return Ok(format!("{field}: None")),
-                (value, _) => value.ok_or(format!("has no `{field}`"))?,
+                // Each fact is only in one place.
+                (Some(_), "sky") if entry.contains_key("stage") => {
+                    return Err("has `sky` twice, also in its `stage`".into());
+                }
+                (None, "sky") => entry.get("stage").and_then(|stage| stage.get("sky")),
+                (value, _) => value,
             };
+            let value = value.ok_or(format!("has no `{field}`"))?;
             let value = rust(field, value)
                 .ok_or_else(|| format!("has a wrong kind of value for `{field}`: {value}"))?;
             Ok(format!("{field}: {value}"))
@@ -141,8 +147,9 @@ fn rust(field: &str, value: &Value) -> Option<String> {
         "bough" => format!("Some({})", bough(value)?),
         // `beaker_animation::Stage` reads it, as it does for the photos of other people.
         "stage" => format!("Some({:?})", value.to_string()),
-        "height" | "horizon" if value.is_null() => "None".into(),
-        "height" | "horizon" => format!("Some({:?})", value.as_f64()?),
+        "sky" => format!("{:?}", value.as_f64()?),
+        "height" if value.is_null() => "None".into(),
+        "height" => format!("Some({:?})", value.as_f64()?),
         "year" | "source" | "museum" | "technique" | "short" if value.is_null() => "None".into(),
         "year" | "source" | "museum" | "technique" | "short" => {
             format!("Some({:?})", value.as_str()?)

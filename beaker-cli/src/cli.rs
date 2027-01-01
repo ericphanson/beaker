@@ -609,10 +609,8 @@ pub struct Collage {
 
     /// A color, such as white, "#d0e8f0" or 208,232,240, transparent, or auto for a color that suits the birds.
     /// With --layout flower and tiles, auto is the background of the photo, and with branch a painting. Or a picture:
-    /// sky, clouds, dusk, sunset, sea, night, river, waves, grasses, woods, dunes, mountains, park, farm, common, marsh, forest,
-    /// glade, railing, benches, tower, window, beeches, ferns, brook, jungle, boulders, granite, snow, lake, ice, mist, desert,
-    /// harbor, sunrise, bois, a file of your own, or picture for one of beaker's pictures that suits the birds. `beaker pictures`
-    /// says what they are
+    /// one that comes with beaker, such as sky, river or snow (`beaker pictures` lists them), picture for one of these that suits
+    /// the birds, or a file of your own
     #[arg(long, value_name = "COLOR|PICTURE", default_value = "auto", value_parser = background)]
     pub background: Background,
 
@@ -823,12 +821,11 @@ pub struct Animate {
     #[arg(long)]
     pub no_names: bool,
 
-    /// The picture behind the birds: sky, clouds, dusk, sunset, sea, night, river, waves, grasses, woods, dunes, mountains, or
-    /// a photo of your own. Or park, farm, common, marsh, forest, glade, railing, benches, tower, window, harbor, ice, desert or
-    /// sunrise, which are photos of places, in which birds are about as large as they would be there. By default, beaker chooses
-    /// one of the first twelve, which suits the birds. With --layout, it can also be one of the other backgrounds that
-    /// `beaker pictures` lists, picture for one that suits the birds, or a color, such as white, "#d0e8f0" or 208,232,240, and by
-    /// default, it is a color that suits the birds
+    /// The picture behind the birds: a photo of your own, or one that comes with beaker, such as sea, dunes or park. In photos of
+    /// places, such as park, harbor or desert, birds are about as large as they would be there. By default, beaker chooses
+    /// one that suits the birds. `beaker pictures` lists all backgrounds. Some are only for --layout, with which this can also
+    /// be picture for one that suits the birds, or a color, such as white, "#d0e8f0" or 208,232,240, and by default, it is a color
+    /// that suits the birds
     #[arg(long, value_name = "PICTURE|COLOR", default_value = "auto", value_parser = background)]
     pub background: Background,
 
@@ -1033,7 +1030,8 @@ pub(crate) fn background(text: &str) -> Result<Background, String> {
             } else if is_photo(path) || path.is_file() {
                 Ok(Background::File(path.into()))
             } else {
-                let or = "transparent, a picture that --help lists, or the path of a picture";
+                let or =
+                    "transparent, a picture that `beaker pictures` lists, or the path of a picture";
                 color(text)
                     .map(Background::Plain)
                     .map_err(|colors| format!("{colors}, {or}"))
@@ -1597,15 +1595,10 @@ mod tests {
 
     #[test]
     fn backgrounds_are_colors_or_pictures() {
-        let command = <Cli as clap::CommandFactory>::command();
-        let collage = command.find_subcommand("collage").unwrap();
-        let mut options = collage.get_arguments();
-        let option = options.find(|option| option.get_id() == "background");
-        let help = option.and_then(clap::Arg::get_help).unwrap().to_string();
         for scenery in Scenery::ALL {
             let name = scenery.name();
             assert_eq!(background(name), Ok(Background::Scenery(*scenery)));
-            assert!(color(name).is_err() && help.contains(name), "{name}");
+            assert!(color(name).is_err(), "{name}");
         }
         assert_eq!(background("White"), Ok(Background::Plain([255; 3])));
         let own = Background::File("My sky.jpg".into());

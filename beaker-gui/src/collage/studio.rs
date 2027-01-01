@@ -896,7 +896,7 @@ impl Studio {
         let beside = stay.filter(|_| is_rough);
         let beside = beside.map_or(known, |before| before.beside.clone());
         let size = found.arrangement.size;
-        let horizon = plan.sky.and_then(|scenery| scenery.horizon(size));
+        let horizon = plan.sky.map(|scenery| scenery.end_of_sky(size));
         let is_in_sky = |(one, _): &&(Decorated, Hand)| one.what.origin().site == Site::Sky;
         // Beaker shows at least one of those that it has chosen.
         let chosen = plan.decorations.iter().filter(|(one, _)| one.is_optional);
@@ -2357,7 +2357,7 @@ mod tests {
         // Only the moon depends on where the sky ends.
         plan.sky = Some(Scenery::Night);
         let now = where_all_are(&mut studio, &plan);
-        let horizon = Scenery::Night.horizon(plan.size).unwrap();
+        let horizon = Scenery::Night.end_of_sky(plan.size);
         assert!(now[&20].y < horizon, "{now:?}");
         all.insert(20, now[&20]);
         assert_eq!(now, all);

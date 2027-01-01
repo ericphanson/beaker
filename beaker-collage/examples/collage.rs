@@ -103,8 +103,8 @@ fn main() -> Result<()> {
         let picture = picture.expect("the file is part of beaker").into_rgba8();
         (*decoration, decoration.cutout(picture))
     });
-    let horizon = scenery.and_then(|scenery| scenery.horizon(found.size));
-    let there = decor::decorate(cutouts, are_some, &mut birds, &mut found, horizon);
+    let end_of_sky = scenery.map(|scenery| scenery.end_of_sky(found.size));
+    let there = decor::decorate(cutouts, are_some, &mut birds, &mut found, end_of_sky);
     println!("{there:?} of {decorations:?}");
     time("decorate", start);
     if let Some(changes) = changes.get("print") {

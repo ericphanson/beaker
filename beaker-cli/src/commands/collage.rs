@@ -570,8 +570,9 @@ fn make(
             };
             let cutouts = decorations.into_iter();
             let cutouts = cutouts.map(|decoration| (decoration, cutout(decoration)));
-            let horizon = scenery.and_then(|scenery| scenery.horizon(arrangement.size));
-            let around = decor::decorate(cutouts, are_some, &mut birds, &mut arrangement, horizon);
+            let end_of_sky = scenery.map(|scenery| scenery.end_of_sky(arrangement.size));
+            let around =
+                decor::decorate(cutouts, are_some, &mut birds, &mut arrangement, end_of_sky);
             let boughs = arrangement.setting.boughs.iter();
             let mut decorations = Vec::from_iter(boughs.map(|planted| planted.decoration));
             decorations.extend(around);

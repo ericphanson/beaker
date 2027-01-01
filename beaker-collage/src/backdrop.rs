@@ -153,8 +153,9 @@ pub struct Origin {
     pub habitats: &'static [Habitat],
     /// Other habitats with birds that look right in front of it.
     pub suits: &'static [Habitat],
-    /// Where the sky ends, as a fraction of the height: 0 if the picture has no sky, and `None` if the sky has no clear end.
-    pub horizon: Option<f32>,
+    /// Where the sky ends, as a fraction of the height: 0 if the picture has no sky, and 1 if there is nothing else. In the JSON, it
+    /// is a part of the [`stage`](Self::stage) if there is one.
+    pub sky: f32,
     /// Where birds can move in it, in the JSON of `--stage`, which `beaker_animation::Stage` reads. `None` if it is only for collages.
     pub stage: Option<&'static str>,
     /// What moves in it if there is wind, as a small map in WebP, which `scripts/wind.py` explains. The website's program has these
@@ -183,11 +184,11 @@ pub fn suiting(birds: &[&Bird]) -> Vec<(Scenery, f32)> {
         // A bird from an unknown habitat can be from any.
         let usual = Habitat::ALL.iter().map(fits).sum::<f32>() / Habitat::ALL.len() as f32;
         let fits = mean(&|bird| Habitat::of(&bird.about).as_ref().map_or(usual, fits));
-        // Birds in flight need a high sky, and nobody sees one behind the grasses.
-        let sky = if is_sky {
-            1.0
+        // Birds in flight need a high sky, and nobody sees one in the mist or behind the grasses, which fill the whole picture.
+        let sky = if is_sky || origin.sky < 1.0 {
+            origin.sky
         } else {
-            origin.horizon.unwrap_or(0.0)
+            0.0
         };
         let score = fits + 0.5 * flying * sky;
         // Most birds are seen by day.
@@ -245,13 +246,13 @@ impl Scenery {
         Backdrop::new(picture, Point::new(x, y))
     }
 
-    /// Where the [sky ends](Origin::horizon) on a canvas of this size, in pixels from the top.
-    pub fn horizon(self, size: [u32; 2]) -> Option<f32> {
+    /// Where the [sky ends](Origin::sky) on a canvas of this size, in pixels from the top.
+    pub fn end_of_sky(self, size: [u32; 2]) -> f32 {
         let origin = self.origin();
         let [x, y] = origin.focus;
         let [_, top, _, down] = visible(origin.size, Point::new(x, y), size);
-        let at = f64::from(origin.horizon?) * f64::from(origin.size[1]);
-        Some(((at - top) / down).clamp(0.0, 1.0) as f32 * size[1] as f32)
+        let at = f64::from(origin.sky) * f64::from(origin.size[1]);
+        ((at - top) / down).clamp(0.0, 1.0) as f32 * size[1] as f32
     }
 }
 
@@ -468,14 +469,14 @@ mod tests {
 
     #[test]
     fn the_sky_ends_at_the_same_place_in_every_format() {
-        assert_eq!(Scenery::Sky.horizon([600, 400]), None);
+        assert_eq!(Scenery::Sky.end_of_sky([600, 400]), 400.0);
         // The sky is lighter than the sea.
         let night = Scenery::Night;
         let decoder = WebPDecoder::new(Cursor::new(night.file())).unwrap();
         let picture = DynamicImage::from_decoder(decoder).unwrap().into_rgb8();
         for size in [[600, 400], [600, 200], [300, 600]] {
             let canvas = night.backdrop(picture.clone()).canvas(size);
-            let end = night.horizon(size).unwrap();
+            let end = night.end_of_sky(size);
             let light = |y: f32| {
                 let row = canvas.rows().nth(y as usize).unwrap();
                 row.map(|pixel| u32::from(pixel.0[1])).sum::<u32>() / size[0]

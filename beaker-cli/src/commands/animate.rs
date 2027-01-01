@@ -180,6 +180,10 @@ fn check(args: &Animate) -> Result<()> {
     let is_text = matches!(args.layout, Some(Layout::Shape(Shape::Text(_))));
     check_usage(args.text.is_none() || is_text, "--text needs --layout text")?;
     collage::check_text("--text", args.text.as_deref())?;
+    let scenes = Vec::from_iter(Stage::sceneries().map(|scenery| scenery.name())).join(", ");
+    let only_for_collages = format!(
+        "this --background is only for collages: use a --layout with it, or one of {scenes}"
+    );
     let (is_right, why) = match &args.background {
         Background::Auto | Background::Picture | Background::File(_) => (true, ""),
         Background::Transparent => (false, "an animation cannot be transparent"),
@@ -193,7 +197,7 @@ fn check(args: &Animate) -> Result<()> {
         ),
         Background::Scenery(scenery) => (
             args.layout.is_some() || Stage::sceneries().any(|one| one == *scenery),
-            "this --background is only for collages: use a --layout with it, or choose a picture that --help lists",
+            only_for_collages.as_str(),
         ),
     };
     check_usage(is_right, why)?;

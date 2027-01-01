@@ -191,7 +191,7 @@ pub fn suiting(birds: &[&Bird], behind: Option<Scenery>) -> Vec<(Decoration, f32
     let has_ground = !matches!(behind, Some(Scenery::Sky | Scenery::Sunset));
     let is_night = behind == Some(Scenery::Night);
     let behind = behind.map(Scenery::origin);
-    let has_sky = behind.is_none_or(|origin| origin.horizon != Some(0.0));
+    let has_sky = behind.is_none_or(|origin| origin.sky > 0.0);
     let score = |decoration: &Decoration| {
         let Origin { site, .. } = decoration.origin();
         let suits = |habitat: &Habitat| decoration.origin().habitats.contains(habitat);
@@ -483,13 +483,13 @@ impl Room {
 
 /// Finds a place for a decoration where it belongs and where there is room. It hides at most the feet of birds. `cutout` is
 /// its position in `birds`, which also has the birds and other decorations of the arrangement. What belongs in the sky is
-/// in the upper half, and above the [`horizon`](crate::Scenery::horizon) of the picture behind them.
+/// in the upper half, and above the [end of the sky](crate::Scenery::end_of_sky) in the picture behind them.
 pub fn spot(
     decoration: Decoration,
     cutout: usize,
     birds: &[Bird],
     arrangement: &Arrangement,
-    horizon: Option<f32>,
+    end_of_sky: Option<f32>,
 ) -> Spot {
     let Origin {
         site,
@@ -547,7 +547,7 @@ pub fn spot(
                     }
                     let is_in_place = site != Site::Sky
                         || bounds.center().y + at.y <= room.view.center().y
-                            && horizon.is_none_or(|end| bounds.bottom + at.y <= end);
+                            && end_of_sky.is_none_or(|end| bounds.bottom + at.y <= end);
                     for is_in_front in [false, true] {
                         let found = room.score(site, &points, at, is_in_front);
                         let Some((score, has_room)) = found else {
@@ -642,12 +642,12 @@ pub fn decorate(
     are_some: bool,
     birds: &mut Vec<Bird>,
     arrangement: &mut Arrangement,
-    horizon: Option<f32>,
+    end_of_sky: Option<f32>,
 ) -> Vec<Decoration> {
     let mut found = Vec::new();
     for (decoration, cutout) in decorations {
         birds.push(cutout);
-        let spot = spot(decoration, birds.len() - 1, birds, arrangement, horizon);
+        let spot = spot(decoration, birds.len() - 1, birds, arrangement, end_of_sky);
         let is_needed = found.is_empty() && !decoration.is_in_sky();
         if spot.has_room || is_needed || !are_some {
             arrangement.add(spot);
@@ -888,10 +888,13 @@ mod tests {
         }
         // Where there is no sky, somebody who wants the moon still gets it.
         let moon = count + Decoration::Moon as usize;
-        for horizon in [300.0, 5.0] {
-            let found = spot(Decoration::Moon, moon, &birds, &bare, Some(horizon));
-            let is_in_sky = found.place.bounds(&birds[moon]).bottom <= horizon;
-            assert_eq!((is_in_sky, found.has_room), (horizon > 5.0, horizon > 5.0));
+        for end_of_sky in [300.0, 5.0] {
+            let found = spot(Decoration::Moon, moon, &birds, &bare, Some(end_of_sky));
+            let is_in_sky = found.place.bounds(&birds[moon]).bottom <= end_of_sky;
+            assert_eq!(
+                (is_in_sky, found.has_room),
+                (end_of_sky > 5.0, end_of_sky > 5.0)
+            );
         }
     }
 }
