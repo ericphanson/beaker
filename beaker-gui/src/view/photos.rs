@@ -320,7 +320,7 @@ fn paint(
 }
 
 /// The species, and what is wrong with the photo. That a photo is sharp is not worth a word.
-fn caption(collection: &Collection, photo: usize) -> String {
+pub fn caption(collection: &Collection, photo: usize) -> String {
     let one = &collection.photos[photo];
     let bird = one.best_bird();
     let is_named = |bird: usize| {

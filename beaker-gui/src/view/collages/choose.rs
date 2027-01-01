@@ -320,6 +320,11 @@ impl Collages {
         Some((held, others))
     }
 
+    /// Whether there is more than one photo to choose from for the bird that is held.
+    pub fn has_other_photos(&self, cx: &Cx) -> bool {
+        self.others(cx).is_some_and(|(_, others)| others.len() > 1)
+    }
+
     /// Says on a phone which photos `other_photos` shows.
     pub fn other_photos_tab(&self, cx: &Cx) -> Option<Tab> {
         let (held, others) = self.others(cx)?;

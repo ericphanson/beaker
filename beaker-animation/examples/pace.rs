@@ -408,6 +408,7 @@ fn choice(plot: Plot, most: usize, seed: u64, options: &Options) -> Choice {
         seconds: options.get("seconds", SECONDS),
         seed,
         lively: cutouts::lively(options),
+        wind: 1.0,
         wishes: BTreeMap::new(),
         plot,
         most,

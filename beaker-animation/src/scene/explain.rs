@@ -1,5 +1,6 @@
 //! What a scene knows about its birds and its stage, for people who want to see how it is made: small tags beside the birds, faint
-//! lines at the edges of the water and of the ground, and dots along the routes. A program draws the texts in a font of its own.
+//! lines at the edges of the water and of the ground and where birds sit, and dots along the routes. A program draws the texts in a
+//! font of its own.
 
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::image::RgbaImage;
@@ -601,7 +602,10 @@ impl Scene {
             }
         }
         if let Some(horizon) = self.zones.horizon {
-            let wires = self.wires.iter().map(|wire| wire.0[1].y);
+            let wires = self
+                .perches
+                .iter()
+                .map(|wire| wire.at(wire.length() / 2.0).y);
             let mut others = lines.iter().map(|line| line.0).chain(wires);
             let is_clear = others.all(|y| (y - horizon).abs() > 0.05 * height);
             if horizon > 0.06 * height && horizon < height && is_clear {
@@ -657,7 +661,7 @@ impl Scene {
         self.actors.iter().map(route).collect()
     }
 
-    /// Faint lines at the edges of the water and of the ground, and dots along the routes. They are behind all birds and never
+    /// Faint lines at the edges of the water and of the ground and where birds sit, and dots along the routes. They are behind all birds and never
     /// move.
     pub fn marks(&self, skins: &[Skin]) -> Vec<Layer> {
         const DASH: f32 = 7.0;
@@ -675,6 +679,15 @@ impl Scene {
                     let begin = left + (right - left) * k as f32 / count;
                     let ends = [begin, begin + DASH * scale];
                     let dash = ends.map(|x| (Point::new(x, y + *lower * scale), *opacity));
+                    mark.line(&dash, 1.3 * scale);
+                }
+            }
+            // Wires can be seen anyway.
+            for perch in self.perches.iter().filter(|perch| !perch.is_drawn) {
+                let count = (perch.length() / (2.0 * DASH * scale)) as usize;
+                for begin in (0..=count).map(|k| 2.0 * k as f32 * DASH * scale) {
+                    let ends = [begin, begin + DASH * scale].map(|along| perch.at(along));
+                    let dash = ends.map(|at| (at + Point::new(0.0, *lower * scale), *opacity));
                     mark.line(&dash, 1.3 * scale);
                 }
             }

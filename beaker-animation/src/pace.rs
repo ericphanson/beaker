@@ -171,7 +171,8 @@ pub(crate) struct Moments {
     /// How many there are in a loop without quiet times, and how long a bird rests between two on average.
     pub count: f32,
     pub rest: f32,
-    quiet: Vec<[f32; 2]>,
+    /// Nothing begins from one of these moments to the other.
+    pub quiet: Vec<[f32; 2]>,
     free: Vec<f32>,
 }
 

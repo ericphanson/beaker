@@ -132,6 +132,8 @@ pub struct Wish<'a> {
     /// A point that they look at, in fractions of the canvas.
     pub pin: Option<Point>,
     pub is_transparent: bool,
+    /// Bends the picture of a bird that moves.
+    pub bend: Option<super::animation::Bend<'a>>,
 }
 
 /// For pictures that are shown smaller than they are.
@@ -253,16 +255,25 @@ impl Stage {
     /// The bird at a point of the screen: the one in front, or the nearest if the point is a little beside them.
     pub fn bird_at(&self, birds: &[Bird], at: Pos2) -> Option<u32> {
         let canvas = self.canvas.filter(|canvas| canvas.contains(at))?;
-        let scale = canvas.width() / self.size(canvas).x;
-        let at = self.to_canvas(canvas, at);
-        let away = |place: &Place| {
-            let own = place.frame().to_bird(at);
-            (birds[place.bird].outline.distance(own) * place.size * scale).max(0.0)
-        };
+        let away = |place: &Place| self.distance(birds, place, 0.0, canvas, at).max(0.0);
         let all = self.poses.iter().rev().map(|place| (away(place), place));
         let near = all.filter(|(away, _)| *away < REACH);
         let (_, hit) = near.min_by(|a, b| a.0.total_cmp(&b.0))?;
         Some(hit.bird as u32)
+    }
+
+    /// How far a point of the screen is from a bird with this much room around it, in units. It is negative inside.
+    pub fn distance(
+        &self,
+        birds: &[Bird],
+        place: &Place,
+        room: f32,
+        canvas: Rect,
+        at: Pos2,
+    ) -> f32 {
+        let scale = canvas.width() / self.size(canvas).x;
+        let own = place.frame().to_bird(self.to_canvas(canvas, at));
+        (birds[place.bird].outline.distance(own) - room) * place.size * scale
     }
 
     /// The box around a bird, on the screen.
@@ -316,8 +327,19 @@ impl Stage {
 
     /// Where a bird belongs in the arrangement.
     pub fn home(&self, number: u32) -> Option<Place> {
-        let mut places = self.arranged.iter().flat_map(|arranged| &arranged.places);
+        let mut places = self.homes().iter();
         places.find(|place| place.bird == number as usize).copied()
+    }
+
+    /// The places of the arrangement, from back to front.
+    pub fn homes(&self) -> &[Place] {
+        let arranged = self.arranged.as_ref();
+        arranged.map_or(&[], |arranged| &arranged.places)
+    }
+
+    /// Where the birds are now.
+    pub fn places(&self) -> &[Place] {
+        &self.poses
     }
 
     #[cfg(test)]
@@ -342,7 +364,7 @@ impl Stage {
         Point::new(at.x, at.y)
     }
 
-    fn to_screen(&self, canvas: Rect, at: Point) -> Pos2 {
+    pub fn to_screen(&self, canvas: Rect, at: Point) -> Pos2 {
         canvas.min + vec2(at.x, at.y) / self.size(canvas) * canvas.size()
     }
 
@@ -470,6 +492,17 @@ impl Stage {
                 continue;
             };
             let frame = pose.place.frame();
+            let on_screen = |own: Point| {
+                let at = frame.to_canvas(Point::new(own.x * pose.width, own.y));
+                canvas.min + vec2(at.x, at.y) * scale
+            };
+            let bent = wish
+                .bend
+                .and_then(|bend| bend(number, texture.id(), *area, &on_screen));
+            if let Some(mesh) = bent {
+                painter.add(mesh);
+                continue;
+            }
             let mut mesh = Mesh::with_texture(texture.id());
             let [left, top, width, height] = *area;
             let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)].map(|(x, y)| {

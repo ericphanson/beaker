@@ -87,6 +87,8 @@
 pub mod aim;
 pub mod backdrop;
 pub mod bird;
+pub mod bough;
+pub mod credit;
 pub mod decor;
 pub mod dial;
 mod distance;
@@ -105,6 +107,7 @@ pub mod missing;
 pub mod motion;
 mod packing;
 pub mod pattern;
+pub mod perch;
 pub mod place;
 pub mod pose;
 pub mod print;
@@ -122,6 +125,7 @@ use serde::{Deserialize, Serialize};
 pub use aim::{Aiming, Gaze, Look};
 pub use backdrop::{Backdrop, Scenery};
 pub use bird::{About, Bird, Names, Part};
+pub use credit::{credits, Credit};
 pub use decor::Decoration;
 pub use dial::{Dial, Dials};
 pub use draw::{draw, Finish};
@@ -129,6 +133,7 @@ pub use favorites::Favorites;
 pub use flaw::Flaw;
 pub use geometry::{Point, Rect};
 pub use pattern::Pattern;
+pub use perch::Perch;
 pub use place::{Place, Stance};
 pub use setting::Setting;
 pub use title::Title;
@@ -138,7 +143,9 @@ use image::{Rgba, RgbaImage};
 
 use faces::uncover;
 use geometry::median;
-use layouts::{class, flock, group, packed, pairs, plate, repeat, ring, shape, stare, wires, Task};
+use layouts::{
+    branch, class, flock, group, packed, pairs, plate, repeat, ring, shape, stare, wires, Task,
+};
 
 /// The longer side of the canvas in pixels, below which birds may be enlarged to twice their size.
 const LEAST: f32 = 2000.0;
@@ -163,6 +170,8 @@ pub enum Layout {
     Plate,
     /// On wires.
     Wires,
+    /// A few of them on a bough from an old print, or on two. Most of the picture is plants and background.
+    Branch,
     /// Close together on paper in this shape.
     Shape(Shape),
     /// A pattern that continues seamlessly if copies of the picture are put next to each other. Birds at an
@@ -178,7 +187,7 @@ impl Layout {
     pub const FLOCK: Self = Self::Flock(flock::CURVE);
 
     /// All layouts with the defaults of what they can be adjusted to.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Packed,
         Self::Ring,
         Self::Stare(None),
@@ -187,6 +196,7 @@ impl Layout {
         Self::Class,
         Self::Plate,
         Self::Wires,
+        Self::Branch,
         Self::Shape(Shape::Heart),
         Self::Repeat,
         Self::FLOCK,
@@ -203,6 +213,7 @@ impl Layout {
             Self::Class => "class",
             Self::Plate => "plate",
             Self::Wires => "wires",
+            Self::Branch => "branch",
             Self::Shape(_) => "shape",
             Self::Repeat => "repeat",
             Self::Flock(_) => "flock",
@@ -282,6 +293,7 @@ impl Style {
             Layout::Class => (Gaze::In, 6.0, -0.4),
             Layout::Plate => (Gaze::Left, 8.0, 0.2),
             Layout::Wires => (Gaze::In, 0.0, 0.05),
+            Layout::Branch => (Gaze::In, 14.0, 0.05),
             Layout::Shape(Shape::Heart) => (Gaze::In, 28.0, 0.05),
             Layout::Shape(_) => (Gaze::OneWay, 28.0, 0.05),
             Layout::Repeat => (Gaze::Around, 22.0, 0.05),
@@ -310,6 +322,7 @@ impl Style {
             Layout::Ring | Layout::Plate | Layout::Wires | Layout::Shape(_) | Layout::Flock(_) => {
                 0.18
             }
+            Layout::Branch => 0.032,
         }
     }
 
@@ -338,6 +351,8 @@ pub struct Arrangement {
     pub places: Vec<Place>,
     /// Birds without a place, and why.
     pub left_out: Vec<(usize, Flaw)>,
+    /// Birds without a place because the layout shows only a few.
+    pub spare: Vec<usize>,
     /// Birds that have a place in spite of a flaw, because there are only a few birds or a person wants them.
     pub flawed: Vec<(usize, Flaw)>,
     /// The point around which the birds are arranged.
@@ -376,7 +391,11 @@ impl Judged {
         let [width, height] = size.map(|side| side as f32);
         // The usual size is what the canvas allows, or less if most birds have too few pixels for that. Then
         // the canvas shrinks.
-        let room = (style.covered() * width * height / birds.len() as f32).sqrt();
+        let many = match style.layout {
+            Layout::Branch => branch::usual(birds.len(), wanted.len()),
+            _ => birds.len() as f32,
+        };
+        let room = (style.covered() * width * height / many).sqrt();
         let real = birds.iter().filter(|bird| !bird.is_stand_in);
         let unit = median(real.clone().map(|bird| bird.unit)).unwrap_or(room);
         let sharp = median(real.clone().map(|bird| bird.crisp())).unwrap_or(unit);
@@ -523,7 +542,15 @@ fn arrange_all(
     };
     let hides_feet = hides_feet(&style.layout);
     let is_chosen = |k: &usize| left_out.iter().all(|(other, _)| other != k);
-    let chosen = Vec::from_iter((0..birds.len()).filter(is_chosen));
+    let mut chosen = Vec::from_iter((0..birds.len()).filter(is_chosen));
+    let mut spare = Vec::new();
+    if layout == Layout::Branch {
+        let some = chosen.iter().map(|&k| (&birds[k], wanted.contains(&k)));
+        let some = branch::some(&Vec::from_iter(some), style.seed);
+        let some = Vec::from_iter(some.into_iter().map(|k| chosen[k]));
+        spare = std::mem::replace(&mut chosen, some);
+        spare.retain(|k| !chosen.contains(k));
+    }
     if let Some(special) = layout.star() {
         *special = chosen.binary_search(special).unwrap_or(0);
     }
@@ -539,6 +566,7 @@ fn arrange_all(
 
     let sizes = match style.dials.is_on(Dial::Sizes) {
         Some(true) => traits::drawn_sizes(&shown),
+        None if layout == Layout::Branch => traits::drawn_sizes(&shown),
         _ => vec![1.0; shown.len()],
     };
     // For true sizes, a bird with few pixels can be enlarged, and then the canvas shrinks.
@@ -595,6 +623,7 @@ fn arrange_all(
         Layout::Class => class::arrange(&task)?,
         Layout::Plate => plate::arrange(&task)?,
         Layout::Wires => wires::arrange(&task)?,
+        Layout::Branch => branch::arrange(&task)?,
         Layout::Shape(shape) => shape::arrange(&task, shape)?,
         Layout::Repeat => repeat::arrange(&task)?,
         Layout::Flock(curve) => flock::arrange(&task, curve)?,
@@ -617,6 +646,7 @@ fn arrange_all(
         flawed: flawed.collect(),
         places,
         left_out,
+        spare,
         center,
         setting,
     };
@@ -775,7 +805,8 @@ mod tests {
                     let found = arranged(&birds, size, &Style::of(layout.clone()));
                     let shown =
                         std::collections::BTreeSet::from_iter(found.places.iter().map(|p| p.bird));
-                    assert_eq!(shown.len(), count, "{layout:?}");
+                    assert_eq!(shown.len() + found.spare.len(), count, "{layout:?}");
+                    assert!(found.spare.is_empty() || layout == Layout::Branch && count > 7);
                     let [width, height] = found.size.map(|side| side as f32);
                     for place in &found.places {
                         let bird = &birds[place.bird];
@@ -961,7 +992,9 @@ mod tests {
             if !Dial::of(&Design::Layout(layout.clone())).contains(&Dial::Sizes) {
                 continue;
             }
-            let found = arranged(&birds, SIZE, &sized);
+            // There is no room for more on a bough.
+            let count = if layout == Layout::Branch { 4 } else { 8 };
+            let found = arranged(&birds[..count], SIZE, &sized);
             // The bird in the middle is larger than the others.
             let least = |k: usize| {
                 let of_species = found.places.iter().filter(|place| place.bird % 4 == k);

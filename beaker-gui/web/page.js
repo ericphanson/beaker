@@ -333,6 +333,7 @@ async function tile(path, part, wide, high) {
 
 const VIA = ['in', 'tab'];
 
+const showsRate = new URLSearchParams(location.search).has('fps');
 const address = () => location.hash || '#species';
 const via = () => Math.max(0, VIA.indexOf(history.state?.via ?? 'tab'));
 const push = (address, via) => {
@@ -572,6 +573,7 @@ export const beaker = {
   canPickFolders: () => !isTouch && 'webkitdirectory' in HTMLInputElement.prototype,
   typing: (...sides) => { field = sides[2] > sides[0] ? sides : null; },
   isCalm: () => matchMedia('(prefers-reduced-motion: reduce)').matches,
+  showsRate: () => showsRate,
   hasFinger: () => matchMedia('(pointer: coarse)').matches,
   buzz: time => quietly(() => navigator.vibrate?.(time)),
 };

@@ -4,8 +4,10 @@
 //! A picture of birds that move comes in parts: where the birds are, a texture for each of them, and what lies below and
 //! above them. Patterns and prints come as a whole.
 
+pub mod animation;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
+pub mod scene;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 
@@ -24,6 +26,7 @@ use beaker::collage::decor::{self, Site, Spot};
 use beaker::collage::dial::Dial;
 use beaker::collage::draw::Sticker;
 use beaker::collage::faces::{hidden, uncover};
+use beaker::collage::joints::Joints;
 use beaker::collage::pattern::fit::Search;
 use beaker::collage::pattern::kaleidoscope::{Head, Kaleidoscope, Layer, Source};
 use beaker::collage::pattern::{Choices, Ground, Pattern};
@@ -34,9 +37,10 @@ use beaker::collage::{
 };
 use beaker::sort::Sort;
 use image::codecs::jpeg::JpegEncoder;
-use image::{imageops, DynamicImage, ImageFormat, RgbaImage};
+use image::{imageops, DynamicImage, ImageFormat, RgbImage, RgbaImage};
 use serde::{Deserialize, Serialize};
 
+use super::cutouts::joints_on;
 use super::{Closeness, Decorated, Hand, Paper, Plan};
 use crate::examples;
 
@@ -84,6 +88,10 @@ pub enum Order {
         plan: Box<Plan>,
         kind: Kind,
     },
+    /// The joints of a bird, in fractions of the photo's width.
+    Joints(u32, Box<Joints>),
+    Animation(animation::Order),
+    Scene(scene::Order),
 }
 
 /// The kind of file.
@@ -180,6 +188,8 @@ pub enum Answer {
         area: Rect,
         size: [u32; 2],
     },
+    Animation(animation::Answer),
+    Scene(scene::Answer),
     /// The size of a finished file, which comes beside it, or why there is none.
     Saved(u64, Result<[u32; 2], String>),
     /// The large picture does not work.
@@ -266,6 +276,8 @@ pub struct Studio {
     show: Option<Show>,
     previews: VecDeque<(u32, Plan)>,
     save: Option<(u64, Plan, Kind)>,
+    animation: animation::Work,
+    scene: scene::Work,
     /// The arrangements of the last pictures, with their numbers. Moving a bird by hand does not change them, "Undo" goes
     /// back to one of them, and a person can move a bird before the newest is on the screen.
     pictures: VecDeque<(u64, Rc<Known>)>,
@@ -433,6 +445,11 @@ impl Studio {
         self.birds.insert(number, Member { bird, version });
     }
 
+    /// The pixels of a person's own photo, which is behind a scene.
+    pub fn put_behind(&mut self, photo: u32, pixels: RgbImage) {
+        self.scene.put_behind(photo, pixels);
+    }
+
     /// The file of a decoration that has this number.
     pub fn lend(&mut self, number: u32, decoration: Decoration, file: &[u8]) {
         if let Some(picture) = examples::picture(file) {
@@ -496,11 +513,27 @@ impl Studio {
             }
             Order::Previews(plans) => self.previews = plans.into(),
             Order::Save { number, plan, kind } => self.save = Some((number, *plan, kind)),
+            Order::Joints(number, joints) => {
+                if let Some(Member { bird, .. }) = self.birds.get_mut(&number) {
+                    bird.about.joints = joints_on(&bird.about, bird.pixels.width(), *joints);
+                    self.scene.outdate(number);
+                }
+            }
+            Order::Animation(order) => {
+                if matches!(order, animation::Order::NoGif) {
+                    self.scene.end_gif();
+                }
+                self.animation.take(order);
+            }
+            Order::Scene(order) => self.scene.take(order),
         }
     }
 
     /// Does the next piece of work. Returns `None` if nothing is left. `is_wanted` stops it at once.
     pub fn step(&mut self, is_wanted: &(dyn Fn() -> bool + Sync)) -> Option<Vec<Told>> {
+        if let Some(frames) = self.frames().or_else(|| self.bend()) {
+            return Some(frames);
+        }
         if let Some(mut show) = self.show.take() {
             if matches!(show.steps.front(), Some(Step::Whole)) && self.searches(&show.plan) {
                 self.show = Some(show);
@@ -540,7 +573,9 @@ impl Studio {
                 Err(error) => (Answer::Saved(number, Err(format!("{error:#}"))), None),
             }]);
         }
-        let (id, plan) = self.previews.pop_front()?;
+        let Some((id, plan)) = self.previews.pop_front() else {
+            return self.set_scene().or_else(|| self.animate(is_wanted));
+        };
         if self.searches(&plan) {
             self.previews.push_front((id, plan));
             return Some(Vec::new());

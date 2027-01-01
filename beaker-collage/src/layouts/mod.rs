@@ -2,9 +2,11 @@
 //! returns their places from back to front, the center, and what is drawn besides the birds. What they share is in [`aim`](crate::aim),
 //! [`seats`](crate::seats), [`packing`](crate::packing) and here.
 
+pub(crate) mod branch;
 pub(crate) mod class;
 mod crowd;
 pub(crate) mod flock;
+mod foot;
 pub(crate) mod group;
 pub(crate) mod packed;
 pub(crate) mod pairs;

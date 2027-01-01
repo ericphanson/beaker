@@ -14,7 +14,7 @@ use crate::collage::Kind;
 use crate::view::Cx;
 
 /// The special birds are chosen among so many.
-const ENOUGH: usize = 5;
+pub const ENOUGH: usize = 5;
 /// So many have to do if beaker has waited for the first number of seconds, and whatever is there after the second one, even if
 /// these are only round pieces of photos. Otherwise, the speed of the device doesn't matter.
 const FEWER: usize = 3;

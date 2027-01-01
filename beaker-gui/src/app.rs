@@ -13,7 +13,7 @@ use beaker::watch::{self, megabytes, Stage};
 use egui::{Event, FocusDirection, Key, Modifiers, Ui, ViewportCommand};
 
 use crate::collage::cutouts::{self, Cut};
-use crate::collage::Make;
+use crate::collage::{animation, Make};
 use crate::collection::{title, Collection, Edit, Filter, Item, Query, Shown, Within};
 use crate::examples;
 use crate::flight::Flights;
@@ -30,7 +30,8 @@ use crate::status::{State, Status};
 use crate::style::{self, ground, serif, TITLE};
 use crate::tiles::Tiles;
 use crate::view::{
-    self, collages, collages::Collages, facets::Filters, Action, Cx, Drawer, Pick, View,
+    self, collages, collages::animation::Animated, collages::Collages, facets::Filters, Action, Cx,
+    Drawer, Pick, View,
 };
 use crate::widgets;
 use crate::work::{self, Handle, Job, Known, News, Options, Post, Saved};
@@ -64,6 +65,29 @@ struct Open {
     filters: Option<usize>,
     view: Option<usize>,
     collage: Option<usize>,
+    animation: Option<usize>,
+    /// On the same page while a bird is selected.
+    bird: Option<usize>,
+}
+
+/// Which drawer is on the screen, apart from the filters.
+#[derive(Debug, Clone, Copy)]
+enum DrawerOf {
+    View,
+    Collage,
+    Animation,
+    Bird,
+}
+
+impl Open {
+    fn of(&mut self, drawer: DrawerOf) -> &mut Option<usize> {
+        match drawer {
+            DrawerOf::View => &mut self.view,
+            DrawerOf::Collage => &mut self.collage,
+            DrawerOf::Animation => &mut self.animation,
+            DrawerOf::Bird => &mut self.bird,
+        }
+    }
 }
 
 impl Default for Open {
@@ -73,6 +97,8 @@ impl Default for Open {
             filters: Some(0),
             view: None,
             collage: Some(collages::DESIGNS),
+            animation: Some(0),
+            bird: Some(0),
         }
     }
 }
@@ -732,6 +758,10 @@ impl App {
                 outline::note(&mut self.cuts, number, &traced);
                 self.views.photo.outlines.put(number, traced);
             }
+            News::Joints(number, joints) => {
+                self.cuts.retain(|cut| cut.number != number);
+                self.views.collages.put_joints(number, joints);
+            }
             News::Excerpt(bird, closeness, detail) => {
                 self.views.collages.see(ctx, bird, closeness, detail);
             }
@@ -1042,7 +1072,7 @@ impl App {
             Action::StartAnew => {
                 self.set(|settings| {
                     (settings.agreed_to, settings.has_declined) = Default::default();
-                    settings.knows_collages = false;
+                    (settings.knows_collages, settings.knows_animations) = (false, false);
                 });
                 work::start_anew(self.post.clone());
             }
@@ -1220,7 +1250,13 @@ impl App {
     }
 
     fn is_collage(&self) -> bool {
-        self.nav.place == Place::Collages && matches!(self.nav.steps(), [] | [Step::Birds])
+        let is_there = matches!(self.nav.place, Place::Collages | Place::Animation);
+        let step = self.nav.steps().last();
+        is_there
+            && matches!(
+                step,
+                None | Some(Step::Birds | Step::Background | Step::Places)
+            )
     }
 
     fn end_selecting(&mut self) {
@@ -1396,12 +1432,13 @@ impl App {
         let redo = Modifiers::COMMAND | Modifiers::SHIFT;
         // As the button "Save" does there
         let save = match self.nav.place {
-            Place::Collages => Over::Collage,
-            _ => Over::Save,
+            Place::Collages => Action::Show(Over::Collage),
+            Place::Animation => Action::Make(Make::Animate(animation::Make::Gif)),
+            _ => Action::Show(Over::Save),
         };
-        let can_save = save == Over::Save || self.views.collages.can_be_saved();
+        let can_save = self.nav.place != Place::Collages || self.views.collages.can_be_saved();
         if pressed(Modifiers::COMMAND, Key::S) && can_save {
-            self.apply(Action::Show(save), ctx);
+            self.apply(save, ctx);
         }
         for (modifiers, key, action) in [(Modifiers::COMMAND, Key::O, Action::Ask(Pick::Folder))]
             .into_iter()
@@ -1553,6 +1590,8 @@ impl App {
         } else {
             let place = cx.nav.place;
             let steps = cx.nav.steps();
+            let is_bird_held = views.collages.holds_bird();
+            let mut animated = Animated(&mut views.collages);
             let view: &mut dyn View = match (place, steps.last()) {
                 _ if cx.nav.photo().is_some() => &mut views.photo,
                 _ if view::shows_photos(&cx) => &mut views.photos,
@@ -1561,7 +1600,8 @@ impl App {
                 (Place::Series, Some(Step::Series(..))) => &mut views.series,
                 (Place::Series, Some(Step::End)) => &mut views.end,
                 (Place::Series, _) => &mut views.all_series,
-                (Place::Collages, _) => &mut views.collages,
+                (Place::Collages, _) => &mut *animated.0,
+                (Place::Animation, _) => &mut animated,
             };
             let has_filters = cx.nav.over == Some(Over::Filter) && view.has_filters();
             let verbs = if has_filters && !frame.is_desk() {
@@ -1569,7 +1609,12 @@ impl App {
             } else {
                 view.verbs(&cx)
             };
-            let is_collage = place == Place::Collages && steps.is_empty();
+            let drawer_of = match place {
+                Place::Collages if steps.is_empty() => DrawerOf::Collage,
+                Place::Animation if steps.is_empty() && is_bird_held => DrawerOf::Bird,
+                Place::Animation if steps.is_empty() => DrawerOf::Animation,
+                _ => DrawerOf::View,
+            };
             let open = view.drawer(&cx).map(|drawer| drawer.size());
             let open = open.unwrap_or(DrawerSize::Open);
             let size = |tab: Option<usize>| tab.map_or(DrawerSize::Tabs, |_| open);
@@ -1580,11 +1625,7 @@ impl App {
                     size(self.open.filters)
                 }
             } else if view.drawer(&cx).is_some() {
-                size(if is_collage {
-                    self.open.collage
-                } else {
-                    self.open.view
-                })
+                size(*self.open.of(drawer_of))
             } else {
                 DrawerSize::None
             };
@@ -1641,12 +1682,7 @@ impl App {
                 frame::drawer(ui, &mut cx, &parts, filters, open);
             } else if let Some(drawer) = view.drawer(&cx).filter(|_| drawer != DrawerSize::None) {
                 let drawer: &mut dyn Drawer = drawer;
-                let open = if is_collage {
-                    &mut self.open.collage
-                } else {
-                    &mut self.open.view
-                };
-                frame::drawer(ui, &mut cx, &parts, drawer, open);
+                frame::drawer(ui, &mut cx, &parts, drawer, self.open.of(drawer_of));
             }
             if let Some(message) = &self.message {
                 let place = parts.body.with_max_y(parts.body.bottom() - cx.foot);

@@ -4,6 +4,8 @@
 //! each bird. [`Scene::at`] says where all birds are at a moment, and [`paint::Stickers`] draws them. `docs/scenes.md`
 //! explains the choices.
 
+pub mod air;
+mod brief;
 pub mod explain;
 pub mod frame;
 mod habit;
@@ -19,10 +21,10 @@ mod trip;
 use std::collections::BTreeMap;
 
 use beaker_collage::geometry::{Point, Rect};
-use beaker_collage::setting::Wire;
-use beaker_collage::Bird;
+use beaker_collage::{Bird, Perch};
 use serde::{Deserialize, Serialize};
 
+pub use brief::{Brief, Who};
 pub use habit::{Role, View};
 pub use plan::MARKED;
 pub use reel::Reel;
@@ -33,6 +35,7 @@ use crate::idle::Idle;
 use crate::pace::{Lively, Way, Wish};
 use crate::reason::Reason;
 use crate::skin::{Pose, Skin};
+use crate::wind::Wind;
 use route::{Body, Flap, Route, Spot};
 use trip::Trip;
 
@@ -64,6 +67,8 @@ pub struct Actor {
     trip: Option<Trip>,
     /// Its feet can't be seen in the photo, so it stands behind something.
     is_hidden: bool,
+    /// What it sits on: the position in [`Scene::perches`].
+    pub perch: Option<usize>,
 }
 
 /// Where a bird is at a moment, and how it looks.
@@ -120,8 +125,10 @@ pub struct Scene {
     pub stage: Stage,
     /// The part of the stage's picture that is behind the birds, in fractions of the picture.
     pub part: Rect,
-    /// Wires on which birds sit. They are behind all birds.
-    pub wires: Vec<Wire>,
+    /// What birds sit on: a fence or something else in the picture, or wires, which are behind all birds.
+    pub perches: Vec<Perch>,
+    /// It moves what is in the picture of the stage, see [`air`].
+    wind: Wind,
     pub actors: Vec<Actor>,
     /// Where the birds that are in the picture of the stage are on the canvas, in the order of [`Stage::birds`].
     pub own: Vec<Rect>,
@@ -150,6 +157,7 @@ pub struct Zones {
 
 /// What happens in a scene.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Plot {
     /// Birds circle, fly by, swim along and walk around.
     #[default]
@@ -168,6 +176,8 @@ pub struct Choice {
     pub seconds: f32,
     pub seed: u64,
     pub lively: Lively,
+    /// How strong the wind is, compared with what is usual, in the range of [`Wind::STRENGTHS`]. At 0, there is none.
+    pub wind: f32,
     /// What somebody wants of single birds, by their positions in the list.
     pub wishes: BTreeMap<usize, Wish>,
     pub plot: Plot,
@@ -211,6 +221,12 @@ impl Scene {
         self.seconds * self.speed
     }
 
+    /// [The wind](Wind::at) at a moment and a place on the canvas, `x` pixels from its left edge.
+    pub fn wind(&self, time: f32, x: f32) -> f32 {
+        let time = self.begin + time * self.speed;
+        self.wind.at(time, x / self.size[0] as f32)
+    }
+
     /// All birds that can be seen at a moment, from back to front.
     pub fn at(&self, time: f32, skins: &[Skin]) -> Vec<Shown> {
         let shown = self.actors.iter().enumerate();
@@ -222,6 +238,18 @@ impl Scene {
                 Some(line) if actor.role == Role::Perch => shown.depth = 2.0 + line,
                 Some(line) if actor.is_hidden => shown.depth = shown.depth.min(1.0 + line),
                 _ => {}
+            }
+            let perch = actor.perch.map(|perch| &self.perches[perch]);
+            if let Some(
+                perch @ Perch {
+                    stands: Some(y), ..
+                },
+            ) = perch
+            {
+                // Birds that stand on the ground in front of a fence are also in front of those that sit on it.
+                shown.depth = 1.0 + y;
+                let is_there = shown.bird == actor.bird && perch.kind.is_broad();
+                shown.ground = is_there.then_some((shown.base, 0.0));
             }
             Some(Shown { actor: k, ..shown })
         });
@@ -250,7 +278,8 @@ impl Actor {
 
     fn at(&self, time: f32, seconds: f32, skin: &Skin) -> Option<Shown> {
         let time = time.rem_euclid(seconds);
-        let spot = self.route.spot(time, seconds, skin, &self.body)?;
+        let mut spot = self.route.spot(time, seconds, skin, &self.body)?;
+        spot.at.x += self.idle.aside(time) * self.body.size * spot.near;
         let mut pose = self.idle.pose(time);
         (pose.swing, pose.lift) = (spot.pose.swing, spot.pose.lift);
         let mut above = 0.0;
