@@ -858,6 +858,8 @@ What is left, with what we expect from it:
 | Show the last version at once on later visits, and load the new `index.html` meanwhile | one round trip | a new version appears one visit later |
 | Remove code from egui's dependencies that beaker never runs: other font formats, and copying images | 110 kB, 0.55 s on a poor connection | the libraries have no option for it, and if an update of egui needs the code after all, the page crashes |
 | Compile the crate `beaker-gui` with `opt-level = "z"` | 50 kB, 0.25 s on a poor connection | each frame takes about 4% longer |
+| Compile egui's font libraries with `opt-level = "z"`, or everything with less inlining (`-inline-threshold=25`) | 10 kB, or 20 kB | each frame takes 5 to 10% longer |
+| Never read a struct from a JSON array, which the code for reading settings and messages allows | 10 kB | about 150 lines that pass calls on to `serde_json` |
 
 ### Waiting
 
