@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use beaker::animation::clip::Made;
 use beaker::animation::draw::Puppet;
 use beaker::animation::scene::air::Air;
@@ -14,10 +14,12 @@ use beaker::animation::scene::explain::label;
 use beaker::animation::scene::paint::skin;
 use beaker::animation::scene::{self, Actor, Changes, Choice, Reel, Stage};
 use beaker::animation::{
-    Act, Clip, Lively, Moves, Part, Reason, Rig, Scene, Skin, Source, Way, Wish,
+    key, Act, Clip, Lively, Moves, Part, Reason, Rig, Scene, Skin, Source, Way, Wish,
 };
 use beaker::collage::geometry::median;
-use beaker::collage::{arrange, backdrop, save_memory, Bird, Design, Layout, Place, Shape};
+use beaker::collage::{
+    arrange, backdrop, credit, save_memory, Bird, Credit, Design, Layout, Place, Shape,
+};
 use beaker::count;
 use beaker::detector::whole;
 use beaker::mark::may_replace;
@@ -33,6 +35,7 @@ use rayon::prelude::*;
 use serde_json::{json, Value};
 
 use super::cast::{Cast, Scissors, Told, HIDDEN};
+use super::plan::{self, Named};
 use super::{check_usage, collage, find, pipe, real, standard_input, Job};
 use crate::cli::{Animate, Background, Collage, General, Said, Target, Titling, WAYS};
 use crate::progress;
@@ -43,9 +46,11 @@ const FRAMES: f32 = 25.0;
 const BONES: f32 = 1.6;
 
 pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
+    let (args, brief) = &plan::read(args)?;
     check(args)?;
     let own = own_photo(args)?;
-    let found = find(&args.photos, None, standard_input())?;
+    let mut found = find(&args.photos, None, standard_input())?;
+    plan::choose(&mut found, args, brief);
     for (name, photos) in [
         ("--often", photos_of(&args.often)),
         ("--much", photos_of(&args.much)),
@@ -104,6 +109,7 @@ pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
     if told.is_err() || cast.photos.is_empty() {
         return job.finish(told, None);
     }
+    let (cast, named) = plan::cast(cast, brief)?;
 
     let watch = progress::watch();
     watch.tell(Event::Arranging);
@@ -112,7 +118,7 @@ pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
     } else if let Some(layout) = &args.layout {
         in_places(&cast, layout, args, &watch)
     } else {
-        in_scene(&cast, set, args, &watch)
+        in_scene(&cast, &named, set, args, &watch)
     };
     // An interruption is an error at once, and other errors are reported after the photos.
     watch.check()?;
@@ -204,59 +210,80 @@ fn lively(args: &Animate) -> Lively {
 }
 
 /// What somebody wants of single birds.
-fn wishes(cast: &Cast, args: &Animate) -> BTreeMap<usize, Wish> {
+fn wishes(cast: &Cast, named: &Named, args: &Animate) -> BTreeMap<usize, Wish> {
     let mut wishes = BTreeMap::new();
     for photo in &cast.photos {
         let path = Some(Path::new(&photo.record.photo));
         let [often, much] = [&args.often, &args.much].map(|option| said(option, path));
         let (way, side) = (said(&args.way, path), said(&args.side, path));
-        if often.or(much).is_some() || way.is_some() || side.is_some() {
-            let usual = Wish::default();
-            let wish = Wish {
-                often: often.unwrap_or(usual.often),
-                much: much.unwrap_or(usual.much),
-                way,
-                side,
-            };
-            wishes.extend(photo.birds.clone().map(|bird| (bird, wish)));
+        for bird in photo.birds.clone() {
+            let who = named.get(&bird).map(|(_, who)| *who);
+            let often = often.or(who.and_then(|who| who.often));
+            let much = much.or(who.and_then(|who| who.much));
+            let way = way.or(who.and_then(|who| who.way));
+            let side = side.or(who.and_then(|who| who.side));
+            if often.or(much).is_some() || way.is_some() || side.is_some() {
+                let usual = Wish::default();
+                let wish = Wish {
+                    often: often.unwrap_or(usual.often),
+                    much: much.unwrap_or(usual.much),
+                    way,
+                    side,
+                };
+                wishes.insert(bird, wish);
+            }
         }
     }
     wishes
 }
 
-/// Says which wishes the scene doesn't follow, and what else is possible.
-fn warn(cast: &Cast, scene: &Scene, wishes: &BTreeMap<usize, Wish>) {
+/// What the scene doesn't follow, and what else is possible.
+fn unmet(
+    cast: &Cast,
+    named: &Named,
+    scene: &Scene,
+    wishes: &BTreeMap<usize, Wish>,
+) -> BTreeSet<String> {
     let name = |way: &Way| {
         let known = WAYS.iter().find(|(one, _)| one == way);
         known.map_or("", |(_, name)| *name)
     };
-    let mut warnings = BTreeSet::new();
+    let mut unmet = BTreeSet::new();
+    for (bird, why) in &scene.left_out {
+        if let Some((who, _)) = named.get(bird) {
+            let why = why.known.to_lowercase();
+            unmet.insert(format!("{who} has no place in the scene: {why}"));
+        }
+    }
     for photo in &cast.photos {
-        let path = name_of(Path::new(&photo.record.photo));
         let birds = scene.actors.iter();
         for actor in birds.filter(|actor| photo.birds.contains(&actor.bird)) {
             let Some(wish) = wishes.get(&actor.bird) else {
                 continue;
             };
+            let who = match named.get(&actor.bird) {
+                Some((who, _)) => who.to_string(),
+                None => name_of(Path::new(&photo.record.photo)),
+            };
             let does = name(&actor.way);
             if let Some(way) = wish.way.filter(|way| *way != actor.way) {
                 let why = match actor.ways.contains(&way) {
-                    true => "there is no time for that, so try more --seconds".into(),
+                    true => "there is no time for that, so try more seconds".into(),
                     false => {
                         let ways = Vec::from_iter(actor.ways.iter().map(name)).join(" or ");
                         format!("in this scene, the bird can only {ways}")
                     }
                 };
-                warnings.insert(format!("--way {path}={}: {why}", name(&way)));
+                unmet.insert(format!("{who} can't {}: {why}", name(&way)));
             }
             if wish.side.is_some() && !actor.way.has_side() {
-                warnings.insert(format!(
-                    "--side has no effect on {path}: birds that {does} need the whole width of the scene"
+                unmet.insert(format!(
+                    "{who} is on no side: birds that {does} need the whole width of the scene"
                 ));
             }
         }
     }
-    warnings.iter().for_each(|text| log::warn!("{text}"));
+    unmet
 }
 
 /// The options that change what the birds do, for the output. They are null if they are not used.
@@ -264,8 +291,8 @@ fn options(args: &Animate) -> Value {
     // As they were typed: 1.3 instead of 1.2999999523162842
     let typed = |it: Option<f32>| it.and_then(|it| it.to_string().parse::<f64>().ok());
     let [often, much] = [&args.often, &args.much].map(|option| typed(said(option, None)));
-    let [speed, light, wind] = [args.speed, args.light, args.wind].map(typed);
-    json!({"often": often, "much": much, "speed": speed, "light": light, "wind": wind})
+    let [speed, wind, light] = [args.speed, args.wind, args.light].map(typed);
+    json!({"often": often, "much": much, "speed": speed, "wind": wind, "light": light})
 }
 
 /// Saves a GIF, and returns its name and size.
@@ -306,6 +333,7 @@ fn line(its: &InAnimation, nameless: &str) -> String {
                 main: Vec::new(),
                 places: vec![place.clone()],
                 decorations: Vec::new(),
+                credits: Vec::new(),
                 left_out: Vec::new(),
             })
         });
@@ -471,7 +499,13 @@ fn series_of(photos: &[Told]) -> Vec<usize> {
 }
 
 /// The birds move through a scene.
-fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Result<Film> {
+fn in_scene(
+    cast: &Cast,
+    named: &Named,
+    set: Option<Set>,
+    args: &Animate,
+    watch: &Watch,
+) -> Result<Film> {
     let birds = &cast.birds;
     let skins: Arc<[Skin]> = Vec::from_par_iter(birds.par_iter().map(skin)).into();
     let stage = match (&set, &args.background) {
@@ -499,9 +533,14 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
     // Other photos of the same series show the same birds.
     let there = (0..birds.len()).filter(|&bird| Some(shots[bird].series) == own);
     let there = there.collect();
-    let wishes = wishes(cast, args);
+    let wishes = wishes(cast, named, args);
+    let mut keys = cast.keys();
+    for (&bird, (name, _)) in named {
+        // Another photo of this bird doesn't change what chance decides about it.
+        keys[bird] = key(name, 0);
+    }
     let choice = Choice {
-        keys: cast.keys(),
+        keys,
         changes: Changes::default(),
         stage,
         size: args.size,
@@ -510,7 +549,7 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
         lively: lively(args),
         wind: args.wind.unwrap_or(1.0),
         // If somebody says how a bird moves, it should be there.
-        wanted: wishes.keys().copied().collect(),
+        wanted: named.keys().chain(wishes.keys()).copied().collect(),
         wishes,
         plot: args.plot,
         light: args.light.unwrap_or(1.0),
@@ -519,13 +558,21 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
         shots,
     };
     let scene = Arc::new(Scene::new(birds, &skins, &choice));
-    warn(cast, &scene, &choice.wishes);
-    let (picture, own, background) = match set {
-        Some(Set { photo, own, .. }) => (photo.pixels, own, name_of(&photo.path)),
+    let unmet = unmet(cast, named, &scene, &choice.wishes);
+    // A plan is followed, or it has to change.
+    if !(unmet.is_empty() || named.is_empty() || args.photos.permissive) {
+        bail!(Vec::from_iter(unmet).join("; "));
+    }
+    unmet.iter().for_each(|text| log::warn!("{text}"));
+    let (picture, own, from) = match set {
+        Some(Set { photo, own, .. }) => {
+            let credit = Credit::of(credit::Role::Background, name_of(&photo.path));
+            (photo.pixels, own, credit)
+        }
         None => {
             let scenery = scene.stage.scenery.context("the picture is missing")?;
             let picture = image::load_from_memory(scenery.file())?.into_rgb8();
-            (picture, Vec::new(), scenery.name().to_string())
+            (picture, Vec::new(), scenery.credit())
         }
     };
     let gif = if scene.actors.is_empty() {
@@ -577,7 +624,8 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
         let unclear = left_out(HIDDEN);
         InAnimation {
             file: String::new(),
-            background: Some(background.clone()),
+            background: Some(from.name.to_string()),
+            credits: vec![from.clone()],
             stage: scene.stage.scenery.is_none().then(|| scene.stage.outline()),
             birds: photo.birds.clone().filter_map(moving).collect(),
             left_out: others.chain(repeat_n(unclear, photo.unclear)).collect(),
@@ -624,7 +672,7 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
         puppet
     };
     let puppets: Vec<_> = places.par_iter().map(puppet).collect();
-    let wishes = wishes(cast, args);
+    let wishes = wishes(cast, &Named::new(), args);
     let keys = cast.keys();
     let parts = Vec::from_iter(puppets.iter().map(|puppet| Part {
         key: keys[puppet.place.bird],
@@ -686,6 +734,7 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
         InAnimation {
             file: String::new(),
             background: background.clone(),
+            credits: collage::credits_of(&like, &[]),
             stage: None,
             birds: moving,
             left_out: others.into_iter().map(left_out).collect(),

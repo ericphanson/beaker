@@ -706,6 +706,28 @@ fn models_and_version_need_no_photo() {
 }
 
 #[test]
+fn pictures_lists_where_they_come_from() {
+    let folder = Folder::new();
+    let text = folder.beaker(&["pictures"]).stdout;
+    let text = String::from_utf8(text).unwrap();
+    let line = "background  sea          Calm Sea, Gustave Courbet, 1866 · public domain  https://";
+    assert!(text.lines().any(|one| one.starts_with(line)), "{text}");
+    let line = "decoration  reeds        Yellow-breasted Rail, Robert Havell";
+    assert!(text.lines().any(|one| one.starts_with(line)), "{text}");
+    let told = folder.json(&["pictures"]);
+    assert_eq!(told.len(), text.lines().count());
+    for picture in told {
+        for field in ["role", "name", "kind", "title", "license", "group"] {
+            assert!(picture[field].is_string(), "{picture}");
+        }
+        // Photos that were taken for beaker come from nowhere else.
+        let is_ours = picture["author"] == "Eric P. Hanson";
+        assert!(picture["source"].is_string() != is_ours, "{picture}");
+        assert!(picture["habitats"].is_array(), "{picture}");
+    }
+}
+
+#[test]
 fn cull_keeps_the_best_shot_and_leaves_the_photos_alone() {
     let folder = Folder::new();
     let photo = fs::read(Path::new("..").join(ONE)).unwrap();
@@ -1585,8 +1607,11 @@ fn collage_has_decorations_that_are_no_birds() {
     };
     let (of_bird, plain) = make(&["--layout=packed"]);
     let (mut told, decorated) = make(&["--decorations=reeds,moon"]);
-    let named = told.as_object_mut().unwrap().remove("decorations");
-    assert_eq!(named, Some(json!(["reeds", "moon"])));
+    let mut taken = |field: &str| told.as_object_mut().unwrap().remove(field).unwrap();
+    assert_eq!(taken("decorations"), json!(["reeds", "moon"]));
+    let credits = taken("credits");
+    assert_eq!(credits[0]["title"], "Yellow-breasted Rail");
+    assert_eq!(credits[1]["author"], "Lewis M. Rutherfurd");
     assert_eq!(told, of_bird);
     let pairs = plain.pixels().zip(decorated.pixels());
     let changed = pairs.filter(|(a, b)| a != b).count();
@@ -1617,6 +1642,30 @@ fn collage_has_decorations_that_are_no_birds() {
         let told = folder.beaker(&[&["collage", "a.jpg"], wrong].concat());
         assert_eq!(told.status.code(), Some(2), "{wrong:?}");
     }
+}
+
+#[test]
+fn collage_puts_birds_on_a_bough() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    let make = |options: &[&str]| {
+        let all = ["collage", "a.jpg", "--size=600x400", "--layout=branch"];
+        let told = folder.json(&[&all, options].concat());
+        let made = image::open(folder.path("collage.png")).unwrap();
+        (told[0]["collage"].clone(), made.into_rgb8())
+    };
+    // The painting and the plant that beaker has chosen can be repeated by their names.
+    let (told, made) = make(&[]);
+    let background = told["background"].as_str().expect("it has a painted sky");
+    let plants = told["decorations"].as_array().unwrap();
+    let [plant] = &plants[..] else {
+        panic!("one bird has one bough: {plants:?}");
+    };
+    let background = format!("--background={background}");
+    let plant = format!("--adjust=bough={}", plant.as_str().unwrap());
+    assert!(make(&[&background, &plant]) == (told, made));
+    let (told, _) = make(&["--background=white", "--adjust=bough=alder,second=log"]);
+    assert_eq!(told["decorations"], json!(["alder", "log"]));
+    assert_eq!(told["background"], Value::Null);
 }
 
 #[test]
@@ -1854,6 +1903,105 @@ fn animate_lets_people_say_how_a_single_bird_moves() {
         let told = folder.beaker(&["animate", "a.jpg", option]);
         assert_eq!(told.status.code(), Some(2));
         assert!(errors(&told).contains(hint), "{}", errors(&told));
+    }
+}
+
+#[test]
+fn animate_follows_a_plan() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    save_two_birds(&folder.path("b.jpg"));
+    fs::create_dir(folder.path("plans")).unwrap();
+    let plan = |plan: &Value| fs::write(folder.path("plans/plan.json"), plan.to_string()).unwrap();
+    let film = || fs::read(folder.path("animation.gif")).unwrap();
+    let size = || {
+        let film = film();
+        let film = gif::DecodeOptions::new().read_info(&film[..]).unwrap();
+        (film.width(), film.height())
+    };
+    let follow = ["animate", "--plan=plans/plan.json"];
+    let birds = |told: &Value| told["animation"]["birds"].as_array().unwrap().clone();
+
+    // An empty plan changes nothing.
+    folder.json(&[SHORT, &["."]].concat());
+    let usual = film();
+    plan(&json!({}));
+    folder.json(&[&follow[..], &SHORT[1..], &["."]].concat());
+    assert!(film() == usual);
+
+    // It says the same as the options, and the same bird can be there twice. Paths begin where the plan is.
+    let two = json!({
+        "size": [240, 160], "seconds": 2, "plot": "rest", "much": 0.5,
+        "birds": {
+            "one": {"photo": "../a.jpg", "side": "left", "often": 2},
+            "other": {"photo": "../a.jpg", "side": "right", "way": "stay"},
+        }
+    });
+    plan(&two);
+    let told = folder.json(&follow);
+    assert_eq!((told.len(), size()), (1, (240, 160)));
+    let [one, other] = &birds(&told[0])[..] else {
+        panic!("{}", told[0]);
+    };
+    assert_eq!(
+        one["wish"],
+        json!({"often": 2.0, "much": 1.0, "side": "left"})
+    );
+    assert_eq!(
+        (&other["wish"]["side"], &other["way"]),
+        (&json!("right"), &json!("stay"))
+    );
+    assert_eq!(told[0]["made_by"]["animate"]["much"], 0.5);
+
+    // An option has priority, and the other photos are only used if somebody asks for more birds.
+    let told = folder.json(&[&follow[..], &["--size=200x160", "--much=1.5", "b.jpg"]].concat());
+    assert_eq!((told.len(), size()), (1, (200, 160)));
+    assert_eq!(told[0]["made_by"]["animate"]["much"], 1.5);
+    let told = folder.json(&[&follow[..], &["--birds=3", "b.jpg"]].concat());
+    let count = Vec::from_iter(told.iter().map(|photo| birds(photo).len()));
+    assert_eq!(count, [1, 2], "{told:?}");
+
+    // From a pipe, paths begin in the current directory.
+    let goose = json!({"size": [240, 160], "seconds": 2, "birds": {"bird": {"photo": "a.jpg"}}});
+    let input = goose.to_string();
+    let told = fed(
+        &folder,
+        &["animate", "--plan=-", "--json"],
+        input.as_bytes(),
+    );
+    assert!(told.status.success(), "{}", errors(&told));
+    assert_eq!(birds(&lines(&told)[0]).len(), 1);
+
+    for (wrong, hint) in [
+        (json!({"brids": {}}), "unknown field `brids`"),
+        (
+            json!({"birds": {"it": {"photo": "../a.jpg", "sied": "left"}}}),
+            "unknown field `sied`",
+        ),
+        (
+            json!({"seconds": 1}),
+            "seconds: expected a number from 2 to 60",
+        ),
+        (
+            json!({"birds": {"it": {"photo": "../c.jpg"}}}),
+            "it: no such photo",
+        ),
+        (
+            json!({"birds": {"it": {"photo": "../b.jpg"}}}),
+            "b.jpg, so say with \"bird\" which one: [0.26, 0.",
+        ),
+        (
+            json!({"birds": {"it": {"photo": "../a.jpg", "bird": [0.0, 0.0]}}}),
+            "it: no bird at [0, 0]",
+        ),
+        (
+            json!({"seconds": 2, "birds": {"it": {"photo": "../a.jpg", "way": "circle"}}}),
+            "it can't circle: in this scene, the bird can only walk or stay",
+        ),
+    ] {
+        plan(&wrong);
+        let told = folder.beaker(&follow);
+        assert!(errors(&told).contains(hint), "{}", errors(&told));
+        assert!(!told.status.success(), "{wrong}");
     }
 }
 

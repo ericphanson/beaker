@@ -326,6 +326,11 @@ impl Knob {
                 Dial::Rows => "Rows",
                 Dial::Depth => "Depth",
                 Dial::Sizes => "True sizes",
+                Dial::Bough => "Bough",
+                Dial::Second => "Second plant",
+                Dial::Right => "From the right",
+                Dial::Zoom => "Plant size",
+                Dial::Size => "Bird size",
             },
         }
     }
