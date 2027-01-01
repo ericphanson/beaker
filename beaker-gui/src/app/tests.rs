@@ -2043,6 +2043,13 @@ fn the_special_bird_of_a_design_is_chosen_under_adjust() {
                 continue;
             }
             assert_sees(&gui, &[question, "Auto"]);
+            if size[0] < 500.0 {
+                // The row of birds doesn't push the names of the knobs out of sight.
+                let knob = gui.query_all_by_role(egui::accesskit::Role::Slider).next();
+                let end = gui.get_by_label("Save").rect().top() - 12.0;
+                let knob = knob.unwrap().rect();
+                assert!(knob.bottom() <= end, "{kind:?}: {knob:?}, {end}");
+            }
             let star = |gui: &Gui| gui.state().views.collages.special();
             assert_eq!(star(&gui), None);
             // On a computer, the same birds are also in the list of all.

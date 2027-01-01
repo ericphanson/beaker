@@ -115,7 +115,9 @@ impl Drawer for Collages {
     }
 
     fn is_low(&self) -> bool {
-        !self.kind().is_from_photo()
+        // The special bird is chosen above the knobs, and the picker for a piece of a photo is high.
+        let kind = self.kind();
+        kind.which().is_none() && !kind.is_from_photo()
     }
 }
 
