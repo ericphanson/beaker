@@ -384,6 +384,10 @@ addEventListener('wheel', ({ deltaMode, wheelDeltaY }) => {
   hasNotches = deltaMode !== 0 || (!!wheelDeltaY && wheelDeltaY % 120 === 0);
 }, { capture: true, passive: true });
 
+// eframe already draws a frame at `pointerdown`, before `touchstart` tells egui that it was a finger.
+let isFinger = false;
+addEventListener('pointerdown', ({ pointerType }) => { isFinger = pointerType !== 'mouse'; }, { capture: true, passive: true });
+
 // iPhones only show the keyboard if a field gets the focus while a finger is lifted. In egui, a field that a button
 // opens gets it some frames later. So the hidden field of eframe gets it at once, and keeps it until egui follows.
 let field = null; // The sides of a button that opens a text field
@@ -562,6 +566,7 @@ export const beaker = {
   append: (name, lines) => send('append', name, lines),
   back,
   hasNotches: () => hasNotches,
+  isFinger: () => isFinger,
   report: () => frames?.report(),
   dropped: () => dropped.splice(0),
   covered: () => safe,

@@ -3,6 +3,7 @@
 mod calendar;
 mod dial;
 pub mod film;
+mod finger;
 mod follow;
 mod grid;
 mod histogram;
@@ -30,6 +31,9 @@ use crate::style::{
 pub use calendar::calendar;
 pub use dial::dial;
 pub use film::{Film, Frame as Shot};
+#[cfg(test)]
+pub use finger::tests::{button, touch};
+use finger::{drag, slide};
 pub use follow::scroll;
 use follow::Follow;
 pub use grid::{columns, justified, sections, Did, Grid, Layout, Tile, Tiles};

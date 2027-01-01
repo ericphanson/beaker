@@ -23,9 +23,9 @@ pub fn histogram(
     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
     let bars = rect.with_max_y(rect.top() + BARS);
     let before = *limit;
-    if let Some(pointer) = response.interact_pointer_pos() {
-        let value = 100.0 * (pointer.x - bars.left()) / bars.width();
-        *limit = Some(value.round())
+    let value = limit.unwrap_or(100.0) / 100.0;
+    if let Some((value, _)) = super::slide(ui, &response, value, bars.x_range()) {
+        *limit = Some((100.0 * value).round())
             .filter(|&value| value < 98.0)
             .map(|value| value.max(1.0));
     }
