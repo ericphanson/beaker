@@ -77,9 +77,10 @@ pub struct Animation {
     /// How many of its frames are still to come.
     #[cfg(test)]
     due: u32,
-    /// The furthest that any joint went at once when there were other frames.
+    /// The furthest that any joint went at once when there were other frames: of birds that kept their meshes, and of those that
+    /// got others at the same moment.
     #[cfg(test)]
-    jump: f32,
+    jump: [f32; 2],
     actors: HashMap<u32, Moving>,
     /// A bird that moves keeps its mesh until there is a frame for the new one.
     coming: HashMap<u32, Moving>,
@@ -188,6 +189,11 @@ impl Moving {
         };
         new.now = new.still();
         new
+    }
+
+    /// Whether it is not as in its photo any more.
+    fn has_begun(&self) -> bool {
+        self.awake > 0.0 || self.before.is_some()
     }
 
     fn still(&self) -> [Vec<Point>; 2] {
@@ -340,7 +346,7 @@ impl Animation {
                     let bird = actor.bird;
                     let new = Moving::new(*actor, mesh);
                     self.coming.remove(&bird);
-                    let moves = self.actors.get(&bird).is_some_and(|old| old.awake > 0.0);
+                    let moves = self.actors.get(&bird).is_some_and(Moving::has_begun);
                     let birds = match moves {
                         true => &mut self.coming,
                         false => &mut self.actors,
@@ -422,7 +428,12 @@ impl Animation {
         let mut goes_on = is_moving;
         for (bird, own) in &mut self.actors {
             let fix = fixes.get(bird).cloned().unwrap_or_default();
-            let points = own.find(&layers).filter(|_| own.actor.fix == fix);
+            let is_fixed = own.actor.fix == fix;
+            let points = own.find(&layers).filter(|_| is_fixed);
+            if points.is_none() && is_fixed && own.has_begun() {
+                // These frames have a newer mesh, or there is an even newer one. Until its frames come, the bird stays as it is.
+                continue;
+            }
             if points.is_none() {
                 own.awake = 0.0;
             } else if !is_paused {
@@ -441,7 +452,8 @@ impl Animation {
                 .filter(|was| is_new && was.len() == now.len());
             let ways = was.into_iter().flatten().zip(now);
             let ways = ways.map(|(was, now)| (now - *was).length());
-            self.jump = ways.fold(self.jump, f32::max);
+            let jump = &mut self.jump[usize::from(replaced.contains(&bird))];
+            *jump = ways.fold(*jump, f32::max);
         }
         goes_on
     }
@@ -1494,8 +1506,8 @@ impl Collages {
             .collect()
     }
 
-    /// Since the last time.
-    pub fn furthest_jump(&mut self) -> f32 {
+    /// Since the last time: of birds that kept their meshes, and of the others.
+    pub fn furthest_jump(&mut self) -> [f32; 2] {
         std::mem::take(&mut self.animation.jump)
     }
 
