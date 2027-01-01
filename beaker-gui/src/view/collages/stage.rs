@@ -89,6 +89,8 @@ pub struct Stage {
     /// A pattern or a print.
     whole: Layer,
     is_whole: bool,
+    /// The birds that it doesn't need.
+    unused: Vec<u32>,
     /// Whether a print stays until the next one is drawn, instead of the birds without it.
     pub keeps_print: bool,
     /// How much of `whole` is there. A print goes away while something in it is moved.
@@ -202,11 +204,13 @@ impl Stage {
                 full,
                 is_rough,
                 colors,
+                unused,
                 ..
             } => {
                 self.colors = colors;
                 (self.shown, self.drawn) = (number, number);
                 self.problem = None;
+                self.unused = unused;
                 self.full = Some(full);
                 // One rough picture follows the other without a pause.
                 let since = if is_rough { f64::NEG_INFINITY } else { time };
@@ -576,6 +580,15 @@ impl Stage {
             .flat_map(|arranged| &arranged.decorations);
         let its = decorations.find(|(known, _)| *known == number);
         its.map(|(_, is_in_front)| *is_in_front)
+    }
+
+    /// The birds that the pattern on the stage doesn't need.
+    pub fn unused(&self) -> &[u32] {
+        if self.is_whole {
+            &self.unused
+        } else {
+            &[]
+        }
     }
 
     pub fn left_out(&self) -> &[(u32, Flaw)] {

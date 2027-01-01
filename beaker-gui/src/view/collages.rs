@@ -261,14 +261,20 @@ impl View for Collages {
         }
         let seats = self.seats();
         let out = self.left_out(&seats).len();
-        let birds = match seats.len() - out {
+        let unused = match kind {
+            Kind::Mosaic => self.unused(&seats).len(),
+            _ => 0,
+        };
+        let birds = match seats.len() - out - unused {
             0 => String::new(),
             birds => count(birds, "bird"),
         };
         let has_birds = !seats.is_empty();
-        let aside = match out {
-            0 => Aside::Nothing,
-            out => Aside::Text(format!("{out} left out")),
+        let aside = match (out, unused) {
+            (0, 0) => Aside::Nothing,
+            (out, 0) => Aside::Text(format!("{out} left out")),
+            // Nothing is wrong with them: they don't help to make the large bird.
+            (out, unused) => Aside::Text(format!("{} not used", out + unused)),
         };
         if is_choosing(cx) || !has_birds {
             let text = if is_choosing(cx) {
@@ -838,6 +844,17 @@ impl Collages {
             Some((seat.bird, why))
         });
         out.collect()
+    }
+
+    /// The birds that are not in a pattern, although nothing is wrong with them.
+    fn unused(&self, seats: &[Seat]) -> Vec<u32> {
+        let unused = self.stage.unused();
+        if unused.is_empty() || self.has_birds() {
+            return Vec::new();
+        }
+        let seats = seats.iter().filter(|seat| seat.out.is_none());
+        let seats = seats.filter(|seat| seat.shown.is_some_and(|shown| unused.contains(&shown)));
+        seats.map(|seat| seat.bird).collect()
     }
 
     fn kind(&self) -> Kind {

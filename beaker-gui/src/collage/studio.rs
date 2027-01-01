@@ -176,6 +176,8 @@ pub enum Answer {
         piece: Option<Kaleidoscope>,
         /// The colors that suit the birds in a pattern, best first.
         colors: Vec<[u8; 3]>,
+        /// The birds that a pattern doesn't need.
+        unused: Vec<u32>,
     },
     /// The size of the picture, or `None` if there can be none, and the piece of the photo that it repeats.
     Preview(u32, Option<[u32; 2]>, Option<Kaleidoscope>),
@@ -291,6 +293,8 @@ pub struct Studio {
     piece: Option<Kaleidoscope>,
     /// The colors that suit the birds in it.
     colors: Vec<[u8; 3]>,
+    /// The birds that the last pattern doesn't need.
+    unused: Vec<u32>,
     /// The last searches for how birds interlock, with what each depends on. Some may not have come to an end.
     searches: VecDeque<(Puzzle, Search)>,
     /// The last bird that was sent as an `Answer::Cutout`, and its version.
@@ -1174,6 +1178,7 @@ impl Studio {
                         Some(_) => Vec::new(),
                         None => std::mem::take(&mut self.colors),
                     },
+                    unused: std::mem::take(&mut self.unused),
                 };
                 Ok(vec![(answer, Some(premultiplied(picture)))])
             }
@@ -1349,6 +1354,7 @@ impl Studio {
     ) -> Result<RgbaImage> {
         if pattern.is_from_photo() {
             let source = self.source(plan)?;
+            self.unused = plan.birds[1..].to_vec();
             let is_wallpaper = pattern == Pattern::Tiles;
             // The piece stays the same if somebody chooses another symmetry.
             let choices = Choices {
@@ -1362,7 +1368,7 @@ impl Studio {
             let piece = piece.repeated(is_wallpaper, &plan.choices);
             return Ok(source.picture(&piece, size));
         }
-        let (_, birds) = self.birds_of(plan);
+        let (numbers, birds) = self.birds_of(plan);
         let puzzle = self.puzzle(plan);
         let mut searches = self.searches.iter();
         let search = searches.find(|(known, _)| Some(known) == puzzle.as_ref());
@@ -1372,6 +1378,8 @@ impl Studio {
         };
         let drawn = pattern.picture(&birds, size, &choices, &|_| is_wanted())?;
         self.colors = colors_for(drawn.birds.iter().map(|bird| &birds[*bird]));
+        let unused = (0..numbers.len()).filter(|bird| !drawn.birds.contains(bird));
+        self.unused = unused.map(|bird| numbers[bird]).collect();
         Ok(drawn.picture)
     }
 

@@ -84,9 +84,10 @@ The last column shows which commands add the field. If a field has no entry ther
 | `animation.birds[]` | The birds from this photo that move. Birds that overlap in the photo share one entry | |
 | `animation.birds[].name` | The name that `identify` found, in English if there is one. Omitted if even the family is uncertain | |
 | `animation.birds[].verb` | What the bird does in the scene, in one or two words, such as `swims` or `circles`. Omitted with `--layout` | |
+| `animation.birds[].way`, `animation.birds[].ways[]` | The same as a value of `--way`, such as `circle`, and all values that are possible for this bird in this scene. Omitted with `--layout` | |
 | `animation.birds[].flaw` | What is wrong with the bird in a scene, such as `Partly hidden`. It is there because there are few others. Omitted if nothing is wrong | |
 | `animation.birds[].place` | With `--layout`, where the bird is in the collage: `x`, `y`, `width`, `height`, `turned_degrees`, `mirrored` and `flaw`, as in `collage.places[]` | |
-| `animation.birds[].wish` | `often` and `much`, if `--often` or `--much` names this photo: how often and how much the bird moves, compared with the others. 1 is like them. Omitted otherwise | |
+| `animation.birds[].wish` | What you want of this bird: `often` and `much` (how often and how much it moves, where 1 is like the others), and `way` and `side`. Omitted if none of `--often`, `--much`, `--way` and `--side` names this photo | |
 | `animation.birds[].reasons[]` | Why the bird moves like this, the most important reason first. Each one has the fields `known`, `from`, `sure`, `so` and `text`, which are [explained below](#reasons) | |
 | `animation.left_out[]` | Why other birds from this photo are not in the animation, also with `known`, `from`, `sure`, `so` and `text` | |
 | `animation.reasons[]` | Why the scene has this background, and what else is the same for all birds, also with `known`, `from`, `sure`, `so` and `text` | |

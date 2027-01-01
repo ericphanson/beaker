@@ -8,7 +8,7 @@ use std::path::{Component, Path, PathBuf};
 
 use anyhow::{anyhow, ensure, Error, Result};
 use beaker_animation::scene::Stage;
-use beaker_animation::{Reason, Wish};
+use beaker_animation::{Reason, Way, Wish};
 use chrono::NaiveDateTime;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -215,6 +215,15 @@ pub struct Moving {
     /// What it does in a scene, in one or two words, for example `circles`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verb: Option<String>,
+    /// The same as one of the values of `--way`, and those that are possible for this bird in this scene.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub way: Option<Way>,
+    #[serde(
+        default,
+        deserialize_with = "or_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub ways: Vec<Way>,
     /// What is wrong with it in a scene. It is there because there are few others.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub flaw: Option<String>,
