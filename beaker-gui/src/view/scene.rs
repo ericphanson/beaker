@@ -2,14 +2,14 @@
 //! (`crate::collage::studio::scene`), and this module draws them. Between two frames, everything moves evenly, so that it is as
 //! smooth as the screen. `docs/scenes.md` explains the scenes.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
 use beaker::collage::backdrop::PREVIEWS_ACROSS;
 use beaker::collage::{Names, Point, Scenery};
 use beaker::count;
-use beaker_animation::scene::frame::{between, read};
+use beaker_animation::scene::frame::read;
 use beaker_animation::scene::paint::{Layer, Look};
 use beaker_animation::{Bone, Reason};
 use egui::epaint::{Mesh, RectShape, Vertex, WHITE_UV};
@@ -20,11 +20,12 @@ use egui::{
 
 use super::animation::Subject;
 use super::backdrops::{is_missing, part};
+use super::frames::Frames;
 use super::panels::{chip, plain as colored, swatch, title, RADIO};
 use super::stage::SMOOTH;
 use super::{busy, pill, Collages, FIRST, PATIENCE};
 use crate::collage::animation::Way;
-use crate::collage::studio::scene::{Answer, Explained, Order, Planned, Wish, FRAMES};
+use crate::collage::studio::scene::{Answer, Explained, Order, Planned, Wish};
 use crate::collage::studio::{Desk, Order as Any};
 use crate::style::{blue, hair, paper, pencil, sans, BODY, SMALL};
 use crate::view::photo::capital;
@@ -32,11 +33,6 @@ use crate::view::Cx;
 use crate::widgets::{self, row};
 use crate::{bones, why};
 
-/// So many frames are there before they are needed, and so many are ordered at a time. One that takes long is not seen.
-const AHEAD: u32 = 16;
-const BATCH: u32 = 4;
-/// After a pause because a frame was missing, it goes on with so many.
-const ENOUGH: u32 = 8;
 /// How long a scene needs to cover the last one, in seconds.
 const FADE: f32 = 0.35;
 /// The longer side of a scene in pixels. A GIF is as large.
@@ -89,13 +85,9 @@ struct Set {
     /// In the order of `Planned::birds`, as soon as all are there.
     stickers: Vec<Option<Arc<Sticker>>>,
     explained: Option<(Explained, Vec<Layer>)>,
-    frames: BTreeMap<u32, Vec<Layer>>,
-    /// Whether bones and tags are in the frames that were ordered last, and the next one to order.
+    frames: Frames,
+    /// Whether bones and tags are in the frames that were ordered last.
     is_explained: bool,
-    next: u32,
-    /// Where it is, in frames since it began.
-    at: f64,
-    is_rolling: bool,
 }
 
 impl Set {
@@ -107,16 +99,9 @@ impl Set {
             front: None,
             stickers: Vec::new(),
             explained: None,
-            frames: BTreeMap::new(),
+            frames: Frames::default(),
             is_explained: false,
-            next: 0,
-            at: 0.0,
-            is_rolling: false,
         }
-    }
-
-    fn now(&self) -> u32 {
-        self.at as u32
     }
 
     /// Whether everything is there that it needs to be shown.
@@ -126,7 +111,7 @@ impl Set {
         }
         let has_pictures = self.behind.is_some()
             && (self.front.is_some() || !self.plan.has_front)
-            && self.frames.contains_key(&self.now());
+            && self.frames.is_ready();
         let sticker = |(bird, version): &(u32, Option<u32>)| {
             let Some(version) = version else {
                 return Some(None);
@@ -145,52 +130,18 @@ impl Set {
             return;
         }
         if self.is_explained != is_explained {
-            (self.is_explained, self.next) = (is_explained, self.now());
+            self.is_explained = is_explained;
+            self.frames.renew();
         }
-        self.next = self.next.max(self.now());
-        while self.next + BATCH <= self.now() + AHEAD {
+        let number = self.plan.number;
+        self.frames.order(|from, count| {
             live.order(Any::Scene(Order::Frames {
-                number: self.plan.number,
-                from: self.next,
-                count: BATCH,
+                number,
+                from,
+                count,
                 is_explained,
             }));
-            self.next += BATCH;
-        }
-    }
-
-    /// How many frames are there after the one that is shown.
-    fn ahead(&self) -> u32 {
-        let next = self.now() + 1;
-        let there = (next..).take_while(|frame| self.frames.contains_key(frame));
-        there.count() as u32
-    }
-
-    /// Goes on by some seconds, or as far as there are frames. Returns whether it had to stop.
-    fn go_on(&mut self, seconds: f32) -> bool {
-        let ahead = self.ahead();
-        self.is_rolling |= ahead >= ENOUGH;
-        if !self.is_rolling {
-            return false;
-        }
-        let goal = self.at + f64::from(seconds * FRAMES);
-        let last = f64::from(self.now() + ahead);
-        self.at = goal.min(last);
-        self.is_rolling = goal <= last;
-        let now = self.now();
-        self.frames.retain(|frame, _| *frame >= now);
-        !self.is_rolling
-    }
-
-    fn layers(&self) -> Vec<Layer> {
-        let now = self.now();
-        let Some(first) = self.frames.get(&now) else {
-            return Vec::new();
-        };
-        match self.frames.get(&(now + 1)) {
-            Some(next) => between(first, next, self.at.fract() as f32),
-            None => first.clone(),
-        }
+        });
     }
 
     fn to_screen(&self, canvas: Rect) -> impl Fn(Point) -> Pos2 {
@@ -215,7 +166,7 @@ impl Set {
                 painter.add(plain(mark, color, share, &to_screen));
             }
         }
-        let layers = self.layers();
+        let layers = self.frames.layers();
         for layer in &layers {
             match layer.look {
                 Look::Bird(bird) => {
@@ -448,7 +399,7 @@ impl Scenes {
                 let set = self.set(number);
                 let set = set.filter(|set| set.is_explained == is_explained);
                 if let Some((set, layers)) = set.zip(read(&bytes)) {
-                    set.frames.insert(frame, layers);
+                    set.frames.put(frame, layers);
                 }
             }
         }
@@ -522,7 +473,7 @@ impl Scenes {
         };
         if let (true, Some(coming), Some(shown)) = (is_same, &mut self.coming, &self.shown) {
             // Only its pictures are others, so it goes on where it is.
-            coming.at = shown.at;
+            coming.frames.follow(&shown.frames);
         }
         let coming = self.coming.as_mut();
         if coming.is_some_and(|coming| coming.is_complete(&self.stickers)) {
@@ -539,9 +490,12 @@ impl Scenes {
             self.before = None;
         }
         if !is_paused {
-            let missed = self.shown.as_mut().is_some_and(|set| set.go_on(seconds));
+            let missed = self
+                .shown
+                .as_mut()
+                .is_some_and(|set| set.frames.go_on(seconds));
             self.rate.missed += u32::from(missed);
-            self.before.as_mut().map(|set| set.go_on(seconds));
+            self.before.as_mut().map(|set| set.frames.go_on(seconds));
         }
         if let Some(live) = live {
             for set in self.shown.iter_mut().chain(&mut self.coming) {
@@ -658,7 +612,8 @@ impl Collages {
         }
         if crate::shows_rate() {
             let now = ui.input(|input| input.time);
-            let ahead = self.scenes.shown.as_ref().map_or(0, Set::ahead);
+            let shown = self.scenes.shown.as_ref();
+            let ahead = shown.map_or(0, |set| set.frames.ahead());
             self.scenes.rate.paint(&painter, canvas, now, ahead);
         }
     }
@@ -865,17 +820,17 @@ impl Collages {
     /// Whether the scene that was ordered last is on the screen and has all frames that were ordered.
     pub fn is_scene_done(&self) -> bool {
         let shown = self.scenes.shown.as_ref();
-        let has_all = shown.is_some_and(|set| set.ahead() + BATCH >= AHEAD - 1);
+        let has_all = shown.is_some_and(|set| set.frames.is_full());
         self.scenes.since().is_none() && self.scenes.share == 1.0 && has_all
     }
 
     pub fn scene_now(&self) -> Vec<Layer> {
-        self.scenes.shown.as_ref().unwrap().layers()
+        self.scenes.shown.as_ref().unwrap().frames.layers()
     }
 
     /// The first frame.
     pub fn scene_begins(&self) -> Vec<(Look, Vec<Point>)> {
-        let first = self.scenes.shown.as_ref().unwrap().frames[&0].iter();
+        let first = self.scenes.shown.as_ref().unwrap().frames.first().iter();
         first
             .map(|layer| (layer.look, layer.points.clone()))
             .collect()
@@ -887,7 +842,7 @@ impl Collages {
             self.scenes.shown.as_ref().unwrap(),
             self.scenes.canvas.unwrap(),
         );
-        let (layers, to_screen) = (set.layers(), set.to_screen(canvas));
+        let (layers, to_screen) = (set.frames.layers(), set.to_screen(canvas));
         let birds = layers.iter().filter_map(|layer| {
             let (bird, sticker) = set.its(layer)?;
             let corners = sticker.triangles.as_chunks::<3>().0.iter();
