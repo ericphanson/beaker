@@ -10,6 +10,10 @@ const CELLS: f32 = 96.0;
 /// swims are so unlikely to be seen that they don't count.
 const SURE: f32 = 0.5;
 const UNSEEN: f32 = -2.0;
+/// Legs are thin, so a foot that is so far beside them belongs to them, in units.
+const BESIDE: f32 = 0.05;
+/// A bird lifts a leg if its foot is so far above the other one, in units.
+const LIFTED: f32 = 0.25;
 
 /// The feet that the detector has found, in units.
 fn feet(bird: &Bird) -> Vec<Point> {
@@ -31,21 +35,27 @@ pub(super) fn stance(bird: &Bird) -> f32 {
 
 /// The point with which a bird holds on, in units.
 pub fn foot(bird: &Bird) -> Point {
-    let feet = feet(bird);
-    if feet.is_empty() {
+    let feet = Vec::from_iter(feet(bird).iter().filter_map(|foot| visible(bird, *foot)));
+    let Some(low) = feet.iter().copied().max_by(|a, b| a.y.total_cmp(&b.y)) else {
         return lowest(bird);
-    }
-    let sum = feet.iter().fold(Point::default(), |sum, foot| sum + *foot);
-    let foot = sum / feet.len() as f32;
-    // Feet that a branch hid in the photo are missing in the cutout. Then the bird sits on the lowest point above them.
+    };
+    // Without a leg that it lifts.
+    let standing = Vec::from_iter(feet.iter().filter(|foot| low.y - foot.y < LIFTED));
+    let sum = standing
+        .iter()
+        .fold(Point::default(), |sum, foot| sum + **foot);
+    sum / standing.len() as f32
+}
+
+/// Feet that a branch hid in the photo are missing in the cutout. Then the bird sits on the lowest point above them.
+fn visible(bird: &Bird, foot: Point) -> Option<Point> {
     let top = bird.outline.extremes.iter().map(|p| p.y);
     let top = top.fold(f32::INFINITY, f32::min);
-    let above = (0..=CELLS as usize).map(|k| {
+    let mut above = (0..=CELLS as usize).map(|k| {
         let y = foot.y + (top - foot.y) * (k as f32 / CELLS);
         Point::new(foot.x, y)
     });
-    let mut inside = above.filter(|p| bird.outline.distance(*p) < 0.0);
-    inside.next().unwrap_or_else(|| lowest(bird))
+    above.find(|p| bird.outline.distance(*p) < BESIDE)
 }
 
 /// The lowest part on the belly's side of the line from its tail to its
@@ -117,53 +127,51 @@ mod tests {
     use crate::joints::{Joints, Mark};
     use image::{Rgba, RgbaImage};
 
+    fn is_body(x: u32, y: u32) -> bool {
+        (Point::new(x as f32, y as f32) - Point::new(100.0, 80.0)).length() < 60.0
+    }
+
     /// A round body around (100, 80) with a long tail below it, and a piece of its perch farther down.
-    fn bird(foot: Option<(f32, f32)>) -> Bird {
+    fn on_a_perch(x: u32, y: u32) -> bool {
+        let is_tail = (130..145).contains(&x) && (80..220).contains(&y);
+        let is_perch = (60..120).contains(&x) && (270..290).contains(&y);
+        is_body(x, y) || is_tail || is_perch
+    }
+
+    /// The same body on two thin legs.
+    fn on_two_legs(x: u32, y: u32) -> bool {
+        let is_leg = (70..74).contains(&x) || (126..130).contains(&x);
+        is_body(x, y) || is_leg && (80..200).contains(&y)
+    }
+
+    /// Where a bird holds on whose feet the detector has found here.
+    fn found(is_bird: fn(u32, u32) -> bool, feet: &[(f32, f32)]) -> Point {
         let pixels = RgbaImage::from_fn(200, 300, |x, y| {
-            let from = Point::new(x as f32 - 100.0, y as f32 - 80.0);
-            let is_body = from.length() < 60.0;
-            let is_tail = (130..145).contains(&x) && (80..220).contains(&y);
-            let is_perch = (60..120).contains(&x) && (270..290).contains(&y);
-            Rgba([
-                90,
-                90,
-                90,
-                if is_body || is_tail || is_perch {
-                    255
-                } else {
-                    0
-                },
-            ])
+            Rgba([90, 90, 90, if is_bird(x, y) { 255 } else { 0 }])
         });
-        let joints = foot.map(|(x, y)| {
-            let foot = Mark {
-                at: Point::new(x, y),
+        let mut joints = Joints::default();
+        for (leg, (x, y)) in joints.legs.iter_mut().zip(feet) {
+            leg[2] = Mark {
+                at: Point::new(*x, *y),
                 seen: 1.0,
                 sure: 0.9,
             };
-            let mut joints = Joints::default();
-            joints.legs[0][2] = foot;
-            joints
-        });
+        }
         let about = About {
-            joints,
+            joints: (!feet.is_empty()).then_some(joints),
             ..About::default()
         };
-        Bird::new(pixels, about).unwrap()
-    }
-
-    fn found(foot: Option<(f32, f32)>) -> Point {
-        let bird = bird(foot);
+        let bird = Bird::new(pixels, about).unwrap();
         // `Bird::new` has cut off the empty rim.
-        super::foot(&bird) * bird.unit + bird.middle + Point::new(41.0, 21.0)
+        foot(&bird) * bird.unit + bird.middle + Point::new(41.0, 21.0)
     }
 
     #[test]
     fn a_bird_holds_on_with_its_feet() {
         // Feathers hide this foot, and a branch hid that one.
-        let in_feathers = found(Some((90.0, 125.0)));
+        let in_feathers = found(on_a_perch, &[(90.0, 125.0)]);
         assert!((in_feathers - Point::new(90.0, 125.0)).length() < 1.0);
-        let behind_a_branch = found(Some((100.0, 160.0)));
+        let behind_a_branch = found(on_a_perch, &[(100.0, 160.0)]);
         assert!(
             (behind_a_branch - Point::new(100.0, 140.0)).length() < 5.0,
             "{behind_a_branch:?}"
@@ -172,6 +180,18 @@ mod tests {
 
     #[test]
     fn a_piece_of_a_perch_is_no_foot() {
-        assert!(found(None).y < 230.0);
+        assert!(found(on_a_perch, &[]).y < 230.0);
+    }
+
+    #[test]
+    fn a_bird_stands_on_both_feet() {
+        // The middle between them is in the air, and so is a mark beside a thin leg.
+        let both = found(on_two_legs, &[(77.0, 197.0), (128.0, 197.0)]);
+        assert!((both - Point::new(102.5, 197.0)).length() < 1.0, "{both:?}");
+        let other_is_lifted = found(on_two_legs, &[(72.0, 197.0), (128.0, 150.0)]);
+        assert!(
+            (other_is_lifted - Point::new(72.0, 197.0)).length() < 1.0,
+            "{other_is_lifted:?}"
+        );
     }
 }
