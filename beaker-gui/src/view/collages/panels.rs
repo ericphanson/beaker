@@ -730,7 +730,8 @@ impl Collages {
             None => {}
         }
         if !is_desk {
-            ui.add_space(8.0);
+            // Two lines below a bird leave less room.
+            ui.add_space(if without_place.is_empty() { 8.0 } else { 4.0 });
             choose(ui, cx, Some(ui.available_width()));
         }
         if let Some(problem) = &self.cast.problem {
@@ -752,6 +753,7 @@ impl Collages {
         let reason_below = reason.map(|reason| {
             let mut job = LayoutJob::simple(reason.into(), sans(SMALL), pencil(), 92.0);
             (job.wrap.max_rows, job.halign) = (2, Align::Center);
+            job.sections[0].format.line_height = Some(15.0);
             ui.painter().layout_job(job)
         });
         let (width, below) = match &reason_below {

@@ -388,6 +388,10 @@ fn no_tab_of_the_animation_has_to_be_scrolled_on_a_phone() {
         for way in Way::ALL {
             gui.state_mut().views.collages.set_way(way);
             gui.run_steps(20);
+            if way != Way::Places {
+                // Then it also says which birds are left out.
+                wait_until(&mut gui, |gui| gui.state().views.collages.is_scene_done());
+            }
             let tabs = match way {
                 Way::Places => &["Scene", "Motion", "Birds"][..],
                 _ => &["Scene", "Birds"],

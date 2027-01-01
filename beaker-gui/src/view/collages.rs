@@ -2634,14 +2634,15 @@ fn pill(ui: &mut Ui, canvas: Rect, text: &str, button: Option<&str>) -> bool {
     let extra = button.as_ref().map_or(0.0, |button| button.size().x + 22.0);
     let text_line = widgets::elided(painter, text, sans(BODY), ink(), room - extra - 28.0);
     let width = text_line.size().x + extra + 28.0;
+    let below = screen.bottom() - canvas.bottom();
     let center = pos2(
         canvas
             .center()
             .x
             .min(screen.right() - width / 2.0 - 8.0)
             .max(screen.left() + width / 2.0 + 8.0),
-        // On a tall phone there is some room below the picture.
-        screen.bottom() - 26.0 - if is_desk { 170.0 } else { 0.0 },
+        // On a tall phone there is some room below the picture, and on a computer there can be the designs.
+        screen.bottom() - 26.0 - if is_desk { below.min(170.0) } else { 0.0 },
     );
     let rect = Rect::from_center_size(center, vec2(width, 44.0));
     painter.rect_filled(rect, 22.0, ground().gamma_multiply(0.95));
