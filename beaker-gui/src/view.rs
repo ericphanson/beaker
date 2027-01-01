@@ -27,7 +27,7 @@ use crate::collection::{
     self, Collection, Filter, Item, Kind, KindOrder, PhotoOrder, Query, Shown, Within,
 };
 use crate::flight::Painted;
-use crate::frame::Frame;
+use crate::frame::{DrawerSize, Frame};
 use crate::full::FullPhotos;
 use crate::kept::Kept;
 use crate::nav::{Nav, Over, Place, Step};
@@ -409,11 +409,11 @@ pub trait Drawer {
     fn heading(&self, _tab: usize, _: &Cx) -> Option<String> {
         None
     }
-    /// The content of a tab: 292 to 390 points wide and at most 160 high.
+    /// The content of a tab: 292 to 390 points wide, and 13 points less high than the drawer.
     fn show(&mut self, tab: usize, ui: &mut Ui, cx: &mut Cx);
-    /// Whether 118 points are enough on a phone, so that the view has more room.
-    fn is_low(&self) -> bool {
-        false
+    /// How high it is on a phone. What it doesn't need is for the view.
+    fn size(&self) -> DrawerSize {
+        DrawerSize::Open
     }
 }
 

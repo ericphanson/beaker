@@ -9,7 +9,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::pattern::Pattern;
-use crate::Design;
+use crate::{Design, Layout, Shape};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Dial {
@@ -23,6 +23,7 @@ pub enum Dial {
     Tones,
     Frieze,
     Symmetry,
+    Letters,
 }
 
 /// How the values of a dial are written.
@@ -51,7 +52,7 @@ pub struct Facts {
 }
 
 impl Dial {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Tint,
         Self::Close,
         Self::Face,
@@ -62,6 +63,7 @@ impl Dial {
         Self::Tones,
         Self::Frieze,
         Self::Symmetry,
+        Self::Letters,
     ];
 
     /// What can be turned about a design. The first ones matter most.
@@ -72,6 +74,7 @@ impl Dial {
             Design::Pattern(Pattern::Fit) => &[Self::Birds, Self::Tones],
             Design::Pattern(Pattern::Border) => &[Self::Frieze],
             Design::Pattern(Pattern::Tiles) => &[Self::Symmetry],
+            Design::Layout(Layout::Shape(Shape::Text(_))) => &[Self::Letters],
             _ => &[],
         }
     }
@@ -94,6 +97,7 @@ impl Dial {
             Self::Tones => ("tones", words(&SWITCH), Some(0.0)),
             Self::Frieze => ("frieze", words(&FRIEZES), Some(0.0)),
             Self::Symmetry => ("symmetry", words(&SYMMETRIES), Some(0.0)),
+            Self::Letters => ("letters", words(&LETTERS), Some(0.0)),
         };
         Facts {
             name,
@@ -116,6 +120,7 @@ impl Dial {
             Self::Tones => "put light and dark shapes behind the birds",
             Self::Frieze => "how the birds in each row stand",
             Self::Symmetry => "symmetry in which the piece of the photo is repeated",
+            Self::Letters => "font of the word that the birds fill",
         }
     }
 
@@ -174,6 +179,9 @@ pub const FRIEZES: [&str; 8] = [
 pub const SYMMETRIES: [&str; 11] = [
     "auto", "p6m", "p6", "p4m", "p3m1", "p4g", "p31m", "p4", "p3", "cmm", "pmm",
 ];
+
+/// The names of [the fonts for words](crate::Typeface::WIDE).
+pub const LETTERS: [&str; 5] = ["sign", "poster", "playful", "tall", "script"];
 
 /// The values that a person has chosen, as in [`Facts::range`]. They are written as in a command, such as `rings=2,lean=20`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -271,10 +279,12 @@ mod tests {
     use crate::pattern::border::Frieze;
     use crate::pattern::kaleidoscope::Way;
     use crate::pattern::{Choices, Ground};
+    use crate::Typeface;
 
     #[test]
     fn every_dial_belongs_to_a_design_and_can_be_read() {
-        let designs = Vec::from_iter(Pattern::ALL.map(Design::Pattern));
+        let word = Design::Layout(Layout::Shape(Shape::Text("BIRD".into())));
+        let designs = Vec::from_iter(Pattern::ALL.map(Design::Pattern).into_iter().chain([word]));
         let used = Vec::from_iter(designs.iter().flat_map(|design| Dial::of(design)));
         for dial in Dial::ALL {
             assert!(used.contains(&&dial), "{dial:?}");
@@ -290,6 +300,7 @@ mod tests {
         }
         assert_eq!(FRIEZES.len(), Frieze::ALL.len() + 1);
         assert_eq!(SYMMETRIES[1..], Way::WALLPAPER.map(Way::name));
+        assert_eq!(LETTERS, Typeface::WIDE.map(Typeface::name));
 
         let text = "rings=2,lean=-12.5,frieze=one-way";
         let dials = Dials::from(format!("{text},hats=3,tint=900,"));

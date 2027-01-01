@@ -2037,6 +2037,8 @@ fn the_special_bird_of_a_design_is_chosen_under_adjust() {
             (Kind::Mosaic, "The large one"),
             (Kind::Star, "In the middle"),
             (Kind::Rosette, "Bird"),
+            (Kind::Ribbons, "Bird"),
+            (Kind::Kaleidoscope, "Bird"),
             (Kind::Page, ""),
         ] {
             gui.state_mut().views.collages.choose_design(kind);
@@ -4192,7 +4194,9 @@ fn a_row_that_goes_on_is_cut_clearly() {
     ] {
         gui.state_mut().views.collages.choose_design(design);
         settle(&mut gui);
-        for tab in ["Birds", "Adjust", "Paper", "Print", "Format", "Design"] {
+        for tab in [
+            "Birds", "Adjust", "Title", "Paper", "Print", "Format", "Design",
+        ] {
             gui.get_by_role_and_label(egui::Role::Tab, tab).click();
             for width in [360.0, 375.0, 390.0, 393.0, 402.0, 412.0, 430.0, 440.0] {
                 gui.set_size(egui::vec2(width, 740.0));
@@ -4574,7 +4578,7 @@ fn a_phone_keeps_its_keyboard_and_its_layout_while_somebody_types() {
     const SCREEN: [f32; 2] = [390.0, 664.0];
     const KEYBOARD: f32 = 334.0;
     let mut gui = collages(SCREEN);
-    click(&mut gui, "Paper");
+    click(&mut gui, "Title");
     settle(&mut gui);
     let before = places(&gui);
     let field = |gui: &Gui| gui.get_by_label("Add a title").rect();
@@ -4625,20 +4629,19 @@ fn a_phone_keeps_its_keyboard_and_its_layout_while_somebody_types() {
     assert_eq!(title(&gui), "", "all letters are undone at once");
 }
 
-/// Some designs have a third row above the title, so one has to scroll to it.
 #[test]
 fn a_drawer_stays_where_it_was_scrolled_to_when_the_keyboard_closes() {
-    for (design, by) in [
-        (Kind::Guide, 0.0),
-        (Kind::Heart, -45.0),
-        (Kind::Class, -30.0),
+    for (design, tab, hint, by) in [
+        (Kind::Guide, "Title", "Add a title", 0.0),
+        (Kind::Word, "Adjust", "A word", 0.0),
+        (Kind::Word, "Adjust", "A word", -12.0),
     ] {
         let mut gui = collages([390.0, 664.0]);
         gui.state_mut().views.collages.choose_design(design);
         settle(&mut gui);
-        click(&mut gui, "Paper");
+        click(&mut gui, tab);
         settle(&mut gui);
-        let field = |gui: &Gui| gui.get_by_label("Add a title").rect();
+        let field = |gui: &Gui| gui.get_by_label(hint).rect();
         let top = field(&gui);
         // Beside the rows, which would take the wheel.
         gui.hover_at(egui::pos2(10.0, 480.0));
@@ -4647,11 +4650,8 @@ fn a_drawer_stays_where_it_was_scrolled_to_when_the_keyboard_closes() {
         gui.run_steps(20);
         let place = field(&gui);
         assert!((place.top() - top.top() - by).abs() < 1.0, "{top} {place}");
-        let strip = gui.get_by_label("Shuffle").rect();
-        let is_in_sight = place.bottom() < strip.top();
-        assert_eq!(is_in_sight, design != Kind::Class, "{design:?} {place}");
         for _ in 0..2 {
-            click(&mut gui, "Add a title");
+            click(&mut gui, hint);
             cover(&mut gui, 334.0);
             gui.run_steps(3);
             assert_ne!(field(&gui), place);
@@ -4662,6 +4662,79 @@ fn a_drawer_stays_where_it_was_scrolled_to_when_the_keyboard_closes() {
             gui.input_mut().focused = true;
         }
     }
+}
+
+/// All of it is in sight on a phone: the field, the fonts and the first controls.
+#[test]
+fn a_title_can_have_another_look() {
+    for size in [[360.0, 664.0], [1280.0, 800.0]] {
+        let mut gui = collages(size);
+        let is_desk = size[0] > 1000.0;
+        if !is_desk {
+            click(&mut gui, "Title");
+            // The drawer ends so far above the buttons.
+            let edge = gui.get_by_label("Shuffle").rect().top() - 10.0;
+            for control in ["Add a title", "Antique", "Large"] {
+                let place = gui.get_by_label(control).rect();
+                assert!(place.bottom() <= edge, "{control} {place} {edge}");
+            }
+        }
+        assert_eq!(sees(&gui, "Antique"), !is_desk);
+        gui.get_by_label("Add a title").focus();
+        gui.run_steps(2);
+        gui.event(Event::Text("Birds of May".into()));
+        gui.run_steps(4);
+        let controls = [
+            "Script",
+            "Large",
+            "Bottom left",
+            "White",
+            "Outline",
+            "Capitals",
+        ];
+        let tops = |gui: &Gui| {
+            let top = |label| gui.get_all_by_label(label).next().unwrap().rect().top();
+            controls.map(top)
+        };
+        let before = tops(&gui);
+        for control in controls {
+            // There is also white paper.
+            let mut all = gui.get_all_by_label(control);
+            all.next().unwrap().click_accesskit();
+            drop(all);
+            gui.run_steps(2);
+        }
+        settle(&mut gui);
+        assert_eq!(tops(&gui), before, "the controls stay where they are");
+        let ctx = gui.ctx.clone();
+        gui.state_mut().apply(Action::Show(Over::Collage), &ctx);
+        let command = file(&mut gui).command;
+        let options =
+            "--title 'BIRDS OF MAY' --font script --title-size 200 --title-color 255,255,255 \
+                       --title-place bottom-left --title-edge outline";
+        assert!(command.contains(options), "{command}");
+        press(&mut gui, Key::Escape);
+        gui.state_mut().views.collages.choose_design(Kind::Rosette);
+        settle(&mut gui);
+        assert_eq!(gui.state().views.collages.shown_title(), "");
+        assert_sees(&gui, &["Patterns have no title"]);
+    }
+}
+
+#[test]
+fn a_word_can_have_another_font() {
+    let mut gui = collages(PHONE);
+    gui.state_mut().views.collages.choose_design(Kind::Word);
+    settle(&mut gui);
+    click(&mut gui, "Adjust");
+    let letters = |gui: &Gui| gui.state().views.collages.dial(Dial::Letters);
+    assert!(sees(&gui, "Poster") && !sees(&gui, "Typewriter"));
+    click(&mut gui, "Poster");
+    settle(&mut gui);
+    assert_eq!(letters(&gui), 1.0);
+    click(&mut gui, "Sign");
+    settle(&mut gui);
+    assert_eq!(letters(&gui), 0.0);
 }
 
 #[test]
@@ -4862,11 +4935,11 @@ fn the_knobs_are_where_their_choice_is() {
         if !is_desk {
             // After the four places
             let names = [
-                "Birds", "Design", "Adjust", "Print", "Paper", "Decor", "Format",
+                "Birds", "Design", "Adjust", "Title", "Paper", "Decor", "Print", "Format",
             ];
             assert_eq!(tabs[4..], names);
             assert_sees(&gui, &["Side by side", "Circle"]);
-            click(&mut gui, "Print");
+            open_tab(&mut gui, "Print");
         }
         assert!(!sees(&gui, "Coarse"));
         // On a computer, one has to scroll to it.
@@ -4880,7 +4953,7 @@ fn the_knobs_are_where_their_choice_is() {
             assert!(knob.intersect(print).is_negative(), "{knob} {print}");
         }
         if !is_desk {
-            click(&mut gui, "Adjust");
+            open_tab(&mut gui, "Adjust");
             assert_sees(&gui, &["Space"]);
             assert!(!sees(&gui, "Coarse"));
         }
@@ -4977,15 +5050,22 @@ fn a_symmetry_keeps_the_piece() {
     assert_eq!(piece(&gui).way, first.way);
 }
 
+/// Also if one has to scroll to it.
+fn open_tab(gui: &mut Gui, name: &str) {
+    gui.get_by_role_and_label(egui::Role::Tab, name)
+        .click_accesskit();
+    gui.run_steps(8);
+}
+
 #[test]
 fn a_print_stays_while_its_title_changes() {
     let mut gui = collages([390.0, 664.0]);
-    click(&mut gui, "Print");
+    open_tab(&mut gui, "Print");
     click(&mut gui, "Dots");
     settle(&mut gui);
     let has_print = |gui: &Gui| gui.state().views.collages.has_print();
     assert!(has_print(&gui));
-    click(&mut gui, "Paper");
+    click(&mut gui, "Title");
     click(&mut gui, "Add a title");
     cover(&mut gui, 334.0);
     gui.event(Event::Text("heron".into()));

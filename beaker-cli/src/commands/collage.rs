@@ -184,6 +184,7 @@ fn check(args: &Collage) -> Result<()> {
             Layout::Stare(_) | Layout::Shape(Shape::Bird(_))
         ))
     );
+    let title = args.title.title();
     for (is_right, why) in [
         (
             !args.output.is_jpeg() || !is_transparent,
@@ -234,6 +235,20 @@ fn check(args: &Collage) -> Result<()> {
             "--main needs a layout with a special bird: stare, silhouette or a pattern",
         ),
         (
+            title.is_none() || !is_pattern,
+            "a pattern has no --title: use another --layout",
+        ),
+        (
+            title
+                .as_ref()
+                .is_none_or(|title| !title.text.trim().is_empty()),
+            "--title has no letters",
+        ),
+        (
+            title.is_none() || !args.output.is_svg(),
+            "an SVG has only the lines of the birds: use PNG for a --title",
+        ),
+        (
             !args.output.is_svg() || has_vectors,
             "an SVG needs --print lines or --print spiral",
         ),
@@ -250,9 +265,13 @@ fn check(args: &Collage) -> Result<()> {
         };
         check_usage(dials.contains(dial), &why)?;
     }
-    let missing = String::from_iter(text::missing(args.text.as_deref().unwrap_or_default()));
-    let why = format!("--text cannot have {missing}, only Latin, Greek and Cyrillic letters");
-    check_usage(missing.is_empty(), &why)
+    let title = title.as_ref().map(|title| title.text.as_str());
+    for (option, text) in [("--text", args.text.as_deref()), ("--title", title)] {
+        let missing = String::from_iter(text::missing(text.unwrap_or_default()));
+        let why = format!("{option} cannot have {missing}, only Latin, Greek and Cyrillic letters");
+        check_usage(missing.is_empty(), &why)?;
+    }
+    Ok(())
 }
 
 /// The picture behind the birds, if they get one.
@@ -308,10 +327,13 @@ fn make(
     is_wanted: &(dyn Fn() -> bool + Sync),
 ) -> Result<(Picture, Shown)> {
     let middle = Point::new(args.size[0] as f32, args.size[1] as f32) / 2.0;
+    let title = args.title.title();
     let design = args.layout.clone();
     let design = design.unwrap_or_else(|| match Design::of(birds.len()) {
         // One bird is a pattern, unless there is something around it.
-        Design::Pattern(_) if args.decorations.is_some() => Design::Layout(Layout::Packed),
+        Design::Pattern(_) if args.decorations.is_some() || title.is_some() => {
+            Design::Layout(Layout::Packed)
+        }
         design => design,
     });
     let (picture, scene, shown) = match (piece, design) {
@@ -332,9 +354,12 @@ fn make(
             (picture, None, Shown::Pattern(drawn.birds))
         }
         (None, Design::Layout(layout)) => {
-            let mut arrangement = arrange(birds, args.size, &style(args, layout, main), &|_| {
-                is_wanted()
-            })?;
+            let [width, height] = args.size;
+            let title = title.unwrap_or_default();
+            let size = [width, height - title.room(args.size) as u32];
+            let style = style(args, layout, main);
+            let arrangement = arrange(birds, size, &style, &|_| is_wanted())?;
+            let mut arrangement = arrangement.titled(&title, args.size);
             let finish = finish(birds, &arrangement, backdrop, args);
             let mut birds = birds.to_vec();
             let scenery = match args.background {
@@ -434,6 +459,7 @@ fn style(args: &Collage, layout: Layout, main: Option<usize>) -> Style {
         may_mirror: !args.no_mirror,
         spacing: args.spacing.unwrap_or(usual.spacing),
         has_names: !args.no_names,
+        dials: args.adjust.iter().copied().collect(),
         seed: args.seed,
         ..usual
     }
