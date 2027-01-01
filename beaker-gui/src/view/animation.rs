@@ -248,7 +248,7 @@ impl View for Animated<'_> {
             let verb = Verb::new(name, toggle_bones(cx)).key(Key::B, "B");
             verb.symbol(Icon::Bones, is_on)
         };
-        if collages.held.is_some() {
+        if collages.holds_bird() {
             verbs.extend(collages.undo_verbs(cx));
             let done = Verb::new("Done", Action::Make(collage::Make::Done));
             verbs.extend([Verb::Space, bones(), done.look(Look::Main)]);
@@ -315,9 +315,9 @@ impl View for Animated<'_> {
 impl Drawer for Animated<'_> {
     fn tabs(&self, _: &Cx) -> Vec<Tab> {
         vec![Tab {
-            name: match self.0.held {
-                Some(_) => "Joints",
-                None => "Motion",
+            name: match self.0.holds_bird() {
+                true => "Joints",
+                false => "Motion",
             },
             value: String::new(),
             tone: Tone::Any,
@@ -417,8 +417,7 @@ impl Collages {
 
         let id = ui.scope_id().with("canvas");
         let response = ui.interact(canvas, id, Sense::click_and_drag());
-        let places = self.stage.arranged.as_ref().map(|all| all.places.len());
-        let birds = count(places.unwrap_or(1), "bird");
+        let birds = count(self.stage.count().unwrap_or(1), "bird");
         let name = format!("Animation: {birds}");
         response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
         if self.stage.is_whole() && !self.has_birds() {
@@ -431,14 +430,21 @@ impl Collages {
         let held = self.held_bird();
         let moves = self.choice.recipe.motion.moves();
         let is_moving = self.animation.tick(ui, &self.choice.fixes, &moves);
-        let hand = |seat: super::Seat| Some((seat.shown?, *self.choice.hands.get(&seat.id)?));
-        let hands = self.seats().into_iter().filter_map(hand).collect();
+        let seats = self.seats().into_iter();
+        let birds = seats.filter_map(|seat| Some((seat.id, seat.shown?)));
+        let decorations = &self.choice.decorations;
+        let others = decorations.iter().map(|one| (one.number, one.number));
+        let hand = |(seat, shown)| Some((shown, *self.choice.hands.get(&seat)?));
+        let hands = birds.chain(others).filter_map(hand).collect();
         let painted = RefCell::new(Vec::new());
         let shows_bones = cx.settings.shows_bones;
         let bones = RefCell::new(Vec::new());
         let animation = &self.animation;
         let bend =
             |bird, texture, area: [f32; 4], on_screen: &dyn Fn(Point) -> Pos2| -> Option<Mesh> {
+                if decorations.iter().any(|one| one.number == bird) {
+                    return None;
+                }
                 painted.borrow_mut().push((bird, texture, area));
                 let (skin, pose) = animation.pose(bird, moves)?;
                 let bent = skin.bent(&pose);
@@ -676,7 +682,7 @@ impl Collages {
             self.press_joints(ui, bird, &joints);
         }
         if response.clicked() {
-            let seat = self.seat_at(at);
+            let seat = self.seat_at(at).filter(|seat| !self.is_decoration(*seat));
             self.held = if seat == self.held { None } else { seat };
         }
     }
@@ -925,8 +931,11 @@ impl Collages {
             let actor = animation.actors.get(&bird);
             was_asked && actor.is_some_and(|actor| actor.fix == fix)
         };
-        let places = self.stage.poses();
-        !places.is_empty() && places.iter().all(can_move)
+        let places = self.stage.poses().iter();
+        let mut birds = places
+            .filter(|place| !self.is_decoration(place.bird as u32))
+            .peekable();
+        birds.peek().is_some() && birds.all(can_move)
     }
 
     /// The birds as they are bent now.

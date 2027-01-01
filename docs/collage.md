@@ -12,6 +12,7 @@ The crate `beaker-collage` arranges and draws birds. It has no models and opens 
 | `draw`, `setting`, `text`, `ground` | Stickers with borders and shadows, what else is drawn (paper, wires, mat, captions), the outlines of letters, and background colors |
 | `backdrop` | Pictures behind the birds. `Scenery` lists those that come with beaker |
 | `decor` | Plants and other things around the birds. `Decoration` lists those that come with beaker |
+| `dial` | The table of settings that only some designs have, such as the number of rings. The knobs in the GUI and `--adjust` both follow from it |
 | `pattern` | Patterns that repeat a few birds. One module for each: `rosette`, `kaleidoscope` (flower and tiles), `fit` (also Escher), `mosaic`, `border` |
 | `print` | Prints of a finished picture: `scene` (its input), `color` and `press` (choosing and mixing inks), and one module for each technique |
 | `motion` | Birds that turn toward a point while it moves, and glide to a new arrangement |
@@ -99,12 +100,13 @@ The page is one large picture of the user's birds. It is there as soon as Collag
 | `view/collages/choose.rs` | Choosing birds beside the collage, and the other photos of the bird that is touched |
 | `view/collages/piece.rs` | The photo that flowers and kaleidoscopes are cut from, on its way to the studio, and the picture on which a person drags the piece |
 | `view/collages/backdrops.rs` | The picture behind the birds, on its way to the studios |
+| `view/collages/decorations.rs` | The tab with the decorations, and their files on their way to the studio |
 | `view/collages/stage.rs` | Moves and paints the birds, as textures on meshes |
 | `view/collages/film.rs`, `panels.rs` | The small pictures, and the tabs under the picture (on a computer, the panel beside it) |
 | `sheets/collage.rs` | Saving |
 
 - **Two studios** run at a time: `live` for the large picture and for files, and `side` for the small ones, with fewer birds and small cutouts. In browsers they start one after the other, because WebKit refuses to import the program for two workers at once.
-- **The tabs** go from what is in a collage to how it is printed: Birds, Design, Adjust, Print, Paper, Format. "Design" is open at first. The knobs of a design are under "Adjust", and those of a print are under "Print", beside its choice.
+- **The tabs** go from what is in a collage to how it is printed: Birds, Design, Adjust, Print, Paper, Decor, Format. "Design" is open at first. The knobs of a design are under "Adjust", and those of a print are under "Print", beside its choice.
 - **While a knob turns**, patterns and prints are rough, with half as many pixels from side to side. When it is let go, a sharp one follows. `Order::Show::stays` keeps the arrangement of an earlier picture if only the cutouts have changed.
 - **Birds join without moving the others.** As long as beaker analyzes photos or cuts out birds, the collage has a place for each bird that is still to come (`Plan::places`), and a pale silhouette is there until then. A new bird takes the free place that suits its shape and direction best (`Studio::seated`). First it is a round piece of its photo, which its cutout then replaces where it is. The design, the order of the designs and the background color stay as well, because they depend on how many birds are expected (`Collages::expected`, `planned`) and not on how many are there. In the Silhouette design, the paper has the shape of a stand-in until its bird has come.
 - **Once all photos are analyzed,** beaker makes its final choice, and arranges the birds once more, in the same way as if they had come together. For some birds, a later photo is better. The old one stays in the collage until the new ones are cut out (`New::Complete`, `Cast::complete`), so there is one change instead of many. A bird that comes in the place of another one takes its seat (`studio::successors`).
@@ -113,6 +115,10 @@ The page is one large picture of the user's birds. It is there as soon as Collag
 - **Field guides, patterns and prints** have no free places. They begin with the first birds. While photos are being analyzed, they are only made again when there are twice as many birds, and at least five more.
 - **Birds that a person puts in** are arranged at once. The model for cutouts has less than 3 MB, so it is downloaded without asking.
 - **A background** is a file of its own on the website. It is downloaded when somebody chooses it, and the previews when the tab "Paper" is opened. Until it has arrived, the birds are on its mean color. It stays when more birds join, and a place that is still free has the colors of the picture, a little lighter or darker (`draw_free`). If the download fails, the page says so and tries again every few seconds. The studio decodes it, keeps only as many pixels as the screen needs, and sends it once for each size of the canvas.
+- **Decorations** have numbers like birds (`Cast::decoration`), so a person moves, turns, enlarges, flips and removes them in the same way. They are not in the list of birds, though, and never have a seat. Their files come like those of the backgrounds, one for each decoration that somebody adds. To tell what a finger touches, the page uses the outline from the preview. The panel first shows those that suit the birds and the background (`decor::suiting`).
+  - `Studio::decorate` adds them after the birds have their places, so no bird moves. It keeps their places as long as the birds stay (`Spots`). Only what is in the sky gets a new one if the background gets another horizon.
+  - While birds are still to come, decorations wait. Otherwise, every new arrangement would move them.
+  - A decoration that a person moves in front of the head of a bird goes behind it (`decor::may_be_in_front`), unless the person has touched "To the front".
 - **Files** are made ahead, so that saving is quick. `Order::Save` has a number and the round of the cutouts, and an answer with an older one is ignored. If a studio breaks twice on the same choice, the page says so and does not try again until something is changed.
 - **Birds that are repeated,** as in Word and Gift wrap, cannot be moved, because their places belong to the design. The last bird cannot be taken out.
 - **Knobs** that depend on the shape of the picture, such as the rows of Ribbons, get it as `size` in `Recipe::value`. The plan contains the result, so that the screen, the file and the command agree.
@@ -129,8 +135,8 @@ The page is one large picture of the user's birds. It is there as soon as Collag
 - **With a color as paper,** the piece is cut from the bird on that color, without its photo.
 - **Undo** brings back the places, too. Each choice is remembered with the number and the seats of the picture that showed it (`Shown`), and `stays` names that picture.
 - **When photos are added,** the collage keeps its birds. When all photos are other ones, it is a new collage.
-- **To add a design,** add a `Kind` with its name, its knobs, and its `Design`. `every_design_has_a_name_and_a_command_that_works` checks the rest. To add a knob, add a `Knob` and say in `Tuning` what it changes.
-- **Patterns and prints** are pictures without separate birds, so nobody can touch a bird in them. To make a pattern of one certain bird, touch it under Birds and choose "Use it".
+- **To add a design,** add a `Kind` with its name, its knobs, and its `Design`. `every_design_has_a_name_and_a_command_that_works` checks the rest. To add a knob for one design, add a `Dial` in `beaker-collage`, use its value there, and give it a short title in `Knob::title`. The GUI, `--adjust` and the command in the save sheet then have it. A dial with a list of words becomes a row of small pictures (`Kind::sorts`). To add a knob for all designs, add a `Knob` and say in `Tuning` what it changes. Look at real birds with the least and the greatest value first, and leave out what makes hardly any difference.
+- **Patterns and prints** are pictures without separate birds, so nobody can touch a bird in them. To make a pattern of one certain bird, choose it at the top of Adjust, or touch it under Birds and choose "Use it".
 
 What is missing:
 

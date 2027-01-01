@@ -86,10 +86,10 @@ pub struct Repeat {
 }
 
 impl Fit {
-    /// The best one to three birds.
-    pub fn of(birds: &[Bird]) -> Self {
+    /// The best birds: up to three, or up to this many.
+    pub fn of(birds: &[Bird], count: Option<usize>) -> Self {
         Self {
-            birds: best(birds, 3),
+            birds: best(birds, count.unwrap_or(3).clamp(1, 4)),
             ..Self::default()
         }
     }
@@ -1100,7 +1100,7 @@ mod tests {
             may_mirror: false,
             turn: 0.0,
             space: 0.0,
-            ..Fit::of(&birds)
+            ..Fit::of(&birds, None)
         };
         let found = fit.search(&birds, 0, &mut |_, _| true).unwrap();
         // In hexagons, it is 90.7 %, and a little overlap is allowed.
@@ -1115,7 +1115,7 @@ mod tests {
         let fit = Fit {
             birds: vec![0, 1],
             space: 0.0,
-            ..Fit::of(&birds)
+            ..Fit::of(&birds, None)
         };
         let mut told = Vec::new();
         let found = fit.search(&birds, 3, &mut |done, repeat| {
@@ -1142,7 +1142,7 @@ mod tests {
         let search = |space: f32| {
             let fit = Fit {
                 space,
-                ..Fit::of(&birds)
+                ..Fit::of(&birds, None)
             };
             fit.search(&birds, 0, &mut |_, _| true).unwrap()
         };
@@ -1174,7 +1174,7 @@ mod tests {
     #[test]
     fn the_screen_shows_the_same_part_as_the_file() {
         let birds = made_up::birds(3);
-        let fit = Fit::of(&birds);
+        let fit = Fit::of(&birds, None);
         let first = std::cell::Cell::new(true);
         let found = fit.search(&birds, 0, &mut |_, _| first.replace(false));
         let found = found.unwrap();

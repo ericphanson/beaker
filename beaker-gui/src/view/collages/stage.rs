@@ -75,6 +75,8 @@ pub struct Stage {
     pub arranged: Option<Arranged>,
     stickers: HashMap<u32, Sticker>,
     motion: Motion,
+    /// Whether each decoration that is or was there is in front of the birds.
+    in_front: HashMap<u32, bool>,
     /// Where the birds were drawn last, from back to front.
     poses: Vec<Place>,
     /// The picture behind everything. It stays when the birds go.
@@ -157,6 +159,7 @@ impl Stage {
                     *side *= scale;
                 }
                 arranged.center = arranged.center * scale;
+                self.in_front.extend(arranged.decorations.iter().copied());
                 self.motion.go(&arranged.places);
                 self.arranged = Some(*arranged);
                 if self.is_whole && !self.keeps_print {
@@ -437,12 +440,16 @@ impl Stage {
             }
         }
         let mut poses = self.motion.step(birds, target, seconds);
-        let raised = |pose: &Pose| {
-            wish.hands
-                .get(&(pose.place.bird as u32))
-                .map(|hand| hand.raised)
+        let layer = |pose: &Pose| {
+            let number = pose.place.bird as u32;
+            let raised = wish.hands.get(&number).map(|hand| hand.raised);
+            let layer = self.in_front.get(&number);
+            (
+                layer.map_or(1, |is_in_front| 2 * i32::from(*is_in_front)),
+                raised,
+            )
         };
-        poses.order_by_key(raised);
+        poses.order_by_key(layer);
         let (size, scale) = (self.size(canvas), canvas.width() / self.size(canvas).x);
         self.poses.clear();
         for mut pose in poses {
@@ -454,7 +461,7 @@ impl Stage {
             let hand = wish.hands.get(&number);
             let is_as_arranged =
                 |hand: &Hand| hand.at.is_none() && hand.grown == 1.0 && hand.stance.is_none();
-            if hand.is_none_or(is_as_arranged) {
+            if hand.is_none_or(is_as_arranged) && !self.in_front.contains_key(&number) {
                 pose.place = self.in_row(&birds[pose.place.bird], pose.place);
             }
             self.poses.push(pose.place);
@@ -531,6 +538,27 @@ impl Stage {
             aimed.miss.abs() > 25.0
         });
         misses.count()
+    }
+
+    pub fn has_decorations(&self) -> bool {
+        let arranged = self.arranged.as_ref();
+        arranged.is_some_and(|arranged| !arranged.decorations.is_empty())
+    }
+
+    /// How many birds there are.
+    pub fn count(&self) -> Option<usize> {
+        let arranged = self.arranged.as_ref()?;
+        Some(arranged.places.len() - arranged.decorations.len())
+    }
+
+    /// Whether a decoration is in the picture, and in front of the birds.
+    pub fn is_in_front(&self, number: u32) -> Option<bool> {
+        let mut decorations = self
+            .arranged
+            .iter()
+            .flat_map(|arranged| &arranged.decorations);
+        let its = decorations.find(|(known, _)| *known == number);
+        its.map(|(_, is_in_front)| *is_in_front)
     }
 
     pub fn left_out(&self) -> &[(u32, Flaw)] {

@@ -380,7 +380,7 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
     let birds = &cast.birds;
     let like = like_collage(args, layout);
     let backdrop = collage::backdrop(&args.background)?;
-    let style = collage::style(&like, layout.clone());
+    let style = collage::style(&like, layout.clone(), None);
     let arrangement = arrange(birds, args.size, &style, &|_| !watch.is_stopped())?;
     let finish = collage::finish(birds, &arrangement, backdrop.as_ref(), &like);
     let [width, height] = arrangement.size;
@@ -468,6 +468,8 @@ fn like_collage(args: &Animate, layout: &Layout) -> Collage {
         output: args.output.clone(),
         size: args.size,
         layout: Some(Design::Layout(layout.clone())),
+        adjust: Vec::new(),
+        main: None,
         text: args.text.clone(),
         no_names: args.no_names,
         gaze: None,

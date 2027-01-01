@@ -99,22 +99,35 @@ pub fn row<R>(
     wraps: bool,
     content: impl FnOnce(&mut Row) -> R,
 ) -> R {
-    let show = |ui: &mut Ui| {
+    let id = ui.scope_id().with(("row", name));
+    let (mut content, mut result) = (Some(content), None);
+    let mut once = |row: &mut Row| {
+        if let Some(content) = content.take() {
+            result = Some(content(row));
+        }
+    };
+    show(ui, id, gap, wraps, &mut once);
+    result.expect("a row shows its content once")
+}
+
+/// There are many rows, and this is in the program only once.
+fn show(ui: &mut Ui, id: Id, gap: f32, wraps: bool, content: &mut dyn FnMut(&mut Row)) {
+    let mut show = |ui: &mut Ui| {
         let mut row = Row {
             ui,
             widths: vec![],
             chosen: None,
         };
-        (content(&mut row), row.widths, row.chosen)
+        content(&mut row);
+        (row.widths, row.chosen)
     };
     if wraps {
-        let wrapped = ui.horizontal_wrapped(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(gap, gap);
-            show(ui).0
+            show(ui);
         });
-        return wrapped.inner;
+        return;
     }
-    let id = ui.scope_id().with(("row", name));
     let pass = ui.ctx().cumulative_pass_nr();
     let last = ui.data(|data| data.get_temp::<Last>(id));
     let last = last.unwrap_or(Last {
@@ -153,11 +166,11 @@ pub fn row<R>(
             ui.add_space(EDGE - used);
             done
         });
-        let (result, widths, chosen) = line.inner;
+        let (widths, chosen) = line.inner;
         if fitting(&widths, gap, room) != used {
             // Then nobody sees this frame.
             ui.ctx().request_discard("the gap of a row");
-            return (result, widths, None);
+            return (widths, None);
         }
         let number = chosen.map(|(k, _)| k);
         if let Some((_, sides)) = chosen.filter(|_| number != before) {
@@ -171,7 +184,7 @@ pub fn row<R>(
             let by = by + (view.right() - sides.max - more).min(0.0);
             ui.scroll_with_delta_animation(vec2(by, 0.0), animation);
         }
-        (result, widths, number)
+        (widths, number)
     };
     let output = ui.scope(|ui| {
         // Below the first screen of a page that scrolls, no height is left, and the row would seem to have none.
@@ -179,7 +192,7 @@ pub fn row<R>(
         area.show(ui, contents)
     });
     let output = output.inner;
-    let (result, widths, chosen) = output.inner;
+    let (widths, chosen) = output.inner;
     let most = output.content_size.x - output.inner_rect.width();
     let offset = output.state.clamped_offset().x;
     let more = [offset, most - offset];
@@ -200,7 +213,6 @@ pub fn row<R>(
         pass,
     };
     ui.data_mut(|data| data.insert_temp(id, now));
-    result
 }
 
 /// The gap between things of these widths, which is about as wide as `gap`. If possible, all of them fit. Otherwise the

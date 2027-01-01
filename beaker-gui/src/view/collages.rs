@@ -7,6 +7,7 @@ pub mod animation;
 mod backdrops;
 mod cast;
 mod choose;
+mod decorations;
 mod film;
 mod panels;
 mod piece;
@@ -16,9 +17,11 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use beaker::collage::dial::Dial;
 use beaker::collage::geometry::wrap;
+use beaker::collage::pattern::kaleidoscope::Way;
 use beaker::collage::print::Technique;
-use beaker::collage::{Aiming, Look, Point, Stance};
+use beaker::collage::{Aiming, Decoration, Look, Point, Stance};
 use beaker::count;
 use beaker::sort::Sort;
 use egui::{
@@ -29,16 +32,17 @@ use egui::{
 use self::backdrops::Backdrops;
 use self::cast::{Cast, New, Seat};
 use self::choose::Chooser;
+use self::decorations::Decor;
 use self::film::Film;
-pub use self::panels::{scenery_title, DESIGNS};
+pub use self::panels::{title, DESIGNS};
 use self::piece::{Original, Place};
 use self::stage::{Stage, Wish};
 use super::{Aside, Cx, Drawer, Title, Verb, View};
 use crate::collage::cutouts::Cutout;
 use crate::collage::studio::{self, Answer, Desk, Order};
 use crate::collage::{
-    reason, Choice, Closeness, Detail, Format, Hand, Kind, Knob, Looks, Make, Offer, Paper, Plan,
-    Recipe, Source,
+    reason, Choice, Closeness, Decorated, Detail, Format, Hand, Kind, Knob, Looks, Make, Offer,
+    Paper, Plan, Recipe, Source,
 };
 use crate::collection::{Collection, Item};
 use crate::frame::Frame;
@@ -137,6 +141,8 @@ pub struct Collages {
     typed: Option<f64>,
     /// Whether the knobs that matter less are there, too.
     is_more: bool,
+    /// The design of which a phone shows the other knobs, because there is no room for all of them.
+    turned_over: Option<Kind>,
     /// The seat of the bird that was touched.
     held: Option<u32>,
     touch: Option<Touch>,
@@ -166,6 +172,9 @@ pub struct Collages {
     /// Whether a finger or the mouse moves the piece of it.
     is_dragging: bool,
     backdrops: Backdrops,
+    decor: Decor,
+    /// The decorations in the order in which they suit the birds.
+    offered: Vec<Decoration>,
     chooser: Chooser,
     /// While birds are chosen, the first one is shown as it is, and not as a pattern.
     is_first_plain: bool,
@@ -295,6 +304,7 @@ impl View for Collages {
         self.look(cx);
         let time = ui.input(|input| input.time);
         self.backdrops.look(self.choice.recipe.paper, time);
+        self.look_at_decorations(ui.ctx(), time);
         let is_over =
             |input: &egui::InputState| !input.pointer.any_down() && !input.pointer.any_released();
         if self.is_dragging && ui.input(is_over) {
@@ -330,9 +340,9 @@ impl View for Collages {
                 let builder = UiBuilder::new().max_rect(film).id_salt("film");
                 ui.scope_builder(builder, |ui| {
                     ui.set_clip_rect(clip);
-                    match self.held {
-                        Some(_) => self.other_photos(ui, cx),
-                        None => self.designs(ui, cx),
+                    match self.holds_bird() {
+                        true => self.other_photos(ui, cx),
+                        false => self.designs(ui, cx),
                     }
                 });
             }
@@ -360,10 +370,11 @@ impl View for Collages {
         }
         if let Some(held) = self.held {
             let mut verbs = Vec::new();
-            if self.present() > 1 {
+            let is_bird = self.holds_bird();
+            if self.present() > 1 || !is_bird {
                 verbs.push(make("Take out", Make::TakeOut).key(Key::Delete, "Del"));
             }
-            let star = self.kind().star();
+            let star = self.kind().star().filter(|_| is_bird);
             if let Some(star) = star.filter(|_| self.choice.star != Some(held)) {
                 verbs.push(make(star, Make::Star));
             } else if self.can_move() {
@@ -373,8 +384,11 @@ impl View for Collages {
                 verbs.push(make("−", Make::Grow(1.0 / 1.15)).key(Key::Minus, "−"));
                 verbs.push(make("+", Make::Grow(1.15)).key(Key::Plus, "+"));
             }
-            // On a phone, there is no room for it. The photo before is among the others.
+            // On a phone, there is no room for these. The photo before is among the others, and the drawer has the layers.
             if cx.frame != Frame::Hand {
+                if let Some((text, in_front)) = self.other_layer() {
+                    verbs.push(make(text, in_front));
+                }
                 verbs.push(undo);
             }
             verbs.push(Verb::Space);
@@ -439,6 +453,21 @@ impl Collages {
             Make::Done => self.held = None,
             Make::File(kind) => self.file_kind = Some(kind),
             Make::Animate(make) => self.make_animation(make),
+            Make::InFront(is_in_front) => {
+                let held = self.held;
+                self.commit(|choice| {
+                    let mut all = choice.decorations.iter_mut();
+                    if let Some(one) = all.find(|one| Some(one.number) == held) {
+                        one.is_in_front = Some(is_in_front);
+                    }
+                });
+            }
+            Make::TakeOut if !self.holds_bird() => {
+                let held = self.held.take();
+                let mut left = self.choice.decorations.clone();
+                left.retain(|one| Some(one.number) != held);
+                self.commit(|choice| choice.decorate(left));
+            }
             Make::TakeOut => {
                 // Whoever wants no birds at all touches "None".
                 let seat = self.held_seat().filter(|_| self.present() > 1);
@@ -511,7 +540,9 @@ impl Collages {
             (self.is_growing, self.expected) = (true, shown.places);
         }
         (self.choice, self.back) = (choice, Some((shown, 0)));
+        let decoration = self.held.filter(|held| self.is_decoration(*held));
         self.held = place.and_then(|place| self.list().get(place).copied());
+        self.held = self.held.or(decoration);
         self.fresh = None;
         now
     }
@@ -572,7 +603,7 @@ impl Collages {
     pub fn offer(&self, collection: &Collection) -> Offer {
         let (kinds, kind) = self.file_kinds();
         let file = self.file.as_ref();
-        let file = file.filter(|file| !self.waits_for_backdrop(&file.plan));
+        let file = file.filter(|file| !self.waits_for_files(&file.plan));
         let done = file.and_then(|file| file.done.as_ref());
         let plan = self.file.as_ref().map(|file| &file.plan);
         let birds = plan.map_or(&[][..], |plan| &plan.birds);
@@ -591,12 +622,15 @@ impl Collages {
         let own = &collection.own().names;
         let is_own = |number: &u32| own.contains_key(&self.cast.item(*number));
         let differs = |plan: &Plan| {
+            let hands = plan.decorations.iter().map(|(_, hand)| hand);
+            let is_moved = hands.into_iter().any(|hand| *hand != Hand::default());
             let differs = [
                 (!plan.title.is_empty(), "leaves out the title"),
                 (
                     !plan.hands.is_empty(),
                     "does not move the birds that you moved",
                 ),
+                (is_moved, "does not move the decorations that you moved"),
                 (
                     has_others && plan.choices.piece.is_none(),
                     "adds the other birds in these photos",
@@ -637,7 +671,11 @@ impl Collages {
             // It does not know the names that somebody has corrected.
             command: plan
                 .filter(|_| !is_corrected)
-                .map(|plan| plan.command(&photos))
+                .map(|plan| {
+                    let main = plan.star().map(|bird| self.cast.item(bird).photo);
+                    let main = main.map(|photo| collection.photos[photo].source.path.display());
+                    plan.command(&photos, main.map(|main| main.to_string()).as_deref())
+                })
                 .unwrap_or_default(),
             differs: plan.map(differs).unwrap_or_default(),
         }
@@ -665,9 +703,32 @@ impl Collages {
         self.seats().into_iter().find(|seat| seat.id == held)
     }
 
-    /// The seat of the bird at a point of the screen.
+    /// Whether this is the number of a decoration, and not that of a seat.
+    fn is_decoration(&self, number: u32) -> bool {
+        let mut all = self.choice.decorations.iter();
+        all.any(|one| one.number == number)
+    }
+
+    /// Whether a bird is held, and not a decoration.
+    fn holds_bird(&self) -> bool {
+        self.held.is_some_and(|held| !self.is_decoration(held))
+    }
+
+    /// What is shown in a seat. Decorations are their own.
+    fn shown_in(&self, seat: u32) -> Option<u32> {
+        if self.is_decoration(seat) {
+            return Some(seat);
+        }
+        let seats = self.seats();
+        seats.into_iter().find(|one| one.id == seat)?.shown
+    }
+
+    /// The seat of the bird at a point of the screen, or a decoration.
     fn seat_at(&self, at: Option<Pos2>) -> Option<u32> {
         let shown = self.stage.bird_at(&self.cast.birds, at?)?;
+        if self.is_decoration(shown) {
+            return Some(shown);
+        }
         let seat = |seat: Seat| (seat.shown == Some(shown)).then_some(seat.id);
         self.seats().into_iter().find_map(seat)
     }
@@ -735,7 +796,7 @@ impl Collages {
 
     /// Whether birds can be moved by hand. In some designs they have several places, and only one of them would move.
     fn can_move(&self) -> bool {
-        self.has_birds() && !matches!(self.kind(), Kind::Word | Kind::Wrapping)
+        self.kind().is_loose()
     }
 
     /// Whether this collage has stopped the browser's workers so often that it is not tried again.
@@ -809,6 +870,7 @@ impl Collages {
         self.commit(|choice| {
             *choice = Choice {
                 recipe: choice.recipe.clone(),
+                decorations: choice.decorations.clone(),
                 source,
                 fixes: std::mem::take(&mut choice.fixes),
                 seats: (source == Source::Nobody).then(|| birds.iter().copied().collect()),
@@ -921,7 +983,38 @@ impl Collages {
     fn knob_value(&self, knob: Knob) -> (f32, bool) {
         match knob {
             Knob::Piece | Knob::Angle => self.piece_value(knob),
-            _ => self.choice.recipe.value(knob, self.kind(), self.size),
+            _ => {
+                let (mut value, is_own) = self.choice.recipe.value(knob, self.kind(), self.size);
+                if knob == Knob::Own(Dial::Symmetry) && !is_own {
+                    let way = self.piece_now().map(|(_, piece, _)| piece.way);
+                    let way = Way::WALLPAPER.iter().position(|known| Some(*known) == way);
+                    value = way.map_or(0.0, |way| way as f32 + 1.0);
+                }
+                // There are no more rings or kinds than birds, but a bird can be in several rings.
+                let is_many = match knob {
+                    Knob::Own(Dial::Rings) => !is_own,
+                    Knob::Own(Dial::Birds) => true,
+                    _ => false,
+                };
+                let most = if is_many {
+                    self.to_repeat() as f32
+                } else {
+                    f32::MAX
+                };
+                (value.min(most), is_own)
+            }
+        }
+    }
+
+    /// How many birds there are for a design that repeats a few of them: one if somebody has chosen it.
+    fn to_repeat(&self) -> usize {
+        match self
+            .choice
+            .star
+            .is_some_and(|star| self.list().contains(&star))
+        {
+            true => 1,
+            false => self.count().max(1),
         }
     }
 
@@ -993,7 +1086,7 @@ impl Collages {
         }
         self.expect(cx);
         let is_out = |seat: Option<Seat>| seat.is_none_or(|seat| seat.out.is_some());
-        if self.held.is_some() && is_out(self.held_seat()) {
+        if self.holds_bird() && is_out(self.held_seat()) {
             self.held = None;
         }
     }
@@ -1131,6 +1224,7 @@ impl Collages {
             self.film.forget();
             self.original.forget_studios();
             self.backdrops.forget_studios();
+            self.decor.forget_studio();
             self.cast.forget();
             self.animation.forget();
             let before = self.broken.take();
@@ -1191,13 +1285,7 @@ impl Collages {
         let name = format!(
             "{}: {}",
             kind.title(self.count()),
-            count(
-                self.stage
-                    .arranged
-                    .as_ref()
-                    .map_or(1, |arranged| arranged.places.len()),
-                "bird"
-            )
+            count(self.stage.count().unwrap_or(1), "bird")
         );
         response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
         if !is_choosing(cx) {
@@ -1209,6 +1297,7 @@ impl Collages {
             .filter(|_| response.clicked())
         {
             let bird = self.stage.bird_at(&self.cast.birds, at);
+            let bird = bird.filter(|bird| !self.is_decoration(*bird));
             self.chooser.goal = bird.map(|bird| self.cast.item(bird));
         }
         if self.stage.is_whole() && kind.pattern().is_some() {
@@ -1239,9 +1328,11 @@ impl Collages {
         });
         let now = seats.iter().filter_map(|seat| Some((seat.id, seat.shown?)));
         let hand = |(seat, bird)| Some((bird, *self.choice.hands.get(&seat)?));
-        let hands = before.chain(now).filter_map(hand).collect();
-        let held = seats.iter().find(|seat| Some(seat.id) == self.held);
-        let held = held.and_then(|seat| seat.shown);
+        let decorations = self.choice.decorations.iter();
+        let decorations = decorations.map(|one| (one.number, one.number));
+        let hands = before.chain(now).chain(decorations);
+        let hands = hands.filter_map(hand).collect();
+        let held = self.held.and_then(|held| self.shown_in(held));
         self.fresh = self.fresh.take().filter(|fresh| {
             let is_there = seats.iter().any(|seat| seat.bird == fresh.bird);
             is_there && !self.stage.is_whole() && !self.stage.has_come(fresh.bird)
@@ -1285,8 +1376,7 @@ impl Collages {
         let hand = self.choice.hands.get(&seat);
         let own = hand.and_then(|hand| hand.stance);
         own.or_else(|| {
-            let is_it = |one: &Seat| one.id == seat;
-            let shown = self.seats().into_iter().find(is_it)?.shown?;
+            let shown = self.shown_in(seat)?;
             Some(self.stage.home(shown)?.stance())
         })
     }
@@ -1299,9 +1389,9 @@ impl Collages {
         /// A bird that is so close to upright, or to lying on its side, is meant to be so, in degrees.
         const NEAR: f32 = 3.0;
         let held = self
-            .held_seat()
+            .held
             .filter(|_| self.can_move() && self.fresh.is_none());
-        let Some((seat, shown)) = held.and_then(|seat| Some((seat.id, seat.shown?))) else {
+        let Some((seat, shown)) = held.and_then(|seat| Some((seat, self.shown_in(seat)?))) else {
             self.grip = None;
             return false;
         };
@@ -1388,8 +1478,7 @@ impl Collages {
             let is_here = canvas.contains(fingers.center_pos) && is_free && self.can_move();
             let seat = self.held.or_else(|| self.seat_at(origin));
             let seat = seat.filter(|_| is_here);
-            let shown = |seat| self.seats().into_iter().find(|one| one.id == seat)?.shown;
-            let size = seat.and_then(|seat| self.usual_size(seat, shown(seat)?));
+            let size = seat.and_then(|seat| self.usual_size(seat, self.shown_in(seat)?));
             let Some((seat, size)) = seat.zip(size) else {
                 return;
             };
@@ -1401,12 +1490,7 @@ impl Collages {
             return;
         };
         let stance = self.stance(seat);
-        let is_it = |one: &Seat| one.id == seat;
-        let shown = self
-            .seats()
-            .into_iter()
-            .find(is_it)
-            .and_then(|seat| seat.shown);
+        let shown = self.shown_in(seat);
         let at = shown.and_then(|shown| self.stage.on_screen(shown));
         let hand = self.choice.hand(seat);
         hand.stance = stance.map(|stance| Stance {
@@ -1539,9 +1623,7 @@ impl Collages {
         if !self.can_move() {
             return None;
         }
-        let is_it = |one: &Seat| one.id == seat;
-        let shown = self.seats().into_iter().find(is_it)?.shown?;
-        let place = self.stage.on_screen(shown)?;
+        let place = self.stage.on_screen(self.shown_in(seat)?)?;
         let off = fraction(canvas, place) - fraction(canvas, at);
         Some(Touch::Carry(seat, off))
     }
@@ -1570,7 +1652,13 @@ impl Collages {
         let time = ui.input(|input| input.time);
         let has_background = self.choice.recipe.has_background(self.kind());
         let backdrop = self.backdrops.since().filter(|_| has_background);
-        let waiting = self.ordered_at().or(self.original.since()).or(backdrop);
+        let decorations = match self.can_move() {
+            true => &self.choice.decorations[..],
+            false => &[],
+        };
+        let decoration = self.decor.since(decorations);
+        let waiting = self.ordered_at().or(self.original.since());
+        let waiting = waiting.or(backdrop).or(decoration);
         let waiting = waiting.map(|since| time - since);
         let stopped = self.gives_up().then(|| STOPPED.into());
         if let Some(problem) = stopped.or(self.stage.problem.clone()) {
@@ -1605,6 +1693,19 @@ impl Collages {
             busy(ui, canvas, since);
         }
         let is_changing = self.turning.is_some() || self.touch.is_some() || self.is_dragging;
+        if !is_changing && !is_choosing(cx) {
+            // Also while one of them is held, as a new one is.
+            let text = if self.decor.is_missing(decorations) {
+                Some("The decoration did not load. Trying again…")
+            } else {
+                let is_late = !decorations.is_empty() && self.decorations_wait(cx);
+                is_late.then_some("The decorations come when all birds have their places")
+            };
+            if let Some(text) = text {
+                pill(ui, canvas, text, None);
+                return;
+            }
+        }
         if is_changing || self.held.is_some() || is_choosing(cx) {
             return;
         }
@@ -1743,6 +1844,12 @@ impl Collages {
         (*number > there).then_some(*since)
     }
 
+    /// Whether decorations stay away because birds are still to come, except those that are on the screen.
+    fn decorations_wait(&self, cx: &Cx) -> bool {
+        let is_saved = cx.nav.over == Some(Over::Collage);
+        self.is_open() && !is_saved && !self.stage.has_decorations()
+    }
+
     /// Orders what is not up to date.
     fn order(&mut self, ui: &Ui, cx: &mut Cx, canvas: Rect) {
         if self.touch.is_some() {
@@ -1799,10 +1906,13 @@ impl Collages {
             .as_ref()
             .is_some_and(|(number, ..)| *number > self.stage.shown.max(self.outdated));
         let has_backdrop = self.backdrops.since().is_none();
+        let waits = self.decorations_wait(cx);
         let named = |mut plan: Plan, kind: Kind| {
             if !has_backdrop {
                 plan.without_picture();
             }
+            let is_there = |one: &Decorated| !waits && self.decor.has(one.what);
+            plan.decorations.retain(|(one, _)| is_there(one));
             let names = |bird: &u32| Some(collection.name(self.cast.item(*bird)).1?.into());
             if kind.has_names() && plan.style.has_names {
                 plan.names = plan.birds.iter().map(names).collect();
@@ -1873,6 +1983,7 @@ impl Collages {
             });
             self.original.bring(live, Place::Large, is_from_photo);
             self.backdrops.bring(live, Place::Large);
+            self.decor.bring(live, &self.choice.decorations);
             live.order(Order::Show {
                 number,
                 plan: asked.plan.clone().into(),
@@ -1914,27 +2025,36 @@ impl Collages {
         let (star, others): (Vec<_>, Vec<_>) = birds
             .iter()
             .partition(|(seat, _)| Some(*seat) == self.choice.star);
-        let few = Vec::from_iter(star.into_iter().chain(others).take(FEW));
+        let all = Vec::from_iter(star.into_iter().chain(others));
         // The previews change less often than the picture.
         let is_there = |bird: &(u32, u32)| birds.contains(bird);
-        let has_enough = 3 * self.sample.len() > few.len() && self.sample.iter().all(is_there);
+        let has_enough = 3 * self.sample.len() > all.len() && self.sample.iter().all(is_there);
         if !is_open || !has_enough {
-            (self.sample, self.sampled) = (few, self.cast.round);
+            (self.sample, self.sampled) = (all, self.cast.round);
         }
-        let few = &self.sample;
         let expected = self.expected.min(FEW);
         let plan = |id: u32| {
             let size = [900, 900];
             let mut choice = self.choice.clone();
             choice.recipe.title.clear();
             choice.hands.clear();
+            choice.decorations.clear();
             // The same background as in the large picture, although fewer birds would suggest another one.
             let ground = self
                 .stage
                 .arranged
                 .as_ref()
                 .and_then(|arranged| arranged.ground);
-            let kind = if id >= panels::PRINTS {
+            let kind = if let (Some(dial), true) = (kind.sorts(), id >= panels::SORTS) {
+                let tuning = choice.recipe.tune(kind);
+                let value = (id % panels::EACH) as f32;
+                tuning.dials.set(dial, Some(value));
+                if kind == Kind::Ribbons {
+                    tuning.copies = Some(3);
+                }
+                choice.recipe.print = None;
+                kind
+            } else if id >= panels::PRINTS {
                 let technique = (id - panels::PRINTS).checked_sub(1);
                 choice.recipe.print = technique.map(|k| Technique::ALL[k as usize]);
                 kind
@@ -1949,13 +2069,26 @@ impl Collages {
                 }
             }
             choice.recipe.format = None;
-            let birds = if kind.is_from_photo() { &birds } else { few };
+            let birds = match kind.pattern() {
+                Some(_) if kind.is_from_photo() => &birds[..],
+                // A pattern chooses the best of all birds, so that it is the same as in the collage.
+                Some(_) => &self.sample,
+                None => &self.sample[..self.sample.len().min(FEW)],
+            };
             Plan {
                 places: choice.recipe.places(kind, expected),
                 ..named(self.original.plan(&choice, kind, birds, size), kind)
             }
         };
-        let plan = |id: u32| Some(plan(id)).filter(|plan| !plan.is_from_photo || is_ready);
+        let plan = |id: u32| {
+            let is_sort = id >= panels::SORTS;
+            if is_sort && id / panels::EACH != panels::sort_id(kind, 0) / panels::EACH {
+                return None;
+            }
+            let plan = Some(plan(id)).filter(|plan| !plan.is_from_photo || is_ready);
+            // The symmetries repeat the same piece, so it must be known first.
+            plan.filter(|plan| !is_sort || !plan.is_wallpaper() || plan.choices.piece.is_some())
+        };
         self.film.order(side, self.sampled, plan);
     }
 
@@ -1976,12 +2109,16 @@ impl Collages {
         (kinds, kind)
     }
 
-    /// Whether a plan has a color only until the picture behind the birds is there. If it cannot be downloaded, the color
-    /// has to do.
-    fn waits_for_backdrop(&self, plan: &Plan) -> bool {
-        matches!(self.choice.recipe.paper, Paper::Picture(_))
-            && matches!(plan.paper, Paper::Color(_))
-            && !self.backdrops.is_missing()
+    /// Whether the picture behind the birds or a decoration is still to come. If it cannot be downloaded, the collage is saved
+    /// without it.
+    fn waits_for_files(&self, plan: &Plan) -> bool {
+        let has_color = matches!(self.choice.recipe.paper, Paper::Picture(_))
+            && matches!(plan.paper, Paper::Color(_));
+        let decorations = &self.choice.decorations;
+        has_color && !self.backdrops.is_missing()
+            || self.can_move()
+                && self.decor.since(decorations).is_some()
+                && !self.decor.is_missing(decorations)
     }
 
     /// While the sheet for saving is open, the file is made, so that it is there when the button is touched.
@@ -1999,7 +2136,7 @@ impl Collages {
         };
         // For a piece of a photo, more of its pixels may be on their way.
         let has_all = self.original.has_all(&asked.plan, asked.plan.size)
-            && !self.waits_for_backdrop(&asked.plan);
+            && !self.waits_for_files(&asked.plan);
         if has_all && !self.file.as_ref().is_some_and(is_known) {
             let number = self.file.as_ref().map_or(0, |file| file.number) + 1;
             live.order(Order::Save {
@@ -2053,6 +2190,10 @@ impl Collages {
 
     pub fn shown_design(&self) -> Kind {
         self.kind()
+    }
+
+    pub fn dial(&self, dial: Dial) -> f32 {
+        self.knob_value(Knob::Own(dial)).0
     }
 
     /// How many places in the picture no bird has yet.
@@ -2162,11 +2303,21 @@ impl Collages {
 
     /// A point of the canvas without a bird.
     pub fn a_gap(&self) -> [f32; 2] {
+        self.a_point_of(None)
+    }
+
+    /// Where a finger touches a decoration, and no bird in front of it.
+    pub fn a_point_of_decoration(&self, what: Decoration) -> [f32; 2] {
+        let mut all = self.choice.decorations.iter();
+        self.a_point_of(all.find(|one| one.what == what).map(|one| one.number))
+    }
+
+    fn a_point_of(&self, shown: Option<u32>) -> [f32; 2] {
         let canvas = self.stage.canvas.expect("there is a canvas");
         let all = (0..40 * 40).map(|k| vec2((k % 40) as f32, (k / 40) as f32) / 40.0);
         let mut all = all.map(|at| canvas.min + at * canvas.size());
-        let is_free = |at: &Pos2| self.stage.bird_at(&self.cast.birds, *at).is_none();
-        all.find(is_free).expect("there is a gap").into()
+        let is_it = |at: &Pos2| self.stage.bird_at(&self.cast.birds, *at) == shown;
+        all.find(is_it).expect("there is such a point").into()
     }
 
     /// Where the circle is that the birds look at.
@@ -2191,8 +2342,17 @@ impl Collages {
     }
 
     pub fn birds(&self) -> usize {
-        let arranged = self.stage.arranged.as_ref();
-        arranged.map_or(0, |arranged| arranged.places.len())
+        self.stage.count().unwrap_or(0)
+    }
+
+    /// The decorations that can be seen, and where.
+    pub fn decorations(&self) -> Vec<(Decoration, [f32; 2])> {
+        let all = self.choice.decorations.iter();
+        let all = all.filter_map(|one| {
+            let _ = self.stage.is_in_front(one.number)?;
+            Some((one.what, self.stage.on_screen(one.number)?.into()))
+        });
+        all.collect()
     }
 
     pub fn where_birds_are(&self) -> std::collections::BTreeMap<Item, [f32; 2]> {

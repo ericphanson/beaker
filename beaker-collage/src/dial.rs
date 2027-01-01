@@ -1,0 +1,332 @@
+//! What a person can turn up or down about a design, in one table for the knobs of a GUI, the options of a command and
+//! their help.
+//!
+//! Every design has a few [`Dial`]s of its own. [`Dials`] has the values that somebody has chosen, and a design does what
+//! it thinks best about the others.
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+use crate::pattern::Pattern;
+use crate::Design;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Dial {
+    Tint,
+    Close,
+    Face,
+    Rings,
+    Lean,
+    Facing,
+    Birds,
+    Tones,
+    Frieze,
+    Symmetry,
+}
+
+/// How the values of a dial are written.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Scale {
+    Percent,
+    Degrees,
+    Count,
+    /// One of these words. The value is its position.
+    Words(&'static [&'static str]),
+}
+
+/// The words of a switch.
+pub const SWITCH: [&str; 2] = ["no", "yes"];
+
+/// A row of the table.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Facts {
+    /// One word in lower case.
+    pub name: &'static str,
+    pub scale: Scale,
+    /// The least and the greatest value, and a step that can be seen.
+    pub range: [f32; 3],
+    /// The value of a design that nobody has changed, unless it depends on the birds.
+    pub usual: Option<f32>,
+}
+
+impl Dial {
+    pub const ALL: [Self; 10] = [
+        Self::Tint,
+        Self::Close,
+        Self::Face,
+        Self::Rings,
+        Self::Lean,
+        Self::Facing,
+        Self::Birds,
+        Self::Tones,
+        Self::Frieze,
+        Self::Symmetry,
+    ];
+
+    /// What can be turned about a design. The first ones matter most.
+    pub fn of(design: &Design) -> &'static [Self] {
+        match design {
+            Design::Pattern(Pattern::Mosaic) => &[Self::Close, Self::Tint, Self::Face],
+            Design::Pattern(Pattern::Rosette) => &[Self::Rings, Self::Lean, Self::Facing],
+            Design::Pattern(Pattern::Fit) => &[Self::Birds, Self::Tones],
+            Design::Pattern(Pattern::Border) => &[Self::Frieze],
+            Design::Pattern(Pattern::Tiles) => &[Self::Symmetry],
+            _ => &[],
+        }
+    }
+
+    pub fn facts(self) -> Facts {
+        use Scale::{Count, Degrees, Percent, Words};
+        let percent = [0.0, 100.0, 5.0];
+        let words = |words: &'static [&'static str]| {
+            let last = words.len() as f32 - 1.0;
+            (Words(words), [0.0, last, 1.0])
+        };
+        let (name, (scale, range), usual) = match self {
+            Self::Tint => ("tint", (Percent, percent), Some(72.0)),
+            Self::Close => ("close", (Percent, percent), None),
+            Self::Face => ("face", (Percent, percent), Some(72.0)),
+            Self::Rings => ("rings", (Count, [1.0, 5.0, 1.0]), None),
+            Self::Lean => ("lean", (Degrees, [-90.0, 90.0, 5.0]), Some(0.0)),
+            Self::Facing => ("facing", words(&SWITCH), None),
+            Self::Birds => ("birds", (Count, [1.0, 4.0, 1.0]), None),
+            Self::Tones => ("tones", words(&SWITCH), Some(0.0)),
+            Self::Frieze => ("frieze", words(&FRIEZES), Some(0.0)),
+            Self::Symmetry => ("symmetry", words(&SYMMETRIES), Some(0.0)),
+        };
+        Facts {
+            name,
+            scale,
+            range,
+            usual,
+        }
+    }
+
+    /// What it changes, for the help of a command.
+    pub fn help(self) -> &'static str {
+        match self {
+            Self::Tint => "how far the small birds take on the colors of the large one",
+            Self::Close => "how close up the large bird is: 0 shows all of it, and 100 its head",
+            Self::Face => "how much smaller the birds on the face are",
+            Self::Rings => "number of rings, one inside the other",
+            Self::Lean => "how far each bird is tilted",
+            Self::Facing => "place the birds of each ring bill to bill",
+            Self::Birds => "number of different birds",
+            Self::Tones => "put light and dark shapes behind the birds",
+            Self::Frieze => "how the birds in each row stand",
+            Self::Symmetry => "symmetry in which the piece of the photo is repeated",
+        }
+    }
+
+    /// A value as in a command.
+    pub fn text(self, value: f32) -> String {
+        match self.facts().scale {
+            Scale::Words(words) => {
+                let last = words.len() - 1;
+                words[(value.max(0.0) as usize).min(last)].into()
+            }
+            _ => value.to_string(),
+        }
+    }
+
+    /// The dial with this name.
+    pub fn named(name: &str) -> Option<Self> {
+        let mut all = Self::ALL.into_iter();
+        all.find(|dial| dial.facts().name == name)
+    }
+
+    /// Reads a value from a command, if it is one of those that are [expected](Self::expected).
+    pub fn value(self, text: &str) -> Option<f32> {
+        let Facts { scale, range, .. } = self.facts();
+        if let Scale::Words(words) = scale {
+            let known = words.iter().position(|word| *word == text);
+            return known.map(|k| k as f32);
+        }
+        let [least, most, _] = range;
+        let value = text.trim_end_matches('%').parse::<f32>().ok();
+        value.filter(|value| (least..=most).contains(value))
+    }
+
+    /// For an error message.
+    pub fn expected(self) -> String {
+        let Facts { scale, range, .. } = self.facts();
+        match scale {
+            Scale::Words(words) => words.join(", "),
+            _ => format!("a number from {} to {}", range[0], range[1]),
+        }
+    }
+}
+
+/// The names of all [friezes](crate::pattern::border::Frieze::ALL), after that for a different one in each row.
+pub const FRIEZES: [&str; 8] = [
+    "mixed",
+    "bill-to-bill",
+    "one-way",
+    "tumbling-pairs",
+    "tumbling",
+    "upside-down",
+    "reflected-pairs",
+    "reflected",
+];
+
+/// The names of all [ways](crate::pattern::kaleidoscope::Way::WALLPAPER), after that for the one that suits the photo best.
+pub const SYMMETRIES: [&str; 11] = [
+    "auto", "p6m", "p6", "p4m", "p3m1", "p4g", "p31m", "p4", "p3", "cmm", "pmm",
+];
+
+/// The values that a person has chosen, as in [`Facts::range`]. They are written as in a command, such as `rings=2,lean=20`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(into = "String", from = "String")]
+pub struct Dials(Vec<(Dial, f32)>);
+
+impl fmt::Display for Dials {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        for (k, (dial, value)) in self.0.iter().enumerate() {
+            let comma = if k > 0 { "," } else { "" };
+            write!(f, "{comma}{}={}", dial.facts().name, dial.text(*value))?;
+        }
+        Ok(())
+    }
+}
+
+impl From<Dials> for String {
+    fn from(dials: Dials) -> Self {
+        dials.to_string()
+    }
+}
+
+impl From<String> for Dials {
+    /// Skips what is not known, because another version can have written it.
+    fn from(text: String) -> Self {
+        let known = text.split(',').filter_map(|one| {
+            let (name, value) = one.split_once('=')?;
+            let dial = Dial::named(name)?;
+            Some((dial, dial.value(value)?))
+        });
+        known.collect()
+    }
+}
+
+impl FromIterator<(Dial, f32)> for Dials {
+    fn from_iter<T: IntoIterator<Item = (Dial, f32)>>(values: T) -> Self {
+        let mut dials = Self::default();
+        for (dial, value) in values {
+            dials.set(dial, Some(value));
+        }
+        dials
+    }
+}
+
+impl Dials {
+    /// Changes a value, or leaves it to the design again.
+    pub fn set(&mut self, dial: Dial, value: Option<f32>) {
+        self.0.retain(|(other, _)| *other != dial);
+        if let Some(value) = value {
+            let place = self.0.partition_point(|(other, _)| *other < dial);
+            self.0.insert(place, (dial, value));
+        }
+    }
+
+    /// The values in the order of [`Dial::ALL`].
+    pub fn all(&self) -> &[(Dial, f32)] {
+        &self.0
+    }
+
+    /// The value that somebody has chosen.
+    pub fn own(&self, dial: Dial) -> Option<f32> {
+        let mut all = self.0.iter();
+        all.find_map(|(other, value)| (*other == dial).then_some(*value))
+    }
+
+    /// A value within its range. Percents are fractions.
+    pub fn get(&self, dial: Dial) -> Option<f32> {
+        let Facts { scale, range, .. } = dial.facts();
+        let value = self.own(dial)?.clamp(range[0], range[1]);
+        Some(match scale {
+            Scale::Percent => value / 100.0,
+            _ => value,
+        })
+    }
+
+    pub fn count(&self, dial: Dial) -> Option<usize> {
+        self.get(dial).map(|value| value.round() as usize)
+    }
+
+    /// Whether a switch is on.
+    pub fn is_on(&self, dial: Dial) -> Option<bool> {
+        self.count(dial).map(|value| value > 0)
+    }
+
+    /// The position in a list that comes after a first word, which stands for the best one.
+    pub fn choice(&self, dial: Dial) -> Option<usize> {
+        self.count(dial)?.checked_sub(1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::made_up;
+    use crate::pattern::border::Frieze;
+    use crate::pattern::kaleidoscope::Way;
+    use crate::pattern::{Choices, Ground};
+
+    #[test]
+    fn every_dial_belongs_to_a_design_and_can_be_read() {
+        let designs = Vec::from_iter(Pattern::ALL.map(Design::Pattern));
+        let used = Vec::from_iter(designs.iter().flat_map(|design| Dial::of(design)));
+        for dial in Dial::ALL {
+            assert!(used.contains(&&dial), "{dial:?}");
+            let Facts { range, usual, .. } = dial.facts();
+            let [least, most, step] = range;
+            assert!(least < most && step > 0.0);
+            assert!(usual.is_none_or(|usual| (least..=most).contains(&usual)));
+            for value in [least, most] {
+                assert_eq!(dial.value(&dial.text(value)), Some(value));
+            }
+            assert_eq!(dial.value("owl"), None);
+            assert_eq!(Dial::named(dial.facts().name), Some(dial));
+        }
+        assert_eq!(FRIEZES.len(), Frieze::ALL.len() + 1);
+        assert_eq!(SYMMETRIES[1..], Way::WALLPAPER.map(Way::name));
+
+        let text = "rings=2,lean=-12.5,frieze=one-way";
+        let dials = Dials::from(format!("{text},hats=3,tint=900,"));
+        assert_eq!(dials.to_string(), text);
+        assert_eq!(
+            (dials.count(Dial::Rings), dials.own(Dial::Tint)),
+            (Some(2), None)
+        );
+    }
+
+    #[test]
+    fn dials_change_a_pattern_unless_they_are_as_usual() -> anyhow::Result<()> {
+        let birds = made_up::birds(4);
+        for pattern in Pattern::ALL {
+            let draw = |dials| {
+                let choices = Choices {
+                    ground: Ground::Plain([250, 240, 230]),
+                    dials,
+                    ..Choices::default()
+                };
+                anyhow::Ok(
+                    pattern
+                        .picture(&birds, [300, 200], &choices, &|_| true)?
+                        .picture,
+                )
+            };
+            let plain = draw(Dials::default())?;
+            for dial in Dial::of(&Design::Pattern(pattern)) {
+                let Facts { range, usual, .. } = dial.facts();
+                let with = |value| draw([(*dial, value)].into_iter().collect());
+                let others = [with(range[0])?, with(range[1])?];
+                assert!(others[0] != others[1], "{dial:?} changes nothing");
+                if let Some(usual) = usual {
+                    assert!(with(usual)? == plain, "{dial:?}");
+                }
+            }
+        }
+        Ok(())
+    }
+}

@@ -12,7 +12,7 @@ use image::{Rgba, RgbaImage};
 use serde::{Deserialize, Serialize};
 
 use super::{finish, Plan, Studio, Told};
-use crate::collage::animation::{act, SECONDS};
+use crate::collage::animation::{act, Motion, SECONDS};
 
 /// The longer side of a GIF in pixels, and its frames per second. More would make the file too large to send.
 const LONGEST: f32 = 800.0;
@@ -159,8 +159,8 @@ impl Studio {
             let found = self.arranged(&gif.plan, 0, stays, is_wanted)?;
             let [width, height] = found.arrangement.size;
             let times = (LONGEST / width.max(height) as f32).min(1.0);
-            let scene = found.arrangement.scaled(times);
-            let shown = Vec::from_iter(scene.places.iter().map(|place| &found.birds[place.bird]));
+            let scene = found.arrangement.clone().scaled(times);
+            let shown = found.shown();
             let finish = finish(&gif.plan, &shown);
             let [width, height] = scene.size;
             let mut below = match self.canvas(gif.plan.paper, scene.size, false)? {
@@ -174,7 +174,9 @@ impl Studio {
             scene.setting.draw_below(&mut below, &finish);
             let mut above = RgbaImage::new(width, height);
             scene.setting.draw_above(&mut above, &finish);
-            let mut sizes = Vec::from_iter(scene.places.iter().map(|place| place.size));
+            let places = scene.places.iter();
+            let of_birds = places.filter(|place| !found.birds[place.bird].is_decoration);
+            let mut sizes = Vec::from_iter(of_birds.map(|place| place.size));
             sizes.sort_by(f32::total_cmp);
             gif.typical = sizes.get(sizes.len() / 2).copied().unwrap_or(1.0);
             let bird = |place: &Place| {
@@ -190,7 +192,16 @@ impl Studio {
             let fix = gif.fixes.iter().find(|(known, _)| *known == number);
             let fix = fix.map_or_else(Fix::default, |(_, fix)| fix.clone());
             let rig = Rig::corrected(&bird, &fix);
-            let act = act(&rig, gif.moves, number);
+            // Plants and the moon stand still.
+            let moves = match bird.is_decoration {
+                true => Motion {
+                    amount: 0.0,
+                    ..Motion::default()
+                }
+                .moves(),
+                false => gif.moves,
+            };
+            let act = act(&rig, moves, number);
             clip.add(
                 Puppet::new(&bird, rig, place, gif.typical, &gif.finish),
                 act,

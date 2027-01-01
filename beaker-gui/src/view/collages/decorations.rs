@@ -1,0 +1,281 @@
+//! The decorations around the birds: the panel in which a person chooses them, and their files. Once they are in the picture,
+//! they are moved, turned and taken out like birds.
+
+use std::collections::BTreeMap;
+
+use beaker::collage::{decor, Bird, Decoration};
+use beaker::sort::Sort;
+use egui::{Color32, Context, Painter, Pos2, Rect, Role, Stroke, TextureHandle, Ui, Vec2};
+use image::{imageops, RgbaImage};
+
+use super::backdrops::{background, is_missing, part, texture, DECORATIONS};
+use super::panels::{chip, swatch, title};
+use super::{quiet, Collages};
+use crate::collage::studio::Desk;
+use crate::collage::{Decorated, Make, Paper};
+use crate::examples;
+use crate::frame::Frame;
+use crate::style::{field, ink};
+use crate::view::Cx;
+use crate::widgets::row;
+
+/// The side of a decoration to choose.
+const DECORATION: f32 = 60.0;
+const DECORATION_ON_DESK: f32 = 56.0;
+
+impl Collages {
+    /// Decorations to add or to take away. Those that suit the birds come first.
+    pub fn decoration_row(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        if !self.can_move() {
+            let text = "This design has no room for decorations. Most others do, such as One bird or Side by side.";
+            return quiet(ui, text);
+        }
+        if self.offered.is_empty() || !self.is_open() {
+            // While birds are still to come, nothing may move.
+            self.offered = self.suiting();
+        }
+        let is_desk = cx.frame.is_desk();
+        let side = if is_desk {
+            DECORATION_ON_DESK
+        } else {
+            DECORATION
+        };
+        // On a computer, all panels are in one column, and this one may be below the edge.
+        let place = Rect::everything_below(ui.cursor().top());
+        let previews = match ui.is_rect_visible(place) {
+            true => self.decor.previews(ui.ctx()).map(|previews| previews.id()),
+            false => None,
+        };
+        let mut chosen = None;
+        row(ui, "decorations", 4.0, is_desk, |row| {
+            for &what in &self.offered {
+                let mut all = self.choice.decorations.iter();
+                let is_in = all.any(|one| one.what == what);
+                let is_coming = is_in && !self.decor.has(what);
+                let paint = |painter: &Painter, place: Rect| {
+                    painter.rect_filled(place, 6.0, field());
+                    if let Some(previews) = previews {
+                        let part =
+                            part(what as usize, Decoration::ALL.len(), decor::PREVIEWS_ACROSS);
+                        let color =
+                            Color32::WHITE.gamma_multiply(if is_coming { 0.3 } else { 1.0 });
+                        painter.image(previews, place.shrink(3.0), part, color);
+                    }
+                    if is_coming {
+                        turning(painter, place.center());
+                    }
+                };
+                let name = title(what.name());
+                let role = Role::CheckBox;
+                if row.item(is_in, |ui| swatch(ui, &name, side, role, is_in, paint)) {
+                    chosen = Some(what);
+                }
+            }
+        });
+        if let Some(what) = chosen {
+            self.toggle(what);
+        }
+        // Elsewhere, there is room for it beside the other buttons.
+        if let Some((text, make)) = self.other_layer().filter(|_| cx.frame == Frame::Hand) {
+            ui.add_space(4.0);
+            if chip(ui, text, false) {
+                self.make(make, cx.collection);
+            }
+        }
+    }
+
+    /// All decorations, from the one that suits the birds and the background best.
+    fn suiting(&self) -> Vec<Decoration> {
+        let birds = self.ready().into_iter();
+        let birds = Vec::from_iter(birds.map(|(_, bird)| &self.cast.birds[bird as usize]));
+        let scenery = match self.choice.recipe.paper {
+            Paper::Picture(scenery) => Some(scenery),
+            _ => None,
+        };
+        let mut all = decor::suiting(&birds, scenery);
+        all.order_by(|a, b| b.1.total_cmp(&a.1));
+        all.into_iter().map(|(decoration, _)| decoration).collect()
+    }
+
+    /// Asks for the files of the decorations, and for what a finger can touch of them.
+    pub fn look_at_decorations(&mut self, ctx: &Context, time: f64) {
+        if !self.can_move() {
+            return;
+        }
+        self.decor.look(&self.choice.decorations, time);
+        for &Decorated { what, number, .. } in &self.choice.decorations {
+            let is_there = self.cast.birds[number as usize].is_decoration;
+            let outline = (!is_there).then(|| self.decor.outline(ctx, what));
+            if let Some(outline) = outline.flatten() {
+                self.cast.keep(number, outline);
+            }
+        }
+    }
+
+    /// Adds a decoration, or takes it away. Nothing else moves.
+    pub fn toggle(&mut self, what: Decoration) {
+        let number = self.cast.decoration(what);
+        let mut decorations = self.choice.decorations.clone();
+        decorations.retain(|one| one.number != number);
+        let is_new = !self.is_decoration(number);
+        if is_new {
+            decorations.push(Decorated {
+                what,
+                number,
+                is_in_front: None,
+            });
+        }
+        // While birds are still to come, it has no place, and a held one would keep them away.
+        self.held = (is_new && !self.is_open()).then_some(number);
+        self.commit(|choice| choice.decorate(decorations));
+    }
+
+    /// For a held decoration: the button that puts it in front of the birds or behind them.
+    pub fn other_layer(&self) -> Option<(&'static str, Make)> {
+        let held = self.held.filter(|held| self.is_decoration(*held))?;
+        let is_in_front = self.stage.is_in_front(held)?;
+        let text = if is_in_front {
+            "To the back"
+        } else {
+            "To the front"
+        };
+        Some((text, Make::InFront(!is_in_front)))
+    }
+}
+
+/// An open circle that turns, over something that is being downloaded.
+fn turning(painter: &Painter, middle: Pos2) {
+    let soon = std::time::Duration::from_millis(40);
+    painter.ctx().request_repaint_after(soon);
+    let begin = match crate::is_calm() {
+        true => 0.0,
+        false => 4.0 * painter.ctx().input(|input| input.time) % std::f64::consts::TAU,
+    };
+    let at = |k: i32| middle + Vec2::angled(begin as f32 + 0.3 * k as f32) * 11.0;
+    let stroke = Stroke::new(2.5_f32, ink());
+    painter.line((0..=15).map(at).collect(), stroke);
+}
+
+/// The file of a decoration that somebody has chosen.
+struct Chosen {
+    since: f64,
+    file: Option<Vec<u8>>,
+    /// Whether the studio has it.
+    is_there: bool,
+}
+
+#[derive(Default)]
+pub struct Decor {
+    chosen: BTreeMap<Decoration, Chosen>,
+    previews: Option<(TextureHandle, RgbaImage)>,
+}
+
+impl Decor {
+    fn name(decoration: Decoration) -> String {
+        format!("{DECORATIONS}{}", decoration.name())
+    }
+
+    /// Asks for the files of these decorations.
+    pub fn look(&mut self, decorations: &[Decorated], time: f64) {
+        for Decorated { what, .. } in decorations {
+            let chosen = self.chosen.entry(*what).or_insert(Chosen {
+                since: time,
+                file: None,
+                is_there: false,
+            });
+            if chosen.file.is_none() {
+                chosen.file = background(&Self::name(*what));
+            }
+        }
+    }
+
+    /// Whether the file of a decoration is there.
+    pub fn has(&self, decoration: Decoration) -> bool {
+        let chosen = self.chosen.get(&decoration);
+        chosen.is_some_and(|chosen| chosen.file.is_some())
+    }
+
+    /// Since when somebody waits for one of these.
+    pub fn since(&self, decorations: &[Decorated]) -> Option<f64> {
+        let chosen = decorations
+            .iter()
+            .filter_map(|one| self.chosen.get(&one.what));
+        let waiting = chosen.filter(|chosen| chosen.file.is_none());
+        waiting.map(|chosen| chosen.since).min_by(f64::total_cmp)
+    }
+
+    /// Whether the last download of one of these has failed. It is tried again a few seconds later.
+    pub fn is_missing(&self, decorations: &[Decorated]) -> bool {
+        let mut waiting = decorations.iter().filter(|one| !self.has(one.what));
+        waiting.any(|one| is_missing(&Self::name(one.what)))
+    }
+
+    /// Before the studio makes the large picture: gives it the files that it needs. Previews of designs have no decorations.
+    pub fn bring(&mut self, desk: &Desk, decorations: &[Decorated]) {
+        for Decorated { what, number, .. } in decorations {
+            let Some(chosen) = self.chosen.get_mut(what) else {
+                continue;
+            };
+            if let Some(file) = chosen.file.as_ref().filter(|_| !chosen.is_there) {
+                desk.lend(*number, *what, file);
+                chosen.is_there = true;
+            }
+        }
+    }
+
+    /// The studio was opened again.
+    pub fn forget_studio(&mut self) {
+        for chosen in self.chosen.values_mut() {
+            chosen.is_there = false;
+        }
+    }
+
+    /// All of them side by side, in the order of `Decoration::ALL`.
+    pub fn previews(&mut self, ctx: &Context) -> Option<&TextureHandle> {
+        if self.previews.is_none() {
+            let file = background(&format!("{DECORATIONS}previews"))?;
+            let picture = examples::picture(&file)?.into_rgba8();
+            self.previews = Some((texture(ctx, "decorations", &picture), picture));
+        }
+        self.previews.as_ref().map(|(texture, _)| texture)
+    }
+
+    /// What a finger touches: the outline of a decoration from its preview.
+    pub fn outline(&mut self, ctx: &Context, decoration: Decoration) -> Option<Bird> {
+        self.previews(ctx)?;
+        let (_, picture) = self.previews.as_ref()?;
+        let side = picture.width() / decor::PREVIEWS_ACROSS as u32;
+        let (number, across) = (decoration as u32, decor::PREVIEWS_ACROSS as u32);
+        let [x, y] = [number % across, number / across].map(|k| k * side);
+        let picture = imageops::crop_imm(picture, x, y, side, side).to_image();
+        Some(decoration.cutout(picture))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use beaker::collage::{Place, Point};
+
+    use super::*;
+
+    /// Otherwise a finger would touch it beside where it is.
+    #[test]
+    fn an_outline_from_a_preview_is_that_of_the_decoration() {
+        let (ctx, mut decor) = (Context::default(), Decor::default());
+        for decoration in Decoration::ALL {
+            let small = decor.outline(&ctx, *decoration).unwrap();
+            let large = examples::picture(decoration.file()).unwrap().into_rgba8();
+            let large = decoration.cutout(large);
+            let place = Place::new(0, Point::default(), 1.0);
+            let [small, large] = [small, large].map(|bird| place.bounds(&bird));
+            for (a, b) in [
+                (small.left, large.left),
+                (small.top, large.top),
+                (small.right, large.right),
+                (small.bottom, large.bottom),
+            ] {
+                assert!((a - b).abs() < 0.1, "{decoration:?}: {small:?} {large:?}");
+            }
+        }
+    }
+}
