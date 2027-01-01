@@ -46,7 +46,7 @@ By default, all birds are about equally large. With `Dial::Sizes`, an eagle is l
 
 ## Backgrounds
 
-`backgrounds/` has 26 pictures that are in the public domain: paintings, drawings, Japanese prints and photographs of skies, water, woods, mountains, fields and towns. There are also three photos of places that Eric P. Hanson took for beaker (CC0). `backgrounds.json` lists them with their sources, which `beaker pictures` prints, and `just backgrounds FOLDER` makes the WebP files from the scans in a folder, or downloads those that are missing. It converts the colors of a scan to sRGB. The files have 9 MB together. They are a part of the command and the desktop GUI, and the website downloads each one when somebody chooses it.
+`backgrounds/` has 26 pictures that are in the public domain: paintings, drawings, Japanese prints and photographs of skies, water, woods, mountains, fields and towns. There are also six photos of places that Eric P. Hanson took for beaker (CC0). `backgrounds.json` lists them with their sources, which `beaker pictures` prints, and `just backgrounds FOLDER` makes the WebP files from the scans in a folder, or downloads those that are missing. It converts the colors of a scan to sRGB. The files have 10 MB together. They are a part of the command and the desktop GUI, and the website downloads each one when somebody chooses it.
 
 - **What makes a good one:** Birds are the subject, so a background needs large quiet areas and little contrast. Dark, white and colorful birds all have to stand out from it. We compared about 50 pictures behind the same birds. We left out most photographs of forests, reeds and waves, because they have as much fine detail as feathers, and pictures in the colors of the birds. Fourteen others came later, for habitats that had few pictures or none, such as forest, rock and snow, and town.
 - **`Backdrop`** fills a canvas of any shape with a picture. Its `focus` is a point that stays visible. A program decodes the file, because the crate has no decoder for WebP. `Arrangement::picture_on` draws birds on the canvas, and `Backdrop::under` puts it behind a pattern.
@@ -64,7 +64,7 @@ By default, all birds are about equally large. With `Dial::Sizes`, an eagle is l
 
 ## Decorations
 
-`decorations/` has 26 plants and other things that were cut out of old paintings, prints and photographs. `decorations.json` lists them with their sources, which `beaker pictures` prints, too, and `just decorations FOLDER` cuts them out of the scans in a folder, or downloads those that are missing. `build.rs` turns this list and the one of the backgrounds into Rust, so that the website's program needs no code to read them. No collage has decorations unless somebody asks for them.
+`decorations/` has 29 plants and other things that were cut out of old paintings, prints and photographs. `decorations.json` lists them with their sources, which `beaker pictures` prints, too, and `just decorations FOLDER` cuts them out of the scans in a folder, or downloads those that are missing. `build.rs` turns this list and the one of the backgrounds into Rust, so that the website's program needs no code to read them. No collage has decorations unless somebody asks for them.
 
 | Name | From | Artist | Museum |
 |---|---|---|---|
@@ -83,6 +83,8 @@ By default, all birds are about equally large. With `Dial::Sizes`, an eagle is l
 | `pine` | Ponderosa pine (Pinus ponderosa Douglas ex Lawson & P. Lawson): two trees in open landscape, about 1857 | Unknown artist | [Wellcome Collection](https://wellcomecollection.org/works/v9ynte87) |
 | `shells` | Plate 50: A Partial Mantis Shrimp with Tower Snail Shells, about 1575 to the 1590s | Joris Hoefnagel | [National Gallery of Art](https://www.nga.gov/artworks/69870) |
 | `log` | The Fallen Tree, 1804 | Robert Hills | [Yale Center for British Art](https://collections.britishart.yale.edu/catalog/tms:9738) |
+| `stump` | Studies of the trunk, blossoms and fruit of a wild apple tree (Malus sylvestris), 1788 | Ludwig Pfleger | [The Metropolitan Museum of Art](https://www.metmuseum.org/art/collection/search/388418) |
+| `rock` | Study of a rock, early 19th century | Unknown artist | [The Metropolitan Museum of Art](https://www.metmuseum.org/art/collection/search/343295) |
 | `larch` | Western Larch (Larix occidentalis), 1923 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26546) |
 | `jessamine` | Carolina Jessamine (Gelsemium sempervirens), 1926 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=25934) |
 | `winterberry` | Winterberry (Ilex verticillata), 1920 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26577) |
@@ -90,6 +92,7 @@ By default, all birds are about equally large. With `Dial::Sizes`, an eagle is l
 | `alder` | Hazel Alder (Alnus regosa), 1920 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26066) |
 | `ardisia` | A plant (Ardisia solanacea): branch with flowers and fruit and separate flowers, fruit and seeds, 1685 | Hendrik van Rheede | [Wellcome Collection](https://wellcomecollection.org/works/ypy84zcw) |
 | `nutmeg` | A plant (Myristica malabarica): branch with fruit, kernels, flowers and floral segments, 1683 | Hendrik van Rheede | [Wellcome Collection](https://wellcomecollection.org/works/hxhmzq2r) |
+| `apple` | The same sheet as for the stump | Ludwig Pfleger | [The Metropolitan Museum of Art](https://www.metmuseum.org/art/collection/search/388418) |
 | `maple` | Untitled (Autumn Leaves), 1877 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26507) |
 | `kite` | Kite Flying, about 1766 | Suzuki Harunobu | [The Metropolitan Museum of Art](https://www.metmuseum.org/art/collection/search/54541) |
 | `balloon` | Luchtballon van de heer Augustin, 1806 | Unknown artist | [Rijksmuseum](https://id.rijksmuseum.nl/200548587) |
@@ -113,7 +116,7 @@ The museums have released their scans under CC0 1.0 or marked them with the Publ
 
 `Layout::Branch` (`layouts/branch.rs`) puts two to four birds on a bough, and leaves most of the picture to the plant and the sky. It was made after a film of small birds on a larch twig.
 
-- **Plants with perches:** `bough` in `decorations.json` has the places where birds can sit as lines along the upper edge of the wood, and how the plant looks good on a canvas. Each line also has the mass of the heaviest bird that it holds. Such a bird rarely sits on a thinner twig, but it can, because small differences in size don't disturb in a picture like this. The plants don't have their true sizes, either.
+- **Plants with perches:** `bough` in `decorations.json` has the places where birds can sit as lines along the upper edge of the wood, and how the plant looks good on a canvas. Each line also has the mass of the heaviest bird that it holds. The heavier a bird is than that, the more rarely it sits there, but it can, because small differences in size don't disturb in a picture like this. The plants don't have their true sizes, either. An ostrich looks wrong on a twig, so with a bird of more than 700 g, the plant is usually one that stands on the ground. A stump has room for three birds, and is rarely chosen for more. None of this matters for a plant that somebody chooses.
 - **There is no score for a good picture,** because the best ones would all look the same. The dice choose the plant, its side, its turn and the perches. The first arrangement is taken in which nothing is wrong: no bird touches another, leaves the canvas or stands on two boughs at once, and nobody sees the cut end of a bough. If nothing like that is found, the birds become smaller.
 - **How many birds:** up to seven birds are all there. From more, the layout takes two to four, and the others are in `Arrangement::spare`. Those that somebody asks for with `--main` are always among them. Birds that were photographed on a branch are taken more often than birds in flight.
 - **A second plant** is there in one of five pictures, and always with more than five birds. One of the two stands on the ground. It needs at least one bird, because without one it looks forgotten.

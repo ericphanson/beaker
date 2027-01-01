@@ -296,6 +296,61 @@
   }
  },
  {
+  "name": "stump",
+  "title": "Studies of the trunk, blossoms and fruit of a wild apple tree (Malus sylvestris)",
+  "author": "Ludwig Pfleger",
+  "year": "1788",
+  "license": "CC0 1.0",
+  "source": "https://www.metmuseum.org/art/collection/search/388418",
+  "museum": "The Metropolitan Museum of Art, New York",
+  "technique": null,
+  "kind": "painting",
+  "short": "Tree stump",
+  "group": "ground",
+  "scan": "https://images.metmuseum.org/CRDImages/dp/original/DP222156.jpg",
+  "habitats": ["forest", "town_or_garden", "open_land"],
+  "site": "ground",
+  "height": 0.5,
+  "motion": "still",
+  "pivot": [0.5, 1],
+  "bough": {
+   "height": 1.679,
+   "stand": {"at": [0.7, 1.16], "width": 0.34, "turn": 2},
+   "perches": [
+    {"holds": 5000, "line": [[0.2, 0.1], [0.28, 0.113], [0.386, 0.13], [0.54, 0.138], [0.695, 0.125], [0.8, 0.1], [0.87, 0.078]]}
+   ]
+  }
+ },
+ {
+  "name": "rock",
+  "title": "Study of a rock",
+  "author": "Unknown",
+  "year": "early 19th century",
+  "license": "CC0 1.0",
+  "source": "https://www.metmuseum.org/art/collection/search/343295",
+  "museum": "The Metropolitan Museum of Art, New York",
+  "technique": null,
+  "kind": "painting",
+  "short": "Rock with lichens",
+  "group": "ground",
+  "scan": "https://images.metmuseum.org/CRDImages/dp/original/DP806106.jpg",
+  "habitats": ["rock_or_snow", "shore", "open_land"],
+  "site": "ground",
+  "height": 0.4,
+  "motion": "still",
+  "pivot": [0.5, 1],
+  "bough": {
+   "height": 0.4796,
+   "stand": {"at": [0.62, 1.09], "width": 0.86, "turn": 0},
+   "perches": [
+    {"holds": 5000, "line": [[0.45, 0.016], [0.48, 0.02], [0.52, 0.025], [0.586, 0.036], [0.651, 0.046], [0.71, 0.055], [0.735, 0.062]]},
+    {"holds": 2000, "line": [[0.796, 0.1], [0.836, 0.108], [0.875, 0.13], [0.905, 0.158]]},
+    {"holds": 2000, "line": [[0.287, 0.126], [0.309, 0.113], [0.349, 0.099], [0.388, 0.08]]},
+    {"holds": 5000, "line": [[0.075, 0.262], [0.1, 0.25], [0.13, 0.24], [0.165, 0.235], [0.2, 0.235]]}
+   ]
+  }
+ },
+ {
   "name": "larch",
   "title": "Western Larch (Larix occidentalis)",
   "author": "Mary Vaux Walcott",
@@ -370,7 +425,7 @@
   "motion": "sways",
   "pivot": [0.5, 1],
   "bough": {
-   "height": 1.5267,
+   "height": 1.5306,
    "stand": {"at": [0.22, 1.09], "width": 0.5, "turn": 0},
    "perches": [
     {"holds": 40, "line": [[0.2188, 0.8651], [0.2545, 0.8562], [0.2799, 0.8511], [0.3181, 0.8486], [0.3562, 0.8473]]},
@@ -479,6 +534,34 @@
    "perches": [
     {"holds": 200, "line": [[0.68, 0.5015], [0.7, 0.5035], [0.72, 0.5085], [0.74, 0.5175], [0.76, 0.5265], [0.78, 0.5345], [0.8, 0.5365], [0.81, 0.5345]]},
     {"holds": 300, "line": [[0.4075, 0.2555], [0.435, 0.26], [0.465, 0.2675], [0.495, 0.279], [0.52, 0.288], [0.545, 0.296], [0.565, 0.3055], [0.585, 0.3185], [0.605, 0.3335], [0.625, 0.3475], [0.64, 0.3565]]}
+   ]
+  }
+ },
+ {
+  "name": "apple",
+  "title": "Studies of the trunk, blossoms and fruit of a wild apple tree (Malus sylvestris)",
+  "author": "Ludwig Pfleger",
+  "year": "1788",
+  "license": "CC0 1.0",
+  "source": "https://www.metmuseum.org/art/collection/search/388418",
+  "museum": "The Metropolitan Museum of Art, New York",
+  "technique": null,
+  "kind": "painting",
+  "short": "Apple bough",
+  "group": "boughs",
+  "scan": "https://images.metmuseum.org/CRDImages/dp/original/DP222156.jpg",
+  "habitats": ["town_or_garden", "open_land", "forest"],
+  "site": "side",
+  "height": null,
+  "motion": "sways",
+  "pivot": [0.51, 0.99],
+  "bough": {
+   "height": 1.8758,
+   "stand": {"at": [-0.03, 0.74], "width": 0.5, "turn": 68},
+   "perches": [
+    {"holds": 120, "line": [[0.442, 1.72], [0.415, 1.63], [0.395, 1.55], [0.385, 1.48]]},
+    {"holds": 120, "line": [[0.375, 1.4], [0.36, 1.34], [0.35, 1.28]]},
+    {"holds": 60, "line": [[0.308, 0.69], [0.34, 0.633], [0.382, 0.591], [0.431, 0.559]]}
    ]
   }
  },

@@ -2173,8 +2173,11 @@ fn animate_knows_that_crops_of_a_photo_show_different_birds() {
         .status
         .success());
     let told = folder.json(&[SHORT, &["crops"]].concat());
-    let count = |photo: &Value| photo["animation"]["birds"].as_array().unwrap().len();
-    assert_eq!(Vec::from_iter(told.iter().map(count)), [1, 1], "{told:?}");
+    // The edge of the first crop cuts its bird off, and the second one has both birds. None is left out as another shot of the
+    // same bird.
+    let [one, both] = [0, 1].map(|k| &told[k]["animation"]);
+    assert_eq!(one["left_out"][0]["known"], "Cut off", "{told:?}");
+    assert_eq!(both["birds"].as_array().unwrap().len(), 1, "{told:?}");
 }
 
 #[test]

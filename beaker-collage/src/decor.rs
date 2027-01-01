@@ -38,6 +38,8 @@ pictures![
     Pine "pine",
     Shells "shells",
     Log "log",
+    Stump "stump",
+    Rock "rock",
     Larch "larch",
     Jessamine "jessamine",
     Winterberry "winterberry",
@@ -45,6 +47,7 @@ pictures![
     Alder "alder",
     Ardisia "ardisia",
     Nutmeg "nutmeg",
+    Apple "apple",
     Maple "maple",
     Kite "kite",
     Balloon "balloon",
@@ -188,6 +191,8 @@ impl fmt::Display for Decoration {
             | Self::Fern
             | Self::Pine
             | Self::Log
+            | Self::Stump
+            | Self::Rock
             | Self::Kite
             | Self::Balloon => "a ",
             Self::Moon => "the ",
@@ -811,7 +816,7 @@ mod tests {
             let most = if long > 1200 { 400_000 } else { 270_000 };
             assert!(file.len() <= most, "{decoration:?}: {}", file.len());
         }
-        assert!(all < 5_700_000, "{all}");
+        assert!(all < 6_000_000, "{all}");
     }
 
     #[test]

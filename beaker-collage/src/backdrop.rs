@@ -86,6 +86,9 @@ pictures![
     Park "park",
     Farm "farm",
     Common "common",
+    Marsh "marsh",
+    Forest "forest",
+    Glade "glade",
     Beeches "beeches",
     Ferns "ferns",
     Brook "brook",
@@ -252,7 +255,8 @@ impl Scenery {
     /// Whether it is a photo of a place, taken at the height of somebody's eyes. Birds only look at home there if they are as large
     /// as they would be, which they are in a scene. So a collage has such a background only if somebody chooses it.
     pub fn is_place(self) -> bool {
-        matches!(self, Self::Park | Self::Farm | Self::Common)
+        use Scenery::{Common, Farm, Forest, Glade, Marsh, Park};
+        matches!(self, Park | Farm | Common | Marsh | Forest | Glade)
     }
 
     /// The decoded picture as a background.
@@ -406,7 +410,7 @@ mod tests {
     #[test]
     fn every_picture_is_small_and_has_the_color_of_the_list() {
         let mut all = PREVIEWS.len();
-        assert!(all < 80_000, "{all}");
+        assert!(all < 100_000, "{all}");
         for scenery in Scenery::ALL {
             let file = scenery.file();
             all += file.len();
