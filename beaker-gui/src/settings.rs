@@ -104,6 +104,8 @@ pub struct Settings {
     pub knows_collages: bool,
     /// The same for an animation.
     pub knows_animations: bool,
+    /// Whether animations play although the device is set to reduce motion, because somebody has started one.
+    pub plays: bool,
     /// How shots are chosen.
     pub rules: Rules,
     pub kinds: KindOrder,

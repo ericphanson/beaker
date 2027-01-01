@@ -137,11 +137,11 @@ We measured this with 217 CC0 birds (`pace.rs` in the examples). On the move, st
 
 ## Wind
 
-In two of beaker's pictures, something moves behind the birds: the blades of the grasses sway, and the clouds drift. `Choice.wind` and `--wind` make the wind stronger or weaker. 1 is the usual strength, and at 0 there is none.
+In some of beaker's pictures, among them all photos, something always moves a little: grass and leaves sway, and clouds drift. `Choice.wind` and `--wind` make the wind stronger or weaker. 1 is the usual strength, and at 0 there is none.
 
-**One wind for everything.** `wind.rs` says how strong the wind is at each moment and place of a scene, so whatever moves in a scene moves in the same air. In 36 seconds, six to nine gusts cross the picture at uneven times, each within 1.6 seconds, and a breeze between them never quite stops. Strong gusts come when the birds rest, if that is possible. The wind is a formula without a memory and is the same on every device, and the loop has no seam.
+**One wind for everything.** `wind.rs` says how strong the wind is at each moment and place of a scene, so whatever moves in a scene moves in the same air. In 36 seconds, six to nine gusts cross the picture at uneven times, each within 1.6 seconds, and the breeze between them never quite stops. Strong gusts come when the birds rest, if that is possible. The wind is a formula without a memory and is the same on every device, and the loop has no seam.
 
-**A map for each picture** says what moves. `backgrounds/wind.webp` has one with 160 x 112 pixels for each background, and all twelve together have 6 KB. `just wind` makes them from rules, for example that only the thin blades of the grasses move and that their tips move farthest. Each pixel says in which direction its place goes, how far, and whether it sways in the gusts or drifts all the time. What isn't in a map stays still.
+**A map for each picture** says what moves. `backgrounds/wind.webp` has one with 160 x 112 pixels for each background, and all of them together have about 20 KB. `just wind` makes them from rules, for example that only the thin blades of the grasses move and that their tips move farthest. In the photos of the park, the farm and the common, trunks, boughs, houses and the sun have to stay still, so we also drew outlines by hand, and `scripts/wind/` has the finished maps. Each pixel says in which direction its place goes, how far, and whether it sways in the gusts or drifts all the time. What isn't in a map stays still.
 
 **A mesh moves the picture,** as with the birds (`scene/air.rs`). It has 72 points along the longer side. We compared it with 160 points: no place was more than 1.4 pixels off on a canvas of 840 x 560, and we saw no difference. A usual gust moves the tip of a blade by about half a percent of the height of the picture. Neighboring places have similar random swings, so a tuft moves together, and the movement gets smaller toward the edges of the canvas, because there is nothing behind them. However strong the wind is, the mesh never folds, which a test checks.
 
@@ -149,7 +149,9 @@ In two of beaker's pictures, something moves behind the birds: the blades of the
 
 **Files get larger,** because a GIF has to store what has changed. With seven birds at rest and 36 seconds, it has 6.3 instead of 2.9 MB in front of the grasses and 8.9 instead of 3.0 MB in front of the clouds. Clouds drift by about one pixel per second, so a GIF only gets five new pictures of them in a second.
 
-If grass in the picture hides the feet of birds, it would have to move with the rest. No picture needs this yet, so there is no wind in such a scene.
+The grass on the dunes can also be in front of the birds. It is the same picture, so the same mesh moves it, and birds stand between blades that sway. A bird on a twig that moves goes to and fro with it.
+
+**Something always moves, but not much.** People should see within a few seconds that it isn't a photo, and then look at the birds. On a phone that is 390 points wide, the tips of the grass on the dunes go about 2 points to and fro within five seconds if there is no gust, and about 5 if the scene is as high as the phone and the picture is larger. Clumps also go to and fro on their own when there is hardly any wind, because otherwise everything would stand still whenever the breeze turns.
 
 ## Size and depth
 
@@ -192,8 +194,11 @@ These are the pictures that come with beaker. Heights are fractions of the heigh
 | park | 0 | 0.50 | | 0.68 to 1.0 | town or garden, forest |
 | farm | 0.46 | 0.473 | | 0.78 to 1.0 | open land, town or garden |
 | common | 0.49 | 0.50 | | 0.70 to 0.97 | open land, town or garden |
+| marsh | 0.36 | 0.363 | 0.505 to 0.575 | 0.885 to 0.955 | wetland, open land |
+| forest | 0.40 | 0.40 | | | forest |
+| glade | 0 | 0.33 | | 0.56 to 0.95 | forest, town or garden |
 
-The last three are photos of real places (`Scenery::is_place`). Beaker never chooses them by itself, so they only appear if somebody asks for them.
+The last six are photos of real places (`Scenery::is_place`). Beaker never chooses them by itself, so they only appear if somebody asks for them.
 
 **Which one is chosen.** First, the stage needs a place for the birds: water if some swim, ground if some walk. Among those that have it, beaker takes the one that looks most like the habitats in the photos. Water without swimmers and ground without walkers count against a picture, because they look empty, unless up to seven birds sit on something there. Without a habitat, beaker takes the first one in the table that suits. If birds hide their feet, each of them counts for the dunes, where they can stand behind the grass. If some birds are on the ground and others on the water, only the sea and the waves are left.
 
@@ -209,7 +214,7 @@ A picture that somebody chooses can lack a place for some birds. These are left 
 
 In front of a painting, birds can have any size that looks good. A photo of a place is different. People know how large a bench or a leaf is, so a bird of the wrong size looks pasted on, and in the first trials, this was more important than everything else.
 
-**Sizes.** `Stage::eye` is the height of the camera above the ground, 1.6 meters in our photos. Everything that is as high as the camera is at the height of the horizon, wherever it stands. So on the ground at the height `y`, one meter is `(y - horizon) / eye` of the height of the picture, and no other measurement is needed. `Perch::meter` is the same for a bough or a roof, measured with something whose size is known. The roof in "farm" comes toward the camera, so it has one length for each end, and birds get larger along it.
+**Sizes.** `Stage::eye` is the height of the camera above the ground. It is 1.6 meters in most of our photos, and 1.3 in "glade". "Marsh" was taken from higher up: with 5.3 meters, the rushes at its near edge are about 70 cm high. Everything that is as high as the camera is at the height of the horizon, wherever it stands. So on the ground at the height `y`, one meter is `(y - horizon) / eye` of the height of the picture, and no other measurement is needed. `Perch::meter` is the same for a bough or a roof, measured with something whose size is known. Nothing beside the bare bough in "forest" has a known size, so its scale is an estimate. The roof in "farm" comes toward the camera, so it has one length for each end, and birds get larger along it.
 
 **Larger than in nature.** At true sizes, a robin on a lawn has 15 pixels on a laptop, and nobody finds it. So birds on the ground, and separately those that sit, are enlarged if the one in the middle would be small, up to 2.5 times (`SEEN` and `LARGER` in `plan/real.rs`). Small birds also prefer the near part of the ground. Birds in the air can be at any distance, so they only have to match the others. They stay above the horizon, because below it they would fly lower than the eyes of a person.
 
@@ -220,6 +225,11 @@ In front of a painting, birds can have any size that looks good. A photo of a pl
 | park | 0.97 | 1.06 | 0.02 |
 | farm | 0.66 | 0.88 | 0.08 |
 | common | 0.60 | 0.62 | 0.06 |
+| marsh | 1.0 | | 0.02 |
+| forest | 0.8 | | 0.12 |
+| glade | 0.9 | | 0 |
+
+For the last three, we chose the values by eye only. The birds in "marsh" and "glade" are near, and the air is clear. With a `haze` of 0.05 to 0.08, black birds looked transparent there. In "forest", the bough is in the mist, and so are the birds.
 
 `Choice::light` is the part of it that birds get: 1 is all of it, and 0 leaves them as they are in their photos. Collages and prints never use it.
 

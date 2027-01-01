@@ -104,9 +104,9 @@ struct Sticker {
 struct Set {
     plan: Planned,
     wish: Wish,
-    /// Without a mesh if nothing in it moves.
+    /// The picture behind the birds, and the part of it that is in front of them. Without a mesh if nothing in it moves.
     behind: Option<Sticker>,
-    front: Option<TextureHandle>,
+    front: Option<Sticker>,
     /// In the order of `Planned::birds`, as soon as all are there.
     stickers: Vec<Option<Arc<Sticker>>>,
     explained: Option<(Explained, Vec<Layer>)>,
@@ -193,23 +193,30 @@ impl Set {
         move |at| canvas.min + vec2(at.x, at.y) * times
     }
 
-    /// Draws the picture behind the birds, as the wind moves it at this moment.
-    fn paint_stage(&self, painter: &Painter, canvas: Rect, opacity: f32) {
-        let Some(behind) = &self.behind else {
+    /// Draws the picture behind the birds, or the part of it in front of them, as the wind moves it in these layers.
+    fn paint_stage(
+        &self,
+        painter: &Painter,
+        canvas: Rect,
+        part: &Option<Sticker>,
+        layers: &[Layer],
+        opacity: f32,
+    ) {
+        let Some(part) = part else {
             return;
         };
-        let layers = self.frames.layers();
-        match layers.first().filter(|layer| layer.look == Look::Stage) {
-            Some(stage) => {
-                let to_screen = self.to_screen(canvas);
-                painter.extend(picture(stage, behind, |_| opacity, &to_screen));
+        let stage = layers.first().filter(|layer| layer.look == Look::Stage);
+        let to_screen = self.to_screen(canvas);
+        match stage.and_then(|stage| picture(stage, part, |_| opacity, &to_screen)) {
+            Some(moved) => {
+                painter.add(moved);
             }
-            None => whole(painter, canvas, &behind.texture, opacity),
+            None => whole(painter, canvas, &part.texture, opacity),
         }
     }
 
-    /// Draws its part of the birds, and of what is in front of them. Returns the layers.
-    fn paint(&self, painter: &Painter, canvas: Rect, part: Part) -> Vec<Layer> {
+    /// Draws its part of the birds, and of what is in front of them.
+    fn paint(&self, painter: &Painter, canvas: Rect, layers: &[Layer], part: Part) {
         let to_screen = self.to_screen(canvas);
         let explained = self.explained.as_ref().filter(|_| self.is_explained);
         for mark in explained.iter().flat_map(|(_, marks)| marks) {
@@ -217,8 +224,7 @@ impl Set {
                 painter.add(plain(mark, color, part, &to_screen));
             }
         }
-        let layers = self.frames.layers();
-        for layer in &layers {
+        for layer in layers {
             match layer.look {
                 Look::Bird(bird) => {
                     let sticker = self.stickers.get(bird).and_then(Option::as_ref);
@@ -231,18 +237,15 @@ impl Set {
                     painter.add(plain(layer, color, part, &to_screen));
                 }
                 Look::Front => {
-                    if let Some(front) = &self.front {
-                        whole(painter, canvas, front, part.of(1.0));
-                    }
+                    self.paint_stage(painter, canvas, &self.front, layers, part.of(1.0));
                 }
                 // Beaker's pictures have no birds of their own, and the stage is there already.
                 Look::Own(_) | Look::Stage | Look::Bones(_) | Look::Tag(_) => {}
             }
         }
         if let Some((explained, _)) = explained.filter(|_| part.has_marks()) {
-            self.explain(painter, explained, &layers, &to_screen);
+            self.explain(painter, explained, layers, &to_screen);
         }
-        layers
     }
 
     fn explain(
@@ -466,9 +469,10 @@ impl Scenes {
                 size,
             } => {
                 if let Some(set) = self.set(number) {
+                    let sticker = sticker("scene", 0, size);
                     match is_front {
-                        true => set.front = Some(texture("scene", size, &bytes)),
-                        false => set.behind = sticker("scene", 0, size),
+                        true => set.front = sticker,
+                        false => set.behind = sticker,
                     }
                 }
             }
@@ -744,30 +748,37 @@ impl Collages {
             true => (Part::Goes(1.0 - share), Part::Comes(share)),
             false => (Part::Over(1.0), Part::Over(share)),
         };
+        let shown = shown.as_ref().map(|set| (set, set.frames.layers()));
         let paint_stage = || {
-            if let Some(shown) = shown {
-                shown.paint_stage(&painter, canvas, share);
+            if let Some((set, layers)) = &shown {
+                set.paint_stage(&painter, canvas, &set.behind, layers, share);
             }
         };
         if let Some(before) = before {
-            before.paint_stage(&painter, canvas, 1.0);
+            let layers = before.frames.layers();
+            before.paint_stage(&painter, canvas, &before.behind, &layers, 1.0);
             // It is the same picture, but maybe in another wind.
             if blends {
                 paint_stage();
             }
-            before.paint(&painter, canvas, goes);
+            before.paint(&painter, canvas, &layers, goes);
         }
         if !blends {
             paint_stage();
         }
-        let layers = shown.as_ref().map(|set| set.paint(&painter, canvas, comes));
-        if let Some((set, layers)) = shown.as_ref().zip(layers) {
+        let mut birds = Vec::new();
+        if let Some((set, layers)) = shown {
+            set.paint(&painter, canvas, &layers, comes);
             let at = |at: Option<Pos2>| set.bird_at(&layers, canvas, at?);
             let touched = response
                 .clicked()
                 .then(|| at(response.interact_pointer_pos()));
             let area_of = |bird: u32| set.area_of(&layers, canvas, bird);
             let marked = self.held_bird().and_then(area_of);
+            if is_paused {
+                let all = set.plan.birds.iter();
+                birds = all.filter_map(|(bird, _)| area_of(*bird)).collect();
+            }
             if let Some(area) = marked {
                 for (width, color) in [(4.5_f32, paper()), (2.0, blue())] {
                     let stroke = Stroke::new(width, color);
@@ -811,7 +822,7 @@ impl Collages {
             rate.paint(&painter, canvas, now, ahead, is_paused);
         }
         if self.scenes.count() > 0 {
-            self.offer_to_play(ui, canvas);
+            self.offer_to_play(ui, cx, canvas, &birds);
         }
     }
 

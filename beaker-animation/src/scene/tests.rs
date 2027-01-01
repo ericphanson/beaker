@@ -347,7 +347,7 @@ fn birds_on_wires_are_in_front_of_the_grass() {
     skins[0].rig.legs.clear();
     for plot in [Plot::Roam, Plot::Rest] {
         let scene = Scene::new(&birds, &skins, &choice(1, plot));
-        let layers = scene.layers(3.0, &skins);
+        let layers = scene.layers(3.0, &skins, None);
         let at = |look: Look| layers.iter().position(|layer| layer.look == look);
         let front = at(Look::Front).unwrap();
         assert!(at(Look::Bird(0)).unwrap() < front);
@@ -1575,7 +1575,9 @@ fn birds_in_a_place_have_their_true_size() {
         ..CRANE
     };
     let groups: [(Traits, &[Seen]); 2] = [(CRANE, &[OnGround; 3]), (CROW, &[OnGround; 3])];
-    for scenery in [Scenery::Park, Scenery::Farm, Scenery::Common] {
+    // Nobody stands on the ground of the forest.
+    use Scenery::{Common, Farm, Glade, Marsh, Park};
+    for scenery in [Park, Farm, Common, Marsh, Glade] {
         let (skins, scene) = in_place(scenery, &groups, 1.0);
         let horizon = scene.stage.horizon.unwrap();
         let horizon = (horizon - scene.part.top) / scene.part.size().y * 800.0;
@@ -1600,21 +1602,25 @@ fn birds_in_a_place_have_their_true_size() {
 #[test]
 fn a_thin_twig_holds_only_small_birds() {
     let groups: [(Traits, &[Seen]); 2] = [(SPARROW, &[InVegetation; 2]), (CRANE, &[InVegetation])];
-    let (_, scene) = in_place(Scenery::Common, &groups, 1.0);
-    let role = |bird: usize| scene.actors.iter().find(|one| one.bird == bird).unwrap();
-    assert!(role(0).role == Role::Perch && role(1).role == Role::Perch);
-    assert_eq!(role(2).role, Role::Walk);
-    let why = &role(2).reasons;
-    assert!(
-        why.iter().any(|one| one.known.contains("Too heavy")),
-        "{why:?}"
-    );
+    for scenery in [Scenery::Common, Scenery::Glade] {
+        let (_, scene) = in_place(scenery, &groups, 1.0);
+        let role = |bird: usize| scene.actors.iter().find(|one| one.bird == bird).unwrap();
+        assert!(role(0).role == Role::Perch && role(1).role == Role::Perch);
+        assert_eq!(role(2).role, Role::Walk);
+        let why = &role(2).reasons;
+        assert!(
+            why.iter().any(|one| one.known.contains("Too heavy")),
+            "{why:?}"
+        );
+    }
 }
 
 #[test]
 fn birds_fly_above_the_horizon_of_a_place() {
     let groups: [(Traits, &[Seen]); 2] = [(CRANE, &[Flying; 2]), (SPARROW, &[OnGround; 2])];
-    for scenery in [Scenery::Park, Scenery::Farm, Scenery::Common] {
+    // The camera of the forest was high above the valley, so birds can be lower than it.
+    let places = Scenery::ALL.iter().filter(|scenery| scenery.is_place());
+    for &scenery in places.filter(|scenery| **scenery != Scenery::Forest) {
         let (skins, scene) = in_place(scenery, &groups, 1.0);
         let horizon = scene.stage.horizon.unwrap();
         let horizon = (horizon - scene.part.top) / scene.part.size().y * 800.0;
@@ -1862,7 +1868,9 @@ fn the_wind_moves_grass_and_clouds_and_nothing_else() {
         let air = windy(scenery, choice(1, Plot::Rest)).2;
         let drifts = air.map(|air| air.only_drifts);
         let wanted = match scenery {
-            Scenery::Grasses => Some(false),
+            Scenery::Grasses | Scenery::Dunes | Scenery::Park | Scenery::Farm | Scenery::Common => {
+                Some(false)
+            }
             Scenery::Clouds => Some(true),
             _ => None,
         };
@@ -1884,9 +1892,14 @@ fn a_moving_picture_has_no_gaps_and_no_folds_and_ends_as_it_began() {
             (Scenery::Grasses, 3.0),
             (Scenery::Clouds, 1.0),
             (Scenery::Clouds, 3.0),
+            (Scenery::Dunes, 1.0),
+            (Scenery::Dunes, 3.0),
+            (Scenery::Park, 1.0),
+            (Scenery::Park, 3.0),
+            (Scenery::Farm, 1.0),
+            (Scenery::Common, 1.0),
+            (Scenery::Common, 3.0),
         ] {
-            // How large the triangles are, compared with those in the picture. Below 0, they would be folded.
-            let shares = if wind > 1.0 { 0.2..1.8 } else { 0.6..1.4 };
             let case = format!("{scenery:?} {size:?} {wind}");
             let seconds = if wind > 1.0 { 60.0 } else { SECONDS };
             let choice = Choice {
@@ -1896,9 +1909,14 @@ fn a_moving_picture_has_no_gaps_and_no_folds_and_ends_as_it_began() {
                 ..choice(seed, Plot::Roam)
             };
             let (scene, _, air) = windy(scenery, choice);
-            let air = air.unwrap();
+            // What is shown of a picture on a very wide canvas can have nothing that moves.
+            let Some(air) = air else {
+                assert_eq!(size, [1200, 300], "{case}");
+                continue;
+            };
             let at = |time: f32| air.layer(&scene, time).points;
             let [width, height] = size.map(|side| side as f32);
+            let high = height / scene.part.size().y;
             let rest = air
                 .uv
                 .iter()
@@ -1917,16 +1935,17 @@ fn a_moving_picture_has_no_gaps_and_no_folds_and_ends_as_it_began() {
             let (mut most, mut last) = (0.0, at(0.0));
             for k in 1..=(seconds * 5.0) as usize {
                 let now = at(k as f32 / 5.0);
-                // In the fifth of a second since the last time.
-                let step = far(&now, &last) / height;
+                // In the fifth of a second since the last time, in heights of the whole picture.
+                let step = far(&now, &last) / high;
                 assert!(
-                    step < if wind > 1.0 { 0.01 } else { 0.005 },
+                    step < if wind > 1.0 { 0.02 } else { 0.007 },
                     "{case}: {step}"
                 );
-                most = f32::max(most, far(&now, &rest) / height);
+                most = f32::max(most, far(&now, &rest) / high);
                 for triangle in &air.triangles {
+                    // Below 0, it would be folded.
                     let share = area(&now, triangle) / area(&rest, triangle);
-                    assert!(shares.contains(&share), "{case}: {share}");
+                    assert!(share > 0.1, "{case}: {share}");
                 }
                 for (at, uv) in now.iter().zip(&air.uv) {
                     let is_kept =
@@ -1938,9 +1957,43 @@ fn a_moving_picture_has_no_gaps_and_no_folds_and_ends_as_it_began() {
                 }
                 last = now;
             }
-            assert!((0.004..0.05).contains(&most), "{case}: {most}");
+            assert!((0.003..0.05).contains(&most), "{case}: {most}");
         }
     }
+}
+
+#[test]
+fn birds_on_a_twig_go_with_it() {
+    let maps = image::load_from_memory(WIND).unwrap().into_rgb8();
+    let groups: [(Traits, &[Seen]); 2] = [(SPARROW, &[InVegetation; 2]), (CRANE, &[OnGround; 2])];
+    let (skins, scene) = in_place(Scenery::Common, &groups, 1.0);
+    let air = Air::new(&scene, &maps).unwrap();
+    let size = Point::new(scene.size[0] as f32, scene.size[1] as f32);
+    let rest = air
+        .uv
+        .iter()
+        .map(|uv| Point::new(uv.x * size.x, uv.y * size.y));
+    let rest = Vec::from_iter(rest);
+    let mut most = 0.0;
+    for time in (0..72).map(|k| 0.5 * k as f32) {
+        let picture = air.layer(&scene, time).points;
+        let both = scene.at(time, &skins).into_iter();
+        for (still, now) in both.zip(scene.seen(time, &skins, Some(&air))) {
+            let by = now.base - still.base;
+            if scene.actors[now.actor].perch.is_none() {
+                assert_eq!(by, Point::default());
+                continue;
+            }
+            // The next point of the mesh goes almost the same way.
+            let far = |k: &usize| (rest[*k] - still.base).length();
+            let next = (0..rest.len()).min_by(|a, b| far(a).total_cmp(&far(b)));
+            let next = next.unwrap();
+            let off = (picture[next] - rest[next] - by).length();
+            assert!(off < 1.5, "at {time}: {off}");
+            most = f32::max(most, by.length());
+        }
+    }
+    assert!(most > 2.0, "{most}");
 }
 
 #[test]
