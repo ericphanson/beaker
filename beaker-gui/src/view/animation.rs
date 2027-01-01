@@ -439,9 +439,8 @@ impl View for Animated<'_> {
         let mut verbs = vec![play.symbol(icon, false)];
         let bones = || {
             let is_on = cx.settings.shows_bones;
-            let name = if is_on { "Hide bones" } else { "Show bones" };
-            let verb = Verb::new(name, toggle_bones(cx)).key(Key::B, "B");
-            verb.symbol(Icon::Bones, is_on)
+            let verb = Verb::new("Show why", toggle_bones(cx)).key(Key::B, "B");
+            verb.symbol(Icon::Why, is_on)
         };
         if collages.holds_bird() {
             verbs.extend(collages.undo_verbs(cx));

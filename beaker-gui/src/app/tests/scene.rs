@@ -121,7 +121,7 @@ fn a_scene_shows_how_it_is_made() {
         |look: &Look| matches!(look, Look::Tag(_)),
     );
     assert!(!has(&gui, bones));
-    click(&mut gui, "Show bones");
+    click(&mut gui, "Show why");
     gui.run_steps(40);
     assert!(has(&gui, bones) && has(&gui, tags));
     assert_sees(&gui, &["Point at a bird"]);
@@ -130,7 +130,7 @@ fn a_scene_shows_how_it_is_made() {
     gui.hover_at(at.into());
     gui.run_steps(20);
     assert_sees(&gui, &["from "]);
-    click(&mut gui, "Hide bones");
+    click(&mut gui, "Show why");
     gui.run_steps(20);
     assert!(!has(&gui, bones));
     // Why birds are not in it.

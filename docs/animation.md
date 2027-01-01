@@ -21,7 +21,7 @@ beaker animate photos/ -o out.gif --layout ring --size 720x550
 | `takeoff.rs` | How a bird leaves the ground, with two photos of it |
 | `grid.rs`, `fill.rs`, `skin.rs` | `Skin` is a mesh over the picture, in which each vertex has weights for the head, the tail, the legs and the wings. `Skin::bent` returns where the vertices are in a `Pose` |
 | `act.rs` | `Act` is a loop of poses: quick turns of the head with pauses, blinks, flicks of the tail, breaths, shifts of weight, hops, and wing beats. A seed always gives the same loop |
-| `bones.rs`, `pins.rs`, `reason.rs` | What "Show bones" draws: the bones, which follow the mesh, and why the bird moves as it does. A `Reason` is recorded where the decision is made |
+| `bones.rs`, `pins.rs`, `reason.rs` | What "Show why" draws: the bones, which follow the mesh, and why the bird moves as it does. A `Reason` is recorded where the decision is made |
 | `draw.rs` | Draws the mesh without a GPU, for files. The GUI paints the same triangles as a textured mesh |
 | `gif.rs`, `clip.rs` | Animated GIFs with one palette, in which each frame only has the pixels that changed. `Clip` makes them in small steps, so that the GUI can show how far it is, and stop |
 | `scene/` | Birds that move through a picture ([scenes.md](scenes.md)) |

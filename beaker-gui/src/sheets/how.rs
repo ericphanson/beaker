@@ -125,7 +125,7 @@ impl Sheet for How {
             "What a bird does follows from a few simple rules. If it was flying in the photo, it beats its wings, and if it \
              was sitting, it looks around and flicks its tail. When it does that is left to chance, so the birds don't all \
              move at once. A wing holds still if beaker can't find it, or if moving it would tear the picture. Turn on \
-             \"Show bones\" to see the joints, and the reasons for what each bird does. On a photo, \"Bones\" shows the joints, \
+             \"Show why\" to see the joints, and the reasons for what each bird does. On a photo, \"Bones\" shows the joints, \
              too. An open circle is only a guess from the outline.",
         );
         section(ui, "What about generative AI?");

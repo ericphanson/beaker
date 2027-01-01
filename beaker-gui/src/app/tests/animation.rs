@@ -240,7 +240,7 @@ fn bones_and_reasons_show_how_the_birds_are_moved() {
         let mut gui = animation(size);
         let shown = |gui: &Gui| gui.state().settings.shows_bones;
         assert!(!shown(&gui));
-        click(&mut gui, "Show bones");
+        click(&mut gui, "Show why");
         assert!(shown(&gui) && gui.state().settings.boxes.is_none());
         let bird = select(&mut gui);
         let is_flying = gui.state().views.collages.is_flying(bird);
@@ -255,12 +255,12 @@ fn bones_and_reasons_show_how_the_birds_are_moved() {
         wait_until(&mut gui, |gui| gui.state().views.collages.can_all_move());
         assert_sees(&gui, &["your choice"]);
         assert!(!sees(&gui, so));
-        click(&mut gui, "Hide bones");
+        click(&mut gui, "Show why");
         assert!(!sees(&gui, "your choice"));
     }
     let mut gui = animation([1280.0, 800.0]);
     press(&mut gui, Key::B);
-    assert_sees(&gui, &["Hide bones", "Point at a bird"]);
+    assert_sees(&gui, &["Show why", "Point at a bird"]);
     // The pointer doesn't have to select a bird.
     let at = gui.state().views.collages.a_bird();
     gui.hover_at(at.into());
@@ -272,7 +272,7 @@ fn bones_and_reasons_show_how_the_birds_are_moved() {
 /// Shows the bones, and returns the tags. None covers a head, and all stay while the birds move.
 fn tags(gui: &mut Gui) -> Vec<(String, egui::Rect)> {
     go(gui, Place::Animation);
-    click(gui, "Show bones");
+    click(gui, "Show why");
     gui.run_steps(3);
     let (tags, heads) = gui.state().views.collages.tags();
     for (text, place) in &tags {
@@ -283,7 +283,7 @@ fn tags(gui: &mut Gui) -> Vec<(String, egui::Rect)> {
     watch(gui, 20);
     assert!(!others(&before, &shapes(gui)).is_empty());
     assert_eq!(gui.state().views.collages.tags().0, tags);
-    click(gui, "Hide bones");
+    click(gui, "Show why");
     tags
 }
 
