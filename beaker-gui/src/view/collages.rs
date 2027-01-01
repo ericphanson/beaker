@@ -9,6 +9,7 @@ mod decorations;
 mod film;
 mod fonts;
 mod lettering;
+pub mod library;
 mod panels;
 mod piece;
 mod stage;
@@ -177,6 +178,7 @@ pub struct Collages {
     decor: Decor,
     /// The pictures behind the birds in the order in which they suit the birds.
     sceneries: Vec<Scenery>,
+    library: library::Library,
     /// The decorations in the order in which they suit the birds.
     offered: Vec<Decoration>,
     /// Whether beaker chooses decorations as soon as all birds have their places.
@@ -263,6 +265,13 @@ impl View for Collages {
             // Nothing is wrong with them: they don't help to make the large bird.
             (out, unused) => Aside::Text(format!("{} not used", out + unused)),
         };
+        if let Some(shelf) = library::shelf(cx) {
+            return Title {
+                text: shelf.title().into(),
+                note: String::new(),
+                aside: Aside::Nothing,
+            };
+        }
         if is_choosing(cx) || !has_birds {
             let text = if is_choosing(cx) {
                 "Choose birds"
@@ -341,7 +350,10 @@ impl View for Collages {
         }
         if is_choosing(cx) {
             self.held = None;
-            self.choose_birds(ui, cx, area);
+            match library::shelf(cx) {
+                Some(shelf) => self.library_page(ui, cx, shelf, area),
+                None => self.choose_birds(ui, cx, area),
+            }
         } else {
             let (canvas, film) = self.places(cx.frame, area);
             self.canvas(ui, cx, canvas);
@@ -368,7 +380,7 @@ impl View for Collages {
         let undo = undo.enabled(!self.past.is_empty());
         let redo = make("Redo", Make::Redo).look(Tone::Bare);
         let redo = (cx.frame.is_desk() && !self.future.is_empty()).then_some(redo);
-        if is_choosing(cx) {
+        if is_choosing(cx) || library::shelf(cx).is_some() {
             let done = Verb::new("Done", Action::Up).look(Tone::Main);
             let verbs = [Some(undo), redo, Some(Verb::Space), Some(done)];
             return verbs.into_iter().flatten().collect();
@@ -2667,5 +2679,11 @@ fn quiet(ui: &mut Ui, text: &str) {
 
 /// Whether the page is open on which birds are chosen.
 fn is_choosing(cx: &Cx) -> bool {
-    matches!(cx.nav.steps(), [Step::Birds])
+    // The second variant has the list in the column of the panels.
+    let is_page = !library::is_second() || !cx.frame.is_desk();
+    match cx.nav.steps() {
+        [Step::Birds] => true,
+        [Step::Library(_)] => is_page,
+        _ => false,
+    }
 }

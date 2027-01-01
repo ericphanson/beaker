@@ -15,6 +15,7 @@ use super::cast::Seat;
 use super::choose::{close_up, picture_of};
 use super::film::{tile, Film, NAME};
 use super::lettering::FIELD;
+use super::library::{self, Shelf};
 use super::{stage, Collages};
 use crate::collage::{Format, Kind, Knob, Looks, Paper, MOST_LETTERS, PAPERS};
 use crate::frame::{DrawerSize, Frame};
@@ -107,6 +108,13 @@ impl Drawer for Collages {
         if self.shows_others(cx) {
             return self.other_photos_tab(cx).into_iter().collect();
         }
+        if let Some(shelf) = library::shelf(cx) {
+            return vec![Tab {
+                name: shelf.title(),
+                value: String::new(),
+                tone: Tone::Any,
+            }];
+        }
         let tabs = Panel::all(cx).map(|panel| Tab {
             name: panel.title(),
             value: String::new(),
@@ -120,6 +128,9 @@ impl Drawer for Collages {
         if self.shows_others(cx) {
             ui.add_space(3.0);
             return self.other_photos(ui, cx);
+        }
+        if let Some(shelf) = library::shelf(cx) {
+            return self.library_column(ui, cx, shelf);
         }
         let Some(panel) = Panel::all(cx).nth(tab) else {
             return;
@@ -533,7 +544,7 @@ impl Collages {
     }
 
     /// All pictures, from the one that suits the birds best.
-    fn suiting_sceneries(&self) -> Vec<Scenery> {
+    pub fn suiting_sceneries(&self) -> Vec<Scenery> {
         let (birds, _) = self.surroundings();
         let mut all = backdrop::suiting(&birds);
         all.order_by(|a, b| b.1.total_cmp(&a.1));
@@ -602,31 +613,8 @@ impl Collages {
                 self.sceneries = self.suiting_sceneries();
             }
             let has_room = is_desk || !has_sheet;
-            let side = if has_room { SCENERY } else { SWATCH };
-            // On a computer, all panels are in one column, and this one may be below the edge.
-            let place = Rect::everything_below(ui.cursor().top());
-            let previews = match ui.is_rect_visible(place) {
-                true => self.backdrops.previews(ui.ctx()),
-                false => None,
-            };
-            row(ui, "pictures", 4.0, is_desk, |row| {
-                for &scenery in &self.sceneries {
-                    let is_now = Paper::Picture(scenery) == now;
-                    let paint = |painter: &Painter, place: Rect| {
-                        plain(Some(scenery.origin().color))(painter, place);
-                        if let Some(previews) = previews {
-                            let k = scenery as usize;
-                            let part = part(k, Scenery::ALL.len(), PREVIEWS_ACROSS);
-                            let picture = RectShape::filled(place, 6.0, Color32::WHITE);
-                            painter.add(picture.with_texture(previews.id(), part));
-                        }
-                    };
-                    let name = title(scenery.name());
-                    if row.item(is_now, |ui| swatch(ui, &name, side, RADIO, is_now, paint)) {
-                        chosen = Some(Some(Paper::Picture(scenery)));
-                    }
-                }
-            });
+            let side = if has_room { SCENERY } else { 44.0 };
+            self.few(ui, cx, Shelf::Backgrounds, side);
         }
         if let Some(paper) = chosen {
             self.commit(|choice| choice.recipe.take_paper(paper, kind));

@@ -1211,7 +1211,7 @@ impl App {
     }
 
     fn is_collage(&self) -> bool {
-        self.nav.place == Place::Collages && matches!(self.nav.steps(), [] | [Step::Birds])
+        self.nav.place == Place::Collages && matches!(self.nav.steps(), [] | [Step::Birds | Step::Library(_)])
     }
 
     fn end_selecting(&mut self) {

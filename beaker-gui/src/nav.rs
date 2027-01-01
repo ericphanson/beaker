@@ -2,6 +2,7 @@
 //! so that the back button, the back gesture and a reload work. `docs/window.md` has the grammar and the rules for the
 //! history.
 
+use crate::view::collages::library::Shelf;
 use crate::collection::{Collection, Item, Query, Within};
 
 #[cfg(target_arch = "wasm32")]
@@ -55,6 +56,8 @@ pub enum Step {
     Series(usize, usize),
     /// Where the birds of the collage are chosen.
     Birds,
+    /// All backgrounds or all decorations of collages.
+    Library(Shelf),
     /// The end of all series.
     End,
 }
@@ -86,10 +89,12 @@ pub enum Over {
     Settings,
     How,
     Licenses,
+    /// Where one picture comes from.
+    Credit,
 }
 
 impl Over {
-    const ALL: [(Over, &'static str); 13] = [
+    const ALL: [(Over, &'static str); 14] = [
         (Over::Filter, "filter"),
         (Over::Menu, "menu"),
         (Over::Models, "models"),
@@ -103,6 +108,7 @@ impl Over {
         (Over::Settings, "settings"),
         (Over::How, "how"),
         (Over::Licenses, "licenses"),
+        (Over::Credit, "about"),
     ];
 }
 
@@ -393,6 +399,7 @@ impl Nav {
                 Step::Series(first, shot) if first == shot => format!("/b-{first}"),
                 Step::Series(first, shot) => format!("/b-{first}.{shot}"),
                 Step::Birds => "/birds".into(),
+                Step::Library(shelf) => format!("/{}", shelf.title().to_lowercase()),
                 Step::End => "/end".into(),
             };
         }
@@ -481,6 +488,8 @@ fn step(part: &str, collection: &Collection) -> Option<Step> {
             (first.max(shot) < photos.len()).then_some(Step::Series(first, shot))
         }
         "birds" => Some(Step::Birds),
+        "backgrounds" => Some(Step::Library(Shelf::Backgrounds)),
+        "decorations" => Some(Step::Library(Shelf::Decorations)),
         "end" => Some(Step::End),
         _ => None,
     }

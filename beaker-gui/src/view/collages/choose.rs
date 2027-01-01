@@ -130,7 +130,7 @@ impl Collages {
     }
 
     /// The collage as it will be, in as much of `area` as it needs. Returns where it is.
-    fn small_canvas(&mut self, ui: &mut Ui, cx: &mut Cx, area: Rect, align: Align2) -> Rect {
+    pub fn small_canvas(&mut self, ui: &mut Ui, cx: &mut Cx, area: Rect, align: Align2) -> Rect {
         let [width, height] = self.format(cx.frame).size(self.screen);
         let size = vec2(width as f32, height as f32);
         let scale = (area.size() / size).min_elem().max(0.01);

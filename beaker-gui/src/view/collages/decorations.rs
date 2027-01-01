@@ -10,6 +10,7 @@ use image::{imageops, RgbaImage};
 
 use super::backdrops::{background, is_missing, part, texture, DECORATIONS};
 use super::panels::{chip, swatch, title};
+use super::library::Shelf;
 use super::{quiet, Collages};
 use crate::collage::studio::Desk;
 use crate::collage::{Decorated, Hand, Make, Paper};
@@ -48,41 +49,7 @@ impl Collages {
         } else {
             DECORATION
         };
-        // On a computer, all panels are in one column, and this one may be below the edge.
-        let place = Rect::everything_below(ui.cursor().top());
-        let previews = match ui.is_rect_visible(place) {
-            true => self.decor.previews(ui.ctx()).map(|previews| previews.id()),
-            false => None,
-        };
-        let mut chosen = None;
-        row(ui, "decorations", 4.0, is_desk, |row| {
-            for &what in &self.offered {
-                let mut all = self.choice.decorations.iter();
-                let is_in = all.any(|one| one.what == what);
-                let is_coming = is_in && !self.decor.has(what);
-                let paint = |painter: &Painter, place: Rect| {
-                    painter.rect_filled(place, 6.0, field());
-                    if let Some(previews) = previews {
-                        let part =
-                            part(what as usize, Decoration::ALL.len(), decor::PREVIEWS_ACROSS);
-                        let color =
-                            Color32::WHITE.gamma_multiply(if is_coming { 0.3 } else { 1.0 });
-                        painter.image(previews, place.shrink(3.0), part, color);
-                    }
-                    if is_coming {
-                        turning(painter, place.center());
-                    }
-                };
-                let name = title(what.name());
-                let role = Role::CheckBox;
-                if row.item(is_in, |ui| swatch(ui, &name, side, role, is_in, paint)) {
-                    chosen = Some(what);
-                }
-            }
-        });
-        if let Some(what) = chosen {
-            self.toggle(what);
-        }
+        self.few(ui, cx, Shelf::Decorations, side);
         if is_desk {
             return;
         }
@@ -173,7 +140,7 @@ impl Collages {
     }
 
     /// All decorations, from the one that suits the birds and the background best.
-    fn suiting(&self) -> Vec<Decoration> {
+    pub fn suiting(&self) -> Vec<Decoration> {
         let (birds, scenery) = self.surroundings();
         let mut all = decor::suiting(&birds, scenery);
         all.order_by(|a, b| b.1.total_cmp(&a.1));

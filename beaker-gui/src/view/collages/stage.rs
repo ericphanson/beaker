@@ -489,6 +489,33 @@ impl Stage {
         }
     }
 
+    /// The birds as they are on the canvas, without what is behind them, in the middle of a place of any shape.
+    pub fn paint_small(&self, painter: &Painter, place: Rect) {
+        let Some(canvas) = self.canvas.filter(|_| !self.is_whole) else {
+            return;
+        };
+        let size = self.size(canvas);
+        let scale = (place.size() / size).min_elem();
+        let min = place.center() - 0.5 * scale * size;
+        for pose in &self.poses {
+            let Some(Sticker { texture, area }) = self.stickers.get(&(pose.bird as u32)) else {
+                continue;
+            };
+            let (frame, [left, top, width, height]) = (pose.frame(), *area);
+            let mut mesh = Mesh::with_texture(texture.id());
+            for (x, y) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)] {
+                let at = frame.to_canvas(Point::new(left + x * width, top + y * height));
+                mesh.vertices.push(Vertex {
+                    pos: min + vec2(at.x, at.y) * scale,
+                    uv: pos2(x, y),
+                    color: Color32::WHITE,
+                });
+            }
+            mesh.indices.extend([0, 1, 2, 0, 2, 3]);
+            painter.add(mesh);
+        }
+    }
+
     /// The place of a bird that covers no name, although it turns, glides, or was cut out anew.
     fn in_row(&self, bird: &Bird, place: Place) -> Place {
         let Some(arranged) = &self.arranged else {
