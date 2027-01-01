@@ -3626,10 +3626,16 @@ fn a_collage_is_saved_as_what_was_chosen_last() {
 /// In these, a bird can have several places, and only one of them would move.
 #[test]
 fn birds_that_are_repeated_cannot_be_moved() {
-    for design in [Kind::Word, Kind::Wrapping] {
+    for design in [Kind::Word, Kind::Wrapping, Kind::Heart] {
         let mut gui = collages([390.0, 844.0]);
         gui.state_mut().views.collages.choose_design(design);
         settle(&mut gui);
+        if design == Kind::Heart {
+            let collages = &mut gui.state_mut().views.collages;
+            assert_eq!(collages.dial(Dial::Times), 1.0);
+            collages.set_dial(Dial::Times, 2.0);
+            settle(&mut gui);
+        }
         gui.run_steps(100); // Until the birds have arrived
         let at = gui.state().views.collages.a_bird();
         touch(&mut gui, egui::TouchPhase::Start, at);
@@ -4795,6 +4801,51 @@ fn a_word_can_have_another_font() {
 }
 
 #[test]
+fn a_knob_shows_how_many_wires_there_are() {
+    let mut gui = collages(PHONE);
+    gui.state_mut().views.collages.choose_design(Kind::Wires);
+    settle(&mut gui);
+    gui.run_steps(100); // Until the birds have arrived
+    let collages = &gui.state().views.collages;
+    let (shown, poses) = (collages.dial(Dial::Wires), collages.poses());
+    // Nothing moves if somebody chooses the number that is there.
+    for (wires, is_same) in [(shown, true), (shown + 1.0, false)] {
+        let collages = &mut gui.state_mut().views.collages;
+        collages.set_dial(Dial::Wires, wires);
+        settle(&mut gui);
+        gui.run_steps(100);
+        let collages = &gui.state().views.collages;
+        assert_eq!(collages.dial(Dial::Wires), wires);
+        let both = collages.poses().into_iter().zip(&poses);
+        let far = both.map(|((now, _), (before, _))| now.distance(*before));
+        let far = far.fold(0.0, f32::max);
+        assert_eq!(far < 1.0, is_same, "{wires} wires, {far}");
+    }
+}
+
+#[test]
+fn a_knob_only_has_values_that_suit_the_birds() {
+    let mut gui = collages([1280.0, 800.0]);
+    gui.state_mut().views.collages.choose_design(Kind::Guide);
+    settle(&mut gui);
+    let mut chosen = |rows| {
+        let collages = &mut gui.state_mut().views.collages;
+        collages.set_dial(Dial::Rows, rows);
+        settle(&mut gui);
+        gui.run_steps(100); // Until the birds have arrived
+        let collages = &gui.state().views.collages;
+        let mut found = Vec::from_iter(collages.poses().into_iter().map(|(at, _)| at.y as i32));
+        found.sort_unstable();
+        (collages.dial(Dial::Rows), found)
+    };
+    let (most, places) = chosen(16.0);
+    assert!((2.0..10.0).contains(&most), "{most}");
+    assert_eq!(chosen(most), (most, places.clone()));
+    let (least, others) = chosen(1.0);
+    assert!(least < most && others != places, "{least} to {most}");
+}
+
+#[test]
 fn a_picture_can_be_behind_the_birds() {
     for size in [PHONE, [1280.0, 800.0]] {
         let mut gui = collages(size);
@@ -5055,16 +5106,27 @@ fn the_knobs_are_where_their_choice_is() {
 fn all_knobs_fit_on_a_phone() {
     let mut gui = collages(PHONE);
     click(&mut gui, "Adjust");
-    for (kind, pages) in [
+    for (kind, looks, pages) in [
         // Where the birds look can be chosen first, and then how far they turn for that.
-        (Kind::Page, &[1, 3][..]),
-        (Kind::Mosaic, &[4]),
-        // There is more than fits beside each other.
-        (Kind::Puzzle, &[4, 2]),
-        (Kind::Rosette, &[4, 2]),
+        (Kind::Page, None, &[1, 3][..]),
+        (Kind::Mosaic, None, &[4]),
+        // There is more than fits beside each other, also because a switch is wide.
+        (Kind::Star, None, &[2, 2]),
+        (Kind::Star, Some("To the middle"), &[3, 2]),
+        (Kind::Circle, None, &[2, 2]),
+        (Kind::Circle, Some("To the middle"), &[3, 2]),
+        (Kind::Guide, None, &[2, 2]),
+        (Kind::Wires, None, &[2, 2]),
+        (Kind::Puzzle, None, &[4, 2]),
+        (Kind::Rosette, None, &[4, 2]),
     ] {
         gui.state_mut().views.collages.choose_design(kind);
         settle(&mut gui);
+        if let Some(looks) = looks {
+            gui.get_by_label(looks).click_accesskit();
+            settle(&mut gui);
+            click(&mut gui, "Back");
+        }
         for (page, count) in pages.iter().enumerate() {
             if page > 0 {
                 click(&mut gui, "More");

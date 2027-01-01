@@ -1427,7 +1427,11 @@ fn collage_has_dials_and_a_special_bird() {
             wrong,
             "bill-to-bill",
         ),
-        (["--layout=ring", "--adjust=rings=2"], wrong, "only sizes"),
+        (
+            ["--layout=ring", "--adjust=rings=2"],
+            wrong,
+            "only hole, sizes",
+        ),
         (["--layout=group", "--adjust=sizes=yes"], wrong, "no effect"),
         (
             ["--layout=stare", "--main=none.jpg"],
@@ -2035,6 +2039,42 @@ fn the_documentation_lists_exactly_the_fields_that_are_printed() {
         let is_printed = printed.iter().any(|field| field.starts_with(&row.0));
         assert!(is_printed, "beaker did not print {}", row.0);
     }
+}
+
+/// docs/reference.md has the same layouts, values and defaults for each setting as the help.
+#[test]
+fn every_setting_of_a_collage_is_documented() {
+    let folder = Folder::new();
+    let help = String::from_utf8(folder.beaker(&["collage", "--help"]).stdout).unwrap();
+    let page = fs::read_to_string("../docs/reference.md")
+        .unwrap()
+        .replace('`', "");
+    let (_, settings) = help.split_once("--adjust").unwrap();
+    let settings = settings.lines().skip(1).map(str::trim);
+    let settings = settings.take_while(|line| !line.is_empty());
+    let mut count = 0;
+    for line in settings.filter_map(|line| line.strip_prefix("- ")) {
+        let (name, rest) = line.split_once(" (").unwrap();
+        let (layouts, rest) = rest.split_once("): ").unwrap();
+        let mut rows = page.lines().map(|row| Vec::from_iter(row.split(" | ")));
+        let row = rows.find(|row| row[0] == format!("| {name}"));
+        let row = row.unwrap_or_else(|| panic!("docs/reference.md does not have {name}"));
+        assert_eq!(row[1], layouts, "{name}");
+        let (values, usual) = match rest.split_once(" [default: ") {
+            Some((values, usual)) => (values, usual.trim_end_matches(']')),
+            None => (rest, ""),
+        };
+        assert!(row[3].starts_with(usual), "{line}: {}", row[3]);
+        if row[2].contains(" to ") {
+            assert!(
+                values.contains(&format!(", {}", row[2])),
+                "{line}: {}",
+                row[2]
+            );
+        }
+        count += 1;
+    }
+    assert!(count > 15, "{help}");
 }
 
 /// Runs beaker with `input` as stdin.

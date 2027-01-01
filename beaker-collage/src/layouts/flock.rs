@@ -8,6 +8,7 @@ use crate::bird::Outline;
 use crate::geometry::{on_curve, Point};
 use crate::packing::{grow, Room};
 use crate::setting::Setting;
+use crate::{Dial, Dials};
 
 /// The control points of the curve that people see first, in fractions of the canvas: an S from the upper
 /// left to the right.
@@ -36,7 +37,8 @@ pub(crate) fn arrange(task: &Task, curve: &[Point; 4]) -> Result<Arranged> {
     let short = canvas.x.min(canvas.y);
     let few = (NUMBERS[0] - task.birds.len() as f32) / (NUMBERS[0] - NUMBERS[1]);
     let between = |[many, few_]: [f32; 2]| many + (few_ - many) * few.clamp(0.0, 1.0);
-    let small = between(SMALL);
+    let depth = task.style.dials.get(Dial::Depth);
+    let small = depth.map_or(between(SMALL), |depth| 1.0 - depth);
     let half = between(HALF) * short;
     let curve = curve.map(|p| Point::new(p.x * canvas.x, p.y * canvas.y));
     let steps = Vec::from_iter((0..=STEPS).map(|k| {
@@ -62,5 +64,9 @@ pub(crate) fn arrange(task: &Task, curve: &[Point; 4]) -> Result<Arranged> {
     let look = |at: Point| task.look(center, nearest(at).2);
     let first = spread(task, &band, &|p| nearest(p).0, &look);
     let places = grow(task, Room::Within(&band), &look, &first)?;
-    Ok((places, center, Setting::default()))
+    let setting = Setting {
+        dials: Dials::from_iter([(Dial::Depth, (100.0 * (1.0 - small)).round())]),
+        ..Setting::default()
+    };
+    Ok((places, center, setting))
 }
