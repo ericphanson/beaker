@@ -7,7 +7,7 @@ use std::io::{self, BufReader, Cursor, Read};
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{anyhow, ensure, Error, Result};
-use beaker_animation::Reason;
+use beaker_animation::{Reason, Wish};
 use chrono::NaiveDateTime;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -210,6 +210,9 @@ pub struct Moving {
     /// Where it is if it stays in its place in a collage.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub place: Option<PlaceInCollage>,
+    /// What somebody wanted of this bird.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wish: Option<Wish>,
     /// Why it does that. The most important reason is the first one.
     #[serde(default, deserialize_with = "or_default")]
     pub reasons: Vec<Reason>,

@@ -29,8 +29,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::cast::{Cast, Scissors, Told, HIDDEN};
-use super::{check_usage, collage, find, pipe, standard_input, Job};
-use crate::cli::{Animate, Background, Collage, General, Target, Titling};
+use super::{check_usage, collage, find, pipe, real, standard_input, Job};
+use crate::cli::{Animate, Background, Collage, General, Target, Times, Titling};
 use crate::progress;
 
 /// Frames per second. With fewer, the wings of small birds flicker.
@@ -42,6 +42,14 @@ pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
     check(args)?;
     let own = own_photo(args)?;
     let found = find(&args.photos, None, standard_input())?;
+    for (name, option) in [("--often", &args.often), ("--much", &args.much)] {
+        for photo in option.iter().filter_map(|one| one.photo.as_deref()) {
+            let photo = real(photo);
+            let is_there = found.photos.iter().any(|one| real(&one.path) == photo);
+            let why = format!("the photo of {name} is not one of the PHOTOS");
+            check_usage(is_there, &why)?;
+        }
+    }
     let output = Some(&args.output);
     let mut job = Job::of_found(found, &args.photos, general, output, |record| {
         record.animation = None;
@@ -162,20 +170,47 @@ fn check(args: &Animate) -> Result<()> {
     check_usage(is_right, why)
 }
 
+/// What one of the options says about all birds, or about those in one photo.
+fn said(option: &[Times], photo: Option<&Path>) -> Option<f32> {
+    let photo = photo.map(real);
+    let mut all = option.iter().rev();
+    let said = all.find(|one| one.photo.as_deref().map(real) == photo);
+    said.map(|one| one.times)
+}
+
 fn lively(args: &Animate) -> Lively {
     let usual = Lively::default();
     Lively {
-        often: args.often.unwrap_or(usual.often),
-        much: args.much.unwrap_or(usual.much),
+        often: said(&args.often, None).unwrap_or(usual.often),
+        much: said(&args.much, None).unwrap_or(usual.much),
         speed: args.speed.unwrap_or(usual.speed),
     }
+}
+
+/// What somebody wants of single birds.
+fn wishes(cast: &Cast, args: &Animate) -> BTreeMap<usize, Wish> {
+    let mut wishes = BTreeMap::new();
+    for photo in &cast.photos {
+        let path = Some(Path::new(&photo.record.photo));
+        let [often, much] = [&args.often, &args.much].map(|option| said(option, path));
+        if often.or(much).is_some() {
+            let usual = Wish::default();
+            let wish = Wish {
+                often: often.unwrap_or(usual.often),
+                much: much.unwrap_or(usual.much),
+            };
+            wishes.extend(photo.birds.clone().map(|bird| (bird, wish)));
+        }
+    }
+    wishes
 }
 
 /// The options that change what the birds do, for the output. They are null if they are not used.
 fn options(args: &Animate) -> Value {
     // As they were typed: 1.3 instead of 1.2999999523162842
     let typed = |it: Option<f32>| it.and_then(|it| it.to_string().parse::<f64>().ok());
-    json!({"often": typed(args.often), "much": typed(args.much), "speed": typed(args.speed)})
+    let [often, much] = [&args.often, &args.much].map(|option| typed(said(option, None)));
+    json!({"often": often, "much": much, "speed": typed(args.speed)})
 }
 
 /// Saves a GIF, and returns its name and size.
@@ -369,17 +404,19 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
     // Other photos of the same series show the same birds.
     let there = (0..birds.len()).filter(|&bird| Some(shots[bird].series) == own);
     let there = there.collect();
+    let wishes = wishes(cast, args);
     let choice = Choice {
         stage,
         size: args.size,
         seconds: args.seconds,
         seed: args.seed,
         lively: lively(args),
-        wishes: BTreeMap::new(),
+        // If somebody says how a bird moves, it should be there.
+        wanted: wishes.keys().copied().collect(),
+        wishes,
         plot: args.plot,
         most: args.birds.into(),
         there,
-        wanted: Vec::new(),
         shots,
     };
     let scene = Arc::new(Scene::new(birds, &skins, &choice));
@@ -411,6 +448,7 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
             verb: Some(verb.to_lowercase()),
             flaw: actor.flaw.clone(),
             place: None,
+            wish: choice.wishes.get(&actor.bird).copied(),
             reasons: reasons.to_vec(),
         };
         scene.actors.iter().find_map(|actor| {
@@ -475,10 +513,11 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
         puppet
     };
     let puppets: Vec<_> = places.par_iter().map(puppet).collect();
+    let wishes = wishes(cast, args);
     let parts = Vec::from_iter(puppets.iter().map(|puppet| Part {
         skin: &puppet.skin,
         place: puppet.place,
-        wish: Wish::default(),
+        wish: wishes.get(&puppet.place.bird).copied().unwrap_or_default(),
     }));
     let acts = Act::all(
         &parts,
@@ -523,6 +562,7 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
                 verb: None,
                 flaw: None,
                 place: Some(place),
+                wish: wishes.get(&bird).copied(),
                 reasons: reasons[bird].clone(),
             }));
             others.extend(why);

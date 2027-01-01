@@ -656,6 +656,14 @@ impl Titling {
     }
 }
 
+/// How many times as often or as much as usual.
+#[derive(Debug, Clone)]
+pub struct Times {
+    /// `None` stands for all birds.
+    pub photo: Option<PathBuf>,
+    pub times: f32,
+}
+
 #[derive(Args, Debug, Clone)]
 pub struct Animate {
     /// Save the animation here, as .gif; `-` is standard output
@@ -677,13 +685,16 @@ pub struct Animate {
     pub seconds: f32,
 
     /// How often the birds do something, compared with what is usual: 2 is twice as often, and 0 is never, so that they only
-    /// breathe and blink. Usually, something small happens every two or three seconds, no matter how many birds there are
-    #[arg(long, value_name = "TIMES", value_parser = often)]
-    pub often: Option<f32>,
+    /// breathe and blink. Usually, something small happens every two or three seconds, no matter how many birds there are.
+    /// For a single bird, add the photo that it is in, which must be one of the PHOTOS, such as osprey.jpg=3. This comes on
+    /// top of the number for all birds, and the others don't move more often because of it
+    #[arg(long, value_name = "[PHOTO=]TIMES", value_parser = often)]
+    pub often: Vec<Times>,
 
-    /// How large the movements of their bodies are, compared with what is usual, from 0 to 1.5
-    #[arg(long, value_name = "TIMES", value_parser = much)]
-    pub much: Option<f32>,
+    /// How large the movements of their bodies are, compared with what is usual, from 0 to 1.5. For a single bird, add its
+    /// photo, such as osprey.jpg=1.5
+    #[arg(long, value_name = "[PHOTO=]TIMES", value_parser = much)]
+    pub much: Vec<Times>,
 
     /// How fast they move, compared with what is usual, from 0.25 to 2
     #[arg(long, value_name = "TIMES", value_parser = speed)]
@@ -1234,12 +1245,22 @@ fn seconds(text: &str) -> Result<f32, String> {
     number(text, 2.0, 60.0)
 }
 
-fn often(text: &str) -> Result<f32, String> {
-    number(text, Lively::LEAST.often, Lively::MOST.often)
+fn often(text: &str) -> Result<Times, String> {
+    times(text, Lively::LEAST.often, Lively::MOST.often)
 }
 
-fn much(text: &str) -> Result<f32, String> {
-    number(text, Lively::LEAST.much, Lively::MOST.much)
+fn much(text: &str) -> Result<Times, String> {
+    times(text, Lively::LEAST.much, Lively::MOST.much)
+}
+
+/// A number for all birds, or for those in one photo.
+fn times(text: &str, least: f32, most: f32) -> Result<Times, String> {
+    let (photo, times) = match text.rsplit_once('=') {
+        Some((photo, times)) => (Some(file(photo.into())?), times),
+        None => (None, text),
+    };
+    let times = number(times, least, most)?;
+    Ok(Times { photo, times })
 }
 
 fn speed(text: &str) -> Result<f32, String> {
