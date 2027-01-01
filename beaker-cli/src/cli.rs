@@ -602,8 +602,8 @@ pub struct Collage {
 
     /// Put plants and other things from old paintings around the birds: some that suit them (auto), or yours, such as
     /// reeds,moon. Beaker finds a place for each: lilies, reeds, marigold, iris, grass, phlox, mushrooms, campion,
-    /// poppies, thistle, cactus, fern, pine, shells, log, larch, jessamine, winterberry, willow, alder, ardisia, nutmeg,
-    /// maple, kite, balloon or moon
+    /// poppies, thistle, cactus, fern, pine, shells, log, stump, rock, larch, jessamine, winterberry, willow, alder,
+    /// ardisia, nutmeg, apple, maple, kite, balloon or moon
     #[arg(long, value_name = "auto|NAMES", value_parser = decorations)]
     pub decorations: Option<Decorations>,
 

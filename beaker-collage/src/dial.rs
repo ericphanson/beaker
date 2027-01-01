@@ -249,28 +249,34 @@ pub const SYMMETRIES: [&str; 11] = [
 pub const LETTERS: [&str; 5] = ["sign", "poster", "playful", "tall", "script"];
 
 /// A word for the plants that suit the birds, and the names of all that have [places for birds](crate::bough::Bough).
-pub const BOUGHS: [&str; 8] = [
+pub const BOUGHS: [&str; 11] = [
     "auto",
     "log",
+    "stump",
+    "rock",
     "larch",
     "jessamine",
     "winterberry",
     "alder",
     "ardisia",
     "nutmeg",
+    "apple",
 ];
 
 /// The same for a second plant, which can be missing.
-pub const SECONDS: [&str; 9] = [
+pub const SECONDS: [&str; 12] = [
     "auto",
     "none",
     "log",
+    "stump",
+    "rock",
     "larch",
     "jessamine",
     "winterberry",
     "alder",
     "ardisia",
     "nutmeg",
+    "apple",
 ];
 
 /// The values that a person has chosen, as in [`Facts::range`]. They are written as in a command, such as `rings=2,lean=20`.
