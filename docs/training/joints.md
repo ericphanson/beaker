@@ -296,6 +296,57 @@ The wider head isn't better: feet +0.7 points (−3.6 to 5.7) and wings −2.1 (
 
 The new head is trained on all 869 labeled birds and 1,000 marked ones with their wings masked. For this, a teacher was trained on all labeled birds, and marked the birds. None of the training birds or marked birds is by a photographer of dev or a test. As in the first round, the head with seed 0 is the one that we would release, which we wrote down before looking at its results on dev.
 
+The limit for the visibility is from the cross-validation: 0.75 is the lowest one, in steps of 0.05, at which neither the hidden joints of all kinds nor the hidden feet of standing birds or of flying birds are reported more often than by the head of the first round with its limit of 0.6. All numbers are means of two seeds over the 550 birds.
+
+| | First round | New head |
+|---|---|---|
+| Feet of standing birds, found within 10% | 73% | 77% |
+| Hidden feet of standing birds that are reported | 23% | 22% |
+| Feet of flying birds, found within 10% | 28% | 28% |
+| Hidden feet of flying birds that are reported | 3.5% | 2.8% |
+| All visible joints that are reported | 86% | 86% |
+| All hidden joints that are reported | 10.1% | 9.4% |
+| Birds whose rig can beat all visible wings or walk | 26.4% (one seed) | 29.5% |
+
+The last difference is 3.1 points (1.1 to 5.2).
+
+**Feet of flying birds** are rare, and the head is too careful there. If their legs and feet already count above −0.5 instead of 0.75, 53% of the feet are found within 10%, but 10% of the hidden ones are reported. That is a second constant for beaker, for birds that the detector takes for flying. The head itself doesn't know it, and without the constant, flying birds get the numbers in the table.
+
+On the 90 dev birds, the two heads with seed 0 have these results:
+
+| | First round | New head | Difference |
+|---|---|---|---|
+| Visible feet, found within 10% | 66% | 77% | +11 (1 to 22) |
+| Flying birds with all visible wings in place | 77% | 77% | 0 (−16 to 15) |
+| Found joints within 10% | 92.0% | 91.9% | −0.1 (−2.4 to 2.2) |
+| Median error | 2.7% | 2.5% | −0.2 (−0.5 to 0.2) |
+| Hidden feet that are reported | 11% | 13% | +2 (−3 to 8) |
+| Birds with a joint over 20% off | 14% | 17% | +2 (−6 to 10) |
+| Birds whose rig can beat all visible wings or walk | 24% | 27% | +2 (−3 to 8) |
+
+So only the feet are clearly better on dev, which is too small for the other questions. The wrists and tips of folded wings are found less often than before (for all wing tips 66 instead of 72% within 10%, as the mean of three seeds), because neither the new labels nor the marked birds have them. The animation doesn't move folded wings, so it doesn't need them.
+
+### Criteria for the second test
+
+This section was written on January 1, 2027, before anyone had looked at the test birds or labeled them.
+
+The 200 test birds of the first round have been used, so there are 160 new ones: 56 flying, 24 with long legs and 80 others, by 160 photographers of whom nothing else was used here, neither for the detector nor for the teacher. A random draw chose them from about 1,200 usable birds. For more flying birds, 424 of the 2,800 photos came from families that are often photographed in flight. One agent for each part of them marks the joints with the same instructions as in the second round, so folded wings don't count, and 50 birds are labeled a second time. The first labeling decides, and the second one only shows how reliable it is. Birds that an agent calls unusable are left out.
+
+The test runs once, with seed 0 and the limit of 0.75, against the head of the first round with its limit of 0.6, on the same birds and with the same rig (`eph/animation` at 49699dcf). The criteria apply to the numbers themselves, not to their intervals:
+
+1. More birds than with the present head have a rig that can beat all visible wings or walk. This is what the joints are for, and it decides.
+2. More of the visible feet are found within 10% than with the present head.
+3. The share of flying birds with all visible wings in place is at most 3 points lower than with the present head.
+4. The new head reports at most 3 points more of the hidden feet than the present one, and at most 13% of all hidden joints.
+5. Of the visible joints that it finds, at least 88% are within 10%, and their median error is at most 3.5%.
+6. At most 20% of the birds have a visible joint that it finds and places more than 20% off.
+
+If one of them fails, the present head stays, and neither the new head nor its limit is changed and tested again on these birds. From the cross-validation, we expect about 5 more birds for the first criterion. With only 160 birds, chance alone could hide that in about one of eight tests, and the interval will probably include zero.
+
+The constant for the legs of flying birds is a separate question, which doesn't decide about the head: beaker should only use it if, among the flying test birds, at least 10 points more of the visible feet are found within 10% and at most 15% of the hidden ones are reported.
+
+`detector_model/joints/second_test.py` checks the criteria. The number for the first one comes from the rigs of the branch.
+
 ## Limitations
 
 - The head misses more than a quarter of the legs and feet that the labelers saw. Of the 37 legs and feet of flying test birds, it finds only 28%.
