@@ -18,7 +18,7 @@ use crate::photo::Photo;
 use crate::scene::{Classes, Habitat, Label, Pose};
 use crate::session::Model;
 use crate::sharpness::{measure, Sharpness, Verdict};
-use crate::sort::Sort;
+use crate::sort::{gather, Sort};
 use crate::species::Answer;
 
 /// Birds with a lower confidence are reported as doubtful. In photos with birds, about half of the detections below this
@@ -275,7 +275,7 @@ pub fn crops(birds: &[Bird], is_wanted: impl Fn(Class) -> bool) -> Vec<Crop> {
 fn numbers(birds: &[Bird]) -> Vec<String> {
     let mut numbers = Vec::from_iter(birds.iter().map(|bird| bird.number));
     // Records from other programs may not have numbers.
-    let known: BTreeSet<_> = numbers.iter().flatten().collect();
+    let known: BTreeSet<&usize> = gather(numbers.iter().flatten());
     if birds.len() > 1 && known.len() < birds.len() {
         numbers = (1..=birds.len()).map(Some).collect();
     }

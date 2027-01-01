@@ -23,7 +23,8 @@ use beaker::collage::pattern::kaleidoscope::Way;
 use beaker::collage::print::Technique;
 use beaker::collage::{Aiming, Decoration, Look, Point, Scenery, Stance};
 use beaker::count;
-use beaker::sort::Sort;
+use beaker::sort::{gather, Sort};
+use beaker::species::Name;
 use egui::{
     pos2, vec2, Align2, Context, CursorIcon, Key, Pos2, Rect, RichText, Role, Sense, Ui, UiBuilder,
     Vec2, WidgetInfo,
@@ -441,7 +442,7 @@ impl Collages {
                     Some(Item::bird(item.photo, item.bird.or_else(best)?))
                 };
                 let birds = items.into_iter().filter_map(bird);
-                let birds = BTreeSet::from_iter(birds.map(|item| self.cast.number(item)));
+                let birds = gather(birds.map(|item| self.cast.number(item)));
                 self.choose(Source::Nobody, birds);
             }
             Make::Swap(item) => self.swap(item),
@@ -643,8 +644,12 @@ impl Collages {
                     .filter_map(|(is, what)| is.then_some(what)),
             )
         };
-        let has_names = plan.is_some_and(|plan| !plan.names.is_empty());
-        let is_corrected = has_names && birds.iter().any(is_own);
+        let is_corrected =
+            plan.is_some_and(|plan| !plan.names.is_empty()) && birds.iter().any(is_own);
+        let has_text = |plan: &Plan| {
+            let has_names = self.kind().has_names() && plan.style.has_names;
+            has_names || !plan.title.text.trim().is_empty()
+        };
         Offer {
             kinds,
             kind,
@@ -679,7 +684,7 @@ impl Collages {
                 })
                 .unwrap_or_default(),
             differs: plan.map(differs).unwrap_or_default(),
-            has_text: plan.is_some_and(|plan| !plan.title.text.trim().is_empty()) || has_names,
+            has_text: plan.is_some_and(has_text),
         }
     }
 }
@@ -1331,7 +1336,7 @@ impl Collages {
         let decorations = self.choice.decorations.iter();
         let decorations = decorations.map(|one| (one.number, one.number));
         let hands = before.chain(now).chain(decorations);
-        let hands = hands.filter_map(hand).collect();
+        let hands = gather(hands.filter_map(hand));
         let held = self.held.and_then(|held| self.shown_in(held));
         self.fresh = self.fresh.take().filter(|fresh| {
             let is_there = seats.iter().any(|seat| seat.bird == fresh.bird);
@@ -1918,9 +1923,18 @@ impl Collages {
             for (font, _) in &waiting {
                 plan.without_font(*font);
             }
-            let names = |bird: &u32| Some(collection.name(self.cast.item(*bird)).1?.into());
-            if kind.has_names() && plan.style.has_names {
-                plan.names = plan.birds.iter().map(names).collect();
+            let name = |bird: &u32| {
+                let name = collection.name(self.cast.item(*bird)).1?.clone();
+                // Nothing is drawn again when beaker only becomes more certain.
+                let probability = 1.0;
+                Some(Name {
+                    probability,
+                    ..name
+                })
+            };
+            let has_sizes = plan.style.dials.is_on(Dial::Sizes) == Some(true);
+            if kind.has_names() && plan.style.has_names || has_sizes {
+                plan.names = plan.birds.iter().map(name).collect();
             }
             plan
         };

@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
 use beaker::collage::{About, Bird, Decoration, Flaw};
-use beaker::sort::Sort;
+use beaker::sort::{gather, Sort};
 use beaker::species::Rank;
 use image::{Rgba, RgbaImage};
 
@@ -213,7 +213,7 @@ impl Cast {
         }));
         // A bird can have come back while another one still waits in its place.
         let is_there = |seat: &&Seat| seat.shown == Some(seat.bird);
-        let there = BTreeSet::from_iter(all.iter().filter(is_there).map(|seat| seat.bird));
+        let there: BTreeSet<u32> = gather(all.iter().filter(is_there).map(|seat| seat.bird));
         for seat in &mut all {
             let is_other = |shown: &u32| *shown != seat.bird && there.contains(shown);
             if seat.shown.as_ref().is_some_and(is_other) {

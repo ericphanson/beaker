@@ -864,6 +864,40 @@ fn a_corrected_name_is_below_the_bird_at_once() {
     assert!(names(&gui).is_empty());
 }
 
+#[test]
+fn true_sizes_follow_the_names_of_the_birds() {
+    let mut gui = collages([1280.0, 800.0]);
+    let ctx = gui.ctx.clone();
+    let there = gui.state().views.collages.where_birds_are();
+    let bird = there.into_keys().next().unwrap();
+    let size = |gui: &Gui| {
+        let collages = &gui.state().views.collages;
+        let at = collages.where_birds_are()[&bird];
+        let mut poses = collages.poses().into_iter();
+        let pose = poses.find(|(other, _)| <[f32; 2]>::from(*other) == at);
+        pose.unwrap().1.size
+    };
+    let sizes = [
+        ("Regulus regulus", "Goldcrest"),
+        ("Diomedea exulans", "Snowy Albatross"),
+    ]
+    .map(|name| {
+        let name = crate::collection::tests::name(name, 1.0);
+        let name = Action::Name(vec![(bird, Some(name))]);
+        gui.state_mut().apply(name, &ctx);
+        settle(&mut gui);
+        let switch = |gui: &mut Gui| {
+            gui.get_by_label("True sizes").click_accesskit();
+            settle(gui);
+        };
+        switch(&mut gui);
+        let found = size(&gui);
+        switch(&mut gui);
+        found
+    });
+    assert!(1.5 * sizes[0] < sizes[1], "{sizes:?}");
+}
+
 /// A bird, where it is, how far it is turned, and whether it is mirrored.
 type Pose = (usize, egui::Pos2, f32, bool);
 

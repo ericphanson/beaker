@@ -166,6 +166,7 @@ let hasProgram;
 const programIsHere = new Promise(resolve => { hasProgram = resolve; });
 
 navigator.serviceWorker?.addEventListener('message', ({ data: { url, loaded, size } }) => {
+  if (url?.endsWith('/beaker-gui_bg.wasm') && loaded === size) loadTables();
   if (url !== PROGRAM || !size || module) return;
   // Beaker draws the whole page each time, so it only hears of every tenth of a megabyte.
   const isNew = Math.floor(loaded / 1e5) !== Math.floor(coming.done / 1e5) || loaded === size;
@@ -180,6 +181,7 @@ async function script(url) {
 }
 
 async function load() {
+  await loadTables(); // Photos are only shown once these are here, so they don't share the connection
   for (let wait = 1000; !module; wait = Math.min(2 * wait, LONGEST_WAIT)) {
     try {
       [module] = await Promise.all([WebAssembly.compileStreaming(fetch(PROGRAM)), ...SCRIPTS.map(script)]);
@@ -196,7 +198,7 @@ async function load() {
   if (worker) send('program', module);
   hasProgram();
   beaker.wake?.();
-  file(SPECIES); // Also for somebody who is offline later
+  file(list('species')); // Also for somebody who is offline later
 }
 
 // The workers that make collages, by their numbers, and what they were told before they started.
@@ -335,7 +337,7 @@ const address = () => location.hash || '#species';
 const via = () => Math.max(0, VIA.indexOf(history.state?.via ?? 'tab'));
 const push = (address, via) => {
   history.pushState({ via: VIA[via] }, '', address);
-  if (/\/[ps]-/.test(address)) file(SPECIES); // The name of a bird can be corrected on the page of a photo
+  if (/\/[ps]-/.test(address)) file(list('species')); // The name of a bird can be corrected on the page of a photo
 };
 const replace = (address, via) => history.replaceState({ via: VIA[via] }, '', address);
 
@@ -483,6 +485,7 @@ function file(url) {
     bytes(url).then(file => {
       files.set(url, file);
       missing.delete(url);
+      if (areHere()) hasTables();
     }, async () => {
       missing.add(url);
       beaker.wake?.();
@@ -494,7 +497,30 @@ function file(url) {
 }
 
 const background = name => `${BACKGROUNDS}${name}.webp`, font = name => `${TITLES}${name}.ttf`;
-const SPECIES = new URL('species.txt', import.meta.url).href;
+const list = name => new URL(`${name}.txt`, import.meta.url).href;
+// What the library knows about all species. It is not in the page's program, so that the first picture is there earlier. It
+// comes while that program is compiled, and before the program of the workers. Photos wait for it, because their order depends
+// on it. If it is not here after a while, they go on without it. A version is only used offline once it has its tables: see
+// index.html.
+const TABLES = ['families', 'traits'].map(list);
+const LONGEST_FOR_TABLES = 5000;
+let hasTables, loading;
+const tablesAreHere = new Promise(resolve => { hasTables = resolve; });
+const areHere = () => TABLES.every(url => files.get(url));
+function loadTables() {
+  loading ??= new Promise(resolve => {
+    TABLES.forEach(file);
+    tablesAreHere.then(resolve);
+    setTimeout(() => {
+      TABLES.filter(url => !files.get(url)).forEach(url => missing.add(url));
+      if (!areHere()) beaker.wake?.();
+      resolve();
+    }, LONGEST_FOR_TABLES);
+  });
+  return loading;
+}
+// On a later visit, they come from the cache and need no connection, so they can come before the program has been compiled.
+globalThis.caches?.match(TABLES.at(-1)).then(isStored => isStored && loadTables(), () => {});
 const FONTS = ['SourceSans3', 'Literata', 'Literata-Italic'].map(name => new URL(`${name}.ttf`, import.meta.url).href);
 let letters;
 function askForLetters() {
@@ -506,8 +532,9 @@ export const beaker = {
   cutout: name => file(`${EXAMPLES}cutouts/${name}`),
   background: name => file(background(name)),
   font: name => file(font(name)),
-  isMissing: name => missing.has(background(name)) || missing.has(font(name)),
-  species: () => file(SPECIES),
+  isMissing: name => [background, font, list].some(url => missing.has(url(name))),
+  list: name => file(list(name)),
+  tablesAreHere,
   // Loads the program of the workers.
   load,
   // Starts the worker. `program` has the functions that beaker-gui exports, once `ready` is resolved.
