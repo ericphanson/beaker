@@ -26,19 +26,6 @@ const WORK: [(Role, &str, f64, &str); 4] = [
     (Role::Cutout, "bird-cutout-768", 2.0, "bird"),
     (Role::Quality, "quality-model-v2.1", 0.3, "photo"),
 ];
-/// The same for the additions to the model that finds birds, without what that model does.
-const ADDITIONS: [(Role, &str, f64, &str); 1] =
-    [(Role::Joints, "bird-joints-v1.0.0", 0.154, "bird")];
-
-/// A line for each of these models.
-fn list(ui: &mut Ui, all: &[(Role, &str, f64, &str)]) {
-    for &(role, _, billions, each) in all {
-        let (title, does) = models::about(role);
-        let note = format!("{does}. {billions:.1} billion multiplications per {each}");
-        let size = format!("{} MB", megabytes(default_model(role).bytes));
-        line(ui, title, &note, End::Text(&size));
-    }
-}
 
 /// `0.4 seconds`, `12 seconds`
 fn seconds(time: f64) -> String {
@@ -90,7 +77,7 @@ impl Sheet for How {
         say(
             ui,
             "What a model has learned fits into a surprisingly small file. The one that tells 7,306 species apart has 21 \
-             MB, and the others only have 2 to 13 MB. A single photo from a good camera can be larger than that.",
+             MB, and the others only have 2 to 14 MB. A single photo from a good camera can be larger than that.",
         );
         say(
             ui,
@@ -98,7 +85,19 @@ impl Sheet for How {
              photos. It can be wrong, especially with rare birds and blurry photos.",
         );
         section(ui, "Four small models");
-        list(ui, &WORK);
+        for (role, _, billions, each) in WORK {
+            let (title, mut does) = models::about(role);
+            let (mut bytes, mut twice) = (default_model(role).bytes, "");
+            // It looks at the photo again for bones. They only add 0.15 billion multiplications per bird to that.
+            if role == Role::Detect {
+                does = "Also heads, directions, poses, sharpness and bones";
+                bytes += default_model(Role::Joints).bytes;
+                twice = ", and twice as many with bones";
+            }
+            let note = format!("{does}. {billions:.1} billion multiplications per {each}{twice}");
+            let size = format!("{} MB", megabytes(bytes));
+            line(ui, title, &note, End::Text(&size));
+        }
         ui.add_space(12.0);
         // Phones differ, so there is only a time if it was measured here.
         let text = match cx.status.speed {
@@ -111,14 +110,6 @@ impl Sheet for How {
                 .into(),
         };
         quiet(ui, &text, pencil());
-        section(ui, "Small additions");
-        ui.add_space(8.0);
-        say(
-            ui,
-            "The model that finds birds sees more in a photo than where they are. A small addition uses this for another task, \
-             while the model looks at the photo once more. So it is much smaller than a model of its own.",
-        );
-        list(ui, &ADDITIONS);
         section(ui, "Collages");
         ui.add_space(8.0);
         say(
@@ -127,28 +118,15 @@ impl Sheet for How {
              direction it is facing. This works like a recipe: the same birds with the same settings always result in \
              the same collage. Shuffle only starts from a different number.",
         );
-        section(ui, "Bones");
-        ui.add_space(8.0);
-        say(
-            ui,
-            &format!(
-                "On a photo, \"Bones\" shows where the neck, the back, the tail, the legs and the spread wings of a bird are. \
-                 A small addition to the model that finds birds marks these places.{} It learned from about 1,900 birds, and \
-                 still misses some places, most often feet. Beaker doesn't draw what it isn't sure of.",
-                match cfg!(target_arch = "wasm32") {
-                    true => " Your browser only downloads it (1 MB) when you use \"Bones\" or let birds move.",
-                    false => "",
-                }
-            ),
-        );
         section(ui, "Birds that move");
         ui.add_space(8.0);
         say(
             ui,
             "In an animation, birds fly, swim and walk through a scene, or move in their places in a collage, but each one is \
-             still a photo. Beaker covers it with a mesh of small triangles, which works like a sheet of rubber. The places \
-             that \"Bones\" shows are its joints: when a wing turns around the shoulder, the mesh stretches, and the picture on \
-             it bends along. Nothing is drawn or added: every feather comes from your photos.",
+             still a photo. Beaker covers it with a mesh of small triangles, which works like a sheet of rubber. The model that \
+             finds birds also marks their joints, such as the neck, the knees and the shoulders, which \"Bones\" shows on a \
+             photo. When a wing turns around the shoulder, the mesh stretches, and the picture on it bends along. Nothing is \
+             drawn or added: every feather comes from your photos.",
         );
         say(
             ui,
@@ -185,9 +163,11 @@ mod tests {
 
     #[test]
     fn the_numbers_belong_to_the_models_that_are_used() {
-        for (role, name, ..) in WORK.into_iter().chain(ADDITIONS) {
+        for (role, name, ..) in WORK {
             assert_eq!(default_model(role).name, name, "count its operations");
         }
+        let bones = default_model(Role::Joints).name;
+        assert_eq!(bones, "bird-joints-v1.0.0", "count its operations");
     }
 
     #[test]
