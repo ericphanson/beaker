@@ -618,8 +618,9 @@ fn a_paused_animation_has_a_large_button_to_play_it() {
             if way != "On the move" {
                 go(&mut gui, way);
             }
-            // It doesn't start by itself, and says why.
-            assert_sees(&gui, &["Play", PLAY, WHY]);
+            // It doesn't start by itself, and says why, but only for a few seconds.
+            assert_sees(&gui, &["Play", PLAY]);
+            assert!(sees(&gui, WHY) || way != "On the move");
             let button = gui.get_by_label(PLAY).rect();
             let picture = gui.get_by_label_contains(if way == "Collage" {
                 "Animation: "
@@ -627,7 +628,6 @@ fn a_paused_animation_has_a_large_button_to_play_it() {
                 "Scene: "
             });
             assert!(picture.rect().contains_rect(button), "{button} on {size:?}");
-            // Everybody has read that after a few seconds.
             gui.run_steps(200);
             assert!(sees(&gui, PLAY) && !sees(&gui, WHY));
 

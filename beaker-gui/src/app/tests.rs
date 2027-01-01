@@ -373,6 +373,8 @@ fn nothing_moves_under_a_click() {
 #[test]
 fn a_photo_that_failed_can_be_read_again() {
     let mut gui = analyzed();
+    // At the end of the line
+    wait_for(&mut gui, "1 failed");
     click(&mut gui, "1 failed");
     assert_sees(&gui, &["Finished 7 photos", "6.jpg"]);
     click(&mut gui, "Read the failed photos again");
