@@ -1340,12 +1340,12 @@ impl Collages {
         self.scenes.shown.is_some() && self.scenes.share < 1.0
     }
 
-    /// Whether the scene that was ordered last is on the screen and has all frames that were ordered.
+    /// Whether the scene that was ordered last is on the screen with everybody who can come into it, and has all frames.
     pub fn is_scene_done(&self) -> bool {
         let shown = self.scenes.shown.as_ref();
         let has_all = shown.is_some_and(|set| set.frames.is_full());
-        let is_last = self.scenes.since().is_none() && self.cast.joined().is_none();
-        is_last && self.scenes.share == 1.0 && has_all
+        let more = self.is_open() || self.scene_lacks_birds() || self.cast.joined().is_some();
+        self.scenes.has_come() && has_all && !more
     }
 
     /// Whether the studio still works on the scene that was ordered last.
