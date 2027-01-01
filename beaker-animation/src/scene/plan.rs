@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use beaker_collage::geometry::{median, Dice, Point, Rect};
 use beaker_collage::pose::Habitat;
-use beaker_collage::traits::{Flight, Gait, Traits};
+use beaker_collage::traits::{together, Flight, Gait, Traits};
 use beaker_collage::{Bird, Perch};
 
 use super::explain::shared;
@@ -677,11 +677,13 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
     reasons.extend(real.as_ref().map(Larger::why));
     let size = |player: &mut Player, air: f32| {
         let bird = &birds[player.bird];
-        let root = player.habit.size(player.role == Role::Fly).map(f32::sqrt);
-        let times = root.zip(middle).map_or(1.0, |(own, middle)| own / middle);
-        let times = match real {
-            Some(_) => times * times,
-            None => times.clamp(DIFFERENT[0], DIFFERENT[1]),
+        // A group isn't larger because of its species.
+        let group = together(player.habit.others);
+        let times = root(player).zip(middle);
+        let times = times.map_or(group.sqrt(), |(own, middle)| own / middle);
+        let (times, of_group) = match real {
+            Some(_) => (times * times, group),
+            None => (times.clamp(DIFFERENT[0], DIFFERENT[1]), group.sqrt()),
         };
         // Where it will probably be, compared with the place at which it has its full size.
         let near = planner.near_of(player);
@@ -712,7 +714,7 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
                     .because("it is small in your photo and would look blurred otherwise"),
             }
         });
-        times
+        times / of_group
     };
     let air = planner.air;
     let times_of = Vec::from_iter(players.iter_mut().map(|player| size(player, air)));
@@ -961,20 +963,31 @@ impl Fault {
     }
 }
 
+const OVERLAPS: &str = "Overlaps another bird";
+
 fn fault(bird: &Bird, role: Role, has_heads: bool) -> Option<Fault> {
     let [left, top, right, bottom] = bird.is_cut;
     // In the water, the lower edge isn't seen.
     let is_cut = left || top || right || bottom && role != Role::Swim;
     let hides = "something hides a part of it in your photo";
-    let (is_large, known, because, from) = if bird.about.others > 0 {
-        let because = "it overlaps another bird in your photo";
-        (true, "Overlaps another bird", because, Source::Photo)
+    // Two or three birds look good together on the ground or in the water. On a bough, they would be at different heights, and in
+    // the air, their wings don't move.
+    let is_group = bird.about.others > 0;
+    let is_low = matches!(role, Role::Swim | Role::Wade | Role::Walk);
+    let fits_together = bird.about.others < 3 && is_low && bird.about.pose.is_some();
+    let (is_large, known, because, from) = if is_group && !fits_together {
+        (
+            true,
+            OVERLAPS,
+            "it overlaps another bird in your photo",
+            Source::Photo,
+        )
     } else if bird.is_torn() {
         (true, "Partly hidden", hides, Source::Outline)
     } else if is_cut {
         let because = "the edge of your photo cuts it off";
         (true, "Cut off", because, Source::Outline)
-    } else if has_heads && bird.head.is_none() {
+    } else if has_heads && bird.head.is_none() && !is_group {
         let because = "its head can't be seen in your photo";
         (true, "Hidden head", because, Source::Photo)
     } else if role == Role::Perch && has_open_wings(bird) {
@@ -1228,6 +1241,8 @@ impl Player<'_> {
     fn ways(&self, plot: Plot) -> Vec<Way> {
         let is_side = self.view != View::Front;
         let goes = is_side && plot != Plot::Rest;
+        // The legs of birds that overlap don't move.
+        let walks = goes && self.habit.others == 0;
         match self.role {
             Role::Fly => {
                 let hovers = self.habit.flight() == Some(Flight::Hovers);
@@ -1240,8 +1255,8 @@ impl Player<'_> {
             }
             Role::Swim if goes => vec![Way::Swim, Way::Drift],
             Role::Swim => vec![Way::Drift],
-            Role::Wade if goes => vec![Way::Walk, Way::Stay],
-            Role::Walk if goes && !self.hides_feet() && self.habit.gait() != Gait::Barely => {
+            Role::Wade if walks => vec![Way::Walk, Way::Stay],
+            Role::Walk if walks && !self.hides_feet() && self.habit.gait() != Gait::Barely => {
                 vec![Way::Walk, Way::Stay]
             }
             Role::Wade | Role::Walk => vec![Way::Stay],
@@ -1559,6 +1574,7 @@ impl Planner<'_> {
                 busy.push([leaves - 2.0, lands - leaves + 4.0]);
             }
             let hops = player.role == Role::Perch || player.habit.gait() == Gait::Hops;
+            let is_alone = player.habit.others == 0;
             let can = Can {
                 look: rig.head.is_some(),
                 looks_at_us,
@@ -1566,9 +1582,9 @@ impl Planner<'_> {
                     && rig.head.is_some()
                     && !looks_at_us
                     && (rests || player.role != Role::Swim),
-                peck: is_side && !player.hides_feet() && player.role == Role::Walk,
+                peck: is_side && is_alone && !player.hides_feet() && player.role == Role::Walk,
                 flick: rig.tail.is_some(),
-                sidle: hops && !player.hides_feet() && busy.is_empty(),
+                sidle: hops && is_alone && !player.hides_feet() && busy.is_empty(),
                 ..Can::default()
             };
             let (half, middle) = (player.bounds.size() / 2.0, player.bounds.center());
@@ -1928,6 +1944,11 @@ impl Planner<'_> {
             let why = match (player.view, player.habit.gait()) {
                 _ if player.wish.way == Some(Way::Stay) => {
                     Why::new(Way::Stay, "Stands", "Stays in its place")
+                }
+                _ if player.habit.others > 0 => {
+                    let why = Reason::new(OVERLAPS, Source::Photo, "Stays in one place");
+                    let why = why.because("another bird overlaps it in your photo");
+                    Why::new(Way::Stay, "Stands", ON_GROUND).with(why)
                 }
                 (View::Front, _) => {
                     Why::new(Way::Stay, "Stands", ON_GROUND).with(player.why_still("walk"))
