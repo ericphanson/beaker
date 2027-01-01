@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use beaker::animation::scene::Plot;
-use beaker::animation::{self, Lively, Side, SECONDS};
+use beaker::animation::{self, Lively, Side, Wind, SECONDS};
 use beaker::collage::dial::Scale;
 use beaker::collage::pattern::kaleidoscope::{Kaleidoscope, Way};
 use beaker::collage::print::{Inks, Technique, INKS};
@@ -704,6 +704,11 @@ pub struct Animate {
     #[arg(long, value_name = "TIMES", value_parser = speed)]
     pub speed: Option<f32>,
 
+    /// How strong the wind is that moves the grass or the clouds in some of beaker's pictures, compared with what is usual, from 0
+    /// (none) to 3
+    #[arg(long, value_name = "TIMES", value_parser = wind, conflicts_with = "layout")]
+    pub wind: Option<f32>,
+
     /// What the bird in a photo does in the scene, such as osprey.jpg=circle. It can circle, pass (fly past), hover, approach
     /// (fly toward you), swim, drift (stay in its place on the water), walk, stay or sit. What is possible depends on its photo,
     /// its species and --plot. The output of --json lists it as `ways`
@@ -1323,6 +1328,11 @@ fn of_photo<T: Copy>(values: &[(T, &str)], text: &str) -> Result<Said<T>, String
 
 fn speed(text: &str) -> Result<f32, String> {
     number(text, Lively::LEAST.speed, Lively::MOST.speed)
+}
+
+fn wind(text: &str) -> Result<f32, String> {
+    let [least, most] = Wind::STRENGTHS;
+    number(text, least, most)
 }
 
 /// Parses a color name, `#rgb`, `#rrggbb` or `r,g,b`.

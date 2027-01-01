@@ -5,8 +5,8 @@
 //!
 //! OUT is the name of the GIF. The sheet gets the same name with `.jpg`. BIRDS is the `birds.json` of the example `birds` of
 //! `beaker`. Options: `which=0,3,5` for some of the birds, `stage=sea`, `plot=rest`, `size=840x560`, `seconds=12`, `seed=1`,
-//! `most=20`, `often=1`, `much=1`, `speed=1`, `explain=1`, `every=1.0` for the seconds between the frames of the sheet, `gif=0`
-//! for only the sheet, and `raw=FILE` for all frames as RGB pixels, for a program that makes a video.
+//! `most=20`, `often=1`, `much=1`, `speed=1`, `wind=1`, `explain=1`, `every=1.0` for the seconds between the frames of the
+//! sheet, `gif=0` for only the sheet, and `raw=FILE` for all frames as RGB pixels, for a program that makes a video.
 //!
 //! With `layout=ring`, or another name of a layout in capital letters or not, the birds of a collage move in their places.
 //!
@@ -26,8 +26,10 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use beaker_animation::clip::Made;
 use beaker_animation::draw::Puppet;
+use beaker_animation::scene::air::Air;
 use beaker_animation::scene::{Choice, Plot, Reel, Scene, Stage};
 use beaker_animation::{Act, Clip, Moves, Part, Reason, Rig, Skin, Wish};
+use beaker_collage::backdrop::WIND;
 use beaker_collage::geometry::median;
 use beaker_collage::image::imageops::{overlay, resize, FilterType};
 use beaker_collage::image::{self, DynamicImage, RgbImage, Rgba, RgbaImage};
@@ -71,6 +73,7 @@ fn main() -> Result<()> {
         seconds: options.get("seconds", 12.0),
         seed: options.get("seed", 1),
         lively: lively(&options),
+        wind: options.get("wind", 1.0),
         wishes: BTreeMap::new(),
         plot: match options.find("plot") {
             Some("rest") => Plot::Rest,
@@ -91,12 +94,14 @@ fn main() -> Result<()> {
             image::load_from_memory(scenery.file())?.into_rgb8()
         }
     };
+    let air = Air::new(&scene, &image::load_from_memory(WIND)?.into_rgb8());
     let mut reel = Reel::new(
         Arc::clone(&scene),
         &birds,
         Arc::clone(&skins),
         picture,
         &own,
+        air,
         FRAMES,
     );
     if options.get("explain", 0) == 1 {

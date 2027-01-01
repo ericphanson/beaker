@@ -1797,11 +1797,12 @@ fn animate_makes_a_scene_and_says_why_birds_do_what_they_do() {
     for option in ["--much=0", "--speed=2"] {
         assert!(lively != longer(&["--often=10", option]), "{option}");
     }
-    let (told, _) = make(&["--often=0", "--speed=1.3"]);
+    let (told, _) = make(&["--often=0", "--speed=1.3", "--wind=0.5"]);
     let options = &told[0]["made_by"]["animate"];
     assert_eq!(options["often"], 0.0);
     assert_eq!(options["much"], Value::Null, "{options}");
     assert_eq!(options["speed"], 1.3);
+    assert_eq!(options["wind"], 0.5);
     let (told, _) = make(&["--plot=rest", "--background=sea", "--no-names"]);
     assert_eq!(told[0]["animation"]["background"], "sea");
     assert_eq!(told[0]["animation"]["birds"][0]["name"], Value::Null);

@@ -4,6 +4,7 @@
 //! each bird. [`Scene::at`] says where all birds are at a moment, and [`paint::Stickers`] draws them. `docs/scenes.md`
 //! explains the choices.
 
+pub mod air;
 pub mod explain;
 pub mod frame;
 mod habit;
@@ -32,6 +33,7 @@ use crate::idle::Idle;
 use crate::pace::{Lively, Way, Wish};
 use crate::reason::Reason;
 use crate::skin::{Pose, Skin};
+use crate::wind::Wind;
 use route::{Body, Flap, Route, Spot};
 use trip::Trip;
 
@@ -123,6 +125,8 @@ pub struct Scene {
     pub part: Rect,
     /// What birds sit on: a fence or something else in the picture, or wires, which are behind all birds.
     pub perches: Vec<Perch>,
+    /// It moves what is in the picture of the stage, see [`air`].
+    wind: Wind,
     pub actors: Vec<Actor>,
     /// Where the birds that are in the picture of the stage are on the canvas, in the order of [`Stage::birds`].
     pub own: Vec<Rect>,
@@ -169,6 +173,8 @@ pub struct Choice {
     pub seconds: f32,
     pub seed: u64,
     pub lively: Lively,
+    /// How strong the wind is, compared with what is usual, in the range of [`Wind::STRENGTHS`]. At 0, there is none.
+    pub wind: f32,
     /// What somebody wants of single birds, by their positions in the list.
     pub wishes: BTreeMap<usize, Wish>,
     pub plot: Plot,
@@ -210,6 +216,12 @@ impl Scene {
     /// The length of the loop for the birds.
     fn long(&self) -> f32 {
         self.seconds * self.speed
+    }
+
+    /// [The wind](Wind::at) at a moment and a place on the canvas, `x` pixels from its left edge.
+    pub fn wind(&self, time: f32, x: f32) -> f32 {
+        let time = self.begin + time * self.speed;
+        self.wind.at(time, x / self.size[0] as f32)
     }
 
     /// All birds that can be seen at a moment, from back to front.

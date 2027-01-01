@@ -9,6 +9,7 @@ use std::sync::Arc;
 use anyhow::{anyhow, Context, Result};
 use beaker::animation::clip::Made;
 use beaker::animation::draw::Puppet;
+use beaker::animation::scene::air::Air;
 use beaker::animation::scene::explain::label;
 use beaker::animation::scene::paint::skin;
 use beaker::animation::scene::{self, Actor, Choice, Reel, Stage};
@@ -266,7 +267,7 @@ fn options(args: &Animate) -> Value {
     // As they were typed: 1.3 instead of 1.2999999523162842
     let typed = |it: Option<f32>| it.and_then(|it| it.to_string().parse::<f64>().ok());
     let [often, much] = [&args.often, &args.much].map(|option| typed(said(option, None)));
-    json!({"often": often, "much": much, "speed": typed(args.speed)})
+    json!({"often": often, "much": much, "speed": typed(args.speed), "wind": typed(args.wind)})
 }
 
 /// Saves a GIF, and returns its name and size.
@@ -524,6 +525,7 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
         seconds: args.seconds,
         seed: args.seed,
         lively: lively(args),
+        wind: args.wind.unwrap_or(1.0),
         // If somebody says how a bird moves, it should be there.
         wanted: wishes.keys().copied().collect(),
         wishes,
@@ -551,7 +553,11 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
         let why = Vec::from_iter(why).join(", ");
         Err(anyhow!("no bird has a place in the scene: {why}"))
     } else {
-        let mut reel = Reel::new(Arc::clone(&scene), birds, skins, picture, &own, FRAMES);
+        let air = Air::new(
+            &scene,
+            &image::load_from_memory(backdrop::WIND)?.into_rgb8(),
+        );
+        let mut reel = Reel::new(Arc::clone(&scene), birds, skins, picture, &own, air, FRAMES);
         if args.explain {
             reel = reel.explained();
         }

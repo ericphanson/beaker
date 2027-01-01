@@ -3,16 +3,26 @@
 
 use beaker_collage::geometry::{Point, Rect};
 
+use super::air::Air;
 use super::explain::Tags;
 use super::paint::{Layer, Look};
 use super::Scene;
 use crate::skin::Skin;
 
 impl Scene {
-    /// Everything in front of the stage and its wires, from back to front. With `tags`, this includes the bones of the birds and
-    /// the tags beside them.
-    pub fn frame(&self, time: f32, skins: &[Skin], tags: Option<&Tags>) -> Vec<Layer> {
+    /// Everything in front of the stage, from back to front. With `air`, this begins with the stage itself, which moves in the wind.
+    /// With `tags`, it includes the bones of the birds and the tags beside them.
+    pub fn frame(
+        &self,
+        time: f32,
+        skins: &[Skin],
+        air: Option<&Air>,
+        tags: Option<&Tags>,
+    ) -> Vec<Layer> {
         let mut layers = self.layers(time, skins);
+        if let Some(air) = air {
+            layers.insert(0, air.layer(self, time));
+        }
         let Some(tags) = tags else {
             return layers;
         };
@@ -53,6 +63,7 @@ pub fn write(layers: &[Layer]) -> Vec<u8> {
             Look::Front => (3, 0),
             Look::Bones(bird) => (4, bird as u32),
             Look::Tag(text) => (5, text as u32),
+            Look::Stage => (6, 0),
         };
         let counts = [
             layer.points.len(),
@@ -96,6 +107,7 @@ pub fn read(bytes: &[u8]) -> Option<Vec<Layer>> {
             3 => Look::Front,
             4 => Look::Bones(number),
             5 => Look::Tag(number),
+            6 => Look::Stage,
             _ => return None,
         };
         let pairs = points.as_chunks::<2>().0.iter();
