@@ -600,6 +600,23 @@ fn wings_beat_a_few_times_and_then_hold_still() {
 }
 
 #[test]
+fn what_somebody_switches_off_is_the_reason() {
+    let skin = skin(&flier());
+    let act = |moves| {
+        let act = Act::new(&skin.rig, moves, 6.0, 1);
+        let beats = (0..60).any(|k| act.pose(0.1 * k as f32).beat > 0.0);
+        let has = |from| act.reasons.iter().any(|reason| reason.from == from);
+        (beats, has(Source::Person))
+    };
+    assert_eq!(act(Moves::default()), (true, false));
+    let off = Moves {
+        wings: 0.0,
+        ..Moves::default()
+    };
+    assert_eq!(act(off), (false, true));
+}
+
+#[test]
 fn what_is_known_about_a_bird_changes_its_motion_and_the_reason() {
     type Change = fn(&mut About);
     let person = Fix {

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::reason::{Reason, Source};
 use crate::rhythm::Rhythm;
-use crate::rig::Rig;
+use crate::rig::{Joint, Rig};
 use crate::skin::{smooth, Pose};
 
 /// How long a turn of the head, a blink, a flick of the tail and a hop take, in seconds.
@@ -147,12 +147,13 @@ impl Act {
         let stays = dice.between(STAYS[0], STAYS[1]).min(0.4 * seconds);
         let shifts = dice.between(0.0, (seconds - stays - SHIFT).max(0.0));
         let side = if dice.roll() < 0.5 { -1.0 } else { 1.0 };
-        if rig.head.is_some() {
+        let turns = rig.head.is_some() && moves.nod.max(moves.look) > 0.0;
+        if turns {
             let [least, most] = HOLD.map(|hold| calmer * hold);
             let so = format!("Looks somewhere else every {least:.1} to {most:.1} seconds");
             reasons.push(Reason::new("No two birds are alike", Source::Chance, so));
         }
-        if looks_at_us {
+        if turns && looks_at_us {
             let so = "Turns its head to both sides";
             reasons.push(Reason::new("Looks at the camera", Source::Photo, so));
         }
@@ -161,7 +162,15 @@ impl Act {
             let known = "Cut off by the edge of the photo";
             reasons.push(Reason::new(known, Source::Photo, so));
         }
-        let rhythm = rig.flaps.then(|| {
+        if !rig.is_flying && rig.tail.is_some() && moves.tail > 0.0 {
+            let (from, so) = (rig.source(Joint::TailTip), "Flicks it now and then");
+            reasons.push(Reason::new("Tail found", from, so));
+        }
+        if rig.flaps && moves.wings == 0.0 {
+            let known = "Motion of wings switched off";
+            reasons.push(Reason::new(known, Source::Person, "Glides"));
+        }
+        let rhythm = (rig.flaps && moves.wings > 0.0).then(|| {
             let (_, reason) = rig.pace();
             let rhythm = Rhythm::of(rig).in_loop(seconds);
             let (rate, row, glide) = (rhythm.beats, rhythm.row, rhythm.glide);
@@ -250,7 +259,7 @@ impl Act {
             if let Some(part) = part(&self.hops, HOP).filter(|_| moves.hop > 0.0) {
                 hop(&mut pose, part, moves.hop);
             }
-        } else if let Some(rhythm) = self.rhythm.filter(|_| moves.wings > 0.0) {
+        } else if let Some(rhythm) = self.rhythm {
             let count = time * rhythm.beats + self.phase * rhythm.round();
             rhythm.flap(count, moves.wings, &mut pose);
         }
