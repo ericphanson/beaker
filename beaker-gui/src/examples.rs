@@ -16,6 +16,8 @@ use serde::Deserialize;
 
 use crate::work::{Known, News, Post, Want};
 
+mod joints;
+
 /// One photo, and where it comes from.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Example {
@@ -53,7 +55,9 @@ pub fn at(path: &Path) -> Option<&'static Example> {
 
 fn results() -> Results {
     let text = include_str!("../examples/results.json");
-    serde_json::from_str(text).expect("the file is part of beaker")
+    let mut results: Results = serde_json::from_str(text).expect("the file is part of beaker");
+    joints::add(&mut results.records);
+    results
 }
 
 /// The first bird of each photo that has only one: the name of the file, the place of its cutout, and what beaker found.

@@ -111,6 +111,14 @@ impl Sheet for How {
              direction it is facing. This works like a recipe: the same birds with the same settings always result in \
              the same collage. Shuffle only starts from a different number.",
         );
+        section(ui, "The bones of a bird");
+        ui.add_space(8.0);
+        say(
+            ui,
+            "On a photo, \"Bones\" shows where the joints of a bird are, such as its neck, its ankles and the tips of its wings. \
+             A model has found those with a filled circle. An open circle is only a guess: beaker looks at the outline of \
+             the bird, and takes what is long and thin and points down for a leg.",
+        );
         section(ui, "What about generative AI?");
         ui.add_space(8.0);
         say(

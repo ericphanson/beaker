@@ -634,6 +634,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "beaker-animation"
+version = "0.8.0"
+dependencies = [
+ "beaker-collage",
+ "libm",
+ "serde",
+]
+
+[[package]]
 name = "beaker-cli"
 version = "0.8.0"
 dependencies = [
@@ -673,6 +682,7 @@ version = "0.8.0"
 dependencies = [
  "anyhow",
  "beaker",
+ "beaker-animation",
  "beaker-cli",
  "bytemuck",
  "chrono",

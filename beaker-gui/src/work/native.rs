@@ -12,8 +12,9 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, bail, Context, Result};
 use beaker::collage::cut_out;
 use beaker::cutout::Cutter;
-use beaker::detector::{self, Detector};
+use beaker::detector;
 use beaker::geometry::PixelRect;
+use beaker::joints;
 use beaker::models::{self, Choice, Role};
 use beaker::outputs::Outputs;
 use beaker::overlay::shrunk;
@@ -363,7 +364,8 @@ fn analyze_all(
         Lazy(OnceLock::new()),
     );
     let open_detector = || {
-        let detector = open(Role::Detect).and_then(Detector::new);
+        let file = models::locate(Role::Detect, &Choice::from_env(Role::Detect), watch);
+        let detector = file.and_then(|file| joints::from_env(&file, session, watch));
         // Without a detector there is no reason to read the other photos.
         detector.inspect_err(|_| watch.stop.store(true, Ordering::Relaxed))
     };
