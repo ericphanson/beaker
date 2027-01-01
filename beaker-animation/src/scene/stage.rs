@@ -307,7 +307,8 @@ impl Stage {
             // The sky, with a narrow strip of what is below it.
             None => (most, (self.sky + 0.12).min(1.0).max(most)),
         };
-        let wide = high * canvas / self.ratio;
+        // Rounding can make it a little larger than 1.
+        let wide = (high * canvas / self.ratio).min(1.0);
         let x = match self.scenery {
             Some(scenery) => scenery.origin().focus[0],
             None => (self.across[0] + self.across[1]) / 2.0,
@@ -349,6 +350,40 @@ mod tests {
                     assert!(part.top >= -0.0001 && part.bottom <= 1.0001, "{part:?}");
                     let ratio = part.size().x * stage.ratio / part.size().y;
                     assert!((ratio - canvas).abs() < 0.01, "{part:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_picture_fits_every_canvas() {
+        // Rounding made some pictures a little too narrow for the canvas.
+        let sides = || (100..2000).step_by(20).map(|side| side as f32);
+        let sizes = Vec::from_iter(sides().flat_map(|wide| sides().map(move |high| wide / high)));
+        let photos = [
+            [1080, 1350],
+            [3072, 4080],
+            [4032, 3024],
+            [3840, 2160],
+            [4000, 6000],
+            [5184, 3456],
+        ];
+        let photo = |[wide, high]: [i32; 2]| Stage {
+            scenery: None,
+            ratio: wide as f32 / high as f32,
+            ..Stage::of(Scenery::Sea)
+        };
+        let own = Scenery::ALL.iter().map(|scenery| Stage::of(*scenery));
+        for stage in own.chain(photos.map(photo)) {
+            for canvas in &sizes {
+                for water in [0, 1] {
+                    let needs = Needs {
+                        water,
+                        ..Needs::default()
+                    };
+                    let part = stage.part(needs, *canvas);
+                    let is_in = part.left >= 0.0 && part.right <= 1.0 && part.left < part.right;
+                    assert!(is_in, "{canvas}: {part:?}");
                 }
             }
         }
