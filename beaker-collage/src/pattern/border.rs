@@ -116,9 +116,15 @@ impl Borders {
         (count.round() as usize).clamp(1, MOST)
     }
 
-    /// Borders in different ways and on different backgrounds. Usually there are as many as fill the canvas.
-    pub fn of(birds: &[Bird], size: [u32; 2], count: Option<usize>) -> Self {
-        let count = count.unwrap_or(Self::filling(size)).clamp(1, MOST);
+    /// The number of borders: this one, or as many as fill the canvas.
+    pub fn count(size: [u32; 2], count: Option<usize>) -> usize {
+        count.unwrap_or(Self::filling(size)).clamp(1, MOST)
+    }
+
+    /// Borders in different ways and on different backgrounds. Usually there are as many as fill the canvas. If a person has
+    /// chosen birds, their positions are the `stars`. They take turns, from the top to the bottom.
+    pub fn of(birds: &[Bird], stars: &[usize], size: [u32; 2], count: Option<usize>) -> Self {
+        let count = Self::count(size, count);
         let mut chosen = best(birds, count);
         // Tall birds suit single rows, and wide ones those with reflections, where each has half the height.
         let wide = |bird: &usize| {
@@ -127,15 +133,24 @@ impl Borders {
         };
         chosen.sort_by(|a, b| wide(a).total_cmp(&wide(b)));
         let mut used: Vec<[u8; 3]> = Vec::new();
+        let mut had: Vec<(usize, Frieze)> = Vec::new();
         let mut band = |k: usize| {
-            let bird = chosen[k * chosen.len() / count];
+            let bird = match stars {
+                [] => chosen[k * chosen.len() / count],
+                stars => stars[k % stars.len()],
+            };
+            // A bird that comes again stands in another way.
+            let mut friezes = (k..k + 7).map(|k| Frieze::ALL[k % 7]);
+            let new = friezes.find(|frieze| !had.contains(&(bird, *frieze)));
+            let frieze = new.unwrap_or(Frieze::ALL[k % 7]);
+            had.push((bird, frieze));
             let suiting = ground::suiting(&[&birds[bird]]);
             let new = suiting.iter().find(|color| !used.contains(color));
             let ground = new.or(suiting.first()).copied();
             used.extend(ground);
             Band {
                 bird,
-                frieze: Frieze::ALL[if count == 1 { 0 } else { k % 7 }],
+                frieze,
                 distance: 0.72,
                 ground,
             }
@@ -304,12 +319,33 @@ mod tests {
     }
 
     #[test]
+    fn chosen_birds_take_turns_and_stand_in_another_way_each_time() {
+        let birds = made_up::birds(8);
+        let stars = [5, 0, 3, 6, 1, 2, 4];
+        for count in 1..=7 {
+            let Borders(bands) = Borders::of(&birds, &stars[..count], [300, 450], Some(13));
+            let order = Vec::from_iter(bands.iter().map(|band| band.bird));
+            let turns = stars[..count].iter().copied().cycle().take(13);
+            assert_eq!(order, Vec::from_iter(turns));
+            for (k, band) in bands.iter().enumerate() {
+                let others = bands[..k].iter();
+                assert!(others.clone().all(|other| other.ground != band.ground));
+                let mut same = others.rev().filter(|other| other.bird == band.bird);
+                assert!(same
+                    .by_ref()
+                    .take(6)
+                    .all(|other| other.frieze != band.frieze));
+            }
+        }
+    }
+
+    #[test]
     fn a_canvas_is_full_of_borders() {
         let birds = made_up::birds(3);
-        let borders = Borders::of(&birds, [600, 400], None);
+        let borders = Borders::of(&birds, &[], [600, 400], None);
         assert_eq!(borders.0.len(), 7);
-        assert_eq!(Borders::of(&birds, [600, 60], None).0.len(), 1);
-        assert_eq!(Borders::of(&[], [600, 60], None).0.len(), 0);
+        assert_eq!(Borders::of(&birds, &[], [600, 60], None).0.len(), 1);
+        assert_eq!(Borders::of(&[], &[], [600, 60], None).0.len(), 0);
         let picture = borders.picture(&birds, [600, 400], &Finish::PLAIN);
         assert!(picture.pixels().all(|pixel| pixel.0[3] == 255));
     }
