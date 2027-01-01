@@ -32,6 +32,8 @@ pub enum Kind {
     Circle,
     Group,
     Heart,
+    Rosette,
+    Flower,
     Guide,
     Star,
     Word,
@@ -40,24 +42,23 @@ pub enum Kind {
     Class,
     Wires,
     Mosaic,
-    Flock,
-    Wrapping,
-    Rosette,
-    Flower,
     Kaleidoscope,
+    Flock,
     Ribbons,
     Puzzle,
     Counterchange,
+    Wrapping,
 }
 
 impl Kind {
-    /// Those of all birds come first, and then those of [one or a few](Self::is_of_one). The first ones are seen without
-    /// scrolling, so they are as different as possible. The place of each is its number.
+    /// The first ones are seen without scrolling, so they are as different as possible.
     pub const ALL: [Self; 20] = [
         Self::Page,
         Self::Circle,
         Self::Group,
         Self::Heart,
+        Self::Rosette,
+        Self::Flower,
         Self::Guide,
         Self::Star,
         Self::Word,
@@ -66,14 +67,12 @@ impl Kind {
         Self::Class,
         Self::Wires,
         Self::Mosaic,
-        Self::Flock,
-        Self::Wrapping,
-        Self::Rosette,
-        Self::Flower,
         Self::Kaleidoscope,
+        Self::Flock,
         Self::Ribbons,
         Self::Puzzle,
         Self::Counterchange,
+        Self::Wrapping,
     ];
 
     /// The name of the design for so many birds.
@@ -185,17 +184,6 @@ impl Kind {
             Self::Silhouette => "Its shape",
             Self::Mosaic => "The large one",
             kind if kind.is_of_one() => "Use it",
-            _ => return None,
-        })
-    }
-
-    /// What the [special](Self::star) bird is, beside the birds from which it is chosen.
-    pub fn which(self) -> Option<&'static str> {
-        Some(match self {
-            Self::Star => "In the middle",
-            Self::Silhouette => "Its outline",
-            Self::Mosaic => "The large one",
-            kind if kind.is_of_one() => "Bird",
             _ => return None,
         })
     }
@@ -1281,20 +1269,6 @@ mod tests {
             [1, 2].map(|count| first[1].title(count)),
             ["One bird", "Field guide"]
         );
-    }
-
-    #[test]
-    fn designs_of_few_birds_come_after_those_of_all() {
-        let of_few = Kind::ALL.map(Kind::is_of_one);
-        assert!(of_few.is_sorted(), "{of_few:?}");
-        // Previews know a design by its number.
-        assert!(Kind::ALL
-            .iter()
-            .enumerate()
-            .all(|(k, kind)| *kind as usize == k));
-        for kind in Kind::ALL {
-            assert_eq!(kind.star().is_some(), kind.which().is_some(), "{kind:?}");
-        }
     }
 
     #[test]

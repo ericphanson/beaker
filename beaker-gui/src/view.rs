@@ -628,7 +628,7 @@ pub fn is_marked(cx: &Cx, usual: bool) -> bool {
     cx.settings.boxes.unwrap_or(usual)
 }
 
-/// Shows or hides the boxes around birds and heads, and the arrows for where they point.
+/// Shows or hides the boxes around birds and heads, and the other `Layers`.
 pub fn toggle_boxes(cx: &Cx, usual: bool) -> Action {
     let mut settings = cx.settings.clone();
     settings.boxes = Some(!is_marked(cx, usual));
@@ -652,7 +652,7 @@ pub fn mark_with_button(ui: &mut Ui, cx: &mut Cx, area: Rect, usual: bool) -> Re
     let place = place.expand(widgets::BESIDE);
     let builder = UiBuilder::new().max_rect(place).id_salt("marks");
     ui.scope_builder(builder.layout(layout), |ui| {
-        let name = if is_on { "Hide boxes" } else { "Show boxes" };
+        let name = if is_on { "Hide marks" } else { "Show marks" };
         let button = match cx.frame.is_desk() {
             true => Button::new(name).key("B"),
             false => {

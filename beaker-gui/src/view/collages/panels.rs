@@ -9,7 +9,6 @@ use egui::{
     WidgetInfo,
 };
 
-use super::cast::Seat;
 use super::choose::close_up;
 use super::film::{tile, Film};
 use super::{stage, Collages};
@@ -115,9 +114,7 @@ impl Drawer for Collages {
     }
 
     fn is_low(&self) -> bool {
-        // The special bird is chosen above the knobs, and the picker for a piece of a photo is high.
-        let kind = self.kind();
-        kind.which().is_none() && !kind.is_from_photo()
+        !self.kind().is_from_photo()
     }
 }
 
@@ -170,9 +167,6 @@ impl Collages {
                 self.type_text(ui, |recipe| &mut recipe.word, word);
             }
             ui.add_space(10.0);
-        }
-        if let Some(question) = kind.which() {
-            self.special_birds(ui, cx, question);
         }
         let (mut first, more) = self.choice.recipe.knobs(kind);
         if kind.is_from_photo() {
@@ -235,58 +229,6 @@ impl Collages {
             ui.add_space(6.0);
             self.looks(ui, cx);
         }
-    }
-
-    /// The birds of which one can be special, such as the large one.
-    fn special_birds(&mut self, ui: &mut Ui, cx: &mut Cx, question: &str) {
-        let seats = self.seats();
-        let left_out = self.left_out(&seats);
-        let is_in = |seat: &&Seat| left_out.iter().all(|(bird, _)| *bird != seat.bird);
-        let seats = Vec::from_iter(seats.iter().filter(is_in));
-        if seats.len() < 2 {
-            return;
-        }
-        // A phone has no room for a line above the birds, or the knobs below them would be cut off.
-        let is_hand = cx.frame == Frame::Hand;
-        if !is_hand {
-            super::quiet(ui, question);
-            ui.add_space(6.0);
-        }
-        let has = |star: &u32| seats.iter().any(|seat| seat.id == *star);
-        let now = self.choice.star.filter(has);
-        let mut chosen = None;
-        row(ui, "special", 6.0, false, |row| {
-            // In the middle beside the portraits, which have some space below them.
-            let beside = |ui: &mut Ui, high: f32| ui.add_space((PORTRAIT - high) / 2.0);
-            if is_hand {
-                row.item(false, |ui| {
-                    ui.vertical(|ui| {
-                        beside(ui, SMALL * 1.3);
-                        super::quiet(ui, question);
-                    })
-                });
-            }
-            let auto = |ui: &mut Ui| {
-                beside(ui, widgets::touch_height(ui).min(40.0));
-                chip(ui, "Auto", now.is_none())
-            };
-            if row.item(now.is_none(), |ui| ui.vertical(auto).inner) {
-                chosen = Some(None);
-            }
-            for seat in seats {
-                let is_now = now == Some(seat.id);
-                if row.item(is_now, |ui| {
-                    self.portrait(ui, cx, seat.bird, None, is_now, is_now)
-                }) {
-                    // A second touch undoes the first.
-                    chosen = Some((!is_now).then_some(seat.id));
-                }
-            }
-        });
-        if let Some(star) = chosen {
-            self.make_special(star);
-        }
-        ui.add_space(if is_hand { 6.0 } else { 10.0 });
     }
 
     /// Shows a knob, and sets `change` if it is turned.
@@ -570,10 +512,7 @@ impl Collages {
         row(ui, "birds", 6.0, is_desk, |row| {
             for (bird, reason, seat) in out.into_iter().chain(there) {
                 let is_held = seat.is_some() && seat == self.held;
-                let is_in = reason.is_none();
-                if row.item(is_held, |ui| {
-                    self.portrait(ui, cx, bird, reason, is_held, is_in)
-                }) {
+                if row.item(is_held, |ui| self.portrait(ui, cx, bird, reason, is_held)) {
                     touched = Some((bird, seat));
                 }
             }
@@ -602,7 +541,6 @@ impl Collages {
         number: u32,
         reason: Option<&str>,
         is_held: bool,
-        is_chosen: bool,
     ) -> bool {
         let width = if reason.is_some() { 92.0 } else { PORTRAIT };
         let size = vec2(width, PORTRAIT + if reason.is_some() { 20.0 } else { 4.0 });
@@ -632,11 +570,12 @@ impl Collages {
             }
         }
         widgets::focus_ring(ui, &response, rect);
+        let is_in = reason.is_none();
         let text = match reason {
             Some(reason) => format!("{name}, left out: {reason}. Put it in"),
             None => name,
         };
-        response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_chosen, &text));
+        response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_in, &text));
         response.on_hover_text(&text).clicked()
     }
 }

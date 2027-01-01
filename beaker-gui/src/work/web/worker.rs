@@ -37,7 +37,7 @@ use super::super::{
     Excerpt, Options, Want, LEVELS, NO_OUTLINE,
 };
 use super::{session_options, Answer, Order, BLOCK};
-use crate::collage::cutouts::{Cut, Cutout, MOST};
+use crate::collage::cutouts::{self, Cut, Cutout, MOST};
 use crate::collage::Detail;
 use crate::collection::portrait;
 use crate::examples::{self, Example};
@@ -1337,11 +1337,7 @@ impl Cutting {
                 continue;
             };
             let is_round = cutout.as_ref().is_ok_and(|cutout| cutout.is_round);
-            self.left.borrow_mut().retain_mut(|one| {
-                let is_it = one.number == cut.number;
-                one.has_round |= is_it && is_round;
-                !is_it || is_round
-            });
+            cutouts::note(&mut self.left.borrow_mut(), cut.number, is_round);
             self.tell(&cut, cutout);
         }
     }

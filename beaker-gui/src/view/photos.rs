@@ -284,9 +284,10 @@ fn paint(
     });
     if let Some((place, scale)) = place.filter(|_| super::is_marked(cx, false)) {
         let painter = painter.with_clip_rect(rect.intersect(ui.clip_rect()));
+        let what = Parts::without_outlines(cx.settings.layers);
         let what = Parts {
-            head: near >= 0.5,
-            ..Parts::ALL
+            head: what.head && near >= 0.5,
+            ..what
         };
         for bird in one.birds() {
             parts::draw(&painter, place, scale, bird, what);
