@@ -196,6 +196,20 @@
   "pivot": [0.5, 1.12]
  },
  {
+  "name": "log",
+  "title": "The Fallen Tree",
+  "author": "Robert Hills",
+  "year": "1804",
+  "license": "CC0 1.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Robert_Hills_-_The_Fallen_Tree_-_B1977.14.5910_-_Yale_Center_for_British_Art.jpg",
+  "scan": "https://upload.wikimedia.org/wikipedia/commons/3/32/Robert_Hills_-_The_Fallen_Tree_-_B1977.14.5910_-_Yale_Center_for_British_Art.jpg",
+  "habitats": ["forest", "wetland", "open_land"],
+  "site": "ground",
+  "height": 0.5,
+  "motion": "still",
+  "pivot": [0.5, 1]
+ },
+ {
   "name": "larch",
   "title": "Western Larch (Larix occidentalis)",
   "author": "Mary Vaux Walcott",
@@ -250,6 +264,48 @@
   "height": null,
   "motion": "sways",
   "pivot": [0.55, 1]
+ },
+ {
+  "name": "alder",
+  "title": "Hazel Alder (Alnus regosa)",
+  "author": "Mary Vaux Walcott",
+  "year": "1920",
+  "license": "CC0 1.0",
+  "source": "https://americanart.si.edu/collections/search/artwork/?id=26066",
+  "scan": "https://ids.si.edu/ids/deliveryService?id=SAAM-1970.355.355_2&max=2600",
+  "habitats": ["wetland", "forest"],
+  "site": "side",
+  "height": null,
+  "motion": "sways",
+  "pivot": [0.2, 1]
+ },
+ {
+  "name": "ardisia",
+  "title": "Ardisia solanacea, branch with flowers and fruit",
+  "author": "Hendrik van Rheede",
+  "year": "1685",
+  "license": "Public domain",
+  "source": "https://wellcomecollection.org/works/ypy84zcw",
+  "scan": "https://iiif.wellcomecollection.org/image/V0042635/full/!2600,2600/0/default.jpg",
+  "habitats": ["forest", "town_or_garden"],
+  "site": "side",
+  "height": null,
+  "motion": "sways",
+  "pivot": [0.96, 1]
+ },
+ {
+  "name": "nutmeg",
+  "title": "Myristica malabarica, branch with fruit and flowers",
+  "author": "Hendrik van Rheede",
+  "year": "1683",
+  "license": "Public domain",
+  "source": "https://wellcomecollection.org/works/hxhmzq2r",
+  "scan": "https://iiif.wellcomecollection.org/image/V0042600/full/!2600,2600/0/default.jpg",
+  "habitats": ["forest"],
+  "site": "side",
+  "height": null,
+  "motion": "sways",
+  "pivot": [0.985, 0.93]
  },
  {
   "name": "maple",

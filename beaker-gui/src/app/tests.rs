@@ -2179,6 +2179,35 @@ fn several_birds_are_chosen_for_a_pattern_one_after_the_other() {
     }
 }
 
+/// They stay where they are in the list, and nothing sounds as if something was wrong with them.
+#[test]
+fn birds_that_a_large_bird_does_not_need_are_pale() {
+    for size in [[390.0, 844.0], [1280.0, 800.0]] {
+        let mut gui = collages(size);
+        cut_out(&mut gui);
+        if size[0] < 500.0 {
+            click(&mut gui, "Birds");
+        } else {
+            click_first(&mut gui, "Birds");
+        }
+        let all = places(&gui).len();
+        gui.state_mut().views.collages.choose_design(Kind::Mosaic);
+        settle(&mut gui);
+        let unused = gui
+            .query_all_by_label_contains(", not used in this picture")
+            .count();
+        assert!(unused > 0 && unused < all, "{unused} of {all}");
+        assert_sees(&gui, &[&format!("{} birds", all - unused)]);
+        if size[0] > 500.0 {
+            assert_sees(&gui, &[&format!("{unused} not used")]);
+        }
+        assert!(!sees(&gui, "left out"));
+        gui.state_mut().views.collages.choose_design(Kind::Page);
+        settle(&mut gui);
+        assert!(!sees(&gui, "not used"));
+    }
+}
+
 #[test]
 fn a_bird_is_swapped_for_another_photo_of_it() {
     for size in [[390.0, 844.0], [1280.0, 800.0]] {
@@ -5239,7 +5268,7 @@ fn all_knobs_fit_on_a_phone() {
     for (kind, looks, pages) in [
         // Where the birds look can be chosen first, and then how far they turn for that.
         (Kind::Page, None, &[1, 3][..]),
-        (Kind::Mosaic, None, &[4]),
+        (Kind::Mosaic, None, &[3]),
         // There is more than fits beside each other, also because a switch is wide.
         (Kind::Star, None, &[2, 2]),
         (Kind::Star, Some("To the middle"), &[3, 2]),

@@ -13,7 +13,6 @@ use crate::{Design, Layout, Shape};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Dial {
-    Tint,
     Close,
     Face,
     Rings,
@@ -59,8 +58,7 @@ pub struct Facts {
 }
 
 impl Dial {
-    pub const ALL: [Self; 18] = [
-        Self::Tint,
+    pub const ALL: [Self; 17] = [
         Self::Close,
         Self::Face,
         Self::Rings,
@@ -83,7 +81,7 @@ impl Dial {
     /// What can be turned about a design. The first ones matter most.
     pub fn of(design: &Design) -> &'static [Self] {
         match design {
-            Design::Pattern(Pattern::Mosaic) => &[Self::Close, Self::Tint, Self::Face],
+            Design::Pattern(Pattern::Mosaic) => &[Self::Close, Self::Face],
             Design::Pattern(Pattern::Rosette) => &[Self::Rings, Self::Lean, Self::Facing],
             Design::Pattern(Pattern::Fit) => &[Self::Birds, Self::Tones],
             Design::Pattern(Pattern::Border) => &[Self::Frieze],
@@ -114,7 +112,6 @@ impl Dial {
             (Words(words), [0.0, last, 1.0])
         };
         let (name, (scale, range), usual) = match self {
-            Self::Tint => ("tint", (Percent, percent), Some(72.0)),
             Self::Close => ("close", (Percent, percent), None),
             Self::Face => ("face", (Percent, percent), Some(72.0)),
             Self::Rings => ("rings", (Count, [1.0, 5.0, 1.0]), None),
@@ -144,7 +141,6 @@ impl Dial {
     /// What it changes, for the help of a command.
     pub fn help(self) -> &'static str {
         match self {
-            Self::Tint => "how far the small birds take on the colors of the large one",
             Self::Close => "how close up the large bird is: 0 shows all of it, and 100 its head",
             Self::Face => "how much smaller the birds on the face are",
             Self::Rings => "number of rings, one inside the other",
@@ -358,10 +354,10 @@ mod tests {
         assert_eq!(LETTERS, Typeface::WIDE.map(Typeface::name));
 
         let text = "rings=2,lean=-12.5,frieze=one-way";
-        let dials = Dials::from(format!("{text},hats=3,tint=900,"));
+        let dials = Dials::from(format!("{text},tint=72,lean=900,"));
         assert_eq!(dials.to_string(), text);
         assert_eq!(
-            (dials.count(Dial::Rings), dials.own(Dial::Tint)),
+            (dials.count(Dial::Rings), dials.own(Dial::Close)),
             (Some(2), None)
         );
     }
