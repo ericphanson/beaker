@@ -145,7 +145,7 @@ In three of beaker's pictures, something moves behind the birds: the blades of t
 
 The grass on the dunes can also be in front of the birds. It is the same picture, so the same mesh moves it, and birds stand between blades that sway.
 
-**Something always moves, but not much.** People should see within a few seconds that it isn't a photo, and then look at the birds. On a phone that is 390 points wide, the tips of the grass on the dunes go 2 to 4 points to and fro within five seconds if there is no gust, and 4 to 8 if the phone is upright and shows the picture larger. With the first version of the breeze, it was half of that, and hardly anybody would have seen it. Clumps also go to and fro on their own when there is hardly any wind, because otherwise everything would stand still whenever the breeze turns.
+**Something always moves, but not much.** People should see within a few seconds that it isn't a photo, and then look at the birds. On a phone that is 390 points wide, the tips of the grass on the dunes go about 2 points to and fro within five seconds if there is no gust, and about 5 if the scene is as high as the phone and the picture is larger. Clumps also go to and fro on their own when there is hardly any wind, because otherwise everything would stand still whenever the breeze turns.
 
 ## Size and depth
 

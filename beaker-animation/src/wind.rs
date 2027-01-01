@@ -235,7 +235,7 @@ mod tests {
     fn it_is_the_same_on_every_device() {
         let wind = wind(SECONDS, 1);
         let some = [0.0, 7.3, 21.9, 35.5].map(|time| wind.at(time, 0.4).to_bits());
-        let wanted = [1036801748, 1043361445, 1047224122, 1043182185];
+        let wanted = [1042050618, 1042115813, 1048994805, 1048875416];
         assert_eq!(some, wanted, "not even the last bit differs");
     }
 }

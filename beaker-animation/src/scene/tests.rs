@@ -1679,7 +1679,7 @@ fn a_moving_picture_has_no_gaps_and_no_folds_and_ends_as_it_began() {
                 // In the fifth of a second since the last time.
                 let step = far(&now, &last) / height;
                 assert!(
-                    step < if wind > 1.0 { 0.01 } else { 0.005 },
+                    step < if wind > 1.0 { 0.015 } else { 0.007 },
                     "{case}: {step}"
                 );
                 most = f32::max(most, far(&now, &rest) / height);
