@@ -96,6 +96,13 @@ pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
     let mut told = Ok(());
     for Told { mut record, .. } in cast.photos {
         record.animation = of_photos.next().flatten();
+        // Without names, no bird has been identified.
+        let nameless = if args.no_names {
+            "bird"
+        } else {
+            "unidentified bird"
+        };
+        let line = |its| line(its, nameless);
         let line = record.animation.as_ref().map_or("no birds".into(), line);
         if let (Some(its), Ok(((name, _), _))) = (&mut record.animation, &saved) {
             its.file.clone_from(name);
@@ -161,10 +168,11 @@ fn save(output: &Target, gif: Vec<u8>) -> Result<(String, usize)> {
     Ok((name, gif.len()))
 }
 
-/// What a person reads about a photo.
-fn line(its: &InAnimation) -> String {
+/// What a person reads about a photo. A bird without a name is called `nameless`.
+fn line(its: &InAnimation, nameless: &str) -> String {
     let shown = its.birds.iter().map(|bird| {
-        let name = bird.name.iter().map(|name| format!("{name}:"));
+        let name = format!("{}:", bird.name.as_deref().unwrap_or(nameless));
+        let name = [name].into_iter();
         let does = bird.verb.iter().map(|verb| {
             let why = bird.reasons.first().map(|why| {
                 // Nothing is certain.
@@ -172,7 +180,9 @@ fn line(its: &InAnimation) -> String {
                 let sure = why.sure.map(sure).unwrap_or_default();
                 format!(" ({}{sure})", why.known.to_lowercase())
             });
-            format!("{}{}", verb.to_lowercase(), why.unwrap_or_default())
+            let flaw = bird.flaw.iter().map(|flaw| format!(", although {flaw}"));
+            let flaw = String::from_iter(flaw);
+            format!("{verb}{}{flaw}", why.unwrap_or_default())
         });
         let place = bird.place.iter().map(|place| {
             collage::line(&InCollage {
@@ -331,6 +341,7 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
         let moving = |actor: &Actor, verb: &str, reasons: &[Reason]| Moving {
             name: actor.name.clone(),
             verb: Some(verb.to_lowercase()),
+            flaw: actor.flaw.clone(),
             place: None,
             reasons: reasons.to_vec(),
         };
@@ -428,6 +439,7 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
             moving.extend(places.into_iter().map(|place| Moving {
                 name: name.cloned(),
                 verb: None,
+                flaw: None,
                 place: Some(place),
                 reasons: reasons[bird].clone(),
             }));

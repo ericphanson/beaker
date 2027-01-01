@@ -1586,6 +1586,12 @@ fn animate_makes_a_scene_and_says_why_birds_do_what_they_do() {
     let (told, _) = make(&["--plot=rest", "--background=sea", "--no-names"]);
     assert_eq!(told[0]["animation"]["background"], "sea");
     assert_eq!(told[0]["animation"]["birds"][0]["name"], Value::Null);
+    let told = folder.beaker(&[SHORT, &["a.jpg", "--no-names"]].concat());
+    let line = String::from_utf8(told.stdout).unwrap();
+    assert!(
+        line.contains("bird: ") && line.contains("(on the ground, "),
+        "{line}"
+    );
 
     let told = folder.beaker(&[SHORT, &["a.jpg", "-o", "-"]].concat());
     assert!(told.stdout.starts_with(b"GIF89a"));
@@ -1835,6 +1841,15 @@ fn the_documentation_lists_exactly_the_fields_that_are_printed() {
         for line in lines(&output) {
             fields_of(&line, "", &mut printed);
         }
+    }
+    // Half a bird is only in a scene if there are no others.
+    let (width, height) = ready.dimensions();
+    ready
+        .crop_imm(0, 0, width / 2, height)
+        .save(folder.path("half.png"))
+        .unwrap();
+    for line in folder.json(&[SHORT, &["half.png"]].concat()) {
+        fields_of(&line, "", &mut printed);
     }
 
     let page = fs::read_to_string("../docs/json.md").unwrap();

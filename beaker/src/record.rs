@@ -187,6 +187,9 @@ pub struct Moving {
     /// What it does in a scene, in one or two words, for example `circles`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verb: Option<String>,
+    /// What is wrong with it in a scene. It is there because there are few others.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub flaw: Option<String>,
     /// Where it is if it stays in its place in a collage.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub place: Option<PlaceInCollage>,
