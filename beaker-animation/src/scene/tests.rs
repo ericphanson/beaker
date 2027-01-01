@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use beaker_collage::pose::Pose::{self as Seen, Flying, InVegetation, InWater, OnGround};
+use beaker_collage::text::missing;
 use beaker_collage::traits::{Flight, Gait, Life, Traits};
 use beaker_collage::{made_up, Names, Place, Scenery};
 
@@ -57,6 +58,7 @@ fn choice(seed: u64, plot: Plot) -> Choice {
         plot,
         most: 20,
         there: Vec::new(),
+        wanted: Vec::new(),
         shots: Vec::new(),
     }
 }
@@ -638,6 +640,8 @@ fn everything_has_a_reason() {
             // Its size, its place, and what is random about it.
             assert!([Source::Species, Source::Chance].into_iter().all(from));
             assert!(!actor.verb.is_empty() && actor.tag().contains(&role[0].known));
+            // The font has an arrow.
+            assert!(missing(&actor.tag()).is_empty());
         }
         for (bird, why) in &scene.left_out {
             let text = why.text.as_ref();
@@ -913,6 +917,41 @@ fn a_bird_is_not_in_front_of_its_own_photo() {
     assert!(scene.actors.len() == 2 && scene.actors.iter().all(|actor| actor.bird != 1));
     let (bird, why) = &scene.left_out[0];
     assert_eq!((*bird, &*why.known), (1, "In the background already"));
+}
+
+#[test]
+fn birds_that_somebody_has_chosen_come_first() {
+    let (mut birds, skins) = birds(&[OnGround, OnGround, OnGround, InWater, OnGround, OnGround]);
+    // The first one is cut off, and the third one is the less clear photo of a series.
+    birds[0].is_cut[0] = true;
+    let shots = [0, 1, 1, 2, 3, 4].into_iter().enumerate();
+    let choice = |wanted: &[usize], seed: u64| Choice {
+        stage: Some(Stage::of(Scenery::Woods)),
+        most: 3,
+        wanted: wanted.to_vec(),
+        shots: shots
+            .clone()
+            .map(|(photo, series)| Shot { photo, series })
+            .collect(),
+        ..choice(seed, Plot::Rest)
+    };
+    for seed in 0..8 {
+        let scene = Scene::new(&birds, &skins, &choice(&[0, 2, 3], seed));
+        let shown = Vec::from_iter(scene.actors.iter().map(|actor| actor.bird));
+        // There is no water.
+        assert!(
+            shown.contains(&0) && shown.contains(&2) && !shown.contains(&3),
+            "{shown:?}"
+        );
+        let cut = scene.actors.iter().find(|actor| actor.bird == 0).unwrap();
+        let why = &sentences(&cut.reasons)[1];
+        assert!(why.rest.ends_with("because you chose it."), "{why:?}");
+    }
+    let is_there = |bird: usize| {
+        let scene = Scene::new(&birds, &skins, &choice(&[], 0));
+        scene.actors.iter().any(|actor| actor.bird == bird)
+    };
+    assert!(!is_there(0) && !is_there(2));
 }
 
 #[test]

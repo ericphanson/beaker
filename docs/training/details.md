@@ -9,7 +9,7 @@
 
 We answered these questions by hand first, and compared scenes with and without the answers. The joints and the cutouts already contain most of what the scenes use.
 
-The scenes are still being developed on a branch of their own, so none of this is in beaker yet.
+[scenes.md](../scenes.md) describes how scenes work without it.
 
 ## What the answers change in a scene
 

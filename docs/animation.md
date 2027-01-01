@@ -1,6 +1,6 @@
 # Animation
 
-The branch `eph/animation` is an experiment and may never be merged: cutouts of birds that move, in collages and GIFs. The crate `beaker-animation` finds the joints of a bird, bends its picture, and writes animated GIFs. It has no models, opens no files, and only moves pixels of the photo. The page "Animation" of the GUI and `beaker animate` let birds move through a scene, which [scenes.md](scenes.md) describes, or in their places in a collage ("Collage" on the page, and `--layout` in the command).
+Cutouts of birds can move: they turn their heads, blink, beat their wings, and walk. The crate `beaker-animation` finds the joints of a bird, bends its picture, and writes animated GIFs. It has no models, opens no files, and only moves pixels of the photo. The page "Animation" of the GUI and `beaker animate` let birds move through a scene, which [scenes.md](scenes.md) describes, or in their places in a collage ("Collage" on the page, and `--layout` in the command).
 
 The joints come from a small addition to the detector ([joints.md](training/joints.md)), which `beaker animate` downloads (0.8 MB). Where it doesn't find them, beaker guesses them from the outline. On the page Animation, only the example photos have joints from the detector yet: they are in `beaker-gui/examples/joints.json`.
 
@@ -285,25 +285,5 @@ More labels of the same kind would help little: after about 300 birds, they no l
 | Also with the bones on the page of a photo, and the rig in the page, at 8c3ff3db | 1,727,590 |
 | main at da0c6356 (#162) | 1,649,448 |
 | Also with the bones on the page of a photo, but found in the worker | 1,650,356 |
-| This branch with scenes and main up to #164, at 2f521164 | 1,728,918 |
+| With scenes and main up to #164, at 2f521164 | 1,728,918 |
 | The same, but the studio bends the birds of a collage, at c2c38d43 | 1,709,673 |
-
-## Keeping the branch easy to merge
-
-New code is in new files. These are all places in existing files that the branch changes:
-
-
-| File | Change |
-|---|---|
-| `Cargo.toml` | The crate is a member of the workspace |
-| `beaker-gui/Cargo.toml` | The crate as a dependency, `opt-level = 3` for it in the browser, and `gif` for the tests |
-| `beaker-gui/src/app.rs` | The page is shown, and Ctrl+S makes a GIF there |
-| `beaker-gui/src/nav.rs`, `frame.rs`, `widgets/icon.rs` | A fifth place with its title, address, key and icon, and tabs that are a little narrower |
-| `beaker-gui/src/collage.rs` | `Recipe::motion`, `Choice::fixes` and `Make::Animate` |
-| `beaker-gui/src/collage/studio.rs` | `Order::Animation`, `Answer::Animation`, and the work for them after everything else |
-| `beaker-gui/src/view/collages.rs` | The field `animation`, and one line each where the page is shown, where answers arrive, and where a new collage begins. No prints while the birds move |
-| `beaker-gui/src/view/collages/stage.rs` | `Wish::bend`, which returns a bent mesh for a bird. Without it, the bird is drawn as before |
-| `beaker-gui/src/sheets/collage.rs` | `can_share` is public |
-| `beaker-gui/src/app/tests.rs` | The new page in the tests of all pages |
-
-Merge `origin/main` before each larger step, and never rebase. Fixes that are useful without animation go to `main` in pull requests of their own.

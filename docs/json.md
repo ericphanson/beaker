@@ -77,7 +77,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | `collage.places[].mirrored` | Whether left and right are swapped, which is done before turning | |
 | `collage.places[].flaw` | Why the bird would have been left out if there were enough others | |
 | `collage.left_out[]` | Why other birds from this photo are not in the collage. Patterns such as `--layout rosette` have no `places`, and most use only one to three birds | |
-| `animation.file` | Path of the animation | `animate` |
+| `animation.file` | Path of the animation. Omitted if it couldn't be made, for example because no bird has a place in the scene | `animate` |
 | `animation.background` | Name of the picture behind the birds, or the path of your own photo. Omitted if the background is one color | |
 | `animation.birds[]` | The birds from this photo that move. Birds that overlap in the photo share one entry | |
 | `animation.birds[].name` | The name that `identify` found, in English if there is one. Omitted if even the family is uncertain | |
