@@ -92,7 +92,7 @@ impl Collages {
             row(ui, "look", 4.0, false, |row| {
                 for (k, group) in groups.into_iter().enumerate() {
                     if k > 0 {
-                        row.item(false, |ui| ui.add_space(8.0));
+                        row.item(false, |ui| ui.allocate_space(vec2(4.0, 1.0)));
                     }
                     show(row, group);
                 }
