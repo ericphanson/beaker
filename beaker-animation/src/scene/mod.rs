@@ -191,7 +191,13 @@ impl Scene {
         let shown = self.actors.iter().enumerate();
         let shown = shown.filter_map(|(k, actor)| {
             let skin = &skins[actor.bird];
-            let shown = actor.at(self.begin + time, self.seconds, skin)?;
+            let mut shown = actor.at(self.begin + time, self.seconds, skin)?;
+            // Wires go past in front of the grass, and birds with hidden feet are behind it.
+            match self.cover {
+                Some(line) if actor.role == Role::Perch => shown.depth = 2.0 + line,
+                Some(line) if actor.is_hidden => shown.depth = shown.depth.min(1.0 + line),
+                _ => {}
+            }
             Some(Shown { actor: k, ..shown })
         });
         let mut shown = Vec::from_iter(shown);

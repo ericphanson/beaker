@@ -106,8 +106,8 @@ struct Planner<'a> {
     /// The left and the right end of both.
     room: [f32; 2],
     sizes: Sizes,
-    /// The left and the right end of something behind which birds can stand, its upper edge, and where their feet are.
-    cover: Option<[f32; 4]>,
+    /// What birds can stand behind.
+    cover: Option<Hides>,
     dice: Dice,
     actors: Vec<Actor>,
     tracks: Vec<Track>,
@@ -306,8 +306,16 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
         room: stage.across.map(across),
         sizes: Sizes::new(horizon, &zones, on_canvas(1.0)),
         own: own.collect(),
-        cover: stage.cover.map(|[left, right, top, feet]| {
-            [across(left), across(right), on_canvas(top), on_canvas(feet)]
+        cover: stage.cover.map(|cover| Hides {
+            ridge: {
+                let last = (cover.ridge.len() - 1) as f32;
+                let at = |x: f32| (x / last - part.left) / part.size().x * width;
+                let ridge = cover.ridge.iter().enumerate();
+                let ridge = ridge.map(|(k, y)| Point::new(at(k as f32), on_canvas(*y)));
+                ridge.collect()
+            },
+            across: cover.across.map(across),
+            feet: on_canvas(cover.feet),
         }),
         dice: Dice::new(choice.seed.wrapping_mul(0x9e37).wrapping_add(17)),
         actors: Vec::new(),
@@ -475,10 +483,33 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
         cover: planner
             .cover
             .filter(|_| !hidden.is_empty())
-            .map(|[.., feet]| feet),
+            .map(|cover| cover.feet),
         own: planner.own,
         actors: planner.actors,
         left_out,
+    }
+}
+
+/// `Stage::cover` on the canvas.
+struct Hides {
+    ridge: Vec<Point>,
+    across: [f32; 2],
+    feet: f32,
+}
+
+impl Hides {
+    /// The height below which all of it between two places is hidden.
+    fn top(&self, left: f32, right: f32) -> f32 {
+        let at = |x: f32| {
+            let pairs = self.ridge.windows(2);
+            let mut pairs = pairs.filter(move |pair| (pair[0].x..=pair[1].x).contains(&x));
+            let pair = pairs.next()?;
+            let share = (x - pair[0].x) / (pair[1].x - pair[0].x);
+            Some(pair[0].y + (pair[1].y - pair[0].y) * share)
+        };
+        let between = self.ridge.iter().filter(|p| (left..right).contains(&p.x));
+        let all = between.map(|p| p.y).chain(at(left)).chain(at(right));
+        all.fold(0.0, f32::max)
     }
 }
 
@@ -952,17 +983,27 @@ impl Planner<'_> {
             let why = Why::new("Stands").with(Reason::new("Hidden feet", Source::Photo, so));
             self.add(&[player], true, why, |planner, dice| {
                 let high = player.bounds.size().y * player.size;
-                let (left, right, y, near) = match planner.cover {
-                    Some([left, right, top, feet]) => {
-                        // As large as those on the ground in front of it, and most of a small bird is above it.
-                        let far = planner.ground.map_or(feet, |ground| ground[0]);
-                        let near = planner.sizes.at(feet.max(far));
-                        (left, right, feet.min(top + 0.4 * high * near), near)
+                let ([left, right], near) = match &planner.cover {
+                    Some(cover) => {
+                        // As large as those on the ground in front of it.
+                        let far = planner.ground.map_or(cover.feet, |ground| ground[0]);
+                        (cover.across, planner.sizes.at(cover.feet.max(far)))
                     }
-                    None => (0.0, planner.canvas.x, planner.canvas.y + 0.04 * high, 1.1),
+                    None => ([0.0, planner.canvas.x], 1.1),
                 };
                 let margin = player.body().half.x * player.size * near;
                 let x = dice.between(left + margin, (right - margin).max(left + margin + 1.0));
+                let y = match &planner.cover {
+                    Some(cover) => {
+                        // Most of a small bird is above it. The feet can be below what the photo shows, or above the
+                        // end of the tail.
+                        let top = cover.top(x - margin, x + margin);
+                        let legs = (player.base().y - player.bounds.bottom) * player.size * near;
+                        let y = cover.feet.min(top + 0.4 * high * near) + legs;
+                        y.max(top + 0.1 * high * near)
+                    }
+                    None => planner.canvas.y + 0.04 * high,
+                };
                 let is_left = x < planner.canvas.x / 2.0;
                 vec![Route::Sit(Sit {
                     at: Point::new(x, y),

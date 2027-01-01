@@ -243,6 +243,41 @@ fn feet_that_are_hidden_need_something_in_front() {
 }
 
 #[test]
+fn birds_with_hidden_feet_never_float_above_the_grass() {
+    let (birds, mut skins) = birds(&[OnGround; 4]);
+    for skin in &mut skins {
+        skin.rig.legs.clear();
+    }
+    for seed in 0..8 {
+        let scene = Scene::new(&birds, &skins, &choice(seed, Plot::Roam));
+        let ridge = scene.stage.cover.unwrap().ridge;
+        for area in areas(&scene, &birds, &skins, 2.0) {
+            let across = area.center().x / scene.size[0] as f32;
+            let across = scene.part.left + scene.part.size().x * across;
+            let ridge = ridge[(across * (ridge.len() - 1) as f32).round() as usize];
+            let ridge = (ridge - scene.part.top) / scene.part.size().y * scene.size[1] as f32;
+            let above = (ridge - area.top) / area.size().y;
+            assert!((0.2..0.8).contains(&above), "{seed}: {above}");
+        }
+    }
+}
+
+#[test]
+fn birds_on_wires_are_in_front_of_the_grass() {
+    let (birds, mut skins) = birds(&[OnGround, InVegetation, InVegetation, Flying]);
+    skins[0].rig.legs.clear();
+    for plot in [Plot::Roam, Plot::Rest] {
+        let scene = Scene::new(&birds, &skins, &choice(1, plot));
+        let layers = scene.layers(3.0, &skins);
+        let at = |look: Look| layers.iter().position(|layer| layer.look == look);
+        let front = at(Look::Front).unwrap();
+        assert!(at(Look::Bird(0)).unwrap() < front);
+        assert!(at(Look::Bird(1)).unwrap() > front && at(Look::Bird(2)).unwrap() > front);
+        assert!(at(Look::Bird(3)).is_none_or(|flying| flying < front));
+    }
+}
+
+#[test]
 fn only_birds_that_are_clearly_blurred_get_smaller() {
     let (mut birds, skins) = birds(&[InVegetation]);
     let mut size = |detail: Option<f32>| {

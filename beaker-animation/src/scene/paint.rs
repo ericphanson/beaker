@@ -149,7 +149,7 @@ impl Scene {
     /// Everything that is in front of the stage and its wires at a moment, from back to front.
     pub fn layers(&self, time: f32, skins: &[Skin]) -> Vec<Layer> {
         let shown = self.at(time, skins);
-        // Birds behind the cover have their feet at its line, and those in the air are behind it, too.
+        // Birds in the air are behind the cover, too. `Scene::at` has sorted them.
         let is_behind = |shown: &Shown| self.cover.is_some_and(|line| shown.depth < 1.5 + line);
         let behind = shown.iter().filter(|shown| is_behind(shown)).count();
         let mut own = Vec::from_iter(self.own.iter().enumerate());

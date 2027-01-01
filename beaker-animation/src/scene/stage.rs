@@ -43,11 +43,31 @@ pub struct Stage {
     /// knows their species.
     #[serde(default)]
     pub traits: Vec<Option<Traits>>,
-    /// Something behind which birds can stand: its left and right end, its upper edge, and the height at which the feet of large
-    /// birds are.
+    /// Something behind which birds can stand.
     #[serde(skip)]
-    pub cover: Option<[f32; 4]>,
+    pub cover: Option<Cover>,
 }
+
+/// Something in a picture that hides the feet of birds behind it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Cover {
+    /// The height of its upper edge, at even distances from the left to the right edge of the picture.
+    pub ridge: &'static [f32],
+    /// The left and the right end of the place for the birds.
+    pub across: [f32; 2],
+    /// The height at which the feet of large birds are.
+    pub feet: f32,
+}
+
+/// Where the grass in the dunes is dense, measured in the picture.
+const GRASS: Cover = Cover {
+    ridge: &[
+        0.628, 0.625, 0.659, 0.662, 0.650, 0.658, 0.644, 0.653, 0.638, 0.645, 0.646, 0.642, 0.642,
+        0.652, 0.671, 0.655, 0.645, 0.650, 0.641, 0.632, 0.639,
+    ],
+    across: [0.05, 0.97],
+    feet: 0.70,
+};
 
 const fn whole() -> [f32; 2] {
     [0.0, 1.0]
@@ -97,11 +117,7 @@ impl From<&Known> for Stage {
             habitats: habitats.to_vec(),
             birds: Vec::new(),
             traits: Vec::new(),
-            cover: match scenery {
-                // The grass on the ridge.
-                Scenery::Dunes => Some([0.05, 0.97, 0.64, 0.70]),
-                _ => None,
-            },
+            cover: (scenery == Scenery::Dunes).then_some(GRASS),
         }
     }
 }
