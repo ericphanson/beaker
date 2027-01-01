@@ -76,6 +76,14 @@ In the actual test, version 3 still had the thresholds of version 2 and reported
 
 **Weaknesses.** We examined the mistakes only for version 2, from whose answers version 3 has learned. Birds on a wire, fence or post were often reported as "in vegetation", and open land as forest ([confusion matrices](../archive/detector_v2/README.md#pose-and-habitat)). If a bird did something unusual for its species, only 88% of the reported poses were correct. For photos from Flickr and Wikimedia Commons, it was 84%, and for poses with a confidence below 0.7, about 60%.
 
+## Joints
+
+`beaker detect --json --joints` prints where the joints of each bird are: the bill, the neck, the tail, the legs and the wings. In the GUI, "Bones" draws them on a photo. They come from a small addition to the detector with 181,000 weights, which reads what the detector has calculated inside. Its file has 0.8 MB and only works together with this version of the detector. Nothing else needs it, so beaker only downloads it when somebody asks for the joints. The detector then runs again on the photo, once for every 8 birds, and once more for each bird that it only finds from near. In the command-line program and on the desktop, this happens on the CPU, whatever `--device` says.
+
+On 159 test birds from iNaturalist, 94% of the joints that it finds are off by less than 10% of the bird's length, and the median is 1.8%. It doesn't find all of them: 73% of the visible feet and 42% of the visible ankles. Which of two legs or wings is the left one is a guess. The labels were made by a Claude model.
+
+[How it was trained and tested](training/joints.md)
+
 ## Species
 
 The species model distinguishes 7,306 species. If the location and date of the photo are known, a second network predicts how common each species is there at that time of year.

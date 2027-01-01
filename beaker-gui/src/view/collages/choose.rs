@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 
+use beaker::sort::gather;
 use beaker::species::Rank;
 use egui::{
     pos2, vec2, Align2, Color32, Id, Mesh, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo,
@@ -207,7 +208,7 @@ impl Collages {
         let left_out = self.left_out(&seats);
         let is_out = |bird: u32| left_out.iter().any(|(other, _)| *other == bird);
         let there = seats.iter().filter(|seat| !is_out(seat.bird));
-        let there = BTreeSet::from_iter(there.map(|seat| self.cast.item(seat.bird)));
+        let there: BTreeSet<Item> = gather(there.map(|seat| self.cast.item(seat.bird)));
         let mut chooser = std::mem::take(&mut self.chooser);
         let (items, places) = (&chooser.items, &chooser.places);
         let is_in = |k: usize| there.contains(&items[k]);
@@ -312,7 +313,7 @@ impl Collages {
     fn others(&self, cx: &Cx) -> Option<(Item, Vec<Item>)> {
         let held = self.cast.item(self.held_seat()?.bird);
         let seats = self.seats();
-        let there = BTreeSet::from_iter(seats.iter().map(|seat| self.cast.item(seat.bird)));
+        let there: BTreeSet<Item> = gather(seats.iter().map(|seat| self.cast.item(seat.bird)));
         let mut others = self.cast.others(cx, held);
         others.retain(|item| *item == held || !there.contains(item));
         Some((held, others))

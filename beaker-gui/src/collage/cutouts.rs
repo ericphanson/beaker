@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
+use beaker::collage::joints::Joints;
 use beaker::collage::{from_cutout, About, Bird, Point};
 use beaker::detector;
 use beaker::geometry::PixelRect;
@@ -35,7 +36,12 @@ pub struct Cut {
     pub habitat: Option<Habitat>,
     /// Whether the round piece of it is there already.
     pub has_round: bool,
+    /// Whether beaker also looks for its joints.
+    pub with_joints: bool,
 }
+
+/// The joints of a bird in pixels of its photo, if beaker finds them, or why it cannot look for them.
+pub type Skeleton = Result<Option<Joints>, String>;
 
 /// Notes that one of these birds has a cutout now, or only a round piece. Returns without those that are done.
 pub fn note(cuts: &mut Vec<Cut>, number: u32, is_round: bool) {
@@ -116,6 +122,17 @@ impl Cutout {
     pub fn of(mut self, cut: &Cut) -> Self {
         self.about.pose = cut.bird.body.pose.map(|pose| pose.name);
         self.about.habitat = cut.habitat;
+        self
+    }
+
+    /// With the joints that were found on a photo of this width.
+    pub fn with_joints(mut self, joints: Joints, width: u32) -> Self {
+        if let Some(part) = self.about.part {
+            let scale = self.pixels.width() as f32 / part.size().x;
+            let corner = Point::new(part.left, part.top);
+            let on_cutout = |at: Point| (at * (1.0 / width as f32) - corner) * scale;
+            self.about.joints = Some(joints.moved(on_cutout));
+        }
         self
     }
 

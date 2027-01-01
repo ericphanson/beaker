@@ -70,7 +70,7 @@ web-check:
     cd beaker-engine && cargo fmt --check && cargo clippy --target wasm32-unknown-unknown -- -D warnings
     cd beaker-web && cargo fmt --check && cargo clippy --target wasm32-unknown-unknown -- -D warnings
     cd beaker-gui && cargo clippy --target wasm32-unknown-unknown -- -D warnings
-    cd beaker-gui && cargo clippy --target wasm32-unknown-unknown --features page -- -D warnings
+    cd beaker-gui && cargo clippy --target wasm32-unknown-unknown --no-default-features --features page -- -D warnings
     cd beaker-gui && cargo clippy --target wasm32-unknown-unknown --features workers -- -D warnings
 
 # Test how browsers download and open the models, and compare the results for the example photos with the native program. Needs npm and the wasm-bindgen version of beaker-web/Cargo.lock

@@ -325,10 +325,11 @@ Browsers download the same files as the command:
 | Species | 21.1 MB | 10.3 MB | 9.3 MB | 8.7 MB |
 | Cutout | 2.8 MB | 1.4 MB | 1.3 MB | 1.2 MB |
 | Quality | 2.1 MB | 1.1 MB | 1.0 MB | 0.9 MB |
+| Joints (add-on) | 0.8 MB | 0.7 MB | 0.7 MB | 0.7 MB |
 
 [Smaller files](training/smaller-files.md) explains how we chose the number of bits for each weight. On a GPU, a visitor also
 needs one of the [builds of ONNX Runtime](#our-own-build-of-onnx-runtime). For the CPU, `just web-runtime` converts these files for
-[our own engine](#our-own-engine) and compresses them with Zstandard, to 5.7, 9.2, 1.3 and 1.0 MB.
+[our own engine](#our-own-engine) and compresses them with Zstandard, to 5.7, 9.2, 1.3 and 1.0 MB, and 0.8 MB for the joints.
 
 To release a new model, enter its name, size and checksums into the table in `beaker/src/models.rs` and into
 `beaker-gui/web/models.md5`, and publish the file with `tools/release_model.sh`. The metadata has to contain the outputs for two
@@ -336,6 +337,20 @@ photos, with which beaker [checks each GPU](#how-the-library-runs-a-model). [`to
 models, and checks that the file still gives the same answers. If `just web-runtime` fails with the new model, the
 [README of the engine](../beaker-engine/README.md) says what to do. Then run `just web-compare`, and `evaluation/web/whole.mjs` on a computer with a GPU, because CI has
 none.
+
+**Add-ons.** The joints are found by a head that reads the detector's inner maps. Its file contains only the head, and
+belongs behind the detector's file: the two in a row are a valid ONNX model. An ONNX file is a Protocol Buffers message, and
+readers add the lists of a second message to those of the first. So the detector stays as it is, and a visitor who wants to
+see the bones of a bird downloads 0.8 MB instead of a second detector. `tools/add_on.py` makes such a file, `Role::base`
+names the model that it extends, and its metadata contains the MD5 of that model. In a browser, `session_web.js` joins the
+files before it opens them. For our own engine, `convert.py` converts an add-on without the weights of its base, and `join`
+in `engine.js` puts them back. In `models.md5`, an add-on comes after its base. If an add-on fails on a GPU or with several
+threads, or if its file is damaged, this changes nothing for its base and the other models.
+
+On 90 photos with 197 birds, Chromium finds the same boxes and joints as the native program, except for rounding: visible
+joints differ by at most 0.0005% of the bird's length, on the CPU and with WebGPU. Finding the joints of all birds of a photo
+takes 639 ms (median) with 4 threads on a busy server, where the detector takes 565 ms, and 45 instead of 32 ms on an RTX
+A4500.
 
 The files store 8-bit weights and compute in 32 bits, which every GPU supports. One set of files is enough for the GPU and the
 CPU. [Computing in 16 bits](#on-the-gpu) saves 12% of the time for the detector on an RTX A4000, but the
@@ -834,14 +849,21 @@ there:
   it is going to need, so their download has begun by then.
 - **The page's program only contains what the page needs.** It can decode WebP, the format of the examples, but not JPEG, RAW or
   TIFF, and it doesn't contain the fonts for collages. `image::load_from_memory` adds all decoders to a program, so the page
-  must not call it.
+  must not call it. It also has no code for several threads (`rayon`), because it only has one.
 - **The page's program only has the most common Latin letters of the fonts** (`beaker-gui/fonts/latin`), which are enough for the names of
   all species. The first time that a text needs another letter, for example a title in Greek, `page.js` loads the complete
-  fonts (0.26 MB). Until they arrive, the browser draws the missing letters in one of its own fonts.
+  fonts (0.21 MB). Until they arrive, the browser draws the missing letters in one of its own fonts.
+- **The fonts only have the weights and optical sizes that beaker uses** (`beaker-gui/fonts/make.py`). This saves 29 kB, and the
+  outlines are rounded to a thousandth of the font size.
 - **The list of all species is a file of its own**, `species.txt`, because only the sheet that corrects a name needs it. `page.js`
   loads it when somebody opens a photo, or else after the workers' program.
+- **The families and traits of all species are files, too**, `families.txt` and `traits.txt` (52 kB). The page loads them while
+  its program is compiled, and before the program of the workers, which has them inside. What is known about birds waits for
+  them (`App::hear`), because species are sorted by family. After five seconds, or if the download fails, the page goes on
+  without them, tries again, and sorts the birds once they are there. They are in the directory of the program to which they
+  belong, and a version is only used offline once it has them.
 - **Sorting is compiled once** (`beaker/src/sort.rs`). The standard library compiles several kilobytes for each type that a
-  program sorts, which made up 5% of the page's code.
+  program sorts, which made up 5% of the page's code. `gather` does the same for ordered sets and maps, because `collect` sorts them first.
 - **The programs are compiled for size** (`[profile.web]` in `beaker-gui/Cargo.toml`), except for the parts that decode and
   scale photos, work with the outputs of the models and arrange collages. `wasm-opt` makes the file smaller, but not the download.
 - **The tiles of the examples come from smaller files** (`examples/small`), and the next three are downloaded while beaker still
@@ -854,6 +876,8 @@ What is left, with what we expect from it:
 | Show the last version at once on later visits, and load the new `index.html` meanwhile | one round trip | a new version appears one visit later |
 | Remove code from egui's dependencies that beaker never runs: other font formats, and copying images | 110 kB, 0.55 s on a poor connection | the libraries have no option for it, and if an update of egui needs the code after all, the page crashes |
 | Compile the crate `beaker-gui` with `opt-level = "z"` | 50 kB, 0.25 s on a poor connection | each frame takes about 4% longer |
+| Compile egui's font libraries with `opt-level = "z"`, or everything with less inlining (`-inline-threshold=25`) | 10 kB, or 20 kB | each frame takes 5 to 10% longer |
+| Never read a struct from a JSON array, which the code for reading settings and messages allows | 10 kB | about 150 lines that pass calls on to `serde_json` |
 
 ### Waiting
 

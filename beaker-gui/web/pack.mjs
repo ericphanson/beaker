@@ -9,8 +9,8 @@ import { constants, zstdCompress } from 'node:zlib';
 const params = { [constants.ZSTD_c_compressionLevel]: 19, [constants.ZSTD_c_windowLog]: 22 };
 
 // On a slow connection, nobody can do anything before the page has its program. See docs/web-speed.md.
-// On the branch eph/animation it is higher until the page Animation has become smaller. On main it is 1,660,000.
-const MOST = { 'beaker-gui_bg.wasm': 1_760_000 };
+// On the branch eph/animation it is higher than on main (1,600,000).
+const MOST = { 'beaker-gui_bg.wasm': 1_680_000 };
 
 await Promise.all(process.argv.slice(2).map(async file => {
   const small = await promisify(zstdCompress)(await readFile(file), { params });

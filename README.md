@@ -40,7 +40,7 @@ You can also build it from source with [Rust](https://rustup.rs) 1.93 or newer:
 cargo install --git https://github.com/ericphanson/beaker beaker-cli
 ```
 
-Beaker downloads each model the first time a command needs it. The detector (13 MB) is used by every command except `quality`. `identify` needs another 21 MB, `cutout`, `collage` and `animate` another 3 MB (`animate` also uses the model of `identify`, and so does `collage` if it shows names), and `quality` 2 MB. To download everything in advance, run `beaker models --download`.
+Beaker downloads each model the first time a command needs it. The detector (13 MB) is used by every command except `quality`. `identify` needs another 21 MB, `cutout`, `collage` and `animate` another 3 MB (`animate` also uses the model of `identify`, and so does `collage` if it shows names), `quality` 2 MB, and `animate` and `detect --joints` 1 MB. To download everything in advance, run `beaker models --download`.
 
 If you are upgrading, read what has changed since [version 0.7](./docs/reference.md#upgrading-from-07) or [version 0.6](./docs/reference.md#upgrading-from-06), where many options had other names.
 
@@ -181,13 +181,14 @@ There are 13 layouts, and `beaker collage --help` lists them all. In `stare`, ev
 
 There are also 7 patterns, which repeat the birds that suit them best. `rosette` has up to three rings of birds. `flower` and `tiles` are kaleidoscopes of a piece of the photo itself, with the leaves and the sky, and beaker takes the photo in which this works best. You can also [choose the piece](docs/reference.md#flowers-and-wallpaper) with `--piece`. In `fit`, birds interlock without touching each other, and in `escher`, one bird interlocks with itself. `mosaic` is a bird made of birds, and `border` has friezes, one above the other. Use `--copies` to change how often a bird is repeated.
 
-To choose the bird in the middle of `stare`, the silhouette, the large bird of `mosaic`, or the one that another pattern repeats, pass its photo with `--main`. Patterns also have settings of their own, such as the number of rings, and `text` has the font of the word. Most layouts can draw large species larger than small ones, for which beaker identifies the birds. `beaker collage --help` lists all of these settings for `--adjust`:
+To choose the bird in the middle of `stare`, the silhouette, the large bird of `mosaic`, or the one that another pattern repeats, pass its photo with `--main`. Most layouts and patterns also have settings of their own, such as the number of wires or rings. Many layouts can draw large species larger than small ones, for which beaker identifies the birds. `beaker collage --help` lists all of these settings for `--adjust`, and the reference [describes them](docs/reference.md#settings-of-the-layouts-and-patterns):
 
 ```bash
 beaker collage photos/ --layout mosaic --main heron.jpg --adjust close=0   # all of the heron, not only its head
 beaker collage photos/ --layout rosette --adjust rings=2,lean=20
 beaker collage photos/ --layout text --text HERON --adjust letters=poster
 beaker collage photos/ --layout pairs --adjust sizes=yes   # an eagle is larger than a wren
+beaker collage photos/ --layout heart --adjust times=4   # each bird four times
 ```
 
 `--title` writes a title above the birds, in one of 12 fonts. It can also be larger, have another color, be somewhere else, or have an outline or a shadow, so that it stands out from a picture:
@@ -416,6 +417,8 @@ We tested the poses and habitats on 1,525 other iNaturalist photos:
 
 Some photos fit two habitats, so the labels include a second choice, which also counts as correct. If only the first choice counts, 76.7% are correct. These numbers are from a second look at the test photos. In the test itself, version 3 reported a habitat too rarely, so we chose new thresholds on other photos. Compared with version 2, beaker now reports a habitat for more photos (80% instead of 74%), but fewer of them are correct (85% instead of 88%).
 
+With `--joints`, `detect` also finds the bill, neck, tail, legs and wings of each bird, and prints them with `--json`. They come from a small addition to the detector, which has a file of its own (0.8 MB). [docs/models.md](./docs/models.md#joints) says how reliable they are.
+
 ### Species model
 
 `identify` uses this model, which we also trained for beaker. [`species_model/`](./species_model/README.md) contains the training code and more details.
@@ -463,7 +466,7 @@ The code is licensed under the [Apache License 2.0](./LICENSE). The models have 
 
 | Model | Terms |
 |---|---|
-| Detector, species model, cutout model | **Non-commercial research and education only**, because they were trained on photos that come with this restriction. Commercial use would require separate rights to the photos. |
+| Detector, joints, species model, cutout model | **Non-commercial research and education only**, because they were trained on photos that come with this restriction. Commercial use would require separate rights to the photos. |
 | Quality model | Apache License 2.0. All of its training photos are listed as CC BY or CC0. |
 | BiRefNet_lite (`cutout --any-subject`) | MIT |
 

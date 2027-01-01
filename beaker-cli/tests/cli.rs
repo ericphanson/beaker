@@ -130,6 +130,29 @@ fn detect_finds_a_bird_and_its_parts() {
 }
 
 #[test]
+fn detect_finds_joints_on_request() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    let plain = folder.json(&["detect", "a.jpg"]).remove(0);
+    assert!(plain["birds"][0].get("joints").is_none());
+    let mut found = folder.json(&["detect", "a.jpg", "--joints"]).remove(0);
+    let joints = found["birds"][0]["joints"].take();
+    let (bill, beak) = (&joints["bill"]["at"], &plain["birds"][0]["beak"]["bbox"]);
+    for (side, low, high) in [("x", "x1", "x2"), ("y", "y1", "y2")] {
+        let [at, low, high] = [&bill[side], &beak[low], &beak[high]].map(|n| n.as_f64().unwrap());
+        assert!((low - 20.0..high + 20.0).contains(&at), "{joints}");
+    }
+    assert!(joints["legs"][0][2]["sure"].as_f64().unwrap() > 0.5);
+    // Everything else stays the same
+    let birds = found["birds"][0].as_object_mut().unwrap();
+    birds.remove("joints");
+    assert_eq!(found["birds"], plain["birds"]);
+    // Nothing else shows them.
+    let output = folder.beaker(&["detect", "a.jpg", "--joints"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(errors(&output).contains("--json"), "{}", errors(&output));
+}
+
+#[test]
 fn crops_are_square_and_each_bird_has_its_own() {
     let folder = Folder::new();
     save_two_birds(&folder.path("two.jpg"));
@@ -1404,7 +1427,11 @@ fn collage_has_dials_and_a_special_bird() {
             wrong,
             "bill-to-bill",
         ),
-        (["--layout=ring", "--adjust=rings=2"], wrong, "only sizes"),
+        (
+            ["--layout=ring", "--adjust=rings=2"],
+            wrong,
+            "only hole, sizes",
+        ),
         (["--layout=group", "--adjust=sizes=yes"], wrong, "no effect"),
         (
             ["--layout=stare", "--main=none.jpg"],
@@ -2012,6 +2039,42 @@ fn the_documentation_lists_exactly_the_fields_that_are_printed() {
         let is_printed = printed.iter().any(|field| field.starts_with(&row.0));
         assert!(is_printed, "beaker did not print {}", row.0);
     }
+}
+
+/// docs/reference.md has the same layouts, values and defaults for each setting as the help.
+#[test]
+fn every_setting_of_a_collage_is_documented() {
+    let folder = Folder::new();
+    let help = String::from_utf8(folder.beaker(&["collage", "--help"]).stdout).unwrap();
+    let page = fs::read_to_string("../docs/reference.md")
+        .unwrap()
+        .replace('`', "");
+    let (_, settings) = help.split_once("--adjust").unwrap();
+    let settings = settings.lines().skip(1).map(str::trim);
+    let settings = settings.take_while(|line| !line.is_empty());
+    let mut count = 0;
+    for line in settings.filter_map(|line| line.strip_prefix("- ")) {
+        let (name, rest) = line.split_once(" (").unwrap();
+        let (layouts, rest) = rest.split_once("): ").unwrap();
+        let mut rows = page.lines().map(|row| Vec::from_iter(row.split(" | ")));
+        let row = rows.find(|row| row[0] == format!("| {name}"));
+        let row = row.unwrap_or_else(|| panic!("docs/reference.md does not have {name}"));
+        assert_eq!(row[1], layouts, "{name}");
+        let (values, usual) = match rest.split_once(" [default: ") {
+            Some((values, usual)) => (values, usual.trim_end_matches(']')),
+            None => (rest, ""),
+        };
+        assert!(row[3].starts_with(usual), "{line}: {}", row[3]);
+        if row[2].contains(" to ") {
+            assert!(
+                values.contains(&format!(", {}", row[2])),
+                "{line}: {}",
+                row[2]
+            );
+        }
+        count += 1;
+    }
+    assert!(count > 15, "{help}");
 }
 
 /// Runs beaker with `input` as stdin.

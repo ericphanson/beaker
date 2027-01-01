@@ -315,7 +315,7 @@ pub enum Verb {
         /// A blue number behind the text, if it is not 0.
         count: usize,
         icon: Option<widgets::Icon>,
-        /// On a phone, there is only the icon, and this is whether it is on.
+        /// Whether it is on. On a phone, there is only the icon.
         is_symbol: Option<bool>,
         /// On a phone, it is as wide as the others leave room for.
         fills: bool,
@@ -350,7 +350,7 @@ impl Verb {
         self
     }
 
-    /// On a phone, it is only this icon, which is dark while `is_on`.
+    /// On a phone, it is only this icon. It is dark while `is_on`, on a computer as well.
     pub fn symbol(mut self, new: widgets::Icon, is_on: bool) -> Self {
         if let Self::Do {
             icon, is_symbol, ..

@@ -1,5 +1,7 @@
 //! A few small pictures for buttons, drawn with lines so that they are sharp at every size.
 
+use std::f32::consts::PI;
+
 use egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,7 +16,7 @@ pub enum Icon {
     Back,
     Scissors,
     Boxes,
-    Bones,
+    Why,
     Pause,
     Play,
     Undo,
@@ -104,13 +106,15 @@ impl Icon {
                 }
                 painter.circle_filled(at(0.0, 0.0), 2.6, color);
             }
-            // Two bones and their joints.
-            Icon::Bones => {
-                let joints = [at(-6.5, 6.0), at(-1.5, -5.0), at(7.0, 0.5)];
-                line(&joints);
-                for joint in joints {
-                    painter.circle_filled(joint, 2.6, color);
-                }
+            // A question mark in a circle.
+            Icon::Why => {
+                painter.circle_stroke(center, 8.6, stroke);
+                let bow = (0..=12).map(|k| {
+                    let (sin, cos) = (PI - 1.25 * PI * k as f32 / 12.0).sin_cos();
+                    at(2.7 * cos, -2.2 - 2.7 * sin)
+                });
+                line(&Vec::from_iter(bow.chain([at(0.0, 1.0), at(0.0, 2.0)])));
+                painter.circle_filled(at(0.0, 4.7), 1.15, color);
             }
             Icon::Pause => {
                 for x in [-5.5, 1.5] {
@@ -126,7 +130,7 @@ impl Icon {
             Icon::Undo => {
                 line(&[at(-3.5, -7.5), at(-7.5, -3.5), at(-3.5, 0.5)]);
                 let bow = (0..=12).map(|k| {
-                    let (sin, cos) = (std::f32::consts::PI * k as f32 / 12.0).sin_cos();
+                    let (sin, cos) = (PI * k as f32 / 12.0).sin_cos();
                     at(2.5 + 5.0 * sin, 1.5 - 5.0 * cos)
                 });
                 let ends = [at(-7.0, -3.5)].into_iter().chain(bow);

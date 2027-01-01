@@ -31,7 +31,8 @@ use beaker::collage::pattern::kaleidoscope::Way;
 use beaker::collage::print::Technique;
 use beaker::collage::{Aiming, Decoration, Look, Point, Scenery, Stance};
 use beaker::count;
-use beaker::sort::Sort;
+use beaker::sort::{gather, Sort};
+use beaker::species::Name;
 use egui::{
     pos2, vec2, Align2, Context, CursorIcon, Key, Pos2, Rect, RichText, Role, Sense, Ui, UiBuilder,
     Vec2, WidgetInfo,
@@ -468,7 +469,7 @@ impl Collages {
                     Some(Item::bird(item.photo, item.bird.or_else(best)?))
                 };
                 let birds = items.into_iter().filter_map(bird);
-                let birds = BTreeSet::from_iter(birds.map(|item| self.cast.number(item)));
+                let birds = gather(birds.map(|item| self.cast.number(item)));
                 self.choose(Source::Nobody, birds);
             }
             Make::Swap(item) => self.swap(item),
@@ -833,7 +834,7 @@ impl Collages {
 
     /// Whether birds can be moved by hand. In some designs they have several places, and only one of them would move.
     fn can_move(&self) -> bool {
-        self.kind().is_loose()
+        self.choice.recipe.is_loose(self.kind())
     }
 
     /// Whether this collage has stopped the browser's workers so often that it is not tried again.
@@ -1027,6 +1028,12 @@ impl Collages {
                     let way = Way::WALLPAPER.iter().position(|known| Some(*known) == way);
                     value = way.map_or(0.0, |way| way as f32 + 1.0);
                 }
+                // What a layout has decided itself.
+                if let (Knob::Own(dial), false) = (knob, is_own) {
+                    let arranged = self.stage.arranged.as_ref();
+                    let found = arranged.and_then(|arranged| arranged.dials.own(dial));
+                    value = found.unwrap_or(value);
+                }
                 // There are no more rings or kinds than birds, but a bird can be in several rings.
                 let is_many = match knob {
                     Knob::Own(Dial::Rings) => !is_own,
@@ -1038,9 +1045,21 @@ impl Collages {
                 } else {
                     f32::MAX
                 };
-                (value.min(most), is_own)
+                let [least, highest, _] = self.knob_range(knob);
+                (value.min(most).clamp(least, highest), is_own)
             }
         }
+    }
+
+    /// The least and the greatest value with which these birds look good, and the step for keys.
+    fn knob_range(&self, knob: Knob) -> [f32; 3] {
+        let [least, most, step] = knob.range(self.kind());
+        let arranged = self.stage.arranged.as_ref();
+        let mut limits = arranged.into_iter().flat_map(|arranged| &arranged.limits);
+        let limits = limits.find(|(dial, _)| knob == Knob::Own(*dial));
+        limits.map_or([least, most, step], |(_, [least, most])| {
+            [*least, *most, step]
+        })
     }
 
     /// How many birds there are for a design that repeats a few of them: one if somebody has chosen it.
@@ -1371,7 +1390,7 @@ impl Collages {
         let decorations = self.choice.decorations.iter();
         let decorations = decorations.map(|one| (one.number, one.number));
         let hands = before.chain(now).chain(decorations);
-        let hands = hands.filter_map(hand).collect();
+        let hands = gather(hands.filter_map(hand));
         let held = self.held.and_then(|held| self.shown_in(held));
         self.fresh = self.fresh.take().filter(|fresh| {
             let is_there = seats.iter().any(|seat| seat.bird == fresh.bird);
@@ -1959,10 +1978,18 @@ impl Collages {
             for (font, _) in &waiting {
                 plan.without_font(*font);
             }
-            let names = |bird: &u32| Some(collection.name(self.cast.item(*bird)).1?.into());
+            let name = |bird: &u32| {
+                let name = collection.name(self.cast.item(*bird)).1?.clone();
+                // Nothing is drawn again when beaker only becomes more certain.
+                let probability = 1.0;
+                Some(Name {
+                    probability,
+                    ..name
+                })
+            };
             let has_sizes = plan.style.dials.is_on(Dial::Sizes) == Some(true);
             if kind.has_names() && plan.style.has_names || has_sizes {
-                plan.names = plan.birds.iter().map(names).collect();
+                plan.names = plan.birds.iter().map(name).collect();
             }
             plan
         };
@@ -2251,6 +2278,10 @@ impl Collages {
 
     pub fn dial(&self, dial: Dial) -> f32 {
         self.knob_value(Knob::Own(dial)).0
+    }
+
+    pub fn set_dial(&mut self, dial: Dial, value: f32) {
+        self.turn(Knob::Own(dial), Turned::Done(value));
     }
 
     /// How many places in the picture no bird has yet.

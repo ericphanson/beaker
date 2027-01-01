@@ -663,7 +663,7 @@ fn show_verb(ui: &mut Ui, cx: &mut Cx, verb: Verb, wide: Option<f32>) {
             button = button.height(height).font(medium(BODY)).wide(wide);
             if let Some(is_on) = is_symbol {
                 button = match cx.frame.is_desk() {
-                    true => button.icon(None),
+                    true => button.icon(None).on(is_on),
                     false => Button::new("")
                         .icon(icon)
                         .look(look)

@@ -14,6 +14,9 @@ use crate::work::{Program, Saved};
 /// How long no data may arrive before beaker says so.
 const PATIENCE: Duration = Duration::from_secs(4);
 
+/// The download of a smaller file shows tenths of a megabyte.
+pub const SMALL_FILE: u64 = 10_000_000;
+
 #[derive(Debug, Default, PartialEq)]
 pub enum State {
     #[default]
@@ -37,9 +40,13 @@ pub struct Load {
 }
 
 impl Load {
-    /// `24 of 52 MB`
+    /// `24 of 52 MB`, or `0.3 of 0.8 MB`
     pub fn numbers(&self) -> String {
         match self.total {
+            Some(all) if self.is_downloading() && all < SMALL_FILE => {
+                let [done, all] = [self.done, all].map(|bytes| bytes as f64 / 1e6);
+                format!("{done:.1} of {all:.1} MB")
+            }
             Some(all) if self.is_downloading() => {
                 format!("{} of {} MB", megabytes(self.done), megabytes(all))
             }
@@ -58,7 +65,7 @@ impl Load {
         self.is_downloading() && self.moved.elapsed() > PATIENCE
     }
 
-    fn is_downloading(&self) -> bool {
+    pub fn is_downloading(&self) -> bool {
         self.total.is_some_and(|all| self.done < all)
     }
 }
@@ -146,6 +153,18 @@ impl Status {
         self.stage.hear(event);
     }
 
+    /// The same for cutouts, which open one model at a time. If they need another one first, nobody waits for the last one.
+    pub fn hear_cutting(&mut self, event: Event) {
+        if let Event::Waiting { role }
+        | Event::Downloading { role, .. }
+        | Event::Opening { role }
+        | Event::Preparing { role } = event
+        {
+            self.end_cutting(Some(role));
+        }
+        self.hear(event);
+    }
+
     fn note_load(&mut self, event: Event) {
         let load = match event {
             Event::Opened { role, .. } => {
@@ -219,6 +238,22 @@ impl Status {
 
     pub fn is_fetching(&self) -> bool {
         !self.fetching.is_empty()
+    }
+
+    /// Nobody waits for the models of the cutouts any more, whether they were opened or not, apart from the one that comes next.
+    pub fn end_cutting(&mut self, next: Option<Role>) {
+        // The joints also need the file of the detector, but the photos may be waiting for it.
+        let is_analyzing = self.is_working();
+        let fetching = &self.fetching;
+        self.loads.retain(|load| {
+            let is_own = match load.role {
+                Role::Cutout | Role::Joints => true,
+                role => role == Role::Detect && !is_analyzing,
+            };
+            !is_own || next == Some(load.role) || fetching.contains(&load.role)
+        });
+        let is_loading = self.loads.iter().any(|load| load.role == Role::Detect);
+        self.is_loading_detector &= is_loading;
     }
 
     /// The numbers restart when work begins.
@@ -438,9 +473,33 @@ mod tests {
         assert_eq!(status.short(), None);
         (status.done, status.unnamed) = (3, 2);
         assert_eq!(status.short().unwrap(), "Models 5 of 30 MB");
+        status.hear(Event::Downloading {
+            role: Role::Joints,
+            done: 300_000,
+            total: Some(785_399),
+        });
+        let joints = status.loads.iter().find(|load| load.role == Role::Joints);
+        assert_eq!(joints.unwrap().numbers(), "0.3 of 0.8 MB");
         status.unnamed = 0;
         assert_eq!(status.short().unwrap(), "Models 5 of 30 MB");
         status.loads[0].moved -= 2 * PATIENCE;
         assert_eq!(status.short().unwrap(), "Waiting for data");
+        // The connection was gone when beaker looked for the bones, but it goes on with the other model.
+        status.end_cutting(None);
+        let left = |status: &Status| Vec::from_iter(status.loads.iter().map(|load| load.role));
+        assert_eq!(left(&status), [Role::Identify]);
+        // The joints of one bird wait while another one is cut out, and the other way round.
+        for role in [Role::Joints, Role::Cutout, Role::Joints] {
+            status.hear_cutting(download(role, 300_000));
+            assert_eq!(left(&status), [Role::Identify, role]);
+        }
+        // The program for the desktop gets the detector on its own, and then the addition for the joints.
+        status.hear_cutting(download(Role::Detect, 300_000));
+        status.hear_cutting(download(Role::Joints, 300_000));
+        assert_eq!(left(&status), [Role::Identify, Role::Joints]);
+        // Whoever downloads the models for later still sees how far that is.
+        status.fetching = vec![Role::Joints];
+        status.end_cutting(None);
+        assert_eq!(left(&status), [Role::Identify, Role::Joints]);
     }
 }

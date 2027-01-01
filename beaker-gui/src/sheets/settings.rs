@@ -274,9 +274,9 @@ fn switches(ui: &mut Ui, cx: &mut Cx, all: &[Switch]) {
 /// The models with their sizes, and where they run.
 fn models(ui: &mut Ui, cx: &mut Cx) {
     section(ui, "Models");
-    let roles = [Role::Detect, Role::Identify, Role::Quality, Role::Cutout];
+    let needed = [Role::Detect, Role::Identify, Role::Quality, Role::Cutout];
     let mut missing = 0;
-    for role in roles {
+    for role in needed.into_iter().chain([Role::Joints]) {
         let (title, note) = super::models::about(role);
         let bytes = work::missing(role, &cx.settings.options);
         let load = cx.status.loads.iter().find(|load| load.role == role);
@@ -285,8 +285,8 @@ fn models(ui: &mut Ui, cx: &mut Cx) {
             (_, Some(load)) => load.numbers(),
             (Some(bytes), _) => format!("{} MB", megabytes(bytes)),
         };
-        // A browser downloads all of them.
-        if work::ASKS || cx.settings.options.roles().contains(&role) {
+        // A browser downloads all of them but the one that has to be asked for.
+        if work::ASKS && needed.contains(&role) || cx.settings.options.roles().contains(&role) {
             missing += bytes.unwrap_or(0);
         }
         line(ui, title, note, End::Text(&end));
