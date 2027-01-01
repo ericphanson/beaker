@@ -92,6 +92,8 @@ struct Planner<'a> {
     /// Birds in the air are above this height, because others may swim or walk below it. In front of a hill or trees, they look
     /// as good as in front of the sky.
     air: f32,
+    /// Nothing swims or walks above this height, apart from the heads of large birds.
+    clear: f32,
     /// The far and the near edge of the water and of the ground, in pixels.
     water: Option<[f32; 2]>,
     ground: Option<[f32; 2]>,
@@ -257,12 +259,13 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
     if zones.is_empty() {
         zones.extend(water.into_iter().chain(ground));
     }
-    let nearest = zones.iter().map(|zone| zone[0]).reduce(f32::max);
-    let air = nearest.unwrap_or(if stage.sky > 0.0 {
-        on_canvas(stage.sky)
-    } else {
-        height
-    });
+    let sky = match stage.sky {
+        0.0 => height,
+        sky => on_canvas(sky),
+    };
+    let tops = || zones.iter().map(|zone| zone[0]);
+    let air = tops().reduce(f32::max).unwrap_or(sky);
+    let clear = tops().reduce(f32::min).unwrap_or(sky);
     let own = stage.birds.iter().map(|&[left, top, right, bottom]| Rect {
         left: across(left),
         top: on_canvas(top),
@@ -274,6 +277,7 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
         choice,
         canvas,
         air: air.clamp(0.4 * height, height),
+        clear: clear.clamp(0.4 * height, height),
         water,
         ground,
         room: stage.across.map(across),
@@ -360,7 +364,8 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
     }
     // Birds that stand or swim side by side should leave some room between them.
     for roles in [&[Role::Walk][..], &[Role::Swim, Role::Wade]] {
-        let of_these = |player: &&mut Player| roles.contains(&player.role);
+        // Those behind the grass don't stand between the others.
+        let of_these = |player: &&mut Player| roles.contains(&player.role) && !player.hides_feet();
         let wide = |player: &mut Player| player.bounds.size().x * player.size;
         let all = players.iter_mut().filter(of_these).map(wide).sum::<f32>();
         let room = MOST_COVERED * (planner.room[1] - planner.room[0]);
@@ -1328,34 +1333,45 @@ impl Planner<'_> {
             return Vec::new();
         }
         let Point { x: across, y: down } = self.canvas;
-        let room = if has_others { self.air } else { down };
-        // How far the birds reach above and below the wire.
-        let reach = |far: fn(&Player) -> f32| {
-            let far = players.iter().map(|player| far(player) * player.size);
-            far.fold(0.0, f32::max)
+        let room = if has_others { self.clear } else { down };
+        let order = self.shuffled(players.len());
+        let on_wire = |number: usize, count: usize| {
+            let own = order.iter().skip(number).step_by(count);
+            Vec::from_iter(own.map(|k| players[*k]))
         };
-        let high = reach(|player| player.base().y - player.bounds.top);
-        let low = reach(|player| player.bounds.bottom - player.base().y);
-        let row = 1.05 * (high + low) + 0.04 * down;
+        // How far the birds of each wire reach above and below it.
+        let rows = |count: usize| {
+            let row = |number: usize| {
+                let own = on_wire(number, count);
+                let reach = |far: fn(&Player) -> f32| {
+                    let far = own.iter().map(|player| far(player) * player.size);
+                    far.fold(0.0, f32::max) + 0.03 * down
+                };
+                let high = reach(|player| player.base().y - player.bounds.top);
+                let low = reach(|player| player.bounds.bottom - player.base().y);
+                [high, low]
+            };
+            Vec::from_iter((0..count).map(row))
+        };
         let wide = |player: &Player| player.bounds.size().x * player.size;
         let all = players.iter().map(|player| wide(player)).sum::<f32>();
         let count = ((all / (0.62 * across)).ceil() as usize).max(players.len().div_ceil(TOGETHER));
         let count = count.clamp(1, if has_others { 2 } else { 4 });
         // Birds can be a little smaller for another wire, but not much.
-        let fits = |count: usize| room / (count as f32 * row);
+        let high = |count: usize| rows(count).as_flattened().iter().sum::<f32>();
         let count = (1..=count)
             .rev()
-            .find(|count| fits(*count) > 0.75)
+            .find(|count| room / high(*count) > 0.75)
             .unwrap_or(1);
-        let less = fits(count).min(1.0);
+        let less = (room / high(count)).min(1.0);
         // Above others, the wires are in the upper part of the air.
-        let margin =
-            (room - less * row * count as f32) / (count + 1 + usize::from(has_others)) as f32;
+        let margin = (room - less * high(count)) / (count + 1 + usize::from(has_others)) as f32;
 
-        let order = self.shuffled(players.len());
         let mut wires = Vec::new();
-        for number in 0..count {
-            let y = margin + (margin + less * row) * number as f32 + less * (high + 0.03 * down);
+        let mut top = margin;
+        for (number, [high, low]) in rows(count).into_iter().enumerate() {
+            let y = top + less * high;
+            top = y + less * low + margin;
             let sag = self.dice.between(0.012, 0.025) * down;
             let tilt = self.dice.between(-0.015, 0.015) * down;
             let points = [
@@ -1364,23 +1380,14 @@ impl Planner<'_> {
                 Point::new(across, y + tilt),
             ];
             wires.push(Wire(points, (0.0026 * across.min(down)).max(1.2)));
-            self.line_up(players, &order, [number, count], less, points);
+            self.line_up(&on_wire(number, count), players.len(), less, points);
         }
         wires
     }
 
-    /// The birds of one of several wires, side by side.
-    fn line_up(
-        &mut self,
-        players: &[&Player],
-        order: &[usize],
-        [number, count]: [usize; 2],
-        less: f32,
-        points: [Point; 3],
-    ) {
+    /// The birds of one wire, side by side. `all` counts those of all wires.
+    fn line_up(&mut self, own: &[&Player], all: usize, less: f32, points: [Point; 3]) {
         let across = self.canvas.x;
-        let own = order.iter().skip(number).step_by(count);
-        let own = Vec::from_iter(own.map(|k| players[*k]));
         // Where each bird looks, when it turns around, and how far it reaches to both sides of its feet.
         let seats = own.iter().enumerate().map(|(k, player)| {
             let looks_right = player.looks_right();
@@ -1406,12 +1413,15 @@ impl Planner<'_> {
             .sum::<f32>();
         // Too many birds on one wire get smaller.
         let less = (0.86 * across / used).min(less);
-        let shares = Vec::from_iter((0..=own.len()).map(|_| self.dice.between(0.3, 1.0)));
+        let shares = Vec::from_iter((0..=own.len()).map(|_| self.dice.between(0.5, 1.0)));
         let gap = (across - less * used).max(0.0) / shares.iter().sum::<f32>();
         let mut why = Why::new("Sits");
         if less < 0.97 {
             let so = format!("Drawn {:.0}% smaller", 100.0 * (1.0 - less));
-            let known = format!("{} birds share the wires", players.len());
+            let known = match all {
+                1 => "Little room above the others".into(),
+                _ => format!("{all} birds share the wires"),
+            };
             why = why.with(Reason::new(known, Source::Stage, so));
         }
         let mut x = 0.0;
