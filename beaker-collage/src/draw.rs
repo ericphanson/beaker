@@ -90,7 +90,10 @@ impl Finish {
 
 /// Draws birds on what is already on the canvas. `places` is ordered from back to front.
 pub fn draw(canvas: &mut RgbaImage, birds: &[Bird], places: &[Place], finish: &Finish) {
-    let typical = median(places.iter().map(|place| place.size)).unwrap_or(1.0);
+    let of_birds = places
+        .iter()
+        .filter(|place| !birds[place.bird].is_decoration);
+    let typical = median(of_birds.map(|place| place.size)).unwrap_or(1.0);
     for places in places.chunks(rayon::current_num_threads()) {
         let stickers = places
             .par_iter()

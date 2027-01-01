@@ -282,7 +282,7 @@ impl Room {
         }
         let [least, most_outside] = match site.is_whole() {
             true => [0.8, 0.0],
-            false => [0.5, 0.17],
+            false => [0.5, 0.28],
         };
         let is_hidden =
             seen < least || share(Cell::Outside) > most_outside || share(Cell::Caption) > 0.0;
@@ -422,7 +422,8 @@ impl Arrangement {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{arrange, made_up, Layout, Style};
+    use crate::print::Scene;
+    use crate::{arrange, made_up, Finish, Layout, Style};
     use image::codecs::webp::WebPDecoder;
     use image::DynamicImage;
     use std::io::Cursor;
@@ -495,6 +496,33 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn decorations_change_nothing_about_birds_that_they_do_not_touch() {
+        let finish = Finish::default();
+        for count in [1, 3] {
+            let mut birds = made_up::birds(count);
+            let style = Style::of(Layout::FLOCK);
+            let bare = arrange(&birds, [600, 400], &style, &|_| true).unwrap();
+            let (plain, scene) = (bare.picture(&birds, &finish), Scene::of(&bare, &birds));
+            let mut decorated = bare.clone();
+            // All are larger than the birds, and stand beside the canvas.
+            for (decoration, times) in [(Decoration::Pine, 4.0), (Decoration::Moon, 2.0)] {
+                birds.push(cutout(decoration));
+                let spot = spot(decoration, birds.len() - 1, &birds, &bare);
+                for is_in_front in [false, true] {
+                    let mut place = spot.place;
+                    (place.at.x, place.size) = (-5000.0, times * bare.places[0].size);
+                    decorated.add(Spot { place, is_in_front });
+                }
+            }
+            assert!(decorated.picture(&birds, &finish) == plain);
+            let other = Scene::of(&decorated, &birds);
+            assert_eq!((other.length, other.center), (scene.length, scene.center));
+            assert_eq!((other.gaze, other.axis), (scene.gaze, scene.axis));
+            assert!(other.pixels == scene.pixels);
         }
     }
 
