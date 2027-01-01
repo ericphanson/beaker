@@ -505,7 +505,8 @@ fn birds_do_not_jump_when_they_move_in_another_way() {
             far = ways.map(|(a, b)| (*a - *b).length()).fold(far, f32::max);
         }
     }
-    let jump = gui.state_mut().views.collages.furthest_jump();
+    // On a slow computer, a bird can get another mesh at the same moment, and nothing leads from one mesh to another.
+    let [jump, _] = gui.state_mut().views.collages.furthest_jump();
     assert!(0.0 < jump && jump < 0.03, "{jump}");
 
     // They also stay as they are if they get sharper pictures, which have other meshes.
@@ -519,8 +520,8 @@ fn birds_do_not_jump_when_they_move_in_another_way() {
         let now = versions(gui);
         gui.state().views.collages.can_all_move() && now.iter().zip(&before).all(|(a, b)| a != b)
     });
-    let jump = gui.state_mut().views.collages.furthest_jump();
-    assert!(jump < 0.03, "{jump}");
+    let jumps = gui.state_mut().views.collages.furthest_jump();
+    assert!(jumps.iter().all(|jump| *jump < 0.03), "{jumps:?}");
     assert!(far > 0.05, "nothing has moved: {far}");
 }
 
