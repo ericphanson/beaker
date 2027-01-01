@@ -139,9 +139,10 @@ web-build:
     cp -r beaker-gui/examples/{*.webp,small,cutouts} "$site/examples"
     examples=examples-$(version "$site/examples")
     mv "$site/examples" "$site/$examples"
-    mkdir -p "$site/backgrounds/decorations"
+    mkdir -p "$site/backgrounds"/{decorations,plates}
     cp -r beaker-collage/backgrounds/{*.webp,small} "$site/backgrounds"
     cp -r beaker-collage/decorations/{*.webp,small} "$site/backgrounds/decorations"
+    cp beaker-collage/{backgrounds,decorations}/plates/*.webp "$site/backgrounds/plates"
     backgrounds=backgrounds-$(version "$site/backgrounds")
     mv "$site/backgrounds" "$site/$backgrounds"
     mkdir "$site/fonts"

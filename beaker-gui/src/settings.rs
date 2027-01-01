@@ -5,6 +5,7 @@ use std::fs;
 use std::io;
 use std::path::PathBuf;
 
+use beaker::collage::page::Paper;
 use serde::{Deserialize, Serialize};
 
 use crate::collection::{KindOrder, PhotoOrder, Rules};
@@ -92,6 +93,37 @@ impl Layers {
     }
 }
 
+/// What the page with the credits of a collage looks like.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Credits {
+    /// Who took the photos.
+    pub name: String,
+    pub is_white: bool,
+    /// Otherwise, it is the usual one where the person lives.
+    pub paper: Option<Paper>,
+}
+
+impl Credits {
+    pub fn paper(&self) -> Paper {
+        let usual = || usual_paper(&sys_locale::get_locale().unwrap_or_default());
+        self.paper.unwrap_or_else(usual)
+    }
+}
+
+/// The paper that most printers have in the country of a locale such as "en-US".
+fn usual_paper(locale: &str) -> Paper {
+    /// As in Unicode's CLDR.
+    const LETTER: [&str; 14] = [
+        "BZ", "CA", "CL", "CO", "CR", "GT", "MX", "NI", "PA", "PH", "PR", "SV", "US", "VE",
+    ];
+    let mut parts = locale.split(['-', '_', '.', '@']).skip(1);
+    match parts.any(|part| LETTER.contains(&part)) {
+        true => Paper::Letter,
+        false => Paper::A4,
+    }
+}
+
 /// Fields that a file from another version lacks get their defaults.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -100,6 +132,7 @@ pub struct Settings {
     pub options: Options,
     /// The design of collages.
     pub collage: crate::collage::Recipe,
+    pub credits: Credits,
     /// Whether somebody has found out that the birds of a collage can be touched.
     pub knows_collages: bool,
     /// The same for an animation.
@@ -187,5 +220,20 @@ impl Settings {
         // In a private tab there may be no storage. Then the settings last as long as the page.
         crate::web::store(KEY, &serde_json::to_string(self)?);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_country_decides_about_the_paper() {
+        for letter in ["en-US", "fr-CA", "es_MX.UTF-8", "es-419-CO"] {
+            assert_eq!(usual_paper(letter), Paper::Letter, "{letter}");
+        }
+        for other in ["en-GB", "de", "zh-Hant-TW", "ca-ES", "C.UTF-8", ""] {
+            assert_eq!(usual_paper(other), Paper::A4, "{other}");
+        }
     }
 }

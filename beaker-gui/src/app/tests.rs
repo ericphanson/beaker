@@ -2662,6 +2662,7 @@ fn every_view_fits_every_size() {
             Over::Rules,
             Over::Save,
             Over::Collage,
+            Over::Credits,
             Over::Settings,
             Over::How,
             Over::Licenses,
@@ -3838,6 +3839,46 @@ fn a_collage_is_saved_as_what_was_chosen_last() {
     assert!(offer.name.ends_with(".png"), "{}", offer.name);
     let format = image::guess_format(&offer.file.unwrap()).unwrap();
     assert_eq!(format, image::ImageFormat::Png);
+}
+
+#[test]
+fn a_page_with_the_credits_follows_the_collage_and_what_is_typed() {
+    let mut gui = collages([390.0, 844.0]);
+    let page = |gui: &mut Gui, title: &str| {
+        let start = Instant::now();
+        loop {
+            gui.step();
+            let leaf = gui.state().views.collages.leaf();
+            assert_eq!(leaf.problem, None);
+            if let Some(file) = leaf.file.clone().filter(|_| leaf.words[0] == title) {
+                assert!(file.starts_with(b"%PDF") && leaf.picture.is_some());
+                return (file, leaf.title);
+            }
+            assert!(start.elapsed().as_secs() < 120, "there is no page");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    click(&mut gui, "Credits");
+    let (first, title) = page(&mut gui, "");
+    assert!(!title.is_empty());
+    // Whoever writes no title gets that one.
+    click(&mut gui, &title);
+    gui.event(Event::Text("Herons".into()));
+    let (second, usual) = page(&mut gui, "Herons");
+    assert!(!Arc::ptr_eq(&first, &second) && usual == title);
+    click(&mut gui, "White");
+    gui.run_steps(2);
+    assert!(gui.state().views.collages.leaf().file.is_none());
+    page(&mut gui, "Herons");
+    assert!(gui.state().settings.credits.is_white);
+    // The words belong to that collage.
+    click(&mut gui, "Close");
+    let birds = gui.state().views.collages.items()[..1].to_vec();
+    let ctx = gui.ctx.clone();
+    gui.state_mut().apply(Action::Make(Make::Of(birds)), &ctx);
+    settle(&mut gui);
+    click(&mut gui, "Credits");
+    assert_ne!(page(&mut gui, "").1, title);
 }
 
 /// In these, a bird can have several places, and only one of them would move.

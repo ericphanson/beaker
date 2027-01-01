@@ -1,0 +1,248 @@
+//! The page with the credits of a collage. It is made while its sheet is open, which is `sheets::credits`.
+
+use std::sync::Arc;
+
+use beaker::collage::credit::{Credit, Role};
+use beaker::collage::page::Words;
+use beaker::species::Name;
+use egui::{ColorImage, Context, TextureHandle, TextureOptions, Ui};
+
+use super::{Collages, PAUSE};
+use crate::collage::studio;
+use crate::collage::studio::page::{Contents, Order, Ready, Sitting};
+use crate::collage::Leaf;
+use crate::examples;
+use crate::nav::Over;
+use crate::sheets::credits::WIDEST;
+use crate::view::Cx;
+
+/// A page that is ready.
+struct Made {
+    picture: Option<TextureHandle>,
+    file: Arc<Vec<u8>>,
+    pages: usize,
+    title: String,
+}
+
+#[derive(Default)]
+pub struct Credits {
+    /// The title and the sentence below it. They belong to one collage.
+    words: [String; 2],
+    /// Everything that a person can type, and since when it is so.
+    typed: Option<([String; 3], f64)>,
+    /// What was ordered last, and its number.
+    ordered: Option<(u64, Order)>,
+    /// Whether the last order is carried out, and nothing has changed since.
+    is_done: bool,
+    /// The last page stays until the next one is there.
+    page: Option<Made>,
+    problem: Option<String>,
+    #[cfg(target_arch = "wasm32")]
+    files: files::Files,
+}
+
+impl Credits {
+    pub fn write(&mut self, words: [String; 2]) {
+        self.words = words;
+    }
+
+    pub fn take(
+        &mut self,
+        ctx: &Context,
+        number: u64,
+        result: Result<Ready, String>,
+        bytes: Option<Vec<u8>>,
+    ) {
+        if self
+            .ordered
+            .as_ref()
+            .is_none_or(|(last, _)| *last != number)
+        {
+            return;
+        }
+        self.is_done = true;
+        self.problem = None;
+        match result {
+            Ok(Ready { size, pages, title }) => {
+                let size = size.map(|side| side as usize);
+                let mut pixels = bytes.unwrap_or_default();
+                let file = pixels.split_off((4 * size[0] * size[1]).min(pixels.len()));
+                let is_whole = pixels.len() == 4 * size[0] * size[1];
+                let image = is_whole.then(|| ColorImage::from_rgba_premultiplied(size, &pixels));
+                let picture =
+                    image.map(|image| ctx.load_texture("credits", image, TextureOptions::LINEAR));
+                self.page = Some(Made {
+                    picture,
+                    file: file.into(),
+                    pages,
+                    title,
+                });
+            }
+            Err(problem) => self.problem = Some(problem),
+        }
+    }
+
+    /// The studio was opened again.
+    pub fn forget_studio(&mut self) {
+        (self.ordered, self.is_done) = (None, false);
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.files = Default::default();
+        }
+    }
+}
+
+impl Collages {
+    /// What `sheets::credits` shows.
+    pub fn leaf(&self) -> Leaf {
+        let Credits {
+            words,
+            page,
+            problem,
+            is_done,
+            ordered,
+            ..
+        } = &self.credits;
+        let page = page.as_ref();
+        let is_own = |sitting: &Sitting| sitting.credit.author.is_none();
+        let has_own = |(_, order): &(u64, Order)| order.of.sitters.iter().any(is_own);
+        Leaf {
+            words: words.clone(),
+            title: page.map(|page| page.title.clone()).unwrap_or_default(),
+            picture: page.and_then(|page| page.picture.clone()),
+            file: page.filter(|_| *is_done).map(|page| page.file.clone()),
+            pages: page.map_or(1, |page| page.pages),
+            has_own: ordered.as_ref().is_some_and(has_own),
+            problem: problem
+                .clone()
+                .or(self.gives_up().then(|| super::STOPPED.into())),
+            name: format!("{}-credits.pdf", self.file_name()),
+        }
+    }
+
+    /// Orders the page if its sheet is open and something has changed.
+    pub(super) fn make_page(&mut self, ui: &Ui, cx: &Cx) {
+        if cx.nav.over != Some(Over::Credits) {
+            return;
+        }
+        let (Some(live), Some((.., asked))) = (&self.live, &self.ordered) else {
+            return;
+        };
+        let plan = &asked.plan;
+        let has_all = self.original.has_all(plan, plan.size) && !self.waits_for_files(plan);
+        // Without their joints, the birds would stand on the lowest point of their outlines.
+        if !has_all || self.cast.joined().is_some() {
+            return;
+        }
+        let settings = &cx.settings.credits;
+        let [title, note] = &self.credits.words;
+        let typed = [title, note, &settings.name].map(Clone::clone);
+        let time = ui.input(|input| input.time);
+        let known = self.credits.typed.take();
+        let known = known.filter(|(known, _)| *known == typed);
+        let (typed, since) = known.unwrap_or((typed, time));
+        let [title, note, name] = typed.clone().map(Some);
+        self.credits.typed = Some((typed, since));
+        let sitting = |bird: &u32| {
+            let item = self.cast.item(*bird);
+            let photo = &cx.collection.photos[item.photo];
+            let example = examples::at(&photo.source.path).filter(|_| cx.has_examples);
+            Sitting {
+                photo: item.photo,
+                name: cx.collection.name(item).1.map(|name| Name {
+                    probability: 1.0,
+                    ..name.clone()
+                }),
+                credit: example.map_or(Credit::of(Role::Photo, ""), examples::Example::credit),
+            }
+        };
+        let order = Order {
+            of: Box::new(Contents {
+                sitters: plan.birds.iter().map(sitting).collect(),
+                plan: plan.clone(),
+                version: [asked.round, asked.fits, self.cast.joints, asked.planted],
+            }),
+            words: Words {
+                title,
+                note,
+                name,
+                is_white: settings.is_white,
+            },
+            paper: settings.paper(),
+            wide: (WIDEST * ui.pixels_per_point().min(3.0)) as u32,
+        };
+        let last = self.credits.ordered.as_ref();
+        if last.is_some_and(|(_, last)| *last == order) {
+            return;
+        }
+        self.credits.is_done = false;
+        let rest = since + PAUSE - time;
+        if last.is_some_and(|(_, last)| last.words != order.words) && rest > 0.0 {
+            let rest = std::time::Duration::from_secs_f64(rest);
+            return ui.ctx().request_repaint_after(rest);
+        }
+        #[cfg(target_arch = "wasm32")]
+        if !self.credits.files.bring(live, &self.needed(), plan.paper) {
+            return;
+        }
+        let number = last.map_or(0, |(number, _)| *number) + 1;
+        live.order(studio::Order::Page(number, order.clone().into()));
+        self.credits.ordered = Some((number, order));
+    }
+}
+
+/// What a website downloads for the page: its fonts, and small pictures of whole plates and paintings.
+#[cfg(target_arch = "wasm32")]
+mod files {
+    use std::collections::BTreeSet;
+
+    use beaker::collage::page::Face;
+    use beaker::collage::Decoration;
+
+    use crate::collage::studio::Desk;
+    use crate::collage::Paper;
+    use crate::web::{background, font, is_missing};
+
+    /// Those that the studio has.
+    #[derive(Default)]
+    pub struct Files(BTreeSet<&'static str>);
+
+    impl Files {
+        /// Asks for those that the page needs and gives them to the studio. Returns whether all are there. Whatever cannot be
+        /// downloaded is replaced.
+        pub fn bring(&mut self, desk: &Desk, decorations: &[Decoration], paper: Paper) -> bool {
+            let mut has_all = true;
+            for face in Face::ALL {
+                let Some(name) = face.file_name().filter(|name| !self.0.contains(name)) else {
+                    continue;
+                };
+                match font(name) {
+                    Some(file) => {
+                        desk.install_letters(face, &file);
+                        self.0.insert(name);
+                    }
+                    None => has_all &= is_missing(name),
+                }
+            }
+            let plates = decorations.iter().map(|one| one.name());
+            let painting = match paper {
+                Paper::Picture(scenery) => Some(scenery.name()),
+                _ => None,
+            };
+            for name in plates.chain(painting) {
+                if self.0.contains(name) {
+                    continue;
+                }
+                let path = format!("plates/{name}");
+                match background(&path) {
+                    Some(file) => {
+                        desk.lay_out(name, &file);
+                        self.0.insert(name);
+                    }
+                    None => has_all &= is_missing(&path),
+                }
+            }
+            has_all
+        }
+    }
+}

@@ -1060,6 +1060,8 @@ pub enum Make {
     Done,
     /// The kind of file to save.
     File(studio::Kind),
+    /// The title of the page with the credits, and the sentence below it.
+    Words([String; 2]),
     Animate(animation::Make),
 }
 
@@ -1082,6 +1084,24 @@ pub struct Offer {
     pub has_text: bool,
     /// What could not be loaded, and is not in the file.
     pub lacks: Vec<&'static str>,
+}
+
+/// The page with the credits, for `sheets::credits`.
+#[derive(Clone, Default)]
+pub struct Leaf {
+    /// The title that the person has written, and a sentence below it.
+    pub words: [String; 2],
+    /// The title that the page has without one.
+    pub title: String,
+    /// The first page. It stays until the next one is made.
+    pub picture: Option<egui::TextureHandle>,
+    /// The finished file. `None` while it is being made.
+    pub file: Option<Arc<Vec<u8>>>,
+    pub pages: usize,
+    /// Whether nobody knows who took some of the photos.
+    pub has_own: bool,
+    pub problem: Option<String>,
+    pub name: String,
 }
 
 /// Everything that determines a picture, for `studio`.

@@ -3,6 +3,7 @@
 //! "Close" are the same.
 
 pub mod collage;
+pub mod credits;
 pub mod find;
 pub mod how;
 pub mod licenses;
@@ -73,6 +74,7 @@ const PAD: f32 = 12.0;
 pub struct Sheets {
     about: About,
     pub collage: collage::Save,
+    pub credits: credits::Credits,
     find: find::Find,
     how: how::How,
     licenses: licenses::Licenses,
@@ -97,6 +99,7 @@ impl Sheets {
         Some(match over {
             Over::About(_) => &mut self.about,
             Over::Collage => &mut self.collage,
+            Over::Credits => &mut self.credits,
             Over::Find => &mut self.find,
             Over::How => &mut self.how,
             Over::Licenses => &mut self.licenses,
@@ -121,6 +124,7 @@ impl Sheets {
             (self.shown, self.pulled) = (open, 0.0);
             match open {
                 Some(Over::Find) => self.find = find::Find::default(),
+                Some(Over::Credits) => self.credits.begin(),
                 Some(Over::Name) => self.name = name::Names::default(),
                 Some(Over::Save) => self.save.begin(cx),
                 Some(Over::Settings) => self.settings.begin(),

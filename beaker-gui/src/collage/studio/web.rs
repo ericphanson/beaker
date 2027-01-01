@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 
+use beaker::collage::page::Face;
 use beaker::collage::pattern::kaleidoscope::{Head, Layer};
 use beaker::collage::{About, Decoration, Rect, Scenery, Typeface};
 use image::{RgbImage, RgbaImage};
@@ -39,6 +40,9 @@ enum Message {
     /// Whether it is behind a scene, and not behind a collage.
     Background(u32, [u32; 2], bool),
     Font(Typeface),
+    /// The same for the page with the credits.
+    Letters(Face),
+    Plate(String),
     Order(Order),
 }
 
@@ -127,6 +131,17 @@ impl Desk {
         self.send(&Message::Font(font), Some(Uint8Array::from(file)));
     }
 
+    /// The file of a font for the page with the credits.
+    pub fn install_letters(&self, face: Face, file: &[u8]) {
+        self.send(&Message::Letters(face), Some(Uint8Array::from(file)));
+    }
+
+    /// The small picture of a whole plate or painting, for the same page.
+    pub fn lay_out(&self, name: &str, file: &[u8]) {
+        let message = Message::Plate(name.into());
+        self.send(&message, Some(Uint8Array::from(file)));
+    }
+
     pub fn order(&self, order: Order) {
         self.send(&Message::Order(order), None);
     }
@@ -196,6 +211,13 @@ pub fn studio_take(text: &str, bytes: Option<Uint8Array>) {
             }
         }
         Message::Font(font) => font.install(bytes.map(|bytes| bytes.to_vec()).unwrap_or_default()),
+        Message::Letters(face) => {
+            face.install(bytes.map(|bytes| bytes.to_vec()).unwrap_or_default());
+        }
+        Message::Plate(name) => {
+            let file = bytes.map(|bytes| bytes.to_vec()).unwrap_or_default();
+            studio.lay_out(name, file);
+        }
         Message::Order(order) => studio.take(order),
     });
 }

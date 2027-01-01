@@ -1733,6 +1733,9 @@ impl App {
             if cx.nav.over == Some(Over::Collage) {
                 sheets.collage.offer = views.collages.offer(cx.collection);
             }
+            if cx.nav.over == Some(Over::Credits) {
+                sheets.credits.leaf = views.collages.leaf();
+            }
             sheets.show(ui, &mut cx, area, &all);
         }
         if self.is_closing {

@@ -6,6 +6,7 @@ use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
+use beaker::collage::credit::{Credit, Role};
 use beaker::detector::Bird;
 use beaker::geometry::PixelRect;
 use beaker::photo::{Found, Glance, Source};
@@ -105,6 +106,15 @@ pub const SIDE: u32 = 1400;
 pub const SMALL_SIDE: u32 = 640;
 
 impl Example {
+    pub fn credit(&self) -> Credit {
+        Credit {
+            author: Some(self.author.clone().into()),
+            license: Some(self.license.clone().into()),
+            source: Some(self.source.clone().into()),
+            ..Credit::of(Role::Photo, "")
+        }
+    }
+
     /// The path of the photo on the site.
     pub fn path(&self) -> String {
         format!("{FOLDER}/{}", self.file)

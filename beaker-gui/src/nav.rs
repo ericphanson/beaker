@@ -94,6 +94,8 @@ pub enum Over {
     Save,
     /// Saves the collage.
     Collage,
+    /// The page with its credits.
+    Credits,
     Settings,
     How,
     Licenses,
@@ -102,7 +104,7 @@ pub enum Over {
 }
 
 impl Over {
-    const ALL: [(Over, &'static str); 13] = [
+    const ALL: [(Over, &'static str); 14] = [
         (Over::Filter, "filter"),
         (Over::Menu, "menu"),
         (Over::Models, "models"),
@@ -113,6 +115,7 @@ impl Over {
         (Over::Rules, "rules"),
         (Over::Save, "save"),
         (Over::Collage, "collage"),
+        (Over::Credits, "credits"),
         (Over::Settings, "settings"),
         (Over::How, "how"),
         (Over::Licenses, "licenses"),

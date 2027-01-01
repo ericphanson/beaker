@@ -7,6 +7,7 @@
 pub mod animation;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
+pub mod page;
 pub mod scene;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
@@ -91,6 +92,8 @@ pub enum Order {
         plan: Box<Plan>,
         kind: Kind,
     },
+    /// The page with the credits.
+    Page(u64, Box<page::Order>),
     /// The joints of a bird, in fractions of the photo's width.
     Joints(u32, Box<Joints>),
     Animation(animation::Order),
@@ -201,6 +204,7 @@ pub enum Answer {
     Scene(scene::Answer),
     /// The size of a finished file, which comes beside it, or why there is none.
     Saved(u64, Result<[u32; 2], String>),
+    Page(u64, Result<page::Ready, String>),
     /// The large picture does not work.
     Failed {
         number: u64,
@@ -316,6 +320,7 @@ pub struct Studio {
     show: Option<Show>,
     previews: VecDeque<(u32, Plan)>,
     save: Option<(u64, Plan, Kind)>,
+    page: page::Work,
     animation: animation::Work,
     scene: scene::Work,
     /// The arrangements of the last pictures, with their numbers. Moving a bird by hand does not change them, "Undo" goes
@@ -598,6 +603,7 @@ impl Studio {
             }
             Order::Previews(plans) => self.previews = plans.into(),
             Order::Save { number, plan, kind } => self.save = Some((number, *plan, kind)),
+            Order::Page(number, order) => self.page.order = Some((number, *order)),
             Order::Joints(number, joints) => {
                 if let Some(Member { bird, sitting, .. }) = self.birds.get_mut(&number) {
                     bird.about.joints = joints_on(&bird.about, bird.pixels.width(), *joints);
@@ -658,6 +664,9 @@ impl Studio {
                 Ok((bytes, size)) => (Answer::Saved(number, Ok(size)), Some(bytes)),
                 Err(error) => (Answer::Saved(number, Err(format!("{error:#}"))), None),
             }]);
+        }
+        if let Some(page) = self.make_page(is_wanted) {
+            return Some(vec![page]);
         }
         let Some((id, plan)) = self.previews.pop_front() else {
             return self.set_scene().or_else(|| self.animate(is_wanted));
@@ -1504,6 +1513,7 @@ impl Studio {
         let unused = (0..numbers.len()).filter(|bird| !drawn.birds.contains(bird));
         self.unused = unused.map(|bird| numbers[bird]).collect();
         self.ring = drawn.ring;
+        self.page.large = drawn.large;
         Ok(drawn.picture)
     }
 
@@ -1541,22 +1551,12 @@ impl Studio {
         kind: Kind,
         is_wanted: &(dyn Fn() -> bool + Sync),
     ) -> Result<(Vec<u8>, [u32; 2])> {
-        // As on the screen, although better cutouts may have come since.
-        let stays = self.pictures.back().map(|(number, _)| (*number, false));
-        let (scene, picture, _) = self.unprinted(plan, None, stays, is_wanted)?;
-        let picture = match &plan.print {
-            Some(how) => {
-                let scene = scene.unwrap_or_else(|| in_the_middle(picture));
-                let printed = print::print(&scene, how, &|_, _| is_wanted())?;
-                if kind == Kind::Svg {
-                    let svg = printed.svg().context("this print has no lines")?;
-                    return Ok((svg.into_bytes(), printed.picture.dimensions().into()));
-                }
-                DynamicImage::from(printed.picture)
-            }
-            None => DynamicImage::from(picture),
-        };
+        let (picture, printed) = self.finished(plan, is_wanted)?;
         let size = [picture.width(), picture.height()];
+        if let (Kind::Svg, Some(printed)) = (kind, printed) {
+            let svg = printed.svg().context("this print has no lines")?;
+            return Ok((svg.into_bytes(), size));
+        }
         let mut file = Cursor::new(Vec::new());
         match kind {
             Kind::Png if plan.paper == Paper::Transparent => {

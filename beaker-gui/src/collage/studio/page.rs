@@ -1,0 +1,247 @@
+//! The page with the credits of a collage. `sheets::credits` shows it.
+
+use std::collections::BTreeSet;
+
+use anyhow::{ensure, Result};
+use beaker::collage::credit::Credit;
+use beaker::collage::page::{Paper, Piece, Sheet, Sitter, Words};
+use beaker::collage::print::{self, Printed};
+#[cfg(not(target_arch = "wasm32"))]
+use beaker::collage::{Decoration, Scenery};
+use beaker::collage::{Design, Names};
+use beaker::species::Name;
+use image::{DynamicImage, RgbaImage};
+use serde::{Deserialize, Serialize};
+
+use super::{in_the_middle, premultiplied, Studio, Told, PLANTS};
+use crate::collage::{self, Plan};
+use crate::examples;
+
+/// What the page shows, and how.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Order {
+    pub of: Box<Contents>,
+    pub words: Words,
+    pub paper: Paper,
+    /// How many pixels the preview has from side to side.
+    pub wide: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Contents {
+    pub plan: Plan,
+    /// The birds of the plan in the same order.
+    pub sitters: Vec<Sitting>,
+    /// It changes when a bird gets another cutout or its joints, or a plant its file.
+    pub version: [u32; 4],
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Sitting {
+    /// Birds with the same number come from the same photo.
+    pub photo: usize,
+    pub name: Option<Name>,
+    pub credit: Credit,
+}
+
+/// The first page in RGBA comes beside it, and after that the PDF.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Ready {
+    /// Of the preview.
+    pub size: [u32; 2],
+    pub pages: usize,
+    /// The title that the page has if nobody writes another one.
+    pub title: String,
+}
+
+#[derive(Default)]
+pub struct Work {
+    /// It replaces the last one if that is not made yet.
+    pub order: Option<(u64, Order)>,
+    /// The last piece, because only the words change while somebody types.
+    known: Option<(Box<Contents>, Piece)>,
+    /// The bird in the last pattern that is made of the others.
+    pub large: Option<usize>,
+    /// The small pictures of whole plates and paintings, by the names of their parts.
+    #[cfg(target_arch = "wasm32")]
+    plates: std::collections::BTreeMap<String, Vec<u8>>,
+}
+
+impl Work {
+    #[cfg(target_arch = "wasm32")]
+    fn plate(&self, name: &str) -> Option<RgbaImage> {
+        Some(examples::picture(self.plates.get(name)?)?.into_rgba8())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn plate(&self, name: &str) -> Option<RgbaImage> {
+        let scenery = Scenery::ALL.iter().find(|one| one.name() == name);
+        let decoration = || Decoration::ALL.iter().find(|one| one.name() == name);
+        let plate = match scenery {
+            Some(scenery) => scenery.plate(),
+            None => decoration()?.plate(),
+        };
+        Some(examples::picture(plate)?.into_rgba8())
+    }
+}
+
+impl Studio {
+    /// The website has downloaded the small picture of a plate.
+    #[cfg(target_arch = "wasm32")]
+    pub fn lay_out(&mut self, name: String, file: Vec<u8>) {
+        self.page.plates.insert(name, file);
+    }
+
+    /// The finished picture of a plan, and how it was printed.
+    pub(super) fn finished(
+        &mut self,
+        plan: &Plan,
+        is_wanted: &(dyn Fn() -> bool + Sync),
+    ) -> Result<(DynamicImage, Option<Printed>)> {
+        // As on the screen, although better cutouts may have come since.
+        let stays = self.pictures.back().map(|(number, _)| (*number, false));
+        let (scene, picture, _) = self.unprinted(plan, None, stays, is_wanted)?;
+        let Some(how) = &plan.print else {
+            return Ok((picture.into(), None));
+        };
+        let scene = scene.unwrap_or_else(|| in_the_middle(picture));
+        let printed = print::print(&scene, how, &|_, _| is_wanted())?;
+        Ok((printed.picture.clone().into(), Some(printed)))
+    }
+
+    /// Makes the page that was ordered last.
+    pub(super) fn make_page(&mut self, is_wanted: &(dyn Fn() -> bool + Sync)) -> Option<Told> {
+        let (number, order) = self.page.order.take()?;
+        Some(match self.page_of(order, is_wanted) {
+            Ok((ready, bytes)) => (super::Answer::Page(number, Ok(ready)), Some(bytes)),
+            Err(error) => (super::Answer::Page(number, Err(format!("{error:#}"))), None),
+        })
+    }
+
+    fn page_of(
+        &mut self,
+        order: Order,
+        is_wanted: &(dyn Fn() -> bool + Sync),
+    ) -> Result<(Ready, Vec<u8>)> {
+        let Order {
+            of,
+            words,
+            paper,
+            wide,
+        } = order;
+        let known = self.page.known.take().filter(|(its, _)| *its == of);
+        let mut piece = match known {
+            Some((_, piece)) => piece,
+            None => self.piece(&of.plan, &of.sitters, is_wanted)?,
+        };
+        let chosen = words.title.clone().filter(|title| !title.trim().is_empty());
+        let usual = Some(of.plan.title.text.clone()).filter(|title| !title.trim().is_empty());
+        piece.words = Words {
+            title: usual.clone(),
+            ..words
+        };
+        let title = piece.title();
+        piece.words.title = chosen.or(usual);
+        let page = piece.page(paper);
+        let density = wide as f32 / page.inches()[0];
+        let picture = DynamicImage::from(page.picture(0, density)).into_rgba8();
+        let ready = Ready {
+            size: picture.dimensions().into(),
+            pages: page.count(),
+            title,
+        };
+        let mut bytes = premultiplied(picture);
+        bytes.extend(page.pdf());
+        self.page.known = Some((of, piece));
+        Ok((ready, bytes))
+    }
+
+    fn piece(
+        &mut self,
+        plan: &Plan,
+        sitters: &[Sitting],
+        is_wanted: &(dyn Fn() -> bool + Sync),
+    ) -> Result<Piece> {
+        let (picture, _) = self.finished(plan, is_wanted)?;
+        let (mut boughs, mut decorations, mut large) = (Vec::new(), Vec::new(), None);
+        let shown: BTreeSet<u32> = match plan.design {
+            Design::Pattern(pattern) if pattern.is_from_photo() => {
+                plan.birds.iter().take(1).copied().collect()
+            }
+            Design::Pattern(_) => {
+                let shown = plan.birds.iter().filter(|bird| !self.unused.contains(bird));
+                let (numbers, _) = self.birds_of(plan);
+                large = self
+                    .page
+                    .large
+                    .and_then(|large| numbers.get(large).copied());
+                shown.copied().collect()
+            }
+            Design::Layout(_) => {
+                let stays = self.pictures.back().map(|(number, _)| (*number, false));
+                let found = self.arranged(plan, 0, stays, is_wanted)?;
+                let plants = found.arrangement.setting.boughs.iter();
+                boughs.extend(plants.map(|one| (one.decoration, PLANTS + one.decoration as u32)));
+                boughs.sort();
+                boughs.dedup();
+                let places = found.arrangement.places.iter();
+                let there = BTreeSet::from_iter(places.map(|place| found.numbers[place.bird]));
+                let around = plan.decorations.iter().map(|(one, _)| one);
+                let around = around.filter(|one| there.contains(&one.number));
+                decorations.extend(around.map(|one| (one.what, one.number)));
+                there
+            }
+        };
+        let mut birds = Vec::new();
+        for (number, sitting) in plan.birds.iter().zip(sitters) {
+            let Some(member) = self.birds.get(number).filter(|_| shown.contains(number)) else {
+                continue;
+            };
+            let mut bird = member.bird.clone();
+            let name = sitting.name.as_ref().map(Names::from);
+            bird.about.names = name.or(bird.about.names);
+            birds.push(Sitter {
+                bird,
+                photo: sitting.photo,
+                credit: sitting.credit.clone(),
+                is_large: large == Some(*number),
+            });
+        }
+        ensure!(!birds.is_empty(), "there are no birds");
+        let mut sheets = Vec::new();
+        for (k, (what, number)) in boughs.iter().chain(&decorations).enumerate() {
+            let credit = what.credit();
+            if sheets.iter().any(|sheet: &Sheet| sheet.credit == credit) {
+                continue;
+            }
+            // If the plate could not be downloaded, what was cut out of it takes its place.
+            let cutout = || Some(RgbaImage::clone(&self.birds.get(number)?.bird.pixels));
+            let picture = self.page.plate(what.name()).or_else(cutout);
+            sheets.extend(picture.map(|picture| Sheet {
+                credit,
+                picture,
+                holds_birds: k < boughs.len(),
+            }));
+        }
+        if let collage::Paper::Picture(scenery) = plan.paper {
+            let file = || Some(examples::picture(self.sceneries.get(&scenery)?)?.into_rgba8());
+            let picture = self.page.plate(scenery.name()).or_else(file);
+            sheets.extend(picture.map(|picture| Sheet {
+                credit: scenery.credit(),
+                picture,
+                holds_birds: false,
+            }));
+        }
+        let has_title = !plan.title.text.trim().is_empty();
+        let has_title = has_title && matches!(plan.design, Design::Layout(_));
+        Ok(Piece {
+            picture: picture.into_rgba8(),
+            birds,
+            sheets,
+            font: has_title.then(|| plan.title.font.credit()),
+            design: Some(plan.design.clone()),
+            is_print: plan.print.is_some(),
+            words: Words::default(),
+        })
+    }
+}

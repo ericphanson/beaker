@@ -16,6 +16,7 @@ mod fonts;
 mod frames;
 mod lettering;
 pub mod library;
+mod page;
 mod panels;
 mod piece;
 #[path = "scene.rs"]
@@ -47,7 +48,7 @@ use self::choose::Chooser;
 use self::decorations::Decor;
 use self::film::Film;
 use self::fonts::Fonts;
-pub use self::panels::{title, DESIGNS};
+pub use self::panels::{text_field, title, DESIGNS};
 use self::piece::{Original, Place};
 use self::stage::{Stage, Wish};
 use super::{Aside, Cx, Drawer, Title, Verb, View};
@@ -216,6 +217,7 @@ pub struct Collages {
 
     file: Option<File>,
     file_kind: Option<studio::Kind>,
+    credits: page::Credits,
     /// Which collage a browser has stopped, and how often.
     broken: Option<(Choice, u32)>,
     animation: animation::Animation,
@@ -414,6 +416,7 @@ impl View for Collages {
             self.library.close();
         }
         self.make_files(cx);
+        self.make_page(ui, cx);
     }
 
     fn verbs(&self, cx: &Cx) -> Vec<Verb> {
@@ -467,6 +470,11 @@ impl View for Collages {
         let shuffle = make("Shuffle", Make::Shuffle).key(Key::S, "S");
         verbs.push(shuffle.enabled(self.kind().can_shuffle()));
         verbs.push(Verb::Space);
+        // On a phone, the sheet that saves the collage leads there.
+        if cx.frame.is_desk() {
+            let credits = Verb::new("Credits", Action::Show(Over::Credits));
+            verbs.push(credits.enabled(self.can_be_saved()));
+        }
         let save = Verb::new("Save", Action::Show(Over::Collage)).look(Tone::Main);
         verbs.push(save.enabled(self.can_be_saved()));
         verbs
@@ -525,6 +533,7 @@ impl Collages {
             Make::Redo => self.redo(),
             Make::Done => self.held = None,
             Make::File(kind) => self.file_kind = Some(kind),
+            Make::Words(words) => self.credits.write(words),
             Make::Animate(make) => self.make_animation(make),
             Make::InFront(is_in_front) => {
                 let held = self.held;
@@ -756,15 +765,7 @@ impl Collages {
                 Some(Err(problem)) => Some(problem.clone()),
                 _ => self.gives_up().then(|| STOPPED.into()),
             },
-            name: format!(
-                "{}.{}",
-                self.kind()
-                    .title(self.count())
-                    .to_lowercase()
-                    .replace([' ', ','], "-")
-                    .replace("--", "-"),
-                kind.extension()
-            ),
+            name: format!("{}.{}", self.file_name(), kind.extension()),
             // It does not know the names that somebody has corrected.
             command: plan
                 .filter(|_| !is_corrected)
@@ -1064,6 +1065,7 @@ impl Collages {
     /// Another collage: of the birds that beaker chooses in this way, or of these.
     fn choose(&mut self, source: Source, birds: BTreeSet<u32>) {
         (self.held, self.planned) = (None, 0);
+        self.credits.write(Default::default());
         self.commit(|choice| {
             *choice = Choice {
                 recipe: choice.recipe.clone(),
@@ -1306,8 +1308,10 @@ impl Collages {
         let (seats, wanted) = (seats.to_vec(), &self.choice.wanted);
         // Only birds that move need joints, and those that hold on to a branch.
         let is_moving = cx.nav.place == Page::Animation;
+        // On the page with the credits, birds stand on an edge.
+        let has_page = cx.nav.over == Some(Over::Credits);
         let sitting = match self.kind() {
-            Kind::Branch if !is_moving => self.in_place(),
+            kind if !is_moving && (kind == Kind::Branch || has_page) => self.in_place(),
             _ => Vec::new(),
         };
         let cuts = match self.gives_up() {
@@ -1342,7 +1346,7 @@ impl Collages {
     /// birds.
     fn expect(&mut self, cx: &Cx) {
         // Whoever saves the collage now wants the birds that are there, without gaps between them.
-        let is_saved = cx.nav.over == Some(Over::Collage);
+        let is_saved = is_saving(cx);
         // Nothing may slip away from a finger that comes to the handle of the held bird.
         if self.held.is_some() && !self.is_arranged() && !is_saved {
             return;
@@ -1411,6 +1415,10 @@ impl Collages {
                         file.done = Some(result.map(|size| (size, bytes)));
                     }
                 }
+                (Answer::Page(number, result), bytes) => {
+                    self.broken = None;
+                    self.credits.take(ctx, number, result, bytes);
+                }
                 (Answer::Animation(answer), bytes) => self.animation.take(answer, bytes),
                 (Answer::Scene(answer), bytes) => self.scenes.take(ctx, answer, bytes),
                 (told, _) if told.number().is_some_and(|number| number <= self.outdated) => {}
@@ -1473,6 +1481,7 @@ impl Collages {
             self.fonts.forget_studios();
             self.cast.forget();
             self.scenes.forget();
+            self.credits.forget_studio();
             // If a GIF was too much for it, the birds can still be shown.
             if !self.animation.forget() {
                 let before = self.broken.take();
@@ -2131,7 +2140,7 @@ impl Collages {
 
     /// Whether decorations stay away because birds are still to come, except those that are on the screen.
     fn decorations_wait(&self, cx: &Cx) -> bool {
-        let is_saved = cx.nav.over == Some(Over::Collage);
+        let is_saved = is_saving(cx);
         self.is_open() && !is_saved && !self.stage.has_decorations()
     }
 
@@ -2334,8 +2343,7 @@ impl Collages {
         }
         if let (true, Some((photo, _)), Some(piece)) = (is_from_photo, its, asked.plan.piece()) {
             // The file needs more pixels than the screen.
-            let is_saving = cx.nav.over == Some(Over::Collage);
-            let size = if is_saving { self.size } else { view };
+            let size = if is_saving(cx) { self.size } else { view };
             let excerpt = self.original.sharpen(photo, &piece, size, time);
             cx.actions.extend(excerpt.map(Action::Excerpt));
         }
@@ -2420,6 +2428,12 @@ impl Collages {
             plan.filter(|plan| !is_sort || !plan.is_wallpaper() || plan.choices.piece.is_some())
         };
         self.film.order(side, self.sampled, plan);
+    }
+
+    /// Without an extension.
+    fn file_name(&self) -> String {
+        let title = self.kind().title(self.count()).to_lowercase();
+        title.replace([' ', ','], "-").replace("--", "-")
     }
 
     fn file_kinds(&self) -> (Vec<studio::Kind>, studio::Kind) {
@@ -2948,6 +2962,11 @@ fn busy(ui: &Ui, canvas: Rect, since: f64) {
 fn quiet(ui: &mut Ui, text: &str) {
     let text = RichText::new(text).font(sans(SMALL)).color(pencil());
     ui.add(egui::Label::new(text).wrap());
+}
+
+/// Whether somebody saves the collage, or the page with its credits.
+fn is_saving(cx: &Cx) -> bool {
+    matches!(cx.nav.over, Some(Over::Collage | Over::Credits))
 }
 
 /// Whether the page is open on which birds are chosen.
