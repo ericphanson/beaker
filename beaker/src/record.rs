@@ -184,7 +184,7 @@ pub struct Moving {
     /// The name of its species, or of its genus or family if the species is uncertain.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// What it does in a scene, in one or two words, for example `Circles`.
+    /// What it does in a scene, in one or two words, for example `circles`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verb: Option<String>,
     /// Where it is if it stays in its place in a collage.
