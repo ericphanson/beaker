@@ -1763,11 +1763,8 @@ fn a_bird_that_is_tapped_notices_it_and_goes_on() {
             let since = 0.1 * k as f32;
             let (time, taps) = (4.0 + since, [Tap { bird, since }]);
             assert_eq!(of(time, &taps, 1), of(time, &[], 1), "{pose:?} {since}");
-            let points = |taps: &[Tap]| of(time, taps, 0).flat_map(|layer| layer.points);
-            let far = points(&taps)
-                .zip(points(&[]))
-                .map(|(a, b)| (a - b).length());
-            let far = far.fold(0.0, f32::max);
+            let both = of(time, &taps, 0).into_iter().zip(of(time, &[], 0));
+            let far = both.map(|(a, b)| (a - b).length()).fold(0.0, f32::max);
             farthest = f32::max(farthest, far);
             assert!(
                 (0.1..Tap::TAKES).contains(&since) || far == 0.0,
