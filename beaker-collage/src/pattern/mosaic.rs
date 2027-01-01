@@ -172,18 +172,32 @@ impl Mosaic {
 fn best_portrait(birds: &[Bird]) -> Option<usize> {
     /// See `sprawl`.
     const COMPACT: f32 = 2.0;
-    let small = Vec::from_par_iter(birds.par_iter().map(Small::new));
-    let portraits = birds.par_iter().enumerate();
+    let colors = Vec::from_iter(birds.iter().map(|bird| mean_of(&bird.pixels)));
+    let portraits = birds.iter().enumerate();
     let portraits = portraits.filter(|(_, bird)| bird.head.is_some() && sprawl(bird) < COMPACT);
-    let scores = Vec::from_par_iter(portraits.map(|(k, bird)| {
-        let others = small.iter().enumerate().filter(|(other, _)| *other != k);
-        (suits(bird, others.map(|(_, small)| small.mean)), k)
-    }));
+    let scores = portraits.map(|(k, bird)| {
+        let others = colors.iter().enumerate().filter(|(other, _)| *other != k);
+        (suits(bird, others.map(|(_, color)| *color)), k)
+    });
     // Of equal ones, the first.
-    let best = scores
-        .into_iter()
-        .reduce(|a, b| if b.0 > a.0 { b } else { a });
+    let best = scores.reduce(|a, b| if b.0 > a.0 { b } else { a });
     best.map(|(_, bird)| bird)
+}
+
+/// The mean color of a bird, from some of its pixels. The page of the website also chooses a large bird, and would be much larger
+/// with the code that resizes pictures.
+fn mean_of(pixels: &RgbaImage) -> [f32; 3] {
+    let step = (pixels.width().max(pixels.height()) as usize / SMALL as usize).max(1);
+    let some = pixels
+        .rows()
+        .step_by(step)
+        .flat_map(|row| row.step_by(step));
+    let (mut sum, mut count) = ([0.0; 3], 0.0);
+    for pixel in some.filter(|pixel| pixel.0[3] > 128) {
+        (0..3).for_each(|c| sum[c] += f32::from(pixel.0[c]));
+        count += 1.0;
+    }
+    look(sum.map(|value| value / f32::max(count, 1.0)))
 }
 
 /// How well a portrait of a bird can be made of others: it has markings on its head in colors that they have, and everything
