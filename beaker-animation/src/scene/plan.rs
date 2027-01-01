@@ -19,12 +19,12 @@ use super::route::{
 };
 use super::stage::{name_of, Needs, Stage};
 use super::trip::Trip;
-use super::{Actor, Changes, Choice, Plot, Scene, Where, Zones};
+use super::{Actor, Changes, Choice, Deed, Plot, Scene, Where, Zones};
 use crate::act::Moves;
 use crate::dice::{distinct, For, Own, PICTURE};
 use crate::idle::{deal, Can, Idle, Member, Notices, Stand};
 use crate::pace::{
-    share, Moments, Side, Way, Wish, AWAY, GAP_IN_SCENE, PASSES, QUIET, TURNS, WALKS,
+    ahead, share, Moments, Side, Way, Wish, AWAY, GAP_IN_SCENE, PASSES, QUIET, TURNS, WALKS,
 };
 use crate::reason::{number, Reason, Source};
 use crate::rig::WINGS_STILL;
@@ -1542,6 +1542,7 @@ impl Planner<'_> {
             flap,
             idle: Idle::new(self.long, much, &mut dice),
             trips: Vec::new(),
+            cannot: self.deeds(player.bird).map(|deed| deed.does).collect(),
             is_hidden: player.hides_feet(),
             perch: player.perch,
         }
@@ -1628,6 +1629,11 @@ impl Planner<'_> {
         self.usual = self.moments.clone();
     }
 
+    /// What somebody lets a bird do in its place.
+    fn deeds(&self, bird: usize) -> impl Iterator<Item = &Deed> {
+        self.choice.deeds.get(&bird).into_iter().flatten()
+    }
+
     /// Gives the moments that are left to the birds, and the pauses between them to the wind. All birds have their places now.
     fn enliven(&mut self, players: &[Player]) -> Wind {
         let long = self.long;
@@ -1649,8 +1655,8 @@ impl Planner<'_> {
                 Route::Sit(sit) => sit.turns.iter().map(|turn| [*turn, Sit::TAKES]).collect(),
                 _ => Vec::new(),
             };
-            let away = self.times_away(actor.bird).into_iter().flatten();
-            busy.extend(away.map(|[leaves, lands]| [leaves - 2.0, lands - leaves + 4.0]));
+            let away = Vec::from_iter(self.times_away(actor.bird).into_iter().flatten());
+            busy.extend((away.iter()).map(|[leaves, lands]| [leaves - 2.0, lands - leaves + 4.0]));
             let hops = player.role == Role::Perch || player.habit.gait() == Gait::Hops;
             let is_alone = player.habit.others == 0;
             let can = Can {
@@ -1679,7 +1685,7 @@ impl Planner<'_> {
                 })
             };
             let at = actor.route.spot(0.0, long, player.skin, &actor.body);
-            members.push(Member {
+            let mut member = Member {
                 own: player.own,
                 dice: player.own.dice(For::Does),
                 can,
@@ -1691,14 +1697,33 @@ impl Planner<'_> {
                 wish: player.wish,
                 busy,
                 idle: actor.idle.clone(),
-            });
-            whose.push(k);
+            };
+            let speed = long / self.choice.seconds;
+            let deeds = Vec::from_iter(self.deeds(actor.bird).map(|deed| Deed {
+                time: speed * deed.time,
+                long: deed.long.map(|long| speed * long),
+                ..*deed
+            }));
+            let next = deeds.iter().map(|deed| deed.time);
+            let next = Vec::from_iter(next.chain(away.iter().map(|[leaves, _]| leaves - 1.5)));
+            let mut cannot = Vec::new();
+            for deed in &deeds {
+                // One thing ends while the next one begins.
+                let most = next.iter().map(|next| ahead(deed.time, *next, long));
+                let most = most.filter(|most| *most > 0.0).fold(0.5 * long, f32::min);
+                if !member.follow(deed, most + 0.5) {
+                    cannot.push(deed.does);
+                }
+            }
+            members.push(member);
+            whose.push((k, cannot));
         }
         deal(&mut members, moments, self.all);
         let begins = members.iter().flat_map(|member| &member.busy);
         let begins = Vec::from_iter(begins.map(|[from, _]| *from));
-        for (k, mut member) in whose.into_iter().zip(members) {
+        for ((k, cannot), mut member) in whose.into_iter().zip(members) {
             let actor = &mut self.actors[k];
+            actor.cannot = cannot;
             actor.idle = member.idle;
             member.notices.sort_unstable();
             member.notices.dedup();

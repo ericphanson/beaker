@@ -7,6 +7,7 @@ use beaker_collage::geometry::{Dice, Point};
 use crate::act::Moves;
 use crate::dice::{race, For, Own};
 use crate::pace::{ahead, share, Moments, Wish, REST, STAYS};
+use crate::scene::{Deed, Does, Toward};
 use crate::skin::{smooth, soft, Pose};
 
 mod company;
@@ -348,6 +349,48 @@ impl Member {
         long + REST < whole && !self.busy.iter().any(overlaps)
     }
 
+    /// It does this because somebody wants it, and has finished `most` seconds later. Returns whether it can do that.
+    pub fn follow(&mut self, deed: &Deed, most: f32) -> bool {
+        /// How long it looks somewhere and how long it preens, if nobody has said that.
+        const LOOKS: f32 = 2.0;
+        const PREENS: f32 = 3.5;
+        const TURNS: f32 = 0.6;
+        let can = &self.can;
+        let faces_right = (self.stand(deed.time)).is_none_or(|stand| stand.goes_right);
+        let (can, long, ease, doing) = match (deed.does, deed.to) {
+            (Does::Look, Some(to)) => {
+                let (nod, turn, reach) = match (to, can.looks_at_us) {
+                    (Toward::Up, _) => (-UP_OR_DOWN, 0.0, 0.0),
+                    (Toward::Down, _) => (1.3 * UP_OR_DOWN, 0.0, 0.0),
+                    (Toward::Left, true) => (0.0, -TO_THE_SIDE[1], 0.0),
+                    (Toward::Right, true) => (0.0, TO_THE_SIDE[1], 0.0),
+                    // It looks there already, so it stretches its neck.
+                    _ if (to == Toward::Right) == faces_right => (-2.0, 0.0, 0.04),
+                    // It can't look back in this photo, but a little toward us.
+                    _ => (0.0, TO_THE_SIDE[0], 0.0),
+                };
+                let long = deed.long.unwrap_or(LOOKS) + TURNS;
+                (can.look, long, TURNS, Doing::Look { nod, turn, reach })
+            }
+            (Does::Preen, _) => (can.preen, deed.long.unwrap_or(PREENS), 0.8, Doing::Preen),
+            (Does::Peck, _) => {
+                let times = (deed.long.unwrap_or(2.0 * PECK).min(most) / PECK)
+                    .round()
+                    .max(1.0);
+                (can.peck, PECK * times, 0.1, Doing::Peck(times))
+            }
+            (Does::Tail, _) => (can.flick, FLICK, 0.1, Doing::Flick),
+            _ => (false, 0.0, 0.0, Doing::Flick),
+        };
+        if can {
+            let long = long.min(most);
+            self.does(deed.time, long, [ease.min(0.4 * long); 2], doing);
+            // This is longer than what it does, so nobody does something else instead.
+            self.busy.push([deed.time, long + REST]);
+        }
+        can
+    }
+
     fn stand(&self, time: f32) -> Option<Stand> {
         let part = time / self.idle.long;
         let number = (part * self.stands.len() as f32) as usize;
@@ -450,7 +493,12 @@ fn give(members: &mut [Member], moments: Moments, usual: f32, all: Own) {
         more * one.wish.often.min(1.0) * one.own.dice(For::Eager).between(EAGER[0], EAGER[1])
     });
     let eager = Vec::from_iter(eager);
-    let mut given: Vec<(f32, Point)> = Vec::new();
+    // What somebody wants comes first.
+    let given = members.iter().flat_map(|one| {
+        let does = one.idle.does.iter();
+        does.map(|(spell, _)| (spell.from, one.at))
+    });
+    let mut given = Vec::from_iter(given);
     let mut beats: Vec<[f32; 2]> = Vec::new();
     let between = |a: f32, b: f32| ahead(a, b, long).min(ahead(b, a, long));
     while let Some((number, now)) = free.pop() {

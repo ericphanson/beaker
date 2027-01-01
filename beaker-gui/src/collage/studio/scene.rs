@@ -400,6 +400,7 @@ impl Studio {
             wishes: BTreeMap::new(),
             places: BTreeMap::new(),
             journeys: BTreeMap::new(),
+            deeds: BTreeMap::new(),
             part: None,
             plot: wish.plot,
             light: 1.0,

@@ -64,6 +64,11 @@ pub struct Who {
 pub struct Deed {
     pub time: f32,
     pub does: Does,
+    /// For how many seconds, or for as long as usual.
+    #[serde(rename = "for")]
+    pub long: Option<f32>,
+    /// Where it looks.
+    pub to: Option<Toward>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -73,6 +78,65 @@ pub enum Does {
     Leave,
     /// It lands in its place. If this is the first thing that it does, it isn't there at the beginning.
     Come,
+    Look,
+    Preen,
+    /// It picks at the ground.
+    Peck,
+    /// It flicks its tail.
+    Tail,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Toward {
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+impl Does {
+    fn is_journey(self) -> bool {
+        matches!(self, Self::Leave | Self::Come)
+    }
+
+    /// As in a plan.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Leave => "leave",
+            Self::Come => "come",
+            Self::Look => "look",
+            Self::Preen => "preen",
+            Self::Peck => "peck",
+            Self::Tail => "tail",
+        }
+    }
+}
+
+impl Deed {
+    /// What is wrong about it in a film of so many seconds.
+    fn mistake(&self, seconds: f32) -> Option<String> {
+        let (time, does) = (self.time, self.does.name());
+        let lasts = matches!(self.does, Does::Look | Does::Preen | Does::Peck);
+        Some(match self.does {
+            _ if !(0.0..seconds).contains(&time) => {
+                format!("there is no second {time} in a film of {seconds} seconds")
+            }
+            Does::Look if self.to.is_none() => {
+                "\"look\" needs \"to\": \"up\", \"down\", \"left\" or \"right\"".into()
+            }
+            _ if self.does != Does::Look && self.to.is_some() => {
+                format!("leave out \"to\", because \"{does}\" has no direction")
+            }
+            _ if !lasts && self.long.is_some() => {
+                format!("leave out \"for\", because \"{does}\" always takes the same time")
+            }
+            _ if self.long.is_some_and(|long| !(0.5..=30.0).contains(&long)) => {
+                "\"for\" has to be between 0.5 and 30 seconds".into()
+            }
+            _ => return None,
+        })
+    }
 }
 
 /// Where somebody wants a bird to be, and how large. What isn't said is open.
@@ -125,28 +189,19 @@ impl Who {
         const SITS: f32 = 2.0;
         /// It is away for this part of what is left of the film if nobody has said when it comes back.
         const LATER: f32 = 0.6;
-        let mut acts = self.acts.clone();
-        acts.sort_by(|a, b| a.time.total_cmp(&b.time));
-        if let Some(Deed { time, .. }) = acts.iter().find(|act| !(0.0..seconds).contains(&act.time))
-        {
-            return Err(format!(
-                "there is no second {time} in a film of {seconds} seconds"
-            ));
-        }
+        let mut acts = self.acts(seconds, Does::is_journey)?;
         let [Some(first), Some(last)] = [acts.first(), acts.last()].map(Option::<&_>::copied)
         else {
             return Ok(Vec::new());
         };
         if first.does == last.does {
-            let time = match last.does {
-                Does::Leave => last.time + (LATER * (seconds - last.time)).max(AWAY),
-                Does::Come => seconds + (first.time - AWAY).min(-SITS),
+            let (time, does) = if last.does == Does::Leave {
+                let later = (LATER * (seconds - last.time)).max(AWAY);
+                (last.time + later, Does::Come)
+            } else {
+                (seconds + (first.time - AWAY).min(-SITS), Does::Leave)
             };
-            let does = match last.does {
-                Does::Leave => Does::Come,
-                Does::Come => Does::Leave,
-            };
-            acts.push(Deed { time, does });
+            acts.push(Deed { time, does, ..last });
         }
         if first.does == Does::Come {
             acts.remove(0);
@@ -171,6 +226,34 @@ impl Who {
         }
         let (away, _) = acts.as_chunks();
         Ok(away.iter().map(|[a, b]| [a.time, b.time]).collect())
+    }
+
+    /// What it does in its place, in the right order, or what is wrong about it. `away` is from [`Who::away`].
+    pub fn deeds(&self, away: &[[f32; 2]], seconds: f32) -> Result<Vec<Deed>, String> {
+        /// So many seconds before and after a flight, it is busy with that.
+        const BUSY: f32 = 1.0;
+        let deeds = self.acts(seconds, |does| !does.is_journey())?;
+        let is_away = |deed: &&Deed| {
+            let times = [deed.time, deed.time + seconds];
+            away.iter().any(|[leaves, lands]| {
+                (times.iter()).any(|time| (leaves - BUSY..lands + BUSY).contains(time))
+            })
+        };
+        match deeds.iter().find(is_away) {
+            Some(Deed { time, .. }) => Err(format!("it is away at second {time}")),
+            None => Ok(deeds),
+        }
+    }
+
+    /// Some of its acts, in the right order, or what is wrong about them.
+    fn acts(&self, seconds: f32, is_meant: impl Fn(Does) -> bool) -> Result<Vec<Deed>, String> {
+        let acts = self.acts.iter().filter(|act| is_meant(act.does));
+        let mut acts = Vec::from_iter(acts.copied());
+        acts.sort_by(|a, b| a.time.total_cmp(&b.time));
+        match acts.iter().find_map(|act| act.mistake(seconds)) {
+            Some(mistake) => Err(mistake),
+            None => Ok(acts),
+        }
     }
 }
 
@@ -246,17 +329,54 @@ impl Where {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+
+    fn who(acts: serde_json::Value) -> Who {
+        serde_json::from_value(json!({"photo": "crow.jpg", "acts": acts})).unwrap()
+    }
+
+    #[test]
+    fn a_bird_does_things_in_its_place_while_it_is_there() {
+        let deeds = |acts| {
+            let who = who(acts);
+            who.deeds(&who.away(36.0)?, 36.0)
+        };
+        let all = deeds(
+            json!([{"time": 9, "does": "preen", "for": 3}, {"time": 5, "does": "come"},
+            {"time": 7, "does": "look", "to": "down"}, {"time": 30, "does": "leave"}]),
+        );
+        let does = all.unwrap().into_iter().map(|deed| deed.does);
+        assert_eq!(Vec::from_iter(does), [Does::Look, Does::Preen]);
+        for (acts, hint) in [
+            (json!([{"time": 3, "does": "look"}]), "needs \"to\""),
+            (
+                json!([{"time": 3, "does": "peck", "to": "down"}]),
+                "leave out \"to\"",
+            ),
+            (
+                json!([{"time": 3, "does": "tail", "for": 2}]),
+                "leave out \"for\"",
+            ),
+            (json!([{"time": 3, "does": "preen", "for": 0}]), "between"),
+            (json!([{"time": 40, "does": "tail"}]), "no second 40"),
+            (
+                json!([{"time": 3, "does": "come"}, {"time": 30, "does": "leave"}, {"time": 1, "does": "tail"}]),
+                "away at second 1",
+            ),
+        ] {
+            let why = deeds(acts).unwrap_err();
+            assert!(why.contains(hint), "{why}");
+        }
+    }
 
     #[test]
     fn whoever_leaves_comes_back() {
         use Does::{Come, Leave};
         let away = |acts: &[(f32, Does)]| {
-            let acts = acts.iter().map(|&(time, does)| Deed { time, does });
-            let who = Who {
-                acts: acts.collect(),
-                ..serde_json::from_str(r#"{"photo":"crow.jpg"}"#).unwrap()
-            };
-            who.away(36.0)
+            let acts = acts
+                .iter()
+                .map(|(time, does)| json!({"time": time, "does": does.name()}));
+            who(acts.collect()).away(36.0)
         };
         assert_eq!(away(&[]), Ok(vec![]));
         // In any order.
@@ -272,10 +392,12 @@ mod tests {
             [(30.0, Come)],
         ] {
             let [time, other] = away(&acts).unwrap()[0];
-            let (chosen, free) = match acts[0].1 {
-                Leave => (time, other - time),
-                Come => (other - 36.0, other - time),
+            let chosen = if acts[0].1 == Leave {
+                time
+            } else {
+                other - 36.0
             };
+            let free = other - time;
             assert_eq!(chosen, acts[0].0);
             assert!((4.0..36.0).contains(&free), "{acts:?}: {free}");
         }

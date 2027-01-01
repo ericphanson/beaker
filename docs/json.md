@@ -236,7 +236,14 @@ An option on the command line has priority over the plan. A name in `birds` is o
 | faces | `left` or `right`: the side to which it looks |
 | scale | Like the field `scale` of the plan, but for this bird |
 | flying | Path of a second photo that shows this bird, or another one of its species, in flight. It has to be the only bird in that photo. With it, the bird can fly away and come back |
-| acts | When it does that, such as `[{"time":13,"does":"leave"},{"time":29,"does":"come"}]`, in any order. Times are seconds of the animation. If the first act is `come`, the bird isn't there at the beginning. An animation is a loop, so if a bird leaves and no `come` follows, beaker decides when it comes back. With `acts`, a bird can't have `way` or `side` |
+| acts | What it does at some moments, such as `[{"time":13,"does":"leave"},{"time":29,"does":"come"}]`, in any order. Around that, beaker lets it do other things, unless `often` is 0. With `acts`, a bird can't have `way` or `side` |
+
+| Field of an act | Meaning |
+|:--|:--|
+| time | The second of the animation at which it begins |
+| does | `leave`: the bird flies away. `come`: it lands in its place. Both need the field `flying` of the bird. If the first of these acts is `come`, the bird isn't there at the beginning. An animation is a loop, so if a bird leaves and no `come` follows, beaker decides when it comes back<br>`look`: it looks where `to` says<br>`preen`, `peck`: it preens, or it picks at the ground<br>`tail`: it flicks its tail |
+| to | Only for `look`, and required there: `up`, `down`, `left` or `right` |
+| for | How many seconds it looks there, preens or picks at the ground, from 0.5 to 30. Without this field, beaker decides. If the next act begins before that, this one ends |
 
 Only the birds in the plan are in the scene, unless you ask for more: with `beaker animate --plan plan.json --birds 12 photos/`, beaker adds birds from `photos/` until there are 12. Paths are relative to the directory of the plan, or to the current directory if the plan is piped.
 

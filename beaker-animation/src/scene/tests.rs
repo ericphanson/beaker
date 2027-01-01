@@ -64,6 +64,7 @@ fn choice(seed: u64, plot: Plot) -> Choice {
         changes: Changes::default(),
         places: BTreeMap::new(),
         journeys: BTreeMap::new(),
+        deeds: BTreeMap::new(),
         part: None,
         stage: None,
         size: [840, 560],
@@ -1722,6 +1723,65 @@ fn birds_leave_and_come_when_somebody_wants_it() {
                 assert_ne!(one.bird, 3);
             }
         }
+    }
+}
+
+#[test]
+fn birds_do_small_things_when_somebody_wants_it() {
+    let (birds, skins) = birds(&[OnGround, OnGround, InWater, Flying]);
+    let deed = |time: f32, does: Does, long: Option<f32>, to: Option<Toward>| Deed {
+        time,
+        does,
+        long,
+        to,
+    };
+    let does = vec![
+        deed(4.0, Does::Look, Some(4.0), Some(Toward::Down)),
+        deed(9.0, Does::Tail, None, None),
+        deed(20.0, Does::Look, None, Some(Toward::Up)),
+        // It ends when the next one begins.
+        deed(30.0, Does::Preen, Some(20.0), None),
+        deed(33.0, Does::Peck, None, None),
+    ];
+    for (seed, speed) in (0..8).zip([1.0, 1.5].into_iter().cycle()) {
+        let usual = choice(seed, Plot::Rest);
+        let usual = Choice {
+            lively: Lively {
+                speed,
+                ..usual.lively
+            },
+            ..usual
+        };
+        let told = Choice {
+            deeds: BTreeMap::from([(0, does.clone()), (3, does.clone())]),
+            ..usual.clone()
+        };
+        let scenes = [&usual, &told].map(|choice| Scene::new(&birds, &skins, choice));
+        let pose = |scene: &Scene, time: f32| {
+            let mut all = scene.at(time, &skins).into_iter();
+            let shown = all.find(|shown| scene.actors[shown.actor].bird == 0);
+            shown.expect("it stays").pose
+        };
+        let told = &scenes[1];
+        assert!(
+            (5.0..8.0).contains(&pose(told, 6.0).nod),
+            "{}",
+            pose(told, 6.0).nod
+        );
+        assert!(pose(told, 9.2).tail > 3.0);
+        assert!(pose(told, 21.5).nod < -5.0);
+        assert!(pose(told, 32.0).nod > 10.0);
+        assert!(pose(told, 33.9).lean > 5.0);
+        // In between, it goes on as it wants, and it knows what it can't do.
+        for actor in &told.actors {
+            let cannot = if actor.bird == 3 { does.len() } else { 0 };
+            assert_eq!(actor.cannot.len(), cannot);
+        }
+        let places = scenes.each_ref().map(|scene| {
+            let all = scene.at(0.0, &skins).into_iter();
+            Vec::from_iter(all.map(|shown| (shown.bird, shown.at)))
+        });
+        assert_eq!(places[0], places[1]);
     }
 }
 

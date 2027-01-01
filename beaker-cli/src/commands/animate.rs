@@ -12,7 +12,7 @@ use beaker::animation::draw::Puppet;
 use beaker::animation::scene::air::Air;
 use beaker::animation::scene::explain::label;
 use beaker::animation::scene::paint::skin;
-use beaker::animation::scene::{self, Actor, Brief, Changes, Choice, Reel, Stage};
+use beaker::animation::scene::{self, Actor, Brief, Changes, Choice, Does, Reel, Stage};
 use beaker::animation::{
     key, Act, Clip, Lively, Moves, Part, Reason, Rig, Scene, Skin, Source, Way, Wish,
 };
@@ -265,6 +265,17 @@ fn unmet(
         if !leaves.contains(bird) && !missing.contains(bird) {
             let why = "it has to sit, stand or swim in the first photo and fly in the second one";
             unmet.insert(format!("{who} can't leave: {why}"));
+        }
+    }
+    for actor in &scene.actors {
+        for does in &actor.cannot {
+            let (who, _) = named[&actor.bird];
+            let why = match does {
+                Does::Look | Does::Preen => "its head can't move like that in this photo",
+                Does::Peck => "only a bird that stands on the ground and is seen from the side can",
+                _ => "its tail can't move in this photo",
+            };
+            unmet.insert(format!("{who} can't {}: {why}", does.name()));
         }
     }
     for (bird, why) in &scene.left_out {
@@ -555,7 +566,7 @@ fn in_scene(
     let there = there.collect();
     let wishes = wishes(cast, named, args);
     let (places, mut wrong) = plan::places(brief, named, birds.len(), stage.as_ref());
-    let (journeys, why) = plan::journeys(named, flying, args.seconds);
+    let (journeys, deeds, why) = plan::acts(named, flying, args.seconds);
     wrong.extend(why);
     follows(&wrong, args)?;
     let mut keys = cast.keys();
@@ -568,6 +579,7 @@ fn in_scene(
         changes: Changes::default(),
         places,
         journeys,
+        deeds,
         part: brief.part.map(plan::part).transpose()?,
         stage,
         size: args.size,

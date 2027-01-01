@@ -2006,6 +2006,10 @@ fn animate_follows_a_plan() {
             "it can't leave: it has to sit, stand or swim in the first photo",
         ),
         (
+            json!({"birds": {"it": {"photo": "../a.jpg", "acts": [{"time": 1, "does": "look"}]}}}),
+            "it: \"look\" needs \"to\"",
+        ),
+        (
             json!({"part": [0.5, 0.0, 0.1, 1.0]}),
             "part: expected the left, top, right and bottom edge",
         ),

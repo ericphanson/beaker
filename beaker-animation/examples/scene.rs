@@ -72,6 +72,7 @@ fn main() -> Result<()> {
         changes: Changes::default(),
         places: BTreeMap::new(),
         journeys: BTreeMap::new(),
+        deeds: BTreeMap::new(),
         part: None,
         stage,
         size: size(&options)?,

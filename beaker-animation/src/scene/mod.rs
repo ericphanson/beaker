@@ -26,7 +26,7 @@ use beaker_collage::{Bird, Perch};
 use serde::{Deserialize, Serialize};
 
 use air::Air;
-pub use brief::{At, Brief, Deed, Does, Where, Who};
+pub use brief::{At, Brief, Deed, Does, Toward, Where, Who};
 pub use habit::{Role, View};
 pub use light::Light;
 pub use plan::MARKED;
@@ -68,6 +68,8 @@ pub struct Actor {
     idle: Idle,
     /// When it flies away and comes back, and how.
     trips: Vec<Trip>,
+    /// What it should do, but can't with this photo or in this place.
+    pub cannot: Vec<Does>,
     /// Its feet can't be seen in the photo, so it stands behind something.
     is_hidden: bool,
     /// What it sits on: the position in [`Scene::perches`].
@@ -189,6 +191,8 @@ pub struct Choice {
     pub places: BTreeMap<usize, Where>,
     /// The birds that somebody lets fly away. The others stay, unless nobody has been chosen and one of them can leave.
     pub journeys: BTreeMap<usize, Journey>,
+    /// What somebody lets single birds do in their places, each in the order of its times. Everything else happens around that.
+    pub deeds: BTreeMap<usize, Vec<Deed>>,
     /// A part of the stage's picture, in fractions, that somebody wants to see. The canvas shows as little more as possible.
     /// `None` is the part that suits the birds.
     pub part: Option<Rect>,

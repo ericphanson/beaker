@@ -5,7 +5,7 @@ use std::iter::repeat_n;
 use std::path::Path;
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
-use beaker::animation::scene::{Brief, Journey, Stage, Where, Who};
+use beaker::animation::scene::{Brief, Deed, Journey, Stage, Where, Who};
 use beaker::collage::geometry::Rect;
 use beaker::collage::Bird;
 use beaker::count;
@@ -249,24 +249,33 @@ pub fn cast(all: Cast, brief: &Brief) -> Result<(Cast, Named<'_>, Flying<'_>)> {
     Ok((cast, named, flying))
 }
 
-/// When the birds of the plan fly away in a film of so many seconds. The second value says what is impossible.
-pub fn journeys(
+/// What the birds of the plan do in a film of so many seconds: when they fly away, and what they do in their places. The third
+/// value says what is impossible.
+pub fn acts(
     named: &Named,
     flying: &Flying,
     seconds: f32,
-) -> (BTreeMap<usize, Journey>, Vec<String>) {
-    let mut wrong = Vec::new();
-    let journey = |(bird, (name, who)): (&usize, &(&str, &Who))| {
-        let away = match (who.away(seconds), flying.get(name)) {
-            (Ok(away), None) if away.is_empty() => return None,
-            (_, None) => Err("no photo shows it in flight, so add \"flying\"".into()),
-            (away, Some(&flying)) => away.map(|away| Journey { flying, away }),
-        };
-        let away = away.map_err(|why| wrong.push(format!("{name} can't leave: {why}")));
-        Some((*bird, away.ok()?))
-    };
-    let journeys = named.iter().filter_map(journey).collect();
-    (journeys, wrong)
+) -> (
+    BTreeMap<usize, Journey>,
+    BTreeMap<usize, Vec<Deed>>,
+    Vec<String>,
+) {
+    let (mut journeys, mut deeds, mut wrong) = (BTreeMap::new(), BTreeMap::new(), Vec::new());
+    for (&bird, (name, who)) in named {
+        let does = (who.away(seconds)).and_then(|away| Ok((who.deeds(&away, seconds)?, away)));
+        match (does, flying.get(name)) {
+            (Err(why), _) => wrong.push(format!("{name}: {why}")),
+            (Ok((_, away)), None) if !away.is_empty() => {
+                let why = "no photo shows it in flight, so add \"flying\"";
+                wrong.push(format!("{name} can't leave: {why}"));
+            }
+            (Ok((does, away)), flying) => {
+                deeds.insert(bird, does);
+                journeys.extend(flying.map(|&flying| (bird, Journey { flying, away })));
+            }
+        }
+    }
+    (journeys, deeds, wrong)
 }
 
 /// The bird of a photo that somebody means.
