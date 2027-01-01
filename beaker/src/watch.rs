@@ -175,7 +175,7 @@ impl Stage {
                 done,
                 total: Some(total),
             } => {
-                let (title, all) = (role.title(), megabytes(total));
+                let (title, all) = (role.title(), megabytes(total).max(1));
                 let mut text = format!("Downloading {title}: {} of {all} MB", megabytes(done));
                 if let Some(left) = self.pace.left(total) {
                     text += &format!(", {left}");

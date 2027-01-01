@@ -719,14 +719,14 @@ pub struct Animate {
     pub no_names: bool,
 
     /// The picture behind the birds: sky, clouds, dusk, sunset, sea, night, river, waves, grasses, woods, dunes, mountains, or
-    /// a photo of your own, which needs --stage in a scene. By default, beaker chooses one of its pictures that suits the birds.
-    /// With --layout, it can also be picture for such a choice, or a color, such as white, "#d0e8f0" or 208,232,240, and by
-    /// default, it is a color that suits the birds
+    /// a photo of your own. By default, beaker chooses one of its pictures that suits the birds. With --layout, it can also be
+    /// picture for such a choice, or a color, such as white, "#d0e8f0" or 208,232,240, and by default, it is a color that suits
+    /// the birds
     #[arg(long, value_name = "PICTURE|COLOR", default_value = "auto", value_parser = background)]
     pub background: Background,
 
-    /// A JSON file that describes where the water, the ground and the sky are in your own photo. docs/json.md explains its
-    /// fields
+    /// A JSON file that describes where the water, the ground and the sky are in your own photo, if beaker does not find them.
+    /// docs/json.md explains its fields
     #[arg(long, value_name = "FILE", conflicts_with = "layout")]
     pub stage: Option<PathBuf>,
 

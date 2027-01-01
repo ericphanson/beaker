@@ -18,10 +18,12 @@ use beaker::collage::{arrange, backdrop, save_memory, Bird, Design, Layout, Plac
 use beaker::count;
 use beaker::detector::whole;
 use beaker::mark::may_replace;
+use beaker::models::{self, Role};
 use beaker::outputs::{marked_gif, save_bytes};
 use beaker::photo::{self, name_of, Photo};
 use beaker::record::{InAnimation, InCollage, Moving, Record};
 use beaker::series::{rank, Rules, Shot};
+use beaker::surfaces::Finder;
 use beaker::watch::{Event, Watch};
 use image::{Rgba, RgbaImage};
 use rayon::prelude::*;
@@ -52,10 +54,16 @@ pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
     job.saves = true;
     let mut scissors = Scissors::new(&job, &args.search, general, true, !args.no_names)?;
     scissors.find_joints(general)?;
-
-    let mut cast = Cast::default();
     // A bird is never larger than the canvas.
     let most = args.size.into_iter().max();
+    let set = own.map(|own| own.with_birds(&scissors, most, general));
+    let set = set.transpose()?;
+    let is_quiet = args.photos.json || general.verbosity.is_silent();
+    if let (Some(set), None, false) = (&set, &args.stage, is_quiet) {
+        job.print(&has_found(&set.stage, &name_of(&set.photo.path)))?;
+    }
+
+    let mut cast = Cast::default();
     let told = job.each(
         |_, photo, record| {
             let cut = scissors.cut(photo, record, most)?;
@@ -89,9 +97,7 @@ pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
     } else if let Some(layout) = &args.layout {
         in_places(&cast, layout, args, &watch)
     } else {
-        let set = own.map(|(stage, photo)| with_birds(stage, photo, &scissors, most));
-        set.transpose()
-            .and_then(|set| in_scene(&cast, set, args, &watch))
+        in_scene(&cast, set, args, &watch)
     };
     // An interruption is an error at once, and other errors are reported after the photos.
     watch.check()?;
@@ -128,7 +134,7 @@ pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
         told = told.and_then(|()| job.tell(&record, &line));
     }
     let ((name, bytes), birds) = saved?;
-    if !args.photos.json && !general.verbosity.is_silent() {
+    if !is_quiet {
         let megabytes = bytes as f64 / 1e6;
         let (birds, seconds) = (count(birds, "bird"), args.seconds);
         let end = format!("{birds} for {seconds} seconds, saved {name} ({megabytes:.1} MB)\n");
@@ -143,16 +149,11 @@ fn check(args: &Animate) -> Result<()> {
     check_usage(args.text.is_none() || is_text, "--text needs --layout text")?;
     collage::check_text("--text", args.text.as_deref())?;
     let (is_right, why) = match &args.background {
-        Background::Auto | Background::Picture => (true, ""),
+        Background::Auto | Background::Picture | Background::File(_) => (true, ""),
         Background::Transparent => (false, "an animation cannot be transparent"),
         Background::Plain(_) => (
             args.layout.is_some(),
             "a scene needs a picture with sky, water or ground: use a --layout with a --background of one color",
-        ),
-        Background::File(_) => (
-            args.layout.is_some() || args.stage.is_some(),
-            "beaker does not know where the water, the ground and the sky are in your photo: describe them in a file for \
-             --stage, as docs/json.md explains, or use a --layout, in which the birds stay in their places",
         ),
         Background::Scenery(_) => (
             args.stage.is_none(),
@@ -235,24 +236,13 @@ struct Described {
     stage: Stage,
 }
 
-/// Somebody's own photo as the picture of a scene.
-fn own_photo(args: &Animate) -> Result<Option<(Stage, Photo)>> {
-    let Some(file) = &args.stage else {
-        return Ok(None);
-    };
+/// Reads the file of `--stage`.
+fn described(file: &Path) -> Result<Described> {
     let name = file.display();
     let text = std::fs::read_to_string(file).with_context(|| format!("cannot read {name}"))?;
-    let described = serde_json::from_str(&text).with_context(|| format!("cannot use {name}"))?;
-    let Described { photo, mut stage } = described;
-    let path = match (&args.background, photo) {
-        (Background::File(path), _) => path.clone(),
-        (_, Some(photo)) => file.parent().unwrap_or(Path::new("")).join(photo),
-        _ => {
-            let why =
-                "say which photo --stage describes: with --background, or as \"photo\" in the file";
-            return Err(anyhow!(why));
-        }
-    };
+    let mut described: Described =
+        serde_json::from_str(&text).with_context(|| format!("cannot use {name}"))?;
+    let stage = &described.stage;
     let parts = [
         Some([0.0, stage.sky]),
         stage.water,
@@ -269,10 +259,35 @@ fn own_photo(args: &Animate) -> Result<Option<(Stage, Photo)>> {
              ground comes before the near one"
         ));
     }
+    let folder = file.parent().unwrap_or(Path::new(""));
+    described.photo = described.photo.map(|photo| folder.join(photo));
+    Ok(described)
+}
+
+/// Somebody's own photo as the picture of a scene, and its description if there is one.
+struct Own {
+    photo: Photo,
+    stage: Option<Stage>,
+}
+
+fn own_photo(args: &Animate) -> Result<Option<Own>> {
+    let described = args.stage.as_deref().map(described).transpose()?;
+    let (photo, stage) = match described {
+        Some(described) => (described.photo, Some(described.stage)),
+        None => (None, None),
+    };
+    let path = match (&args.background, photo) {
+        (Background::File(path), _) if args.layout.is_none() => path.clone(),
+        (_, Some(photo)) => photo,
+        _ if stage.is_none() => return Ok(None),
+        _ => {
+            let why =
+                "say which photo --stage describes: with --background, or as \"photo\" in the file";
+            return Err(anyhow!(why));
+        }
+    };
     let photo = photo::read(&path)?;
-    let (width, height) = photo.pixels.dimensions();
-    stage.ratio = width as f32 / height as f32;
-    Ok(Some((stage, photo)))
+    Ok(Some(Own { photo, stage }))
 }
 
 /// Somebody's own photo, and the cutouts of the birds in it.
@@ -282,12 +297,53 @@ struct Set {
     own: Vec<Option<RgbaImage>>,
 }
 
-/// Other birds can go behind those that are in the photo.
-fn with_birds(stage: Stage, photo: Photo, scissors: &Scissors, most: Option<u32>) -> Result<Set> {
-    let birds = scissors.cut(&photo, &mut Record::default(), most)?;
-    let birds = Vec::from_iter(birds.into_iter().flatten());
-    let (stage, own) = stage.with_own(&birds);
-    Ok(Set { stage, photo, own })
+impl Own {
+    /// Other birds can go behind those that are in the photo.
+    fn with_birds(self, scissors: &Scissors, most: Option<u32>, general: &General) -> Result<Set> {
+        let Self { photo, stage } = self;
+        let mut record = Record::default();
+        let birds = scissors.cut(&photo, &mut record, most)?;
+        let birds = Vec::from_iter(birds.into_iter().flatten());
+        let mut stage = match stage {
+            Some(stage) => stage,
+            None => stage_of(&photo, &record, general)?,
+        };
+        let (width, height) = photo.pixels.dimensions();
+        stage.ratio = width as f32 / height as f32;
+        let (stage, own) = stage.with_own(&birds);
+        Ok(Set { stage, photo, own })
+    }
+}
+
+/// Finds the sky, the water and the ground in a photo with these birds.
+fn stage_of(photo: &Photo, record: &Record, general: &General) -> Result<Stage> {
+    let [detector, head] = [Role::Detect, Role::Surfaces].map(models::Choice::from_env);
+    let finder = Finder::open(&detector, &head, general.threads, &progress::watch())?;
+    let (width, height) = photo.pixels.dimensions();
+    let [width, height] = [width, height].map(|side| side as f32);
+    let birds = record.birds().iter().map(|bird| &bird.body.bbox);
+    let birds = birds.map(|bird| {
+        let [left, right] = [bird.x1, bird.x2].map(|x| x / width);
+        [left, bird.y1 / height, right, bird.y2 / height]
+    });
+    let chances = finder.find(photo)?;
+    Ok(Stage::of_photo(&chances, width / height, birds.collect()))
+}
+
+/// Where beaker has found water and ground in a photo, for people who can correct it.
+fn has_found(stage: &Stage, name: &str) -> String {
+    let band = |what: &str, band: Option<[f32; 2]>| {
+        let [far, near] = band?.map(|edge| (100.0 * edge).round());
+        Some(format!("{what} from {far}% to {near}% of its height"))
+    };
+    let bands = [band("water", stage.water), band("ground", stage.ground)];
+    let what = match bands {
+        [Some(water), Some(ground)] => format!("{water}, and {ground}"),
+        [Some(water), None] => format!("{water}, but no ground"),
+        [None, Some(ground)] => format!("{ground}, but no water"),
+        [None, None] => "neither water nor ground".into(),
+    };
+    format!("In {name}, beaker found {what}. If this is wrong, describe it with --stage\n")
 }
 
 /// A finished animation.
@@ -431,6 +487,7 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
         InAnimation {
             file: String::new(),
             background: Some(background.clone()),
+            stage: scene.stage.scenery.is_none().then(|| scene.stage.outline()),
             birds: photo.birds.clone().filter_map(moving).collect(),
             left_out: others.chain(repeat_n(unclear, photo.unclear)).collect(),
             reasons: scene.reasons.clone(),
@@ -532,6 +589,7 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
         InAnimation {
             file: String::new(),
             background: background.clone(),
+            stage: None,
             birds: moving,
             left_out: others.into_iter().map(left_out).collect(),
             reasons: Vec::new(),

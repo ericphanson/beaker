@@ -326,10 +326,12 @@ Browsers download the same files as the command:
 | Cutout | 2.8 MB | 1.4 MB | 1.3 MB | 1.2 MB |
 | Quality | 2.1 MB | 1.1 MB | 1.0 MB | 0.9 MB |
 | Joints (add-on) | 0.8 MB | 0.7 MB | 0.7 MB | 0.7 MB |
+| Water and ground (add-on) | 0.3 MB | 0.3 MB | 0.3 MB | 0.3 MB |
 
 [Smaller files](training/smaller-files.md) explains how we chose the number of bits for each weight. On a GPU, a visitor also
 needs one of the [builds of ONNX Runtime](#our-own-build-of-onnx-runtime). For the CPU, `just web-runtime` converts these files for
-[our own engine](#our-own-engine) and compresses them with Zstandard, to 5.7, 9.2, 1.3 and 1.0 MB, and 0.8 MB for the joints.
+[our own engine](#our-own-engine) and compresses them with Zstandard, to 5.7, 9.2, 1.3 and 1.0 MB, 0.8 MB for
+the joints, and 0.3 MB for the water and the ground.
 
 To release a new model, enter its name, size and checksums into the table in `beaker/src/models.rs` and into
 `beaker-gui/web/models.md5`, and publish the file with `tools/release_model.sh`. The metadata has to contain the outputs for two
@@ -338,14 +340,15 @@ models, and checks that the file still gives the same answers. If `just web-runt
 [README of the engine](../beaker-engine/README.md) says what to do. Then run `just web-compare`, and `evaluation/web/whole.mjs` on a computer with a GPU, because CI has
 none.
 
-**Add-ons.** The joints are found by a head that reads the detector's inner maps. Its file contains only the head, and
-belongs behind the detector's file: the two in a row are a valid ONNX model. An ONNX file is a Protocol Buffers message, and
-readers add the lists of a second message to those of the first. So the detector stays as it is, and a visitor who wants to
-see the bones of a bird downloads 0.8 MB instead of a second detector. `tools/add_on.py` makes such a file, `Role::base`
-names the model that it extends, and its metadata contains the MD5 of that model. In a browser, `session_web.js` joins the
-files before it opens them. For our own engine, `convert.py` converts an add-on without the weights of its base, and `join`
-in `engine.js` puts them back. In `models.md5`, an add-on comes after its base. If an add-on fails on a GPU or with several
-threads, or if its file is damaged, this changes nothing for its base and the other models.
+**Add-ons.** The joints are found by a head that reads the detector's inner maps, and so are the water and the ground in a
+photo. The file of an add-on contains only the head, and belongs behind the detector's file: the two in a row are a valid
+ONNX model. An ONNX file is a Protocol Buffers message, and readers add the lists of a second message to those of the first.
+So the detector stays as it is, and a visitor who wants to see the bones of a bird downloads 0.8 MB instead of a second
+detector. `tools/add_on.py` makes such a file, `Role::base` names the model that it extends, and its metadata contains the
+MD5 of that model. In a browser, `session_web.js` joins the files before it opens them. For our own engine, `convert.py`
+converts an add-on without the weights of its base, and `join` in `engine.js` puts them back. In `models.md5`, an add-on
+comes after its base. If an add-on fails on a GPU or with several threads, or if its file is damaged, this changes nothing
+for its base and the other models.
 
 On 90 photos with 197 birds, Chromium finds the same boxes and joints as the native program, except for rounding: visible
 joints differ by at most 0.0005% of the bird's length, on the CPU and with WebGPU. Finding the joints of all birds of a photo
