@@ -59,6 +59,10 @@ impl Habit {
         self.traits.map(|traits| traits.flight)
     }
 
+    pub fn traits(&self) -> Option<&Traits> {
+        self.traits.as_ref()
+    }
+
     pub fn gait(&self) -> Gait {
         self.traits.map_or(Gait::Walks, |traits| traits.gait)
     }

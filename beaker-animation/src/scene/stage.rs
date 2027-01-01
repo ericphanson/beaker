@@ -2,11 +2,12 @@
 
 use std::fmt;
 
-use beaker_collage::geometry::Rect;
+use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::image::RgbaImage;
+use beaker_collage::perch::Kind;
 use beaker_collage::pose::Habitat;
 use beaker_collage::traits::Traits;
-use beaker_collage::{Bird, Scenery};
+use beaker_collage::{Bird, Perch, Scenery};
 use serde::{Deserialize, Serialize};
 
 use crate::reason::{capitalized, number, Reason, Source};
@@ -36,6 +37,9 @@ pub struct Stage {
     /// The habitats that it looks like, the most similar one first.
     #[serde(default)]
     pub habitats: Vec<Habitat>,
+    /// Where birds can sit, such as on a fence. Without any, those that sit are on wires in the sky, which beaker draws.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub perches: Vec<Perch>,
     /// The left, top, right and bottom edge of each bird that is in the photo. They stay where they are.
     #[serde(default)]
     pub birds: Vec<[f32; 4]>,
@@ -68,6 +72,17 @@ const GRASS: Cover = Cover {
     across: [0.05, 0.97],
     feet: 0.70,
 };
+
+/// Where birds can sit in a picture of beaker, measured in the picture: the kind, the height at which it stands, and the line.
+#[rustfmt::skip]
+const PERCHES: &[(Scenery, Kind, f32, &[[f32; 2]])] = &[
+    (Scenery::Woods, Kind::Fence, 0.905, &[
+        [0.50, 0.786], [0.55, 0.776], [0.60, 0.766], [0.68, 0.761], [0.77, 0.761], [0.86, 0.769], [0.92, 0.782], [1.0, 0.789],
+    ]),
+    (Scenery::River, Kind::Bridge, 0.68, &[
+        [0.04, 0.485], [0.13, 0.476], [0.32, 0.470], [0.53, 0.464], [0.70, 0.457], [0.85, 0.459], [0.98, 0.468],
+    ]),
+];
 
 const fn whole() -> [f32; 2] {
     [0.0, 1.0]
@@ -115,6 +130,16 @@ impl From<&Known> for Stage {
             across: whole(),
             horizon,
             habitats: habitats.to_vec(),
+            perches: {
+                let its = PERCHES.iter().filter(|(one, ..)| *one == scenery);
+                let perch = |(_, kind, stands, line): &(_, Kind, f32, &[[f32; 2]])| Perch {
+                    kind: *kind,
+                    line: line.iter().map(|[x, y]| Point::new(*x, *y)).collect(),
+                    stands: Some(*stands),
+                    is_drawn: false,
+                };
+                its.map(perch).collect()
+            },
             birds: Vec::new(),
             traits: Vec::new(),
             cover: (scenery == Scenery::Dunes).then_some(GRASS),
@@ -130,6 +155,8 @@ pub struct Needs {
     /// How many birds are on the ground, and how many of them have hidden feet.
     pub ground: usize,
     pub hidden: usize,
+    /// How many birds sit on something.
+    pub perched: usize,
 }
 
 /// Where a bird from this habitat is, for a sentence.
@@ -220,6 +247,8 @@ impl Stage {
 
     /// The stage that suits the birds best. `habitats` counts the birds from each habitat.
     pub fn choose(needs: Needs, habitats: &[(Habitat, usize)]) -> Self {
+        /// So many birds can sit on one thing and aren't very small.
+        const MANY: usize = 7;
         let only_sky = needs.water == 0 && needs.ground == 0;
         let score = |stage: &Stage| {
             let suits = habitats.iter().map(|one| stage.suits(one)).sum::<f32>();
@@ -228,12 +257,16 @@ impl Stage {
                 || stage.ground.is_some() && needs.ground == 0;
             // Birds with hidden feet need something to stand behind.
             let hides = stage.cover.map_or(0.0, |_| needs.hidden as f32);
-            suits + hides
-                - if is_empty { 0.6 } else { 0.0 }
-                - if only_sky && stage.sky < 0.8 {
-                    1e3
-                } else {
-                    0.0
+            let has_air = !only_sky || stage.sky >= 0.8;
+            // Birds that sit look more at home on something that is in the picture than on a wire, but there can be several wires.
+            let sits = (1..=MANY * stage.perches.len()).contains(&needs.perched);
+            suits
+                + hides
+                + match (sits, is_empty, has_air) {
+                    (true, ..) => 0.3,
+                    (_, _, false) => -1e3,
+                    (_, true, _) => -0.6,
+                    _ => 0.0,
                 }
         };
         let (mut stage, mut most) = (Self::from(&STAGES[0]), f32::MIN);
@@ -273,6 +306,9 @@ impl Stage {
                 format!("{} in the water in your {photos}", who(needs.water))
             }
             None if needs.ground > 0 => format!("{} on the ground", who(needs.ground)),
+            None if needs.perched > 0 && !self.perches.is_empty() => {
+                format!("there is a {} to sit on", self.perches[0].kind.name())
+            }
             None => "that suits birds in the air and on wires".into(),
         };
         if needs.hidden == 0 || self.cover.is_none() {
@@ -291,27 +327,61 @@ impl Stage {
         /// The water and the ground cover at least this much of the canvas, unless the picture would become too coarse.
         const SURFACE: f32 = 0.42;
         const LEAST: f32 = 0.55;
-        let least = if self.scenery.is_some() { LEAST } else { 1.0 };
+        /// Birds sit at least this far below the upper edge of the canvas, as a part of its height, and usually this far.
+        const ABOVE: f32 = 0.34;
+        const SEATS: f32 = 0.55;
+        /// What they sit on covers at most this much of the width.
+        const ACROSS: f32 = 0.85;
+        /// A smaller part than this would hardly show where the birds are.
+        const WHERE: f32 = 0.78;
+        /// This much of the picture can be seen below the lower end of what they sit on.
+        const BELOW: f32 = 0.03;
+        let sits = self.perches.iter().filter(|_| needs.perched > 0);
+        let least = match self.scenery {
+            Some(_) if sits.clone().next().is_some() => WHERE,
+            Some(_) => LEAST,
+            None => 1.0,
+        };
         let most = (self.ratio / canvas).min(1.0);
         let used = [
             self.water.filter(|_| needs.water > 0),
             self.ground.filter(|_| needs.ground > 0),
         ];
         let used = used.into_iter().flatten();
-        let ends = used.reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1])]);
-        let (high, bottom) = match ends {
-            Some([far, near]) => {
-                let high = ((near - far) / SURFACE).max(least * most).min(most);
+        let bands = used.reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1])]);
+        // Birds on a fence need room for their heads, and it should be visible on what it stands.
+        let points = Vec::from_iter(sits.clone().flat_map(|perch| &perch.line));
+        let top = points.iter().map(|at| at.y).reduce(f32::min);
+        let ends = points.iter().map(|at| at.x);
+        let ends = ends.clone().reduce(f32::min).zip(ends.reduce(f32::max));
+        let stands = sits.filter_map(|perch| perch.stands);
+        let stands = stands.fold(0.0, f32::max).min(1.0 - BELOW) + BELOW;
+        let (high, bottom) = match (bands, top) {
+            (Some([far, near]), top) => {
+                let above = top.map_or(0.0, |top| (near - top) / (1.0 - ABOVE));
+                let high = ((near - far) / SURFACE)
+                    .max(least * most)
+                    .max(above)
+                    .min(most);
                 (high, near.max(high))
             }
+            (None, Some(top)) => {
+                let wide = ends.map_or(1.0, |(left, right)| (right - left) / ACROSS);
+                let high = wide * self.ratio / canvas;
+                let high = high.max((stands - top) / (1.0 - ABOVE));
+                let high = high.clamp(least * most, most);
+                let bottom = (top + (1.0 - SEATS) * high).max(stands).min(1.0);
+                (high, bottom.max(high))
+            }
             // The sky, with a narrow strip of what is below it.
-            None => (most, (self.sky + 0.12).min(1.0).max(most)),
+            (None, None) => (most, (self.sky + 0.12).min(1.0).max(most)),
         };
         // Rounding can make it a little larger than 1.
         let wide = (high * canvas / self.ratio).min(1.0);
-        let x = match self.scenery {
-            Some(scenery) => scenery.origin().focus[0],
-            None => (self.across[0] + self.across[1]) / 2.0,
+        let x = match (self.scenery, ends) {
+            (_, Some((left, right))) => (left + right) / 2.0,
+            (Some(scenery), _) => scenery.origin().focus[0],
+            (None, _) => (self.across[0] + self.across[1]) / 2.0,
         };
         let left = (x - wide / 2.0).clamp(0.0, 1.0 - wide);
         Rect {
@@ -338,18 +408,39 @@ mod tests {
                 assert!(stage.sky <= far && far < near && near <= 1.0, "{scenery:?}");
                 assert!(stage.horizon.unwrap() < far, "{scenery:?}");
             }
+            for perch in &stage.perches {
+                let is_in = |at: &Point| (0.0..=1.0).contains(&at.x) && at.y > 0.2;
+                assert!(perch.line.iter().all(is_in), "{scenery:?}");
+                let lowest = perch.line.iter().map(|at| at.y).fold(0.0, f32::max);
+                assert!(perch.stands.unwrap() > lowest, "{scenery:?}");
+                assert!(perch.line.is_sorted_by(|a, b| a.x < b.x), "{scenery:?}");
+            }
             for canvas in [0.5, 0.8, 1.0, 1.5, 2.2] {
-                let needs = Needs {
+                let perched = Needs {
+                    perched: 3,
+                    ..Needs::default()
+                };
+                let all = Needs {
                     water: stage.water.iter().len(),
                     ground: stage.ground.iter().len(),
-                    hidden: 0,
+                    ..perched
                 };
-                for needs in [needs, Needs::default()] {
+                let some = Needs { perched: 0, ..all };
+                for needs in [all, some, perched, Needs::default()] {
                     let part = stage.part(needs, canvas);
                     assert!(part.left >= 0.0 && part.right <= 1.0001, "{part:?}");
                     assert!(part.top >= -0.0001 && part.bottom <= 1.0001, "{part:?}");
                     let ratio = part.size().x * stage.ratio / part.size().y;
                     assert!((ratio - canvas).abs() < 0.01, "{part:?}");
+                    // There is room for the heads of the birds that sit, and something is below them.
+                    for at in stage.perches.iter().flat_map(|perch| &perch.line) {
+                        let down = (at.y - part.top) / part.size().y;
+                        let is_low = (0.2..0.95).contains(&down);
+                        assert!(
+                            is_low || needs.perched == 0,
+                            "{scenery:?}, {canvas}: {down}"
+                        );
+                    }
                 }
             }
         }
@@ -394,7 +485,7 @@ mod tests {
         let needs = |water, ground| Needs {
             water,
             ground,
-            hidden: 0,
+            ..Needs::default()
         };
         let choose = |needs, habitat| {
             let stage = Stage::choose(needs, &[(habitat, 3)]);
@@ -407,6 +498,13 @@ mod tests {
         assert_eq!(choose(needs(3, 0), Wetland), Scenery::River);
         assert_eq!(choose(needs(0, 3), Forest), Scenery::Woods);
         assert_eq!(choose(needs(0, 0), OpenLand), Scenery::Sky);
+        // Something to sit on is welcome, but not as important.
+        let perched = Needs {
+            perched: 3,
+            ..Needs::default()
+        };
+        assert!(!Stage::choose(perched, &[]).perches.is_empty());
+        assert_eq!(choose(perched, OpenLand), Scenery::Sky);
         // Nothing has to be known.
         let stage = Stage::choose(needs(2, 0), &[]);
         assert_eq!(stage.scenery, Some(Scenery::Dusk));

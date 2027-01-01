@@ -129,11 +129,11 @@ impl Layer {
 }
 
 impl Scene {
-    /// The wires, which are between the stage and everything else, and never move.
+    /// The wires that beaker draws. They are between the stage and everything else, and never move.
     pub fn wires(&self) -> Layer {
         let mut layer = Layer::plain([58, 60, 66]);
         let width = (0.0026 * self.size[0].min(self.size[1]) as f32).max(1.2);
-        for perch in &self.perches {
+        for perch in self.perches.iter().filter(|perch| perch.is_drawn) {
             layer.line(
                 &Vec::from_iter(perch.line.iter().map(|at| (*at, 1.0))),
                 width,
