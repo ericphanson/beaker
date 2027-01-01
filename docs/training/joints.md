@@ -253,7 +253,7 @@ Of the 109 standing birds with a label on both legs, 58 can walk even with perfe
 | Both legs are at most 5% apart | 1 |
 | Both legs are shorter than 5% of the bird | 1 |
 
-The same is true for wings: of 204 flying birds, 146 can beat all visible wings with perfect joints. In most of the other 58, the wing can hardly move in this view, the cutout shows only one wing, or it overlaps another bird.
+The same is true for wings: of 204 flying birds, 146 can beat all visible wings with perfect joints. Among the other 58, the rig adds a wing that has no label to 21 birds, usually because it finds the shape of a second wing in the outline. In 12, a wing lies somewhere else than its label, in 13, one is missing, mostly because another bird overlaps this one, and 12 have the right wings, but they can hardly move in this view.
 
 ### Teacher, and the rules for what it may mark
 
