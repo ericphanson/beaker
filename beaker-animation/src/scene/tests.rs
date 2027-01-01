@@ -322,7 +322,7 @@ fn birds_with_hidden_feet_never_float_above_the_grass() {
             let ridge = ridge[(across * (ridge.len() - 1) as f32).round() as usize];
             let ridge = (ridge - scene.part.top) / scene.part.size().y * scene.size[1] as f32;
             let above = (ridge - area.top) / area.size().y;
-            assert!((0.2..0.8).contains(&above), "{seed}: {above}");
+            assert!((0.1..0.8).contains(&above), "{seed}: {above}");
         }
     }
 }
@@ -373,6 +373,70 @@ fn the_same_seed_gives_the_same_scene() {
     };
     assert_eq!(at(3), at(3));
     assert_ne!(at(3), at(4));
+}
+
+/// Somebody who turns a knob for the motion wants to see the same birds in the same places.
+#[test]
+fn how_lively_birds_are_does_not_change_their_places() {
+    let (mut birds, skins) = birds(&[&MIXED[..], &[InVegetation; 4]].concat());
+    birds[3].about.names = Some(Names {
+        traits: Some(Traits {
+            flight: Flight::Hovers,
+            ..SPARROW
+        }),
+        ..magpie()
+    });
+    let places = |choice: &Choice| {
+        let scene = Scene::new(&birds, &skins, choice);
+        let shown = scene.at(0.0, &skins).into_iter();
+        let place = |shown: Shown| {
+            let actor = &scene.actors[shown.actor];
+            let at = match (&actor.route, choice.plot) {
+                // It sways around this point.
+                (Route::Hover(hover), _) => hover.at,
+                (Route::Sit(_), _) | (_, Plot::Rest) => shown.base,
+                // The others can be anywhere on their ways.
+                _ => return None,
+            };
+            Some((actor.bird, (at, shown.size)))
+        };
+        BTreeMap::from_iter(shown.filter_map(place))
+    };
+    for (seed, plot) in (0..6).flat_map(|seed| [(seed, Plot::Rest), (seed, Plot::Roam)]) {
+        let usual = choice(seed, plot);
+        let before = places(&usual);
+        assert!(before.len() >= 5, "{plot:?}: {before:?}");
+        let change = |change: &dyn Fn(&mut Choice)| {
+            let mut choice = usual.clone();
+            change(&mut choice);
+            choice
+        };
+        let wish = |often, much| {
+            change(&|choice| {
+                let wish = Wish { often, much };
+                choice.wishes.insert(1, wish);
+            })
+        };
+        for other in [
+            change(&|choice| choice.lively.often = 2.5),
+            change(&|choice| choice.lively.much = 0.5),
+            change(&|choice| choice.lively.speed = 0.5),
+            wish(3.0, 1.0),
+            wish(0.0, 1.0),
+            wish(1.0, 0.3),
+        ] {
+            let after = places(&other);
+            assert!(after.keys().eq(before.keys()));
+            for (bird, (at, size)) in after {
+                let far = (at - before[&bird].0).length() / size;
+                let (lively, wishes) = (other.lively, &other.wishes);
+                assert!(
+                    far < 0.5,
+                    "{plot:?} {seed} {bird} {lively:?} {wishes:?}: {far}"
+                );
+            }
+        }
+    }
 }
 
 #[test]

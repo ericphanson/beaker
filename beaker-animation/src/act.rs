@@ -149,7 +149,7 @@ impl Act {
             let rig = &part.skin.rig;
             let behind = Vec::from_iter(heads[..k].iter().flatten().copied());
             let room = if rig.flaps { part.room(&behind) } else { 0.0 };
-            (rig, part.place.at / longer, part.wish, room)
+            (rig, part.place.at / longer, lively.allow(part.wish), room)
         });
         let all = Vec::from_iter(all);
         Self::plan(&all, moves, lively, seconds, seed)
