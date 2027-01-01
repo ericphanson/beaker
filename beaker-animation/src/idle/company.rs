@@ -4,7 +4,7 @@
 
 use beaker_collage::geometry::{Dice, Point};
 
-use super::{Doing, Member, Spell, HOP, TURN};
+use super::{Doing, Member, Spell, TURN};
 use crate::pace::{ahead, share};
 use crate::skin::smooth;
 
