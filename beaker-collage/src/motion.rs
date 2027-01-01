@@ -15,8 +15,8 @@ use crate::place::{Place, Stance};
 /// How long a bird takes for most of a turn, in seconds, and how much this differs from bird to bird.
 const TURN: f32 = 0.12;
 const PACE: [f32; 2] = [0.75, 1.25];
-/// The same for gliding to another place.
-const GLIDE: f32 = 0.18;
+/// The same for gliding to another place, usually and [slowly](Motion::is_slow).
+const GLIDE: [f32; 2] = [0.18, 0.7];
 /// No bird turns faster, in degrees per second.
 const FASTEST: f32 = 720.0;
 /// Birds that jerk their heads turn in this time, and only if the target has moved by so many degrees or
@@ -62,6 +62,8 @@ pub struct Motion {
     pub is_jerky: bool,
     /// Birds that a person has turned. They stay so, wherever the others look.
     pub turned: BTreeMap<usize, Stance>,
+    /// Whether birds take their time on the way to another place, for a change that nobody has asked for.
+    pub is_slow: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -139,12 +141,14 @@ impl Motion {
     ) -> Vec<Pose> {
         // After a pause, for example of a hidden window, all is where it should be.
         let seconds = seconds.clamp(0.0, 1.0);
+        let glide = GLIDE[usize::from(self.is_slow)];
         for moving in &mut self.birds {
             let own = self.turned.get(&moving.home.bird);
             if let Some(own) = own {
                 moving.home = moving.home.with(*own);
             }
             let target = target.filter(|_| own.is_none());
+            moving.glide(glide, seconds);
             moving.step(&birds[moving.home.bird], target, self.is_jerky, seconds);
         }
         self.birds
@@ -192,8 +196,9 @@ impl Moving {
         }
     }
 
-    fn step(&mut self, bird: &Bird, target: Option<(Look, Aiming)>, is_jerky: bool, seconds: f32) {
-        let glide = GLIDE * self.pace;
+    /// Moves it toward its place. It takes `glide` seconds for most of the way.
+    fn glide(&mut self, glide: f32, seconds: f32) {
+        let glide = glide * self.pace;
         spring(
             &mut self.now.at.x,
             &mut self.speed.x,
@@ -210,7 +215,10 @@ impl Moving {
         );
         let size = if self.is_leaving { 0.0 } else { self.home.size };
         spring(&mut self.now.size, &mut self.growth, size, glide, seconds);
+    }
 
+    /// Turns it, and mirrors it if it has to.
+    fn step(&mut self, bird: &Bird, target: Option<(Look, Aiming)>, is_jerky: bool, seconds: f32) {
         self.waited += seconds;
         let wanted = match target {
             Some((look, aiming)) if bird.gaze.is_some() => {

@@ -43,7 +43,8 @@
 //! [`print::print`] prints a [`print::Scene`] in a few inks. A scene is an arrangement or any picture with a
 //! transparent background, and has a center from which the lines start.
 //!
-//! [`Design`] is a layout or a pattern, and [`Design::of`] is what suits a number of birds.
+//! [`Design`] is a layout or a pattern, and [`Design::of`] is what suits a number of birds. [`Favorites`] are the birds that
+//! a design makes special, for a program that has to keep them while more birds come.
 //!
 //! # What a person can adjust
 //!
@@ -91,6 +92,7 @@ pub mod dial;
 mod distance;
 pub mod draw;
 pub mod faces;
+mod favorites;
 mod flaw;
 pub mod geometry;
 pub mod ground;
@@ -123,6 +125,7 @@ pub use bird::{About, Bird, Names, Part};
 pub use decor::Decoration;
 pub use dial::{Dial, Dials};
 pub use draw::{draw, Finish};
+pub use favorites::Favorites;
 pub use flaw::Flaw;
 pub use geometry::{Point, Rect};
 pub use pattern::Pattern;
@@ -356,6 +359,86 @@ pub fn arrange(
     arrange_with(birds, &[], size, style, progress)
 }
 
+/// What is wrong with some birds, and which of them [`arrange_with`] leaves out because of that.
+struct Judged {
+    /// The size that a bird can have on the canvas, and how large and how sharp the birds usually are.
+    room: f32,
+    unit: f32,
+    sharp: f32,
+    flaws: Vec<Option<Flaw>>,
+    /// For birds that are cut off, the sides of the canvas at which they can be.
+    sides: Vec<Option<layouts::Side>>,
+    left_out: Vec<(usize, Flaw)>,
+}
+
+impl Judged {
+    fn of(birds: &[Bird], wanted: &[usize], size: [u32; 2], style: &Style) -> Self {
+        let [width, height] = size.map(|side| side as f32);
+        // The usual size is what the canvas allows, or less if most birds have too few pixels for that. Then
+        // the canvas shrinks.
+        let room = (style.covered() * width * height / birds.len() as f32).sqrt();
+        let real = birds.iter().filter(|bird| !bird.is_stand_in);
+        let unit = median(real.clone().map(|bird| bird.unit)).unwrap_or(room);
+        let sharp = median(real.clone().map(|bird| bird.crisp())).unwrap_or(unit);
+        let (usual, crisp) = (unit.min(room), sharp.min(unit.min(room)));
+        // Ready cutouts may have been made without the detector.
+        let heads = real.clone().filter(|bird| bird.head.is_some()).count();
+        let has_heads = 2 * heads > real.clone().count();
+        let flaw = |bird: &Bird| match bird.is_stand_in {
+            true => None,
+            false => flaw::of(bird, usual, crisp, has_heads),
+        };
+        let mut flaws = Vec::from_iter(birds.iter().map(flaw));
+        let sides = match style.layout {
+            // A bird that is cut off on one side stands at that side of the canvas.
+            Layout::Packed => packed::sides(birds, size, usual, style),
+            _ => birds.iter().map(|_| None).collect(),
+        };
+        let hides_feet = hides_feet(&style.layout);
+        for ((flaw, bird), side) in flaws.iter_mut().zip(birds).zip(&sides) {
+            let [left, top, right, bottom] = bird.is_cut;
+            if [left, top, right, bottom && !hides_feet].contains(&true) && side.is_none() {
+                *flaw = Some(Flaw::CutOff);
+            }
+        }
+        // The bird that a person has chosen for the layout is never left out.
+        if let Some(special) = style.layout.clone().star() {
+            flaws[*special] = None;
+        }
+        // The same birds are left out as without stand-ins.
+        let judged = (0..birds.len()).filter(|&k| !birds[k].is_stand_in);
+        let judged = Vec::from_iter(judged);
+        let its = |k: &usize| flaws[*k].filter(|_| !wanted.contains(k));
+        let (_, mut left_out) = flaw::choose(&Vec::from_iter(judged.iter().map(its)));
+        for (k, _) in &mut left_out {
+            *k = judged[*k];
+        }
+        Self {
+            room,
+            unit,
+            sharp,
+            flaws,
+            sides,
+            left_out,
+        }
+    }
+}
+
+/// Whether the canvas or other birds hide the lower part of a bird anyway.
+fn hides_feet(layout: &Layout) -> bool {
+    matches!(layout, Layout::Group | Layout::Class)
+}
+
+/// The birds that [`arrange_with`] would leave out, and why.
+pub fn left_out(
+    birds: &[Bird],
+    wanted: &[usize],
+    size: [u32; 2],
+    style: &Style,
+) -> Vec<(usize, Flaw)> {
+    Judged::of(birds, wanted, size, style).left_out
+}
+
 /// Like [`arrange`], but the birds at the positions `wanted` have a place in spite of their flaws, because a person
 /// wants them.
 pub fn arrange_with(
@@ -377,54 +460,25 @@ pub fn arrange_with(
         Ok(())
     };
     let [width, height] = size.map(|side| side as f32);
-
-    // The usual size is what the canvas allows, or less if most birds have too few pixels for that. Then
-    // the canvas shrinks.
-    let room = (style.covered() * width * height / birds.len() as f32).sqrt();
-    let real = birds.iter().filter(|bird| !bird.is_stand_in);
-    let unit = median(real.clone().map(|bird| bird.unit)).unwrap_or(room);
-    let sharp = median(real.clone().map(|bird| bird.crisp())).unwrap_or(unit);
+    let mut layout = style.layout.clone();
+    if let Some(special) = layout.star() {
+        ensure!(*special < birds.len(), "there is no bird {special}");
+    }
+    let Judged {
+        room,
+        unit,
+        sharp,
+        flaws,
+        sides,
+        left_out,
+    } = Judged::of(birds, wanted, size, style);
     let (usual, crisp) = (unit.min(room), sharp.min(unit.min(room)));
     // How many pixels a bird has, and how many of them are sharp.
     let detail = |bird: &Bird| match bird.is_stand_in {
         true => (unit, sharp),
         false => (bird.unit, bird.crisp()),
     };
-    // Ready cutouts may have been made without the detector.
-    let heads = real.clone().filter(|bird| bird.head.is_some()).count();
-    let has_heads = 2 * heads > real.clone().count();
-    let flaw = |bird: &Bird| match bird.is_stand_in {
-        true => None,
-        false => flaw::of(bird, usual, crisp, has_heads),
-    };
-    let mut flaws = Vec::from_iter(birds.iter().map(flaw));
-    let sides = match style.layout {
-        // A bird that is cut off on one side stands at that side of the canvas.
-        Layout::Packed => packed::sides(birds, size, usual, style),
-        _ => birds.iter().map(|_| None).collect(),
-    };
-    // In these layouts, the canvas or other birds hide the lower part of a bird anyway.
-    let hides_feet = matches!(style.layout, Layout::Group | Layout::Class);
-    for ((flaw, bird), side) in flaws.iter_mut().zip(birds).zip(&sides) {
-        let [left, top, right, bottom] = bird.is_cut;
-        if [left, top, right, bottom && !hides_feet].contains(&true) && side.is_none() {
-            *flaw = Some(Flaw::CutOff);
-        }
-    }
-    // The bird that a person has chosen for the layout is never left out.
-    let mut layout = style.layout.clone();
-    if let Some(special) = layout.star() {
-        ensure!(*special < birds.len(), "there is no bird {special}");
-        flaws[*special] = None;
-    }
-    // The same birds are left out as without stand-ins.
-    let judged = (0..birds.len()).filter(|&k| !birds[k].is_stand_in);
-    let judged = Vec::from_iter(judged);
-    let its = |k: &usize| flaws[*k].filter(|_| !wanted.contains(k));
-    let (_, mut left_out) = flaw::choose(&Vec::from_iter(judged.iter().map(its)));
-    for (k, _) in &mut left_out {
-        *k = judged[*k];
-    }
+    let hides_feet = hides_feet(&style.layout);
     let is_chosen = |k: &usize| left_out.iter().all(|(other, _)| other != k);
     let chosen = Vec::from_iter((0..birds.len()).filter(is_chosen));
     if let Some(special) = layout.star() {

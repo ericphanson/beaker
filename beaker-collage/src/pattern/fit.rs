@@ -18,8 +18,9 @@ use crate::geometry::{wrap, Dice, Point, Rect};
 use crate::ground::{lab, suiting};
 use crate::place::Place;
 
-/// The most birds in a repeat.
+/// The most birds in a repeat, and how many there are unless a person chooses.
 pub const MOST: usize = 4;
+pub const BIRDS: usize = 3;
 /// The part of a bird that others may cover, because outlines are only known to a pixel.
 const ALLOWED: f32 = 0.002;
 /// The sizes at which outlines are compared, in pixels per unit: for one or two birds and for more, and then
@@ -89,7 +90,7 @@ impl Fit {
     /// The best birds: up to three, or up to this many.
     pub fn of(birds: &[Bird], count: Option<usize>) -> Self {
         Self {
-            birds: best(birds, count.unwrap_or(3).clamp(1, 4)),
+            birds: best(birds, count.unwrap_or(BIRDS).clamp(1, MOST)),
             ..Self::default()
         }
     }

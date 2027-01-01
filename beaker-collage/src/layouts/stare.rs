@@ -91,7 +91,7 @@ pub(crate) fn arrange(task: &Task, star: Option<usize>) -> Result<Arranged> {
 }
 
 /// A bird that looks at us, and of several the one with the most detail.
-fn most_striking(birds: &[&Bird]) -> usize {
+pub(crate) fn most_striking(birds: &[&Bird]) -> usize {
     let looks = |k: &usize| (birds[*k].looks_at_us(), birds[*k].crisp());
     let compare = |a: &usize, b: &usize| {
         let ((a, sharp), (b, sharper)) = (looks(a), looks(b));
