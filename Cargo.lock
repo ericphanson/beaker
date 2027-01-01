@@ -252,6 +252,7 @@ version = "0.8.0"
 dependencies = [
  "ab_glyph",
  "anyhow",
+ "beaker-animation",
  "beaker-collage",
  "chrono",
  "dirs",
@@ -311,12 +312,14 @@ dependencies = [
  "clap",
  "clap-verbosity-flag",
  "env_logger",
+ "gif",
  "image",
  "indicatif",
  "indicatif-log-bridge",
  "log",
  "rayon",
  "rustix",
+ "serde",
  "serde_json",
  "tempfile",
 ]

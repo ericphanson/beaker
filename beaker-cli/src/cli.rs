@@ -3,6 +3,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use beaker::animation::scene::Plot;
 use beaker::collage::pattern::kaleidoscope::{Kaleidoscope, Way};
 use beaker::collage::print::{Inks, Technique, INKS};
 use beaker::collage::{Decoration, Design, Gaze, Layout, Pattern, Point, Scenery, Shape};
@@ -122,6 +123,12 @@ pub enum Command {
     ///
     /// Cutouts, which have transparent parts, are used as they are.
     Collage(Collage),
+    /// Make an animated GIF in which the birds of many photos move
+    ///
+    /// The birds move through a scene, and each one does what it did in its photo: some fly, and others swim, walk or sit on a
+    /// wire. Their species decide how large they are and how they fly and walk. Beaker chooses a background that suits them. With
+    /// --layout, they move in their places in a collage instead. Cutouts, which have transparent parts, are used as they are.
+    Animate(Animate),
     /// Score the technical quality of whole photos from 0 to 100 (higher is better)
     Quality(Quality),
     /// List the models that beaker uses, or download them for offline use
@@ -578,6 +585,81 @@ pub struct Collage {
 }
 
 #[derive(Args, Debug, Clone)]
+pub struct Animate {
+    /// Save the animation here, as .gif; `-` is standard output
+    #[arg(
+        short,
+        long,
+        value_name = "FILE",
+        default_value = "animation.gif",
+        value_parser = PathBufValueParser::new().try_map(animation)
+    )]
+    pub output: Target,
+
+    /// Width and height in pixels, at most 2000 a side. Twice as many pixels make the file about twice as large
+    #[arg(long, value_name = "WIDTHxHEIGHT", default_value = "840x560", value_parser = frame_size)]
+    pub size: [u32; 2],
+
+    /// Length of the animation, which then starts again. [default: 12, or 6 with --layout]
+    #[arg(long, value_name = "SECONDS", value_parser = seconds)]
+    pub seconds: Option<f32>,
+
+    /// What happens in the scene
+    #[arg(long, default_value = "roam", value_parser = plot(), conflicts_with = "layout")]
+    pub plot: Plot,
+
+    /// Show at most this many birds in the scene, from 1 to 50. If there are more, beaker chooses the clearest ones, of as
+    /// many species as possible
+    #[arg(
+        long,
+        value_name = "N",
+        default_value_t = 12,
+        value_parser = value_parser!(u8).range(1..=50),
+        conflicts_with = "layout"
+    )]
+    pub birds: u8,
+
+    /// Arrange the birds like beaker collage, and let them move in their places
+    #[arg(long, value_parser = layout_that_moves())]
+    pub layout: Option<Layout>,
+
+    /// The letters or numbers that the birds fill with --layout text, such as 2026
+    #[arg(long, value_name = "TEXT", required_if_eq("layout", "text"))]
+    pub text: Option<String>,
+
+    /// Don't identify the birds. Then, their species don't decide how large they are and how they move, and --layout class and
+    /// plate have no names
+    #[arg(long)]
+    pub no_names: bool,
+
+    /// The picture behind the birds: sky, clouds, dusk, sunset, sea, night, river, waves, grasses, woods, dunes, mountains, or
+    /// a photo of your own, which needs --stage in a scene. With --layout, it can also be a color, such as white, "#d0e8f0" or
+    /// 208,232,240. By default, beaker chooses what suits the birds
+    #[arg(long, value_name = "PICTURE|COLOR", default_value = "auto", value_parser = background)]
+    pub background: Background,
+
+    /// A JSON file that describes where the water, the ground and the sky are in your own photo. docs/json.md explains its
+    /// fields
+    #[arg(long, value_name = "FILE", conflicts_with = "layout")]
+    pub stage: Option<PathBuf>,
+
+    /// Also show how it is made: the bones of the birds, and why each one does what it does. In a scene, this also shows where
+    /// the water and the ground are, and the routes. The output of --json has all reasons
+    #[arg(long)]
+    pub explain: bool,
+
+    /// Another number gives another animation
+    #[arg(long, value_name = "N", default_value_t = 0)]
+    pub seed: u64,
+
+    #[command(flatten)]
+    pub search: Search,
+
+    #[command(flatten)]
+    pub photos: Photos,
+}
+
+#[derive(Args, Debug, Clone)]
 pub struct Quality {
     #[command(flatten)]
     pub photos: Photos,
@@ -626,6 +708,16 @@ fn collage(path: PathBuf) -> Result<Target, &'static str> {
         Ok(Target::File(path))
     } else {
         picture(path)
+    }
+}
+
+fn animation(path: PathBuf) -> Result<Target, &'static str> {
+    if path == Path::new("-") {
+        Ok(Target::StandardOutput)
+    } else if has_extension(&path, &["gif"]) && !path.is_dir() {
+        Ok(Target::File(path))
+    } else {
+        Err("name the animation to make: end it in .gif")
     }
 }
 
@@ -739,6 +831,28 @@ fn layout() -> impl TypedValueParser<Value = Design> {
     PossibleValuesParser::new(names).map(move |name| {
         let named = all.iter().find(|(known, ..)| *known == name);
         named.map_or(Design::of(0), |(_, _, design)| design.clone())
+    })
+}
+
+fn layout_that_moves() -> impl TypedValueParser<Value = Layout> {
+    let names = LAYOUTS.map(|(name, help, _)| PossibleValue::new(name).help(help));
+    PossibleValuesParser::new(names).map(|name| {
+        let named = LAYOUTS.into_iter().find(|(known, ..)| *known == name);
+        named.map_or(Layout::Packed, |(.., layout)| layout)
+    })
+}
+
+fn plot() -> impl TypedValueParser<Value = Plot> {
+    let names = [
+        PossibleValue::new("roam").help("Birds circle, fly past, swim and walk around"),
+        PossibleValue::new("rest").help(
+            "Birds stay in their places and look around. If another photo shows one of them in flight, it flies away and \
+             comes back",
+        ),
+    ];
+    PossibleValuesParser::new(names).map(|name| match name.as_str() {
+        "rest" => Plot::Rest,
+        _ => Plot::Roam,
     })
 }
 
@@ -935,6 +1049,17 @@ fn size(text: &str) -> Result<[u32; 2], String> {
         [width, height] => Ok([width, height]),
         _ => Err("expected width and height, such as 3000x2000".to_string()),
     }
+}
+
+fn frame_size(text: &str) -> Result<[u32; 2], String> {
+    match size(text)? {
+        [width, height] if width.max(height) > 2000 => Err("at most 2000 a side".to_string()),
+        size => Ok(size),
+    }
+}
+
+fn seconds(text: &str) -> Result<f32, String> {
+    number(text, 2.0, 60.0)
 }
 
 /// Parses a color name, `#rgb`, `#rrggbb` or `r,g,b`.

@@ -1,9 +1,10 @@
 # Architecture
 
-Beaker consists of five packages:
+Beaker consists of six packages:
 
 - **`beaker/`** is the library that does the actual work. It doesn't print anything, doesn't parse arguments, and its error messages don't mention command-line options.
 - **`beaker-collage/`** arranges and draws cutouts of birds. It has no models and opens no files, so the library, the command-line tool and the GUI all use it ([collage.md](collage.md)).
+- **`beaker-animation/`** moves these cutouts, in a collage ([animation.md](animation.md)) or through a scene ([scenes.md](scenes.md)). It doesn't have models and doesn't open files either.
 - **`beaker-cli/`** is the command-line tool `beaker`. It handles arguments, text output and the progress bar, and has one file per command.
 - **`beaker-gui/`** is the GUI, which uses the same library and runs natively and in browsers. [window.md](window.md) describes how it is built.
 - **`beaker-engine/`** runs the models on the CPU in browsers, in place of ONNX Runtime ([README](../beaker-engine/README.md)).
@@ -46,6 +47,7 @@ Beaker consists of five packages:
 | `families` | The family and order of each species, and the taxonomic sequence, from a table in the library | nothing |
 | `traits` | The size of each species, how it lives and how it moves, from a table in the library | `families` |
 | `series` | Grouping photos into series, optionally splitting the series by pose, ranking the shots by how much the bird's head shows, and optionally rejecting those with too little detail | capture times, paths from `photo`, types from `detector` |
+| `animation` | The crate `beaker-animation`, which moves the birds of `collage` ([animation.md](./animation.md), [scenes.md](./scenes.md)) | `beaker-animation` |
 | `collage` | Cutting the birds out of many photos for a collage. It re-exports the crate `beaker-collage`, which arranges and draws them ([collage.md](./collage.md)) | `cutout`, types from `photo` and `detector`, `beaker-collage` |
 | `overlay` | Drawing bounding boxes on a photo | `species`, types from `detector` |
 | `sidecar` | Reading and writing star ratings and keywords in XMP sidecar files | `outputs`, types from `photo` |

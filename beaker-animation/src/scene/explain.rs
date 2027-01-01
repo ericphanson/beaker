@@ -355,7 +355,7 @@ pub fn beside(
             let area = places.find(is_free)?;
             Some(Tag {
                 actor,
-                text: text.clone(),
+                lines: vec![text.clone()],
                 area,
                 opacity: 1.0,
             })

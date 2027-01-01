@@ -13,6 +13,7 @@ use std::time::Instant;
 use anyhow::{anyhow, bail, ensure, Context, Error, Result};
 use beaker::count;
 use beaker::detector::{self, Detector};
+use beaker::joints;
 use beaker::mark::{may_replace, Origin};
 use beaker::models::{self, Role};
 use beaker::outputs::{self, create_folder, encode, Folders, Outputs};
@@ -30,7 +31,9 @@ use log::Level;
 use crate::cli::{Cli, Command, General, ModelArgs, Output, Photos, Search, Target};
 use crate::progress;
 
+pub mod animate;
 pub mod boxes;
+pub mod cast;
 pub mod collage;
 pub mod crop;
 pub mod cull;
@@ -56,6 +59,7 @@ pub fn run(cli: &Cli) -> Result<ExitCode> {
         Command::Quality(args) => quality::run(args, &cli.general),
         Command::Cull(args) => cull::run(args, &cli.general),
         Command::Collage(args) => collage::run(args, &cli.general),
+        Command::Animate(args) => animate::run(args, &cli.general),
         Command::Identify(args) => identify::run(args, &cli.general),
         Command::Models(args) => models_list::run(args),
         Command::Version => version::run(),
@@ -668,8 +672,10 @@ impl<'a> Finder<'a> {
 
     fn detector(&self) -> Result<&Detector> {
         let detector = self.detector.get_or_init(|| {
-            let model = open(Role::Detect, &self.model, self.general);
-            let detector = model.and_then(Detector::new);
+            let watch = progress::watch();
+            let file = models::locate(Role::Detect, &self.model.choice(Role::Detect), &watch);
+            let detector =
+                file.and_then(|file| joints::from_env(&file, self.general.session(), &watch));
             detector.map_err(|error| NoDetector(explain(&error)))
         });
         detector.as_ref().map_err(|why| Error::msg(why.clone()))
@@ -788,10 +794,14 @@ fn save_as(
         outputs::save(path, picture, photo, may_replace)?;
         return Ok(name_of(path));
     }
-    let bytes = encode(picture, extension, photo, None)?;
+    pipe(&encode(picture, extension, photo, None)?)
+}
+
+/// Writes a picture to stdout, and returns what to call that.
+fn pipe(bytes: &[u8]) -> Result<String> {
     progress::suspend(|| {
         let mut out = io::stdout().lock();
-        out.write_all(&bytes)?;
+        out.write_all(bytes)?;
         out.flush()
     })
     .context("cannot write to stdout")?;

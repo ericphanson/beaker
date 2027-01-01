@@ -99,12 +99,22 @@ impl Habit {
     /// `times` is how large it is drawn, compared with the others.
     pub fn why_size(&self, is_flying: bool, times: f32) -> Reason {
         let what = match self.traits {
-            Some(traits) if is_flying => format!("wings of {:.0} cm", traits.wingspan()),
+            Some(traits) if is_flying => format!("wingspan about {:.0} cm", traits.wingspan()),
             Some(traits) if traits.mass < 1000.0 => format!("{:.0} g", traits.mass),
             Some(traits) => format!("{:.1} kg", traits.mass / 1000.0),
             None => String::new(),
         };
-        self.because(&what, format!("Drawn in {times:.1} times the usual size"))
+        let from = match self.traits {
+            Some(_) if is_flying => {
+                ". The wingspan is estimated from its weight and its folded wing"
+            }
+            Some(_) => ". Its size is estimated from its weight",
+            None => "",
+        };
+        self.because(
+            &what,
+            format!("Drawn in {times:.1} times the usual size{from}"),
+        )
     }
 }
 

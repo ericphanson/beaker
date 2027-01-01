@@ -214,8 +214,13 @@ pub fn find(
     found.leave_out(twins, Why::Twin);
     // If a JSON record refers to such a file, that is an error, which `read` will report.
     let is_found = |photo: &Source| !found.known.contains_key(&photo.path);
-    let unreadable = photos.extract_if(.., |(photo, _)| {
-        is_unreadable(&photo.path) && is_found(photo)
+    let is_many = |from: &Option<String>| from.as_deref() == Some(MANY);
+    let is_photo = |(photo, from): &(Source, _)| !is_unreadable(&photo.path) && !is_many(from);
+    let has_photos = photos.iter().any(is_photo);
+    let unreadable = photos.extract_if(.., |(photo, from)| {
+        // An animation that beaker has made is no lost photo.
+        let is_animation = is_many(from) && has_photos;
+        is_unreadable(&photo.path) && is_found(photo) && !is_animation
     });
     let unreadable = unreadable.map(|(photo, _)| photo).collect();
     found.leave_out(unreadable, Why::Unreadable);
@@ -226,7 +231,7 @@ pub fn find(
     let ids: HashSet<String> = ids.collect();
     let made = photos.iter().filter(|(_, from)| from.is_some());
     found.made = made.map(|(photo, _)| photo.path.clone()).collect();
-    let only_collages = photos.iter().all(|(_, from)| from.as_deref() == Some(MANY));
+    let only_collages = photos.iter().all(|(_, from)| is_many(from));
     let made = photos.extract_if(.., |(_, from)| match from {
         Some(from) if from == MANY => !only_collages,
         Some(from) => ids.contains(from),

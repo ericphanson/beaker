@@ -552,7 +552,7 @@ impl Collages {
             .filter(|_| self.animation.drag.is_none());
         let painter = ui.painter().with_clip_rect(canvas.expand(1.0));
         for tag in self.animation.tags.all.iter().flatten() {
-            bones::tag(&painter, on_screen(canvas, tag), &tag.text);
+            bones::tag(&painter, on_screen(canvas, tag), &tag.lines.concat());
         }
         let Some((bird, reasons)) = asked.and_then(|bird| Some((bird, reasons(bird)?))) else {
             return;

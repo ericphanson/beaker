@@ -1,12 +1,12 @@
 # Animation
 
-The branch `eph/animation` is an experiment and may never be merged: cutouts of birds that move, in collages and GIFs. The crate `beaker-animation` finds the joints of a bird, bends its picture, and writes animated GIFs. It has no models, opens no files, and only moves pixels of the photo. The page "Animation" of the GUI shows the collage with birds that move. There is no command for it yet.
+The branch `eph/animation` is an experiment and may never be merged: cutouts of birds that move, in collages and GIFs. The crate `beaker-animation` finds the joints of a bird, bends its picture, and writes animated GIFs. It has no models, opens no files, and only moves pixels of the photo. The page "Animation" of the GUI shows the collage with birds that move, and `beaker animate --layout` saves it. Without `--layout`, `beaker animate` lets the birds move through a scene, which [scenes.md](scenes.md) describes.
 
 The joints come from the detector, with a small additional model that isn't part of beaker yet ([joints.md](training/joints.md)). Set `BEAKER_JOINTS_MODEL_PATH` to its file to use it for your own photos. Without it, beaker guesses the joints from the outline. The example photos of the GUI don't need it, because their joints are in `beaker-gui/examples/joints.json`.
 
 ```bash
-# A GIF of a collage in which the birds move. birds.json is described in the examples of both crates
-cargo run --profile fast -p beaker-animation --example animate -- collage out.gif birds.json layout=ring size=720x550
+# A GIF of a collage in which the birds move
+beaker animate photos/ -o out.gif --layout ring --size 720x550
 ```
 
 ## How it works

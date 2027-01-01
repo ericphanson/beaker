@@ -17,6 +17,7 @@ The models run locally, so your photos never leave your computer. Note that the 
 | `beaker cutout` | Remove the background |
 | `beaker cull` | Group similar shots into series and pick the best shot of each |
 | `beaker collage` | Arrange the birds from many photos in one picture |
+| `beaker animate` | Let the birds from many photos move around in a scene, as an animated GIF |
 | `beaker quality` | Score the technical quality of whole photos |
 | `beaker models` | List the models, or download them for offline use |
 
@@ -39,7 +40,7 @@ You can also build it from source with [Rust](https://rustup.rs) 1.93 or newer:
 cargo install --git https://github.com/ericphanson/beaker beaker-cli
 ```
 
-Beaker downloads each model the first time a command needs it. The detector (13 MB) is used by every command except `quality`. `identify` needs another 21 MB, `cutout` and `collage` another 3 MB (`collage` also uses the model of `identify` if it shows names), and `quality` 2 MB. To download everything in advance, run `beaker models --download`.
+Beaker downloads each model the first time a command needs it. The detector (13 MB) is used by every command except `quality`. `identify` needs another 21 MB, `cutout`, `collage` and `animate` another 3 MB (`animate` also uses the model of `identify`, and so does `collage` if it shows names), and `quality` 2 MB. To download everything in advance, run `beaker models --download`.
 
 If you are upgrading, read what has changed since [version 0.7](./docs/reference.md#upgrading-from-07) or [version 0.6](./docs/reference.md#upgrading-from-06), where many options had other names.
 
@@ -52,6 +53,7 @@ beaker crop --part head photos/            # save a square crop of each head
 beaker cutout photo.jpg                    # remove the background and save a transparent PNG
 beaker cull --sheet choice.html photos/    # pick the best shots, and show them on an HTML page
 beaker collage photos/ -o collage.png      # arrange all the birds in one picture
+beaker animate photos/ -o birds.gif        # let them fly, swim and walk around
 ```
 
 You can pass photos, directories, or glob patterns such as `"*.jpg"`. Add `--recursive` to include subdirectories. JPEG, PNG, WebP, BMP, TIFF and the most common RAW formats are supported, but HEIC is not. To see all options of a command, run for example `beaker help crop`.
@@ -188,6 +190,22 @@ Without `--layout`, a single bird becomes a rosette, two birds touch bills, and 
 [Antipodean Albatross](https://www.inaturalist.org/photos/471455831), [Black-chested Jay](https://www.inaturalist.org/photos/223627503), [Boat-billed Heron](https://www.inaturalist.org/photos/283675835), [Brown-hooded Gull](https://www.inaturalist.org/photos/395926639), [Crane Hawk](https://www.inaturalist.org/photos/586105959), [Greater Hoopoe-Lark](https://www.inaturalist.org/photos/353332640), [Green-backed Kingfisher](https://www.inaturalist.org/photos/477467504), [Ibisbill](https://www.inaturalist.org/photos/502354968), [Javan Banded-Pitta](https://www.inaturalist.org/photos/740805620), [Lovely Fairywren](https://www.inaturalist.org/photos/744937315), [Madagascar Jacana](https://www.inaturalist.org/photos/452184974), [Maghreb Magpie](https://www.inaturalist.org/photos/462343295), [Pale Yellow Robin](https://www.inaturalist.org/photos/458573194), [Purple-backed Fairywren](https://www.inaturalist.org/photos/615404377), [Red Kite](https://www.inaturalist.org/photos/715111857), [Red-breasted Nuthatch](https://www.inaturalist.org/photos/738809291), [Red-crested Cardinal](https://www.inaturalist.org/photos/539850216), [Red-headed Barbet](https://www.inaturalist.org/photos/250107360), [Rusty-naped Pitta](https://www.inaturalist.org/photos/358956142), [Scaly Ground-Roller](https://www.inaturalist.org/photos/454716246), [Sooty Oystercatcher](https://www.inaturalist.org/photos/445193484), [Southern Emuwren](https://www.inaturalist.org/photos/454357842), [Southern Lapwing](https://www.inaturalist.org/photos/262790996), [Striated Caracara](https://www.inaturalist.org/photos/348290378), [Sulphur-crested Cockatoo](https://www.inaturalist.org/photos/216475738), [Swallow-tailed Gull](https://www.inaturalist.org/photos/114114264), [White-tailed Trogon](https://www.inaturalist.org/photos/470848488), [Whitehead's Trogon](https://www.inaturalist.org/photos/599774071)
 
 </details>
+
+### Animations
+
+```bash
+beaker animate photos/ -o birds.gif                        # birds fly, swim and walk around in a scene
+beaker animate photos/ -o wire.gif --plot rest             # they stay in their places and look around
+beaker animate photos/ -o sea.gif --background sea
+beaker animate photos/ -o why.gif --explain                # also show why each bird does what it does
+beaker animate photos/ -o ring.gif --layout ring           # a collage whose birds move in their places
+```
+
+Beaker cuts the birds out of your photos, and lets each one do what it did in its photo: flying birds circle or fly past, and others swim, walk around or sit on a wire. Only the pixels of the photos move. Beaker doesn't draw any new parts of a bird, so it leaves out birds that are cut off or partly hidden. The species decides how large a bird is next to the others, how fast it beats its wings, and whether it walks or hops. With `--plot rest`, one of the birds flies away and comes back if another photo shows the same species in flight.
+
+Beaker chooses one of its 12 pictures to suit the birds and the places where you took the photos, unless you use `--background`. To use a photo of your own, you have to [describe where the water, the ground and the sky are](./docs/json.md#your-own-photo-as-the-background-of-a-scene). With `--explain`, the animation also shows the bones with which beaker moves the birds, their routes, and what each decision is based on, and `--json` prints all of these reasons.
+
+The animation is a GIF of 12 seconds that repeats without a jump. Use `--seconds`, `--size` and `--birds` to change its length, its size and how many birds it can have. The same photos and options always give the same animation. To get a different one, use `--seed`.
 
 ## Output files
 

@@ -1,0 +1,139 @@
+# Scenes
+
+In a scene, the birds of many photos move around in one picture: some circle in the sky or fly past, others swim in a pod, walk on a beach, or sit on a wire. `beaker animate photos/ -o birds.gif` makes one, and the [README](../README.md#animations) describes its options. This page explains how scenes work and why. [animation.md](animation.md) describes how a single bird moves: its joints, the mesh over its picture, and the beats of its wings.
+
+Three rules decided most of what follows:
+
+- **A bird never does what its photo contradicts.** A bird that sits in its photo never flies, unless another photo shows the same species in flight. Only pixels of the photo move, and beaker draws no new parts of a bird. Shadows, ripples, reflections and wires are drawn, because they belong to the scene and not to the bird.
+- **If in doubt, less motion.** A calm scene with a few pauses looks better than one in which everything moves all the time, and small mistakes in a cutout are harder to see.
+- **The same photos, options and seed give the same scene,** on any computer. The places of all birds are functions of time, so a slow computer shows fewer frames of the same scene, and a program can jump to any moment.
+
+## Overview
+
+| File in `beaker-animation/src/scene/` | Task |
+|---|---|
+| `habit.rs` | `Role::of` decides what a bird does (fly, swim, wade, walk or perch), and `View::of` from which side the photo shows it. Both return their reasons |
+| `stage.rs` | `Stage` describes where the water, the ground and the sky are in a picture, and `Stage::choose` finds the one that suits the birds |
+| `plan.rs` | `Scene::new` leaves out bad birds, sets their sizes, and finds a route for each bird |
+| `route.rs` | The routes: where a bird is at a moment, how large, and how it is turned |
+| `idle.rs` | What a resting bird does in its place: it looks around, pecks, shifts its weight or ruffles its tail |
+| `trip.rs` | A bird that flies away and comes back, with two photos |
+| `paint.rs` | `Scene::layers` returns everything that is in front of the stage as textured meshes, from back to front. `Stickers` paints them without a GPU, for files |
+| `explain.rs`, `text.rs` | The tags beside the birds, the marks on the stage, and their letters |
+| `reel.rs` | A GIF of a scene, made in steps, so that a program can show how far it is |
+
+`Scene::new` needs the cutouts (`Bird`), their meshes (`paint::skin`) and a `Choice` with the size, the length, the seed, the plot and optionally a stage. Everything that beaker knows about a bird comes from `Bird::about`: the pose, the habitat, the joints, the name and the traits of its species. Each of them can be missing, and each use has a default that moves less.
+
+## What each bird does
+
+| In the photo | In the scene |
+|---|---|
+| Flying | Circles, flies past, hovers, or comes closer, depending on the species, the view, and whether there are birds below |
+| In water | Swims in a pod, or wades if it stands in the water |
+| On the ground | Walks, runs or hops a little, and pauses |
+| In vegetation or on a structure | Sits on a wire |
+| Pose uncertain | Flies if its wings are spread, walks if legs can be seen, and otherwise sits on a wire |
+
+**Swimming or standing.** The pose "in water" includes herons that stand in the water. A heron that glides over a lake like a duck looks wrong, so beaker checks three things: whether the body is high above the lower edge of the bird, whether the detector sees feet, and whether there are legs, unless the species lives on the water. On 32 birds in water that we labeled by hand and that weren't used to write the rule, it is right for 28 (88%) if the height of the water line is known. Without the joints of the detector, or with the pose that the model itself predicts, it is right for 23 (72%).
+
+**Views.** A bird that is seen from the front or from behind would slide if it went to a side. It stands, drifts in one place on the water, or comes closer from far away in the air. Whether a photo shows a bird in profile is decided from its joints: if the bill is close to the tip of the tail from left to right (less than 0.74 of the longer side of the bird), *and* the neck is close to the base of the tail (less than 1.2 girths), it isn't in profile. The first limit is the one from [details.md](training/details.md). Alone, it stopped 40 of our birds, of which 23 were in profile, for example ostriches, whose long legs make their trunk look short, and birds that feed. The second limit was chosen on our own set of birds and then checked on 45 other birds that aren't in the air: together, the two limits find 6 of the 8 birds that are not in profile, and wrongly stop 1 of the other 37. With the first limit alone, it would be all 8, but 6 of 37 wrongly. A wrongly stopped bird only moves less. For birds in the air, the limits don't work, and `is_from_side` in `takeoff.rs` decides which photo is good enough for a take-off.
+
+**Missing parts.** In a collage, a bird that is cut off at the edge of the photo can hide its edge. In a scene, it would move through the picture with half a wing. Beaker therefore leaves out birds that are cut off or torn, those without a head if most others have one, and those that overlap another bird in the photo, unless no other bird is left. If there are more birds than the scene may have (12 in the command), it keeps the clearest ones, of as many species as possible.
+
+## Motion
+
+**Turning around.** A cutout has only one side. Mirrored, it shows the other one, which is correct for nearly all species. On the turn itself, a bird gets narrower, and then wider on the other side, like a paper figure that is turned over. At the narrowest point, it would be a line, which looks like a mistake, so it never gets narrower than 55% of its width and switches to the mirrored picture there. This moment is short, about a third of a second. Birds turn while they are slow: a circling bird at the left and right end of its circle, a swimmer at the end of its way, and a walking bird in a pause, with a small hop.
+
+**In the air.** Two or three birds share one circle and are evenly distributed over it, so they circle each other. The circle is seen from a little below: it is 30 to 46% as high as it is wide, and a bird is 22% larger in front and 22% smaller behind. Speed, radius and height change slowly, and the bird leans into the curve. There are circles if the scene only has birds in the air, or birds on wires. Above birds on the ground or on the water, the others fly past one after the other, which is calmer. Birds that are seen from the front come closer from far away, and hummingbirds and kestrels hover.
+
+How the wings beat depends on the species (`traits.flight`): eagles soar with few beats, gulls beat their wings and glide in turns, small songbirds close their wings between short rows of beats and bounce up and down with them, and ducks beat all the time. Without a name, a bird beats its wings all the time, slowly.
+
+We tried to let birds that are seen from directly below turn freely, like a picture on a turntable. If the bird wasn't really seen from below, it flew upside down. The detector can't tell yet, so these birds also keep their upright side.
+
+**On the water.** The pod swims to one side and back. Its birds keep their places, so they never swim into each other. They are in two rows, or three from seven birds on, and about half a bird is between two neighbors, except where one is clearly behind the other. Each has its own slow sway, and not all of them turn at the same moment. They rise and fall by 1.2% of their size four times in 17 seconds. Below the water line, a bird fades out, and a faint reflection and a few rings follow it, which stay behind if it swims.
+
+The water line isn't the lower edge of the cutout, because photos show swimmers from a little above, and their lower edge is the side that is nearer to the camera. With the joints, the line is within 0.02 to 0.03 units of the one that we drew by hand, at the median.
+
+**On the ground.** A walking bird takes a few steps, pauses, looks or pecks, goes on, and comes back by the same way. The ground moves below it by exactly the length of its steps, so its feet don't slide. Plovers and other runners run a little and stop, and sparrows hop. A bird whose legs can't be separated in the picture takes small hops instead of steps, and one that is known to walk badly, such as a loon, stays where it is. Each bird has a soft shadow at its feet.
+
+If the feet are hidden in the photo, for example by grass, a bird on bare sand would float. In the dunes, it stands behind the grass on the ridge. Elsewhere, it is in front of all others, and the lower edge of the picture hides its feet.
+
+**On a wire.** Birds that sit in the photo get one or two wires, with random gaps. They look around, and some turn around.
+
+**Resting** (`Plot::Rest`) is the quiet kind of scene: all birds stay in their places. If another photo shows the same species in flight and from the side, one of the birds crouches, leaps, and flies away after a few seconds. The others look up, one after the other, and it comes back before the loop ends. The bird changes its photo during the leap, when the wings move most.
+
+## Size and depth
+
+The true sizes of a swan and a wren differ by a factor of ten. With true sizes, the wren would be a dot, and with equal sizes, the scene looks wrong. So birds are drawn in proportion to the square root of their true size, and none is smaller than 0.45 or larger than 1.8 times the one in the middle. The size comes from the weight of the species, and for birds in the air also from the length of the wing. Both are [typical values of the species](../species_model/README.md#size-and-way-of-life), so the result is an estimate. A bird without a name gets the middle size.
+
+A single bird has 27% of the shorter side of the canvas per unit (a unit is the size to the eye, about half the length of a bird), and more birds are smaller, with the power -0.36 of their number. If all birds on the ground or on the water together would take up more than 85% of its width, or the circles more than 16% of the sky, they get smaller still.
+
+On the ground and on the water, birds that are farther away are higher in the picture, smaller, and behind the others. Their size grows evenly with the distance below the horizon, as in a photo, but the nearest birds are at most twice as large as the farthest ones.
+
+If the picture has birds of its own, such as the ducks on a photo of a pond, they show how large birds are there, and the others get the same scale. If beaker knows the species of both, a swan is larger than the ducks that are in the photo. If they are far away, the scale would make specks of the others, so these never get smaller than half of the usual size. We chose this limit by eye.
+
+## Routes that don't collide
+
+Birds get their routes one after the other. For each bird or group, beaker draws 40 random routes, compares 48 moments of the loop with the routes that are already there, and keeps the one on which birds cover each other least. A bird may be partly hidden for a third of the loop. Birds that don't belong together also keep some distance, so that the scene doesn't look crowded.
+
+All routes are loops. After 12 seconds, each bird is where it was at the beginning, in the same pose, so the film repeats without a jump. Birds that fly past are outside of the canvas at the seam or cross it in the middle of their way.
+
+## The stage
+
+These are the pictures that come with beaker. Heights are fractions of the height of the picture from the top, and `water` and `ground` have a far and a near edge.
+
+| Picture | Sky ends at | Horizon | Water | Ground | Suits birds from |
+|---|---|---|---|---|---|
+| sea | 0.80 | 0.79 | 0.815 to 0.93 | 0.94 to 1.0 | shore, open water |
+| dusk | 0.62 | 0.60 | 0.66 to 1.0 | | open water, wetland, shore |
+| sunset | 0.72 | 0.71 | 0.74 to 1.0 | | open water |
+| river | 0.50 | 0.50 | 0.78 to 1.0 | | wetland, town or garden, open water |
+| waves | 0.40 | 0.20 | 0.44 to 0.84 | 0.88 to 1.0 | shore, wetland |
+| night | 0.32 | 0.30 | 0.36 to 0.84 | | open water |
+| dunes | 0.66 | 0.55 | | 0.78 to 1.0 | shore, open land |
+| mountains | 0.55 | 0.45 | | 0.72 to 1.0 | rock or snow, open land |
+| woods | 0.72 | 0.66 | | 0.88 to 1.0 | forest, town or garden |
+| grasses | 1.0 | | | | wetland, open land |
+| sky | 1.0 | | | | open land, shore, open water |
+| clouds | 0.82 | | | | open land, open water |
+
+**Which one is chosen.** First, the stage needs a place for the birds: water if some swim, ground if some walk. Among those that have it, beaker takes the one that looks most like the habitats in the photos. Water without swimmers and ground without walkers count against a picture, because they look empty. Without a habitat, beaker takes the first one in the table that suits. If some birds are on the ground and others on the water, only the sea and the waves are left.
+
+A picture that somebody chooses can lack a place for some birds. These are left out with a reason, such as "No water in the picture", because a duck on a meadow would contradict its photo.
+
+**An own photo.** Beaker can't see where the water or the ground is in a photo, and it doesn't guess. The command takes a file with a description ([json.md](json.md#your-own-photo-as-the-background-of-a-scene)). A GUI could let people drag the two edges of the water and of the ground. The birds in the photo are found and cut out, so that others can go behind them (`Stage::with_own`). A photo in which birds hang in the air isn't a good stage, because these birds never move.
+
+**The part of the picture.** If birds swim or walk, beaker enlarges the part of its own picture with the water and the ground, so that there is enough room for them. Of an own photo, a scene shows as much as the shape of the canvas allows.
+
+## How beaker shows its decisions
+
+With `--explain` (`Reel::explained`), a scene shows how it is made: the bones that bend each bird, its route as dots, the edges of the water and of the ground, and a tag beside each bird with what it does and the most important reason, such as "Swims · In water 97%". Up to six birds also have their names there. Each of these reasons is written down where the decision is made, as a `Reason` in the same branch of the code: what is known, where that comes from (the photo, the outline, the species, the stage, a person or chance), how sure the model is, and what follows from it. It is never worked out again for the screen, because such an explanation could differ from what the program did. Whoever adds a rule also adds its reason. What was random says so, and the places of water and ground in beaker's own pictures were measured by hand, so nothing claims that a model found them. The tags stay on one side of their birds, follow them slowly, and fade when they would cover another bird or tag. `beaker animate --json` prints all reasons, also for birds that were left out.
+
+## Would more answers from the detector help?
+
+We considered four more outputs for the detector: the view, the line of the water or the ground, the activity, and the direction of the light. Before training anything, we entered the answers for our birds by hand, and judged 104 pairs of scenes with and without them, without knowing which was which. Only the view helped visibly, and it follows from the joints well enough, so none of the four was trained. [details.md](training/details.md) has the numbers.
+
+The labels were useful in another way. Birds with hidden feet used to be placed by the lower edge of their picture, but the joints also have an estimate for feet that can't be seen. With it, the median error fell from 0.124 to 0.044 units on the 66 birds that we labeled, and from 0.062 to 0.033 on the 38 birds of the dev set of the joints.
+
+## Speed
+
+Measured on a server without a GPU, with three threads and a canvas of 800 x 580 pixels:
+
+| | Planning | Meshes of one frame | Painting one frame without a GPU |
+|---|---|---|---|
+| 4 birds in the sky | 9 ms | 0.2 ms | |
+| 8 birds | | 0.2 ms | 2.4 ms |
+| 20 birds that roam | 13 ms | 0.7 ms | 2.3 ms |
+| 20 birds that rest | | 0.6 ms | 3.1 ms |
+
+A GUI only needs the meshes, so 20 birds stay well below 4 ms per frame. Making a mesh for a bird takes longer, and happens once. A GIF of 12 seconds is ready in about five seconds after the birds are cut out.
+
+## Limits
+
+- Legs are a part of the picture. They can only step if they are apart in the photo, and the mesh is coarse, so the steps are small.
+- Birds have no shadows on each other, and their light is that of their photos.
+- The rule for swimming and standing fails for some birds that sit high on the water, such as coots, and for wading birds whose legs are under water.
+- The pose of a bird can be wrong. Then it does the wrong thing, and with `--explain`, you can see why.
+- GIFs have 256 colors, and a scene with much sky shows that. A film of 12 seconds has 3 to 8 MB. WebP or a video would be smaller and smoother. Whether the GUI should save them is an open question.
+- Nocturnal birds and birds that like company are known (`traits`), but scenes don't use that yet. Owls could prefer the night, and only social birds could fly in groups.
+- Scenes have no plants or other decorations. Those of collages would fit, if they stand still and birds go in front of or behind them depending on where their feet are. `Layer` has room for another kind of picture.

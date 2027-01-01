@@ -1,0 +1,458 @@
+//! `beaker animate`
+
+use std::iter::repeat_n;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use anyhow::{anyhow, Context, Result};
+use beaker::animation::clip::Made;
+use beaker::animation::draw::Puppet;
+use beaker::animation::scene::paint::skin;
+use beaker::animation::scene::{Actor, Choice, Reel, Stage};
+use beaker::animation::{Act, Clip, Moves, Reason, Rig, Scene, Skin, Source};
+use beaker::collage::geometry::median;
+use beaker::collage::{arrange, save_memory, Design, Layout, Place, Shape};
+use beaker::count;
+use beaker::mark::may_replace;
+use beaker::outputs::{marked_gif, save_bytes};
+use beaker::photo::{self, name_of, Photo};
+use beaker::record::{InAnimation, InCollage, Moving, Record};
+use beaker::watch::{Event, Watch};
+use image::{Rgba, RgbaImage};
+use rayon::prelude::*;
+use serde::Deserialize;
+
+use super::cast::{Cast, Scissors, Told, HIDDEN};
+use super::{check_usage, collage, find, pipe, standard_input, Job};
+use crate::cli::{Animate, Background, Collage, General, Target};
+use crate::progress;
+
+/// Frames per second. With fewer, the wings of small birds flicker.
+const FRAMES: f32 = 25.0;
+/// The length of an animation in seconds: of a scene, and of a collage in which the birds stay in their places.
+const SCENE: f32 = 12.0;
+const COLLAGE: f32 = 6.0;
+/// The width of the bones in a collage, in pixels.
+const BONES: f32 = 1.6;
+
+pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
+    check(args)?;
+    let own = own_photo(args)?;
+    let found = find(&args.photos, None, standard_input())?;
+    let output = Some(&args.output);
+    let mut job = Job::of_found(found, &args.photos, general, output, |record| {
+        record.animation = None;
+        record.made_by.remove("animate");
+        // Also without a bird, as a ready cutout has none that the detector sees.
+        true
+    })?;
+    job.saves = true;
+    let scissors = Scissors::new(&job, &args.search, general, true, !args.no_names)?;
+
+    let mut cast = Cast::default();
+    // A bird is never larger than the canvas.
+    let most = args.size.into_iter().max();
+    let told = job.each(
+        |_, photo, record| scissors.cut(photo, record, most),
+        |_, record, cut| {
+            cast.add(record, cut);
+            save_memory(&mut cast.birds, args.size, true);
+            Ok(())
+        },
+    );
+    if told.is_err() || cast.photos.is_empty() {
+        return job.finish(told, None);
+    }
+
+    let watch = progress::watch();
+    watch.tell(Event::Arranging);
+    let film = if cast.birds.is_empty() {
+        Err(anyhow!("no birds, so there is no animation"))
+    } else if let Some(layout) = &args.layout {
+        in_places(&cast, layout, args, &watch)
+    } else {
+        let set = own.map(|(stage, photo)| with_birds(stage, photo, &scissors, most));
+        set.transpose()
+            .and_then(|set| in_scene(&cast, set, args, &watch))
+    };
+    // An interruption is an error at once, and other errors are reported after the photos.
+    watch.check()?;
+    let saved =
+        film.and_then(|film| Ok((save(&args.output, film.gif)?, film.of_photos, film.birds)));
+    let (saved, of_photos) = match saved {
+        Ok((saved, of_photos, birds)) => (Ok((saved, birds)), of_photos),
+        Err(error) => (Err(error), Vec::new()),
+    };
+    let mut of_photos = of_photos.into_iter();
+    let mut told = Ok(());
+    for Told { mut record, .. } in cast.photos {
+        record.animation = of_photos.next().flatten();
+        let line = record.animation.as_ref().map_or("no birds".into(), line);
+        if let (Some(its), Ok(((name, _), _))) = (&mut record.animation, &saved) {
+            its.file.clone_from(name);
+            if let Some(cutter) = &scissors.cutter {
+                record.set_made_by("animate", &cutter.model.run, ());
+            }
+        }
+        told = told.and_then(|()| job.tell(&record, &line));
+    }
+    let ((name, bytes), birds) = saved?;
+    if !args.photos.json && !general.verbosity.is_silent() {
+        let megabytes = bytes as f64 / 1e6;
+        let (birds, seconds) = (count(birds, "bird"), seconds(args));
+        let end = format!("{birds} for {seconds} seconds, saved {name} ({megabytes:.1} MB)\n");
+        told = told.and_then(|()| job.print(&end));
+    }
+    job.finish(told, None)
+}
+
+/// Reports options that contradict each other.
+fn check(args: &Animate) -> Result<()> {
+    let is_text = matches!(args.layout, Some(Layout::Shape(Shape::Text(_))));
+    check_usage(args.text.is_none() || is_text, "--text needs --layout text")?;
+    collage::check_text(args.text.as_deref())?;
+    let (is_right, why) = match &args.background {
+        Background::Auto => (true, ""),
+        Background::Transparent => (false, "an animation cannot be transparent"),
+        Background::Plain(_) => (
+            args.layout.is_some(),
+            "a scene needs a picture with sky, water or ground: use a --layout with a --background of one color",
+        ),
+        Background::File(_) => (
+            args.layout.is_some() || args.stage.is_some(),
+            "beaker does not know where the water, the ground and the sky are in your photo: describe them in a file for \
+             --stage, as docs/json.md explains, or use a --layout, in which the birds stay in their places",
+        ),
+        Background::Scenery(_) => (
+            args.stage.is_none(),
+            "--stage describes a photo of your own, so the --background cannot be one of beaker's pictures",
+        ),
+    };
+    check_usage(is_right, why)
+}
+
+fn seconds(args: &Animate) -> f32 {
+    let usual = if args.layout.is_some() {
+        COLLAGE
+    } else {
+        SCENE
+    };
+    args.seconds.unwrap_or(usual)
+}
+
+/// Saves a GIF, and returns its name and size.
+fn save(output: &Target, gif: Vec<u8>) -> Result<(String, usize)> {
+    let gif = marked_gif(gif);
+    let name = if let Target::File(path) = output {
+        save_bytes(path, &gif, may_replace)?;
+        name_of(path)
+    } else {
+        pipe(&gif)?
+    };
+    Ok((name, gif.len()))
+}
+
+/// What a person reads about a photo.
+fn line(its: &InAnimation) -> String {
+    let shown = its.birds.iter().map(|bird| {
+        let name = bird.name.iter().map(|name| format!("{name}:"));
+        let does = bird.verb.iter().map(|verb| {
+            let why = bird.reasons.first().map(|why| {
+                // Nothing is certain.
+                let sure = |sure: f32| format!(", {:.0}%", (100.0 * sure).min(99.0));
+                let sure = why.sure.map(sure).unwrap_or_default();
+                format!(" ({}{sure})", why.known.to_lowercase())
+            });
+            format!("{}{}", verb.to_lowercase(), why.unwrap_or_default())
+        });
+        let place = bird.place.iter().map(|place| {
+            collage::line(&InCollage {
+                file: String::new(),
+                places: vec![place.clone()],
+                left_out: Vec::new(),
+            })
+        });
+        Vec::from_iter(name.chain(does).chain(place)).join(" ")
+    });
+    let left = its.left_out.iter();
+    let left = left.map(|why| format!("left out: {}", why.known.to_lowercase()));
+    Vec::from_iter(shown.chain(left)).join("; ")
+}
+
+/// The file of `--stage`.
+#[derive(Deserialize)]
+struct Described {
+    /// The path of the photo, relative to the directory of this file.
+    photo: Option<PathBuf>,
+    #[serde(flatten)]
+    stage: Stage,
+}
+
+/// Somebody's own photo as the picture of a scene.
+fn own_photo(args: &Animate) -> Result<Option<(Stage, Photo)>> {
+    let Some(file) = &args.stage else {
+        return Ok(None);
+    };
+    let name = file.display();
+    let text = std::fs::read_to_string(file).with_context(|| format!("cannot read {name}"))?;
+    let described = serde_json::from_str(&text).with_context(|| format!("cannot use {name}"))?;
+    let Described { photo, mut stage } = described;
+    let path = match (&args.background, photo) {
+        (Background::File(path), _) => path.clone(),
+        (_, Some(photo)) => file.parent().unwrap_or(Path::new("")).join(photo),
+        _ => {
+            let why =
+                "say which photo --stage describes: with --background, or as \"photo\" in the file";
+            return Err(anyhow!(why));
+        }
+    };
+    let parts = [
+        Some([0.0, stage.sky]),
+        stage.water,
+        stage.ground,
+        Some(stage.across),
+    ];
+    let is_right = parts
+        .into_iter()
+        .flatten()
+        .all(|[first, last]| 0.0 <= first && first <= last && last <= 1.0);
+    if !is_right {
+        return Err(anyhow!(
+            "cannot use {name}: heights and widths are fractions from 0 to 1, and the far edge of the water or of the \
+             ground comes before the near one"
+        ));
+    }
+    let photo = photo::read(&path)?;
+    let (width, height) = photo.pixels.dimensions();
+    stage.ratio = width as f32 / height as f32;
+    Ok(Some((stage, photo)))
+}
+
+/// Somebody's own photo, and the cutouts of the birds in it.
+struct Set {
+    stage: Stage,
+    photo: Photo,
+    own: Vec<Option<RgbaImage>>,
+}
+
+/// Other birds can go behind those that are in the photo.
+fn with_birds(stage: Stage, photo: Photo, scissors: &Scissors, most: Option<u32>) -> Result<Set> {
+    let birds = scissors.cut(&photo, &mut Record::default(), most)?;
+    let birds = Vec::from_iter(birds.into_iter().flatten());
+    let (stage, own) = stage.with_own(&birds);
+    Ok(Set { stage, photo, own })
+}
+
+/// A finished animation.
+struct Film {
+    gif: Vec<u8>,
+    /// What the birds of each photo do. `None` if it has no birds.
+    of_photos: Vec<Option<InAnimation>>,
+    /// How many birds there are.
+    birds: usize,
+}
+
+/// Draws all frames.
+fn drawn(mut step: impl FnMut() -> Result<Made>, frames: usize, watch: &Watch) -> Result<Vec<u8>> {
+    loop {
+        watch.check()?;
+        match step()? {
+            Made::Share(share) => watch.tell(Event::Drawing {
+                done: (share * frames as f32) as usize,
+                all: frames,
+            }),
+            Made::All(gif) => return Ok(gif),
+        }
+    }
+}
+
+/// What is known about the birds of each photo.
+fn of_photos(cast: &Cast, of_photo: impl Fn(&Told) -> InAnimation) -> Vec<Option<InAnimation>> {
+    let its = |photo: &Told| {
+        let has_birds = !photo.birds.is_empty() || photo.unclear > 0;
+        has_birds.then(|| of_photo(photo))
+    };
+    cast.photos.iter().map(its).collect()
+}
+
+fn left_out(why: impl Into<String>) -> Reason {
+    Reason::new(why, Source::Photo, "Left out")
+}
+
+/// The birds move through a scene.
+fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Result<Film> {
+    let birds = &cast.birds;
+    let skins: Vec<Skin> = birds.par_iter().map(skin).collect();
+    let stage = match (&set, &args.background) {
+        (Some(set), _) => Some(set.stage.clone()),
+        (None, Background::Scenery(scenery)) => Some(Stage::of(*scenery)),
+        _ => None,
+    };
+    let choice = Choice {
+        stage,
+        size: args.size,
+        seconds: seconds(args),
+        seed: args.seed,
+        moves: Moves::default(),
+        plot: args.plot,
+        most: args.birds.into(),
+    };
+    let scene = Scene::new(birds, &skins, &choice);
+    if scene.actors.is_empty() {
+        let why = scene.left_out.first();
+        let why = why.map_or("no birds".into(), |(_, why)| why.known.to_lowercase());
+        return Err(anyhow!("no bird has a place in the scene: {why}"));
+    }
+    let (picture, own, background) = match set {
+        Some(Set { photo, own, .. }) => (photo.pixels, own, name_of(&photo.path)),
+        None => {
+            let scenery = scene.stage.scenery.context("the picture is missing")?;
+            let picture = image::load_from_memory(scenery.file())?.into_rgb8();
+            (picture, Vec::new(), scenery.name().to_string())
+        }
+    };
+    let mut reel = Reel::new(&scene, birds, &skins, picture, &own, FRAMES);
+    if args.explain {
+        reel = reel.explained();
+    }
+    let frames = reel.frames();
+    let gif = drawn(|| reel.step(), frames, watch)?;
+
+    let moving = |bird: usize| {
+        let moving = |actor: &Actor, verb: &str, reasons: &[Reason]| Moving {
+            name: actor.name.clone(),
+            verb: Some(verb.into()),
+            place: None,
+            reasons: reasons.to_vec(),
+        };
+        scene.actors.iter().find_map(|actor| {
+            if actor.bird == bird {
+                return Some(moving(actor, actor.verb, &actor.reasons));
+            }
+            // Another photo shows it in the air.
+            let (_, reasons) = actor.in_flight().filter(|(flying, _)| *flying == bird)?;
+            Some(moving(actor, "Flies away", reasons))
+        })
+    };
+    let of_photo = |photo: &Told| {
+        let others = scene.left_out.iter();
+        let others = others.filter(|(bird, _)| photo.birds.contains(bird));
+        let others = others.map(|(_, why)| why.clone());
+        let unclear = left_out("It does not stand out from the background");
+        InAnimation {
+            file: String::new(),
+            background: Some(background.clone()),
+            birds: photo.birds.clone().filter_map(moving).collect(),
+            left_out: others.chain(repeat_n(unclear, photo.unclear)).collect(),
+            reasons: scene.reasons.clone(),
+        }
+    };
+    Ok(Film {
+        gif,
+        of_photos: of_photos(cast, of_photo),
+        birds: scene.actors.len(),
+    })
+}
+
+/// The birds of a collage move in their places.
+fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Result<Film> {
+    let birds = &cast.birds;
+    let like = like_collage(args, layout);
+    let backdrop = collage::backdrop(&args.background)?;
+    let style = collage::style(&like, layout.clone());
+    let arrangement = arrange(birds, args.size, &style, &|_| !watch.is_stopped())?;
+    let finish = collage::finish(birds, &arrangement, backdrop.as_ref(), &like);
+    let [width, height] = arrangement.size;
+    let mut below = match &backdrop {
+        Some(backdrop) => backdrop.canvas(arrangement.size),
+        None => {
+            let [r, g, b] = finish.ground.context("an animation needs a background")?;
+            RgbaImage::from_pixel(width, height, Rgba([r, g, b, 255]))
+        }
+    };
+    let mut above = RgbaImage::new(width, height);
+    arrangement.setting.draw_below(&mut below, &finish);
+    arrangement.setting.draw_above(&mut above, &finish);
+
+    let places = &arrangement.places;
+    let typical = median(places.iter().map(|place| place.size)).unwrap_or(1.0);
+    let puppet = |(k, place): (usize, &Place)| {
+        let bird = &birds[place.bird];
+        let mut puppet = Puppet::new(bird, Rig::of(bird), *place, typical, &finish);
+        puppet.bones = args.explain.then_some(BONES);
+        let seed = args.seed.wrapping_mul(1000).wrapping_add(k as u64);
+        let act = Act::new(&puppet.skin.rig, Moves::default(), seconds(args), seed);
+        (place.bird, puppet, act)
+    };
+    let puppets: Vec<_> = places.par_iter().enumerate().map(puppet).collect();
+    let mut reasons = vec![Vec::new(); birds.len()];
+    let mut clip = Clip::new(below, Some(above), seconds(args), FRAMES);
+    for (bird, puppet, act) in puppets {
+        // In some layouts, birds have several places.
+        reasons[bird] = [puppet.skin.reasons(), act.reasons.clone()].concat();
+        clip.add(puppet, act);
+    }
+    let frames = clip.frames();
+    let gif = drawn(|| clip.step(), frames, watch)?;
+
+    let background = match &args.background {
+        Background::Scenery(scenery) => Some(scenery.name().to_string()),
+        Background::File(path) => Some(name_of(path)),
+        _ => None,
+    };
+    let of_photo = |photo: &Told| {
+        let (mut moving, mut others) = (Vec::new(), Vec::new());
+        for bird in photo.birds.clone() {
+            let (places, why) = collage::in_collage(birds, &arrangement, bird..bird + 1, 0);
+            let names = birds[bird].about.names.as_ref();
+            let name = names.map(|names| names.english.as_ref().unwrap_or(&names.scientific));
+            moving.extend(places.into_iter().map(|place| Moving {
+                name: name.cloned(),
+                verb: None,
+                place: Some(place),
+                reasons: reasons[bird].clone(),
+            }));
+            others.extend(why);
+        }
+        others.extend(repeat_n(HIDDEN.to_string(), photo.unclear));
+        InAnimation {
+            file: String::new(),
+            background: background.clone(),
+            birds: moving,
+            left_out: others.into_iter().map(left_out).collect(),
+            reasons: Vec::new(),
+        }
+    };
+    Ok(Film {
+        of_photos: of_photos(cast, of_photo),
+        gif,
+        birds: reasons.iter().filter(|its| !its.is_empty()).count(),
+    })
+}
+
+/// The options of `beaker collage` for the same picture.
+fn like_collage(args: &Animate, layout: &Layout) -> Collage {
+    Collage {
+        output: args.output.clone(),
+        size: args.size,
+        layout: Some(Design::Layout(layout.clone())),
+        text: args.text.clone(),
+        no_names: args.no_names,
+        gaze: None,
+        max_turn: None,
+        no_mirror: false,
+        spacing: None,
+        copies: None,
+        piece: None,
+        border: None,
+        shadow: None,
+        background: args.background.clone(),
+        decorations: Vec::new(),
+        paper: None,
+        print: None,
+        inks: None,
+        seed: args.seed,
+        search: args.search,
+        photos: args.photos.clone(),
+    }
+}

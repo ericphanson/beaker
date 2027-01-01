@@ -7,6 +7,7 @@ use std::io::{self, BufReader, Cursor, Read};
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{anyhow, ensure, Error, Result};
+use beaker_animation::Reason;
 use chrono::NaiveDateTime;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -85,6 +86,8 @@ pub struct Record {
     pub cutout: Option<Cutout>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub collage: Option<InCollage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub animation: Option<InAnimation>,
     /// Technical quality of the whole photo, from 0 to 100. Higher is better.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quality: Option<f32>,
@@ -148,6 +151,48 @@ pub struct PlaceInCollage {
     /// Why the bird would have been left out if there were enough others.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub flaw: Option<String>,
+}
+
+/// The result of `beaker animate` for a photo.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InAnimation {
+    pub file: String,
+    /// The name of the picture behind the birds, or the path of a photo. `None` for a plain color.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub background: Option<String>,
+    /// The birds of this photo that move. Birds that overlap are cut out together and move together.
+    pub birds: Vec<Moving>,
+    /// Why other birds of this photo are left out.
+    #[serde(
+        default,
+        deserialize_with = "or_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub left_out: Vec<Reason>,
+    /// The reasons for what is the same for all photos, such as the background.
+    #[serde(
+        default,
+        deserialize_with = "or_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub reasons: Vec<Reason>,
+}
+
+/// What a bird does in an animation.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Moving {
+    /// The name of its species, or of its genus or family if the species is uncertain.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// What it does in a scene, in one or two words, for example `Circles`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verb: Option<String>,
+    /// Where it is if it stays in its place in a collage.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<PlaceInCollage>,
+    /// Why it does that. The most important reason is the first one.
+    #[serde(default, deserialize_with = "or_default")]
+    pub reasons: Vec<Reason>,
 }
 
 impl Record {
@@ -274,6 +319,7 @@ impl Record {
             boxes: None,
             cutout: None,
             collage: None,
+            animation: None,
             error: None,
             ..std::mem::take(self)
         };
