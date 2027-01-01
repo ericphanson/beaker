@@ -82,7 +82,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | `collage.left_out[]` | Why other birds from this photo are not in the collage. Patterns such as `--layout rosette` have no `places`, and most use only one to three birds | |
 | `animation.file` | Path of the animation. Omitted if it couldn't be made, for example because no bird has a place in the scene | `animate` |
 | `animation.background` | Name of the picture behind the birds, or the path of your own photo. Omitted if the background is one color | |
-| `animation.credits[]` | Where the background comes from. `role`, `name`, `kind`, `short`, `title`, `author`, `year`, `technique`, `museum`, `license` and `source` as in a line of [`beaker pictures --json`](#pictures), as far as they are known | |
+| `animation.credits[]` | Where the background and the plants in front come from. `role`, `name`, `kind`, `short`, `title`, `author`, `year`, `technique`, `museum`, `license` and `source` as in a line of [`beaker pictures --json`](#pictures), as far as they are known | |
 | `animation.stage` | Where the `sky`, the `water`, the `ground` and the `horizon` are in your own photo, and how far the water and the ground go `across` it, in the format of [`--stage`](#your-own-photo-as-the-background-of-a-scene) | |
 | `animation.birds[]` | The birds from this photo that move. Birds that overlap in the photo share one entry | |
 | `animation.birds[].name` | The name that `identify` found, in English if there is one. Omitted if even the family is uncertain | |

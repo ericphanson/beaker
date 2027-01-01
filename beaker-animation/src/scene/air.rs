@@ -127,7 +127,9 @@ impl Air {
                 return None;
             };
             let uv = Point::new(sit.at.x / size.x, sit.at.y / size.y);
-            (!perch.is_drawn).then(|| place(uv))
+            // A plant in front isn't a part of the picture.
+            let is_in_picture = !perch.is_drawn && !actor.is_in_front;
+            is_in_picture.then(|| place(uv))
         });
         let seats = seats.collect();
         let corners = (0..count.1 - 1).flat_map(|y| (0..count.0 - 1).map(move |x| [x, y]));

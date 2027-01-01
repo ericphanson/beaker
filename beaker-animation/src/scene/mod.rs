@@ -20,7 +20,9 @@ mod text;
 mod trip;
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 
+use beaker_collage::bough::Planted;
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::{Bird, Perch};
 use serde::{Deserialize, Serialize};
@@ -72,6 +74,16 @@ pub struct Actor {
     is_hidden: bool,
     /// What it sits on: the position in [`Scene::perches`].
     pub perch: Option<usize>,
+    /// It sits on a plant, which is in front of everything else.
+    is_in_front: bool,
+}
+
+/// A plant in front of everything in a scene, apart from the birds that sit on it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Plant {
+    pub planted: Planted,
+    /// The positions of its twigs in [`Scene::perches`].
+    twigs: Range<usize>,
 }
 
 /// Where a bird is at a moment, and how it looks.
@@ -116,6 +128,9 @@ impl Shown {
     }
 }
 
+/// The [`Shown::depth`] of birds on a plant, which is more than any height on a canvas.
+const IN_FRONT: f32 = 1e6;
+
 #[derive(Debug, Clone)]
 pub struct Scene {
     pub size: [u32; 2],
@@ -132,6 +147,7 @@ pub struct Scene {
     pub part: Rect,
     /// What birds sit on: a fence or something else in the picture, or wires, which are behind all birds.
     pub perches: Vec<Perch>,
+    pub plants: Vec<Plant>,
     /// It moves what is in the picture of the stage, see [`air`].
     wind: Wind,
     pub actors: Vec<Actor>,
@@ -195,6 +211,9 @@ pub struct Choice {
     /// The birds of the list that somebody has chosen one by one. They come first, and are only left out if the scene has no
     /// place for what they do, for example no water.
     pub wanted: Vec<usize>,
+    /// Plants in front, at their places on the canvas, for example those of [`stand`](beaker_collage::bough::stand). Birds that sit
+    /// are on them or on something in the picture, and not on wires.
+    pub plants: Vec<Planted>,
     /// Which photo each bird is from. Only one photo of each series is used, because the others show the same birds. Empty if
     /// there is only one of each.
     pub shots: Vec<Shot>,
@@ -261,6 +280,7 @@ impl Scene {
             let mut shown = actor.at(self.begin + time * self.speed, self.long(), skin)?;
             // Wires go past in front of the grass, and birds with hidden feet are behind it.
             match self.cover {
+                _ if actor.is_in_front => {}
                 Some(line) if actor.role == Role::Perch => shown.depth = 2.0 + line,
                 Some(line) if actor.is_hidden => shown.depth = shown.depth.min(1.0 + line),
                 _ => {}
@@ -352,6 +372,7 @@ impl Actor {
         let is_in_water = matches!(self.role, Role::Swim | Role::Wade);
         let depth = match self.role {
             Role::Fly => 0.1 * spot.near,
+            Role::Perch if self.is_in_front => IN_FRONT,
             Role::Perch => 0.2,
             // Farther down in the picture is nearer.
             _ => 1.0 + spot.at.y + spot.air * size,

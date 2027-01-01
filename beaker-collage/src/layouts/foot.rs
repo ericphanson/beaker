@@ -20,6 +20,14 @@ pub(crate) fn feet(bird: &Bird) -> Vec<Point> {
     feet.map(|foot| bird.to_units(foot.at)).collect()
 }
 
+/// How far apart a bird's feet are from left to right, in units. 0 if only one is known.
+pub(super) fn stance(bird: &Bird) -> f32 {
+    match feet(bird)[..] {
+        [one, other] => (one.x - other.x).abs(),
+        _ => 0.0,
+    }
+}
+
 /// The point with which a bird holds on, in units.
 pub fn foot(bird: &Bird) -> Point {
     let feet = feet(bird);

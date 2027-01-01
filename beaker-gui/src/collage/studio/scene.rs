@@ -404,6 +404,7 @@ impl Studio {
             there: of(&there),
             wanted: of(&wish.wanted),
             // The collage has only one photo of each series, unless a person wants more.
+            plants: Vec::new(),
             shots: Vec::new(),
             keys,
             changes: Changes::default(),

@@ -6,18 +6,19 @@
 
 use std::cmp::Ordering;
 
+use beaker_collage::bough;
 use beaker_collage::geometry::{Dice, Point};
 use beaker_collage::perch::Kind;
 use beaker_collage::traits::{Flight, Life};
 use beaker_collage::Perch;
 
-use super::{Planner, Player, Why, TOGETHER};
+use super::{Planner, Player, Why, LEFT_OUT, TOGETHER};
 use crate::dice::{shuffle, For};
 use crate::pace::{Side, Way, TURNS};
 use crate::reason::{capitalized, number, Reason, Source};
 use crate::scene::habit::Role;
 use crate::scene::route::{Route, Sit};
-use crate::scene::View;
+use crate::scene::{Plant, View};
 
 /// The largest group of birds that sit close together.
 const GROUP: usize = 4;
@@ -142,6 +143,145 @@ impl Planner<'_> {
         }
     }
 
+    /// The plant to which this perch belongs, if it isn't in the picture.
+    pub fn plant_of(&self, perch: usize) -> Option<&Plant> {
+        self.plants
+            .iter()
+            .find(|plant| plant.twigs.contains(&perch))
+    }
+
+    /// How many birds have room on the plants. The others sit on something in the picture.
+    fn room_on_plants(&self) -> usize {
+        let planted = Vec::from_iter(self.plants.iter().map(|plant| plant.planted));
+        bough::room(&planted)
+    }
+
+    /// The size of birds on the plants, or `None` if nobody sits there.
+    pub fn size_on_plants(&self, players: &[Player]) -> Option<f32> {
+        let sitting = players.iter().filter(|player| player.role == Role::Perch);
+        let count = sitting.count().min(self.room_on_plants());
+        let planted = Vec::from_iter(self.plants.iter().map(|plant| plant.planted));
+        (count > 0).then(|| bough::size(&planted, count, self.canvas))
+    }
+
+    /// Takes away the birds for which there is no room on the plants, if there is nothing else on which they can sit. The bird
+    /// that `leaves` stays there, as those that somebody wants.
+    pub fn make_room(&self, players: &mut Vec<Player>) -> Vec<(usize, Reason)> {
+        let has_others = self
+            .plants
+            .first()
+            .is_none_or(|plant| plant.twigs.start > 0);
+        if has_others {
+            return Vec::new();
+        }
+        let is_first = |player: &Player| player.is_wanted || Some(player.bird) == self.leaves;
+        let sitting = |player: &&Player| player.role == Role::Perch;
+        let first = players
+            .iter()
+            .filter(sitting)
+            .filter(|player| is_first(player));
+        let mut room = self.room_on_plants().saturating_sub(first.count());
+        let mut left_out = Vec::new();
+        players.retain(|player| {
+            if player.role != Role::Perch || is_first(player) {
+                return true;
+            }
+            if room > 0 {
+                room -= 1;
+                return true;
+            }
+            let why = Reason::new("No room on the plants", Source::Stage, LEFT_OUT);
+            left_out.push((
+                player.bird,
+                why.because("there is no room for more birds on the plants"),
+            ));
+            false
+        });
+        left_out
+    }
+
+    /// Takes away the plants on which no bird would sit. Alone, they look forgotten.
+    pub fn thin_out(&mut self, players: &[Player]) {
+        let sitting = players.iter().filter(|player| player.role == Role::Perch);
+        let count = sitting.count();
+        if let Some(plant) = self.plants.get(count) {
+            // Their twigs are the last ones.
+            self.places.truncate(plant.twigs.start);
+            self.plants.truncate(count);
+        }
+    }
+
+    /// Birds on the plants in front, as in a collage on a branch.
+    fn sit_on_plants(&mut self, players: &[&Player], places: &[Perch]) {
+        let planted = Vec::from_iter(self.plants.iter().map(|plant| plant.planted));
+        let birds = players.iter().map(|player| &self.birds[player.bird]);
+        let sizes = players.iter().map(|player| player.size);
+        let seed = self.all.dice(For::Perch).seed();
+        let seats = bough::seats(
+            birds.collect(),
+            sizes.collect(),
+            &planted,
+            self.canvas,
+            seed,
+        );
+        // Birds turn around where they have room for it.
+        let bounds = |seat: &bough::Seat| {
+            seat.place
+                .bounds(&self.birds[players[seat.place.bird].bird])
+        };
+        let can_turn = seats.iter().filter(|seat| {
+            let own = bounds(seat);
+            let far = (seat.at.x - own.left).max(own.right - seat.at.x);
+            let mut others = seats
+                .iter()
+                .filter(|other| other.place.bird != seat.place.bird);
+            others.all(|other| {
+                let other = bounds(other);
+                let is_beside = other.right < seat.at.x - far || seat.at.x + far < other.left;
+                is_beside || other.bottom < own.top || own.bottom < other.top
+            })
+        });
+        let can_turn = Vec::from_iter(can_turn.map(|seat| players[seat.place.bird].bird));
+        let sitting = Vec::from_iter(seats.iter().map(|seat| players[seat.place.bird]));
+        let turns = self.times(&sitting, TURNS, 0, 0.0, |player| {
+            can_turn.contains(&player.bird) && player.view != View::Front
+        });
+        let first = self.plants.first().map_or(0, |plant| plant.twigs.start);
+        for ((seat, player), turns) in seats.into_iter().zip(sitting).zip(turns) {
+            let perch = first + seat.twig;
+            let mut why = self.why_sits(places, perch);
+            // The feet that the rig has are at the same point as in a collage.
+            let at = seat.place.frame().to_bird(seat.at);
+            let mut off = (player.base() - at) * seat.place.size;
+            if seat.place.is_mirrored {
+                off.x = -off.x;
+            }
+            let less = seat.place.size / player.size;
+            if less < 0.97 {
+                let known = format!(
+                    "{} birds have little room",
+                    capitalized(&number(players.len()))
+                );
+                let so = format!("Drawn {:.0}% smaller", 100.0 * (1.0 - less));
+                why = why.with(Reason::new(known, Source::Stage, so));
+            }
+            let own = Player {
+                size: seat.place.size,
+                perch: Some(perch),
+                is_flat: places[perch].kind.is_broad(),
+                ..player.clone()
+            };
+            let route = Route::Sit(Sit {
+                at: seat.at + off,
+                goes_right: player.looks_right() != seat.place.is_mirrored,
+                turns,
+                near: 1.0,
+            });
+            self.add(&[&own], true, why.of(&own), |_, _| vec![route.clone()]);
+            self.smaller = self.smaller.min(less);
+        }
+    }
+
     /// Gives birds that sit their places. If others sit there already, they keep theirs.
     pub fn perch(&mut self, players: &[&Player], has_others: bool) {
         if players.is_empty() {
@@ -153,19 +293,54 @@ impl Planner<'_> {
             }
             return;
         }
+        if let Some(plant) = self.plants.first() {
+            let in_picture = plant.twigs.start;
+            let places = std::mem::take(&mut self.places);
+            // As many as have room are on the plants, and the others on something in the picture.
+            let mut first = players.to_vec();
+            first.sort_by_key(|player| !player.is_wanted);
+            let most = if in_picture > 0 {
+                self.room_on_plants()
+            } else {
+                first.len()
+            };
+            let others = first.split_off(most.min(first.len()));
+            self.sit_on_plants(&first, &places);
+            if !others.is_empty() {
+                let groups = self.groups(&others);
+                self.sit_in_picture(groups, &places[..in_picture]);
+            }
+            self.perches = places;
+            return;
+        }
         let groups = self.groups(players);
         if self.places.is_empty() {
             self.perches = self.string_wires(groups, players.len(), has_others);
             return;
         }
         let places = std::mem::take(&mut self.places);
-        let rows = self.share_places(groups, &places);
-        self.line_up(rows, &places, 1.0);
+        self.sit_in_picture(groups, &places);
         self.perches = places;
     }
 
-    /// Why a bird sits on one of these.
-    pub fn why_sits(perches: &[Perch], perch: &Perch) -> Why {
+    /// Birds on something in the picture.
+    fn sit_in_picture(&mut self, groups: Vec<Group>, places: &[Perch]) {
+        let rows = self.share_places(groups, places);
+        self.line_up(rows, places, 1.0);
+    }
+
+    /// Why a bird sits on one of these, which has this number.
+    pub fn why_sits(&self, perches: &[Perch], number: usize) -> Why {
+        if let Some(plant) = self.plant_of(number) {
+            let name = plant.planted.decoration.name();
+            let known = format!("{} in front", capitalized(name));
+            return Why::new(Way::Sit, "Sits", format!("Sits on the {name}")).with(Reason::new(
+                known,
+                Source::Stage,
+                "Sits on it",
+            ));
+        }
+        let perch = &perches[number];
         let name = perch.called();
         let others = perches.iter().filter(|other| other.called() == name);
         let so = match others.count() {
@@ -429,7 +604,7 @@ impl Planner<'_> {
         for (number_of_perch, row) in rows.into_iter().enumerate() {
             let perch = &perches[number_of_perch];
             let ruler = self.ruler(perch);
-            let mut why = Self::why_sits(perches, perch);
+            let mut why = self.why_sits(perches, number_of_perch);
             if less < 0.97 {
                 let so = format!("Drawn {:.0}% smaller", 100.0 * (1.0 - less));
                 let known = match count {
@@ -468,7 +643,8 @@ impl Planner<'_> {
         /// How far below the line the feet are, as a part of the height of the bird.
         const DEEP: f32 = 0.04;
         // In a picture, the line is the upper edge of something that has a surface. Exactly on it, a bird seems to float.
-        let deep = if perch.is_drawn { 0.0 } else { DEEP };
+        let is_exact = perch.is_drawn || self.plant_of(place.perch).is_some();
+        let deep = if is_exact { 0.0 } else { DEEP };
         let near = self.ruler(perch).near(place.along);
         let high = player.bounds.size().y * player.size * near;
         let route = Route::Sit(Sit {
@@ -683,12 +859,10 @@ impl Player<'_> {
                 return kind.is_broad();
             };
             let (most, others) = match kind {
-                Kind::Bench | Kind::Wall | Kind::Bridge | Kind::Roof => (ON_BROAD, &[][..]),
+                _ if kind.is_broad() => (ON_BROAD, &[][..]),
                 Kind::Post => (ON_POST, &[Life::Swimmer][..]),
                 Kind::Fence | Kind::Railing => (ON_RAILING, &[Life::Swimmer][..]),
-                Kind::Wire | Kind::Bough => {
-                    (ON_BOUGH, &[Life::Swimmer, Life::Wader, Life::Ground][..])
-                }
+                _ => (ON_BOUGH, &[Life::Swimmer, Life::Wader, Life::Ground][..]),
             };
             let flies = traits.flight != Flight::Never;
             flies && traits.mass < most && !others.contains(&traits.life)

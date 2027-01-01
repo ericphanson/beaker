@@ -2,7 +2,10 @@
 
 use crate::bird::Bird;
 use crate::decor::Decoration;
-use crate::geometry::{Point, Rect};
+use crate::geometry::{Dice, Point, Rect};
+use crate::layouts::branch;
+pub use crate::layouts::branch::{room_on as room, seats, size_on as size, suiting};
+use crate::perch::{Kind, Perch};
 use crate::place::Place;
 
 /// The most birds for which there is room on one or two plants.
@@ -32,6 +35,8 @@ pub struct Stand {
 /// A part of a plant that birds can hold.
 #[derive(Debug)]
 pub struct Twig {
+    /// No other twig of the plant has the same name.
+    pub name: &'static str,
     /// Its upper edge, from left to right.
     pub line: &'static [[f32; 2]],
     /// The mass of the heaviest bird that it holds, in grams. A crow doesn't sit on a thin twig.
@@ -50,6 +55,52 @@ pub struct Planted {
     pub is_mirrored: bool,
 }
 
+/// A bird on a plant.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Seat {
+    pub place: Place,
+    /// Where its feet are.
+    pub at: Point,
+    /// The position in the list of all twigs of the plants.
+    pub twig: usize,
+}
+
+/// So many places are tried for each plant.
+const TRIES: usize = 50;
+
+/// These plants on a canvas of this size, each at a place that suits it. They come in from different sides, and the seed decides
+/// which one is on the left. Those on which birds can't sit have no place.
+pub fn stand(plants: &[Decoration], canvas: Point, seed: u64) -> Vec<Planted> {
+    let mut dice = Dice::new(seed.wrapping_mul(0x2545_f491));
+    let is_right = dice.roll() < 0.5;
+    let boughs = plants.iter().filter_map(|plant| {
+        let bough = plant.origin().bough.as_ref()?;
+        Some((*plant, bough))
+    });
+    let boughs = Vec::from_iter(boughs);
+    let is_alone = boughs.len() == 1;
+    let mut standing: Vec<(Planted, &Bough)> = Vec::new();
+    for (k, plant) in boughs.iter().enumerate() {
+        let is_right = is_right == (k % 2 == 0);
+        let mut best: Option<(f32, Planted)> = None;
+        for k in 0..TRIES {
+            let part = k as f32 / TRIES as f32;
+            let planted = branch::planted(*plant, canvas, 1.0, is_right, is_alone, part, &mut dice);
+            let one = (planted, plant.1);
+            // Nobody sees the cut end, and the plants aren't in front of each other.
+            let bad = branch::ends(&one, canvas) + branch::crossing(&one, &standing, canvas);
+            if best.as_ref().is_none_or(|(least, _)| bad < *least) {
+                best = Some((bad, planted));
+            }
+            if bad <= 0.0 {
+                break;
+            }
+        }
+        standing.extend(best.map(|(_, planted)| (planted, plant.1)));
+    }
+    standing.into_iter().map(|(planted, _)| planted).collect()
+}
+
 impl Planted {
     /// The point of the canvas for a point of the picture, in widths of the picture.
     pub fn to_canvas(&self, bough: &Bough, [x, y]: [f32; 2]) -> Point {
@@ -60,15 +111,46 @@ impl Planted {
         self.at + Point::new(cos * from.x - sin * from.y, sin * from.x + cos * from.y)
     }
 
+    /// The corners of the turned picture: those that are top left, top right, bottom right and bottom left in it.
+    pub fn corners(&self, bough: &Bough) -> [Point; 4] {
+        let down = bough.height;
+        [[0.0, 0.0], [1.0, 0.0], [1.0, down], [0.0, down]].map(|p| self.to_canvas(bough, p))
+    }
+
     /// The box around the turned picture.
     pub fn bounds(&self, bough: &Bough) -> Rect {
-        let corners = [
-            [0.0, 0.0],
-            [1.0, 0.0],
-            [1.0, bough.height],
-            [0.0, bough.height],
-        ];
-        Rect::around(corners.map(|corner| self.to_canvas(bough, corner)))
+        Rect::around(self.corners(bough))
+    }
+
+    /// What birds can sit on, in pixels. The names are those of the plant and of the twig, such as `ardisia/low`.
+    pub fn perches(&self) -> Vec<Perch> {
+        let origin = self.decoration.origin();
+        let kind = match self.decoration {
+            Decoration::Log => Kind::Log,
+            Decoration::Stump => Kind::Stump,
+            Decoration::Rock => Kind::Rock,
+            _ => Kind::Bough,
+        };
+        let perches = origin.bough.iter().flat_map(|bough| {
+            bough.perches.iter().map(move |twig| {
+                let line = twig.line.iter().map(|p| self.to_canvas(bough, *p));
+                let mut line = Vec::from_iter(line);
+                // Mirrored ones go from right to left.
+                if line.first().map(|p| p.x) > line.last().map(|p| p.x) {
+                    line.reverse();
+                }
+                Perch {
+                    name: Some(format!("{}/{}", self.decoration.name(), twig.name)),
+                    kind,
+                    line,
+                    stands: None,
+                    meter: None,
+                    holds: Some(twig.holds),
+                    is_drawn: false,
+                }
+            })
+        });
+        perches.collect()
     }
 
     /// The place of its cutout, which is at the position `cutout` in the list of birds.

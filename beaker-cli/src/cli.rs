@@ -817,6 +817,11 @@ pub struct Animate {
     #[arg(long, value_name = "PICTURE|COLOR", default_value = "auto", value_parser = background)]
     pub background: Background,
 
+    /// Put plants from old prints in front, on which birds sit: one that suits the birds (auto), or yours, such as ardisia,log.
+    /// Beaker finds a place for each: log, stump, rock, larch, jessamine, winterberry, alder, ardisia, nutmeg or apple
+    #[arg(long, value_name = "auto|NAMES", value_parser = plants, conflicts_with = "layout")]
+    pub decorations: Option<Decorations>,
+
     /// A JSON file that describes where the water, the ground and the sky are in your own photo, if beaker does not find them.
     /// docs/json.md explains its fields
     #[arg(long, value_name = "FILE", conflicts_with = "layout")]
@@ -1028,6 +1033,23 @@ pub enum Decorations {
     /// Chosen for the birds and the background.
     Auto,
     These(Vec<Decoration>),
+}
+
+/// Those on which birds can sit.
+fn plants(text: &str) -> Result<Decorations, String> {
+    let chosen = decorations(text)?;
+    let has_bough = |one: &&Decoration| one.origin().bough.is_some();
+    let Decorations::These(these) = &chosen else {
+        return Ok(chosen);
+    };
+    match these.iter().find(|one| !has_bough(one)) {
+        None => Ok(chosen),
+        Some(other) => {
+            let all = Decoration::ALL.iter().filter(has_bough);
+            let all = Vec::from_iter(all.map(|one| one.name())).join(", ");
+            Err(format!("birds can't sit on {other}, but on {all}"))
+        }
+    }
 }
 
 fn decorations(text: &str) -> Result<Decorations, String> {

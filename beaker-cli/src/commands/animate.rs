@@ -1,7 +1,7 @@
 //! `beaker animate`
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::iter::repeat_n;
+use std::iter::{once, repeat_n};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -16,9 +16,9 @@ use beaker::animation::scene::{self, Actor, Changes, Choice, Reel, Stage};
 use beaker::animation::{
     Act, Clip, Lively, Moves, Part, Reason, Rig, Scene, Skin, Source, Way, Wish,
 };
-use beaker::collage::geometry::median;
+use beaker::collage::geometry::{median, Point};
 use beaker::collage::{
-    arrange, backdrop, credit, save_memory, Bird, Credit, Design, Layout, Place, Shape,
+    arrange, backdrop, bough, credit, save_memory, Bird, Credit, Design, Layout, Place, Shape,
 };
 use beaker::count;
 use beaker::detector::whole;
@@ -38,7 +38,7 @@ use super::cast::{Cast, Scissors, Told, HIDDEN};
 use super::plan::{self, Named};
 use super::{check_usage, collage, find, pipe, real, standard_input, Job};
 use crate::cli::{
-    Animate, Background, Collage, General, PageOfCredits, Said, Target, Titling, WAYS,
+    Animate, Background, Collage, Decorations, General, PageOfCredits, Said, Target, Titling, WAYS,
 };
 use crate::progress;
 
@@ -541,6 +541,19 @@ fn in_scene(
     let there = (0..birds.len()).filter(|&bird| Some(shots[bird].series) == own);
     let there = there.collect();
     let wishes = wishes(cast, named, args);
+    let plants = match &args.decorations {
+        None => Vec::new(),
+        Some(Decorations::These(these)) => these.clone(),
+        Some(Decorations::Auto) if stage.as_ref().is_some_and(|stage| !stage.suits_plants()) => {
+            log::warn!(
+                "no plants, because the background is a photo; --decorations NAMES puts them there"
+            );
+            Vec::new()
+        }
+        Some(Decorations::Auto) => vec![bough::suiting(&Vec::from_iter(birds), args.seed)],
+    };
+    let [width, height] = args.size.map(|side| side as f32);
+    let plants = bough::stand(&plants, Point::new(width, height), args.seed);
     let choice = Choice {
         keys: cast.keys(named),
         changes: Changes::default(),
@@ -557,6 +570,7 @@ fn in_scene(
         light: args.light.unwrap_or(1.0),
         most: args.birds.into(),
         there,
+        plants,
         shots,
     };
     let scene = Arc::new(Scene::new(birds, &skins, &choice));
@@ -577,6 +591,9 @@ fn in_scene(
             (picture, Vec::new(), scenery.credit())
         }
     };
+    let plants = scene.plants.iter();
+    let plants = plants.map(|plant| plant.planted.decoration.credit());
+    let from_where = credit::credits(once(from.clone()).chain(plants));
     let gif = if scene.actors.is_empty() {
         let why = scene.left_out.iter();
         let why = BTreeSet::from_iter(why.map(|(_, why)| why.known.to_lowercase()));
@@ -587,7 +604,14 @@ fn in_scene(
             &scene,
             &image::load_from_memory(backdrop::WIND)?.into_rgb8(),
         );
-        let mut reel = Reel::new(Arc::clone(&scene), birds, skins, picture, &own, air, FRAMES);
+        let plants = scene.plants.iter().map(|plant| {
+            let plant = plant.planted.decoration;
+            let picture = image::load_from_memory(plant.file())?;
+            Ok(plant.cutout(picture.into_rgba8()))
+        });
+        let plants = plants.collect::<Result<Vec<_>>>()?;
+        let reel = Reel::new(Arc::clone(&scene), birds, skins, picture, &own, air, FRAMES);
+        let mut reel = reel.with_plants(&plants);
         if args.explain {
             reel = reel.explained();
         }
@@ -628,7 +652,7 @@ fn in_scene(
         InAnimation {
             file: String::new(),
             background: Some(from.name.to_string()),
-            credits: vec![from.clone()],
+            credits: from_where.clone(),
             stage: scene.stage.scenery.is_none().then(|| scene.stage.outline()),
             birds: photo.birds.clone().filter_map(moving).collect(),
             left_out: others.chain(repeat_n(unclear, photo.unclear)).collect(),

@@ -247,8 +247,8 @@ impl Set {
                 Look::Front => {
                     self.paint_stage(painter, canvas, &self.front, layers, part.of(1.0));
                 }
-                // Beaker's pictures have no birds of their own, and the stage is there already.
-                Look::Own(_) | Look::Stage | Look::Bones(_) | Look::Tag(_) => {}
+                // Beaker's pictures have no birds of their own, the stage is there already, and the page has no plants yet.
+                Look::Own(_) | Look::Plant(_) | Look::Stage | Look::Bones(_) | Look::Tag(_) => {}
             }
         }
         if let Some((explained, _)) = explained.filter(|_| part.has_marks()) {

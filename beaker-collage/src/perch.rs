@@ -18,6 +18,9 @@ pub enum Kind {
     Wall,
     Bridge,
     Roof,
+    Log,
+    Stump,
+    Rock,
 }
 
 impl Kind {
@@ -33,12 +36,18 @@ impl Kind {
             Self::Wall => "wall",
             Self::Bridge => "bridge",
             Self::Roof => "roof",
+            Self::Log => "log",
+            Self::Stump => "stump",
+            Self::Rock => "rock",
         }
     }
 
     /// Whether the feet are flat on it, and not around it.
     pub fn is_broad(self) -> bool {
-        matches!(self, Self::Bench | Self::Wall | Self::Bridge | Self::Roof)
+        !matches!(
+            self,
+            Self::Wire | Self::Bough | Self::Fence | Self::Railing | Self::Post
+        )
     }
 }
 

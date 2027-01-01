@@ -202,7 +202,7 @@ pub struct InAnimation {
     /// The name of the picture behind the birds, or the path of a photo. `None` for a plain color.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub background: Option<String>,
-    /// Where the background comes from.
+    /// Where the background and the plants in front come from.
     #[serde(
         default,
         deserialize_with = "or_default",

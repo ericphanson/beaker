@@ -2119,6 +2119,27 @@ fn animate_finds_the_water_and_the_ground_in_an_own_photo() {
 }
 
 #[test]
+fn animate_says_where_the_plants_in_front_come_from() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    let scene = ["a.jpg", "--background=marsh"];
+    let credits = |options: &[&str]| {
+        let told = folder.json(&[SHORT, &scene, options].concat());
+        let its = &told[0]["animation"];
+        assert_eq!(its["birds"].as_array().unwrap().len(), 1, "{its}");
+        its["credits"].as_array().unwrap().clone()
+    };
+    let without = credits(&[]);
+    let with = credits(&["--decorations=log"]);
+    assert_eq!(with[..1], without[..]);
+    let plants = Vec::from_iter(with[1..].iter().map(|one| (&one["role"], &one["name"])));
+    assert_eq!(plants, [(&json!("decoration"), &json!("log"))]);
+
+    let told = folder.beaker(&[SHORT, &scene, &["--decorations=moon"]].concat());
+    assert_eq!(told.status.code(), Some(2));
+    assert!(errors(&told).contains("birds can't sit on the moon"));
+}
+
+#[test]
 fn animate_takes_the_description_of_an_own_photo() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
     image::RgbImage::from_fn(600, 400, |_, y| {
