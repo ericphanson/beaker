@@ -82,7 +82,7 @@ impl Ruler {
     fn slope(&self) -> Option<f32> {
         let [left, right] = self.ends;
         let is_flat = self.length == 0.0 || (right - left).abs() < 0.01 * left;
-        (!is_flat).then(|| (right - left) / self.length)
+        (!is_flat).then_some((right - left) / self.length)
     }
 
     fn full(&self) -> f32 {
