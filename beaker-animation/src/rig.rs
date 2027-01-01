@@ -50,7 +50,7 @@ const WINGS: [f32; 2] = [8.0, 15.0];
 /// What follows from the pose, and from the joints of the wings.
 const IN_AIR: &str = "Stays in the air";
 const ON_FEET: &str = "Stays where its feet are";
-const WINGS_TURN: &str = "Each wing turns around its shoulder and its wrist";
+const WINGS_TURN: &str = "It turns around its shoulder and its wrist";
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Line {
@@ -425,21 +425,25 @@ impl Rig {
                 rig.wings.extend(others.into_iter().take(missing));
                 let reason = match (found, count) {
                     (0, 0) => {
-                        let so = "Its wings turn around the body as a whole";
+                        let so = "They turn around the body as a whole";
                         Reason::new("No joints found in its wings", Source::Outline, so)
                     }
                     (_, 0) => {
-                        let wings = if found == 1 { "one wing" } else { "both wings" };
-                        let known = format!("Joints of {wings} found");
-                        Reason::new(known, Source::Photo, WINGS_TURN).sure(limbs.sure)
+                        let wings = ["One wing found", "Both wings found"][found - 1];
+                        Reason::new(wings, Source::Photo, WINGS_TURN).sure(limbs.sure)
                     }
                     (0, _) => Reason::new("Shape of its wings", Source::Outline, WINGS_TURN),
                     _ => {
-                        let known = "Joints of one wing, and the shape of the other one";
+                        let known = "One wing found, and the shape of the other one";
                         Reason::new(known, Source::Outline, WINGS_TURN)
                     }
                 };
                 rig.reasons.push(reason);
+                if rig.wings.len() == 1 {
+                    let known = "One wing wasn't found";
+                    let so = "It holds still while the other one beats";
+                    rig.reasons.push(Reason::new(known, Source::Outline, so));
+                }
             }
             _ if is_flying => {}
             limbs => {
