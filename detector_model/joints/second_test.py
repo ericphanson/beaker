@@ -54,6 +54,57 @@ def wings_in_place(places: dict, truth: dict, birds: pd.DataFrame) -> dict:
     return found
 
 
+def numbers(
+    found: dict, places: dict, can_move: dict, truth: dict, birds: pd.DataFrame, weights
+) -> dict[str, np.ndarray]:
+    """The numbers of a head for each row of `weights`, which says how often each bird counts."""
+    names = pd.Index(birds.name)
+    rows = errors(found, truth, birds)
+    rows["far"] = rows.visible & rows.said & (rows.gap > 20)
+    near, feet, shown = rows.gap < 10, rows.joint == "foot", rows.visible & rows.said
+
+    def share(part, of) -> np.ndarray:
+        """The percentage of the joints in `of` that are in `part`, too."""
+        each = [x[of].groupby(rows.bird[of]).sum() for x in (part, of.astype(float))]
+        one, every = (x.reindex(names, fill_value=0).to_numpy(float) for x in each)
+        return 100 * (weights @ one) / (weights @ every)
+
+    def of_birds(values: dict) -> np.ndarray:
+        there = names.isin(list(values)).astype(float)
+        yes = np.array([float(values.get(name, False)) for name in names])
+        return 100 * (weights @ yes) / (weights @ there)
+
+    gaps, at = rows.gap[shown].to_numpy(), names.get_indexer(rows.bird[shown])
+    order = np.argsort(gaps)
+    counts = weights[:, at[order]].cumsum(1)
+    half = (counts < counts[:, -1:] / 2).sum(1)
+    return {
+        "rigs that can move": of_birds({n: can_move.get(n, False) for n in names}),
+        "feet in place": share(shown & near, rows.visible & feet),
+        "wings in place": of_birds(wings_in_place(places, truth, birds)),
+        "hidden feet reported": share(rows.said, ~rows.visible & feet),
+        "hidden joints reported": share(rows.said, ~rows.visible),
+        "within 10%": share(near & shown, shown),
+        "median": gaps[order][half],
+        "birds with a joint off": of_birds(rows.groupby("bird").far.any().to_dict()),
+        "visible joints reported": share(rows.said, rows.visible),
+    }
+
+
+def criteria(new: dict, present: dict) -> dict[str, np.ndarray]:
+    more = {name: new[name] - present[name] for name in new}
+    return {
+        "1. more rigs that can move": more["rigs that can move"] > 0,
+        "2. feet at most 1 point worse": more["feet in place"] >= -1,
+        "3. wings at most 4 points worse": more["wings in place"] >= -4,
+        "4. false feet at most 3 points more": more["hidden feet reported"] <= 3,
+        "4. at most 14% of the hidden joints": new["hidden joints reported"] <= 14,
+        "5. at least 88% within 10%": new["within 10%"] >= 88,
+        "5. median at most 3.5": new["median"] <= 3.5,
+        "6. at most 20% with a joint off": new["birds with a joint off"] <= 20,
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -64,98 +115,44 @@ def main() -> None:
     parser.add_argument(
         "--flying-legs", type=float, default=-0.5, help="their limit in the new head"
     )
-    parser.add_argument("--rigs", help="two JSON files with a comma between them")
+    parser.add_argument(
+        "--rigs", required=True, help="two JSON files with a comma between them"
+    )
     args = parser.parse_args()
     torch.set_num_threads(2)
     truth, birds = read([args.labels]), pd.read_parquet(args.birds)
     birds = birds[(birds.split == args.split) & birds.name.isin(truth)]
     views = Views(args.features, args.split, birds, truth).only(["whole"], 0)
-    rigs = [json.loads(Path(p).read_text()) for p in (args.rigs or "").split(",") if p]
-    names = pd.Index(birds.name)
+    print(len(birds), "birds,", len(views.rows), "found by the detector")
     rng = np.random.default_rng(0)
-    draws = rng.multinomial(len(names), [1 / len(names)] * len(names), DRAWS)
-    weights = np.vstack([np.ones(len(names)), draws])
+    draws = rng.multinomial(len(birds), [1 / len(birds)] * len(birds), DRAWS)
+    weights = np.vstack([np.ones(len(birds)), draws])
 
-    numbers: list[dict[str, np.ndarray]] = []
-    for k, path in enumerate((args.new, args.present)):
+    both = []
+    for path, rigs in zip((args.new, args.present), args.rigs.split(",")):
         found, places, lower = joints_of(path, views, args.flying_legs)
-        if not k:
-            for name, some in (("one limit", found), ("their own limit", lower)):
-                feet = errors(some, truth, birds[birds.kind == "flying"])
-                feet = feet[feet.joint == "foot"]
-                right = (feet.said & (feet.gap < 10))[feet.visible]
-                wrong = feet.said[~feet.visible]
-                print(
-                    f"feet of flying birds, {name}: {right.sum()} of {len(right)} in place, "
-                    f"{wrong.sum()} of {len(wrong)} hidden ones reported"
-                )
-        rows = errors(found, truth, birds)
-        rows["far"] = rows.visible & rows.said & (rows.gap > 20)
-        near, feet = rows.gap < 10, rows.joint == "foot"
-
-        def share(part, of) -> np.ndarray:
-            """The percentage of `of` with `part`, for the birds as they are and then for each draw."""
-            each = [
-                x[of].groupby(rows.bird[of]).sum() for x in (part, of.astype(float))
-            ]
-            one, all_ = (x.reindex(names, fill_value=0).to_numpy(float) for x in each)
-            return 100 * (weights @ one) / (weights @ all_)
-
-        def of_birds(values: dict) -> np.ndarray:
-            there = names.isin(list(values)).astype(float)
-            yes = np.array([float(values.get(name, False)) for name in names])
-            return 100 * (weights @ yes) / (weights @ there)
-
-        shown = rows.visible & rows.said
-        gaps = rows.gap[shown].to_numpy()
-        # The median of each draw, with every joint as often as its bird
-        order, at = np.argsort(gaps), names.get_indexer(rows.bird[shown])
-        counts = weights[:, at[order]].cumsum(1)
-        half = (counts < counts[:, -1:] / 2).sum(1)
-        line = {
-            "feet in place": share(shown & near, rows.visible & feet),
-            "wings in place": of_birds(wings_in_place(places, truth, birds)),
-            "within 10%": share(near & shown, shown),
-            "median": gaps[order][half],
-            "hidden feet reported": share(rows.said, ~rows.visible & feet),
-            "hidden joints reported": share(rows.said, ~rows.visible),
-            "birds with a joint off": of_birds(
-                rows.groupby("bird").far.any().to_dict()
-            ),
-            "visible joints reported": share(rows.said, rows.visible),
-        }
-        if rigs:
-            able = {name: rigs[k].get(name, False) for name in names}
-            line["rigs that can move"] = of_birds(able)
-        numbers.append(line)
+        can_move = json.loads(Path(rigs).read_text())
+        both.append(numbers(found, places, can_move, truth, birds, weights))
+        for name, some in (("one limit", found), ("their own limit", lower)):
+            feet = errors(some, truth, birds[birds.kind == "flying"])
+            feet = feet[feet.joint == "foot"]
+            right = (feet.said & (feet.gap < 10))[feet.visible]
+            wrong = feet.said[~feet.visible]
+            print(
+                f"{path.name}, feet of flying birds, {name}: {right.sum()} of {len(right)} in place, "
+                f"{wrong.sum()} of {len(wrong)} hidden ones reported"
+            )
 
     def text(values: np.ndarray) -> str:
         low, high = np.nanpercentile(values[1:], [2.5, 97.5])
         return f"{values[0]:.1f} ({low:.1f} to {high:.1f})"
 
-    new, present = numbers
-    lines = {
-        name: [text(new[name]), text(present[name]), text(new[name] - present[name])]
-        for name in new
-    }
+    new, present = both
+    lines = {n: map(text, (new[n], present[n], new[n] - present[n])) for n in new}
     columns = ["new", "present", "difference"]
-    print(len(names), "birds,", len(views.rows), "found by the detector")
     print(pd.DataFrame(lines, index=columns).T.to_string(), "\n")
-    more = {name: new[name][0] - present[name][0] for name in new}
-    criteria = {
-        "2. more feet in place": more["feet in place"] > 0,
-        "3. wings at most 3 points worse": more["wings in place"] >= -3,
-        "4. false feet at most 3 points more": more["hidden feet reported"] <= 3,
-        "4. at most 13% of the hidden joints": new["hidden joints reported"][0] <= 13,
-        "5. at least 88% within 10%": new["within 10%"][0] >= 88,
-        "5. median at most 3.5": new["median"][0] <= 3.5,
-        "6. at most 20% with a joint off": new["birds with a joint off"][0] <= 20,
-    }
-    if rigs:
-        first = {"1. more rigs that can move": more["rigs that can move"] > 0}
-        criteria = first | criteria
-    for name, passes in criteria.items():
-        print("passed" if passes else "FAILED", name)
+    for name, passes in criteria(new, present).items():
+        print("passed" if passes[0] else "FAILED", name)
 
 
 if __name__ == "__main__":

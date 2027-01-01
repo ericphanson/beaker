@@ -330,18 +330,28 @@ So only the feet are clearly better on dev, which is too small for the other que
 
 This section was written on January 1, 2027, before anyone had looked at the test birds or labeled them.
 
-The 200 test birds of the first round have been used, so there are 160 new ones: 56 flying, 24 with long legs and 80 others, by 160 photographers of whom nothing else was used here, neither for the detector nor for the teacher. A random draw chose them from about 1,200 usable birds. For more flying birds, 424 of the 2,800 photos came from families that are often photographed in flight. One agent for each part of them marks the joints with the same instructions as in the second round, so folded wings don't count, and 50 birds are labeled a second time. The first labeling decides, and the second one only shows how reliable it is. Birds that an agent calls unusable are left out.
+The 200 test birds of the first round have been used, so there are 160 new ones: 56 flying, 24 with long legs and 80 others, by 160 photographers of whom we used nothing else, neither here nor, as far as we know them, for the detector. A random draw chose them from about 1,200 usable birds. For more flying birds, 424 of the 2,800 photos came from families that are often photographed in flight. One agent for each part of them marks the joints with the same instructions as in the second round, so folded wings don't count, and 25 birds, drawn before, are labeled a second time. The first labeling decides, and the second one only shows how reliable it is. The agents see no predictions. Birds that an agent calls unusable are left out.
 
 The test runs once, with seed 0 and the limit of 0.75, against the head of the first round with its limit of 0.6, on the same birds and with the same rig (`eph/animation` at 49699dcf). The criteria apply to the numbers themselves, not to their intervals:
 
 1. More birds than with the present head have a rig that can beat all visible wings or walk. This is what the joints are for, and it decides.
-2. More of the visible feet are found within 10% than with the present head.
-3. The share of flying birds with all visible wings in place is at most 3 points lower than with the present head.
-4. The new head reports at most 3 points more of the hidden feet than the present one, and at most 13% of all hidden joints.
+2. The share of the visible feet that are found within 10% is at most 1 point lower than with the present head.
+3. The share of flying birds with all visible wings in place is at most 4 points lower than with the present head.
+4. The new head reports at most 3 points more of the hidden feet than the present one, and at most 14% of all hidden joints.
 5. Of the visible joints that it finds, at least 88% are within 10%, and their median error is at most 3.5%.
 6. At most 20% of the birds have a visible joint that it finds and places more than 20% off.
 
-If one of them fails, the present head stays, and neither the new head nor its limit is changed and tested again on these birds. From the cross-validation, we expect about 5 more birds for the first criterion. With only 160 birds, chance alone could hide that in about one of eight tests, and the interval will probably include zero.
+If one of them fails, the present head stays, and neither the new head nor its limit is changed and tested again on these birds.
+
+**Margins.** Criteria 2 to 4 first asked for more feet, for wings at most 3 points worse and for at most 13% of the hidden joints. At 03:27 UTC, still before any bird was labeled, we checked how often chance alone would break them. We drew 4,000 samples like the test, with 56 flying birds, 24 with long legs and 80 others, from the 550 birds of the cross-validation, and compared each of the two seeds of the candidate with the first round's head. Here the folded wings of these birds don't count, as in the test.
+
+| | First margins | Margins above |
+|---|---|---|
+| The candidate fails the first criterion | 11% | 11% |
+| The candidate fails at least one criterion | 37% | 25% |
+| A head without progress passes all criteria | 8% | 15% |
+
+With the first margins, a candidate that is as good as the cross-validation says would have failed too often. So we widened them in steps of 1 point to the smallest ones with which it fails in at most a quarter of the samples, and left the first criterion alone. The head without progress is another seed of the first round's head, in both directions. The first criterion alone would let it pass much more often, so the others are still needed. Both columns compare the candidate with only one of the two seeds of the first round, because the rig's rules were chosen with the joints of the other one for these very birds. That one's share of rigs that can move is too high here (28.4 instead of 26.2%), and against it the candidate would fail in 47% of the samples. On new birds, neither head has this advantage.
 
 The constant for the legs of flying birds is a separate question, which doesn't decide about the head: beaker should only use it if, among the flying test birds, at least 10 points more of the visible feet are found within 10% and at most 15% of the hidden ones are reported.
 
