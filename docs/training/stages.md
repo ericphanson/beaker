@@ -52,7 +52,7 @@ beaker never offers photos in which a bird takes up half of a side or more, beca
 
 The numbers on dev are from two preliminary heads, which were trained on 5,000 photos of COCO. The first five are for only 36 photos, of which 15 to 17 were offered with a band, so a single photo changes the second and the third number by 6 points. The last three are from a cross-validation on the 550 judged photos that were drawn at random, and measure the score against the author's own judgment. Other labelers will agree less with it.
 
-One agent labels all 120 test photos, and decides about the criteria. A second agent labels 60 of them independently, 30 from each source, and we report how much the two agree and the same numbers for the second labeling.
+One agent labels all 120 test photos, and decides about the criteria. A second agent labels 30 of them independently, 15 from each source, which were drawn at random before. This shows how far two careful labelings are apart.
 
 We also report these numbers, which have no criterion: how much better the map is than the rows in which the photo's own birds swim or stand, how often the score is low if the map is wrong, how far the end of the sky is off, and how much the horizon changes the size of a bird.
 

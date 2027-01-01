@@ -1,7 +1,7 @@
 number,photo,source,license,page,second
 0001,flickr-4612201737,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=4612201737,False
 0002,flickr-5333982032,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=5333982032,True
-0003,inat-596402419,iNaturalist,CC-BY,https://www.inaturalist.org/photos/596402419,True
+0003,inat-596402419,iNaturalist,CC-BY,https://www.inaturalist.org/photos/596402419,False
 0004,flickr-7809499,Flickr,CC BY-SA 2.0,https://www.flickr.com/photo.gne?id=7809499,False
 0005,inat-554580612,iNaturalist,CC0,https://www.inaturalist.org/photos/554580612,True
 0006,flickr-127173918,Flickr,CC BY-SA 2.0,https://www.flickr.com/photo.gne?id=127173918,False
@@ -11,44 +11,44 @@ number,photo,source,license,page,second
 0010,flickr-4381411119,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=4381411119,False
 0011,flickr-5237699967,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=5237699967,False
 0012,flickr-2588340033,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=2588340033,False
-0013,inat-656821320,iNaturalist,CC0,https://www.inaturalist.org/photos/656821320,True
+0013,inat-656821320,iNaturalist,CC0,https://www.inaturalist.org/photos/656821320,False
 0014,flickr-2416521767,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=2416521767,False
 0015,inat-626969213,iNaturalist,CC-BY,https://www.inaturalist.org/photos/626969213,True
 0016,flickr-3505821563,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=3505821563,False
 0017,inat-315011364,iNaturalist,CC0,https://www.inaturalist.org/photos/315011364,True
 0018,flickr-372269734,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=372269734,True
-0019,inat-51053004,iNaturalist,CC-BY,https://www.inaturalist.org/photos/51053004,True
+0019,inat-51053004,iNaturalist,CC-BY,https://www.inaturalist.org/photos/51053004,False
 0020,inat-774749613,iNaturalist,CC0,https://www.inaturalist.org/photos/774749613,False
-0021,inat-376782989,iNaturalist,CC-BY,https://www.inaturalist.org/photos/376782989,True
+0021,inat-376782989,iNaturalist,CC-BY,https://www.inaturalist.org/photos/376782989,False
 0022,inat-255510161,iNaturalist,CC0,https://www.inaturalist.org/photos/255510161,False
 0023,inat-142690429,iNaturalist,CC-BY,https://www.inaturalist.org/photos/142690429,False
 0024,flickr-5601613616,Flickr,CC BY-SA 2.0,https://www.flickr.com/photo.gne?id=5601613616,True
 0025,inat-252748891,iNaturalist,CC-BY,https://www.inaturalist.org/photos/252748891,True
 0026,flickr-6733093821,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=6733093821,False
 0027,inat-416787650,iNaturalist,CC-BY,https://www.inaturalist.org/photos/416787650,False
-0028,inat-609222995,iNaturalist,CC-BY,https://www.inaturalist.org/photos/609222995,True
+0028,inat-609222995,iNaturalist,CC-BY,https://www.inaturalist.org/photos/609222995,False
 0029,inat-144448212,iNaturalist,CC0,https://www.inaturalist.org/photos/144448212,False
 0030,inat-259046248,iNaturalist,CC-BY,https://www.inaturalist.org/photos/259046248,False
-0031,flickr-590292685,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=590292685,True
+0031,flickr-590292685,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=590292685,False
 0032,flickr-325094790,Flickr,CC BY-SA 2.0,https://www.flickr.com/photo.gne?id=325094790,True
 0033,inat-171130570,iNaturalist,CC-BY,https://www.inaturalist.org/photos/171130570,False
 0034,inat-693281273,iNaturalist,CC0,https://www.inaturalist.org/photos/693281273,False
 0035,inat-610903328,iNaturalist,CC-BY,https://www.inaturalist.org/photos/610903328,False
 0036,flickr-19325957,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=19325957,False
-0037,flickr-7513007618,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=7513007618,True
+0037,flickr-7513007618,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=7513007618,False
 0038,inat-563328152,iNaturalist,CC-BY,https://www.inaturalist.org/photos/563328152,False
-0039,inat-225927833,iNaturalist,CC0,https://www.inaturalist.org/photos/225927833,True
+0039,inat-225927833,iNaturalist,CC0,https://www.inaturalist.org/photos/225927833,False
 0040,flickr-5400585777,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=5400585777,True
 0041,flickr-5257423759,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=5257423759,True
-0042,inat-464903484,iNaturalist,CC0,https://www.inaturalist.org/photos/464903484,True
-0043,inat-54930043,iNaturalist,CC-BY,https://www.inaturalist.org/photos/54930043,True
+0042,inat-464903484,iNaturalist,CC0,https://www.inaturalist.org/photos/464903484,False
+0043,inat-54930043,iNaturalist,CC-BY,https://www.inaturalist.org/photos/54930043,False
 0044,inat-135774480,iNaturalist,CC-BY,https://www.inaturalist.org/photos/135774480,True
-0045,flickr-2211736848,Flickr,CC BY-SA 2.0,https://www.flickr.com/photo.gne?id=2211736848,True
-0046,inat-515108561,iNaturalist,CC0,https://www.inaturalist.org/photos/515108561,True
+0045,flickr-2211736848,Flickr,CC BY-SA 2.0,https://www.flickr.com/photo.gne?id=2211736848,False
+0046,inat-515108561,iNaturalist,CC0,https://www.inaturalist.org/photos/515108561,False
 0047,flickr-2837124863,Flickr,CC BY-SA 2.0,https://www.flickr.com/photo.gne?id=2837124863,False
-0048,flickr-4020435156,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=4020435156,True
+0048,flickr-4020435156,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=4020435156,False
 0049,inat-324851109,iNaturalist,CC-BY,https://www.inaturalist.org/photos/324851109,False
-0050,flickr-4741886301,Flickr,CC BY-SA 2.0,https://www.flickr.com/photo.gne?id=4741886301,True
+0050,flickr-4741886301,Flickr,CC BY-SA 2.0,https://www.flickr.com/photo.gne?id=4741886301,False
 0051,inat-87748987,iNaturalist,CC0,https://www.inaturalist.org/photos/87748987,False
 0052,flickr-12454277134,Flickr,CC BY-SA 2.0,https://www.flickr.com/photo.gne?id=12454277134,True
 0053,flickr-6271653737,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=6271653737,False
@@ -58,24 +58,24 @@ number,photo,source,license,page,second
 0057,flickr-5353643163,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=5353643163,False
 0058,inat-229528041,iNaturalist,CC-BY,https://www.inaturalist.org/photos/229528041,False
 0059,flickr-3475528951,Flickr,CC BY-SA 2.0,https://www.flickr.com/photo.gne?id=3475528951,False
-0060,flickr-6978850470,Flickr,CC BY-SA 2.0,https://www.flickr.com/photo.gne?id=6978850470,True
+0060,flickr-6978850470,Flickr,CC BY-SA 2.0,https://www.flickr.com/photo.gne?id=6978850470,False
 0061,flickr-9053346561,Flickr,CC BY-SA 2.0,https://www.flickr.com/photo.gne?id=9053346561,False
-0062,flickr-12017496464,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=12017496464,True
+0062,flickr-12017496464,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=12017496464,False
 0063,flickr-8550646457,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=8550646457,True
 0064,flickr-357665728,Flickr,CC BY-SA 2.0,https://www.flickr.com/photo.gne?id=357665728,True
-0065,inat-606020752,iNaturalist,CC-BY,https://www.inaturalist.org/photos/606020752,True
-0066,flickr-10001090485,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=10001090485,True
+0065,inat-606020752,iNaturalist,CC-BY,https://www.inaturalist.org/photos/606020752,False
+0066,flickr-10001090485,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=10001090485,False
 0067,inat-182668346,iNaturalist,CC0,https://www.inaturalist.org/photos/182668346,False
 0068,flickr-4790955741,Flickr,CC BY-SA 2.0,https://www.flickr.com/photo.gne?id=4790955741,False
-0069,inat-272347224,iNaturalist,CC0,https://www.inaturalist.org/photos/272347224,True
-0070,flickr-6451231961,Flickr,CC BY-SA 2.0,https://www.flickr.com/photo.gne?id=6451231961,True
+0069,inat-272347224,iNaturalist,CC0,https://www.inaturalist.org/photos/272347224,False
+0070,flickr-6451231961,Flickr,CC BY-SA 2.0,https://www.flickr.com/photo.gne?id=6451231961,False
 0071,inat-323701914,iNaturalist,CC0,https://www.inaturalist.org/photos/323701914,True
-0072,inat-496618500,iNaturalist,CC-BY,https://www.inaturalist.org/photos/496618500,True
+0072,inat-496618500,iNaturalist,CC-BY,https://www.inaturalist.org/photos/496618500,False
 0073,inat-527584381,iNaturalist,CC-BY,https://www.inaturalist.org/photos/527584381,False
 0074,flickr-8130114533,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=8130114533,True
 0075,inat-301765997,iNaturalist,CC0,https://www.inaturalist.org/photos/301765997,True
-0076,flickr-521739190,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=521739190,True
-0077,flickr-5375701215,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=5375701215,True
+0076,flickr-521739190,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=521739190,False
+0077,flickr-5375701215,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=5375701215,False
 0078,inat-243338130,iNaturalist,CC-BY,https://www.inaturalist.org/photos/243338130,True
 0079,flickr-3704379788,Flickr,CC BY-SA 2.0,https://www.flickr.com/photo.gne?id=3704379788,False
 0080,flickr-2588589308,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=2588589308,False
@@ -85,21 +85,21 @@ number,photo,source,license,page,second
 0084,inat-101633951,iNaturalist,CC0,https://www.inaturalist.org/photos/101633951,False
 0085,flickr-7398136486,Flickr,CC BY-SA 2.0,https://www.flickr.com/photo.gne?id=7398136486,True
 0086,flickr-7615098448,Flickr,CC BY-SA 2.0,https://www.flickr.com/photo.gne?id=7615098448,True
-0087,flickr-4850067898,Flickr,CC BY-SA 2.0,https://www.flickr.com/photo.gne?id=4850067898,True
+0087,flickr-4850067898,Flickr,CC BY-SA 2.0,https://www.flickr.com/photo.gne?id=4850067898,False
 0088,flickr-6915294858,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=6915294858,False
-0089,inat-642268646,iNaturalist,CC-BY,https://www.inaturalist.org/photos/642268646,True
+0089,inat-642268646,iNaturalist,CC-BY,https://www.inaturalist.org/photos/642268646,False
 0090,flickr-5022015544,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=5022015544,False
 0091,inat-246883623,iNaturalist,CC-BY,https://www.inaturalist.org/photos/246883623,True
-0092,inat-296729803,iNaturalist,CC0,https://www.inaturalist.org/photos/296729803,True
-0093,inat-148646746,iNaturalist,CC-BY,https://www.inaturalist.org/photos/148646746,True
+0092,inat-296729803,iNaturalist,CC0,https://www.inaturalist.org/photos/296729803,False
+0093,inat-148646746,iNaturalist,CC-BY,https://www.inaturalist.org/photos/148646746,False
 0094,flickr-12699774063,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=12699774063,False
 0095,inat-245613960,iNaturalist,CC-BY,https://www.inaturalist.org/photos/245613960,True
 0096,flickr-2150390096,Flickr,CC BY-SA 2.0,https://www.flickr.com/photo.gne?id=2150390096,True
 0097,inat-449736371,iNaturalist,CC-BY,https://www.inaturalist.org/photos/449736371,True
 0098,inat-620551572,iNaturalist,CC-BY,https://www.inaturalist.org/photos/620551572,False
 0099,inat-485482851,iNaturalist,CC-BY,https://www.inaturalist.org/photos/485482851,False
-0100,flickr-4698733076,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=4698733076,True
-0101,flickr-2314082584,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=2314082584,True
+0100,flickr-4698733076,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=4698733076,False
+0101,flickr-2314082584,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=2314082584,False
 0102,flickr-2005474457,Flickr,CC BY-SA 2.0,https://www.flickr.com/photo.gne?id=2005474457,False
 0103,inat-400471891,iNaturalist,CC0,https://www.inaturalist.org/photos/400471891,False
 0104,inat-316441597,iNaturalist,CC-BY,https://www.inaturalist.org/photos/316441597,True
@@ -111,7 +111,7 @@ number,photo,source,license,page,second
 0110,inat-428894215,iNaturalist,CC-BY,https://www.inaturalist.org/photos/428894215,False
 0111,inat-73296077,iNaturalist,CC-BY,https://www.inaturalist.org/photos/73296077,False
 0112,flickr-3160978227,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=3160978227,False
-0113,flickr-1420023910,Flickr,CC BY-SA 2.0,https://www.flickr.com/photo.gne?id=1420023910,True
+0113,flickr-1420023910,Flickr,CC BY-SA 2.0,https://www.flickr.com/photo.gne?id=1420023910,False
 0114,flickr-3018106775,Flickr,CC BY 2.0,https://www.flickr.com/photo.gne?id=3018106775,False
 0115,flickr-150237104,Flickr,CC BY-SA 2.0,https://www.flickr.com/photo.gne?id=150237104,False
 0116,inat-549139693,iNaturalist,CC-BY,https://www.inaturalist.org/photos/549139693,False
