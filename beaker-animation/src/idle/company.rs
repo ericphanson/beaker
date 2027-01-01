@@ -12,6 +12,8 @@ use crate::skin::smooth;
 pub(super) const SHORTEST: f32 = 10.0;
 /// A look is clear enough for others if the bill goes up or down by so many degrees.
 const CLEAR: f32 = 4.0;
+/// How far the bill goes up or down if somebody follows a look: far enough that one sees it at both of them.
+const SHOWS: [f32; 2] = [8.0, 11.0];
 /// How much later the other one looks there: at least, usually so much more, and at most, in seconds.
 const LATER: [f32; 3] = [0.5, 0.8, 3.2];
 /// How long it keeps looking there.
@@ -188,10 +190,16 @@ pub(super) fn notice(members: &mut [Member], quiet: &[[f32; 2]], dice: &mut Dice
             }
             fits
         });
-        let one = &mut members[other];
-        let Some(stand) = one.stand(at).filter(|_| fits) else {
+        let Some(stand) = members[other].stand(at).filter(|_| fits) else {
             continue;
         };
+        let nod = nod.signum() * nod.abs().max(dice.between(SHOWS[0], SHOWS[1]));
+        for (spell, doing) in &mut members[who].idle.does {
+            if let (true, Doing::Look { nod: old, .. }) = (spell.from == from, doing) {
+                *old = nod;
+            }
+        }
+        let one = &mut members[other];
         let (nod, turn) = if one.can.looks_at_us {
             let side = if first.goes_right { 1.0 } else { -1.0 };
             (0.5 * nod, side * dice.between(10.0, 16.0))
