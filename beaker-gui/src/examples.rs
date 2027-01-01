@@ -18,6 +18,9 @@ use crate::work::{Known, News, Post, Want};
 
 mod joints;
 
+#[cfg(any(test, target_arch = "wasm32"))]
+pub use joints::of as joints;
+
 /// One photo, and where it comes from.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Example {
@@ -55,9 +58,7 @@ pub fn at(path: &Path) -> Option<&'static Example> {
 
 fn results() -> Results {
     let text = include_str!("../examples/results.json");
-    let mut results: Results = serde_json::from_str(text).expect("the file is part of beaker");
-    joints::add(&mut results.records);
-    results
+    serde_json::from_str(text).expect("the file is part of beaker")
 }
 
 /// The first bird of each photo that has only one: the name of the file, the place of its cutout, and what beaker found.

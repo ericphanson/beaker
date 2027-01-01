@@ -10,6 +10,7 @@ on:
     branches: [ main, eph/ultra ]
     paths: &paths
       - 'beaker/**'
+      - 'beaker-animation/**'
       - 'beaker-collage/**'
       - 'beaker-engine/**'
       - 'beaker-gui/**'

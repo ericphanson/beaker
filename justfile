@@ -37,7 +37,7 @@ test target="":
 # Check that the collage maker also builds for web browsers
 check-web:
     rustup target add wasm32-unknown-unknown
-    cargo check -p beaker-collage --target wasm32-unknown-unknown
+    cargo check -p beaker-animation -p beaker-collage --target wasm32-unknown-unknown
 
 # Download beaker's models
 models:

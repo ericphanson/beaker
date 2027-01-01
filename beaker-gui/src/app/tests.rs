@@ -21,7 +21,7 @@ use crate::collage::cutouts::{Cut, Cutout};
 use crate::collage::{Kind, Paper};
 use crate::collection::tests::{bird, record, sources, EGRET, HERON, MAGPIE};
 use crate::collection::Item;
-use crate::outline::Outlines;
+use crate::outline::{Outlines, Traced};
 use crate::parts::Part;
 
 type Gui<'a> = Harness<'a, App>;
@@ -3299,10 +3299,11 @@ fn a_photo_shows_the_outline_of_its_birds() {
     let collection = &gui.state().collection;
     let egret = collection.photos[2].birds()[0].clone();
     let cutout = Cutout::stored(&file, part, 1400, &egret).unwrap();
+    let traced = Traced::of(&cutout);
     // The egret was asked for first.
     let number = 1 << 31;
     assert!(Outlines::is_own(number) && !Outlines::is_own(number - 1));
-    send(&mut gui, [News::Cut(number, Ok(Box::new(cutout)))]);
+    send(&mut gui, [News::Traced(number, Ok(traced))]);
     let app = gui.state();
     let outline = |bird| {
         app.views

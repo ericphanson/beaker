@@ -6,6 +6,7 @@ on:
     tags: [ 'beaker-v*' ]
     paths: &paths
       - 'beaker/**'
+      - 'beaker-animation/**'
       - 'beaker-collage/**'
       - 'beaker-cli/**'
       - 'beaker-engine/**'

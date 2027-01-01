@@ -1,9 +1,9 @@
 //! The bones of a bird, drawn over it. They are white with a dark edge, like the marks of `parts` on photos.
 
 use beaker::collage::joints::{Joints, Mark};
-use beaker::collage::Point;
-use beaker_animation::{Bone, Limb, Rig, Source};
+use beaker_animation::{Limb, Rig, Source};
 use egui::{Color32, Painter, Pos2, Shape, Stroke};
+use serde::{Deserialize, Serialize};
 
 use crate::collage::cutouts::Cutout;
 
@@ -12,13 +12,21 @@ const EDGE: Color32 = Color32::from_rgba_premultiplied(10, 14, 19, 153);
 const DARK: Color32 = Color32::from_rgb(16, 24, 32);
 
 /// The bones of a bird on its photo.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Bones {
-    /// Their places are in widths of the photo.
     pub all: Vec<Bone>,
-    /// How sure the detector is of each one. `None` if it was guessed from the outline.
-    sure: Vec<Option<f32>>,
     is_flying: bool,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct Bone {
+    pub limb: Limb,
+    /// In widths of the photo.
+    pub ends: [[f32; 2]; 2],
+    /// Whether each end was only guessed from the outline.
+    is_guess: [bool; 2],
+    /// How sure the detector is. `None` if an end is a guess.
+    sure: Option<f32>,
 }
 
 impl Bones {
@@ -30,26 +38,25 @@ impl Bones {
         let rig = Rig::of(&bird);
         let marks = bird.about.joints.as_ref().map_or(Vec::new(), marks);
         let marks = Vec::from_iter(marks.iter().map(|mark| (bird.to_units(mark.at), mark.sure)));
-        let mut all = rig.bones();
-        let sure = all.iter().map(|bone| {
-            if bone.ends.iter().any(|end| end.from == Source::Outline) {
-                return None;
-            }
-            let mut ends = bone.ends.iter().filter_map(|end| {
+        let scale = part.size().x / bird.pixels.width() as f32;
+        let bone = |bone: beaker_animation::Bone| {
+            let is_guess = bone.ends.map(|end| end.from == Source::Outline);
+            let sure = bone.ends.iter().filter_map(|end| {
                 let found = marks.iter().find(|(at, _)| (*at - end.at).length() < 1e-4);
                 found.map(|(_, sure)| *sure)
             });
-            let first = ends.next()?;
-            Some(ends.fold(first, f32::min))
-        });
-        let sure = sure.collect();
-        let scale = part.size().x / bird.pixels.width() as f32;
-        for end in all.iter_mut().flat_map(|bone| &mut bone.ends) {
-            end.at = Point::new(part.left, part.top) + (end.at * bird.unit + bird.middle) * scale;
-        }
+            Bone {
+                limb: bone.limb,
+                ends: bone.ends.map(|end| {
+                    let at = (end.at * bird.unit + bird.middle) * scale;
+                    [part.left + at.x, part.top + at.y]
+                }),
+                is_guess,
+                sure: sure.reduce(f32::min).filter(|_| is_guess == [false; 2]),
+            }
+        };
         Self {
-            all,
-            sure,
+            all: rig.bones().into_iter().map(bone).collect(),
             is_flying: rig.is_flying,
         }
     }
@@ -57,12 +64,8 @@ impl Bones {
     /// How sure beaker is of a limb, for its label.
     pub fn how_sure(&self, limb: Limb) -> String {
         // A leg and a wing have two bones.
-        let own = self
-            .all
-            .iter()
-            .zip(&self.sure)
-            .filter(|(bone, _)| bone.limb == limb);
-        let sure: Option<Vec<f32>> = own.map(|(_, sure)| *sure).collect();
+        let own = self.all.iter().filter(|bone| bone.limb == limb);
+        let sure: Option<Vec<f32>> = own.map(|bone| bone.sure).collect();
         let sure = sure.and_then(|sure| sure.into_iter().reduce(f32::min));
         match sure {
             Some(sure) => format!("{} sure", percent(sure)),
@@ -113,17 +116,11 @@ pub fn name(limb: Limb) -> &'static str {
 /// Draws the bones of a bird. Joints that the detector has found, or that somebody has put there, are filled, and those that
 /// were only guessed from the outline are open. `size` is the length of the bird on the screen: lines are thin on small
 /// birds.
-pub fn draw(painter: &Painter, bones: &[Bone], size: f32, on_screen: impl Fn(Point) -> Pos2) {
+pub fn draw(painter: &Painter, bones: &[Bone], size: f32, on_screen: impl Fn([f32; 2]) -> Pos2) {
     let width = (size / 110.0).clamp(1.0, 2.0);
-    let ends = Vec::from_iter(
-        bones
-            .iter()
-            .map(|bone| bone.ends.map(|end| on_screen(end.at))),
-    );
-    let joints = bones.iter().zip(&ends).flat_map(|(bone, at)| {
-        let is_open = bone.ends.map(|end| end.from == Source::Outline);
-        at.iter().copied().zip(is_open)
-    });
+    let ends = Vec::from_iter(bones.iter().map(|bone| bone.ends.map(&on_screen)));
+    let joints = bones.iter().zip(&ends);
+    let joints = joints.flat_map(|(bone, at)| at.iter().copied().zip(bone.is_guess));
     let joints = Vec::from_iter(joints);
     for (more, color) in [(1.3, EDGE), (0.0, Color32::WHITE)] {
         let more = more * width.sqrt();
@@ -155,41 +152,29 @@ mod tests {
     #[test]
     fn bones_are_on_the_bird_and_say_how_sure_they_are() {
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/cutouts");
-        for (file, part, bird) in examples::birds() {
+        let mut count = 0;
+        for (file, part, mut bird) in examples::birds() {
             let bytes = std::fs::read(folder.join(file)).unwrap();
-            let mut cutout = Cutout::stored(&bytes, part, 1400, &bird).unwrap();
-            cutout.about.joints = None;
-            let guessed = Bones::of(cutout.clone());
+            let mut of = |joints| {
+                bird.joints = joints;
+                let cutout = Cutout::stored(&bytes, part, 1400, &bird).unwrap();
+                Bones::of(cutout.at_most(480))
+            };
+            let guessed = of(None);
+            let found = of(examples::joints(file.as_ref(), 0));
             assert!(
                 guessed.how_sure(Limb::Neck).starts_with("guessed"),
                 "{file}"
             );
+            count += usize::from(found.how_sure(Limb::Neck).ends_with("% sure"));
             let bbox = bird.body.bbox;
             let area = Rect::from_min_max(pos2(bbox.x1, bbox.y1), pos2(bbox.x2, bbox.y2));
-            for end in guessed.all.iter().flat_map(|bone| bone.ends) {
-                let at = pos2(end.at.x, end.at.y) * 1400.0;
+            for end in guessed.all.iter().chain(&found.all).flat_map(|b| b.ends) {
+                let at = Pos2::from(end) * 1400.0;
                 let room = area.expand(0.12 * area.size().max_elem());
                 assert!(room.contains(at), "{file}: {end:?}");
             }
-
-            // A neck that the detector has found
-            let neck = guessed.all.iter().find(|bone| bone.limb == Limb::Neck);
-            let Some([neck, _]) = neck.map(|bone| bone.ends) else {
-                continue;
-            };
-            let part = cutout.about.part.unwrap();
-            let times = cutout.pixels.width() as f32 / part.size().x;
-            let neck = Mark {
-                at: (neck.at - Point::new(part.left, part.top)) * times,
-                seen: 1.0,
-                sure: 0.9,
-            };
-            cutout.about.joints = Some(Joints {
-                neck,
-                ..Joints::default()
-            });
-            let found = Bones::of(cutout);
-            assert_eq!(found.how_sure(Limb::Neck), "90% sure", "{file}");
         }
+        assert!(count > 20, "{count}");
     }
 }

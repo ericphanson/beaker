@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use crate::collage::cutouts::{Cut, Cutout};
 use crate::collage::{Closeness, Detail};
 use crate::kept::Line;
+use crate::outline::Traced;
 use crate::save::{Plan, Shot};
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -82,6 +83,8 @@ pub enum News {
     Trouble(String),
     /// A bird for a collage, by its number. First it can be a round piece of its photo.
     Cut(u32, Result<Box<Cutout>, String>),
+    /// The outline and the bones of a bird on the page of its photo, by its number.
+    Traced(u32, Result<Traced, String>),
     /// The model that cuts out birds is being downloaded or opened.
     Cutting(Event),
     /// No more birds come, for this reason if there is one.

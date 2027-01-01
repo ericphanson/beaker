@@ -1,8 +1,7 @@
 //! What is drawn on a photo, and the switches for it.
 
-use beaker::collage::Point;
 use egui::{
-    pos2, vec2, Align2, Color32, Painter, Pos2, Rect, Role, Sense, Ui, UiBuilder, WidgetInfo,
+    pos2, vec2, Align2, Color32, Painter, Pos2, Rect, Role, Sense, Ui, UiBuilder, Vec2, WidgetInfo,
 };
 
 use super::capital;
@@ -79,30 +78,27 @@ pub fn traced(
         };
         let lines = traced.lines.iter().filter(|_| has_outline);
         for line in lines {
-            let on_screen = line
-                .iter()
-                .map(|at| place.min + at.to_vec2() * place.width());
+            let on_screen = line.iter().map(|at| on_photo(place, *at));
             parts::closed(painter, on_screen.collect());
         }
         let is_bone = |(bird, mark): &Found| *bird == own && matches!(mark.part, Part::Bone(_));
         if marks.iter().any(is_bone) {
-            let all = Rect::from_points(&traced.lines.concat());
-            let length = all.size().max_elem() * place.width();
+            let length = traced.length() * place.width();
             bones::draw(painter, &traced.bones.all, length, |at| on_photo(place, at));
         }
     }
 }
 
 /// Where a point of a photo is on the screen, in widths of the photo.
-fn on_photo(place: Rect, at: Point) -> Pos2 {
-    place.min + vec2(at.x, at.y) * place.width()
+fn on_photo(place: Rect, at: [f32; 2]) -> Pos2 {
+    place.min + Vec2::from(at) * place.width()
 }
 
 /// What each bone of a bird is, for the labels.
 pub fn bones(traced: &Traced, place: Rect) -> impl Iterator<Item = Mark> + '_ {
     traced.bones.all.iter().map(move |bone| Mark {
         part: Part::Bone(bone.limb),
-        ends: bone.ends.map(|end| on_photo(place, end.at)),
+        ends: bone.ends.map(|at| on_photo(place, at)),
     })
 }
 

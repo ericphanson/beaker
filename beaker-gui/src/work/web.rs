@@ -32,6 +32,7 @@ use crate::collage::cutouts::{self, Cut, Cutout};
 use crate::collage::{Closeness, Detail};
 use crate::examples;
 use crate::kept::{Diary, Entry, Kept};
+use crate::outline::Traced;
 use crate::save::{Plan, Shot};
 use crate::view::Pick;
 use crate::web;
@@ -119,6 +120,7 @@ enum Answer {
     Block(usize, [u32; 2], [usize; 2]),
     /// What is known about a bird, the size of its picture, and whether that is only round.
     Cut(u32, Result<(Box<About>, [u32; 2], bool), String>),
+    Traced(u32, Result<Traced, String>),
     Cutting(Event),
     AllCut(Result<(), String>),
     Saving(Event),
@@ -744,6 +746,12 @@ pub fn hear(text: &str, pixels: Option<Uint8Array>) {
                     }))
                 });
                 News::Cut(number, cutout)
+            }
+            Answer::Traced(number, traced) => {
+                if let Some(Order::Cut { cuts, .. }) = &mut page.cuts {
+                    cutouts::note(cuts, number, false);
+                }
+                News::Traced(number, traced)
             }
             Answer::Excerpt(bird, closeness, result) => {
                 page.unanswered.retain_mut(|order| match order {
