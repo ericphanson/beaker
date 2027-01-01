@@ -65,6 +65,29 @@ struct Open {
     filters: Option<usize>,
     view: Option<usize>,
     collage: Option<usize>,
+    animation: Option<usize>,
+    /// On the same page while a bird is selected.
+    bird: Option<usize>,
+}
+
+/// Which drawer is on the screen, apart from the filters.
+#[derive(Debug, Clone, Copy)]
+enum DrawerOf {
+    View,
+    Collage,
+    Animation,
+    Bird,
+}
+
+impl Open {
+    fn of(&mut self, drawer: DrawerOf) -> &mut Option<usize> {
+        match drawer {
+            DrawerOf::View => &mut self.view,
+            DrawerOf::Collage => &mut self.collage,
+            DrawerOf::Animation => &mut self.animation,
+            DrawerOf::Bird => &mut self.bird,
+        }
+    }
 }
 
 impl Default for Open {
@@ -74,6 +97,8 @@ impl Default for Open {
             filters: Some(0),
             view: None,
             collage: Some(collages::DESIGNS),
+            animation: Some(0),
+            bird: Some(0),
         }
     }
 }
@@ -1038,7 +1063,7 @@ impl App {
             Action::StartAnew => {
                 self.set(|settings| {
                     (settings.agreed_to, settings.has_declined) = Default::default();
-                    settings.knows_collages = false;
+                    (settings.knows_collages, settings.knows_animations) = (false, false);
                 });
                 work::start_anew(self.post.clone());
             }
@@ -1551,6 +1576,7 @@ impl App {
         } else {
             let place = cx.nav.place;
             let steps = cx.nav.steps();
+            let is_bird_held = views.collages.holds_bird();
             let mut animated = Animated(&mut views.collages);
             let view: &mut dyn View = match (place, steps.last()) {
                 _ if cx.nav.photo().is_some() => &mut views.photo,
@@ -1569,8 +1595,12 @@ impl App {
             } else {
                 view.verbs(&cx)
             };
-            let is_collage =
-                matches!(place, Place::Collages | Place::Animation) && steps.is_empty();
+            let drawer_of = match place {
+                Place::Collages if steps.is_empty() => DrawerOf::Collage,
+                Place::Animation if steps.is_empty() && is_bird_held => DrawerOf::Bird,
+                Place::Animation if steps.is_empty() => DrawerOf::Animation,
+                _ => DrawerOf::View,
+            };
             let open = view.drawer(&cx).map(|drawer| drawer.size());
             let open = open.unwrap_or(DrawerSize::Open);
             let size = |tab: Option<usize>| tab.map_or(DrawerSize::Tabs, |_| open);
@@ -1581,11 +1611,7 @@ impl App {
                     size(self.open.filters)
                 }
             } else if view.drawer(&cx).is_some() {
-                size(if is_collage {
-                    self.open.collage
-                } else {
-                    self.open.view
-                })
+                size(*self.open.of(drawer_of))
             } else {
                 DrawerSize::None
             };
@@ -1642,12 +1668,7 @@ impl App {
                 frame::drawer(ui, &mut cx, &parts, filters, open);
             } else if let Some(drawer) = view.drawer(&cx).filter(|_| drawer != DrawerSize::None) {
                 let drawer: &mut dyn Drawer = drawer;
-                let open = if is_collage {
-                    &mut self.open.collage
-                } else {
-                    &mut self.open.view
-                };
-                frame::drawer(ui, &mut cx, &parts, drawer, open);
+                frame::drawer(ui, &mut cx, &parts, drawer, self.open.of(drawer_of));
             }
             if let Some(message) = &self.message {
                 let place = parts.body.with_max_y(parts.body.bottom() - cx.foot);

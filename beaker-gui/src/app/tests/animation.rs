@@ -42,6 +42,13 @@ fn in_picture(gui: &Gui) -> Vec<Pose> {
     poses.map(pose).collect()
 }
 
+/// Opens a tab on a phone. A computer shows all of them below each other.
+fn show(gui: &mut Gui, tab: &str) {
+    if gui.query_by_role_and_label(egui::Role::Tab, tab).is_some() {
+        open_tab(gui, tab);
+    }
+}
+
 type Shapes = BTreeMap<u32, Vec<Point>>;
 
 fn shapes(gui: &Gui) -> Shapes {
@@ -93,7 +100,9 @@ fn the_birds_of_the_collage_move_until_they_are_paused() {
         let mut gui = collages_at(20.0, size);
         let there = birds(&gui).len();
         go(&mut gui, Place::Animation);
-        assert_sees(&gui, &["Pause", "Save GIF", "Nod", "Look around", "Hop"]);
+        assert_sees(&gui, &["Pause", "Save GIF"]);
+        show(&mut gui, "Motion");
+        assert_sees(&gui, &["How much", "Speed", "Nod", "Look around", "Hop"]);
         let places = birds(&gui);
         assert_eq!(places.len(), there);
         let first = shapes(&gui);
@@ -249,10 +258,13 @@ fn bones_and_reasons_show_how_the_birds_are_moved() {
         } else {
             "Stays where its feet are"
         };
-        assert_sees(&gui, &["Why it moves like this", so]);
+        show(&mut gui, "Why");
+        assert_sees(&gui, &[so]);
+        show(&mut gui, "Joints");
         // What somebody has chosen is the reason now.
         click(&mut gui, if is_flying { "Sitting" } else { "Flying" });
         wait_until(&mut gui, |gui| gui.state().views.collages.can_all_move());
+        show(&mut gui, "Why");
         assert_sees(&gui, &["your choice"]);
         assert!(!sees(&gui, so));
         click(&mut gui, "Show why");
@@ -363,7 +375,52 @@ fn a_gif_has_the_birds_of_the_collage() {
     assert!(10 * moving > 9 * number, "{moving} of {number} move");
 
     // A change makes the file outdated.
+    show(&mut gui, "Motion");
     click(&mut gui, "Tail");
     gui.run_steps(3);
     assert_sees(&gui, &["Save GIF"]);
+}
+
+#[test]
+fn no_tab_of_the_animation_has_to_be_scrolled_on_a_phone() {
+    for size in [PHONE, [390.0, 660.0]] {
+        let mut gui = animation(size);
+        for way in Way::ALL {
+            gui.state_mut().views.collages.set_way(way);
+            gui.run_steps(20);
+            let tabs = match way {
+                Way::Places => &["Scene", "Motion", "Birds"][..],
+                _ => &["Scene", "Birds"],
+            };
+            for tab in tabs {
+                open_tab(&mut gui, tab);
+                let too_high = crate::frame::TOO_HIGH.get();
+                assert!(too_high < 0.5, "{way:?}, {tab}: {too_high} on {size:?}");
+            }
+        }
+        // The same for a bird.
+        gui.state_mut().views.collages.set_way(Way::Places);
+        watch(&mut gui, 20);
+        select(&mut gui);
+        let too_high = crate::frame::TOO_HIGH.get();
+        assert!(too_high < 0.5, "{too_high} on {size:?}");
+    }
+}
+
+#[test]
+fn hints_go_away_by_themselves() {
+    let mut gui = animation(PHONE);
+    for hint in [
+        "Touch a bird to see why",
+        "Touch a bird to correct its joints",
+    ] {
+        click(&mut gui, "Show why");
+        assert_sees(&gui, &[hint]);
+        gui.run_steps(400);
+        assert!(!sees(&gui, "Touch a bird"));
+    }
+    // Whoever has touched one knows it.
+    select(&mut gui);
+    click(&mut gui, "Done");
+    assert!(!sees(&gui, "Touch a bird"));
 }

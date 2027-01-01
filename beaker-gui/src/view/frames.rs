@@ -26,7 +26,8 @@ pub struct Frames {
 }
 
 impl Frames {
-    fn now(&self) -> u32 {
+    /// The number of the frame that is shown.
+    pub fn now(&self) -> u32 {
         self.at as u32
     }
 

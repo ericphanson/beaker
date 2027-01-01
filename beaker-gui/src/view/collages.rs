@@ -748,7 +748,7 @@ impl Collages {
     }
 
     /// Whether a bird is held, and not a decoration.
-    fn holds_bird(&self) -> bool {
+    pub fn holds_bird(&self) -> bool {
         self.held.is_some_and(|held| !self.is_decoration(held))
     }
 

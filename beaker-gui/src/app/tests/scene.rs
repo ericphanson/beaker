@@ -90,23 +90,26 @@ fn another_photo_takes_the_place_of_a_bird() {
         click(&mut gui, "At rest");
         wait(&mut gui);
         click(&mut gui, "Pause");
-        // The one with the most photos.
-        let (_, at) = gui.state().views.collages.birds_in_scene()[0];
-        touch(&mut gui, egui::TouchPhase::Start, at);
-        touch(&mut gui, egui::TouchPhase::End, at);
-        gui.run_steps(3);
-        let bird = gui.state().views.collages.selected().expect("it is there");
-        assert_sees(&gui, &["Done", "Take out", "Photo 1 of "]);
-        let others = gui.query_all_by_label_contains("Photo 2 of ").next();
-        if let Some(other) = others {
-            other.click();
-            wait_until(&mut gui, |gui| {
-                let collages = &gui.state().views.collages;
-                collages.is_scene_done() && collages.selected() != Some(bird)
-            });
-            let birds = gui.state().views.collages.birds_in_scene();
-            assert!(birds.iter().all(|(other, _)| *other != bird));
-        }
+        let mut birds = gui.state().views.collages.birds_in_scene().into_iter();
+        let others = birds.find_map(|(_, at)| {
+            touch(&mut gui, egui::TouchPhase::Start, at);
+            touch(&mut gui, egui::TouchPhase::End, at);
+            gui.run_steps(3);
+            assert_sees(&gui, &["Done", "Take out"]);
+            let has_others = sees(&gui, "Photo 2 of ");
+            // Nothing is offered if there is no other photo.
+            assert_eq!(sees(&gui, "Photo 1 of "), has_others);
+            let bird = gui.state().views.collages.selected();
+            has_others.then_some(bird.expect("it is there"))
+        });
+        let bird = others.expect("some species have several photos");
+        click_first(&mut gui, "Photo 2 of ");
+        wait_until(&mut gui, |gui| {
+            let collages = &gui.state().views.collages;
+            collages.is_scene_done() && collages.selected() != Some(bird)
+        });
+        let birds = gui.state().views.collages.birds_in_scene();
+        assert!(birds.iter().all(|(other, _)| *other != bird));
         click(&mut gui, "Done");
         assert_sees(&gui, &["Save GIF"]);
     }
@@ -134,8 +137,7 @@ fn a_scene_shows_how_it_is_made() {
     gui.run_steps(20);
     assert!(!has(&gui, bones));
     // Why birds are not in it.
-    click_first(&mut gui, "left out: the scene has room for");
-    assert_sees(&gui, &["Others are clearer or of other species"]);
+    assert_sees(&gui, &["left out: the scene has room for"]);
 }
 
 #[test]
@@ -171,7 +173,7 @@ fn the_collage_moves_if_somebody_wants_that() {
     click(&mut gui, "Collage");
     settle(&mut gui);
     wait_until(&mut gui, |gui| gui.state().views.collages.can_all_move());
-    assert_sees(&gui, &["Animation: ", "Nod"]);
+    assert_sees(&gui, &["Animation: ", "Change its design under Collages"]);
     assert!(!sees(&gui, "Shuffle"));
     click(&mut gui, "Undo");
     gui.run_steps(5);
@@ -229,8 +231,13 @@ fn a_person_says_where_birds_have_a_place_in_their_photo() {
         click(&mut gui, "Done");
         wait(&mut gui);
         assert_sees(&gui, &["Scene: ", "Save GIF"]);
-        // The line says why birds are missing, and leads to where that can be changed.
-        click_first(&mut gui, " marked");
+        // The line says why birds are missing, and leads to where that can be changed. A phone only has room for one reason.
+        if sees(&gui, " marked") {
+            click_first(&mut gui, " marked");
+        } else {
+            assert_sees(&gui, &["left out. \"Birds\" shows why."]);
+            click(&mut gui, "Places for birds");
+        }
         assert_sees(&gui, &["Top of the ground: 60%"]);
         click(&mut gui, "Done");
         // Another background, and back without marking everything again.
@@ -325,4 +332,19 @@ fn a_paused_animation_has_a_large_button_to_play_it() {
             assert!(!sees(&gui, WHY));
         }
     }
+}
+
+#[test]
+fn a_bird_that_is_left_out_of_a_scene_says_why() {
+    let mut gui = at_scene(30.0, PHONE);
+    assert_sees(&gui, &["left out"]);
+    open_tab(&mut gui, "Birds");
+    click_first(&mut gui, ", left out: ");
+    gui.run_steps(5);
+    // It has a place among the birds, so it isn't put in, but selected.
+    assert_sees(&gui, &["Others are clearer or of other species", "Done"]);
+    let count = gui.state().views.collages.birds_in_scene().len();
+    click(&mut gui, "Take out");
+    wait(&mut gui);
+    assert_eq!(gui.state().views.collages.birds_in_scene().len(), count);
 }

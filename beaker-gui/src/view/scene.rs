@@ -33,13 +33,12 @@ use crate::collage::Detail;
 use crate::nav::Step;
 use crate::style::{blue, field, hair, paper, pencil, sans, BODY, SMALL};
 use crate::tiles::Picture;
-use crate::view::photo::capital;
 use crate::view::{Action, Cx};
 use crate::widgets::{self, row, Button, Icon};
 use crate::{bones, why};
 
 /// How long a scene needs to cover the last one, in seconds.
-const FADE: f32 = 0.35;
+const FADE: f32 = 0.8;
 /// The longer side of a scene in pixels. A GIF is as large.
 const LONGEST: f32 = 800.0;
 /// Screens show 60 pictures a second. Some can show more, which would only use up the battery.
@@ -480,15 +479,26 @@ impl Scenes {
         reasons
     }
 
-    /// Why a bird does what it does, and why it is this picture.
+    /// The birds that are not in the scene, and why.
+    pub fn without_place(&self) -> Vec<(u32, String)> {
+        let all = self.shown.iter().flat_map(|set| &set.plan.left_out);
+        all.map(|(bird, why)| (*bird, why.known.clone())).collect()
+    }
+
+    /// Why a bird does what it does or is left out, and why it is this picture.
     pub fn reasons(&self, bird: Option<u32>) -> &[Reason] {
         let Some(set) = &self.shown else {
             return &[];
         };
         match bird {
-            Some(bird) => set
-                .acting(bird)
-                .map_or(&[], |k| &set.plan.actors[k].reasons),
+            Some(bird) => match set.acting(bird) {
+                Some(k) => &set.plan.actors[k].reasons,
+                None => {
+                    let mut all = set.plan.left_out.iter();
+                    let why = all.find(|(other, _)| *other == bird);
+                    why.map_or(&[], |(_, why)| std::slice::from_ref(why))
+                }
+            },
             None => &set.plan.reasons,
         }
     }
@@ -618,7 +628,7 @@ impl Collages {
         }
         let layers = shown
             .as_ref()
-            .map(|set| set.paint(&painter, canvas, *share));
+            .map(|set| set.paint(&painter, canvas, share * share * (3.0 - 2.0 * share)));
         if let Some((set, layers)) = shown.as_ref().zip(layers) {
             let at = |at: Option<Pos2>| set.bird_at(&layers, canvas, at?);
             let touched = response
@@ -746,28 +756,17 @@ impl Collages {
             Some(Chosen::Other) => cx.act(Action::Enter(Step::Background)),
             None => {}
         }
-        ui.add_space(if is_desk { 12.0 } else { 4.0 });
-        let shows_why = cx.settings.shows_bones;
-        let hint = |ui: &mut Ui| {
-            let verb = if is_desk { "Point at" } else { "Tap" };
-            super::quiet(
-                ui,
-                &format!("{verb} a bird to see why it does what it does."),
-            );
-        };
-        // On a phone, it is beside the button.
-        if shows_why && (is_desk || photo.is_none()) {
-            hint(ui);
-            ui.add_space(if is_desk { 12.0 } else { 4.0 });
-        }
-        // A phone has room for one line.
-        let lines = match (is_desk, shows_why) {
-            (true, _) => usize::MAX,
-            (false, why) => usize::from(!why),
-        };
+        ui.add_space(if is_desk { 12.0 } else { 6.0 });
+        let left_out = self.scenes.left_out();
+        let count = left_out.iter().map(|(_, count)| count).sum::<usize>();
         let say = |ui: &mut Ui| {
+            if !is_desk && left_out.len() > 1 {
+                // A phone has room for one line.
+                super::quiet(ui, &format!("{count} left out. \"Birds\" shows why."));
+                return false;
+            }
             let mut is_touched = false;
-            for (why, count) in self.scenes.left_out().into_iter().take(lines) {
+            for (why, count) in &left_out {
                 let text = format!("{count} left out: {}", why.known.to_lowercase());
                 if photo.is_some() && why.known.ends_with(MARKED) {
                     // It is clear which photo, and a phone has no room for more.
@@ -775,10 +774,7 @@ impl Collages {
                     is_touched |= why::link(ui, text);
                     continue;
                 }
-                match why.so.strip_prefix("Left out, because ") {
-                    Some(because) => why::more(ui, &text, &capital(because)),
-                    None => super::quiet(ui, &text),
-                }
+                super::quiet(ui, &text);
             }
             is_touched
         };
@@ -796,18 +792,14 @@ impl Collages {
         } else {
             let row = ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
-                let is_touched = places(ui);
-                if shows_why {
-                    hint(ui);
-                }
-                is_touched | say(ui)
+                places(ui) | say(ui)
             });
             row.inner
         };
         if is_touched {
             cx.act(Action::Enter(Step::Places));
         }
-        if shows_why && is_desk {
+        if cx.settings.shows_bones && is_desk {
             ui.add_space(12.0);
             why::list(ui, self.scenes.reasons(None));
         }
@@ -901,6 +893,8 @@ impl Collages {
                     false => self.commit(|choice| choice.recipe.motion.scenery = None),
                 }
             }
+        } else if waiting.is_none() {
+            self.hint(ui, cx, canvas);
         }
     }
 

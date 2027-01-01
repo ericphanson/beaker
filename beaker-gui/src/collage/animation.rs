@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 pub const SECONDS: f32 = 6.0;
 /// The largest motion that is not a distortion, where 1 is natural.
 pub const MOST: f32 = 1.5;
+/// The lowest and the highest speed, where 1 is natural.
+pub const SPEEDS: [f32; 2] = [0.5, 2.0];
 
 /// A motion that can be switched off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -88,6 +90,8 @@ pub struct Motion {
     pub off: BTreeSet<Move>,
     /// From 0 to `MOST`.
     pub amount: f32,
+    /// Within `SPEEDS`. The film is as much shorter or longer.
+    pub speed: f32,
 }
 
 impl Default for Motion {
@@ -98,6 +102,7 @@ impl Default for Motion {
             seed: 0,
             off: [Move::Hop].into(),
             amount: 1.0,
+            speed: 1.0,
         }
     }
 }
@@ -122,6 +127,10 @@ impl Motion {
             // Whoever switches everything off wants a picture that is still.
             breathe: Move::ALL.map(of).into_iter().fold(0.0, f32::max),
         }
+    }
+
+    pub fn speed(&self) -> f32 {
+        self.speed.clamp(SPEEDS[0], SPEEDS[1])
     }
 }
 

@@ -14,7 +14,6 @@ use beaker_animation::{Act, Bone, Clip, End, Fix, Moves, Reason, Rig, Skin, Sour
 use image::{Rgba, RgbaImage};
 use serde::{Deserialize, Serialize};
 
-use super::scene::FRAMES;
 use super::{finish, Plan, Studio, Told};
 use crate::collage::animation::{act, Motion, SECONDS};
 
@@ -31,14 +30,16 @@ pub enum Order {
         area: [f32; 4],
         fix: Fix,
     },
-    /// So many frames from this one on. After the last one of the loop, they begin again. Orders of earlier rounds are not
-    /// wanted any more. Birds without a mesh are left out.
+    /// So many frames from this one on, which shows this `time` of the loop. The next one is `step` seconds later. Orders of
+    /// earlier rounds are not wanted any more. Birds without a mesh are left out.
     Frames {
         round: u32,
         birds: Vec<u32>,
         moves: Moves,
         from: u32,
         count: u32,
+        time: f32,
+        step: f32,
     },
     /// It replaces the last one.
     Gif {
@@ -46,6 +47,7 @@ pub enum Order {
         plan: Box<Plan>,
         fixes: Vec<(u32, Fix)>,
         moves: Moves,
+        speed: f32,
     },
     NoGif,
 }
@@ -137,6 +139,8 @@ struct Frames {
     moves: Moves,
     from: u32,
     count: u32,
+    time: f32,
+    step: f32,
 }
 
 struct Gif {
@@ -144,6 +148,7 @@ struct Gif {
     plan: Plan,
     fixes: Vec<(u32, Fix)>,
     moves: Moves,
+    speed: f32,
     clip: Option<Clip>,
     /// The birds that are not in `clip` yet, from back to front.
     birds: VecDeque<(u32, Bird, Place)>,
@@ -167,6 +172,8 @@ impl Work {
                 moves,
                 from,
                 count,
+                time,
+                step,
             } => {
                 self.frames.retain(|other| other.round == round);
                 self.frames.push_back(Frames {
@@ -175,6 +182,8 @@ impl Work {
                     moves,
                     from,
                     count,
+                    time,
+                    step,
                 });
             }
             Order::Gif {
@@ -182,12 +191,14 @@ impl Work {
                 plan,
                 fixes,
                 moves,
+                speed,
             } => {
                 self.gif = Some(Gif {
                     number,
                     plan: *plan,
                     fixes,
                     moves,
+                    speed,
                     clip: None,
                     birds: VecDeque::new(),
                     typical: 1.0,
@@ -201,8 +212,8 @@ impl Work {
 }
 
 /// How much of a GIF is done. To make a bird ready counts as much as to draw a frame.
-fn share(birds: usize, count: usize, frames: f32) -> f32 {
-    let all = SECONDS * OF_GIF;
+fn share(birds: usize, count: usize, frames: f32, speed: f32) -> f32 {
+    let all = SECONDS * OF_GIF / speed;
     (birds as f32 + frames * all) / (count as f32 + all)
 }
 
@@ -254,6 +265,8 @@ impl Studio {
             moves,
             from,
             count,
+            time,
+            step,
         } = self.animation.frames.pop_front()?;
         let mut all = Vec::new();
         for bird in &birds {
@@ -264,9 +277,8 @@ impl Studio {
         let known = birds.iter();
         let known = known.filter_map(|bird| self.animation.birds.get(bird));
         let known = Vec::from_iter(known);
-        let loops = (SECONDS * FRAMES) as u32;
         all.extend((from..from + count).map(|frame| {
-            let time = (frame % loops) as f32 / FRAMES;
+            let time = (time + (frame - from) as f32 * step) % SECONDS;
             let layers = known.iter().filter_map(|ready| ready.at(time));
             let layers = frame::write(&Vec::from_iter(layers.flatten()));
             told(Answer::Frame { round, frame }, Some(layers))
@@ -356,7 +368,8 @@ impl Studio {
             };
             gif.birds = scene.places.iter().map(bird).collect();
             (gif.count, gif.finish) = (gif.birds.len(), finish);
-            gif.clip = Some(Clip::new(below, Some(above), SECONDS, OF_GIF));
+            let clip = Clip::new(below, Some(above), SECONDS / gif.speed, OF_GIF);
+            gif.clip = Some(clip.at_speed(gif.speed));
             return Ok(Made::Share(0.0));
         };
         if let Some((number, bird, place)) = gif.birds.pop_front() {
@@ -378,10 +391,10 @@ impl Studio {
                 act,
             );
             let done = gif.count - gif.birds.len();
-            return Ok(Made::Share(share(done, gif.count, 0.0)));
+            return Ok(Made::Share(share(done, gif.count, 0.0, gif.speed)));
         }
         Ok(match clip.step()? {
-            Made::Share(frames) => Made::Share(share(gif.count, gif.count, frames)),
+            Made::Share(frames) => Made::Share(share(gif.count, gif.count, frames, gif.speed)),
             all => all,
         })
     }
@@ -394,15 +407,13 @@ mod tests {
     use super::*;
     use crate::collage::{Choice, Kind, Paper};
 
-    #[test]
-    fn a_gif_has_the_picture_behind_the_birds() {
-        let mut studio = Studio::default();
+    /// A GIF of four birds on this paper.
+    fn gif(studio: &mut Studio, paper: Paper, speed: f32) -> Vec<u8> {
         for (number, bird) in made_up::birds(4).into_iter().enumerate() {
             studio.add(number as u32, bird);
         }
-        studio.hang(Scenery::Sunset, Scenery::Sunset.file().to_vec());
         let mut choice = Choice::default();
-        choice.recipe.paper = Paper::Picture(Scenery::Sunset);
+        choice.recipe.paper = paper;
         let seats = Vec::from_iter((0..4).map(|bird| (bird, bird)));
         let plan = choice.plan(Kind::Page, &seats, [300, 200]);
         studio.take(super::super::Order::Animation(Order::Gif {
@@ -410,10 +421,35 @@ mod tests {
             plan: plan.into(),
             fixes: Vec::new(),
             moves: Moves::default(),
+            speed,
         }));
         let told = std::iter::from_fn(|| studio.step(&|| true)).flatten();
         let (_, bytes) = told.last().unwrap();
-        let bytes = bytes.unwrap();
+        bytes.unwrap()
+    }
+
+    #[test]
+    fn a_fast_gif_shows_the_same_in_less_time() {
+        let seconds = |speed: f32| {
+            let bytes = gif(&mut Studio::default(), Paper::Auto, speed);
+            let mut file = gif::DecodeOptions::new().read_info(&bytes[..]).unwrap();
+            let mut all = 0;
+            while let Some(frame) = file.read_next_frame().unwrap() {
+                all += u32::from(frame.delay);
+            }
+            all as f32 / 100.0
+        };
+        for speed in [0.5, 1.0, 2.0] {
+            let [is, should] = [seconds(speed), SECONDS / speed];
+            assert!((is - should).abs() < 0.1, "{is} instead of {should}");
+        }
+    }
+
+    #[test]
+    fn a_gif_has_the_picture_behind_the_birds() {
+        let mut studio = Studio::default();
+        studio.hang(Scenery::Sunset, Scenery::Sunset.file().to_vec());
+        let bytes = gif(&mut studio, Paper::Picture(Scenery::Sunset), 1.0);
         let mut options = gif::DecodeOptions::new();
         options.set_color_output(gif::ColorOutput::RGBA);
         let mut file = options.read_info(&bytes[..]).unwrap();

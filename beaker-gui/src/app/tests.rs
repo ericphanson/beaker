@@ -2445,6 +2445,8 @@ fn every_view_fits_every_size() {
                     filters: Some(tab),
                     view: Some(tab),
                     collage: Some(tab),
+                    animation: Some(tab),
+                    bird: Some(tab),
                 };
                 step(&mut gui);
                 check_buttons(&gui, size, is_phone, 100 * k + tab);
