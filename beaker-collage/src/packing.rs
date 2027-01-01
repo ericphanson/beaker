@@ -6,7 +6,7 @@
 //! to where its neighbors press on it least, a few times over. All of this is done several times with
 //! slightly different sizes, and the best arrangement wins.
 //!
-//! [`grow`] does only the second part, for birds that already are about where they should be.
+//! [`grow`] and [`settle`] do only the second part, for birds that already are about where they should be.
 
 use std::array::from_fn;
 use std::cell::OnceCell;
@@ -127,6 +127,25 @@ pub(crate) fn grow(
     let (birds, _) = table.settled(birds, &most, gap, GROWING, &done)?;
     let places = birds.iter().enumerate();
     Ok(places.map(|(k, bird)| table.place(k, bird)).collect())
+}
+
+/// Like [`grow`], for birds that had to be small in the place of another one. Now each gets its own size.
+pub(crate) fn settle(
+    task: &Task,
+    room: Room,
+    look: &(dyn Fn(Point) -> Look + Sync),
+    places: &[Place],
+) -> Result<Vec<Place>> {
+    let common = median(
+        places
+            .iter()
+            .map(|place| place.size / task.weights[place.bird]),
+    );
+    let own = |place: &Place| Place {
+        size: common.unwrap_or(1.0) * task.weights[place.bird],
+        ..*place
+    };
+    grow(task, room, look, &Vec::from_iter(places.iter().map(own)))
 }
 
 /// The canvas as a grid of cells, and what is the same for all attempts.

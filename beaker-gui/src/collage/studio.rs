@@ -29,8 +29,8 @@ use beaker::collage::pattern::kaleidoscope::{Head, Kaleidoscope, Layer, Source};
 use beaker::collage::pattern::{Choices, Ground, Pattern};
 use beaker::collage::print::{self, Scene};
 use beaker::collage::{
-    arrange_with, ground, left_out, made_up, Arrangement, Backdrop, Bird, Decoration, Design,
-    Dials, Finish, Flaw, Layout, Look, Names, Place, Point, Rect, Scenery, Shape, Style,
+    arrange_near, arrange_with, ground, left_out, made_up, Arrangement, Backdrop, Bird, Decoration,
+    Design, Dials, Finish, Flaw, Layout, Look, Names, Place, Point, Rect, Scenery, Shape, Style,
 };
 use beaker::sort::Sort;
 use image::codecs::jpeg::JpegEncoder;
@@ -651,8 +651,19 @@ impl Studio {
             None => {
                 let wanted = Vec::from_iter(plan.wanted.iter().filter_map(position));
                 let progress = |_: f32| is_wanted();
+                let (size, style) = (task.size, &task.style);
+                // At the end of the analysis, the birds move as little as possible.
+                let before = stays.and_then(|(shown, _)| self.before(&task, &birds, shown));
+                let near = match before {
+                    Some(before) => arrange_near(&before, &birds, &wanted, size, style, &progress)?,
+                    None => None,
+                };
+                let arrangement = match near {
+                    Some(near) => near,
+                    None => arrange_with(&birds, &wanted, size, style, &progress)?,
+                };
                 Rc::new(Known {
-                    arrangement: arrange_with(&birds, &wanted, task.size, &task.style, &progress)?,
+                    arrangement,
                     task,
                     first: None,
                 })
@@ -923,13 +934,7 @@ impl Studio {
             if may_move && (!gaps.is_empty() || is_complete && has_flaws()) {
                 return None;
             }
-            // Always from the first one, because a bird would get smaller each time that somebody tries another photo of it.
-            let first = shown.first.as_ref().unwrap_or(shown);
-            let first = match gaps.is_empty() {
-                true => first.clone(),
-                false => first.without(&gaps).into(),
-            };
-            let mut arrangement = self.with_others(&first, task, birds)?;
+            let (first, mut arrangement) = self.changed(shown, &gaps, task, birds)?;
             if is_complete && may_move {
                 uncover(birds, &mut arrangement.places);
                 let hidden = hidden(birds, &arrangement.places).into_iter();
@@ -955,6 +960,37 @@ impl Studio {
             };
             all.find(is_it).cloned()
         })
+    }
+
+    /// The arrangement in the shown picture, with the birds of a task and without those that have gone, whose places are `gaps`.
+    /// Also returns the one from which it was made.
+    fn changed(
+        &self,
+        shown: &Rc<Known>,
+        gaps: &[usize],
+        task: &Task,
+        birds: &[Bird],
+    ) -> Option<(Rc<Known>, Arrangement)> {
+        // Always from the first one, because a bird would get smaller each time that somebody tries another photo of it.
+        let first = shown.first.as_ref().unwrap_or(shown);
+        let first = match gaps.is_empty() {
+            true => first.clone(),
+            false => first.without(gaps).into(),
+        };
+        let arrangement = self.with_others(&first, task, birds)?;
+        Some((first, arrangement))
+    }
+
+    /// Where the birds were in picture `shown` while others were still to come, if all are there now.
+    fn before(&self, task: &Task, birds: &[Bird], shown: u64) -> Option<Arrangement> {
+        let mut pictures = self.pictures.iter();
+        let (_, shown) = pictures.find(|(number, _)| *number == shown)?;
+        if !shown.task.is_open || task.is_open {
+            return None;
+        }
+        let gaps = gaps(&shown.task.birds, &task.birds)?;
+        let (_, arrangement) = self.changed(shown, &gaps, task, birds)?;
+        Some(arrangement)
     }
 
     fn remember(&mut self, number: u64, known: Rc<Known>) {
@@ -1894,6 +1930,7 @@ mod tests {
     #[test]
     fn birds_take_free_places_and_nothing_else_moves() {
         assert!(open_designs().count() > 8);
+        let mut settled = 0;
         for design in open_designs() {
             let mut studio = studio(12);
             let mut before = BTreeMap::new();
@@ -1928,15 +1965,39 @@ mod tests {
             assert_eq!(kept.len(), before.len());
             before.remove(&4);
             assert_stay(&before, &kept, design);
-            // Once all are there, they fill the picture, in the same way as if they had come together.
-            let all = plan(design, &[0, 1, 2, 3, 4, 7, 9]);
-            let end = by_number(studio.arranged(&all, 100, open, &|| true).unwrap());
-            assert_eq!(
-                end,
-                places(&mut self::studio(12), &all, false),
-                "{design:?}"
-            );
+            // Once all are there, they fill the picture, and move no farther than they have to, except in rows.
+            let all = plan(design, &order);
+            let shown = studio.pictures.iter();
+            let mut shown = shown.filter(|(number, _)| Some(*number) == open.map(|(open, _)| open));
+            let before = on_canvas(&shown.next().unwrap().1);
+            let end = studio.arranged(&all, 100, open, &|| true).unwrap();
+            let now = on_canvas(&studio.pictures.back().unwrap().1);
+            let away = now.iter().map(|(bird, now)| {
+                let before = before[bird];
+                (now.at - before.at).length() / before.size
+            });
+            let away = beaker::collage::geometry::median(away).unwrap();
+            if away < 2.0 {
+                settled += 1;
+            } else {
+                let anew = places(&mut self::studio(12), &all, false);
+                assert_eq!(by_number(end), anew, "{design:?}");
+            }
         }
+        assert!(settled > 5, "{settled}");
+    }
+
+    /// Where the birds of an arrangement are on a canvas that is 1 wide, by their numbers.
+    fn on_canvas(known: &Known) -> BTreeMap<u32, Place> {
+        let Known {
+            task, arrangement, ..
+        } = known;
+        let times = 1.0 / arrangement.size[0] as f32;
+        let place = |place: &Place| {
+            let (at, size) = (place.at * times, place.size * times);
+            (task.birds[place.bird], Place { at, size, ..*place })
+        };
+        arrangement.places.iter().map(place).collect()
     }
 
     #[test]
