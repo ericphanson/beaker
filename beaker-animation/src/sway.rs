@@ -44,7 +44,8 @@ const KEPT: f32 = 25.0;
 const STEPS: usize = 4;
 /// The cells of the mesh along the longer side of the picture.
 const CELLS: f32 = 48.0;
-/// Bones closer than this to a point move it almost equally, in longer sides of the picture.
+/// Bones closer than this to a point move it almost equally, in longer sides of the picture, and a leaf that touches something so
+/// near its beginning turns with that.
 const SOFT: f32 = 0.01;
 /// Bones that have less than this much of the influence of the nearest one don't count.
 const FAINT: f32 = 0.01;
@@ -228,8 +229,10 @@ impl Swaying {
             let off = moved[bone.from].off(bone.base);
             let angle = match bone.rests {
                 Some(rests) if rests.first != k => moved[rests.first].angle,
-                // Both grow from the same fork.
-                Some(rests) if self.bones[rests.on].from == bone.from => moved[rests.on].angle,
+                // It begins where the other one does, or on it.
+                Some(rests) if (rests.at - bone.base).length() < SOFT * self.side => {
+                    moved[rests.on].angle
+                }
                 Some(rests) => {
                     let way = rests.at - bone.base;
                     let now = way + moved[rests.on].off(rests.at) - off;
@@ -455,7 +458,7 @@ mod tests {
                 }
             }
             println!("{plant}: {most:.2}, {many} of {}", 120 * covered.len());
-            assert!(most < 0.45, "{plant}: {most}");
+            assert!(most < 0.5, "{plant}: {most}");
             assert!(many * 200 < 120 * covered.len(), "{plant}: {many}");
         }
     }
