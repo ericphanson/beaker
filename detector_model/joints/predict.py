@@ -32,9 +32,9 @@ def main() -> None:
     views = Views(args.features, args.split, birds, truth={})
     saved = torch.load(args.head)
     known = saved["args"]
-    head = Head(views.cells.shape[1], known["width"], known["dilations"])
+    head = Head(views.cells[0].shape[1], known["width"], known["dilations"])
     head.load_state_dict(saved["head"])
-    at = centers(views.cells.shape[-1], known["room"])
+    at = centers(views.cells[0].shape[-1], known["room"])
     args.out.mkdir(parents=True, exist_ok=True)
     for view, found in said(*outputs(head, views), views, at, args.limit).items():
         write(args.out / f"{args.split}-{view}.jsonl", found)

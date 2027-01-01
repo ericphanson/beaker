@@ -76,13 +76,17 @@ def candidates(args) -> pd.DataFrame:
 
 
 class Detector:
-    def __init__(self, path: Path, threads: int):
+    def __init__(self, path: Path, threads: int, device: str = "cpu"):
         options = onnxruntime.SessionOptions()
         options.intra_op_num_threads = threads
         options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+        provider = {"cpu": "CPUExecutionProvider", "cuda": "CUDAExecutionProvider"}
+        if device == "cuda":
+            onnxruntime.preload_dlls()
         self.session = onnxruntime.InferenceSession(
-            str(path), options, providers=["CPUExecutionProvider"]
+            str(path), options, providers=[provider[device]]
         )
+        assert self.session.get_providers()[0] == provider[device]
 
     def birds(self, photo: np.ndarray) -> list[dict]:
         """The birds of a photo (RGB), the largest first, with boxes in fractions of the photo."""

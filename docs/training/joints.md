@@ -4,7 +4,9 @@
 
 To move the head, the tail, the legs and the wings of a cutout, beaker has to know where they begin and end. We want to read that from the detector, instead of running another model: a small head gets the final feature of a bird's query and the detector's feature maps inside its box, and returns the joints. The detector itself stays as it is, so none of its results change.
 
-On the test birds, the head finds 89% of the visible joints, and 92% of those are off by less than 10% of the bird's length. For each bird, it needs 1.2% of the multiplications of one run of the detector.
+On the birds of the last test, the head finds 89% of the visible joints, and 94% of those are off by less than 10% of the bird's length. For each bird, it needs 1.2% of the multiplications of one run of the detector.
+
+There are two rounds. The first part of this page describes the first head and its test, and [the second round](#second-round) the one that replaces it.
 
 ## Joints
 
@@ -204,15 +206,232 @@ This table compares the head with the second labeling and the rig, for the 196 b
 
 A second labeling is 11 points better than the head (9 to 13). Most of that is from joints that the head doesn't find, in particular feet and legs. The head is about as good as a second labeling only for ankles, about which the labelers agree least.
 
+## Second round
+
+Animations with the first head showed what it lacks: both wings of a bird often end up on one wing, and almost half of the visible feet aren't found. All numbers in this part are from the cross-validation on the 550 training birds of the first round, with these two measures:
+
+- **Feet:** the share of the labeled feet of standing birds that are found within 10%, with the limit for the visibility at which 15% of the hidden feet are reported.
+- **Wings:** the share of flying birds with all visible wings in place, which means that the shoulder is within 10% and the tip within 15%. It counts the places only, and not whether the head calls a wing visible.
+
+### More labels
+
+An agent for each of five batches marked 325 more birds, for about 2,100 tokens per bird. We didn't choose them at random:
+
+- 173 have spread wings. Five heads from the cross-validation looked at about 1,000 new birds, and we took those about which they disagree most, or whose second wing they find uncertain. Only about 130 birds were really uncertain, and the others are ordinary.
+- 127 stand and seemed to show both legs on a small picture. In only 64 of them, both legs got a label, because the other leg is hidden after all.
+- 25 are random.
+
+The wrists and tips of folded wings have no labels this time, and don't count in the loss. Six birds weren't usable. A second agent labeled 20 of the hard birds: 97% of the joints are within 10%, among them all feet and wing tips, and both agree about the visibility of 98%.
+
+### What didn't help
+
+| Variant | Feet | Wings | Feet within 10%, reported or not |
+|---|---|---|---|
+| Head of the first round | 66% | 75% | 87% |
+| The same with another seed | 67% | 79% | 87% |
+| 220 instead of 440 birds | 58% | 72% | 84% |
+| 110 birds | 48% | 69% | 76% |
+| A fixed order of the two sides in the loss | 60% | 71% | 81% |
+| Another way to decide the visibility, which compares the place with the whole bird | 68% | 75% | 87% |
+| Three times the weight for the visibility | 66% | 75% | 87% |
+| Trained for 1.7 times as many steps | 66% | 76% | 86% |
+| With the 325 new birds | 68% | 80% | 87% |
+| The same with another seed | 64% | 81% | 87% |
+
+Only differences of about 5 points for feet and 7 for wings are more than chance. The labels use the better of both assignments of the sides, and a fixed order, for example the wing on the left of the body's axis first, makes the head much worse, probably because the order changes suddenly when a bird turns. More labels help wings a little, but feet no longer get better after about 300 birds.
+
+### What better joints can't change
+
+The joints are only one of the things that decide whether an animation can move a bird. With the labels instead of the head, the rig lets 37% of the 550 birds beat all visible wings or walk. With the head of the first round, it is 26%, so a perfect head would add 11 points. At most 3 of them come from the legs, and the others from the wings.
+
+Of the 109 standing birds with a label on both legs, 58 can walk even with perfect joints. The other 51 can't, for reasons in the photo or in the rules of the rig:
+
+| Reason | Birds |
+|---|---|
+| The legs touch each other in the cutout, so they can't move separately | 31 |
+| A leg is shorter than 5% of the bird | 7 |
+| A leg doesn't point down | 6 |
+| A joint is outside of the cutout | 5 |
+| Both legs are at most 5% apart | 1 |
+| Both legs are shorter than 5% of the bird | 1 |
+
+The same is true for wings: of 204 flying birds, 146 can beat all visible wings with perfect joints. Among the other 58, the rig adds a wing that has no label to 21 birds, usually because it finds the shape of a second wing in the outline. In 12, a wing lies somewhere else than its label, in 13, one is missing, mostly because another bird overlaps this one, and 12 have the right wings, but they can hardly move in this view.
+
+### A teacher that marks more birds
+
+Labels from agents cost time and tokens, and after about 300 birds, more of them no longer helped the feet. So we trained a large network on our labels, which then marks the joints of thousands of other birds, and the head learns from these, too.
+
+The teacher is [DINOv2](https://github.com/facebookresearch/dinov2) (ViT-B/14 with registers), which has 87 million weights and would be far too large for beaker. Its code and its weights have the Apache License 2.0, and its authors trained it on photos without any labels. So everything that the teacher knows about joints comes from our own labels. `detector_model/joints/teacher.py` fine-tunes it on a square of 448 pixels around the bird, for 80 epochs, with lower learning rates for the early layers and the same loss as for the head. That takes 20 to 45 minutes on a GPU.
+
+Five teachers were trained in the same cross-validation as the head, with only the 456 labeled birds of the first round for each. Every joint is better than with the head:
+
+| | Head of the first round | Teacher |
+|---|---|---|
+| Visible joints within 10%, reported or not | 88.5% | 95.6% |
+| Feet | 66% | 76% |
+| Wings | 75% | 91% |
+
+The teacher is too certain which joints are visible. If its logits are divided by 3, they fit the labels of the cross-validation, and the head learns from these probabilities instead of a yes or no.
+
+**The birds to be marked** are from 26,800 photos on iNaturalist with a CC0 or CC BY license. `more_birds.py` keeps birds under the same conditions as for the labels, which left 13,675 by 4,500 photographers, 1,042 of them flying. None of these photographers has a bird in dev or a test. In each fold of the cross-validation, the teacher that hasn't seen the held-out birds marks the others, and birds by the photographers of the held-out ones are left out.
+
+For a smaller set of 1,000, we chose 400 standing birds of which the teacher is sure that it sees both legs, 200 of which it isn't sure, 250 flying ones and 150 random ones.
+
+### Rules for the marked birds
+
+This section was written on January 1, 2027 at 01:53 UTC, when the teacher was measured, and before any head was trained with birds that it had marked.
+
+**What the teacher may mark.** The rule for which joints the teachers may mark was written down after the first fold and before the other four. For legs and feet, it asked for at least 6 points more standing feet with the same share of false ones, and a 95% interval without zero. That was met. For wings, it asked for a higher share of birds with all visible wings in place in each of the five folds. That wasn't met: the teacher is better in four folds and by 15 points over all, but in the first fold it has 28 of 34 birds right, and the head has 29. This fold was already known when the rule was written, so the rule was badly chosen. We keep to it nevertheless, and the marks for wings don't count as confirmed.
+
+Two questions are left, which are about the head and not about the teacher. All results are from the cross-validation on the 550 birds of the first round, and each variant counts as the mean of two seeds. The teacher of a fold hasn't seen its birds, and no photographer of the held-out birds has a marked bird in the training. The two measures above decide.
+
+1. **Do marked birds help?** We first add 1,000 of them for each fold. They help if feet or wings are better than without marked birds, and neither is worse by more than 2 points. If they don't help with wings marked or masked, we stop there. If they help, we add all marked birds. These are kept unless feet or wings are worse than with 1,000 by more than 2 points, or both are worse.
+2. **Do the marks for wings count?** They do only if more birds have all visible wings in place than with these marks masked in the loss, compared bird by bird, with a 95% interval without zero, and if feet are worse by at most 2 points. Otherwise the wings are masked. This is decided with the number of marked birds that is kept after the first question, and there is no third variant.
+
+With many more birds, a larger head may be worth it, which it wasn't with 550. This third question was written down at 02:32 UTC, after the result for 1,000 marked birds and before the one for all of them, and before any head of this size was trained:
+
+3. **Should the head be wider?** A head with 160 instead of 96 channels would need 2.4% instead of 1.2% of the detector's multiplications for each bird, and 1.4 MB instead of 740 kB. It is trained once with each of the two seeds, with the marked birds and wings that are chosen by the first two questions. We take it only if feet or wings are better with a 95% interval without zero, and the other one isn't worse by more than 2 points. Otherwise the head keeps 96 channels. No other size is tried.
+
+### When the first two rules contradicted each other
+
+With 1,000 marked birds, both variants are better than without, so the first rule asked for all 13,675. With these, the first two rules don't give one answer. The first rule keeps all birds unless one of the measures is worse by more than 2 points than with 1,000. That is the case if the marks for wings are masked, but not if they count. The second rule is decided "with the number of marked birds that is kept", and we hadn't seen that this number can differ between the two variants. With 1,000 birds, marked wings aren't better, so they would be masked. With all birds they are better, so they would count.
+
+| Marked birds | Marks for wings | Feet | Wings |
+|---|---|---|---|
+| None | | 66.3% | 80.1% |
+| 1,000 | masked | 70.0% | 83.2% |
+| 1,000 | count | 71.5% | 82.5% |
+| All | masked | 74.4% | 78.8% |
+| All | count | 73.3% | 82.5% |
+
+Two candidates are left: **A**, 1,000 birds with the wings masked, and **B**, all birds with wings that count. Another rule decides between them. It was written on January 1, 2027 at 03:00 UTC, with these results in view:
+
+- The measure is the share of the 545 birds of the cross-validation with a cutout whose rig can beat all visible wings or walk, which is what the joints are for. It is the mean of the same two seeds, with the same rig and the same limit for the visibility (0.6) for both.
+- The number of A was already known, 29.8%. Nobody has computed the number of B.
+- We take B only if its number is higher, and otherwise A. There is no third measure, and there are no more seeds.
+
+The result is a tie: the rigs of 29.8% of the birds can move with either candidate, and the difference is 0.0 points (−1.6 to 1.6). So the two can't be told apart, and the rule chose **A**. Without marked birds, the share is 26.4%, and with perfect joints it would be 37.4%.
+
+The wider head isn't better: feet +0.7 points (−3.6 to 5.7) and wings −2.1 (−5.6 to 1.6). So the head keeps its 96 channels, and the same size and speed as before.
+
+### The new head
+
+The new head is trained on all 869 labeled birds and 1,000 marked ones with their wings masked. For this, a teacher was trained on all labeled birds, and marked the birds. None of the training birds or marked birds is by a photographer of dev or a test. As in the first round, the head with seed 0 is the one that we would release, which we wrote down before looking at its results on dev.
+
+![Losses of the teacher and of the head, and errors of the head, by epoch](../models/joints-second-training.svg)
+
+The figure shows the training of the last teacher, and the one of the head with three seeds. The loss on dev doesn't change much after epoch 40, while the one on the training birds keeps falling, and the share of found joints within 10% stays about the same. The first log of the head had only three points, so we trained it again with the same recipe and seeds, and with results on dev after every four epochs. These are the curves in the figure, and `detector_model/results/joints-second-0.jsonl` to `-2.jsonl` have the numbers. The repetition ended with 92.1, 93.4 and 93.2% of the found joints within 10% on dev, and the original runs with 91.6, 93.7 and 94.0%. During the training, a joint counts as found above a limit of 0, and close-ups are only for comparison. All results below are from the original head with seed 0, which wasn't replaced.
+
+The limit for the visibility is from the cross-validation: 0.75 is the lowest one, in steps of 0.05, at which neither the hidden joints of all kinds nor the hidden feet of standing birds or of flying birds are reported more often than by the head of the first round with its limit of 0.6. All numbers are means of two seeds over the 550 birds.
+
+| | First round | New head |
+|---|---|---|
+| Feet of standing birds, found within 10% | 73% | 77% |
+| Hidden feet of standing birds that are reported | 23% | 22% |
+| Feet of flying birds, found within 10% | 28% | 28% |
+| Hidden feet of flying birds that are reported | 3.5% | 2.8% |
+| All visible joints that are reported | 86% | 86% |
+| All hidden joints that are reported | 10.1% | 9.4% |
+| Birds whose rig can beat all visible wings or walk | 26.4% (one seed) | 29.5% |
+
+The last difference is 3.1 points (1.1 to 5.2).
+
+**Feet of flying birds** are rare, and the head is too careful there. If their legs and feet already count above −0.5 instead of 0.75, 53% of the feet are found within 10%, but 10% of the hidden ones are reported. That is a second constant for beaker, for birds that the detector takes for flying. The head itself doesn't know it, and without the constant, flying birds get the numbers in the table.
+
+On the 90 dev birds, the two heads with seed 0 have these results:
+
+| | First round | New head | Difference |
+|---|---|---|---|
+| Visible feet, found within 10% | 66% | 77% | +11 (1 to 22) |
+| Flying birds with all visible wings in place | 77% | 77% | 0 (−16 to 15) |
+| Found joints within 10% | 92.0% | 91.9% | −0.1 (−2.4 to 2.2) |
+| Median error | 2.7% | 2.5% | −0.2 (−0.5 to 0.2) |
+| Hidden feet that are reported | 11% | 13% | +2 (−3 to 8) |
+| Birds with a joint over 20% off | 14% | 17% | +2 (−6 to 10) |
+| Birds whose rig can beat all visible wings or walk | 24% | 27% | +2 (−3 to 8) |
+
+So only the feet are clearly better on dev, which is too small for the other questions. The wrists and tips of folded wings are found less often than before (for all wing tips 66 instead of 72% within 10%, as the mean of three seeds), because neither the new labels nor the marked birds have them. The animation doesn't move folded wings, so it doesn't need them.
+
+### Criteria for the second test
+
+This section was written on January 1, 2027, before anyone had looked at the test birds or labeled them.
+
+The 200 test birds of the first round have been used, so there are 160 new ones: 56 flying, 24 with long legs and 80 others, by 160 photographers of whom we used nothing else, neither here nor, as far as we know them, for the detector. A random draw chose them from about 1,200 usable birds. For more flying birds, 424 of the 2,800 photos came from families that are often photographed in flight. One agent for each part of them marks the joints with the same instructions as in the second round, so folded wings don't count, and 25 birds, drawn before, are labeled a second time. The first labeling decides, and the second one only shows how reliable it is. The agents see no predictions. Birds that an agent calls unusable are left out.
+
+The test runs once, with seed 0 and the limit of 0.75, against the head of the first round with its limit of 0.6, on the same birds and with the same rig (`eph/animation` at 49699dcf). The criteria apply to the numbers themselves, not to their intervals:
+
+1. More birds than with the present head have a rig that can beat all visible wings or walk. This is what the joints are for, and it decides.
+2. The share of the visible feet that are found within 10% is at most 1 point lower than with the present head.
+3. The share of flying birds with all visible wings in place is at most 4 points lower than with the present head.
+4. The new head reports at most 3 points more of the hidden feet than the present one, and at most 14% of all hidden joints.
+5. Of the visible joints that it finds, at least 88% are within 10%, and their median error is at most 3.5%.
+6. At most 20% of the birds have a visible joint that it finds and places more than 20% off.
+
+If one of them fails, the present head stays, and neither the new head nor its limit is changed and tested again on these birds.
+
+**Margins.** Criteria 2 to 4 first asked for more feet, for wings at most 3 points worse and for at most 13% of the hidden joints. At 03:27 UTC, still before any bird was labeled, we checked how often chance alone would break them. We drew 4,000 samples like the test, with 56 flying birds, 24 with long legs and 80 others, from the 550 birds of the cross-validation, and compared each of the two seeds of the candidate with the first round's head. Here the folded wings of these birds don't count, as in the test.
+
+| | First margins | Margins above |
+|---|---|---|
+| The candidate fails the first criterion | 11% | 11% |
+| The candidate fails at least one criterion | 37% | 25% |
+| A head without progress passes all criteria | 8% | 15% |
+
+With the first margins, a candidate that is as good as the cross-validation says would have failed too often. So we widened them in steps of 1 point to the smallest ones with which it fails in at most a quarter of the samples, and left the first criterion alone. The head without progress is another seed of the first round's head, in both directions. The first criterion alone would let it pass much more often, so the others are still needed. Both columns compare the candidate with only one of the two seeds of the first round, because the rig's rules were chosen with the joints of the other one for these very birds. That one's share of rigs that can move is too high here (28.4 instead of 26.2%), and against it the candidate would fail in 47% of the samples. On new birds, neither head has this advantage.
+
+The constant for the legs of flying birds is a separate question, which doesn't decide about the head: beaker should only use it if, among the flying test birds, at least 10 points more of the visible feet are found within 10% and at most 15% of the hidden ones are reported.
+
+`detector_model/joints/second_test.py` checks the criteria. The number for the first one comes from the rigs of the branch.
+
+### Results of the second test
+
+The test ran once, on January 1, 2027 at 03:35 UTC. The new head passes all six criteria, and it would also have passed the narrower margins that we had first. 159 of the 160 birds count, because one picture shows only the head and the neck of a bird.
+
+| Criterion | Limit | New head | First round | Difference | |
+|---|---|---|---|---|---|
+| 1. Birds whose rig can beat all visible wings or walk | more | 33.3% | 27.0% | +6.3 (2.5 to 10.7) | passed |
+| 2. Visible feet within 10% | at most 1 point less | 69.5% | 63.0% | +6.5 (−0.7 to 13.4) | passed |
+| 3. Flying birds with all visible wings in place | at most 4 points less | 83.9% | 80.4% | +3.6 (−4.8 to 12.3) | passed |
+| 4. Hidden feet that are reported | at most 3 points more | 11.0% | 8.5% | +2.4 (−1.4 to 6.9) | passed |
+| 4. Hidden joints that are reported | at most 14% | 8.1% | 8.3% | −0.1 (−2.2 to 2.0) | passed |
+| 5. Found joints within 10% | at least 88% | 94.1% | 92.1% | +2.0 (0.5 to 3.6) | passed |
+| 5. Median error | at most 3.5% | 1.8% | 2.0% | −0.2 (−0.3 to −0.1) | passed |
+| 6. Birds with a joint over 20% off | at most 20% | 11.3% | 17.0% | −5.7 (−10.7 to −1.3) | passed |
+
+With the new head, the rigs of 11 more birds can move, and that of one bird no longer can. With perfect joints, 37% of the birds could, so the new head brings about 60% of what was possible.
+
+The false feet are the closest criterion. They rise in standing birds, from 11 to 17% of the hidden ones, while 77 instead of 68% of the visible ones are found within 10%. In the cross-validation, the false ones didn't rise, and with 83 hidden feet this may be chance, but it may also be the price of the better feet.
+
+**The constant for the legs of flying birds** meets its rule. If their legs and feet count above −0.5, 21 instead of 12 of their 31 visible feet are found within 10% (+29 points), and 11 instead of 4 of the 81 hidden ones are reported (14%). So beaker should use it.
+
+The 25 birds that were labeled twice agree better than those of the first round: 99.5% of the joints are within 10%, with a median of 0.8%, and both labelings agree about the visibility of 96%.
+
+| Joint | Labels | Median | Below 5% | Below 10% | Found | False |
+|---|---|---|---|---|---|---|
+| Bill | 148 | 0.7 | 95% | 97% | 96% | 55% |
+| Neck | 158 | 2.1 | 91% | 98% | 99% | – |
+| Base of the tail | 145 | 2.3 | 77% | 96% | 93% | 29% |
+| Tip of the tail | 146 | 1.6 | 84% | 90% | 98% | 46% |
+| Leg | 111 | 1.7 | 90% | 98% | 80% | 5% |
+| Ankle | 53 | 1.3 | 100% | 100% | 42% | 1% |
+| Foot | 154 | 1.7 | 87% | 95% | 73% | 11% |
+| Shoulder | 112 | 2.5 | 84% | 96% | 91% | – |
+| Wrist | 119 | 3.0 | 74% | 87% | 95% | – |
+| Wing tip | 121 | 1.4 | 88% | 90% | 95% | – |
+| All | 1267 | 1.8 | 86% | 94% | 89% | 8% |
+
+The numbers can't be compared with those of the first test, because these are other birds and folded wings don't count here.
+
 ## Limitations
 
-- The head misses more than a quarter of the legs and feet that the labelers saw. Of the 37 legs and feet of flying test birds, it finds only 28%.
-- Wrists of folded wings are often more than 5% off. The labelers agree less about them, too.
-- Sometimes both sides end up in the same place. If the head finds both wrists of a test bird, that is wrong for 1 in 13 birds, and for 1 in 28 with the tips of the wings. In long-legged birds that fly, the head can mistake the feet for the tail, and in silhouettes the front of the bird for its back.
-- About 40% of the birds have at least one joint that is off by more than 10%, and 15 to 20% have one that is off by more than 20%. An animation must be able to cope with that, for example by leaving out a wing whose parts have impossible lengths.
+- The head misses 20% of the legs and 27% of the feet that the labelers saw in the second test, and more than half of the ankles. In flying birds, it finds only about 40% of the feet, or two thirds with their own limit.
+- Wrists are the least accurate joint, and those of folded wings are often more than 5% off. The labelers agree less about them, too.
+- Sometimes both sides end up in the same place. In the second test, that is so for the tips of both wings in 3 of 55 birds (5 of 54 with the first head). In long-legged birds that fly, the head can mistake the feet for the tail, and in silhouettes the front of the bird for its back.
+- 27% of the birds have at least one joint that is off by more than 10%, and 11% have one that is off by more than 20%. An animation must be able to cope with that, for example by leaving out a wing whose parts have impossible lengths.
+- The results for the rig are for one version of its rules, which were chosen with the joints of the first head.
 - The labels come from a language model. Where the head and a label disagree, the label is sometimes wrong.
 
-We looked at the ten test birds with the largest errors after the results were written down:
+After the results of the first test were written down, we looked at its ten birds with the largest errors:
 
 - In five flying birds, joints of both wings are on the same wing. In three of them, the other wing is blurred, seen from its edge or partly hidden, and in two it is easy to see.
 - In four birds, the tip of a wing and the tip of the tail are mixed up, or the tip of a wing is on the body. One of these is a dead owl with a spread wing, and one is also among the five above.
