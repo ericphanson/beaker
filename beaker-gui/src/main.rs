@@ -34,6 +34,7 @@ mod save;
 mod settings;
 mod sheets;
 mod status;
+mod stir;
 mod style;
 mod tiles;
 mod view;

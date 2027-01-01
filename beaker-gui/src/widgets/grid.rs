@@ -10,6 +10,7 @@ use egui::{
 
 use super::{empty_flag, flag, flag_place, focus_ring, Finger, Follow, Index};
 use crate::collection::Group;
+use crate::stir;
 use crate::style::blue;
 use crate::view::{Action, Cx};
 
@@ -433,18 +434,21 @@ impl Grid {
                     rect,
                     is_selected: slid.unwrap_or(is_selected(index) || is_in(cell)),
                 };
-                paint(ui, cx, tile);
-                if tile.is_selected {
-                    flag(ui.painter(), rect);
-                } else if selecting || is_hovered && cx.frame.is_desk() {
-                    empty_flag(ui.painter(), rect);
-                }
+                let was_held = self.press.as_ref().is_some_and(is_sliding);
+                let is_tapped = response.clicked() && !was_held;
+                stir::press(ui, response.id, rect, is_tapped, |ui| {
+                    paint(ui, cx, tile);
+                    if tile.is_selected {
+                        flag(ui.painter(), rect);
+                    } else if selecting || is_hovered && cx.frame.is_desk() {
+                        empty_flag(ui.painter(), rect);
+                    }
+                });
                 focus_ring(ui, &response, rect);
                 response.widget_info(|| {
                     WidgetInfo::selected(Role::ListBoxOption, true, tile.is_selected, name(index))
                 });
-                let was_held = self.press.as_ref().is_some_and(is_sliding);
-                if response.clicked() && !was_held {
+                if is_tapped {
                     let pointer = response.interact_pointer_pos();
                     did = Some(self.click(ui, index, rect, pointer, selecting));
                 }

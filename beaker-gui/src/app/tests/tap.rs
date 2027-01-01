@@ -1,0 +1,163 @@
+//! What is tapped answers a little, and then everything is as it was.
+
+use egui::{Pos2, Role, Shape, TouchPhase};
+
+use super::*;
+use crate::nav::Step;
+use crate::stir;
+
+/// The corners of all pictures on the canvas of the collage.
+fn corners(gui: &Gui) -> Vec<Vec<Pos2>> {
+    let canvas = gui.state().views.collages.canvas_on_screen();
+    let on_canvas = |mesh: &egui::Mesh| {
+        let middle = mesh.calc_bounds().center();
+        canvas.contains(middle).then(|| {
+            let corners = mesh.vertices.iter();
+            corners.map(|one| one.pos - canvas.min.to_vec2()).collect()
+        })
+    };
+    let of_picture = |shape: &Shape| match shape {
+        Shape::Mesh(mesh) => on_canvas(mesh),
+        _ => None,
+    };
+    let shapes = gui.output().shapes.iter();
+    shapes
+        .filter_map(|shape| of_picture(&shape.shape))
+        .collect()
+}
+
+/// Which pictures are elsewhere, and how far their corners are from where they were.
+fn moved_by(before: &[Vec<Pos2>], now: &[Vec<Pos2>]) -> Vec<f32> {
+    assert_eq!(before.len(), now.len());
+    let far = before.iter().zip(now).map(|(before, now)| {
+        let both = before.iter().zip(now);
+        both.map(|(before, now)| before.distance(*now))
+            .fold(0.0, f32::max)
+    });
+    far.filter(|far| *far > 0.01).collect()
+}
+
+/// Whether the page asks for more frames.
+fn goes_on(gui: &Gui) -> bool {
+    let mut screens = gui.output().viewport_output.values();
+    screens.any(|screen| screen.repaint_delay < Duration::from_millis(100))
+}
+
+/// Waits until nothing moves and the page asks for no more frames. What a slow computer finishes late, such as a better
+/// cutout, can still arrange the birds anew after they have come to rest.
+fn be_quiet(gui: &mut Gui) {
+    for _ in 0..40 {
+        rest(gui);
+        let before = corners(gui);
+        gui.run_steps(30);
+        if !goes_on(gui) && corners(gui) == before {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    panic!("something goes on");
+}
+
+fn tap_at(gui: &mut Gui, at: [f32; 2]) {
+    touch(gui, TouchPhase::Start, at);
+    touch(gui, TouchPhase::End, at);
+}
+
+#[test]
+fn a_bird_of_a_collage_answers_and_its_neighbors_stay() {
+    let mut gui = collages_at(60.0, PHONE);
+    be_quiet(&mut gui);
+    // The first tap opens the panel of the bird, and the second one closes it.
+    for _ in 0..2 {
+        assert!(!goes_on(&gui), "nobody taps, so nothing is drawn anew");
+        let at = gui.state().views.collages.a_bird();
+        let before = corners(&gui);
+        let pose = birds(&gui);
+        tap_at(&mut gui, at);
+        assert_eq!(stir::count(&gui.ctx), 1);
+        let mut far = 0.0_f32;
+        for _ in 0..60 {
+            gui.step();
+            let all = moved_by(&before, &corners(&gui));
+            assert!(all.len() <= 1, "{all:?}");
+            far = all.into_iter().fold(far, f32::max);
+            assert_eq!(moved(&pose, &birds(&gui)), 0);
+        }
+        assert!((0.5..20.0).contains(&far), "{far}");
+        assert_eq!(corners(&gui), before);
+        assert_eq!(stir::count(&gui.ctx), 0);
+        be_quiet(&mut gui);
+    }
+}
+
+#[test]
+fn a_finger_that_moves_a_bird_gets_no_answer() {
+    let mut gui = collages_at(60.0, PHONE);
+    rest(&mut gui);
+    let at = gui.state().views.collages.a_bird();
+    touch(&mut gui, TouchPhase::Start, at);
+    for by in 1..10 {
+        touch(&mut gui, TouchPhase::Move, [at[0] + 3.0 * by as f32, at[1]]);
+    }
+    touch(&mut gui, TouchPhase::End, [at[0] + 27.0, at[1]]);
+    gui.step();
+    assert_eq!(stir::count(&gui.ctx), 0);
+}
+
+#[test]
+fn a_pattern_answers_where_it_is_tapped() {
+    let mut gui = collages_at(60.0, PHONE);
+    gui.state_mut().views.collages.choose_design(Kind::Rosette);
+    be_quiet(&mut gui);
+    let before = corners(&gui);
+    let canvas = gui.state().views.collages.canvas_on_screen();
+    tap_at(&mut gui, canvas.center().into());
+    assert_eq!(stir::count(&gui.ctx), 1);
+    gui.run_steps(3);
+    // A part of the picture is painted above it.
+    assert_eq!(corners(&gui).len(), before.len() + 1);
+    gui.run_steps(60);
+    assert_eq!(corners(&gui), before);
+}
+
+#[test]
+fn a_picture_in_a_grid_gives_way_and_a_scrolling_finger_gets_no_answer() {
+    let mut gui = analyzed_at(PHONE);
+    let ctx = gui.ctx.clone();
+    for act in [Action::Go(Place::Photos), Action::Selecting(true)] {
+        gui.state_mut().apply(act, &ctx);
+    }
+    gui.run_steps(5);
+    let mut tiles = gui.get_all_by_role(Role::ListBoxOption);
+    let at = tiles.next().unwrap().rect().center();
+    drop(tiles);
+    touch(&mut gui, TouchPhase::Start, at.into());
+    for by in 1..10 {
+        touch(&mut gui, TouchPhase::Move, [at.x, at.y - 4.0 * by as f32]);
+    }
+    touch(&mut gui, TouchPhase::End, [at.x, at.y - 36.0]);
+    gui.step();
+    assert_eq!(stir::count(&gui.ctx), 0);
+    gui.run_steps(60);
+    tap_at(&mut gui, at.into());
+    assert_eq!(stir::count(&gui.ctx), 1);
+    gui.run_steps(60);
+    assert_eq!(stir::count(&gui.ctx), 0);
+}
+
+#[test]
+fn a_bird_in_its_photo_gets_a_little_larger() {
+    let mut gui = gui_at(60.0, PHONE, Vec::new(), Folders::default());
+    gui.state_mut().show_examples();
+    gui.step();
+    let ctx = gui.ctx.clone();
+    let item = Item::bird(3, 0);
+    let page = Action::Visit(Place::Photos, Step::Photo(item));
+    gui.state_mut().apply(page, &ctx);
+    gui.run_steps(60);
+    let middle = gui.get_by_label_contains("Touch it to go closer").rect();
+    tap_at(&mut gui, middle.center().into());
+    assert_eq!(stir::count(&gui.ctx), 1);
+    gui.run_steps(90);
+    assert_eq!(stir::count(&gui.ctx), 0);
+}

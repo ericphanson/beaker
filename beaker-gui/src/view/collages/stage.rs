@@ -9,12 +9,13 @@ use beaker::collage::{Aiming, Bird, Flaw, Look, Place, Point};
 use beaker::sort::{gather, Sort};
 use egui::epaint::{Mesh, Vertex};
 use egui::{
-    pos2, vec2, Color32, ColorImage, Context, Painter, Pos2, Rect, Shape, Stroke, TextureHandle,
-    TextureOptions, Ui, Vec2,
+    pos2, vec2, Color32, ColorImage, Context, Id, Painter, Pos2, Rect, Shape, Stroke,
+    TextureHandle, TextureOptions, Ui, Vec2,
 };
 
 use crate::collage::studio::{Answer, Arranged, Told};
 use crate::collage::Hand;
+use crate::stir::{self, Bulge, Stir, Way};
 use crate::style::{blue, hair, paper, rail};
 
 /// Birds that are so close to a finger or a pointer are touched, in points.
@@ -105,6 +106,8 @@ pub struct Stage {
     time: f64,
     /// Where the canvas was.
     pub canvas: Option<Rect>,
+    /// What answers to a tap in a pattern or a print, where it is no picture of its own, in fractions of the canvas.
+    tapped: Option<(Id, Rect)>,
 }
 
 /// What the birds are to do in a frame.
@@ -262,6 +265,34 @@ impl Stage {
         Some(hit.bird as u32)
     }
 
+    fn id(number: Option<u32>) -> Id {
+        Id::unique("canvas").with(number)
+    }
+
+    /// What was tapped answers: a bird or a decoration, or only the place in a pattern.
+    pub fn tap(&mut self, ctx: &Context, birds: &[Bird], number: Option<u32>, at: Pos2, way: Way) {
+        let id = Self::id(number);
+        stir::tap(ctx, id, way);
+        self.tapped = self.canvas.filter(|_| self.is_whole).map(|canvas| {
+            let area = number.and_then(|number| self.area_of(birds, number));
+            let side = 0.25 * canvas.width().min(canvas.height());
+            let area = area.unwrap_or(Rect::from_center_size(at, Vec2::splat(side)));
+            let part = |at: Pos2| ((at - canvas.min) / canvas.size()).to_pos2();
+            (id, Rect::from_min_max(part(area.min), part(area.max)))
+        });
+    }
+
+    /// How a bird answers to a tap in this frame, with its pivot and its height on the screen.
+    fn answer(&self, ctx: &Context, number: u32, place: &Place) -> Option<(Stir, Pos2, f32)> {
+        let stir = stir::now(ctx, Self::id(Some(number)))?;
+        let (canvas, [left, top, width, height]) = (self.canvas?, self.stickers.get(&number)?.area);
+        let [x, y] = stir.pivot;
+        let pivot = Point::new(left + x * width, top + y * height);
+        let pivot = self.to_screen(canvas, place.frame().to_canvas(pivot));
+        let scale = canvas.width() / self.size(canvas).x;
+        Some((stir, pivot, height * place.size * scale))
+    }
+
     /// How far a point of the screen is from a bird with this much room around it, in units. It is negative inside.
     pub fn distance(
         &self,
@@ -407,6 +438,19 @@ impl Stage {
             ui.ctx().request_repaint();
         }
         self.whole.paint(&painter, canvas, self.cover);
+        if let Some((id, area)) = self.tapped {
+            let whole = self.whole.now.as_ref().filter(|_| self.is_whole);
+            let stir = stir::now(ui.ctx(), id).zip(whole);
+            match stir {
+                Some((stir, whole)) => {
+                    let all = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
+                    let at = |part: Pos2| canvas.lerp_inside(part.to_vec2());
+                    let area = Rect::from_min_max(at(area.min), at(area.max));
+                    Bulge { area, stir }.paint(&painter, whole.id(), all, canvas);
+                }
+                None => self.tapped = None,
+            }
+        }
         if let Some((held, side)) = wish.held.zip(wish.handle) {
             if let Some((from, to, _)) = self.handle(birds, held, side) {
                 paint_handle(&painter, from, to);
@@ -415,7 +459,13 @@ impl Stage {
         if let Some(place) = wish.held.and_then(|held| self.place(held)) {
             let rim = birds[place.bird].outline.rim(-0.08);
             let rim = rim.into_iter().map(|own| place.frame().to_canvas(own));
-            let points = Vec::from_iter(rim.map(|at| self.to_screen(canvas, at)));
+            let answer = self.answer(ui.ctx(), place.bird as u32, &place);
+            let answer = answer.filter(|_| !self.is_whole);
+            let on_screen = |at: Point| {
+                let at = self.to_screen(canvas, at);
+                answer.map_or(at, |(stir, pivot, height)| stir.at(at, pivot, height))
+            };
+            let points = Vec::from_iter(rim.map(on_screen));
             for (radius, color) in [(2.6, paper()), (1.5, blue())] {
                 let dot = |at: &Pos2| Shape::circle_filled(*at, radius, color);
                 painter.extend(points.iter().map(dot));
@@ -496,11 +546,21 @@ impl Stage {
                 let at = frame.to_canvas(Point::new(own.x * pose.width, own.y));
                 canvas.min + vec2(at.x, at.y) * scale
             };
+            let answer = self.answer(ui.ctx(), number, &pose.place);
+            let paint = |mut mesh: Mesh| {
+                if let Some((stir, pivot, height)) = answer {
+                    for vertex in &mut mesh.vertices {
+                        vertex.pos = stir.at(vertex.pos, pivot, height);
+                        vertex.color = vertex.color * stir.tint();
+                    }
+                }
+                painter.add(mesh);
+            };
             let bent = wish
                 .bend
                 .and_then(|bend| bend(number, texture.id(), *area, &on_screen));
             if let Some(mesh) = bent {
-                painter.add(mesh);
+                paint(mesh);
                 continue;
             }
             let mut mesh = Mesh::with_texture(texture.id());
@@ -515,7 +575,7 @@ impl Stage {
                 mesh.vertices.push(Vertex { pos, uv, color });
             }
             mesh.indices.extend([0, 1, 2, 0, 2, 3]);
-            painter.add(mesh);
+            paint(mesh);
         }
         if !self.motion.is_still() {
             ui.ctx().request_repaint();
