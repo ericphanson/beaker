@@ -7,7 +7,7 @@ Cutouts of birds can move: they turn their heads, blink, beat their wings, and w
 beaker animate photos/ -o out.gif --layout ring --size 720x550
 ```
 
-The joints come from an addition to the detector ([joints.md](training/joints.md)), which is only downloaded (0.8 MB) when birds are to move or their joints are shown. Where it doesn't find them, beaker guesses them from the outline.
+The joints come from an addition to the detector ([joints.md](training/joints.md)), which is only downloaded (0.8 MB) when birds are to move, sit on a branch in a collage, or show their joints. Where it doesn't find them, beaker guesses them from the outline.
 
 ## How it works
 
