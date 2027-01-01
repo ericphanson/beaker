@@ -363,7 +363,7 @@ impl Studio {
                     RgbaImage::from_pixel(width, height, Rgba([r, g, b, 255]))
                 }
             };
-            scene.setting.draw_below(&mut below, &finish);
+            self.draw_below(&mut below, &scene, &finish);
             let mut above = RgbaImage::new(width, height);
             scene.setting.draw_above(&mut above, &finish);
             let places = scene.places.iter();
