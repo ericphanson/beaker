@@ -61,6 +61,8 @@ extern "C" {
     pub fn cutout(name: &str) -> Option<Vec<u8>>;
     /// The file with this background of a collage, in the same way.
     pub fn background(name: &str) -> Option<Vec<u8>>;
+    /// The file with this font for titles, in the same way.
+    pub fn font(name: &str) -> Option<Vec<u8>>;
     /// Whether this file could not be loaded. The next frame after a few seconds tries it again.
     #[wasm_bindgen(js_name = isMissing)]
     pub fn is_missing(name: &str) -> bool;

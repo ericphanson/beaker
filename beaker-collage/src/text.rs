@@ -1,43 +1,16 @@
 //! Words as outlines, for captions and for shapes that are filled with birds.
 
-use std::sync::LazyLock;
-
-use ab_glyph::{Font, FontRef, OutlineCurve};
+use ab_glyph::{Font, OutlineCurve};
 
 use crate::bird::Names;
 use crate::geometry::{on_curve, Point, Rect};
-
-pub const NOTO_SANS: &[u8] = include_bytes!("../fonts/NotoSans-Regular.ttf");
-
-/// Each style in the font that suits it, and in one that has more alphabets.
-static CAPTIONS: LazyLock<[FontRef; 2]> =
-    LazyLock::new(|| fonts(include_bytes!("../fonts/Alegreya-Medium.ttf")));
-static HEAVY: LazyLock<[FontRef; 2]> =
-    LazyLock::new(|| fonts(include_bytes!("../fonts/NationalPark-ExtraBold.ttf")));
+pub use crate::typeface::NOTO_SANS;
+use crate::typeface::{has_all, Typeface, OTHER};
 
 /// Lines into which a curve of a letter is divided.
 const PIECES: usize = 8;
 /// How far slanted letters lean to the right, as a fraction of their height.
 const SLANT: f32 = 0.2;
-
-fn fonts(first: &'static [u8]) -> [FontRef<'static>; 2] {
-    [first, NOTO_SANS].map(|font| FontRef::try_from_slice(font).expect("a bundled font is valid"))
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Weight {
-    Caption,
-    Heavy,
-}
-
-impl Weight {
-    fn fonts(self) -> &'static [FontRef<'static>; 2] {
-        match self {
-            Weight::Caption => &CAPTIONS,
-            Weight::Heavy => &HEAVY,
-        }
-    }
-}
 
 /// A line of text in a size at which an em has length 1. It starts at the origin, on the baseline.
 #[derive(Debug, Clone, Default)]
@@ -48,17 +21,21 @@ pub(crate) struct Line {
 }
 
 impl Line {
-    pub fn new(text: &str, weight: Weight) -> Self {
-        let fonts = weight.fonts();
-        let font = fonts.iter().find(|font| has_all(font, text));
-        let font = font.unwrap_or(&fonts[1]);
+    /// If a letter is missing in the font, the whole line is written in another one.
+    pub fn new(text: &str, face: Typeface) -> Self {
+        let font = face.font();
+        let font = if has_all(font, text) { font } else { &OTHER };
         let em = font.units_per_em().unwrap_or(1000.0);
         let mut line = Self::default();
+        let mut last = None;
         for glyph in text.chars().map(|letter| font.glyph_id(letter)) {
             // Letters that no font has are left out.
             if glyph.0 == 0 {
                 continue;
             }
+            let closer = last.map_or(0.0, |last| font.kern_unscaled(last, glyph));
+            last = Some(glyph);
+            line.width += closer / em;
             let left = line.width;
             let point = |p: ab_glyph::Point| Point::new(left + p.x / em, -p.y / em);
             for curve in font.outline(glyph).into_iter().flat_map(|o| o.curves) {
@@ -121,18 +98,13 @@ pub fn missing(text: &str) -> Vec<char> {
     text.chars().filter(is_missing).collect()
 }
 
-fn has_all(font: &FontRef, text: &str) -> bool {
-    let is_there = |letter: char| letter.is_whitespace() || font.glyph_id(letter).0 != 0;
-    text.chars().all(is_there)
-}
-
 /// The names of a bird that a caption can show: the first is the main one, and the second, if there is
 /// one, the scientific name. Names in alphabets that the fonts do not have are left out.
 pub(crate) fn captions(names: &Names) -> Vec<&str> {
     let names = [names.english.as_deref(), Some(&names.scientific)];
     let can_write = |name: &&str| {
-        let mut fonts = Weight::Caption.fonts().iter();
-        !name.trim().is_empty() && fonts.any(|font| has_all(font, name))
+        let is_there = Typeface::Book.has_all(name) || has_all(&OTHER, name);
+        !name.trim().is_empty() && is_there
     };
     names.into_iter().flatten().filter(can_write).collect()
 }
@@ -143,20 +115,19 @@ mod tests {
 
     #[test]
     fn text_has_the_size_that_it_should() {
-        let line = Line::new("Hx", Weight::Caption);
+        let line = Line::new("Hx", Typeface::Book);
         let bounds = line.bounds();
         assert!((0.55..0.75).contains(&-bounds.top), "{bounds:?}");
         assert!(bounds.bottom.abs() < 0.02 && bounds.right <= line.width);
-        let longer = Line::new("Hxx", Weight::Caption);
+        let longer = Line::new("Hxx", Typeface::Book);
         assert!(longer.width > line.width);
     }
 
     #[test]
     fn it_is_known_which_letters_the_font_has() {
-        let [_, font] = Weight::Heavy.fonts();
         for letter in (char::MIN..=char::MAX).filter(|letter| !letter.is_whitespace()) {
             let is_missing = !missing(&letter.to_string()).is_empty();
-            let is_there = font.glyph_id(letter).0 != 0;
+            let is_there = OTHER.glyph_id(letter).0 != 0;
             assert_eq!(is_missing, !is_there, "{:x}", letter as u32);
         }
     }
@@ -171,7 +142,7 @@ mod tests {
         assert_eq!(captions(&names("Great Tit")), ["Great Tit", "Parus major"]);
         assert_eq!(captions(&names("Большая синица")).len(), 2);
         assert_eq!(captions(&names("大山雀")), ["Parus major"]);
-        assert!(Line::new("大山雀", Weight::Caption).edges.is_empty());
-        assert!(!Line::new("Большая", Weight::Caption).edges.is_empty());
+        assert!(Line::new("大山雀", Typeface::Book).edges.is_empty());
+        assert!(!Line::new("Большая", Typeface::Book).edges.is_empty());
     }
 }

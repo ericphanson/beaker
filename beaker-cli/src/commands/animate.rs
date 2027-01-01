@@ -26,7 +26,7 @@ use serde::Deserialize;
 
 use super::cast::{Cast, Scissors, Told, HIDDEN};
 use super::{check_usage, collage, find, pipe, standard_input, Job};
-use crate::cli::{Animate, Background, Collage, General, Target};
+use crate::cli::{Animate, Background, Collage, General, Target, Titling};
 use crate::progress;
 
 /// Frames per second. With fewer, the wings of small birds flicker.
@@ -127,7 +127,7 @@ pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
 fn check(args: &Animate) -> Result<()> {
     let is_text = matches!(args.layout, Some(Layout::Shape(Shape::Text(_))));
     check_usage(args.text.is_none() || is_text, "--text needs --layout text")?;
-    collage::check_text(args.text.as_deref())?;
+    collage::check_text("--text", args.text.as_deref())?;
     let (is_right, why) = match &args.background {
         Background::Auto => (true, ""),
         Background::Transparent => (false, "an animation cannot be transparent"),
@@ -472,6 +472,7 @@ fn like_collage(args: &Animate, layout: &Layout) -> Collage {
         adjust: Vec::new(),
         main: None,
         text: args.text.clone(),
+        title: Titling::default(),
         no_names: args.no_names,
         gaze: None,
         max_turn: None,

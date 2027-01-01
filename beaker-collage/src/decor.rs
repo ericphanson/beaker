@@ -215,20 +215,27 @@ fn are_of_two_waters(one: Decoration, other: Decoration) -> bool {
     is_pair(one, other) || is_pair(other, one)
 }
 
-/// Up to four decorations that suit these birds and the picture behind them. Some stay away later if there is no
-/// [room](Spot::has_room) for them. Another seed gives other ones.
-pub fn some(birds: &[&Bird], behind: Option<Scenery>, seed: u64) -> Vec<Decoration> {
+/// Decorations that suit these birds, the picture behind them and the decorations that are `there`: up to four with those,
+/// but at least one. Some stay away later if there is no [room](Spot::has_room) for them. Another seed gives other ones.
+pub fn some(
+    birds: &[&Bird],
+    behind: Option<Scenery>,
+    there: &[Decoration],
+    seed: u64,
+) -> Vec<Decoration> {
     let mut dice = Dice::new(seed.wrapping_mul(31) + birds.len() as u64);
     let mut left = suiting(birds, behind);
     for (_, score) in &mut left {
         *score *= dice.between(0.5, 1.0);
     }
+    left.retain(|(one, _)| !there.contains(one));
     let count = match birds.len() {
         0 | 1 => 4,
         2..=8 => 3,
-        _ => 2,
+        _ => 2_usize,
     };
-    let mut found = Vec::new();
+    let count = count.saturating_sub(there.len()).max(1);
+    let mut found = there.to_vec();
     for k in 0..count {
         let may_join = |one: &Decoration| {
             found.iter().all(|other: &Decoration| {
@@ -250,7 +257,7 @@ pub fn some(birds: &[&Bird], behind: Option<Scenery>, seed: u64) -> Vec<Decorati
             *score = 0.0;
         }
     }
-    found
+    found.split_off(there.len())
 }
 
 /// Where a decoration is, and whether it is in front of the birds.
@@ -431,15 +438,18 @@ impl Room {
             true => [0.8, 0.0],
             false => [0.5, 0.28],
         };
-        let has_room =
-            seen >= least && share(Cell::Outside) <= most_outside && share(Cell::Caption) == 0.0;
+        let is_over_text = share(Cell::Caption) > 0.0;
+        let has_room = seen >= least && share(Cell::Outside) <= most_outside && !is_over_text;
         // Rather at the sides, so that the birds stay in the middle, and away from other decorations.
         let size = self.view.size();
         let aside = 2.0 * (at.x - self.view.center().x).abs() / size.x;
         let near = self.others.iter().map(|other| (*other - at).length());
         let near = near.fold(f32::INFINITY, f32::min) / (0.6 * size.x.max(size.y));
         let score = seen * seen * (0.8 + 0.2 * aside.min(1.0)) * near.min(1.0).sqrt();
-        Some((if has_room { score } else { HIDDEN * score }, has_room))
+        let worth = if has_room { 1.0 } else { HIDDEN };
+        // A name that cannot be read is worse than a decoration that cannot be seen.
+        let worth = worth * if is_over_text { HIDDEN } else { 1.0 };
+        Some((worth * score, has_room))
     }
 }
 
@@ -663,7 +673,7 @@ mod tests {
             birds
         };
         let found = |birds: &[Bird], behind, seed| {
-            let found = some(&Vec::from_iter(birds), behind, seed);
+            let found = some(&Vec::from_iter(birds), behind, &[], seed);
             assert!((1..=4).contains(&found.len()), "{behind:?}: {found:?}");
             let in_sky = found.iter().filter(|one| one.is_in_sky()).count();
             assert!(in_sky < 2, "{found:?}");
@@ -686,6 +696,14 @@ mod tests {
                 .all(suits(Habitat::OpenWater)));
             let at_night = found(&swimming, Some(Scenery::Night), seed);
             assert!(at_night.contains(&Decoration::Moon), "{at_night:?}");
+            // With a kite, nothing else is in the sky. Something is added even if there are enough already.
+            let kite = [Decoration::Kite];
+            let beside = some(&Vec::from_iter(&forest), None, &kite, seed);
+            assert_eq!(beside.len(), 2);
+            assert!(!beside.iter().any(Decoration::is_in_sky), "{beside:?}");
+            let many = &Decoration::ALL[..4];
+            let one = some(&Vec::from_iter(&forest), None, many, seed);
+            assert!(one.len() == 1 && !many.contains(&one[0]), "{one:?}");
             for no_ground in [Scenery::Sky, Scenery::Sunset] {
                 let found = found(&forest, Some(no_ground), seed);
                 assert!(!found.iter().any(|one| one.origin().site.is_low()));

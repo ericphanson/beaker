@@ -65,8 +65,10 @@ const LINE: f32 = 48.0;
 const STRIP: f32 = 54.0;
 const TABS: f32 = 48.0;
 const CONTENT: f32 = 172.0;
-/// Enough for the colors, the pictures and the field for the title under a collage.
+/// Enough for three rows of things to touch.
 const LOW: f32 = 148.0;
+/// Enough for two such rows and knobs.
+const HIGH: f32 = 196.0;
 const FIELD: f32 = 60.0;
 /// The height of the tabs beside a view, which can be in several rows.
 const ROW: f32 = 50.0;
@@ -129,6 +131,7 @@ pub fn parts(
                     DrawerSize::None => 0.0,
                     DrawerSize::Tabs => TABS,
                     DrawerSize::Low => TABS + LOW,
+                    DrawerSize::High => TABS + HIGH,
                     DrawerSize::Field => FIELD,
                     DrawerSize::Open | DrawerSize::Left => TABS + CONTENT,
                 },
@@ -209,9 +212,10 @@ pub enum DrawerSize {
     None,
     /// Only the tabs, so that a photo above it has more room.
     Tabs,
-    /// Open, for a drawer that `is_low`.
     Low,
+    /// Open, as most are.
     Open,
+    High,
     /// Without the tabs, while somebody types into a field of it on a phone. The places and the strip are hidden, too.
     Field,
     /// On a computer, filters are at the left.
@@ -837,7 +841,7 @@ struct Rest {
 }
 
 /// The space beside the texts of all tabs, which is less if they only fit on a small phone so.
-const BESIDE: [f32; 2] = [14.0, 24.0];
+const BESIDE: [f32; 2] = [10.0, 24.0];
 
 fn tab_widths(ui: &Ui, tabs: &[Tab], room: f32) -> Vec<f32> {
     let painter = ui.painter();

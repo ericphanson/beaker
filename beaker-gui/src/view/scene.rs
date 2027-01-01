@@ -277,7 +277,7 @@ impl Set {
                     }));
                     let ends = Vec::from_iter(layer.points.iter().map(|at| to_screen(*at)));
                     let size = Rect::from_points(&ends).size().length();
-                    bones::draw(painter, &own, size, to_screen);
+                    bones::draw_rig(painter, &own, size, to_screen);
                 }
                 Look::Tag(text) => {
                     let (Some(text), [from, to]) = (explained.texts.get(text), &layer.points[..])

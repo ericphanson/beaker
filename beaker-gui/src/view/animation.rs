@@ -25,6 +25,7 @@ use crate::collage::studio::scene::Order as OfScene;
 use crate::collage::studio::Order as Any;
 use crate::collage::{self, Paper, Plan};
 use crate::collection::Item;
+use crate::frame::DrawerSize;
 use crate::nav;
 use crate::sheets::collage::can_share;
 use crate::style::{blue, bold, paper, sans, BODY, SMALL};
@@ -256,7 +257,7 @@ impl View for Animated<'_> {
         if let Some(bird) = self.0.held_bird() {
             return own("Joints", cx.collection.title_of(self.0.cast.item(bird)));
         }
-        self.0.title(cx)
+        View::title(&*self.0, cx)
     }
 
     fn body(&mut self, ui: &mut Ui, cx: &mut Cx) {
@@ -389,8 +390,8 @@ impl Drawer for Animated<'_> {
         }
     }
 
-    fn is_low(&self) -> bool {
-        true
+    fn size(&self) -> DrawerSize {
+        DrawerSize::Low
     }
 }
 
@@ -594,7 +595,7 @@ impl Collages {
             let ends = bones.iter().flat_map(|bone| bone.ends);
             let ends = Vec::from_iter(ends.map(|end| pos2(end.at.x, end.at.y)));
             let size = Rect::from_points(&ends).size().length();
-            bones::draw(&painter, bones, size, |at| pos2(at.x, at.y));
+            bones::draw_rig(&painter, bones, size, |at| pos2(at.x, at.y));
         }
     }
 

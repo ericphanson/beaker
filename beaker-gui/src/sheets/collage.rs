@@ -63,6 +63,9 @@ impl Sheet for Save {
             Kind::Jpeg => "Small, and every program opens it.",
             Kind::Png if kinds.len() == 1 => "With a transparent background.",
             Kind::Png => "Without any loss, but the file is several times larger.",
+            Kind::Svg if self.offer.has_text => {
+                "The lines themselves, for a plotter or a laser cutter, at any size. The words are left out."
+            }
             Kind::Svg => "The lines themselves, for a plotter or a laser cutter, at any size.",
         };
         match problem {

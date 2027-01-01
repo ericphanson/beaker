@@ -113,7 +113,7 @@ web-build:
     export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="-C target-feature=+simd128" # Browsers have it since 2023
     npm ci --prefix beaker-gui/web --ignore-scripts --no-audit --no-fund
     mkdir -p "$site"
-    rm -rf "${site:?}"/app* "${site:?}"/runtime* "${site:?}"/examples* "${site:?}"/backgrounds* "${site:?}"/commit.txt
+    rm -rf "${site:?}"/app* "${site:?}"/runtime* "${site:?}"/examples* "${site:?}"/backgrounds* "${site:?}"/fonts* "${site:?}"/commit.txt
     # One program for the page and one for its web workers. They share the files in snippets/
     for program in "page beaker-gui" "workers beaker-work"; do
         read -r feature name <<< "$program"
@@ -134,13 +134,18 @@ web-build:
     cp beaker-collage/decorations/*.webp "$site/backgrounds/decorations"
     backgrounds=backgrounds-$(version "$site/backgrounds")
     mv "$site/backgrounds" "$site/$backgrounds"
-    sed "s|\./runtime/|./$runtime/|g; s|\./examples|./$examples|g; s|\./backgrounds|./$backgrounds|g" beaker-gui/web/page.js > "$site/app/page.js"
+    mkdir "$site/fonts"
+    cp beaker-collage/fonts/*.ttf "$site/fonts"
+    rm "$site/fonts/NotoSans-Regular.ttf" # It is in the program
+    fonts=fonts-$(version "$site/fonts")
+    mv "$site/fonts" "$site/$fonts"
+    sed "s|\./runtime/|./$runtime/|g; s|\./examples|./$examples|g; s|\./backgrounds|./$backgrounds|g; s|\./fonts|./$fonts|g" beaker-gui/web/page.js > "$site/app/page.js"
     cp beaker-gui/web/{worker,frames,studio}.js beaker-gui/fonts/*.ttf beaker-gui/assets/species.txt "$site/app"
     app=app-$(version "$site/app")
     mv "$site/app" "$site/$app"
     session=$(cd "$site/$app" && echo snippets/*/src/session_web.js)
     # sw.js drops the directories that the page does not name
-    sed "s|\./app/session_web.js|./app/$session|; s|\./app/|./$app/|g; s|\./runtime/|./$runtime/|; s|</html>|<!-- $runtime $examples $backgrounds -->\n</html>|" \
+    sed "s|\./app/session_web.js|./app/$session|; s|\./app/|./$app/|g; s|\./runtime/|./$runtime/|; s|</html>|<!-- $runtime $examples $backgrounds $fonts -->\n</html>|" \
         beaker-gui/web/index.html > "$site/index.html"
     cat beaker-gui/web/node_modules/fzstd/umd/index.js beaker-gui/web/sw.js > "$site/sw.js"
     node beaker-gui/web/pack.mjs "$site"/*/*.{wasm,ttf,txt}

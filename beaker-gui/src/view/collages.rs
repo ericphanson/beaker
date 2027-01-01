@@ -9,6 +9,8 @@ mod cast;
 mod choose;
 mod decorations;
 mod film;
+mod fonts;
+mod lettering;
 mod panels;
 mod piece;
 #[path = "scene.rs"]
@@ -36,6 +38,7 @@ use self::cast::{Cast, New, Seat};
 use self::choose::Chooser;
 use self::decorations::Decor;
 use self::film::Film;
+use self::fonts::Fonts;
 pub use self::panels::{title, DESIGNS};
 use self::piece::{Original, Place};
 use self::stage::{Stage, Wish};
@@ -177,6 +180,9 @@ pub struct Collages {
     decor: Decor,
     /// The decorations in the order in which they suit the birds.
     offered: Vec<Decoration>,
+    /// Whether beaker chooses decorations as soon as all birds have their places.
+    decorates_soon: bool,
+    fonts: Fonts,
     chooser: Chooser,
     /// While birds are chosen, the first one is shown as it is, and not as a pattern.
     is_first_plain: bool,
@@ -308,6 +314,8 @@ impl View for Collages {
         let time = ui.input(|input| input.time);
         self.backdrops.look(self.choice.recipe.paper, time);
         self.look_at_decorations(ui.ctx(), time);
+        self.fonts
+            .look(&self.choice.recipe.fonts(self.kind()), time);
         let is_over =
             |input: &egui::InputState| !input.pointer.any_down() && !input.pointer.any_released();
         if self.is_dragging && ui.input(is_over) {
@@ -630,10 +638,8 @@ impl Collages {
         let own = &collection.own().names;
         let is_own = |number: &u32| own.contains_key(&self.cast.item(*number));
         let differs = |plan: &Plan| {
-            let hands = plan.decorations.iter().map(|(_, hand)| hand);
-            let is_moved = hands.into_iter().any(|hand| *hand != Hand::default());
+            let is_moved = plan.decorations.iter().any(|(_, hand)| hand.is_changed());
             let differs = [
-                (!plan.title.is_empty(), "leaves out the title"),
                 (
                     !plan.hands.is_empty(),
                     "does not move the birds that you moved",
@@ -686,6 +692,7 @@ impl Collages {
                 })
                 .unwrap_or_default(),
             differs: plan.map(differs).unwrap_or_default(),
+            has_text: plan.is_some_and(|plan| !plan.title.text.trim().is_empty()) || has_names,
         }
     }
 }
@@ -1234,6 +1241,7 @@ impl Collages {
             self.original.forget_studios();
             self.backdrops.forget_studios();
             self.decor.forget_studio();
+            self.fonts.forget_studios();
             self.cast.forget();
             self.animation.forget();
             self.scenes.forget();
@@ -1667,8 +1675,9 @@ impl Collages {
             false => &[],
         };
         let decoration = self.decor.since(decorations);
+        let font = self.fonts.waiting().first().map(|(_, since)| *since);
         let waiting = self.ordered_at().or(self.original.since());
-        let waiting = waiting.or(backdrop).or(decoration);
+        let waiting = waiting.or(backdrop).or(decoration).or(font);
         let waiting = waiting.map(|since| time - since);
         let stopped = self.gives_up().then(|| STOPPED.into());
         if let Some(problem) = stopped.or(self.stage.problem.clone()) {
@@ -1708,7 +1717,8 @@ impl Collages {
             let text = if self.decor.is_missing(decorations) {
                 Some("The decoration did not load. Trying again…")
             } else {
-                let is_late = !decorations.is_empty() && self.decorations_wait(cx);
+                let is_late = !decorations.is_empty() || self.decorates_soon;
+                let is_late = is_late && self.decorations_wait(cx);
                 is_late.then_some("The decorations come when all birds have their places")
             };
             if let Some(text) = text {
@@ -1719,13 +1729,13 @@ impl Collages {
         if is_changing || self.held.is_some() || is_choosing(cx) {
             return;
         }
-        if has_background && self.backdrops.is_missing() {
-            pill(
-                ui,
-                canvas,
-                "The background did not load. Trying again…",
-                None,
-            );
+        let missing = [
+            (has_background && self.backdrops.is_missing(), "background"),
+            (self.fonts.is_missing(), "font"),
+        ];
+        if let Some((_, what)) = missing.iter().find(|(is_missing, _)| *is_missing) {
+            let text = format!("The {what} did not load. Trying again…");
+            pill(ui, canvas, &text, None);
             return;
         }
         let kind = self.kind();
@@ -1917,12 +1927,16 @@ impl Collages {
             .is_some_and(|(number, ..)| *number > self.stage.shown.max(self.outdated));
         let has_backdrop = self.backdrops.since().is_none();
         let waits = self.decorations_wait(cx);
+        let waiting = self.fonts.waiting();
         let named = |mut plan: Plan, kind: Kind| {
             if !has_backdrop {
                 plan.without_picture();
             }
             let is_there = |one: &Decorated| !waits && self.decor.has(one.what);
             plan.decorations.retain(|(one, _)| is_there(one));
+            for (font, _) in &waiting {
+                plan.without_font(*font);
+            }
             let names = |bird: &u32| Some(collection.name(self.cast.item(*bird)).1?.into());
             if kind.has_names() && plan.style.has_names {
                 plan.names = plan.birds.iter().map(names).collect();
@@ -1994,6 +2008,7 @@ impl Collages {
             self.original.bring(live, Place::Large, is_from_photo);
             self.backdrops.bring(live, Place::Large);
             self.decor.bring(live, &self.choice.decorations);
+            self.fonts.bring(live, Place::Large);
             live.order(Order::Show {
                 number,
                 plan: asked.plan.clone().into(),
@@ -2031,6 +2046,7 @@ impl Collages {
             }
         }
         self.backdrops.bring(side, Place::Previews);
+        self.fonts.bring(side, Place::Previews);
         let is_ready = self.original.is_ready();
         let (star, others): (Vec<_>, Vec<_>) = birds
             .iter()
@@ -2042,7 +2058,6 @@ impl Collages {
         if !is_open || !has_enough {
             (self.sample, self.sampled) = (all, self.cast.round);
         }
-        let expected = self.expected.min(FEW);
         let plan = |id: u32| {
             let size = [900, 900];
             let mut choice = self.choice.clone();
@@ -2079,14 +2094,18 @@ impl Collages {
                 }
             }
             choice.recipe.format = None;
-            let birds = match kind.pattern() {
-                Some(_) if kind.is_from_photo() => &birds[..],
-                // A pattern chooses the best of all birds, so that it is the same as in the collage.
-                Some(_) => &self.sample,
-                None => &self.sample[..self.sample.len().min(FEW)],
+            // A special bird is the best of all, so that it is the same as in the collage.
+            let most = if kind.which().is_some() {
+                usize::MAX
+            } else {
+                FEW
+            };
+            let birds = match kind.is_from_photo() {
+                true => &birds[..],
+                false => &self.sample[..self.sample.len().min(most)],
             };
             Plan {
-                places: choice.recipe.places(kind, expected),
+                places: choice.recipe.places(kind, self.expected.min(most)),
                 ..named(self.original.plan(&choice, kind, birds, size), kind)
             }
         };
@@ -2119,13 +2138,18 @@ impl Collages {
         (kinds, kind)
     }
 
-    /// Whether the picture behind the birds or a decoration is still to come. If it cannot be downloaded, the collage is saved
-    /// without it.
+    /// Whether the picture behind the birds, a decoration or a font is still to come. If it cannot be downloaded, the collage
+    /// is saved without it.
     fn waits_for_files(&self, plan: &Plan) -> bool {
-        let has_color = matches!(self.choice.recipe.paper, Paper::Picture(_))
-            && matches!(plan.paper, Paper::Color(_));
+        let recipe = &self.choice.recipe;
+        let has_color =
+            matches!(recipe.paper, Paper::Picture(_)) && matches!(plan.paper, Paper::Color(_));
         let decorations = &self.choice.decorations;
+        let kind = self.kind();
+        let has_fonts = plan.title == recipe.title(kind)
+            && (kind != Kind::Word || plan.style.dials == recipe.tuning(kind).dials);
         has_color && !self.backdrops.is_missing()
+            || !has_fonts && !self.fonts.is_missing()
             || self.can_move()
                 && self.decor.since(decorations).is_some()
                 && !self.decor.is_missing(decorations)
@@ -2384,7 +2408,7 @@ impl Collages {
 
     pub fn shown_title(&self) -> &str {
         let asked = self.ordered.as_ref().map(|(.., asked)| asked);
-        asked.map_or("", |asked| &asked.plan.title)
+        asked.map_or("", |asked| &asked.plan.title.text)
     }
 
     pub fn shown_paper(&self) -> Option<Paper> {

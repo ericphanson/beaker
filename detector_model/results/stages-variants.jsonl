@@ -1,0 +1,8 @@
+{"name": "plain-600", "photos": 600, "grass": false, "grass_weight": null, "epochs": 12, "seed": 0, "loss": 0.3322, "right": 88.56, "bands": 70.5, "wrong": 3.2, "curve": true}
+{"name": "plain-1250", "photos": 1250, "grass": false, "grass_weight": null, "epochs": 12, "seed": 0, "loss": 0.2894, "right": 89.88, "bands": 70.0, "wrong": 2.8, "curve": true}
+{"name": "plain-2500", "photos": 2500, "grass": false, "grass_weight": null, "epochs": 12, "seed": 0, "loss": 0.2711, "right": 90.49, "bands": 70.2, "wrong": 2.3, "curve": true}
+{"name": "plain-5000", "photos": 5000, "grass": false, "grass_weight": null, "epochs": 10, "seed": 0, "loss": 0.2555, "right": 91.03, "bands": 69.9, "wrong": 2.0, "curve": true}
+{"name": "grass-w25", "photos": 5000, "grass": true, "grass_weight": 0.25, "epochs": 10, "seed": 0, "loss": 0.2559, "right": 91.02, "bands": 70.3, "wrong": 2.1, "curve": false}
+{"name": "all-plain", "photos": 11997, "grass": false, "grass_weight": null, "epochs": 12, "seed": 0, "loss": 0.2389, "right": 91.48, "bands": 71.1, "wrong": 1.8, "curve": true}
+{"name": "all", "photos": 11997, "grass": true, "grass_weight": 0.25, "epochs": 12, "seed": 0, "loss": 0.2391, "right": 91.56, "bands": 70.9, "wrong": 2.0, "curve": false}
+{"name": "all-seed-1", "photos": 11997, "grass": true, "grass_weight": 0.25, "epochs": 12, "seed": 1, "loss": 0.2412, "right": 91.54, "bands": 71.8, "wrong": 2.0, "curve": false}

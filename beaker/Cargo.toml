@@ -33,12 +33,13 @@ once_cell = "1.21"
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 imageproc = { version = "0.25", default-features = false, features = ["rayon"] } # Its default features would add AVIF, EXR and other formats to `image`
 ab_glyph = "0.2.31"
-fast_image_resize = { version = "5", features = ["rayon"] }
+fast_image_resize = "5"
 kamadak-exif = "0.6"
 rayon = "1.10"
 
 # Not in a browser, where ONNX Runtime Web runs the models (src/session_web.rs)
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+fast_image_resize = { version = "5", features = ["rayon"] }
 ort     = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "half", "download-binaries", "tls-rustls", "api-24"] }
 ureq    = { version = "3.6", default-features = false, features = ["rustls"] }
 

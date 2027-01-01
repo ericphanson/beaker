@@ -109,7 +109,7 @@ The texts are for people, and can change in any version. `beaker animate --expla
 
 ### Joints
 
-Beaker can also find the joints of each bird, but it doesn't download the model for this yet. If you have it, set `BEAKER_JOINTS_MODEL_PATH` to its path. Then the commands that run the detector also print `birds[].joints`, which has the fields `bill` (its tip), `neck` (its base), `tail_base`, `tail` (its tip), `legs` and `wings`. Each of the two `legs` is a list of three joints: where the leg leaves the feathers, the ankle and the foot. Each of the two `wings` has the shoulder, the wrist and the tip. Which leg or wing is the left one is a guess. [joints.md](training/joints.md) describes the joints in detail. Each joint looks like this:
+Beaker can also find the joints of each bird, but it doesn't download the model for this yet. If you have it, set `BEAKER_JOINTS_MODEL_PATH` to its path. Then the commands that run the detector run it on the processor, and also print `birds[].joints`. This has the fields `bill` (its tip), `neck` (its base), `tail_base`, `tail` (its tip), `legs` and `wings`. Each of the two `legs` is a list of three joints: where the leg leaves the feathers, the ankle and the foot. Each of the two `wings` has the shoulder, the wrist and the tip. Which leg or wing is the left one is a guess. [joints.md](training/joints.md) describes the joints in detail. Each joint looks like this:
 
 ```json
 {"at":{"x":131.5,"y":165.3},"seen":7.1,"sure":0.89}
@@ -118,7 +118,7 @@ Beaker can also find the joints of each bird, but it doesn't download the model 
 | Field of a joint | Meaning |
 |:--|:--|
 | at | Where it is, in pixels of the photo. If the joint is hidden, this is the best guess |
-| seen | Above 0 if the joint can be seen. For the bill, the neck and the tail this is not reliable |
+| seen | Above 0 if the joint can be seen. For the bill, the neck and the tail, this is not reliable |
 | sure | How certain the place is, from 0 to 1 |
 
 ### Omitted fields

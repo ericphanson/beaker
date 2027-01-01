@@ -92,7 +92,7 @@ pub struct About {
     /// The habitat in the photo. `None` if it is uncertain. It isn't known to `beaker::collage::cut_out`, so set it afterward.
     pub habitat: Option<Habitat>,
     pub habitat_sure: Option<f32>,
-    /// Only for animations.
+    /// `None` if the detector hasn't looked for them. Collages don't need them.
     pub joints: Option<Joints>,
     /// How many other birds are in the picture, because they overlap in the photo.
     pub others: usize,
@@ -877,6 +877,24 @@ mod tests {
             visible(&bird(None).without_loose_pieces()),
             body + foot + wing
         );
+    }
+
+    #[test]
+    fn joints_stay_where_they_are_on_the_bird() {
+        // The bird begins 30 pixels from the left and 20 from the top.
+        let pixels = RgbaImage::from_fn(200, 120, |x, y| {
+            let is_in = (30..170).contains(&x) && (20..100).contains(&y);
+            Rgba([90, 130, 170, if is_in { 255 } else { 0 }])
+        });
+        let mut joints = Joints::default();
+        joints.legs[1][2].at = Point::new(70.0, 90.0);
+        let about = About {
+            joints: Some(joints),
+            ..About::default()
+        };
+        let bird = Bird::new(pixels, about).unwrap();
+        let foot = |bird: &Bird| bird.about.joints.unwrap().legs[1][2].at;
+        assert_eq!(foot(&bird), Point::new(40.0, 70.0));
     }
 
     #[test]

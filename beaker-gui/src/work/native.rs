@@ -37,6 +37,7 @@ use crate::collage::cutouts::{Cut, Cutout, MOST};
 use crate::collage::Detail;
 use crate::collection::{merit, portrait};
 use crate::kept::{id, Diary, Entry, Kept, Line, MOST_BYTES};
+use crate::outline::{Outlines, Traced};
 use crate::view::Pick;
 
 mod save;
@@ -641,7 +642,12 @@ fn cut_all(cuts: &[Cut], options: &Options, kept: &Kept, post: &Post, watch: &Wa
     let tell = |cut: &Cut, cutout: Result<Cutout>| {
         let cutout = cutout.map(|cutout| Box::new(cutout.of(cut)));
         let cutout = cutout.map_err(|error| format!("{error:#}"));
-        post.send(News::Cut(cut.number, cutout));
+        if !Outlines::is_own(cut.number) {
+            post.send(News::Cut(cut.number, cutout));
+        } else if !cutout.as_ref().is_ok_and(|cutout| cutout.is_round) {
+            let traced = cutout.map(|cutout| Traced::of(&cutout));
+            post.send(News::Traced(cut.number, traced));
+        }
     };
     let left = Mutex::new(Vec::new());
     let next = std::sync::atomic::AtomicUsize::new(0);

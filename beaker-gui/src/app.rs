@@ -545,7 +545,7 @@ impl App {
             room -= match &news {
                 News::Tile(_, Ok(picture)) => 25 + (picture.pixels().len() / 5000) as i32,
                 News::Tile(..) | News::Full(..) => 25,
-                News::Cut(..) | News::Excerpt(..) => 100,
+                News::Cut(..) | News::Traced(..) | News::Excerpt(..) => 100,
                 _ => 1,
             };
             has_changed |= !matches!(
@@ -555,6 +555,7 @@ impl App {
                     | News::Doing(_)
                     | News::Saving(_)
                     | News::Cut(..)
+                    | News::Traced(..)
                     | News::Excerpt(..)
                     | News::Cutting(_)
             );
@@ -677,10 +678,11 @@ impl App {
             News::Cut(number, cutout) => {
                 let is_round = cutout.as_ref().is_ok_and(|cutout| cutout.is_round);
                 cutouts::note(&mut self.cuts, number, is_round);
-                match Outlines::is_own(number) {
-                    true => self.views.photo.outlines.put(number, cutout),
-                    false => self.views.collages.put(ctx, number, cutout),
-                }
+                self.views.collages.put(ctx, number, cutout);
+            }
+            News::Traced(number, traced) => {
+                cutouts::note(&mut self.cuts, number, false);
+                self.views.photo.outlines.put(number, traced);
             }
             News::Excerpt(bird, closeness, detail) => {
                 self.views.collages.see(ctx, bird, closeness, detail);
@@ -1519,12 +1521,9 @@ impl App {
             };
             let is_collage =
                 matches!(place, Place::Collages | Place::Animation) && steps.is_empty();
-            let is_low = view.drawer(&cx).is_some_and(|drawer| drawer.is_low());
-            let size = |tab: Option<usize>| match tab {
-                Some(_) if is_low => DrawerSize::Low,
-                Some(_) => DrawerSize::Open,
-                None => DrawerSize::Tabs,
-            };
+            let open = view.drawer(&cx).map(|drawer| drawer.size());
+            let open = open.unwrap_or(DrawerSize::Open);
+            let size = |tab: Option<usize>| tab.map_or(DrawerSize::Tabs, |_| open);
             let drawer = if has_filters {
                 if frame.is_desk() {
                     DrawerSize::Left
@@ -1546,7 +1545,7 @@ impl App {
             // Behind a sheet with a text field, nothing moves.
             let page = area.with_max_y(area.max.y + if has_sheet { keyboard } else { 0.0 });
             let drawer = match drawer {
-                DrawerSize::Low | DrawerSize::Open
+                DrawerSize::Low | DrawerSize::Open | DrawerSize::High
                     if keyboard > 0.0 && !has_sheet && !frame.is_desk() =>
                 {
                     DrawerSize::Field

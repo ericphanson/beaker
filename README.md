@@ -181,11 +181,19 @@ There are 13 layouts, and `beaker collage --help` lists them all. In `stare`, ev
 
 There are also 7 patterns, which repeat the birds that suit them best. `rosette` has up to three rings of birds. `flower` and `tiles` are kaleidoscopes of a piece of the photo itself, with the leaves and the sky, and beaker takes the photo in which this works best. You can also [choose the piece](docs/reference.md#flowers-and-wallpaper) with `--piece`. In `fit`, birds interlock without touching each other, and in `escher`, one bird interlocks with itself. `mosaic` is a bird made of birds, and `border` has friezes, one above the other. Use `--copies` to change how often a bird is repeated.
 
-To choose the bird in the middle of `stare`, the silhouette, the large bird of `mosaic`, or the one that another pattern repeats, pass its photo with `--main`. Patterns also have settings of their own, such as the number of rings, which `beaker collage --help` lists under `--adjust`:
+To choose the bird in the middle of `stare`, the silhouette, the large bird of `mosaic`, or the one that another pattern repeats, pass its photo with `--main`. Patterns also have settings of their own, such as the number of rings, and `text` has the font of the word. They are in the list that `beaker collage --help` has for `--adjust`:
 
 ```bash
 beaker collage photos/ --layout mosaic --main heron.jpg --adjust close=0   # all of the heron, not only its head
 beaker collage photos/ --layout rosette --adjust rings=2,lean=20
+beaker collage photos/ --layout text --text HERON --adjust letters=poster
+```
+
+`--title` writes a title above the birds, in one of 12 fonts. It can also be larger, have another color, be somewhere else, or have an outline or a shadow, so that it stands out from a picture:
+
+```bash
+beaker collage photos/ --title "Birds of May" --font poster --title-size 200
+beaker collage photos/ --title "Birds of May" --font script --title-place bottom-left --background sky --title-edge outline
 ```
 
 With `--print`, a collage looks as if it was printed by hand: in overlapping dots of two to four inks, as one unbroken line for each color, as a spiral, as a cyanotype or as an engraving. Beaker chooses the inks and the paper to suit the birds, or you can choose them with `--inks yellow,medium-blue` and `--background`. Lines and spirals can also be saved as `.svg`, for example for a pen plotter.

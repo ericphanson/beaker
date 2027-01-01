@@ -81,7 +81,7 @@ fn main() -> Result<()> {
         Some(Value::Number(seed)) => {
             let all = Vec::from_iter(&birds);
             let seed = seed.as_u64().context("a seed is a whole number")?;
-            (decor::some(&all, scenery, seed), true)
+            (decor::some(&all, scenery, &[], seed), true)
         }
         Some(named) => (serde_json::from_value(named.clone())?, false),
         None => (Vec::<Decoration>::new(), false),

@@ -70,6 +70,7 @@ addEventListener('drop', event => {
 const RUNTIME = new URL('./runtime/', SITE).href;
 const EXAMPLES = new URL('./examples/', SITE).href;
 const BACKGROUNDS = new URL('./backgrounds/', SITE).href;
+const TITLES = new URL('./fonts/', SITE).href;
 const HOLDS = 'beaker large photo';
 const AVOID = 'beaker photos to avoid';
 let worker, app, isReady, isRunning = false;
@@ -493,7 +494,7 @@ function file(url) {
   return files.get(url);
 }
 
-const background = name => `${BACKGROUNDS}${name}.webp`;
+const background = name => `${BACKGROUNDS}${name}.webp`, font = name => `${TITLES}${name}.ttf`;
 const SPECIES = new URL('species.txt', import.meta.url).href;
 const FONTS = ['SourceSans3', 'Literata', 'Literata-Italic'].map(name => new URL(`${name}.ttf`, import.meta.url).href);
 let letters;
@@ -505,7 +506,8 @@ export const beaker = {
   keep, pick, own, tile, askForLetters, removeOwn, startAnew, address, via, push, replace, stayAwake, stored, store,
   cutout: name => file(`${EXAMPLES}cutouts/${name}`),
   background: name => file(background(name)),
-  isMissing: name => missing.has(background(name)),
+  font: name => file(font(name)),
+  isMissing: name => missing.has(background(name)) || missing.has(font(name)),
   species: () => file(SPECIES),
   // Loads the program of the workers.
   load,

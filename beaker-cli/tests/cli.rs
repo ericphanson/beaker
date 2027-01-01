@@ -1333,6 +1333,45 @@ fn collage_has_layouts_with_names_and_texts() {
 }
 
 #[test]
+fn collage_has_a_title() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    // One bird is a pattern, unless there is a title.
+    let size = "--size=300x200";
+    let title = ["--title=Heron", "--font=script", "--title-place=bottom"];
+    let color = "--title-color=255,0,255";
+    let made = |options: &[&str]| {
+        folder.json(&[&["collage", "a.jpg", size], options].concat());
+        let made = image::open(folder.path("collage.png")).unwrap();
+        let (width, height) = (made.width(), made.height());
+        let rows = Vec::from_iter(made.into_rgb8().rows().map(|row| {
+            let is_title = |pixel: &&image::Rgb<u8>| pixel.0[0] > 200 && pixel.0[1] < 60;
+            row.filter(is_title).count()
+        }));
+        (width, height, rows)
+    };
+    let plain = made(&["--layout=packed"]);
+    let titled = made(&[&title[..], &[color]].concat());
+    assert_eq!((plain.0, plain.1), (titled.0, titled.1));
+    let above = titled.1 as usize * 3 / 4;
+    assert_eq!(titled.2[..above], plain.2[..above]);
+    assert!(titled.2[above..].iter().sum::<usize>() > 20, "{titled:?}");
+    for (options, text) in [
+        (&["--font=script"][..], "--title"),
+        (&["--title=Heron", "--font=comic"], "typewriter"),
+        (&["--title=Heron", "--title-size=700"], "50 to 300"),
+        (&["--title= "], "no letters"),
+        (&["--title=鷺"], "鷺"),
+        (&["--title=Heron", "--layout=rosette"], "a pattern has no"),
+        (&["--title=Heron", "--print=lines", "-o=a.svg"], "use PNG"),
+    ] {
+        let told = folder.beaker(&[&["collage", "a.jpg"], options].concat());
+        assert_eq!(told.status.code(), Some(2), "{options:?}");
+        let errors = errors(&told);
+        assert!(errors.contains(text), "{options:?}: {errors}");
+    }
+}
+
+#[test]
 fn collage_has_dials_and_a_special_bird() {
     let folder = Folder::with(&[(ONE, "a.jpg"), ("example-no-bg.png", "b.png")]);
     // Which of the two are in the pattern

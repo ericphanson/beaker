@@ -24,7 +24,7 @@ use crate::collage::cutouts::{Cut, Cutout};
 use crate::collage::{Kind, Paper};
 use crate::collection::tests::{bird, record, sources, EGRET, HERON, MAGPIE};
 use crate::collection::Item;
-use crate::outline::Outlines;
+use crate::outline::{Outlines, Traced};
 use crate::parts::Part;
 
 type Gui<'a> = Harness<'a, App>;
@@ -2040,6 +2040,8 @@ fn the_special_bird_of_a_design_is_chosen_under_adjust() {
             (Kind::Mosaic, "The large one"),
             (Kind::Star, "In the middle"),
             (Kind::Rosette, "Bird"),
+            (Kind::Ribbons, "Bird"),
+            (Kind::Kaleidoscope, "Bird"),
             (Kind::Page, ""),
         ] {
             gui.state_mut().views.collages.choose_design(kind);
@@ -3294,37 +3296,17 @@ fn switches_choose_what_is_drawn_on_a_photo() {
 #[test]
 fn a_photo_shows_the_outline_of_its_birds() {
     let mut gui = with_neighbor([1280.0, 800.0]);
-    let (file, part, _) = examples::birds().remove(0);
+    let (file, part, mut example) = examples::birds().remove(0);
+    example.joints = examples::joints(file.as_ref(), 0);
     let file = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("examples/cutouts")
         .join(file);
     let file = std::fs::read(file).unwrap();
     click(&mut gui, "Outline");
-    let collection = &gui.state().collection;
-    let egret = collection.photos[2].birds()[0].clone();
-    let cutout = Cutout::stored(&file, part, 1400, &egret).unwrap();
-    // The egret was asked for first.
-    let number = 1 << 31;
-    assert!(Outlines::is_own(number) && !Outlines::is_own(number - 1));
-    send(&mut gui, [News::Cut(number, Ok(Box::new(cutout)))]);
-    let app = gui.state();
-    let outline = |bird| {
-        app.views
-            .photo
-            .outlines
-            .get(&app.collection, Item::bird(2, bird))
-    };
-    assert!(matches!(outline(0), Some(Ok(traced)) if !traced.lines.is_empty()));
-    assert!(!sees(&gui, "Looking for the outline…"));
-    // The bones come from the same cutout.
-    let has = |gui: &Gui, label: &str| {
-        let marks = gui.query_all_by_role_and_label(egui::Role::Label, label);
-        marks.count() > 0
-    };
-    assert!(!has(&gui, "Neck"));
-    click(&mut gui, "Bones");
-    assert!(has(&gui, "Neck") && has(&gui, "Back"));
-    // The magpie has none, because its photo is not there.
+    let cutout = Cutout::stored(&file, part, 1400, &example).unwrap();
+    let traced = Traced::of(&cutout);
+    // No bird gets an outline, because the photo is not there. The egret was asked for first, so its answer is there, too,
+    // and does not replace the next one.
     let start = std::time::Instant::now();
     while !matches!(
         gui.state()
@@ -3338,6 +3320,27 @@ fn a_photo_shows_the_outline_of_its_birds() {
         std::thread::sleep(std::time::Duration::from_millis(10));
         gui.step();
     }
+    let number = 1 << 31;
+    assert!(Outlines::is_own(number) && !Outlines::is_own(number - 1));
+    send(&mut gui, [News::Traced(number, Ok(traced))]);
+    let app = gui.state();
+    let outline = |bird| {
+        app.views
+            .photo
+            .outlines
+            .get(&app.collection, Item::bird(2, bird))
+    };
+    assert!(matches!(outline(0), Some(Ok(traced)) if !traced.lines.is_empty()));
+    assert!(!sees(&gui, "Looking for the outline…"));
+    // The bones come from the same cutout, if the detector has found joints.
+    assert!(!sees(&gui, "Bones"));
+    let mut record = gui.state().collection.photos[2].record.clone();
+    record.birds.as_mut().unwrap()[0].joints = example.joints;
+    send(&mut gui, [News::Analyzed(2, Ok(record))]);
+    let has = |gui: &Gui, label: &str| gui.query_all_by_label_contains(label).count() > 0;
+    assert!(!has(&gui, "Neck, "));
+    click(&mut gui, "Bones");
+    assert!(has(&gui, "Neck, ") && has(&gui, "Beak, "));
 }
 
 #[test]
@@ -4195,7 +4198,9 @@ fn a_row_that_goes_on_is_cut_clearly() {
     ] {
         gui.state_mut().views.collages.choose_design(design);
         settle(&mut gui);
-        for tab in ["Birds", "Adjust", "Paper", "Print", "Format", "Design"] {
+        for tab in [
+            "Birds", "Adjust", "Title", "Paper", "Print", "Format", "Design",
+        ] {
             gui.get_by_role_and_label(egui::Role::Tab, tab).click();
             for width in [360.0, 375.0, 390.0, 393.0, 402.0, 412.0, 430.0, 440.0] {
                 gui.set_size(egui::vec2(width, 740.0));
@@ -4577,7 +4582,7 @@ fn a_phone_keeps_its_keyboard_and_its_layout_while_somebody_types() {
     const SCREEN: [f32; 2] = [390.0, 664.0];
     const KEYBOARD: f32 = 334.0;
     let mut gui = collages(SCREEN);
-    click(&mut gui, "Paper");
+    click(&mut gui, "Title");
     settle(&mut gui);
     let before = places(&gui);
     let field = |gui: &Gui| gui.get_by_label("Add a title").rect();
@@ -4628,20 +4633,19 @@ fn a_phone_keeps_its_keyboard_and_its_layout_while_somebody_types() {
     assert_eq!(title(&gui), "", "all letters are undone at once");
 }
 
-/// Some designs have a third row above the title, so one has to scroll to it.
 #[test]
 fn a_drawer_stays_where_it_was_scrolled_to_when_the_keyboard_closes() {
-    for (design, by) in [
-        (Kind::Guide, 0.0),
-        (Kind::Heart, -45.0),
-        (Kind::Class, -30.0),
+    for (design, tab, hint, by) in [
+        (Kind::Guide, "Title", "Add a title", 0.0),
+        (Kind::Word, "Adjust", "A word", 0.0),
+        (Kind::Word, "Adjust", "A word", -12.0),
     ] {
         let mut gui = collages([390.0, 664.0]);
         gui.state_mut().views.collages.choose_design(design);
         settle(&mut gui);
-        click(&mut gui, "Paper");
+        click(&mut gui, tab);
         settle(&mut gui);
-        let field = |gui: &Gui| gui.get_by_label("Add a title").rect();
+        let field = |gui: &Gui| gui.get_by_label(hint).rect();
         let top = field(&gui);
         // Beside the rows, which would take the wheel.
         gui.hover_at(egui::pos2(10.0, 480.0));
@@ -4650,11 +4654,8 @@ fn a_drawer_stays_where_it_was_scrolled_to_when_the_keyboard_closes() {
         gui.run_steps(20);
         let place = field(&gui);
         assert!((place.top() - top.top() - by).abs() < 1.0, "{top} {place}");
-        let strip = gui.get_by_label("Shuffle").rect();
-        let is_in_sight = place.bottom() < strip.top();
-        assert_eq!(is_in_sight, design != Kind::Class, "{design:?} {place}");
         for _ in 0..2 {
-            click(&mut gui, "Add a title");
+            click(&mut gui, hint);
             cover(&mut gui, 334.0);
             gui.run_steps(3);
             assert_ne!(field(&gui), place);
@@ -4665,6 +4666,79 @@ fn a_drawer_stays_where_it_was_scrolled_to_when_the_keyboard_closes() {
             gui.input_mut().focused = true;
         }
     }
+}
+
+/// All of it is in sight on a phone: the field, the fonts and the first controls.
+#[test]
+fn a_title_can_have_another_look() {
+    for size in [[360.0, 664.0], [1280.0, 800.0]] {
+        let mut gui = collages(size);
+        let is_desk = size[0] > 1000.0;
+        if !is_desk {
+            click(&mut gui, "Title");
+            // The drawer ends so far above the buttons.
+            let edge = gui.get_by_label("Shuffle").rect().top() - 10.0;
+            for control in ["Add a title", "Antique", "Large"] {
+                let place = gui.get_by_label(control).rect();
+                assert!(place.bottom() <= edge, "{control} {place} {edge}");
+            }
+        }
+        assert_eq!(sees(&gui, "Antique"), !is_desk);
+        gui.get_by_label("Add a title").focus();
+        gui.run_steps(2);
+        gui.event(Event::Text("Birds of May".into()));
+        gui.run_steps(4);
+        let controls = [
+            "Script",
+            "Large",
+            "Bottom left",
+            "White",
+            "Outline",
+            "Capitals",
+        ];
+        let tops = |gui: &Gui| {
+            let top = |label| gui.get_all_by_label(label).next().unwrap().rect().top();
+            controls.map(top)
+        };
+        let before = tops(&gui);
+        for control in controls {
+            // There is also white paper.
+            let mut all = gui.get_all_by_label(control);
+            all.next().unwrap().click_accesskit();
+            drop(all);
+            gui.run_steps(2);
+        }
+        settle(&mut gui);
+        assert_eq!(tops(&gui), before, "the controls stay where they are");
+        let ctx = gui.ctx.clone();
+        gui.state_mut().apply(Action::Show(Over::Collage), &ctx);
+        let command = file(&mut gui).command;
+        let options =
+            "--title 'BIRDS OF MAY' --font script --title-size 200 --title-color 255,255,255 \
+                       --title-place bottom-left --title-edge outline";
+        assert!(command.contains(options), "{command}");
+        press(&mut gui, Key::Escape);
+        gui.state_mut().views.collages.choose_design(Kind::Rosette);
+        settle(&mut gui);
+        assert_eq!(gui.state().views.collages.shown_title(), "");
+        assert_sees(&gui, &["Patterns have no title"]);
+    }
+}
+
+#[test]
+fn a_word_can_have_another_font() {
+    let mut gui = collages(PHONE);
+    gui.state_mut().views.collages.choose_design(Kind::Word);
+    settle(&mut gui);
+    click(&mut gui, "Adjust");
+    let letters = |gui: &Gui| gui.state().views.collages.dial(Dial::Letters);
+    assert!(sees(&gui, "Poster") && !sees(&gui, "Typewriter"));
+    click(&mut gui, "Poster");
+    settle(&mut gui);
+    assert_eq!(letters(&gui), 1.0);
+    click(&mut gui, "Sign");
+    settle(&mut gui);
+    assert_eq!(letters(&gui), 0.0);
 }
 
 #[test]
@@ -4799,6 +4873,40 @@ fn decorations_move_like_birds_and_the_birds_stay() {
 }
 
 #[test]
+fn beaker_chooses_decorations_and_then_others() {
+    for size in [PHONE, [1280.0, 800.0]] {
+        let mut gui = collages_at(60.0, size);
+        rest(&mut gui);
+        decorate(&mut gui, "Moon");
+        let (ctx, before) = (gui.ctx.clone(), birds(&gui));
+        let there = |gui: &Gui| gui.state().views.collages.decorations();
+        let moon = there(&gui);
+        let mut sets = vec![];
+        for _ in 0..4 {
+            gui.get_by_label("Decorate for me").click_accesskit();
+            rest(&mut gui);
+            let now = there(&gui);
+            // The moon is the person's, and nothing that was there moves.
+            assert!(now.len() > 1 && now[0] == moon[0], "{now:?}");
+            assert_eq!(moved(&before, &birds(&gui)), 0);
+            assert!(sets.last() != Some(&now), "{now:?}");
+            // The panel shows those that are in the picture.
+            let boxes = gui.get_all_by_role(egui::Role::CheckBox);
+            let is_on = |node: &egui_kittest::Node<'_>| {
+                node.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+            };
+            assert_eq!(boxes.filter(is_on).count(), now.len());
+            sets.push(now);
+        }
+        while sets.pop().is_some() {
+            gui.state_mut().apply(Action::Undo, &ctx);
+            rest(&mut gui);
+            assert_eq!(there(&gui), *sets.last().unwrap_or(&moon));
+        }
+    }
+}
+
+#[test]
 fn decorations_wait_until_the_birds_have_their_places() {
     let (mut gui, records) = analyzing_at([390.0, 664.0]);
     send(&mut gui, (0..4).map(|photo| found_in(&records, photo)));
@@ -4811,10 +4919,11 @@ fn decorations_wait_until_the_birds_have_their_places() {
     let there = |gui: &Gui| gui.state().views.collages.decorations();
     assert!(there(&gui).is_empty());
     assert_sees(&gui, &["The decorations come when"]);
+    gui.get_by_label("Decorate for me").click_accesskit();
     send(&mut gui, (4..25).map(|photo| found_in(&records, photo)));
     send(&mut gui, [News::Ended(Ok(()))]);
     rest(&mut gui);
-    assert_eq!(there(&gui).len(), 1);
+    assert!(there(&gui).len() > 1);
     assert_eq!(gui.state().views.collages.birds(), 20);
     assert!(!sees(&gui, "The decorations come when"));
 }
@@ -4830,11 +4939,11 @@ fn the_knobs_are_where_their_choice_is() {
         if !is_desk {
             // After the five places
             let names = [
-                "Birds", "Design", "Adjust", "Print", "Paper", "Decor", "Format",
+                "Birds", "Design", "Adjust", "Title", "Paper", "Decor", "Print", "Format",
             ];
             assert_eq!(tabs[5..], names);
             assert_sees(&gui, &["Side by side", "Circle"]);
-            click(&mut gui, "Print");
+            open_tab(&mut gui, "Print");
         }
         assert!(!sees(&gui, "Coarse"));
         // On a computer, one has to scroll to it.
@@ -4848,7 +4957,7 @@ fn the_knobs_are_where_their_choice_is() {
             assert!(knob.intersect(print).is_negative(), "{knob} {print}");
         }
         if !is_desk {
-            click(&mut gui, "Adjust");
+            open_tab(&mut gui, "Adjust");
             assert_sees(&gui, &["Space"]);
             assert!(!sees(&gui, "Coarse"));
         }
@@ -4945,15 +5054,22 @@ fn a_symmetry_keeps_the_piece() {
     assert_eq!(piece(&gui).way, first.way);
 }
 
+/// Also if one has to scroll to it.
+fn open_tab(gui: &mut Gui, name: &str) {
+    gui.get_by_role_and_label(egui::Role::Tab, name)
+        .click_accesskit();
+    gui.run_steps(8);
+}
+
 #[test]
 fn a_print_stays_while_its_title_changes() {
     let mut gui = collages([390.0, 664.0]);
-    click(&mut gui, "Print");
+    open_tab(&mut gui, "Print");
     click(&mut gui, "Dots");
     settle(&mut gui);
     let has_print = |gui: &Gui| gui.state().views.collages.has_print();
     assert!(has_print(&gui));
-    click(&mut gui, "Paper");
+    click(&mut gui, "Title");
     click(&mut gui, "Add a title");
     cover(&mut gui, 334.0);
     gui.event(Event::Text("heron".into()));

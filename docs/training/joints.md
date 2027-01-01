@@ -318,6 +318,10 @@ The wider head isn't better: feet +0.7 points (−3.6 to 5.7) and wings −2.1 (
 
 The new head is trained on all 869 labeled birds and 1,000 marked ones with their wings masked. For this, a teacher was trained on all labeled birds, and marked the birds. None of the training birds or marked birds is by a photographer of dev or a test. As in the first round, the head with seed 0 is the one that we would release, which we wrote down before looking at its results on dev.
 
+![Losses of the teacher and of the head, and errors of the head, by epoch](../models/joints-second-training.svg)
+
+The figure shows the training of the last teacher, and the one of the head with three seeds. The loss on dev doesn't change much after epoch 40, while the one on the training birds keeps falling, and the share of found joints within 10% stays about the same. The first log of the head had only three points, so we trained it again with the same recipe and seeds, and with results on dev after every four epochs. These are the curves in the figure, and `detector_model/results/joints-second-0.jsonl` to `-2.jsonl` have the numbers. The repetition ended with 92.1, 93.4 and 93.2% of the found joints within 10% on dev, and the original runs with 91.6, 93.7 and 94.0%. During the training, a joint counts as found above a limit of 0, and close-ups are only for comparison. All results below are from the original head with seed 0, which wasn't replaced.
+
 The limit for the visibility is from the cross-validation: 0.75 is the lowest one, in steps of 0.05, at which neither the hidden joints of all kinds nor the hidden feet of standing birds or of flying birds are reported more often than by the head of the first round with its limit of 0.6. All numbers are means of two seeds over the 550 birds.
 
 | | First round | New head |

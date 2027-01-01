@@ -3,20 +3,20 @@
 use beaker::collage::backdrop::PREVIEWS_ACROSS;
 use beaker::collage::dial::Dial;
 use beaker::collage::print::Technique;
-use beaker::collage::{ground, Scenery};
+use beaker::collage::{ground, Scenery, Typeface};
 use egui::epaint::RectShape;
 use egui::{
-    pos2, vec2, Align, Color32, Id, Layout, Painter, Rect, Role, Sense, Stroke, StrokeKind, Ui,
-    WidgetInfo,
+    pos2, vec2, Color32, Id, Painter, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
 };
 
 use super::backdrops::part;
 use super::cast::Seat;
 use super::choose::close_up;
 use super::film::{tile, Film, NAME};
+use super::lettering::FIELD;
 use super::{stage, Collages};
 use crate::collage::{Format, Kind, Knob, Looks, Paper, MOST_LETTERS, PAPERS};
-use crate::frame::Frame;
+use crate::frame::{DrawerSize, Frame};
 use crate::nav::Step;
 use crate::style::{blue, hair, ink, pencil, sans, BODY, SMALL};
 use crate::view::{Action, Cx, Drawer, Tab, Tone};
@@ -27,21 +27,23 @@ pub enum Panel {
     Birds,
     Design,
     Adjust,
-    Print,
+    Title,
     Paper,
     Decor,
+    Print,
     Format,
 }
 
 impl Panel {
     /// From what is in the collage to how it is printed.
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::Birds,
         Self::Design,
         Self::Adjust,
-        Self::Print,
+        Self::Title,
         Self::Paper,
         Self::Decor,
+        Self::Print,
         Self::Format,
     ];
 
@@ -57,6 +59,7 @@ impl Panel {
             Self::Birds => "Birds",
             Self::Design => "Design",
             Self::Adjust => "Adjust",
+            Self::Title => "Title",
             Self::Print => "Print",
             Self::Paper => "Paper",
             Self::Decor => "Decor",
@@ -81,10 +84,11 @@ const ON_PHONE: usize = 5;
 const TILE: f32 = 84.0;
 const TILE_ON_DESK: f32 = 96.0;
 const PORTRAIT: f32 = 56.0;
-/// The least side of a color, and that of a picture behind the birds. On a phone, the pictures are as small as the
-/// colors, so that the field for the title can be seen below both rows.
-const SWATCH: f32 = 38.0;
+/// The least side of a color, and that of a picture behind the birds.
+pub const SWATCH: f32 = 38.0;
 const SCENERY_ON_DESK: f32 = 56.0;
+/// The same on a phone if there is another row between them and the knobs.
+const SMALL_PORTRAIT: f32 = 44.0;
 /// Only one of them can be chosen.
 pub const RADIO: Role = Role::RadioButton;
 /// The height of the picture on which the piece of a photo is dragged.
@@ -126,6 +130,7 @@ impl Drawer for Collages {
             Panel::Birds => self.members(ui, cx),
             Panel::Design => self.designs(ui, cx),
             Panel::Adjust => self.adjust(ui, cx),
+            Panel::Title => self.title(ui, cx),
             Panel::Print => self.prints(ui, cx),
             Panel::Paper => self.paper(ui, cx),
             Panel::Decor => self.decoration_row(ui, cx),
@@ -133,10 +138,14 @@ impl Drawer for Collages {
         }
     }
 
-    fn is_low(&self) -> bool {
-        // The special bird is chosen above the knobs, and the picker for a piece of a photo is high.
+    fn size(&self) -> DrawerSize {
+        // The special bird is chosen above the knobs, and so is what has small pictures.
         let kind = self.kind();
-        kind.which().is_none() && !kind.is_from_photo()
+        match (kind.sorts(), kind.which()) {
+            (Some(_), _) => DrawerSize::High,
+            (None, Some(_)) => DrawerSize::Open,
+            (None, None) => DrawerSize::Low,
+        }
     }
 
     fn heading(&self, tab: usize, cx: &Cx) -> Option<String> {
@@ -189,11 +198,11 @@ impl Collages {
         let kind = self.kind();
         if kind == Kind::Word {
             let mut word = self.choice.recipe.word.clone();
-            if text_field(ui, "collage word", &mut word, "A word") {
+            if text_field(ui, "collage word", &mut word, "A word", FIELD) {
                 let word = word.chars().take(MOST_LETTERS).collect();
                 self.type_text(ui, |recipe| &mut recipe.word, word);
             }
-            ui.add_space(10.0);
+            ui.add_space(if cx.frame.is_desk() { 10.0 } else { 4.0 });
         }
         if let Some(question) = kind.which() {
             self.special_birds(ui, cx, question);
@@ -308,12 +317,14 @@ impl Collages {
             super::quiet(ui, question);
             ui.add_space(6.0);
         }
+        let is_tight = is_hand && self.kind().sorts().is_some();
+        let side = if is_tight { SMALL_PORTRAIT } else { PORTRAIT };
         let has = |star: &u32| seats.iter().any(|seat| seat.id == *star);
         let now = self.choice.star.filter(has);
         let mut chosen = None;
         row(ui, "special", 6.0, false, |row| {
             // In the middle beside the portraits, which have some space below them.
-            let beside = |ui: &mut Ui, high: f32| ui.add_space((PORTRAIT - high) / 2.0);
+            let beside = |ui: &mut Ui, high: f32| ui.add_space((side - high) / 2.0);
             if is_hand {
                 row.item(false, |ui| {
                     ui.vertical(|ui| {
@@ -332,7 +343,7 @@ impl Collages {
             for seat in seats {
                 let is_now = now == Some(seat.id);
                 if row.item(is_now, |ui| {
-                    self.portrait(ui, cx, seat.bird, None, is_now, is_now)
+                    self.portrait(ui, cx, seat.bird, side, None, [is_now, is_now])
                 }) {
                     // A second touch undoes the first.
                     chosen = Some((!is_now).then_some(seat.id));
@@ -342,16 +353,28 @@ impl Collages {
         if let Some(star) = chosen {
             self.make_special(star);
         }
-        ui.add_space(if is_hand { 6.0 } else { 10.0 });
+        ui.add_space(if is_hand { 4.0 } else { 10.0 });
     }
 
     /// What is chosen from a few pictures, such as how the birds of a ribbon stand.
     fn sorts(&mut self, ui: &mut Ui, cx: &mut Cx, dial: Dial) {
         let kind = self.kind();
+        if dial == Dial::Letters {
+            let word = self.choice.recipe.word.clone();
+            let now = self.choice.recipe.word_font(kind);
+            let chosen = self.font_row(ui, cx.frame.is_desk(), &Typeface::WIDE, now, &word);
+            if let Some(font) = chosen {
+                let place = Typeface::WIDE.iter().position(|wide| *wide == font);
+                let place = place.filter(|place| *place > 0);
+                let turned = place.map_or(Turned::Reset, |place| Turned::Done(place as f32));
+                self.turn(Knob::Own(dial), turned);
+            }
+            return ui.add_space(8.0);
+        }
         // A phone has no room for the names, and the pictures say it all.
         let is_hand = cx.frame == Frame::Hand;
         let room = match is_hand {
-            true => vec2(52.0, 52.0),
+            true => vec2(44.0, 44.0),
             false => vec2(64.0, 64.0 + NAME),
         };
         let (now, is_own) = self.knob_value(Knob::Own(dial));
@@ -376,7 +399,7 @@ impl Collages {
         if let Some(turned) = chosen {
             self.turn(Knob::Own(dial), turned);
         }
-        ui.add_space(if is_hand { 10.0 } else { 6.0 });
+        ui.add_space(6.0);
     }
 
     /// Shows a knob, or a switch, and sets `change` if it is turned.
@@ -538,41 +561,6 @@ impl Collages {
                 self.commit(|choice| choice.recipe.sheet = sheet);
             }
         }
-        if kind.pattern().is_some() {
-            return;
-        }
-        ui.add_space(if is_desk { 8.0 } else { 4.0 });
-        if !kind.has_names() {
-            self.title_field(ui);
-        } else if cx.frame == Frame::Hand {
-            // Below each other, they would be too high for a phone.
-            let size = vec2(ui.available_width(), widgets::touch_height(ui));
-            let beside = Layout::right_to_left(Align::Center);
-            ui.allocate_ui_with_layout(size, beside, |ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                self.names_chip(ui);
-                self.title_field(ui);
-            });
-        } else {
-            self.title_field(ui);
-            ui.add_space(8.0);
-            self.names_chip(ui);
-        }
-    }
-
-    fn title_field(&mut self, ui: &mut Ui) {
-        let mut title = self.choice.recipe.title.clone();
-        if text_field(ui, "collage title", &mut title, "Add a title") {
-            self.type_text(ui, |recipe| &mut recipe.title, title);
-        }
-    }
-
-    /// Whether the names are below the birds.
-    fn names_chip(&mut self, ui: &mut Ui) {
-        let is_nameless = self.choice.recipe.is_nameless;
-        if chip(ui, "Names of the birds", !is_nameless) {
-            self.commit(|choice| choice.recipe.is_nameless = !is_nameless);
-        }
     }
 
     fn prints(&mut self, ui: &mut Ui, cx: &mut Cx) {
@@ -683,7 +671,7 @@ impl Collages {
                 let is_held = seat.is_some() && seat == self.held;
                 let is_in = reason.is_none();
                 if row.item(is_held, |ui| {
-                    self.portrait(ui, cx, bird, reason, is_held, is_in)
+                    self.portrait(ui, cx, bird, PORTRAIT, reason, [is_held, is_in])
                 }) {
                     touched = Some((bird, seat));
                 }
@@ -711,12 +699,12 @@ impl Collages {
         ui: &mut Ui,
         cx: &mut Cx,
         number: u32,
+        side: f32,
         reason: Option<&str>,
-        is_held: bool,
-        is_chosen: bool,
+        [is_held, is_chosen]: [bool; 2],
     ) -> bool {
-        let width = if reason.is_some() { 92.0 } else { PORTRAIT };
-        let size = vec2(width, PORTRAIT + if reason.is_some() { 20.0 } else { 4.0 });
+        let width = if reason.is_some() { 92.0 } else { side };
+        let size = vec2(width, side + if reason.is_some() { 20.0 } else { 4.0 });
         let (rect, response) = ui.allocate_exact_size(size, Sense::click());
         let item = self.cast.item(number);
         let name = cx.collection.name(item).1;
@@ -724,8 +712,8 @@ impl Collages {
         let name = name.map_or("A bird", |name| name).to_string();
         if ui.is_rect_visible(rect) {
             let place = Rect::from_min_size(
-                pos2(rect.center().x - PORTRAIT / 2.0, rect.top()),
-                vec2(PORTRAIT, PORTRAIT),
+                pos2(rect.center().x - side / 2.0, rect.top()),
+                vec2(side, side),
             )
             .shrink(2.0);
             let opacity = if reason.is_some() { 0.45 } else { 1.0 };
@@ -855,6 +843,6 @@ pub fn swatch(
 }
 
 /// A text field. Returns whether the text has changed.
-fn text_field(ui: &mut Ui, id: &str, text: &mut String, hint: &str) -> bool {
-    widgets::search(ui, Id::unique(id), text, hint, 44.0).changed()
+pub fn text_field(ui: &mut Ui, id: &str, text: &mut String, hint: &str, height: f32) -> bool {
+    widgets::search(ui, Id::unique(id), text, hint, height).changed()
 }

@@ -11,8 +11,9 @@ use crate::bird::Bird;
 use crate::geometry::{median, Dice, Point, Rect};
 use crate::place::Place;
 use crate::seats::assign;
-use crate::setting::{Caption, Setting};
-use crate::text::{captions, Line, Weight};
+use crate::setting::{Caption, Lettering, Setting};
+use crate::text::{captions, Line};
+use crate::typeface::Typeface;
 use crate::Gaze;
 
 /// How much heads count for the sizes of the birds, and their size, as a fraction of the distance
@@ -103,6 +104,7 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
                 size,
                 is_scientific: false,
                 bird: None,
+                look: Lettering::default(),
             }));
     }
     Ok((places, photo.center(), setting))
@@ -311,7 +313,7 @@ fn wrapped(text: &str, widest: f32) -> Vec<String> {
         } else {
             format!("{line} {word}")
         };
-        if line.is_empty() || Line::new(&longer, Weight::Caption).width <= widest {
+        if line.is_empty() || Line::new(&longer, Typeface::Book).width <= widest {
             *line = longer;
         } else {
             lines.push(word.to_string());

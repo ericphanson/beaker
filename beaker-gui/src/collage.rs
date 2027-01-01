@@ -13,9 +13,10 @@ use beaker::collage::pattern::border::Borders;
 use beaker::collage::pattern::kaleidoscope::{Kaleidoscope, Way};
 use beaker::collage::pattern::{fit, Choices, Ground, Pattern};
 use beaker::collage::print::{Inks, Print, Technique};
+use beaker::collage::title::{Edge, Spot, Title};
 use beaker::collage::{
     ground, part_of, text, Decoration, Design, Finish, Flaw, Gaze, Layout, Names, Point, Rect,
-    Scenery, Shape, Stance, Style,
+    Scenery, Shape, Stance, Style, Typeface,
 };
 use beaker::photo::Photo;
 use beaker::sort::Sort;
@@ -315,6 +316,7 @@ impl Knob {
                 Dial::Tones => "Light and dark",
                 Dial::Frieze => "Rows",
                 Dial::Symmetry => "Symmetry",
+                Dial::Letters => "Font",
             },
         }
     }
@@ -500,6 +502,39 @@ pub struct Tuning {
     pub seed: u64,
 }
 
+/// How a title looks. See [`Title`].
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Lettering {
+    pub font: Typeface,
+    pub size: f32,
+    pub color: Option<[u8; 3]>,
+    pub spot: Spot,
+    pub edge: Edge,
+    pub is_capital: bool,
+}
+
+impl Default for Lettering {
+    fn default() -> Self {
+        let Title {
+            font,
+            size,
+            color,
+            spot,
+            edge,
+            ..
+        } = Title::default();
+        Self {
+            font,
+            size,
+            color,
+            spot,
+            edge,
+            is_capital: false,
+        }
+    }
+}
+
 /// Everything that a person chose, apart from the birds. It is kept in the settings.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -519,6 +554,7 @@ pub struct Recipe {
     pub is_never_mirrored: bool,
     pub is_nameless: bool,
     pub title: String,
+    pub lettering: Lettering,
     pub print: Option<Technique>,
     pub coarseness: f32,
     pub inks: Option<usize>,
@@ -539,6 +575,7 @@ impl Default for Recipe {
             is_never_mirrored: false,
             is_nameless: false,
             title: String::new(),
+            lettering: Lettering::default(),
             print: None,
             coarseness: 1.0,
             inks: None,
@@ -703,6 +740,47 @@ impl Recipe {
         (first, more)
     }
 
+    /// The title of a design, which has no text if nobody wrote one.
+    pub fn title(&self, kind: Kind) -> Title {
+        let Lettering {
+            font,
+            size,
+            color,
+            spot,
+            edge,
+            is_capital,
+        } = self.lettering;
+        let text = match kind.pattern() {
+            None => self.title.trim(),
+            Some(_) => "",
+        };
+        Title {
+            text: match is_capital {
+                true => text.to_uppercase(),
+                false => text.into(),
+            },
+            font,
+            size,
+            color,
+            spot,
+            edge,
+        }
+    }
+
+    /// The font of the word that the birds fill.
+    pub fn word_font(&self, kind: Kind) -> Typeface {
+        let chosen = self.tuning(kind).dials.get(Dial::Letters);
+        Typeface::WIDE[chosen.unwrap_or(0.0) as usize]
+    }
+
+    /// The fonts that a design needs, apart from those of names.
+    pub fn fonts(&self, kind: Kind) -> Vec<Typeface> {
+        let title = self.title(kind);
+        let title = (!title.text.is_empty()).then_some(title.font);
+        let word = (kind == Kind::Word).then(|| self.word_font(kind));
+        title.into_iter().chain(word).collect()
+    }
+
     /// The word in letters that can be drawn.
     fn letters(&self) -> String {
         let missing = text::missing(&self.word);
@@ -740,12 +818,21 @@ impl Default for Hand {
     }
 }
 
+impl Hand {
+    /// Whether a person has done more than to touch it.
+    pub fn is_changed(&self) -> bool {
+        Self { raised: 0, ..*self } != Self::default()
+    }
+}
+
 /// A decoration in the collage. A `Hand` can have changed its place, as for birds.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Decorated {
     pub what: Decoration,
     /// It has a number like the birds.
     pub number: u32,
+    /// Whether beaker chose it, so that it stays away if there is no room for it.
+    pub is_optional: bool,
     /// Whether it is in front of the birds. `None` if beaker decides.
     pub is_in_front: Option<bool>,
 }
@@ -785,6 +872,8 @@ pub struct Choice {
     pub hands: BTreeMap<u32, Hand>,
     /// Each of them once, in the order in which they get their places.
     pub decorations: Vec<Decorated>,
+    /// The first decoration of each set that beaker has chosen, so that the next one begins with another.
+    pub tried: Vec<Decoration>,
     /// The bird in the middle.
     pub star: Option<u32>,
     /// The pieces of a photo that the person has chosen, and the number of the bird in that photo.
@@ -895,6 +984,8 @@ pub struct Offer {
     pub command: String,
     /// What the command does differently.
     pub differs: Vec<&'static str>,
+    /// Whether there is a title, or names.
+    pub has_text: bool,
 }
 
 /// Everything that determines a picture, for `studio`.
@@ -919,7 +1010,8 @@ pub struct Plan {
     pub paper: Paper,
     pub finish: Finish,
     pub print: Option<Print>,
-    pub title: String,
+    /// Without text, there is none.
+    pub title: Title,
     pub hands: Vec<(u32, Hand)>,
     /// What is around the birds, and what a person did to it.
     pub decorations: Vec<(Decorated, Hand)>,
@@ -930,9 +1022,6 @@ pub struct Plan {
     /// Enlarge birds rather than make the picture smaller.
     pub is_exact: bool,
 }
-
-/// How much of the shorter side a title takes.
-const TITLE: f32 = 0.11;
 
 impl Choice {
     /// To change the bird of a seat, which comes to the front.
@@ -963,6 +1052,7 @@ impl Choice {
             may_mirror: !recipe.is_never_mirrored,
             spacing: tuning.space.unwrap_or(usual.spacing),
             has_names: !recipe.is_nameless,
+            dials: tuning.dials.clone(),
             seed: tuning.seed,
             ..usual
         };
@@ -1044,10 +1134,7 @@ impl Choice {
             paper,
             finish,
             print,
-            title: match is_layout {
-                true => recipe.title.trim().into(),
-                false => String::new(),
-            },
+            title: recipe.title(kind),
             look: match recipe.looks(kind) {
                 Looks::At(point) => Some(point),
                 _ => None,
@@ -1100,14 +1187,34 @@ impl Plan {
         key(self) == key(other)
     }
 
-    /// The height of the title, in pixels.
-    pub fn room(&self) -> f32 {
-        let [width, height] = self.size;
-        if self.title.is_empty() {
-            0.0
-        } else {
-            (TITLE * width.min(height) as f32).round()
+    /// Until a font is there, the title or the word is in the usual one.
+    pub fn without_font(&mut self, font: Typeface) {
+        if self.title.font == font {
+            self.title.font = Typeface::default();
         }
+        let word = Typeface::WIDE.iter().position(|wide| *wide == font);
+        let dials = &mut self.style.dials;
+        if word.is_some() && dials.own(Dial::Letters) == word.map(|word| word as f32) {
+            dials.set(Dial::Letters, None);
+        }
+    }
+
+    /// The options of the title.
+    fn title_options(&self) -> Vec<String> {
+        let (title, usual) = (&self.title, Title::default());
+        if title.text.is_empty() {
+            return Vec::new();
+        }
+        let color = title.color.map(|[r, g, b]| format!("{r},{g},{b}"));
+        let options = [
+            Some(format!("--title {}", quoted(&title.text))),
+            (title.font != usual.font).then(|| format!("--font {}", title.font.name())),
+            (title.size != usual.size).then(|| format!("--title-size {:.0}", 100.0 * title.size)),
+            color.map(|color| format!("--title-color {color}")),
+            (title.spot != usual.spot).then(|| format!("--title-place {}", title.spot.name())),
+            (title.edge != usual.edge).then(|| format!("--title-edge {}", title.edge.name())),
+        ];
+        options.into_iter().flatten().collect()
     }
 
     /// The same picture as a command for the terminal, without what only the GUI can do. `main` is the photo of the
@@ -1156,6 +1263,10 @@ impl Plan {
                 if !self.style.has_names {
                     add("--no-names".into());
                 }
+                if self.style.dials != usual.dials {
+                    add(format!("--adjust {}", self.style.dials));
+                }
+                self.title_options().into_iter().for_each(&mut add);
                 if self.print.is_none() {
                     let finish = self.paper.finish();
                     if self.finish.border != finish.border {
@@ -1366,6 +1477,17 @@ mod tests {
                 }
                 choice.recipe.print = print;
                 choice.recipe.inks = print.map(|_| 2);
+                if part > 0.0 {
+                    choice.recipe.title = " It's May ".into();
+                    choice.recipe.lettering = Lettering {
+                        font: Typeface::Script,
+                        size: 1.5,
+                        color: Some([4, 5, 6]),
+                        spot: Spot::BottomLeft,
+                        edge: Edge::Shadow,
+                        is_capital: print.is_some(),
+                    };
+                }
                 choice.recipe.tune(kind).looks = Some(Looks::Outward);
                 let plan = choice.plan(kind, &seats(0..7), size);
                 let command = plan.command(&["a bird.jpg".into()], None);
@@ -1376,6 +1498,16 @@ mod tests {
                 };
                 assert_eq!(args.size, size);
                 assert_eq!(args.print, print);
+                let has_title = part > 0.0 && kind.pattern().is_none();
+                let title = args.title.title();
+                assert_eq!(title, has_title.then_some(plan.title), "{command}");
+                let text = title.map(|title| title.text);
+                let other = if print.is_some() {
+                    "IT'S MAY"
+                } else {
+                    "It's May"
+                };
+                assert!(text.is_none_or(|text| text == other), "{command}");
                 let is_it = |own: Kaleidoscope| own.at == piece.at && own.angle == 270.0;
                 assert_eq!(args.piece.is_some_and(is_it), kind.is_from_photo());
                 if kind == Kind::Kaleidoscope {

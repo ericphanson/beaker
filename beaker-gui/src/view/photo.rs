@@ -10,7 +10,6 @@ mod layers;
 mod typical;
 
 use super::{Action, Aside, Cx, Drawer, Tab, Title, Tone, Verb, View};
-use crate::bones::{self, Bones};
 use crate::collection::{
     along, around, direction, family_title, short, title_of, Doing, Item, Within,
 };
@@ -154,8 +153,7 @@ impl View for OnePhoto {
         let marks = self.marks(cx, item, open, &seen);
         let painter = ui.painter().with_clip_rect(area);
         let is_marked = super::is_marked(cx, self.is_marked(cx));
-        let is_slow = |layer: Layer| layer.is_slow() && cx.settings.layers.has(layer);
-        let is_traced = is_marked && Layer::ALL.into_iter().any(is_slow) && item.bird.is_some();
+        let is_traced = is_marked && item.bird.is_some() && !layers::slow(cx, photo).is_empty();
         if is_traced {
             let cuts = self.outlines.ask(cx.collection, item);
             if !cuts.is_empty() {
@@ -168,7 +166,7 @@ impl View for OnePhoto {
         marks.iter().for_each(|(_, mark)| mark.draw(&painter));
         // The note that is open says already what its marks are.
         let about = if is_marked { marks.as_slice() } else { &[] };
-        name_marks(ui, cx, area, about);
+        self.name_marks(ui, cx, area, about);
         self.asked.follow(ui, about, item, seen.pointer);
         if let Some(at) = seen.touched {
             let other = bird_at(one.birds(), at).filter(|bird| Some(*bird) != item.bird);
@@ -198,7 +196,7 @@ impl View for OnePhoto {
         if !one.birds().is_empty() {
             let button = super::mark_with_button(ui, cx, area, self.is_marked(cx));
             if is_marked {
-                layers::switches(ui, cx, area, button);
+                layers::switches(ui, cx, &layers::of(cx, photo), area, button);
             }
             if is_traced {
                 layers::say_why_not(ui, cx, &self.outlines, item, area);
@@ -214,14 +212,7 @@ impl View for OnePhoto {
         if let Some((bird, mark)) = self.asked.now() {
             let heads = one.birds().iter().filter_map(|bird| bird.head);
             let heads = heads.map(|head| parts::framed(seen.place, scale, head.bbox));
-            let sure = match mark.part {
-                Part::Bone(limb) => self
-                    .traced(cx, bird)
-                    .map(|traced| traced.bones.how_sure(limb)),
-                part => how_sure(cx, bird, part),
-            };
-            let sure = sure.map_or(String::new(), |sure| format!(", {sure}"));
-            let text = what_it_is(cx, bird, mark.part) + &sure;
+            let text = self.what_it_is(cx, bird, mark.part) + &how_sure(cx, bird, mark.part);
             parts::label(&painter, &mark, &text, room, &Vec::from_iter(heads));
         }
     }
@@ -495,8 +486,8 @@ impl OnePhoto {
             };
             let traced = self.traced(cx, own);
             let has_bones = is_marked && cx.settings.layers.has(Layer::Bones) && has_room;
-            let bones = traced.filter(|_| has_bones).into_iter();
-            let bones = Vec::from_iter(bones.flat_map(|traced| layers::bones(traced, seen.place)));
+            let bones = traced.filter(|_| has_bones);
+            let bones = bones.map_or(Vec::new(), |traced| layers::bones(traced, seen.place));
             let found = parts::marks(seen.place, scale, bird, what).into_iter();
             // The bones show already where the body points.
             let has_arrow = bones.is_empty() || open == Some(2);
@@ -511,54 +502,62 @@ impl OnePhoto {
         self.outlines.get(cx.collection, bird)?.as_ref().ok()
     }
 
+    /// The marks for a screen reader, in their places.
+    fn name_marks(&self, ui: &Ui, cx: &Cx, area: Rect, marks: &[parts::Found]) {
+        for (k, (bird, mark)) in marks.iter().enumerate() {
+            let place = mark.rect().expand(1.0).intersect(area);
+            if place.is_positive() {
+                let response = ui.interact(place, ui.scope_id().with(("mark", k)), Sense::hover());
+                let text = || self.what_it_is(cx, *bird, mark.part);
+                response.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, text()));
+            }
+        }
+    }
+
+    /// What a mark on a bird is.
+    fn what_it_is(&self, cx: &Cx, item: Item, part: Part) -> String {
+        let birds = cx.collection.photos[item.photo].birds();
+        let bird = item.bird.and_then(|bird| birds.get(bird));
+        let points = |found: Option<Found>| {
+            let angle = found.and_then(|found| found.angle_degrees);
+            angle.map(tilt).unwrap_or_default().to_lowercase()
+        };
+        match part {
+            Part::Bird => cx.collection.title_of(item),
+            Part::Head => "Head".into(),
+            Part::Beak => "Beak".into(),
+            Part::Eye => "Eye".into(),
+            Part::Looks => format!("Looks {}", points(bird.and_then(|bird| bird.head))),
+            Part::Points => format!("Body points {}", points(bird.map(|bird| bird.body))),
+            Part::Bone(k) => {
+                let bone = self
+                    .traced(cx, item)
+                    .and_then(|traced| traced.bones.all.get(k));
+                bone.map_or(String::new(), |bone| bone.label.clone())
+            }
+        }
+    }
+
     /// Whether what beaker found is drawn on the photo as long as nobody has chosen.
     fn is_marked(&self, cx: &Cx) -> bool {
         cx.frame.is_desk() && self.picture.near < Near::Head && !self.picture.is_free()
     }
 }
 
-/// The marks for a screen reader, in their places.
-fn name_marks(ui: &Ui, cx: &Cx, area: Rect, marks: &[parts::Found]) {
-    for (k, (bird, mark)) in marks.iter().enumerate() {
-        let place = mark.rect().expand(1.0).intersect(area);
-        if place.is_positive() {
-            let response = ui.interact(place, ui.scope_id().with(("mark", k)), Sense::hover());
-            let text = || what_it_is(cx, *bird, mark.part);
-            response.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, text()));
-        }
-    }
-}
-
-/// What a mark on a bird is.
-fn what_it_is(cx: &Cx, item: Item, part: Part) -> String {
-    let birds = cx.collection.photos[item.photo].birds();
-    let bird = item.bird.and_then(|bird| birds.get(bird));
-    let points = |found: Option<Found>| {
-        let angle = found.and_then(|found| found.angle_degrees);
-        angle.map(tilt).unwrap_or_default().to_lowercase()
-    };
-    match part {
-        Part::Bird => cx.collection.title_of(item),
-        Part::Head => "Head".into(),
-        Part::Beak => "Beak".into(),
-        Part::Eye => "Eye".into(),
-        Part::Looks => format!("Looks {}", points(bird.and_then(|bird| bird.head))),
-        Part::Points => format!("Body points {}", points(bird.map(|bird| bird.body))),
-        Part::Bone(limb) => bones::name(limb).into(),
-    }
-}
-
 /// How sure beaker is that a part is there. The title of a bird has the name, and how sure that is stands beside it.
-fn how_sure(cx: &Cx, item: Item, part: Part) -> Option<String> {
+fn how_sure(cx: &Cx, item: Item, part: Part) -> String {
     let birds = cx.collection.photos[item.photo].birds();
-    let bird = birds.get(item.bird?)?;
+    let Some(bird) = item.bird.and_then(|bird| birds.get(bird)) else {
+        return String::new();
+    };
     let found = match part {
         Part::Head => bird.head,
         Part::Beak => bird.beak,
         Part::Eye => bird.eyes.first().copied(),
         Part::Bird | Part::Looks | Part::Points | Part::Bone(_) => None,
     };
-    found.map(|found| format!("{} sure", percent(found.confidence)))
+    let text = found.map(|found| format!(", {} sure", percent(found.confidence)));
+    text.unwrap_or_default()
 }
 
 /// The note that has more about a mark.
@@ -587,9 +586,9 @@ impl Drawer for OnePhoto {
         };
         note(ui, cx, item, tab);
         if tab == 3 && cx.settings.layers.has(Layer::Bones) {
-            let bones = self.traced(cx, item).map(|traced| &traced.bones);
-            if let Some(text) = bones.and_then(Bones::missing) {
-                say(ui, &text, ink());
+            let missing = self.traced(cx, item);
+            if let Some(text) = missing.and_then(|traced| traced.bones.missing.as_ref()) {
+                say(ui, text, ink());
             }
         }
         let asked = self.asked.now().filter(|(bird, _)| *bird == item);
