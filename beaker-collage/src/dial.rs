@@ -24,6 +24,7 @@ pub enum Dial {
     Frieze,
     Symmetry,
     Letters,
+    Sizes,
 }
 
 /// How the values of a dial are written.
@@ -52,7 +53,7 @@ pub struct Facts {
 }
 
 impl Dial {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Tint,
         Self::Close,
         Self::Face,
@@ -64,6 +65,7 @@ impl Dial {
         Self::Frieze,
         Self::Symmetry,
         Self::Letters,
+        Self::Sizes,
     ];
 
     /// What can be turned about a design. The first ones matter most.
@@ -75,6 +77,16 @@ impl Dial {
             Design::Pattern(Pattern::Border) => &[Self::Frieze],
             Design::Pattern(Pattern::Tiles) => &[Self::Symmetry],
             Design::Layout(Layout::Shape(Shape::Text(_))) => &[Self::Letters],
+            // In the other layouts, every face has to be seen, the birds fill a shape evenly, or those far away are small.
+            Design::Layout(
+                Layout::Packed
+                | Layout::Ring
+                | Layout::Stare(_)
+                | Layout::Pairs
+                | Layout::Plate
+                | Layout::Wires
+                | Layout::Repeat,
+            ) => &[Self::Sizes],
             _ => &[],
         }
     }
@@ -98,6 +110,7 @@ impl Dial {
             Self::Frieze => ("frieze", words(&FRIEZES), Some(0.0)),
             Self::Symmetry => ("symmetry", words(&SYMMETRIES), Some(0.0)),
             Self::Letters => ("letters", words(&LETTERS), Some(0.0)),
+            Self::Sizes => ("sizes", words(&SWITCH), Some(0.0)),
         };
         Facts {
             name,
@@ -121,6 +134,7 @@ impl Dial {
             Self::Frieze => "how the birds in each row stand",
             Self::Symmetry => "symmetry in which the piece of the photo is repeated",
             Self::Letters => "font of the word that the birds fill",
+            Self::Sizes => "draw large species larger than small ones",
         }
     }
 
@@ -284,7 +298,8 @@ mod tests {
     #[test]
     fn every_dial_belongs_to_a_design_and_can_be_read() {
         let word = Design::Layout(Layout::Shape(Shape::Text("BIRD".into())));
-        let designs = Vec::from_iter(Pattern::ALL.map(Design::Pattern).into_iter().chain([word]));
+        let layouts = Layout::ALL.map(Design::Layout).into_iter().chain([word]);
+        let designs = Vec::from_iter(Pattern::ALL.map(Design::Pattern).into_iter().chain(layouts));
         let used = Vec::from_iter(designs.iter().flat_map(|design| Dial::of(design)));
         for dial in Dial::ALL {
             assert!(used.contains(&&dial), "{dial:?}");
