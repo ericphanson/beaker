@@ -10,7 +10,7 @@ use beaker_animation::clip::Made;
 use beaker_animation::scene::air::{finer, Air};
 use beaker_animation::scene::explain::Tags;
 use beaker_animation::scene::paint::{self, Layer, Look};
-use beaker_animation::scene::{frame, Choice, Plot, Reel, Stage};
+use beaker_animation::scene::{frame, Choice, Light, Plot, Reel, Stage};
 use beaker_animation::{Bone, Fix, Lively, Reason, Scene, Skin};
 use image::RgbImage;
 use serde::{Deserialize, Serialize};
@@ -168,8 +168,8 @@ struct Ready {
     fix: Fix,
     bird: Bird,
     skin: Skin,
-    /// The version and the size of its last picture, see [`STALE`].
-    picture: Option<(u32, f32)>,
+    /// The version, the size and the light of its last picture, see [`STALE`].
+    picture: Option<(u32, f32, Light)>,
 }
 
 /// A planned scene.
@@ -197,6 +197,7 @@ struct Picture {
     bird: Bird,
     skin: Skin,
     size: f32,
+    light: Light,
 }
 
 struct Gif {
@@ -384,6 +385,7 @@ impl Studio {
             wind: 1.0,
             wishes: BTreeMap::new(),
             plot: wish.plot,
+            light: 1.0,
             most: wish.most,
             there: of(&there),
             wanted: of(&wish.wanted),
@@ -397,20 +399,22 @@ impl Studio {
             let size = scene.largest(k).map(|size| size * scale);
             let ready = work.birds.get_mut(number);
             let version = size.zip(ready).map(|(size, ready)| {
-                let fits = |(version, old): &(u32, f32)| {
-                    has.contains(version) && size < STALE * old && *old < 3.0 * size
+                let fits = |(version, old, light): &(u32, f32, Light)| {
+                    let is_sharp = size < STALE * old && *old < 3.0 * size;
+                    has.contains(version) && is_sharp && *light == scene.light
                 };
-                if let Some((version, _)) = ready.picture.filter(fits) {
+                if let Some((version, ..)) = ready.picture.filter(fits) {
                     return version;
                 }
                 work.version += 1;
-                ready.picture = Some((work.version, size));
+                ready.picture = Some((work.version, size, scene.light));
                 work.pictures.push_back(Picture {
                     number: *number,
                     version: work.version,
                     bird: birds[k].clone(),
                     skin: skins[k].clone(),
                     size,
+                    light: scene.light,
                 });
                 work.version
             });
@@ -519,8 +523,10 @@ impl Studio {
             bird,
             skin,
             size,
+            light,
         } = self.scene.pictures.pop_front()?;
-        let (picture, uv) = paint::picture(&bird, &skin, size);
+        let (mut picture, uv) = paint::picture(&bird, &skin, size);
+        light.shine(&mut picture);
         let mesh = Layer {
             look: Look::Bird(0),
             points: uv,

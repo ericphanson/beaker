@@ -19,7 +19,7 @@ mod cutouts;
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{BufWriter, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -79,6 +79,7 @@ fn main() -> Result<()> {
             Some("rest") => Plot::Rest,
             _ => Plot::Roam,
         },
+        light: options.get("light", 1.0),
         most: options.get("most", 20),
         there: Vec::new(),
         wanted: Vec::new(),
@@ -238,10 +239,14 @@ fn photo(
     own: Option<&str>,
 ) -> Result<(Stage, RgbImage, Vec<Option<RgbaImage>>)> {
     let found = list(file)?.into_iter().find(|one| one["name"] == wanted);
-    let found = found.with_context(|| format!("there is no photo `{wanted}`"))?;
-    let path = Path::new(found["photo"].as_str().context("a stage has no photo")?);
+    let mut found = found.with_context(|| format!("there is no photo `{wanted}`"))?;
+    let fields = found.as_object_mut().context("a stage has no fields")?;
+    fields.remove("name");
+    let photo = fields.remove("photo");
+    let photo: PathBuf = serde_json::from_value(photo.context("a stage has no photo")?)?;
+    let path = photo.as_path();
     let picture = image::open(path)?.into_rgb8();
-    let stage: Stage = serde_json::from_value(found.clone())?;
+    let stage: Stage = serde_json::from_value(found)?;
     let prefix = format!("{}-", path.file_stem().unwrap_or_default().display());
     let mut birds = Vec::new();
     if let Some(file) = own {

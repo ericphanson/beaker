@@ -79,6 +79,9 @@ fn follow(args: &mut Animate, mut brief: Brief, folder: &Path) -> Result<Brief> 
     if let Some(wind) = brief.wind.filter(|_| is_open("wind")) {
         args.wind = Some(valid("wind", wind, cli::wind)?);
     }
+    if let Some(light) = brief.light.filter(|_| is_open("light")) {
+        args.light = Some(valid("light", light, cli::light)?);
+    }
     // They belong together.
     if is_open("background") && is_open("stage") {
         if let Some(background) = &brief.background {

@@ -717,11 +717,12 @@ fn pictures_lists_where_they_come_from() {
     let told = folder.json(&["pictures"]);
     assert_eq!(told.len(), text.lines().count());
     for picture in told {
-        for field in [
-            "role", "name", "kind", "title", "license", "source", "group",
-        ] {
+        for field in ["role", "name", "kind", "title", "license", "group"] {
             assert!(picture[field].is_string(), "{picture}");
         }
+        // Photos that were taken for beaker come from nowhere else.
+        let is_ours = picture["author"] == "Eric P. Hanson";
+        assert!(picture["source"].is_string() != is_ours, "{picture}");
         assert!(picture["habitats"].is_array(), "{picture}");
     }
 }
@@ -2101,6 +2102,16 @@ fn animate_takes_the_description_of_an_own_photo() {
             r#"{"ground":[0.7,1.0]}"#,
             &[own],
             Some("missing field `sky`"),
+        ),
+        (
+            r#"{"sky":0.5,"perchs":[]}"#,
+            &[own],
+            Some("unknown field `perchs`"),
+        ),
+        (
+            r#"{"sky":0.5,"perches":[{"name":"ground","kind":"wall","line":[[0.1,0.4],[0.9,0.4]]}]}"#,
+            &[own],
+            Some("cannot be called \"ground\""),
         ),
         // The bird stands on the ground.
         (
