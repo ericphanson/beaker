@@ -173,11 +173,16 @@ def fit(views: Views, args, look=None, log=None) -> Head:
     best = torch.optim.AdamW(head.parameters(), args.rate, weight_decay=args.decay)
     at = centers(views.cells[0].shape[-1], args.room).to(args.device)
     names = np.array([r["bird"] for r in views.rows])
-    groups = [np.flatnonzero(names == name) for name in np.unique(names)]
+    # The rows of each bird. They are sorted once, because there can be 100,000.
+    order = np.argsort(names, kind="stable")
+    each, first = np.unique(names[order], return_index=True)
+    groups = []
+    for name, rows in zip(each, np.split(order, first[1:])):
+        groups += [rows] * (1 if name.startswith("mark") else args.often)
     parts = max(1, round(len(groups) / args.batch))
     steps, mean, start, step = args.epochs * parts, copy.deepcopy(head), time.time(), 0
     for epoch in range(1, args.epochs + 1):
-        # Each bird once in every epoch, in one of its views.
+        # Each bird once in every epoch, in one of its views, and labeled ones more often if we want that.
         totals = []
         for part in np.array_split(rng.permutation(len(groups)), parts):
             index = torch.tensor([rng.choice(groups[g]) for g in part])
@@ -232,6 +237,9 @@ def options() -> argparse.ArgumentParser:
     parser.add_argument("--room", type=float, default=1.15)
     parser.add_argument("--heat", type=float, default=1.0)
     parser.add_argument("--spread", type=float, default=0.035)
+    parser.add_argument(
+        "--often", type=int, default=1, help="how often labeled birds are in an epoch"
+    )
     parser.add_argument("--keep", type=float, default=0.99, help="of the mean head")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", default="cpu", help="cpu or cuda")

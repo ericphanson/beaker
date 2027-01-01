@@ -206,7 +206,7 @@ A second labeling is 11 points better than the head (9 to 13). Most of that is f
 
 ## Second round: rules
 
-This section was written on January 1, 2027 at 02:00 UTC, when the teacher was measured, and before any head was trained with birds that it had marked.
+This section was written on January 1, 2027 at 01:53 UTC, when the teacher was measured, and before any head was trained with birds that it had marked.
 
 **The teacher** is DINOv2 (ViT-B/14), fine-tuned on our labels. It is much larger than the detector, so beaker can't use it, but it can mark the joints of thousands of other birds from which the head learns. Five teachers were trained in the same cross-validation as the head. The rule for which joints they may mark was written down after the first fold and before the other four. For legs and feet, it asked for at least 6 points more standing feet with the same share of false ones, and a 95% interval without zero. That was met. For wings, it asked for a higher share of birds with all visible wings in place in each of the five folds. That wasn't met: the teacher is better in four folds and by 15 points over all, but in the first fold it has 28 of 34 birds right, and the head has 29. This fold was already known when the rule was written, so the rule was badly chosen. We keep to it nevertheless, and the marks for wings don't count as confirmed.
 
