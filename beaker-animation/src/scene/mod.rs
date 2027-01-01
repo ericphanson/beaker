@@ -23,6 +23,7 @@ use beaker_collage::Bird;
 use serde::{Deserialize, Serialize};
 
 pub use habit::{Role, View};
+pub use plan::MARKED;
 pub use reel::Reel;
 pub use stage::{Needs, Stage};
 pub use surfaces::CELLS;

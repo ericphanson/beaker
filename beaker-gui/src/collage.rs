@@ -881,6 +881,10 @@ pub struct Choice {
     /// What the person has corrected about the joints of birds. By the number of the bird, not of its seat, because another
     /// photo has other joints.
     pub fixes: BTreeMap<u32, Fix>,
+    /// The person's own photo behind a scene, by its number in the `Cast`. Without one, there is a picture of beaker.
+    pub background: Option<u32>,
+    /// The photos that were chosen for that, and where birds have a place in them.
+    pub bands: BTreeMap<u32, animation::Bands>,
 }
 
 impl Choice {
@@ -920,6 +924,8 @@ impl Choice {
         self.star = self.star.filter(|star| !gone.contains(star));
         self.pieces.retain(|_, (bird, _)| !gone.contains(bird));
         self.fixes.retain(|bird, _| !gone.contains(bird));
+        self.background = self.background.filter(|photo| !gone.contains(photo));
+        self.bands.retain(|photo, _| !gone.contains(photo));
     }
 
     pub fn want(&mut self, bird: u32) {

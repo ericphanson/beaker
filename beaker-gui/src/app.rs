@@ -1167,7 +1167,12 @@ impl App {
 
     fn is_collage(&self) -> bool {
         let is_there = matches!(self.nav.place, Place::Collages | Place::Animation);
-        is_there && matches!(self.nav.steps(), [] | [Step::Birds])
+        let step = self.nav.steps().last();
+        is_there
+            && matches!(
+                step,
+                None | Some(Step::Birds | Step::Background | Step::Places)
+            )
     }
 
     fn end_selecting(&mut self) {

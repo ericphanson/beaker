@@ -26,7 +26,7 @@ use crate::collage::studio::Order as Any;
 use crate::collage::{self, Paper, Plan};
 use crate::collection::Item;
 use crate::frame::DrawerSize;
-use crate::nav;
+use crate::nav::{self, Step};
 use crate::sheets::collage::can_share;
 use crate::style::{blue, bold, paper, sans, BODY, SMALL};
 use crate::view::{toggle_bones, Action, Cx, Drawer, Tab, Title, Tone, Verb, View};
@@ -248,6 +248,11 @@ impl View for Animated<'_> {
         if self.0.list().is_empty() {
             return own("Animation", String::new());
         }
+        match cx.nav.steps().last() {
+            Some(Step::Background) => return own("Background", String::new()),
+            Some(Step::Places) => return own("Places for birds", String::new()),
+            _ => {}
+        }
         if self.0.is_scene() {
             return self.0.title_of_scene(cx);
         }
@@ -269,6 +274,16 @@ impl View for Animated<'_> {
         let is_scene = collages.is_scene();
         if collages.list().is_empty() || !is_scene && !collages.has_birds() {
             return collages.undo_verbs(cx);
+        }
+        match cx.nav.steps().last() {
+            Some(Step::Background) => return Vec::new(),
+            Some(Step::Places) => {
+                let mut verbs = collages.undo_verbs(cx);
+                let done = Verb::new("Done", Action::Up).look(Look::Main);
+                verbs.extend([Verb::Space, done]);
+                return verbs;
+            }
+            _ => {}
         }
         let make = |text: &str, make| Verb::new(text, Action::Make(collage::Make::Animate(make)));
         let is_paused = collages.animation.is_paused();
@@ -339,9 +354,10 @@ impl View for Animated<'_> {
         verbs
     }
 
-    fn drawer(&mut self, _: &Cx) -> Option<&mut dyn Drawer> {
+    fn drawer(&mut self, cx: &Cx) -> Option<&mut dyn Drawer> {
         let has_birds = self.0.is_scene() || self.0.has_birds();
-        let has_drawer = !self.0.list().is_empty() && has_birds;
+        let is_first = cx.nav.steps().is_empty();
+        let has_drawer = is_first && !self.0.list().is_empty() && has_birds;
         has_drawer.then_some(self as &mut dyn Drawer)
     }
 

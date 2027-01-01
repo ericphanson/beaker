@@ -298,6 +298,7 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
     );
     if choice.stage.is_some() && (no_water || no_ground || no_sky) {
         // Too little of it is on the canvas, so other birds take the places of those that need it.
+        let has = Has::of(&stage);
         let stage = Stage {
             water: stage.water.filter(|_| !no_water),
             ground: stage.ground.filter(|_| !no_ground),
@@ -308,7 +309,14 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
             stage: Some(stage),
             ..choice.clone()
         };
-        return plan(birds, skins, &choice);
+        let mut scene = plan(birds, skins, &choice);
+        let gone = [(no_water, "water"), (no_ground, "ground"), (no_sky, "sky")];
+        for (_, what) in gone.into_iter().filter(|(is_gone, _)| *is_gone) {
+            let none = has.lacks("No", what);
+            let same = scene.left_out.iter_mut().filter(|(_, why)| *why == none);
+            same.for_each(|(_, why)| *why = has.lacks("Too little", what));
+        }
+        return scene;
     }
     let used = [
         water.filter(|_| needs.water > 0),
@@ -599,6 +607,9 @@ struct Has {
     is_photo: bool,
 }
 
+/// How the reasons end that are about what somebody has marked in a photo.
+pub const MARKED: &str = "marked in the photo";
+
 impl Has {
     fn of(stage: &Stage) -> Self {
         Self {
@@ -610,11 +621,14 @@ impl Has {
         }
     }
 
-    fn lacks(&self, what: &str) -> Reason {
-        let known = match self.is_photo {
-            true => format!("No {what} found in the photo"),
-            false => format!("No {what} in the picture"),
+    /// `how_much` is `No` or `Too little`.
+    fn lacks(&self, how_much: &str, what: &str) -> Reason {
+        let place = if self.is_photo {
+            MARKED
+        } else {
+            "in the picture"
         };
+        let known = format!("{how_much} {what} {place}");
         Reason::new(known, Source::Stage, LEFT_OUT)
     }
 }
@@ -624,8 +638,8 @@ fn drop_misfits(players: &mut Vec<Player>, plot: Plot, has: Has) -> Vec<(usize, 
     // Birds whose feet are hidden in the photo can stand behind something. Otherwise, they are only there if they are alone.
     let all_hide = players.iter().all(Player::hides_feet);
     let fault = |player: &Player| match player.role {
-        Role::Swim | Role::Wade if !has.water => Some(has.lacks("water")),
-        Role::Walk if !has.ground => Some(has.lacks("ground")),
+        Role::Swim | Role::Wade if !has.water => Some(has.lacks("No", "water")),
+        Role::Walk if !has.ground => Some(has.lacks("No", "ground")),
         Role::Walk if player.hides_feet() && !has.cover && !all_hide => Some(Reason::new(
             "Hidden feet, and nothing in the picture to stand behind",
             Source::Photo,
@@ -646,7 +660,7 @@ fn drop_misfits(players: &mut Vec<Player>, plot: Plot, has: Has) -> Vec<(usize, 
     let mut left_out = Vec::new();
     players.retain(|player| {
         let why = match player.role {
-            Role::Perch if !has_wires => Some(has.lacks("sky")),
+            Role::Perch if !has_wires => Some(has.lacks("No", "sky")),
             _ => fault(player),
         };
         let is_in = why.is_none();

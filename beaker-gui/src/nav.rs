@@ -59,6 +59,10 @@ pub enum Step {
     Series(usize, usize),
     /// Where the birds of the collage are chosen.
     Birds,
+    /// Where the photo behind a scene is chosen.
+    Background,
+    /// Where people say what of that photo has places for birds.
+    Places,
     /// The end of all series.
     End,
 }
@@ -397,6 +401,8 @@ impl Nav {
                 Step::Series(first, shot) if first == shot => format!("/b-{first}"),
                 Step::Series(first, shot) => format!("/b-{first}.{shot}"),
                 Step::Birds => "/birds".into(),
+                Step::Background => "/background".into(),
+                Step::Places => "/places".into(),
                 Step::End => "/end".into(),
             };
         }
@@ -485,6 +491,8 @@ fn step(part: &str, collection: &Collection) -> Option<Step> {
             (first.max(shot) < photos.len()).then_some(Step::Series(first, shot))
         }
         "birds" => Some(Step::Birds),
+        "background" => Some(Step::Background),
+        "places" => Some(Step::Places),
         "end" => Some(Step::End),
         _ => None,
     }

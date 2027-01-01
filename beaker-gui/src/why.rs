@@ -82,6 +82,15 @@ pub fn list(ui: &mut Ui, reasons: &[Reason]) {
     ui.add(egui::Label::new(job).wrap());
 }
 
+/// A quiet sentence in one line that leads to where a person can do something about it. Returns whether it was touched.
+pub fn link(ui: &mut Ui, text: &str) -> bool {
+    let quiet = RichText::new(text).font(sans(SMALL)).color(pencil());
+    let label = egui::Label::new(quiet.underline()).truncate();
+    let response = ui.add(label.sense(Sense::click()));
+    response.widget_info(|| WidgetInfo::labeled(Role::Link, true, text));
+    response.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}
+
 /// A quiet sentence that a touch continues with another one.
 pub fn more(ui: &mut Ui, text: &str, rest: &str) {
     let id = ui.scope_id().with(text);

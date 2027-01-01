@@ -627,7 +627,10 @@ fn others_take_the_places_of_birds_that_dont_fit_into_a_chosen_picture() {
     let poses = Vec::from_iter((0..20).map(|k| if k % 2 == 0 { OnGround } else { InWater }));
     let (birds, skins) = birds(&poses);
     // No ground at all, and a strip that is too narrow.
-    for ground in [None, Some([0.97, 1.0])] {
+    for (ground, known) in [
+        (None, "No ground in the picture"),
+        (Some([0.97, 1.0]), "Too little ground in the picture"),
+    ] {
         let stage = Stage {
             water: Some([0.5, 0.97]),
             ground,
@@ -641,7 +644,7 @@ fn others_take_the_places_of_birds_that_dont_fit_into_a_chosen_picture() {
         let scene = Scene::new(&birds, &skins, &choice);
         assert!(scene.actors.iter().all(|actor| actor.role != Role::Walk));
         assert_eq!((scene.actors.len(), scene.left_out.len()), (8, 12));
-        let why = (scene.left_out.iter()).filter(|(_, why)| why.known.contains("No ground"));
+        let why = (scene.left_out.iter()).filter(|(_, why)| why.known == known);
         assert_eq!(why.count(), 10);
     }
 }
@@ -672,10 +675,14 @@ fn wires_need_sky() {
     let end = (0.5 - under_sky.part.top) / under_sky.part.size().y * 560.0;
     assert!(lowest(&under_sky) < end);
     // A narrow strip is not enough.
-    for sky in [0.0, 0.05] {
+    let (none, little) = (
+        "No sky marked in the photo",
+        "Too little sky marked in the photo",
+    );
+    for (sky, known) in [(0.0, none), (0.05, little)] {
         let without = scene(&many, sky);
         assert!(without.wires.is_empty() && without.left_out.len() == 8);
-        assert_eq!(without.left_out[0].1.known, "No sky found in the photo");
+        assert_eq!(without.left_out[0].1.known, known);
     }
     // One wire is better than an empty picture.
     let few = scene(&many[..9], 0.0);

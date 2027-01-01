@@ -35,6 +35,7 @@ enum Message {
     Photo(u32, Head, Closeness, Rect, [u32; 2]),
     Scenery(Scenery),
     Decoration(u32, Decoration),
+    Background(u32, [u32; 2]),
     Font(Typeface),
     Order(Order),
 }
@@ -108,6 +109,12 @@ impl Desk {
         self.send(&message, Some(Uint8Array::from(file)));
     }
 
+    /// The pixels of a person's own photo, which is behind a scene.
+    pub fn put_behind(&self, photo: u32, pixels: RgbImage) {
+        let message = Message::Background(photo, pixels.dimensions().into());
+        self.send(&message, Some(Uint8Array::from(&*pixels)));
+    }
+
     /// The file of a font that somebody has chosen.
     pub fn install(&self, font: Typeface, file: &[u8]) {
         self.send(&Message::Font(font), Some(Uint8Array::from(file)));
@@ -170,6 +177,12 @@ pub fn studio_take(text: &str, bytes: Option<Uint8Array>) {
         Message::Decoration(number, decoration) => {
             let file = bytes.map(|bytes| bytes.to_vec()).unwrap_or_default();
             studio.lend(number, decoration, &file);
+        }
+        Message::Background(photo, [width, height]) => {
+            let pixels = bytes.map(|bytes| bytes.to_vec()).unwrap_or_default();
+            if let Some(pixels) = RgbImage::from_raw(width, height, pixels) {
+                studio.put_behind(photo, pixels);
+            }
         }
         Message::Font(font) => font.install(bytes.map(|bytes| bytes.to_vec()).unwrap_or_default()),
         Message::Order(order) => studio.take(order),

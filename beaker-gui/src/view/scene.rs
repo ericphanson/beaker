@@ -9,8 +9,10 @@ use std::time::Duration;
 use beaker::collage::backdrop::PREVIEWS_ACROSS;
 use beaker::collage::{Names, Point, Scenery};
 use beaker::count;
+use beaker::geometry::PixelRect;
 use beaker_animation::scene::frame::read;
 use beaker_animation::scene::paint::{Layer, Look};
+use beaker_animation::scene::MARKED;
 use beaker_animation::{Bone, Reason};
 use egui::epaint::{Mesh, RectShape, Vertex, WHITE_UV};
 use egui::{
@@ -27,10 +29,13 @@ use super::{busy, pill, Collages, FIRST, PATIENCE};
 use crate::collage::animation::Way;
 use crate::collage::studio::scene::{Answer, Explained, Order, Planned, Wish};
 use crate::collage::studio::{Desk, Order as Any};
-use crate::style::{blue, hair, paper, pencil, sans, BODY, SMALL};
+use crate::collage::Detail;
+use crate::nav::Step;
+use crate::style::{blue, field, hair, paper, pencil, sans, BODY, SMALL};
+use crate::tiles::Picture;
 use crate::view::photo::capital;
-use crate::view::Cx;
-use crate::widgets::{self, row};
+use crate::view::{Action, Cx};
+use crate::widgets::{self, row, Button, Icon};
 use crate::{bones, why};
 
 /// How long a scene needs to cover the last one, in seconds.
@@ -49,12 +54,22 @@ pub struct Scenes {
     /// What `shown` covers, and how much it does.
     before: Option<Set>,
     share: f32,
+    photo: Option<Photo>,
     /// The newest picture of each bird.
     stickers: HashMap<u32, Arc<Sticker>>,
     last: f64,
     rate: Rate,
     #[cfg(test)]
     canvas: Option<Rect>,
+}
+
+/// The person's own photo behind the scene.
+struct Photo {
+    number: u32,
+    /// Its pixels, until the studio has them.
+    pixels: Option<image::RgbImage>,
+    /// It could not be read.
+    is_missing: bool,
 }
 
 /// What was ordered last, and everything that it depends on.
@@ -106,7 +121,7 @@ impl Set {
 
     /// Whether everything is there that it needs to be shown.
     fn is_complete(&mut self, stickers: &HashMap<u32, Arc<Sticker>>) -> bool {
-        if self.plan.scenery.is_none() {
+        if self.plan.actors.is_empty() {
             return true;
         }
         let has_pictures = self.behind.is_some()
@@ -126,7 +141,7 @@ impl Set {
 
     /// Orders the frames that are needed next.
     fn order(&mut self, live: &Desk, is_explained: bool) {
-        if self.plan.scenery.is_none() {
+        if self.plan.actors.is_empty() {
             return;
         }
         if self.is_explained != is_explained {
@@ -405,6 +420,20 @@ impl Scenes {
         }
     }
 
+    /// Whether this is the photo behind the scene.
+    pub fn has_asked(&self, photo: u32) -> bool {
+        let own = self.photo.as_ref();
+        own.is_some_and(|own| own.number == photo)
+    }
+
+    /// Takes the photo that is behind the scene.
+    pub fn see(&mut self, detail: Result<Detail, String>) {
+        if let Some(photo) = &mut self.photo {
+            photo.is_missing = detail.is_err();
+            photo.pixels = detail.ok().map(|detail| detail.pixels);
+        }
+    }
+
     fn set(&mut self, number: u64) -> Option<&mut Set> {
         let mut sets = self.coming.iter_mut().chain(&mut self.shown);
         sets.find(|set| set.plan.number == number)
@@ -412,7 +441,7 @@ impl Scenes {
 
     /// The studio has to be opened again, and does not know anything any more.
     pub fn forget(&mut self) {
-        (self.asked, self.coming) = (None, None);
+        (self.asked, self.coming, self.photo) = (None, None, None);
         self.stickers.clear();
     }
 
@@ -426,8 +455,8 @@ impl Scenes {
     /// The scene on the screen, if birds are in it and no other one is coming.
     pub fn finished(&self) -> Option<Subject> {
         let shown = self.shown.as_ref().filter(|_| self.since().is_none())?;
-        shown.plan.scenery?;
-        Some(Subject::Scene(shown.plan.number, shown.is_explained))
+        let has_birds = !shown.plan.actors.is_empty();
+        has_birds.then_some(Subject::Scene(shown.plan.number, shown.is_explained))
     }
 
     /// How many birds are in the scene.
@@ -505,9 +534,23 @@ impl Scenes {
         let has_birds = self
             .shown
             .as_ref()
-            .is_some_and(|set| set.plan.scenery.is_some());
+            .is_some_and(|set| !set.plan.actors.is_empty());
         has_birds && !is_paused || self.before.is_some()
     }
+}
+
+/// A background that was touched.
+enum Chosen {
+    Scenery(Option<Scenery>),
+    /// One of the person's photos, by its number.
+    Photo(u32),
+    /// Another one of these.
+    Other,
+}
+
+/// How large the previews of backgrounds are.
+fn side_of(ui: &Ui, is_desk: bool) -> f32 {
+    widgets::touch_height(ui).max(if is_desk { 56.0 } else { 38.0 })
 }
 
 /// How many pictures a second the screen shows, for people who test beaker on their phones: `?fps` in the address.
@@ -621,18 +664,47 @@ impl Collages {
     /// What can be chosen about a scene: the picture behind the birds. Below that, which birds are not in it, and why.
     pub(super) fn show_sceneries(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let is_desk = cx.frame.is_desk();
+        let photo = self.choice.background;
         let now = self.choice.recipe.motion.scenery;
+        let now = now.filter(|_| photo.is_none());
+        let own = self.own_backgrounds(ui, cx, side_of(ui, is_desk));
         let previews = self.backdrops.previews(ui.ctx());
-        let side = widgets::touch_height(ui).max(if is_desk { 56.0 } else { 38.0 });
+        let side = side_of(ui, is_desk);
         let mut chosen = None;
         row(ui, "sceneries", 4.0, is_desk, |row| {
+            // In the middle beside the pictures.
+            let above = (side - widgets::touch_height(row.ui).min(40.0)) / 2.0;
+            let is_auto = photo.is_none() && now.is_none();
             let auto = |ui: &mut Ui| {
-                // In the middle beside the pictures.
-                ui.add_space((side - widgets::touch_height(ui).min(40.0)) / 2.0);
-                chip(ui, "Auto", now.is_none())
+                ui.add_space(above);
+                chip(ui, "Auto", is_auto)
             };
-            if row.item(now.is_none(), |ui| ui.vertical(auto).inner) {
-                chosen = Some(None);
+            if row.item(is_auto, |ui| ui.vertical(auto).inner) {
+                chosen = Some(Chosen::Scenery(None));
+            }
+            for (number, name, picture) in &own {
+                let is_now = photo == Some(*number);
+                let paint = |painter: &Painter, place: Rect| {
+                    painter.rect_filled(place, 6.0, field());
+                    if let Some(Picture { texture, uv }) = *picture {
+                        let picture = RectShape::filled(place, 6.0, Color32::WHITE);
+                        painter.add(picture.with_texture(texture, uv));
+                    }
+                };
+                if row.item(is_now, |ui| swatch(ui, name, side, RADIO, is_now, paint)) {
+                    chosen = Some(Chosen::Photo(*number));
+                }
+            }
+            let text = if own.is_empty() { "Your photo" } else { "" };
+            let other = Button::new(text).icon(Some(Icon::Photos));
+            let other = other.name("Your photo").font(sans(BODY));
+            let other = other.height(widgets::touch_height(row.ui).min(40.0));
+            let other = |ui: &mut Ui| {
+                ui.add_space(above);
+                other.show(ui).clicked()
+            };
+            if row.item(false, |ui| ui.vertical(other).inner) {
+                chosen = Some(Chosen::Other);
             }
             for (k, &scenery) in Scenery::ALL.iter().enumerate() {
                 let is_now = now == Some(scenery);
@@ -646,12 +718,18 @@ impl Collages {
                 };
                 let name = title(scenery.name());
                 if row.item(is_now, |ui| swatch(ui, &name, side, RADIO, is_now, paint)) {
-                    chosen = Some(Some(scenery));
+                    chosen = Some(Chosen::Scenery(Some(scenery)));
                 }
             }
         });
-        if let Some(scenery) = chosen {
-            self.commit(|choice| choice.recipe.motion.scenery = scenery);
+        match chosen {
+            Some(Chosen::Scenery(scenery)) => self.commit(|choice| {
+                choice.background = None;
+                choice.recipe.motion.scenery = scenery;
+            }),
+            Some(Chosen::Photo(photo)) => self.commit(|choice| choice.background = Some(photo)),
+            Some(Chosen::Other) => cx.act(Action::Enter(Step::Background)),
+            None => {}
         }
         ui.add_space(if is_desk { 12.0 } else { 4.0 });
         let shows_why = cx.settings.shows_bones;
@@ -666,12 +744,41 @@ impl Collages {
             (true, _) => usize::MAX,
             (false, why) => usize::from(!why),
         };
-        for (why, count) in self.scenes.left_out().into_iter().take(lines) {
-            let text = format!("{count} left out: {}", why.known.to_lowercase());
-            match why.so.strip_prefix("Left out, because ") {
-                Some(because) => why::more(ui, &text, &capital(because)),
-                None => super::quiet(ui, &text),
+        let say = |ui: &mut Ui| {
+            let mut is_touched = false;
+            for (why, count) in self.scenes.left_out().into_iter().take(lines) {
+                let text = format!("{count} left out: {}", why.known.to_lowercase());
+                if photo.is_some() && why.known.ends_with(MARKED) {
+                    is_touched |= why::link(ui, &text);
+                    continue;
+                }
+                match why.so.strip_prefix("Left out, because ") {
+                    Some(because) => why::more(ui, &text, &capital(because)),
+                    None => super::quiet(ui, &text),
+                }
             }
+            is_touched
+        };
+        let places = |ui: &mut Ui| {
+            let height = widgets::touch_height(ui).min(36.0);
+            let button = Button::new("Places for birds").font(sans(BODY));
+            button.height(height).show(ui).clicked()
+        };
+        let is_touched = if photo.is_none() {
+            say(ui)
+        } else if is_desk {
+            let is_touched = places(ui);
+            ui.add_space(8.0);
+            is_touched | say(ui)
+        } else {
+            let row = ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                places(ui) | say(ui)
+            });
+            row.inner
+        };
+        if is_touched {
+            cx.act(Action::Enter(Step::Places));
         }
         if shows_why && is_desk {
             ui.add_space(12.0);
@@ -679,7 +786,36 @@ impl Collages {
         }
     }
 
-    fn say_about_scene(&mut self, ui: &mut Ui, cx: &Cx, canvas: Rect) {
+    /// The photos that were chosen for the background before, with their names and their pictures in a row of this height.
+    fn own_backgrounds(
+        &self,
+        ui: &Ui,
+        cx: &mut Cx,
+        side: f32,
+    ) -> Vec<(u32, String, Option<Picture>)> {
+        let all = self.choice.bands.keys().map(|&number| {
+            let photo = self.cast.item(number).photo;
+            let own = &cx.collection.photos[photo];
+            let name = own.file_name();
+            let middle = own.size().map(|[width, height]| {
+                let side = width.min(height);
+                PixelRect {
+                    x: (width - side) / 2,
+                    y: (height - side) / 2,
+                    width: side,
+                    height: side,
+                }
+            });
+            (
+                number,
+                name,
+                cx.picture(ui, vec2(side, side), photo, middle),
+            )
+        });
+        all.collect()
+    }
+
+    fn say_about_scene(&mut self, ui: &mut Ui, cx: &mut Cx, canvas: Rect) {
         let time = ui.input(|input| input.time);
         if self.gives_up() {
             let problem = format!("This does not work: {}", super::STOPPED);
@@ -688,6 +824,15 @@ impl Collages {
         }
         let waiting = self.scenes.since().map(|since| time - since);
         if let Some(since) = waiting {
+            let photo = self.choice.background;
+            let photo = photo.and(self.scenes.photo.as_ref());
+            if photo.is_some_and(|photo| photo.is_missing) {
+                let text = "This photo cannot be read";
+                if pill(ui, canvas, text, Some("Another background")) {
+                    cx.act(Action::Enter(Step::Background));
+                }
+                return;
+            }
             busy(ui, canvas, since);
             let missing = self
                 .scenes
@@ -716,20 +861,42 @@ impl Collages {
             ui.ctx().request_repaint_after(Duration::from_millis(300));
             return;
         };
-        let has_choice = shown.wish.scenery.is_some();
-        if shown.plan.scenery.is_none() && waiting.is_none() {
+        if shown.plan.actors.is_empty() && waiting.is_none() {
             let text = "No bird has a place here";
-            if pill(ui, canvas, text, has_choice.then_some("Another background")) {
-                self.commit(|choice| choice.recipe.motion.scenery = None);
+            let button = match shown.wish {
+                Wish { photo: Some(_), .. } => Some("Places for birds"),
+                Wish { scenery, .. } => scenery.map(|_| "Another background"),
+            };
+            let is_photo = shown.wish.photo.is_some();
+            if pill(ui, canvas, text, button) {
+                match is_photo {
+                    true => cx.act(Action::Enter(Step::Places)),
+                    false => self.commit(|choice| choice.recipe.motion.scenery = None),
+                }
             }
         }
     }
 
     /// Orders another scene if what it depends on has changed.
-    fn order_scene(&mut self, ui: &Ui, cx: &Cx, canvas: Rect) {
+    fn order_scene(&mut self, ui: &Ui, cx: &mut Cx, canvas: Rect) {
         let Some(live) = self.live.as_ref().filter(|_| !self.gives_up()) else {
             return;
         };
+        if let Some(number) = self.choice.background {
+            let known = self.scenes.photo.as_mut();
+            if let Some(photo) = known.filter(|photo| photo.number == number) {
+                if let Some(pixels) = photo.pixels.take() {
+                    live.put_behind(number, pixels);
+                }
+            } else {
+                self.scenes.photo = Some(Photo {
+                    number,
+                    pixels: None,
+                    is_missing: false,
+                });
+                cx.actions.extend(self.excerpt_of_background(cx, number));
+            }
+        }
         let coming = self.scenes.coming.as_ref();
         let chosen = coming.and_then(|set| set.plan.scenery);
         if let Some(scenery) = chosen {
@@ -745,13 +912,15 @@ impl Collages {
         };
         let fixes = self.choice.fixes.iter();
         let is_ready = |bird: &u32| ready.iter().any(|(_, ready)| ready == bird);
+        let photo = self.background_of_scene(cx.collection, ready.iter().map(|(_, bird)| *bird));
         let wish = Wish {
             birds: ready.iter().map(its).collect(),
             fixes: fixes
                 .filter(|(bird, _)| is_ready(bird))
                 .map(|(bird, fix)| (*bird, fix.clone()))
                 .collect(),
-            scenery: motion.scenery,
+            scenery: motion.scenery.filter(|_| photo.is_none()),
+            photo,
             plot: motion.way.plot(),
             seed: motion.seed,
             size: [width, height].map(|side| (side as f32 * times).round() as u32),
@@ -766,8 +935,12 @@ impl Collages {
             None => !is_open || ready.len() >= FIRST.min(self.present()),
             Some(asked) => {
                 let old = &asked.wish;
-                let is_chosen = (old.plot, old.seed, old.scenery, old.size)
-                    != (wish.plot, wish.seed, wish.scenery, wish.size);
+                let chosen = |wish: &Wish| (wish.plot, wish.seed, wish.scenery, wish.size);
+                let stage = |wish: &Wish| {
+                    let photo = wish.photo.as_ref();
+                    photo.map(|photo| (photo.number, photo.stage.clone()))
+                };
+                let is_chosen = chosen(old) != chosen(&wish) || stage(old) != stage(&wish);
                 let is_other = (round, fits, view) != (asked.round, asked.fits, asked.view);
                 // While photos are analyzed, birds that are new wait until all are there.
                 let is_gone = old.birds.iter().any(|(bird, _)| !is_ready(bird));

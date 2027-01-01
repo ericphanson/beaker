@@ -178,3 +178,83 @@ fn the_collage_moves_if_somebody_wants_that() {
     assert_eq!(gui.state().views.collages.way(), Way::Roam);
     assert_sees(&gui, &["Scene: ", "Shuffle"]);
 }
+
+/// Goes to the page with the bands of the first photo that is offered.
+fn choose_photo(gui: &mut Gui) {
+    click(gui, "Your photo");
+    assert_sees(gui, &["Background", "Photos with water, grass or sky"]);
+    click_first(gui, ".webp, ");
+    assert_sees(gui, &["Places for birds", "Birds swim in the water"]);
+}
+
+#[test]
+fn a_person_says_where_birds_have_a_place_in_their_photo() {
+    for size in [PHONE, [1280.0, 800.0]] {
+        let mut gui = at_scene(30.0, size);
+        choose_photo(&mut gui);
+        assert!(!sees(&gui, "Top of the ground"));
+        click(&mut gui, "Ground");
+        let edge = |gui: &Gui| {
+            gui.get_by_label_contains("Top of the ground")
+                .rect()
+                .center()
+        };
+        assert_sees(
+            &gui,
+            &["Top of the ground: 60%", "Bottom of the ground: 100%"],
+        );
+        // With a finger.
+        let from = edge(&gui);
+        touch(&mut gui, egui::TouchPhase::Start, from.into());
+        gui.step();
+        for by in [10.0, 20.0, 30.0] {
+            touch(&mut gui, egui::TouchPhase::Move, [from.x, from.y - by]);
+            gui.step();
+        }
+        touch(&mut gui, egui::TouchPhase::End, [from.x, from.y - 30.0]);
+        gui.run_steps(3);
+        assert!((edge(&gui).y - (from.y - 30.0)).abs() < 1.0);
+        // With the keyboard.
+        gui.get_by_label_contains("Bottom of the ground").focus();
+        gui.run_steps(2);
+        press(&mut gui, Key::ArrowUp);
+        press(&mut gui, Key::ArrowUp);
+        assert_sees(&gui, &["Bottom of the ground: 98%"]);
+        // Each of these is one step.
+        click(&mut gui, "Undo");
+        click(&mut gui, "Undo");
+        assert_sees(&gui, &["Bottom of the ground: 100%"]);
+        click(&mut gui, "Undo");
+        assert_sees(&gui, &["Top of the ground: 60%"]);
+        click(&mut gui, "Done");
+        wait(&mut gui);
+        assert_sees(&gui, &["Scene: ", "Save GIF"]);
+        // The line says why birds are missing, and leads to where that can be changed.
+        click_first(&mut gui, "marked in the photo");
+        assert_sees(&gui, &["Top of the ground: 60%"]);
+        click(&mut gui, "Done");
+        // Another background, and back without marking everything again.
+        click(&mut gui, "Clouds");
+        wait(&mut gui);
+        assert!(!sees(&gui, "Places for birds"));
+        click_first(&mut gui, ".webp");
+        wait(&mut gui);
+        click(&mut gui, "Places for birds");
+        assert_sees(&gui, &["Top of the ground: 60%"]);
+    }
+}
+
+#[test]
+fn the_page_for_places_needs_a_photo() {
+    let mut gui = at_scene(30.0, PHONE);
+    choose_photo(&mut gui);
+    click(&mut gui, "Undo");
+    assert_sees(&gui, &["No photo selected"]);
+    click(&mut gui, "Your photos");
+    assert_sees(&gui, &["Photos with water, grass or sky"]);
+    click_first(&mut gui, ".webp, ");
+    click(&mut gui, "Done");
+    wait(&mut gui);
+    // Nobody has marked anything, and there is a scene nevertheless.
+    assert!(!places(&gui).is_empty());
+}

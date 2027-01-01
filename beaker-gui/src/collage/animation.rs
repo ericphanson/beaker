@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use beaker::collage::Scenery;
-use beaker_animation::scene::Plot;
+use beaker_animation::scene::{Plot, Stage};
 use beaker_animation::{Act, Moves, Rig};
 use serde::{Deserialize, Serialize};
 
@@ -130,6 +130,126 @@ pub fn act(rig: &Rig, moves: Moves, bird: u32) -> Act {
     Act::new(rig, moves, SECONDS, bird.into())
 }
 
+/// A part of a photo that has a place for birds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Band {
+    Sky,
+    Water,
+    Ground,
+}
+
+impl Band {
+    pub const ALL: [Self; 3] = [Self::Sky, Self::Water, Self::Ground];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Sky => "Sky",
+            Self::Water => "Water",
+            Self::Ground => "Ground",
+        }
+    }
+}
+
+/// Where the sky, the water and the ground are in a photo: the upper and the lower edge of each, as fractions of the height. They
+/// don't overlap, and the sky begins at the top.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Bands([Option<[f32; 2]>; 3]);
+
+impl Bands {
+    /// Lower ones have no room for birds.
+    const LEAST: f32 = 0.06;
+    /// How high a new one is, if there is room.
+    const USUAL: f32 = 0.4;
+
+    pub fn get(&self, band: Band) -> Option<[f32; 2]> {
+        self.0[band as usize]
+    }
+
+    /// Takes a band away, or puts it where no other one is.
+    pub fn toggle(&mut self, band: Band) {
+        if self.0[band as usize].take().is_some() {
+            return;
+        }
+        let mut others = Vec::from_iter(self.0.iter_mut().flatten());
+        others.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        let mut gaps = Vec::new();
+        let mut top = 0.0;
+        for [upper, lower] in others.iter().map(|other| **other) {
+            gaps.push([top, upper]);
+            top = lower;
+        }
+        gaps.push([top, 1.0]);
+        let height = |[upper, lower]: [f32; 2]| lower - upper;
+        let largest = |all: &[[f32; 2]]| {
+            let all = all.iter().enumerate();
+            let largest = all.max_by(|a, b| height(*a.1).total_cmp(&height(*b.1)));
+            largest.map_or(0, |(k, _)| k)
+        };
+        let is_sky = band == Band::Sky;
+        let k = if is_sky { 0 } else { largest(&gaps) };
+        let mut gap = gaps[k];
+        if height(gap) < 2.0 * Self::LEAST {
+            // Another one gives half of its room.
+            let all = Vec::from_iter(others.iter().map(|other| **other));
+            let other = &mut *others[if is_sky { 0 } else { largest(&all) }];
+            let middle = (other[0] + other[1]) / 2.0;
+            if is_sky {
+                gap = [0.0, middle];
+                other[0] = middle;
+            } else {
+                gap = [middle, other[1]];
+                other[1] = middle;
+            }
+        }
+        let high = height(gap).min(Self::USUAL);
+        self.0[band as usize] = Some(match band {
+            Band::Sky => [0.0, high],
+            _ => [gap[1] - high, gap[1]],
+        });
+    }
+
+    /// The edges that can be moved, with the number of each in its band.
+    pub fn edges(&self) -> impl Iterator<Item = (Band, usize, f32)> + '_ {
+        let edges = Band::ALL.into_iter().flat_map(|band| {
+            let own = self
+                .get(band)
+                .into_iter()
+                .flat_map(|own| [(0, own[0]), (1, own[1])]);
+            own.map(move |(edge, at)| (band, edge, at))
+        });
+        edges.filter(|(band, edge, _)| (*band, *edge) != (Band::Sky, 0))
+    }
+
+    /// Moves an edge as far as there is room.
+    pub fn move_edge(&mut self, band: Band, edge: usize, to: f32) {
+        let Some([upper, lower]) = self.get(band) else {
+            return;
+        };
+        let others = Band::ALL.into_iter().filter(|other| *other != band);
+        let others = others.filter_map(|other| self.get(other));
+        let [least, most] = match edge {
+            0 => {
+                let above = others.map(|other| other[1]).filter(|end| *end <= upper);
+                [above.fold(0.0, f32::max), lower - Self::LEAST]
+            }
+            _ => {
+                let below = others.map(|other| other[0]).filter(|begin| *begin >= lower);
+                [upper + Self::LEAST, below.fold(1.0, f32::min)]
+            }
+        };
+        if let Some(own) = &mut self.0[band as usize] {
+            own[edge] = to.clamp(least.min(most), most);
+        }
+    }
+
+    /// The stage in this photo. `birds` are those in the photo, see [`Stage::birds`].
+    pub fn stage(&self, ratio: f32, birds: Vec<[f32; 4]>) -> Stage {
+        let sky = self.get(Band::Sky).map(|[_, end]| end);
+        let [water, ground] = [Band::Water, Band::Ground].map(|band| self.get(band));
+        Stage::by_hand(sky, water, ground, ratio, birds)
+    }
+}
+
 /// What the buttons in the strip ask for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Make {
@@ -140,4 +260,54 @@ pub enum Make {
     Gif,
     /// Stops making a GIF, or forgets the finished one.
     NoGif,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bands_never_overlap() {
+        let orders = [
+            [Band::Sky, Band::Water, Band::Ground],
+            [Band::Ground, Band::Sky, Band::Water],
+            [Band::Water, Band::Ground, Band::Sky],
+        ];
+        for order in orders {
+            let mut bands = Bands::default();
+            for band in order {
+                bands.toggle(band);
+                // Each one takes all the room that it can get.
+                for (edge, to) in [(0, -1.0), (1, 2.0)] {
+                    bands.move_edge(band, edge, to);
+                }
+                let mut all = Vec::from_iter(Band::ALL.iter().filter_map(|band| bands.get(*band)));
+                all.sort_by(|a, b| a[0].total_cmp(&b[0]));
+                assert!(
+                    all.iter().all(|[a, b]| b - a >= Bands::LEAST - 1e-6),
+                    "{all:?}"
+                );
+                assert!(all.windows(2).all(|two| two[0][1] <= two[1][0]), "{all:?}");
+                assert!(all[0][0] >= 0.0 && all[all.len() - 1][1] <= 1.0);
+            }
+            assert_eq!(bands.get(Band::Sky).unwrap()[0], 0.0);
+            assert_eq!(bands.edges().count(), 5);
+            bands.toggle(Band::Water);
+            assert_eq!(bands.get(Band::Water), None);
+        }
+    }
+
+    #[test]
+    fn an_edge_stops_at_the_next_one() {
+        let mut bands = Bands::default();
+        bands.toggle(Band::Ground);
+        bands.toggle(Band::Sky);
+        let [far, near] = bands.get(Band::Ground).unwrap();
+        bands.move_edge(Band::Sky, 1, 0.9);
+        assert_eq!(bands.get(Band::Sky), Some([0.0, far]));
+        bands.move_edge(Band::Ground, 0, 0.99);
+        assert_eq!(bands.get(Band::Ground), Some([near - Bands::LEAST, near]));
+        let stage = bands.stage(1.5, Vec::new());
+        assert_eq!((stage.sky, stage.water), (far, None));
+    }
 }

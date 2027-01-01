@@ -5,6 +5,8 @@
 #[path = "animation.rs"]
 pub mod animation;
 mod backdrops;
+#[path = "background.rs"]
+mod background;
 mod cast;
 mod choose;
 mod decorations;
@@ -36,6 +38,7 @@ use egui::{
 };
 
 use self::backdrops::Backdrops;
+use self::background::Backgrounds;
 use self::cast::{Cast, New, Seat};
 use self::choose::Chooser;
 use self::decorations::Decor;
@@ -179,6 +182,7 @@ pub struct Collages {
     /// Whether a finger or the mouse moves the piece of it.
     is_dragging: bool,
     backdrops: Backdrops,
+    backgrounds: Backgrounds,
     decor: Decor,
     /// The pictures behind the birds in the order in which they suit the birds.
     sceneries: Vec<Scenery>,
@@ -340,9 +344,16 @@ impl View for Collages {
         if self.list().is_empty() && (!is_choosing(cx) || cx.shown.kinds.is_empty()) {
             return self.empty(ui, cx, area);
         }
-        if is_choosing(cx) {
+        let step = cx.nav.steps().last();
+        if step.is_some() {
             self.held = None;
+        }
+        if is_choosing(cx) {
             self.choose_birds(ui, cx, area);
+        } else if step == Some(&Step::Background) {
+            self.choose_background(ui, cx, area);
+        } else if step == Some(&Step::Places) {
+            self.show_places(ui, cx, area);
         } else if cx.nav.place == Page::Animation {
             let canvas = self.canvas_in(cx, area);
             if self.is_scene() {
@@ -546,7 +557,7 @@ impl Collages {
             self.future.clear();
         }
         (self.before, self.held, self.touch, self.fresh) = (None, None, None, None);
-        self.chooser = Chooser::default();
+        (self.chooser, self.backgrounds) = Default::default();
         self
     }
 
@@ -610,6 +621,9 @@ impl Collages {
         closeness: Closeness,
         detail: Result<Detail, String>,
     ) {
+        if self.scenes.has_asked(bird) {
+            return self.scenes.see(detail);
+        }
         let live = self.live.as_ref();
         self.original.take(ctx, bird, closeness, detail, live);
     }

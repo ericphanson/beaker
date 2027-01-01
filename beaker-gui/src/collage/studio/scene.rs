@@ -32,11 +32,21 @@ pub struct Wish {
     /// The birds that can be in it, and what they are called.
     pub birds: Vec<(u32, Option<Names>)>,
     pub fixes: BTreeMap<u32, Fix>,
-    /// `None` for the picture that suits them.
+    /// `None` for the picture that suits them, or if there is another photo.
     pub scenery: Option<Scenery>,
+    pub photo: Option<Background>,
     pub plot: Plot,
     pub seed: u64,
     pub size: [u32; 2],
+}
+
+/// The person's own photo behind a scene. `Desk::put_behind` gives the studio its pixels.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Background {
+    pub number: u32,
+    pub stage: Stage,
+    /// The birds that can be seen in it, so that they aren't in front of it as well.
+    pub there: Vec<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -95,11 +105,12 @@ pub enum Answer {
 pub struct Planned {
     pub number: u64,
     pub size: [u32; 2],
-    /// `None` if no bird has a place in it.
+    /// The picture of beaker behind the birds, unless it is another photo.
     pub scenery: Option<Scenery>,
     pub has_front: bool,
     /// The birds to which the layers refer, and the version of the picture of each one that can be seen.
     pub birds: Vec<(u32, Option<u32>)>,
+    /// Without any, there is no picture, either.
     pub actors: Vec<Acting>,
     pub left_out: Vec<(u32, Reason)>,
     pub reasons: Vec<Reason>,
@@ -133,6 +144,8 @@ pub struct Work {
     gif: Option<Gif>,
     birds: BTreeMap<u32, Ready>,
     scenes: Vec<Set>,
+    /// The last photo that somebody has put behind the birds.
+    photo: Option<(u32, RgbImage)>,
 }
 
 struct Coming {
@@ -158,6 +171,8 @@ struct Ready {
 struct Set {
     number: u64,
     scene: Arc<Scene>,
+    /// The number of the photo behind it, unless that is a picture of beaker.
+    photo: Option<u32>,
     numbers: Vec<u32>,
     birds: Vec<Bird>,
     skins: Arc<[Skin]>,
@@ -235,6 +250,10 @@ impl Work {
                 });
             }
         }
+    }
+
+    pub fn put_behind(&mut self, photo: u32, pixels: RgbImage) {
+        self.photo = Some((photo, pixels));
     }
 
     pub fn end_gif(&mut self) {
@@ -331,14 +350,22 @@ impl Studio {
         };
         let (numbers, its): (Vec<u32>, Vec<_>) = wish.birds.iter().filter_map(its).unzip();
         let (birds, skins): (Vec<Bird>, Vec<Skin>) = its.into_iter().unzip();
+        let photo = wish.photo.as_ref().map(|photo| photo.number);
+        let (stage, there) = match wish.photo {
+            Some(photo) => (Some(photo.stage), photo.there),
+            None => (wish.scenery.map(Stage::of), Vec::new()),
+        };
         let choice = Choice {
-            stage: wish.scenery.map(Stage::of),
+            stage,
             size: wish.size,
             seconds: SECONDS,
             seed: wish.seed,
             moves: Moves::default(),
             plot: wish.plot,
             most: MOST,
+            there: (0..numbers.len())
+                .filter(|k| there.contains(&numbers[*k]))
+                .collect(),
         };
         let scene = Scene::new(&birds, &skins, &choice);
         let scale = view[0] as f32 / scene.size[0] as f32;
@@ -368,7 +395,7 @@ impl Studio {
         let planned = Planned {
             number,
             size: scene.size,
-            scenery: scene.stage.scenery.filter(|_| !scene.actors.is_empty()),
+            scenery: scene.stage.scenery,
             has_front: scene.cover.is_some(),
             birds: versions,
             actors: (scene.actors.iter())
@@ -389,8 +416,9 @@ impl Studio {
         work.scenes.retain(|set| set.number == shown);
         work.scenes.push(Set {
             number,
-            has_stage: planned.scenery.is_none(),
+            has_stage: planned.actors.is_empty(),
             scene: scene.into(),
+            photo,
             numbers,
             birds,
             skins: skins.into(),
@@ -404,16 +432,21 @@ impl Studio {
         Answer::Planned(planned.into())
     }
 
-    /// The whole picture of a stage, if its file is there.
-    fn whole_stage(&self, scene: &Scene) -> Option<RgbImage> {
-        let file = self.sceneries.get(&scene.stage.scenery?)?;
+    /// The whole picture of a stage, if it is there.
+    fn whole_stage(&self, set: &Set) -> Option<RgbImage> {
+        if let Some(photo) = set.photo {
+            let own = self.scene.photo.as_ref();
+            let (_, pixels) = own.filter(|(number, _)| *number == photo)?;
+            return Some(pixels.clone());
+        }
+        let file = self.sceneries.get(&set.scene.stage.scenery?)?;
         Some(examples::picture(file)?.into_rgb8())
     }
 
     /// The picture behind the newest scene.
     fn picture_of_stage(&mut self) -> Option<Vec<Told>> {
         let set = self.scene.scenes.last().filter(|set| !set.has_stage)?;
-        let whole = self.whole_stage(&set.scene)?;
+        let whole = self.whole_stage(set)?;
         let (number, size) = (set.number, set.view);
         let behind = paint::backdrop(&set.scene, whole, size);
         let front = paint::front(&set.scene, &behind);
@@ -484,7 +517,7 @@ impl Studio {
         let mut scenes = self.scene.scenes.iter();
         let set = scenes.find(|set| set.number == gif.scene);
         let set = set.context("it is not there any more")?;
-        let whole = self.whole_stage(&set.scene);
+        let whole = self.whole_stage(set);
         let whole = whole.context("the picture behind the birds is missing")?;
         let (scene, skins) = (set.scene.clone(), set.skins.clone());
         let reel = Reel::new(scene, &set.birds, skins, whole, &[], OF_GIF);

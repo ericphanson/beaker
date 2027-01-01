@@ -33,7 +33,7 @@ use beaker::collage::{
 };
 use beaker::sort::Sort;
 use image::codecs::jpeg::JpegEncoder;
-use image::{imageops, DynamicImage, ImageFormat, RgbaImage};
+use image::{imageops, DynamicImage, ImageFormat, RgbImage, RgbaImage};
 use serde::{Deserialize, Serialize};
 
 use super::{Closeness, Decorated, Hand, Paper, Plan};
@@ -410,6 +410,11 @@ impl Studio {
     pub fn add(&mut self, number: u32, bird: Bird) {
         let version = self.birds.get(&number).map_or(0, |known| known.version + 1);
         self.birds.insert(number, Member { bird, version });
+    }
+
+    /// The pixels of a person's own photo, which is behind a scene.
+    pub fn put_behind(&mut self, photo: u32, pixels: RgbImage) {
+        self.scene.put_behind(photo, pixels);
     }
 
     /// The file of a decoration that has this number.
