@@ -1,0 +1,27 @@
+[package]
+name        = "beaker-features"
+description = "Makes Cargo use the same features of dependencies for each package of the workspace"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+authors.workspace      = true
+publish = false
+
+# Cargo enables only the features that the chosen packages need. After `cargo test -p beaker-cli`, `cargo test -p beaker-animation`
+# would compile `image`, beaker-collage and beaker-animation a second time, with fewer features. As a dev-dependency of all
+# three, this package gives their tests and examples the features that the whole workspace has.
+[dependencies]
+bitflags          = { version = "2", features = ["std"] }
+either            = { version = "1", default-features = false, features = ["use_std"] }
+fast_image_resize = { version = "5", features = ["rayon"] }
+image             = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "bmp", "tiff", "rayon"] }
+num-traits        = { version = "0.2", features = ["i128", "libm"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs", "process", "termios"] }
+
+# There is no build script. This is for the macros, which have their own features
+[build-dependencies]
+syn = { version = "2", features = ["full"] }

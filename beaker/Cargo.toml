@@ -63,6 +63,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLDevice"] }
 # ───────────────────────────────────────────────────────────────
 [dev-dependencies]
+beaker-features = { path = "../tools/features" }
 tempfile = "3.8"
 
 [[example]]

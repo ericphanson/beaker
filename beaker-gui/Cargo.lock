@@ -706,6 +706,7 @@ dependencies = [
  "js-sys",
  "libc",
  "rfd",
+ "rustix 1.1.2",
  "serde",
  "serde_json",
  "tempfile",

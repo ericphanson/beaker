@@ -254,6 +254,7 @@ dependencies = [
  "anyhow",
  "beaker-animation",
  "beaker-collage",
+ "beaker-features",
  "chrono",
  "dirs",
  "fast_image_resize",
@@ -293,6 +294,7 @@ dependencies = [
  "ab_glyph",
  "anyhow",
  "beaker-collage",
+ "beaker-features",
  "color_quant",
  "gif",
  "image",
@@ -331,12 +333,26 @@ dependencies = [
  "ab_glyph",
  "ab_glyph_rasterizer",
  "anyhow",
+ "beaker-features",
  "fast_image_resize",
  "image",
  "libm",
  "rayon",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "beaker-features"
+version = "0.8.0"
+dependencies = [
+ "bitflags",
+ "either",
+ "fast_image_resize",
+ "image",
+ "num-traits",
+ "rustix",
+ "syn",
 ]
 
 [[package]]
