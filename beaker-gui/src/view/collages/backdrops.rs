@@ -1,15 +1,15 @@
 //! The pictures behind the birds. On the website, each of them is a file of its own, which is downloaded when somebody
-//! chooses it. `Backdrops` waits for the file and gives it to the studios.
+//! chooses it. `Backdrops` waits for the file, or for the pixels of a person's own photo, and gives them to the studios.
 
 use std::collections::BTreeSet;
 
-use beaker::collage::Scenery;
+use beaker::collage::{Backdrop, Point, Scenery};
 use egui::{pos2, vec2, ColorImage, Context, Rect, TextureHandle, TextureOptions};
-use image::RgbaImage;
+use image::{RgbImage, RgbaImage};
 
 use super::piece::Place;
 use crate::collage::studio::Desk;
-use crate::collage::Paper;
+use crate::collage::{Closeness, Detail, Paper};
 use crate::examples;
 
 // Returns nothing until the file is there.
@@ -61,57 +61,138 @@ pub fn texture(ctx: &Context, name: &str, picture: &RgbaImage) -> TextureHandle 
     ctx.load_texture(name, picture, TextureOptions::LINEAR)
 }
 
+/// The person's own photo that was chosen last, on its way to the studios.
+struct Own {
+    number: u32,
+    /// Its mean color, once its pixels have come.
+    color: Option<[u8; 3]>,
+    /// For each studio, until it has them. The one for previews gets fewer.
+    pixels: [Option<RgbImage>; 2],
+    has_come: [bool; 2],
+    is_missing: bool,
+}
+
 #[derive(Default)]
 pub struct Backdrops {
     /// The picture that was chosen last, and when.
-    chosen: Option<(Scenery, f64)>,
+    chosen: Option<(Paper, f64)>,
     file: Option<Vec<u8>>,
+    own: Option<Own>,
     /// What each studio has.
     are_there: [BTreeSet<Scenery>; 2],
     previews: Option<TextureHandle>,
 }
 
 impl Backdrops {
-    /// Asks for the file of a picture that was chosen.
-    pub fn look(&mut self, paper: Paper, time: f64) {
-        let scenery = match paper {
-            Paper::Picture(scenery) => Some(scenery),
-            _ => None,
-        };
-        if self.chosen.map(|(chosen, _)| chosen) != scenery {
-            (self.chosen, self.file) = (scenery.map(|scenery| (scenery, time)), None);
+    /// Asks for the file of a picture that was chosen. Returns the number of a photo if its pixels have to be read.
+    pub fn look(&mut self, paper: Paper, time: f64) -> Option<u32> {
+        if self.chosen.map(|(chosen, _)| chosen) != Some(paper).filter(|paper| paper.is_picture()) {
+            let chosen = paper.is_picture().then_some((paper, time));
+            (self.chosen, self.file) = (chosen, None);
+            // Whoever chooses it again wants to see it.
+            self.own.take_if(|own| own.is_missing);
         }
-        if self.file.is_none() {
-            self.file = scenery.and_then(|scenery| background(scenery.name()));
-        }
-    }
-
-    /// The picture that was chosen last, once its file is there.
-    pub fn there(&self) -> Option<Scenery> {
-        self.file
-            .as_ref()
-            .and(self.chosen)
-            .map(|(scenery, _)| scenery)
-    }
-
-    /// Since when somebody waits for a file.
-    pub fn since(&self) -> Option<f64> {
-        let (_, since) = self.chosen.filter(|_| self.file.is_none())?;
-        Some(since)
-    }
-
-    /// Whether the last download has failed. It is tried again a few seconds later.
-    pub fn is_missing(&self) -> bool {
-        let waiting = self.chosen.filter(|_| self.file.is_none());
-        waiting.is_some_and(|(scenery, _)| is_missing(scenery.name()))
-    }
-
-    /// Before a studio makes a picture: gives it the file if it needs it.
-    pub fn bring(&mut self, desk: &Desk, place: Place) {
-        if let Some(((scenery, _), file)) = self.chosen.zip(self.file.as_ref()) {
-            if self.are_there[place as usize].insert(scenery) {
-                desk.hang(scenery, file);
+        match paper {
+            Paper::Picture(scenery) if self.file.is_none() => {
+                self.file = background(scenery.name());
             }
+            Paper::Photo(number) if !self.has_asked(number) => {
+                self.own = Some(Own {
+                    number,
+                    color: None,
+                    pixels: [None, None],
+                    has_come: [false; 2],
+                    is_missing: false,
+                });
+                return Some(number);
+            }
+            _ => {}
+        }
+        None
+    }
+
+    pub fn has_asked(&self, photo: u32) -> bool {
+        self.own.as_ref().is_some_and(|own| own.number == photo)
+    }
+
+    /// Takes the pixels of the photo that `look` has asked for.
+    pub fn see(&mut self, closeness: Closeness, detail: Result<Detail, String>) {
+        let Some(own) = &mut self.own else {
+            return;
+        };
+        let Ok(Detail { pixels, .. }) = detail else {
+            own.is_missing = true;
+            return;
+        };
+        let place = match closeness {
+            Closeness::Near => Place::Previews,
+            _ => Place::Large,
+        };
+        if closeness == Closeness::Near {
+            let whole = Backdrop::new(pixels.clone(), Point::new(0.5, 0.5));
+            own.color = Some(whole.color());
+        }
+        own.pixels[place as usize] = Some(pixels);
+        own.has_come[place as usize] = true;
+    }
+
+    /// The mean color of the person's own photo.
+    pub fn color(&self) -> Option<[u8; 3]> {
+        self.own.as_ref()?.color
+    }
+
+    /// Nobody answers any more what was asked before other photos were opened.
+    pub fn ask_again(&mut self) {
+        self.own.take_if(|own| own.has_come != [true; 2]);
+    }
+
+    fn waiting(&self) -> Option<(Paper, f64)> {
+        let (paper, _) = self.chosen?;
+        let is_there = match paper {
+            Paper::Photo(_) => self
+                .own
+                .as_ref()
+                .is_some_and(|own| own.has_come == [true; 2]),
+            _ => self.file.is_some(),
+        };
+        self.chosen.filter(|_| !is_there)
+    }
+
+    /// The picture that was chosen last, once it is there.
+    pub fn there(&self) -> Option<Paper> {
+        let (paper, _) = self.chosen.filter(|_| self.waiting().is_none())?;
+        Some(paper)
+    }
+
+    /// Since when somebody waits for a picture.
+    pub fn since(&self) -> Option<f64> {
+        Some(self.waiting()?.1)
+    }
+
+    /// Whether the last download has failed. It is tried again a few seconds later. A photo that cannot be read is missing,
+    /// too.
+    pub fn is_missing(&self) -> bool {
+        match self.waiting() {
+            Some((Paper::Picture(scenery), _)) => is_missing(scenery.name()),
+            Some(_) => self.own.as_ref().is_some_and(|own| own.is_missing),
+            None => false,
+        }
+    }
+
+    /// Before a studio makes a picture: gives it the file or the pixels if it needs them.
+    pub fn bring(&mut self, desk: &Desk, place: Place) {
+        match (self.chosen, &self.file, &mut self.own) {
+            (Some((Paper::Picture(scenery), _)), Some(file), _) => {
+                if self.are_there[place as usize].insert(scenery) {
+                    desk.hang(scenery, file);
+                }
+            }
+            (Some((Paper::Photo(_), _)), _, Some(own)) if own.has_come == [true; 2] => {
+                if let Some(pixels) = own.pixels[place as usize].take() {
+                    desk.put_behind(own.number, pixels, false);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -128,7 +209,7 @@ impl Backdrops {
 
     /// The studios were opened again.
     pub fn forget_studios(&mut self) {
-        self.are_there = Default::default();
+        (self.are_there, self.own) = Default::default();
     }
 
     /// All pictures side by side, in the order of `Scenery::ALL`.

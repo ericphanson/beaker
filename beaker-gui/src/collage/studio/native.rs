@@ -19,7 +19,8 @@ enum Message {
     Scenery(Scenery, Vec<u8>),
     Decoration(u32, Decoration, Vec<u8>),
     Plant(Option<Decoration>, Vec<u8>),
-    Background(u32, RgbImage),
+    /// Whether it is behind a scene, and not behind a collage.
+    Background(u32, RgbImage, bool),
     Order(Order),
 }
 
@@ -91,9 +92,10 @@ impl Desk {
         let _ = self.orders.send(Message::Plant(plant, file.to_vec()));
     }
 
-    /// The pixels of a person's own photo, which is behind a scene.
-    pub fn put_behind(&self, photo: u32, pixels: RgbImage) {
-        let _ = self.orders.send(Message::Background(photo, pixels));
+    /// The pixels of a person's own photo, which is behind a scene or behind a collage.
+    pub fn put_behind(&self, photo: u32, pixels: RgbImage, is_scene: bool) {
+        let message = Message::Background(photo, pixels, is_scene);
+        let _ = self.orders.send(message);
     }
 
     /// A studio on a thread has all fonts.
@@ -140,7 +142,9 @@ fn work(
                     studio.lend(number, decoration, &file);
                 }
                 Message::Plant(plant, file) => studio.plant(plant, &file),
-                Message::Background(photo, pixels) => studio.put_behind(photo, pixels),
+                Message::Background(photo, pixels, is_scene) => {
+                    studio.put_behind(photo, pixels, is_scene);
+                }
                 Message::Order(order) => studio.take(order),
             }
             message = inbox.try_recv().ok();

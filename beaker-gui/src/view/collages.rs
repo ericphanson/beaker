@@ -287,9 +287,11 @@ impl View for Collages {
             // Nothing is wrong with them: they don't help to make the large bird.
             (out, unused) => Aside::Text(format!("{} not used", out + unused)),
         };
-        if let Some(shelf) = library::shelf(cx) {
+        let is_background = cx.nav.steps().last() == Some(&Step::Background);
+        let of_page = library::shelf(cx).map(library::Shelf::title);
+        if let Some(text) = of_page.or(is_background.then_some("Background")) {
             return Title {
-                text: shelf.title().into(),
+                text: text.into(),
                 note: String::new(),
                 aside: Aside::Nothing,
             };
@@ -343,8 +345,11 @@ impl View for Collages {
         self.hear(ui.ctx());
         self.look(cx);
         let time = ui.input(|input| input.time);
-        self.backdrops
-            .look(self.choice.recipe.behind(self.kind()), time);
+        let behind = self.choice.recipe.behind(self.kind());
+        if let Some(photo) = self.backdrops.look(behind, time) {
+            let excerpt = self.excerpt_of_background(cx, photo, false);
+            cx.actions.extend(excerpt);
+        }
         self.look_at_decorations(ui.ctx(), time);
         self.fonts
             .look(&self.choice.recipe.fonts(self.kind()), time);
@@ -417,6 +422,9 @@ impl View for Collages {
         let undo = undo.enabled(!self.past.is_empty());
         let redo = make("Redo", Make::Redo).look(Tone::Bare);
         let redo = (cx.frame.is_desk() && !self.future.is_empty()).then_some(redo);
+        if cx.nav.steps().last() == Some(&Step::Background) {
+            return Vec::new();
+        }
         if is_choosing(cx) || library::shelf(cx).is_some() {
             let done = Verb::new("Done", Action::Up).look(Tone::Main);
             let verbs = [Some(undo), redo, Some(Verb::Space), Some(done)];
@@ -587,12 +595,14 @@ impl Collages {
         }
         if !gone.is_empty() {
             self.choice.drop(&gone);
+            self.library.own.retain(|photo| !gone.contains(photo));
             self.past.clear();
             self.future.clear();
         }
         (self.before, self.held, self.touch, self.fresh) = (None, None, None, None);
         (self.chooser, self.backgrounds) = Default::default();
         self.scenes.ask_again();
+        self.backdrops.ask_again();
         self
     }
 
@@ -625,8 +635,13 @@ impl Collages {
     /// What to keep in the settings, if it has changed. Titles belong to one collage.
     pub fn recipe(&self, known: &Recipe) -> Option<Recipe> {
         let is_busy = self.turning.is_some() || self.typed.is_some() || !self.is_open;
+        let paper = match self.choice.recipe.paper {
+            Paper::Photo(_) => known.paper,
+            paper => paper,
+        };
         let recipe = Recipe {
             title: String::new(),
+            paper,
             ..self.choice.recipe.clone()
         };
         (!is_busy && recipe != *known).then_some(recipe)
@@ -664,6 +679,9 @@ impl Collages {
         closeness: Closeness,
         detail: Result<Detail, String>,
     ) {
+        if closeness != Closeness::Whole && self.backdrops.has_asked(bird) {
+            return self.backdrops.see(closeness, detail);
+        }
         if self.scenes.has_asked(bird) {
             return self.scenes.see(detail);
         }
@@ -757,11 +775,16 @@ impl Collages {
                     if let (true, Paper::Auto) = (is_cut_out, plan.paper) {
                         plan.paper = Paper::Color(self.stage.color());
                     }
-                    let main = plan.stars().into_iter().map(|bird| {
-                        let photo = &collection.photos[self.cast.item(bird).photo];
+                    let path_of = |number: u32| {
+                        let photo = &collection.photos[self.cast.item(number).photo];
                         photo.source.path.display().to_string()
-                    });
-                    plan.command(&photos, &Vec::from_iter(main))
+                    };
+                    let main = plan.stars().into_iter().map(path_of);
+                    let behind = match plan.paper {
+                        Paper::Photo(number) => path_of(number),
+                        _ => String::new(),
+                    };
+                    plan.command(&photos, &Vec::from_iter(main), &behind)
                 })
                 .unwrap_or_default(),
             differs: plan.map(differs).unwrap_or_default(),
@@ -2182,10 +2205,14 @@ impl Collages {
         let backdrop = self.backdrops.there();
         let waits = self.decorations_wait(cx);
         let waiting = self.fonts.waiting();
+        let own_color = self.backdrops.color();
         let named = |mut plan: Plan, kind: Kind| {
             // Another design can have another one.
-            if !matches!(plan.paper, Paper::Picture(scenery) if backdrop == Some(scenery)) {
+            if backdrop != Some(plan.paper) {
                 plan.without_picture();
+            }
+            if let Paper::Photo(_) = plan.paper {
+                plan.finish.ground = own_color;
             }
             let is_there = |one: &Decorated| !waits && self.decor.has(one.what);
             plan.decorations.retain(|(one, _)| is_there(one));
@@ -2423,8 +2450,8 @@ impl Collages {
     fn lacks(&self, plan: &Plan) -> [(&'static str, bool, bool); 3] {
         let recipe = &self.choice.recipe;
         let kind = self.kind();
-        let has_color = matches!(recipe.behind(kind), Paper::Picture(_))
-            && matches!(plan.paper, Paper::Color(_));
+        let has_background = recipe.behind(kind).is_picture() && recipe.has_background(kind);
+        let has_color = has_background && !plan.paper.is_picture();
         let decorations = self.needed();
         let has_fonts = plan.title == recipe.title(kind)
             && (kind != Kind::Word || plan.style.dials == recipe.tuning(kind).dials);

@@ -21,11 +21,13 @@ use crate::frame::{within, Frame};
 use crate::nav::{Over, Step};
 use crate::sheets::{say, Sheet};
 use crate::style::{blue, field, hair, ink, medium, pencil, sans, serif, BODY, NAME, SMALL};
+use crate::tiles::Picture;
 use crate::view::{Action, Cx};
-use crate::widgets::{self, row, Button};
+use crate::widgets::{self, row, Button, Icon};
 
-/// How many a panel shows.
+/// How many a panel shows, and how many of one's own photos.
 const FEW: usize = 7;
+const OWN: usize = 3;
 /// The width of the button in a panel that leads to all of them.
 const ALL: f32 = 64.0;
 /// The space between the pictures on the page, and the line with a name below each.
@@ -208,11 +210,20 @@ pub struct Library {
     small: BTreeMap<What, TextureHandle>,
     /// In the panels: what was chosen here and is not one of the few.
     guests: [Vec<What>; 2],
+    /// The person's own photos that were behind the birds, by their numbers, from the last one.
+    pub own: Vec<u32>,
 }
 
 impl Library {
     pub fn is_open(&self) -> bool {
         self.page.is_some()
+    }
+
+    /// Somebody has put their own photo behind the birds.
+    pub fn know(&mut self, photo: u32) {
+        self.own.retain(|own| *own != photo);
+        self.own.insert(0, photo);
+        self.own.truncate(OWN);
     }
 
     /// The page was left.
@@ -302,6 +313,24 @@ fn about(ui: &mut Ui, cx: &mut Cx, what: What, is_beakers: bool, has_two: bool) 
 }
 
 impl Collages {
+    /// The person's own photo behind the birds.
+    fn own_photo(&self) -> Option<u32> {
+        match self.choice.recipe.paper {
+            Paper::Photo(photo) => Some(photo),
+            _ => None,
+        }
+    }
+
+    /// A line about it, if it is there.
+    fn about_own(&self, ui: &mut Ui, cx: &Cx) -> bool {
+        let Some(photo) = self.own_photo() else {
+            return false;
+        };
+        let photo = &cx.collection.photos[self.cast.item(photo).photo];
+        super::quiet(ui, &format!("Your photo {}", photo.file_name()));
+        true
+    }
+
     /// What is in the picture, and whether beaker chose it. The last one is that of which the panel speaks.
     fn taken(&self, shelf: Shelf) -> Vec<(What, bool)> {
         match shelf {
@@ -395,6 +424,15 @@ impl Collages {
             false => None,
         };
         let (mut chosen, is_opened) = (None, Cell::new(false));
+        let (mut photo, mut is_choosing) = (None, false);
+        let own = match shelf {
+            Shelf::Backgrounds => {
+                let own = self.library.own.iter().copied();
+                self.own_backgrounds(ui, cx, side, own)
+            }
+            Shelf::Decorations => Vec::new(),
+        };
+        let now = self.own_photo();
         let all = format!("All {}", shelf.count());
         let tile = |ui: &mut Ui, what: What| {
             let is_in = taken.iter().any(|(one, _)| *one == what);
@@ -419,6 +457,23 @@ impl Collages {
         };
         let mut tiles = |ui: &mut Ui| {
             row(ui, ("few", shelf), 4.0, is_desk, |row| {
+                for (number, name, picture) in &own {
+                    let is_in = now == Some(*number);
+                    let paint = |painter: &Painter, place: Rect| {
+                        painter.rect_filled(place, 6.0, field());
+                        if let Some(Picture { texture, uv }) = *picture {
+                            let picture = RectShape::filled(place, 6.0, Color32::WHITE);
+                            painter.add(picture.with_texture(texture, uv));
+                        }
+                    };
+                    let role = Role::RadioButton;
+                    if row.item(is_in, |ui| swatch(ui, name, side, role, is_in, paint)) {
+                        photo = Some(*number);
+                    }
+                }
+                if shelf == Shelf::Backgrounds {
+                    is_choosing = row.item(false, |ui| your_photo(ui, side));
+                }
                 for &what in &few {
                     let is_in = taken.iter().any(|(one, _)| *one == what);
                     if row.item(is_in, |ui| tile(ui, what)) {
@@ -443,6 +498,20 @@ impl Collages {
         if let Some(what) = chosen {
             self.take(what);
         }
+        if let Some(photo) = photo {
+            // The same once more takes it away.
+            let paper = Paper::Photo(photo);
+            let paper = if now == Some(photo) {
+                Paper::Auto
+            } else {
+                paper
+            };
+            let kind = self.kind();
+            self.commit(|choice| choice.recipe.take_paper(Some(paper), kind));
+        }
+        if is_choosing {
+            cx.act(Action::Enter(Step::Background));
+        }
         if is_opened.get() {
             cx.act(Action::Enter(Step::Library(shelf)));
         }
@@ -452,10 +521,14 @@ impl Collages {
             place.set_width(width);
             place.set_height(widgets::touch_height(ui).min(28.0));
             ui.allocate_space(place.size());
-            if let Some((what, is_beakers)) = self.taken(shelf).last() {
-                let builder = UiBuilder::new().max_rect(place).id_salt(("about", shelf));
-                ui.scope_builder(builder, |ui| about(ui, cx, *what, *is_beakers, false));
-            }
+            let builder = UiBuilder::new().max_rect(place).id_salt(("about", shelf));
+            ui.scope_builder(builder, |ui| {
+                if let Some((what, is_beakers)) = self.taken(shelf).last() {
+                    about(ui, cx, *what, *is_beakers, false);
+                } else if shelf == Shelf::Backgrounds {
+                    self.about_own(ui, cx);
+                }
+            });
         }
     }
 
@@ -549,6 +622,7 @@ impl Collages {
         within(ui, area, "about", |ui| match taken {
             Some(_) if missing => super::quiet(ui, "The picture did not load. Trying again…"),
             Some((what, is_beakers)) => about(ui, cx, what, is_beakers, true),
+            None if shelf == Shelf::Backgrounds && self.about_own(ui, cx) => {}
             None => {
                 let touch = if cx.frame.is_desk() { "Click" } else { "Touch" };
                 let end = match shelf {
@@ -573,9 +647,16 @@ impl Collages {
         let buttons = head.shrink2(vec2(margin, 5.0));
         ui.scope_builder(UiBuilder::new().max_rect(buttons), |ui| {
             row(ui, ("groups", shelf), 6.0, false, |row| {
+                let height = widgets::touch_height(row.ui).min(40.0);
+                if shelf == Shelf::Backgrounds {
+                    let button = Button::new("Your photos").icon(Some(Icon::Photos));
+                    let button = button.height(height).font(sans(BODY));
+                    if row.item(false, |ui| button.show(ui)).clicked() {
+                        cx.act(Action::Enter(Step::Background));
+                    }
+                }
                 for (k, (name, _)) in groups.iter().enumerate() {
                     let is_now = now.unwrap_or(0) == k;
-                    let height = widgets::touch_height(row.ui).min(40.0);
                     let button = Button::new(name).on(is_now).height(height);
                     let button = button.font(sans(BODY));
                     if row.item(is_now, |ui| button.show(ui)).clicked() {
@@ -724,6 +805,21 @@ fn caption(painter: &Painter, place: Rect, what: What, note: &str) {
     let y = place.top() + 3.0;
     painter.galley(pos2(place.left(), y), name, ink());
     painter.galley(pos2(place.right() - note.size().x, y), note, pencil());
+}
+
+/// The way to the person's photos, as large as the pictures beside it.
+fn your_photo(ui: &mut Ui, side: f32) -> bool {
+    let paint = |painter: &Painter, place: Rect| {
+        painter.rect_filled(place, 6.0, field());
+        let has_text = place.height() > 44.0;
+        let up = if has_text { 7.0 } else { 0.0 };
+        Icon::Photos.paint(painter, place.center() - vec2(0.0, up), ink(), false);
+        if has_text {
+            let at = place.center_bottom() - vec2(0.0, 3.0);
+            painter.text(at, Align2::CENTER_BOTTOM, "Yours", medium(11.0), ink());
+        }
+    };
+    swatch(ui, "Your photo", side, Role::Button, false, paint)
 }
 
 fn all_of_them(ui: &mut Ui, text: &str, side: f32) -> bool {

@@ -12,18 +12,20 @@ use egui::{
 use super::{quiet, Collages};
 use crate::collage::animation::{Band, Bands};
 use crate::collage::studio::scene::Background;
-use crate::collage::Closeness;
+use crate::collage::{Closeness, Paper};
 use crate::collection::{grid_shape, Collection, Item};
 use crate::frame::Frame;
-use crate::nav::Step;
+use crate::nav::{Place as Page, Step};
 use crate::view::photos::caption;
 use crate::view::{Action, Cx};
 use crate::why;
 use crate::widgets::{self, justified, Button, Did, Grid, Tile, Tiles};
 use crate::work::Excerpt;
 
-/// Pixels on the longest side of the photo in the studio.
+/// Pixels on the longest side of the photo in the studio: for a scene, for the file of a collage, and for previews.
 const LONGEST: f32 = 2000.0;
+const LONGEST_IN_FILE: f32 = 3000.0;
+const LONGEST_IN_PREVIEW: f32 = 1000.0;
 /// The room beside the photo, and below it on a phone.
 const BESIDE: f32 = 304.0;
 const BELOW: f32 = 128.0;
@@ -173,21 +175,40 @@ impl Collages {
     }
 
     /// Asks for the pixels of the photo with this number.
-    pub(super) fn excerpt_of_background(&self, cx: &Cx, number: u32) -> Option<Action> {
+    pub(super) fn excerpt_of_background(
+        &self,
+        cx: &Cx,
+        number: u32,
+        is_scene: bool,
+    ) -> Option<Action> {
         let photo = &cx.collection.photos[self.cast.item(number).photo];
         let [width, height] = photo.size()?.map(|side| side as f32);
         let whole = Area::of_size(Point::new(1.0, height / width));
-        let pixels = LONGEST * width / width.max(height);
+        let across = width / width.max(height);
+        let parts = match is_scene {
+            true => vec![(Closeness::Whole, whole, LONGEST * across)],
+            false => vec![
+                (Closeness::Near, whole, LONGEST_IN_PREVIEW * across),
+                (Closeness::Sharp, whole, LONGEST_IN_FILE * across),
+            ],
+        };
         Some(Action::Excerpt(Excerpt {
             bird: number,
             path: photo.source.path.clone(),
-            parts: vec![(Closeness::Whole, whole, pixels)],
+            parts,
         }))
     }
 
-    /// Puts a photo behind the scene. Whoever chooses it for the first time says next where birds have a place in it.
+    /// Puts a photo behind the collage, or behind the scene. Whoever chooses it for the first time for a scene says next where
+    /// birds have a place in it.
     fn put_behind(&mut self, cx: &mut Cx, photo: usize) {
         let number = self.cast.number(Item { photo, bird: None });
+        if cx.nav.place == Page::Collages {
+            let kind = self.kind();
+            self.library.know(number);
+            self.commit(|choice| choice.recipe.take_paper(Some(Paper::Photo(number)), kind));
+            return cx.act(Action::BackTo(0, None));
+        }
         let is_new = !self.choice.bands.contains_key(&number);
         self.commit(|choice| {
             choice.background = Some(number);
@@ -211,7 +232,11 @@ impl Collages {
             let shapes = photos.iter().map(|photo| shape(photo).0);
             justified(shapes, width, high, gap, 0.0, gap)
         });
-        let now = self.choice.background;
+        let now = match (cx.nav.place, self.choice.recipe.paper) {
+            (Page::Collages, Paper::Photo(number)) => Some(number),
+            (Page::Collages, _) => None,
+            _ => self.choice.background,
+        };
         let now = now.map(|number| self.cast.item(number).photo);
         let is_selected = |k: usize| now == Some(photos[k]);
         let name = |k: usize| {

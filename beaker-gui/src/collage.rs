@@ -432,6 +432,15 @@ pub enum Paper {
     Transparent,
     Color([u8; 3]),
     Picture(Scenery),
+    /// One of the person's own photos, by its number in the collage. Settings don't keep it.
+    Photo(u32),
+}
+
+impl Paper {
+    /// Whether a picture is behind the birds, and not a color.
+    pub fn is_picture(self) -> bool {
+        matches!(self, Self::Picture(_) | Self::Photo(_))
+    }
 }
 
 /// The shape and the size of the picture. The pixels of `Screen` are those of the screen in front of the person.
@@ -643,8 +652,7 @@ impl Recipe {
 
     /// The border and the shadow of the birds unless somebody turns the knobs.
     fn finish(&self, kind: Kind) -> Finish {
-        let is_on_picture = matches!(self.behind(kind), Paper::Picture(_));
-        Finish::of(&kind.layout(WORD, None), is_on_picture)
+        Finish::of(&kind.layout(WORD, None), self.behind(kind).is_picture())
     }
 
     /// Whether every bird has one place, so that it can be moved by hand, and decorations can be beside it.
@@ -1002,6 +1010,9 @@ impl Choice {
         self.pieces.retain(|_, (bird, _)| !gone.contains(bird));
         self.fixes.retain(|bird, _| !gone.contains(bird));
         self.background = self.background.filter(|photo| !gone.contains(photo));
+        if matches!(self.recipe.paper, Paper::Photo(photo) if gone.contains(&photo)) {
+            self.recipe.paper = Paper::Auto;
+        }
         self.bands.retain(|photo, _| !gone.contains(photo));
     }
 
@@ -1167,7 +1178,7 @@ impl Choice {
         let choices = Choices {
             ground: match recipe.paper {
                 Paper::Auto => Ground::Suiting,
-                Paper::Transparent | Paper::Picture(_) => Ground::Transparent,
+                Paper::Transparent | Paper::Picture(_) | Paper::Photo(_) => Ground::Transparent,
                 Paper::Color(color) => Ground::Plain(color),
             },
             // The screen has whole pixels, so its shape is not quite that of the file, which must have as many rows.
@@ -1187,7 +1198,8 @@ impl Choice {
             dials: tuning.dials,
         };
         let paper = match recipe.behind(kind) {
-            Paper::Transparent | Paper::Picture(_) if !recipe.has_background(kind) => Paper::Auto,
+            paper @ (Paper::Auto | Paper::Color(_)) => paper,
+            _ if !recipe.has_background(kind) => Paper::Auto,
             paper => paper,
         };
         let usual = recipe.finish(kind);
@@ -1282,12 +1294,16 @@ impl Plan {
         birds.copied().collect()
     }
 
-    /// Until the picture behind the birds is there, they are on its mean color.
+    /// Until the picture behind the birds is there, they are on its mean color. Nobody knows that of a photo yet.
     pub fn without_picture(&mut self) {
-        if let Paper::Picture(scenery) = self.paper {
-            let color = scenery.origin().color;
-            (self.paper, self.choices.ground) = (Paper::Color(color), Ground::Plain(color));
-        }
+        (self.paper, self.choices.ground) = match self.paper {
+            Paper::Picture(scenery) => {
+                let color = scenery.origin().color;
+                (Paper::Color(color), Ground::Plain(color))
+            }
+            Paper::Photo(_) => (Paper::Auto, Ground::Suiting),
+            _ => return,
+        };
     }
 
     /// Whether the birds of both can have the same places.
@@ -1341,7 +1357,8 @@ impl Plan {
 
     /// The same picture as a command for the terminal, without what only the GUI can do. `main` are the photos
     /// of the [special birds](Self::stars).
-    pub fn command(&self, photos: &[String], main: &[String]) -> String {
+    /// `behind` is the path of the photo behind the birds, if there is one.
+    pub fn command(&self, photos: &[String], main: &[String], behind: &str) -> String {
         let usual = Style::of(self.style.layout.clone());
         let mut command = String::from("beaker collage");
         let mut add = |text: String| {
@@ -1390,7 +1407,7 @@ impl Plan {
                 }
                 self.title_options().into_iter().for_each(&mut add);
                 if self.print.is_none() {
-                    let finish = Finish::of(layout, matches!(self.paper, Paper::Picture(_)));
+                    let finish = Finish::of(layout, self.paper.is_picture());
                     if self.finish.border != finish.border {
                         add(format!("--border {:.1}", 100.0 * self.finish.border));
                     }
@@ -1459,6 +1476,7 @@ impl Plan {
             Paper::Transparent => add("--background transparent".into()),
             Paper::Color(ground) => add(format!("--background {}", color(ground))),
             Paper::Picture(scenery) => add(format!("--background {}", scenery.name())),
+            Paper::Photo(_) => add(format!("--background {}", quoted(behind))),
         }
         if !self.decorations.is_empty() {
             let names = self.decorations.iter().map(|(one, _)| one.what.name());
@@ -1613,7 +1631,7 @@ mod tests {
                 }
                 choice.recipe.tune(kind).looks = Some(Looks::Outward);
                 let plan = choice.plan(kind, &seats(0..7), size);
-                let command = plan.command(&["a bird.jpg".into()], &[]);
+                let command = plan.command(&["a bird.jpg".into()], &[], "");
                 let words = shell_words(&command);
                 let cli = Cli::try_parse_from(words).unwrap_or_else(|e| panic!("{command}: {e}"));
                 let Command::Collage(args) = cli.command else {
@@ -1667,7 +1685,7 @@ mod tests {
             };
             assert_eq!(plan.stars(), choice.stars[..count], "{kind:?}");
             let main = vec![photos[1].clone(); count];
-            let command = plan.command(&photos, &main);
+            let command = plan.command(&photos, &main, "");
             assert_eq!(command.matches(" --main 'b c.jpg'").count(), count);
         }
     }
@@ -1711,7 +1729,7 @@ mod tests {
                 );
                 let has_picture = print.is_none() && !is_full;
                 assert_eq!(plan.paper == sea, has_picture, "{kind:?} {print:?}");
-                let command = plan.command(&["a.jpg".into()], &[]);
+                let command = plan.command(&["a.jpg".into()], &[], "");
                 assert_eq!(command.contains("--background sea"), has_picture);
                 // The command has the same defaults.
                 assert!(!command.contains("--border"), "{command}");

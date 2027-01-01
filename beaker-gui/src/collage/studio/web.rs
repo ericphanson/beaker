@@ -36,7 +36,8 @@ enum Message {
     Scenery(Scenery),
     Decoration(u32, Decoration),
     Plant(Option<Decoration>),
-    Background(u32, [u32; 2]),
+    /// Whether it is behind a scene, and not behind a collage.
+    Background(u32, [u32; 2], bool),
     Font(Typeface),
     Order(Order),
 }
@@ -115,9 +116,9 @@ impl Desk {
         self.send(&Message::Plant(plant), Some(Uint8Array::from(file)));
     }
 
-    /// The pixels of a person's own photo, which is behind a scene.
-    pub fn put_behind(&self, photo: u32, pixels: RgbImage) {
-        let message = Message::Background(photo, pixels.dimensions().into());
+    /// The pixels of a person's own photo, which is behind a scene or behind a collage.
+    pub fn put_behind(&self, photo: u32, pixels: RgbImage, is_scene: bool) {
+        let message = Message::Background(photo, pixels.dimensions().into(), is_scene);
         self.send(&message, Some(Uint8Array::from(&*pixels)));
     }
 
@@ -188,10 +189,10 @@ pub fn studio_take(text: &str, bytes: Option<Uint8Array>) {
             let file = bytes.map(|bytes| bytes.to_vec()).unwrap_or_default();
             studio.plant(plant, &file);
         }
-        Message::Background(photo, [width, height]) => {
+        Message::Background(photo, [width, height], is_scene) => {
             let pixels = bytes.map(|bytes| bytes.to_vec()).unwrap_or_default();
             if let Some(pixels) = RgbImage::from_raw(width, height, pixels) {
-                studio.put_behind(photo, pixels);
+                studio.put_behind(photo, pixels, is_scene);
             }
         }
         Message::Font(font) => font.install(bytes.map(|bytes| bytes.to_vec()).unwrap_or_default()),

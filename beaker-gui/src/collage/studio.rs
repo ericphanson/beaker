@@ -345,7 +345,9 @@ pub struct Studio {
     small: Option<RgbaImage>,
     /// The files of the pictures behind birds. One of them is decoded, in as many pixels as this size needs.
     sceneries: BTreeMap<Scenery, Vec<u8>>,
-    backdrop: Option<(Scenery, [u32; 2], Backdrop)>,
+    backdrop: Option<(Paper, [u32; 2], Backdrop)>,
+    /// The person's own photo that was behind the birds last, with its number.
+    own: Option<(u32, Backdrop)>,
     /// What was sent last as an `Answer::Backdrop`.
     told_backdrop: Option<(Paper, [u32; 2])>,
 }
@@ -500,9 +502,12 @@ impl Studio {
         self.birds.insert(number, Member::new(bird, version));
     }
 
-    /// The pixels of a person's own photo, which is behind a scene.
-    pub fn put_behind(&mut self, photo: u32, pixels: RgbImage) {
-        self.scene.put_behind(photo, pixels);
+    /// The pixels of a person's own photo, which is behind a scene or behind a collage.
+    pub fn put_behind(&mut self, photo: u32, pixels: RgbImage, is_scene: bool) {
+        if is_scene {
+            return self.scene.put_behind(photo, pixels);
+        }
+        self.own = Some((photo, Backdrop::new(pixels, Point::new(0.5, 0.5))));
     }
 
     /// The file of a decoration that has this number.
@@ -1215,7 +1220,7 @@ impl Studio {
                     limits: found.setting.limits.clone(),
                     center: found.center,
                     ground,
-                    is_on_picture: matches!(plan.paper, Paper::Picture(_)),
+                    is_on_picture: plan.paper.is_picture(),
                     colors,
                 };
                 Ok(vec![(Answer::Arranged(arranged.into()), None)])
@@ -1311,22 +1316,30 @@ impl Studio {
 
     /// A canvas with the picture that is behind the birds, if there is one. What is decoded for it can be kept for others.
     fn canvas(&mut self, paper: Paper, size: [u32; 2], is_kept: bool) -> Result<Option<RgbaImage>> {
-        let Paper::Picture(scenery) = paper else {
+        if !paper.is_picture() {
             return Ok(None);
-        };
-        let suffices = |(known, most, _): &&(Scenery, [u32; 2], Backdrop)| {
-            *known == scenery && most[0] >= size[0] && most[1] >= size[1]
+        }
+        let suffices = |(known, most, _): &&(Paper, [u32; 2], Backdrop)| {
+            *known == paper && most[0] >= size[0] && most[1] >= size[1]
         };
         if let Some((.., backdrop)) = self.backdrop.as_ref().filter(suffices) {
             return Ok(Some(backdrop.canvas(size)));
         }
-        let file = self.sceneries.get(&scenery);
-        let picture = file.and_then(|file| examples::picture(file));
-        let picture = picture.context("the background cannot be read")?;
-        let backdrop = scenery.backdrop(picture.into_rgb8());
+        let backdrop = match paper {
+            Paper::Picture(scenery) => {
+                let file = self.sceneries.get(&scenery);
+                let picture = file.and_then(|file| examples::picture(file));
+                picture.map(|picture| scenery.backdrop(picture.into_rgb8()))
+            }
+            _ => {
+                let own = self.own.as_ref();
+                own.and_then(|(photo, own)| (paper == Paper::Photo(*photo)).then(|| own.clone()))
+            }
+        };
+        let backdrop = backdrop.context("the background cannot be read")?;
         let canvas = backdrop.canvas(size);
         if is_kept {
-            self.backdrop = Some((scenery, size, backdrop.reduced(size)));
+            self.backdrop = Some((paper, size, backdrop.reduced(size)));
         }
         Ok(Some(canvas))
     }
@@ -1680,6 +1693,8 @@ fn finish(plan: &Plan, shown: &[&Bird]) -> Finish {
             Paper::Transparent => None,
             Paper::Color(color) => Some(color),
             Paper::Picture(scenery) => Some(scenery.origin().color),
+            // The page knows its color.
+            Paper::Photo(_) => plan.finish.ground,
         },
         ..plan.finish
     }

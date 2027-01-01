@@ -221,3 +221,49 @@ fn the_pictures_keep_their_order_while_birds_are_found() {
     rest(&mut gui);
     assert_eq!(pictures(&gui), there);
 }
+
+#[test]
+fn a_photo_of_ones_own_can_be_behind_the_birds() {
+    for size in SIZES {
+        let mut gui = collages(size);
+        let ctx = gui.ctx.clone();
+        let paper = |gui: &Gui| gui.state().views.collages.shown_paper();
+        open_panel(&mut gui, "Paper");
+        gui.get_by_role_and_label(egui::Role::Button, "Your photo")
+            .click_accesskit();
+        gui.run_steps(5);
+        assert_eq!(gui.state().nav.steps(), [Step::Background]);
+        // Any photo will do.
+        let tiles = gui.query_all_by_label_contains(".webp, ");
+        let first = tiles.into_iter().next().unwrap();
+        let name = first.accesskit_node().label().unwrap();
+        let name = name.split(", ").next().unwrap().to_string();
+        first.click_accesskit();
+        settle(&mut gui);
+        assert!(gui.state().nav.steps().is_empty());
+        let Some(Paper::Photo(_)) = paper(&gui) else {
+            panic!("{:?} is behind the birds", paper(&gui));
+        };
+        let own = paper(&gui);
+        assert!(gui.state().views.collages.shown_ground().unwrap().1);
+        assert_sees(&gui, &[&format!("Your photo {name}")]);
+        gui.state_mut().apply(Action::Show(Over::Collage), &ctx);
+        let offer = file(&mut gui);
+        assert!(offer.command.contains("--background "), "{}", offer.command);
+        assert!(offer.command.contains(&name), "{}", offer.command);
+        press(&mut gui, Key::Escape);
+        // The settings are for other collages, too.
+        assert!(!matches!(
+            gui.state().settings.collage.paper,
+            Paper::Photo(_)
+        ));
+        click(&mut gui, "Undo");
+        settle(&mut gui);
+        assert_eq!(paper(&gui), Some(Paper::Auto));
+        // It can be chosen again in the panel.
+        gui.get_by_role_and_label(egui::Role::RadioButton, &name)
+            .click_accesskit();
+        settle(&mut gui);
+        assert_eq!(paper(&gui), own);
+    }
+}

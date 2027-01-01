@@ -876,7 +876,8 @@ impl Collages {
         let photo = self.choice.background;
         let now = self.choice.recipe.motion.scenery;
         let now = now.filter(|_| photo.is_none());
-        let own = self.own_backgrounds(ui, cx, side_of(ui, is_desk));
+        let own = self.choice.bands.keys().copied();
+        let own = self.own_backgrounds(ui, cx, side_of(ui, is_desk), own);
         let previews = self.backdrops.previews(ui.ctx());
         let side = side_of(ui, is_desk);
         let mut chosen = None;
@@ -990,14 +991,15 @@ impl Collages {
         }
     }
 
-    /// The photos that were chosen for the background before, with their names and their pictures in a row of this height.
-    fn own_backgrounds(
+    /// Photos that were chosen for the background before, with their names and their pictures in a row of this height.
+    pub(super) fn own_backgrounds(
         &self,
         ui: &Ui,
         cx: &mut Cx,
         side: f32,
+        photos: impl Iterator<Item = u32>,
     ) -> Vec<(u32, String, Option<Picture>)> {
-        let all = self.choice.bands.keys().map(|&number| {
+        let all = photos.map(|number| {
             let photo = self.cast.item(number).photo;
             let own = &cx.collection.photos[photo];
             let name = own.file_name();
@@ -1097,12 +1099,12 @@ impl Collages {
             if let Some(photo) = known.filter(|photo| photo.number == number) {
                 photo.state = match std::mem::replace(&mut photo.state, State::Given) {
                     State::Here(pixels) => {
-                        live.put_behind(number, pixels);
+                        live.put_behind(number, pixels, true);
                         State::Given
                     }
                     state => state,
                 };
-            } else if let Some(excerpt) = self.excerpt_of_background(cx, number) {
+            } else if let Some(excerpt) = self.excerpt_of_background(cx, number, true) {
                 let state = State::Asked;
                 self.scenes.photo = Some(Photo { number, state });
                 cx.act(excerpt);
