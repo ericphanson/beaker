@@ -106,22 +106,6 @@ impl Layer {
         }
     }
 
-    /// A straight line with soft edges.
-    pub(super) fn stroke(&mut self, [a, b]: [Point; 2], width: f32, opacity: f32) {
-        let along = (b - a).unit();
-        let aside = Point::new(-along.y, along.x) * width;
-        let first = self.points.len() as u32;
-        for (off, share) in [(-1.0, 0.0), (-0.45, 1.0), (0.45, 1.0), (1.0, 0.0)] {
-            self.points.extend([a + aside * off, b + aside * off]);
-            self.opacity.extend([opacity * share; 2]);
-        }
-        for side in 0..3 {
-            let k = first + 2 * side;
-            self.triangles
-                .extend([[k, k + 1, k + 2], [k + 1, k + 3, k + 2]]);
-        }
-    }
-
     /// A thin line with soft edges through these points, each with its opacity.
     pub(super) fn line(&mut self, along: &[(Point, f32)], width: f32) {
         let first = self.points.len() as u32;

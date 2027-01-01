@@ -18,6 +18,7 @@ use std::time::Instant;
 
 use ab_glyph::{point, Font, FontRef, PxScale, ScaleFont, VariableFont};
 use anyhow::{Context, Result};
+use beaker_animation::draw::draw_bones;
 use beaker_animation::gif::{Colors, Film};
 use beaker_animation::scene::explain::Tags;
 use beaker_animation::scene::paint::{front, skin, Stickers};
@@ -210,7 +211,10 @@ fn film(birds: &str, options: &Options, delay: f32) -> Result<(Vec<RgbaImage>, C
         stickers.paint(&mut frame, layers, &skins, front.as_ref());
         if explains {
             for shown in scene.at(time(k), &skins) {
-                stickers.paint(&mut frame, &Scene::bones(&shown, &skins), &skins, None);
+                let bones = skins[shown.bird].bones(&shown.pose);
+                // Thin on small birds.
+                let width = (shown.size / 40.0).clamp(1.1, 2.0);
+                draw_bones(&mut frame, &bones, |p| shown.to_canvas(p), width);
             }
             for tag in tags.at(time(k)) {
                 text.tag(&mut frame, &tag.text, &tag.area, tag.opacity);

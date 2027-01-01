@@ -4,9 +4,7 @@
 use beaker_collage::geometry::{Point, Rect};
 
 use super::paint::Layer;
-use super::{Actor, Scene, Shown};
-use crate::reason::Source;
-use crate::rig::Joint;
+use super::{Actor, Scene};
 use crate::skin::{smooth, Skin};
 
 /// Moments of the loop in a second at which the places of the tags are worked out. In between, they move evenly.
@@ -382,36 +380,6 @@ impl Scene {
             }
         };
         self.actors.iter().map(route).collect()
-    }
-
-    /// The bones of a bird, which move with its picture. Joints that the detector has found, or that somebody has put there, are
-    /// solid, and those that were guessed from the outline are hollow.
-    pub fn bones(shown: &Shown, skins: &[Skin]) -> Vec<Layer> {
-        let bones = skins[shown.bird].bones(&shown.pose);
-        // Thin on small birds.
-        let scale = (shown.size / 60.0).clamp(0.7, 1.5);
-        let mut halo = Layer::plain(DARK);
-        let mut lines = Layer::plain(LIGHT);
-        let mut holes = Layer::plain(DARK);
-        let mut joints: Vec<(Joint, Point, Source)> = Vec::new();
-        for bone in &bones {
-            let ends = bone.ends.map(|end| shown.to_canvas(end.at));
-            halo.stroke(ends, 2.6 * scale, 0.55);
-            lines.stroke(ends, 1.1 * scale, 0.9);
-            for (end, at) in bone.ends.iter().zip(ends) {
-                if joints.iter().all(|(known, ..)| *known != end.joint) {
-                    joints.push((end.joint, at, end.from));
-                }
-            }
-        }
-        for (_, at, from) in joints {
-            halo.dot(at, 4.6 * scale, 0.6);
-            lines.dot(at, 3.3 * scale, 1.0);
-            if from == Source::Outline {
-                holes.dot(at, 1.9 * scale, 1.0);
-            }
-        }
-        vec![halo, lines, holes]
     }
 
     /// Faint lines at the edges of the water and of the ground, and dots along the routes. They are behind all birds and never
