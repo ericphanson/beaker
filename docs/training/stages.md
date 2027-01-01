@@ -13,7 +13,7 @@ A scene doesn't use the map itself, but what follows from it: the end of the sky
 
 **Where the head is unsure, there is no band.** Cells only count as water or ground if the head is at least 80% certain. So beaker sometimes finds no room for swimmers or walkers in a photo that has some, and then people can add a band themselves.
 
-On the test photos, 5% of the birds would be in a wrong place, such as a duck on the sand, and four of the 34 photos that beaker would offer with a band have more than one such bird in ten. The score doesn't warn about these four. The head needs 1.2% of the multiplications of one run of the detector, and 318 kB.
+On the test photos, 5% of the birds would be in a wrong place, such as a duck on the sand, and four of the 34 photos that beaker would offer with a band have more than one such bird in ten. With so few photos, we can't exclude that it is more than 10% of the birds. The score doesn't warn about these four photos. The head needs 1.2% of the multiplications of one run of the detector, and 318 kB.
 
 ## Photos and labels
 
