@@ -40,8 +40,9 @@ def stages_training():
     losses.set_xlabel("Epoch")
     losses.set_xlim(0, 12.2)
     losses.set_xticks([0, 4, 8, 12])
-    label(losses, 12, said[-1]["val"] + 0.012, "val2017", dx=0, ha="right", va="bottom")
-    label(losses, 12, said[-1]["loss"] - 0.012, "training", dx=0, ha="right", va="top")
+    last = {"dx": 0, "ha": "right"}
+    label(losses, 12, 0.25, "val2017", color=BLUE, va="bottom", **last)
+    label(losses, 12, 0.224, "training", color=ORANGE, va="top", **last)
     runs = sorted(
         (r["photos"], r["right"]) for r in rows("stages-variants") if r["curve"]
     )
@@ -49,12 +50,10 @@ def stages_training():
     for count, right in runs:
         dot(curve, count, right, BLUE)
     curve.set_xscale("log")
-    curve.set_xticks(
-        [600, 1250, 2500, 5000, 12000], ["600", "1,250", "2,500", "5,000", "12,000"]
-    )
+    curve.set_xticks([600, 2500, 12000], ["600", "2,500", "12,000"])
     curve.minorticks_off()
     curve.set_xlabel("Training photos")
-    curve.set_title("Cells of val2017 that are right (%)")
+    curve.set_title("Correct cells of val2017 (%)")
     found = rows("stages-limits")
     limits.plot([r["bands"] for r in found], [r["wrong"] for r in found], color=BLUE)
     for r in found:
@@ -66,9 +65,9 @@ def stages_training():
             f"{r['sure']:.0%}",
             dx=6,
             color=GRAY,
-            va="top",
+            va="bottom" if r["sure"] == 0 else "top",
         )
-    limits.set_xlabel("Photos of val2017 with a band (%)")
+    limits.set_xlabel("Photos with a band (%)")
     limits.set_title("Birds in a wrong place (%)")
     limits.set_ylim(0, None)
     return fig

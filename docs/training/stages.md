@@ -53,9 +53,13 @@ Since the detector is frozen, we computed its feature maps only once, for two vi
 
 The loss is the cross-entropy with the fractions of the four kinds in each cell. We trained for 12 epochs with AdamW, a learning rate of 0.003 with cosine decay, dropout of 0.1 and batches of 32 views, and used an exponential moving average of the weights.
 
-The plots follow when the trainings for them are finished.
+![Losses by epoch, accuracy by the number of training photos, and birds in a wrong place by how certain the head has to be](../models/stages-training.svg)
 
-The third plot shows how certain the head has to be before a cell counts as water or ground. Without this rule, 6% of the birds on COCO val2017 are in a wrong place. At 80%, it is 2%, but the photos with a band fall from 81% to 71%. We chose 80% with two earlier heads, which were trained on 5,000 photos.
+The first plot shows two seeds. The loss on val2017 hardly improves in the last four epochs. Both seeds get 91.5% of the cells of val2017 right, and 2.0% of the birds are in a wrong place.
+
+The second plot is for heads without the photos of high grass, which were trained for 10 or 12 epochs. So with fewer photos, they also trained for fewer steps. More photos still help, but not much: with 12,000 instead of 5,000 photos, 0.5 points more of the cells are right, and 1.8% instead of 2.0% of the birds are in a wrong place.
+
+The third plot shows how certain the head has to be before a cell counts as water or ground. Without this rule, 6% of the birds on val2017 are in a wrong place. At 80%, it is 2%, but the photos with a band fall from 81% to 71%. We chose 80% with two earlier heads, which were trained on 5,000 photos.
 
 ## Choice of the head
 
@@ -157,7 +161,6 @@ In the fourth photo with more than 10% of the birds in a wrong place, some walke
 ### Good stages without a band
 
 Of the 44 good stages with water or ground, 11 are not offered with a band. Six of them have a score above 0.5, but the head isn't certain enough: dark soil with leaves, paving stones, stone steps, a concrete terrace, rocks, and a meadow in front of a mountain. Five have a score below 0.5: soil with flowers, a street in front of a hall, a railing, the floor of a forest, and a garden with a person. Only the meadow is a landscape.
-
 
 ## Limitations
 
