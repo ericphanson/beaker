@@ -9,18 +9,22 @@
 //!
 //! With `photos=STAGES.json`, `stage` is the `name` of one of the photos in that file, which is a list of [`Stage`]s with the path
 //! of the `photo`. `own=BIRDS.json` has the cutouts of the birds in these photos, also from the example `birds`. Then other birds
-//! can go behind them.
+//! can go behind them. `explain=1` shows what the scene knows: the bones of the birds, why each one does what it does, where the
+//! water and the ground are, and the routes.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Instant;
 
+use ab_glyph::{point, Font, FontRef, PxScale, ScaleFont, VariableFont};
 use anyhow::{Context, Result};
+use beaker_animation::draw::draw_bones;
 use beaker_animation::gif::{Colors, Film};
+use beaker_animation::scene::explain::Tags;
 use beaker_animation::scene::paint::{front, skin, Stickers};
 use beaker_animation::scene::{Choice, Plot, Scene, Stage};
-use beaker_animation::{Moves, Skin};
-use beaker_collage::geometry::Point;
+use beaker_animation::{Moves, Reason, Skin, Source};
+use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::image::imageops::{overlay, resize, FilterType};
 use beaker_collage::image::{self, DynamicImage, RgbImage, Rgba, RgbaImage};
 use beaker_collage::{About, Backdrop, Bird, Scenery};
@@ -96,6 +100,7 @@ fn photo(file: &str, wanted: &str, own: Option<&String>) -> Result<Set> {
     };
     let prefix = format!("{}-", path.file_stem().unwrap_or_default().display());
     let all: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(own)?)?;
+    stage.traits = vec![None; stage.birds.len()];
     for bird in all {
         let name = bird["file"].as_str().unwrap_or_default();
         let about: About = serde_json::from_value(bird.clone())?;
@@ -119,6 +124,7 @@ fn photo(file: &str, wanted: &str, own: Option<&String>) -> Result<Set> {
         let is_it = |own: &[f32; 4]| shared(*own) > 0.4 * area(*own).max(area(cut));
         if let Some(k) = stage.birds.iter().position(is_it) {
             stage.birds[k] = cut;
+            stage.traits[k] = about.names.and_then(|names| names.traits);
             cutouts[k] = Some(image::open(own.with_file_name(name))?.into_rgba8());
         }
     }
@@ -145,9 +151,10 @@ fn film(birds: &str, options: &Options, delay: f32) -> Result<(Vec<RgbaImage>, C
     };
     let size: String = options.get("size", "840x560".into());
     let (width, height) = size.split_once('x').context("a size is like 840x560")?;
+    let size = [width.parse()?, height.parse()?];
     let choice = Choice {
         stage,
-        size: [width.parse()?, height.parse()?],
+        size,
         seconds: options.get("seconds", 12.0),
         seed: options.get("seed", 1),
         moves: Moves::default(),
@@ -174,6 +181,24 @@ fn film(birds: &str, options: &Options, delay: f32) -> Result<(Vec<RgbaImage>, C
     let mut background = Backdrop::new(picture, Point::default()).part(scene.part, scene.size);
     stickers.paint(&mut background, &[scene.wires()], &skins, None);
     let front = front(&scene, &background);
+    let explains = options.get("explain", 0) == 1;
+    let text = Text::new(size[1] as f32 / 600.0)?;
+    let tags = Tags::new(&scene, &skins, |tag| text.size(tag));
+    if explains {
+        stickers.paint(&mut background, &scene.marks(&skins), &skins, None);
+        if let Some(why) = scene.reasons.iter().find(|why| why.from == Source::Photo) {
+            // Why it is this picture.
+            let size = text.size(&why.known);
+            let corner = Point::new(0.5 * size.y, scene.size[1] as f32 - 1.5 * size.y);
+            let area = Rect::around([corner, corner + size]);
+            text.tag(&mut background, &why.known, &area, 1.0);
+        }
+        for word in scene.words() {
+            let high = text.size(word.text).y;
+            let up = if word.is_above { high } else { 0.0 };
+            text.word(&mut background, word.text, word.at - Point::new(0.0, up));
+        }
+    }
 
     let count = (choice.seconds * 100.0 / delay).round() as usize;
     let time = |k: usize| choice.seconds * k as f32 / count as f32;
@@ -181,20 +206,41 @@ fn film(birds: &str, options: &Options, delay: f32) -> Result<(Vec<RgbaImage>, C
     let layers = Vec::from_iter((0..count).map(|k| scene.layers(time(k), &skins)));
     let meshes = start.elapsed().as_secs_f32() * 1e3 / count as f32;
     let start = Instant::now();
-    let frame = |layers: &Vec<_>| {
+    let frame = |(k, layers): (usize, &Vec<_>)| {
         let mut frame = background.clone();
         stickers.paint(&mut frame, layers, &skins, front.as_ref());
+        if explains {
+            for shown in scene.at(time(k), &skins) {
+                let bones = skins[shown.bird].bones(&shown.pose);
+                // Thin on small birds.
+                let width = (shown.size / 40.0).clamp(1.1, 2.0);
+                draw_bones(&mut frame, &bones, |p| shown.to_canvas(p), width);
+            }
+            for tag in tags.at(time(k)) {
+                text.tag(&mut frame, &tag.text, &tag.area, tag.opacity);
+            }
+        }
         frame
     };
-    let frames: Vec<RgbaImage> = layers.par_iter().map(frame).collect();
+    let frames: Vec<RgbaImage> = layers.par_iter().enumerate().map(frame).collect();
     let painted = start.elapsed().as_secs_f32() * 1e3 / count as f32;
     let roles = Vec::from_iter(scene.actors.iter().map(|actor| (actor.bird, actor.role)));
     println!(
         "{} with {roles:?}, without {:?}: {planned:.0?} for the plan, {meshes:.2} ms for the meshes of a frame, \
          {painted:.1} ms for painting it here",
         wanted.map_or_else(|| format!("{:?}", scene.stage.scenery), String::clone),
-        scene.left_out,
+        Vec::from_iter(scene.left_out.iter().map(|(bird, _)| bird)),
     );
+    if explains {
+        say("The scene", &scene.reasons);
+        for actor in &scene.actors {
+            let title = format!("Bird {}: {}", actor.bird, actor.tag());
+            say(&title, &actor.reasons);
+        }
+        for (bird, why) in &scene.left_out {
+            say(&format!("Bird {bird}"), std::slice::from_ref(why));
+        }
+    }
 
     // As many pixels with the colors of the birds as with those of the scene.
     const SAMPLES: usize = 4;
@@ -203,6 +249,114 @@ fn film(birds: &str, options: &Options, delay: f32) -> Result<(Vec<RgbaImage>, C
     let count = samples.iter().map(|frame| frame.pixels().len()).sum();
     samples.push(stickers.colors(count));
     Ok((frames, Colors::of(&samples)))
+}
+
+fn say(title: &str, reasons: &[Reason]) {
+    println!("  {title}");
+    for reason in reasons {
+        let Reason { known, from, .. } = reason;
+        let sure = reason
+            .sure
+            .map(|sure| format!(", {:.0}%", (100.0 * sure).min(99.0)));
+        println!(
+            "    {known} ({from:?}{}): {}",
+            sure.unwrap_or_default(),
+            reason.so
+        );
+    }
+}
+
+/// Texts in the font of the GUI.
+struct Text {
+    font: FontRef<'static>,
+    scale: PxScale,
+}
+
+impl Text {
+    const MARGIN: Point = Point::new(7.0, 3.0);
+    const DARK: [u8; 3] = [16, 24, 32];
+
+    /// `scale` is the height of the canvas, in units of 600 pixels.
+    fn new(scale: f32) -> Result<Self> {
+        let bytes = include_bytes!("../../beaker-gui/fonts/latin/SourceSans3.ttf");
+        let mut font = FontRef::try_from_slice(bytes)?;
+        font.set_variation(b"wght", 600.0);
+        let scale = PxScale::from(21.0 * scale.max(0.8));
+        Ok(Self { font, scale })
+    }
+
+    /// The box around a text, with some room.
+    fn size(&self, text: &str) -> Point {
+        let font = self.font.as_scaled(self.scale);
+        let letters = text
+            .chars()
+            .map(|letter| font.h_advance(font.glyph_id(letter)));
+        Point::new(letters.sum(), 0.86 * font.height()) + Self::MARGIN * 2.0
+    }
+
+    /// `corner` is the upper left one of the box.
+    fn write(
+        &self,
+        canvas: &mut RgbaImage,
+        text: &str,
+        corner: Point,
+        color: [u8; 3],
+        opacity: f32,
+    ) {
+        let font = self.font.as_scaled(self.scale);
+        let mut at = corner + Self::MARGIN + Point::new(0.0, 0.93 * font.ascent());
+        for letter in text.chars() {
+            let id = font.glyph_id(letter);
+            let glyph = id.with_scale_and_position(self.scale, point(at.x, at.y));
+            at.x += font.h_advance(id);
+            let Some(outline) = self.font.outline_glyph(glyph) else {
+                continue;
+            };
+            let first = outline.px_bounds().min;
+            outline.draw(|x, y, covered| {
+                let at = Point::new(first.x + x as f32, first.y + y as f32);
+                blend(canvas, at, color, covered.min(1.0) * opacity);
+            });
+        }
+    }
+
+    /// White with a soft dark edge, so that it is legible on every picture.
+    fn word(&self, canvas: &mut RgbaImage, text: &str, corner: Point) {
+        for (x, y) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+            self.write(canvas, text, corner + Point::new(x, y), Self::DARK, 0.35);
+        }
+        self.write(canvas, text, corner, [255; 3], 0.95);
+    }
+
+    /// On a dark plate with round ends.
+    fn tag(&self, canvas: &mut RgbaImage, text: &str, area: &Rect, opacity: f32) {
+        let (half, middle) = (area.size() / 2.0, area.center());
+        for y in area.top.floor() as i32..=area.bottom.ceil() as i32 {
+            for x in area.left.floor() as i32..=area.right.ceil() as i32 {
+                let at = Point::new(x as f32, y as f32);
+                let off = at + Point::new(0.5, 0.5) - middle;
+                let beyond = (off.x.abs() - (half.x - half.y)).max(0.0);
+                let inside = half.y - Point::new(beyond, off.y).length();
+                let opacity = 0.66 * opacity * (inside + 0.5).clamp(0.0, 1.0);
+                blend(canvas, at, Self::DARK, opacity);
+            }
+        }
+        let corner = Point::new(area.left, area.top);
+        self.write(canvas, text, corner, [255; 3], opacity);
+    }
+}
+
+/// Mixes a color into the pixel at this place, if there is one.
+fn blend(canvas: &mut RgbaImage, at: Point, color: [u8; 3], opacity: f32) {
+    if at.x < 0.0 || at.y < 0.0 {
+        return;
+    }
+    if let Some(pixel) = canvas.get_pixel_mut_checked(at.x as u32, at.y as u32) {
+        for (below, above) in pixel.0.iter_mut().zip(color) {
+            let mixed = f32::from(*below) + (f32::from(above) - f32::from(*below)) * opacity;
+            *below = mixed.round() as u8;
+        }
+    }
 }
 
 fn read(file: &Path, options: &Options) -> Result<Vec<Bird>> {

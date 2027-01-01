@@ -319,7 +319,7 @@ mod tests {
             names: (dice.roll() < 0.9).then(|| Names {
                 english: (dice.roll() < 0.9).then(|| word(dice)),
                 scientific: word(dice),
-                family: None,
+                ..Names::default()
             }),
             ..About::default()
         };

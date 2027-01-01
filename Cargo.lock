@@ -263,6 +263,7 @@ dependencies = [
  "imageproc",
  "js-sys",
  "kamadak-exif",
+ "libm",
  "log",
  "lzma-rust2",
  "md5",
@@ -288,6 +289,7 @@ dependencies = [
 name = "beaker-animation"
 version = "0.8.0"
 dependencies = [
+ "ab_glyph",
  "anyhow",
  "beaker-collage",
  "color_quant",

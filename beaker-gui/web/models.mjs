@@ -234,7 +234,7 @@ test('while a new version lacks what runs the models, the page says so, and Stop
   await page.reload();
   await page.waitForFunction(() => window.started);
   const isAhead = () => log.some(({ path }) => path === 'runtime-next/engine.js');
-  for (let k = 0; k < 40 && !isAhead(); k++) await wait(250);
+  for (let k = 0; k < 20 && !isAhead(); k++) await wait(250); // The page waits a second for the list of files, not for each model
   assert.ok(isAhead(), 'it is downloaded ahead, although the models are here');
 
   find = () => null;

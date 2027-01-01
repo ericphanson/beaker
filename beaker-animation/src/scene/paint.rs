@@ -55,7 +55,7 @@ impl Layer {
         }
     }
 
-    fn plain(color: [u8; 3]) -> Self {
+    pub(super) fn plain(color: [u8; 3]) -> Self {
         Self::new(Look::Plain(color))
     }
 
@@ -85,8 +85,29 @@ impl Layer {
         layer
     }
 
+    /// A small dot with a soft edge.
+    pub(super) fn dot(&mut self, center: Point, radius: f32, opacity: f32) {
+        const AROUND: u32 = 8;
+        let first = self.points.len() as u32;
+        self.points.push(center);
+        self.opacity.push(opacity);
+        for (reach, share) in [(0.5, 1.0), (1.0, 0.0)] {
+            for k in 0..AROUND {
+                let (sin, cos) = libm::sincosf(k as f32 / AROUND as f32 * TAU);
+                self.points
+                    .push(center + Point::new(cos, sin) * (reach * radius));
+                self.opacity.push(opacity * share);
+            }
+        }
+        for k in 0..AROUND {
+            let [a, b] = [k, (k + 1) % AROUND].map(|k| first + 1 + k);
+            let [c, d] = [a, b].map(|k| k + AROUND);
+            self.triangles.extend([[first, a, b], [a, b, c], [b, d, c]]);
+        }
+    }
+
     /// A thin line with soft edges through these points, each with its opacity.
-    fn line(&mut self, along: &[(Point, f32)], width: f32) {
+    pub(super) fn line(&mut self, along: &[(Point, f32)], width: f32) {
         let first = self.points.len() as u32;
         for (at, opacity) in along {
             for (off, share) in [(-width, 0.0), (0.0, 1.0), (width, 0.0)] {
@@ -415,13 +436,20 @@ impl Stickers {
     /// more than their share of them.
     pub fn colors(&self, pixels: usize) -> RgbaImage {
         const WIDTH: usize = 256;
-        let each = pixels / self.pictures.len().max(1);
-        let mut all = Vec::new();
-        for picture in &self.pictures {
+        let pictures = self.pictures.iter().map(|picture| {
             let opaque = picture.pixels.iter().filter(|pixel| pixel[3] > 250.0);
+            Vec::from_iter(opaque.map(|&[r, g, b, _]| [r, g, b].map(|value| value as u8)))
+        });
+        let own = self.own.iter().flatten().map(|(cutout, _)| {
+            let opaque = cutout.pixels().filter(|pixel| pixel.0[3] > 250);
+            Vec::from_iter(opaque.map(|&Rgba([r, g, b, _])| [r, g, b]))
+        });
+        let pictures = Vec::from_iter(pictures.chain(own));
+        let each = pixels / pictures.len().max(1);
+        let mut all = Vec::new();
+        for picture in pictures {
             let mut kinds: BTreeMap<[u8; 3], Vec<[u8; 3]>> = BTreeMap::new();
-            for &[r, g, b, _] in opaque {
-                let color = [r, g, b].map(|value| value as u8);
+            for color in picture {
                 kinds
                     .entry(color.map(|value| value >> 4))
                     .or_default()

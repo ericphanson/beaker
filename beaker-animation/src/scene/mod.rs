@@ -4,6 +4,7 @@
 //! each bird. [`Scene::at`] says where all birds are at a moment, and [`paint::Stickers`] draws them. `docs/scenes.md`
 //! explains the choices.
 
+pub mod explain;
 mod habit;
 mod idle;
 pub mod paint;
@@ -16,10 +17,11 @@ use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::setting::Wire;
 use beaker_collage::Bird;
 
-pub use habit::{Flight, Gait, Habit, Role, View};
+pub use habit::{Role, View};
 pub use stage::{Needs, Stage};
 
 use crate::act::{Act, Moves};
+use crate::reason::Reason;
 use crate::skin::{Pose, Skin};
 use idle::Idle;
 use route::{Body, Flap, Route, Spot};
@@ -31,6 +33,10 @@ pub struct Actor {
     /// Its position in the list of birds.
     pub bird: usize,
     pub role: Role,
+    /// What it does in this scene in one or two words, for example `Circles`.
+    pub verb: &'static str,
+    /// Why it does that, and why it is where it is, the most important reason first. The first one is that of the role.
+    pub reasons: Vec<Reason>,
     body: Body,
     /// The point that is on the ground, the water line or the wire, in units.
     base: Point,
@@ -108,8 +114,24 @@ pub struct Scene {
     /// The height at which grass or something else of the stage hides the feet of birds behind it, in pixels. See
     /// [`paint::front`].
     pub cover: Option<f32>,
-    /// Birds that the stage has no place for, or of which a part is missing.
-    pub left_out: Vec<usize>,
+    /// Where the water, the ground and the horizon are on the canvas.
+    pub zones: Zones,
+    /// Why this is the stage, and what is true of all birds.
+    pub reasons: Vec<Reason>,
+    /// Birds that the stage has no place for, or of which a part is missing, and why.
+    pub left_out: Vec<(usize, Reason)>,
+}
+
+/// The parts of the stage on the canvas, in pixels.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Zones {
+    /// The far and the near edge of the water on which birds swim, and of the ground. `None` if no bird could be seen there.
+    pub water: Option<[f32; 2]>,
+    pub ground: Option<[f32; 2]>,
+    /// The left and the right end of both.
+    pub across: [f32; 2],
+    /// The height of the camera's eyes, which can be outside of the canvas.
+    pub horizon: Option<f32>,
 }
 
 /// What happens in a scene.

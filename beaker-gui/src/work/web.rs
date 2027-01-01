@@ -25,7 +25,7 @@ use image::{RgbImage, RgbaImage};
 use js_sys::{Array, Uint8Array};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
-use wasm_bindgen_futures::spawn_local;
+use wasm_bindgen_futures::{future_to_promise, spawn_local, JsFuture};
 
 use super::{Excerpt, Job, Known, News, Options, Post, Program, Saved, Want};
 use crate::collage::cutouts::{Cut, Cutout};
@@ -295,13 +295,22 @@ fn session_options(device: Device) -> session::Options {
 }
 
 async fn missing_models() -> Vec<(Device, Role, u64)> {
-    let mut missing = Vec::new();
+    let mut asked = Vec::new();
     for device in [Device::Auto, Device::Cpu] {
-        let options = session_options(device);
         for role in [&ROLES[..], &[Role::Cutout]].concat() {
-            let bytes = session::missing(role, &options).await;
-            missing.extend(bytes.map(|bytes| (device, role, bytes)));
+            let bytes = async move {
+                let bytes = session::missing(role, &session_options(device)).await;
+                Ok(bytes.map(|bytes| bytes as f64).into())
+            };
+            // This starts at once, because each can wait a second for the list of files
+            asked.push((device, role, future_to_promise(bytes)));
         }
+    }
+    let mut missing = Vec::new();
+    for (device, role, bytes) in asked {
+        let bytes = JsFuture::from(bytes).await.ok();
+        let bytes = bytes.and_then(|bytes| bytes.as_f64());
+        missing.extend(bytes.map(|bytes| (device, role, bytes as u64)));
     }
     missing
 }

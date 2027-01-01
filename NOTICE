@@ -59,3 +59,10 @@ The Global Avian Checklist, v2025. https://doi.org/10.2173/avilist.v2025. It is 
 Commons Attribution 4.0 International License, https://creativecommons.org/licenses/by/4.0/. Changes: only the
 species that `beaker identify` can name are in it, under the names that iNaturalist uses, and most of the
 English family names are iNaturalist's.
+
+The table with the size and the way of life of each species (beaker/src/traits.txt) is derived from AVONET: Tobias, J. A.
+et al. 2022. AVONET: morphological, ecological and geographical data for all birds. Ecology Letters 25, 581-597.
+https://doi.org/10.1111/ele.13898, with the data at https://doi.org/10.6084/m9.figshare.16586228.v7. It is licensed under
+the Creative Commons Attribution 4.0 International License, https://creativecommons.org/licenses/by/4.0/. Changes: only
+the mass, the length of the wing and the primary lifestyle are in it, rounded, for the species that `beaker identify` can
+name, along with data from other sources, which species_model/README.md lists.

@@ -1,8 +1,11 @@
 use beaker_collage::pose::Pose::{self as Seen, Flying, InVegetation, InWater, OnGround};
+use beaker_collage::traits::{Flight, Gait, Life, Traits};
 use beaker_collage::{made_up, Names, Scenery};
 
+use super::explain::{Tag, Tags};
 use super::paint::skin;
 use super::*;
+use crate::reason::Source;
 
 const SECONDS: f32 = 12.0;
 /// The time between two frames of a film.
@@ -11,6 +14,24 @@ const FRAME: f32 = 0.04;
 const MIXED: [Seen; 10] = [
     Flying, OnGround, InWater, Flying, OnGround, InWater, InWater, OnGround, Flying, OnGround,
 ];
+
+const CRANE: Traits = Traits {
+    mass: 5000.0,
+    wing: 580.0,
+    company: 0.6,
+    life: Life::Wader,
+    gait: Gait::Walks,
+    flight: Flight::Soars,
+    is_nocturnal: false,
+};
+const SPARROW: Traits = Traits {
+    mass: 28.0,
+    wing: 78.0,
+    life: Life::Ground,
+    gait: Gait::Hops,
+    flight: Flight::Bounds,
+    ..CRANE
+};
 
 /// Drawn birds that do these things in their photos.
 fn birds(poses: &[Seen]) -> (Vec<Bird>, Vec<Skin>) {
@@ -196,7 +217,8 @@ fn every_stage_takes_all_birds_that_have_a_place_there() {
         for (bird, has_place) in has_place.into_iter().enumerate() {
             let is_there = scene.actors.iter().any(|actor| actor.bird == bird);
             assert_eq!(is_there, has_place, "{scenery:?}, {bird}");
-            assert_eq!(scene.left_out.contains(&bird), !has_place);
+            let why = scene.left_out.iter().find(|(left, _)| *left == bird);
+            assert_eq!(why.is_some(), !has_place);
         }
     }
 }
@@ -209,6 +231,7 @@ fn a_bird_only_leaves_if_another_photo_shows_it_in_the_air() {
             english: None,
             scientific: name.into(),
             family: None,
+            traits: None,
         });
         Scene::new(&birds, &skins, &choice(2, Plot::Rest))
     };
@@ -281,4 +304,145 @@ fn heads_are_still_in_flight_and_on_the_water() {
             }
         }
     }
+}
+
+#[test]
+fn a_role_changes_together_with_its_reason() {
+    let (mut birds, skins) = birds(&[OnGround]);
+    let mut role = |pose: Option<Seen>, sure: Option<f32>| {
+        (birds[0].about.pose, birds[0].about.pose_sure) = (pose, sure);
+        let (role, reasons) = Role::of(&birds[0], &skins[0].rig);
+        (role, reasons[0].known.clone(), reasons[0].sure)
+    };
+    let known = [
+        (OnGround, Role::Walk, "On the ground"),
+        (Flying, Role::Fly, "Flying"),
+        (InVegetation, Role::Perch, "In vegetation"),
+    ];
+    for (pose, expected, why) in known {
+        assert_eq!(
+            role(Some(pose), Some(0.9)),
+            (expected, why.into(), Some(0.9))
+        );
+    }
+    let (in_water, why, _) = role(Some(InWater), None);
+    assert!(matches!(in_water, Role::Swim | Role::Wade));
+    assert_eq!(why, "In water");
+    // The detector doesn't know it, and nothing else may be claimed.
+    let (_, why, sure) = role(None, None);
+    assert!(why.starts_with("Pose unclear") && sure.is_none(), "{why}");
+}
+
+#[test]
+fn everything_has_a_reason() {
+    let (mut birds, skins) = birds(&MIXED);
+    let reasons = |birds: &[Bird], plot| {
+        let scene = Scene::new(birds, &skins, &choice(1, plot));
+        for actor in &scene.actors {
+            let (_, role) = Role::of(&birds[actor.bird], &skins[actor.bird].rig);
+            assert!(actor.reasons.starts_with(&role), "{:?}", actor.reasons);
+            let from = |source: Source| actor.reasons.iter().any(|why| why.from == source);
+            // Its size, its place, and what is random about it.
+            assert!([Source::Species, Source::Chance].into_iter().all(from));
+            assert!(!actor.verb.is_empty() && actor.tag().contains(&role[0].known));
+        }
+        for (bird, why) in &scene.left_out {
+            assert!(why.so.starts_with("Left out"), "{bird}: {why:?}");
+        }
+        assert!(!scene.reasons.is_empty());
+        assert_eq!(scene.actors.len() + scene.left_out.len(), birds.len());
+        let first = scene.actors.iter().find(|actor| actor.bird == 0);
+        first.map(|actor| format!("{:?}", actor.reasons))
+    };
+    let before = reasons(&birds, Plot::Roam).unwrap();
+    reasons(&birds, Plot::Rest);
+    birds[0].about.names = Some(Names {
+        english: None,
+        scientific: "Grus grus".into(),
+        family: Some("Gruidae".into()),
+        traits: Some(CRANE),
+    });
+    let after = reasons(&birds, Plot::Roam).unwrap();
+    assert!(before.contains("Unknown species") && !after.contains("Unknown species"));
+    assert!(after.contains("Grus grus: soars"));
+}
+
+#[test]
+fn tags_follow_their_birds_calmly_and_keep_off_heads() {
+    for (skins, scene) in scenes() {
+        let size = |text: &str| Point::new(7.0 * text.len() as f32, 22.0);
+        let tags = Tags::new(&scene, &skins, size);
+        let whole = Rect::around([Point::default(), Point::new(840.0, 560.0)]);
+        let at = |k: usize| tags.at(k as f32 * FRAME);
+        let count = (scene.seconds / FRAME).round() as usize;
+        let (mut covered, mut seen) = (0, 0);
+        for k in 0..count {
+            let [before, now, after] = [k, k + 1, k + 2].map(at);
+            let shown = scene.at((k + 1) as f32 * FRAME, &skins);
+            for tag in now.iter().filter(|tag| tag.opacity > 0.3) {
+                assert!(tag.area.corners().into_iter().all(|p| whole.contains(p)));
+                let same = |tags: &[Tag]| {
+                    let mut tags = tags.iter();
+                    tags.find(|other| other.actor == tag.actor)
+                        .map(|tag| tag.area.center())
+                };
+                if let (Some(before), Some(after)) = (same(&before), same(&after)) {
+                    let jolt = before + after - tag.area.center() * 2.0;
+                    assert!(jolt.length() < 2.5, "{jolt:?} at {k}");
+                }
+                let own = shown.iter().find(|shown| shown.actor == tag.actor);
+                let own = own.expect("its bird can be seen");
+                let Some(head) = skins[own.bird].rig.head else {
+                    continue;
+                };
+                seen += 1;
+                covered += usize::from(tag.area.contains(own.to_canvas(head.middle)));
+            }
+        }
+        assert!(covered * 50 <= seen, "{covered} of {seen}");
+    }
+}
+
+#[test]
+fn routes_show_where_birds_go() {
+    let (birds, skins) = birds(&MIXED);
+    let scene = Scene::new(&birds, &skins, &choice(1, Plot::Roam));
+    let routes = scene.routes(&skins);
+    assert_eq!(routes.len(), scene.actors.len());
+    for (actor, route) in scene.actors.iter().zip(&routes) {
+        if actor.role == Role::Fly {
+            assert!(route.len() > 10);
+        }
+    }
+    assert!(scene.words().iter().any(|word| word.text == "Water"));
+    // A bird on a wire doesn't go anywhere.
+    let (birds, skins) = self::birds(&[InVegetation; 3]);
+    let scene = Scene::new(&birds, &skins, &choice(1, Plot::Rest));
+    assert!(scene.routes(&skins).iter().all(Vec::is_empty));
+}
+
+#[test]
+fn a_species_has_its_own_size_and_gait() {
+    let (mut birds, skins) = birds(&[OnGround; 3]);
+    let traits = [Some(CRANE), Some(SPARROW), None];
+    for (bird, traits) in birds.iter_mut().zip(traits) {
+        bird.about.names = Some(Names {
+            english: None,
+            scientific: "Some bird".into(),
+            family: None,
+            traits,
+        });
+    }
+    let scene = Scene::new(&birds, &skins, &choice(1, Plot::Roam));
+    let of = |bird: usize| {
+        scene
+            .actors
+            .iter()
+            .find(|actor| actor.bird == bird)
+            .unwrap()
+    };
+    assert_eq!([0, 1].map(|bird| of(bird).verb), ["Walks", "Hops"]);
+    let [crane, sparrow, unknown] = [0, 1, 2].map(|bird| of(bird).body.size);
+    assert!(crane > 1.7 * sparrow, "{crane} and {sparrow}");
+    assert!((sparrow..=crane).contains(&unknown));
 }

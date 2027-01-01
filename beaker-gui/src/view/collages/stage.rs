@@ -603,7 +603,7 @@ mod tests {
             bird.about.names = Some(Names {
                 english: None,
                 scientific: "Gallinula galeata".into(),
-                family: None,
+                ..Names::default()
             });
         }
         let style = Style::of(Layout::Plate);

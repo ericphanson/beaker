@@ -166,7 +166,7 @@ mod tests {
         let names = |english: &str| Names {
             english: Some(english.into()),
             scientific: "Parus major".into(),
-            family: None,
+            ..Names::default()
         };
         assert_eq!(captions(&names("Great Tit")), ["Great Tit", "Parus major"]);
         assert_eq!(captions(&names("Большая синица")).len(), 2);

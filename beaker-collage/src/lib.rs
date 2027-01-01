@@ -102,6 +102,7 @@ pub mod print;
 pub mod seats;
 pub mod setting;
 pub mod text;
+pub mod traits;
 
 use anyhow::{ensure, Result};
 pub use image;
@@ -1012,7 +1013,7 @@ mod tests {
             Some(Names {
                 english: english.map(str::to_string),
                 scientific: scientific.to_string(),
-                family: None,
+                ..Names::default()
             })
         };
         birds[0].about.names = name(Some("Great Tit"), "Parus major");

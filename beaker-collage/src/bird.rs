@@ -20,6 +20,7 @@ use crate::geometry::{elevation, Point, Rect};
 use crate::joints::Joints;
 use crate::place::Place;
 use crate::pose::{Habitat, Pose};
+use crate::traits::Traits;
 
 /// Opacity that counts as part of a bird. A tenth can hardly be seen.
 const VISIBLE: u8 = 25;
@@ -77,8 +78,11 @@ pub struct About {
     /// `None` if it is uncertain, or if no model has looked.
     #[serde(flatten, with = "saved_pose")]
     pub pose: Option<Pose>,
+    /// How sure the model is of `pose`, from 0 to 1. `None` if a person has said it, or if nobody knows.
+    pub pose_sure: Option<f32>,
     /// The habitat in the photo. `None` if it is uncertain. It isn't known to `beaker::collage::cut_out`, so set it afterward.
     pub habitat: Option<Habitat>,
+    pub habitat_sure: Option<f32>,
     /// Only for animations.
     pub joints: Option<Joints>,
     /// How many other birds are in the picture, because they overlap in the photo.
@@ -151,12 +155,14 @@ pub struct Part {
     pub confidence: f32,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Names {
     pub english: Option<String>,
     pub scientific: String,
     /// The scientific name of its family, such as `Anatidae`.
     pub family: Option<String>,
+    /// What is typical of the species. `None` if the picture shows several species.
+    pub traits: Option<Traits>,
 }
 
 /// A bird to arrange. Use [`Bird::new`], which measures everything that layouts need. Clones share the picture,

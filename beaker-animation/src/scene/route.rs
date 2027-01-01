@@ -2,8 +2,9 @@
 //! functions of the time, so a frame doesn't depend on the ones before it.
 
 use beaker_collage::geometry::{wrap, Dice, Point};
+use beaker_collage::traits::{Flight, Gait};
 
-use super::habit::{Flight, Gait, View};
+use super::habit::View;
 use crate::rhythm::Rhythm;
 use crate::rig::Rig;
 use crate::skin::{smooth, Pose, Skin};
@@ -357,24 +358,25 @@ struct Stride {
     turn: f32,
 }
 
-impl Gait {
-    /// Steps, or hops, in a second.
-    fn rate(self, can_walk: bool, wades: bool) -> f32 {
-        match (self, can_walk) {
-            _ if wades => 0.6,
-            (Self::Run, true) => 2.2,
-            (_, true) => 1.05,
-            (Self::Hop, false) => 2.6,
-            (Self::Run, false) => 4.5,
-            (_, false) => 2.4,
-        }
+/// Steps, or hops, in a second.
+fn rate(gait: Gait, can_walk: bool, wades: bool) -> f32 {
+    match (gait, can_walk) {
+        _ if wades => 0.6,
+        (Gait::Runs, true) => 2.2,
+        (_, true) => 1.05,
+        (Gait::Hops | Gait::Climbs, false) => 2.6,
+        (Gait::Runs, false) => 4.5,
+        (_, false) => 2.4,
     }
+}
 
-    fn stride(self, skin: &Skin, steps: f32) -> Stride {
-        // A bird that hops does so with both legs, even if they could walk.
-        let walks = (self != Self::Hop).then(|| skin.walk(steps)).flatten();
+impl Stride {
+    fn new(gait: Gait, skin: &Skin, steps: f32) -> Self {
+        // A bird that hops does so with both legs, even if they could walk. So does one that climbs, when it is on the ground.
+        let hops = matches!(gait, Gait::Hops | Gait::Climbs);
+        let walks = (!hops).then(|| skin.walk(steps)).flatten();
         if let Some((pose, by)) = walks {
-            return Stride {
+            return Self {
                 pose,
                 ahead: by.x.abs(),
                 up: -by.y,
@@ -383,18 +385,18 @@ impl Gait {
             };
         }
         // Legs that can't be moved are off the ground while the bird moves, so they don't slide.
-        let (long, high, moving) = match self {
-            Self::Hop => (0.62, 0.17, 0.62),
-            Self::Run => (0.24, 0.035, 0.85),
-            Self::Walk => (0.24, 0.045, 0.75),
+        let (long, high, moving) = match gait {
+            Gait::Hops | Gait::Climbs => (0.62, 0.17, 0.62),
+            Gait::Runs => (0.24, 0.035, 0.85),
+            Gait::Walks | Gait::Barely => (0.24, 0.045, 0.75),
         };
         let (count, part) = (steps.floor(), steps - steps.floor());
         let part = (part / moving).min(1.0);
         let air = high * 4.0 * part * (1.0 - part);
         let is_left = count.rem_euclid(2.0) < 1.0;
-        let rock = if self == Self::Hop { 0.0 } else { 2.2 };
+        let rock = if hops { 0.0 } else { 2.2 };
         let side = if is_left { 1.0 } else { -1.0 };
-        Stride {
+        Self {
             pose: Pose::default(),
             ahead: long * (count + smooth(part)),
             up: air,
@@ -424,12 +426,13 @@ impl Ground {
         const CYCLE: f32 = 12.0;
         /// How long a bird needs to turn around.
         const AROUND: f32 = 0.42;
-        let can_walk = gait != Gait::Hop && skin.stride() > 0.0;
-        let rate = gait.rate(can_walk, wades);
+        let hops = matches!(gait, Gait::Hops | Gait::Climbs);
+        let can_walk = !hops && skin.stride() > 0.0;
+        let rate = rate(gait, can_walk, wades);
         let cycles = (seconds / CYCLE).round().max(1.0);
         let each = seconds / cycles;
         let size = body.size * near;
-        let one = gait.stride(skin, 1.0).ahead * size;
+        let one = Stride::new(gait, skin, 1.0).ahead * size;
         // The fraction of the time that it walks.
         let busy = if wades {
             0.35
@@ -437,7 +440,7 @@ impl Ground {
             dice.between(0.42, 0.55)
         };
         let most = (busy * each / 2.0 * rate).min(room.abs() / one.max(1e-3));
-        let count = if body.view == View::Front {
+        let count = if body.view == View::Front || gait == Gait::Barely {
             0.0
         } else {
             most.floor()
@@ -531,7 +534,8 @@ impl Ground {
             steps = first + (last - first) * part;
         }
         let size = body.size * self.near;
-        let [stride, before] = [steps, now.counted_from].map(|steps| self.gait.stride(skin, steps));
+        let [stride, before] =
+            [steps, now.counted_from].map(|steps| Stride::new(self.gait, skin, steps));
         let gone = (stride.ahead - before.ahead) * size;
         let side = if now.goes_right { 1.0 } else { -1.0 };
         let start = if now.at_end { self.length } else { 0.0 };
@@ -622,26 +626,46 @@ pub(crate) struct Flap {
 }
 
 impl Flap {
-    pub fn new(flight: Flight, rig: &Rig, seconds: f32, dice: &mut Dice) -> Self {
+    pub fn new(flight: Option<Flight>, rig: &Rig, seconds: f32, dice: &mut Dice) -> Self {
         let usual = Rhythm::of(rig);
         let rhythm = match flight {
-            Flight::Soar => Rhythm {
+            Some(Flight::Soars) => Rhythm {
                 row: 2.0,
                 glide: 2.6 * usual.glide,
                 ..usual
             },
-            Flight::Hover => Rhythm {
+            Some(Flight::Hovers) => Rhythm {
                 beats: HOVERS * usual.beats,
                 glide: 0.0,
                 ..usual
             },
-            Flight::Row | Flight::Bound => usual,
+            // In truth, they never pause, but that looks restless.
+            Some(Flight::Flaps) => Rhythm {
+                row: 2.0 * usual.row,
+                glide: 0.6 * usual.glide,
+                ..usual
+            },
+            Some(Flight::Glides | Flight::Bounds | Flight::Never) | None => usual,
         };
         let rhythm = rhythm.in_loop(seconds);
         Self {
             rhythm,
             first: dice.roll() * rhythm.round(),
-            dip: if flight == Flight::Bound { 0.09 } else { 0.0 },
+            dip: if flight == Some(Flight::Bounds) {
+                0.09
+            } else {
+                0.0
+            },
+        }
+    }
+
+    /// What the wings do.
+    pub fn so(&self) -> String {
+        let Rhythm { beats, row, glide } = self.rhythm;
+        if glide > 0.0 {
+            format!("Beats its wings {row:.0} times, {beats:.1} a second, and glides for {glide:.1} seconds")
+        } else {
+            format!("Beats its wings {beats:.1} times a second")
         }
     }
 
