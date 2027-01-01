@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use beaker::collage::ground::PAPER;
 use beaker::collage::motion::{Motion, Pose};
 use beaker::collage::{Aiming, Bird, Flaw, Look, Place, Point};
 use beaker::sort::{gather, Sort};
@@ -73,6 +74,8 @@ impl Layer {
 #[derive(Default)]
 pub struct Stage {
     pub arranged: Option<Arranged>,
+    /// The colors that suit the birds in the picture, best first.
+    pub colors: Vec<[u8; 3]>,
     stickers: HashMap<u32, Sticker>,
     motion: Motion,
     /// Whether each decoration that is or was there is in front of the birds.
@@ -159,6 +162,7 @@ impl Stage {
                 arranged.center = arranged.center * scale;
                 self.in_front.extend(arranged.decorations.iter().copied());
                 self.motion.go(&arranged.places);
+                self.colors.clone_from(&arranged.colors);
                 self.arranged = Some(*arranged);
                 if self.is_whole && !self.keeps_print {
                     self.is_whole = false;
@@ -195,8 +199,10 @@ impl Stage {
                 size,
                 full,
                 is_rough,
+                colors,
                 ..
             } => {
+                self.colors = colors;
                 (self.shown, self.drawn) = (number, number);
                 self.problem = None;
                 self.full = Some(full);
@@ -211,6 +217,11 @@ impl Stage {
             }
             _ => {}
         }
+    }
+
+    /// The color that suits the birds best.
+    pub fn color(&self) -> [u8; 3] {
+        self.colors.first().copied().unwrap_or(PAPER)
     }
 
     /// Patterns have no birds that could move.

@@ -1830,10 +1830,25 @@ fn animate_lets_people_say_how_a_single_bird_moves() {
         let shown = [0, 1].map(|photo| told[photo]["animation"]["birds"] != json!([]));
         assert_eq!(shown, [k == 0, k == 1]);
     }
+    // The photo shows it on the ground, where it can choose between two ways.
+    let (told, usual) = make(&["--way=a.jpg=stay", "--side=a.jpg=left"]);
+    let bird = &told[0]["animation"]["birds"][0];
+    assert_eq!(bird["way"], "stay", "{bird}");
+    assert_eq!(bird["ways"], json!(["walk", "stay"]), "{bird}");
+    assert_eq!(bird["wish"]["side"], "left", "{bird}");
+    let (_, other) = make(&["--way=a.jpg=stay", "--side=a.jpg=right"]);
+    assert!(usual != other);
+    let told = folder.beaker(&[SHORT, &["a.jpg", "--way=a.jpg=circle"]].concat());
+    assert!(told.status.success());
+    let hint = "the bird can only walk or stay";
+    assert!(errors(&told).contains(hint), "{}", errors(&told));
     for (option, hint) in [
         ("--often=c.jpg=2", "no such photo"),
         ("--much=a.jpg=2", "from 0 to 1.5"),
         ("--often=b.jpg=2", "not one of the PHOTOS"),
+        ("--side=b.jpg=left", "not one of the PHOTOS"),
+        ("--way=a.jpg=dance", "one of circle, pass"),
+        ("--way=walk", "such as osprey.jpg=circle"),
     ] {
         let told = folder.beaker(&["animate", "a.jpg", option]);
         assert_eq!(told.status.code(), Some(2));
@@ -2166,7 +2181,15 @@ fn the_documentation_lists_exactly_the_fields_that_are_printed() {
             "--main=ready.png",
         ],
         &["collage", "many", "--background=picture"],
-        &[SHORT, &["--much=in/sub/two.jpg=0.5"]].concat(),
+        &[
+            SHORT,
+            &[
+                "--much=in/sub/two.jpg=0.5",
+                "--way=in/sub/two.jpg=stay",
+                "--side=in/sub/two.jpg=left",
+            ],
+        ]
+        .concat(),
         &[SHORT, &["many", "--layout=ring"]].concat(),
         &["quality"],
     ] {

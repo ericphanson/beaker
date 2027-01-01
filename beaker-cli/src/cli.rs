@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use beaker::animation::scene::Plot;
-use beaker::animation::{Lively, SECONDS};
+use beaker::animation::{self, Lively, Side, SECONDS};
 use beaker::collage::dial::Scale;
 use beaker::collage::pattern::kaleidoscope::{Kaleidoscope, Way};
 use beaker::collage::print::{Inks, Technique, INKS};
@@ -657,12 +657,12 @@ impl Titling {
     }
 }
 
-/// How many times as often or as much as usual.
+/// What an option says about the birds of a scene, for example how many times as often as usual they move.
 #[derive(Debug, Clone)]
-pub struct Times {
-    /// `None` stands for all birds.
+pub struct Said<T> {
+    /// The photo that shows these birds. `None` stands for all birds.
     pub photo: Option<PathBuf>,
-    pub times: f32,
+    pub what: T,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -690,16 +690,27 @@ pub struct Animate {
     /// For a single bird, add the photo that it is in, which must be one of the PHOTOS, such as osprey.jpg=3. This comes on
     /// top of the number for all birds, and the others don't move more often because of it
     #[arg(long, value_name = "[PHOTO=]TIMES", value_parser = often)]
-    pub often: Vec<Times>,
+    pub often: Vec<Said<f32>>,
 
     /// How large the movements of their bodies are, compared with what is usual, from 0 to 1.5. For a single bird, add its
     /// photo, such as osprey.jpg=1.5
     #[arg(long, value_name = "[PHOTO=]TIMES", value_parser = much)]
-    pub much: Vec<Times>,
+    pub much: Vec<Said<f32>>,
 
     /// How fast they move, compared with what is usual, from 0.25 to 2
     #[arg(long, value_name = "TIMES", value_parser = speed)]
     pub speed: Option<f32>,
+
+    /// What the bird in a photo does in the scene, such as osprey.jpg=circle. It can circle, pass (fly past), hover, approach
+    /// (fly toward you), swim, drift (stay in its place on the water), walk, stay or sit. What is possible depends on its photo,
+    /// its species and --plot. The output of --json lists it as `ways`
+    #[arg(long, value_name = "PHOTO=WAY", value_parser = way, conflicts_with = "layout")]
+    pub way: Vec<Said<animation::Way>>,
+
+    /// Put the bird in a photo on the left or on the right side of the scene, such as osprey.jpg=left. Birds that circle, pass,
+    /// approach or swim need the whole width, so they don't have a side
+    #[arg(long, value_name = "PHOTO=SIDE", value_parser = side, conflicts_with = "layout")]
+    pub side: Vec<Said<Side>>,
 
     /// What happens in the scene
     #[arg(long, default_value = "roam", value_parser = plot(), conflicts_with = "layout")]
@@ -1252,22 +1263,58 @@ fn seconds(text: &str) -> Result<f32, String> {
     number(text, 2.0, 60.0)
 }
 
-fn often(text: &str) -> Result<Times, String> {
+fn often(text: &str) -> Result<Said<f32>, String> {
     times(text, Lively::LEAST.often, Lively::MOST.often)
 }
 
-fn much(text: &str) -> Result<Times, String> {
+fn much(text: &str) -> Result<Said<f32>, String> {
     times(text, Lively::LEAST.much, Lively::MOST.much)
 }
 
 /// A number for all birds, or for those in one photo.
-fn times(text: &str, least: f32, most: f32) -> Result<Times, String> {
+fn times(text: &str, least: f32, most: f32) -> Result<Said<f32>, String> {
     let (photo, times) = match text.rsplit_once('=') {
         Some((photo, times)) => (Some(file(photo.into())?), times),
         None => (None, text),
     };
-    let times = number(times, least, most)?;
-    Ok(Times { photo, times })
+    let what = number(times, least, most)?;
+    Ok(Said { photo, what })
+}
+
+/// The values of `--way` and `--side`.
+pub const WAYS: [(animation::Way, &str); 9] = [
+    (animation::Way::Circle, "circle"),
+    (animation::Way::Pass, "pass"),
+    (animation::Way::Hover, "hover"),
+    (animation::Way::Approach, "approach"),
+    (animation::Way::Swim, "swim"),
+    (animation::Way::Drift, "drift"),
+    (animation::Way::Walk, "walk"),
+    (animation::Way::Stay, "stay"),
+    (animation::Way::Sit, "sit"),
+];
+const SIDES: [(Side, &str); 2] = [(Side::Left, "left"), (Side::Right, "right")];
+
+fn way(text: &str) -> Result<Said<animation::Way>, String> {
+    of_photo(&WAYS, text)
+}
+
+fn side(text: &str) -> Result<Said<Side>, String> {
+    of_photo(&SIDES, text)
+}
+
+/// A photo and one of these values.
+fn of_photo<T: Copy>(values: &[(T, &str)], text: &str) -> Result<Said<T>, String> {
+    let (photo, name) = text.rsplit_once('=').unwrap_or_default();
+    let Some((what, _)) = values.iter().find(|(_, one)| *one == name) else {
+        let names = Vec::from_iter(values.iter().map(|(_, name)| *name)).join(", ");
+        let example = values[0].1;
+        return Err(format!(
+            "expected a photo and one of {names}, such as osprey.jpg={example}"
+        ));
+    };
+    let photo = Some(file(photo.into())?);
+    Ok(Said { photo, what: *what })
 }
 
 fn light(text: &str) -> Result<f32, String> {

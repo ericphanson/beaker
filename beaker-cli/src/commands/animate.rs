@@ -12,7 +12,9 @@ use beaker::animation::draw::Puppet;
 use beaker::animation::scene::explain::label;
 use beaker::animation::scene::paint::skin;
 use beaker::animation::scene::{self, Actor, Choice, Reel, Stage};
-use beaker::animation::{Act, Clip, Lively, Moves, Part, Reason, Rig, Scene, Skin, Source, Wish};
+use beaker::animation::{
+    Act, Clip, Lively, Moves, Part, Reason, Rig, Scene, Skin, Source, Way, Wish,
+};
 use beaker::collage::geometry::median;
 use beaker::collage::{arrange, backdrop, save_memory, Bird, Design, Layout, Place, Shape};
 use beaker::count;
@@ -32,7 +34,7 @@ use serde_json::{json, Value};
 
 use super::cast::{Cast, Scissors, Told, HIDDEN};
 use super::{check_usage, collage, find, pipe, real, standard_input, Job};
-use crate::cli::{Animate, Background, Collage, General, Target, Times, Titling};
+use crate::cli::{Animate, Background, Collage, General, Said, Target, Titling, WAYS};
 use crate::progress;
 
 /// Frames per second. With fewer, the wings of small birds flicker.
@@ -44,8 +46,13 @@ pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
     check(args)?;
     let own = own_photo(args)?;
     let found = find(&args.photos, None, standard_input())?;
-    for (name, option) in [("--often", &args.often), ("--much", &args.much)] {
-        for photo in option.iter().filter_map(|one| one.photo.as_deref()) {
+    for (name, photos) in [
+        ("--often", photos_of(&args.often)),
+        ("--much", photos_of(&args.much)),
+        ("--way", photos_of(&args.way)),
+        ("--side", photos_of(&args.side)),
+    ] {
+        for photo in photos {
             let photo = real(photo);
             let is_there = found.photos.iter().any(|one| real(&one.path) == photo);
             let why = format!("the photo of {name} is not one of the PHOTOS");
@@ -171,12 +178,20 @@ fn check(args: &Animate) -> Result<()> {
     check_usage(is_right, why)
 }
 
+/// The photos that are mentioned in one of the options.
+fn photos_of<T>(option: &[Said<T>]) -> Vec<&Path> {
+    option
+        .iter()
+        .filter_map(|one| one.photo.as_deref())
+        .collect()
+}
+
 /// What one of the options says about all birds, or about those in one photo.
-fn said(option: &[Times], photo: Option<&Path>) -> Option<f32> {
+fn said<T: Copy>(option: &[Said<T>], photo: Option<&Path>) -> Option<T> {
     let photo = photo.map(real);
     let mut all = option.iter().rev();
     let said = all.find(|one| one.photo.as_deref().map(real) == photo);
-    said.map(|one| one.times)
+    said.map(|one| one.what)
 }
 
 fn lively(args: &Animate) -> Lively {
@@ -194,17 +209,54 @@ fn wishes(cast: &Cast, args: &Animate) -> BTreeMap<usize, Wish> {
     for photo in &cast.photos {
         let path = Some(Path::new(&photo.record.photo));
         let [often, much] = [&args.often, &args.much].map(|option| said(option, path));
-        if often.or(much).is_some() {
+        let (way, side) = (said(&args.way, path), said(&args.side, path));
+        if often.or(much).is_some() || way.is_some() || side.is_some() {
             let usual = Wish::default();
             let wish = Wish {
                 often: often.unwrap_or(usual.often),
                 much: much.unwrap_or(usual.much),
-                ..usual
+                way,
+                side,
             };
             wishes.extend(photo.birds.clone().map(|bird| (bird, wish)));
         }
     }
     wishes
+}
+
+/// Says which wishes the scene doesn't follow, and what else is possible.
+fn warn(cast: &Cast, scene: &Scene, wishes: &BTreeMap<usize, Wish>) {
+    let name = |way: &Way| {
+        let known = WAYS.iter().find(|(one, _)| one == way);
+        known.map_or("", |(_, name)| *name)
+    };
+    let mut warnings = BTreeSet::new();
+    for photo in &cast.photos {
+        let path = name_of(Path::new(&photo.record.photo));
+        let birds = scene.actors.iter();
+        for actor in birds.filter(|actor| photo.birds.contains(&actor.bird)) {
+            let Some(wish) = wishes.get(&actor.bird) else {
+                continue;
+            };
+            let does = name(&actor.way);
+            if let Some(way) = wish.way.filter(|way| *way != actor.way) {
+                let why = match actor.ways.contains(&way) {
+                    true => "there is no time for that, so try more --seconds".into(),
+                    false => {
+                        let ways = Vec::from_iter(actor.ways.iter().map(name)).join(" or ");
+                        format!("in this scene, the bird can only {ways}")
+                    }
+                };
+                warnings.insert(format!("--way {path}={}: {why}", name(&way)));
+            }
+            if wish.side.is_some() && !actor.way.has_side() {
+                warnings.insert(format!(
+                    "--side has no effect on {path}: birds that {does} need the whole width of the scene"
+                ));
+            }
+        }
+    }
+    warnings.iter().for_each(|text| log::warn!("{text}"));
 }
 
 /// The options that change what the birds do, for the output. They are null if they are not used.
@@ -480,6 +532,7 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
         shots,
     };
     let scene = Arc::new(Scene::new(birds, &skins, &choice));
+    warn(cast, &scene, &choice.wishes);
     let (picture, own, background) = match set {
         Some(Set { photo, own, .. }) => (photo.pixels, own, name_of(&photo.path)),
         None => {
@@ -506,6 +559,8 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
         let moving = |actor: &Actor, verb: &str, reasons: &[Reason]| Moving {
             name: actor.name.clone(),
             verb: Some(verb.to_lowercase()),
+            way: None,
+            ways: Vec::new(),
             flaw: actor.flaw.clone(),
             place: None,
             wish: choice.wishes.get(&actor.bird).copied(),
@@ -513,7 +568,11 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
         };
         scene.actors.iter().find_map(|actor| {
             if actor.bird == bird {
-                return Some(moving(actor, actor.verb, &actor.reasons));
+                return Some(Moving {
+                    way: Some(actor.way),
+                    ways: actor.ways.clone(),
+                    ..moving(actor, actor.verb, &actor.reasons)
+                });
             }
             // Another photo shows it in the air.
             let (_, reasons) = actor.in_flight().filter(|(flying, _)| *flying == bird)?;
@@ -621,6 +680,8 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
             moving.extend(places.into_iter().map(|place| Moving {
                 name: name.cloned(),
                 verb: None,
+                way: None,
+                ways: Vec::new(),
                 flaw: None,
                 place: Some(place),
                 wish: wishes.get(&bird).copied(),

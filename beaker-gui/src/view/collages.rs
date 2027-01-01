@@ -683,6 +683,12 @@ impl Collages {
             command: plan
                 .filter(|_| !is_corrected)
                 .map(|plan| {
+                    let mut plan = plan.clone();
+                    // Without a color, the command would take the photo.
+                    let is_cut_out = self.kind().is_from_photo() && !plan.is_from_photo;
+                    if let (true, Paper::Auto) = (is_cut_out, plan.paper) {
+                        plan.paper = Paper::Color(self.stage.color());
+                    }
                     let main = plan.stars().into_iter().map(|bird| {
                         let photo = &collection.photos[self.cast.item(bird).photo];
                         photo.source.path.display().to_string()
@@ -1198,10 +1204,7 @@ impl Collages {
                 }
                 (told, _) if told.number().is_some_and(|number| number <= self.outdated) => {}
                 (Answer::Cutout { bird, area, size }, Some(bytes)) => {
-                    if let Some(known) = self.cast.birds.get(bird as usize) {
-                        let original = &mut self.original;
-                        original.take_cutout(ctx, known, bird, area, size, &bytes);
-                    }
+                    self.original.take_cutout(ctx, bird, area, size, &bytes);
                 }
                 (answer, bytes) => {
                     if let (Answer::Whole { number, piece, .. }, Some((ordered, _, asked))) =
@@ -2062,7 +2065,7 @@ impl Collages {
             let excerpt = self.original.sharpen(photo, &piece, size, time);
             cx.actions.extend(excerpt.map(Action::Excerpt));
         }
-        if is_wanted && !self.is_waiting() && self.choice.recipe.paper.is_of_photo() {
+        if is_wanted && !self.is_waiting() && self.choice.recipe.is_of_photo() {
             let excerpt = its.and_then(|(photo, known)| self.original.read(photo, known, time));
             cx.actions.extend(excerpt.map(Action::Excerpt));
             if self.original.is_ready() {

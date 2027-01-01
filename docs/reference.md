@@ -113,11 +113,19 @@ beaker collage bird.jpg --layout flower --piece 0.4,0.25,0.15,180
 - `SIZE` is the length of a petal in the photo.
 - `ANGLE` is the direction in which the petal lies in the photo, starting at `X,Y`. As for [birds](#detections), 0 is right and 90 is down.
 
-`X`, `Y` and `SIZE` are fractions of the width of the photo, also for `Y`, so in a photo with an aspect ratio of 3:2, the bottom edge is at 0.667. If the piece extends beyond the edge of the photo, the photo is mirrored there. The coordinates stay the same with a `--background` color, where only the bird is repeated, without the rest of the photo.
+`X`, `Y` and `SIZE` are fractions of the width of the photo, also for `Y`, so in a photo with an aspect ratio of 3:2, the bottom edge is at 0.667. If the piece extends beyond the edge of the photo, the photo is mirrored there.
 
 For `tiles`, you can add the symmetry of the pattern as a fifth value, for example `--piece 0.4,0.25,0.15,180,p4m`. The names are those of the [wallpaper groups](https://en.wikipedia.org/wiki/Wallpaper_group): p6m (the default), p6, p4m, p3m1, p4g, p31m, p4, p3, cmm and pmm.
 
-The option needs exactly one photo. In the GUI, you can drag the piece around on the photo, and the command that it shows for a collage includes the piece.
+`--piece` needs exactly one photo. In the GUI, you can drag the piece around on the photo, and the command that it shows for a collage includes the piece.
+
+The piece shows the photo with everything around the bird. To repeat only the bird, without its photo, choose a color with `--background`. Beaker then cuts out the bird and puts it on that color. This also works with `--piece`, and the coordinates stay the same:
+
+```bash
+beaker collage bird.jpg --layout flower --background "#d0e8f0"
+```
+
+In the GUI, choose the photo or a color under Paper.
 
 ## Settings of the layouts and patterns
 

@@ -226,6 +226,8 @@ Beaker chooses one of its 12 paintings to suit the birds and the places where yo
 
 The animation is calm. One bird does something small, then another one, and sometimes nothing happens for a few seconds. To change this, use `--often` for how often the birds do something, `--much` for how large their movements are, and `--speed` for how fast everything goes. These are factors, so 1 is the usual value, and 2 is twice as much. With the name of a photo, `--often` and `--much` are for the bird in it, such as `--often osprey.jpg=3`. The others don't move more often because of that, and if the scene doesn't have room for all birds, this one comes first.
 
+Beaker also decides what each bird does and where. To change that for the bird in a photo, use `--way` and `--side`, such as `--way osprey.jpg=circle --side heron.jpg=left`. Each bird can only do what suits its photo and its species: a bird that stands on the ground can walk or stay there, but it can't fly.
+
 It is a GIF of 36 seconds that repeats without a jump. Use `--seconds`, `--size` and `--birds` to change its length, its size and how many birds it can have. The same photos and options always give the same animation. To get a different one, use `--seed`.
 
 ## Output files
