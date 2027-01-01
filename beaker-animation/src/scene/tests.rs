@@ -646,6 +646,43 @@ fn others_take_the_places_of_birds_that_dont_fit_into_a_chosen_picture() {
 }
 
 #[test]
+fn wires_need_sky() {
+    let scene = |poses: &[Seen], sky: f32| {
+        let (birds, skins) = birds(poses);
+        let stage = Stage {
+            scenery: None,
+            sky,
+            ground: Some([0.7, 1.0]),
+            ..Stage::of(Scenery::Dunes)
+        };
+        let choice = Choice {
+            stage: Some(stage),
+            ..choice(1, Plot::Roam)
+        };
+        Scene::new(&birds, &skins, &choice)
+    };
+    let lowest = |scene: &Scene| {
+        let ends = scene.wires.iter().flat_map(|wire| wire.0);
+        ends.map(|end| end.y).fold(0.0, f32::max)
+    };
+    let many = [[InVegetation; 8], [OnGround; 8]].concat();
+    let under_sky = scene(&many, 0.5);
+    assert!(under_sky.left_out.is_empty() && !under_sky.wires.is_empty());
+    let end = (0.5 - under_sky.part.top) / under_sky.part.size().y * 560.0;
+    assert!(lowest(&under_sky) < end);
+    // A narrow strip is not enough.
+    for sky in [0.0, 0.05] {
+        let without = scene(&many, sky);
+        assert!(without.wires.is_empty() && without.left_out.len() == 8);
+        assert_eq!(without.left_out[0].1.known, "No sky found in the photo");
+    }
+    // One wire is better than an empty picture.
+    let few = scene(&many[..9], 0.0);
+    assert_eq!(few.wires.len(), 1);
+    assert!(lowest(&few) < 0.45 * 560.0, "{}", lowest(&few));
+}
+
+#[test]
 fn birds_with_a_missing_part_are_left_out_if_there_are_others() {
     let (mut birds, skins) = birds(&[OnGround; 4]);
     birds[0].is_cut[0] = true;

@@ -37,6 +37,8 @@ const SPECK: f32 = 0.5;
 const MOST_COVERED: f32 = 0.85;
 /// So many birds sit on a wire, and the next one sits on another wire.
 const TOGETHER: usize = 6;
+/// Wires need sky that is at least as high as this part of the canvas.
+const LOWEST_SKY: f32 = 0.2;
 /// The boxes around birds that circle may cover this part of the sky.
 const FULL_SKY: f32 = 0.16;
 /// How far the feet are below the middle of the body if nothing is known about them, in units of its girth.
@@ -103,7 +105,9 @@ struct Planner<'a> {
     /// The far and the near edge of the water and of the ground, in pixels.
     water: Option<[f32; 2]>,
     ground: Option<[f32; 2]>,
-    /// The left and the right end of both.
+    /// Where the lowest wires can be. `None` if there is no sky, and then the only wire is near the upper edge.
+    sky: Option<f32>,
+    /// The left and the right end of the water and of the ground.
     room: [f32; 2],
     sizes: Sizes,
     /// What birds can stand behind.
@@ -208,12 +212,7 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
         is_shown
     });
     if let Some(stage) = &choice.stage {
-        let has = [
-            stage.water.is_some(),
-            stage.ground.is_some(),
-            stage.cover.is_some(),
-        ];
-        left_out.extend(drop_misfits(&mut players, has));
+        left_out.extend(drop_misfits(&mut players, choice.plot, Has::of(stage)));
     }
 
     // Birds in the air don't rest. One of them can be the same bird as one that does.
@@ -235,7 +234,15 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
     }
 
     let chosen = pair.as_ref().map(|(who, _)| *who);
-    left_out.extend(pick(&mut players, birds, choice, chosen));
+    let most = match &choice.stage {
+        // Those that sit are on one wire.
+        Some(stage) if !Has::of(stage).sky => {
+            let others = players.iter().filter(|player| player.role != Role::Perch);
+            choice.most.min(others.count() + TOGETHER)
+        }
+        _ => choice.most,
+    };
+    left_out.extend(pick(&mut players, birds, choice.seed, most, chosen));
 
     let count = |is_one: &dyn Fn(&Player) -> bool| players.iter().filter(|one| is_one(one)).count();
     let needs = Needs {
@@ -270,16 +277,23 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
         (far < 0.93 * height && near > 0.2 * height).then_some([far, near.min(height)])
     };
     let (water, ground) = (zone(stage.water), zone(stage.ground));
+    // Above beaker's own pictures, wires look good everywhere.
+    let sky = match stage.scenery {
+        Some(_) => Some(height),
+        None => Some(on_canvas(stage.sky)).filter(|end| *end > LOWEST_SKY * height),
+    };
     let is_gone = |band: Option<_>, zone: Option<_>| band.is_some() && zone.is_none();
-    let (no_water, no_ground) = (
+    let (no_water, no_ground, no_sky) = (
         needs.water > 0 && is_gone(stage.water, water),
         needs.ground > 0 && is_gone(stage.ground, ground),
+        count(&|player| player.role == Role::Perch) > 0 && stage.sky > 0.0 && sky.is_none(),
     );
-    if choice.stage.is_some() && (no_water || no_ground) {
+    if choice.stage.is_some() && (no_water || no_ground || no_sky) {
         // Too little of it is on the canvas, so other birds take the places of those that need it.
         let stage = Stage {
             water: stage.water.filter(|_| !no_water),
             ground: stage.ground.filter(|_| !no_ground),
+            sky: if no_sky { 0.0 } else { stage.sky },
             ..stage
         };
         let choice = Choice {
@@ -296,13 +310,13 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
     if zones.is_empty() {
         zones.extend(water.into_iter().chain(ground));
     }
-    let sky = match stage.sky {
+    let end = match stage.sky {
         0.0 => height,
         sky => on_canvas(sky),
     };
     let tops = || zones.iter().map(|zone| zone[0]);
-    let air = tops().reduce(f32::max).unwrap_or(sky);
-    let clear = tops().reduce(f32::min).unwrap_or(sky);
+    let air = tops().reduce(f32::max).unwrap_or(end);
+    let clear = tops().reduce(f32::min).unwrap_or(end);
     let own = stage.birds.iter().map(|&[left, top, right, bottom]| Rect {
         left: across(left),
         top: on_canvas(top),
@@ -317,6 +331,7 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
         clear: clear.clamp(0.4 * height, height),
         water,
         ground,
+        sky,
         room: stage.across.map(across),
         sizes: Sizes::new(horizon, &zones, on_canvas(1.0)),
         own: own.collect(),
@@ -335,12 +350,22 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
         actors: Vec::new(),
         tracks: Vec::new(),
     };
-    let has = [
-        planner.water.is_some(),
-        planner.ground.is_some(),
-        planner.cover.is_some(),
-    ];
-    left_out.extend(drop_misfits(&mut players, has));
+    let has = Has {
+        sky: planner.sky.is_some(),
+        water: planner.water.is_some(),
+        ground: planner.ground.is_some(),
+        cover: planner.cover.is_some(),
+        ..Has::of(&stage)
+    };
+    left_out.extend(drop_misfits(&mut players, choice.plot, has));
+    if !has.sky && players.iter().any(|player| player.role == Role::Perch) {
+        let known = "No sky, and few other birds";
+        reasons.push(Reason::new(
+            known,
+            Source::Stage,
+            "Only one wire, at the top",
+        ));
+    }
 
     let count = players.len().max(1) as f32;
     let side = canvas
@@ -554,25 +579,71 @@ fn fault(bird: &Bird, role: Role, has_heads: bool) -> Option<Fault> {
     })
 }
 
-/// Takes away the birds that have no place in a picture with or without water, ground and something to stand behind. Returns them
-/// with the reasons.
-fn drop_misfits(players: &mut Vec<Player>, has: [bool; 3]) -> Vec<(usize, Reason)> {
-    let [has_water, has_ground, has_cover] = has;
+/// What is in a picture.
+#[derive(Clone, Copy)]
+struct Has {
+    sky: bool,
+    water: bool,
+    ground: bool,
+    /// Something to stand behind.
+    cover: bool,
+    /// Whether it is somebody's photo. There can be more in it than anybody has found.
+    is_photo: bool,
+}
+
+impl Has {
+    fn of(stage: &Stage) -> Self {
+        Self {
+            sky: stage.sky > 0.0,
+            water: stage.water.is_some(),
+            ground: stage.ground.is_some(),
+            cover: stage.cover.is_some(),
+            is_photo: stage.scenery.is_none(),
+        }
+    }
+
+    fn lacks(&self, what: &str) -> Reason {
+        let known = match self.is_photo {
+            true => format!("No {what} found in the photo"),
+            false => format!("No {what} in the picture"),
+        };
+        Reason::new(known, Source::Stage, LEFT_OUT)
+    }
+}
+
+/// Takes away the birds that have no place in such a picture. Returns them with the reasons.
+fn drop_misfits(players: &mut Vec<Player>, plot: Plot, has: Has) -> Vec<(usize, Reason)> {
     // Birds whose feet are hidden in the photo can stand behind something. Otherwise, they are only there if they are alone.
     let all_hide = players.iter().all(Player::hides_feet);
+    let fault = |player: &Player| match player.role {
+        Role::Swim | Role::Wade if !has.water => Some(has.lacks("water")),
+        Role::Walk if !has.ground => Some(has.lacks("ground")),
+        Role::Walk if player.hides_feet() && !has.cover && !all_hide => Some(Reason::new(
+            "Hidden feet, and nothing in the picture to stand behind",
+            Source::Photo,
+            LEFT_OUT,
+        )),
+        _ => None,
+    };
+    let others = players.iter().filter(|player| {
+        let is_other = match player.role {
+            Role::Perch => false,
+            Role::Fly => plot != Plot::Rest,
+            _ => true,
+        };
+        is_other && fault(player).is_none()
+    });
+    // A wire in front of a meadow looks wrong, but better than a picture with hardly any birds.
+    let has_wires = has.sky || others.count() < FEW;
     let mut left_out = Vec::new();
     players.retain(|player| {
-        let (known, from) = match player.role {
-            Role::Swim | Role::Wade if !has_water => ("No water in the picture", Source::Stage),
-            Role::Walk if !has_ground => ("No ground in the picture", Source::Stage),
-            Role::Walk if player.hides_feet() && !has_cover && !all_hide => (
-                "Hidden feet, and nothing in the picture to stand behind",
-                Source::Photo,
-            ),
-            _ => return true,
+        let why = match player.role {
+            Role::Perch if !has_wires => Some(has.lacks("sky")),
+            _ => fault(player),
         };
-        left_out.push((player.bird, Reason::new(known, from, LEFT_OUT)));
-        false
+        let is_in = why.is_none();
+        left_out.extend(why.map(|why| (player.bird, why)));
+        is_in
     });
     left_out
 }
@@ -584,20 +655,21 @@ fn sentence(text: &str) -> String {
     String::from_iter(first.into_iter().chain(letters))
 }
 
-/// Keeps as many birds as a scene may have: the clearest ones, of as many species as possible. Returns the others. The bird
+/// Keeps at most so many birds: the clearest ones, of as many species as possible. Returns the others. The bird
 /// `chosen` stays.
 fn pick(
     players: &mut Vec<Player>,
     birds: &[Bird],
-    choice: &Choice,
+    seed: u64,
+    most: usize,
     chosen: Option<usize>,
 ) -> Vec<(usize, Reason)> {
     /// A bird that looks sharp at this size, in pixels per unit, is sharp enough.
     const CRISP: f32 = 150.0;
-    if players.len() <= choice.most {
+    if players.len() <= most {
         return Vec::new();
     }
-    let mut dice = Dice::new(choice.seed ^ 0x51c7);
+    let mut dice = Dice::new(seed ^ 0x51c7);
     let mut score = |player: &Player| {
         let clear = (birds[player.bird].crisp() / CRISP).min(1.0);
         let is_side = matches!(player.view, View::Side { .. });
@@ -609,7 +681,7 @@ fn pick(
     };
     let scores = Vec::from_iter(players.iter().map(&mut score));
     let mut picked: Vec<usize> = Vec::new();
-    while picked.len() < choice.most {
+    while picked.len() < most {
         let worth = |k: &usize| {
             let same = picked
                 .iter()
@@ -627,7 +699,7 @@ fn pick(
     players.retain(|player| {
         let is_picked = number.next().is_some_and(|k| picked.contains(&k));
         if !is_picked {
-            let known = format!("The scene has room for {}", choice.most);
+            let known = format!("The scene has room for {most}");
             let so = "Left out, because others are clearer or of other species";
             left_out.push((player.bird, Reason::new(known, Source::Photo, so)));
         }
@@ -1470,7 +1542,11 @@ impl Planner<'_> {
             return Vec::new();
         }
         let Point { x: across, y: down } = self.canvas;
-        let room = if has_others { self.clear } else { down };
+        let lowest = if has_others { self.clear } else { down };
+        let (room, most) = match self.sky {
+            Some(sky) => (lowest.min(sky), if has_others { 2 } else { 4 }),
+            None => (lowest, 1),
+        };
         let order = self.shuffled(players.len());
         let on_wire = |number: usize, count: usize| {
             let own = order.iter().skip(number).step_by(count);
@@ -1493,7 +1569,7 @@ impl Planner<'_> {
         let wide = |player: &Player| player.bounds.size().x * player.size;
         let all = players.iter().map(|player| wide(player)).sum::<f32>();
         let count = ((all / (0.62 * across)).ceil() as usize).max(players.len().div_ceil(TOGETHER));
-        let count = count.clamp(1, if has_others { 2 } else { 4 });
+        let count = count.clamp(1, most);
         // Birds can be a little smaller for another wire, but not much.
         let high = |count: usize| rows(count).as_flattened().iter().sum::<f32>();
         let count = (1..=count)
@@ -1503,6 +1579,7 @@ impl Planner<'_> {
         let less = (room / high(count)).min(1.0);
         // Above others, the wires are in the upper part of the air.
         let margin = (room - less * high(count)) / (count + 1 + usize::from(has_others)) as f32;
+        let margin = if self.sky.is_some() { margin } else { 0.0 };
 
         let mut wires = Vec::new();
         let mut top = margin;
