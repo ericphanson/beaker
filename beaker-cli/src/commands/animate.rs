@@ -310,6 +310,13 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
         (None, Background::Scenery(scenery)) => Some(Stage::of(*scenery)),
         _ => None,
     };
+    let there = set.as_ref().map_or(Vec::new(), |set| {
+        let background = set.photo.path.canonicalize().ok();
+        let is_it =
+            |photo: &&Told| Path::new(&photo.record.photo).canonicalize().ok() == background;
+        let own = cast.photos.iter().filter(is_it);
+        own.flat_map(|photo| photo.birds.clone()).collect()
+    });
     let choice = Choice {
         stage,
         size: args.size,
@@ -318,6 +325,7 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
         moves: Moves::default(),
         plot: args.plot,
         most: args.birds.into(),
+        there,
     };
     let scene = Arc::new(Scene::new(birds, &skins, &choice));
     if scene.actors.is_empty() {

@@ -184,6 +184,14 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
         },
     ));
     let mut left_out = Vec::new();
+    players.retain(|player| {
+        let is_there = choice.there.contains(&player.bird);
+        if is_there {
+            let why = Reason::new("In the background already", Source::Stage, LEFT_OUT);
+            left_out.push((player.bird, why));
+        }
+        !is_there
+    });
     let heads = birds.iter().filter(|bird| bird.head.is_some()).count();
     let has_heads = 2 * heads > birds.len();
     let fault = |player: &Player| fault(&birds[player.bird], player.role, has_heads);

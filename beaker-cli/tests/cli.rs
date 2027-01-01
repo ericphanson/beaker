@@ -1784,6 +1784,11 @@ fn animate_takes_an_own_photo_if_somebody_says_where_its_water_is() {
             &[own],
             Some("no bird has a place in the scene"),
         ),
+        (
+            r#"{"photo":"../a.jpg","sky":0.5,"ground":[0.7,1.0]}"#,
+            &[],
+            Some("in the background already"),
+        ),
     ] {
         fs::write(folder.path("stages/meadow.json"), stage).unwrap();
         let told = animate(&[&["--stage=stages/meadow.json"], options].concat());

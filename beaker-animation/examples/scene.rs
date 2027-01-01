@@ -81,6 +81,7 @@ fn main() -> Result<()> {
             _ => Plot::Roam,
         },
         most: options.get("most", 20),
+        there: Vec::new(),
     };
     let start = Instant::now();
     let scene = Arc::new(Scene::new(&birds, &skins, &choice));

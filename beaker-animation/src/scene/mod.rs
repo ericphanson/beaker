@@ -170,6 +170,8 @@ pub struct Choice {
     pub plot: Plot,
     /// At most this many birds. If there are more, the scene has the clearest ones, of as many species as possible.
     pub most: usize,
+    /// The birds of the list that are in the photo behind the scene already.
+    pub there: Vec<usize>,
 }
 
 impl Scene {

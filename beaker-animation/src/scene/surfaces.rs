@@ -100,18 +100,21 @@ impl Map {
         let at_top = SIDE / 10;
         let sky = (0..at_top).filter(|row| is_half(Kind::Sky, *row)).count();
         let has_sky = 2 * sky > at_top;
-        let far = match water.filter(|_| has_sky) {
-            Some(water) => water,
-            None => water.into_iter().chain(ground).min()?,
-        };
         let height = |row: usize| row as f32 / SIDE as f32;
-        if !has_sky {
-            return Some(height(far) - ABOVE);
-        }
         let end = (0..SIDE).find(|row| !is_half(Kind::Sky, *row));
-        let way = height(far) - height(end.unwrap_or(SIDE));
-        Some(height(far) - BETWEEN * way.max(0.0))
+        let end = has_sky.then(|| height(end.unwrap_or(SIDE)));
+        horizon(end, water.map(height), ground.map(height))
     }
+}
+
+/// See [`Map::horizon`]. These are the end of the sky and the far edges of the water and the ground.
+fn horizon(sky: Option<f32>, water: Option<f32>, ground: Option<f32>) -> Option<f32> {
+    let Some(sky) = sky else {
+        let far = water.into_iter().chain(ground).reduce(f32::min)?;
+        return Some(far - ABOVE);
+    };
+    let far = water.or(ground)?;
+    Some(far - BETWEEN * (far - sky).max(0.0))
 }
 
 /// The longest run of rows that are good, if it is high enough for birds.
@@ -129,6 +132,30 @@ fn longest(is_good: impl Fn(usize) -> bool) -> Option<Range<usize>> {
 }
 
 impl Stage {
+    /// The stage in a photo in which a person has said where the sky ends, and where the water and the ground are.
+    pub fn by_hand(
+        sky: Option<f32>,
+        water: Option<[f32; 2]>,
+        ground: Option<[f32; 2]>,
+        ratio: f32,
+        birds: Vec<[f32; 4]>,
+    ) -> Self {
+        let far = |band: Option<[f32; 2]>| band.map(|[far, _]| far);
+        Self {
+            scenery: None,
+            ratio,
+            sky: sky.unwrap_or(0.0),
+            water,
+            ground,
+            across: [0.0, 1.0],
+            horizon: horizon(sky, far(water), far(ground)),
+            habitats: Vec::new(),
+            birds,
+            traits: Vec::new(),
+            cover: None,
+        }
+    }
+
     /// The stage in a photo. The model gives the chances of sky, water, ground and something else, each for [`CELLS`] rows of as
     /// many cells. The birds are those in the photo, as in [`Stage::birds`]. What is unsure is neither water nor ground, so a
     /// good photo can have none of them, and people have to be able to add them.

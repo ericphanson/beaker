@@ -55,6 +55,7 @@ fn choice(seed: u64, plot: Plot) -> Choice {
         moves: Moves::default(),
         plot,
         most: 20,
+        there: Vec::new(),
     }
 }
 
@@ -680,6 +681,19 @@ fn wires_need_sky() {
     let few = scene(&many[..9], 0.0);
     assert_eq!(few.wires.len(), 1);
     assert!(lowest(&few) < 0.45 * 560.0, "{}", lowest(&few));
+}
+
+#[test]
+fn a_bird_is_not_in_front_of_its_own_photo() {
+    let (birds, skins) = birds(&[Flying; 3]);
+    let choice = Choice {
+        there: vec![1],
+        ..choice(1, Plot::Roam)
+    };
+    let scene = Scene::new(&birds, &skins, &choice);
+    assert!(scene.actors.len() == 2 && scene.actors.iter().all(|actor| actor.bird != 1));
+    let (bird, why) = &scene.left_out[0];
+    assert_eq!((*bird, &*why.known), (1, "In the background already"));
 }
 
 #[test]
