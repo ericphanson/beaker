@@ -3,6 +3,7 @@
 //! Only if they would be hard to see, they are somewhat larger.
 
 use beaker_collage::geometry::median;
+use beaker_collage::traits::together;
 use beaker_collage::Perch;
 
 use super::{Planner, Player, Sizes};
@@ -163,7 +164,8 @@ impl Planner<'_> {
 impl Player<'_> {
     /// Its size to the eye, in meters.
     fn true_size(&self) -> f32 {
-        self.habit.size(self.role == Role::Fly).unwrap_or(UNKNOWN) / 100.0
+        let size = self.habit.size(self.role == Role::Fly);
+        size.unwrap_or(UNKNOWN * together(self.habit.others)) / 100.0
     }
 
     /// Whether one of these holds it. A crow doesn't sit on a thin twig.
@@ -176,6 +178,7 @@ impl Player<'_> {
         /// Nothing is known about it, and most birds are small.
         const USUAL: f32 = 60.0;
         let mass = self.habit.traits().map_or(USUAL, |traits| traits.mass);
+        let mass = mass * (1.0 + self.habit.others as f32);
         perch.holds.is_none_or(|most| mass <= most)
     }
 

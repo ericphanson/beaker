@@ -26,13 +26,14 @@ use crate::recent::Recent;
 use crate::save::{self, Plan, What};
 use crate::settings::Settings;
 use crate::sheets::Sheets;
-use crate::status::{State, Status};
+use crate::status::{Load, State, Status};
 use crate::style::{self, ground, serif, TITLE};
 use crate::tiles::Tiles;
 use crate::view::{
     self, collages, collages::animation::Animated, collages::Collages, facets::Filters, Action, Cx,
     Drawer, Pick, View,
 };
+use crate::wait;
 use crate::widgets;
 use crate::work::{self, Handle, Job, Known, News, Options, Post, Saved};
 
@@ -1069,6 +1070,7 @@ impl App {
                 self.set(|settings| {
                     (settings.agreed_to, settings.has_declined) = Default::default();
                     (settings.knows_collages, settings.knows_animations) = (false, false);
+                    settings.plays = false;
                 });
                 work::start_anew(self.post.clone());
             }
@@ -1174,7 +1176,12 @@ impl App {
                     self.end_selecting();
                     self.nav.go(Place::Collages);
                 }
+                let is_play = matches!(make, Make::Animate(animation::Make::Play));
                 self.views.collages.make(make, &self.collection);
+                if is_play && crate::is_calm() {
+                    let plays = !self.views.collages.is_paused();
+                    self.set(|settings| settings.plays = plays);
+                }
             }
             Action::Cut(cuts) => {
                 let is_outline = |cut: &Cut| Outlines::is_own(cut.number);
@@ -1499,6 +1506,11 @@ impl App {
         #[cfg(target_arch = "wasm32")]
         self.forget_left();
         self.update();
+        let rest = self.rest();
+        let time = ctx.input(|input| input.time);
+        if let Some(soon) = self.status.wait.go_on(rest, time) {
+            ctx.request_repaint_after(soon);
+        }
         let actions = self.draw(ui);
         if let Some(recipe) = self.views.collages.recipe(&self.settings.collage) {
             self.set(|settings| settings.collage = recipe);
@@ -1525,6 +1537,34 @@ impl App {
             }
         }
         self.fetch_if_quiet(&ctx);
+    }
+
+    /// What is left to do for the page that is open.
+    fn rest(&self) -> wait::Rest {
+        let photos = self.status.rest();
+        let page = match self.nav.place {
+            Place::Collages | Place::Animation => self
+                .views
+                .collages
+                .rest(&self.status, self.nav.place == Place::Animation),
+            _ => wait::Rest::default(),
+        };
+        let seconds = photos.seconds + page.seconds;
+        if seconds == 0.0 {
+            return wait::Rest::default();
+        }
+        let missing = |role| work::missing(role, &self.settings.options);
+        // Whoever only looks at the examples can add photos meanwhile, and the same button offers that.
+        let is_about_photos = self.status.wait.text().is_some();
+        let needed = |load: &Load| matches!(load.role, Role::Cutout | Role::Joints);
+        let step = match self.status.loads.iter().any(needed) {
+            true => self.status.short().map(|text| (wait::Step::Load, text)),
+            false => page.step,
+        };
+        wait::Rest {
+            seconds: seconds + self.status.loading(missing),
+            step: photos.step.or(step.filter(|_| is_about_photos)),
+        }
     }
 
     fn draw(&mut self, ui: &mut Ui) -> Vec<Action> {
@@ -1677,7 +1717,13 @@ impl App {
                 frame::drawer(ui, &mut cx, &parts, drawer, self.open.of(drawer_of));
             }
             if let Some(message) = &self.message {
-                let place = parts.body.with_max_y(parts.body.bottom() - cx.foot);
+                let place = match place.0 {
+                    // It covers no part of the picture.
+                    Place::Collages | Place::Animation => {
+                        parts.line.with_max_y(parts.line.center().y + 35.0)
+                    }
+                    _ => parts.body.with_max_y(parts.body.bottom() - cx.foot),
+                };
                 if frame::message(ui, &mut cx, place, message) {
                     self.message = None;
                     // Photos that were left are deleted in the next frame.

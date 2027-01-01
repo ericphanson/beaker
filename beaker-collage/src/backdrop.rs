@@ -86,6 +86,9 @@ pictures![
     Park "park",
     Farm "farm",
     Common "common",
+    Marsh "marsh",
+    Forest "forest",
+    Glade "glade",
 ];
 
 /// All pictures in one small file in WebP: squares in rows of [`PREVIEWS_ACROSS`], in the order of [`Scenery::ALL`].
@@ -238,7 +241,8 @@ impl Scenery {
     /// Whether it is a photo of a place, taken at the height of somebody's eyes. Birds only look at home there if they are as large
     /// as they would be, which they are in a scene. So a collage has such a background only if somebody chooses it.
     pub fn is_place(self) -> bool {
-        matches!(self, Self::Park | Self::Farm | Self::Common)
+        use Scenery::{Common, Farm, Forest, Glade, Marsh, Park};
+        matches!(self, Park | Farm | Common | Marsh | Forest | Glade)
     }
 
     /// The decoded picture as a background.
@@ -406,7 +410,7 @@ mod tests {
                 assert!(is.abs_diff(should) <= 2, "{scenery:?}: {color:?}");
             }
         }
-        assert!(all < 5_000_000, "{all}");
+        assert!(all < 6_000_000, "{all}");
     }
 
     /// Red on the left, green in the middle, and blue on the right.
