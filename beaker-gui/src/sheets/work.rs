@@ -156,6 +156,10 @@ fn progress(ui: &mut Ui, cx: &mut Cx) {
             .join(" of ");
         bar(ui, "Naming birds", &of, named as f32 / status.all as f32);
     }
+    if let (State::Idle, Some(text)) = (&status.state, status.wait.text()) {
+        // The pictures of the birds come after the photos.
+        bar(ui, text, "", status.wait.share().unwrap_or_default());
+    }
     if let Some(problem) = &status.nameless {
         ui.add_space(10.0);
         failed(ui, "Species are not named");

@@ -675,7 +675,7 @@ fn the_page_for_places_needs_a_photo() {
 #[test]
 fn a_paused_animation_has_a_large_button_to_play_it() {
     const PLAY: &str = "Play the animation";
-    const WHY: &str = "Paused, because your device is set to reduce motion";
+    const WHY: &str = "Paused: your device is set to reduce motion";
     crate::WANTS_CALM.set(true);
     for size in [[390.0, 660.0], [1280.0, 800.0]] {
         for way in ["On the move", "At rest", "Collage"] {
@@ -692,17 +692,18 @@ fn a_paused_animation_has_a_large_button_to_play_it() {
             if way != "On the move" {
                 go(&mut gui, way);
             }
-            // It doesn't start by itself, and says why.
-            assert_sees(&gui, &["Play", PLAY, WHY]);
+            // It doesn't start by itself, and says why, but only for a few seconds.
+            assert_sees(&gui, &["Play", PLAY]);
+            assert!(sees(&gui, WHY) || way != "On the move");
             let button = gui.get_by_label(PLAY).rect();
             let picture = gui.get_by_label_contains(if way == "Collage" {
                 "Animation: "
             } else {
                 "Scene: "
             });
-            assert!((button.center() - picture.rect().center()).length() < 1.0);
-            let text = gui.get_by_label(WHY).rect();
-            assert!(picture.rect().contains_rect(text), "{text} on {size:?}");
+            assert!(picture.rect().contains_rect(button), "{button} on {size:?}");
+            gui.run_steps(200);
+            assert!(sees(&gui, PLAY) && !sees(&gui, WHY));
 
             // A bird can still be selected, and then nothing covers it.
             let at = match way {
@@ -721,7 +722,7 @@ fn a_paused_animation_has_a_large_button_to_play_it() {
             assert_sees(&gui, &["Play"]);
             click(&mut gui, "Done");
 
-            // It plays after a tap in the middle, and goes on in the others.
+            // It plays after a tap on it, and goes on in the others.
             let at = button.center().into();
             touch(&mut gui, egui::TouchPhase::Start, at);
             touch(&mut gui, egui::TouchPhase::End, at);
@@ -732,10 +733,12 @@ fn a_paused_animation_has_a_large_button_to_play_it() {
                 assert_sees(&gui, &["Pause"]);
                 assert!(!sees(&gui, PLAY));
             }
+            // The next visit plays at once, too.
+            assert!(gui.state().settings.plays);
             // Somebody who pauses it knows why it is paused.
             click(&mut gui, "Pause");
             assert_sees(&gui, &[PLAY]);
-            assert!(!sees(&gui, WHY));
+            assert!(!sees(&gui, WHY) && !gui.state().settings.plays);
         }
     }
 }

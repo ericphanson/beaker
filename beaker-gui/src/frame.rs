@@ -283,11 +283,7 @@ pub fn band(ui: &mut Ui, cx: &mut Cx, rect: Rect, progress: Option<f32>) {
             }
         }
     }
-    let progress = match cx.status.is_working() {
-        true => Some(cx.status.share()),
-        false => progress,
-    };
-    if let Some(share) = progress {
+    if let Some(share) = cx.status.wait.share().or(progress) {
         // The line grows along the edge towards the view.
         let line = match cx.frame {
             Frame::Side => rect.with_min_x(rect.right() - 3.0),
@@ -472,10 +468,10 @@ fn doing(ui: &mut Ui, cx: &mut Cx, has_add: bool) {
         State::Stopping => ("Stopping".into(), false),
         State::Stopped => ("Stopped".into(), false),
         State::Working if status.all == 0 => ("Looking for photos".into(), false),
-        State::Working => match status.short() {
-            Some(text) => (text, false),
-            _ => (status.short_numbers(), false),
-        },
+        State::Idle | State::Working if status.wait.text().is_some() => {
+            (status.wait.text().unwrap_or_default().into(), false)
+        }
+        State::Working => (status.short_numbers(), false),
         State::Idle if status.trouble.is_some() => ("Not saved".into(), true),
         State::Idle if status.failed + status.lost.len() > 0 => {
             let failed = status.failed + status.lost.len();

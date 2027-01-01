@@ -60,8 +60,10 @@ use crate::collage::{
 use crate::collection::{Collection, Item};
 use crate::frame::Frame;
 use crate::nav::{Over, Place as Page, Step};
+use crate::status::Status;
 use crate::style::{bold, ground, hair, ink, pencil, sans, BODY, SMALL};
 use crate::view::Action;
+use crate::wait::{self, Rest};
 use crate::widgets::{self, Button, Look as Tone, Turned};
 
 /// Previews show no more birds than this, because they are small.
@@ -291,7 +293,7 @@ impl View for Collages {
         }
         Title {
             text: kind.title(self.count()).into(),
-            note: if let Some([cut, all]) = self.cut().filter(|_| !cx.status.is_working()) {
+            note: if let Some([cut, all]) = self.cut().filter(|_| cx.status.wait.text().is_none()) {
                 format!("{cut} of {all} cut out")
             } else if kind.is_of_one() || self.count() < 2 {
                 String::new()
@@ -307,10 +309,6 @@ impl View for Collages {
         }
     }
 
-    fn progress(&self) -> Option<f32> {
-        self.cut().map(|[cut, all]| cut as f32 / all as f32)
-    }
-
     fn body(&mut self, ui: &mut Ui, cx: &mut Cx) {
         if !self.is_open {
             // It can have been changed already, if somebody has selected birds for a collage.
@@ -318,6 +316,7 @@ impl View for Collages {
             for choice in past.chain([&mut self.choice]) {
                 choice.recipe = cx.settings.collage.clone();
             }
+            self.animation.begin(cx.settings.plays);
             self.is_open = true;
             let area = ui.available_size();
             self.is_short = area.y < 1.05 * area.x;
@@ -812,6 +811,45 @@ impl Collages {
         let coming = coming.map(|coming| self.cast.seats(coming, &self.choice.wanted));
         let [cut, all] = self.cast.cut(&coming.unwrap_or_else(|| self.seats()));
         (self.cast.is_busy() && cut < all).then_some([cut, all])
+    }
+
+    /// What is left to do for the pictures of the birds, apart from the photos.
+    pub fn rest(&self, status: &Status, is_moving: bool) -> Rest {
+        if self.gives_up() {
+            return Rest::default();
+        }
+        let seats = self.cast.coming.as_deref().unwrap_or(self.list());
+        let seats = self.cast.seats(seats, &self.choice.wanted);
+        let [mut cut, mut all] = self.cast.cut(&seats);
+        if status.is_working() {
+            // Photos that are left can have other birds.
+            all = all.max(self.planned);
+        } else if !self.cast.is_busy() {
+            cut = all;
+        }
+        let [joined, birds] = match self.cast.joined() {
+            _ if !is_moving => [0, 0],
+            _ if cut < all || status.is_working() => [0, all],
+            joined => joined.unwrap_or_default(),
+        };
+        let bones = birds - joined;
+        let is_scene = is_moving && self.is_scene() && !seats.is_empty();
+        let is_coming = status.wait.is_on() && self.scenes.since().is_some();
+        let has_scene = is_scene && (cut < all || bones > 0 || is_coming);
+        let seconds = wait::PER_CUTOUT * (all - cut) as f32
+            + wait::PER_BONES * bones as f32
+            + if has_scene { wait::PER_SCENE } else { 0.0 };
+        let step = if cut < all {
+            (wait::Step::Cut, format!("Cutouts {cut} of {all}"))
+        } else if bones > 0 {
+            (wait::Step::Bones, format!("Bones {joined} of {birds}"))
+        } else {
+            (wait::Step::Scene, "Setting the scene".into())
+        };
+        Rest {
+            seconds,
+            step: (seconds > 0.0).then_some(step),
+        }
     }
 
     /// How many there are now.
@@ -1895,7 +1933,8 @@ impl Collages {
         if self.offer_birds(ui, cx, canvas) {
             return;
         }
-        if !cx.settings.knows_collages && kind.pattern().is_none() {
+        let is_time = !cx.settings.knows_collages && !cx.status.wait.is_on();
+        if is_time && kind.pattern().is_none() {
             let text = match (cx.frame.is_desk(), self.can_move()) {
                 (true, true) => "Click a bird to change it, or drag it",
                 (true, false) => "Click a bird to change it",
@@ -1931,7 +1970,12 @@ impl Collages {
             }
             if cx.status.is_working() || cx.status.is_waiting() {
                 // Whoever has just added photos wants to see that they are there.
-                let text = "The collage appears here as soon as beaker has found the first birds.";
+                let what = match cx.nav.place {
+                    Page::Animation => "animation",
+                    _ => "collage",
+                };
+                let text =
+                    format!("The {what} appears here as soon as beaker has found the first birds.");
                 let text = RichText::new(text).font(sans(BODY)).color(pencil());
                 ui.add(egui::Label::new(text).wrap());
                 ui.add_space(12.0);
