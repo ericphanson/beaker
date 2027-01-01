@@ -476,9 +476,14 @@ impl Collages {
             Make::Swap(item) => self.swap(item),
             Make::Shuffle => {
                 let kind = self.kind();
+                let others = self.shuffled_decorations();
                 self.commit(|choice| {
                     choice.recipe.tune(kind).seed += 1;
                     choice.pieces.remove(&kind);
+                    if let Some((decorations, tried)) = others {
+                        choice.decorate(decorations);
+                        choice.tried = tried;
+                    }
                 });
             }
             Make::Undo => self.undo(),
