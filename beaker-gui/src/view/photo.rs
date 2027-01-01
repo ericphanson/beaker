@@ -970,7 +970,7 @@ fn doing(ui: &mut Ui, cx: &Cx, item: Item, bird: &Bird) {
 
 /// Why a part of this one of the birds may be missing.
 fn missing(birds: &[Bird], own: usize, size: [u32; 2]) -> Option<&'static str> {
-    /// It touches the edge if less than this fraction of the photo is between them, as in `Cast`.
+    /// It touches the edge if less than this fraction of the photo is between them, like `EDGE` in `view/collages/cast.rs`.
     const EDGE: f32 = 0.005;
     /// Birds may hide each other if this fraction of the box is also in that of another one.
     const SHARED: f32 = 0.1;
