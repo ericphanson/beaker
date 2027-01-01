@@ -211,6 +211,12 @@ If some photos are from other people, [add their names to the JSON records](docs
 
 With `--print`, a collage looks as if it was printed by hand: in overlapping dots of two to four inks, as one unbroken line for each color, as a spiral, as a cyanotype or as an engraving. Beaker chooses the inks and the paper to suit the birds, or you can choose them with `--inks yellow,medium-blue` and `--background`. Lines and spirals can also be saved as `.svg`, for example for a pen plotter.
 
+To change a collage in a drawing program such as Inkscape or Illustrator, save it as `.svg`. Each bird is then an object of its own, named after its species, so you can move, resize or remove it, or have stickers cut along its white edge. Use a larger `--size` if you want to print it large. Mosaics, flowers and most prints don't have separate objects, so the SVG contains them as one picture.
+
+```bash
+beaker collage photos/ -o collage.svg --layout heart --title "Birds of May"
+```
+
 Without `--layout`, a single bird becomes a rosette, two birds touch bills, and more are arranged side by side. Use `--size`, `--background`, `--paper`, `--border` and `--shadow` to change how the picture looks. The background can also be a picture, either your own (`--background beach.jpg`) or one of 32 paintings, prints and photos that come with beaker, such as `--background sky`. With `--background picture`, beaker chooses one of them that suits the birds. With `--decorations reeds,moon`, there are [plants and other things](docs/collage.md#decorations) from old paintings around the birds, and `--decorations auto` chooses some that suit them. If the photos don't have enough pixels, the picture is smaller than `--size`, because birds are only enlarged in patterns and prints, or to at most twice their size if its longer side would otherwise have less than 2,000 pixels. The same photos and options always give the same collage. To get a different one, use `--seed`. You can also pass cutouts with a transparent background, which are used as they are.
 
 <details><summary>Photo credits (all from iNaturalist, CC0)</summary>

@@ -1541,8 +1541,7 @@ fn collage_has_patterns_and_prints() {
     let told = String::from_utf8(told.stdout).unwrap();
     assert!(told.contains("1 bird on 300 x 200 pixels"), "{told}");
     for wrong in [
-        &["-o", "x.svg"][..],
-        &["--inks=2"],
+        &["--inks=2"][..],
         &["--print=inks", "--inks=nothing"],
         &["--print=inks", "--background=transparent"],
         &["--layout=tiles", "--background=transparent"],
@@ -1552,6 +1551,29 @@ fn collage_has_patterns_and_prints() {
     ] {
         let told = folder.beaker(&[&["collage", "a.jpg"], wrong].concat());
         assert_eq!(told.status.code(), Some(2), "{wrong:?}");
+    }
+}
+
+#[test]
+fn collage_can_be_an_svg_of_objects() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    for (extra, objects, warns) in [
+        (&["--layout=packed", "--title=A & B"][..], 1, false),
+        (&["--layout=flower"], 0, true),
+        (&["--layout=packed", "--print=inks"], 0, true),
+    ] {
+        let command = ["collage", "a.jpg", "--size=300x200", "-o=c.svg", "--json"];
+        // It may be replaced, because beaker made it.
+        let told = folder.beaker(&[&command[..], extra].concat());
+        assert!(told.status.success(), "{extra:?}: {}", errors(&told));
+        assert_eq!(errors(&told).contains("one picture"), warns, "{extra:?}");
+        let told = String::from_utf8(told.stdout).unwrap();
+        assert!(told.contains(r#""file":"c.svg""#), "{told}");
+        let made = fs::read_to_string(folder.path("c.svg")).unwrap();
+        assert!(made.starts_with("<svg") && made.ends_with("</svg>\n"));
+        assert_eq!(made.matches("(Pica").count(), objects);
+        let has_title = made.contains("<title>A &amp; B</title>");
+        assert_eq!(has_title, objects > 0, "{extra:?}");
     }
 }
 

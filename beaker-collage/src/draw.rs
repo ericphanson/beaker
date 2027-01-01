@@ -12,7 +12,7 @@ use crate::bird::{largest_piece, resized, Bird, IN_ONE_PIECE};
 use crate::distance::{distances, smoothed};
 use crate::geometry::{median, Point, Rect};
 use crate::ground::PAPER;
-use crate::place::Place;
+use crate::place::{Place, Stance};
 use crate::Layout;
 
 /// The two shadows, in sizes of the bird: offset to the right and down, blur, and opacity. One lies close
@@ -107,10 +107,7 @@ impl Finish {
 
 /// Draws birds on what is already on the canvas. `places` is ordered from back to front.
 pub fn draw(canvas: &mut RgbaImage, birds: &[Bird], places: &[Place], finish: &Finish) {
-    let of_birds = places
-        .iter()
-        .filter(|place| !birds[place.bird].is_decoration);
-    let typical = median(of_birds.map(|place| place.size)).unwrap_or(1.0);
+    let typical = typical(birds, places);
     for places in places.chunks(rayon::current_num_threads()) {
         let stickers = places
             .par_iter()
@@ -119,6 +116,14 @@ pub fn draw(canvas: &mut RgbaImage, birds: &[Bird], places: &[Place], finish: &F
             sticker.put_on(canvas);
         }
     }
+}
+
+/// The size of a typical bird on the canvas.
+pub(crate) fn typical(birds: &[Bird], places: &[Place]) -> f32 {
+    let of_birds = places
+        .iter()
+        .filter(|place| !birds[place.bird].is_decoration);
+    median(of_birds.map(|place| place.size)).unwrap_or(1.0)
 }
 
 /// Draws birds without borders and shadows. Each cuts a gap of this many pixels into those below it.
@@ -162,6 +167,18 @@ impl Sticker {
     /// `typical` is the size of a typical bird on the canvas. The borders of small birds are a little
     /// thinner than those of large ones.
     pub fn new(bird: &Bird, place: &Place, typical: f32, finish: &Finish) -> Self {
+        Self::in_light(bird, place, typical, finish, Stance::AS_IT_IS).0
+    }
+
+    /// The same for a program that turns the sticker to `stance` later, when its shadow has to fall down. Also returns how
+    /// opaque the border is at each pixel, if there is one.
+    pub(crate) fn in_light(
+        bird: &Bird,
+        place: &Place,
+        typical: f32,
+        finish: &Finish,
+        stance: Stance,
+    ) -> (Self, Option<Vec<u8>>) {
         let size = place.size;
         let (border, shadow) = match bird.is_decoration {
             true => (0.0, 0.0),
@@ -180,7 +197,7 @@ impl Sticker {
             padding = padding.max(border + reach[0].max(reach[1]));
         }
         let (corner, mut pixels) = rendered(bird, place, padding.ceil() as i32);
-        if border > 0.0 {
+        let border = (border > 0.0).then(|| {
             let shape = Vec::from_iter(pixels.pixels().map(|p| p.0[3] >= 128));
             let columns = pixels.width() as usize;
             let bridged = BRIDGED.map(|bridged| bridged * size);
@@ -191,16 +208,18 @@ impl Sticker {
             };
             let border = around(&shape, columns, border, closed, bridged);
             let [r, g, b] = finish.border_color;
-            for (pixel, opacity) in pixels.pixels_mut().zip(border) {
-                *pixel = over(*pixel, Rgba([r, g, b, opacity]));
+            for (pixel, opacity) in pixels.pixels_mut().zip(&border) {
+                *pixel = over(*pixel, Rgba([r, g, b, *opacity]));
             }
-        }
-        let shadow = (shadow > 0.0).then(|| shadow_of(&pixels, size, shadow));
-        Self {
+            border
+        });
+        let shadow = (shadow > 0.0).then(|| shadow_of(&pixels, size, shadow, stance));
+        let sticker = Self {
             corner,
             pixels,
             shadow,
-        }
+        };
+        (sticker, border)
     }
 
     /// The bird and its shadow in one picture, for a program that draws it as a texture.
@@ -382,17 +401,18 @@ fn around(shape: &[bool], columns: usize, border: f32, closed: f32, bridged: &[f
     inside.into_iter().map(opacity).collect()
 }
 
-fn shadow_of(pixels: &RgbaImage, size: f32, strength: f32) -> GrayImage {
+/// The shadow of a sticker that somebody will turn to `stance`.
+fn shadow_of(pixels: &RgbaImage, size: f32, strength: f32, stance: Stance) -> GrayImage {
     let (width, height) = pixels.dimensions();
     let layers = SHADOWS.map(|([right, down], blur, opacity)| {
-        let (right, down) = ((right * size).round() as u32, (down * size).round() as u32);
+        let frame = Place::new(0, Point::default(), 1.0).with(stance).frame();
+        let by = frame.to_bird(Point::new(right, down)) * size;
+        let (right, down) = (by.x.round() as i32, by.y.round() as i32);
         let moved = GrayImage::from_fn(width, height, |x, y| {
-            let from = (x.checked_sub(right), y.checked_sub(down));
-            let below = match from {
-                (Some(x), Some(y)) => pixels.get_pixel(x, y).0[3],
-                _ => 0,
-            };
-            Luma([below])
+            // What is left of the picture or above it becomes a large number.
+            let from = [x as i32 - right, y as i32 - down].map(|k| k as u32);
+            let below = pixels.get_pixel_checked(from[0], from[1]);
+            Luma([below.map_or(0, |pixel| pixel.0[3])])
         });
         (
             fast_blur(&moved, (blur * size).max(0.5)),

@@ -11,7 +11,7 @@ use image::{imageops, RgbaImage};
 use serde::{Deserialize, Serialize};
 
 use crate::backdrop::{pictures, Scenery};
-use crate::bird::{About, Bird};
+use crate::bird::{About, Bird, Names};
 use crate::bough::{Bough, Stand, Twig};
 use crate::credit::{Credit, Kind, Role};
 use crate::geometry::{median, Dice, Point, Rect};
@@ -175,7 +175,15 @@ impl Decoration {
 
     /// The decoded picture as something to place and draw like a bird.
     pub fn cutout(self, picture: RgbaImage) -> Bird {
-        let cutout = Bird::new(picture, About::default());
+        let names = Names {
+            english: Some(self.name().into()),
+            ..Names::default()
+        };
+        let about = About {
+            names: Some(names),
+            ..About::default()
+        };
+        let cutout = Bird::new(picture, about);
         let mut cutout = cutout.expect("a decoration can be seen");
         cutout.is_decoration = true;
         cutout

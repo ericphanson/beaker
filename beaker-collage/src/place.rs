@@ -27,6 +27,14 @@ pub struct Stance {
     pub is_mirrored: bool,
 }
 
+impl Stance {
+    /// As in the photo.
+    pub const AS_IT_IS: Self = Self {
+        turn: 0.0,
+        is_mirrored: false,
+    };
+}
+
 impl Place {
     pub fn stance(&self) -> Stance {
         Stance {

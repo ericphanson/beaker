@@ -356,6 +356,12 @@ impl Backdrop {
         self.resized(size, &how)
     }
 
+    /// The part that fills a canvas of this size, but not enlarged.
+    pub(crate) fn seen(&self, size: [u32; 2]) -> RgbaImage {
+        let scale = scale(self.size(), size).max(1.0);
+        self.canvas(size.map(|side| (f64::from(side) / scale).round().max(1.0) as u32))
+    }
+
     fn size(&self) -> [u32; 2] {
         self.pixels.dimensions().into()
     }

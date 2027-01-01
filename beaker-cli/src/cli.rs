@@ -516,7 +516,7 @@ pub struct Identify {
 
 #[derive(Args, Debug, Clone)]
 pub struct Collage {
-    /// Save the collage here, as .png or .jpg, or as .svg with --print lines and spiral; `-` is standard output
+    /// Save the collage here, as .png, .jpg or .svg; `-` is standard output. In an SVG, each bird is an object that you can move in a drawing program
     #[arg(
         short,
         long,
@@ -928,7 +928,7 @@ fn collage(path: PathBuf) -> Result<Target, &'static str> {
     if has_extension(&path, &["svg"]) && !path.is_dir() {
         Ok(Target::File(path))
     } else {
-        picture(path)
+        picture(path).map_err(|_| "name the picture to make: end it in .png, .jpg or .svg")
     }
 }
 

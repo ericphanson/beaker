@@ -9,6 +9,7 @@ use std::process::ExitCode;
 use anyhow::{anyhow, Context, Result};
 use beaker::collage::pattern::{self, Choices, Drawn, Ground};
 use beaker::collage::print::{self, Inks, Print, Scene, Technique};
+use beaker::collage::svg::{self, Sheet};
 use beaker::collage::{
     arrange, backdrop, credit, credits, decor, from_photo, ground, save_memory, text, Arrangement,
     Backdrop, Bird, Credit, Decoration, Design, Dial, Finish, Flaw, FromPhoto, Layout, Pattern,
@@ -69,7 +70,9 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
     // The page shows the birds also if the collage itself needs no cutouts.
     let has_page = args.page.credits.is_some();
     let cuts = of_photo.is_none() || has_page;
-    let identifies = has_names || has_page && !args.no_names;
+    // In an SVG, each bird is an object with the name of its species.
+    let has_objects = args.output.is_svg() && args.print.is_none() && of_photo.is_none();
+    let identifies = has_names || (has_page || has_objects) && !args.no_names;
     let mut scissors = Scissors::new(&job, &args.search, general, cuts, identifies)?;
     if has_page {
         scissors.find_joints(general)?;
@@ -154,9 +157,24 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
     } else {
         // An interruption is an error at once, and other errors are reported after the photos.
         let is_wanted = || !watch.is_stopped();
-        Ok(make(&birds, &main, best, picture_behind, args, &is_wanted)?)
+        let of_photos = photos.iter().filter_map(|told| told.record.credit.clone());
+        let of_photos = Vec::from_iter(of_photos);
+        Ok(make(
+            &birds,
+            &main,
+            best,
+            picture_behind,
+            &of_photos,
+            args,
+            &is_wanted,
+        )?)
     };
     let saved = made.and_then(|(picture, shown)| {
+        if args.output.is_svg() && !picture.has_objects {
+            log::warn!(
+                "this design has no separate objects, so the SVG contains it as one picture"
+            );
+        }
         let file = picture.save(&args.output)?;
         let page = args.page.credits.as_ref().map(|to| {
             let boughs = match &shown {
@@ -328,12 +346,8 @@ fn check(args: &Collage) -> Result<()> {
             "--title has no letters",
         ),
         (
-            title.is_none() || !args.output.is_svg(),
-            "an SVG has only the lines of the birds: use PNG for a --title",
-        ),
-        (
-            !args.output.is_svg() || has_vectors,
-            "an SVG needs --print lines or --print spiral",
+            title.is_none() || !args.output.is_svg() || !has_vectors,
+            "an SVG of this --print has only the lines of the birds: use PNG for a --title",
         ),
     ] {
         check_usage(is_right, why)?;
@@ -429,6 +443,8 @@ pub fn credits_of(args: &Collage, decorations: &[Decoration]) -> Vec<Credit> {
 struct Picture {
     pixels: DynamicImage,
     svg: Option<String>,
+    /// Whether the SVG has lines or birds that can be changed one by one.
+    has_objects: bool,
     size: [u32; 2],
 }
 
@@ -469,11 +485,24 @@ fn make(
     main: &[usize],
     piece: Option<(usize, FromPhoto)>,
     backdrop: Option<&Backdrop>,
+    of_photos: &[Credit],
     args: &Collage,
     is_wanted: &(dyn Fn() -> bool + Sync),
 ) -> Result<(Picture, Shown)> {
     let middle = Point::new(args.size[0] as f32, args.size[1] as f32) / 2.0;
     let title = args.title.title();
+    let name = title.as_ref().map(|title| title.text.clone());
+    let sheet = Sheet {
+        title: name.as_deref(),
+        credits: &[],
+        backdrop,
+    };
+    let credits = |decorations: &[Decoration]| {
+        let others = credits_of(args, decorations).into_iter();
+        credits(others.chain(of_photos.iter().cloned()))
+    };
+    let has_objects = args.output.is_svg() && args.print.is_none();
+    let mut svg = None;
     let (picture, scene, shown) = match (piece, design_of(birds.len(), args)) {
         (Some((photo, piece)), _) => {
             let picture = piece.source.picture(&piece.piece, args.size);
@@ -485,6 +514,20 @@ fn make(
                 ..choices(args)
             };
             let drawn = pattern.picture(birds, args.size, &choices, &|_| is_wanted())?;
+            if has_objects && !drawn.layers.is_empty() {
+                let (layers, credits) = (&drawn.layers, credits(&[]));
+                let sheet = Sheet {
+                    credits: &credits,
+                    ..sheet
+                };
+                svg = Some(svg::pattern(
+                    args.size,
+                    birds,
+                    layers,
+                    &drawn.finish,
+                    &sheet,
+                ));
+            }
             let picture = match backdrop {
                 Some(backdrop) => backdrop.under(&drawn.picture),
                 None => drawn.picture,
@@ -538,8 +581,17 @@ fn make(
                 arrangement.size = args.size;
             }
             let scene = args.print.map(|_| Scene::of(&arrangement, &birds));
-            let picture = match (&scene, backdrop) {
-                (Some(_), _) => RgbaImage::new(1, 1),
+            if has_objects {
+                let credits = credits(&decorations);
+                let sheet = Sheet {
+                    credits: &credits,
+                    ..sheet
+                };
+                svg = Some(arrangement.svg(&birds, &finish, &sheet));
+            }
+            let is_drawn = scene.is_none() && (svg.is_none() || args.page.credits.is_some());
+            let picture = match (is_drawn, backdrop) {
+                (false, _) => RgbaImage::new(1, 1),
                 (_, Some(backdrop)) => {
                     let canvas = backdrop.canvas(arrangement.size);
                     arrangement.picture_on(canvas, &birds, &finish, |_| {})
@@ -557,21 +609,33 @@ fn make(
             )
         }
     };
+    let as_one = |picture: &DynamicImage| {
+        let credits = credits(shown.decorations());
+        let sheet = Sheet {
+            credits: &credits,
+            ..sheet
+        };
+        let is_svg = args.output.is_svg();
+        is_svg.then(|| svg::one_picture(picture, &sheet))
+    };
     let Some(technique) = args.print else {
-        let size = picture.dimensions().into();
+        let size = match &shown {
+            Shown::Layout(arrangement, _) => arrangement.size,
+            _ => args.size,
+        };
         let picture = DynamicImage::from(picture);
         let pixels = match args.background {
             Background::Transparent => picture,
             _ => picture.into_rgb8().into(),
         };
-        return Ok((
-            Picture {
-                pixels,
-                svg: None,
-                size,
-            },
-            shown,
-        ));
+        let has_objects = svg.is_some();
+        let picture = Picture {
+            svg: svg.or_else(|| as_one(&pixels)),
+            pixels,
+            has_objects,
+            size,
+        };
+        return Ok((picture, shown));
     };
     let scene = scene.unwrap_or_else(|| Scene::new(picture, middle));
     let print = Print {
@@ -584,10 +648,14 @@ fn make(
         ..Print::of(technique)
     };
     let printed = print::print(&scene, &print, &|_, _| is_wanted())?;
+    let lines = args.output.is_svg().then(|| printed.svg()).flatten();
+    let size = printed.picture.dimensions().into();
+    let pixels = printed.picture.into();
     let picture = Picture {
-        svg: args.output.is_svg().then(|| printed.svg()).flatten(),
-        size: printed.picture.dimensions().into(),
-        pixels: printed.picture.into(),
+        has_objects: lines.is_some(),
+        svg: lines.or_else(|| as_one(&pixels)),
+        pixels,
+        size,
     };
     Ok((picture, shown))
 }

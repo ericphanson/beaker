@@ -14,6 +14,7 @@ use image::imageops::crop_imm;
 use image::RgbaImage;
 use serde::{Deserialize, Serialize};
 
+use crate::contour::{contours, simplified};
 use crate::distance::{signed_distances, smoothed};
 use crate::flaw::{self, Flaw};
 use crate::geometry::{elevation, rounded, Point, Rect};
@@ -64,6 +65,8 @@ const AT_JOINT: f32 = 0.05;
 /// Pixels with less opacity are the soft edge of a piece. It is up to this wide.
 const SOLID: u8 = 64;
 const SOFT: f32 = 0.02;
+/// How far the lines of [`Outline::edges`] may be from the edge, in cells.
+const EXACT: f32 = 0.05;
 
 /// What is known about a bird, in pixels of its picture. All of it is optional, but without a head and
 /// its angle, the bird is never turned.
@@ -794,6 +797,16 @@ impl Outline {
         let down = Point::new(0.0, step);
         let slope = |step: Point| self.distance(point + step) - self.distance(point - step);
         Point::new(slope(across), slope(down)).unit()
+    }
+
+    /// The edge as closed lines, in units. Those around holes run in the other direction.
+    pub(crate) fn edges(&self) -> Vec<Vec<Point>> {
+        let to_units = |p: Point| (p - self.middle) / self.scale;
+        let lines = contours(&self.distances, self.columns).into_iter();
+        let lines = lines.map(|line| simplified(&line, EXACT));
+        lines
+            .map(|line| line.into_iter().map(to_units).collect())
+            .collect()
     }
 
     /// Points spread evenly along the line that lies `inset` units inside the outline. Parts of the bird

@@ -35,7 +35,7 @@ pub(super) fn svg(printed: &Printed) -> String {
     text + "</svg>\n"
 }
 
-fn hex([r, g, b]: [u8; 3]) -> String {
+pub(crate) fn hex([r, g, b]: [u8; 3]) -> String {
     format!("#{r:02x}{g:02x}{b:02x}")
 }
 

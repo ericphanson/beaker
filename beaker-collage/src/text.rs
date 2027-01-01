@@ -17,6 +17,8 @@ const SLANT: f32 = 0.2;
 pub(crate) struct Line {
     /// The edges of the letters. Those of holes run in the other direction.
     pub edges: Vec<[Point; 2]>,
+    /// The same as lines and Bézier curves, with two to four points each.
+    pub curves: Vec<Vec<Point>>,
     pub width: f32,
 }
 
@@ -51,16 +53,22 @@ impl Line {
                 let pieces = if points.len() == 2 { 1 } else { PIECES };
                 let at = |k: usize| on_curve(&points, k as f32 / pieces as f32);
                 line.edges.extend((0..pieces).map(|k| [at(k), at(k + 1)]));
+                line.curves.push(points);
             }
             line.width += font.h_advance_unscaled(glyph) / em;
         }
         line
     }
 
-    pub fn slanted(mut self) -> Self {
-        for p in self.edges.iter_mut().flatten() {
-            p.x -= p.y * SLANT;
-        }
+    pub fn slanted(self) -> Self {
+        self.map(|p| Point::new(p.x - p.y * SLANT, p.y))
+    }
+
+    /// The same letters somewhere else. Their width stays that of the original.
+    pub fn map(mut self, to: impl Fn(Point) -> Point) -> Self {
+        let edges = self.edges.iter_mut().flatten();
+        let points = edges.chain(self.curves.iter_mut().flatten());
+        points.for_each(|p| *p = to(*p));
         self
     }
 

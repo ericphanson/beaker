@@ -29,7 +29,7 @@ mod lines;
 mod press;
 mod scene;
 mod spiral;
-mod svg;
+pub(crate) mod svg;
 
 use anyhow::{ensure, Result};
 use image::{Rgb, RgbImage};

@@ -17,6 +17,7 @@ The crate `beaker-collage` arranges and draws birds. It has no models and opens 
 | `dial` | The table of settings that only some designs have, such as the number of rings. The knobs in the GUI and `--adjust` both follow from it |
 | `pattern` | Patterns that repeat a few birds. One module for each: `rosette`, `kaleidoscope` (flower and tiles), `fit` (also Escher), `mosaic`, `border` |
 | `print` | Prints of a finished picture: `scene` (its input), `color` and `press` (choosing and mixing inks), and one module for each technique |
+| `svg` | A collage as vector graphics, in which each bird is an object |
 | `credit`, `page` | Where the parts of a picture come from, and a page that shows them, as PDF or picture |
 | `motion` | Birds that turn toward a point while it moves, and glide to a new arrangement |
 
@@ -44,6 +45,17 @@ By default, all birds are about equally large. With `Dial::Sizes`, an eagle is l
 - **Which layouts have it:** those in which the sizes of the birds are free. In `Group` and `Class`, every face has to be visible, and large wings would hide the others. In a shape, the birds fill the space evenly, so almost nothing would change. In `Flock`, the size shows the distance.
 - **On wires, no bird covers another:** if large birds reach over their neighbors or the next wire, all birds become smaller until they don't (`layouts/wires.rs`). In 480 collages of 121 birds that we hadn't used before, no bird was covered by more than 10%. Without this rule, one was in 7% of them.
 - **Test:** we made 42 collages of birds that we hadn't used before, 6 for each layout, with and without true sizes. An AI judge that didn't know which was which compared them. The sizes looked more natural with the setting in 39 of 42 pairs, and less natural in 1. The picture looked better in 27 pairs (71% of those with a difference, 95% interval 55 to 83%) and worse in 11. The ring and the wires lost 4 of 6 pairs each, because a few birds of very different sizes leave gaps in a ring, and a large bird in flight covered others on a wire (this was before the rule above). That is one reason why the setting is off by default.
+
+## SVG
+
+`beaker collage photos/ -o collage.svg` saves a collage for drawing programs. `Arrangement::svg` draws the same arrangement as `Arrangement::picture_on`, and `svg::pattern` does this for the patterns that have `Drawn::layers` (rosette, border and fit). Everything else becomes one embedded picture (`svg::one_picture`), and the command prints a note about it.
+
+- **A bird** is a group with the species as its `id`, as its label in Inkscape, and as the tooltip in browsers. It contains the shadow, the white edge as a path, and the cutout, all in pixel coordinates of the cutout. The `transform` of the group contains the place, the size, the turn and the mirroring. If a bird is shown several times, all copies refer to one cutout.
+- **Cutouts** are embedded as PNG, because Illustrator can't read WebP. A JPEG with a mask would take about a third of the space, but not every program supports masks. They keep all the pixels that beaker has loaded for the collage, which is usually more than the canvas needs, so birds can be enlarged a bit. A larger `--size` gives them more pixels.
+- **Shadows** and the soft halo around letters are small pictures instead of filters, for the same reason.
+- **Letters** are paths, so the file looks the same without the font.
+- **Rings:** in a rosette, each bird lies on the one before it, and the first one on the last. No order from back to front can do that, so a bird has a clip wherever one that was drawn before it has to cover it (`Around::order`).
+- **Credits** for the background, the plants, the font and the photos are in the metadata (Dublin Core and Creative Commons). File names are left out.
 
 ## Backgrounds
 

@@ -19,7 +19,7 @@ use crate::Finish;
 /// The shadow of a sheet of paper, as fractions of the shorter side of the canvas: how far down it is,
 /// and how wide. And its opacity.
 const LOWER: f32 = 0.005;
-const SOFT: f32 = 0.02;
+pub(crate) const SOFT: f32 = 0.02;
 const DARK: f32 = 0.3;
 /// How much of the ink there is in a scientific name.
 const FAINT: f32 = 0.65;
@@ -174,12 +174,9 @@ impl Setting {
     pub fn draw_below(&self, canvas: &mut RgbaImage, finish: &Finish) {
         let short = canvas.width().min(canvas.height()) as f32;
         if let Some(paper) = &self.paper {
-            let shadow = DARK * finish.shadow.clamp(0.0, 1.0);
             let color_of_paper = finish.paper.unwrap_or(HEART);
             each_pixel(canvas, |p, color| {
-                let below = paper.distance(p - Point::new(0.0, LOWER * short));
-                let near = (0.5 - below / (SOFT * short)).clamp(0.0, 1.0);
-                let color = over(faded(SHADOW, shadow * near * near), color);
+                let color = over(below_paper(paper, p, short, finish), color);
                 over(faded(color_of_paper, 0.5 - paper.distance(p)), color)
             });
         }
@@ -210,52 +207,107 @@ impl Setting {
                 over(faded(mat_color, outside + 0.5), color)
             });
         }
-        let on = if self.mat.is_some() {
-            mat_color
-        } else {
-            finish.on()
-        };
-        let is_on_picture = finish.is_on_picture && self.mat.is_none();
         for caption in &self.captions {
-            let look = caption.look;
-            let mut line = Line::new(&caption.text, look.font);
-            if caption.is_scientific {
-                line = line.slanted();
+            let written = self.written(caption, finish);
+            let edges = &written.line.edges;
+            match written.below {
+                Below::Nothing => {}
+                Below::Line { color, width } => {
+                    fill(canvas, &around(edges, width), color, 1.0);
+                }
+                Below::Soft(soft) => halo(canvas, edges, &soft),
             }
-            let left = caption.at - Point::new(line.width * caption.size / 2.0, 0.0);
-            let moved = |p: Point| left + p * caption.size;
-            let edges = Vec::from_iter(line.edges.iter().map(|edge| edge.map(moved)));
-            let color = look.color.unwrap_or(ink(on));
-            let none = Point::default();
-            match look.edge {
-                Edge::Auto if is_on_picture => {
-                    halo(canvas, &edges, ink(color), HALO * caption.size, CLEAR, none);
-                }
-                Edge::Auto => {}
-                Edge::Outline => {
-                    let around = around(&edges, OUTLINE * caption.size);
-                    fill(canvas, &around, ink(color), 1.0);
-                }
-                Edge::Shadow => {
-                    let by = Point::new(1.0, 1.0) * (CAST * caption.size);
-                    let is_dark = ink(color) != ink([255; 3]);
-                    let strength = if is_dark { CAST_FAINT } else { CAST_DARK };
-                    let width = BLURRED * caption.size;
-                    halo(canvas, &edges, SHADOW, width, strength, by);
-                }
-            }
-            let is_faint = caption.is_scientific && !is_on_picture;
-            let opacity = if is_faint { FAINT } else { 1.0 };
-            fill(canvas, &edges, color, opacity);
+            fill(canvas, edges, written.color, written.opacity);
         }
     }
+
+    /// How a caption looks on the canvas.
+    pub(crate) fn written(&self, caption: &Caption, finish: &Finish) -> Written {
+        let on = match self.mat {
+            Some(_) => finish.paper.unwrap_or(MAT),
+            None => finish.on(),
+        };
+        let is_on_picture = finish.is_on_picture && self.mat.is_none();
+        let look = caption.look;
+        let mut line = Line::new(&caption.text, look.font);
+        if caption.is_scientific {
+            line = line.slanted();
+        }
+        let left = caption.at - Point::new(line.width * caption.size / 2.0, 0.0);
+        let color = look.color.unwrap_or(ink(on));
+        let is_faint = caption.is_scientific && !is_on_picture;
+        Written {
+            line: line.map(|p| left + p * caption.size),
+            color,
+            opacity: if is_faint { FAINT } else { 1.0 },
+            below: match look.edge {
+                Edge::Auto if is_on_picture => Below::Soft(Soft {
+                    color: ink(color),
+                    width: HALO * caption.size,
+                    strength: CLEAR,
+                    by: Point::default(),
+                }),
+                Edge::Auto => Below::Nothing,
+                Edge::Outline => Below::Line {
+                    color: ink(color),
+                    width: OUTLINE * caption.size,
+                },
+                Edge::Shadow => {
+                    let is_dark = ink(color) != ink([255; 3]);
+                    Below::Soft(Soft {
+                        color: SHADOW,
+                        width: BLURRED * caption.size,
+                        strength: if is_dark { CAST_FAINT } else { CAST_DARK },
+                        by: Point::new(1.0, 1.0) * (CAST * caption.size),
+                    })
+                }
+            },
+        }
+    }
+}
+
+/// A caption on the canvas.
+pub(crate) struct Written {
+    pub line: Line,
+    pub color: [u8; 3],
+    pub opacity: f32,
+    pub below: Below,
+}
+
+/// What is below letters, so that they can be read.
+pub(crate) enum Below {
+    Nothing,
+    /// An outline that is so wide outside of the letters.
+    Line {
+        color: [u8; 3],
+        width: f32,
+    },
+    Soft(Soft),
+}
+
+/// A soft light or a shadow, which can be moved from the letters.
+pub(crate) struct Soft {
+    pub color: [u8; 3],
+    pub width: f32,
+    pub strength: f32,
+    pub by: Point,
+}
+
+/// The shadow of a sheet of paper at a point of a canvas with this shorter side.
+pub(crate) fn below_paper(paper: &Outline, p: Point, short: f32, finish: &Finish) -> Rgba<u8> {
+    let below = paper.distance(p - Point::new(0.0, LOWER * short));
+    let near = (0.5 - below / (SOFT * short)).clamp(0.0, 1.0);
+    faded(SHADOW, DARK * finish.shadow.clamp(0.0, 1.0) * near * near)
 }
 
 fn faded([r, g, b]: [u8; 3], opacity: f32) -> Rgba<u8> {
     Rgba([r, g, b, (opacity.clamp(0.0, 1.0) * 255.0).round() as u8])
 }
 
-fn each_pixel(canvas: &mut RgbaImage, color: impl Fn(Point, Rgba<u8>) -> Rgba<u8> + Sync) {
+pub(crate) fn each_pixel(
+    canvas: &mut RgbaImage,
+    color: impl Fn(Point, Rgba<u8>) -> Rgba<u8> + Sync,
+) {
     let rows = canvas.width() as usize * 4;
     let rows = canvas.par_chunks_exact_mut(rows.max(1)).enumerate();
     rows.for_each(|(y, row)| {
@@ -281,15 +333,14 @@ fn around(edges: &[[Point; 2]], width: f32) -> Vec<[Point; 2]> {
     sides.collect()
 }
 
-/// A soft light or a shadow around letters, which can be moved from them.
-fn halo(
-    canvas: &mut RgbaImage,
-    edges: &[[Point; 2]],
-    color: [u8; 3],
-    width: f32,
-    strength: f32,
-    by: Point,
-) {
+/// Draws a soft light or a shadow around letters.
+pub(crate) fn halo(canvas: &mut RgbaImage, edges: &[[Point; 2]], soft: &Soft) {
+    let Soft {
+        color,
+        width,
+        strength,
+        by,
+    } = *soft;
     let bounds = Rect::around(edges.iter().flatten().copied());
     let margin = 3.0 * width;
     let corner = Point::new(

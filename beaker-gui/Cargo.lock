@@ -677,6 +677,7 @@ dependencies = [
  "ab_glyph",
  "ab_glyph_rasterizer",
  "anyhow",
+ "base64 0.22.1",
  "fast_image_resize",
  "flate2",
  "image",

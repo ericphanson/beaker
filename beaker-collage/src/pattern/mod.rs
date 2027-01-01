@@ -31,9 +31,10 @@ use self::rosette::Rosette;
 use crate::bird::Bird;
 use crate::dial::{Dial, Dials};
 use crate::draw::Finish;
-use crate::geometry::Point;
+use crate::geometry::{Point, Rect};
 use crate::ground::{liveliness, suiting};
 use crate::place::Place;
+pub use rosette::Around;
 
 /// The patterns, for programs that offer them by name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -127,6 +128,21 @@ pub struct Drawn {
     pub ring: Option<(usize, f32)>,
     /// The bird that is made of the others.
     pub large: Option<usize>,
+    /// Where its birds are, from back to front, if it has few enough of them to draw each as an object. Other patterns have
+    /// none: they are made of hundreds of birds, or of pieces of a picture.
+    pub layers: Vec<Layer>,
+    /// How these birds look.
+    pub finish: Finish,
+}
+
+/// Some birds of a pattern.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Layer {
+    /// An area in another color than the rest of the canvas.
+    pub ground: Option<(Rect, [u8; 3])>,
+    pub places: Vec<Place>,
+    /// If they are in a ring, no order from back to front is right everywhere.
+    pub ring: Option<Around>,
 }
 
 impl Pattern {
@@ -233,7 +249,7 @@ impl Pattern {
             ..Finish::PLAIN
         };
         let (seed, dials) = (choices.seed, &choices.dials);
-        let mut large = None;
+        let (mut large, mut layers, mut look) = (None, Vec::new(), Finish::PLAIN);
         let (picture, chosen) = match self {
             Self::Rosette => {
                 let mut rosette = Rosette::variant(birds, &stars, seed, dials.count(Dial::Rings));
@@ -251,10 +267,13 @@ impl Pattern {
                     ring.distance = distance.or(ring.distance);
                 }
                 let chosen = Vec::from_iter(rosette.rings.iter().map(|ring| ring.bird));
-                let (picture, distance) = rosette.measured(birds, size, &finish(&chosen));
+                look = finish(&chosen);
+                let (rings, distance) = rosette.layers(birds, size);
                 let outermost = rosette.rings.first().zip(distance);
                 let gap = |distance| (distance - 1.0) * rosette::OVERLAP;
                 decided = outermost.map(|(ring, distance)| (ring.count, gap(distance)));
+                let picture = rosette::drawn(&rings, birds, size, &look);
+                layers = rings;
                 (picture, chosen)
             }
             Self::Flower | Self::Tiles => {
@@ -270,7 +289,7 @@ impl Pattern {
                 (source.picture(&piece, size), vec![bird])
             }
             Self::Fit | Self::Escher => {
-                let (fit, look) = self.fit(birds, choices);
+                let (fit, tones) = self.fit(birds, choices);
                 let is_known = |place: &Place| place.bird < birds.len();
                 let found = match &choices.repeat {
                     Some(known) if known.places.iter().all(is_known) => known.clone(),
@@ -284,8 +303,10 @@ impl Pattern {
                         found
                     }
                 };
-                let finish = finish(&fit.birds);
-                (found.picture(birds, size, &look, &finish), fit.birds)
+                look = finish(&fit.birds);
+                let (picture, layer) = found.drawn(birds, size, &tones, &look);
+                layers.extend(layer);
+                (picture, fit.birds)
             }
             Self::Mosaic => {
                 let usual = Mosaic::of(birds, stars.first().copied());
@@ -316,7 +337,9 @@ impl Pattern {
                     }
                 }
                 let chosen = Vec::from_iter(borders.0.iter().map(|band| band.bird));
-                (borders.picture(birds, size, &finish(&chosen)), chosen)
+                look = finish(&chosen);
+                layers = borders.layers(birds, size);
+                (borders.picture(birds, size, &look), chosen)
             }
         };
         ensure!(progress(1.0), "stopped");
@@ -325,6 +348,8 @@ impl Pattern {
             birds: chosen,
             ring: decided,
             large,
+            layers,
+            finish: look,
         })
     }
 

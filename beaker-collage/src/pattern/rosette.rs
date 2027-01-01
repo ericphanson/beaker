@@ -5,7 +5,7 @@ use image::{Rgba, RgbaImage};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use super::{best, canvas, points, sprawl};
+use super::{best, canvas, points, sprawl, Layer};
 use crate::bird::Bird;
 use crate::draw::{Finish, Sticker};
 use crate::geometry::{wrap, Point};
@@ -118,22 +118,17 @@ impl Rosette {
 
     /// Rings of birds that do not exist, or without birds, are left out.
     pub fn picture(&self, birds: &[Bird], size: [u32; 2], finish: &Finish) -> RgbaImage {
-        self.measured(birds, size, finish).0
+        drawn(&self.layers(birds, size).0, birds, size, finish)
     }
 
-    /// The picture, and how far the birds of the outermost ring are apart in it.
-    pub(super) fn measured(
-        &self,
-        birds: &[Bird],
-        size: [u32; 2],
-        finish: &Finish,
-    ) -> (RgbaImage, Option<f32>) {
-        let mut picture = canvas(size, finish);
+    /// The rings from the outermost to the innermost, and how far the birds of the outermost one are apart.
+    pub(super) fn layers(&self, birds: &[Bird], size: [u32; 2]) -> (Vec<Layer>, Option<f32>) {
         let [width, height] = size.map(|side| side as f32);
         let center = Point::new(width, height) * 0.5;
         let mut room = RADIUS * width.min(height);
         let mut distance = None;
         let rings = Vec::from_iter(self.rings.iter().filter(|ring| ring.count > 0));
+        let mut layers = Vec::new();
         for (k, ring) in rings.iter().enumerate() {
             let Some(bird) = birds.get(ring.bird) else {
                 continue;
@@ -142,10 +137,64 @@ impl Rosette {
             distance = distance.or(plan.ring.distance);
             let size = room / plan.far;
             let places = plan.places(center, size, self.turn);
-            put_in_ring(&mut picture, birds, &places, center, plan.is_under, finish);
             room = plan.hole * size;
+            if let Some(first) = places.first() {
+                let around = Around {
+                    center,
+                    start: (first.at - center).angle(),
+                    count: places.len(),
+                    is_under: plan.is_under,
+                };
+                layers.push(Layer {
+                    ground: None,
+                    places,
+                    ring: Some(around),
+                });
+            }
         }
-        (picture, distance)
+        (layers, distance)
+    }
+}
+
+pub(super) fn drawn(
+    layers: &[Layer],
+    birds: &[Bird],
+    size: [u32; 2],
+    finish: &Finish,
+) -> RgbaImage {
+    let mut picture = canvas(size, finish);
+    for Layer { places, ring, .. } in layers {
+        if let Some(ring) = ring {
+            put_in_ring(&mut picture, birds, places, ring, finish);
+        }
+    }
+    picture
+}
+
+/// A ring in which each bird lies on the one before it clockwise, or under it. No order from back to front can do that. But
+/// around each bird, only its neighbors matter, and what is on the other side of the ring does not reach that far. So each
+/// point has its own order, which starts on the other side.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Around {
+    pub center: Point,
+    /// The direction of the first bird.
+    start: f32,
+    count: usize,
+    /// Whether each bird lies under the one before it.
+    pub is_under: bool,
+}
+
+impl Around {
+    /// The birds from back to front, as they are at this point.
+    pub fn order(&self, p: Point) -> impl Iterator<Item = usize> + use<> {
+        let count = self.count as i32;
+        let around = wrap((p - self.center).angle() - self.start) / 360.0;
+        let nearest = (around * count as f32).round() as i32;
+        let to = nearest + count / 2;
+        let from = to - count + 1;
+        let is_under = self.is_under;
+        let number = move |k: i32| if is_under { to - k } else { from + k };
+        (0..count).map(move |k| number(k).rem_euclid(count) as usize)
     }
 }
 
@@ -337,35 +386,20 @@ impl<'a> Plan<'a> {
     }
 }
 
-/// Draws a ring in which each bird lies under the next one clockwise, or on it. No order from back to front
-/// can do that. But around each bird, only its neighbors matter, and what is on the other side of the ring
-/// does not reach that far. So each pixel has its own order, which starts on the other side.
 fn put_in_ring(
     canvas: &mut RgbaImage,
     birds: &[Bird],
     places: &[Place],
-    center: Point,
-    is_reversed: bool,
+    ring: &Around,
     finish: &Finish,
 ) {
     let sticker = |place: &Place| Sticker::new(&birds[place.bird], place, place.size, finish);
     let stickers = Vec::from_par_iter(places.par_iter().map(sticker));
-    let count = places.len();
-    let Some(first) = places.first() else {
-        return;
-    };
-    let start = (first.at - center).angle();
     let width = canvas.width() as usize;
     let on_pixel = |x: i32, y: i32, below: Rgba<u8>| {
-        let at = Point::new(x as f32 + 0.5, y as f32 + 0.5) - center;
-        let around = wrap(at.angle() - start) / 360.0;
-        let nearest = (around * count as f32).round() as i32;
-        let half = count as i32 / 2;
-        let (from, to) = (nearest + half - count as i32 + 1, nearest + half);
         let mut color = below;
-        for k in 0..count as i32 {
-            let number = if is_reversed { to - k } else { from + k };
-            let sticker = &stickers[number.rem_euclid(count as i32) as usize];
+        for number in ring.order(Point::new(x as f32 + 0.5, y as f32 + 0.5)) {
+            let sticker = &stickers[number];
             let (x, y) = (x - sticker.corner[0], y - sticker.corner[1]);
             let (columns, rows) = sticker.pixels.dimensions();
             if x >= 0 && y >= 0 && x < columns as i32 && y < rows as i32 {

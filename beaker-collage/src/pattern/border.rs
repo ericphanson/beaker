@@ -5,7 +5,7 @@ use image::RgbaImage;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use super::{best, canvas, points};
+use super::{best, canvas, points, Layer};
 use crate::bird::Bird;
 use crate::draw::{draw, Finish};
 use crate::geometry::{Point, Rect};
@@ -189,23 +189,52 @@ impl Borders {
 
     pub fn picture(&self, birds: &[Bird], size: [u32; 2], finish: &Finish) -> RgbaImage {
         let mut picture = canvas(size, finish);
-        let bands = self.0.iter().filter(|band| band.bird < birds.len());
-        let bands = Vec::from_iter(bands);
-        let edge = |k: usize| (size[1] as usize * k / bands.len()) as u32;
-        let drawn = bands.par_iter().enumerate().map(|(k, band)| {
-            let size = [size[0], edge(k + 1) - edge(k)];
+        let bands = self.bands(birds.len(), size);
+        let drawn = bands.par_iter().map(|(band, top, high)| {
+            let size = [size[0], *high];
             let finish = Finish {
                 ground: band.ground.or(finish.ground),
                 ..*finish
             };
             let mut strip = canvas(size, &finish);
             draw(&mut strip, birds, &band.places(birds, size), &finish);
-            strip
+            (strip, *top)
         });
-        for (k, strip) in Vec::from_par_iter(drawn).iter().enumerate() {
-            image::imageops::replace(&mut picture, strip, 0, edge(k).into());
+        for (strip, top) in Vec::from_par_iter(drawn) {
+            image::imageops::replace(&mut picture, &strip, 0, top.into());
         }
         picture
+    }
+
+    /// The bands on a canvas of this size, each with its upper end and its height.
+    fn bands(&self, birds: usize, [_, height]: [u32; 2]) -> Vec<(&Band, u32, u32)> {
+        let bands = self.0.iter().filter(|band| band.bird < birds);
+        let bands = Vec::from_iter(bands);
+        let edge = |k: usize| (height as usize * k / bands.len()) as u32;
+        let numbered = bands.iter().enumerate();
+        numbered
+            .map(|(k, band)| (*band, edge(k), edge(k + 1) - edge(k)))
+            .collect()
+    }
+
+    pub(super) fn layers(&self, birds: &[Bird], size: [u32; 2]) -> Vec<Layer> {
+        let layer = |(band, top, high): (&Band, u32, u32)| {
+            let mut places = band.places(birds, [size[0], high]);
+            places.iter_mut().for_each(|place| place.at.y += top as f32);
+            let area = Rect {
+                left: 0.0,
+                top: top as f32,
+                right: size[0] as f32,
+                bottom: (top + high) as f32,
+            };
+            Layer {
+                ground: band.ground.map(|color| (area, color)),
+                places,
+                ring: None,
+            }
+        };
+        let bands = self.bands(birds.len(), size);
+        bands.into_iter().map(layer).collect()
     }
 }
 

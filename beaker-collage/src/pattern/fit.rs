@@ -10,7 +10,7 @@ use image::{Rgba, RgbaImage};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use super::{best, canvas};
+use super::{best, canvas, Layer};
 use crate::bird::{Bird, Outline};
 use crate::distance::distances;
 use crate::draw::{Finish, Sticker};
@@ -911,10 +911,21 @@ impl Repeat {
         look: &Look,
         finish: &Finish,
     ) -> RgbaImage {
+        self.drawn(birds, size, look, finish).0
+    }
+
+    /// The same with the places of the birds, unless there are tones between them, which are no objects.
+    pub(super) fn drawn(
+        &self,
+        birds: &[Bird],
+        size: [u32; 2],
+        look: &Look,
+        finish: &Finish,
+    ) -> (RgbaImage, Option<Layer>) {
         let mut picture = canvas(size, finish);
         let unit = self.unit(size, look);
         if !unit.is_finite() || self.places.iter().any(|place| place.bird >= birds.len()) {
-            return picture;
+            return (picture, None);
         }
         let shift = self.shift(birds, size, look) * unit;
         let copies = self.copies(birds, size, unit, shift);
@@ -954,7 +965,12 @@ impl Repeat {
                 stickers[which].put_on(&mut picture);
             }
         }
-        picture
+        let layer = (!look.has_tones).then(|| Layer {
+            ground: None,
+            places: copies.iter().map(|(place, _)| *place).collect(),
+            ring: None,
+        });
+        (picture, layer)
     }
 
     /// The size of a bird in pixels.
