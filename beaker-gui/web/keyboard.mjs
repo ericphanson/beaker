@@ -51,7 +51,7 @@ function simulate({ keyboard, resizesPage }) {
       typing(...now);
     };
     beaker.askStudio = (id, text, bytes) => {
-      notes.titles.push(...Array.from(text.matchAll(/"title":"([^"]*)"/g), ([, title]) => title));
+      notes.titles.push(...Array.from(text.matchAll(/"title":\{"text":"([^"]*)"/g), ([, title]) => title));
       askStudio(id, text, bytes);
     };
   };
