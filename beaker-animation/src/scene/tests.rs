@@ -1,4 +1,5 @@
 use beaker_collage::pose::Pose::{self as Seen, Flying, InVegetation, InWater, OnGround};
+use beaker_collage::traits::{Flight, Gait, Life, Traits};
 use beaker_collage::{made_up, Names, Scenery};
 
 use super::explain::{Tag, Tags};
@@ -13,6 +14,24 @@ const FRAME: f32 = 0.04;
 const MIXED: [Seen; 10] = [
     Flying, OnGround, InWater, Flying, OnGround, InWater, InWater, OnGround, Flying, OnGround,
 ];
+
+const CRANE: Traits = Traits {
+    mass: 5000.0,
+    wing: 580.0,
+    company: 0.6,
+    life: Life::Wader,
+    gait: Gait::Walks,
+    flight: Flight::Soars,
+    is_nocturnal: false,
+};
+const SPARROW: Traits = Traits {
+    mass: 28.0,
+    wing: 78.0,
+    life: Life::Ground,
+    gait: Gait::Hops,
+    flight: Flight::Bounds,
+    ..CRANE
+};
 
 /// Drawn birds that do these things in their photos.
 fn birds(poses: &[Seen]) -> (Vec<Bird>, Vec<Skin>) {
@@ -212,6 +231,7 @@ fn a_bird_only_leaves_if_another_photo_shows_it_in_the_air() {
             english: None,
             scientific: name.into(),
             family: None,
+            traits: None,
         });
         Scene::new(&birds, &skins, &choice(2, Plot::Rest))
     };
@@ -340,9 +360,11 @@ fn everything_has_a_reason() {
         english: None,
         scientific: "Grus grus".into(),
         family: Some("Gruidae".into()),
+        traits: Some(CRANE),
     });
     let after = reasons(&birds, Plot::Roam).unwrap();
-    assert!(!before.contains("Gruidae") && after.contains("Gruidae"));
+    assert!(before.contains("Unknown species") && !after.contains("Unknown species"));
+    assert!(after.contains("Grus grus: soars"));
 }
 
 #[test]
@@ -397,4 +419,30 @@ fn routes_show_where_birds_go() {
     let (birds, skins) = self::birds(&[InVegetation; 3]);
     let scene = Scene::new(&birds, &skins, &choice(1, Plot::Rest));
     assert!(scene.routes(&skins).iter().all(Vec::is_empty));
+}
+
+#[test]
+fn a_species_has_its_own_size_and_gait() {
+    let (mut birds, skins) = birds(&[OnGround; 3]);
+    let traits = [Some(CRANE), Some(SPARROW), None];
+    for (bird, traits) in birds.iter_mut().zip(traits) {
+        bird.about.names = Some(Names {
+            english: None,
+            scientific: "Some bird".into(),
+            family: None,
+            traits,
+        });
+    }
+    let scene = Scene::new(&birds, &skins, &choice(1, Plot::Roam));
+    let of = |bird: usize| {
+        scene
+            .actors
+            .iter()
+            .find(|actor| actor.bird == bird)
+            .unwrap()
+    };
+    assert_eq!([0, 1].map(|bird| of(bird).verb), ["Walks", "Hops"]);
+    let [crane, sparrow, unknown] = [0, 1, 2].map(|bird| of(bird).body.size);
+    assert!(crane > 1.7 * sparrow, "{crane} and {sparrow}");
+    assert!((sparrow..=crane).contains(&unknown));
 }

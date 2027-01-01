@@ -1,10 +1,11 @@
-//! What a bird does in a scene. Its photo says whether it flies, swims, walks or sits, and its family says how: a duck glides
-//! over the water, a sandpiper runs and stops, and a sparrow hops.
+//! What a bird does in a scene. Its photo says whether it flies, swims, walks or sits, and its species says how: an eagle soars, a
+//! plover runs and stops, and a sparrow hops.
 
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::joints::Mark;
 use beaker_collage::pose::Pose as Seen;
-use beaker_collage::Bird;
+use beaker_collage::traits::{Flight, Gait, Life, Traits};
+use beaker_collage::{Bird, Names};
 
 use crate::reason::{Reason, Source};
 use crate::rig::Rig;
@@ -20,149 +21,86 @@ pub enum Role {
     Perch,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Flight {
-    /// It glides, and beats its wings a few times now and then.
-    Soar,
-    /// It beats its wings all the time.
-    Row,
-    /// A few quick beats and a short dip in turn, as small birds do.
-    Bound,
-    /// It stays in one place with very quick beats.
-    Hover,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Gait {
-    Walk,
-    /// It runs a few quick steps and stops.
-    Run,
-    Hop,
-}
-
-impl Flight {
-    /// What a bird does that flies like this.
-    fn so(self) -> &'static str {
-        match self {
-            Self::Soar => "Glides, and beats its wings now and then",
-            Self::Row => "Beats its wings in long rows",
-            Self::Bound => "Beats its wings in short rows, and dips in between",
-            Self::Hover => "Stays in one place with quick beats",
-        }
-    }
-}
-
-impl Gait {
-    fn so(self) -> &'static str {
-        match self {
-            Self::Walk => "Walks step by step",
-            Self::Run => "Runs a little and stops",
-            Self::Hop => "Hops",
-        }
-    }
-}
-
-/// How birds of a family move.
+/// What is typical of the species of a bird, or of its genus or family.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Habit {
-    /// The family, or that nobody knows it.
-    known: String,
-    /// The mass of a typical bird, in grams.
-    pub mass: f32,
-    pub flight: Flight,
-    pub gait: Gait,
-    /// Whether it swims, so that its feet are never seen in the water.
-    pub swims: bool,
+pub(super) struct Habit {
+    name: Option<String>,
+    traits: Option<Traits>,
 }
 
 impl Habit {
-    /// `None` is a bird without a name. It does nothing unusual.
-    pub fn of(family: Option<&str>) -> Self {
-        use Flight::{Bound, Hover, Row, Soar};
-        use Gait::{Hop, Run, Walk};
-        let (mass, flight, gait, swims) = match family.unwrap_or_default() {
-            "" => (400.0, Row, Walk, false),
-            "Struthionidae" | "Rheidae" | "Casuariidae" => (30e3, Row, Walk, false),
-            "Diomedeidae" | "Pelecanidae" => (6000.0, Soar, Walk, true),
-            "Cathartidae" | "Ciconiidae" | "Gruidae" => (4000.0, Soar, Walk, false),
-            "Accipitridae" | "Pandionidae" => (1500.0, Soar, Walk, false),
-            "Fregatidae" => (1300.0, Soar, Walk, false),
-            "Sulidae" => (1800.0, Soar, Walk, true),
-            "Threskiornithidae" => (1400.0, Soar, Walk, false),
-            "Laridae" | "Procellariidae" | "Stercorariidae" => (500.0, Soar, Walk, true),
-            "Falconidae" | "Phaethontidae" => (500.0, Soar, Walk, false),
-            "Spheniscidae" => (4000.0, Row, Walk, true),
-            "Phoenicopteridae" | "Otididae" | "Bucerotidae" | "Cracidae" => {
-                (2500.0, Row, Walk, false)
-            }
-            "Anatidae" | "Phalacrocoracidae" | "Anhingidae" => (1500.0, Row, Walk, true),
-            "Gaviidae" => (3000.0, Row, Walk, true),
-            "Ardeidae" | "Phasianidae" | "Numididae" | "Aramidae" => (1000.0, Row, Walk, false),
-            "Podicipedidae" | "Alcidae" | "Heliornithidae" => (500.0, Row, Walk, true),
-            "Haematopodidae" | "Corvidae" | "Strigidae" | "Tytonidae" | "Ramphastidae"
-            | "Cacatuidae" => (500.0, Row, Walk, false),
-            "Rallidae" => (350.0, Row, Walk, false),
-            "Columbidae" | "Odontophoridae" | "Psittacidae" | "Psittaculidae"
-            | "Recurvirostridae" | "Cuculidae" | "Jacanidae" => (200.0, Row, Walk, false),
-            "Burhinidae" => (500.0, Row, Run, false),
-            "Charadriidae" | "Scolopacidae" | "Glareolidae" => (120.0, Row, Run, false),
-            "Picidae" | "Alcedinidae" | "Trogonidae" | "Meropidae" | "Coraciidae" | "Momotidae" => {
-                (90.0, Bound, Hop, false)
-            }
-            "Motacillidae" | "Alaudidae" => (30.0, Bound, Run, false),
-            "Sturnidae" | "Icteridae" => (75.0, Bound, Walk, false),
-            "Turdidae" | "Mimidae" | "Pittidae" | "Ptilonorhynchidae" => (80.0, Bound, Hop, false),
-            "Hirundinidae" | "Apodidae" => (25.0, Soar, Hop, false),
-            "Trochilidae" => (6.0, Hover, Hop, false),
-            // Most of the other families are songbirds.
-            _ => (25.0, Bound, Hop, false),
-        };
+    pub fn of(bird: &Bird) -> Self {
+        let names = bird.about.names.as_ref();
+        let name = |names: &Names| names.english.as_ref().unwrap_or(&names.scientific).clone();
         Self {
-            known: match family {
-                Some(family) => format!("Family {family}"),
-                None => "Unknown species".into(),
-            },
-            mass,
-            flight,
-            gait,
-            swims,
+            name: names.map(name),
+            traits: names.and_then(|names| names.traits),
         }
     }
 
-    /// The reason for something that birds of this family do.
-    fn because(&self, so: impl Into<String>) -> Reason {
-        Reason::new(self.known.clone(), Source::Species, so)
+    /// `None` is a bird without a name. It does nothing unusual.
+    pub fn flight(&self) -> Option<Flight> {
+        self.traits.map(|traits| traits.flight)
     }
 
-    pub(super) fn why_flight(&self) -> Reason {
-        self.because(self.flight.so())
+    pub fn gait(&self) -> Gait {
+        self.traits.map_or(Gait::Walks, |traits| traits.gait)
     }
 
-    pub(super) fn why_gait(&self) -> Reason {
-        self.because(self.gait.so())
+    /// Whether it swims where its feet don't reach the ground, so that they are never seen in the water.
+    fn swims(&self) -> bool {
+        let lives = self.traits.map(|traits| traits.life);
+        // Gulls and terns are flyers.
+        matches!(lives, Some(Life::Swimmer | Life::Diver | Life::Flyer))
     }
 
-    pub(super) fn why_size(&self) -> Reason {
-        let mass = match self.mass {
-            mass if mass < 1000.0 => format!("about {mass:.0} g"),
-            mass => format!("about {:.1} kg", mass / 1000.0),
+    /// The true size to the eye, in centimeters.
+    pub fn size(&self, is_flying: bool) -> Option<f32> {
+        self.traits.map(|traits| traits.size(is_flying))
+    }
+
+    /// The reason for something that is typical of this species. `what` is that, for example `soars`.
+    fn because(&self, what: &str, so: impl Into<String>) -> Reason {
+        let known = match &self.name {
+            Some(name) if self.traits.is_some() => format!("{name}: {what}"),
+            Some(name) => format!("{name}, about which nothing is known"),
+            None => "Unknown species".into(),
         };
-        let size = self.size();
-        let known = format!("{}, {mass}", self.known);
-        let so = format!("Drawn {size:.1} times as large as a pigeon");
         Reason::new(known, Source::Species, so)
     }
 
-    /// How large the bird is shown compared with others. The real differences are much larger: a crane is about six times as
-    /// long as a lark, which would hardly be seen next to it.
-    pub fn size(&self) -> f32 {
-        const LESS: f32 = 0.6;
-        libm::powf(self.mass / 400.0, LESS / 3.0).clamp(0.5, 1.6)
+    pub fn why_flight(&self, so: impl Into<String>) -> Reason {
+        let what = match self.flight() {
+            Some(Flight::Soars) => "soars",
+            Some(Flight::Glides) => "beats its wings and glides in turns",
+            Some(Flight::Bounds) => "closes its wings between short rows of beats",
+            Some(Flight::Hovers) => "can stay in one place in the air",
+            Some(Flight::Never) => "can't fly",
+            Some(Flight::Flaps) | None => "beats its wings all the time",
+        };
+        self.because(what, so)
     }
 
-    pub fn of_bird(bird: &Bird) -> Self {
-        let names = bird.about.names.as_ref();
-        Self::of(names.and_then(|names| names.family.as_deref()))
+    pub fn why_gait(&self, so: &str) -> Reason {
+        let what = match self.gait() {
+            Gait::Walks => "walks",
+            Gait::Runs => "runs",
+            Gait::Hops => "hops",
+            Gait::Climbs => "climbs",
+            Gait::Barely => "hardly walks",
+        };
+        self.because(what, so)
+    }
+
+    /// `times` is how large it is drawn, compared with the others.
+    pub fn why_size(&self, is_flying: bool, times: f32) -> Reason {
+        let what = match self.traits {
+            Some(traits) if is_flying => format!("wings of {:.0} cm", traits.wingspan()),
+            Some(traits) if traits.mass < 1000.0 => format!("{:.0} g", traits.mass),
+            Some(traits) => format!("{:.1} kg", traits.mass / 1000.0),
+            None => String::new(),
+        };
+        self.because(&what, format!("Drawn in {times:.1} times the usual size"))
     }
 }
 
@@ -236,10 +174,13 @@ fn stands(bird: &Bird, rig: &Rig) -> (bool, Reason) {
     if !hidden_feet(bird).is_empty() {
         return (true, Reason::new("Visible feet", Source::Photo, STANDS));
     }
-    let habit = Habit::of_bird(bird);
+    let habit = Habit::of(bird);
     match legs(bird, rig) {
-        Some(from) if !habit.swims => (true, Reason::new("Visible legs", from, STANDS)),
-        Some(_) => (false, habit.because("Swims, although legs can be seen")),
+        Some(from) if !habit.swims() => (true, Reason::new("Visible legs", from, STANDS)),
+        Some(_) => (
+            false,
+            habit.because("swims", "Swims, although legs can be seen"),
+        ),
         None => {
             let why = Reason::new("No legs to be seen", Source::Outline, "Swims");
             (false, why)
@@ -319,21 +260,4 @@ fn is_foreshortened(bird: &Bird, rig: &Rig) -> bool {
     let size = Rect::around(bird.outline.extremes.iter().copied()).size();
     across(joints.bill, joints.tail) < SHORT * size.x.max(size.y)
         && across(joints.neck, joints.tail_base) < TRUNK * rig.girth
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn families_move_in_their_own_way() {
-        assert_eq!(Habit::of(Some("Trochilidae")).flight, Flight::Hover);
-        assert_eq!(Habit::of(Some("Scolopacidae")).gait, Gait::Run);
-        assert_eq!(Habit::of(Some("Passerellidae")).gait, Gait::Hop);
-        assert!(Habit::of(Some("Anatidae")).swims);
-        let unknown = Habit::of(None);
-        assert_eq!((unknown.size(), unknown.gait), (1.0, Gait::Walk));
-        let larger = |a, b| Habit::of(Some(a)).size() > 1.8 * Habit::of(Some(b)).size();
-        assert!(larger("Gruidae", "Alaudidae") && larger("Anatidae", "Passeridae"));
-    }
 }

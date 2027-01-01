@@ -79,15 +79,15 @@ impl Tagged {
             false => bird.bottom + gap + half.y,
         };
         let wanted = Point::new(bird.center().x + side.aside * self.size.x, y);
-        let inside = |at: f32, half: f32, side: f32| {
+        let inside = |at: f32, half: f32, side: f32, calm: f32| {
             let (first, last) = (half + gap, side - half - gap);
             if first > last {
                 return side / 2.0;
             }
             // It slows down before it stops at the edge.
             let soft = |over: f32| {
-                let over = over / gap;
-                gap * if over < 20.0 {
+                let over = over / calm;
+                calm * if over < 20.0 {
                     libm::log1pf(libm::expf(over))
                 } else {
                     over
@@ -96,8 +96,8 @@ impl Tagged {
             last - soft(last - first - soft(at - first))
         };
         let at = Point::new(
-            inside(wanted.x, half.x, canvas.x),
-            inside(wanted.y, half.y, canvas.y),
+            inside(wanted.x, half.x, canvas.x, 2.5 * gap),
+            inside(wanted.y, half.y, canvas.y, gap),
         );
         let area = Rect::around([at - half, at + half]);
         (area, (at - wanted).length())
@@ -328,8 +328,10 @@ impl Scene {
             }
         }
         if let Some(horizon) = self.zones.horizon {
-            let is_clear = |line: &(f32, _)| (line.0 - horizon).abs() > 0.02 * height;
-            if horizon > 0.06 * height && horizon < height && lines.iter().all(is_clear) {
+            let wires = self.wires.iter().map(|wire| wire.0[1].y);
+            let mut others = lines.iter().map(|line| line.0).chain(wires);
+            let is_clear = others.all(|y| (y - horizon).abs() > 0.05 * height);
+            if horizon > 0.06 * height && horizon < height && is_clear {
                 lines.push((horizon, Some(("Horizon", true))));
             }
         }
@@ -418,19 +420,19 @@ impl Scene {
         const DASH: f32 = 7.0;
         // White on dark is legible on any picture.
         let mut marks = [
-            (Layer::plain(DARK), 0.40, 2.0),
-            (Layer::plain(LIGHT), 0.85, 1.0),
+            (Layer::plain(DARK), 0.40, 2.0, 1.4),
+            (Layer::plain(LIGHT), 0.85, 1.0, 0.0),
         ];
         let scale = self.size[1] as f32 / 600.0;
-        for (mark, opacity, width) in &mut marks {
+        for (mark, opacity, width, lower) in &mut marks {
             let [left, right] = self.zones.across;
             let count = ((right - left) / (2.0 * DASH * scale)).round().max(1.0);
             for (y, _) in self.lines() {
                 for k in 0..count as usize {
                     let begin = left + (right - left) * k as f32 / count;
                     let ends = [begin, begin + DASH * scale];
-                    let dash = ends.map(|x| (Point::new(x, y), *opacity));
-                    mark.line(&dash, *width * 1.2 * scale);
+                    let dash = ends.map(|x| (Point::new(x, y + *lower * scale), *opacity));
+                    mark.line(&dash, 1.3 * scale);
                 }
             }
             for p in self.routes(skins).into_iter().flatten() {

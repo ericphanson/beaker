@@ -17,7 +17,7 @@ use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::setting::Wire;
 use beaker_collage::Bird;
 
-pub use habit::{Flight, Gait, Habit, Role, View};
+pub use habit::{Role, View};
 pub use stage::{Needs, Stage};
 
 use crate::act::{Act, Moves};

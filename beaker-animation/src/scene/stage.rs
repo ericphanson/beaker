@@ -2,6 +2,7 @@
 
 use beaker_collage::geometry::Rect;
 use beaker_collage::pose::Habitat;
+use beaker_collage::traits::Traits;
 use beaker_collage::Scenery;
 use serde::{Deserialize, Serialize};
 
@@ -34,6 +35,10 @@ pub struct Stage {
     /// The left, top, right and bottom edge of each bird that is in the photo. They stay where they are.
     #[serde(default)]
     pub birds: Vec<[f32; 4]>,
+    /// What is typical of the species of each of them, in the same order, so that the others get a suitable size. Empty if nobody
+    /// knows their species.
+    #[serde(default)]
+    pub traits: Vec<Option<Traits>>,
     /// Something behind which birds can stand: its left and right end, and the height at which their feet are.
     #[serde(skip)]
     pub cover: Option<[f32; 3]>,
@@ -86,6 +91,7 @@ impl From<&Known> for Stage {
             horizon,
             habitats: habitats.to_vec(),
             birds: Vec::new(),
+            traits: Vec::new(),
             cover: match scenery {
                 // The grass on the ridge.
                 Scenery::Dunes => Some([0.05, 0.97, 0.70]),
@@ -141,24 +147,16 @@ impl Stage {
                 };
             (score, most.map(|(k, _)| habitats[k]))
         };
-        let mut best: Option<(f32, Option<(Habitat, usize)>, Self)> = None;
-        for stage in STAGES
-            .iter()
-            .map(Self::from)
-            .filter(|stage| stage.has(needs))
-        {
-            let (score, habitat) = score(&stage);
-            if best.as_ref().is_none_or(|(most, ..)| score > *most) {
-                best = Some((score, habitat, stage));
+        let (mut habitat, mut stage, mut most) = (None, Self::from(&STAGES[0]), f32::MIN);
+        for one in STAGES.iter().map(Self::from).filter(|one| one.has(needs)) {
+            let (score, suits) = score(&one);
+            if score > most {
+                (habitat, stage, most) = (suits, one, score);
             }
         }
-        let (habitat, stage) = match best {
-            Some((_, habitat, stage)) => (habitat, stage),
-            None => (None, (&STAGES[0]).into()),
-        };
         let known = match habitat {
-            Some((habitat, 1)) => format!("One bird in this habitat: {habitat}"),
-            Some((habitat, count)) => format!("{count} birds in this habitat: {habitat}"),
+            Some((habitat, 1)) => format!("Habitat of one bird: {habitat}"),
+            Some((habitat, count)) => format!("Habitat of {count} birds: {habitat}"),
             None => "What the birds do in their photos".into(),
         };
         let name = stage.scenery.map_or("the first one", Scenery::name);
@@ -247,7 +245,7 @@ mod tests {
             let (stage, why) = Stage::choose(needs, &[(habitat, 3)]);
             assert!(why
                 .known
-                .contains(&format!("3 birds in this habitat: {habitat}")));
+                .contains(&format!("Habitat of 3 birds: {habitat}")));
             stage.scenery.unwrap()
         };
         assert_eq!(choose(needs(true, true), Shore), Scenery::Sea);
@@ -257,7 +255,7 @@ mod tests {
         // Nothing has to be known.
         let (stage, why) = Stage::choose(needs(true, false), &[]);
         assert_eq!(stage.scenery, Some(Scenery::Dusk));
-        assert!(!why.known.contains("habitat"));
+        assert!(!why.known.contains("Habitat"));
         assert!(Stage::choose(needs(false, true), &[]).0.ground.is_some());
     }
 

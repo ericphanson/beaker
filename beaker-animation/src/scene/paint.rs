@@ -452,13 +452,20 @@ impl Stickers {
     /// more than their share of them.
     pub fn colors(&self, pixels: usize) -> RgbaImage {
         const WIDTH: usize = 256;
-        let each = pixels / self.pictures.len().max(1);
-        let mut all = Vec::new();
-        for picture in &self.pictures {
+        let pictures = self.pictures.iter().map(|picture| {
             let opaque = picture.pixels.iter().filter(|pixel| pixel[3] > 250.0);
+            Vec::from_iter(opaque.map(|&[r, g, b, _]| [r, g, b].map(|value| value as u8)))
+        });
+        let own = self.own.iter().flatten().map(|(cutout, _)| {
+            let opaque = cutout.pixels().filter(|pixel| pixel.0[3] > 250);
+            Vec::from_iter(opaque.map(|&Rgba([r, g, b, _])| [r, g, b]))
+        });
+        let pictures = Vec::from_iter(pictures.chain(own));
+        let each = pixels / pictures.len().max(1);
+        let mut all = Vec::new();
+        for picture in pictures {
             let mut kinds: BTreeMap<[u8; 3], Vec<[u8; 3]>> = BTreeMap::new();
-            for &[r, g, b, _] in opaque {
-                let color = [r, g, b].map(|value| value as u8);
+            for color in picture {
                 kinds
                     .entry(color.map(|value| value >> 4))
                     .or_default()

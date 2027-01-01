@@ -22,7 +22,7 @@ use beaker_animation::gif::{Colors, Film};
 use beaker_animation::scene::explain::Tags;
 use beaker_animation::scene::paint::{front, skin, Stickers};
 use beaker_animation::scene::{Choice, Plot, Scene, Stage};
-use beaker_animation::{Moves, Reason, Skin};
+use beaker_animation::{Moves, Reason, Skin, Source};
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::image::imageops::{overlay, resize, FilterType};
 use beaker_collage::image::{self, DynamicImage, RgbImage, Rgba, RgbaImage};
@@ -99,6 +99,7 @@ fn photo(file: &str, wanted: &str, own: Option<&String>) -> Result<Set> {
     };
     let prefix = format!("{}-", path.file_stem().unwrap_or_default().display());
     let all: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(own)?)?;
+    stage.traits = vec![None; stage.birds.len()];
     for bird in all {
         let name = bird["file"].as_str().unwrap_or_default();
         let about: About = serde_json::from_value(bird.clone())?;
@@ -122,6 +123,7 @@ fn photo(file: &str, wanted: &str, own: Option<&String>) -> Result<Set> {
         let is_it = |own: &[f32; 4]| shared(*own) > 0.4 * area(*own).max(area(cut));
         if let Some(k) = stage.birds.iter().position(is_it) {
             stage.birds[k] = cut;
+            stage.traits[k] = about.names.and_then(|names| names.traits);
             cutouts[k] = Some(image::open(own.with_file_name(name))?.into_rgba8());
         }
     }
@@ -183,6 +185,13 @@ fn film(birds: &str, options: &Options, delay: f32) -> Result<(Vec<RgbaImage>, C
     let tags = Tags::new(&scene, &skins, |tag| text.size(tag));
     if explains {
         stickers.paint(&mut background, &scene.marks(&skins), &skins, None);
+        if let Some(why) = scene.reasons.iter().find(|why| why.from == Source::Photo) {
+            // Why it is this picture.
+            let size = text.size(&why.known);
+            let corner = Point::new(0.5 * size.y, scene.size[1] as f32 - 1.5 * size.y);
+            let area = Rect::around([corner, corner + size]);
+            text.tag(&mut background, &why.known, &area, 1.0);
+        }
         for word in scene.words() {
             let high = text.size(word.text).y;
             let up = if word.is_above { high } else { 0.0 };
@@ -242,7 +251,9 @@ fn say(title: &str, reasons: &[Reason]) {
     println!("  {title}");
     for reason in reasons {
         let Reason { known, from, .. } = reason;
-        let sure = reason.sure.map(|sure| format!(", {:.0}%", 100.0 * sure));
+        let sure = reason
+            .sure
+            .map(|sure| format!(", {:.0}%", (100.0 * sure).min(99.0)));
         println!(
             "    {known} ({from:?}{}): {}",
             sure.unwrap_or_default(),
