@@ -5018,6 +5018,20 @@ fn beaker_chooses_decorations_and_then_others() {
             rest(&mut gui);
             assert_eq!(there(&gui), *sets.last().unwrap_or(&moon));
         }
+        // Shuffle only changes those that beaker chose.
+        let touch = |gui: &mut Gui, name: &str| {
+            gui.get_by_label(name).click_accesskit();
+            rest(gui);
+            Vec::from_iter(there(gui).into_iter().map(|(what, _)| what))
+        };
+        assert_eq!(touch(&mut gui, "Shuffle"), [Decoration::Moon]);
+        let chosen = touch(&mut gui, "Decorate for me");
+        let others = touch(&mut gui, "Shuffle");
+        assert!(others.len() > 1 && others[0] == Decoration::Moon && others != chosen);
+        gui.state_mut().apply(Action::Undo, &ctx);
+        rest(&mut gui);
+        let back = Vec::from_iter(there(&gui).into_iter().map(|(what, _)| what));
+        assert_eq!(back, chosen);
     }
 }
 

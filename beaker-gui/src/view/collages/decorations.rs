@@ -117,12 +117,31 @@ impl Collages {
         if self.decorates_soon {
             return;
         }
-        let is_changed = |number| self.choice.hands.get(&number).is_some_and(Hand::is_changed);
-        let is_own = |one: &Decorated| {
-            !one.is_optional || one.is_in_front.is_some() || is_changed(one.number)
-        };
+        let (decorations, tried) = self.other_decorations();
+        self.held = None;
+        self.commit(|choice| {
+            choice.decorate(decorations);
+            choice.tried = tried;
+        });
+    }
+
+    /// Whether the person has chosen or changed a decoration.
+    fn is_own(&self, one: &Decorated) -> bool {
+        let hand = self.choice.hands.get(&one.number);
+        !one.is_optional || one.is_in_front.is_some() || hand.is_some_and(Hand::is_changed)
+    }
+
+    /// For Shuffle: others in place of those that beaker chose, if there are any.
+    pub fn shuffled_decorations(&mut self) -> Option<(Vec<Decorated>, Vec<Decoration>)> {
+        let mut all = self.choice.decorations.iter();
+        let has_any = all.any(|one| !self.is_own(one));
+        (has_any && !self.is_open()).then(|| self.other_decorations())
+    }
+
+    /// The person's own decorations and a new choice, and what was [tried](crate::collage::Choice::tried) after that.
+    fn other_decorations(&mut self) -> (Vec<Decorated>, Vec<Decoration>) {
         let mut decorations = self.choice.decorations.clone();
-        decorations.retain(is_own);
+        decorations.retain(|one| self.is_own(one));
         let own = Vec::from_iter(decorations.iter().map(|one| one.what));
         let (birds, scenery) = self.surroundings();
         let mut tried = self.choice.tried.clone();
@@ -146,11 +165,7 @@ impl Collages {
             is_optional: true,
             is_in_front: None,
         }));
-        self.held = None;
-        self.commit(|choice| {
-            choice.decorate(decorations);
-            choice.tried = tried;
-        });
+        (decorations, tried)
     }
 
     /// All decorations, from the one that suits the birds and the background best.
