@@ -816,9 +816,10 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
             left_out.retain(|(other, _)| *other != bird);
         }
     }
-    // Or some leave.
-    let asked = changes.wanted.iter().filter(|bird| !ranks.contains(bird));
-    let ranks = asked.chain(&ranks).filter(|bird| !is_out(bird));
+    // Or some leave, and those that somebody has put in last.
+    let others = ranks.iter().filter(|bird| !changes.wanted.contains(bird));
+    let ranks = changes.wanted.iter().chain(others);
+    let ranks = ranks.filter(|bird| !is_out(bird));
     let ranks = ranks.filter(|bird| planner.actors.iter().any(|actor| actor.bird == **bird));
     let leave = Vec::from_iter(ranks.skip(now).copied());
     left_out.extend(leave.iter().map(|bird| (*bird, full(now))));

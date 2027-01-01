@@ -151,9 +151,11 @@ fn a_bird_that_was_taken_out_of_a_scene_comes_back() {
     }
 }
 
+type Shapes = BTreeMap<u32, Vec<beaker::collage::Point>>;
+
 #[test]
 fn the_others_stay_when_birds_come_or_go() {
-    for (size, way) in [(PHONE, "On the move"), ([1280.0, 800.0], "At rest")] {
+    for (size, way) in [(PHONE, "On the move"), ([1280.0, 1000.0], "At rest")] {
         let mut gui = at_scene(30.0, size);
         click(&mut gui, way);
         wait(&mut gui);
@@ -161,12 +163,13 @@ fn the_others_stay_when_birds_come_or_go() {
         let shapes = |gui: &Gui| gui.state().views.collages.shapes_in_scene();
         let count = |gui: &Gui| gui.state().views.collages.count_in_scene();
         let (all, first) = (shapes(&gui), count(&gui));
-        let assert_stay = |gui: &Gui| {
-            let now = shapes(gui);
+        #[track_caller]
+        fn assert_stay(all: &Shapes, now: &Shapes) {
             assert!(!now.is_empty());
-            let is_same = |(bird, shape)| all.get(bird).is_none_or(|old| old == shape);
-            assert!(now.iter().all(is_same));
-        };
+            for (bird, shape) in now {
+                assert!(all.get(bird).is_none_or(|old| old == shape), "{bird}");
+            }
+        }
         // Nobody comes in place of these.
         let taken = [1, 2].map(|gone| {
             let bird = select(&mut gui);
@@ -175,7 +178,7 @@ fn the_others_stay_when_birds_come_or_go() {
             assert!(!shapes(&gui).contains_key(&bird));
             assert!(shapes(&gui).keys().all(|bird| all.contains_key(bird)));
             assert_eq!(count(&gui), first - gone);
-            assert_stay(&gui);
+            assert_stay(&all, &shapes(&gui));
             bird
         });
         if size == PHONE {
@@ -186,7 +189,7 @@ fn the_others_stay_when_birds_come_or_go() {
             click_first(&mut gui, "Taken out. Put it in");
             wait(&mut gui);
             assert_eq!(count(&gui), first - 2 + back);
-            assert_stay(&gui);
+            assert_stay(&all, &shapes(&gui));
         }
         assert!(taken.iter().all(|bird| shapes(&gui).contains_key(bird)));
         for (steps, expected) in [(-4, first - 4), (2, first - 2), (4, first + 2)] {
@@ -195,7 +198,7 @@ fn the_others_stay_when_birds_come_or_go() {
             // There isn't always room for more.
             let least = expected.min(first);
             assert!((least..=expected).contains(&count(&gui)));
-            assert_stay(&gui);
+            assert_stay(&all, &shapes(&gui));
         }
         // Each bird and each step of the knob can be undone.
         for _ in 0..14 {
