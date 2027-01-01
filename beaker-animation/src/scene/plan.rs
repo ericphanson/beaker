@@ -1468,7 +1468,10 @@ impl Planner<'_> {
             base: player.base(),
             route,
             flap,
-            idle: Idle::new(self.long, much, &mut dice),
+            idle: match player.role {
+                Role::Fly => Idle::new(self.long, much, &mut dice).in_flight(),
+                _ => Idle::new(self.long, much, &mut dice),
+            },
             trip: None,
             is_hidden: player.hides_feet(),
             perch: player.perch,

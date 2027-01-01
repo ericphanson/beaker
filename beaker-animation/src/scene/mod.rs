@@ -265,6 +265,14 @@ impl Scene {
                 Some(line) if actor.is_hidden => shown.depth = shown.depth.min(1.0 + line),
                 _ => {}
             }
+            let rig = &skins[shown.bird].rig;
+            if matches!(actor.role, Role::Walk | Role::Perch | Role::Wade) && !rig.is_cut {
+                // A bird that turns around is narrow for a moment. The wind hardly moves it then, so that it doesn't jump.
+                let right = shown.right.x / shown.size;
+                let forward = self.wind.side() * if rig.faces_right { right } else { -right };
+                let wind = self.wind(actor.idle.step(time), shown.base.x);
+                actor.idle.lean_with(wind, forward, &mut shown.pose);
+            }
             let perch = actor.perch.map(|perch| &self.perches[perch]);
             if let Some(
                 perch @ Perch {

@@ -9,6 +9,7 @@ use super::paint::{Layer, Look};
 use super::route::Route;
 use super::{Scene, Shown};
 use crate::draw::FINER;
+use crate::gif;
 use crate::skin::smooth;
 
 const TAU: f32 = std::f32::consts::TAU;
@@ -54,8 +55,8 @@ pub struct Air {
     /// Where each point of the mesh is in the picture behind the birds, as fractions of its size.
     pub uv: Vec<Point>,
     pub triangles: Vec<[u32; 3]>,
-    /// Nothing sways in the gusts, so few pictures a second are enough.
-    pub only_drifts: bool,
+    /// Whether it moves in steps.
+    steps: bool,
 }
 
 /// A point of the mesh.
@@ -119,7 +120,6 @@ impl Air {
         };
         let places = Vec::from_iter(uv.iter().copied().map(place));
         let mut moving = (places.iter()).filter(|place| place.far != Point::default());
-        let only_drifts = moving.clone().all(|place| place.drifts);
         moving.next()?;
         let seats = scene.actors.iter().map(|actor| {
             let perch = &scene.perches[actor.perch?];
@@ -141,7 +141,7 @@ impl Air {
             seats,
             uv,
             triangles: triangles.collect(),
-            only_drifts,
+            steps: false,
         })
     }
 
@@ -184,11 +184,28 @@ impl Air {
         })
     }
 
+    /// For a GIF, see [`gif::step`].
+    pub(super) fn in_steps(self) -> Self {
+        Self {
+            steps: true,
+            ..self
+        }
+    }
+
+    /// The moment whose picture it shows at this one.
+    pub(super) fn step(&self, time: f32) -> f32 {
+        match self.steps {
+            true => gif::step(time),
+            false => time,
+        }
+    }
+
     /// Birds on a twig go to and fro with it.
     pub(super) fn carry(&self, scene: &Scene, time: f32, shown: &mut [Shown]) {
         if self.seats.iter().all(Option::is_none) {
             return;
         }
+        let time = self.step(time);
         let share = self.moved(scene, time).1;
         for bird in shown {
             let Some(seat) = &self.seats[bird.actor] else {

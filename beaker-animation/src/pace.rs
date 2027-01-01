@@ -1,6 +1,7 @@
 //! When something happens in a picture, and how lively people want it. The picture sets the pace and not the birds: something
-//! begins every few seconds, no matter how many birds there are, at irregular moments. One bird gets each moment, and the others
-//! only breathe and blink. A picture in which every bird has its own pace is restless as soon as there are more than a few.
+//! begins every second or two, no matter how many birds there are, at irregular moments. One bird gets each moment, and the others
+//! only breathe, blink and sway a little. A picture in which every bird has its own pace is restless as soon as there are more than
+//! a few.
 
 use beaker_collage::geometry::Dice;
 use serde::{Deserialize, Serialize};
@@ -11,9 +12,9 @@ use serde::{Deserialize, Serialize};
 /// The usual length of a loop in seconds. In a shorter one, people soon notice that everything happens again.
 pub const SECONDS: f32 = 36.0;
 /// The mean time between two moments at which something begins in a scene with many birds, in seconds.
-pub(crate) const GAP_IN_SCENE: f32 = 2.4;
+pub(crate) const GAP_IN_SCENE: f32 = 1.5;
 /// The same in a collage. It is shorter, because nobody goes anywhere, and people wanted more motion than the first films had.
-pub(crate) const GAP_IN_COLLAGE: f32 = 1.7;
+pub(crate) const GAP_IN_COLLAGE: f32 = 1.1;
 
 /// The shortest gap, compared with the mean one, and how many times the mean one the longest can be.
 const SHORTEST: f32 = 0.2;
@@ -43,7 +44,7 @@ pub(crate) const AWAY: [f32; 2] = [4.0, 15.0];
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Lively {
-    /// How often a bird begins to do something. At 0, they only breathe and blink, and go where they have to.
+    /// How often a bird begins to do something. At 0, they only breathe, blink and sway a little, and go where they have to.
     pub often: f32,
     /// How large the movements of their bodies are. Steps, beats of the wings in a scene, and ways stay as they are.
     pub much: f32,

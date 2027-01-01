@@ -39,6 +39,15 @@ pub struct Colors {
     plain: Vec<([u8; 3], u8)>,
 }
 
+/// What never stops moving goes on in steps of so many seconds, such as breathing and the wind. Each step is so small that hardly
+/// anybody sees it, and the file gets much smaller, because most frames only have what birds do now and then.
+const STEP: f32 = 0.16;
+
+/// The last moment before this one, or this one, at which there is such a step.
+pub(crate) fn step(time: f32) -> f32 {
+    (time / STEP + 0.01).floor() * STEP
+}
+
 /// How much two colors differ.
 fn away(a: &[u8], b: &[u8]) -> i32 {
     let differences = a.iter().zip(b).map(|(a, b)| i32::from(*a) - i32::from(*b));

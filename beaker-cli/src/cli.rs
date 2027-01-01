@@ -749,7 +749,7 @@ pub struct Animate {
     pub seconds: f32,
 
     /// How often the birds do something, compared with what is usual: 2 is twice as often, and 0 is never, so that they only
-    /// breathe and blink. Usually, something small happens every two or three seconds, no matter how many birds there are.
+    /// breathe, blink and sway a little. Usually, one of them does something every one or two seconds, no matter how many there are.
     /// For a single bird, add the photo that it is in, which must be one of the PHOTOS, such as osprey.jpg=3. This comes on
     /// top of the number for all birds, and the others don't move more often because of it
     #[arg(long, value_name = "[PHOTO=]TIMES", value_parser = often)]

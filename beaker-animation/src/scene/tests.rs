@@ -737,6 +737,61 @@ fn off_path(path: &[Point]) -> f32 {
 }
 
 #[test]
+fn a_bird_is_never_quite_still_unless_somebody_wants_that() {
+    let (birds, skins) = birds(&[OnGround, OnGround, InVegetation, InWater]);
+    for seed in 0..4 {
+        let usual = choice(seed, Plot::Rest);
+        let still = Choice {
+            lively: Lively {
+                much: 0.0,
+                ..usual.lively
+            },
+            ..usual.clone()
+        };
+        let [usual, still] = [usual, still].map(|choice| Scene::new(&birds, &skins, &choice));
+        for (number, actor) in usual.actors.iter().enumerate() {
+            let skin = &skins[actor.bird];
+            let track = Vec::from_iter(track(&usual, &skins, number).into_iter().flatten());
+            let bent = Vec::from_iter(track.iter().map(|shown| skin.bent(&shown.pose)));
+            let feet = Vec::from_iter((skin.rig.legs.iter()).map(|leg| {
+                let away = |k: &usize| (skin.rest[*k] - leg.foot).length();
+                let all = 0..skin.rest.len();
+                all.min_by(|a, b| away(a).total_cmp(&away(b))).unwrap()
+            }));
+            // How far a part of it goes within a second. If a bird is 200 pixels long, this is more than half a pixel.
+            for some in bent.windows((1.0 / FRAME) as usize) {
+                let far = |k: usize| {
+                    let ways = some.iter().map(|now| (now[k] - some[0][k]).length());
+                    ways.fold(0.0, f32::max)
+                };
+                let most = (0..skin.rest.len()).map(far).fold(0.0, f32::max);
+                assert!(most > 0.003, "{:?}: {most}", actor.role);
+            }
+            for (shown, bent) in track.iter().zip(&bent) {
+                let pose = &shown.pose;
+                // Not while it hops or takes a step.
+                if pose.hop == 0.0 && pose.swing == [0.0; 2] && pose.lift == [0.0; 2] {
+                    for &foot in &feet {
+                        let off = (bent[foot] - skin.rest[foot]).length();
+                        assert!(off < 0.01, "a foot slides by {off}");
+                    }
+                }
+            }
+        }
+        for (number, actor) in still.actors.iter().enumerate() {
+            for shown in track(&still, &skins, number).into_iter().flatten() {
+                let pose = Pose {
+                    swing: [0.0; 2],
+                    lift: [0.0; 2],
+                    ..shown.pose
+                };
+                assert_eq!(pose, Pose::default(), "{:?}", actor.role);
+            }
+        }
+    }
+}
+
+#[test]
 fn heads_are_still_in_flight_and_on_the_water() {
     /// Half a second before and after the moment.
     const REACH: usize = 12;
@@ -1866,15 +1921,16 @@ fn the_wind_moves_grass_and_clouds_and_nothing_else() {
     assert_eq!((width, height), (160, 112 * Scenery::ALL.len() as u32));
     for scenery in Stage::sceneries() {
         let air = windy(scenery, choice(1, Plot::Rest)).2;
-        let drifts = air.map(|air| air.only_drifts);
-        let wanted = match scenery {
-            Scenery::Grasses | Scenery::Dunes | Scenery::Park | Scenery::Farm | Scenery::Common => {
-                Some(false)
-            }
-            Scenery::Clouds => Some(true),
-            _ => None,
-        };
-        assert_eq!(drifts, wanted, "{scenery:?}");
+        let moves = matches!(
+            scenery,
+            Scenery::Grasses
+                | Scenery::Clouds
+                | Scenery::Dunes
+                | Scenery::Park
+                | Scenery::Farm
+                | Scenery::Common
+        );
+        assert_eq!(air.is_some(), moves, "{scenery:?}");
         let wind = 0.0;
         let still = Choice {
             wind,
@@ -1943,7 +1999,7 @@ fn a_moving_picture_has_no_gaps_and_no_folds_and_ends_as_it_began() {
                 // In the fifth of a second since the last time, in heights of the whole picture.
                 let step = far(&now, &last) / high;
                 assert!(
-                    step < if wind > 1.0 { 0.02 } else { 0.007 },
+                    step < if wind > 1.0 { 0.02 } else { 0.009 },
                     "{case}: {step}"
                 );
                 most = f32::max(most, far(&now, &rest) / high);
@@ -2022,7 +2078,7 @@ fn a_moving_picture_is_finer_but_not_finer_than_its_file() {
 
 #[test]
 fn a_file_shows_the_moving_picture() {
-    for (scenery, changes) in [(Scenery::Grasses, 1), (Scenery::Clouds, 4)] {
+    for scenery in [Scenery::Grasses, Scenery::Clouds] {
         let size = [300, 200];
         let (mut scene, skins, air) = windy(
             scenery,
@@ -2040,14 +2096,10 @@ fn a_file_shows_the_moving_picture() {
         };
         let still = reel(None).frame(0);
         let reel = reel(air);
-        let frames = Vec::from_iter((0..8).map(|k| reel.frame(k)));
-        for (k, pair) in frames.windows(2).enumerate() {
-            assert_eq!(
-                pair[0] != pair[1],
-                (k + 1) % changes == 0,
-                "{scenery:?} {k}"
-            );
-        }
+        let frames = Vec::from_iter((0..12).map(|k| reel.frame(k)));
+        // The wind goes on every 0.16 seconds, and a frame takes 0.05 seconds.
+        let changes = (1..12).filter(|k| frames[*k] != frames[k - 1]);
+        assert_eq!(Vec::from_iter(changes), [4, 7, 10], "{scenery:?}");
         assert!(frames[0].pixels().all(|pixel| pixel.0[3] == 255));
         // It is the same picture.
         let off = frames[7].iter().zip(still.iter());

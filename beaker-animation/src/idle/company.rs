@@ -317,8 +317,9 @@ mod tests {
                 }
             }
         }
-        assert!((all / 4..all).contains(&looks), "{looks} looks");
-        assert!((all / 4..all).contains(&hops), "{hops} hops");
+        // In 36 seconds, two neighbors look at the same thing about once, and hop less often.
+        assert!((all / 4..all * 3 / 2).contains(&looks), "{looks} looks");
+        assert!((all / 5..all).contains(&hops), "{hops} hops");
         let quiet = (0..all).flat_map(|seed| three(seed, 0.0, true));
         assert!(quiet.into_iter().all(|one| one.notices.is_empty()));
     }

@@ -20,8 +20,6 @@ use crate::skin::Skin;
 
 /// The palette is chosen from so many frames.
 const SAMPLES: usize = 4;
-/// Clouds drift so slowly that a new picture of them so many times a second is enough. This makes files a fifth smaller.
-const DRIFTS: f32 = 5.0;
 
 pub struct Reel {
     scene: Arc<Scene>,
@@ -38,7 +36,12 @@ pub struct Reel {
     film: Option<Film<Vec<u8>>>,
     /// The next frame.
     next: usize,
+    /// What the wind has moved for the last frames, and for which moments. Several frames in a row show the same.
+    moved: Vec<(f32, Moved)>,
 }
+
+/// What is behind the birds at a moment, and what is in front of some of them.
+type Moved = (RgbaImage, Option<RgbaImage>);
 
 /// What people read if they want to see how it is made.
 struct Notes {
@@ -59,6 +62,11 @@ impl Reel {
         air: Option<Air>,
         per_second: f32,
     ) -> Self {
+        let mut scene = Arc::unwrap_or_clone(scene);
+        for actor in &mut scene.actors {
+            actor.idle.in_steps();
+        }
+        let (scene, air) = (Arc::new(scene), air.map(Air::in_steps));
         let size = match &air {
             Some(_) => finer(&scene, picture.dimensions().into(), scene.size),
             None => scene.size,
@@ -77,6 +85,7 @@ impl Reel {
             frames: (100.0 * scene.seconds / f32::from(delay)).round().max(1.0) as usize,
             film: None,
             next: 0,
+            moved: Vec::new(),
             scene,
             skins,
         }
@@ -100,18 +109,29 @@ impl Reel {
     }
 
     pub fn frame(&self, number: usize) -> RgbaImage {
-        let (scene, skins) = (&self.scene, &self.skins);
-        let at = |number: usize| scene.seconds * number as f32 / self.frames as f32;
-        let time = at(number);
+        self.with_birds(number, &self.moved(self.moment(number)))
+    }
+
+    fn time(&self, number: usize) -> f32 {
+        self.scene.seconds * number as f32 / self.frames as f32
+    }
+
+    /// The moment whose wind a frame shows.
+    fn moment(&self, number: usize) -> f32 {
+        (self.air.as_ref()).map_or(0.0, |air| air.step(self.time(number)))
+    }
+
+    fn moved(&self, moment: f32) -> Moved {
         let moved = |picture: &RgbaImage| match &self.air {
-            Some(air) => {
-                let each = (100.0 / f32::from(self.delay) / DRIFTS).round().max(1.0) as usize;
-                let each = if air.only_drifts { each } else { 1 };
-                air.draw(scene, at(number / each * each), picture)
-            }
+            Some(air) => air.draw(&self.scene, moment, picture),
             None => picture.clone(),
         };
-        let (mut frame, front) = (moved(&self.background), self.front.as_ref().map(moved));
+        (moved(&self.background), self.front.as_ref().map(moved))
+    }
+
+    fn with_birds(&self, number: usize, (behind, front): &Moved) -> RgbaImage {
+        let (scene, skins) = (&self.scene, &self.skins);
+        let (time, mut frame) = (self.time(number), behind.clone());
         let paint = |canvas: &mut RgbaImage, layers: &[Layer]| {
             self.stickers.paint(canvas, layers, skins, front.as_ref());
         };
@@ -162,8 +182,18 @@ impl Reel {
             return Ok(Made::All(film.finish()?));
         }
         let end = (self.next + rayon::current_num_threads()).min(self.frames);
-        let drawn = (self.next..end).into_par_iter().map(|k| self.frame(k));
+        let mut moments = Vec::from_iter((self.next..end).map(|k| self.moment(k)));
+        moments.dedup();
+        let mut moved = std::mem::take(&mut self.moved);
+        moved.retain(|(moment, _)| moments.contains(moment));
+        moments.retain(|moment| moved.iter().all(|(old, _)| old != moment));
+        moved.par_extend(moments.into_par_iter().map(|k| (k, self.moved(k))));
+        let drawn = (self.next..end).into_par_iter().map(|k| {
+            let now = moved.iter().find(|(moment, _)| *moment == self.moment(k));
+            self.with_birds(k, &now.expect("it is there").1)
+        });
         let drawn = Vec::from_par_iter(drawn);
+        self.moved = moved;
         drawn.iter().try_for_each(|frame| film.add(frame))?;
         (self.film, self.next) = (Some(film), end);
         Ok(Made::Share(end as f32 / self.frames as f32))

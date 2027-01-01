@@ -220,6 +220,12 @@ impl Act {
         birds.iter().zip(members).map(act).collect()
     }
 
+    /// For a GIF: small movements that never stop go in steps, so that the file stays small.
+    pub(crate) fn in_steps(mut self) -> Self {
+        self.idle.in_steps();
+        self
+    }
+
     pub fn pose(&self, time: f32) -> Pose {
         let mut pose = self.idle.pose(time.rem_euclid(self.seconds) * self.speed);
         if self.is_cut {

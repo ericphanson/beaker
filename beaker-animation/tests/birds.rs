@@ -195,14 +195,27 @@ fn a_loop_ends_as_it_began_and_never_folds_a_bird() {
     }
 }
 
-/// When each of the birds begins to move its head, its tail or its wings after it has been still, in frames.
-fn begins(acts: &[Act]) -> Vec<Vec<usize>> {
+/// When each of these [`waders`] begins to move its head, its tail or its wings after it has been still, in frames. The small
+/// movements that never stop don't count: they are what the same birds do if nothing else may happen.
+fn begins(count: usize, lively: Lively, wish: Wish, seconds: f32, seed: u64) -> Vec<Vec<usize>> {
     const FRAMES: f32 = 25.0;
-    let of = |act: &Act| {
+    let quiet = Lively {
+        often: 0.0,
+        ..lively
+    };
+    let of = |(act, quiet): (Act, Act)| {
+        let doing = |frame: usize| {
+            let [now, always] = [&act, &quiet].map(|act| act.pose(frame as f32 / FRAMES));
+            let off = [
+                now.turn - always.turn,
+                now.nod - always.nod,
+                now.tail - always.tail,
+            ];
+            (off, now.beat)
+        };
         let is_moving = |frame: usize| {
-            let [now, next] = [frame, frame + 1].map(|frame| act.pose(frame as f32 / FRAMES));
-            let head = (now.turn - next.turn).abs().max((now.nod - next.nod).abs());
-            head.max((now.tail - next.tail).abs()) > 0.1 || now.beat > 0.01
+            let ((now, beat), (next, _)) = (doing(frame), doing(frame + 1));
+            (0..3).any(|k| (now[k] - next[k]).abs() > 0.1) || beat > 0.01
         };
         let (mut begins, mut last) = (Vec::new(), None);
         for frame in (0..(act.seconds * FRAMES) as usize).filter(|frame| is_moving(*frame)) {
@@ -213,7 +226,18 @@ fn begins(acts: &[Act]) -> Vec<Vec<usize>> {
         }
         begins
     };
-    acts.iter().map(of).collect()
+    let acts = [lively, quiet].map(|lively| waders(count, lively, wish, seconds, seed));
+    let [acts, quiet] = acts.map(Vec::into_iter);
+    acts.zip(quiet).map(of).collect()
+}
+
+/// Whether a bird only does what it always does: small turns of the head, and a tail that goes up and down a little.
+fn is_quiet(act: &Act) -> bool {
+    let mut poses = (0..(act.seconds * 25.0) as usize).map(|frame| act.pose(frame as f32 / 25.0));
+    poses.all(|pose| {
+        let head = pose.nod.abs() <= 2.6 && pose.turn.abs() <= 4.6;
+        head && pose.tail.abs() <= 1.2 && pose.beat == 0.0 && pose.hop == 0.0
+    })
 }
 
 /// So many waders in a row, and what they do. The first one does everything as often as `wish` says.
@@ -232,30 +256,31 @@ fn waders(count: usize, lively: Lively, wish: Wish, seconds: f32, seed: u64) -> 
 #[test]
 fn many_birds_are_as_calm_as_a_few() {
     let count = |birds: usize| {
-        let acts =
-            (0..8).map(|seed| waders(birds, Lively::default(), Wish::default(), SECONDS, seed));
-        let begins = acts.map(|acts| begins(&acts).concat().len());
+        let begins =
+            (0..8).map(|seed| begins(birds, Lively::default(), Wish::default(), SECONDS, seed));
+        let begins = begins.map(|begins| begins.concat().len());
         begins.sum::<usize>() as f32 / 8.0
     };
     let [few, many] = [count(4), count(20)];
     assert!((few..1.6 * few).contains(&many), "{few} and {many}");
-    // Something happens every few seconds.
-    assert!((1.4..3.0).contains(&(SECONDS / many)), "{many}");
+    // Something happens every second or two.
+    assert!((0.9..2.0).contains(&(SECONDS / many)), "{many}");
 }
 
 #[test]
 fn birds_rarely_move_at_once() {
     let (mut together, mut all) = (0, 0);
     for seed in 0..20 {
-        let acts = waders(12, Lively::default(), Wish::default(), SECONDS, seed);
-        let mut begins = begins(&acts).concat();
+        let begins = begins(12, Lively::default(), Wish::default(), SECONDS, seed);
+        let mut begins = begins.concat();
         begins.sort();
         together += (begins.windows(2))
             .filter(|pair| pair[1] - pair[0] < 12)
             .count();
         all += begins.len();
     }
-    assert!(6 * together <= all, "{together} of {all}");
+    // If each had a pace of its own, this would be 38%.
+    assert!(10 * together <= 3 * all, "{together} of {all}");
 }
 
 #[test]
@@ -267,7 +292,7 @@ fn a_bird_can_move_more_often_than_the_others() {
         };
         let mut counts = [0; 2];
         for seed in 0..8 {
-            for (k, own) in begins(&waders(8, Lively::default(), wish, SECONDS, seed))
+            for (k, own) in begins(8, Lively::default(), wish, SECONDS, seed)
                 .iter()
                 .enumerate()
             {
@@ -276,14 +301,22 @@ fn a_bird_can_move_more_often_than_the_others() {
         }
         counts
     };
-    let [usual, wished, never] = [1.0, 5.0, 0.0].map(count);
+    let [usual, wished] = [1.0, 5.0].map(count);
     assert!(wished[0] > 2 * usual[0], "{wished:?} instead of {usual:?}");
     let others = wished[1] as f32 / usual[1] as f32;
     assert!(
         (0.75..1.25).contains(&others),
         "{wished:?} instead of {usual:?}"
     );
-    assert_eq!(never[0], 0);
+    let never = Wish {
+        often: 0.0,
+        ..Wish::default()
+    };
+    for seed in 0..8 {
+        let acts = waders(8, Lively::default(), never, SECONDS, seed);
+        assert!(is_quiet(&acts[0]), "seed {seed}");
+        assert!(!acts.iter().all(is_quiet), "seed {seed}");
+    }
 }
 
 #[test]
@@ -293,14 +326,18 @@ fn a_picture_can_be_livelier() {
             often,
             ..Lively::default()
         };
-        let all =
-            (0..4).map(|seed| begins(&waders(8, lively, Wish::default(), SECONDS, seed)).concat());
+        let all = (0..4).map(|seed| begins(8, lively, Wish::default(), SECONDS, seed).concat());
         all.map(|all| all.len()).sum::<usize>()
     };
-    let [none, usual, more, most] = [0.0, 1.0, 3.0, 10.0].map(count);
-    assert_eq!(none, 0);
+    let none = Lively {
+        often: 0.0,
+        ..Lively::default()
+    };
+    let none = waders(8, none, Wish::default(), SECONDS, 0);
+    assert!(none.iter().all(is_quiet));
+    let [usual, more, most] = [1.0, 3.0, 10.0].map(count);
     assert!(
-        more > 2 * usual && most > 3 * usual && most > more,
+        more > 2 * usual && 2 * most > 5 * usual && most > more,
         "{usual}, {more} and {most}"
     );
     // Twice as fast is the same in half of the time.

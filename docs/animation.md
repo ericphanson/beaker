@@ -206,7 +206,7 @@ This is about the joints from the outline. We chose the rules on the 31 example 
 | Wing beats | Good for birds with spread wings, seen from below or from the side. Weak if a wing points at the camera, because it is only squeezed. Half folded wings, such as those of a hummingbird, don't move |
 | Tail flicks | Good if the tail was found |
 | Blinking | Good enough, because it only takes 0.2 seconds. Single frames show stretched feathers |
-| Breathing | Hardly visible, but a still bird looks less like a picture |
+| Breathing, swaying over the feet, a head that never quite stays where it is | Small, but without them, a bird in front of moving grass looks like a paused film |
 | Hops | Better if the ankles are known, because the legs push. Otherwise, they look like a sticker that jumps. They are off by default |
 
 The seven errors:

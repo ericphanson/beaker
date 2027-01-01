@@ -1,11 +1,13 @@
-//! What a bird does in its place. It breathes and blinks all the time, and now and then it looks somewhere, stays like that for a
-//! while, and looks back later. It preens, picks at the ground or flicks its tail, and if it flies, it beats its wings a few
-//! times. When all of this happens is decided for all birds of a picture together, in [`deal`].
+//! What a bird does in its place. It is never quite still: it breathes, blinks, sways a little over its feet, and its head never
+//! points to exactly the same place for long. Now and then it looks somewhere, stays like that for a while, and looks back later.
+//! It preens, picks at the ground or flicks its tail, and if it flies, it beats its wings a few times. When all of this happens is
+//! decided for all birds of a picture together, in [`deal`].
 
 use beaker_collage::geometry::{Dice, Point};
 
 use crate::act::Moves;
 use crate::dice::{race, For, Own};
+use crate::gif;
 use crate::pace::{ahead, share, Moments, Wish, REST, STAYS};
 use crate::skin::{smooth, soft, Pose};
 
@@ -35,8 +37,19 @@ const HOP: f32 = 0.62;
 const BLINK: f32 = 0.24;
 /// How long the eyes are open: at least, and how much longer on average.
 const OPEN: [f32; 2] = [2.5, 4.5];
-/// Breaths per second.
+/// Breaths per second, and how much wider and narrower the chest gets.
 const BREATHS: [f32; 2] = [0.27, 0.38];
+const BREATH: f32 = 0.03;
+/// How a bird sways over its feet while it does nothing else, and how its tail goes up and down. Each of these waves takes about so
+/// many seconds, and goes so many degrees to each side.
+const SWAYS: [[f32; 2]; 3] = [[9.0, 0.5], [5.5, 0.35], [3.4, 0.2]];
+const TAIL: [[f32; 2]; 2] = [[6.5, 0.6], [2.9, 0.5]];
+/// Its head is still for so many seconds, and then it turns a little in this time. It nods and turns by these degrees at most.
+const HOLDS: [f32; 2] = [1.3, 4.6];
+const SETTLES: f32 = 0.45;
+const SETTLED: [f32; 2] = [2.5, 4.5];
+/// How much the strongest gust makes it lean, and how much that lifts its tail, in degrees.
+const GUST: [f32; 2] = [0.9, 2.0];
 /// How long it takes to shift the weight, how long a bird stays like that, and how far it leans, in degrees.
 const SHIFT: f32 = 1.8;
 const LEANS: [f32; 2] = [6.0, 14.0];
@@ -135,10 +148,17 @@ pub(crate) struct Idle {
     glances: Vec<(Spell, [f32; 2])>,
     breaths: f32,
     phase: f32,
+    /// How often each of the [`SWAYS`] and of the waves of its [`TAIL`] comes in a loop, and where it begins.
+    sways: [[f32; 2]; SWAYS.len()],
+    tail: [[f32; 2]; TAIL.len()],
+    /// How its head nods and turns from each of these moments on, while it does nothing else, in degrees.
+    heads: Vec<(f32, [f32; 2])>,
+    /// Whether it breathes and sways in steps.
+    steps: bool,
 }
 
 impl Idle {
-    /// Only breathes and blinks.
+    /// Does nothing but what it always does.
     pub fn new(long: f32, moves: Moves, dice: &mut Dice) -> Self {
         let mut blinks = Vec::new();
         let mut at = dice.roll() * OPEN[0];
@@ -154,18 +174,85 @@ impl Idle {
             long: stays,
             ease: [SHIFT.min(0.4 * stays); 2],
         };
+        let lean = side * dice.between(LEAN[0], LEAN[1]);
+        let breaths = (dice.between(BREATHS[0], BREATHS[1]) * long).round();
+        let phase = dice.roll();
+        let mut wave = |[takes, _]: [f32; 2]| {
+            let times = (long / takes * dice.between(0.85, 1.15)).round();
+            [times.max(1.0), dice.roll()]
+        };
+        let (sways, tail) = (SWAYS.map(&mut wave), TAIL.map(&mut wave));
+        let mut heads = Vec::new();
+        let mut at = 0.0;
+        while heads.is_empty() || at < long - HOLDS[0] {
+            heads.push((at, SETTLED.map(|most| dice.between(-most, most))));
+            at += dice.between(HOLDS[0], HOLDS[1]);
+        }
         Self {
             long,
             moves,
             does: Vec::new(),
             blinks,
-            shift: (shift, side * dice.between(LEAN[0], LEAN[1])),
+            shift: (shift, lean),
             glances: Vec::new(),
-            breaths: (dice.between(BREATHS[0], BREATHS[1]) * long)
-                .round()
-                .max(1.0),
-            phase: dice.roll(),
+            breaths: breaths.max(1.0),
+            phase,
+            sways,
+            tail,
+            heads,
+            steps: false,
         }
+    }
+
+    /// For a bird that flies somewhere. It holds its head still unless it looks somewhere.
+    pub fn in_flight(mut self) -> Self {
+        self.heads.clear();
+        self
+    }
+
+    /// For a GIF, see [`gif::step`]. What it does now and then stays as it is.
+    pub fn in_steps(&mut self) {
+        self.steps = true;
+    }
+
+    /// The moment whose small movements it shows at this one.
+    pub fn step(&self, time: f32) -> f32 {
+        match self.steps {
+            true => gif::step(time),
+            false => time,
+        }
+    }
+
+    /// The wind pushes it a little, and lifts its tail. `wind` is as in [`Wind::at`](crate::Wind::at), and `forward` is 1 if it
+    /// comes from behind, -1 if it comes from the front, and between them while the bird turns around.
+    pub fn lean_with(&self, wind: f32, forward: f32, pose: &mut Pose) {
+        let wind = wind.clamp(-2.0, 2.0);
+        pose.lean += GUST[0] * wind * forward * self.moves.breathe;
+        pose.tail += GUST[1] * wind * self.moves.tail;
+    }
+
+    /// What it always does. `time` is within the loop.
+    fn always(&self, time: f32) -> Pose {
+        let moves = &self.moves;
+        let part = self.step(time) / self.long;
+        let wave = |([times, begins], [_, far]): (&[f32; 2], [f32; 2])| {
+            far * libm::sinf((times * part + begins) * TAU)
+        };
+        let mut pose = Pose {
+            lean: self.sways.iter().zip(SWAYS).map(wave).sum::<f32>() * moves.breathe,
+            tail: self.tail.iter().zip(TAIL).map(wave).sum::<f32>() * moves.tail,
+            breath: BREATH * moves.breathe * libm::sinf((self.breaths * part + self.phase) * TAU),
+            ..Pose::default()
+        };
+        // The first one begins with the loop.
+        if let Some(now) = self.heads.iter().rposition(|(from, _)| *from <= time) {
+            let (from, to) = self.heads[now];
+            let (_, last) = self.heads[now.checked_sub(1).unwrap_or(self.heads.len() - 1)];
+            let share = soft((time - from) / SETTLES);
+            let [nod, turn] = [0, 1].map(|k| last[k] + (to[k] - last[k]) * share);
+            (pose.nod, pose.turn) = (nod * moves.nod, turn * moves.look);
+        }
+        pose
     }
 
     /// It looks up at something in the air from then on, for some seconds. `turn` and `nod` are as in [`Pose`].
@@ -191,7 +278,7 @@ impl Idle {
 
     pub fn pose(&self, time: f32) -> Pose {
         let moves = &self.moves;
-        let mut pose = Pose::default();
+        let mut pose = self.always(time.rem_euclid(self.long));
         for (spell, doing) in &self.does {
             let since = ahead(spell.from, time, self.long);
             if since >= spell.long {
@@ -263,8 +350,6 @@ impl Idle {
         if moves.blink > 0.0 {
             pose.blink = blink.fold(0.0, f32::max);
         }
-        let breaths = self.breaths * time / self.long + self.phase;
-        pose.breath = 0.013 * moves.breathe * libm::sinf(breaths * TAU);
         pose
     }
 }

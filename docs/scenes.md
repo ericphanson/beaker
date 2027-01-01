@@ -118,8 +118,8 @@ A bird that stands on the ground in its photo can also be on such a place: alway
 
 The animations should be like the films that people leave running while they work: something small happens, then nothing for a moment, and then something else. At first, every bird had a pace of its own. With 20 birds, a movement then began every 0.14 seconds, and the picture was restless, however calm each of them was. Now `pace.rs` sets the pace for the whole picture, and `idle.rs` decides which bird does something. All numbers of the pace are at the beginning of `pace.rs`. We chose them by comparing films, and haven't measured them in films by others.
 
-- **Moments.** In a scene, something begins every 2.4 seconds on average (`GAP_IN_SCENE`), and in a collage every 1.7 seconds (`GAP_IN_COLLAGE`), no matter how many birds there are. A single bird moves half as often. Most of the gaps are short and a few are long, almost three times as long as the average, because people soon notice a regular pace.
-- **Birds.** They get the moments in random order. Birds that are close together rarely move one right after the other, and some birds move more than others. All of them breathe and blink in the meantime.
+- **Moments.** In a scene, something begins every 1.5 seconds on average (`GAP_IN_SCENE`), and in a collage every 1.1 seconds (`GAP_IN_COLLAGE`), no matter how many birds there are. A single bird moves half as often. Most of the gaps are short and a few are long, almost three times as long as the average, because people soon notice a regular pace.
+- **Birds.** They get the moments in random order. Birds that are close together rarely move one right after the other, and some birds move more than others. All of them breathe, blink and sway in the meantime.
 - **Neighbors.** Now and then, birds that are close together notice each other. When one of them looks up or down, its neighbor sometimes looks there, too, about a second later. In some scenes, one bird hops closer to its neighbor or makes some room for it, and hops back later. Nothing more happens in the scene because of that: another small movement is left out each time.
 - **Quiet times.** If a bird flies away, a pod turns around or somebody flies past, nothing else begins for up to 2 seconds before and 3.5 seconds after that.
 - **Movements** begin and end slowly, in the pose of the photo. A bird that looks somewhere keeps looking there for 4 to 16 seconds. A test compares the poses of loops with many lengths every 0.01 seconds, so nothing jumps, also where the loop begins again.
@@ -127,11 +127,11 @@ The animations should be like the films that people leave running while they wor
 
 | A movement begins every | 3 birds | 8 birds | 12 birds | 20 birds |
 |---|---|---|---|---|
-| In a scene at rest | 2.2 s | 1.6 s | 1.6 s | 1.7 s |
-| In a scene on the move | 2.6 s | 1.8 s | 1.6 s | 1.2 s |
-| In a collage | 2.6 s | 1.9 s | 1.8 s | 1.7 s |
+| In a scene at rest | 1.6 s | 1.1 s | 1.2 s | 1.0 s |
+| In a scene on the move | 2.0 s | 1.3 s | 1.3 s | 1.0 s |
+| In a collage | 1.5 s | 1.3 s | 1.2 s | 1.1 s |
 
-We measured this with 217 CC0 birds (`pace.rs` in the examples). On the move, steps and turns of the swimmers count, too.
+We measured this with 217 CC0 birds (`pace.rs` in the examples), with the small movements that never stop switched off. The example counts those, too, so if you run it, you get shorter times. On the move, steps and turns of the swimmers count, too.
 
 `Lively` makes everything livelier or calmer: how often something begins (`often`, from 0 to 10), how large the movements are (`much`, from 0 to 1.5) and how fast everything goes (`speed`, from 0.25 to 2). 1 is the usual value of each. Steps never get larger, and a bird that is faster also takes its steps faster, so its feet don't slide. A [`Wish`](#what-each-bird-does) has the first two for a single bird, on top of that. It gets moments of its own, so the others don't move more often because of it.
 
@@ -147,7 +147,7 @@ In some of beaker's pictures, among them the photos of the dunes, the park, the 
 
 **Sharpness.** A picture that moves by half a pixel gets blurred: we measured a loss of up to 41% of the fine contrast, which comes and goes. With 1.5 times as many pixels as the canvas, it is always 14%. So the GIF is made from such a picture, unless the file has fewer pixels (`air::finer`). On a screen with two or more pixels per point, nobody sees the difference.
 
-**Files get larger,** because a GIF has to store what has changed. With seven birds at rest and 36 seconds, it has 6.3 instead of 2.9 MB in front of the grasses and 8.9 instead of 3.0 MB in front of the clouds. Clouds drift by about one pixel per second, so a GIF only gets five new pictures of them in a second.
+**Files get larger,** because a GIF has to store what has changed. So in a GIF, the wind, breathing and swaying go on in steps of 0.16 seconds (`gif::step`), and most frames only store what the birds do now and then. With 12 birds at rest, 36 seconds and 640 x 800 pixels, a GIF has 15.6 MB in front of the dunes, and it would have 34.9 MB without these steps. It has 20.1 MB in front of the common, and 2.6 MB in front of the woods, where nothing moves in the wind.
 
 The grass on the dunes can also be in front of the birds. It is the same picture, so the same mesh moves it, and birds stand between blades that sway. A bird on a twig that moves goes to and fro with it.
 
@@ -285,7 +285,7 @@ Measured on a server without a GPU, with three threads and a canvas of 800 x 580
 | 20 birds that roam | 13 ms | 0.7 ms | 2.3 ms |
 | 20 birds that rest | | 0.6 ms | 3.1 ms |
 
-The GUI only needs the meshes. Making a mesh for a bird takes longer, and happens once. A GIF of 36 seconds is ready about 11 seconds after the birds are cut out, on three cores of our server. If the picture behind the birds moves, painting it takes another 14 ms for each frame.
+The GUI only needs the meshes. Making a mesh for a bird takes longer, and happens once. A GIF of 36 seconds is ready about 11 seconds after the birds are cut out, on three cores of our server. If the picture behind the birds moves, painting it takes another 14 ms for each step of the wind. We measured the meshes before birds breathed and swayed all the time, which takes about 20% longer.
 
 ## Limits
 
@@ -294,6 +294,6 @@ The GUI only needs the meshes. Making a mesh for a bird takes longer, and happen
 - The rule for swimming and standing fails for some birds that sit high on the water, such as coots, and for wading birds whose legs are under water.
 - The pose of a bird can be wrong. Then it does the wrong thing, and with `--explain`, you can see why.
 - No bird is too heavy for a wire. Of the 105 birds on wires, 4 weigh more than a kilogram and clearly perch in their photos, such as a cormorant and a vulture.
-- GIFs have 256 colors, and a scene with much sky shows that. A film of 36 seconds has 3 to 9 MB. WebP or a video would be smaller and smoother. Whether the GUI should save them is an open question.
+- GIFs have 256 colors, and a scene with much sky shows that. A film of 36 seconds has 3 to 20 MB. WebP or a video would be smaller and smoother. Whether the GUI should save them is an open question.
 - Nocturnal birds and birds that like company are known (`traits`), but scenes don't use that yet. Owls could prefer the night, and only social birds could fly in groups.
 - Scenes have no plants or other decorations. Those of collages would fit, if they stand still and birds go in front of or behind them depending on where their feet are. `Layer` has room for another kind of picture.

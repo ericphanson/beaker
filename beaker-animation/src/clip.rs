@@ -70,7 +70,7 @@ impl Clip {
 
     /// Another bird, in front of the others.
     pub fn add(&mut self, puppet: Puppet, act: Act) {
-        self.cast.push((puppet, act));
+        self.cast.push((puppet, act.in_steps()));
     }
 
     pub fn frame(&self, number: usize) -> RgbaImage {
