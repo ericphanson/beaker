@@ -27,7 +27,7 @@ use beaker::quality::{self, Scorer};
 use beaker::record::Record;
 use beaker::session::{self, Model};
 use beaker::species::{Namer, Portraits, FRAME};
-use beaker::watch::{megabytes, Watch};
+use beaker::watch::Watch;
 use egui::ColorImage;
 use image::{ImageReader, RgbImage};
 use js_sys::Uint8Array;
@@ -45,6 +45,7 @@ use crate::collection::portrait;
 use crate::examples::{self, Example};
 use crate::kept::{id, Entry, Line};
 use crate::outline::{Outlines, Traced};
+use crate::status::SMALL_FILE;
 
 mod save;
 
@@ -375,13 +376,16 @@ fn fetch(state: &mut State, options: Options, models: Vec<Role>) {
 }
 
 async fn fetch_all(options: &session::Options, stop: &AtomicBool) -> Result<()> {
-    // The page draws a frame for each event, so it hears of each megabyte, and once a second while nothing arrives.
+    // The page draws a frame for each event, so it hears of each megabyte, or of each tenth of one if the file is small, and
+    // once a second while nothing arrives.
     let (last, times) = (AtomicU64::new(0), AtomicU64::new(0));
     let tell = |event| {
-        let beaker::watch::Event::Downloading { role, done, .. } = event else {
+        let beaker::watch::Event::Downloading { role, done, total } = event else {
             return;
         };
-        let now = 1 + megabytes(done) + ((role as u64) << 32);
+        let is_small = total.is_some_and(|all| all < SMALL_FILE);
+        let step = if is_small { 100_000 } else { 1_000_000 };
+        let now = 1 + done / step + ((role as u64) << 32);
         let is_new = last.swap(now, Ordering::Relaxed) != now;
         if is_new || times.fetch_add(1, Ordering::Relaxed) % 10 == 9 {
             answer(

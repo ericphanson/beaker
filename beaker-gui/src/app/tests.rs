@@ -3339,6 +3339,13 @@ fn a_photo_shows_the_outline_of_its_birds() {
     let traced = Traced::of(&cutout, Some(Ok(joints)), 1400);
     send(&mut gui, [News::Traced(number, Ok(traced))]);
     assert!(has(&gui, "Neck, ") && has(&gui, "Beak, "));
+    // Each switch is another attempt for the birds with a problem, and the others keep what they have.
+    send(&mut gui, [News::Traced(number + 1, Err("It rains".into()))]);
+    click(&mut gui, "Outline");
+    assert!(has(&gui, "Neck, "));
+    let is_new =
+        |traced: &Result<Traced, String>| matches!(traced, Err(problem) if problem != "It rains");
+    wait_for(&mut gui, is_new, 1);
 }
 
 #[test]

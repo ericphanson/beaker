@@ -14,6 +14,9 @@ use crate::work::{Program, Saved};
 /// How long no data may arrive before beaker says so.
 const PATIENCE: Duration = Duration::from_secs(4);
 
+/// The download of a smaller file shows tenths of a megabyte.
+pub const SMALL_FILE: u64 = 10_000_000;
+
 #[derive(Debug, Default, PartialEq)]
 pub enum State {
     #[default]
@@ -37,9 +40,13 @@ pub struct Load {
 }
 
 impl Load {
-    /// `24 of 52 MB`
+    /// `24 of 52 MB`, or `0.3 of 0.8 MB`
     pub fn numbers(&self) -> String {
         match self.total {
+            Some(all) if self.is_downloading() && all < SMALL_FILE => {
+                let [done, all] = [self.done, all].map(|bytes| bytes as f64 / 1e6);
+                format!("{done:.1} of {all:.1} MB")
+            }
             Some(all) if self.is_downloading() => {
                 format!("{} of {} MB", megabytes(self.done), megabytes(all))
             }
@@ -438,6 +445,13 @@ mod tests {
         assert_eq!(status.short(), None);
         (status.done, status.unnamed) = (3, 2);
         assert_eq!(status.short().unwrap(), "Models 5 of 30 MB");
+        status.hear(Event::Downloading {
+            role: Role::Joints,
+            done: 300_000,
+            total: Some(785_399),
+        });
+        let joints = status.loads.iter().find(|load| load.role == Role::Joints);
+        assert_eq!(joints.unwrap().numbers(), "0.3 of 0.8 MB");
         status.unnamed = 0;
         assert_eq!(status.short().unwrap(), "Models 5 of 30 MB");
         status.loads[0].moved -= 2 * PATIENCE;

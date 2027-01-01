@@ -971,6 +971,8 @@ impl App {
             Action::Set(settings) => {
                 let before = self.settings.options.clone();
                 self.set(|own| *own = *settings);
+                // Switching the outlines off and on is another attempt, and so is another model.
+                self.views.photo.outlines.forget_problems();
                 self.collection.set_rules(self.settings.rules);
                 let now = &self.settings.options;
                 let is_fresh = before.fresh_examples || now.fresh_examples;

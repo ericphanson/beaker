@@ -185,6 +185,17 @@ impl Outlines {
         }
     }
 
+    /// So that birds with a problem are asked for again.
+    pub fn forget_problems(&mut self) {
+        for entry in &mut self.all {
+            match &mut entry.traced {
+                Some(Ok(traced)) if matches!(traced.bones, Some(Err(_))) => traced.bones = None,
+                Some(Err(_)) => entry.traced = None,
+                _ => {}
+            }
+        }
+    }
+
     /// The outline and the bones of a bird, or why it has none. `None` as long as nobody knows.
     pub fn get(&self, collection: &Collection, item: Item) -> Option<&Result<Traced, String>> {
         let key = Key::of(collection, item)?;

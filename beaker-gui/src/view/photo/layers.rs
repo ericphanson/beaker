@@ -124,7 +124,10 @@ pub fn say_why_not(ui: &Ui, cx: &Cx, outlines: &Outlines, item: Item, area: Rect
         let is_own = |role| matches!(role, models::Role::Cutout | models::Role::Joints);
         let mut loads = cx.status.loads.iter();
         if let Some(load) = loads.find(|load| is_own(load.role) && load.is_downloading()) {
-            return format!("Downloading {}…", load.numbers());
+            return match load.is_stuck() {
+                true => "Waiting for data…".into(),
+                false => format!("Downloading {}…", load.numbers()),
+            };
         }
         let titles = what.iter().map(|layer| layer.title().to_lowercase());
         format!(
