@@ -1,0 +1,6 @@
+{"sure": 0, "bands": 81.4, "wrong": 5.9, "over 10%": 11.5}
+{"sure": 0.5, "bands": 81.1, "wrong": 5.6, "over 10%": 10.8}
+{"sure": 0.6, "bands": 77.8, "wrong": 4.2, "over 10%": 7.1}
+{"sure": 0.7, "bands": 75.1, "wrong": 3.1, "over 10%": 4.8}
+{"sure": 0.8, "bands": 70.9, "wrong": 2.0, "over 10%": 2.7}
+{"sure": 0.9, "bands": 63.0, "wrong": 0.8, "over 10%": 0.9}

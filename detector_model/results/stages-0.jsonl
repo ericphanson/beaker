@@ -1,0 +1,13 @@
+{"photos": 11997, "views": 2, "stored": 2, "grass_weight": 0.25, "grass_photos": 600, "width": 64, "batch": 32, "epochs": 12, "rate": 0.003, "decay": 0.05, "dropout": 0.1, "keep": 0.998, "seed": 0, "threads": 3, "dilations": [1, 2, 4, 8, 1], "grass": true}
+{"epoch": 1, "step": 393, "loss": 0.4437, "seconds": 123.7, "val": 0.2985, "right": 89.59, "sky": 87.1, "water": 79.5, "ground": 81.1, "rest": 77.8}
+{"epoch": 2, "step": 786, "loss": 0.3239, "seconds": 252.0, "val": 0.2712, "right": 90.49, "sky": 88.4, "water": 80.5, "ground": 82.6, "rest": 79.5}
+{"epoch": 3, "step": 1179, "loss": 0.3078, "seconds": 381.7, "val": 0.268, "right": 90.61, "sky": 88.7, "water": 80.7, "ground": 82.7, "rest": 79.8}
+{"epoch": 4, "step": 1572, "loss": 0.2949, "seconds": 511.5, "val": 0.2582, "right": 90.94, "sky": 89.3, "water": 81.6, "ground": 83.3, "rest": 80.1}
+{"epoch": 5, "step": 1965, "loss": 0.2874, "seconds": 661.4, "val": 0.2554, "right": 91.04, "sky": 89.4, "water": 82.4, "ground": 83.4, "rest": 80.2}
+{"epoch": 6, "step": 2358, "loss": 0.2774, "seconds": 791.9, "val": 0.2496, "right": 91.2, "sky": 89.6, "water": 82.6, "ground": 83.6, "rest": 80.5}
+{"epoch": 7, "step": 2751, "loss": 0.2651, "seconds": 926.3, "val": 0.2454, "right": 91.37, "sky": 90.1, "water": 82.9, "ground": 83.8, "rest": 80.8}
+{"epoch": 8, "step": 3144, "loss": 0.2579, "seconds": 1140.2, "val": 0.2414, "right": 91.5, "sky": 90.4, "water": 83.2, "ground": 84.0, "rest": 80.9}
+{"epoch": 9, "step": 3537, "loss": 0.2458, "seconds": 1330.9, "val": 0.2396, "right": 91.54, "sky": 90.6, "water": 83.2, "ground": 84.0, "rest": 81.0}
+{"epoch": 10, "step": 3930, "loss": 0.2388, "seconds": 1442.0, "val": 0.2383, "right": 91.59, "sky": 90.7, "water": 83.4, "ground": 84.0, "rest": 81.1}
+{"epoch": 11, "step": 4323, "loss": 0.2331, "seconds": 1569.1, "val": 0.2387, "right": 91.56, "sky": 90.8, "water": 83.2, "ground": 83.9, "rest": 81.1}
+{"epoch": 12, "step": 4716, "loss": 0.2319, "seconds": 1706.0, "val": 0.2391, "right": 91.56, "sky": 90.8, "water": 83.5, "ground": 83.9, "rest": 81.0}
