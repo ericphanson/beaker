@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import torch
-from head import Head, centers, decoded, loss, ordered
+from head import Head, centers, decoded, loss
 from labels import NAMES, errors, in_photo, read, table
 
 SIDE = 640
@@ -36,11 +36,14 @@ class Views:
         queries = np.load(features / f"{split}-queries.npy")[at]
         self.queries = torch.from_numpy(queries.astype("f4"))
         self.boxes = torch.tensor([r["box"] for r in self.rows], dtype=torch.float32)
-        points = []
+        points, known = [], []
         for r in self.rows:
             bird = by_name[r["bird"]]
             goal = truth.get(r["bird"], np.full((16, 2), np.nan))
+            known.append(~np.isinf(goal[:, 0]))
+            goal = np.where(np.isinf(goal), np.nan, goal)
             points.append(to_box(in_photo(goal, bird), r))
+        self.known = torch.tensor(np.stack(known))
         self.points = torch.tensor(np.stack(points), dtype=torch.float32)
         self.visible = self.points[..., 0].isfinite()
         self.birds = by_name
@@ -57,7 +60,7 @@ class Views:
         few = copy.copy(self)
         keep = np.array([is_wanted(row["view"]) for row in self.rows])
         few.rows = [row for row, k in zip(self.rows, keep) if k]
-        for name in ("at", "queries", "boxes", "points", "visible"):
+        for name in ("at", "queries", "boxes", "points", "visible", "known"):
             setattr(few, name, getattr(self, name)[keep])
         return few
 
@@ -66,7 +69,7 @@ class Views:
         if device == "cpu":
             return self
         moved = copy.copy(self)
-        for name in ("queries", "boxes", "points", "visible"):
+        for name in ("queries", "boxes", "points", "visible", "known"):
             setattr(moved, name, getattr(self, name).to(device))
         shape = (len(self.at), *self.cells.shape[1:])
         moved.cells = torch.empty(shape, dtype=torch.int8, device=device)
@@ -147,12 +150,7 @@ def fit(views: Views, args, look=None, log=None) -> Head:
     torch.manual_seed(args.seed)
     rng = np.random.default_rng(args.seed)
     head = Head(
-        views.cells.shape[1],
-        args.width,
-        args.dilations,
-        args.dropout,
-        args.heat,
-        args.judge,
+        views.cells.shape[1], args.width, args.dilations, args.dropout, args.heat
     ).to(args.device)
     best = torch.optim.AdamW(head.parameters(), args.rate, weight_decay=args.decay)
     at = centers(views.cells.shape[-1], args.room).to(args.device)
@@ -170,17 +168,8 @@ def fit(views: Views, args, look=None, log=None) -> Head:
                 group["lr"] = args.rate * warm * (1 + np.cos(np.pi * step / steps)) / 2
             head.train()
             place, seen = head(*views.batch(index))
-            points, visible = views.points[index], views.visible[index]
-            total = loss(
-                place,
-                seen,
-                points,
-                visible,
-                at,
-                args.spread,
-                weight=args.weight,
-                fixed=args.fixed,
-            )
+            labels = [v[index] for v in (views.points, views.visible, views.known)]
+            total = loss(place, seen, *labels, at, args.spread)
             best.zero_grad()
             total.backward()
             torch.nn.utils.clip_grad_norm_(head.parameters(), 1.0)
@@ -219,9 +208,6 @@ def options() -> argparse.ArgumentParser:
     parser.add_argument("--room", type=float, default=1.15)
     parser.add_argument("--heat", type=float, default=1.0)
     parser.add_argument("--spread", type=float, default=0.035)
-    parser.add_argument("--weight", type=float, default=0.5, help="of the visibility")
-    parser.add_argument("--fixed", action="store_true", help="a fixed order of sides")
-    parser.add_argument("--judge", action="store_true", help="see head.py")
     parser.add_argument("--keep", type=float, default=0.99, help="of the mean head")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", default="cpu", help="cpu or cuda")
@@ -247,13 +233,10 @@ def main() -> None:
     train = train.only(args.views, args.random)
     at = centers(train.cells.shape[-1], args.room).to(args.device)
     train, dev = train.on(args.device), dev.on(args.device)
-    if args.fixed:
-        train.points = ordered(train.points)
-        train.visible = train.points[..., 0].isfinite()
 
     def look(head: Head) -> dict:
         found = outputs(head, dev)
-        gap = loss(*found, dev.points, dev.visible, at, args.spread)
+        gap = loss(*found, dev.points, dev.visible, dev.known, at, args.spread)
         joints = said(*found, dev, at)
         return {"dev": round(float(gap), 4), **summary(joints, truth, dev_birds)}
 

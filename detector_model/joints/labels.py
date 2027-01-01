@@ -25,13 +25,17 @@ WINGS = [[10, 11, 12], [13, 14, 15]]
 
 
 def read(paths: list[Path]) -> dict[str, np.ndarray]:
-    """For each picture, the 16 joints on the rulers from 0 to 100. Hidden joints are NaN."""
+    """For each picture, the 16 joints on the rulers from 0 to 100. Hidden joints are NaN, and those that the line leaves
+    out infinite: nobody looked at the wrists and tips of folded wings in the second round."""
     found = {}
     for path in paths:
         for line in path.open():
             each = json.loads(line)
             if "bad" not in each:
-                points = [each.get(name) or [np.nan, np.nan] for name in NAMES]
+                points = [
+                    [np.inf, np.inf] if name not in each else each[name] or [np.nan] * 2
+                    for name in NAMES
+                ]
                 found[each["photo"]] = np.array(points, float)
     return found
 
@@ -88,6 +92,8 @@ def errors(found: dict, truth: dict, birds: pd.DataFrame) -> pd.DataFrame:
         scale = (bird.area[2] - bird.area[0]) / longer_side(bird)
         gaps = np.linalg.norm(points - goal, axis=-1) * scale
         for k, gap in enumerate(gaps):
+            if np.isinf(goal[k, 0]):
+                continue
             is_there, is_said = np.isfinite(goal[k, 0]), np.isfinite(points[k, 0])
             rows.append((bird.name, bird.kind, KIND[k], is_there, is_said, gap))
     return pd.DataFrame(
