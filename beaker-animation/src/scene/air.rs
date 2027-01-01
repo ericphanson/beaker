@@ -189,8 +189,8 @@ impl Air {
                 continue;
             };
             for now in Self::points(scene, time, std::iter::once(seat)) {
-                bird.at = bird.at + (now - seat.at);
-                bird.base = bird.base + (now - seat.at);
+                bird.at += now - seat.at;
+                bird.base += now - seat.at;
             }
         }
     }
