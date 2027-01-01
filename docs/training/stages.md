@@ -27,9 +27,26 @@ A scene doesn't use the map itself, but what follows from it: the end of the sky
 
 COCO-Stuff has one class for grass, whether it is a lawn or a stand of reeds. A walker in the reeds looks wrong, so we added photos of 14 kinds of reeds and high grass from iNaturalist. What a first head takes for ground in them counts as something else, with a quarter of the weight. 600 of these photos are for training, and 213 show how much high grass is still taken for ground.
 
-No photographer of the test is in any other group of the table, or in a list of photographers of our other training and test photos, as far as we know the names. Among the other groups, a few people appear twice: 23 in the photos of high grass and in those for the score, and up to 6 of the 21 dev stages are by people with a photo in one of these two. We don't know the names of the photographers of COCO, but left out everybody of whom we found a photo in COCO. On iNaturalist, the test only has accounts that are newer than iNaturalist 2017, from which the detector learned. The test photos were drawn at random from photos with the name of a bird, and the detector had to find a bird in them. Nobody looked at them before the criteria below were written down. `detector_model/results/stages-test.csv` lists them.
+No photographer of the test is in any other group of the table, or in a list of photographers of our other training and test photos, as far as we know the names. Among the other groups, a few people appear twice: 23 in the photos of high grass and in those for the score, and up to 6 of the 21 dev stages are by people with a photo in one of these two. We don't know the names of the photographers of COCO, but left out everybody of whom we found a photo in COCO. On iNaturalist, the test only has accounts that are newer than iNaturalist 2017, from which the detector learned. The test photos were drawn at random from photos with the name of a bird, and the detector had to find a bird in them. Nobody looked at them before the criteria below were written down, and nobody compared their labels with a head before the head was chosen. `detector_model/results/stages-test.csv` lists them.
 
 [LABELS.md](../../detector_model/stages/LABELS.md) has the instructions for the outlines. On the 36 dev photos, the agent and the author agree for 28 of the 30 photos that the author judged as good or as no stage. But the agent called all 6 photos good in which the author sees little room. After that, we made the definition of "limited" more precise. The dev photos weren't labeled again.
+
+## Choice of the head
+
+We trained two candidates on all 11,997 photos of COCO, one with the photos of high grass and one without them. Before they were finished, we decided to take the one with high grass, unless it offers bands in over 10 points fewer of the good stages and isn't better at wrong places.
+
+| On dev | With high grass | Without |
+|---|---|---|
+| Cells of COCO val2017 that are right | 91.6% | 91.6% |
+| Cells of held-out photos of high grass that count as ground | 1% | 3% |
+| Birds in a wrong place: COCO val2017 | 2.0% | 1.8% |
+| Birds in a wrong place: 21 stages (photos with over 10%) | 2.0% (1 of 19) | 3.0% (2 of 19) |
+| Birds in a wrong place: 36 random photos, if offered (photos with over 10%) | 6.4% (3 of 14) | 4.6% (2 of 15) |
+| Of the good stages among these, offered with a band | 74% (14 of 19) | 79% (15 of 19) |
+
+So we chose the head with high grass. Apart from the high grass itself, the differences are too small to mean anything.
+
+The file of the chosen head has the SHA-256 checksum `d05efc0c…`, and the weights of the score `02044ed8…`.
 
 ## Criteria for the test
 
