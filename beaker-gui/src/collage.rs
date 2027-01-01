@@ -173,8 +173,8 @@ impl Kind {
         Style::of(self.layout(WORD, None))
     }
 
-    /// Whether every bird has one place, so that it can be moved by hand, and decorations can be beside it.
-    pub fn is_loose(self) -> bool {
+    /// Whether every bird has one place, unless a person wants it several times.
+    fn is_loose(self) -> bool {
         self.pattern().is_none() && !matches!(self, Self::Word | Self::Wrapping)
     }
 
@@ -316,6 +316,12 @@ impl Knob {
                 Dial::Frieze => "Rows",
                 Dial::Symmetry => "Symmetry",
                 Dial::Letters => "Font",
+                Dial::Times => "Repeat",
+                Dial::Middle => "Middle bird",
+                Dial::Hole => "Open middle",
+                Dial::Wires => "Wires",
+                Dial::Rows => "Rows",
+                Dial::Depth => "Depth",
                 Dial::Sizes => "True sizes",
             },
         }
@@ -614,6 +620,12 @@ impl Recipe {
         self.tuning(kind).looks.unwrap_or_default()
     }
 
+    /// Whether every bird has one place, so that it can be moved by hand, and decorations can be beside it.
+    pub fn is_loose(&self, kind: Kind) -> bool {
+        let times = self.tuning(kind).dials.count(Dial::Times);
+        kind.is_loose() && times.is_none_or(|times| times < 2)
+    }
+
     pub fn max_turn(&self, kind: Kind) -> f32 {
         self.tuning(kind).turn.unwrap_or(kind.style().max_turn)
     }
@@ -675,6 +687,8 @@ impl Recipe {
                     Dial::Close => 100.0,
                     // So that there is more to find in other arrangements. See `Rosette::variant`.
                     Dial::Facing => (tuning.seed % 2) as f32,
+                    Dial::Times => 1.0,
+                    Dial::Depth => 60.0,
                     _ => 3.0,
                 }),
             ),
@@ -1103,7 +1117,7 @@ impl Choice {
         };
         let mut hands = Vec::from_iter(birds.iter().filter_map(hand));
         hands.order_by_key(|(_, hand)| hand.raised);
-        let decorations = self.decorations.iter().filter(|_| kind.is_loose());
+        let decorations = self.decorations.iter().filter(|_| recipe.is_loose(kind));
         let decorations = decorations.map(|one| {
             let hand = self.hands.get(&one.number);
             (*one, hand.copied().unwrap_or_default())

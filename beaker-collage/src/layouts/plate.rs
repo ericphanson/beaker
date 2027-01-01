@@ -12,7 +12,7 @@ use crate::place::Place;
 use crate::setting::{Caption, Lettering, Setting};
 use crate::text::{captions, Line};
 use crate::typeface::Typeface;
-use crate::Look;
+use crate::{Dial, Dials, Look};
 
 /// How much heads count for the sizes of the birds.
 const HEADS: f32 = 0.55;
@@ -39,6 +39,10 @@ const ABOVE: f32 = 0.4;
 const BELOW: f32 = 0.9;
 /// The most rows.
 const ROWS: usize = 16;
+/// In a number of rows that somebody has chosen, birds have at least this fraction of their usual size, and names at least
+/// this distance, in heights of letters.
+const KEPT: f32 = 0.5;
+const APART: f32 = 1.0;
 
 /// A bird with its caption.
 struct Cell {
@@ -67,27 +71,50 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
     let room = canvas - Point::new(margin, margin) * 2.0;
     let gap = task.style.spacing.max(0.0);
 
-    // For each number of rows the largest size at which they have room.
-    let mut best: Option<(f32, Vec<usize>)> = None;
-    for rows in 1..=ROWS.min(count) {
-        (task.progress)(rows as f32 / (ROWS + 1) as f32)?;
-        let (mut low, mut high) = (best.as_ref().map_or(0.0, |(size, _)| *size), short);
+    // If the rows have room at this size, and names this distance, where they end.
+    let fits = |rows: usize, size: f32, apart: f32| {
+        let widths = Vec::from_iter(cells.iter().map(|cell| cell.wide(size, apart)));
+        let ends = breaks(&widths, rows, room.x, gap * size)?;
+        let heights = heights(&cells, &ends, size, text);
+        let needed = heights.iter().map(|(bird, names)| bird + names);
+        (needed.sum::<f32>() <= room.y).then_some(ends)
+    };
+    // The largest size at which they do, if that is more than `low`.
+    let largest = |rows: usize, mut low: f32, apart: f32| {
+        let (mut best, mut high) = (None, short);
         for _ in 0..16 {
             let size = (low + high) / 2.0;
-            let ends = breaks(&cells, rows, size, room.x, gap);
-            let ends = ends.filter(|ends| {
-                heights(&cells, ends, size, text)
-                    .iter()
-                    .map(|(bird, names)| bird + names)
-                    .sum::<f32>()
-                    <= room.y
-            });
-            if let Some(ends) = ends {
+            if let Some(ends) = fits(rows, size, apart) {
                 low = size;
                 best = Some((size, ends));
             } else {
                 high = size;
             }
+        }
+        best
+    };
+    let mut best: Option<(f32, Vec<usize>)> = None;
+    let most = ROWS.min(count);
+    for rows in 1..=most {
+        (task.progress)(rows as f32 / (ROWS + 1) as f32)?;
+        let low = best.as_ref().map_or(0.0, |(size, _)| *size);
+        best = largest(rows, low, 0.0).or(best);
+    }
+    let (mut limits, mut apart) = (Vec::new(), 0.0);
+    if let Some((size, ends)) = &mut best {
+        // Somebody can choose another number of rows, unless the birds get much smaller or names touch each other.
+        let (usual, smallest, distance) = (ends.len(), KEPT * *size, APART * text);
+        let is_fine = |rows: &usize| fits(*rows, smallest, distance).is_some();
+        let least = (1..usual).rev().take_while(is_fine).last();
+        let most = (usual + 1..=most).take_while(is_fine).last();
+        let (least, most) = (least.unwrap_or(usual), most.unwrap_or(usual));
+        limits.push((Dial::Rows, [least, most].map(|rows| rows as f32)));
+        let own = task.style.dials.count(Dial::Rows);
+        let own = own.map(|own| own.clamp(least, most));
+        let own = own.filter(|own| *own != usual);
+        if let Some(other) = own.and_then(|own| largest(own, smallest, distance)) {
+            (*size, *ends) = other;
+            apart = distance;
         }
     }
     // Even very small birds may not have room, for example below long names on a narrow canvas.
@@ -102,7 +129,11 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
         .map(|(bird, names)| bird + names)
         .sum::<f32>();
     let spare = ((room.y - needed) / ends.len().max(1) as f32).max(0.0);
-    let mut setting = Setting::default();
+    let mut setting = Setting {
+        dials: Dials::from_iter([(Dial::Rows, ends.len() as f32)]),
+        limits,
+        ..Setting::default()
+    };
     let mut places = Vec::new();
     let mut y = margin + 0.5 * spare;
     let mut first = 0;
@@ -118,11 +149,11 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
         setting
             .rows
             .push([y - (above + 0.5 * spare) / 2.0, y + height]);
-        let used = row.iter().map(|cell| cell.wide(size)).sum::<f32>();
+        let used = row.iter().map(|cell| cell.wide(size, apart)).sum::<f32>();
         let gap = (room.x - used) / row.len() as f32;
         let mut x = margin + gap / 2.0;
         for cell in row {
-            let wide = cell.wide(size);
+            let wide = cell.wide(size, apart);
             let middle = x + wide / 2.0;
             x += wide + gap;
             // Birds stand on a line. Those in flight are above it.
@@ -160,8 +191,9 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
 }
 
 impl Cell {
-    fn wide(&self, size: f32) -> f32 {
-        (self.bounds.size().x * size).max(self.width)
+    /// `apart` is the distance to the name beside it.
+    fn wide(&self, size: f32, apart: f32) -> f32 {
+        (self.bounds.size().x * size).max(self.width + apart)
     }
 }
 
@@ -222,18 +254,17 @@ fn halves(name: &str) -> Vec<&str> {
     })
 }
 
-/// The end of each row, so that the rows are filled evenly at this size. `None` if there is no room.
-fn breaks(cells: &[Cell], rows: usize, size: f32, room: f32, gap: f32) -> Option<Vec<usize>> {
-    let count = cells.len();
-    let widths = Vec::from_iter(cells.iter().map(|cell| cell.wide(size)));
+/// The end of each row, so that the rows are filled evenly with things of these widths. `None` if there is no room.
+fn breaks(widths: &[f32], rows: usize, room: f32, gap: f32) -> Option<Vec<usize>> {
+    let count = widths.len();
     // For each row and each end of it, the least cost and where the row starts.
     let mut least = vec![vec![(f32::INFINITY, 0); count + 1]; rows + 1];
     least[0][0].0 = 0.0;
     for row in 1..=rows {
         for end in 1..=count {
-            let mut used = -gap * size;
+            let mut used = -gap;
             for start in (0..end).rev() {
-                used += widths[start] + gap * size;
+                used += widths[start] + gap;
                 if used > room {
                     break;
                 }
@@ -368,6 +399,61 @@ mod tests {
         }
         let most = |all: &[f32]| all.iter().copied().fold(0.0, f32::max);
         assert_eq!([most(&still), most(&turned)], [0.0; 2]);
+    }
+
+    #[test]
+    fn only_useful_numbers_of_rows_can_be_chosen() {
+        let mut dice = Dice::new(11);
+        for count in [1, 2, 6, 16, 40] {
+            let birds = Vec::from_iter((0..count).map(|_| odd_bird(&mut dice)));
+            let with = |rows: Option<usize>| {
+                let dials = rows.map(|rows| (Dial::Rows, rows as f32));
+                let style = Style {
+                    dials: dials.into_iter().collect(),
+                    ..Style::of(crate::Layout::Plate)
+                };
+                arrange(&birds, [1200, 900], &style, &|_| true).unwrap()
+            };
+            let usual = with(None);
+            let number = |found: &Arrangement| found.setting.dials.count(Dial::Rows).unwrap();
+            let [(Dial::Rows, limits)] = usual.setting.limits[..] else {
+                panic!("the limits are missing");
+            };
+            let [least, most] = limits.map(|rows| rows as usize);
+            assert!((least..=most).contains(&number(&usual)) && most <= count);
+            assert_eq!(with(Some(number(&usual))).places, usual.places);
+            for rows in 1..=16 {
+                let found = with(Some(rows));
+                assert_eq!(number(&found), rows.clamp(least, most));
+                assert_eq!(found.setting.limits, usual.setting.limits);
+                if number(&found) == number(&usual) {
+                    continue;
+                }
+                for (place, other) in birds_of(&found).into_iter().zip(birds_of(&usual)) {
+                    assert!(
+                        place > 0.499 * other,
+                        "a bird shrinks from {other} to {place}"
+                    );
+                }
+                let names = Vec::from_iter(found.setting.captions.iter().map(|name| {
+                    let wide = Line::new(&name.text, Typeface::Book).width * name.size;
+                    (name, name.at.x - wide / 2.0, name.at.x + wide / 2.0)
+                }));
+                for (one, _, right) in &names {
+                    for (other, left, _) in &names {
+                        let is_beside = one.at.y == other.at.y && one.at.x < other.at.x;
+                        assert!(!is_beside || left - right > 0.9 * one.size, "names touch");
+                    }
+                }
+            }
+        }
+    }
+
+    /// The sizes of the birds by their numbers.
+    fn birds_of(found: &Arrangement) -> Vec<f32> {
+        let mut places = Vec::from_iter(found.places.iter().map(|place| (place.bird, place.size)));
+        places.sort_by_key(|(bird, _)| *bird);
+        places.into_iter().map(|(_, size)| size).collect()
     }
 
     #[test]

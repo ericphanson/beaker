@@ -219,10 +219,20 @@ impl Collages {
             first.extend([Knob::Piece, Knob::Angle]);
         }
         let is_desk = cx.frame.is_desk();
-        let has_pages = !is_desk && first.len() + more.len() > ON_PHONE;
+        // A switch has its name inside, and takes up the room of two knobs.
+        let room = |knobs: &[Knob]| -> usize {
+            let each = knobs.iter().map(|one| 1 + usize::from(one.is_switch()));
+            each.sum()
+        };
+        let has_pages = !is_desk && room(&first) + room(&more) > ON_PHONE;
         let mut shown = first;
         let other = if has_pages {
-            more.splice(..0, shown.split_off(shown.len().min(ON_PHONE - 1)));
+            // One place is for the button that leads to the others.
+            let count = (0..=shown.len()).rev();
+            let count = count
+                .into_iter()
+                .find(|count| room(&shown[..*count]) < ON_PHONE);
+            more.splice(..0, shown.split_off(count.unwrap_or(0)));
             let is_over = self.turned_over == Some(kind);
             if is_over {
                 shown = more;
@@ -413,7 +423,7 @@ impl Collages {
     fn knob(&self, ui: &mut Ui, one: Knob, width: f32, change: &mut Option<(Knob, Turned)>) {
         let kind = self.kind();
         let (value, is_own) = self.knob_value(one);
-        let range = one.range(kind);
+        let range = self.knob_range(one);
         // While one is turned, the others are quiet.
         let is_quiet = self.turning.is_some_and(|turning| turning != one);
         let width = if one.is_switch() {
@@ -439,7 +449,7 @@ impl Collages {
                 }
                 return;
             }
-            if one == Knob::Own(Dial::Birds) && self.to_repeat() < 2 {
+            if range[0] == range[1] || one == Knob::Own(Dial::Birds) && self.to_repeat() < 2 {
                 ui.disable();
             }
             let text = one.text(value);
