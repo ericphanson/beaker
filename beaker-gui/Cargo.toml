@@ -79,3 +79,10 @@ fast_image_resize.opt-level = 3
 image.opt-level = 3
 image-webp.opt-level = 3
 zune-jpeg.opt-level = 3
+
+# For `just web-build web-quick`: without what takes long and mostly makes the download smaller
+[profile.web-quick]
+inherits = "web"
+lto = false
+codegen-units = 16
+incremental = true

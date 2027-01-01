@@ -109,11 +109,12 @@ web-setup:
     rustup target add wasm32-unknown-unknown wasm32-wasip1-threads
     cargo install wasm-bindgen-cli --locked --version "$(grep -A 1 '^name = "wasm-bindgen"$' beaker-gui/Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')"
 
-# Build the website into target/site. Needs npm, uv, a network and the tools of web-setup
-web-build:
+# Needs npm, uv, a network and the tools of web-setup. With the profile web-quick, the build is faster and the download larger
+# Build the website into target/site. To look at a change or test it, `just web-build web-quick` is enough
+web-build profile="web":
     #!/usr/bin/env bash
     set -euo pipefail
-    site=target/site wasm="${CARGO_TARGET_DIR:-beaker-gui/target}/wasm32-unknown-unknown/web/beaker-gui.wasm"
+    site=target/site wasm="${CARGO_TARGET_DIR:-beaker-gui/target}/wasm32-unknown-unknown/{{ profile }}/beaker-gui.wasm"
     export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="-C target-feature=+simd128" # Browsers have it since 2023
     npm ci --prefix beaker-gui/web --ignore-scripts --no-audit --no-fund
     mkdir -p "$site"
@@ -121,7 +122,7 @@ web-build:
     # One program for the page and one for its web workers. They share the files in snippets/
     for program in "page beaker-gui" "workers,tables beaker-work"; do
         read -r features name <<< "$program"
-        cargo build --profile web --target wasm32-unknown-unknown --manifest-path beaker-gui/Cargo.toml --no-default-features --features "$features"
+        cargo build --profile {{ profile }} --target wasm32-unknown-unknown --manifest-path beaker-gui/Cargo.toml --no-default-features --features "$features"
         wasm-bindgen --target web --no-typescript --remove-name-section --out-name "$name" --out-dir "$site/app" "$wasm"
     done
     # Directories are named after their version, because browsers and sw.js keep the files in them
@@ -152,7 +153,7 @@ web-build:
     sed "s|\./app/session_web.js|./app/$session|; s|\./app/|./$app/|g; s|\./runtime/|./$runtime/|; s|</html>|<!-- $runtime $examples $backgrounds $fonts -->\n</html>|" \
         beaker-gui/web/index.html > "$site/index.html"
     cat beaker-gui/web/node_modules/fzstd/umd/index.js beaker-gui/web/sw.js > "$site/sw.js"
-    node beaker-gui/web/pack.mjs "$site"/*/*.{wasm,ttf,txt}
+    PROFILE={{ profile }} node beaker-gui/web/pack.mjs "$site"/*/*.{wasm,ttf,txt}
     cp beaker-gui/web/models.md5 LICENSE NOTICE "$site"
     # For `just web-speed`
     echo "$(git show -s --format='%h %cI' --abbrev=7)$(git diff --quiet HEAD || echo ' with changes')" > "$site/commit.txt"
