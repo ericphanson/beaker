@@ -41,6 +41,7 @@ pub mod detect;
 pub mod identify;
 pub mod models_list;
 pub mod pictures;
+pub mod plan;
 pub mod quality;
 pub mod version;
 
