@@ -27,13 +27,14 @@ struct Press {
 impl Press {
     /// The one on `id`, after this frame. `value` is for a new one.
     fn of(ui: &Ui, id: Id, value: f32) -> Option<(Self, Pos2)> {
-        let (to, origin, is_new, is_finger) = ui.input(|input| {
+        let (to, origin, is_new, is_down, is_finger) = ui.input(|input| {
             let pointer = &input.pointer;
             (
                 // A finger that lets go has no latest position.
                 pointer.interact_pos(),
                 pointer.press_origin(),
                 pointer.any_pressed(),
+                pointer.any_down(),
                 input.any_touches(),
             )
         });
@@ -49,7 +50,9 @@ impl Press {
         };
         let to = to?;
         let moved = to - press.at;
-        if press.way == Way::Open && press.is_finger && moved.abs().max_elem() >= CLEAR {
+        // What is handed over in the last frame would never be let go.
+        let is_open = press.way == Way::Open && press.is_finger && is_down;
+        if is_open && moved.abs().max_elem() >= CLEAR {
             if moved.x.abs() > moved.y.abs() {
                 press.way = Way::Side;
                 press.at.x += CLEAR.copysign(moved.x);
@@ -371,6 +374,15 @@ pub mod tests {
             touch(&mut gui, TouchPhase::End, (at + vec2(3.0, 2.0)).into());
             assert_eq!(gui.state().0, before, "{k}");
         }
+        // It moves far enough only in the frame in which it lets go.
+        let at = places[SLIDER].center();
+        touch(&mut gui, TouchPhase::Start, at.into());
+        touch(&mut gui, TouchPhase::Move, (at + vec2(0.0, 7.0)).into());
+        let end = at + vec2(0.0, 20.0);
+        gui.input_mut().events.push(Event::PointerMoved(end));
+        touch(&mut gui, TouchPhase::End, end.into());
+        assert_eq!(gui.ctx.dragged_id(), None);
+        assert_eq!(gui.state().0, before);
         let mut mouse = |at: Pos2, by: Vec2| {
             for event in [Event::PointerMoved(at), button(at, true)] {
                 gui.event(event);

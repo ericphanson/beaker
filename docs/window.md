@@ -129,11 +129,11 @@ Use the widgets in `widgets.rs` instead of styling egui's own, so that everythin
 | `view::tiles_of` | The place of a grid, and of its index if the list is long enough for one: two screens on a computer, three on a phone |
 | `Icon` | The icons of the places and of "Find". They always stand with a word |
 | `Fate`, `flag` | Marks on tiles. `Fate` is the same everywhere: a round sign for a kept photo, blue if the user has decided it, and a pale tile with a cross for a rejected one |
-| `scroll` | Everything that scrolls and isn't a `Grid`, such as lists, sheets and drawers. Its content is where the finger is in the same frame, which it isn't in a `ScrollArea` |
+| `scroll` | Everything that scrolls and isn't a `Grid`, such as lists, sheets and drawers. Its content is where the finger is in the same frame, which it isn't in a `ScrollArea`. A finger that moves up or down scrolls it, also if it was put down on a knob, a slider or a `row` (`widgets/finger.rs`) |
 | `row` | Things beside each other that don't always fit: options, dials, pictures, tabs, filters. A finger, a mouse or its wheel moves them to the side. The wheel does so only after the pointer was moved onto the row, so that nobody who scrolls a page gets stuck in it, and at the end of the row it moves the page. The row fades out where it goes on, and its gaps are chosen so that the last visible thing is clearly cut. What is chosen (`Row::item`) is in view when the row appears. On a computer, a row can go on in the next line instead |
-| `Slider`, `stars` | A value on a line with a handle that says what it is, and five stars to touch |
+| `Slider`, `stars` | A value on a line with a handle that says what it is, and five stars to touch. A mouse brings the handle to where it clicks. A finger only moves it from where it is, after 8 points to the side, so that a tap or the beginning of scrolling changes nothing |
 | `Film` | The shots of a series. A finger that slides along it flips through them, and holding selects |
-| `knob` | A round knob for a number. A finger that moves up or to the right turns it, and a double click returns to the usual value. `Turned` says whether it is still being turned |
+| `knob` | A round knob for a number. A mouse turns it up or to the right, and a finger only to the side, because up and down scroll. A double click returns to the usual value. `Turned` says whether it is still being turned |
 | `histogram`, `dial`, `calendar` | Filters for sharpness, direction and date |
 | `elided`, `lines`, `line`, `painted_title` | Text and lines that are painted directly |
 
