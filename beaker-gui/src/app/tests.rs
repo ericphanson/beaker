@@ -2315,6 +2315,21 @@ fn a_collage_without_birds_because_of_filters_says_so() {
 }
 
 #[test]
+fn an_example_photo_says_who_took_it() {
+    let mut gui = gui_at(4.0, [1280.0, 800.0], Vec::new(), Folders::default());
+    gui.state_mut().show_examples();
+    gui.step();
+    for (photo, example) in examples::list().iter().enumerate().take(3) {
+        let ctx = gui.ctx.clone();
+        let page = Action::Visit(Place::Photos, Step::Photo(Item::bird(photo, 0)));
+        gui.state_mut().apply(page, &ctx);
+        step(&mut gui);
+        let credit = format!("Photo by {}, CC0 1.0", example.author);
+        assert_sees(&gui, &[credit.as_str()]);
+    }
+}
+
+#[test]
 fn birds_that_could_not_be_cut_out_are_tried_again() {
     let mut gui = gui_at(4.0, [390.0, 844.0], Vec::new(), Folders::default());
     let ctx = gui.ctx.clone();

@@ -4,7 +4,7 @@ use beaker::detector::{Bird, Class, Found};
 use beaker::sharpness;
 use beaker::species::{LocationSource, Name, Rank};
 use egui::{pos2, vec2, Align2, Color32, Key, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2};
-use egui::{StrokeKind, UiBuilder, WidgetInfo};
+use egui::{OpenUrl, StrokeKind, UiBuilder, WidgetInfo};
 
 mod layers;
 mod typical;
@@ -13,6 +13,7 @@ use super::{Action, Aside, Cx, Drawer, Tab, Title, Tone, Verb, View};
 use crate::collection::{
     along, around, direction, family_title, short, title_of, Doing, Item, Within,
 };
+use crate::examples;
 use crate::nav::{Over, Place, Step};
 use crate::outline::{Outlines, Traced};
 use crate::parts::{self, Asked, Part, Parts};
@@ -1058,6 +1059,13 @@ fn about(ui: &mut Ui, cx: &Cx, item: Item) {
     let quality = record.quality;
     lines.extend(quality.map(|quality| format!("Technical quality {quality:.0} of 100")));
     lines.iter().for_each(|line| say(ui, line, ink()));
+    let example = examples::at(&one.source.path).filter(|_| cx.has_examples);
+    if let Some(example) = example {
+        let text = format!("Photo by {}, {}", example.author, example.license);
+        if widgets::link(ui, &text).clicked() {
+            ui.ctx().open_url(OpenUrl::new_tab(&example.source));
+        }
+    }
     let name = RichText::new(one.file_name())
         .font(sans(SMALL))
         .color(pencil());
