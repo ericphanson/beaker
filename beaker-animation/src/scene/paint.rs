@@ -55,7 +55,7 @@ impl Layer {
         }
     }
 
-    fn plain(color: [u8; 3]) -> Self {
+    pub(super) fn plain(color: [u8; 3]) -> Self {
         Self::new(Look::Plain(color))
     }
 
@@ -85,8 +85,45 @@ impl Layer {
         layer
     }
 
+    /// A small dot with a soft edge.
+    pub(super) fn dot(&mut self, center: Point, radius: f32, opacity: f32) {
+        const AROUND: u32 = 8;
+        let first = self.points.len() as u32;
+        self.points.push(center);
+        self.opacity.push(opacity);
+        for (reach, share) in [(0.5, 1.0), (1.0, 0.0)] {
+            for k in 0..AROUND {
+                let (sin, cos) = libm::sincosf(k as f32 / AROUND as f32 * TAU);
+                self.points
+                    .push(center + Point::new(cos, sin) * (reach * radius));
+                self.opacity.push(opacity * share);
+            }
+        }
+        for k in 0..AROUND {
+            let [a, b] = [k, (k + 1) % AROUND].map(|k| first + 1 + k);
+            let [c, d] = [a, b].map(|k| k + AROUND);
+            self.triangles.extend([[first, a, b], [a, b, c], [b, d, c]]);
+        }
+    }
+
+    /// A straight line with soft edges.
+    pub(super) fn stroke(&mut self, [a, b]: [Point; 2], width: f32, opacity: f32) {
+        let along = (b - a).unit();
+        let aside = Point::new(-along.y, along.x) * width;
+        let first = self.points.len() as u32;
+        for (off, share) in [(-1.0, 0.0), (-0.45, 1.0), (0.45, 1.0), (1.0, 0.0)] {
+            self.points.extend([a + aside * off, b + aside * off]);
+            self.opacity.extend([opacity * share; 2]);
+        }
+        for side in 0..3 {
+            let k = first + 2 * side;
+            self.triangles
+                .extend([[k, k + 1, k + 2], [k + 1, k + 3, k + 2]]);
+        }
+    }
+
     /// A thin line with soft edges through these points, each with its opacity.
-    fn line(&mut self, along: &[(Point, f32)], width: f32) {
+    pub(super) fn line(&mut self, along: &[(Point, f32)], width: f32) {
         let first = self.points.len() as u32;
         for (at, opacity) in along {
             for (off, share) in [(-width, 0.0), (0.0, 1.0), (width, 0.0)] {

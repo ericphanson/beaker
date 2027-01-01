@@ -288,6 +288,7 @@ dependencies = [
 name = "beaker-animation"
 version = "0.8.0"
 dependencies = [
+ "ab_glyph",
  "anyhow",
  "beaker-collage",
  "color_quant",

@@ -52,6 +52,7 @@ fn main() -> anyhow::Result<()> {
         let name = photo.path.file_stem().unwrap_or_default().to_string_lossy();
         for (k, mut bird) in cut.into_iter().flatten().enumerate() {
             bird.about.habitat = found.habitat.map(|habitat| habitat.name);
+            bird.about.habitat_sure = found.habitat.map(|habitat| habitat.confidence);
             let file = format!("{name}-{k}.png");
             bird.pixels.save(out.join(&file))?;
             let mut about = serde_json::to_value(&bird.about)?;

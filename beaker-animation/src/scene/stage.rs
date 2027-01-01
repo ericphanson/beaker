@@ -5,6 +5,8 @@ use beaker_collage::pose::Habitat;
 use beaker_collage::Scenery;
 use serde::{Deserialize, Serialize};
 
+use crate::reason::{Reason, Source};
+
 /// A picture in which birds can move. Heights are fractions of the height of the upright picture from the top, and widths are
 /// fractions of its width.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -112,38 +114,56 @@ impl Stage {
         self.water.is_some() >= needs.water && self.ground.is_some() >= needs.ground
     }
 
-    /// The stage that suits the birds best. `habitats` counts the birds from each habitat.
-    pub fn choose(needs: Needs, habitats: &[(Habitat, usize)]) -> Self {
+    /// The stage that suits the birds best, and why. `habitats` counts the birds from each habitat.
+    pub fn choose(needs: Needs, habitats: &[(Habitat, usize)]) -> (Self, Reason) {
         let only_sky = !needs.water && !needs.ground;
         let score = |stage: &Stage| {
             let points = |(habitat, count): &(Habitat, usize)| {
                 let place = stage.habitats.iter().position(|one| one == habitat);
                 place.map_or(0.0, |place| *count as f32 / (1.0 + 0.4 * place as f32))
             };
-            let suits = habitats.iter().map(points).sum::<f32>();
+            let suits = habitats.iter().map(points);
+            let most = suits
+                .clone()
+                .enumerate()
+                .filter(|(_, points)| *points > 0.0);
+            let most = most.max_by(|(_, a), (_, b)| a.total_cmp(b));
+            let suits = suits.sum::<f32>();
             // Birds in the air have more room if there is nothing else, and water without swimmers looks empty.
             let is_empty =
                 stage.water.is_some() != needs.water || stage.ground.is_some() != needs.ground;
-            suits
+            let score = suits
                 - if is_empty { 0.6 } else { 0.0 }
                 - if only_sky && stage.sky < 0.8 {
                     1e3
                 } else {
                     0.0
-                }
+                };
+            (score, most.map(|(k, _)| habitats[k]))
         };
-        let mut best: Option<(f32, Self)> = None;
+        let mut best: Option<(f32, Option<(Habitat, usize)>, Self)> = None;
         for stage in STAGES
             .iter()
             .map(Self::from)
             .filter(|stage| stage.has(needs))
         {
-            let score = score(&stage);
-            if best.as_ref().is_none_or(|(most, _)| score > *most) {
-                best = Some((score, stage));
+            let (score, habitat) = score(&stage);
+            if best.as_ref().is_none_or(|(most, ..)| score > *most) {
+                best = Some((score, habitat, stage));
             }
         }
-        best.map_or_else(|| (&STAGES[0]).into(), |(_, stage)| stage)
+        let (habitat, stage) = match best {
+            Some((_, habitat, stage)) => (habitat, stage),
+            None => (None, (&STAGES[0]).into()),
+        };
+        let known = match habitat {
+            Some((habitat, 1)) => format!("One bird in this habitat: {habitat}"),
+            Some((habitat, count)) => format!("{count} birds in this habitat: {habitat}"),
+            None => "What the birds do in their photos".into(),
+        };
+        let name = stage.scenery.map_or("the first one", Scenery::name);
+        let why = Reason::new(known, Source::Photo, format!("The picture is {name}"));
+        (stage, why)
     }
 
     /// The part of the picture that a canvas with this ratio of its width to its height shows, in fractions of the picture. A
@@ -223,17 +243,22 @@ mod tests {
             ground,
             sky: true,
         };
-        let choose = |needs, habitat| Stage::choose(needs, &[(habitat, 3)]).scenery.unwrap();
+        let choose = |needs, habitat| {
+            let (stage, why) = Stage::choose(needs, &[(habitat, 3)]);
+            assert!(why
+                .known
+                .contains(&format!("3 birds in this habitat: {habitat}")));
+            stage.scenery.unwrap()
+        };
         assert_eq!(choose(needs(true, true), Shore), Scenery::Sea);
         assert_eq!(choose(needs(true, false), Wetland), Scenery::River);
         assert_eq!(choose(needs(false, true), Forest), Scenery::Woods);
         assert_eq!(choose(needs(false, false), OpenLand), Scenery::Sky);
-        assert_eq!(
-            Stage::choose(needs(true, false), &[]).scenery,
-            Some(Scenery::Dusk)
-        );
         // Nothing has to be known.
-        assert!(Stage::choose(needs(false, true), &[]).ground.is_some());
+        let (stage, why) = Stage::choose(needs(true, false), &[]);
+        assert_eq!(stage.scenery, Some(Scenery::Dusk));
+        assert!(!why.known.contains("habitat"));
+        assert!(Stage::choose(needs(false, true), &[]).0.ground.is_some());
     }
 
     #[test]
