@@ -16,7 +16,7 @@ Three rules decided most of what follows:
 | `stage.rs` | `Stage` describes where the water, the ground and the sky are in a picture, and `Stage::choose` finds the one that suits the birds |
 | `plan.rs` | `Scene::new` leaves out bad birds, sets their sizes, and finds a route for each bird |
 | `route.rs` | The routes: where a bird is at a moment, how large, and how it is turned |
-| `idle.rs` | What a resting bird does in its place: it looks around, pecks, shifts its weight or ruffles its tail |
+| `../idle.rs`, `../pace.rs` | What a bird does in its place, such as looking around or pecking, and when. Collages use them, too |
 | `trip.rs` | A bird that flies away and comes back, with two photos |
 | `paint.rs` | `Scene::layers` returns everything that is in front of the stage as textured meshes, from back to front. `Stickers` paints them without a GPU, for files |
 | `explain.rs`, `text.rs` | The tags beside the birds, the marks on the stage, and their letters |
@@ -71,7 +71,7 @@ We chose the rule with the same pieces, so these numbers are a little too good.
 
 **In the air.** Two or three birds share one circle and are evenly distributed over it, so they circle each other. The circle is seen from a little below: it is 30 to 46% as high as it is wide, and a bird is 22% larger in front and 22% smaller behind. Speed, radius and height change slowly, and the bird leans into the curve. Its whole circle has to fit into the picture, with its wings. If a picture is narrow, the circle is flatter and the birds are smaller, because a head that is cut off in each lap looks worse. There are circles if the scene only has birds in the air, or birds on wires. Above birds on the ground or on the water, the others fly past one after the other, which is calmer. Birds that are seen from the front come closer from far away, and hummingbirds and kestrels hover.
 
-How the wings beat depends on the species (`traits.flight`): eagles soar with few beats, gulls beat their wings and glide in turns, small songbirds close their wings between short rows of beats and bounce up and down with them, and ducks beat all the time. Without a name, a bird beats its wings all the time, slowly.
+How the wings beat depends on the species (`traits.flight`): eagles soar with few beats, gulls beat their wings and glide in turns, small songbirds close their wings between short rows of beats and bounce up and down with them, and ducks beat longer rows. In truth, ducks never pause, but that looks restless. Without a name, a bird beats its wings and glides in turns.
 
 We tried to let birds that are seen from directly below turn freely, like a picture on a turntable. If the bird wasn't really seen from below, it flew upside down. The detector can't tell yet, so these birds also keep their upright side.
 
@@ -85,7 +85,27 @@ If the feet are hidden in the photo, for example by grass, a bird on bare sand w
 
 **On a wire.** Birds that sit in the photo get a wire. If there are more than six, or if they are too wide for it, they get more wires at other heights: up to four, or up to two above the horizon if there are other birds on the ground, on the water or in the air. Some birds turn around, so each has as much room on both sides of its feet as its longer side needs. The gaps between the birds are random. In a photo of your own, wires are only strung in front of the sky, because in front of a meadow or a lake they look pasted on. If less than a fifth of the canvas is sky, birds that sit are left out, and others take their places. Only if fewer than three other birds would be there, up to six birds share one wire at the top. With the same 25 photos of birds in front of 21 landscapes, this rule changes 13 scenes: 8 landscapes with ground have 8 birds and no wire instead of 12 birds and one wire, and 5 lakes without sky have 8 birds and one wire instead of 11 birds and two wires.
 
-**Resting** (`Plot::Rest`) is the quiet kind of scene: all birds stay in their places. If another photo shows the same species in flight and from the side, one of the birds crouches, leaps, and flies away after a few seconds. The others look up, one after the other, and it comes back before the loop ends, from the other side. A small bird flies faster, so that it is outside of the picture before its way back begins. In loops shorter than 5 seconds, nobody flies away. The bird changes its photo during the leap, when the wings move most.
+**Resting** (`Plot::Rest`) is the quiet kind of scene: all birds stay in their places. If another photo shows the same species in flight and from the side, one of the birds crouches, leaps, and flies away after about a third of the loop. A few of the others look up, one after the other, and it comes back before the loop ends, from the other side. So that it doesn't fly across the others, it sits on the highest wire, and it goes to the side and climbs at the angle with the fewest birds in its way. A small bird flies faster, so that it is outside of the picture before its way back begins. In loops shorter than 6 seconds, nobody flies away. The bird changes its photo during the leap, when the wings move most.
+
+## Pace
+
+The animations should be like the films that people leave running while they work: something small happens, then nothing for a moment, and then something else. At first, every bird had a pace of its own. With 20 birds, a movement then began every 0.14 seconds, and the picture was restless, however calm each of them was. Now `pace.rs` sets the pace for the whole picture, and `idle.rs` decides which bird does something.
+
+- **Moments.** In a scene, something begins every 2.4 seconds on average (`GAP` in `plan.rs`), and in a collage every 1.7 seconds (`GAP` in `act.rs`), no matter how many birds there are. A single bird moves half as often. Most of the gaps are short and a few are long, almost three times as long as the average, because people soon notice a regular pace.
+- **Birds.** They get the moments in random order. Birds that are close together rarely move one right after the other, and some birds move more than others. All of them breathe and blink in the meantime.
+- **Quiet times.** If a bird flies away, a pod turns around or somebody flies past, nothing else begins for up to 2 seconds before and 3.5 seconds after that.
+- **Movements** begin and end slowly, in the pose of the photo. A bird that looks somewhere keeps looking there for 4 to 16 seconds. A test compares the poses of loops with many lengths every 0.01 seconds, so nothing jumps, also where the loop begins again.
+- **Length.** A loop has 36 seconds (`SECONDS`), because people notice the repetition of a shorter one.
+
+| A movement begins every | 3 birds | 8 birds | 12 birds | 20 birds |
+|---|---|---|---|---|
+| In a scene at rest | 2.2 s | 1.6 s | 1.6 s | 1.7 s |
+| In a scene on the move | 2.6 s | 1.8 s | 1.6 s | 1.2 s |
+| In a collage | 2.6 s | 1.9 s | 1.8 s | 1.7 s |
+
+We measured this with 217 CC0 birds (`pace.rs` in the examples). On the move, steps and turns of the swimmers count, too.
+
+`Lively` makes everything livelier or calmer: how often something begins (`often`, from 0 to 10), how large the movements are (`much`, from 0 to 1.5) and how fast everything goes (`speed`, from 0.25 to 2). 1 is the usual value of each. Steps never get larger, and a bird that is faster also takes its steps faster, so its feet don't slide. A `Wish` has the first two for a single bird, on top of that. It gets moments of its own, so the others don't move more often because of it.
 
 ## Size and depth
 
@@ -101,9 +121,11 @@ If the picture has birds of its own, such as the ducks on a photo of a pond, the
 
 ## Routes that don't collide
 
-Birds get their routes one after the other. For each bird or group, beaker draws 40 random routes, compares 48 moments of the loop with the routes that are already there, and keeps the one on which birds cover each other least. A bird may be partly hidden for a third of the loop, but a covered head counts much more than a covered wing. In 1,200 scenes at rest with 6 to 20 birds, a head was covered for at least a quarter of the film in 49 scenes before this rule, and in 7 with it. Birds that don't belong together also keep some distance, so that the scene doesn't look crowded.
+Birds get their routes one after the other. For each bird or group, beaker draws 80 random routes, compares 64 moments of the loop with the routes that are already there, and keeps the one on which birds cover each other least. A bird may be partly hidden for 4 seconds, but a covered head counts much more than a covered wing. In 1,200 scenes at rest with 6 to 20 birds, a head was covered for at least a quarter of the film in 49 scenes before the rule for heads, and in 7 with it.
 
-All routes are loops. After 12 seconds, each bird is where it was at the beginning, in the same pose, so the film repeats without a jump. Birds that fly past are outside of the canvas at the seam or cross it in the middle of their way.
+A pod is slow, so a bird that stands in front of it would hide it for many seconds. If there are such birds, they get one side of the picture, and the pod gets the other. Birds that don't belong together also keep some distance, so that the scene doesn't look crowded.
+
+All routes are loops. At the end, each bird is where it was at the beginning, in the same pose, so the film repeats without a jump. Birds that fly past are outside of the canvas at the seam or cross it in the middle of their way.
 
 ## The stage
 
@@ -182,7 +204,7 @@ Measured on a server without a GPU, with three threads and a canvas of 800 x 580
 | 20 birds that roam | 13 ms | 0.7 ms | 2.3 ms |
 | 20 birds that rest | | 0.6 ms | 3.1 ms |
 
-The GUI only needs the meshes. Making a mesh for a bird takes longer, and happens once. A GIF of 12 seconds is ready in about five seconds after the birds are cut out.
+The GUI only needs the meshes. Making a mesh for a bird takes longer, and happens once. A GIF of 36 seconds is ready about 11 seconds after the birds are cut out, on three cores of our server.
 
 ## Limits
 
@@ -191,6 +213,6 @@ The GUI only needs the meshes. Making a mesh for a bird takes longer, and happen
 - The rule for swimming and standing fails for some birds that sit high on the water, such as coots, and for wading birds whose legs are under water.
 - The pose of a bird can be wrong. Then it does the wrong thing, and with `--explain`, you can see why.
 - No bird is too heavy for a wire. Of the 105 birds on wires, 4 weigh more than a kilogram and clearly perch in their photos, such as a cormorant and a vulture.
-- GIFs have 256 colors, and a scene with much sky shows that. A film of 12 seconds has 3 to 8 MB. WebP or a video would be smaller and smoother. Whether the GUI should save them is an open question.
+- GIFs have 256 colors, and a scene with much sky shows that. A film of 36 seconds has 3 to 9 MB. WebP or a video would be smaller and smoother. Whether the GUI should save them is an open question.
 - Nocturnal birds and birds that like company are known (`traits`), but scenes don't use that yet. Owls could prefer the night, and only social birds could fly in groups.
 - Scenes have no plants or other decorations. Those of collages would fit, if they stand still and birds go in front of or behind them depending on where their feet are. `Layer` has room for another kind of picture.

@@ -20,7 +20,8 @@ beaker animate photos/ -o out.gif --layout ring --size 720x550
 | `walk.rs` | How a bird walks |
 | `takeoff.rs` | How a bird leaves the ground, with two photos of it |
 | `grid.rs`, `fill.rs`, `skin.rs` | `Skin` is a mesh over the picture, in which each vertex has weights for the head, the tail, the legs and the wings. `Skin::bent` returns where the vertices are in a `Pose` |
-| `act.rs` | `Act` is a loop of poses: quick turns of the head with pauses, blinks, flicks of the tail, breaths, shifts of weight, hops, and wing beats. A seed always gives the same loop |
+| `act.rs` | `Act` is what a bird of a collage does in a loop, and `Act::all` plans all birds of a collage together. A seed always gives the same loop |
+| `idle.rs`, `pace.rs` | What birds do in their places, and when, in collages and in scenes: turns of the head, blinks, flicks of the tail, breaths, shifts of weight, hops, and wing beats. See [Pace](scenes.md#pace) |
 | `bones.rs`, `pins.rs`, `reason.rs` | What "Show why" draws: the bones, which follow the mesh, and why the bird moves as it does. A `Reason` is recorded where the decision is made |
 | `draw.rs` | Draws the mesh without a GPU, for files. The GUI paints the same triangles as a textured mesh |
 | `gif.rs`, `clip.rs` | Animated GIFs with one palette, in which each frame only has the pixels that changed. `Clip` makes them in small steps, so that the GUI can show how far it is, and stop |
@@ -74,9 +75,11 @@ An AI model judged frames of birds from the training photos, and we chose the li
 
 **Rate.** Large birds beat their wings more slowly. If beaker knows the species, the rate follows from its mass (to the power of -1/6, from 2.1 beats per second at 15 g to 1.4 at 3 kg), and otherwise from the length of the wings compared with the head. All of these are slower than in nature, because faster beats look restless, and a GIF needs at least ten frames for each.
 
-**Glides.** Wings that beat all the time look restless, too. So a bird beats them 3 to 5 times and then holds them still for 0.8 to 1.8 seconds (`Rhythm`). Fast wings have the longer rows and the shorter glides. The body doesn't bob with the beats, and the head moves by at most 0.4% of the bird's length from one frame to the next.
+**Glides.** Wings that beat all the time look restless, too. So a bird beats them 3 to 5 times and then holds them still for a while (`Rhythm`). Fast wings have the longer rows and the shorter glides. In a scene, a glide takes 2 to 5 seconds on average, and no two rows or glides are equally long (`Rows`). The body doesn't bob with the beats, and the head moves by at most 0.4% of the bird's length from one frame to the next.
 
 If the joints of a wing aren't known, everything beside the body turns, as far as the outline shows it. `Pose::flap` takes the number of beats so far and their strength, which can both change over time. With a strength of 0, the bird glides with the wings of the photo.
+
+**In a collage**, a bird in the air stays in its place, and wings that beat again and again look restless there. So it beats them once to three times, a little more slowly, and then holds them as in its photo until its next turn. Only one bird beats its wings at a time. If its wings would cover the head of a bird behind it, they go less far or stay still. Closed wings never open.
 
 **Take-offs** need two photos of a bird, one in which it sits and one in which it flies. The bird crouches, pushes itself off with its legs and leaps, and when it is in the air, the second photo takes the place of the first. At this moment, the bird has the same direction, size and angle in both. The size comes from whatever can be compared best: the distance from the eye to the tip of the bill, else the length of the back, else the size of the head. We don't blend the photos, because a blend of two poses has four wings, and a cut during a fast movement is hardly visible. `Takeoff::is_from_side` is false if the second photo shows the bird from the front or from behind. Then it seems to slide, and another photo is better.
 
@@ -168,7 +171,7 @@ Scenes are described in [scenes.md](scenes.md#in-the-gui). With "Collage", the p
   - **Versions.** Each mesh has its own version, which the frames name. If a bird gets a sharper picture, it keeps the old mesh until there is a frame for the new one. If a joint is corrected, the bird is as in its photo until then.
   - **Rounds.** If the motions or the birds change, the frames are made again from the present moment on (`Animation::order_frames`), and the studio drops what was ordered before. Until the new ones are there, the old ones are shown.
   - **Standing still.** Until the mesh of a bird is there, it stands still. If the animation is paused or all motions are off, nothing is drawn any more.
-- **Loop.** Each bird has its own loop of 6 seconds, which depends on its number, so a GIF shows what was on the screen. Hops are off unless somebody switches them on.
+- **Loop.** All birds have a loop of 36 seconds (`SECONDS`), which depends on the birds and their places. A GIF shows the same. Hops are off unless somebody switches them on.
 - **Less motion.** If the system asks for less motion, the animation starts paused, and all birds are as in their photos.
 - **Joints.** Touching a bird shows its joints. Each one can be dragged or moved with the arrow keys, and there is a switch between "Sitting" and "Flying". Corrections are kept in `Choice::fixes`, so they can be undone. They belong to the number of the bird and not to its seat, because another photo in the same seat has other joints, and the first one gets its own back. The studio then finds the other joints again: once the tail is where it should be, the leg beside it is a leg.
 - **GIF.** It is 800 pixels wide or high, with 25 frames per second. It has a background even if the collage has none, because a GIF has no half-transparent pixels. A change to the collage or its motion stops it.
@@ -195,7 +198,7 @@ This is about the joints from the outline. We chose the rules on the 31 example 
 
 | Motion | Verdict |
 |---|---|
-| Nodding and looking up | The best one. Quick turns with pauses in between look like a real bird, also for herons, cormorants and toucans |
+| Nodding and looking up | The best one. Turns with pauses in between look like a real bird, also for herons, cormorants and toucans |
 | Turning the head to the viewer | Good in small steps. For owls and other birds that look at us, the face moves sideways |
 | Wing beats | Good for birds with spread wings, seen from below or from the side. Weak if a wing points at the camera, because it is only squeezed. Half folded wings, such as those of a hummingbird, don't move |
 | Tail flicks | Good if the tail was found |
@@ -214,7 +217,7 @@ The seven errors:
 | Emu-wren | The tip of the very thin tail breaks off when the body crouches | Fixed | Fixed |
 | Woodpecker | A corner of the tail stays behind | Fixed | Fixed |
 
-A GIF with 12 birds, 800 x 600 pixels, 6 seconds and 20 frames per second has 2.9 MB. Choosing the joints takes 3 ms per bird on one core of the server, the mesh and its weights 6 to 8 ms, and a pose 0.03 ms. The joints of the detector make no difference to that.
+A GIF with 12 birds, 800 x 600 pixels, 36 seconds and 25 frames per second has 5.6 MB. Choosing the joints takes 3 ms per bird on one core of the server, the mesh and its weights 6 to 8 ms, and a pose 0.03 ms. The joints of the detector make no difference to that.
 
 ## Models and data for joints of birds
 

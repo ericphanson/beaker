@@ -5,7 +5,7 @@
 //! cargo run --profile fast -p beaker-animation --example pace -- BIRDS [OPTION=VALUE ...]
 //!
 //! BIRDS is the `birds.json` of the example `birds` of `beaker`. It prints a table. Options: `counts=3,8,12,20` for the numbers of
-//! birds, `seeds=4`, `which=0,3,5` for some of the birds, `seconds=30`, `stage=sea`, `from=1` for the first
+//! birds, `seeds=4`, `which=0,3,5` for some of the birds, `seconds=36`, `stage=sea`, `often=2`, `much=1.2`, `speed=1.5`, `from=1` for the first
 //! seed, and `curves=FILE` for how fast each bird moves over time with the first seed.
 
 #[path = "common/cutouts.rs"]
@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 
 use anyhow::Result;
 use beaker_animation::scene::{Choice, Plot, Role, Scene, Shown, Stage};
-use beaker_animation::{Act, Moves, Part, Pose, Skin, Wish};
+use beaker_animation::{Act, Moves, Part, Pose, Skin, Wish, SECONDS};
 use beaker_collage::geometry::Point;
 use beaker_collage::{Bird, Place, Scenery};
 use rayon::prelude::*;
@@ -379,7 +379,7 @@ fn main() -> Result<()> {
                         // Other birds for each seed.
                         let from = (seed as usize * 37) % birds.len().saturating_sub(most).max(1);
                         let to = (from + most).min(birds.len());
-                        let seconds = options.get("seconds", COLLAGE);
+                        let seconds = options.get("seconds", SECONDS);
                         of_collage(&birds[from..to], &skins[from..to], seconds, seed, &options)
                     }
                 };
@@ -398,10 +398,6 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// The usual length of a scene and of a collage.
-const SCENE: f32 = 40.0;
-const COLLAGE: f32 = 40.0;
-
 fn choice(plot: Plot, most: usize, seed: u64, options: &Options) -> Choice {
     let stage = Scenery::ALL
         .iter()
@@ -409,7 +405,7 @@ fn choice(plot: Plot, most: usize, seed: u64, options: &Options) -> Choice {
     Choice {
         stage: stage.map(|stage| Stage::of(*stage)),
         size: [840, 560],
-        seconds: options.get("seconds", SCENE),
+        seconds: options.get("seconds", SECONDS),
         seed,
         lively: cutouts::lively(options),
         wishes: BTreeMap::new(),
@@ -417,6 +413,7 @@ fn choice(plot: Plot, most: usize, seed: u64, options: &Options) -> Choice {
         most,
         there: Vec::new(),
         shots: Vec::new(),
+        wanted: Vec::new(),
     }
 }
 
