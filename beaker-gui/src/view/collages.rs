@@ -841,7 +841,8 @@ impl Collages {
         let Some(plan) = plan else {
             return Vec::new();
         };
-        let (unused, is_of_few) = (self.stage.unused(), self.kind().is_of_one());
+        let (unused, kind) = (self.stage.unused(), self.kind());
+        let is_of_few = kind.is_of_one() && !kind.is_from_photo();
         let is_unused =
             |bird: u32| unused.contains(&bird) || is_of_few && !plan.birds.contains(&bird);
         let seats = seats.iter().filter(|seat| seat.out.is_none());
@@ -2070,7 +2071,7 @@ impl Collages {
         };
         // The file is the picture that is on the screen.
         if !(waits || is_saving && !birds.is_empty()) {
-            birds = ready;
+            birds.clone_from(&ready);
         }
         let plan = plan(&birds);
         let is_from_photo = plan.is_from_photo;
@@ -2158,9 +2159,9 @@ impl Collages {
             return;
         }
         // The previews change once more when all birds are there, and those that they have come first.
-        let is_there = |bird: &(u32, u32)| birds.contains(bird);
+        let is_there = |bird: &(u32, u32)| ready.contains(bird);
         if !is_open || self.sample.is_empty() || !self.sample.iter().all(is_there) {
-            let mut all = birds.clone();
+            let mut all = ready;
             let place = |bird: &(u32, u32)| self.sample.iter().position(|one| one == bird);
             all.order_by_key(|bird| place(bird).unwrap_or(usize::MAX));
             self.sampled = all.iter().filter(|one| self.cast.is_cut(one.1)).count();
@@ -2362,7 +2363,7 @@ impl Collages {
         small.collect()
     }
 
-    /// The birds that the design of a plan makes special. Of those that a pattern repeats, these are the first three.
+    /// The birds that the design of a plan makes special, or all that a pattern of a few birds repeats.
     fn special_of(&self, plan: &Plan) -> Vec<Item> {
         let star = plan.style.layout.clone().star().copied();
         let mut all = Vec::from_iter(star.into_iter().chain(plan.choices.stars.iter().copied()));
@@ -2371,7 +2372,6 @@ impl Collages {
             let birds = Vec::from_iter(birds);
             all = beaker::collage::Favorites::among(&birds).of(&plan.design);
         }
-        all.truncate(3);
         let item = |place: usize| self.cast.item(plan.birds[place]);
         all.into_iter().map(item).collect()
     }

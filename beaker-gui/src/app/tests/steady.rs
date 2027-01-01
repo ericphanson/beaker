@@ -337,13 +337,14 @@ fn cutout(cut: &Cut, is_round: bool) -> Cutout {
 
 /// The designs in which beaker decides something different each: those with and without places for birds that come later, with a
 /// large bird, a bird in the middle, or a few birds that are repeated.
-const DESIGNS: [Option<Kind>; 8] = [
+const DESIGNS: [Option<Kind>; 9] = [
     None,
     Some(Kind::Mosaic),
     Some(Kind::Star),
     Some(Kind::Rosette),
     Some(Kind::Puzzle),
     Some(Kind::Ribbons),
+    Some(Kind::Counterchange),
     Some(Kind::Class),
     Some(Kind::Guide),
 ];

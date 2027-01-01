@@ -91,6 +91,26 @@ mod tests {
         }
     }
 
+    /// A program can keep copies with few pixels that have the unit of the real birds.
+    #[test]
+    fn small_copies_have_the_same_favorites() {
+        let birds = made_up::birds(9);
+        for odd in [0, 1] {
+            let mut some = birds.clone();
+            for (bird, number) in some.iter_mut().zip(0..).skip(odd).step_by(2) {
+                let mut small = made_up::stand_in(number);
+                small.is_stand_in = false;
+                small.unit = bird.unit;
+                *bird = small;
+            }
+            for pattern in Pattern::ALL {
+                let design = Design::Pattern(pattern);
+                let [real, copies] = [&birds, &some].map(|all| Favorites::among(all).of(&design));
+                assert_eq!(real[0], copies[0], "{}", pattern.name());
+            }
+        }
+    }
+
     #[test]
     fn only_designs_with_special_birds_have_favorites() {
         let birds = made_up::birds(7);
