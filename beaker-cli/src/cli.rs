@@ -6,7 +6,10 @@ use std::path::{Path, PathBuf};
 use beaker::collage::dial::Scale;
 use beaker::collage::pattern::kaleidoscope::{Kaleidoscope, Way};
 use beaker::collage::print::{Inks, Technique, INKS};
-use beaker::collage::{Decoration, Design, Dial, Gaze, Layout, Pattern, Point, Scenery, Shape};
+use beaker::collage::title::{Edge, Spot, Title};
+use beaker::collage::{
+    Decoration, Design, Dial, Gaze, Layout, Pattern, Point, Scenery, Shape, Typeface,
+};
 use beaker::detector::Class;
 use beaker::models::{Choice, Role};
 use beaker::photo::{has_extension, is_photo, is_unreadable, Place, INPUT};
@@ -122,7 +125,7 @@ pub enum Command {
     /// Arrange the birds of many photos in one picture
     ///
     /// Cutouts, which have transparent parts, are used as they are.
-    Collage(Collage),
+    Collage(Box<Collage>),
     /// Score the technical quality of whole photos from 0 to 100 (higher is better)
     Quality(Quality),
     /// List the models that beaker uses, or download them for offline use
@@ -499,6 +502,9 @@ pub struct Collage {
     #[arg(long, value_name = "TEXT", required_if_eq("layout", "text"))]
     pub text: Option<String>,
 
+    #[command(flatten)]
+    pub title: Titling,
+
     /// Use the bird in this photo, which must be one of the PHOTOS, for the middle of --layout stare, the outline of
     /// silhouette, the large bird of mosaic, or as the only bird of another pattern. By default, beaker chooses the bird
     #[arg(long, value_name = "PHOTO", value_parser = PathBufValueParser::new().try_map(file))]
@@ -596,6 +602,49 @@ pub struct Collage {
 
     #[command(flatten)]
     pub photos: Photos,
+}
+
+/// What is written above or below the birds.
+#[derive(Args, Debug, Clone)]
+pub struct Titling {
+    /// Write a title above the birds, such as "Birds of 2026". Patterns have none
+    #[arg(long, value_name = "TEXT")]
+    title: Option<String>,
+
+    /// Font of the title [default: book]
+    #[arg(long, requires = "title", value_parser = one_of(Typeface::ALL, Typeface::name))]
+    font: Option<Typeface>,
+
+    /// Size of the title in percent of the usual one, from 50 to 300. A large title can have several lines, and a long one
+    /// is smaller if it has to be
+    #[arg(long, value_name = "PERCENT", requires = "title", value_parser = title_size)]
+    title_size: Option<f32>,
+
+    /// Color of the title. By default, it is dark or light, depending on the background
+    #[arg(long, value_name = "COLOR", requires = "title", value_parser = color)]
+    title_color: Option<[u8; 3]>,
+
+    /// Where the title is [default: top]
+    #[arg(long, requires = "title", value_parser = one_of(&Spot::ALL, Spot::name))]
+    title_place: Option<Spot>,
+
+    /// Put an outline or a shadow around the letters, so that they stand out [default: auto]
+    #[arg(long, requires = "title", value_parser = one_of(&Edge::ALL, Edge::name))]
+    title_edge: Option<Edge>,
+}
+
+impl Titling {
+    pub fn title(&self) -> Option<Title> {
+        let text = self.title.clone()?;
+        Some(Title {
+            text,
+            font: self.font.unwrap_or_default(),
+            size: self.title_size.unwrap_or(1.0),
+            color: self.title_color,
+            spot: self.title_place.unwrap_or_default(),
+            edge: self.title_edge.unwrap_or_default(),
+        })
+    }
 }
 
 #[derive(Args, Debug, Clone)]
@@ -771,6 +820,23 @@ fn file(path: PathBuf) -> Result<PathBuf, &'static str> {
     } else {
         Err("there is no such photo")
     }
+}
+
+/// One of these, by its name.
+fn one_of<T: Copy + Send + Sync>(
+    all: &'static [T],
+    name: fn(T) -> &'static str,
+) -> impl TypedValueParser<Value = T> {
+    let names = all.iter().map(|one| PossibleValue::new(name(*one)));
+    PossibleValuesParser::new(names).map(move |text| {
+        let mut all = all.iter();
+        *all.find(|one| name(**one) == text)
+            .expect("the parser knows the names")
+    })
+}
+
+fn title_size(text: &str) -> Result<f32, String> {
+    number(text, 50.0, 300.0).map(|percent| percent / 100.0)
 }
 
 fn adjustment(text: &str) -> Result<(Dial, f32), String> {

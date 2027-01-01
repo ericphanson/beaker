@@ -755,7 +755,9 @@ visitors wait on slow connections and slow processors.
   seconds, or as soon as the browser is online again.
 - **The backgrounds of collages** come one at a time, when somebody chooses them, and their previews (21 KB) when the tab
   "Paper" is opened. The same is true for the decorations and the tab "Decor" (previews of 79 KB, and 48 to 260 KB for each
-  decoration). The service worker keeps them, too, so a background that was used once also works offline.
+  decoration). The service worker keeps them, too, so a background that was used once also works offline. The same goes
+  for the **fonts of titles** (13 to 61 KB each), which come when they are in sight under "Title". The workers' program has
+  the two that are used without a choice.
 - **After the first visit the site also works offline**, except for the models. The service worker ignores them, because a
   model is too large to be kept without asking. The page has to keep them itself, by their path. Do not rely on the browser's
   cache: every deployment changes the ETag of all files, so browsers download them again.

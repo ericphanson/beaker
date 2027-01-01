@@ -10,6 +10,7 @@ The crate `beaker-collage` arranges and draws birds. It has no models and opens 
 | `packing` | Growing birds on a grid of cells until there is no more room: on the canvas, in a shape, or on a tile without edges |
 | `layouts` | One module for each layout. `spread` finds the first places in a shape, and `crowd` knows what is hidden behind others |
 | `draw`, `setting`, `text`, `ground` | Stickers with borders and shadows, what else is drawn (paper, wires, mat, captions), the outlines of letters, and background colors |
+| `title`, `typeface` | A title above or below the birds: its lines and its size in a picture, and the fonts that come with beaker |
 | `backdrop` | Pictures behind the birds. `Scenery` lists those that come with beaker |
 | `decor` | Plants and other things around the birds. `Decoration` lists those that come with beaker |
 | `dial` | The table of settings that only some designs have, such as the number of rings. The knobs in the GUI and `--adjust` both follow from it |
@@ -99,14 +100,15 @@ The page is one large picture of the user's birds. It is there as soon as Collag
 | `view/collages/cast.rs` | The birds that beaker chooses, which are left out and why, and which cutouts are missing |
 | `view/collages/choose.rs` | Choosing birds beside the collage, and the other photos of the bird that is touched |
 | `view/collages/piece.rs` | The photo that flowers and kaleidoscopes are cut from, on its way to the studio, and the picture on which a person drags the piece |
-| `view/collages/backdrops.rs` | The picture behind the birds, on its way to the studios |
+| `view/collages/backdrops.rs`, `fonts.rs` | The picture behind the birds and the fonts of titles, on their way to the studios |
 | `view/collages/decorations.rs` | The tab with the decorations, and their files on their way to the studio |
+| `view/collages/lettering.rs` | The title, and what can be chosen about its look |
 | `view/collages/stage.rs` | Moves and paints the birds, as textures on meshes |
 | `view/collages/film.rs`, `panels.rs` | The small pictures, and the tabs under the picture (on a computer, the panel beside it) |
 | `sheets/collage.rs` | Saving |
 
 - **Two studios** run at a time: `live` for the large picture and for files, and `side` for the small ones, with fewer birds and small cutouts. In browsers they start one after the other, because WebKit refuses to import the program for two workers at once.
-- **The tabs** go from what is in a collage to how it is printed: Birds, Design, Adjust, Print, Paper, Decor, Format. "Design" is open at first. The knobs of a design are under "Adjust", and those of a print are under "Print", beside its choice.
+- **The tabs** go from what is in a collage to how it is printed: Birds, Design, Adjust, Title, Paper, Decor, Print, Format. On a phone, the last ones have to be scrolled to. "Design" is open at first. The knobs of a design are under "Adjust", and those of a print are under "Print", beside its choice.
 - **While a knob turns**, patterns and prints are rough, with half as many pixels from side to side. When it is let go, a sharp one follows. `Order::Show::stays` keeps the arrangement of an earlier picture if only the cutouts have changed.
 - **Birds join without moving the others.** As long as beaker analyzes photos or cuts out birds, the collage has a place for each bird that is still to come (`Plan::places`), and a pale silhouette is there until then. A new bird takes the free place that suits its shape and direction best (`Studio::seated`). First it is a round piece of its photo, which its cutout then replaces where it is. The design, the order of the designs and the background color stay as well, because they depend on how many birds are expected (`Collages::expected`, `planned`) and not on how many are there. In the Silhouette design, the paper has the shape of a stand-in until its bird has come.
 - **Once all photos are analyzed,** beaker makes its final choice, and arranges the birds once more, in the same way as if they had come together. For some birds, a later photo is better. The old one stays in the collage until the new ones are cut out (`New::Complete`, `Cast::complete`), so there is one change instead of many. A bird that comes in the place of another one takes its seat (`studio::successors`).
@@ -120,6 +122,7 @@ The page is one large picture of the user's birds. It is there as soon as Collag
   - While birds are still to come, decorations wait. Otherwise, every new arrangement would move them.
   - A decoration that a person moves in front of the head of a bird goes behind it (`decor::may_be_in_front`), unless the person has touched "To the front".
   - **"Decorate for me"** chooses with the rules of `--decorations auto`, and the first time it chooses the same. After that, it begins with a plant that it has not chosen yet for this collage (`Choice::tried`), until all have had their turn. What a person has added, moved or changed stays, and counts as one of the two to four. Those without room are left out (`Decorated::is_optional`), except for the first one on the ground, in the water or on a branch.
+- **The title** is shown in every font, so that nobody has to know their names. On the website, each font is a file of 13 to 61 KB, which is downloaded when its tile comes into sight. Until the font that a person has chosen is there, for example after the next visit, the title is in the usual one, and saving waits for it. If a font lacks a letter, the whole title is in Noto Sans. Patterns have no title yet. On a phone, the field, the fonts and the other choices just fit into the drawer without scrolling, so a fourth row would be out of sight.
 - **Files** are made ahead, so that saving is quick. `Order::Save` has a number and the round of the cutouts, and an answer with an older one is ignored. If a studio breaks twice on the same choice, the page says so and does not try again until something is changed.
 - **Birds that are repeated,** as in Word and Gift wrap, cannot be moved, because their places belong to the design. The last bird cannot be taken out.
 - **Knobs** that depend on the shape of the picture, such as the rows of Ribbons, get it as `size` in `Recipe::value`. The plan contains the result, so that the screen, the file and the command agree.

@@ -9,7 +9,9 @@ use crate::bird::Outline;
 use crate::draw::{over, SHADOW};
 use crate::geometry::{on_curve, Point, Rect};
 use crate::ground::{ink, HEART, MAT};
-use crate::text::{Line, Weight};
+use crate::text::Line;
+use crate::title::{self, Edge, Set, Title};
+use crate::typeface::Typeface;
 use crate::Finish;
 
 /// The shadow of a sheet of paper, as fractions of the shorter side of the canvas: how far down it is,
@@ -22,6 +24,13 @@ const FAINT: f32 = 0.65;
 /// What is around letters on a picture: its width as a fraction of their size, and its strength.
 const HALO: f32 = 0.12;
 const CLEAR: f32 = 2.2;
+/// The width of an outline, how far a shadow is moved and blurred, as fractions of the size of the letters, and its strength.
+const OUTLINE: f32 = 0.06;
+const CAST: f32 = 0.045;
+const BLURRED: f32 = 0.035;
+const CAST_DARK: f32 = 0.75;
+/// Dark letters are hard to read on a shadow of this strength. They have a weaker one.
+const CAST_FAINT: f32 = 0.35;
 /// Lines into which a wire is divided.
 const PIECES: usize = 64;
 
@@ -63,12 +72,23 @@ pub struct Caption {
     pub is_scientific: bool,
     /// The bird that has this name.
     pub bird: Option<usize>,
+    /// How a title looks. Names are in the usual font.
+    pub look: Lettering,
+}
+
+/// How letters look.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Lettering {
+    pub font: Typeface,
+    /// `None` for one that can be read on the background.
+    pub color: Option<[u8; 3]>,
+    pub edge: Edge,
 }
 
 impl Caption {
     /// Where its letters can be.
     pub(crate) fn bounds(&self) -> Rect {
-        let half = Line::new(&self.text, Weight::Caption).width * self.size / 2.0;
+        let half = Line::new(&self.text, self.look.font).width * self.size / 2.0;
         Rect {
             left: self.at.x - half,
             top: self.at.y - self.size,
@@ -113,16 +133,27 @@ impl Setting {
         }
     }
 
-    /// A title in the uppermost `room` pixels, smaller if it is too long for the canvas.
-    pub(crate) fn add_title(&mut self, title: &str, width: f32, room: f32) {
-        let length = Line::new(title, Weight::Caption).width.max(0.1);
-        self.captions.push(Caption {
-            text: title.into(),
-            at: Point::new(width / 2.0, 0.68 * room),
-            size: (0.52 * room).min(0.9 * width / length),
-            is_scientific: false,
-            bird: None,
-        });
+    /// A title on a canvas of this width. `top` is its upper end.
+    pub(crate) fn add_title(&mut self, title: &Title, set: Set, width: f32, top: f32) {
+        let size = set.letters * title.font.fit();
+        let margin = (1.0 - title::WIDE) / 2.0 * width;
+        for (at, text) in set.baselines().zip(set.lines) {
+            let wide = Line::new(&text, title.font).width * size;
+            let first = margin + wide / 2.0;
+            let middle = first + title.spot.along() * (width - 2.0 * first);
+            self.captions.push(Caption {
+                text,
+                at: Point::new(middle, top + at),
+                size,
+                is_scientific: false,
+                bird: None,
+                look: Lettering {
+                    font: title.font,
+                    color: title.color,
+                    edge: title.edge,
+                },
+            });
+        }
     }
 
     /// Draws what is below the birds: paper and wires.
@@ -172,19 +203,36 @@ impl Setting {
         };
         let is_on_picture = finish.is_on_picture && self.mat.is_none();
         for caption in &self.captions {
-            let mut line = Line::new(&caption.text, Weight::Caption);
+            let look = caption.look;
+            let mut line = Line::new(&caption.text, look.font);
             if caption.is_scientific {
                 line = line.slanted();
             }
             let left = caption.at - Point::new(line.width * caption.size / 2.0, 0.0);
             let moved = |p: Point| left + p * caption.size;
             let edges = Vec::from_iter(line.edges.iter().map(|edge| edge.map(moved)));
-            if is_on_picture {
-                halo(canvas, &edges, ink(ink(on)), HALO * caption.size);
+            let color = look.color.unwrap_or(ink(on));
+            let none = Point::default();
+            match look.edge {
+                Edge::Auto if is_on_picture => {
+                    halo(canvas, &edges, ink(color), HALO * caption.size, CLEAR, none);
+                }
+                Edge::Auto => {}
+                Edge::Outline => {
+                    let around = around(&edges, OUTLINE * caption.size);
+                    fill(canvas, &around, ink(color), 1.0);
+                }
+                Edge::Shadow => {
+                    let by = Point::new(1.0, 1.0) * (CAST * caption.size);
+                    let is_dark = ink(color) != ink([255; 3]);
+                    let strength = if is_dark { CAST_FAINT } else { CAST_DARK };
+                    let width = BLURRED * caption.size;
+                    halo(canvas, &edges, SHADOW, width, strength, by);
+                }
             }
             let is_faint = caption.is_scientific && !is_on_picture;
             let opacity = if is_faint { FAINT } else { 1.0 };
-            fill(canvas, &edges, ink(on), opacity);
+            fill(canvas, &edges, color, opacity);
         }
     }
 }
@@ -203,8 +251,31 @@ fn each_pixel(canvas: &mut RgbaImage, color: impl Fn(Point, Rgba<u8>) -> Rgba<u8
     });
 }
 
-/// Makes a picture lighter or darker around letters, so that they can be read everywhere on it.
-fn halo(canvas: &mut RgbaImage, edges: &[[Point; 2]], color: [u8; 3], width: f32) {
+/// The edges of everything that is so near to these edges.
+fn around(edges: &[[Point; 2]], width: f32) -> Vec<[Point; 2]> {
+    let corners = edges.iter().map(|[a, b]| {
+        let angle = (*b - *a).angle();
+        let turned = move |degrees: f32| Point::toward(angle + degrees) * width;
+        let end = (-2..=2).map(move |k| *b + turned(45.0 * k as f32));
+        end.chain((2..=6).map(move |k| *a + turned(45.0 * k as f32)))
+    });
+    let sides = corners.flat_map(|corners| {
+        let corners = Vec::from_iter(corners);
+        let next = corners.clone().into_iter().cycle().skip(1);
+        Vec::from_iter(corners.into_iter().zip(next).map(|(a, b)| [a, b]))
+    });
+    sides.collect()
+}
+
+/// A soft light or a shadow around letters, which can be moved from them.
+fn halo(
+    canvas: &mut RgbaImage,
+    edges: &[[Point; 2]],
+    color: [u8; 3],
+    width: f32,
+    strength: f32,
+    by: Point,
+) {
     let bounds = Rect::around(edges.iter().flatten().copied());
     let margin = 3.0 * width;
     let corner = Point::new(
@@ -216,13 +287,13 @@ fn halo(canvas: &mut RgbaImage, edges: &[[Point; 2]], color: [u8; 3], width: f32
         return;
     }
     let mut letters = RgbaImage::new(sides[0] as u32, sides[1] as u32);
-    let moved = Vec::from_iter(edges.iter().map(|edge| edge.map(|p| p - corner)));
+    let moved = Vec::from_iter(edges.iter().map(|edge| edge.map(|p| p + by - corner)));
     fill(&mut letters, &moved, color, 1.0);
     for (x, y, soft) in fast_blur(&letters, width.max(0.5)).enumerate_pixels() {
         // What is left of the canvas or above it becomes a large number.
         let at = [(x, corner.x), (y, corner.y)].map(|(k, by)| (k as i32 + by as i32) as u32);
         if let Some(pixel) = canvas.get_pixel_mut_checked(at[0], at[1]) {
-            let strength = CLEAR * f32::from(soft.0[3]) / 255.0;
+            let strength = strength * f32::from(soft.0[3]) / 255.0;
             *pixel = over(faded(color, strength), *pixel);
         }
     }
@@ -258,9 +329,13 @@ mod tests {
     #[test]
     fn letters_can_be_read_on_a_dark_part_of_a_light_picture() {
         let mut setting = Setting::default();
-        setting.add_title("Heron", 200.0, 60.0);
+        let title = Title {
+            text: "Heron".into(),
+            ..Title::default()
+        };
+        setting.add_title(&title, title.set([545, 600]), 545.0, 0.0);
         let brightest = |is_on_picture: bool| {
-            let mut canvas = RgbaImage::from_pixel(200, 60, Rgba([60, 60, 60, 255]));
+            let mut canvas = RgbaImage::from_pixel(545, 60, Rgba([60, 60, 60, 255]));
             let finish = Finish {
                 ground: Some([200; 3]),
                 is_on_picture,

@@ -1,6 +1,17 @@
-Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)
+NotoSans-Regular.ttf: Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)
+antique.ttf: © 2007 Igino Marini (www.iginomarini.com), with Reserved Font Name IM FELL English Roman
+book.ttf: Copyright 2011 The Alegreya Project Authors (https://github.com/huertatipografica/Alegreya)
+clean.ttf: Copyright 2020 The Jost Project Authors (https://github.com/indestructible-type/Jost)
+deco.ttf: Copyright (c) 2010 by Sorkin Type Co, with Reserved Font Name Limelight
+hand.ttf: Copyright 2014 The Caveat Project Authors (https://github.com/googlefonts/caveat)
+playful.ttf: Copyright 2020 The Grandstander Project Authors (https://github.com/Etcetera-Type-Co/Grandstander)
+poster.ttf: Copyright (c) 2011, TypeTogether (www.type-together.com), with Reserved Font Names "Abril" and "Abril Fatface"
+script.ttf: Copyright 2018 The Pacifico Project Authors (https://github.com/googlefonts/Pacifico)
+sign.ttf: Copyright 2024 The National Park Project Authors (https://github.com/benhoepner/National-Park)
+slab.ttf: Copyright 2016 The Alfa Slab One Project Authors (http://www.jmsole.cl), with Reserved Font Name "Alfa Slab"
+tall.ttf: Copyright 2016 The Oswald Project Authors (https://github.com/googlefonts/OswaldFont)
 
-This Font Software is licensed under the SIL Open Font License, Version 1.1.
+These fonts are licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
 https://openfontlicense.org
 

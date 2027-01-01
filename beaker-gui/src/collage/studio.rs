@@ -334,6 +334,8 @@ struct Spots {
     beside: Rc<Known>,
     /// Where the sky ended in the picture behind them.
     horizon: Option<f32>,
+    /// Birds with a title below them are higher than those with one above them.
+    is_title_below: bool,
     all: BTreeMap<u32, Spot>,
 }
 
@@ -537,9 +539,8 @@ impl Studio {
     ) -> Result<Found> {
         let (mut numbers, mut birds) = self.birds_of(plan);
         ensure!(!birds.is_empty(), "there are no birds");
-        let room = plan.room();
         let [width, height] = plan.size;
-        let size = [width, height - (room as u32).min(height / 2)];
+        let size = [width, height - plan.title.room(plan.size) as u32];
         let mut style = plan.style.clone();
         if plan.places > 0 {
             let mut pictures = self.pictures.iter();
@@ -582,10 +583,7 @@ impl Studio {
         for place in &mut found.places {
             *place = place.in_row(&birds[place.bird], &found.setting.rows);
         }
-        if room > 0.0 {
-            let times = found.size[0] as f32 / width as f32;
-            found = found.titled(&plan.title, room * times);
-        }
+        let mut found = found.titled(&plan.title, plan.size);
         let [width, height] = found.size.map(|side| side as f32);
         for (number, hand) in &plan.hands {
             let Some(bird) = position(number) else {
@@ -670,7 +668,11 @@ impl Studio {
         let before = shown.and_then(|shown| self.spots.get(&shown));
         // While a knob is turned, they wait for the last picture.
         let is_rough = self.rough.contains(&number);
-        let stay = before.filter(|before| is_rough || has_same_places(&before.beside, &known));
+        let is_title_below = plan.title.spot.is_below();
+        let has_stayed = |before: &&Spots| {
+            before.is_title_below == is_title_below && has_same_places(&before.beside, &known)
+        };
+        let stay = before.filter(|before| is_rough || has_stayed(before));
         let beside = stay.filter(|_| is_rough);
         let beside = beside.map_or(known, |before| before.beside.clone());
         let size = found.arrangement.size;
@@ -732,6 +734,7 @@ impl Studio {
             Spots {
                 beside,
                 horizon,
+                is_title_below,
                 all,
             },
         );
@@ -1449,8 +1452,8 @@ fn premultiplied(mut picture: RgbaImage) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use beaker::collage::made_up;
     use beaker::collage::pattern::kaleidoscope::Way;
+    use beaker::collage::{made_up, title};
     use image::{Rgb, RgbImage};
 
     use super::super::{Choice, Hand, Kind as Design};
@@ -1904,6 +1907,12 @@ mod tests {
             let place = order.position(|place| found.numbers[place.bird] == 21);
             assert_eq!(place, Some(if is_in_front { 7 } else { 1 }));
         }
+        // A title needs the room in which they stood.
+        plan.title.text = "Herons".into();
+        let above = where_all_are(&mut studio, &plan);
+        plan.title.spot = title::Spot::Bottom;
+        let below = where_all_are(&mut studio, &plan);
+        assert_ne!(above[&21], below[&21]);
     }
 
     #[test]

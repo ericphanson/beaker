@@ -2,6 +2,7 @@
 
 use image::imageops::{resize, FilterType};
 use image::RgbaImage;
+#[cfg(not(target_arch = "wasm32"))]
 use rayon::prelude::*;
 
 use crate::bird::Bird;
@@ -62,10 +63,18 @@ const HARMONY: [(f32, f32); 6] = [
 /// Lightness and chroma of a pale color, on which a white border still shows.
 const PALE: [f32; 2] = [87.0, 15.0];
 
+fn looks(birds: &[&Bird]) -> Vec<Look> {
+    // A browser has a single thread for this, and the code for more would be 1% of the program of the website's page.
+    #[cfg(target_arch = "wasm32")]
+    return Vec::from_iter(birds.iter().map(|bird| Look::new(bird)));
+    #[cfg(not(target_arch = "wasm32"))]
+    Vec::from_par_iter(birds.par_iter().map(|bird| Look::new(bird)))
+}
+
 /// A pale color, opposite to the strongest color of the birds. It makes them stand out without drawing
 /// attention to itself.
 pub fn pale(birds: &[&Bird]) -> [u8; 3] {
-    let looks = Vec::from_par_iter(birds.par_iter().map(|bird| Look::new(bird)));
+    let looks = looks(birds);
     let amount = |bin: usize| {
         let all = looks
             .iter()
@@ -85,7 +94,7 @@ pub fn pale(birds: &[&Bird]) -> [u8; 3] {
 /// All background colors, the one that suits these birds best first. The outlines of the birds must
 /// stand out from it, and its hue should go with their strongest colors.
 pub fn suiting(birds: &[&Bird]) -> Vec<[u8; 3]> {
-    let looks = Vec::from_par_iter(birds.par_iter().map(|bird| Look::new(bird)));
+    let looks = looks(birds);
     let score = |color: &[u8; 3]| {
         let color = lab(*color);
         looks.iter().map(|look| look.score(color)).sum::<f32>()

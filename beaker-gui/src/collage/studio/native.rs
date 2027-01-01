@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::thread;
 
 use beaker::collage::pattern::kaleidoscope::{Head, Layer};
-use beaker::collage::{Decoration, Scenery};
+use beaker::collage::{Decoration, Scenery, Typeface};
 
 use super::{Order, Studio, Told};
 use crate::collage::cutouts::Cutout;
@@ -82,6 +82,9 @@ impl Desk {
         let message = Message::Decoration(number, decoration, file.to_vec());
         let _ = self.orders.send(message);
     }
+
+    /// A studio on a thread has all fonts.
+    pub fn install(&self, _: Typeface, _: &[u8]) {}
 
     pub fn order(&self, order: Order) {
         let _ = self.orders.send(Message::Order(order));

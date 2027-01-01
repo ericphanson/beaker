@@ -1,6 +1,6 @@
 //! Where the example photos, the fonts and the models come from.
 
-use beaker::collage::{Decoration, Scenery};
+use beaker::collage::{Decoration, Scenery, Typeface};
 use egui::{OpenUrl, Ui};
 
 use super::{line, line_with, quiet, say, section, End, Sheet};
@@ -14,7 +14,7 @@ use crate::view::Cx;
 pub struct Licenses;
 
 /// What beaker contains or downloads, with the license and the source.
-const PARTS: [(&str, &str, &str); 5] = [
+const PARTS: [(&str, &str, &str); 6] = [
     (
         "Models for finding, naming and cutting out birds",
         "Made for beaker. For non-commercial research and education only, because of the photos that they learned from",
@@ -39,6 +39,11 @@ const PARTS: [(&str, &str, &str); 5] = [
         "Source Sans 3",
         "By Adobe, SIL Open Font License",
         "https://github.com/adobe-fonts/source-sans",
+    ),
+    (
+        "Noto Sans",
+        "By the Noto Project Authors, SIL Open Font License",
+        "https://github.com/notofonts/latin-greek-cyrillic",
     ),
 ];
 
@@ -112,6 +117,14 @@ impl Sheet for Licenses {
             let title = format!("{}: {}", collages::title(decoration.name()), origin.title);
             if line(ui, &title, &note, End::Text("Source")) {
                 open(ui, origin.source);
+            }
+        }
+        section(ui, "The fonts of collages");
+        for font in Typeface::ALL {
+            let [family, author, source] = font.origin();
+            let note = format!("By {author}, {}", font.license());
+            if line(ui, family, &note, End::Text("Source")) {
+                open(ui, source);
             }
         }
         section(ui, "What beaker is made of");
