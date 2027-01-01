@@ -148,7 +148,7 @@ pub enum Command {
     /// The birds move through a scene, and each one does what it did in its photo: some fly, and others swim, walk or sit on a
     /// wire. Their species decide how large they are and how they fly and walk. Beaker chooses a background that suits them. With
     /// --layout, they move in their places in a collage instead. Cutouts, which have transparent parts, are used as they are.
-    Animate(Animate),
+    Animate(Box<Animate>),
     /// Score the technical quality of whole photos from 0 to 100 (higher is better)
     Quality(Quality),
     /// List the models that beaker uses, or download them for offline use
