@@ -36,6 +36,8 @@ const BEGIN: f32 = 0.6;
 const FRAME: u64 = 33;
 /// A joint is taken by a finger or a mouse that is so close to it, in points.
 const REACH: f32 = 28.0;
+/// The room around a bird that beats its wings, in units.
+const BEAT: f32 = 0.15;
 /// How far a joint goes with an arrow key, in units of the bird.
 const STEP: f32 = 0.02;
 /// How long the pointer stays on a bird before its reasons appear, in seconds.
@@ -571,42 +573,36 @@ impl Collages {
         let all = &self.cast.birds;
         let on_canvas = |at: Pos2| Point::new(at.x - canvas.left(), at.y - canvas.top());
         let still = birds.iter().map(|(place, texts)| {
-            let bird = place.bird as u32;
-            let to_screen = |at| self.stage.to_screen(canvas, place.frame().to_canvas(at));
-            let actor = self.animation.actors.get(&bird);
-            let head = actor.and_then(|actor| actor.skin.rig.head).map(|head| {
-                let middle = to_screen(head.middle);
-                let side = to_screen(head.middle + Point::new(head.radius, 0.0));
-                Area::around([on_canvas(middle)]).grown(middle.distance(side))
-            });
             let corners = place.bounds(&all[place.bird]).corners();
             let corners = corners.map(|at| on_canvas(self.stage.to_screen(canvas, at)));
             Still {
                 texts: texts.clone(),
                 area: Area::around(corners),
-                head,
             }
         });
         let size = |text: &str| {
             let size = bones::size(ui.painter(), text);
             Point::new(size.x, size.y)
         };
-        let is_on_other = |bird: usize, at: Point| {
-            let (own, at) = (birds[bird].0.bird as u32, canvas.min + vec2(at.x, at.y));
-            self.stage.is_on_other(all, own, canvas, at)
+        let distance = |bird: usize, at: Point| {
+            let (at, place) = (canvas.min + vec2(at.x, at.y), &birds[bird].0);
+            let actor = self.animation.actors.get(&(place.bird as u32));
+            let beats = actor.is_some_and(|actor| actor.skin.rig.flaps);
+            let room = if beats { BEAT } else { 0.0 };
+            self.stage.distance(all, place, room, canvas, at)
         };
         let whole = Point::new(canvas.width(), canvas.height());
         let mut still = Vec::from_iter(still);
         // If some birds had none, people would wonder what is different about them.
         let is_complete = |tags: &Vec<Tag>| tags.len() == self.stage.places().len();
-        let tags = beside(whole, &still, &[], size, is_on_other);
+        let tags = beside(whole, &still, &[], size, distance);
         if is_complete(&tags) {
             return tags;
         }
         for bird in &mut still {
             bird.texts.drain(..bird.texts.len().saturating_sub(1));
         }
-        let tags = beside(whole, &still, &[], size, is_on_other);
+        let tags = beside(whole, &still, &[], size, distance);
         Some(tags).filter(is_complete).unwrap_or_default()
     }
 

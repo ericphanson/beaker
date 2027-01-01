@@ -14,6 +14,11 @@ const PER_SECOND: f32 = 12.0;
 const CALM: usize = 7;
 /// Between a bird and its tag, in heights of the tag.
 const GAP: f32 = 0.3;
+/// The same for birds that stay in their places: the largest gap, and the smallest one to other birds.
+const FAR: f32 = 1.0;
+const CLEAR: f32 = 0.7;
+/// Between two places that are tried.
+const STEP: f32 = 0.5;
 const DARK: [u8; 3] = [16, 24, 32];
 const LIGHT: [u8; 3] = [255; 3];
 
@@ -275,75 +280,102 @@ pub struct Still {
     pub texts: Vec<String>,
     /// The box around the bird as it is in its photo, on the canvas.
     pub area: Rect,
-    pub head: Option<Rect>,
 }
 
-/// The tags of birds that stay in their places, in collages where they are close together. None covers a head, another bird,
-/// another tag or one of the places that are `taken`, so some birds have none. `size` measures the box around a text, and
-/// `is_on_other` tells whether a point of the canvas is on another bird than this one.
+/// The tags of birds that stay in their places, in collages where they are close together. Each is nearer to its own bird than
+/// to all others, and covers no bird, no other tag and none of the places that are `taken`, so some birds may have none.
+/// `size` measures the box around a text, and `distance` how far a point of the canvas is from a bird, or from the room in
+/// which it moves.
 pub fn beside(
     canvas: Point,
     birds: &[Still],
     taken: &[Rect],
     size: impl Fn(&str) -> Point,
-    is_on_other: impl Fn(usize, Point) -> bool,
+    distance: impl Fn(usize, Point) -> f32,
 ) -> Vec<Tag> {
-    /// From the middle of the bird to its sides.
-    const ASIDE: [f32; 5] = [0.0, -0.5, 0.5, -1.0, 1.0];
-    // Heads move a little.
-    let head = |bird: &Still| Some(bird.head?.grown(0.3 * bird.head?.size().x));
-    let heads = Vec::from_iter(birds.iter().filter_map(head));
-    let mut tags: Vec<Tag> = Vec::new();
-    for (actor, Still { texts, area, .. }) in birds.iter().enumerate() {
-        let wide = area.size().x;
-        let place = |(k, text): (usize, &String)| {
+    let is_clear = |actor: usize, away: f32, place: &Rect| {
+        let clear = (CLEAR * place.size().y).max(1.5 * away);
+        let mut others = (0..birds.len()).filter(|other| *other != actor);
+        others.all(|other| edge(place).iter().all(|at| distance(other, *at) > clear))
+    };
+    let mut all = Vec::new();
+    for (actor, Still { texts, area }) in birds.iter().enumerate() {
+        let mut places = Vec::new();
+        for (k, text) in texts.iter().enumerate() {
             let size = size(text);
-            let gap = GAP * size.y;
-            if k + 1 < texts.len() && size.x > 1.1 * wide {
-                return None;
+            if k + 1 < texts.len() && size.x > 1.1 * area.size().x {
+                continue;
             }
-            // Below it, above it, or on its lower part.
-            let heights = [
-                area.bottom + gap,
-                area.top - gap - size.y,
-                area.bottom - size.y,
-            ];
-            let mut places = heights.into_iter().flat_map(|top| {
-                ASIDE.map(|aside| {
-                    let off = aside * 0.5 * (wide - size.x).max(0.0);
-                    let most = (canvas.x - size.x - gap).max(gap);
-                    let left = (area.center().x + off - size.x / 2.0).clamp(gap, most);
-                    let corner = Point::new(left, top);
-                    Rect::around([corner, corner + size])
-                })
-            });
-            let is_free = |place: &Rect| {
-                let near = place.grown(0.5 * gap);
-                let others = heads
-                    .iter()
-                    .chain(taken)
-                    .chain(tags.iter().map(|tag| &tag.area));
-                let mut others = others.filter(|other| shared(&near, other) > 0.0);
-                let points = [0.05, 0.35, 0.65, 0.95].map(|x| {
-                    [0.1, 0.9].map(|y| Point::new(place.left + x * size.x, place.top + y * size.y))
-                });
-                let is_in = place.top >= 0.0 && place.bottom <= canvas.y;
-                is_in
-                    && others.next().is_none()
-                    && !points.as_flattened().iter().any(|p| is_on_other(actor, *p))
-            };
-            let area = places.find(is_free)?;
-            Some(Tag {
-                actor,
-                text: text.clone(),
-                area,
-                opacity: 1.0,
-            })
-        };
-        let found = texts.iter().enumerate().find_map(place);
-        tags.extend(found);
+            let mut around = around(area, size, canvas, |at| distance(actor, at));
+            around.retain(|(away, place)| is_clear(actor, *away, place));
+            places.extend(around.into_iter().map(|(_, place)| (text, place)));
+        }
+        all.push((actor, places));
     }
+    // Birds with little room around them come first.
+    all.sort_by_key(|(_, places)| places.len());
+    let mut tags: Vec<Tag> = Vec::new();
+    for (actor, places) in all {
+        let is_free = |(_, place): &(&String, Rect)| {
+            let near = place.grown(0.5 * GAP * place.size().y);
+            let mut full = taken.iter().chain(tags.iter().map(|tag| &tag.area));
+            full.all(|other| shared(&near, other) == 0.0)
+        };
+        let found = places.into_iter().find(is_free);
+        tags.extend(found.map(|(text, area)| Tag {
+            actor,
+            text: text.clone(),
+            area,
+            opacity: 1.0,
+        }));
+    }
+    tags.sort_by_key(|tag| tag.actor);
     tags
+}
+
+/// Places for a tag of this size at a bird, the best one first, and how far each is from the bird. That is below its middle if
+/// possible, and otherwise at another side.
+fn around(
+    bird: &Rect,
+    size: Point,
+    canvas: Point,
+    away: impl Fn(Point) -> f32,
+) -> Vec<(f32, Rect)> {
+    let (gap, step) = (GAP * size.y, STEP * size.y);
+    let first = Point::new(bird.center().x - size.x / 2.0, bird.bottom + gap);
+    let aside = (((bird.size().x + size.x) / 2.0 + gap) / step).ceil() as i32;
+    let up = ((bird.size().y + size.y + 2.0 * gap) / step).ceil() as i32;
+    let corners = (0..=up)
+        .flat_map(|up| (-aside..=aside).map(move |aside| Point::new(aside as f32, -up as f32)));
+    let mut places = Vec::new();
+    for corner in corners.map(|by| first + by * step) {
+        let place = Rect::around([corner, corner + size]);
+        let is_in = place.left >= gap
+            && place.top >= gap
+            && place.right <= canvas.x - gap
+            && place.bottom <= canvas.y - gap;
+        if !is_in {
+            continue;
+        }
+        let away = edge(&place).map(&away).into_iter().fold(f32::MAX, f32::min);
+        let high = away / size.y;
+        let off = (place.center() - bird.center()) * (1.0 / size.y);
+        if (GAP..FAR).contains(&high) {
+            let above = if off.y < 0.0 { 1.0 } else { 0.0 };
+            places.push((high + 0.1 * off.x.abs() + above, away, place));
+        }
+    }
+    places.sort_by(|a, b| a.0.total_cmp(&b.0));
+    Vec::from_iter(places.into_iter().map(|(_, away, place)| (away, place)))
+}
+
+/// Points at the upper and lower edge of a tag.
+fn edge(tag: &Rect) -> [Point; 12] {
+    let size = tag.size();
+    std::array::from_fn(|k| {
+        let (column, row) = ((k % 6) as f32, (k / 6) as f32);
+        Point::new(tag.left + column / 5.0 * size.x, tag.top + row * size.y)
+    })
 }
 
 /// Averages boxes over a while, and lowers the opacity of tags whose birds are mostly outside of the canvas.
@@ -486,5 +518,54 @@ impl Scene {
             }
         }
         marks.into_iter().map(|(mark, ..)| mark).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The tags of birds like coins with this radius.
+    fn tags(canvas: Point, middles: &[Point], radius: f32) -> Vec<Tag> {
+        let still = middles.iter().map(|middle| Still {
+            texts: vec!["Sitting · Tail found".into(), "Sitting".into()],
+            area: Rect::around([*middle]).grown(radius),
+        });
+        let still = Vec::from_iter(still);
+        let size = |text: &str| Point::new(6.0 * text.chars().count() as f32, 16.0);
+        let distance = |bird: usize, at: Point| (at - middles[bird]).length() - radius;
+        let tags = beside(canvas, &still, &[], size, distance);
+        for (k, tag) in tags.iter().enumerate() {
+            let away = |bird: usize| {
+                let away = edge(&tag.area).map(|at| distance(bird, at));
+                away.into_iter().fold(f32::MAX, f32::min)
+            };
+            assert!(away(tag.actor) > 0.0);
+            let mut others = (0..middles.len()).filter(|bird| *bird != tag.actor);
+            assert!(others.all(|bird| away(bird) > away(tag.actor)));
+            let mut before = tags[..k].iter();
+            assert!(before.all(|other| shared(&other.area, &tag.area) == 0.0));
+            let whole = Rect::around([Point::default(), canvas]);
+            assert!(shared(&tag.area, &whole) > 0.999);
+        }
+        tags
+    }
+
+    #[test]
+    fn tags_are_nearest_to_their_own_birds() {
+        let canvas = Point::new(600.0, 400.0);
+        let at = Point::new;
+        let one = tags(canvas, &[at(300.0, 200.0)], 80.0);
+        assert!(one[0].text.len() > 10 && one[0].area.top > 280.0);
+        // At the lower edge there is no room below it.
+        let low = tags(canvas, &[at(300.0, 318.0)], 80.0);
+        assert_eq!(low.len(), 1);
+        let pair = tags(canvas, &[at(200.0, 120.0), at(200.0, 284.0)], 80.0);
+        assert_eq!(pair.len(), 2);
+        // Small birds have shorter texts.
+        let small = tags(canvas, &[at(300.0, 200.0)], 30.0);
+        assert_eq!(small[0].text, "Sitting");
+        // Nothing is beside a bird that fills the canvas.
+        assert!(tags(canvas, &[at(300.0, 200.0)], 390.0).is_empty());
     }
 }
