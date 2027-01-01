@@ -297,10 +297,10 @@ Beaker finds the birds that are in the photo already. They stay where they are, 
 | name | Its name in beaker. In `collage.credits[]`, the file name if the background is a photo of your own, of which nothing else is known |
 | kind | `painting`, `print`, `drawing` or `photo` |
 | short | What one sees in it, for decorations. Their `title` is that of the whole picture, from which they were cut out |
-| title, author, year | Of the painting, print or photo. `author` is omitted if nobody knows who made it, and `year` for photos that were taken for beaker |
+| title, author, year | Of the painting, print or photo. `author` is omitted if nobody knows who made it, and `year` if the museum doesn't say it, and for photos that were taken for beaker |
 | technique | How it was made, such as `Lithograph with watercolor`. Omitted if the museum doesn't say that |
 | museum | Omitted for photos that are not from a museum |
-| license | `CC0 1.0` or `Public domain` for pictures. You may use all of them for anything |
+| license | `CC0 1.0` or `Public Domain Mark 1.0` for pictures. You may use all of them for anything |
 | source | The page of the museum or the photographer. Omitted for photos that were taken for beaker |
 | group | What it shows: `sky`, `water`, `woods`, `fields`, `mountains` or `town` for backgrounds, and `waterside`, `flowers`, `ground`, `boughs` or `sky` for decorations |
 | habitats | Habitats of the birds that it suits. Empty for a sky, which suits all birds |

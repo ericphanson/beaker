@@ -60,10 +60,9 @@ fn main() -> Result<()> {
             (Some(stage), Some(picture), own)
         }
         (None, Some(wanted)) => {
-            let mut all = Scenery::ALL.iter();
-            let found = all.find(|scenery| scenery.name() == wanted);
+            let found = Stage::sceneries().find(|scenery| scenery.name() == wanted);
             let found = found.with_context(|| format!("there is no stage `{wanted}`"))?;
-            (Some(Stage::of(*found)), None, Vec::new())
+            (Some(Stage::of(found)), None, Vec::new())
         }
         _ => (None, None, Vec::new()),
     };

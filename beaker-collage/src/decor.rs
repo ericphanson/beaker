@@ -692,6 +692,7 @@ impl Arrangement {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::credit::FREE;
     use crate::print::Scene;
     use crate::{arrange, made_up, Finish, Layout, Style};
     use image::codecs::webp::WebPDecoder;
@@ -708,9 +709,9 @@ mod tests {
         for decoration in Decoration::ALL {
             let origin = decoration.origin();
             assert_eq!(origin.name, *decoration);
-            assert!(["CC0 1.0", "Public domain"].contains(&origin.license));
+            assert!(FREE.contains(&origin.license), "{decoration:?}");
             assert!(origin.source.unwrap().starts_with("https://"));
-            for text in [origin.title, origin.author, origin.year.unwrap()] {
+            for text in [origin.title, origin.author] {
                 assert!(!text.is_empty(), "{decoration:?}");
             }
             assert!(!origin.habitats.is_empty(), "{decoration:?}");

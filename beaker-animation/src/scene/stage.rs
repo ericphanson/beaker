@@ -370,9 +370,21 @@ impl fmt::Display for Needs {
 }
 
 impl Stage {
+    /// The pictures in which birds can move, in the order of [`Scenery::ALL`]. The others are only for collages.
+    pub fn sceneries() -> impl Iterator<Item = Scenery> {
+        let is_known = |scenery: &Scenery| STAGES.iter().any(|(one, ..)| one == scenery);
+        Scenery::ALL.iter().copied().filter(is_known)
+    }
+
+    /// # Panics
+    ///
+    /// If the picture isn't one of [`Stage::sceneries`].
     pub fn of(scenery: Scenery) -> Self {
         let mut stages = STAGES.iter().filter(|(one, ..)| *one == scenery);
-        stages.next().expect("every picture has a stage").into()
+        stages
+            .next()
+            .expect("birds can move in this picture")
+            .into()
     }
 
     /// Only what a person can correct, for a file that describes a photo. Beaker finds the rest itself.
@@ -690,8 +702,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_picture_has_a_stage_with_room() {
-        for &scenery in Scenery::ALL {
+    fn every_stage_has_room() {
+        // Birds that are in the painting would hang still in the air.
+        assert!(Stage::sceneries().all(|scenery| scenery != Scenery::Jungle));
+        for scenery in Stage::sceneries() {
             let stage = Stage::of(scenery);
             let picture = image::load_from_memory(scenery.file()).unwrap();
             let ratio = picture.width() as f32 / picture.height() as f32;
@@ -803,7 +817,7 @@ mod tests {
             ratio: wide as f32 / high as f32,
             ..Stage::of(Scenery::Sea)
         };
-        let own = Scenery::ALL.iter().map(|scenery| Stage::of(*scenery));
+        let own = Stage::sceneries().map(Stage::of);
         for stage in own.chain(photos.map(photo)) {
             for canvas in &sizes {
                 for water in [0, 1] {

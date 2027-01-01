@@ -135,7 +135,7 @@ In two of beaker's pictures, something moves behind the birds: the blades of the
 
 **One wind for everything.** `wind.rs` says how strong the wind is at each moment and place of a scene, so whatever moves in a scene moves in the same air. In 36 seconds, six to nine gusts cross the picture at uneven times, each within 1.6 seconds, and a breeze between them never quite stops. Strong gusts come when the birds rest, if that is possible. The wind is a formula without a memory and is the same on every device, and the loop has no seam.
 
-**A map for each picture** says what moves. `backgrounds/wind.webp` has one with 160 x 112 pixels for each background, and all twelve together have 6 KB. `just wind` makes them from rules, for example that only the thin blades of the grasses move and that their tips move farthest. Each pixel says in which direction its place goes, how far, and whether it sways in the gusts or drifts all the time. What isn't in a map stays still.
+**A map for each picture** says what moves. `backgrounds/wind.webp` has one with 160 x 112 pixels for each background, and all of them together have 6 KB. `just wind` makes them from rules, for example that only the thin blades of the grasses move and that their tips move farthest. Each pixel says in which direction its place goes, how far, and whether it sways in the gusts or drifts all the time. What isn't in a map stays still.
 
 **A mesh moves the picture,** as with the birds (`scene/air.rs`). It has 72 points along the longer side. We compared it with 160 points: no place was more than 1.4 pixels off on a canvas of 840 x 560, and we saw no difference. A usual gust moves the tip of a blade by about half a percent of the height of the picture. Neighboring places have similar random swings, so a tuft moves together, and the movement gets smaller toward the edges of the canvas, because there is nothing behind them. However strong the wind is, the mesh never folds, which a test checks.
 
@@ -187,7 +187,7 @@ These are the pictures that come with beaker. Heights are fractions of the heigh
 | farm | 0.46 | 0.473 | | 0.78 to 1.0 | open land, town or garden |
 | common | 0.49 | 0.50 | | 0.70 to 0.97 | open land, town or garden |
 
-The last three are photos of real places (`Scenery::is_place`). Beaker never chooses them by itself, so they only appear if somebody asks for them.
+The last three are photos of real places (`Scenery::is_place`). Beaker never chooses them by itself, so they only appear if somebody asks for them. The other backgrounds have no stage, so they can only be behind a collage, including one whose birds move in their places (`--layout`).
 
 **Which one is chosen.** First, the stage needs a place for the birds: water if some swim, ground if some walk. Among those that have it, beaker takes the one that looks most like the habitats in the photos. Water without swimmers and ground without walkers count against a picture, because they look empty, unless up to seven birds sit on something there. Without a habitat, beaker takes the first one in the table that suits. If birds hide their feet, each of them counts for the dunes, where they can stand behind the grass. If some birds are on the ground and others on the water, only the sea and the waves are left.
 

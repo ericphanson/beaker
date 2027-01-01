@@ -96,7 +96,7 @@ impl Sheet for Licenses {
         say(
             ui,
             "These pictures are in the public domain. The museums and the photographers have released the scans and the photos \
-             under CC0, so you may use them for anything.",
+             under CC0 or marked them as public domain, so you may use them for anything.",
         );
         for scenery in Scenery::ALL {
             part(ui, &scenery.credit());

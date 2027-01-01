@@ -176,9 +176,13 @@ fn check(args: &Animate) -> Result<()> {
             args.layout.is_some(),
             "a scene needs a picture with sky, water or ground: use a --layout with a --background of one color",
         ),
-        Background::Scenery(_) => (
-            args.stage.is_none(),
+        Background::Scenery(_) if args.stage.is_some() => (
+            false,
             "--stage describes a photo of your own, so the --background cannot be one of beaker's pictures",
+        ),
+        Background::Scenery(scenery) => (
+            args.layout.is_some() || Stage::sceneries().any(|one| one == *scenery),
+            "this --background is only for collages: use a --layout with it, or choose a picture that --help lists",
         ),
     };
     check_usage(is_right, why)

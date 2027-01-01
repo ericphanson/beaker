@@ -399,11 +399,10 @@ fn main() -> Result<()> {
 }
 
 fn choice(plot: Plot, most: usize, seed: u64, options: &Options) -> Choice {
-    let stage = Scenery::ALL
-        .iter()
-        .find(|one| options.find("stage") == Some(one.name()));
+    let mut all = Stage::sceneries();
+    let stage = all.find(|one| options.find("stage") == Some(one.name()));
     Choice {
-        stage: stage.map(|stage| Stage::of(*stage)),
+        stage: stage.map(Stage::of),
         size: [840, 560],
         seconds: options.get("seconds", SECONDS),
         seed,

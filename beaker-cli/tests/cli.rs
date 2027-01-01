@@ -2190,6 +2190,7 @@ fn animate_never_replaces_another_file_and_refuses_options_without_effect() {
         (&["-o", "a.png"], 2, "end it in .gif"),
         (&["--background=transparent"], 2, "cannot be transparent"),
         (&["--background=white"], 2, "a scene needs a picture"),
+        (&["--background=jungle"], 2, "only for collages"),
         (&["--text=7"], 2, "--text needs --layout text"),
         (&["--layout=text"], 2, "--text"),
         (&["--layout=rosette"], 2, "rosette"),

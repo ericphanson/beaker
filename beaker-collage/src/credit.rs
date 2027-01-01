@@ -7,6 +7,12 @@ use std::fmt;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+/// How museums mark old works to which nobody has rights any more.
+pub const PUBLIC_DOMAIN: &str = "Public Domain Mark 1.0";
+/// Those of the pictures that come with beaker. Everybody may use them for anything.
+#[cfg(test)]
+pub const FREE: [&str; 2] = ["CC0 1.0", PUBLIC_DOMAIN];
+
 /// What a part is in a picture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Role {
@@ -145,7 +151,7 @@ impl Credit {
     pub fn terms(&self) -> Option<&str> {
         match self.license.as_deref()? {
             "CC0 1.0" if self.is_photo() => Some("CC0"),
-            "CC0 1.0" | "Public domain" => Some("public domain"),
+            "CC0 1.0" | PUBLIC_DOMAIN => Some("public domain"),
             license => Some(license),
         }
     }
@@ -211,10 +217,14 @@ mod tests {
                 "Calm Sea, Gustave Courbet, 1866 · public domain",
             ),
             (Scenery::Dunes.credit(), "Photo by Peter Heeling · CC0"),
-            // Nobody knows the artist.
+            (
+                Scenery::Ferns.credit(),
+                "Photo by N. Lewis, National Park Service · public domain",
+            ),
+            // Nobody knows the artist or the year.
             (
                 Decoration::Fern.credit(),
-                "Three fern fronds, 19th century · public domain",
+                "Three fern fronds · public domain",
             ),
             (
                 Typeface::Hand.credit(),
