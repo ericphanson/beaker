@@ -290,6 +290,12 @@ Two candidates are left: **A**, 1,000 birds with the wings masked, and **B**, al
 
 The result is a tie: the rigs of 29.8% of the birds can move with either candidate, and the difference is 0.0 points (−1.6 to 1.6). So the two can't be told apart, and the rule chose **A**. Without marked birds, the share is 26.4%, and with perfect joints it would be 37.4%.
 
+The wider head isn't better: feet +0.7 points (−3.6 to 5.7) and wings −2.1 (−5.6 to 1.6). So the head keeps its 96 channels, and the same size and speed as before.
+
+### The new head
+
+The new head is trained on all 869 labeled birds and 1,000 marked ones with their wings masked. For this, a teacher was trained on all labeled birds, and marked the birds. None of the training birds or marked birds is by a photographer of dev or a test. As in the first round, the head with seed 0 is the one that we would release, which we wrote down before looking at its results on dev.
+
 ## Limitations
 
 - The head misses more than a quarter of the legs and feet that the labelers saw. Of the 37 legs and feet of flying test birds, it finds only 28%.
