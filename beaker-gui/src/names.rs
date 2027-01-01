@@ -43,7 +43,9 @@ pub fn has_families() -> bool {
 /// Whether it takes too long to wait for the families and traits, or they could not be loaded. They can still come.
 pub fn are_families_late() -> bool {
     #[cfg(not(feature = "tables"))]
-    return ["families", "traits"].into_iter().any(crate::web::is_missing);
+    return ["families", "traits"]
+        .into_iter()
+        .any(crate::web::is_missing);
     #[cfg(feature = "tables")]
     false
 }

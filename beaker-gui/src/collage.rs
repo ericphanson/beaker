@@ -14,8 +14,8 @@ use beaker::collage::pattern::{fit, Choices, Ground, Pattern};
 use beaker::collage::print::{Inks, Print, Technique};
 use beaker::collage::title::{Edge, Spot, Title};
 use beaker::collage::{
-    ground, part_of, text, Decoration, Design, Finish, Flaw, Gaze, Layout, Point, Rect,
-    Scenery, Shape, Stance, Style, Typeface,
+    ground, part_of, text, Decoration, Design, Finish, Flaw, Gaze, Layout, Point, Rect, Scenery,
+    Shape, Stance, Style, Typeface,
 };
 use beaker::photo::Photo;
 use beaker::sort::Sort;

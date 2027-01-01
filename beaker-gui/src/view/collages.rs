@@ -1927,7 +1927,10 @@ impl Collages {
                 let name = collection.name(self.cast.item(*bird)).1?.clone();
                 // Nothing is drawn again when beaker only becomes more certain.
                 let probability = 1.0;
-                Some(Name { probability, ..name })
+                Some(Name {
+                    probability,
+                    ..name
+                })
             };
             let has_sizes = plan.style.dials.is_on(Dial::Sizes) == Some(true);
             if kind.has_names() && plan.style.has_names || has_sizes {
