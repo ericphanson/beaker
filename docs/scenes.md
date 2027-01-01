@@ -18,6 +18,8 @@ Three rules decided most of what follows:
 | `plan/real.rs` | How large birds are in front of a photo whose scale is known |
 | `light.rs` | The light of a place, in which birds look darker in the evening |
 | `plan/perch.rs` | Birds that sit, and on what: a place in the picture or a wire. Each is a `Perch` (`beaker-collage/src/perch.rs`), a line for the feet |
+| `plan/join.rs` | Birds that come after the scene was planned, and find a place between the others |
+| `../dice.rs` | The random numbers of each bird |
 | `route.rs` | The routes: where a bird is at a moment, how large, and how it is turned |
 | `../idle.rs`, `../pace.rs` | What a bird does in its place, such as looking around or pecking, and when. Collages use them, too |
 | `trip.rs` | A bird that flies away and comes back, with two photos |
@@ -27,6 +29,8 @@ Three rules decided most of what follows:
 | `reel.rs` | A GIF of a scene, made in steps, so that a program can show how far it is |
 
 `Scene::new` needs the cutouts (`Bird`), their meshes (`paint::skin`) and a `Choice` with the size, the length, the seed, the plot and optionally a stage. Everything that beaker knows about a bird comes from `Bird::about`: the pose, the habitat, the joints, the name and the traits of its species. Each of them can be missing, and each use has a default that moves less.
+
+**Birds that come or go.** Each bird has its own random numbers, made from the seed, the name of its photo and its number there (`key`). A bird in a plan has a name, which counts instead of its photo. So what it does doesn't depend on the order of the birds. But the best place for a bird does depend on the others, and there is less room for more birds. So if somebody takes out a bird, puts one in or wants a different number, the scene is planned again with the same birds as before, and `Choice::changes` says what is different now. All others keep their places and do the same as before, and a new bird finds a place between them. If there is none for a bird that somebody has put in, all birds get new places.
 
 ## What each bird does
 
