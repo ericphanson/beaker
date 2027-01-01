@@ -48,6 +48,8 @@ const QUALITY: u8 = 93;
 const PICTURES: usize = 100;
 const ARRANGEMENTS: usize = 16;
 const SEARCHES: usize = 4;
+/// How many colors that suit the birds are offered.
+const COLORS: usize = 4;
 /// Numbers from here on belong to birds that stand in for those that are still to come.
 const STAND_INS: u32 = 1 << 31;
 /// How many different ones there are.
@@ -162,6 +164,8 @@ pub enum Answer {
         is_rough: bool,
         /// The piece of the photo that it repeats.
         piece: Option<Kaleidoscope>,
+        /// The colors that suit the birds in a pattern, best first.
+        colors: Vec<[u8; 3]>,
     },
     /// The size of the picture, or `None` if there can be none, and the piece of the photo that it repeats.
     Preview(u32, Option<[u32; 2]>, Option<Kaleidoscope>),
@@ -271,6 +275,8 @@ pub struct Studio {
     on_plain: Option<(OnColor, Source)>,
     /// The piece in the last picture.
     piece: Option<Kaleidoscope>,
+    /// The colors that suit the birds in it.
+    colors: Vec<[u8; 3]>,
     /// The last searches for how birds interlock, with what each depends on. Some may not have come to an end.
     searches: VecDeque<(Puzzle, Search)>,
     /// The last bird that was sent as an `Answer::Cutout`, and its version.
@@ -280,6 +286,13 @@ pub struct Studio {
     backdrop: Option<(Scenery, [u32; 2], Backdrop)>,
     /// What was sent last as an `Answer::Backdrop`.
     told_backdrop: Option<(Paper, [u32; 2])>,
+}
+
+/// The colors that suit some birds, best first.
+fn colors_for<'a>(birds: impl IntoIterator<Item = &'a Bird>) -> Vec<[u8; 3]> {
+    let mut colors = ground::suiting(&Vec::from_iter(birds));
+    colors.truncate(COLORS);
+    colors
 }
 
 /// The number of a bird, its version, and a color.
@@ -1114,6 +1127,11 @@ impl Studio {
                     full,
                     is_rough: show.is_rough,
                     piece: self.piece.take(),
+                    // A print has a paper of its own.
+                    colors: match plan.print {
+                        Some(_) => Vec::new(),
+                        None => std::mem::take(&mut self.colors),
+                    },
                 };
                 Ok(vec![(answer, Some(premultiplied(picture)))])
             }
@@ -1297,6 +1315,8 @@ impl Studio {
             };
             let piece = source.piece(is_wallpaper, &choices);
             self.piece = Some(piece);
+            let bird = plan.birds.first().and_then(|bird| self.birds.get(bird));
+            self.colors = colors_for(bird.map(|member| &member.bird));
             let piece = piece.repeated(is_wallpaper, &plan.choices);
             return Ok(source.picture(&piece, size));
         }
@@ -1309,6 +1329,12 @@ impl Studio {
             ..plan.choices.clone()
         };
         let drawn = pattern.picture(&birds, size, &choices, &|_| is_wanted())?;
+        // The paper suits the birds that are special, such as the large one of Bird of birds.
+        let special = match &plan.choices.stars[..] {
+            [] => &drawn.birds,
+            stars => stars,
+        };
+        self.colors = colors_for(special.iter().map(|bird| &birds[*bird]));
         Ok(drawn.picture)
     }
 
@@ -1515,6 +1541,7 @@ fn premultiplied(mut picture: RgbaImage) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use beaker::collage::pattern::kaleidoscope::Way;
+    use beaker::collage::print::Technique;
     use beaker::collage::{made_up, title};
     use beaker::species::Name;
     use image::{Rgb, RgbImage};
@@ -1651,6 +1678,39 @@ mod tests {
         let told = studio.step(&|| true).unwrap();
         assert!(matches!(told[..], [(Answer::Saved(3, Ok(_)), _)]));
         Ok(())
+    }
+
+    #[test]
+    fn a_pattern_says_which_color_suits_its_birds() {
+        let mut studio = Studio::default();
+        for (number, bird) in (0..).zip(made_up::birds(3)) {
+            studio.add(number, bird);
+        }
+        let mut colors = |kind, print| {
+            let mut choice = Choice::default();
+            choice.recipe.print = print;
+            choice.decided.stars.insert(Design::Mosaic, vec![1]);
+            let plan = choice.plan(kind, &[(0, 0), (1, 1), (2, 2)], [300, 200]);
+            studio.take(Order::Show {
+                number: 1,
+                plan: plan.into(),
+                view: [150, 100],
+                is_rough: false,
+                stays: None,
+            });
+            let mut told = std::iter::from_fn(|| studio.step(&|| true)).flatten();
+            let Some((Answer::Whole { colors, .. }, Some(picture))) = told.next() else {
+                panic!("there is no picture");
+            };
+            (colors, [picture[0], picture[1], picture[2]])
+        };
+        let (suiting, corner) = colors(Design::Rosette, None);
+        assert_eq!((suiting.len(), suiting[0]), (COLORS, corner));
+        // The paper suits the large bird, whatever the small ones are.
+        let large = colors_for([&made_up::birds(3)[1]]);
+        assert_eq!(colors(Design::Mosaic, None).0, large);
+        let print = Some(Technique::Cyanotype);
+        assert!(colors(Design::Rosette, print).0.is_empty());
     }
 
     #[test]

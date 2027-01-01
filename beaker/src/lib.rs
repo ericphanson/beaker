@@ -91,6 +91,7 @@ pub mod sidecar;
 #[doc(hidden)]
 pub mod sort;
 pub mod species;
+pub mod surfaces;
 pub mod traits;
 pub mod watch;
 

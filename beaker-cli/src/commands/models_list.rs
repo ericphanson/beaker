@@ -32,7 +32,7 @@ pub fn run(args: &Models) -> Result<ExitCode> {
         let role = model.role.name();
         writeln!(
             text,
-            "{role:<8} {:<34} {megabytes:>4.0} MB  {state}{use_for}",
+            "{role:<8} {:<34} {megabytes:>4.1} MB  {state}{use_for}",
             model.name
         )?;
     }

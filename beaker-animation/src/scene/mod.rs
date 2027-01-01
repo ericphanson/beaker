@@ -12,6 +12,7 @@ mod plan;
 mod reel;
 mod route;
 mod stage;
+mod surfaces;
 mod text;
 mod trip;
 
@@ -26,9 +27,10 @@ pub use habit::{Role, View};
 pub use plan::MARKED;
 pub use reel::Reel;
 pub use stage::{Needs, Stage};
+pub use surfaces::CELLS;
 
 use crate::idle::Idle;
-use crate::pace::{Lively, Wish};
+use crate::pace::{Lively, Way, Wish};
 use crate::reason::Reason;
 use crate::skin::{Pose, Skin};
 use route::{Body, Flap, Route, Spot};
@@ -42,6 +44,10 @@ pub struct Actor {
     /// The name of its species, or of its genus or family if the species is uncertain.
     pub name: Option<String>,
     pub role: Role,
+    /// What it does in this scene, and all that somebody can choose for it with a [`Wish`], because its photo, its species and the
+    /// [`Plot`] allow it.
+    pub way: Way,
+    pub ways: Vec<Way>,
     /// What it does in this scene in one or two words, for example `Circles`.
     pub verb: &'static str,
     /// What is wrong with it, for example that it is partly hidden in the photo. It is there because there are few others.

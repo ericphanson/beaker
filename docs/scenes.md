@@ -61,6 +61,18 @@ We chose the rule with the same pieces, so these numbers are a little too good.
 
 **Chosen birds.** A program can pass birds that somebody has picked one by one (`Choice::wanted`). They come before clearer ones, also if something is wrong with them, and are only left out if the scene has no place for what they do, for example no water.
 
+**Ways.** People can also choose what a single bird does, and on which side it is (`Wish::way` and `Wish::side`). Each bird only has the choices that its photo, its species and the plot allow (`Actor::ways`), so a program can offer exactly these, and ignores any other wish:
+
+| The bird | Ways |
+|---|---|
+| Flies, seen from the side | Circle or pass, also above birds on the ground or on the water. Hover, if the species does that |
+| Flies, seen from the front or from behind | Approach. Hover, if the species does that |
+| Swims | Swim with the others, or drift in its place |
+| Stands on the ground or in shallow water | Walk around, or stay |
+| Sits | Sit |
+
+Birds on water or on the ground that are seen from the front only drift or stay, and so do all of them in a scene at rest. A bird that hides its feet or hardly walks only stays. Birds that stay, walk, drift, hover or sit can be on the left or on the right, and the others need the whole width. In 800 scenes with 1 to 20 birds, half of the birds got a random wish. Of 3,014 wishes, one wasn't followed: in a loop of 12 seconds, a bird had no time left for a walk. Of 1,376 birds with a side, 4 were on the other one, all on a wire where most birds should be on the same side.
+
 **Unclear birds.** Sometimes beaker knows neither the pose of a bird nor where its legs are. It would sit on a wire, which can contradict the photo: in one of our examples, this was a pelican that swims. It is left out if there are at least three others. Of 331 birds in our scenes, 105 would sit on a wire, and 15 of these are unclear. 13 of the 15 are left out anyway, because they overlap another bird.
 
 **Open wings.** A bird that holds its wings open in the photo would sit on its wire like that for the whole scene. It is left out if there are others. The feathers of a closed wing hide the shoulder, so beaker looks at how clearly the detector sees a shoulder. The detector is certain above 0, but it is often too careful, so the limit is -1. We chose it with the photos of our own scenes. Of 314 sitting birds from CUB-200, the rule finds four: a crow, a hummingbird and a warbler with open wings, and a woodpecker whose wings are closed.
@@ -105,7 +117,7 @@ The animations should be like the films that people leave running while they wor
 
 We measured this with 217 CC0 birds (`pace.rs` in the examples). On the move, steps and turns of the swimmers count, too.
 
-`Lively` makes everything livelier or calmer: how often something begins (`often`, from 0 to 10), how large the movements are (`much`, from 0 to 1.5) and how fast everything goes (`speed`, from 0.25 to 2). 1 is the usual value of each. Steps never get larger, and a bird that is faster also takes its steps faster, so its feet don't slide. A `Wish` has the first two for a single bird, on top of that. It gets moments of its own, so the others don't move more often because of it.
+`Lively` makes everything livelier or calmer: how often something begins (`often`, from 0 to 10), how large the movements are (`much`, from 0 to 1.5) and how fast everything goes (`speed`, from 0.25 to 2). 1 is the usual value of each. Steps never get larger, and a bird that is faster also takes its steps faster, so its feet don't slide. A [`Wish`](#what-each-bird-does) has the first two for a single bird, on top of that. It gets moments of its own, so the others don't move more often because of it.
 
 ## Size and depth
 
@@ -121,7 +133,7 @@ If the picture has birds of its own, such as the ducks on a photo of a pond, the
 
 ## Routes that don't collide
 
-Birds get their routes one after the other. For each bird or group, beaker draws 80 random routes, compares 64 moments of the loop with the routes that are already there, and keeps the one on which birds cover each other least. A bird may be partly hidden for 4 seconds, but a covered head counts much more than a covered wing. In 1,200 scenes at rest with 6 to 20 birds, a head was covered for at least a quarter of the film in 49 scenes before the rule for heads, and in 7 with it.
+Birds get their routes one after the other. For each bird or group, beaker draws 80 random routes, compares 64 moments of the loop with the routes that are already there, and keeps the one on which birds cover each other least. A bird may be partly hidden for 4 seconds, but a covered head counts much more than a covered wing. In 1,200 scenes at rest with 6 to 20 birds, a head was covered for at least a quarter of the film in 49 scenes before the rule for heads, and in 7 with it. With the calmer motion and loops of 36 seconds, it was 4 of 1,200 scenes at rest and 2 of 1,200 on the move. On the move, something passes in front of the head of 1.7% of the birds at some moment.
 
 A pod is slow, so a bird that stands in front of it would hide it for many seconds. If there are such birds, they get one side of the picture, and the pod gets the other. Birds that don't belong together also keep some distance, so that the scene doesn't look crowded.
 
@@ -150,7 +162,7 @@ These are the pictures that come with beaker. Heights are fractions of the heigh
 
 A picture that somebody chooses can lack a place for some birds. These are left out with a reason, such as "No water in this scene", because a duck on a meadow would contradict its photo.
 
-**Your own photo.** Beaker can't see where the sky, the water or the ground is in a photo, and it doesn't guess. So `--stage` takes a file with a description ([json.md](json.md#your-own-photo-as-the-background-of-a-scene)). The birds in the photo stay where they are, and the same birds aren't added again in front of it. The command also cuts them out, so that others can go behind them (`Stage::with_own`). A photo in which birds hang in the air isn't a good stage, because these birds never move.
+**Your own photo.** A small addition to the detector sees sky, water and ground in the 40 x 40 cells of a photo (`beaker::surfaces`, [how it was trained and tested](training/stages.md)). `Stage::of_photo` reads the end of the sky and the bands of water and ground from them, with the same rules as in the test. A cell only counts as water or ground if the model is at least 80% sure, so a good photo can have neither. That's why people have to be able to add a band and not only to correct its edges: `--stage` takes a file with their description instead ([json.md](json.md#your-own-photo-as-the-background-of-a-scene)). The birds in the photo stay where they are, and the same birds aren't added again in front of it. The command also cuts them out, so that others can go behind them (`Stage::with_own`). A photo in which birds hang in the air isn't a good stage, because these birds never move.
 
 **The part of the picture.** If birds swim or walk, beaker enlarges the part of its own picture with the water and the ground, so that there is enough room for them. Of an own photo, a scene shows as much as the shape of the canvas allows.
 

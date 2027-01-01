@@ -76,6 +76,8 @@ impl Layer {
 #[derive(Default)]
 pub struct Stage {
     pub arranged: Option<Arranged>,
+    /// The colors that suit the birds in a pattern, best first.
+    pub colors: Vec<[u8; 3]>,
     stickers: HashMap<u32, Sticker>,
     motion: Motion,
     /// Whether each decoration that is or was there is in front of the birds.
@@ -201,8 +203,10 @@ impl Stage {
                 size,
                 full,
                 is_rough,
+                colors,
                 ..
             } => {
+                self.colors = colors;
                 (self.shown, self.drawn) = (number, number);
                 self.problem = None;
                 self.full = Some(full);

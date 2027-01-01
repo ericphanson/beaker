@@ -83,6 +83,16 @@ impl Lively {
             speed: self.speed.clamp(least.speed, most.speed),
         }
     }
+
+    /// The nearest wish that is possible. Together with what is true of all, it stays in the same range.
+    pub(crate) fn allow(self, wish: Wish) -> Wish {
+        let (all, most) = (self.possible(), Self::MOST);
+        Wish {
+            often: (wish.often).clamp(0.0, most.often / all.often.max(1.0)),
+            much: (wish.much).clamp(0.0, most.much / all.much.max(1.0)),
+            ..wish
+        }
+    }
 }
 
 /// What somebody wants of a single bird, on top of what is true of all. 1 is like the others. A bird that moves more often doesn't
@@ -92,6 +102,13 @@ impl Lively {
 pub struct Wish {
     pub often: f32,
     pub much: f32,
+    /// What it does in a scene, if that is one of its [`Actor::ways`](crate::scene::Actor::ways). `None` leaves it to the scene.
+    /// Birds in the places of a collage go nowhere.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub way: Option<Way>,
+    /// Where it is in a scene, if its way [has a side](Way::has_side).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub side: Option<Side>,
 }
 
 impl Default for Wish {
@@ -99,8 +116,51 @@ impl Default for Wish {
         Self {
             often: 1.0,
             much: 1.0,
+            way: None,
+            side: None,
         }
     }
+}
+
+/// What a bird does in a scene, as people can choose it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Way {
+    /// It circles in the sky, alone or with others.
+    Circle,
+    /// It flies past from one side to the other.
+    Pass,
+    /// It stays in one place in the air.
+    Hover,
+    /// It flies toward the viewer.
+    Approach,
+    /// It swims to one side and back, together with the others that do.
+    Swim,
+    /// It stays in its place on the water.
+    Drift,
+    /// It walks, runs or hops to other places and back, on the ground or in shallow water.
+    Walk,
+    /// It stays where it stands.
+    Stay,
+    Sit,
+}
+
+impl Way {
+    /// Whether the bird has a place, which can be on the left or on the right.
+    pub fn has_side(self) -> bool {
+        !matches!(
+            self,
+            Self::Circle | Self::Pass | Self::Approach | Self::Swim
+        )
+    }
+}
+
+/// A half of the picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Side {
+    Left,
+    Right,
 }
 
 /// The moments of a loop at which something begins, and that nobody has yet.

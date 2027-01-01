@@ -12,7 +12,7 @@ use egui::{
 
 use super::backdrops::part;
 use super::cast::Seat;
-use super::choose::close_up;
+use super::choose::{close_up, picture_of};
 use super::film::{tile, Film, NAME};
 use super::lettering::FIELD;
 use super::{stage, Collages};
@@ -531,12 +531,20 @@ impl Collages {
         }
     }
 
-    /// Colors that suit the birds, first that of the paper. Patterns have a strong color of their own.
-    pub fn suiting_colors(&self) -> Vec<[u8; 3]> {
-        match self.stage.arranged {
-            Some(_) => self.choice.decided.colors.clone(),
-            None => Vec::new(),
+    /// Colors that suit the birds, first that of the paper. Those of a layout are decided, and a pattern has those of the birds
+    /// that it shows. A print has a paper of its own.
+    pub fn suiting_colors(&self) -> &[[u8; 3]] {
+        let recipe = &self.choice.recipe;
+        match self.kind().pattern() {
+            Some(_) => &self.stage.colors,
+            None if recipe.print.is_some() => &[],
+            None => &self.choice.decided.colors,
         }
+    }
+
+    pub fn paper_color(&self) -> [u8; 3] {
+        let color = self.suiting_colors().first();
+        color.copied().unwrap_or(ground::PAPER)
     }
 
     /// All pictures, from the one that suits the birds best.
@@ -549,9 +557,9 @@ impl Collages {
 
     fn paper(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let (kind, is_desk) = (self.kind(), cx.frame.is_desk());
-        let suiting = self.suiting_colors();
-        let mut own = suiting.iter().copied();
-        let auto = own.next().unwrap_or(ground::PAPER);
+        let suiting = self.suiting_colors().to_vec();
+        let own = suiting.iter().copied().skip(1);
+        let auto = self.paper_color();
         let mut papers = vec![(Paper::Auto, auto, "Suits the birds".to_string())];
         papers.extend(own.map(|color| (Paper::Color(color), color, "Color of a bird".into())));
         let fixed = PAPERS.into_iter();
@@ -562,20 +570,48 @@ impl Collages {
             Paper::Transparent | Paper::Picture(_) if !has_background => Paper::Auto,
             paper => paper,
         };
+        // A flower can be cut from the photo, which then is its paper.
+        let photo = self.original.bird().filter(|_| kind.is_from_photo());
+        let is_of_photo = photo.is_some() && self.choice.recipe.is_of_photo();
+        let is_from_bird = photo.is_some();
+        let photo = photo.map(|bird| picture_of(ui, cx, self.cast.item(bird), SWATCH));
         let mut chosen = None;
         let none = (Paper::Transparent, None, "Transparent".into());
         let papers = papers
             .into_iter()
             .map(|(paper, color, name)| (paper, Some(color), name));
         row(ui, "papers", 4.0, is_desk, |row| {
+            if let Some(photo) = photo {
+                let paint = |painter: &Painter, place: Rect| {
+                    let shape =
+                        RectShape::filled(place, 6.0, photo.map_or(hair(), |_| Color32::WHITE));
+                    painter.add(match photo {
+                        Some(photo) => shape.with_texture(photo.texture, photo.uv),
+                        None => shape,
+                    });
+                };
+                let swatch =
+                    |ui: &mut Ui| swatch(ui, "Its photo", SWATCH, RADIO, is_of_photo, paint);
+                if row.item(is_of_photo, swatch) {
+                    chosen = Some(None);
+                }
+            }
             for (paper, color, name) in papers.chain(has_background.then_some(none)) {
-                let is_now = paper == now;
+                let is_now = paper == now && !is_of_photo;
                 let paint = plain(color);
                 if row.item(is_now, |ui| swatch(ui, &name, SWATCH, RADIO, is_now, paint)) {
-                    chosen = Some(paper);
+                    chosen = Some(Some(paper));
                 }
             }
         });
+        if is_from_bird {
+            ui.add_space(6.0);
+            let text = match is_of_photo {
+                true => "Photo: the bird and what is around it",
+                false => "Cutout: only the bird, on this color",
+            };
+            super::quiet(ui, text);
+        }
         if has_background {
             if self.sceneries.is_empty() {
                 // After that, the order stays.
@@ -603,13 +639,13 @@ impl Collages {
                     };
                     let name = title(scenery.name());
                     if row.item(is_now, |ui| swatch(ui, &name, side, RADIO, is_now, paint)) {
-                        chosen = Some(Paper::Picture(scenery));
+                        chosen = Some(Some(Paper::Picture(scenery)));
                     }
                 }
             });
         }
         if let Some(paper) = chosen {
-            self.commit(|choice| choice.recipe.paper = paper);
+            self.commit(|choice| choice.recipe.take_paper(paper, kind));
         }
         if has_sheet {
             let usual = if kind == Kind::Heart {

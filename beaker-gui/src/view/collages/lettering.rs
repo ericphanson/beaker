@@ -208,7 +208,7 @@ impl Collages {
         let light = |color: [u8; 3]| ground::lab(color)[0];
         let behind = light(behind.unwrap_or(ground::PAPER));
         let mut colors = vec![(None, "As suits the background")];
-        for color in self.suiting_colors() {
+        for &color in &self.choice.decided.colors {
             if (light(color) - behind).abs() > CONTRAST {
                 colors.push((Some(color), "Color of a bird"));
             }
