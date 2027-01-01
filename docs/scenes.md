@@ -18,6 +18,8 @@ Three rules decided most of what follows:
 | `plan/real.rs` | How large birds are in front of a photo whose scale is known |
 | `light.rs` | The light of a place, in which birds look darker in the evening |
 | `plan/perch.rs` | Birds that sit, and on what: a place in the picture or a wire. Each is a `Perch` (`beaker-collage/src/perch.rs`), a line for the feet |
+| `plan/join.rs` | Birds that come after the scene was planned, and find a place between the others |
+| `../dice.rs` | The random numbers of each bird |
 | `route.rs` | The routes: where a bird is at a moment, how large, and how it is turned |
 | `../idle.rs`, `../pace.rs` | What a bird does in its place, such as looking around or pecking, and when. Collages use them, too |
 | `trip.rs` | A bird that flies away and comes back, with two photos |
@@ -27,6 +29,8 @@ Three rules decided most of what follows:
 | `reel.rs` | A GIF of a scene, made in steps, so that a program can show how far it is |
 
 `Scene::new` needs the cutouts (`Bird`), their meshes (`paint::skin`) and a `Choice` with the size, the length, the seed, the plot and optionally a stage. Everything that beaker knows about a bird comes from `Bird::about`: the pose, the habitat, the joints, the name and the traits of its species. Each of them can be missing, and each use has a default that moves less.
+
+**Birds that come or go.** Each bird has its own random numbers, made from the seed, the name of its photo and its number there (`key`). So what it does doesn't depend on the order of the birds. But the best place for a bird does depend on the others, and there is less room for more birds. So if somebody takes out a bird, puts one in or wants a different number, the scene is planned again with the same birds as before, and `Choice::changes` says what is different now. All others keep their places and do the same as before, and a new bird finds a place between them. If there is none for a bird that somebody has put in, all birds get new places.
 
 ## What each bird does
 
@@ -128,6 +132,22 @@ The animations should be like the films that people leave running while they wor
 We measured this with 217 CC0 birds (`pace.rs` in the examples). On the move, steps and turns of the swimmers count, too.
 
 `Lively` makes everything livelier or calmer: how often something begins (`often`, from 0 to 10), how large the movements are (`much`, from 0 to 1.5) and how fast everything goes (`speed`, from 0.25 to 2). 1 is the usual value of each. Steps never get larger, and a bird that is faster also takes its steps faster, so its feet don't slide. A [`Wish`](#what-each-bird-does) has the first two for a single bird, on top of that. It gets moments of its own, so the others don't move more often because of it.
+
+## Wind
+
+In two of beaker's pictures, something moves behind the birds: the blades of the grasses sway, and the clouds drift. `Choice.wind` and `--wind` make the wind stronger or weaker. 1 is the usual strength, and at 0 there is none.
+
+**One wind for everything.** `wind.rs` says how strong the wind is at each moment and place of a scene, so whatever moves in a scene moves in the same air. In 36 seconds, six to nine gusts cross the picture at uneven times, each within 1.6 seconds, and a breeze between them never quite stops. Strong gusts come when the birds rest, if that is possible. The wind is a formula without a memory and is the same on every device, and the loop has no seam.
+
+**A map for each picture** says what moves. `backgrounds/wind.webp` has one with 160 x 112 pixels for each background, and all twelve together have 6 KB. `just wind` makes them from rules, for example that only the thin blades of the grasses move and that their tips move farthest. Each pixel says in which direction its place goes, how far, and whether it sways in the gusts or drifts all the time. What isn't in a map stays still.
+
+**A mesh moves the picture,** as with the birds (`scene/air.rs`). It has 72 points along the longer side. We compared it with 160 points: no place was more than 1.4 pixels off on a canvas of 840 x 560, and we saw no difference. A usual gust moves the tip of a blade by about half a percent of the height of the picture. Neighboring places have similar random swings, so a tuft moves together, and the movement gets smaller toward the edges of the canvas, because there is nothing behind them. However strong the wind is, the mesh never folds, which a test checks.
+
+**Sharpness.** A picture that moves by half a pixel gets blurred: we measured a loss of up to 41% of the fine contrast, which comes and goes. With 1.5 times as many pixels as the canvas, it is always 14%. So the GIF is made from such a picture, unless the file has fewer pixels (`air::finer`). On a screen with two or more pixels per point, nobody sees the difference.
+
+**Files get larger,** because a GIF has to store what has changed. With seven birds at rest and 36 seconds, it has 6.3 instead of 2.9 MB in front of the grasses and 8.9 instead of 3.0 MB in front of the clouds. Clouds drift by about one pixel per second, so a GIF only gets five new pictures of them in a second.
+
+If grass in the picture hides the feet of birds, it would have to move with the rest. No picture needs this yet, so there is no wind in such a scene.
 
 ## Size and depth
 
@@ -253,7 +273,7 @@ Measured on a server without a GPU, with three threads and a canvas of 800 x 580
 | 20 birds that roam | 13 ms | 0.7 ms | 2.3 ms |
 | 20 birds that rest | | 0.6 ms | 3.1 ms |
 
-The GUI only needs the meshes. Making a mesh for a bird takes longer, and happens once. A GIF of 36 seconds is ready about 11 seconds after the birds are cut out, on three cores of our server.
+The GUI only needs the meshes. Making a mesh for a bird takes longer, and happens once. A GIF of 36 seconds is ready about 11 seconds after the birds are cut out, on three cores of our server. If the picture behind the birds moves, painting it takes another 14 ms for each frame.
 
 ## Limits
 

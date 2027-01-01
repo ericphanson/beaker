@@ -47,6 +47,10 @@ examples:
 backgrounds folder *names:
     uv run scripts/backgrounds.py {{ quote(folder) }} {{ names }}
 
+# Make the maps that say what moves in these backgrounds (see scripts/wind.py)
+wind:
+    uv run scripts/wind.py
+
 # Make the decorations of collages from the scans in a folder (see scripts/decorations.py)
 decorations folder:
     uv run scripts/decorations.py {{ quote(folder) }}

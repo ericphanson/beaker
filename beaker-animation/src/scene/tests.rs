@@ -1,10 +1,12 @@
 use std::sync::Arc;
 
+use beaker_collage::backdrop::WIND;
 use beaker_collage::pose::Pose::{self as Seen, Flying, InVegetation, InWater, OnGround};
 use beaker_collage::text::missing;
 use beaker_collage::traits::{Flight, Gait, Life, Traits};
 use beaker_collage::{made_up, Names, Place, Scenery};
 
+use super::air::{finer, Air};
 use super::explain::{Tag, Tags};
 use super::frame::{between, read, write};
 use super::paint::{skin, Layer, Look};
@@ -65,6 +67,7 @@ fn choice(seed: u64, plot: Plot) -> Choice {
         seconds: SECONDS,
         seed,
         lively: Lively::default(),
+        wind: 1.0,
         wishes: BTreeMap::new(),
         plot,
         light: 1.0,
@@ -1204,6 +1207,7 @@ fn a_scene_becomes_a_gif() {
             Arc::clone(&skins),
             picture(),
             &[],
+            None,
             20.0,
         )
     };
@@ -1302,7 +1306,7 @@ fn most_birds_can_be_seen_when_a_scene_begins() {
 fn frames_survive_as_bytes_and_have_others_between_them() {
     for (skins, scene) in scenes() {
         let tags = Tags::new(&scene, &skins, |_| Point::new(90.0, 20.0));
-        let frame = |time: f32| scene.frame(time, &skins, Some(&tags));
+        let frame = |time: f32| scene.frame(time, &skins, None, Some(&tags));
         let (first, next) = (frame(3.0), frame(3.0 + FRAME));
         let is_same = |a: &[Layer], b: &[Layer]| {
             let parts =
@@ -1628,8 +1632,9 @@ fn all_about(scene: &Scene) -> BTreeMap<usize, String> {
         .collect()
 }
 
-/// Whoever is in both scenes does the same in the same place.
+/// Whoever is in both scenes does the same in the same place, and in the same wind.
 fn assert_others_stay(before: &Scene, after: &Scene) {
+    assert_eq!(format!("{:?}", before.wind), format!("{:?}", after.wind));
     let (before, after) = (all_about(before), all_about(after));
     for (bird, about) in &before {
         if let Some(now) = after.get(bird) {
@@ -1793,4 +1798,161 @@ fn birds_that_are_new_change_nothing_for_the_others() {
         joined += usize::from(more.actors.iter().any(|actor| actor.bird == new[1]));
     }
     assert!(joined > 40, "{joined} of 48");
+}
+
+/// Birds in front of one of beaker's pictures, and what the wind moves in it.
+fn windy(scenery: Scenery, choice: Choice) -> (Scene, Vec<Skin>, Option<Air>) {
+    let maps = image::load_from_memory(WIND).unwrap().into_rgb8();
+    let (birds, skins) = birds(&[OnGround, Flying]);
+    let stage = Some(Stage::of(scenery));
+    let scene = Scene::new(&birds, &skins, &Choice { stage, ..choice });
+    let air = Air::new(&scene, &maps);
+    (scene, skins, air)
+}
+
+#[test]
+fn the_wind_moves_grass_and_clouds_and_nothing_else() {
+    let (width, height) = image::load_from_memory(WIND)
+        .unwrap()
+        .to_rgb8()
+        .dimensions();
+    assert_eq!((width, height), (160, 112 * Scenery::ALL.len() as u32));
+    for &scenery in Scenery::ALL {
+        let air = windy(scenery, choice(1, Plot::Rest)).2;
+        let drifts = air.map(|air| air.only_drifts);
+        let wanted = match scenery {
+            Scenery::Grasses => Some(false),
+            Scenery::Clouds => Some(true),
+            _ => None,
+        };
+        assert_eq!(drifts, wanted, "{scenery:?}");
+        let wind = 0.0;
+        let still = Choice {
+            wind,
+            ..choice(1, Plot::Rest)
+        };
+        assert!(windy(scenery, still).2.is_none());
+    }
+}
+
+#[test]
+fn a_moving_picture_has_no_gaps_and_no_folds_and_ends_as_it_began() {
+    for (seed, size) in (0..).zip([[840, 560], [560, 840], [300, 1200], [1200, 300]]) {
+        for (scenery, wind) in [
+            (Scenery::Grasses, 1.0),
+            (Scenery::Grasses, 3.0),
+            (Scenery::Clouds, 1.0),
+            (Scenery::Clouds, 3.0),
+        ] {
+            // How large the triangles are, compared with those in the picture. Below 0, they would be folded.
+            let shares = if wind > 1.0 { 0.2..1.8 } else { 0.6..1.4 };
+            let case = format!("{scenery:?} {size:?} {wind}");
+            let seconds = if wind > 1.0 { 60.0 } else { SECONDS };
+            let choice = Choice {
+                size,
+                seconds,
+                wind,
+                ..choice(seed, Plot::Roam)
+            };
+            let (scene, _, air) = windy(scenery, choice);
+            let air = air.unwrap();
+            let at = |time: f32| air.layer(&scene, time).points;
+            let [width, height] = size.map(|side| side as f32);
+            let rest = air
+                .uv
+                .iter()
+                .map(|uv| Point::new(uv.x * width, uv.y * height));
+            let rest = Vec::from_iter(rest);
+            let area = |points: &[Point], triangle: &[u32; 3]| {
+                let [a, b, c] = triangle.map(|k| points[k as usize]);
+                let (b, c) = (b - a, c - a);
+                b.x * c.y - b.y * c.x
+            };
+            let far = |a: &[Point], b: &[Point]| {
+                let off = a.iter().zip(b).map(|(a, b)| (*a - *b).length());
+                off.fold(0.0, f32::max)
+            };
+            assert!(far(&at(0.0), &at(seconds)) < 0.05, "{case}");
+            let (mut most, mut last) = (0.0, at(0.0));
+            for k in 1..=(seconds * 5.0) as usize {
+                let now = at(k as f32 / 5.0);
+                // In the fifth of a second since the last time.
+                let step = far(&now, &last) / height;
+                assert!(
+                    step < if wind > 1.0 { 0.01 } else { 0.005 },
+                    "{case}: {step}"
+                );
+                most = f32::max(most, far(&now, &rest) / height);
+                for triangle in &air.triangles {
+                    let share = area(&now, triangle) / area(&rest, triangle);
+                    assert!(shares.contains(&share), "{case}: {share}");
+                }
+                for (at, uv) in now.iter().zip(&air.uv) {
+                    let is_kept =
+                        |at: f32, uv: f32, side: f32| uv.fract() != 0.0 || at == uv * side;
+                    assert!(
+                        is_kept(at.x, uv.x, width) && is_kept(at.y, uv.y, height),
+                        "{case}"
+                    );
+                }
+                last = now;
+            }
+            assert!((0.004..0.05).contains(&most), "{case}: {most}");
+        }
+    }
+}
+
+#[test]
+fn a_frame_begins_with_the_picture_if_that_moves() {
+    let (scene, skins, air) = windy(Scenery::Grasses, choice(1, Plot::Rest));
+    let frame = scene.frame(3.0, &skins, air.as_ref(), None);
+    assert_eq!(frame[0].look, Look::Stage);
+    let sent = read(&write(&frame)).unwrap();
+    assert_eq!(sent[0].look, Look::Stage);
+    assert_eq!(sent[0].points, frame[0].points);
+}
+
+#[test]
+fn a_moving_picture_is_finer_but_not_finer_than_its_file() {
+    let (mut scene, ..) = windy(Scenery::Grasses, choice(1, Plot::Rest));
+    scene.part = Rect::around([Point::default(), Point::new(1.0, 1.0)]);
+    assert_eq!(finer(&scene, [2400, 1600], [840, 560]), [1260, 840]);
+    assert_eq!(finer(&scene, [1050, 700], [840, 560]), [1050, 700]);
+    assert_eq!(finer(&scene, [600, 400], [840, 560]), [840, 560]);
+}
+
+#[test]
+fn a_file_shows_the_moving_picture() {
+    for (scenery, changes) in [(Scenery::Grasses, 1), (Scenery::Clouds, 4)] {
+        let size = [300, 200];
+        let (mut scene, skins, air) = windy(
+            scenery,
+            Choice {
+                size,
+                ..choice(1, Plot::Rest)
+            },
+        );
+        scene.actors.clear();
+        let (scene, skins) = (Arc::new(scene), Arc::from(skins));
+        let reel = |air: Option<Air>| {
+            let picture = image::load_from_memory(scenery.file()).unwrap().into_rgb8();
+            let (scene, skins) = (Arc::clone(&scene), Arc::clone(&skins));
+            Reel::new(scene, &[], skins, picture, &[], air, 20.0)
+        };
+        let still = reel(None).frame(0);
+        let reel = reel(air);
+        let frames = Vec::from_iter((0..8).map(|k| reel.frame(k)));
+        for (k, pair) in frames.windows(2).enumerate() {
+            assert_eq!(
+                pair[0] != pair[1],
+                (k + 1) % changes == 0,
+                "{scenery:?} {k}"
+            );
+        }
+        assert!(frames[0].pixels().all(|pixel| pixel.0[3] == 255));
+        // It is the same picture.
+        let off = frames[7].iter().zip(still.iter());
+        let off = off.map(|(a, b)| f32::from(a.abs_diff(*b))).sum::<f32>();
+        assert!(off / (4.0 * 300.0 * 200.0) < 6.0, "{off}");
+    }
 }

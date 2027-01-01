@@ -29,6 +29,7 @@ use crate::reason::{number, Reason, Source};
 use crate::rig::WINGS_STILL;
 use crate::skin::{Pose, Skin};
 use crate::takeoff::Takeoff;
+use crate::wind::Wind;
 use perch::MARGIN;
 use real::Larger;
 
@@ -785,7 +786,7 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
         player.why_size = Some(player.why_size.take().unwrap_or_else(why));
     }
     planner.set_times(&players, rests);
-    planner.settle(&players, rests);
+    let wind = planner.settle(&players, rests);
     if let Some((who, flying)) = &pair {
         match players.iter().find(|player| player.bird == *who) {
             Some(who) => planner.trip(who, flying),
@@ -850,6 +851,7 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
         stage,
         part,
         perches: planner.perches,
+        wind,
         cover: planner.cover.filter(|_| hides).map(|cover| cover.feet),
         own: planner.own,
         actors,
@@ -1458,8 +1460,8 @@ impl Planner<'_> {
         }
     }
 
-    /// Gives birds their places and something to do there.
-    fn settle(&mut self, players: &[Player], rests: bool) {
+    /// Gives birds their places and something to do there, and makes a wind that suits them.
+    fn settle(&mut self, players: &[Player], rests: bool) -> Wind {
         let of = |role: Role| {
             let has_role = |player: &&Player| player.role == role && !player.hides_feet();
             Vec::from_iter(players.iter().filter(has_role))
@@ -1487,7 +1489,7 @@ impl Planner<'_> {
             self.wade(&of(Role::Wade));
             self.fly(&of(Role::Fly));
         }
-        self.enliven(players);
+        self.enliven(players)
     }
 
     /// Decides when the things happen that everybody looks at, before anything else gets its moments.
@@ -1531,10 +1533,11 @@ impl Planner<'_> {
         self.usual = self.moments.clone();
     }
 
-    /// Gives the moments that are left to the birds. All of them have their places now.
-    fn enliven(&mut self, players: &[Player]) {
+    /// Gives the moments that are left to the birds, and the pauses between them to the wind. All birds have their places now.
+    fn enliven(&mut self, players: &[Player]) -> Wind {
         let long = self.long;
         let moments = std::mem::take(&mut self.moments);
+        let quiet = moments.quiet.clone();
         let rests = self.choice.plot == Plot::Rest;
         let mut members = Vec::new();
         let mut whose = Vec::new();
@@ -1598,6 +1601,8 @@ impl Planner<'_> {
             whose.push(k);
         }
         deal(&mut members, moments, self.all);
+        let begins = members.iter().flat_map(|member| &member.busy);
+        let begins = Vec::from_iter(begins.map(|[from, _]| *from));
         for (k, mut member) in whose.into_iter().zip(members) {
             let actor = &mut self.actors[k];
             actor.idle = member.idle;
@@ -1613,6 +1618,8 @@ impl Planner<'_> {
                 why.says(" now and then.")
             }));
         }
+        let mut dice = self.all.dice(For::Wind);
+        Wind::new(long, self.choice.wind, &begins, &quiet, &mut dice)
     }
 
     /// When each of these birds goes somewhere and comes back, or turns around and back. All of them together get this part of

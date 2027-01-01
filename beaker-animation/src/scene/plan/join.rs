@@ -24,7 +24,8 @@ impl Planner<'_> {
         self.moments = self.usual.of_one_more(player.wish, &mut dice);
         self.count = 1;
         let count = self.actors.len();
-        self.settle(&[player], rests);
+        // The wind stays as it is.
+        _ = self.settle(&[player], rests);
         self.actors.len() > count
     }
 

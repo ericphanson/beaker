@@ -45,6 +45,7 @@ pub(crate) enum For {
     Row,
     Faces,
     Wires,
+    Wind,
     Full,
     /// Its place or its way elsewhere.
     Halves,

@@ -74,6 +74,11 @@ pictures![
 pub const PREVIEWS: &[u8] = include_bytes!("../backgrounds/previews.webp");
 pub const PREVIEWS_ACROSS: usize = 4;
 
+/// What moves in each picture if there is wind, as a small map in WebP. The maps are one below the other, in the order of
+/// [`Scenery::ALL`]. `scripts/wind.py` makes them and explains them.
+#[cfg(not(target_arch = "wasm32"))]
+pub const WIND: &[u8] = include_bytes!("../backgrounds/wind.webp");
+
 /// Where a picture comes from, and what a program can know before it has the picture. `scripts/backgrounds.py` makes the
 /// pictures from this list.
 #[derive(Debug)]

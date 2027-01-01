@@ -9,7 +9,7 @@ use beaker::collage::{Bird, Names, Point, Scenery};
 use beaker_animation::clip::Made;
 use beaker_animation::scene::explain::Tags;
 use beaker_animation::scene::paint::{self, Layer, Look};
-use beaker_animation::scene::{frame, Choice, Plot, Reel, Stage};
+use beaker_animation::scene::{frame, Changes, Choice, Plot, Reel, Stage};
 use beaker_animation::{Bone, Fix, Lively, Reason, Scene, Skin};
 use image::RgbImage;
 use serde::{Deserialize, Serialize};
@@ -24,8 +24,8 @@ pub const FRAMES: f32 = 30.0;
 /// What a scene depends on.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Wish {
-    /// The birds that can be in it, and what they are called.
-    pub birds: Vec<(u32, Option<Names>)>,
+    /// The birds that can be in it.
+    pub birds: Vec<Candidate>,
     pub fixes: BTreeMap<u32, Fix>,
     /// `None` for the picture that suits them, or if there is another photo.
     pub scenery: Option<Scenery>,
@@ -38,6 +38,14 @@ pub struct Wish {
     pub wanted: Vec<u32>,
     pub seed: u64,
     pub size: [u32; 2],
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Candidate {
+    pub bird: u32,
+    /// See `beaker_animation::key`.
+    pub key: u64,
+    pub names: Option<Names>,
 }
 
 /// The person's own photo behind a scene. `Desk::put_behind` gives the studio its pixels.
@@ -311,7 +319,7 @@ impl Studio {
         let loops = (SECONDS * FRAMES) as u32;
         all.extend((from..from + count).map(|frame| {
             let time = (frame % loops) as f32 / FRAMES;
-            let layers = frame::write(&scene.frame(time, skins, tags));
+            let layers = frame::write(&scene.frame(time, skins, None, tags));
             let answer = Answer::Frame {
                 number,
                 frame,
@@ -326,7 +334,8 @@ impl Studio {
     pub(super) fn set_scene(&mut self) -> Option<Vec<Told>> {
         if let Some(coming) = self.scene.plan.take() {
             // One bird at a time, so that frames don't have to wait.
-            let new = coming.wish.birds.iter().find_map(|(number, _)| {
+            let new = coming.wish.birds.iter().find_map(|one| {
+                let number = &one.bird;
                 let member = self.birds.get(number)?;
                 let fix = coming.wish.fixes.get(number).cloned().unwrap_or_default();
                 let ready = self.scene.birds.get(number);
@@ -353,14 +362,19 @@ impl Studio {
             shown,
             has,
         } = coming;
-        let its = |(bird, names): &(u32, Option<Names>)| {
-            let ready = self.scene.birds.get(bird)?;
-            let mut own = ready.bird.clone();
-            own.about.names.clone_from(names);
-            Some((*bird, (own, ready.skin.clone())))
-        };
-        let (numbers, its): (Vec<u32>, Vec<_>) = wish.birds.iter().filter_map(its).unzip();
-        let (birds, skins): (Vec<Bird>, Vec<Skin>) = its.into_iter().unzip();
+        let (mut numbers, mut keys) = (Vec::new(), Vec::new());
+        let (mut birds, mut skins) = (Vec::new(), Vec::new());
+        for one in wish.birds {
+            let Some(ready) = self.scene.birds.get(&one.bird) else {
+                continue;
+            };
+            let mut bird = ready.bird.clone();
+            bird.about.names = one.names;
+            numbers.push(one.bird);
+            keys.push(one.key);
+            birds.push(bird);
+            skins.push(ready.skin.clone());
+        }
         let photo = wish.photo.as_ref().map(|photo| photo.number);
         let (stage, there) = match wish.photo {
             Some(photo) => (Some(photo.stage), photo.there),
@@ -377,13 +391,17 @@ impl Studio {
             seconds: SECONDS,
             seed: wish.seed,
             lively: wish.lively,
+            wind: 1.0,
             wishes: BTreeMap::new(),
             plot: wish.plot,
+            light: 1.0,
             most: wish.most,
             there: of(&there),
             wanted: of(&wish.wanted),
             // The collage has only one photo of each series, unless a person wants more.
             shots: Vec::new(),
+            keys,
+            changes: Changes::default(),
         };
         let scene = Scene::new(&birds, &skins, &choice);
         let scale = view[0] as f32 / scene.size[0] as f32;
@@ -548,7 +566,7 @@ impl Studio {
         let whole = self.whole_stage(set);
         let whole = whole.context("the picture behind the birds is missing")?;
         let (scene, skins) = (set.scene.clone(), set.skins.clone());
-        let reel = Reel::new(scene, &set.birds, skins, whole, &[], OF_GIF);
+        let reel = Reel::new(scene, &set.birds, skins, whole, &[], None, OF_GIF);
         gif.reel = Some(match gif.is_explained {
             true => reel.explained(),
             false => reel,

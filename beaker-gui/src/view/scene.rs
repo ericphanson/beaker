@@ -26,9 +26,10 @@ use super::panels::{chip, plain as colored, swatch, title, RADIO};
 use super::stage::SMOOTH;
 use super::{busy, pill, Collages, FIRST, PATIENCE};
 use crate::collage::animation::Way;
-use crate::collage::studio::scene::{Answer, Explained, Order, Planned, Wish};
+use crate::collage::studio::scene::{Answer, Candidate, Explained, Order, Planned, Wish};
 use crate::collage::studio::{Desk, Order as Any};
 use crate::collage::Detail;
+use crate::collection::{Collection, Item};
 use crate::nav::Step;
 use crate::style::{blue, field, hair, paper, pencil, sans, BODY, SMALL};
 use crate::tiles::Picture;
@@ -221,8 +222,8 @@ impl Set {
                     painter.add(plain(layer, color, part, &to_screen));
                 }
                 Look::Front => whole(&self.front, part.of(1.0)),
-                // Beaker's pictures have no birds of their own.
-                Look::Own(_) | Look::Bones(_) | Look::Tag(_) => {}
+                // Beaker's pictures have no birds of their own, and the page doesn't move them yet.
+                Look::Own(_) | Look::Stage | Look::Bones(_) | Look::Tag(_) => {}
             }
         }
         if let Some((explained, _)) = explained.filter(|_| part.has_marks()) {
@@ -648,6 +649,12 @@ enum Chosen {
     Other,
 }
 
+/// What a bird does depends on its photo, and not on when beaker found it.
+fn key_of(collection: &Collection, Item { photo, bird }: Item) -> u64 {
+    let name = collection.photos[photo].file_name();
+    beaker_animation::key(&name, bird.unwrap_or_default())
+}
+
 /// How large the previews of backgrounds are.
 fn side_of(ui: &Ui, is_desk: bool) -> f32 {
     widgets::touch_height(ui).max(if is_desk { 56.0 } else { 38.0 })
@@ -1028,8 +1035,12 @@ impl Collages {
         let [width, height] = self.format(cx.frame).size(self.screen);
         let times = LONGEST / width.max(height) as f32;
         let its = |(_, bird): &(u32, u32)| {
-            let name = cx.collection.name(self.cast.item(*bird)).1;
-            (*bird, name.map(Names::from))
+            let item = self.cast.item(*bird);
+            Candidate {
+                bird: *bird,
+                key: key_of(cx.collection, item),
+                names: cx.collection.name(item).1.map(Names::from),
+            }
         };
         let fixes = self.choice.fixes.iter();
         let is_ready = |bird: &u32| ready.iter().any(|(_, ready)| ready == bird);
@@ -1075,7 +1086,7 @@ impl Collages {
                 let is_other = (round, fits, joints, view)
                     != (asked.round, asked.fits, asked.joints, asked.view);
                 // While photos are analyzed, birds that are new wait until all are there.
-                let is_gone = old.birds.iter().any(|(bird, _)| !is_ready(bird));
+                let is_gone = old.birds.iter().any(|one| !is_ready(&one.bird));
                 is_chosen
                     || is_gone
                     || !is_open && (&old.birds, &old.wanted) != (&wish.birds, &wish.wanted)
