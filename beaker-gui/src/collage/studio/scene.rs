@@ -448,6 +448,7 @@ impl Studio {
             there: those(&|bird| there.contains(&bird)),
             wanted: those(&|bird| base.wanted.contains(&bird)),
             // The collage has only one photo of each series, unless a person wants more.
+            to_come: 0,
             shots: Vec::new(),
             keys,
             changes,

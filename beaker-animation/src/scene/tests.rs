@@ -74,6 +74,7 @@ fn choice(seed: u64, plot: Plot) -> Choice {
         most: 20,
         there: Vec::new(),
         wanted: Vec::new(),
+        to_come: 0,
         shots: Vec::new(),
     }
 }

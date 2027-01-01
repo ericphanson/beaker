@@ -360,7 +360,8 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
         let Some(fault) = faults.next().flatten() else {
             return true;
         };
-        let is_shown = player.is_wanted || shows_large || !fault.is_large && without < FEW;
+        let is_shown =
+            player.is_wanted || shows_large || !fault.is_large && without + choice.to_come < FEW;
         if is_shown {
             player.flaw = Some(fault.but_shown(player.is_wanted));
         } else {
@@ -400,7 +401,11 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
     let has_others = !later.is_empty();
     left_out.extend(later.iter().map(|player| (player.bird, full(now))));
 
-    let needs = needs_of(&players);
+    let to_come = (choice.to_come).min(most.saturating_sub(players.len()));
+    let needs = Needs {
+        to_come,
+        ..needs_of(&players)
+    };
     let mut habitats: Vec<(Habitat, usize)> = Vec::new();
     for player in &players {
         if let Some(habitat) = birds[player.bird].about.habitat {
@@ -431,7 +436,10 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
     for player in &mut players {
         player.go_down(&stage, width / height);
     }
-    let needs = needs_of(&players);
+    let needs = Needs {
+        to_come,
+        ..needs_of(&players)
+    };
     let goes_up = |player: &&Player| {
         let wants = stage.ground.is_none() || player.wish.way == Some(Way::Sit);
         wants && player.can_go_up(&stage.perches)
@@ -651,6 +659,9 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
     }
 
     let count = players.len().max(1) as f32;
+    // How many birds there are once all have come, compared with now.
+    let growth = 1.0 + to_come as f32 / count;
+    let count = growth * count;
     let side = canvas
         .x
         .min(canvas.y)
@@ -725,7 +736,7 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
             |player: &mut Player| player.bounds.size().x * player.size * planner.near_of(player);
         let all = players.iter_mut().filter(of_these).map(wide).sum::<f32>();
         let room = MOST_COVERED * (planner.room[1] - planner.room[0]);
-        let less = (room / all.max(1.0)).min(1.0);
+        let less = (room / (growth * all).max(1.0)).min(1.0);
         for player in players.iter_mut().filter(of_these) {
             player.size *= less;
         }
@@ -750,7 +761,7 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
         let all = (players.iter_mut().filter(flying))
             .map(|player| area(player))
             .sum::<f32>();
-        let less = (FULL_SKY * width * planner.air / all.max(1.0))
+        let less = (FULL_SKY * width * planner.air / (growth * all).max(1.0))
             .sqrt()
             .min(1.0);
         for player in players.iter_mut().filter(flying) {
@@ -869,6 +880,8 @@ fn needs_of(players: &[Player]) -> Needs {
         hidden: count(&|player| player.hides_feet()),
         perched: count(&|player| player.role == Role::Perch),
         size: median(others.filter_map(|one| one.habit.size(false))).unwrap_or(real::UNKNOWN),
+        all: players.len(),
+        to_come: 0,
     }
 }
 

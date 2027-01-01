@@ -85,6 +85,7 @@ fn main() -> Result<()> {
         most: options.get("most", 20),
         there: Vec::new(),
         wanted: Vec::new(),
+        to_come: 0,
         shots: Vec::new(),
     };
     let start = Instant::now();

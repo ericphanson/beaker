@@ -189,6 +189,9 @@ pub struct Choice {
     pub light: f32,
     /// At most this many birds. If there are more, the scene has the clearest ones, of as many species as possible.
     pub most: usize,
+    /// How many more birds are expected, which will be [new](Changes::new) later. The picture and the sizes of the birds are
+    /// chosen so that there is room for them, as if they were like the others.
+    pub to_come: usize,
     /// The birds of the list that are in the photo behind the scene already.
     pub there: Vec<usize>,
     /// The birds of the list that somebody has chosen one by one. They come first, and are only left out if the scene has no

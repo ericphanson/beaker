@@ -416,6 +416,7 @@ fn choice(plot: Plot, most: usize, seed: u64, options: &Options) -> Choice {
         light: 1.0,
         most,
         there: Vec::new(),
+        to_come: 0,
         shots: Vec::new(),
         wanted: Vec::new(),
     }

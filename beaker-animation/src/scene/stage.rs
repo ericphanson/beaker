@@ -339,6 +339,20 @@ pub struct Needs {
     pub perched: usize,
     /// The true size to the eye of the bird in the middle, in centimeters, without those in the air.
     pub size: f32,
+    /// How many birds there are, and how many more are expected.
+    pub all: usize,
+    pub to_come: usize,
+}
+
+impl Needs {
+    /// How many of the birds to come have no place without this, if so many of those that are there need it. A few birds say
+    /// little, so they are mixed with what is usual.
+    fn later(self, count: usize) -> f32 {
+        const USUAL: f32 = 0.3;
+        const WEIGHT: f32 = 3.0;
+        let share = (count as f32 + USUAL * WEIGHT) / (self.all as f32 + WEIGHT);
+        share * self.to_come as f32
+    }
 }
 
 /// Where a bird from this habitat is, for a sentence.
@@ -476,15 +490,20 @@ impl Stage {
         let score = |stage: &Stage| {
             let suits = habitats.iter().map(|one| stage.suits(one)).sum::<f32>();
             // Birds in the air have more room if there is nothing else, and water without swimmers looks empty.
-            let is_empty = stage.water.is_some() && needs.water == 0
-                || stage.ground.is_some() && needs.ground == 0;
+            let is_empty = needs.to_come == 0
+                && (stage.water.is_some() && needs.water == 0
+                    || stage.ground.is_some() && needs.ground == 0);
+            let lacks = |zone: Option<_>, count: usize| match zone {
+                Some(_) => 0.0,
+                None => needs.later(count),
+            };
+            let lost = lacks(stage.water, needs.water) + lacks(stage.ground, needs.ground);
             // Birds with hidden feet need something to stand behind.
             let hides = stage.cover.map_or(0.0, |_| needs.hidden as f32);
             let has_air = !only_sky || stage.sky >= 0.8;
             // Birds that sit look more at home on something that is in the picture than on a wire, but there can be several wires.
             let sits = (1..=MANY * stage.perches.len()).contains(&needs.perched);
-            suits
-                + hides
+            suits + hides - lost
                 + match (sits, is_empty, has_air) {
                     (true, ..) => 0.3,
                     (_, _, false) => -1e3,
@@ -617,8 +636,8 @@ impl Stage {
         // In such a place, as much as possible is shown if the birds are large enough to be seen.
         let least = wanted.map_or(least, |wanted| (wanted / most).clamp(least, 1.0));
         let used = [
-            self.water.filter(|_| needs.water > 0),
-            self.ground.filter(|_| needs.ground > 0),
+            self.water.filter(|_| needs.water + needs.to_come > 0),
+            self.ground.filter(|_| needs.ground + needs.to_come > 0),
         ];
         let used = used.into_iter().flatten();
         let bands = used.reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1])]);
