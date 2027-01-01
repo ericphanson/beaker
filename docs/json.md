@@ -241,9 +241,16 @@ An option on the command line has priority over the plan. A name in `birds` is o
 | Field of an act | Meaning |
 |:--|:--|
 | time | The second of the animation at which it begins |
-| does | `leave`: the bird flies away. `come`: it lands in its place. Both need the field `flying` of the bird. If the first of these acts is `come`, the bird isn't there at the beginning. An animation is a loop, so if a bird leaves and no `come` follows, beaker decides when it comes back<br>`look`: it looks where `to` says<br>`preen`, `peck`: it preens, or it picks at the ground<br>`tail`: it flicks its tail |
+| does | One of the acts below |
 | to | Only for `look`, and required there: `up`, `down`, `left` or `right` |
 | for | How many seconds it looks there, preens or picks at the ground, from 0.5 to 30. Without this field, beaker decides. If the next act begins before that, this one ends |
+
+| What a bird can do | |
+|:--|:--|
+| leave, come | It flies away, or it lands in its place. Both need the field `flying` of the bird. If the first of these acts is `come`, the bird isn't there at the beginning. An animation is a loop, so if a bird leaves and no `come` follows, beaker decides when it comes back |
+| look | It looks where `to` says |
+| preen, peck | It preens, or it picks at the ground |
+| tail | It flicks its tail |
 
 Only the birds in the plan are in the scene, unless you ask for more: with `beaker animate --plan plan.json --birds 12 photos/`, beaker adds birds from `photos/` until there are 12. Paths are relative to the directory of the plan, or to the current directory if the plan is piped.
 
