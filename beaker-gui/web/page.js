@@ -196,7 +196,7 @@ async function load() {
   if (worker) send('program', module);
   hasProgram();
   beaker.wake?.();
-  file(SPECIES); // Also for somebody who is offline later
+  file(list('species')); // Also for somebody who is offline later
 }
 
 // The workers that make collages, by their numbers, and what they were told before they started.
@@ -335,7 +335,7 @@ const address = () => location.hash || '#species';
 const via = () => Math.max(0, VIA.indexOf(history.state?.via ?? 'tab'));
 const push = (address, via) => {
   history.pushState({ via: VIA[via] }, '', address);
-  if (/\/[ps]-/.test(address)) file(SPECIES); // The name of a bird can be corrected on the page of a photo
+  if (/\/[ps]-/.test(address)) file(list('species')); // The name of a bird can be corrected on the page of a photo
 };
 const replace = (address, via) => history.replaceState({ via: VIA[via] }, '', address);
 
@@ -494,7 +494,7 @@ function file(url) {
 }
 
 const background = name => `${BACKGROUNDS}${name}.webp`, font = name => `${TITLES}${name}.ttf`;
-const SPECIES = new URL('species.txt', import.meta.url).href;
+const list = name => new URL(`${name}.txt`, import.meta.url).href;
 const FONTS = ['SourceSans3', 'Literata', 'Literata-Italic'].map(name => new URL(`${name}.ttf`, import.meta.url).href);
 let letters;
 function askForLetters() {
@@ -507,7 +507,7 @@ export const beaker = {
   background: name => file(background(name)),
   font: name => file(font(name)),
   isMissing: name => missing.has(background(name)) || missing.has(font(name)),
-  species: () => file(SPECIES),
+  list: name => file(list(name)),
   // Loads the program of the workers.
   load,
   // Starts the worker. `program` has the functions that beaker-gui exports, once `ready` is resolved.

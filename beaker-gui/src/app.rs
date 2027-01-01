@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use beaker::models::Role;
 use beaker::photo::{is_photo, real, Found, Why};
-use beaker::sort::Sort;
+use beaker::sort::{gather, Sort};
 use beaker::watch::{self, megabytes, Stage};
 use egui::{Event, FocusDirection, Key, Modifiers, Ui, ViewportCommand};
 
@@ -534,7 +534,9 @@ impl App {
         // Uploading many pictures at once would stop the scrolling. While the view moves, one large tile fills the room.
         let mut room = if self.is_moving { 50 } else { 400 };
         let mut has_changed = false;
-        while room > 0 {
+        // What is known about birds waits for the families, or the birds would change their places when these arrive.
+        let has_families = crate::names::has_families();
+        while room > 0 && (has_families || self.collection.photos.is_empty()) {
             let news = self.news.try_recv().ok();
             let of_save = || self.saving.as_ref()?.news.try_recv().ok();
             let Some(news) = news.or_else(of_save) else {
@@ -609,7 +611,7 @@ impl App {
                 // Others were left out for a reason that nobody needs to know, such as a RAW file beside its JPEG.
                 let unreadable = found.left_out.iter();
                 let unreadable = unreadable.filter(|(_, why)| **why == Why::Unreadable);
-                let unreadable = unreadable.map(|(path, why)| (path.clone(), *why)).collect();
+                let unreadable = gather(unreadable.map(|(path, why)| (path.clone(), *why)));
                 self.status
                     .lost
                     .extend(beaker::photo::left_out(&unreadable));

@@ -131,11 +131,61 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       await page.waitForTimeout(500);
       await page.keyboard.type('Café');
       await page.waitForTimeout(500);
-      while (!more().length) await page.waitForTimeout(50);
-      assert.deepEqual(more(), ['species.txt.zst']);
+      const lists = ['families.txt.zst', 'species.txt.zst', 'traits.txt.zst'];
+      while (more().length < 3) await page.waitForTimeout(50);
+      assert.deepEqual(more(), lists);
       await page.keyboard.type(' Ωμέγα');
-      while (more().length < 4) await page.waitForTimeout(50);
-      assert.deepEqual(more(), ['Literata-Italic.ttf.zst', 'Literata.ttf.zst', 'SourceSans3.ttf.zst', 'species.txt.zst']);
+      while (more().length < 6) await page.waitForTimeout(50);
+      assert.deepEqual(more(), ['Literata-Italic.ttf.zst', 'Literata.ttf.zst', 'SourceSans3.ttf.zst', ...lists]);
+    });
+
+    test('species are in the same order when the list of families arrives late', { skip: name === 'firefox', timeout: 60_000 }, async () => {
+      const app = join(versions[0], 'app-one');
+      const texts = Object.fromEntries(['families', 'traits'].map(name => [name, readFileSync(join(app, `${name}.txt`), 'utf8')]));
+      const look = async isLate => {
+        let isBroken = isLate;
+        const server = await serve(path => isBroken && path.includes('families') ? null : versions[0]);
+        const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+        // Or else the page has the lists in its first frame.
+        if (!isLate) {
+          await page.addInitScript(texts => {
+            const replace = () => {
+              if (!window.beaker?.list) return setTimeout(replace, 1);
+              const { list } = beaker;
+              beaker.list = name => texts[name] ? new TextEncoder().encode(texts[name]) : list(name);
+            };
+            replace();
+          }, texts);
+        }
+        await page.goto(server.address);
+        await complete(page);
+        await page.waitForTimeout(2000);
+        isBroken = false;
+        await page.waitForFunction(() => beaker.list('families'), null, { timeout: 20_000 });
+        // The colors of the photos in the first row. The birds above them move.
+        const colors = async () => {
+          const shot = await page.screenshot({ clip: { x: 0, y: 560, width: 1280, height: 180 } });
+          return page.evaluate(async shot => {
+            const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${shot}`)).blob());
+            const canvas = new OffscreenCanvas(64, 8).getContext('2d');
+            canvas.imageSmoothingQuality = 'high';
+            canvas.drawImage(picture, 0, 0, 64, 8);
+            return [...canvas.getImageData(0, 0, 64, 8).data];
+          }, shot.toString('base64'));
+        };
+        let last, now = await colors();
+        while (String(now) !== String(last)) {
+          await page.waitForTimeout(2000);
+          [last, now] = [now, await colors()];
+        }
+        await page.context().close();
+        server.close();
+        return now;
+      };
+      const [late, usual] = [await look(true), await look(false)];
+      // Either the page or a worker makes the small pictures, which are slightly different.
+      const most = Math.max(...late.map((value, k) => Math.abs(value - usual[k])));
+      assert.ok(most < 30, `colors differ by ${most}`);
     });
 
     test('a background is downloaded when a collage needs it, and stays without a network', { skip: name === 'firefox' }, async () => {

@@ -834,14 +834,18 @@ there:
   it is going to need, so their download has begun by then.
 - **The page's program only contains what the page needs.** It can decode WebP, the format of the examples, but not JPEG, RAW or
   TIFF, and it doesn't contain the fonts for collages. `image::load_from_memory` adds all decoders to a program, so the page
-  must not call it.
+  must not call it. It also has no code for several threads (`rayon`), because it only has one.
 - **The page's program only has the most common Latin letters of the fonts** (`beaker-gui/fonts/latin`), which are enough for the names of
   all species. The first time that a text needs another letter, for example a title in Greek, `page.js` loads the complete
-  fonts (0.26 MB). Until they arrive, the browser draws the missing letters in one of its own fonts.
+  fonts (0.21 MB). Until they arrive, the browser draws the missing letters in one of its own fonts.
+- **The fonts only have the weights and optical sizes that beaker uses** (`beaker-gui/fonts/make.py`). This saves 29 kB, and the
+  outlines are rounded to a thousandth of the font size.
 - **The list of all species is a file of its own**, `species.txt`, because only the sheet that corrects a name needs it. `page.js`
   loads it when somebody opens a photo, or else after the workers' program.
+- **The families and traits of all species are files, too**, `families.txt` and `traits.txt` (52 kB). The page loads them when it has
+  started. What is known about birds waits for them (`App::hear`), because species are sorted by family.
 - **Sorting is compiled once** (`beaker/src/sort.rs`). The standard library compiles several kilobytes for each type that a
-  program sorts, which made up 5% of the page's code.
+  program sorts, which made up 5% of the page's code. `gather` does the same for ordered sets and maps, because `collect` sorts them first.
 - **The programs are compiled for size** (`[profile.web]` in `beaker-gui/Cargo.toml`), except for the parts that decode and
   scale photos, work with the outputs of the models and arrange collages. `wasm-opt` makes the file smaller, but not the download.
 - **The tiles of the examples come from smaller files** (`examples/small`), and the next three are downloaded while beaker still

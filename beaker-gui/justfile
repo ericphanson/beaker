@@ -115,9 +115,9 @@ web-build:
     mkdir -p "$site"
     rm -rf "${site:?}"/app* "${site:?}"/runtime* "${site:?}"/examples* "${site:?}"/backgrounds* "${site:?}"/fonts* "${site:?}"/commit.txt
     # One program for the page and one for its web workers. They share the files in snippets/
-    for program in "page beaker-gui" "workers beaker-work"; do
-        read -r feature name <<< "$program"
-        cargo build --profile web --target wasm32-unknown-unknown --manifest-path beaker-gui/Cargo.toml --features "$feature"
+    for program in "page beaker-gui" "workers,tables beaker-work"; do
+        read -r features name <<< "$program"
+        cargo build --profile web --target wasm32-unknown-unknown --manifest-path beaker-gui/Cargo.toml --no-default-features --features "$features"
         wasm-bindgen --target web --no-typescript --remove-name-section --out-name "$name" --out-dir "$site/app" "$wasm"
     done
     # Directories are named after their version, because browsers and sw.js keep the files in them
@@ -140,7 +140,7 @@ web-build:
     fonts=fonts-$(version "$site/fonts")
     mv "$site/fonts" "$site/$fonts"
     sed "s|\./runtime/|./$runtime/|g; s|\./examples|./$examples|g; s|\./backgrounds|./$backgrounds|g; s|\./fonts|./$fonts|g" beaker-gui/web/page.js > "$site/app/page.js"
-    cp beaker-gui/web/{worker,frames,studio}.js beaker-gui/fonts/*.ttf beaker-gui/assets/species.txt "$site/app"
+    cp beaker-gui/web/{worker,frames,studio}.js beaker-gui/fonts/*.ttf beaker-gui/assets/species.txt beaker/src/{families,traits}.txt "$site/app"
     app=app-$(version "$site/app")
     mv "$site/app" "$site/$app"
     session=$(cd "$site/$app" && echo snippets/*/src/session_web.js)
