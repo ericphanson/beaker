@@ -811,7 +811,7 @@ impl Collages {
             Some(one) => stir::Way::of(one.what.origin()),
             None => stir::Way::of_bird(number.unwrap_or_default()),
         };
-        if number.is_some() || self.stage.is_whole() && self.stage.poses().is_empty() {
+        if number.is_some() || self.stage.is_whole() && self.stage.places().is_empty() {
             self.stage.tap(ui.ctx(), birds, number, at, way);
         }
     }
