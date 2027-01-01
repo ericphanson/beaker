@@ -15,6 +15,9 @@ pub enum Icon {
     Scissors,
     Boxes,
     Bones,
+    Pause,
+    Play,
+    Undo,
 }
 
 impl Icon {
@@ -108,6 +111,26 @@ impl Icon {
                 for joint in joints {
                     painter.circle_filled(joint, 2.6, color);
                 }
+            }
+            Icon::Pause => {
+                for x in [-5.5, 1.5] {
+                    let bar = Rect::from_min_size(at(x, -6.5), vec2(4.0, 13.0));
+                    painter.rect_filled(bar, 1.0, color);
+                }
+            }
+            Icon::Play => {
+                let play = vec![at(-4.5, -7.0), at(7.0, 0.0), at(-4.5, 7.0)];
+                painter.add(Shape::convex_polygon(play, color, Stroke::NONE));
+            }
+            // An arrow that goes back to the left.
+            Icon::Undo => {
+                line(&[at(-3.5, -7.5), at(-7.5, -3.5), at(-3.5, 0.5)]);
+                let bow = (0..=12).map(|k| {
+                    let (sin, cos) = (std::f32::consts::PI * k as f32 / 12.0).sin_cos();
+                    at(2.5 + 5.0 * sin, 1.5 - 5.0 * cos)
+                });
+                let ends = [at(-7.0, -3.5)].into_iter().chain(bow);
+                line(&Vec::from_iter(ends.chain([at(-3.5, 6.5)])));
             }
             Icon::Find => {
                 painter.circle_stroke(at(-1.5, -1.5), 5.6, stroke);

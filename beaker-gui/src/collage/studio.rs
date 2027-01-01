@@ -7,6 +7,7 @@
 pub mod animation;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
+pub mod scene;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 
@@ -78,6 +79,7 @@ pub enum Order {
         kind: Kind,
     },
     Animation(animation::Order),
+    Scene(scene::Order),
 }
 
 /// The kind of file.
@@ -170,6 +172,7 @@ pub enum Answer {
         size: [u32; 2],
     },
     Animation(animation::Answer),
+    Scene(scene::Answer),
     /// The size of a finished file, which comes beside it, or why there is none.
     Saved(u64, Result<[u32; 2], String>),
     /// The large picture does not work.
@@ -257,6 +260,7 @@ pub struct Studio {
     previews: VecDeque<(u32, Plan)>,
     save: Option<(u64, Plan, Kind)>,
     animation: animation::Work,
+    scene: scene::Work,
     /// The arrangements of the last pictures, with their numbers. Moving a bird by hand does not change them, "Undo" goes
     /// back to one of them, and a person can move a bird before the newest is on the screen.
     pictures: VecDeque<(u64, Rc<Known>)>,
@@ -469,12 +473,21 @@ impl Studio {
             }
             Order::Previews(plans) => self.previews = plans.into(),
             Order::Save { number, plan, kind } => self.save = Some((number, *plan, kind)),
-            Order::Animation(order) => self.animation.take(order),
+            Order::Animation(order) => {
+                if matches!(order, animation::Order::NoGif) {
+                    self.scene.end_gif();
+                }
+                self.animation.take(order);
+            }
+            Order::Scene(order) => self.scene.take(order),
         }
     }
 
     /// Does the next piece of work. Returns `None` if nothing is left. `is_wanted` stops it at once.
     pub fn step(&mut self, is_wanted: &(dyn Fn() -> bool + Sync)) -> Option<Vec<Told>> {
+        if let Some(frames) = self.frames() {
+            return Some(frames);
+        }
         if let Some(mut show) = self.show.take() {
             let told = match show.steps.pop_front() {
                 Some(step) => Some(self.show_step(&mut show, step, is_wanted)),
@@ -507,7 +520,7 @@ impl Studio {
             }]);
         }
         let Some((id, plan)) = self.previews.pop_front() else {
-            return self.animate(is_wanted);
+            return self.set_scene().or_else(|| self.animate(is_wanted));
         };
         let picture = self.picture(&plan, [PREVIEW; 2], None, is_wanted);
         let piece = self.piece.take();

@@ -63,6 +63,14 @@ fn is_calm() -> bool {
     false
 }
 
+/// Whether to show how many pictures a second the screen gets.
+fn shows_rate() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return web::shows_rate();
+    #[cfg(not(target_arch = "wasm32"))]
+    false
+}
+
 /// Whether this device is mainly used with fingers.
 fn has_finger() -> bool {
     #[cfg(target_arch = "wasm32")]

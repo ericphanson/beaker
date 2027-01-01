@@ -87,6 +87,9 @@ extern "C" {
     /// Whether somebody has asked their system for less motion.
     #[wasm_bindgen(js_name = isCalm)]
     pub fn is_calm() -> bool;
+    /// Whether the address asks for the number of pictures a second: `?fps`.
+    #[wasm_bindgen(js_name = showsRate)]
+    pub fn shows_rate() -> bool;
     /// Whether this device is mainly used with fingers.
     #[wasm_bindgen(js_name = hasFinger)]
     pub fn has_finger() -> bool;

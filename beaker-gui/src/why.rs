@@ -11,7 +11,6 @@ use egui::{
 
 use crate::bones::percent;
 use crate::style::{ink, medium, pencil, sans, serif, CORNER, NAME, SMALL};
-use crate::widgets;
 
 /// Behind tags and reasons.
 const PLATE: Color32 = Color32::from_rgba_premultiplied(11, 16, 21, 168);
@@ -26,13 +25,7 @@ const AROUND: f32 = 12.0;
 const WIDEST: f32 = 330.0;
 
 fn written(painter: &Painter, text: &str) -> Arc<Galley> {
-    widgets::elided(
-        painter,
-        text,
-        medium(SMALL - 1.0),
-        Color32::WHITE,
-        f32::INFINITY,
-    )
+    painter.layout_no_wrap(text.into(), medium(SMALL - 1.0), Color32::WHITE)
 }
 
 /// The size of a tag.
@@ -40,11 +33,14 @@ pub fn size(painter: &Painter, text: &str) -> Vec2 {
     written(painter, text).size() + 2.0 * WITHIN
 }
 
-/// White on a dark plate with round ends.
-pub fn tag(painter: &Painter, place: Rect, text: &str) {
+/// White on a dark plate with round ends, in the middle of a place that is about as large.
+pub fn tag(painter: &Painter, place: Rect, text: &str, opacity: f32) {
     let text = written(painter, text);
-    painter.rect_filled(place, place.height() / 2.0, PLATE);
-    painter.galley(place.center() - text.size() / 2.0, text, Color32::WHITE);
+    let round = text.size().y / text.rows.len() as f32 / 2.0 + WITHIN.y;
+    let place = Rect::from_center_size(place.center(), text.size() + 2.0 * WITHIN);
+    painter.rect_filled(place, round, PLATE.gamma_multiply(opacity));
+    let color = Color32::WHITE.gamma_multiply(opacity);
+    painter.galley_with_override_text_color(place.min + WITHIN, text, color);
 }
 
 /// How beaker knows it.

@@ -1,0 +1,895 @@
+//! Birds that move through a scene, on the page of the animation. The studio works out every frame ahead of time
+//! (`crate::collage::studio::scene`), and this module draws them. Between two frames, everything moves evenly, so that it is as
+//! smooth as the screen. `docs/scenes.md` explains the scenes.
+
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::sync::Arc;
+use std::time::Duration;
+
+use beaker::collage::backdrop::PREVIEWS_ACROSS;
+use beaker::collage::{Names, Point, Scenery};
+use beaker::count;
+use beaker_animation::scene::frame::{between, read};
+use beaker_animation::scene::paint::{Layer, Look};
+use beaker_animation::{Bone, Reason};
+use egui::epaint::{Mesh, RectShape, Vertex, WHITE_UV};
+use egui::{
+    pos2, vec2, Align2, Color32, ColorImage, Context, Painter, Pos2, Rect, Role, Sense, Stroke,
+    TextureHandle, TextureId, Ui, WidgetInfo,
+};
+
+use super::animation::Subject;
+use super::backdrops::{is_missing, part};
+use super::panels::{chip, plain as colored, swatch, title, RADIO};
+use super::stage::SMOOTH;
+use super::{busy, pill, Collages, FIRST, PATIENCE};
+use crate::collage::animation::Way;
+use crate::collage::studio::scene::{Answer, Explained, Order, Planned, Wish, FRAMES};
+use crate::collage::studio::{Desk, Order as Any};
+use crate::style::{blue, hair, paper, pencil, sans, BODY, SMALL};
+use crate::view::Cx;
+use crate::widgets::{self, row};
+use crate::{bones, why};
+
+/// So many frames are there before they are needed, and so many are ordered at a time. One that takes long is not seen.
+const AHEAD: u32 = 16;
+const BATCH: u32 = 4;
+/// After a pause because a frame was missing, it goes on with so many.
+const ENOUGH: u32 = 8;
+/// How long a scene needs to cover the last one, in seconds.
+const FADE: f32 = 0.35;
+/// The longer side of a scene in pixels. A GIF is as large.
+const LONGEST: f32 = 800.0;
+/// Screens show 60 pictures a second. Some can show more, which would only use up the battery.
+const SOON: Duration = Duration::from_millis(14);
+
+#[derive(Default)]
+pub struct Scenes {
+    asked: Option<Asked>,
+    /// It is planned, and its pictures are on their way.
+    coming: Option<Set>,
+    shown: Option<Set>,
+    /// What `shown` covers, and how much it does.
+    before: Option<Set>,
+    share: f32,
+    /// The newest picture of each bird.
+    stickers: HashMap<u32, Arc<Sticker>>,
+    last: f64,
+    rate: Rate,
+    #[cfg(test)]
+    canvas: Option<Rect>,
+}
+
+/// What was ordered last, and everything that it depends on.
+struct Asked {
+    number: u64,
+    since: f64,
+    wish: Wish,
+    view: [u32; 2],
+    /// As in `super::Asked`.
+    round: u32,
+    fits: u32,
+}
+
+/// The picture of a bird, and the mesh over it.
+struct Sticker {
+    version: u32,
+    texture: TextureHandle,
+    uv: Vec<Point>,
+    triangles: Vec<u32>,
+}
+
+/// A scene with its pictures.
+struct Set {
+    plan: Planned,
+    wish: Wish,
+    behind: Option<TextureHandle>,
+    front: Option<TextureHandle>,
+    /// In the order of `Planned::birds`, as soon as all are there.
+    stickers: Vec<Option<Arc<Sticker>>>,
+    explained: Option<(Explained, Vec<Layer>)>,
+    frames: BTreeMap<u32, Vec<Layer>>,
+    /// Whether bones and tags are in the frames that were ordered last, and the next one to order.
+    is_explained: bool,
+    next: u32,
+    /// Where it is, in frames since it began.
+    at: f64,
+    is_rolling: bool,
+}
+
+impl Set {
+    fn new(plan: Planned, wish: Wish) -> Self {
+        Self {
+            plan,
+            wish,
+            behind: None,
+            front: None,
+            stickers: Vec::new(),
+            explained: None,
+            frames: BTreeMap::new(),
+            is_explained: false,
+            next: 0,
+            at: 0.0,
+            is_rolling: false,
+        }
+    }
+
+    fn now(&self) -> u32 {
+        self.at as u32
+    }
+
+    /// Whether everything is there that it needs to be shown.
+    fn is_complete(&mut self, stickers: &HashMap<u32, Arc<Sticker>>) -> bool {
+        if self.plan.scenery.is_none() {
+            return true;
+        }
+        let has_pictures = self.behind.is_some()
+            && (self.front.is_some() || !self.plan.has_front)
+            && self.frames.contains_key(&self.now());
+        let sticker = |(bird, version): &(u32, Option<u32>)| {
+            let Some(version) = version else {
+                return Some(None);
+            };
+            let sticker = stickers.get(bird).filter(|one| one.version == *version);
+            sticker.map(|sticker| Some(sticker.clone()))
+        };
+        let all = has_pictures.then(|| self.plan.birds.iter().map(sticker).collect());
+        self.stickers = all.flatten().unwrap_or_default();
+        !self.stickers.is_empty()
+    }
+
+    /// Orders the frames that are needed next.
+    fn order(&mut self, live: &Desk, is_explained: bool) {
+        if self.plan.scenery.is_none() {
+            return;
+        }
+        if self.is_explained != is_explained {
+            (self.is_explained, self.next) = (is_explained, self.now());
+        }
+        self.next = self.next.max(self.now());
+        while self.next + BATCH <= self.now() + AHEAD {
+            live.order(Any::Scene(Order::Frames {
+                number: self.plan.number,
+                from: self.next,
+                count: BATCH,
+                is_explained,
+            }));
+            self.next += BATCH;
+        }
+    }
+
+    /// How many frames are there after the one that is shown.
+    fn ahead(&self) -> u32 {
+        let next = self.now() + 1;
+        let there = (next..).take_while(|frame| self.frames.contains_key(frame));
+        there.count() as u32
+    }
+
+    /// Goes on by some seconds, or as far as there are frames. Returns whether it had to stop.
+    fn go_on(&mut self, seconds: f32) -> bool {
+        let ahead = self.ahead();
+        self.is_rolling |= ahead >= ENOUGH;
+        if !self.is_rolling {
+            return false;
+        }
+        let goal = self.at + f64::from(seconds * FRAMES);
+        let last = f64::from(self.now() + ahead);
+        self.at = goal.min(last);
+        self.is_rolling = goal <= last;
+        let now = self.now();
+        self.frames.retain(|frame, _| *frame >= now);
+        !self.is_rolling
+    }
+
+    fn layers(&self) -> Vec<Layer> {
+        let now = self.now();
+        let Some(first) = self.frames.get(&now) else {
+            return Vec::new();
+        };
+        match self.frames.get(&(now + 1)) {
+            Some(next) => between(first, next, self.at.fract() as f32),
+            None => first.clone(),
+        }
+    }
+
+    fn to_screen(&self, canvas: Rect) -> impl Fn(Point) -> Pos2 {
+        let times = canvas.width() / self.plan.size[0] as f32;
+        move |at| canvas.min + vec2(at.x, at.y) * times
+    }
+
+    /// Draws everything, `share` of it over what is there. Returns the layers.
+    fn paint(&self, painter: &Painter, canvas: Rect, share: f32) -> Vec<Layer> {
+        let to_screen = self.to_screen(canvas);
+        let whole = |texture: &Option<TextureHandle>| {
+            if let Some(texture) = texture {
+                let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                let color = Color32::WHITE.gamma_multiply(share);
+                painter.image(texture.id(), canvas, uv, color);
+            }
+        };
+        whole(&self.behind);
+        let explained = self.explained.as_ref().filter(|_| self.is_explained);
+        for mark in explained.iter().flat_map(|(_, marks)| marks) {
+            if let Look::Plain(color) = mark.look {
+                painter.add(plain(mark, color, share, &to_screen));
+            }
+        }
+        let layers = self.layers();
+        for layer in &layers {
+            match layer.look {
+                Look::Bird(bird) => {
+                    let sticker = self.stickers.get(bird).and_then(Option::as_ref);
+                    if let Some(sticker) = sticker {
+                        painter.extend(picture(layer, sticker, share, &to_screen));
+                    }
+                }
+                Look::Plain(color) => {
+                    painter.add(plain(layer, color, share, &to_screen));
+                }
+                Look::Front => whole(&self.front),
+                // Beaker's pictures have no birds of their own.
+                Look::Own(_) | Look::Bones(_) | Look::Tag(_) => {}
+            }
+        }
+        if let Some((explained, _)) = explained.filter(|_| share == 1.0) {
+            self.explain(painter, explained, &layers, &to_screen);
+        }
+        layers
+    }
+
+    fn explain(
+        &self,
+        painter: &Painter,
+        explained: &Explained,
+        layers: &[Layer],
+        to_screen: &dyn Fn(Point) -> Pos2,
+    ) {
+        for (word, at, is_above) in &explained.words {
+            let corner = if *is_above {
+                Align2::LEFT_BOTTOM
+            } else {
+                Align2::LEFT_TOP
+            };
+            let at = to_screen(*at) + vec2(3.0, if *is_above { -1.0 } else { 1.0 });
+            let write = |off, color| {
+                painter.text(at + off, corner, word, sans(SMALL), color);
+            };
+            let dark = Color32::from_black_alpha(110);
+            for off in [
+                vec2(1.0, 0.0),
+                vec2(-1.0, 0.0),
+                vec2(0.0, 1.0),
+                vec2(0.0, -1.0),
+            ] {
+                write(off, dark);
+            }
+            write(vec2(0.0, 0.0), Color32::WHITE);
+        }
+        for layer in layers {
+            match layer.look {
+                Look::Bones(bird) => {
+                    let known = explained.bones.get(bird).into_iter().flatten();
+                    let pairs = layer.points.as_chunks::<2>().0;
+                    let own = Vec::from_iter(known.zip(pairs).map(|(bone, [from, to])| {
+                        let mut ends = bone.ends;
+                        (ends[0].at, ends[1].at) = (*from, *to);
+                        Bone { ends, ..*bone }
+                    }));
+                    let ends = Vec::from_iter(layer.points.iter().map(|at| to_screen(*at)));
+                    let size = Rect::from_points(&ends).size().length();
+                    bones::draw(painter, &own, size, to_screen);
+                }
+                Look::Tag(text) => {
+                    let (Some(text), [from, to]) = (explained.texts.get(text), &layer.points[..])
+                    else {
+                        continue;
+                    };
+                    let place = Rect::from_min_max(to_screen(*from), to_screen(*to));
+                    let opacity = layer.opacity.first().copied().unwrap_or(1.0);
+                    why::tag(painter, place, &text.join("\n"), opacity);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// The bird in front at a point of the screen.
+    fn bird_at(&self, layers: &[Layer], canvas: Rect, at: Pos2) -> Option<u32> {
+        let to_screen = self.to_screen(canvas);
+        layers.iter().rev().find_map(|layer| {
+            let (bird, sticker) = self.its(layer)?;
+            let corner = |k: u32| layer.points.get(k as usize).map(|at| to_screen(*at));
+            let mut all = sticker.triangles.as_chunks::<3>().0.iter();
+            let is_in = all.any(|[a, b, c]| {
+                let corners = [corner(*a), corner(*b), corner(*c)];
+                let [Some(a), Some(b), Some(c)] = corners else {
+                    return false;
+                };
+                let side = |a: Pos2, b: Pos2| (b - a).rot90().dot(at - a);
+                let sides = [side(a, b), side(b, c), side(c, a)];
+                sides.iter().all(|side| *side >= 0.0) || sides.iter().all(|side| *side <= 0.0)
+            });
+            is_in.then_some(bird)
+        })
+    }
+
+    /// The bird of a layer, unless it is only its reflection.
+    fn its(&self, layer: &Layer) -> Option<(u32, &Sticker)> {
+        let Look::Bird(bird) = layer.look else {
+            return None;
+        };
+        let most = layer.opacity.iter().copied().reduce(f32::max);
+        let is_bird = most.is_none_or(|most| most > 0.5);
+        let sticker = self.stickers.get(bird)?.as_ref()?;
+        is_bird.then_some((self.plan.birds[bird].0, sticker))
+    }
+
+    /// Where a bird is on the screen, or the other photo of it while it is away.
+    fn area_of(&self, layers: &[Layer], canvas: Rect, bird: u32) -> Option<Rect> {
+        let actor = self.acting(bird)?;
+        let to_screen = self.to_screen(canvas);
+        let own = layers.iter().find(|layer| {
+            let its = self.its(layer);
+            its.is_some_and(|(bird, _)| self.plan.actors[actor].birds.contains(&bird))
+        })?;
+        let points = Vec::from_iter(own.points.iter().map(|at| to_screen(*at)));
+        let area = Rect::from_points(&points);
+        area.intersects(canvas).then_some(area)
+    }
+
+    fn acting(&self, bird: u32) -> Option<usize> {
+        let mut actors = self.plan.actors.iter();
+        actors.position(|actor| actor.birds.contains(&bird))
+    }
+}
+
+/// Soft shapes in one color.
+fn plain(layer: &Layer, [r, g, b]: [u8; 3], share: f32, to_screen: &dyn Fn(Point) -> Pos2) -> Mesh {
+    let color = Color32::from_rgb(r, g, b);
+    let vertices = layer.points.iter().zip(&layer.opacity);
+    Mesh {
+        vertices: vertices
+            .map(|(at, opacity)| Vertex {
+                pos: to_screen(*at),
+                uv: WHITE_UV,
+                color: color.gamma_multiply(opacity * share),
+            })
+            .collect(),
+        indices: layer.triangles.as_flattened().to_vec(),
+        texture_id: TextureId::default(),
+    }
+}
+
+/// A bird, if its mesh and its picture belong together.
+fn picture(
+    layer: &Layer,
+    sticker: &Sticker,
+    share: f32,
+    to_screen: &dyn Fn(Point) -> Pos2,
+) -> Option<egui::Shape> {
+    if layer.points.len() != sticker.uv.len() {
+        return None;
+    }
+    let opacity = layer.opacity.iter().copied().chain(std::iter::repeat(1.0));
+    let vertices = layer.points.iter().zip(&sticker.uv).zip(opacity);
+    let mesh = Mesh {
+        vertices: vertices
+            .map(|((at, uv), opacity)| Vertex {
+                pos: to_screen(*at),
+                uv: pos2(uv.x, uv.y),
+                color: Color32::WHITE.gamma_multiply(opacity * share),
+            })
+            .collect(),
+        indices: sticker.triangles.clone(),
+        texture_id: sticker.texture.id(),
+    };
+    Some(mesh.into())
+}
+
+impl Scenes {
+    /// Takes an answer of the studio.
+    pub fn take(&mut self, ctx: &Context, answer: Answer, bytes: Option<Vec<u8>>) {
+        let bytes = bytes.unwrap_or_default();
+        let texture = |name: &str, [width, height]: [u32; 2], pixels: &[u8]| {
+            let size = [width as usize, height as usize];
+            let image = ColorImage::from_rgba_premultiplied(size, pixels);
+            ctx.load_texture(name, image, SMOOTH)
+        };
+        match answer {
+            Answer::Planned(plan) => {
+                let asked = self.asked.as_ref();
+                if let Some(asked) = asked.filter(|asked| asked.number == plan.number) {
+                    self.coming = Some(Set::new(*plan, asked.wish.clone()));
+                }
+            }
+            Answer::Stage {
+                number,
+                is_front,
+                size,
+            } => {
+                if let Some(set) = self.set(number) {
+                    let texture = Some(texture("scene", size, &bytes));
+                    match is_front {
+                        true => set.front = texture,
+                        false => set.behind = texture,
+                    }
+                }
+            }
+            Answer::Bird {
+                bird,
+                version,
+                size,
+            } => {
+                let pixels = 4 * (size[0] * size[1]) as usize;
+                let Some((pixels, mesh)) = bytes.split_at_checked(pixels) else {
+                    return;
+                };
+                if let Some(mesh) = read(mesh).and_then(|mut layers| layers.pop()) {
+                    let sticker = Sticker {
+                        version,
+                        texture: texture("bird", size, pixels),
+                        uv: mesh.points,
+                        triangles: mesh.triangles.into_flattened(),
+                    };
+                    self.stickers.insert(bird, sticker.into());
+                }
+            }
+            Answer::Explained(number, explained) => {
+                if let Some((set, marks)) = self.set(number).zip(read(&bytes)) {
+                    set.explained = Some((*explained, marks));
+                }
+            }
+            Answer::Frame {
+                number,
+                frame,
+                is_explained,
+            } => {
+                let set = self.set(number);
+                let set = set.filter(|set| set.is_explained == is_explained);
+                if let Some((set, layers)) = set.zip(read(&bytes)) {
+                    set.frames.insert(frame, layers);
+                }
+            }
+        }
+    }
+
+    fn set(&mut self, number: u64) -> Option<&mut Set> {
+        let mut sets = self.coming.iter_mut().chain(&mut self.shown);
+        sets.find(|set| set.plan.number == number)
+    }
+
+    /// The studio has to be opened again, and does not know anything any more.
+    pub fn forget(&mut self) {
+        (self.asked, self.coming) = (None, None);
+        self.stickers.clear();
+    }
+
+    /// Since when somebody waits for a scene.
+    pub fn since(&self) -> Option<f64> {
+        let asked = self.asked.as_ref()?;
+        let is_there = |set: &Set| set.plan.number == asked.number;
+        (!self.shown.as_ref().is_some_and(is_there)).then_some(asked.since)
+    }
+
+    /// The scene on the screen, if birds are in it and no other one is coming.
+    pub fn finished(&self) -> Option<Subject> {
+        let shown = self.shown.as_ref().filter(|_| self.since().is_none())?;
+        shown.plan.scenery?;
+        Some(Subject::Scene(shown.plan.number, shown.is_explained))
+    }
+
+    /// How many birds are in the scene.
+    pub fn count(&self) -> usize {
+        self.shown.as_ref().map_or(0, |set| set.plan.actors.len())
+    }
+
+    /// The reasons why birds are not in the scene, with how many there are for each.
+    pub fn left_out(&self) -> Vec<(&str, usize)> {
+        let all = self.shown.iter().flat_map(|set| &set.plan.left_out);
+        let mut reasons: Vec<(&str, usize)> = Vec::new();
+        for (_, why) in all {
+            match reasons.iter_mut().find(|(known, _)| *known == why.known) {
+                Some((_, count)) => *count += 1,
+                None => reasons.push((&why.known, 1)),
+            }
+        }
+        reasons
+    }
+
+    /// Why a bird does what it does, and why it is this picture.
+    pub fn reasons(&self, bird: Option<u32>) -> &[Reason] {
+        let Some(set) = &self.shown else {
+            return &[];
+        };
+        match bird {
+            Some(bird) => set
+                .acting(bird)
+                .map_or(&[], |k| &set.plan.actors[k].reasons),
+            None => &set.plan.reasons,
+        }
+    }
+
+    /// Goes on, and shows the next scene once it is complete. Returns whether anything moves.
+    fn tick(&mut self, ui: &Ui, live: Option<&Desk>, is_paused: bool, is_explained: bool) -> bool {
+        let now = ui.input(|input| input.time);
+        let seconds = (now - self.last).clamp(0.0, 0.1) as f32;
+        self.last = now;
+        let is_same = match (&self.coming, &self.shown) {
+            (Some(coming), Some(shown)) => coming.wish == shown.wish,
+            _ => false,
+        };
+        if let (true, Some(coming), Some(shown)) = (is_same, &mut self.coming, &self.shown) {
+            // Only its pictures are others, so it goes on where it is.
+            coming.at = shown.at;
+        }
+        let coming = self.coming.as_mut();
+        if coming.is_some_and(|coming| coming.is_complete(&self.stickers)) {
+            let before = std::mem::replace(&mut self.shown, self.coming.take());
+            let is_sudden = is_same || crate::is_calm();
+            self.before = before.filter(|_| !is_sudden);
+            self.share = if is_sudden { 1.0 } else { 0.0 };
+            let birds = self.shown.iter().flat_map(|set| &set.plan.birds);
+            let birds = Vec::from_iter(birds.map(|(bird, _)| *bird));
+            self.stickers.retain(|bird, _| birds.contains(bird));
+        }
+        self.share = (self.share + seconds / FADE).min(1.0);
+        if self.share == 1.0 {
+            self.before = None;
+        }
+        if !is_paused {
+            let missed = self.shown.as_mut().is_some_and(|set| set.go_on(seconds));
+            self.rate.missed += u32::from(missed);
+            self.before.as_mut().map(|set| set.go_on(seconds));
+        }
+        if let Some(live) = live {
+            for set in self.shown.iter_mut().chain(&mut self.coming) {
+                set.order(live, is_explained);
+            }
+        }
+        let has_birds = self
+            .shown
+            .as_ref()
+            .is_some_and(|set| set.plan.scenery.is_some());
+        has_birds && !is_paused || self.before.is_some()
+    }
+}
+
+/// How many pictures a second the screen shows, for people who test beaker on their phones: `?fps` in the address.
+#[derive(Default)]
+struct Rate {
+    times: VecDeque<f64>,
+    /// How often a frame was not there when it was needed.
+    missed: u32,
+}
+
+impl Rate {
+    fn paint(&mut self, painter: &Painter, canvas: Rect, now: f64, ahead: u32) {
+        self.times.push_back(now);
+        while self.times.len() > 2 && now - self.times[0] > 1.0 {
+            self.times.pop_front();
+        }
+        let rate = (self.times.len() - 1) as f64 / (now - self.times[0]).max(0.001);
+        let text = format!("{rate:.0} fps · {ahead} ahead · {} late", self.missed);
+        let size = why::size(painter, &text);
+        let place = Rect::from_min_size(canvas.min + vec2(8.0, 8.0), size);
+        why::tag(painter, place, &text, 1.0);
+    }
+}
+
+impl Collages {
+    /// Whether the birds move through a scene, and not in their places in the collage.
+    pub(super) fn is_scene(&self) -> bool {
+        self.choice.recipe.motion.way != Way::Places
+    }
+
+    /// Shows birds that move through a scene.
+    pub(super) fn show_scene(&mut self, ui: &mut Ui, cx: &mut Cx, canvas: Rect) {
+        let response = ui.interact(canvas, ui.scope_id().with("canvas"), Sense::click());
+        let name = format!("Scene: {}", count(self.scenes.count(), "bird"));
+        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
+        self.order_scene(ui, cx, canvas);
+        let (is_paused, is_explained) = (self.animation.is_paused(), cx.settings.shows_bones);
+        let live = self.live.as_ref();
+        let is_moving = self.scenes.tick(ui, live, is_paused, is_explained);
+        if is_moving {
+            ui.ctx().request_repaint_after(SOON);
+        }
+        let painter = ui
+            .painter()
+            .with_clip_rect(canvas.intersect(ui.clip_rect()));
+        let Scenes {
+            shown,
+            before,
+            share,
+            ..
+        } = &self.scenes;
+        if *share < 1.0 || shown.as_ref().is_none_or(|set| set.behind.is_none()) {
+            painter.rect_filled(canvas, 0.0, paper());
+        }
+        if let Some(before) = before {
+            before.paint(&painter, canvas, 1.0);
+        }
+        let layers = shown
+            .as_ref()
+            .map(|set| set.paint(&painter, canvas, *share));
+        if let Some((set, layers)) = shown.as_ref().zip(layers) {
+            let at = |at: Option<Pos2>| set.bird_at(&layers, canvas, at?);
+            let touched = response
+                .clicked()
+                .then(|| at(response.interact_pointer_pos()));
+            let area_of = |bird: u32| set.area_of(&layers, canvas, bird);
+            let marked = self.held_bird().and_then(area_of);
+            if let Some(area) = marked {
+                for (width, color) in [(4.5_f32, paper()), (2.0, blue())] {
+                    let stroke = Stroke::new(width, color);
+                    let kind = egui::StrokeKind::Middle;
+                    painter.rect_stroke(area.expand(5.0), 8.0, stroke, kind);
+                }
+            }
+            if is_explained {
+                let pointer = ui.input(|input| input.pointer.hover_pos());
+                let hovered = self.animation.rests_on(ui, &response, at(pointer));
+                let hovered = hovered.filter(|bird| Some(*bird) != self.held_bird());
+                let its = hovered.and_then(|bird| Some((bird, area_of(bird)?)));
+                if let Some((bird, area)) = its {
+                    let title = cx.collection.title_of(self.cast.item(bird));
+                    let room = ui.ctx().content_rect().shrink(8.0);
+                    why::beside(ui, area, room, &title, self.scenes.reasons(Some(bird)));
+                }
+            }
+            if let Some(bird) = touched {
+                let mut seats = self.seats().into_iter();
+                let seat = seats.find(|seat| seat.shown.is_some() && seat.shown == bird);
+                let seat = seat.map(|seat| seat.id);
+                self.held = if seat == self.held { None } else { seat };
+            }
+        }
+        // Paper that is as light as the page needs an edge.
+        let edge = Stroke::new(1.0_f32, hair());
+        let kind = egui::StrokeKind::Outside;
+        ui.painter().rect_stroke(canvas, 0.0, edge, kind);
+        self.say_about_scene(ui, cx, canvas);
+        self.drop_old_gif();
+        #[cfg(test)]
+        {
+            self.scenes.canvas = Some(canvas);
+        }
+        if crate::shows_rate() {
+            let now = ui.input(|input| input.time);
+            let ahead = self.scenes.shown.as_ref().map_or(0, Set::ahead);
+            self.scenes.rate.paint(&painter, canvas, now, ahead);
+        }
+    }
+
+    /// What can be chosen about a scene: the picture behind the birds. Below that, which birds are not in it, and why.
+    pub(super) fn show_sceneries(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        let is_desk = cx.frame.is_desk();
+        let now = self.choice.recipe.motion.scenery;
+        let previews = self.backdrops.previews(ui.ctx());
+        let side = widgets::touch_height(ui).max(if is_desk { 56.0 } else { 38.0 });
+        let mut chosen = None;
+        row(ui, "sceneries", 4.0, is_desk, |row| {
+            let auto = |ui: &mut Ui| {
+                // In the middle beside the pictures.
+                ui.add_space((side - widgets::touch_height(ui).min(40.0)) / 2.0);
+                chip(ui, "Auto", now.is_none())
+            };
+            if row.item(now.is_none(), |ui| ui.vertical(auto).inner) {
+                chosen = Some(None);
+            }
+            for (k, &scenery) in Scenery::ALL.iter().enumerate() {
+                let is_now = now == Some(scenery);
+                let paint = |painter: &Painter, place: Rect| {
+                    colored(Some(scenery.origin().color))(painter, place);
+                    if let Some(previews) = previews {
+                        let part = part(k, Scenery::ALL.len(), PREVIEWS_ACROSS);
+                        let picture = RectShape::filled(place, 6.0, Color32::WHITE);
+                        painter.add(picture.with_texture(previews.id(), part));
+                    }
+                };
+                let name = title(scenery.name());
+                if row.item(is_now, |ui| swatch(ui, &name, side, RADIO, is_now, paint)) {
+                    chosen = Some(Some(scenery));
+                }
+            }
+        });
+        if let Some(scenery) = chosen {
+            self.commit(|choice| choice.recipe.motion.scenery = scenery);
+        }
+        ui.add_space(if is_desk { 12.0 } else { 4.0 });
+        let shows_why = cx.settings.shows_bones;
+        if shows_why {
+            let verb = if is_desk { "Point at" } else { "Tap" };
+            let text = format!("{verb} a bird to see why it does what it does.");
+            super::quiet(ui, &text);
+            ui.add_space(if is_desk { 12.0 } else { 4.0 });
+        }
+        if is_desk || !shows_why {
+            for (why, count) in self.scenes.left_out() {
+                super::quiet(ui, &format!("{count} left out: {why}"));
+            }
+        }
+        if shows_why && is_desk {
+            ui.add_space(12.0);
+            why::list(ui, self.scenes.reasons(None));
+        }
+    }
+
+    fn say_about_scene(&mut self, ui: &mut Ui, cx: &Cx, canvas: Rect) {
+        let time = ui.input(|input| input.time);
+        if self.gives_up() {
+            let problem = format!("This does not work: {}", super::STOPPED);
+            pill(ui, canvas, &problem, None);
+            return;
+        }
+        let waiting = self.scenes.since().map(|since| time - since);
+        if let Some(since) = waiting {
+            busy(ui, canvas, since);
+            let missing = self
+                .scenes
+                .coming
+                .as_ref()
+                .filter(|set| set.behind.is_none());
+            let missing = missing.and_then(|set| set.plan.scenery);
+            if missing.is_some_and(|scenery| is_missing(scenery.name())) {
+                let text = "The background did not load. Trying again…";
+                pill(ui, canvas, text, None);
+                return;
+            }
+        }
+        let Some(shown) = &self.scenes.shown else {
+            if waiting.is_none_or(|since| since > PATIENCE) {
+                let text = match (&cx.status.program, self.is_waiting()) {
+                    (Some(program), _) => program.text(),
+                    (_, true) => "Reading your photos…".into(),
+                    _ if self.ready().is_empty() => "These birds cannot be shown".into(),
+                    _ => "Setting the scene…".into(),
+                };
+                let middle = Align2::CENTER_CENTER;
+                let painter = ui.painter();
+                painter.text(canvas.center(), middle, text, sans(BODY), pencil());
+            }
+            ui.ctx().request_repaint_after(Duration::from_millis(300));
+            return;
+        };
+        let has_choice = shown.wish.scenery.is_some();
+        if shown.plan.scenery.is_none() && waiting.is_none() {
+            let text = "No bird has a place here";
+            if pill(ui, canvas, text, has_choice.then_some("Another background")) {
+                self.commit(|choice| choice.recipe.motion.scenery = None);
+            }
+        }
+    }
+
+    /// Orders another scene if what it depends on has changed.
+    fn order_scene(&mut self, ui: &Ui, cx: &Cx, canvas: Rect) {
+        let Some(live) = self.live.as_ref().filter(|_| !self.gives_up()) else {
+            return;
+        };
+        let coming = self.scenes.coming.as_ref();
+        let chosen = coming.and_then(|set| set.plan.scenery);
+        if let Some(scenery) = chosen {
+            self.backdrops.fetch(scenery, live);
+        }
+        let ready = self.ready();
+        let motion = &self.choice.recipe.motion;
+        let [width, height] = self.format(cx.frame).size(self.screen);
+        let times = LONGEST / width.max(height) as f32;
+        let its = |(_, bird): &(u32, u32)| {
+            let name = cx.collection.name(self.cast.item(*bird)).1;
+            (*bird, name.map(Names::from))
+        };
+        let fixes = self.choice.fixes.iter();
+        let is_ready = |bird: &u32| ready.iter().any(|(_, ready)| ready == bird);
+        let wish = Wish {
+            birds: ready.iter().map(its).collect(),
+            fixes: fixes
+                .filter(|(bird, _)| is_ready(bird))
+                .map(|(bird, fix)| (*bird, fix.clone()))
+                .collect(),
+            scenery: motion.scenery,
+            plot: motion.way.plot(),
+            seed: motion.seed,
+            size: [width, height].map(|side| (side as f32 * times).round() as u32),
+        };
+        let pixels = ui.pixels_per_point();
+        let view = [canvas.width(), canvas.height()];
+        let view = view.map(|side| ((side * pixels).round() as u32).max(16));
+        let (round, fits) = (self.cast.round, self.cast.fits);
+        let (is_open, since) = (self.is_open(), self.scenes.since());
+        let is_due = match &self.scenes.asked {
+            None if self.is_growing => ready.len() >= FIRST,
+            None => !is_open || ready.len() >= FIRST.min(self.present()),
+            Some(asked) => {
+                let old = &asked.wish;
+                let is_chosen = (old.plot, old.seed, old.scenery, old.size)
+                    != (wish.plot, wish.seed, wish.scenery, wish.size);
+                let is_other = (round, fits, view) != (asked.round, asked.fits, asked.view);
+                // While photos are analyzed, birds that are new wait until all are there.
+                let is_gone = old.birds.iter().any(|(bird, _)| !is_ready(bird));
+                is_chosen
+                    || is_gone
+                    || !is_open && old.birds != wish.birds
+                    || old
+                        .fixes
+                        .iter()
+                        .any(|(bird, fix)| wish.fixes.get(bird) != Some(fix))
+                    || !is_open && old.fixes != wish.fixes
+                    || !is_open && is_other && since.is_none()
+            }
+        };
+        if !is_due || ready.is_empty() {
+            return;
+        }
+        let number = self.scenes.asked.as_ref().map_or(0, |asked| asked.number);
+        let shown = self.scenes.shown.as_ref().map_or(0, |set| set.plan.number);
+        let number = number.max(shown) + 1;
+        live.order(Any::Scene(Order::Plan {
+            number,
+            wish: wish.clone().into(),
+            view,
+            font: (SMALL - 1.0) * wish.size[0] as f32 / canvas.width(),
+            shown,
+        }));
+        self.scenes.coming = None;
+        self.scenes.asked = Some(Asked {
+            number,
+            since: ui.input(|input| input.time),
+            wish,
+            view,
+            round,
+            fits,
+        });
+    }
+}
+
+#[cfg(test)]
+impl Collages {
+    pub fn way(&self) -> Way {
+        self.choice.recipe.motion.way
+    }
+
+    pub fn set_way(&mut self, way: Way) {
+        self.choice.recipe.motion.way = way;
+    }
+
+    /// Whether the scene that was ordered last is on the screen and has all frames that were ordered.
+    pub fn is_scene_done(&self) -> bool {
+        let shown = self.scenes.shown.as_ref();
+        let has_all = shown.is_some_and(|set| set.ahead() + BATCH >= AHEAD - 1);
+        self.scenes.since().is_none() && self.scenes.share == 1.0 && has_all
+    }
+
+    pub fn scene_now(&self) -> Vec<Layer> {
+        self.scenes.shown.as_ref().unwrap().layers()
+    }
+
+    /// The first frame.
+    pub fn scene_begins(&self) -> Vec<(Look, Vec<Point>)> {
+        let first = self.scenes.shown.as_ref().unwrap().frames[&0].iter();
+        first
+            .map(|layer| (layer.look, layer.points.clone()))
+            .collect()
+    }
+
+    /// The birds that can be seen, and a point of each one on the screen.
+    pub fn birds_in_scene(&self) -> Vec<(u32, [f32; 2])> {
+        let (set, canvas) = (
+            self.scenes.shown.as_ref().unwrap(),
+            self.scenes.canvas.unwrap(),
+        );
+        let (layers, to_screen) = (set.layers(), set.to_screen(canvas));
+        let birds = layers.iter().filter_map(|layer| {
+            let (bird, sticker) = set.its(layer)?;
+            let corners = sticker.triangles.as_chunks::<3>().0.iter();
+            let middles = corners.map(|corners| {
+                let sum = corners.map(|k| to_screen(layer.points[k as usize]).to_vec2());
+                ((sum[0] + sum[1] + sum[2]) / 3.0).to_pos2()
+            });
+            let mut middles = middles.filter(|at| canvas.contains(*at));
+            let at = middles.find(|at| set.bird_at(&layers, canvas, *at) == Some(bird))?;
+            Some((bird, at.into()))
+        });
+        birds.collect()
+    }
+}

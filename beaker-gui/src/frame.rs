@@ -662,6 +662,7 @@ fn show_verb(ui: &mut Ui, cx: &mut Cx, verb: Verb, wide: Option<f32>) {
                     true => button.icon(None),
                     false => Button::new("")
                         .icon(icon)
+                        .look(look)
                         .height(height)
                         .wide(Some(height))
                         .on(is_on)

@@ -86,7 +86,7 @@ const PORTRAIT: f32 = 56.0;
 const SWATCH: f32 = 38.0;
 const SCENERY_ON_DESK: f32 = 56.0;
 /// Only one of them can be chosen.
-const RADIO: Role = Role::RadioButton;
+pub const RADIO: Role = Role::RadioButton;
 /// The height of the picture on which the piece of a photo is dragged.
 const PICKER: f32 = 156.0;
 const PICKER_ON_DESK: f32 = 220.0;
@@ -820,7 +820,7 @@ fn sort_titles(dial: Dial) -> &'static [&'static str] {
 }
 
 /// Paints a color, or that there is none.
-fn plain(color: Option<[u8; 3]>) -> impl FnOnce(&Painter, Rect) {
+pub fn plain(color: Option<[u8; 3]>) -> impl FnOnce(&Painter, Rect) {
     move |painter, place| match color {
         Some([r, g, b]) => {
             painter.rect_filled(place, 6.0, Color32::from_rgb(r, g, b));

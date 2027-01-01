@@ -2,6 +2,8 @@
 
 use std::collections::BTreeSet;
 
+use beaker::collage::Scenery;
+use beaker_animation::scene::Plot;
 use beaker_animation::{Act, Moves, Rig};
 use serde::{Deserialize, Serialize};
 
@@ -43,10 +45,46 @@ impl Move {
     }
 }
 
+/// What the birds do.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Way {
+    /// They move through a scene, or sit in it.
+    #[default]
+    Roam,
+    Rest,
+    /// They stay in their places in the collage.
+    Places,
+}
+
+impl Way {
+    pub const ALL: [Self; 3] = [Self::Roam, Self::Rest, Self::Places];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Roam => "On the move",
+            Self::Rest => "At rest",
+            Self::Places => "Collage",
+        }
+    }
+
+    pub fn plot(self) -> Plot {
+        match self {
+            Self::Rest => Plot::Rest,
+            _ => Plot::Roam,
+        }
+    }
+}
+
 /// How the birds move. It is kept in the settings, as a part of the `Recipe`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Motion {
+    pub way: Way,
+    /// The picture behind a scene. `None` for the one that suits the birds.
+    pub scenery: Option<Scenery>,
+    /// Another number gives another scene.
+    pub seed: u64,
+    /// Motions of birds that stay in their places.
     pub off: BTreeSet<Move>,
     /// From 0 to `MOST`.
     pub amount: f32,
@@ -55,6 +93,9 @@ pub struct Motion {
 impl Default for Motion {
     fn default() -> Self {
         Self {
+            way: Way::default(),
+            scenery: None,
+            seed: 0,
             off: [Move::Hop].into(),
             amount: 1.0,
         }
@@ -94,6 +135,8 @@ pub fn act(rig: &Rig, moves: Moves, bird: u32) -> Act {
 pub enum Make {
     /// Plays or pauses.
     Play,
+    /// Another scene with the same birds.
+    Shuffle,
     Gif,
     /// Stops making a GIF, or forgets the finished one.
     NoGif,

@@ -11,6 +11,8 @@ mod decorations;
 mod film;
 mod panels;
 mod piece;
+#[path = "scene.rs"]
+mod scene;
 mod stage;
 
 use std::collections::{BTreeSet, HashMap};
@@ -194,6 +196,7 @@ pub struct Collages {
     /// Which collage a browser has stopped, and how often.
     broken: Option<(Choice, u32)>,
     animation: animation::Animation,
+    scenes: scene::Scenes,
     /// In pixels.
     screen: [u32; 2],
     /// The size of the picture as a file, unless the birds are too small for it.
@@ -329,8 +332,13 @@ impl View for Collages {
             self.held = None;
             self.choose_birds(ui, cx, area);
         } else if cx.nav.place == Page::Animation {
-            let canvas = self.animate(ui, cx, area);
-            self.order(ui, cx, canvas);
+            let canvas = self.canvas_in(cx, area);
+            if self.is_scene() {
+                self.show_scene(ui, cx, canvas);
+            } else {
+                self.animate(ui, cx, canvas);
+                self.order(ui, cx, canvas);
+            }
         } else {
             let (canvas, film) = self.places(cx.frame, area);
             self.canvas(ui, cx, canvas);
@@ -1165,6 +1173,7 @@ impl Collages {
                     }
                 }
                 (Answer::Animation(answer), bytes) => self.animation.take(answer, bytes),
+                (Answer::Scene(answer), bytes) => self.scenes.take(ctx, answer, bytes),
                 (told, _) if told.number().is_some_and(|number| number <= self.outdated) => {}
                 (Answer::Cutout { bird, area, size }, Some(bytes)) => {
                     if let Some(known) = self.cast.birds.get(bird as usize) {
@@ -1227,6 +1236,7 @@ impl Collages {
             self.decor.forget_studio();
             self.cast.forget();
             self.animation.forget();
+            self.scenes.forget();
             let before = self.broken.take();
             let before = before.filter(|(choice, _)| *choice == self.choice);
             let times = before.map_or(1, |(_, times)| times + 1);

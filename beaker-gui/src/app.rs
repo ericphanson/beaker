@@ -1345,7 +1345,7 @@ impl App {
             Place::Animation => Action::Make(Make::Animate(animation::Make::Gif)),
             _ => Action::Show(Over::Save),
         };
-        let can_save = !self.is_collage() || self.views.collages.can_be_saved();
+        let can_save = self.nav.place != Place::Collages || self.views.collages.can_be_saved();
         if pressed(Modifiers::COMMAND, Key::S) && can_save {
             self.apply(save, ctx);
         }

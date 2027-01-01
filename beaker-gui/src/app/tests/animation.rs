@@ -4,7 +4,7 @@ use beaker::collage::Point;
 use beaker_animation::Joint;
 
 use super::*;
-use crate::collage::animation::Move;
+use crate::collage::animation::{Move, Way};
 
 /// The page with the example photos, once all birds can move.
 fn animation(size: [f32; 2]) -> Gui<'static> {
@@ -15,6 +15,7 @@ fn animation(size: [f32; 2]) -> Gui<'static> {
 
 fn go(gui: &mut Gui, place: Place) {
     let ctx = gui.ctx.clone();
+    gui.state_mut().views.collages.set_way(Way::Places);
     gui.state_mut().apply(Action::Go(place), &ctx);
     settle(gui);
     if place == Place::Animation {
@@ -146,6 +147,7 @@ fn what_is_changed_in_the_collage_shows_in_the_animation() {
     go(&mut gui, Place::Collages);
     let collages = &mut gui.state_mut().views.collages;
     collages.choose_design(Kind::Kaleidoscope);
+    gui.state_mut().views.collages.set_way(Way::Places);
     let ctx = gui.ctx.clone();
     gui.state_mut().apply(Action::Go(Place::Animation), &ctx);
     settle(&mut gui);
