@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::grid::Grid;
 use crate::limbs::{Leg, Limbs, Wing};
+use crate::reason::Source;
 use crate::wings;
 
 /// An eye with less confidence is often a dark spot on the plumage.
@@ -46,7 +47,7 @@ pub(crate) const SLOWEST: f32 = 1.4;
 const WINGS: [f32; 2] = [8.0, 15.0];
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct Bone {
+pub struct Line {
     /// The joint.
     pub from: Point,
     pub to: Point,
@@ -83,7 +84,7 @@ pub struct Rig {
     pub axis: f32,
     pub faces_right: bool,
     /// From its base to its tip.
-    pub tail: Option<Bone>,
+    pub tail: Option<Line>,
     pub legs: Vec<Leg>,
     /// Only spread wings. If there are none although the bird flaps, nobody knows where their joints are.
     pub wings: Vec<Wing>,
@@ -92,17 +93,23 @@ pub struct Rig {
     pub flaps: bool,
     /// Whether the edge of the photo cuts off a part of the bird. The rest of it must not move away from that edge.
     pub is_cut: bool,
+    /// How we know where the joints are, apart from those that were only guessed from the outline.
+    pub sources: Vec<(Joint, Source)>,
 }
 
-/// A point of a rig that a person can move.
+/// A point of a rig. A person can move all of them but the head, the bill and the hips.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Joint {
     /// The middle of the body, from which the wings go out.
     Body,
+    Head,
+    /// Its tip.
+    Bill,
     Neck,
     TailBase,
     TailTip,
     /// Of the leg with this number.
+    Hip(usize),
     Ankle(usize),
     Foot(usize),
     /// Of the wing with this number.
@@ -215,6 +222,26 @@ impl Rig {
         joints
     }
 
+    /// Where a joint is, if the bird has it.
+    pub fn at(&self, joint: Joint) -> Option<Point> {
+        match joint {
+            Joint::Head => Some(self.head?.middle),
+            Joint::Bill => self.head?.bill,
+            Joint::Hip(k) => Some(self.legs.get(k)?.hip),
+            _ => {
+                let mut known = self.joints().into_iter();
+                known.find(|(own, _)| *own == joint).map(|(_, at)| at)
+            }
+        }
+    }
+
+    /// How we know where a joint is.
+    pub fn source(&self, joint: Joint) -> Source {
+        let mut sources = self.sources.iter();
+        let found = sources.find(|(own, _)| *own == joint);
+        found.map_or(Source::Outline, |(_, from)| *from)
+    }
+
     /// The joints with what a person has corrected. The others follow from that: what is a tail now is not a leg any more.
     pub fn corrected(bird: &Bird, fix: &Fix) -> Self {
         let shape = Shape::new(bird, &bounds(bird).grown(0.03));
@@ -275,7 +302,21 @@ impl Rig {
             is_flying,
             flaps,
             is_cut: bird.is_cut.contains(&true),
+            // The first source that is known for a joint counts.
+            sources: fix
+                .joints
+                .iter()
+                .map(|(joint, _)| (*joint, Source::Person))
+                .collect(),
         };
+        let from_photo = |joints: &mut dyn Iterator<Item = Joint>| {
+            Vec::from_iter(joints.map(|joint| (joint, Source::Photo)))
+        };
+        rig.sources
+            .extend(from_photo(&mut [Joint::Head, Joint::Bill].into_iter()));
+        if limbs.as_ref().is_some_and(|limbs| limbs.neck.is_some()) {
+            rig.sources.push((Joint::Neck, Source::Photo));
+        }
         let mut not_tail = is_beyond_neck(bird, &rig, &shape);
         if !is_flying {
             let legs = legs(bird, &rig, &shape);
@@ -294,16 +335,22 @@ impl Rig {
             }
         }
         rig.tail = match &limbs {
-            Some(limbs) => limbs.tail,
+            Some(limbs) => {
+                if limbs.tail.is_some() {
+                    let joints = [Joint::TailBase, Joint::TailTip];
+                    rig.sources.extend(from_photo(&mut joints.into_iter()));
+                }
+                limbs.tail
+            }
             None => tail(&rig, &shape, &from_body, &not_tail),
         };
         if let Some(to) = fix.get(Joint::TailTip) {
-            let length = |tail: Bone| (tail.from - body).length() / (tail.to - body).length();
+            let length = |tail: Line| (tail.from - body).length() / (tail.to - body).length();
             let base = rig.tail.map_or(0.55, length);
             let from = body + (to - body) * base;
             // Whoever drags the tip into the body says that no tail can be seen.
             let is_tail = (to - body).length() > girth;
-            rig.tail = is_tail.then_some(Bone { from, to });
+            rig.tail = is_tail.then_some(Line { from, to });
         }
         if let Some((tail, from)) = rig.tail.as_mut().zip(fix.get(Joint::TailBase)) {
             tail.from = from;
@@ -311,6 +358,9 @@ impl Rig {
         match limbs {
             Some(limbs) if flaps => {
                 rig.wings.clone_from(&limbs.wings);
+                let joints = |k| [Joint::Shoulder(k), Joint::Wrist(k), Joint::WingTip(k)];
+                let mut joints = (0..limbs.wings.len()).flat_map(joints);
+                rig.sources.extend(from_photo(&mut joints));
                 let others = wings::from_outline(bird, &rig, &limbs, &shape);
                 let missing = 2 - rig.wings.len();
                 rig.wings.extend(others.into_iter().take(missing));
@@ -321,6 +371,9 @@ impl Rig {
                 let found = found.into_iter().map(|(bone, _)| Leg::from(bone));
                 rig.legs = match limbs {
                     Some(mut limbs) => {
+                        let joints = |k| [Joint::Hip(k), Joint::Ankle(k), Joint::Foot(k)];
+                        let mut joints = (0..limbs.legs.len()).flat_map(joints);
+                        rig.sources.extend(from_photo(&mut joints));
                         limbs.add_legs(found);
                         limbs.legs
                     }
@@ -428,7 +481,7 @@ pub(crate) fn is_beyond_neck(bird: &Bird, rig: &Rig, shape: &Shape) -> Vec<bool>
     (0..grid.len()).map(is_beyond).collect()
 }
 
-fn tail(rig: &Rig, shape: &Shape, from_body: &[f32], not_tail: &[bool]) -> Option<Bone> {
+fn tail(rig: &Rig, shape: &Shape, from_body: &[f32], not_tail: &[bool]) -> Option<Line> {
     let grid = &shape.grid;
     let away = Point::toward(rig.axis + 180.0);
     let across = Point::new(-away.y, away.x);
@@ -457,11 +510,11 @@ fn tail(rig: &Rig, shape: &Shape, from_body: &[f32], not_tail: &[bool]) -> Optio
     let narrow = widths.iter().position(|width| *width < 1.0 * rig.girth);
     let base = narrow.unwrap_or(PLACES) as f32 / PLACES as f32;
     let from = rig.body + line * base.clamp(0.4, 0.72);
-    Some(Bone { from, to: tip })
+    Some(Line { from, to: tip })
 }
 
 /// The legs, and the cells of each.
-pub(crate) fn legs(bird: &Bird, rig: &Rig, shape: &Shape) -> Vec<(Bone, Vec<usize>)> {
+pub(crate) fn legs(bird: &Bird, rig: &Rig, shape: &Shape) -> Vec<(Line, Vec<usize>)> {
     let grid = &shape.grid;
     let thin = THIN * rig.girth;
     // What remains if a disc is moved around everywhere inside the bird is thick.
@@ -522,7 +575,7 @@ pub(crate) fn legs(bird: &Bird, rig: &Rig, shape: &Shape) -> Vec<(Bone, Vec<usiz
         });
         if slant < LEG_SLANT && is_long && is_low && !is_tail {
             found.push((
-                Bone {
+                Line {
                     from: hip,
                     to: foot,
                 },

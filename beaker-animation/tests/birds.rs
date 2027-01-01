@@ -2,7 +2,7 @@
 
 use beaker_animation::draw::Puppet;
 use beaker_animation::gif::{Colors, Film};
-use beaker_animation::{Act, Fix, Joint, Moves, Pose, Rig, Skin, Takeoff};
+use beaker_animation::{Act, Bone, Fix, Joint, Limb, Moves, Pose, Rig, Skin, Source, Takeoff};
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::image::{Rgba, RgbaImage};
 use beaker_collage::joints::{Joints, Mark};
@@ -306,6 +306,61 @@ fn a_skin_is_the_same_after_it_was_sent() {
         assert_eq!(sent.bent(&pose), skin.bent(&pose));
         assert_eq!(sent.triangles, skin.triangles);
     }
+}
+
+#[test]
+fn bones_move_with_the_picture() {
+    let (bird, joints) = wader();
+    let skin = skin(&bird);
+    let still = skin.bones(&Pose::default());
+    let limbs = |bones: &[Bone]| Vec::from_iter(bones.iter().map(|bone| bone.limb));
+    assert_eq!(still, skin.rig.bones());
+    assert!(limbs(&still).contains(&Limb::Neck) && limbs(&still).contains(&Limb::Leg(1)));
+    let pose = Pose {
+        swing: [20.0, -20.0],
+        ..Pose::default()
+    };
+    let moved = skin.bones(&pose);
+    assert_eq!(limbs(&moved), limbs(&still));
+    for (before, after) in still.iter().zip(&moved) {
+        let [from, to] = [0, 1].map(|k| (after.ends[k].at - before.ends[k].at).length());
+        match before.limb {
+            Limb::Leg(k) => {
+                let foot = skin.foot(k, &pose).unwrap();
+                let end = after.ends[1];
+                assert!(end.joint != Joint::Foot(k) || (end.at - foot).length() < 0.03);
+            }
+            Limb::Tail => assert!(from.max(to) < 0.05),
+            _ => {}
+        }
+    }
+    // The head turns around the neck.
+    let other = self::skin(&made_up::birds(1)[0]);
+    let nod = Pose {
+        nod: 15.0,
+        ..Pose::default()
+    };
+    let neck = |pose: &Pose| {
+        let bones = other.bones(pose);
+        let neck = bones.iter().find(|bone| bone.limb == Limb::Neck);
+        neck.unwrap().ends.map(|end| end.at)
+    };
+    let (before, after) = (neck(&Pose::default()), neck(&nod));
+    let [neck, head] = [0, 1].map(|k| (after[k] - before[k]).length());
+    assert!(neck < 0.05 && head > 0.05, "{neck} {head}");
+    // The detector has found them, but not what a person has moved or what was only guessed.
+    let source = |bird: &Bird, fix: &Fix, joint| Rig::corrected(bird, fix).source(joint);
+    let mut fix = Fix::default();
+    assert_eq!(source(&bird, &fix, Joint::Foot(0)), Source::Photo);
+    fix.set(Joint::Foot(0), bird.to_units(joints.legs[0][2].at));
+    assert_eq!(source(&bird, &fix, Joint::Foot(0)), Source::Person);
+    let mut about = bird.about.clone();
+    about.joints = None;
+    let bird = Bird::new(bird.pixels.as_ref().clone(), about).unwrap();
+    let guessed = Rig::of(&bird).bones();
+    let ends = guessed.iter().flat_map(|bone| bone.ends);
+    let ends = ends.filter(|end| end.joint != Joint::Head);
+    assert!(ends.into_iter().all(|end| end.from == Source::Outline));
 }
 
 #[test]

@@ -9,7 +9,7 @@ use beaker_collage::joints::Mark;
 use beaker_collage::Bird;
 use serde::{Deserialize, Serialize};
 
-use crate::rig::{bounds, Bone};
+use crate::rig::{bounds, Line};
 
 /// How likely the places of joints have to be. A tail in a wrong place looks worse than one that stays still.
 const SURE: f32 = 0.5;
@@ -49,12 +49,12 @@ pub struct Leg {
     pub foot: Point,
 }
 
-impl From<Bone> for Leg {
+impl From<Line> for Leg {
     fn from(
-        Bone {
+        Line {
             from: hip,
             to: foot,
-        }: Bone,
+        }: Line,
     ) -> Self {
         Self {
             hip,
@@ -77,7 +77,7 @@ pub struct Limbs {
     /// The tip of the bill.
     pub bill: Option<Point>,
     pub neck: Option<Point>,
-    pub tail: Option<Bone>,
+    pub tail: Option<Line>,
     pub legs: Vec<Leg>,
     /// Only spread wings.
     pub wings: Vec<Wing>,
@@ -167,7 +167,7 @@ impl Limbs {
             unit,
             bill: bill.map(|bill| bill.at),
             neck: neck.map(|neck| neck.at),
-            tail: is_tail.then_some(Bone {
+            tail: is_tail.then_some(Line {
                 from: known.tail_base.at,
                 to: known.tail.at,
             }),
