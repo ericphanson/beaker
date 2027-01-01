@@ -479,8 +479,9 @@ fn give(members: &mut [Member], moments: Moments, usual: f32, all: Own) {
         let back = |one: &Member, from: f32, free: &[(usize, f32)], dice: &mut Dice| {
             let at = free.iter().enumerate().filter(|(_, (_, at))| {
                 let gone = ahead(from, *at, long);
-                (stays[0]..stays[1]).contains(&gone)
-                    && one.is_free(now, ahead(now, *at, long) + 1.0)
+                // In a short loop, it could still look around when it begins to do so again.
+                let all = ahead(now, from, long) + gone;
+                (stays[0]..stays[1]).contains(&gone) && one.is_free(now, all + 1.0)
             });
             let at = Vec::from_iter(at.map(|(k, _)| k));
             (!at.is_empty()).then(|| at[dice.below(at.len())])

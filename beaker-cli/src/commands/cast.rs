@@ -124,7 +124,7 @@ impl Cast {
         let photos = self.photos.iter();
         let keys = photos.flat_map(|told| {
             let name = &told.record.photo;
-            (0..told.birds.len()).map(move |bird| beaker_animation::key(name, bird))
+            (0..told.birds.len()).map(move |bird| beaker::animation::key(name, bird))
         });
         keys.collect()
     }
