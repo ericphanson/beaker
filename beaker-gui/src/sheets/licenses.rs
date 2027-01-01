@@ -97,7 +97,7 @@ impl Sheet for Licenses {
             let note = format!("By {}, {}, {}", origin.author, origin.year, origin.license);
             let title = format!("{}: {}", scenery_title(*scenery), origin.title);
             if line(ui, &title, &note, End::Text("Source")) {
-                open(ui, &origin.source);
+                open(ui, origin.source);
             }
         }
         section(ui, "What beaker is made of");

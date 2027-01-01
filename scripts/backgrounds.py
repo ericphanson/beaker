@@ -6,8 +6,9 @@
 `just backgrounds FOLDER`.
 
 backgrounds.json lists them with their sources. For each one, the script cuts off frames, margins and signatures, removes
-the fold of a page, scales the picture, and writes its mean color back to the list. FOLDER keeps the scans. Those that are
-not in it are downloaded, except for the ones without a link to a scan: save the photo from its page as FOLDER/NAME.
+the fold of a page, scales the picture, and writes its size and its mean color back to the list. FOLDER keeps the scans.
+Those that are not in it are downloaded, except for the ones without a link to a scan: save the photo from its page as
+FOLDER/NAME.
 """
 
 import argparse
@@ -104,6 +105,7 @@ def main():
         picture.thumbnail((SIDE, SIDE), Image.Resampling.LANCZOS)
         entry["color"] = [round(c) for c in np.asarray(picture).mean(axis=(0, 1))]
         data, how = small_enough(picture)
+        entry["size"] = list(Image.open(io.BytesIO(data)).size)
         (args.to / f"{entry['name']}.webp").write_bytes(data)
         print(f"{entry['name']}: {how}, {len(data)} bytes")
         row, column = divmod(number, ACROSS)
