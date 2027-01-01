@@ -53,6 +53,8 @@ pub struct Scenes {
     /// What `shown` covers, and how much it does.
     before: Option<Set>,
     share: f32,
+    /// Whether both have the same birds on the same stage.
+    keeps_places: bool,
     photo: Option<Photo>,
     /// The newest picture of each bird.
     stickers: HashMap<u32, Arc<Sticker>>,
@@ -189,21 +191,21 @@ impl Set {
         move |at| canvas.min + vec2(at.x, at.y) * times
     }
 
-    /// Draws everything, `share` of it over what is there. Returns the layers.
-    fn paint(&self, painter: &Painter, canvas: Rect, share: f32) -> Vec<Layer> {
+    /// Draws its part of the picture over what is there. Returns the layers.
+    fn paint(&self, painter: &Painter, canvas: Rect, part: Part) -> Vec<Layer> {
         let to_screen = self.to_screen(canvas);
-        let whole = |texture: &Option<TextureHandle>| {
-            if let Some(texture) = texture {
+        let whole = |texture: &Option<TextureHandle>, opacity: f32| {
+            if let Some(texture) = texture.as_ref().filter(|_| opacity > 0.0) {
                 let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-                let color = Color32::WHITE.gamma_multiply(share);
+                let color = Color32::WHITE.gamma_multiply(opacity);
                 painter.image(texture.id(), canvas, uv, color);
             }
         };
-        whole(&self.behind);
+        whole(&self.behind, part.stage());
         let explained = self.explained.as_ref().filter(|_| self.is_explained);
         for mark in explained.iter().flat_map(|(_, marks)| marks) {
             if let Look::Plain(color) = mark.look {
-                painter.add(plain(mark, color, share, &to_screen));
+                painter.add(plain(mark, color, part, &to_screen));
             }
         }
         let layers = self.frames.layers();
@@ -212,18 +214,18 @@ impl Set {
                 Look::Bird(bird) => {
                     let sticker = self.stickers.get(bird).and_then(Option::as_ref);
                     if let Some(sticker) = sticker {
-                        painter.extend(picture(layer, sticker, share, &to_screen));
+                        painter.extend(picture(layer, sticker, part, &to_screen));
                     }
                 }
                 Look::Plain(color) => {
-                    painter.add(plain(layer, color, share, &to_screen));
+                    painter.add(plain(layer, color, part, &to_screen));
                 }
-                Look::Front => whole(&self.front),
+                Look::Front => whole(&self.front, part.of(1.0)),
                 // Beaker's pictures have no birds of their own.
                 Look::Own(_) | Look::Bones(_) | Look::Tag(_) => {}
             }
         }
-        if let Some((explained, _)) = explained.filter(|_| share == 1.0) {
+        if let Some((explained, _)) = explained.filter(|_| part.has_marks()) {
             self.explain(painter, explained, &layers, &to_screen);
         }
         layers
@@ -335,8 +337,44 @@ impl Set {
     }
 }
 
+/// How much of a scene is drawn, from 0 to 1.
+#[derive(Clone, Copy)]
+enum Part {
+    /// It covers what is there.
+    Over(f32),
+    /// Two scenes blend on the same stage: a bird that has the same place in both looks as if nothing had changed.
+    Goes(f32),
+    Comes(f32),
+}
+
+impl Part {
+    /// The opacity of what has this one in the whole scene.
+    fn of(self, opacity: f32) -> f32 {
+        /// What is opaque would cover everything at once.
+        const MOST: f32 = 0.98;
+        match self {
+            Self::Over(share) => opacity * share,
+            // One over the other has the opacity of the whole if their shares add up to 1.
+            Self::Goes(share) | Self::Comes(share) => 1.0 - (1.0 - opacity.min(MOST)).powf(share),
+        }
+    }
+
+    fn stage(self) -> f32 {
+        match self {
+            Self::Over(share) => share,
+            Self::Goes(_) => 1.0,
+            Self::Comes(_) => 0.0,
+        }
+    }
+
+    /// Bones and tags are only drawn for one of the two.
+    fn has_marks(self) -> bool {
+        matches!(self, Self::Over(1.0) | Self::Comes(_))
+    }
+}
+
 /// Soft shapes in one color.
-fn plain(layer: &Layer, [r, g, b]: [u8; 3], share: f32, to_screen: &dyn Fn(Point) -> Pos2) -> Mesh {
+fn plain(layer: &Layer, [r, g, b]: [u8; 3], part: Part, to_screen: &dyn Fn(Point) -> Pos2) -> Mesh {
     let color = Color32::from_rgb(r, g, b);
     let vertices = layer.points.iter().zip(&layer.opacity);
     Mesh {
@@ -344,7 +382,7 @@ fn plain(layer: &Layer, [r, g, b]: [u8; 3], share: f32, to_screen: &dyn Fn(Point
             .map(|(at, opacity)| Vertex {
                 pos: to_screen(*at),
                 uv: WHITE_UV,
-                color: color.gamma_multiply(opacity * share),
+                color: color.gamma_multiply(part.of(*opacity)),
             })
             .collect(),
         indices: layer.triangles.as_flattened().to_vec(),
@@ -356,7 +394,7 @@ fn plain(layer: &Layer, [r, g, b]: [u8; 3], share: f32, to_screen: &dyn Fn(Point
 fn picture(
     layer: &Layer,
     sticker: &Sticker,
-    share: f32,
+    part: Part,
     to_screen: &dyn Fn(Point) -> Pos2,
 ) -> Option<egui::Shape> {
     if layer.points.len() != sticker.uv.len() {
@@ -369,7 +407,7 @@ fn picture(
             .map(|((at, uv), opacity)| Vertex {
                 pos: to_screen(*at),
                 uv: pos2(uv.x, uv.y),
-                color: Color32::WHITE.gamma_multiply(opacity * share),
+                color: Color32::WHITE.gamma_multiply(part.of(opacity)),
             })
             .collect(),
         indices: sticker.triangles.clone(),
@@ -547,7 +585,7 @@ impl Scenes {
         let now = ui.input(|input| input.time);
         let seconds = (now - self.last).clamp(0.0, 0.1) as f32;
         self.last = now;
-        let mut is_same = false;
+        let (mut is_same, mut keeps_places) = (false, false);
         if let Some((coming, shown)) = self.coming.as_mut().zip(self.shown.as_ref()) {
             // Only its pictures are others.
             is_same = coming.wish == shown.wish;
@@ -559,6 +597,7 @@ impl Scenes {
             if wish == shown.wish {
                 // The same birds are in the same places, so it goes on where it is.
                 coming.frames.follow(&shown.frames);
+                keeps_places = true;
             }
         }
         let coming = self.coming.as_mut();
@@ -566,6 +605,7 @@ impl Scenes {
             let before = std::mem::replace(&mut self.shown, self.coming.take());
             let is_sudden = is_same || crate::is_calm();
             self.before = before.filter(|_| !is_sudden);
+            self.keeps_places = keeps_places;
             self.share = if is_sudden { 1.0 } else { 0.0 };
             let birds = self.shown.iter().flat_map(|set| &set.plan.birds);
             let birds = Vec::from_iter(birds.map(|(bird, _)| *bird));
@@ -667,17 +707,21 @@ impl Collages {
             shown,
             before,
             share,
+            keeps_places,
             ..
         } = &self.scenes;
         if *share < 1.0 || shown.as_ref().is_none_or(|set| set.behind.is_none()) {
             painter.rect_filled(canvas, 0.0, paper());
         }
+        let share = share * share * (3.0 - 2.0 * share);
+        let (goes, comes) = match before.is_some() && *keeps_places {
+            true => (Part::Goes(1.0 - share), Part::Comes(share)),
+            false => (Part::Over(1.0), Part::Over(share)),
+        };
         if let Some(before) = before {
-            before.paint(&painter, canvas, 1.0);
+            before.paint(&painter, canvas, goes);
         }
-        let layers = shown
-            .as_ref()
-            .map(|set| set.paint(&painter, canvas, share * share * (3.0 - 2.0 * share)));
+        let layers = shown.as_ref().map(|set| set.paint(&painter, canvas, comes));
         if let Some((set, layers)) = shown.as_ref().zip(layers) {
             let at = |at: Option<Pos2>| set.bird_at(&layers, canvas, at?);
             let touched = response
@@ -1169,5 +1213,21 @@ impl Collages {
             Some((bird, at.into()))
         });
         birds.collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn birds_that_keep_their_places_stay_as_opaque_as_they_are() {
+        for share in [0.0, 0.1, 0.5, 0.8, 1.0] {
+            for opacity in [0.0, 0.3, 0.9, 1.0] {
+                let (goes, comes) = (Part::Goes(1.0 - share), Part::Comes(share));
+                let both = 1.0 - (1.0 - goes.of(opacity)) * (1.0 - comes.of(opacity));
+                assert!((both - opacity).abs() < 0.021, "{share} {opacity} {both}");
+            }
+        }
     }
 }
