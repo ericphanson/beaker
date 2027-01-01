@@ -88,14 +88,6 @@ fn is_finger() -> bool {
     false
 }
 
-/// Whether it was a finger that last pressed something. A browser says so one frame before egui hears of a touch.
-fn is_finger() -> bool {
-    #[cfg(target_arch = "wasm32")]
-    return web::is_finger();
-    #[cfg(not(target_arch = "wasm32"))]
-    false
-}
-
 /// Whether this device is mainly used with fingers.
 fn has_finger() -> bool {
     #[cfg(target_arch = "wasm32")]

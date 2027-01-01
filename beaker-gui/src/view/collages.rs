@@ -59,7 +59,7 @@ use crate::collage::{
 use crate::collection::{Collection, Item};
 use crate::frame::Frame;
 use crate::nav::{Over, Place as Page, Step};
-use crate::stir::Way;
+use crate::stir;
 use crate::style::{bold, ground, hair, ink, pencil, sans, BODY, SMALL};
 use crate::view::Action;
 use crate::widgets::{self, Button, Look as Tone, Turned};
@@ -801,8 +801,8 @@ impl Collages {
         let mut decorations = self.choice.decorations.iter();
         let decoration = decorations.find(|one| Some(one.number) == number);
         let way = match decoration {
-            Some(one) => Way::of(one.what.origin()),
-            None => Way::of_bird(number.unwrap_or_default()),
+            Some(one) => stir::Way::of(one.what.origin()),
+            None => stir::Way::of_bird(number.unwrap_or_default()),
         };
         if number.is_some() || self.stage.is_whole() && self.stage.poses().is_empty() {
             self.stage.tap(ui.ctx(), birds, number, at, way);
