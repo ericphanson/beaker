@@ -10,6 +10,7 @@ use egui::{
 };
 
 use super::choose::close_up;
+use super::cast::Seat;
 use super::film::{tile, Film};
 use super::{stage, Collages};
 use crate::collage::{Format, Kind, Knob, Looks, Paper, MOST_LETTERS, PAPERS};
@@ -168,6 +169,9 @@ impl Collages {
             }
             ui.add_space(10.0);
         }
+        if let Some(question) = kind.which() {
+            self.special_birds(ui, cx, question);
+        }
         let (mut first, more) = self.choice.recipe.knobs(kind);
         if kind.is_from_photo() {
             first.extend([Knob::Piece, Knob::Angle]);
@@ -229,6 +233,38 @@ impl Collages {
             ui.add_space(6.0);
             self.looks(ui, cx);
         }
+    }
+
+    /// The birds of which one can be special, such as the large one.
+    fn special_birds(&mut self, ui: &mut Ui, cx: &mut Cx, question: &str) {
+        let seats = self.seats();
+        let left_out = self.left_out(&seats);
+        let is_in = |seat: &&Seat| left_out.iter().all(|(bird, _)| *bird != seat.bird);
+        let seats = Vec::from_iter(seats.iter().filter(is_in));
+        if seats.len() < 2 {
+            return;
+        }
+        super::quiet(ui, question);
+        ui.add_space(6.0);
+        let has = |star: &u32| seats.iter().any(|seat| seat.id == *star);
+        let now = self.choice.star.filter(has);
+        let mut chosen = None;
+        row(ui, "special", 6.0, false, |row| {
+            if row.item(now.is_none(), |ui| chip(ui, "Auto", now.is_none())) {
+                chosen = Some(None);
+            }
+            for seat in seats {
+                let is_now = now == Some(seat.id);
+                if row.item(is_now, |ui| self.portrait(ui, cx, seat.bird, None, is_now)) {
+                    // A second touch undoes the first.
+                    chosen = Some((!is_now).then_some(seat.id));
+                }
+            }
+        });
+        if let Some(star) = chosen {
+            self.make_special(star);
+        }
+        ui.add_space(10.0);
     }
 
     /// Shows a knob, and sets `change` if it is turned.

@@ -2023,6 +2023,43 @@ fn birds_are_chosen_beside_the_collage() {
 }
 
 #[test]
+fn the_special_bird_of_a_design_is_chosen_under_adjust() {
+    for size in [[390.0, 844.0], [1280.0, 800.0]] {
+        let mut gui = collages(size);
+        cut_out(&mut gui);
+        if size[0] < 500.0 {
+            click(&mut gui, "Adjust");
+        }
+        for (kind, question) in [
+            (Kind::Mosaic, "The large bird"),
+            (Kind::Star, "The bird in the middle"),
+            (Kind::Rosette, "The bird to repeat"),
+            (Kind::Page, ""),
+        ] {
+            gui.state_mut().views.collages.choose_design(kind);
+            settle(&mut gui);
+            if question.is_empty() {
+                assert!(!sees(&gui, "Auto"), "{kind:?}");
+                continue;
+            }
+            assert_sees(&gui, &[question, "Auto"]);
+            let star = |gui: &Gui| gui.state().views.collages.special();
+            assert_eq!(star(&gui), None);
+            // On a computer, the same birds are also in the list of all.
+            let birds = gui.get_all_by_label_contains("Brown Pelican");
+            birds.last().unwrap().click_accesskit();
+            settle(&mut gui);
+            let item = star(&gui).unwrap();
+            let name = gui.state().collection.name(item).1.unwrap();
+            assert_eq!(name.english.as_deref(), Some("Brown Pelican"));
+            gui.get_by_label("Auto").click_accesskit();
+            settle(&mut gui);
+            assert_eq!(star(&gui), None);
+        }
+    }
+}
+
+#[test]
 fn a_bird_is_swapped_for_another_photo_of_it() {
     for size in [[390.0, 844.0], [1280.0, 800.0]] {
         let mut gui = collages(size);
