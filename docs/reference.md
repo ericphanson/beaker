@@ -139,7 +139,12 @@ In the GUI, choose the photo or a color under Paper.
 | `rows` | `class`, `plate` | 1 to 16 | Depends on the birds | Number of rows |
 | `times` | `heart`, `text`, `silhouette` | 1 to 10 | 1, or more in `text` with few birds | How often each bird appears. With more birds, the shape is easier to recognize |
 | `depth` | `flock` | 0 to 90 | Depends on the number of birds | How much smaller the birds far away are, in percent |
-| `sizes` | `packed`, `ring`, `stare`, `pairs`, `plate`, `wires`, `repeat` | `yes` or `no` | `no` | Large species are larger than small ones. The differences are smaller than in nature, so that a wren next to an eagle can still be seen. In `stare`, `middle` multiplies the size of the species |
+| `sizes` | `packed`, `ring`, `stare`, `pairs`, `plate`, `wires`, `branch`, `repeat` | `yes` or `no` | `no`, or `yes` in `branch` | Large species are larger than small ones. The differences are smaller than in nature, so that a wren next to an eagle can still be seen. In `stare`, `middle` multiplies the size of the species |
+| `bough` | `branch` | `auto`, `log`, `larch`, `jessamine`, `winterberry`, `alder`, `ardisia` or `nutmeg` | Depends on the birds and `--seed` | The [plant](collage.md#decorations) on which the birds sit |
+| `second` | `branch` | `auto`, `none`, or the same plants as for `bough` | Depends on the birds and `--seed` | Another plant |
+| `right` | `branch` | `yes` or `no` | Depends on `--seed` | The bough comes in from the right. A second plant is on the other side |
+| `plant-size` | `branch` | 60 to 180 | 100 | Size of the plants, in percent of the usual size |
+| `bird-size` | `branch` | 50 to 250 | 100 | Size of the birds, in percent of the usual size |
 | `letters` | `text` | `sign`, `poster`, `playful`, `tall` or `script` | `sign` | Font of the word |
 | `close` | `mosaic` | 0 to 100 | 100, or 0 for a bird without a visible head | How close up the large bird is: 0 shows all of it, and 100 only its head |
 | `face` | `mosaic` | 0 to 100 | 72 | How much smaller the birds on the face are |

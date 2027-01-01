@@ -2,10 +2,9 @@
 
 use anyhow::Result;
 
+use super::foot::foot;
 use super::{Arranged, Task};
 use crate::aim::Look;
-use crate::bird::Bird;
-use crate::distance::distances;
 use crate::geometry::{Dice, Point, Rect};
 use crate::place::{Place, Posed};
 use crate::setting::{Setting, Wire};
@@ -37,8 +36,6 @@ const TRIES: usize = 80;
 const ROUNDS: usize = 6;
 const GOOD: f32 = 0.15;
 const SMALLER: f32 = 0.92;
-/// Cells along the longer side of a bird, for finding its feet.
-const CELLS: f32 = 96.0;
 
 pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
     let canvas = task.canvas;
@@ -228,60 +225,4 @@ fn badness(canvas: Point, posed: &mut [Posed], places: &[Place]) -> f32 {
         bad += outside.map(|by| by.max(0.0) / size).iter().sum::<f32>();
     }
     bad
-}
-
-/// Where a bird holds on, in units: the lowest part on the belly's side of the line from its tail to its
-/// head. Legs may point anywhere on that side, and a tail that hangs down is no foot.
-fn foot(bird: &Bird) -> Point {
-    let bounds = Rect::around(bird.outline.extremes.iter().copied());
-    let size = bounds.size();
-    let each = size.x.max(size.y) / CELLS;
-    // With a cell around the bird.
-    let [columns, rows] = [size.x, size.y].map(|side| (side / each).ceil() as usize + 2);
-    let point = |k: usize| {
-        let (x, y) = ((k % columns) as f32 - 0.5, (k / columns) as f32 - 0.5);
-        Point::new(bounds.left + x * each, bounds.top + y * each)
-    };
-    let depths = Vec::from_iter((0..columns * rows).map(|k| -bird.outline.distance(point(k))));
-    let deepest = |a: &usize, b: &usize| depths[*a].total_cmp(&depths[*b]);
-    let belly = (0..depths.len()).max_by(deepest).unwrap_or(0);
-    let (belly, thick) = (point(belly), depths[belly]);
-    let head = bird
-        .head
-        .map_or(Point::new(0.0, -1.0), |(center, _)| center);
-    let along = match bird.about.body_angle {
-        Some(angle) => Point::toward(angle),
-        None => (head - belly).unit(),
-    };
-    // The belly of an upright bird is on the side to which it looks.
-    let across = Point::new(-along.y, along.x);
-    let faces_right = if along.x.abs() > 0.25 {
-        along.x > 0.0
-    } else {
-        bird.gaze.is_none_or(|gaze| Point::toward(gaze).x > 0.0)
-    };
-    let across = if faces_right { across } else { -across };
-
-    // What is left of the bird without its thin parts.
-    let thin = 0.15 * thick;
-    let body = distances(depths.iter().map(|depth| *depth > thin), columns);
-    let is_belly = |k: &usize| {
-        let from = point(*k) - belly;
-        let (forward, out) = (from.dot(along), from.dot(across));
-        let is_thin = body[*k] * each > thin + each;
-        depths[*k] > 0.0
-            && out > 0.3 * thick
-            && forward < 1.3 * thick
-            && (out > -0.4 * forward || is_thin && out > -0.15 * forward)
-    };
-    let feet = Vec::from_iter((0..depths.len()).filter(is_belly).map(point));
-    let lowest = feet.iter().map(|p| p.y).fold(f32::NEG_INFINITY, f32::max);
-    if feet.is_empty() {
-        return Point::new(0.0, bounds.bottom);
-    }
-    let near = feet
-        .iter()
-        .filter(|p| p.y > lowest - (0.12 * thick).max(2.0 * each));
-    let (sum, count) = near.fold((0.0, 0.0), |(sum, count), p| (sum + p.x, count + 1.0));
-    Point::new(sum / count, lowest)
 }

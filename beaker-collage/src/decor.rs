@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::backdrop::{pictures, Scenery};
 use crate::bird::{About, Bird};
+use crate::bough::{Bough, Stand, Twig};
 use crate::geometry::{median, Dice, Point, Rect};
 use crate::place::Place;
 use crate::pose::{Habitat, Pose};
@@ -113,6 +114,8 @@ pub struct Origin {
     pub motion: Motion,
     /// The point where it is attached or held, as fractions of the width and the height of the picture.
     pub pivot: [f32; 2],
+    /// Where birds can sit on it.
+    pub bough: Option<Bough>,
 }
 
 impl Decoration {
@@ -628,6 +631,15 @@ pub fn decorate(
 }
 
 impl Arrangement {
+    /// Adds the [boughs](Setting::boughs) of the layout behind the birds. `cutout` has the cutout of a decoration.
+    pub fn plant(&mut self, birds: &mut Vec<Bird>, cutout: impl Fn(Decoration) -> Bird) {
+        for planted in self.setting.boughs.iter().rev() {
+            birds.push(cutout(planted.decoration));
+            let last = birds.len() - 1;
+            self.places.insert(0, planted.place(last, &birds[last]));
+        }
+    }
+
     /// Adds a decoration behind or in front of the birds.
     pub fn add(&mut self, spot: Spot) {
         let at = match spot.is_in_front {
