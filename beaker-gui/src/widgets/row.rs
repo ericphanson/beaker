@@ -6,6 +6,7 @@ use egui::scroll_area::{DragScroll, ScrollBarVisibility, ScrollSource};
 use egui::style::ScrollAnimation;
 use egui::{vec2, Color32, Id, Painter, Rangef, Rect, ScrollArea, Shape, Ui, Vec2};
 
+use super::finger;
 use crate::style::ground;
 
 /// The space before the first thing and behind the last one, for the lines around what is chosen.
@@ -192,6 +193,7 @@ fn show(ui: &mut Ui, id: Id, gap: f32, wraps: bool, content: &mut dyn FnMut(&mut
         area.show(ui, contents)
     });
     let output = output.inner;
+    finger::pass_on(ui, output.id.with("area"));
     let (widths, chosen) = output.inner;
     let most = output.content_size.x - output.inner_rect.width();
     let offset = output.state.clamped_offset().x;

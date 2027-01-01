@@ -24,6 +24,7 @@ use crate::collection::tests::{bird, record, sources, EGRET, HERON, MAGPIE};
 use crate::collection::{Item, Photo};
 use crate::outline::{Outlines, Traced};
 use crate::parts::Part;
+use crate::widgets::{button, touch};
 
 type Gui<'a> = Harness<'a, App>;
 
@@ -2473,41 +2474,6 @@ fn check_buttons(gui: &Gui, size: [f32; 2], is_phone: bool, k: usize) {
             !(is_phone && is_small),
             "{name:?} in step {k} is only {rect:?} on {size:?}"
         );
-    }
-}
-
-/// A finger on a phone.
-fn touch(gui: &mut Gui, phase: egui::TouchPhase, at: [f32; 2]) {
-    let pos = at.into();
-    gui.event(Event::Touch {
-        device_id: egui::TouchDeviceId(0),
-        id: egui::TouchId(0),
-        phase,
-        pos,
-        force: None,
-    });
-    match phase {
-        egui::TouchPhase::Start => {
-            gui.event(Event::PointerMoved(pos));
-            gui.event(button(pos, true));
-        }
-        egui::TouchPhase::Move => gui.event(Event::PointerMoved(pos)),
-        // In a browser, both come in the same frame.
-        _ => {
-            let events = [button(pos, false), Event::PointerGone];
-            gui.input_mut().events.extend(events);
-            gui.run_steps(2);
-        }
-    }
-    gui.step();
-}
-
-fn button(pos: egui::Pos2, pressed: bool) -> Event {
-    Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
     }
 }
 
