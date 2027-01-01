@@ -9,7 +9,7 @@ use super::explain::{Tag, Tags};
 use super::frame::{between, read, write};
 use super::paint::{skin, Layer, Look};
 use super::*;
-use crate::pace::SECONDS;
+use crate::pace::{Side, SECONDS};
 use crate::reason::{sentences, Source};
 
 /// The time between two frames of a film.
@@ -1252,4 +1252,77 @@ fn frames_survive_as_bytes_and_have_others_between_them() {
         assert!(first.iter().all(is_there));
     }
     assert!(read(&[1, 0, 0, 0, 7]).is_none());
+}
+
+#[test]
+fn somebody_can_choose_what_a_bird_does_and_on_which_side() {
+    let sets = [&MIXED[..], &[Flying; 7], &[InVegetation; 8], &[OnGround]];
+    for (seed, set) in (0..).zip(sets) {
+        let (mut birds, skins) = birds(set);
+        // One of the birds in the air can hover.
+        birds[0].about.names = Some(Names {
+            traits: Some(Traits {
+                flight: Flight::Hovers,
+                ..SPARROW
+            }),
+            ..magpie()
+        });
+        for plot in [Plot::Roam, Plot::Rest] {
+            let usual = Scene::new(&birds, &skins, &choice(seed, plot));
+            for actor in &usual.actors {
+                assert!(actor.ways.contains(&actor.way), "{:?}", actor.ways);
+                for &way in &actor.ways {
+                    for side in [Side::Left, Side::Right] {
+                        let wish = Wish {
+                            way: Some(way),
+                            side: Some(side),
+                            ..Wish::default()
+                        };
+                        let choice = Choice {
+                            wishes: [(actor.bird, wish)].into(),
+                            ..choice(seed, plot)
+                        };
+                        let scene = Scene::new(&birds, &skins, &choice);
+                        let mut actors = scene.actors.iter();
+                        let now = actors.position(|one| one.bird == actor.bird).unwrap();
+                        assert_eq!(scene.actors[now].way, way);
+                        let chosen = |so: &Reason| so.from == Source::Person;
+                        let reasons = scene.actors[now].reasons.iter().filter(|why| chosen(why));
+                        let all = usize::from(way.has_side()) + usize::from(actor.ways.len() > 1);
+                        assert_eq!(reasons.count(), all);
+                        if way.has_side() {
+                            let shown = scene.at(0.0, &skins).into_iter();
+                            let mut shown = shown.filter(|shown| shown.actor == now);
+                            let is_left = shown.next().unwrap().at.x < 420.0;
+                            assert_eq!(is_left, side == Side::Left, "{way:?} in {plot:?}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_way_that_contradicts_the_photo_changes_nothing() {
+    let (birds, skins) = birds(&MIXED);
+    for plot in [Plot::Roam, Plot::Rest] {
+        let usual = Scene::new(&birds, &skins, &choice(3, plot));
+        for actor in &usual.actors {
+            let wish = Wish {
+                way: Some(match actor.role {
+                    Role::Fly => Way::Swim,
+                    _ => Way::Circle,
+                }),
+                ..Wish::default()
+            };
+            let choice = Choice {
+                wishes: [(actor.bird, wish)].into(),
+                ..choice(3, plot)
+            };
+            let scene = Scene::new(&birds, &skins, &choice);
+            let verbs = |scene: &Scene| Vec::from_iter(scene.actors.iter().map(|one| one.verb));
+            assert_eq!(verbs(&scene), verbs(&usual));
+        }
+    }
 }
