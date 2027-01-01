@@ -487,7 +487,7 @@ impl Studio {
 
     /// Does the next piece of work. Returns `None` if nothing is left. `is_wanted` stops it at once.
     pub fn step(&mut self, is_wanted: &(dyn Fn() -> bool + Sync)) -> Option<Vec<Told>> {
-        if let Some(frames) = self.frames() {
+        if let Some(frames) = self.frames().or_else(|| self.bend()) {
             return Some(frames);
         }
         if let Some(mut show) = self.show.take() {

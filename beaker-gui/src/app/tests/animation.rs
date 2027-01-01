@@ -19,9 +19,16 @@ fn go(gui: &mut Gui, place: Place) {
     gui.state_mut().apply(Action::Go(place), &ctx);
     settle(gui);
     if place == Place::Animation {
-        wait_until(gui, |gui| gui.state().views.collages.can_all_move());
         // Until all have begun to move.
-        gui.run_steps(20);
+        watch(gui, 20);
+    }
+}
+
+/// Lets so many frames of the screen pass. A step here takes less time than the studio has on a real screen.
+fn watch(gui: &mut Gui, frames: usize) {
+    for _ in 0..frames.div_ceil(10) {
+        wait_until(gui, |gui| gui.state().views.collages.can_all_move());
+        gui.run_steps(10);
     }
 }
 
@@ -91,7 +98,7 @@ fn the_birds_of_the_collage_move_until_they_are_paused() {
         assert_eq!(places.len(), there);
         let first = shapes(&gui);
         assert_eq!(first.len(), there);
-        gui.run_steps(20);
+        watch(&mut gui, 20);
         assert!(2 * others(&first, &shapes(&gui)).len() > there);
 
         click(&mut gui, "Pause");
@@ -101,18 +108,19 @@ fn the_birds_of_the_collage_move_until_they_are_paused() {
         // Nothing is drawn any more, either.
         assert!(gui.try_run().is_ok());
         click(&mut gui, "Play");
-        gui.run_steps(20);
+        watch(&mut gui, 20);
         assert!(2 * others(&still, &shapes(&gui)).len() > there);
 
         // Without any motion, all are as in their photos.
         for one in Move::ALL.into_iter().filter(|one| *one != Move::Hop) {
             click(&mut gui, one.title());
         }
+        watch(&mut gui, 10);
         let still = shapes(&gui);
         gui.run_steps(60);
         assert!(others(&still, &shapes(&gui)).is_empty());
         click(&mut gui, "Undo");
-        gui.run_steps(20);
+        watch(&mut gui, 20);
         // The last one was "Blink".
         assert!(!others(&still, &shapes(&gui)).is_empty());
         assert_eq!(moved(&places, &birds(&gui)), 0, "they stay in their places");
@@ -198,7 +206,7 @@ fn a_joint_that_is_dragged_changes_only_its_bird() {
                     .any(|away| away > 0.05)
             };
             let has_turned = (0..100).any(|_| {
-                gui.run_steps(5);
+                watch(gui, 10);
                 is_turned(gui)
             });
             assert!(has_turned);
@@ -272,7 +280,7 @@ fn tags(gui: &mut Gui) -> Vec<(String, egui::Rect)> {
         assert!(!text.is_empty() && !is_on_head, "{text}");
     }
     let before = shapes(gui);
-    gui.run_steps(60);
+    watch(gui, 20);
     assert!(!others(&before, &shapes(gui)).is_empty());
     assert_eq!(gui.state().views.collages.tags().0, tags);
     click(gui, "Hide bones");
@@ -307,7 +315,7 @@ fn a_gif_has_the_birds_of_the_collage() {
     click(&mut gui, "Save GIF");
     // The birds move meanwhile.
     let before = shapes(&gui);
-    gui.run_steps(10);
+    watch(&mut gui, 10);
     assert!(!others(&before, &shapes(&gui)).is_empty());
     wait_until(&mut gui, |gui| gui.state().views.collages.gif().is_some());
     assert_sees(&gui, &["Save…"]);

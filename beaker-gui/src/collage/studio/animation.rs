@@ -1,22 +1,26 @@
-//! Birds that move. For the screen, the studio finds the joints of a bird and makes the mesh that follows them, and the page
-//! bends it. For a GIF, it draws everything, a frame at a time, so that other orders are heard in between.
+//! Birds that move in their places. For the screen, the studio finds the joints of a bird, makes the mesh that follows them, and
+//! bends it ahead of time, so that the page only has to draw it. For a GIF, it draws everything, a frame at a time, so that other
+//! orders are heard in between.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 
 use anyhow::Result;
-use beaker::collage::{ground, Bird, Finish, Place, Rect};
+use beaker::collage::{ground, Bird, Finish, Place, Point, Rect};
 use beaker_animation::clip::Made;
 use beaker_animation::draw::Puppet;
-use beaker_animation::{Clip, Fix, Moves, Rig, Skin};
+use beaker_animation::scene::frame;
+use beaker_animation::scene::paint::{Layer, Look};
+use beaker_animation::{Act, Bone, Clip, End, Fix, Moves, Reason, Rig, Skin, Source};
 use image::{Rgba, RgbaImage};
 use serde::{Deserialize, Serialize};
 
+use super::scene::FRAMES;
 use super::{finish, Plan, Studio, Told};
 use crate::collage::animation::{act, Motion, SECONDS};
 
 /// The longer side of a GIF in pixels, and its frames per second. More would make the file too large to send.
 const LONGEST: f32 = 800.0;
-const FRAMES: f32 = 25.0;
+const OF_GIF: f32 = 25.0;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Order {
@@ -26,6 +30,15 @@ pub enum Order {
         bird: u32,
         area: [f32; 4],
         fix: Fix,
+    },
+    /// So many frames from this one on. After the last one of the loop, they begin again. Orders of earlier rounds are not
+    /// wanted any more. Birds without a mesh are left out.
+    Frames {
+        round: u32,
+        birds: Vec<u32>,
+        moves: Moves,
+        from: u32,
+        count: u32,
     },
     /// It replaces the last one.
     Gif {
@@ -39,12 +52,13 @@ pub enum Order {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Answer {
-    /// The mesh with these corrections. Its lists come beside it, see `Skin::lists`.
-    Skin {
-        bird: u32,
-        fix: Fix,
-        skin: Box<Skin>,
-    },
+    /// The mesh comes beside it, as a layer whose points are in units of the bird.
+    Skin(Box<Actor>),
+    /// Why the bird with this version of its mesh moves as it does in the next frames.
+    Reasons(u32, Vec<Reason>),
+    /// The points of the meshes in units of the birds, and those of the bones: both ends of each of `Actor::bones`, and then
+    /// `Actor::joints`.
+    Frame { round: u32, frame: u32 },
     /// How much of a GIF is done.
     Share { number: u64, share: f32 },
     /// The finished GIF comes beside it, or there is a problem.
@@ -54,11 +68,75 @@ pub enum Answer {
     },
 }
 
-/// What is left to do.
+/// What the page has to know about a bird that can move.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Actor {
+    pub bird: u32,
+    /// Each mesh has another one. The layers of a frame refer to it.
+    pub version: u32,
+    /// The corrections that the mesh has.
+    pub fix: Fix,
+    /// As they are in the photo.
+    pub bones: Vec<Bone>,
+    /// Those that a person can move.
+    pub joints: Vec<End>,
+    pub is_flying: bool,
+    /// The same without the corrections.
+    pub seems_to_fly: bool,
+    pub flaps: bool,
+}
+
+impl Actor {
+    fn new(version: u32, number: u32, bird: &Bird, fix: Fix, rig: &Rig) -> Self {
+        let joints = rig.joints().into_iter().map(|(joint, at)| End {
+            joint,
+            at,
+            from: rig.source(joint),
+        });
+        Self {
+            bird: number,
+            version,
+            fix,
+            bones: rig.bones(),
+            joints: joints.collect(),
+            is_flying: rig.is_flying,
+            seems_to_fly: Rig::seems_to_fly(bird),
+            flaps: rig.flaps,
+        }
+    }
+
+    /// The points of `Look::Bones`, as they are in the photo.
+    pub fn ends(&self) -> impl Iterator<Item = End> + '_ {
+        let ends = self.bones.iter().flat_map(|bone| bone.ends);
+        ends.chain(self.joints.iter().copied())
+    }
+}
+
+/// What is left to do, and the birds that can move.
 #[derive(Default)]
 pub struct Work {
     skins: VecDeque<(u32, [f32; 4], Fix)>,
+    frames: VecDeque<Frames>,
     gif: Option<Gif>,
+    birds: BTreeMap<u32, Ready>,
+    /// The version of the last mesh.
+    version: u32,
+}
+
+struct Ready {
+    version: u32,
+    skin: Skin,
+    ends: Vec<End>,
+    /// What it did in the last frames.
+    act: Option<(Moves, Act)>,
+}
+
+struct Frames {
+    round: u32,
+    birds: Vec<u32>,
+    moves: Moves,
+    from: u32,
+    count: u32,
 }
 
 struct Gif {
@@ -82,6 +160,22 @@ impl Work {
             Order::Skin { bird, area, fix } => {
                 self.skins.retain(|(other, ..)| *other != bird);
                 self.skins.push_back((bird, area, fix));
+            }
+            Order::Frames {
+                round,
+                birds,
+                moves,
+                from,
+                count,
+            } => {
+                self.frames.retain(|other| other.round == round);
+                self.frames.push_back(Frames {
+                    round,
+                    birds,
+                    moves,
+                    from,
+                    count,
+                });
             }
             Order::Gif {
                 number,
@@ -108,14 +202,80 @@ impl Work {
 
 /// How much of a GIF is done. To make a bird ready counts as much as to draw a frame.
 fn share(birds: usize, count: usize, frames: f32) -> f32 {
-    let all = SECONDS * FRAMES;
+    let all = SECONDS * OF_GIF;
     (birds as f32 + frames * all) / (count as f32 + all)
 }
 
+fn told(answer: Answer, bytes: Option<Vec<u8>>) -> Told {
+    (super::Answer::Animation(answer), bytes)
+}
+
+impl Ready {
+    /// Chooses what the bird does, if that is not known yet. Returns why it does that.
+    fn prepare(&mut self, bird: u32, moves: Moves) -> Option<Answer> {
+        if self.act.as_ref().is_some_and(|(known, _)| *known == moves) {
+            return None;
+        }
+        let act = act(&self.skin.rig, moves, bird);
+        let reasons = self.skin.reasons().into_iter();
+        let mut reasons = Vec::from_iter(reasons.chain(act.reasons.iter().cloned()));
+        reasons.sort_by_key(|reason| reason.from == Source::Chance);
+        self.act = Some((moves, act));
+        Some(Answer::Reasons(self.version, reasons))
+    }
+
+    /// The mesh and the bones at a moment of the loop.
+    fn at(&self, time: f32) -> Option<[Layer; 2]> {
+        let (_, act) = self.act.as_ref()?;
+        let bent = self.skin.bent(&act.pose(time));
+        let end = |end: &End| self.skin.joint_in(&bent, end.joint).unwrap_or(end.at);
+        let ends = self.ends.iter().map(end).collect();
+        let which = self.version as usize;
+        let looks = [(Look::Bird(which), bent), (Look::Bones(which), ends)];
+        Some(looks.map(|(look, points)| layer(look, points, Vec::new())))
+    }
+}
+
+fn layer(look: Look, points: Vec<Point>, triangles: Vec<[u32; 3]>) -> Layer {
+    Layer {
+        look,
+        points,
+        opacity: Vec::new(),
+        triangles,
+    }
+}
+
 impl Studio {
-    /// Does one piece of work, if there is any.
+    /// The next frames, which are more urgent than everything else.
+    pub(super) fn bend(&mut self) -> Option<Vec<Told>> {
+        let Frames {
+            round,
+            birds,
+            moves,
+            from,
+            count,
+        } = self.animation.frames.pop_front()?;
+        let mut all = Vec::new();
+        for bird in &birds {
+            let ready = self.animation.birds.get_mut(bird);
+            let why = ready.and_then(|ready| ready.prepare(*bird, moves));
+            all.extend(why.map(|why| told(why, None)));
+        }
+        let known = birds.iter();
+        let known = known.filter_map(|bird| self.animation.birds.get(bird));
+        let known = Vec::from_iter(known);
+        let loops = (SECONDS * FRAMES) as u32;
+        all.extend((from..from + count).map(|frame| {
+            let time = (frame % loops) as f32 / FRAMES;
+            let layers = known.iter().filter_map(|ready| ready.at(time));
+            let layers = frame::write(&Vec::from_iter(layers.flatten()));
+            told(Answer::Frame { round, frame }, Some(layers))
+        }));
+        Some(all)
+    }
+
+    /// Does one piece of the other work, if there is any.
     pub(super) fn animate(&mut self, is_wanted: &(dyn Fn() -> bool + Sync)) -> Option<Vec<Told>> {
-        let told = |answer, bytes| Some(vec![(super::Answer::Animation(answer), bytes)]);
         if let Some((bird, [left, top, width, height], fix)) = self.animation.skins.pop_front() {
             // A bird that has left in the meantime is no problem.
             let Some(member) = self.birds.get(&bird) else {
@@ -128,14 +288,25 @@ impl Studio {
                 bottom: top + height,
             };
             let rig = Rig::corrected(&member.bird, &fix);
+            self.animation.version += 1;
+            let version = self.animation.version;
+            let actor = Actor::new(version, bird, &member.bird, fix, &rig);
             let skin = Skin::new(&member.bird, rig, &area);
-            let lists = skin.lists();
-            let skin = Box::new(skin);
-            return told(Answer::Skin { bird, fix, skin }, Some(lists));
+            let look = Look::Bird(version as usize);
+            let mesh = layer(look, skin.rest.clone(), skin.triangles.clone());
+            let mesh = frame::write(&[mesh]);
+            let ready = Ready {
+                version,
+                skin,
+                ends: actor.ends().collect(),
+                act: None,
+            };
+            self.animation.birds.insert(bird, ready);
+            return Some(vec![told(Answer::Skin(actor.into()), Some(mesh))]);
         }
         let mut gif = self.animation.gif.take()?;
         let number = gif.number;
-        match self.film(&mut gif, is_wanted) {
+        Some(vec![match self.film(&mut gif, is_wanted) {
             Ok(Made::Share(share)) => {
                 self.animation.gif = Some(gif);
                 told(Answer::Share { number, share }, None)
@@ -148,7 +319,7 @@ impl Studio {
                 let result = Err(format!("{error:#}"));
                 told(Answer::Gif { number, result }, None)
             }
-        }
+        }])
     }
 
     /// The next step of a GIF.
@@ -185,7 +356,7 @@ impl Studio {
             };
             gif.birds = scene.places.iter().map(bird).collect();
             (gif.count, gif.finish) = (gif.birds.len(), finish);
-            gif.clip = Some(Clip::new(below, Some(above), SECONDS, FRAMES));
+            gif.clip = Some(Clip::new(below, Some(above), SECONDS, OF_GIF));
             return Ok(Made::Share(0.0));
         };
         if let Some((number, bird, place)) = gif.birds.pop_front() {
