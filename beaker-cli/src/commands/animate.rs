@@ -273,6 +273,7 @@ fn unmet(
             let why = match does {
                 Does::Look | Does::Preen => "its head can't move like that in this photo",
                 Does::Peck => "only a bird that stands on the ground and is seen from the side can",
+                Does::Hop => "it has to sit",
                 _ => "its tail can't move in this photo",
             };
             unmet.insert(format!("{who} can't {}: {why}", does.name()));

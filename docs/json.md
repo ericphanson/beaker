@@ -242,7 +242,7 @@ An option on the command line has priority over the plan. A name in `birds` is o
 |:--|:--|
 | time | The second of the animation at which it begins |
 | does | One of the acts below |
-| to | Only for `look`, and required there: `up`, `down`, `left` or `right` |
+| to | For `look`: `up`, `down`, `left` or `right`. For `hop`, a number as in `at`. Without `to`, it hops back to its place |
 | for | How many seconds it looks there, preens or picks at the ground, from 0.5 to 30. Without this field, beaker decides. If the next act begins before that, this one ends |
 
 | What a bird can do | |
@@ -251,6 +251,7 @@ An option on the command line has priority over the plan. A name in `birds` is o
 | look | It looks where `to` says |
 | preen, peck | It preens, or it picks at the ground |
 | tail | It flicks its tail |
+| hop | It hops along what it sits on and stays there until the next hop. For this, it needs the field `at`. It is back in its place when the loop begins |
 
 Only the birds in the plan are in the scene, unless you ask for more: with `beaker animate --plan plan.json --birds 12 photos/`, beaker adds birds from `photos/` until there are 12. Paths are relative to the directory of the plan, or to the current directory if the plan is piped.
 

@@ -67,8 +67,8 @@ pub struct Deed {
     /// For how many seconds, or for as long as usual.
     #[serde(rename = "for")]
     pub long: Option<f32>,
-    /// Where it looks.
-    pub to: Option<Toward>,
+    /// Where it looks or hops. Without this, it hops to its place.
+    pub to: Option<To>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -84,6 +84,19 @@ pub enum Does {
     Peck,
     /// It flicks its tail.
     Tail,
+    /// It hops along what it sits on, and stays there until the next hop. It is in its place again when the loop begins.
+    Hop,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(
+    untagged,
+    expecting = "\"to\" is \"up\", \"down\", \"left\", \"right\" or a number from 0 to 1"
+)]
+pub enum To {
+    Look(Toward),
+    /// As in [`At::Along`].
+    Hop(f32),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -109,6 +122,7 @@ impl Does {
             Self::Preen => "preen",
             Self::Peck => "peck",
             Self::Tail => "tail",
+            Self::Hop => "hop",
         }
     }
 }
@@ -122,9 +136,13 @@ impl Deed {
             _ if !(0.0..seconds).contains(&time) => {
                 format!("there is no second {time} in a film of {seconds} seconds")
             }
-            Does::Look if self.to.is_none() => {
+            Does::Look if !matches!(self.to, Some(To::Look(_))) => {
                 "\"look\" needs \"to\": \"up\", \"down\", \"left\" or \"right\"".into()
             }
+            Does::Hop => match self.to? {
+                To::Hop(to) if (0.0..=1.0).contains(&to) => return None,
+                _ => "a bird hops \"to\" a number from 0 to 1, as in \"at\"".into(),
+            },
             _ if self.does != Does::Look && self.to.is_some() => {
                 format!("leave out \"to\", because \"{does}\" has no direction")
             }
@@ -239,10 +257,15 @@ impl Who {
                 (times.iter()).any(|time| (leaves - BUSY..lands + BUSY).contains(time))
             })
         };
-        match deeds.iter().find(is_away) {
-            Some(Deed { time, .. }) => Err(format!("it is away at second {time}")),
-            None => Ok(deeds),
+        if let Some(Deed { time, .. }) = deeds.iter().find(is_away) {
+            return Err(format!("it is away at second {time}"));
         }
+        let hops = deeds.iter().any(|deed| deed.does == Does::Hop);
+        if hops && !matches!(self.at, Some(At::Along(_))) {
+            let why = "it can only hop if it has a place \"at\" something, such as a bough";
+            return Err(why.into());
+        }
+        Ok(deeds)
     }
 
     /// Some of its acts, in the right order, or what is wrong about them.

@@ -79,7 +79,7 @@ pub(super) fn sidle(members: &mut [Member], picture: Own) {
         };
         let wide = 2.0 * stand.half.x;
         // How far away the nearest neighbor to the left and to the right is, and the nearest bird at any height, at any time.
-        let (mut near, mut room) = ([f32::MAX; 2], [f32::MAX; 2]);
+        let (mut near, mut room) = ([f32::MAX; 2], one.room.map(|room| room / wide));
         let others = members.iter().filter(|other| !std::ptr::eq(*other, one));
         for other in others.flat_map(|other| other.stands.iter().flatten()) {
             let side = usize::from(other.at.x > stand.at.x);
@@ -100,7 +100,8 @@ pub(super) fn sidle(members: &mut [Member], picture: Own) {
         let by = one.own.dice(For::Sidles).between(FAR[0], FAR[1]).min(free);
         if gap < 1.0 && by >= FAR[0] {
             let by = if toward == 1 { by } else { -by };
-            all.push((k, by * wide / stand.unit, notices));
+            let by = Point::new(by, by * one.slope) * (wide / stand.unit);
+            all.push((k, by, notices));
         }
     }
     if picture.dice(For::Sidles).roll() > HOPS {
@@ -270,6 +271,8 @@ mod tests {
                 idle: Idle::new(SECONDS, Moves::all(1.0), &mut own.dice(For::Body)),
                 stands: if see { vec![Some(stand)] } else { Vec::new() },
                 notices: Vec::new(),
+                slope: 0.5,
+                room: [f32::MAX; 2],
             }
         };
         let mut all = Vec::from_iter([100.0, 200.0, 600.0].map(member));
@@ -310,6 +313,10 @@ mod tests {
                     hops += 1;
                     // The first one is on the left, and hops to the right.
                     let far = (0..360).map(|k| after[one].idle.aside(0.1 * k as f32));
+                    let far = far.map(|far| {
+                        assert!((far.y - 0.5 * far.x).abs() < 1e-5, "along the slope");
+                        far.x
+                    });
                     let far = far.fold(0.0, |a: f32, b| if b.abs() > a.abs() { b } else { a });
                     assert!(if one == 0 { far > 0.0 } else { far < 0.0 }, "{far}");
                     // It doesn't touch the other one.

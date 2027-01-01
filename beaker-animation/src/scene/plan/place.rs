@@ -5,7 +5,8 @@ use beaker_collage::geometry::{Point, Rect};
 use super::perch::Place;
 use super::{Planner, Player, Why};
 use crate::dice::For;
-use crate::pace::{Side, Way};
+use crate::idle::Move;
+use crate::pace::{ahead, Side, Way};
 use crate::scene::habit::{Role, View, ON_GROUND, STANDS};
 use crate::scene::route::{Float, Route, Sit};
 use crate::scene::stage::{Needs, Stage};
@@ -108,6 +109,30 @@ impl Planner<'_> {
         })
     }
 
+    /// Lets a bird hop to these places beside its own, each at its moment. It is in its place again after it was away, or halfway
+    /// between the last hop and the first one.
+    fn moves(&self, bird: usize, hops: Vec<(f32, Point)>) -> Vec<Move> {
+        let [Some((first, _)), Some((last, to))] =
+            [hops.first(), hops.last()].map(Option::<&_>::copied)
+        else {
+            return Vec::new();
+        };
+        let away = self.times_away(bird).unwrap_or_default();
+        let back = away
+            .iter()
+            .map(|[leaves, lands]| (leaves + lands) / 2.0 % self.long);
+        let mut all = Vec::from_iter(back.map(|time| (time, Point::default(), false)));
+        if all.is_empty() && to != Point::default() {
+            let rest = match ahead(last, first, self.long) {
+                0.0 => self.long,
+                rest => rest,
+            };
+            all.push(((last + rest / 2.0) % self.long, Point::default(), true));
+        }
+        all.extend(hops.into_iter().map(|(time, to)| (time, to, true)));
+        Move::row(all)
+    }
+
     /// Puts a bird in its place.
     pub fn put(&mut self, player: &Player) {
         let Some(Fixed { at, near, perch }) = player.fixed else {
@@ -152,7 +177,13 @@ impl Planner<'_> {
             };
             (player.clone(), route, Why::new(Way::Stay, "Stands", so))
         };
-        let actor = self.actor(&own, route, &why);
+        let mut actor = self.actor(&own, route, &why);
+        if perch.is_some() {
+            let unit = actor.body.size * near;
+            let to = player.hops.iter();
+            let to = to.map(|(time, to)| (*time, (*to - at) / unit));
+            actor.idle.moves_to = self.moves(player.bird, to.collect());
+        }
         self.tracks.push(self.track(&actor, &own));
         self.actors.push(actor);
     }

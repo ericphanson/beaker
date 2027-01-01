@@ -7,7 +7,7 @@ use beaker_collage::geometry::{Dice, Point};
 use crate::act::Moves;
 use crate::dice::{race, For, Own};
 use crate::pace::{ahead, share, Moments, Wish, REST, STAYS};
-use crate::scene::{Deed, Does, Toward};
+use crate::scene::{Deed, Does, To, Toward};
 use crate::skin::{smooth, soft, Pose};
 
 mod company;
@@ -81,8 +81,8 @@ enum Doing {
     Peck(f32),
     Flick,
     Hop,
-    /// It hops so far to the right at the beginning, in units, and back at the end.
-    Sidle(f32),
+    /// It hops so far at the beginning, in units, and back at the end.
+    Sidle(Point),
     /// It beats its wings this many times, so often in a second.
     Beat(f32, f32),
 }
@@ -121,6 +121,43 @@ pub(crate) struct Can {
     pub stays: bool,
 }
 
+/// A bird goes to another place beside its own, in some hops, or at once while nobody sees it, and stays there.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Move {
+    pub time: f32,
+    hops: f32,
+    /// From where to where, in units beside its place.
+    from: Point,
+    to: Point,
+}
+
+impl Move {
+    /// How far a bird gets in one hop, in units.
+    const FAR: f32 = 1.0;
+
+    /// Several of them in a loop, each with the time, the place, and whether somebody can see it.
+    pub fn row(mut all: Vec<(f32, Point, bool)>) -> Vec<Self> {
+        all.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut from = all.last().map_or(Point::default(), |(_, to, _)| *to);
+        let row = all.into_iter().map(|(time, to, is_seen)| {
+            let hops = ((to - from).length() / Self::FAR).ceil();
+            let hops = if is_seen { hops } else { 0.0 };
+            let from = std::mem::replace(&mut from, to);
+            Self {
+                time,
+                hops,
+                from,
+                to,
+            }
+        });
+        row.collect()
+    }
+
+    pub fn takes(&self) -> f32 {
+        self.hops * HOP
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct Idle {
     /// The length of the loop.
@@ -134,6 +171,8 @@ pub(crate) struct Idle {
     shift: (Spell, f32),
     /// When it looks up at a bird in the air, and how far its head turns and nods for that.
     glances: Vec<(Spell, [f32; 2])>,
+    /// When it goes to another place.
+    pub moves_to: Vec<Move>,
     breaths: f32,
     phase: f32,
 }
@@ -162,6 +201,7 @@ impl Idle {
             blinks,
             shift: (shift, side * dice.between(LEAN[0], LEAN[1])),
             glances: Vec::new(),
+            moves_to: Vec::new(),
             breaths: (dice.between(BREATHS[0], BREATHS[1]) * long)
                 .round()
                 .max(1.0),
@@ -175,19 +215,34 @@ impl Idle {
         self.glances.push((Spell { from, long, ease }, [turn, nod]));
     }
 
-    /// How far it is to the right of its place, in units.
-    pub fn aside(&self, time: f32) -> f32 {
+    /// The last time that it went to another place, and how many hops it has made since then.
+    fn moved(&self, time: f32) -> Option<(&Move, f32)> {
+        let all = self.moves_to.iter();
+        let all = all.map(|one| (one, ahead(one.time, time, self.long) / HOP));
+        all.min_by(|a, b| a.1.total_cmp(&b.1))
+    }
+
+    /// How far it is from its place, in units.
+    pub fn aside(&self, time: f32) -> Point {
+        let moved = self.moved(time).map(|(one, hops)| {
+            let over = if hops < one.hops {
+                (hops.floor() + in_the_air(hops.fract())) / one.hops
+            } else {
+                1.0
+            };
+            one.from + (one.to - one.from) * over
+        });
         let does = self.does.iter().map(|(spell, doing)| {
             let since = ahead(spell.from, time, self.long);
             match doing {
                 Doing::Sidle(by) if since < spell.long => {
                     let [there, back] = spell.hops(since).map(in_the_air);
-                    by * (there - back)
+                    *by * (there - back)
                 }
-                _ => 0.0,
+                _ => Point::default(),
             }
         });
-        does.sum()
+        does.fold(moved.unwrap_or_default(), |sum, by| sum + by)
     }
 
     pub fn pose(&self, time: f32) -> Pose {
@@ -237,6 +292,9 @@ impl Idle {
                     pose.flap(turns, moves.wings * share);
                 }
             }
+        }
+        if let Some((_, hops)) = self.moved(time).filter(|(one, hops)| *hops < one.hops) {
+            hop(&mut pose, hops.fract(), 0.6);
         }
         for (spell, [turn, nod]) in &self.glances {
             let share = spell.at(ahead(spell.from, time, self.long));
@@ -319,6 +377,9 @@ pub(crate) struct Member {
     pub stands: Vec<Option<Stand>>,
     /// What it does because of its neighbors.
     pub notices: Vec<Notices>,
+    /// How far down what it sits on goes, for each pixel to the right, and how far it can go to the left and to the right there.
+    pub slope: f32,
+    pub room: [f32; 2],
 }
 
 impl Member {
@@ -358,7 +419,7 @@ impl Member {
         let can = &self.can;
         let faces_right = (self.stand(deed.time)).is_none_or(|stand| stand.goes_right);
         let (can, long, ease, doing) = match (deed.does, deed.to) {
-            (Does::Look, Some(to)) => {
+            (Does::Look, Some(To::Look(to))) => {
                 let (nod, turn, reach) = match (to, can.looks_at_us) {
                     (Toward::Up, _) => (-UP_OR_DOWN, 0.0, 0.0),
                     (Toward::Down, _) => (1.3 * UP_OR_DOWN, 0.0, 0.0),

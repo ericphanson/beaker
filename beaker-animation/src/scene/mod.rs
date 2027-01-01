@@ -26,7 +26,7 @@ use beaker_collage::{Bird, Perch};
 use serde::{Deserialize, Serialize};
 
 use air::Air;
-pub use brief::{At, Brief, Deed, Does, Toward, Where, Who};
+pub use brief::{At, Brief, Deed, Does, To, Toward, Where, Who};
 pub use habit::{Role, View};
 pub use light::Light;
 pub use plan::MARKED;
@@ -191,7 +191,7 @@ pub struct Choice {
     pub places: BTreeMap<usize, Where>,
     /// The birds that somebody lets fly away. The others stay, unless nobody has been chosen and one of them can leave.
     pub journeys: BTreeMap<usize, Journey>,
-    /// What somebody lets single birds do in their places, each in the order of its times. Everything else happens around that.
+    /// What somebody lets single birds do in their places, in the order of the times. Everything else happens around that.
     pub deeds: BTreeMap<usize, Vec<Deed>>,
     /// A part of the stage's picture, in fractions, that somebody wants to see. The canvas shows as little more as possible.
     /// `None` is the part that suits the birds.
@@ -335,7 +335,7 @@ impl Actor {
     fn at(&self, time: f32, seconds: f32, skin: &Skin) -> Option<Shown> {
         let time = time.rem_euclid(seconds);
         let mut spot = self.route.spot(time, seconds, skin, &self.body)?;
-        spot.at.x += self.idle.aside(time) * self.body.size * spot.near;
+        spot.at += self.idle.aside(time) * (self.body.size * spot.near);
         let mut pose = self.idle.pose(time);
         (pose.swing, pose.lift) = (spot.pose.swing, spot.pose.lift);
         let mut above = 0.0;

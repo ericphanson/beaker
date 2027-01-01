@@ -19,7 +19,7 @@ use super::route::{
 };
 use super::stage::{name_of, Needs, Stage};
 use super::trip::Trip;
-use super::{Actor, Changes, Choice, Deed, Plot, Scene, Where, Zones};
+use super::{Actor, At, Changes, Choice, Deed, Does, Plot, Scene, To, Where, Zones};
 use crate::act::Moves;
 use crate::dice::{distinct, For, Own, PICTURE};
 use crate::idle::{deal, Can, Idle, Member, Notices, Stand};
@@ -106,6 +106,8 @@ struct Player<'a> {
     /// Where somebody wants it to be, and that place on the canvas if it was chosen exactly.
     place: Option<&'a Where>,
     fixed: Option<Fixed>,
+    /// Where it hops from there, also on the canvas, and when.
+    hops: Vec<(f32, Point)>,
     /// On which perch of the scene it sits.
     perch: Option<usize>,
     /// The photo shows it on the ground, and here it stands on a wall or something else. `role` is [`Role::Perch`] then.
@@ -310,6 +312,7 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
                 wish: wish(choice, k),
                 place: choice.places.get(&k),
                 fixed: None,
+                hops: Vec::new(),
                 perch: None,
                 is_up: false,
                 is_flat: false,
@@ -623,6 +626,15 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
     players.retain_mut(|player| {
         let at = player.place.and_then(|chosen| chosen.point(&stage));
         player.fixed = at.and_then(|at| planner.fixed(player, place(at)));
+        let hops = (planner.deeds(player.bird)).filter(|deed| deed.does == Does::Hop);
+        let hops = hops.filter_map(|deed| {
+            let mut there = player.place?.clone();
+            if let Some(To::Hop(to)) = deed.to {
+                there.at = Some(At::Along(to));
+            }
+            Some((speed * deed.time, place(there.point(&stage)?)))
+        });
+        player.hops = hops.collect();
         let is_seen = !player.is_placed() || player.fixed.is_some();
         if !is_seen {
             let known = "Outside of the part of the background that is shown";
@@ -856,8 +868,12 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
         }
     }
     // Seconds that somebody has chosen are those of the film.
-    let begins_there = rests || !choice.journeys.is_empty();
-    let begin = if begins_there { 0.0 } else { planner.begin() };
+    let is_told = !(choice.journeys.is_empty() && choice.deeds.is_empty());
+    let begin = if rests || is_told {
+        0.0
+    } else {
+        planner.begin()
+    };
     let mut hides = players.iter().any(Player::hides_feet);
 
     // So many more birds come, and then those that somebody has put in.
@@ -1657,6 +1673,9 @@ impl Planner<'_> {
             };
             let away = Vec::from_iter(self.times_away(actor.bird).into_iter().flatten());
             busy.extend((away.iter()).map(|[leaves, lands]| [leaves - 2.0, lands - leaves + 4.0]));
+            let moves = &actor.idle.moves_to;
+            busy.extend(moves.iter().map(|one| [one.time, one.takes()]));
+            let perch = actor.perch.map(|perch| &self.perches[perch]);
             let hops = player.role == Role::Perch || player.habit.gait() == Gait::Hops;
             let is_alone = player.habit.others == 0;
             let can = Can {
@@ -1685,7 +1704,17 @@ impl Planner<'_> {
                 })
             };
             let at = actor.route.spot(0.0, long, player.skin, &actor.body);
+            // Close to it, whatever it sits on is straight enough.
+            let (mut slope, mut room) = (0.0, [f32::MAX; 2]);
+            if let (Some(perch), Route::Sit(sit)) = (perch, &actor.route) {
+                let (along, by) = (perch.nearest(sit.at), 0.5 * actor.body.size * sit.near);
+                let way = perch.at(along + by) - perch.at(along - by);
+                slope = if way.x > 0.0 { way.y / way.x } else { 0.0 };
+                room = [along, perch.length() - along];
+            }
             let mut member = Member {
+                slope,
+                room,
                 own: player.own,
                 dice: player.own.dice(For::Does),
                 can,
@@ -1711,7 +1740,11 @@ impl Planner<'_> {
                 // One thing ends while the next one begins.
                 let most = next.iter().map(|next| ahead(deed.time, *next, long));
                 let most = most.filter(|most| *most > 0.0).fold(0.5 * long, f32::min);
-                if !member.follow(deed, most + 0.5) {
+                let can = match deed.does {
+                    Does::Hop => !actor.idle.moves_to.is_empty(),
+                    _ => member.follow(deed, most + 0.5),
+                };
+                if !can {
                     cannot.push(deed.does);
                 }
             }

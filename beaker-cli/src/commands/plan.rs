@@ -270,7 +270,9 @@ pub fn acts(
                 wrong.push(format!("{name} can't leave: {why}"));
             }
             (Ok((does, away)), flying) => {
-                deeds.insert(bird, does);
+                if !does.is_empty() {
+                    deeds.insert(bird, does);
+                }
                 journeys.extend(flying.map(|&flying| (bird, Journey { flying, away })));
             }
         }
