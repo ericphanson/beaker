@@ -327,7 +327,7 @@ impl Scene {
 
     /// How the wind bends a plant at a moment.
     fn bent(&self, plant: usize, time: f32) -> Vec<Moved> {
-        self.swaying[plant].at(self.begin + time * self.speed)
+        self.swaying[plant].at(self.begin + time * self.speed, &[])
     }
 }
 

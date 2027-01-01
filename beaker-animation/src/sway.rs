@@ -38,6 +38,11 @@ const DAMPING: f32 = 0.17;
 const HANGING: (f32, f32) = (0.75, 0.13);
 /// A fruit turns only so much with its twig.
 const STAYS: f32 = 0.3;
+/// How far a tap turns a leaf and a piece of wood at the same place, in degrees.
+const RUSTLES: [f32; 2] = [9.0, 1.2];
+/// How far around the tap that reaches, in longer sides of the picture, and how long it takes to get there, in seconds.
+const REACH: f32 = 0.13;
+const SPREADS: f32 = 0.25;
 
 /// How many steps of a spring there are in a second, and how many of them are kept.
 const KEPT: f32 = 25.0;
@@ -72,6 +77,23 @@ struct Bone {
     tip: Point,
     hangs: bool,
     rests: Option<Rests>,
+    /// How far its end and the longest way beyond it are from its beginning, compared with the whole plant.
+    carries: f32,
+    /// 1 for a leaf and 0 for wood.
+    leaf: f32,
+}
+
+/// Somebody has tapped a plant.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rustle {
+    pub at: Point,
+    /// How long ago that was, in seconds.
+    pub since: f32,
+}
+
+impl Rustle {
+    /// After so many seconds, nothing moves any more.
+    pub const TAKES: f32 = 4.0;
 }
 
 /// A leaf that touches something else goes along with that, from the fork where it begins.
@@ -125,6 +147,35 @@ impl Held {
 }
 
 impl Bone {
+    /// How often it swings in a second, and how soon that ends.
+    fn spring(&self) -> (f32, f32) {
+        match self.hangs {
+            true => HANGING,
+            false => (SWINGS[0] + (SWINGS[1] - SWINGS[0]) * self.leaf, DAMPING),
+        }
+    }
+
+    /// How far these taps turn it, in radians. It is a spring that somebody has touched once. Neighbors swing in different
+    /// directions. `side` is that of the picture.
+    fn rustled(&self, k: usize, side: f32, taps: &[Rustle]) -> f32 {
+        let (beats, damping) = self.spring();
+        let fades = damping * TAU * beats;
+        let [leaf, wood] = RUSTLES;
+        let much = (wood + (leaf - wood) * self.leaf).to_radians();
+        let much = if k % 2 == 0 { much } else { -much };
+        let one = |tap: &Rustle| {
+            let far = self.near(tap.at).1 / side;
+            let since = tap.since - SPREADS * far / REACH;
+            if !(0.0..Rustle::TAKES).contains(&since) {
+                return 0.0;
+            }
+            let near = libm::expf(-(far / REACH) * (far / REACH));
+            let ends = smooth((Rustle::TAKES - since) / 0.5);
+            much * near * ends * libm::expf(-fades * since) * libm::sinf(TAU * beats * since)
+        };
+        taps.iter().map(one).sum()
+    }
+
     /// The nearest point of it, and its distance.
     fn near(&self, at: Point) -> (Point, f32) {
         let way = self.tip - self.base;
@@ -153,8 +204,11 @@ impl Swaying {
             tip: *tip,
             hangs: limb.hangs,
             rests: None,
+            carries: 0.0,
+            leaf: 0.0,
         }));
         rest(&mut bones, limbs);
+        let ways = ways(&mut bones);
         let side = planted.width * bough.height.max(1.0);
         let cells = [1.0, bough.height].map(|side| match limbs {
             [] => 1,
@@ -170,7 +224,7 @@ impl Swaying {
             [[first, first + 1, below], [first + 1, below + 1, below]]
         });
         let mut plant = Self {
-            tracks: tracks(&bones, wind, wide, long, seed),
+            tracks: tracks(&bones, &ways, wind, wide, long, seed),
             bones,
             long,
             side,
@@ -207,8 +261,15 @@ impl Swaying {
         Held { at, by }
     }
 
-    /// Where the bones are at a moment of the loop.
-    pub fn at(&self, time: f32) -> Vec<Moved> {
+    /// Whether somebody who taps there means this plant.
+    pub fn is_near(&self, at: Point) -> bool {
+        let near = self.bones.iter().skip(1);
+        near.map(|bone| bone.near(at).1)
+            .any(|far| far < 0.04 * self.side)
+    }
+
+    /// Where the bones are at a moment of the loop, after these taps.
+    pub fn at(&self, time: f32, taps: &[Rustle]) -> Vec<Moved> {
         let count = self.bones.len();
         if count == 0 {
             return Vec::new();
@@ -220,6 +281,7 @@ impl Swaying {
         let mut moved: Vec<Moved> = Vec::with_capacity(count);
         // Without the limit, so that it doesn't count twice.
         let mut turned = vec![0.0; count];
+        let mut rustled = vec![0.0; count];
         for (k, bone) in self.bones.iter().enumerate() {
             if k == 0 {
                 moved.push(Moved::default());
@@ -241,9 +303,14 @@ impl Swaying {
                     let own = now[k] + (next[k] - now[k]) * part.fract();
                     let stays = if bone.hangs { STAYS } else { 1.0 };
                     turned[k] = turned[bone.from] * stays + own;
+                    let tapped = match taps {
+                        [] => 0.0,
+                        _ => bone.rustled(k, self.side, taps),
+                    };
+                    rustled[k] = rustled[bone.from] * stays + tapped;
                     let most = MOST.to_radians();
                     let square = (turned[k] / most) * (turned[k] / most);
-                    turned[k] / (1.0 + square * square).sqrt().sqrt()
+                    turned[k] / (1.0 + square * square).sqrt().sqrt() + rustled[k]
                 }
             };
             if bone.rests.is_some() {
@@ -309,14 +376,10 @@ fn rest(bones: &mut [Bone], limbs: &[Limb]) {
     }
 }
 
-/// How far each bone turns against the one before it, at evenly spaced moments of the loop: for the first moment all bones, then
-/// for the next one.
-fn tracks(bones: &[Bone], wind: &Wind, wide: f32, long: f32, seed: u64) -> Vec<f32> {
+/// How far the end of each bone is from the root along the plant, compared with the longest way. Each bone also gets to know how much
+/// it carries.
+fn ways(bones: &mut [Bone]) -> Vec<f32> {
     let count = bones.len();
-    let moments = (long * KEPT).ceil() as usize;
-    let steps = moments * STEPS;
-    let step = long / steps as f32;
-    // How far each end is from the root along the plant, and how much is beyond it.
     let (mut far, mut beyond) = (vec![0.0_f32; count], vec![0.0_f32; count]);
     let length = |bone: &Bone| (bone.tip - bone.base).length();
     for (k, bone) in bones.iter().enumerate().skip(1) {
@@ -326,6 +389,20 @@ fn tracks(bones: &[Bone], wind: &Wind, wide: f32, long: f32, seed: u64) -> Vec<f
         beyond[bone.from] = beyond[bone.from].max(beyond[k] + length(bone));
     }
     let whole = far.iter().copied().fold(f32::MIN_POSITIVE, f32::max);
+    for (bone, beyond) in bones.iter_mut().zip(beyond) {
+        bone.carries = (beyond + length(bone)) / whole;
+        bone.leaf = 1.0 - smooth((bone.carries - LEAF[0]) / (LEAF[1] - LEAF[0]));
+    }
+    far.iter().map(|far| far / whole).collect()
+}
+
+/// How far each bone turns against the one before it, at evenly spaced moments of the loop: for the first moment all bones, then
+/// for the next one.
+fn tracks(bones: &[Bone], ways: &[f32], wind: &Wind, wide: f32, long: f32, seed: u64) -> Vec<f32> {
+    let count = bones.len();
+    let moments = (long * KEPT).ceil() as usize;
+    let steps = moments * STEPS;
+    let step = long / steps as f32;
     // The wind where it comes into the picture. Everywhere else, it is the same a little later.
     let edge = (1.0 - wind.side()) / 2.0;
     let blows = (0..steps).map(|k| wind.at(k as f32 * step, edge));
@@ -335,15 +412,16 @@ fn tracks(bones: &[Bone], wind: &Wind, wide: f32, long: f32, seed: u64) -> Vec<f
     let mut tracks = vec![0.0; moments * count];
     for (k, bone) in bones.iter().enumerate().skip(1) {
         let mut dice = Dice::new(seed.wrapping_mul(0x9e37_79b9).wrapping_add(k as u64));
-        let carries = (beyond[k] + length(bone)) / whole;
-        let leaf = 1.0 - smooth((carries - LEAF[0]) / (LEAF[1] - LEAF[0]));
-        let gives = TURNS.to_radians() * libm::logf((carries + TIP) / (beyond[k] / whole + TIP));
-        let way = (bone.tip - bone.base) * (1.0 / length(bone).max(1e-6));
+        let Bone { carries, leaf, .. } = *bone;
+        let beyond = carries - (ways[k] - ways[bone.from]);
+        let gives = TURNS.to_radians() * libm::logf((carries + TIP) / (beyond + TIP));
+        let way = bone.tip - bone.base;
+        let way = way * (1.0 / way.length().max(1e-6));
         let takes = way.y * -wind.side() - LIFTS * way.x;
         let side = if takes < 0.0 { -1.0 } else { 1.0 };
         let takes = side * takes.abs().max(LEAST) * dice.between(0.85, 1.15);
         let middle = (bone.base.x + bone.tip.x) / 2.0;
-        let later = wind.later(middle / wide) + THROUGH * far[k] / whole + dice.between(0.0, LATER);
+        let later = wind.later(middle / wide) + THROUGH * ways[k] + dice.between(0.0, LATER);
         let felt = |step_now: usize| {
             let at = (step_now as f32 - later / step).rem_euclid(steps as f32);
             let (now, part) = (at as usize % steps, at.fract());
@@ -365,10 +443,7 @@ fn tracks(bones: &[Bone], wind: &Wind, wide: f32, long: f32, seed: u64) -> Vec<f
             let slow = both(&slow, now) * (SLOW * wind.strength.min(1.0) + SLOW_IN_GUST * gust);
             takes * felt + side * (slow + leaf * both(&quick, now) * QUICK * gust)
         };
-        let (beats, damping) = match bone.hangs {
-            true => HANGING,
-            false => (SWINGS[0] + (SWINGS[1] - SWINGS[0]) * leaf, DAMPING),
-        };
+        let (beats, damping) = bone.spring();
         // A spring with a push that stays the same during a step has an exact solution.
         let quickness = TAU * beats;
         let own = quickness * (1.0 - damping * damping).sqrt();
@@ -421,9 +496,9 @@ mod tests {
             plants().flat_map(|plant| [3.0, 12.0, SECONDS].map(|long| (plant, long)))
         {
             let (_, swaying) = swaying(plant, long, 3);
-            let mut last = swaying.points(&swaying.at(0.0));
+            let mut last = swaying.points(&swaying.at(0.0, &[]));
             for k in 1..=(25.0 * long) as usize {
-                let next = swaying.points(&swaying.at(k as f32 / 25.0));
+                let next = swaying.points(&swaying.at(k as f32 / 25.0, &[]));
                 let far = last.iter().zip(&next).map(|(a, b)| (*a - *b).length());
                 let far = far.fold(0.0, f32::max);
                 assert!(far < 0.006 * swaying.side, "{plant}, {long} s: {far}");
@@ -451,7 +526,7 @@ mod tests {
             let mut most = 0.0_f32;
             let mut many = 0;
             for moment in 0..60 {
-                let points = swaying.points(&swaying.at(moment as f32 / 5.0));
+                let points = swaying.points(&swaying.at(moment as f32 / 5.0, &[]));
                 for [a, b, c] in &covered {
                     for (from, to) in [(*a, *b), (*b, *c)] {
                         let [from, to] = [from as usize, to as usize];
@@ -473,8 +548,12 @@ mod tests {
         for plant in plants() {
             let (_, swaying) = swaying(plant, SECONDS, 7);
             let angles = |k: usize| {
-                let all =
-                    (0..360).map(|now| swaying.at(now as f32 / 10.0)[k].angle.to_degrees().abs());
+                let all = (0..360).map(|now| {
+                    swaying.at(now as f32 / 10.0, &[])[k]
+                        .angle
+                        .to_degrees()
+                        .abs()
+                });
                 all.fold(0.0, f32::max)
             };
             let is_tip = |k: &usize| swaying.bones.iter().skip(1).all(|bone| bone.from != *k);
@@ -487,15 +566,48 @@ mod tests {
     }
 
     #[test]
+    fn a_tap_moves_the_leaves_around_it() {
+        for plant in plants() {
+            let (planted, swaying) = swaying(plant, SECONDS, 7);
+            let bough = plant.origin().bough.as_ref().unwrap();
+            let leaves = swaying.bones.iter().filter(|bone| bone.leaf > 0.9);
+            let at = leaves.last().unwrap().tip;
+            assert!(swaying.is_near(at));
+            assert!(!swaying.is_near(planted.to_canvas(bough, [0.5, -0.3])));
+            let moved = |since: f32| {
+                let points = |taps: &[Rustle]| swaying.points(&swaying.at(9.0 + since, taps));
+                let all = points(&[Rustle { at, since }]).into_iter().zip(points(&[]));
+                let all = all.zip(swaying.rest());
+                let mut moved = [0.0_f32; 2];
+                for ((now, before), rest) in all {
+                    let far = (rest - at).length() / swaying.side;
+                    let moved = &mut moved[usize::from(far > 4.0 * REACH)];
+                    *moved = moved.max((now - before).length() / swaying.side);
+                }
+                moved
+            };
+            assert_eq!(moved(0.0), [0.0; 2]);
+            assert_eq!(moved(2.0 * Rustle::TAKES), [0.0; 2]);
+            let all = (0..40).map(|k| moved(k as f32 / 20.0));
+            let [near, far] = all.fold([0.0_f32; 2], |a, b| [a[0].max(b[0]), a[1].max(b[1])]);
+            println!("{plant}: {near:.3} {far:.4}");
+            assert!(
+                (0.004..0.04).contains(&near) && far < 0.2 * near,
+                "{plant}: {near} {far}"
+            );
+        }
+    }
+
+    #[test]
     fn a_log_and_a_plant_without_wind_stand_still() {
         let (_, log) = swaying(Decoration::Log, SECONDS, 1);
-        assert_eq!((log.uv.len(), log.at(3.0).len()), (4, 0));
+        assert_eq!((log.uv.len(), log.at(3.0, &[]).len()), (4, 0));
         let calm = Wind::new(SECONDS, 0.0, &[], &[], &mut Dice::new(1));
         let planted = stand(&[Decoration::Ardisia], Point::new(WIDE, 600.0), 1)[0];
         let plant = Swaying::new(&planted, &calm, WIDE, SECONDS, 1);
         let bough = Decoration::Ardisia.origin().bough.as_ref().unwrap();
         let [a, b, c, d] = planted.corners(bough);
-        let points = plant.points(&plant.at(2.0));
+        let points = plant.points(&plant.at(2.0, &[]));
         assert!(points
             .iter()
             .zip([a, b, d, c])

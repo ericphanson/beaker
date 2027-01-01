@@ -4,7 +4,7 @@ use beaker_collage::bough::Planted;
 use beaker_collage::geometry::{Dice, Point};
 use beaker_collage::Place;
 
-use crate::sway::{Held, Moved, Swaying};
+use crate::sway::{Held, Moved, Rustle, Swaying};
 use crate::wind::Wind;
 
 /// A bird sits on a twig if its feet are at most so far from it, in units. A person can also put it elsewhere.
@@ -45,9 +45,10 @@ impl Boughs {
         (far < NEAR * place.size).then(|| (plant, self.plants[plant].hold(near)))
     }
 
-    /// How the plants are bent at a moment of the loop.
-    pub fn at(&self, time: f32) -> Vec<Vec<Moved>> {
-        self.plants.iter().map(|plant| plant.at(time)).collect()
+    /// How the plants are bent at a moment of the loop, after these taps.
+    pub fn at(&self, time: f32, taps: &[Rustle]) -> Vec<Vec<Moved>> {
+        let plants = self.plants.iter();
+        plants.map(|plant| plant.at(time, taps)).collect()
     }
 }
 
@@ -80,7 +81,7 @@ mod tests {
                 let place = |up: f32| Place::new(0, at - Point::new(0.0, up), 60.0);
                 let held = |up| boughs.hold(Point::default(), &place(up));
                 assert!(held(2.0 * NEAR * 60.0).is_none_or(|(_, held)| {
-                    let moved = held.off(&boughs.at(1.0)[0]).length();
+                    let moved = held.off(&boughs.at(1.0, &[])[0]).length();
                     moved < 20.0
                 }));
                 let (_, held) = held(5.0).unwrap();
@@ -90,7 +91,7 @@ mod tests {
                 let near = (0..rest.len()).min_by(|a, b| far(a).total_cmp(&far(b)));
                 let near = near.unwrap();
                 for moment in 0..48 {
-                    let moved = &boughs.at(moment as f32 / 4.0)[0];
+                    let moved = &boughs.at(moment as f32 / 4.0, &[])[0];
                     let goes = swaying.points(moved)[near] - rest[near];
                     let off = (held.off(moved) - goes).length();
                     assert!(off < 3.0, "{plant}: {off} beside {}", goes.length());

@@ -335,7 +335,7 @@ impl Studio {
         let loops = (SECONDS * FRAMES) as u32;
         all.extend((from..from + count).map(|frame| {
             let time = (frame % loops) as f32 / FRAMES;
-            let plants = boughs.map_or(Vec::new(), |boughs| boughs.at(time));
+            let plants = boughs.map_or(Vec::new(), |boughs| boughs.at(time, &[]));
             let layers = known.iter().filter_map(|ready| ready.at(time, &plants));
             let mut layers = Vec::from_iter(layers.flatten());
             let swaying = boughs.iter().flat_map(|boughs| &boughs.plants).zip(&plants);

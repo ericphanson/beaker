@@ -111,7 +111,7 @@ impl Clip {
         let mut canvas = self.below.clone();
         let mut bent = Vec::new();
         if let Some((boughs, plants)) = &self.boughs {
-            bent = boughs.at(time);
+            bent = boughs.at(time, &[]);
             for ((swaying, plant), moved) in boughs.plants.iter().zip(plants).zip(&bent) {
                 plant.paint(&mut canvas, &swaying.points(moved));
             }
