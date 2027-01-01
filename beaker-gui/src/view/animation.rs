@@ -10,10 +10,11 @@ use std::time::Duration;
 use beaker::collage::{Bird, Place, Point};
 use beaker::count;
 use beaker_animation::scene::explain::{beside, Still, Tag};
-use beaker_animation::{Bone, Fix, Joint, Moves, Pose, Rig, Skin, Source};
+use beaker_animation::{Bone, Fix, Joint, Moves, Pose, Reason, Rig, Skin, Source};
 use egui::epaint::{Mesh, Vertex};
 use egui::{
-    pos2, vec2, Color32, Key, Pos2, Rect, Response, Role, Sense, Stroke, TextureId, Ui, WidgetInfo,
+    pos2, vec2, Color32, Key, Pos2, Rect, Response, RichText, Role, Sense, Stroke, TextureId, Ui,
+    WidgetInfo,
 };
 
 use super::{pill, quiet, Collages, Wish};
@@ -25,7 +26,7 @@ use crate::collage::{self, Paper, Plan};
 use crate::collection::Item;
 use crate::nav;
 use crate::sheets::collage::can_share;
-use crate::style::{blue, paper, sans, BODY};
+use crate::style::{blue, bold, paper, sans, BODY, SMALL};
 use crate::view::{toggle_bones, Action, Cx, Drawer, Tab, Title, Tone, Verb, View};
 use crate::widgets::{self, row, Button, Icon, Look, Segmented, Slider};
 
@@ -505,19 +506,21 @@ impl Collages {
         }
     }
 
-    /// Draws a tag beside each bird, and the reasons for the motions of the one that is asked about.
+    /// Why a bird moves as it does.
+    fn reasons(&self, bird: u32) -> Option<Vec<Reason>> {
+        let skin = &self.animation.actors.get(&bird)?.skin;
+        let own = act(&skin.rig, self.choice.recipe.motion.moves(), bird).reasons;
+        let mut all = Vec::from_iter(skin.reasons().into_iter().chain(own));
+        all.sort_by_key(|reason| reason.from == Source::Chance);
+        Some(all)
+    }
+
+    /// Draws a tag beside each bird, and the reasons for the motions of the one under the pointer. Those of the bird that is
+    /// selected are in the drawer.
     fn explain(&mut self, ui: &Ui, cx: &Cx, canvas: Rect, response: &Response) {
-        let moves = self.choice.recipe.motion.moves();
-        let reasons = |bird: u32| {
-            let skin = &self.animation.actors.get(&bird)?.skin;
-            let own = act(&skin.rig, moves, bird).reasons;
-            let mut all = Vec::from_iter(skin.reasons().into_iter().chain(own));
-            all.sort_by_key(|reason| reason.from == Source::Chance);
-            Some(all)
-        };
         let now = self.stage.places().iter();
         let now =
-            now.filter_map(|place| Some((*place, bones::texts(&reasons(place.bird as u32)?))));
+            now.filter_map(|place| Some((*place, bones::texts(&self.reasons(place.bird as u32)?))));
         let now = Vec::from_iter(now);
         let tags = &self.animation.tags;
         if (&tags.birds, tags.canvas) != (&now, canvas) {
@@ -531,9 +534,9 @@ impl Collages {
             self.animation.tags.all = Some(self.find_tags(ui, canvas, &now));
         }
         let time = ui.input(|input| input.time);
-        let hovered = response
-            .contains_pointer()
-            .then(|| ui.input(|input| input.pointer.hover_pos()));
+        // A finger selects the bird.
+        let is_pointer = response.contains_pointer() && !ui.input(|input| input.any_touches());
+        let hovered = is_pointer.then(|| ui.input(|input| input.pointer.hover_pos()));
         let hovered = hovered
             .flatten()
             .and_then(|at| self.stage.bird_at(&self.cast.birds, at));
@@ -547,23 +550,22 @@ impl Collages {
                 .request_repaint_after(Duration::from_secs_f64(left));
         }
         let hovered = hovered.filter(|_| left <= 0.0);
-        let asked = hovered
-            .or(self.held_bird())
-            .filter(|_| self.animation.drag.is_none());
+        let asked = hovered.filter(|bird| Some(*bird) != self.held_bird());
         let painter = ui.painter().with_clip_rect(canvas.expand(1.0));
         for tag in self.animation.tags.all.iter().flatten() {
             bones::tag(&painter, on_screen(canvas, tag), &tag.text);
         }
-        let Some((bird, reasons)) = asked.and_then(|bird| Some((bird, reasons(bird)?))) else {
+        let Some((bird, reasons)) = asked.and_then(|bird| Some((bird, self.reasons(bird)?))) else {
             return;
         };
         if let Some(area) = self.stage.area_of(&self.cast.birds, bird) {
             let title = cx.collection.title_of(self.cast.item(bird));
             let room = ui.ctx().content_rect().shrink(8.0);
-            bones::reasons(ui, area, room, &title, &reasons);
+            bones::beside(ui, area, room, &title, &reasons);
         }
     }
 
+    /// Either all birds have a tag or none has.
     fn find_tags(&self, ui: &Ui, canvas: Rect, birds: &[(Place, Vec<String>)]) -> Vec<Tag> {
         type Area = beaker::collage::Rect;
         let all = &self.cast.birds;
@@ -594,7 +596,18 @@ impl Collages {
             self.stage.is_on_other(all, own, canvas, at)
         };
         let whole = Point::new(canvas.width(), canvas.height());
-        beside(whole, &Vec::from_iter(still), &[], size, is_on_other)
+        let mut still = Vec::from_iter(still);
+        // If some birds had none, people would wonder what is different about them.
+        let is_complete = |tags: &Vec<Tag>| tags.len() == self.stage.places().len();
+        let tags = beside(whole, &still, &[], size, is_on_other);
+        if is_complete(&tags) {
+            return tags;
+        }
+        for bird in &mut still {
+            bird.texts.drain(..bird.texts.len().saturating_sub(1));
+        }
+        let tags = beside(whole, &still, &[], size, is_on_other);
+        Some(tags).filter(is_complete).unwrap_or_default()
     }
 
     /// Orders the meshes of birds that have none for their picture and their corrections.
@@ -814,14 +827,12 @@ impl Collages {
         }
         if cx.settings.shows_bones {
             ui.add_space(if is_desk { 12.0 } else { 6.0 });
+            let verb = if is_desk { "Point at" } else { "Tap" };
+            let text = format!("{verb} a bird to see why it moves the way it does.");
+            quiet(ui, &text);
+            ui.add_space(if is_desk { 8.0 } else { 4.0 });
             let points = "Filled points were found in the photo, and open ones were guessed from the outline.";
             quiet(ui, points);
-            ui.add_space(if is_desk { 8.0 } else { 4.0 });
-            let verb = if is_desk { "Point at" } else { "Touch" };
-            quiet(
-                ui,
-                &format!("{verb} a bird to read why it moves like this."),
-            );
         } else if is_desk {
             ui.add_space(12.0);
             quiet(
@@ -872,6 +883,12 @@ impl Collages {
         } else {
             ui.add_space(6.0);
             quiet(ui, "Drag a joint to where it belongs.");
+        }
+        if let Some(reasons) = self.reasons(bird).filter(|_| cx.settings.shows_bones) {
+            ui.add_space(16.0);
+            ui.label(RichText::new("Why it moves like this").font(bold(SMALL)));
+            ui.add_space(6.0);
+            bones::list(ui, &reasons);
         }
     }
 }

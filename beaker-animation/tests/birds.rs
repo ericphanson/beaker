@@ -669,7 +669,7 @@ fn what_is_known_about_a_bird_changes_its_motion_and_the_reason() {
         }
         let says_so = reasons
             .iter()
-            .any(|reason| reason.so.starts_with("Beats its wings"));
+            .any(|reason| reason.so.starts_with("Beats them"));
         let wings = Pose {
             wings: [1.0; 2],
             beat: 1.0,

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::reason::{Reason, Source};
 use crate::rhythm::Rhythm;
-use crate::rig::{Joint, Rig};
+use crate::rig::{beats, Joint, Rig};
 use crate::skin::{smooth, Pose};
 
 /// How long a turn of the head, a blink, a flick of the tail and a hop take, in seconds.
@@ -173,12 +173,10 @@ impl Act {
         let rhythm = (rig.flaps && moves.wings > 0.0).then(|| {
             let (_, reason) = rig.pace();
             let rhythm = Rhythm::of(rig).in_loop(seconds);
-            let (rate, row, glide) = (rhythm.beats, rhythm.row, rhythm.glide);
-            let so = if glide > 0.0 {
-                format!("Beats its wings {row:.0} times, {rate:.1} a second, and glides for {glide:.1} seconds")
-            } else {
-                format!("Beats its wings {rate:.1} times a second")
-            };
+            let mut so = beats(rhythm.beats);
+            if rhythm.glide > 0.0 {
+                so += ", and glides in between";
+            }
             reasons.push(Reason { so, ..reason });
             rhythm
         });

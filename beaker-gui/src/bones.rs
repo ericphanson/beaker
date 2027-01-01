@@ -11,7 +11,7 @@ use egui::{
     TextFormat, Ui, Vec2, WidgetInfo,
 };
 
-use crate::style::{medium, sans, serif, CORNER, NAME, SMALL};
+use crate::style::{ink, medium, pencil, sans, serif, CORNER, NAME, SMALL};
 use crate::widgets;
 
 /// The edge of white marks.
@@ -116,33 +116,40 @@ fn origin(reason: &Reason) -> String {
     reason.sure.map_or(from.into(), sure)
 }
 
+/// The reasons below each other, `[text, quiet]` are their colors.
+fn listed(job: &mut LayoutJob, reasons: &[Reason], [text, quiet]: [Color32; 2]) {
+    let mut add = |text: &str, font, color| {
+        let format = TextFormat::simple(font, color);
+        job.append(text, 0.0, format);
+    };
+    for (k, reason) in reasons.iter().enumerate() {
+        if k > 0 {
+            add("\n\n", sans(6.0), text);
+        }
+        add(&reason.known, medium(SMALL), text);
+        let origin = format!("  {}", origin(reason));
+        add(&origin, sans(SMALL - 1.0), quiet);
+        add("\n", sans(6.0), text);
+        add(&reason.so, sans(SMALL), text);
+    }
+}
+
+/// The reasons in the panel beside or below the picture.
+pub fn list(ui: &mut Ui, reasons: &[Reason]) {
+    let mut job = LayoutJob::default();
+    listed(&mut job, reasons, [ink(), pencil()]);
+    ui.add(egui::Label::new(job).wrap());
+}
+
 /// Lists beside a bird why it moves as it does. It can be larger than the picture, but it stays in `room`, and covers as little
 /// of the bird as possible.
-pub fn reasons(ui: &Ui, bird: Rect, room: Rect, title: &str, reasons: &[Reason]) -> Rect {
+pub fn beside(ui: &Ui, bird: Rect, room: Rect, title: &str, reasons: &[Reason]) -> Rect {
     let text = |count: usize| {
-        let mut job = LayoutJob::default();
-        let mut add = |text: &str, space: f32, font, color| {
-            let format = TextFormat {
-                font_id: font,
-                color,
-                ..TextFormat::default()
-            };
-            job.append(text, space, format);
-        };
-        add(title, 0.0, serif(NAME), Color32::WHITE);
-        for reason in &reasons[..count] {
-            add("\n", 0.0, sans(6.0), Color32::WHITE);
-            add("\n", 0.0, sans(6.0), Color32::WHITE);
-            add(&reason.known, 0.0, medium(SMALL), Color32::WHITE);
-            add(
-                &format!("  {}", origin(reason)),
-                0.0,
-                sans(SMALL - 1.0),
-                QUIET,
-            );
-            add("\n", 0.0, sans(6.0), Color32::WHITE);
-            add(&reason.so, 0.0, sans(SMALL), Color32::WHITE);
-        }
+        let title = format!("{title}\n");
+        let mut job =
+            LayoutJob::single_section(title, TextFormat::simple(serif(NAME), Color32::WHITE));
+        job.append("\n", 0.0, TextFormat::simple(sans(6.0), Color32::WHITE));
+        listed(&mut job, &reasons[..count], [Color32::WHITE, QUIET]);
         job.wrap.max_width = WIDEST.min(room.width() - 2.0 * AROUND);
         ui.painter().layout_job(job)
     };

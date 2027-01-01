@@ -46,6 +46,9 @@ const LEAST_TAIL: f32 = 1.45;
 pub(crate) const FASTEST: f32 = 2.1;
 pub(crate) const SLOWEST: f32 = 1.4;
 const WINGS: [f32; 2] = [8.0, 15.0];
+/// What is called slow and quick.
+const SLOW: f32 = 1.6;
+const QUICK: f32 = 1.9;
 
 /// What follows from the pose, and from the joints of the wings.
 const IN_AIR: &str = "Stays in the air";
@@ -196,20 +199,24 @@ impl Rig {
 
     /// The same with the reason.
     pub fn pace(&self) -> (f32, Reason) {
-        let beats = |rate: f32| format!("Beats them {rate:.1} times a second");
         let length =
             |wing: &Wing| (wing.wrist - wing.shoulder).length() + (wing.tip - wing.wrist).length();
         let longest = self.wings.iter().map(length).fold(0.0, f32::max);
         let heads = self.head.map_or(0.0, |head| longest / head.radius);
         if heads == 0.0 {
             let rate = (SLOWEST + FASTEST) / 2.0;
-            let known = "Nobody knows how long its wings are";
+            let known = "Wings of unknown length";
             return (rate, Reason::new(known, Source::Chance, beats(rate)));
         }
         let [short, long] = WINGS;
         let share = ((heads - short) / (long - short)).clamp(0.0, 1.0);
         let rate = FASTEST + (SLOWEST - FASTEST) * share;
-        let known = format!("Its wings are {:.0} times as long as its head", heads / 2.0);
+        let size = match rate {
+            ..SLOW => "Long wings, ",
+            QUICK.. => "Short wings, ",
+            _ => "Wings ",
+        };
+        let known = format!("{size}{:.0} times as long as its head", heads / 2.0);
         (rate, Reason::new(known, Source::Photo, beats(rate)))
     }
 
@@ -470,6 +477,16 @@ impl Rig {
         rig.body = fix.get(Joint::Body).unwrap_or(body);
         rig
     }
+}
+
+/// How often the wings beat, in words.
+pub(crate) fn beats(rate: f32) -> String {
+    let how = match rate {
+        ..SLOW => "slowly, ",
+        QUICK.. => "quickly, ",
+        _ => "",
+    };
+    format!("Beats them {how}{rate:.1} times a second")
 }
 
 fn capitalized(text: &str) -> String {
