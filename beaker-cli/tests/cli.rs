@@ -1404,7 +1404,11 @@ fn collage_has_dials_and_a_special_bird() {
             wrong,
             "bill-to-bill",
         ),
-        (["--layout=ring", "--adjust=rings=2"], wrong, "only sizes"),
+        (
+            ["--layout=ring", "--adjust=rings=2"],
+            wrong,
+            "only hole, sizes",
+        ),
         (["--layout=group", "--adjust=sizes=yes"], wrong, "no effect"),
         (
             ["--layout=stare", "--main=none.jpg"],
