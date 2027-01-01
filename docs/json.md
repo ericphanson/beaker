@@ -230,6 +230,8 @@ Every field of a plan is optional. Beaker follows those that are there, and deci
 | size | Width and height in pixels, such as `[840,560]` |
 | seconds, seed, plot, often, much, speed, wind, light | Like the options with these names |
 | background, stage | Like the options with these names. If one of them is on the command line, neither of these fields has an effect |
+| part | The left, top, right and bottom edge of the part of the background that you want to see, in fractions, such as `[0.4,0,0.8,0.9]`. If it doesn't have the same shape as the animation, one sees a little more of the background |
+| scale | How many times as large as usual all birds are, from 0.2 to 5 |
 | birds | The birds in the scene, each under a name of your choice |
 
 An option on the command line has priority over the plan. A name in `birds` is only a label, and messages use it. Each bird has these fields:
@@ -240,10 +242,31 @@ An option on the command line has priority over the plan. A name in `birds` is o
 | bird | A point on the bird, if the photo shows several: fractions of its width and height from the top left. Birds that overlap in the photo stay together |
 | way, side, often, much | Like the options with these names, but for this bird |
 | seed | The `seed` of the bird in the [output](#fields), a number below 2^32. With it, the bird does the same under another name or from another file. Without it, its name in the plan counts |
+| on | What it is on: `ground`, `water`, or the name of something in the background, such as `ridge` in `farm`. If the name is wrong, the error lists the right ones |
+| at | Its place there, if you don't want to leave that to beaker. On the ground or the water, this is a point as fractions of the width and height of the background, such as `[0.5,0.77]`, and on everything else a number from 0 at the left end to 1 at the right end. The bird stays there, so it can't have `way` or `side` |
+| faces | `left` or `right`: the side to which it looks |
+| scale | Like the field `scale` of the plan, but for this bird |
+| flying | Path of a second photo that shows this bird, or another one of its species, in flight. It has to be the only bird in that photo. With it, the bird can fly away and come back |
+| acts | What it does at some moments, such as `[{"time":13,"does":"leave"},{"time":29,"does":"come"}]`, in any order. Around that, beaker lets it do other things, unless `often` is 0. With `acts`, a bird can't have `way` or `side` |
+
+| Field of an act | Meaning |
+|:--|:--|
+| time | The second of the animation at which it begins |
+| does | One of the acts below |
+| to | For `look`: `up`, `down`, `left` or `right`. For `hop`, a number as in `at`. Without `to`, it hops back to its place |
+| for | How many seconds it looks there, preens or picks at the ground, from 0.5 to 30. Without this field, beaker decides. If the next act begins before that, this one ends |
+
+| What a bird can do | |
+|:--|:--|
+| leave, come | It flies away, or it lands in its place. Both need the field `flying` of the bird. If the first of these acts is `come`, the bird isn't there at the beginning. An animation is a loop, so if a bird leaves and no `come` follows, beaker decides when it comes back |
+| look | It looks where `to` says |
+| preen, peck | It preens, or it picks at the ground |
+| tail | It flicks its tail |
+| hop | It hops along what it sits on and stays there until the next hop. For this, it needs the field `at`. It is back in its place when the loop begins |
 
 Only the birds in the plan are in the scene, unless you ask for more: with `beaker animate --plan plan.json --birds 12 photos/`, beaker adds birds from `photos/` until there are 12. Paths are relative to the directory of the plan, or to the current directory if the plan is piped.
 
-If beaker can't follow the plan, for example because a bird stands on the ground in its photo and should circle, it says why and doesn't make an animation. With `--permissive`, it only prints a warning if a bird can't be or do what the plan says.
+If beaker can't follow the plan, for example because a bird stands on the ground in its photo and should circle, or because there is no water on which it could swim, it says why and doesn't make an animation. With `--permissive`, it only prints a warning if a bird can't be or do what the plan says.
 
 ## Your own photo as the background of a scene
 

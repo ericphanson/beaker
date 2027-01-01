@@ -16,7 +16,8 @@ pub(crate) struct Trip {
     pub flying: usize,
     /// Why this photo is used.
     pub reasons: Vec<Reason>,
-    /// When the photos change, in seconds after the beginning of the loop.
+    /// When the photos change, in seconds after the beginning of the loop. It can come back after the end of the loop, in the next
+    /// one.
     pub leaves: f32,
     pub lands: f32,
     /// How far the bird can be outside of the canvas until nobody sees it any more, in pixels.
@@ -32,13 +33,16 @@ impl Trip {
         self.ways[0].begins() / SLOWER
     }
 
+    /// The same moment of a loop that takes `long`, for [`Trip::at`]. `None` if the bird is in its place then.
+    pub fn moment(&self, time: f32, long: f32) -> Option<f32> {
+        let begins = self.begins();
+        let is_away = |time: &f32| (self.leaves - begins..=self.lands + begins).contains(time);
+        [time, time + long, time - long].into_iter().find(is_away)
+    }
+
     /// Where the bird is, and in which photo, from the moment at which it crouches until it has settled again. `shown` is
     /// how it would sit otherwise. `None` if it can't be seen.
     pub fn at(&self, time: f32, shown: Shown) -> Option<Shown> {
-        let begins = self.begins();
-        if time < self.leaves - begins || time > self.lands + begins {
-            return Some(shown);
-        }
         // A bird that swims drifts a little, also while it crouches.
         let (seat, idle) = (Self::seat_of(&shown), &shown.pose);
         let moment = if time < self.farthest() {

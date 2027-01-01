@@ -13,7 +13,7 @@ use beaker::animation::live::{About, Live, Staged};
 use beaker::animation::scene::air::Air;
 use beaker::animation::scene::explain::label;
 use beaker::animation::scene::paint::skin;
-use beaker::animation::scene::{self, Actor, Changes, Choice, Reel, Stage};
+use beaker::animation::scene::{self, Actor, Brief, Changes, Choice, Does, Reel, Stage};
 use beaker::animation::{
     Act, Clip, Lively, Moves, Part, Reason, Rig, Scene, Skin, Source, Way, Wish,
 };
@@ -36,7 +36,7 @@ use rayon::prelude::*;
 use serde_json::{json, Value};
 
 use super::cast::{Cast, Scissors, Told, HIDDEN};
-use super::plan::{self, Named};
+use super::plan::{self, Flying, Named};
 use super::{check_usage, collage, find, pipe, real, standard_input, Job};
 use crate::cli::{
     Animate, Background, Collage, Decorations, General, PageOfCredits, Said, Target, Titling, WAYS,
@@ -120,7 +120,7 @@ pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
     if told.is_err() || cast.photos.is_empty() {
         return job.finish(told, None);
     }
-    let (cast, named) = plan::cast(cast, brief)?;
+    let (cast, named, flying) = plan::cast(cast, brief)?;
 
     let watch = progress::watch();
     watch.tell(Event::Arranging);
@@ -129,7 +129,7 @@ pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
     } else if let Some(layout) = &args.layout {
         in_places(&cast, layout, args, &watch)
     } else {
-        in_scene(&cast, &named, set, args, &watch)
+        in_scene(&cast, brief, &named, &flying, set, args, &watch)
     };
     // An interruption is an error at once, and other errors are reported after the photos.
     watch.check()?;
@@ -258,6 +258,15 @@ fn wishes(cast: &Cast, named: &Named, args: &Animate) -> BTreeMap<usize, Wish> {
     wishes
 }
 
+/// A plan is followed, or it has to change. With `--permissive`, this only prints what isn't followed.
+fn follows(unmet: &[String], args: &Animate) -> Result<()> {
+    if !(unmet.is_empty() || args.photos.permissive) {
+        bail!(unmet.join("; "));
+    }
+    unmet.iter().for_each(|text| log::warn!("{text}"));
+    Ok(())
+}
+
 /// What the scene doesn't follow, and what else is possible.
 fn unmet(
     cast: &Cast,
@@ -270,6 +279,27 @@ fn unmet(
         known.map_or("", |(_, name)| *name)
     };
     let mut unmet = BTreeSet::new();
+    let leaves = scene.actors.iter().filter(|one| one.in_flight().is_some());
+    let leaves = Vec::from_iter(leaves.map(|one| one.bird));
+    let missing = Vec::from_iter(scene.left_out.iter().map(|(bird, _)| *bird));
+    for (bird, (who, _)) in named.iter().filter(|(_, (_, who))| who.flying.is_some()) {
+        if !leaves.contains(bird) && !missing.contains(bird) {
+            let why = "it has to sit, stand or swim in the first photo and fly in the second one";
+            unmet.insert(format!("{who} can't leave: {why}"));
+        }
+    }
+    for actor in &scene.actors {
+        for does in &actor.cannot {
+            let (who, _) = named[&actor.bird];
+            let why = match does {
+                Does::Look | Does::Preen => "its head can't move like that in this photo",
+                Does::Peck => "only a bird that stands on the ground and is seen from the side can",
+                Does::Hop => "it has to sit",
+                _ => "its tail can't move in this photo",
+            };
+            unmet.insert(format!("{who} can't {}: {why}", does.name()));
+        }
+    }
     for (bird, why) in &scene.left_out {
         if let Some((who, _)) = named.get(bird) {
             let why = why.known.to_lowercase();
@@ -526,7 +556,9 @@ fn series_of(photos: &[Told]) -> Vec<usize> {
 /// The birds move through a scene.
 fn in_scene(
     cast: &Cast,
+    brief: &Brief,
     named: &Named,
+    flying: &Flying,
     set: Option<Set>,
     args: &Animate,
     watch: &Watch,
@@ -572,9 +604,17 @@ fn in_scene(
     };
     let [width, height] = args.size.map(|side| side as f32);
     let plants = bough::stand(&plants, Point::new(width, height), args.seed);
+    let (places, mut wrong) = plan::places(brief, named, birds.len(), stage.as_ref());
+    let (journeys, deeds, why) = plan::acts(named, flying, args.seconds);
+    wrong.extend(why);
+    follows(&wrong, args)?;
     let choice = Choice {
         keys: cast.keys(named),
         changes: Changes::default(),
+        places,
+        journeys,
+        deeds,
+        part: brief.part.map(plan::part).transpose()?,
         stage,
         size: args.size,
         seconds: args.seconds,
@@ -592,12 +632,12 @@ fn in_scene(
         shots,
     };
     let scene = Arc::new(Scene::new(birds, &skins, &choice));
-    let unmet = unmet(cast, named, &scene, &choice.wishes);
-    // A plan is followed, or it has to change.
-    if !(unmet.is_empty() || named.is_empty() || args.photos.permissive) {
-        bail!(Vec::from_iter(unmet).join("; "));
+    let unmet = Vec::from_iter(unmet(cast, named, &scene, &choice.wishes));
+    if named.is_empty() {
+        unmet.iter().for_each(|text| log::warn!("{text}"));
+    } else {
+        follows(&unmet, args)?;
     }
-    unmet.iter().for_each(|text| log::warn!("{text}"));
     let (picture, own, from, file) = match set {
         Some(Set { photo, own, .. }) => {
             let credit = Credit::of(credit::Role::Background, name_of(&photo.path));

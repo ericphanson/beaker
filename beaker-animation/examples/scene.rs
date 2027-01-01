@@ -85,6 +85,10 @@ fn main() -> Result<()> {
     let choice = Choice {
         keys: Vec::new(),
         changes: Changes::default(),
+        places: BTreeMap::new(),
+        journeys: BTreeMap::new(),
+        deeds: BTreeMap::new(),
+        part: None,
         stage,
         size,
         seconds: options.get("seconds", 12.0),

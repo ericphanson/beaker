@@ -112,7 +112,7 @@ impl Planner<'_> {
             .iter_mut()
             .filter(|player| player.role == Role::Walk)
         {
-            if !player.can_go_up(&self.places) {
+            if player.on().is_some() || !player.can_go_up(&self.places) {
                 player.wish.way = player.wish.way.filter(|way| *way != Way::Sit);
                 continue;
             }
@@ -165,7 +165,7 @@ impl Planner<'_> {
     }
 
     /// Takes away the birds for which there is no room on the plants, if there is nothing else on which they can sit. The bird
-    /// that `leaves` stays there, as those that somebody wants.
+    /// that leaves stays there, as those that somebody wants.
     pub fn make_room(&self, players: &mut Vec<Player>) -> Vec<(usize, Reason)> {
         let has_others = self
             .plants
@@ -174,7 +174,7 @@ impl Planner<'_> {
         if has_others {
             return Vec::new();
         }
-        let is_first = |player: &Player| player.is_wanted || Some(player.bird) == self.leaves;
+        let is_first = |player: &Player| player.is_wanted || self.times_away(player.bird).is_some();
         let sitting = |player: &&Player| player.role == Role::Perch;
         let first = players
             .iter()
@@ -450,7 +450,7 @@ impl Planner<'_> {
             None => (lowest, 1),
         };
         // Nobody sits above a bird that flies away.
-        let leaves = |group: &Group| group.iter().any(|one| Some(one.bird) == self.leaves);
+        let leaves = |group: &Group| group.iter().any(|one| self.times_away(one.bird).is_some());
         if let Some(k) = groups.iter().position(leaves) {
             groups.swap(0, k);
         }
@@ -685,6 +685,7 @@ impl Planner<'_> {
             let mut row = Vec::new();
             for player in group {
                 let goes_right = together == (player.own.dice(For::Faces).roll() < SAME);
+                let goes_right = player.faces_right(goes_right);
                 row.push(Seat {
                     player,
                     goes_right,
@@ -792,7 +793,7 @@ impl Planner<'_> {
             let [left, right] = [along - far, along + far];
             let is_free = (k == 0 || areas[k - 1][1] <= left)
                 && areas.get(k + 1).is_none_or(|next| right <= next[0]);
-            if is_free && seat.player.view != View::Front {
+            if is_free && seat.player.can_turn() {
                 areas[k] = [left, right];
                 can.push(seat.player.bird);
             }

@@ -173,6 +173,22 @@ impl Perch {
         self.line.last().copied().unwrap_or_default()
     }
 
+    /// The distance from the left end of the point on the line that is nearest to this one.
+    pub fn nearest(&self, to: Point) -> f32 {
+        let mut best = (f32::MAX, 0.0);
+        let mut along = 0.0;
+        for ends in self.line.windows(2) {
+            let (piece, length) = (ends[1] - ends[0], (ends[1] - ends[0]).length());
+            let part = (to - ends[0]).dot(piece.unit()).clamp(0.0, length);
+            let far = (ends[0] + piece.unit() * part - to).length();
+            if far < best.0 {
+                best = (far, along + part);
+            }
+            along += length;
+        }
+        best.1
+    }
+
     /// How long one meter is at this distance from the left end.
     pub fn meter_at(&self, along: f32) -> Option<f32> {
         let [left, right] = self.meter?;
@@ -259,8 +275,12 @@ mod tests {
                 "{along}"
             );
         }
+        for (x, y, along) in [(-3.0, 0.0, 0.0), (4.0, 7.0, 8.0), (3.0, 99.0, 11.0)] {
+            assert_eq!(corner.nearest(Point::new(x, y)), along);
+        }
         let post = perch(&[(2.0, 1.0)]);
         assert_eq!((post.length(), post.at(0.5)), (0.0, Point::new(2.0, 1.0)));
+        assert_eq!(post.nearest(Point::new(5.0, 5.0)), 0.0);
     }
 
     #[test]

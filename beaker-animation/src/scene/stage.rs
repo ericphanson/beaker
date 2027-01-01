@@ -1154,6 +1154,25 @@ impl Stage {
             bottom,
         }
     }
+
+    /// The smallest part of the picture that a canvas with this ratio can show and that has all of `part` in it, or the middle of
+    /// it if it is too wide or too high for the canvas.
+    pub fn framed(&self, part: Rect, canvas: f32) -> Rect {
+        let size = part.size();
+        let most = (self.ratio / canvas).min(1.0);
+        let high = size.y.max(size.x * self.ratio / canvas).min(most);
+        // Rounding can make it a little larger than 1.
+        let wide = (high * canvas / self.ratio).min(1.0);
+        let middle = part.center();
+        let left = (middle.x - wide / 2.0).clamp(0.0, 1.0 - wide);
+        let top = (middle.y - high / 2.0).clamp(0.0, 1.0 - high);
+        Rect {
+            left,
+            top,
+            right: left + wide,
+            bottom: top + high,
+        }
+    }
 }
 
 #[cfg(test)]

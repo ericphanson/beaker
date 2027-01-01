@@ -102,6 +102,9 @@ impl Planner<'_> {
     /// How large this bird will probably be, compared with its full size. Only in a place whose scale is known, because it makes a
     /// great difference there.
     pub fn near_of(&self, player: &Player) -> f32 {
+        if let Some(fixed) = player.fixed {
+            return fixed.near;
+        }
         let Some(meter) = self.sizes.meter else {
             return 1.0;
         };
@@ -167,6 +170,15 @@ impl Planner<'_> {
         looks / self.near_of(player)
     }
 
+    /// The full size of a bird that is as large as it would be there, and what that is called. Nobody knows that if the scale of the
+    /// picture isn't known, so it is the size `usual` then.
+    pub fn usual_size(&self, player: &Player, usual: f32) -> (f32, &'static str) {
+        match self.sizes.meter {
+            Some(meter) => (player.true_size() * meter, "it would be there"),
+            None => (usual, "usual"),
+        }
+    }
+
     /// How large a bird would look where it probably is.
     fn looks(&self, player: &Player) -> f32 {
         let meter = self.sizes.meter.unwrap_or(1.0);
@@ -201,6 +213,9 @@ impl Player<'_> {
 
     /// Whether this perch holds it.
     pub fn fits(&self, perch: &Perch) -> bool {
+        if let Some(on) = self.on() {
+            return on == perch.called();
+        }
         /// Nothing is known about it, and most birds are small.
         const USUAL: f32 = 60.0;
         let mass = self.habit.traits().map_or(USUAL, |traits| traits.mass);
@@ -212,7 +227,8 @@ impl Player<'_> {
     /// nobody would see it there.
     pub fn go_down(&mut self, stage: &Stage, plants: &[Perch], canvas: f32) {
         let can_stand = stage.ground.is_some() && !self.skin.rig.legs.is_empty();
-        if self.role != Role::Perch || !can_stand || stage.perches.is_empty() {
+        let is_open = self.role == Role::Perch && self.on().is_none();
+        if !is_open || !can_stand || stage.perches.is_empty() {
             return;
         }
         if self.is_held(plants) {

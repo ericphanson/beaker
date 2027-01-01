@@ -203,6 +203,8 @@ impl Act {
                 idle: Idle::new(long, moves, &mut own.dice(For::Body)),
                 stands: Vec::new(),
                 notices: Vec::new(),
+                slope: 0.0,
+                room: [0.0; 2],
             }
         };
         let mut members = Vec::from_iter(birds.iter().zip(owns).map(member));

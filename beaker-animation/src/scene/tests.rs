@@ -64,6 +64,10 @@ fn choice(seed: u64, plot: Plot) -> Choice {
     Choice {
         keys: Vec::new(),
         changes: Changes::default(),
+        places: BTreeMap::new(),
+        journeys: BTreeMap::new(),
+        deeds: BTreeMap::new(),
+        part: None,
         stage: None,
         size: [840, 560],
         seconds: SECONDS,
@@ -414,7 +418,7 @@ fn how_lively_birds_are_does_not_change_their_places() {
                 // It comes back after it has hopped to the side.
                 (Route::Sit(_), _) | (_, Plot::Rest) => {
                     let aside = actor.idle.aside(scene.begin) * shown.size;
-                    shown.base - Point::new(aside, 0.0)
+                    shown.base - aside
                 }
                 // The others can be anywhere on their ways.
                 _ => return None,
@@ -525,12 +529,15 @@ fn a_bird_only_leaves_if_another_photo_shows_it_in_the_air() {
     name(0, "Grus grus");
     name(1, "Pica pica");
     let scene = name(2, "Ciconia ciconia");
-    assert!(scene.actors.iter().all(|actor| actor.trip.is_none()));
+    assert!(scene.actors.iter().all(|actor| actor.trips.is_empty()));
 
     let scene = name(2, "Pica pica");
     // The bird in the air is another picture of one that is there already.
     assert_eq!(scene.actors.len(), 3);
-    let gone = scene.actors.iter().position(|actor| actor.trip.is_some());
+    let gone = scene
+        .actors
+        .iter()
+        .position(|actor| !actor.trips.is_empty());
     let gone = gone.expect("a bird leaves");
     assert_eq!(scene.actors[gone].bird, 1);
     let track = track(&scene, &skins, gone);
@@ -574,9 +581,9 @@ fn a_bird_that_flies_away_leaves_the_picture_and_never_jumps() {
                     };
                     let scene = Scene::new(&birds, &skins, &choice);
                     let case = format!("{count} {pose:?} {size:?} {seed}");
-                    let mut gone = scene.actors.iter().filter(|actor| actor.trip.is_some());
+                    let mut gone = scene.actors.iter().filter(|actor| !actor.trips.is_empty());
                     let actor = gone.next().expect(&case);
-                    let trip = actor.trip.as_ref().unwrap();
+                    let trip = &actor.trips[0];
                     let at = |time: f32| actor.at(time, SECONDS, &skins[actor.bird]);
                     let [width, height] = size.map(|side| side as f32);
                     let is_in =
@@ -667,7 +674,10 @@ fn a_bird_flies_away_above_the_others() {
     }
     for seed in 0..12 {
         let scene = Scene::new(&birds, &skins, &choice(seed, Plot::Rest));
-        let leaves = scene.actors.iter().position(|actor| actor.trip.is_some());
+        let leaves = scene
+            .actors
+            .iter()
+            .position(|actor| !actor.trips.is_empty());
         let shown = scene.at(0.0, &skins);
         let y = |shown: &&Shown| shown.base.y;
         let [highest, own] = [
@@ -1760,6 +1770,326 @@ fn birds_in_a_place_have_their_true_size() {
 }
 
 #[test]
+fn birds_are_where_somebody_wants_them() {
+    let wanted = |on: &str, at: Option<At>, faces: Option<Side>| Where {
+        on: Some(on.into()),
+        at,
+        faces,
+        scale: None,
+    };
+    let places = BTreeMap::from([
+        (0, wanted("ridge", Some(At::Along(0.5)), Some(Side::Left))),
+        (
+            1,
+            wanted("ground", Some(At::Point([0.6, 0.8])), Some(Side::Right)),
+        ),
+        (2, wanted("ridge", None, Some(Side::Left))),
+        (3, wanted("ground", Some(At::Point([0.3, 0.9])), None)),
+    ]);
+    let stage = Stage::of(Scenery::Farm);
+    for place in places.values() {
+        assert_eq!(place.mistake(Some(&stage)), None);
+    }
+    let (birds, skins) = birds(&[OnGround, InVegetation, OnGround, Flying, OnGround, OnGround]);
+    for (seed, size) in (0..12).zip([[1200, 800], [560, 840]].into_iter().cycle()) {
+        for plot in [Plot::Roam, Plot::Rest] {
+            let choice = Choice {
+                stage: Some(stage.clone()),
+                places: places.clone(),
+                size,
+                ..choice(seed, plot)
+            };
+            let scene = Scene::new(&birds, &skins, &choice);
+            let of = |bird: usize| scene.actors.iter().find(|actor| actor.bird == bird);
+            // Somebody who flies in the photo can't stand on the ground.
+            let why = scene.left_out.iter().find(|(bird, _)| *bird == 3);
+            let why = why.unwrap().1.text.as_ref().unwrap();
+            assert!(why.contains("because it flies in your photo"), "{why}");
+            for time in [0.0, 11.0, 29.0] {
+                let shown = scene.at(time, &skins);
+                for bird in [0, 1] {
+                    let shown = shown.iter().find(|shown| shown.bird == bird).unwrap();
+                    let at = places[&bird].point(&stage).unwrap();
+                    let whole = scene.part.size();
+                    let at = Point::new(
+                        (at.x - scene.part.left) / whole.x * size[0] as f32,
+                        (at.y - scene.part.top) / whole.y * size[1] as f32,
+                    );
+                    let off = (shown.base - at).length() / size[1] as f32;
+                    assert!(off < 0.01, "bird {bird} of {seed}: {off}");
+                }
+            }
+            let side = |bird: usize| match &of(bird).unwrap().route {
+                Route::Sit(sit) => (sit.goes_right, sit.turns.len()),
+                other => panic!("{other:?}"),
+            };
+            assert_eq!([0, 1, 2].map(side), [(false, 0), (true, 0), (false, 0)]);
+            let on = of(2).unwrap().perch.unwrap();
+            assert_eq!(scene.perches[on].called(), "ridge");
+        }
+    }
+}
+
+#[test]
+fn birds_leave_and_come_when_somebody_wants_it() {
+    let (birds, skins) = birds(&[OnGround, OnGround, InWater, Flying]);
+    let journey = |away: &[[f32; 2]]| Journey {
+        flying: 3,
+        away: away.to_vec(),
+    };
+    let journeys = BTreeMap::from([
+        (0, journey(&[[5.0, 12.0], [20.0, 28.0]])),
+        // It comes in the next loop.
+        (1, journey(&[[31.0, SECONDS + 4.0]])),
+    ]);
+    for (seed, size) in (0..8).zip([[1200, 800], [560, 840]].into_iter().cycle()) {
+        for (plot, speed) in [(Plot::Roam, 1.0), (Plot::Rest, 1.0), (Plot::Rest, 1.5)] {
+            let usual = choice(seed, plot);
+            let choice = Choice {
+                journeys: journeys.clone(),
+                size,
+                lively: Lively {
+                    speed,
+                    ..usual.lively
+                },
+                ..usual
+            };
+            let scene = Scene::new(&birds, &skins, &choice);
+            let shown = |time: f32, bird: usize| {
+                let mut all = scene.at(time.rem_euclid(SECONDS), &skins).into_iter();
+                all.find(|shown| scene.actors[shown.actor].bird == bird)
+            };
+            for (&bird, journey) in &journeys {
+                let case = format!("{bird} {seed} {plot:?} {speed}");
+                let home = shown(journey.away[0][0] - 3.0, bird).expect(&case);
+                for [leaves, lands] in &journey.away {
+                    for time in [leaves - 0.1, lands + 0.1] {
+                        assert_eq!(shown(time, bird).expect(&case).bird, bird, "{case}");
+                    }
+                    for time in [leaves + 0.1, lands - 0.1] {
+                        assert_eq!(shown(time, bird).expect(&case).bird, 3, "{case}");
+                    }
+                    let middle = (leaves + lands) / 2.0;
+                    assert!(shown(middle, bird).is_none(), "{case}");
+                    // It lands where it was.
+                    let now = shown(lands + 2.0, bird).expect(&case);
+                    let off = (now.base - home.base).length() / home.size;
+                    assert!(off < 0.3, "{case}: {off}");
+                }
+            }
+            // Nobody else leaves, and the bird in the air is no other one.
+            for one in &scene.actors {
+                assert_eq!(!one.trips.is_empty(), journeys.contains_key(&one.bird));
+                assert_ne!(one.bird, 3);
+            }
+        }
+    }
+}
+
+#[test]
+fn birds_do_small_things_when_somebody_wants_it() {
+    let (birds, skins) = birds(&[OnGround, OnGround, InWater, Flying]);
+    let deed = |time: f32, does: Does, long: Option<f32>, to: Option<To>| Deed {
+        time,
+        does,
+        long,
+        to,
+    };
+    let does = vec![
+        deed(4.0, Does::Look, Some(4.0), Some(To::Look(Toward::Down))),
+        deed(9.0, Does::Tail, None, None),
+        deed(20.0, Does::Look, None, Some(To::Look(Toward::Up))),
+        // It ends when the next one begins.
+        deed(30.0, Does::Preen, Some(20.0), None),
+        deed(33.0, Does::Peck, None, None),
+    ];
+    for (seed, speed) in (0..8).zip([1.0, 1.5].into_iter().cycle()) {
+        let usual = choice(seed, Plot::Rest);
+        let usual = Choice {
+            lively: Lively {
+                speed,
+                ..usual.lively
+            },
+            ..usual
+        };
+        let told = Choice {
+            deeds: BTreeMap::from([(0, does.clone()), (3, does.clone())]),
+            ..usual.clone()
+        };
+        let scenes = [&usual, &told].map(|choice| Scene::new(&birds, &skins, choice));
+        let pose = |scene: &Scene, time: f32| {
+            let mut all = scene.at(time, &skins).into_iter();
+            let shown = all.find(|shown| scene.actors[shown.actor].bird == 0);
+            shown.expect("it stays").pose
+        };
+        let told = &scenes[1];
+        // It also nods by up to 2.5 degrees by chance, and sways in the wind by up to 3.
+        let poses = [6.0, 9.2, 21.5, 32.0, 33.9].map(|time| pose(told, time));
+        let found = [
+            poses[0].nod,
+            poses[1].tail,
+            poses[2].nod,
+            poses[3].nod,
+            poses[4].lean,
+        ];
+        let [down, tail, up, preens, pecks] = found;
+        let is_right = (9.0..14.5).contains(&down) && tail > 3.0 && up < -3.0;
+        assert!(is_right && preens > 7.5 && pecks > 3.0, "{seed}: {found:?}");
+        // In between, it goes on as it wants, and it knows what it can't do.
+        for actor in &told.actors {
+            let cannot = if actor.bird == 3 { does.len() } else { 0 };
+            assert_eq!(actor.cannot.len(), cannot);
+        }
+        let places = scenes.each_ref().map(|scene| {
+            let all = scene.at(0.0, &skins).into_iter();
+            Vec::from_iter(all.map(|shown| (shown.bird, shown.at)))
+        });
+        assert_eq!(places[0], places[1]);
+    }
+}
+
+#[test]
+fn a_bird_hops_along_what_it_sits_on() {
+    let (birds, skins) = birds(&[OnGround, OnGround, OnGround, Flying]);
+    let stage = Stage::of(Scenery::Farm);
+    let place = |at: f32| Where {
+        on: Some("ridge".into()),
+        at: Some(At::Along(at)),
+        ..Where::default()
+    };
+    let hop = |time: f32, to: Option<f32>| Deed {
+        time,
+        does: Does::Hop,
+        long: None,
+        to: to.map(To::Hop),
+    };
+    let choice = Choice {
+        places: (0..).zip([0.3, 0.5, 0.7].map(place)).collect(),
+        deeds: BTreeMap::from([
+            (
+                0,
+                vec![hop(6.0, Some(0.35)), hop(12.0, Some(0.25)), hop(20.0, None)],
+            ),
+            // Nobody has said how it comes back.
+            (1, vec![hop(4.0, Some(0.55))]),
+            (2, vec![hop(4.0, Some(0.75))]),
+        ]),
+        journeys: BTreeMap::from([(
+            2,
+            Journey {
+                flying: 3,
+                away: vec![[14.0, 24.0]],
+            },
+        )]),
+        stage: Some(stage),
+        ..choice(1, Plot::Rest)
+    };
+    let scene = Scene::new(&birds, &skins, &choice);
+    let base = |bird: usize, time: f32| {
+        let shown = scene.at(time, &skins).into_iter();
+        let mut its = shown.filter(|shown| scene.actors[shown.actor].bird == bird);
+        its.next().expect("it is there").base
+    };
+    let perch = scene.perches.iter().find(|perch| perch.called() == "ridge");
+    let perch = perch.unwrap();
+    for (bird, time, at) in [
+        (0, 0.0, 0.3),
+        (0, 11.0, 0.35),
+        (0, 19.0, 0.25),
+        (0, 30.0, 0.3),
+        (1, 3.9, 0.5),
+        (1, 10.0, 0.55),
+        (1, 35.9, 0.5),
+        (2, 12.0, 0.75),
+        (2, 27.0, 0.7),
+    ] {
+        let wanted = place(at).point(&scene.stage).unwrap();
+        let [x, y] = [
+            (wanted.x - scene.part.left) / scene.part.size().x * scene.size[0] as f32,
+            (wanted.y - scene.part.top) / scene.part.size().y * scene.size[1] as f32,
+        ];
+        let base = base(bird, time);
+        let off = (base - Point::new(x, y)).length();
+        assert!(off < 4.0, "{bird} at {time}: {base:?}, not {x} {y}");
+        let line = perch.at(perch.nearest(base));
+        assert!((base - line).length() < 2.0, "{bird} at {time}: {base:?}");
+    }
+    assert!(scene.actors.iter().all(|actor| actor.cannot.is_empty()));
+}
+
+#[test]
+fn a_chosen_part_is_shown() {
+    let (birds, skins) = birds(&[OnGround, Flying]);
+    let part = Rect::around([Point::new(0.4, 0.1), Point::new(0.7, 0.8)]);
+    for size in [[1200, 800], [560, 840], [300, 1200]] {
+        let choice = Choice {
+            stage: Some(Stage::of(Scenery::Park)),
+            part: Some(part),
+            size,
+            ..choice(1, Plot::Rest)
+        };
+        let scene = Scene::new(&birds, &skins, &choice);
+        let (shown, ratio) = (scene.part.size(), size[0] as f32 / size[1] as f32);
+        let off = shown.x * scene.stage.ratio / shown.y / ratio - 1.0;
+        assert!(off.abs() < 1e-3, "{size:?} is stretched");
+        let has = |x: f32, y: f32| scene.part.contains(Point::new(x, y));
+        if size[0] > 300 {
+            assert!(has(0.401, 0.101) && has(0.699, 0.799), "{:?}", scene.part);
+        }
+    }
+}
+
+#[test]
+fn a_wrong_place_is_an_error_that_helps() {
+    let farm = Stage::of(Scenery::Farm);
+    let mistake = |on: Option<&str>, at: Option<At>, stage: Option<&Stage>| {
+        let on = on.map(String::from);
+        Where {
+            on,
+            at,
+            ..Where::default()
+        }
+        .mistake(stage)
+    };
+    let [along, point] = [At::Along(0.4), At::Point([0.4, 0.8])].map(Some);
+    for (on, at, stage, wanted) in [
+        (Some("ridge"), along, Some(&farm), None),
+        (Some("ground"), point, Some(&farm), None),
+        (Some("ground"), None, None, None),
+        (None, None, None, None),
+        (None, along, Some(&farm), Some("\"at\" needs \"on\"")),
+        (Some("ridge"), None, None, Some("needs a \"background\"")),
+        (
+            Some("bough"),
+            None,
+            Some(&farm),
+            Some("only \"ridge\", \"ground\""),
+        ),
+        (
+            Some("ridge"),
+            point,
+            Some(&farm),
+            Some("a number from 0 to 1"),
+        ),
+        (Some("ground"), along, Some(&farm), Some("a point [x, y]")),
+        (
+            Some("ground"),
+            Some(At::Point([0.4, 0.2])),
+            Some(&farm),
+            Some("above the horizon"),
+        ),
+    ] {
+        let why = mistake(on, at, stage);
+        let is_right = match (wanted, &why) {
+            (None, None) => true,
+            (Some(wanted), Some(why)) => why.contains(wanted),
+            _ => false,
+        };
+        assert!(is_right, "{on:?} {at:?}: {why:?} instead of {wanted:?}");
+    }
+}
+
+#[test]
 fn a_thin_twig_holds_only_small_birds() {
     let groups: [(Traits, &[Seen]); 2] = [(SPARROW, &[InVegetation; 2]), (CRANE, &[InVegetation])];
     for scenery in [Scenery::Common, Scenery::Glade] {
@@ -1968,7 +2298,7 @@ fn a_scene_does_not_depend_on_the_order_of_the_list() {
         let mut after = scene(&backward.0, &backward.1, &backward.2);
         for actor in &mut after.actors {
             actor.bird = turned(actor.bird);
-            if let Some(trip) = &mut actor.trip {
+            for trip in &mut actor.trips {
                 trip.flying = turned(trip.flying);
             }
         }

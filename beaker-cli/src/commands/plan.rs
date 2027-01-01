@@ -5,7 +5,8 @@ use std::iter::repeat_n;
 use std::path::Path;
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
-use beaker::animation::scene::{Brief, Who};
+use beaker::animation::scene::{Brief, Deed, Journey, Stage, Where, Who};
+use beaker::collage::geometry::Rect;
 use beaker::collage::Bird;
 use beaker::count;
 use beaker::photo::{name_of, real, Found, INPUT};
@@ -16,6 +17,10 @@ use crate::cli::{self, Animate, Background};
 
 /// The birds of a plan and their names there, by their positions in the cast.
 pub type Named<'a> = BTreeMap<usize, (&'a str, &'a Who)>;
+/// The birds of its photos in flight, by these names.
+pub type Flying<'a> = BTreeMap<&'a str, usize>;
+/// What the birds do in their places, by their positions in the cast.
+pub type Deeds = BTreeMap<usize, Vec<Deed>>;
 
 /// The options, and what the plan says where nobody has typed them. Without a plan, it says nothing.
 pub fn read(typed: &Animate) -> Result<(Animate, Brief)> {
@@ -92,6 +97,14 @@ fn follow(args: &mut Animate, mut brief: Brief, folder: &Path) -> Result<Brief> 
         }
         args.stage = brief.stage.as_ref().map(|stage| folder.join(stage));
     }
+    if let Some(edges) = brief.part {
+        part(edges)?;
+    }
+    let scale = |name: &str, scale: Option<f32>| {
+        let scale = scale.map(|scale| valid(name, scale, cli::scale));
+        scale.transpose()
+    };
+    scale("scale", brief.scale)?;
     for (name, who) in &mut brief.birds {
         for (times, parse) in [
             (who.often, cli::often as fn(&_) -> _),
@@ -99,10 +112,16 @@ fn follow(args: &mut Animate, mut brief: Brief, folder: &Path) -> Result<Brief> 
         ] {
             times.map(|times| valid(name, times, parse)).transpose()?;
         }
-        who.photo = folder.join(&who.photo);
-        let photo = who.photo.display();
-        ensure!(who.photo.is_file(), "{name}: no such photo: {photo}");
-        args.photos.photos.push(who.photo.clone());
+        scale(name, who.scale)?;
+        for photo in [&mut who.photo].into_iter().chain(&mut who.flying) {
+            *photo = folder.join(&photo);
+            ensure!(
+                photo.is_file(),
+                "{name}: no such photo: {}",
+                photo.display()
+            );
+            args.photos.photos.push(photo.clone());
+        }
     }
     let most = brief.birds.len();
     ensure!(most <= 50, "{most} birds, but a scene has at most 50");
@@ -113,13 +132,62 @@ fn follow(args: &mut Animate, mut brief: Brief, folder: &Path) -> Result<Brief> 
     Ok(brief)
 }
 
+/// The part of the background that a plan wants to show.
+pub fn part([left, top, right, bottom]: [f32; 4]) -> Result<Rect> {
+    let is_part = 0.0 <= left && left < right && right <= 1.0;
+    ensure!(
+        is_part && 0.0 <= top && top < bottom && bottom <= 1.0,
+        "part: expected the left, top, right and bottom edge in fractions of the background, such as [0.1,0.3,0.6,1]"
+    );
+    Ok(Rect {
+        left,
+        top,
+        right,
+        bottom,
+    })
+}
+
+/// Where the plan wants each of the birds to be in front of this background, which is `None` if beaker chooses it. The second value
+/// says what is impossible.
+pub fn places(
+    brief: &Brief,
+    named: &Named,
+    birds: usize,
+    stage: Option<&Stage>,
+) -> (BTreeMap<usize, Where>, Vec<String>) {
+    let mut wrong = Vec::new();
+    let place = |bird| {
+        let who = named.get(&bird).copied();
+        let mut place = brief.place(who.map(|(_, who)| who));
+        let has_both = |(_, who): (_, &Who)| {
+            let is_told = who.at.is_some() || !who.acts.is_empty();
+            is_told && (who.way.is_some() || who.side.is_some())
+        };
+        let mistake = match who.is_some_and(has_both) {
+            true => Some("with \"at\" or \"acts\", leave out \"way\" and \"side\"".into()),
+            false => place.mistake(stage),
+        };
+        if let Some((why, (name, _))) = mistake.zip(who) {
+            wrong.push(format!("{name}: {why}"));
+            (place.on, place.at) = (None, None);
+        }
+        (bird, place)
+    };
+    let places = (0..birds).map(place);
+    let places = places
+        .filter(|(_, place)| *place != Where::default())
+        .collect();
+    (places, wrong)
+}
+
 /// Leaves out the photos that the plan doesn't name, unless somebody has asked for more birds. Records of them still tell what is
 /// known.
 pub fn choose(found: &mut Found, args: &Animate, brief: &Brief) {
     if brief.birds.is_empty() || args.typed.contains("birds") {
         return;
     }
-    let named = Vec::from_iter(brief.birds.values().map(|who| real(&who.photo)));
+    let named = (brief.birds.values()).flat_map(|who| [Some(&who.photo), who.flying.as_ref()]);
+    let named = Vec::from_iter(named.flatten().map(|photo| real(photo)));
     let all = found.photos.len();
     found
         .photos
@@ -132,10 +200,10 @@ pub fn choose(found: &mut Found, args: &Animate, brief: &Brief) {
 }
 
 /// From the photos in the plan, only the birds that it names, each as often as it does, and from others all birds.
-pub fn cast(all: Cast, brief: &Brief) -> Result<(Cast, Named<'_>)> {
-    let (mut cast, mut named) = (Cast::default(), Named::new());
+pub fn cast(all: Cast, brief: &Brief) -> Result<(Cast, Named<'_>, Flying<'_>)> {
+    let (mut cast, mut named, mut flying) = (Cast::default(), Named::new(), Flying::new());
     if brief.birds.is_empty() {
-        return Ok((all, named));
+        return Ok((all, named, flying));
     }
     let mut wrong = Vec::new();
     for photo in all.photos {
@@ -147,12 +215,25 @@ pub fn cast(all: Cast, brief: &Brief) -> Result<(Cast, Named<'_>)> {
             .filter(|(_, who)| real(&who.photo) == path);
         let mut chosen = Vec::new();
         for (name, who) in its {
-            match bird_of(&photo, birds, who) {
+            match bird_of(&photo, birds, who.bird) {
                 Ok(bird) => {
                     named.insert(cast.birds.len() + chosen.len(), (name, who));
                     chosen.push(Some(bird.clone()));
                 }
                 Err(why) => wrong.push(format!("{name}: {why}")),
+            }
+        }
+        let is_it = |who: &&Who| who.flying.as_ref().is_some_and(|one| real(one) == path);
+        let leave = brief.birds.iter().filter(|(_, who)| is_it(who));
+        let leave = Vec::from_iter(leave.map(|(name, _)| name.as_str()));
+        if let Some(first) = leave.first() {
+            match bird_of(&photo, birds, None) {
+                Ok(bird) => {
+                    let number = cast.birds.len() + chosen.len();
+                    flying.extend(leave.iter().map(|name| (*name, number)));
+                    chosen.push(Some(bird.clone()));
+                }
+                Err(why) => wrong.push(format!("{first}: {why}")),
             }
         }
         if chosen.is_empty() {
@@ -167,11 +248,38 @@ pub fn cast(all: Cast, brief: &Brief) -> Result<(Cast, Named<'_>)> {
     if let Some(name) = brief.birds.keys().find(|name| !is_there(name)) {
         bail!("the photo of {name} cannot be used");
     }
-    Ok((cast, named))
+    Ok((cast, named, flying))
+}
+
+/// What the birds of the plan do in a film of so many seconds: when they fly away, and what they do in their places. The third
+/// value says what is impossible.
+pub fn acts(
+    named: &Named,
+    flying: &Flying,
+    seconds: f32,
+) -> (BTreeMap<usize, Journey>, Deeds, Vec<String>) {
+    let (mut journeys, mut deeds, mut wrong) = (BTreeMap::new(), BTreeMap::new(), Vec::new());
+    for (&bird, (name, who)) in named {
+        let does = (who.away(seconds)).and_then(|away| Ok((who.deeds(&away, seconds)?, away)));
+        match (does, flying.get(name)) {
+            (Err(why), _) => wrong.push(format!("{name}: {why}")),
+            (Ok((_, away)), None) if !away.is_empty() => {
+                let why = "no photo shows it in flight, so add \"flying\"";
+                wrong.push(format!("{name} can't leave: {why}"));
+            }
+            (Ok((does, away)), flying) => {
+                if !does.is_empty() {
+                    deeds.insert(bird, does);
+                }
+                journeys.extend(flying.map(|&flying| (bird, Journey { flying, away })));
+            }
+        }
+    }
+    (journeys, deeds, wrong)
 }
 
 /// The bird of a photo that somebody means.
-fn bird_of<'a>(photo: &Told, birds: &'a [Bird], who: &Who) -> Result<&'a Bird> {
+fn bird_of<'a>(photo: &Told, birds: &'a [Bird], at: Option<[f32; 2]>) -> Result<&'a Bird> {
     let record = &photo.record;
     let name = name_of(Path::new(&record.photo));
     let (width, height) = record.width.zip(record.height).unwrap_or((1, 1));
@@ -189,7 +297,7 @@ fn bird_of<'a>(photo: &Told, birds: &'a [Bird], who: &Who) -> Result<&'a Bird> {
         let middles = middles.iter().map(|[x, y]| format!("[{x:.2}, {y:.2}]"));
         Vec::from_iter(middles).join(", ")
     };
-    match (birds, who.bird) {
+    match (birds, at) {
         ([], _) if photo.unclear > 0 => bail!("the bird in {name} {HIDDEN}"),
         ([], _) => bail!("no bird in {name}"),
         ([bird], None) => Ok(bird),

@@ -524,8 +524,7 @@ impl Stickers {
         });
         let pictures = Vec::from_iter(pictures.chain(own));
         let each = pixels / pictures.len().max(1);
-        let mut all = Vec::new();
-        for picture in pictures {
+        let some = pictures.into_iter().map(|picture| {
             let mut kinds: BTreeMap<[u8; 3], Vec<[u8; 3]>> = BTreeMap::new();
             for color in picture {
                 kinds
@@ -535,11 +534,16 @@ impl Stickers {
             }
             let share = |colors: &Vec<_>| (colors.len() as f32).sqrt();
             let whole = kinds.values().map(share).sum::<f32>().max(1.0);
-            for colors in kinds.values() {
+            let some = kinds.values().flat_map(|colors| {
                 let count = (each as f32 * share(colors) / whole).round() as usize;
-                all.extend((0..count).map(|k| colors[k * colors.len() / count]));
-            }
-        }
+                (0..count).map(move |k| colors[k * colors.len() / count])
+            });
+            Vec::from_iter(some)
+        });
+        let mut some = Vec::from_iter(some);
+        // The palette also depends on the order of the pixels, and the order of the birds in the list shouldn't matter.
+        some.sort_unstable();
+        let all = some.concat();
         let rows = (all.len() / WIDTH) as u32;
         RgbaImage::from_fn(WIDTH as u32, rows, |x, y| {
             let [r, g, b] = all[y as usize * WIDTH + x as usize];

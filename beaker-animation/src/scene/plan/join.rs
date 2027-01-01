@@ -8,7 +8,6 @@ use super::{Planner, Player};
 use crate::dice::For;
 use crate::pace::{Side, TURNS};
 use crate::scene::habit::Role;
-use crate::scene::View;
 
 /// The least room between a bird on a perch and its neighbors, in its own widths.
 const BESIDE: f32 = 0.04;
@@ -61,7 +60,7 @@ impl Planner<'_> {
             goes_right: !place.goes_right,
             ..place
         };
-        let can_turn = player.view != View::Front && self.is_free(&player, other);
+        let can_turn = player.can_turn() && self.is_free(&player, other);
         let turns = self.times(&[&player], TURNS, 0, 0.0, |_| can_turn);
         let turns = turns.into_iter().next().unwrap_or_default();
         let perch = &self.perches[place.perch];
@@ -89,7 +88,7 @@ impl Planner<'_> {
                 let place = Place {
                     perch,
                     along,
-                    goes_right: is_left == (dice.roll() < INWARD),
+                    goes_right: player.faces_right(is_left == (dice.roll() < INWARD)),
                 };
                 free.extend(Some(place).filter(|place| self.is_free(player, *place)));
             }

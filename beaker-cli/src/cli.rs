@@ -1465,6 +1465,11 @@ pub(crate) fn wind(text: &str) -> Result<f32, String> {
     number(text, least, most)
 }
 
+/// How large a bird is, compared with its usual size.
+pub(crate) fn scale(text: &str) -> Result<f32, String> {
+    number(text, 0.2, 5.0)
+}
+
 /// Parses a color name, `#rgb`, `#rrggbb` or `r,g,b`.
 fn color(text: &str) -> Result<[u8; 3], String> {
     let text = text.trim().to_lowercase();
