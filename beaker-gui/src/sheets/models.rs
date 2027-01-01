@@ -37,6 +37,7 @@ pub fn about(role: Role) -> (&'static str, &'static str) {
         Role::Cutout => ("Cutting out birds", "For cutouts and collages"),
         Role::Quality => ("Technical quality", "Scores the whole photo"),
         Role::Joints => ("Finding bones", "For \"Bones\" on a photo"),
+        Role::Surfaces => ("Finding water and ground", "For your own photos as backgrounds"),
     }
 }
 

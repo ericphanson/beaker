@@ -11,11 +11,11 @@
 | [Cutouts](cutouts.md) | HGNetV2 b0 | 30,000 | $2.50 |
 | [Quality](quality.md) | HGNetV2 b0 | 121,000 | $0.65 |
 
-The detector also has an addition that finds the [joints](joints.md) of a bird. It was trained on 869 labeled birds and 1,000 that a larger model had marked, for about $1.50 for rented GPUs.
+The detector also has an addition that finds the [joints](joints.md) of a bird. It was trained on 869 labeled birds and 1,000 that a larger model had marked, for about $1.50 for rented GPUs. Another one finds the [water, the ground and the sky](stages.md) in a photo that becomes the background of a [scene](../scenes.md). It was trained on 12,000 photos with labels for each pixel, on a server without a GPU.
 
 [Smaller files](smaller-files.md) explains how we later reduced the downloads of all four models by a quarter, without training them again.
 
-Three more pages are about birds that move through a [scene](../scenes.md): [Stages](stages.md) describes a second addition, which finds the water, the ground and the sky in a photo, and which beaker doesn't include yet. [A map of a bird's parts](parts.md) and [View, contact, activity and light](details.md) describe two models that we tested by hand and then didn't train.
+Two more pages are about birds that move through a scene: [A map of a bird's parts](parts.md) and [View, contact, activity and light](details.md) describe two models that we tested by hand and then didn't train.
 
 The costs are estimates from running times and account balances, and each page says what they include. The detector's page also covers the classifiers for poses and habitats. Version 3 of the detector and version 2 of the species model are smaller than the versions before them, and beaker has used both since version 0.8.
 
