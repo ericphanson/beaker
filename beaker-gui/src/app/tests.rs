@@ -2449,14 +2449,14 @@ fn a_touch_brings_the_piece_and_knobs_shape_it() {
     assert!((turned.angle - larger.angle - 5.0).abs() < 0.01);
     assert!((turned.middle() - there.middle()).length() < 1e-4);
     // The piece is the same on a color, and another flower begins with another piece.
-    click(&mut gui, "Black");
+    gui.get_by_label("Black").click_accesskit();
     settle(&mut gui);
     assert_eq!(piece(&gui), turned);
     click(&mut gui, "Shuffle");
     settle(&mut gui);
     let another = piece(&gui);
     assert!(another != turned && another != first);
-    click(&mut gui, "Suits the birds");
+    gui.get_by_label("Suits the birds").click_accesskit();
     settle(&mut gui);
     assert_eq!(piece(&gui), another);
 }
@@ -2489,6 +2489,61 @@ fn the_command_of_a_flower_has_its_piece_and_its_photo() {
     let command = file(&mut gui).command;
     assert_eq!(command.matches(".webp").count(), 1, "{command}");
     assert!(command.contains("--layout flower") && command.contains("--piece "));
+}
+
+#[test]
+fn a_flower_is_cut_from_the_photo_or_from_the_bird_on_a_color() {
+    for size in [PHONE, [1440.0, 900.0]] {
+        let mut gui = flower(size);
+        let go = |gui: &mut Gui, tab: &str| {
+            if size[0] < 760.0 {
+                click(gui, tab);
+                settle(gui);
+            }
+        };
+        let touch = |gui: &mut Gui, label: &str| {
+            // On a laptop, the colors are below the picker.
+            gui.get_by_label(label).click_accesskit();
+            settle(gui);
+        };
+        let chosen = |gui: &Gui| {
+            let is_on = |label: &&str| {
+                let node = gui.get_by_label(label);
+                let toggled = node.accesskit_node().toggled();
+                toggled == Some(egui::accesskit::Toggled::True)
+            };
+            let papers = ["Its photo", "Suits the birds", "Black"].into_iter();
+            Vec::from_iter(papers.filter(is_on))
+        };
+        // The picture, and the color in the command
+        let saved = |gui: &mut Gui| {
+            let bytes = picture(gui);
+            let command = file(gui).command;
+            let color = command.split(" --background ").nth(1);
+            let color = color.and_then(|color| color.split(' ').next());
+            (bytes, color.map(str::to_string))
+        };
+        go(&mut gui, "Paper");
+        let photo = saved(&mut gui);
+        assert_eq!((chosen(&gui), &photo.1), (vec!["Its photo"], &None));
+        assert_sees(&gui, &["Photo: the bird"]);
+        touch(&mut gui, "Suits the birds");
+        let suiting = saved(&mut gui);
+        assert_eq!(chosen(&gui), ["Suits the birds"]);
+        assert_sees(&gui, &["Cutout: only the bird"]);
+        touch(&mut gui, "Black");
+        let black = saved(&mut gui);
+        assert_eq!(chosen(&gui), ["Black"]);
+        assert!(suiting.1.is_some() && black.1.is_some() && suiting.1 != black.1);
+        assert!(suiting.0 != photo.0 && suiting.0 != black.0);
+        touch(&mut gui, "Its photo");
+        assert_eq!(chosen(&gui), ["Its photo"]);
+        assert!(saved(&mut gui) == photo);
+        for before in ["Black", "Suits the birds", "Its photo"] {
+            touch(&mut gui, "Undo");
+            assert_eq!(chosen(&gui), [before]);
+        }
+    }
 }
 
 #[test]

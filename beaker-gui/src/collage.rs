@@ -301,7 +301,7 @@ impl Knob {
                 Kind::Flower => "Petals",
                 Kind::Kaleidoscope => "Repeats",
                 Kind::Ribbons => "Rows",
-                _ => "Birds",
+                _ => "How many",
             },
             Self::Border => "Border",
             Self::Shadow => "Shadow",
@@ -429,11 +429,6 @@ impl Paper {
             _ => Finish::default(),
         }
     }
-
-    /// Whether flowers are cut from the photo itself, and not from the bird on a color.
-    pub fn is_of_photo(self) -> bool {
-        !matches!(self, Self::Color(_))
-    }
 }
 
 /// The shape and the size of the picture. The pixels of `Screen` are those of the screen in front of the person.
@@ -555,6 +550,8 @@ pub struct Recipe {
     /// `None` for what suits the screen.
     pub format: Option<Format>,
     pub paper: Paper,
+    /// Whether flowers and kaleidoscopes have no photo around the bird, also if no color was chosen.
+    pub is_cut_out: bool,
     /// The color of a heart, for example.
     pub sheet: Option<[u8; 3]>,
     /// In fractions, as in `Finish`. Patterns have none until somebody turns the knob.
@@ -578,6 +575,7 @@ impl Default for Recipe {
             word: WORD.into(),
             format: None,
             paper: Paper::Auto,
+            is_cut_out: false,
             sheet: None,
             border: None,
             shadow: None,
@@ -719,6 +717,19 @@ impl Recipe {
                 self.tune(kind).dials.set(dial, value);
             }
         }
+    }
+
+    /// Whether flowers and kaleidoscopes are cut from the photo itself, and not from the bird on a color.
+    pub fn is_of_photo(&self) -> bool {
+        !self.is_cut_out && !matches!(self.paper, Paper::Color(_))
+    }
+
+    /// Takes the paper that somebody has chosen for a design. Flowers and kaleidoscopes can also have the photo, which is
+    /// `None`.
+    pub fn take_paper(&mut self, paper: Option<Paper>, kind: Kind) {
+        let is_color = matches!(self.paper, Paper::Color(_));
+        self.is_cut_out = paper.is_some() && (self.is_cut_out || kind.is_from_photo());
+        self.paper = paper.unwrap_or(if is_color { Paper::Auto } else { self.paper });
     }
 
     /// Whether something can be behind the birds. The paper is a part of a print, and some patterns fill the picture.
@@ -1173,7 +1184,7 @@ impl Choice {
             design,
             style,
             choices,
-            is_from_photo: kind.is_from_photo() && paper == Paper::Auto,
+            is_from_photo: kind.is_from_photo() && recipe.is_of_photo(),
             size,
             paper,
             finish,
@@ -1603,6 +1614,30 @@ mod tests {
             let main = vec![photos[1].clone(); count];
             let command = plan.command(&photos, &main);
             assert_eq!(command.matches(" --main 'b c.jpg'").count(), count);
+        }
+    }
+
+    #[test]
+    fn a_flower_is_cut_from_the_photo_or_from_the_bird_on_a_color() {
+        let mut recipe = Recipe::default();
+        let mut take = |paper, kind| {
+            recipe.take_paper(paper, kind);
+            let choice = Choice {
+                recipe: recipe.clone(),
+                ..Choice::default()
+            };
+            let plan = choice.plan(Kind::Flower, &seats(0..1), [300, 200]);
+            (plan.is_from_photo, recipe.paper)
+        };
+        let (auto, color) = (Paper::Auto, Paper::Color([1, 2, 3]));
+        // Other designs don't change it, unless they get a color.
+        assert_eq!(take(Some(auto), Kind::Ribbons), (true, auto));
+        assert_eq!(take(Some(color), Kind::Ribbons), (false, color));
+        assert_eq!(take(Some(auto), Kind::Ribbons), (true, auto));
+        for paper in [auto, color] {
+            assert_eq!(take(Some(paper), Kind::Flower), (false, paper));
+            assert_eq!(take(Some(auto), Kind::Ribbons), (false, auto));
+            assert_eq!(take(None, Kind::Flower), (true, auto));
         }
     }
 
