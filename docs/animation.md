@@ -164,8 +164,8 @@ The page has three ways in which birds can move. "On the move" and "At rest" are
 | Birds | "How many", and a picture of each bird, also of those that are left out, with the reason | The birds of the collage |
 
 - **The three knobs** are the `Lively` of the library: how often something happens, how far birds move, and how fast. Every default is calm, and the knobs make the picture livelier. Their scales aren't linear, so that the default and round values are easy to reach. While a knob is turned, the old motion goes on.
-- **A bird that is touched** has tabs of its own. In a scene, these are "Motion", other photos of it, and why it does what it does. In a collage, its joints can be corrected.
-- **"Motion" of a single bird** has what it can do in this scene, on which side it is, and how often and how much it moves compared with the others (`Choice::wishes`). "Auto" leaves it to beaker. Dots show where it goes. Only this bird gets another place, and the choice outlasts "Shuffle". A hint says so once, for four seconds, unless somebody has touched a bird before.
+- **A bird that is touched** has tabs of its own. In a scene, these are "Motion", other photos of it, and why it does what it does. In a collage, its joints can be corrected. A hint says once, for four seconds, that birds can be touched, unless somebody has done that before.
+- **"Motion" of a single bird** has what it can do in this scene, on which side it is, and how often and how much it moves compared with the others (`Choice::wishes`). "Auto" leaves it to beaker. Dots show where it goes. Only this bird gets another place, and the choice outlasts "Shuffle".
 - **Joints from the detector.** Once the birds are cut out and are to move, beaker looks for their joints (`Cut::with_joints`), and keeps them together with the cutouts. Until then, the birds move with the joints from their outlines, and then all of them change at once. The joints of the example photos are already known (`examples/joints.json`).
 
 How a collage moves:
