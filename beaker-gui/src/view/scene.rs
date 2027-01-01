@@ -760,7 +760,9 @@ impl Collages {
             for (why, count) in self.scenes.left_out().into_iter().take(lines) {
                 let text = format!("{count} left out: {}", why.known.to_lowercase());
                 if photo.is_some() && why.known.ends_with(MARKED) {
-                    is_touched |= why::link(ui, &text);
+                    // It is clear which photo, and a phone has no room for more.
+                    let text = text.trim_end_matches(" in the photo");
+                    is_touched |= why::link(ui, text);
                     continue;
                 }
                 match why.so.strip_prefix("Left out, because ") {

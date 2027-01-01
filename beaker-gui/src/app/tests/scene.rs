@@ -230,7 +230,7 @@ fn a_person_says_where_birds_have_a_place_in_their_photo() {
         wait(&mut gui);
         assert_sees(&gui, &["Scene: ", "Save GIF"]);
         // The line says why birds are missing, and leads to where that can be changed.
-        click_first(&mut gui, "marked in the photo");
+        click_first(&mut gui, " marked");
         assert_sees(&gui, &["Top of the ground: 60%"]);
         click(&mut gui, "Done");
         // Another background, and back without marking everything again.
