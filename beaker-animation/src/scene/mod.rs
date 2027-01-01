@@ -173,6 +173,9 @@ pub struct Choice {
     pub most: usize,
     /// The birds of the list that are in the photo behind the scene already.
     pub there: Vec<usize>,
+    /// The birds of the list that somebody has chosen one by one. They come first, and are only left out if the scene has no
+    /// place for what they do, for example no water.
+    pub wanted: Vec<usize>,
     /// Which photo each bird is from. Only one photo of each series is used, because the others show the same birds. Empty if
     /// there is only one of each.
     pub shots: Vec<Shot>,

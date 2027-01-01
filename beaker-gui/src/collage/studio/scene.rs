@@ -377,6 +377,7 @@ impl Studio {
             there: (0..numbers.len())
                 .filter(|k| there.contains(&numbers[*k]))
                 .collect(),
+            wanted: Vec::new(),
             // The collage has only one photo of each series, unless a person wants more.
             shots: Vec::new(),
         };

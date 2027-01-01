@@ -61,6 +61,8 @@ const FEW: usize = 3;
 #[derive(Clone)]
 struct Player<'a> {
     bird: usize,
+    /// Somebody has chosen it.
+    is_wanted: bool,
     role: Role,
     habit: Habit,
     view: View,
@@ -197,6 +199,7 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
             let (view, why_view) = View::of(bird, &skin.rig);
             Player {
                 bird: k,
+                is_wanted: choice.wanted.contains(&k),
                 role,
                 habit,
                 view,
@@ -227,7 +230,7 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
     let has = choice.stage.as_ref().map(Has::of);
     left_out.extend(drop_repeated(&mut players, choice, |player| {
         let is_fine = fault(player).is_none() && has.is_none_or(|has| has.suits(player.role));
-        (is_fine, player.worth(birds))
+        (player.is_wanted, is_fine, player.worth(birds))
     }));
     let faults = Vec::from_iter(players.iter().map(fault));
     let without = faults.iter().filter(|fault| fault.is_none()).count();
@@ -239,10 +242,13 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
         let Some(fault) = faults.next().flatten() else {
             return true;
         };
-        let is_shown = shows_large || !fault.is_large && without < FEW;
+        let is_shown = player.is_wanted || shows_large || !fault.is_large && without < FEW;
         let why = |so| Reason::new(fault.known, fault.from, so);
         if is_shown {
-            let but = "but in the scene, because there are few other birds to choose from";
+            let but = match player.is_wanted {
+                true => "but in the scene, because you chose it",
+                false => "but in the scene, because there are few other birds to choose from",
+            };
             let why = why(fault.known).says(&format!(" in your photo, {but}."));
             player.flaw = Some(why);
         } else {
@@ -733,15 +739,15 @@ impl Has {
     }
 }
 
-/// Keeps the best photo of each series. Returns the birds of the others. In a scene at rest, a bird in the air can be the same as
+/// Keeps the best photo of each series, and those that somebody has chosen. Returns the birds of the others. In a scene at rest, a bird in the air can be the same as
 /// one that rests, so the series has a photo for each.
 fn drop_repeated(
     players: &mut Vec<Player>,
     choice: &Choice,
-    worth: impl Fn(&Player) -> (bool, f32),
+    worth: impl Fn(&Player) -> (bool, bool, f32),
 ) -> Vec<(usize, Reason)> {
     let flies = |player: &Player| choice.plot == Plot::Rest && player.role == Role::Fly;
-    let mut best: BTreeMap<(usize, bool), ((bool, f32), usize)> = BTreeMap::new();
+    let mut best = BTreeMap::new();
     for player in players.iter() {
         if let Some(shot) = choice.shots.get(player.bird) {
             let one = (worth(player), shot.photo);
@@ -756,7 +762,7 @@ fn drop_repeated(
         let shot = choice.shots.get(player.bird);
         let is_best = shot.is_none_or(|shot| {
             let (_, photo) = best[&(shot.series, flies(player))];
-            photo == shot.photo
+            player.is_wanted || photo == shot.photo
         });
         if !is_best {
             let why = Reason::new("Clearer in another photo", Source::Photo, LEFT_OUT);
@@ -804,8 +810,8 @@ fn drop_misfits(players: &mut Vec<Player>, plot: Plot, has: Has) -> Vec<(usize, 
     left_out
 }
 
-/// Keeps at most so many birds: the clearest ones, of as many species as possible. Returns the others. The bird
-/// `chosen` stays.
+/// Keeps at most so many birds: those that somebody wants, and then the clearest ones, of as many species as possible. Returns
+/// the others. The bird `chosen` stays.
 fn pick(
     players: &mut Vec<Player>,
     birds: &[Bird],
@@ -818,7 +824,7 @@ fn pick(
     }
     let mut dice = Dice::new(seed ^ 0x51c7);
     let mut score = |player: &Player| {
-        let is_chosen = chosen == Some(player.bird);
+        let is_chosen = player.is_wanted || chosen == Some(player.bird);
         player.worth(birds) + if is_chosen { 1e3 } else { 0.0 } + dice.between(0.0, 0.3)
     };
     let scores = Vec::from_iter(players.iter().map(&mut score));
@@ -881,7 +887,9 @@ fn find_pair(
             let is_side = takeoff.is_from_side && other.view != View::Front;
             let sharp = birds[other.bird].crisp().min(birds[one.bird].crisp());
             // A leap needs legs.
-            let score = if is_side { 2.0 } else { 0.0 }
+            let wanted = [one, other].into_iter().filter(|player| player.is_wanted);
+            let score = 10.0 * wanted.count() as f32
+                + if is_side { 2.0 } else { 0.0 }
                 + if one.hides_feet() { 0.0 } else { 2.0 }
                 + (sharp / 200.0).min(1.0)
                 + dice.roll();

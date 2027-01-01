@@ -373,6 +373,7 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
         plot: args.plot,
         most: args.birds.into(),
         there,
+        wanted: Vec::new(),
         shots,
     };
     let scene = Arc::new(Scene::new(birds, &skins, &choice));

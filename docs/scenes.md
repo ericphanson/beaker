@@ -57,7 +57,9 @@ Such a bird is no longer complete, though. If a dropped piece was at the tail or
 
 We chose the rule with the same pieces, so these numbers are a little too good.
 
-**Series.** A burst shows the same bird again and again, and three killdeers in the same pose look like a mistake. So a scene only uses one photo of each series, as `beaker cull` groups them: photos in the same directory that are at most two seconds apart. It is the clearest photo whose birds have a place in the scene. All birds in that photo stay, because they are different ones. In a scene at rest, a bird can also have a photo from the same series in which it flies away. If your own photo is the background, the others of its series aren't used. The GUI chooses the birds itself and passes only one photo of each series, unless you add more.
+**Series.** A burst shows the same bird again and again, and three killdeers in the same pose look like a mistake. So a scene only uses one photo of each series, as `beaker cull` groups them: photos in the same directory that are at most two seconds apart. It is the clearest photo whose birds have a place in the scene. All birds in that photo stay, because they are different ones, and so do those in several crops of it. In a scene at rest, a bird can also have a photo from the same series in which it flies away. If your own photo is the background, the others of its series aren't used. The GUI chooses the birds itself and passes only one photo of each series, unless you add more.
+
+**Chosen birds.** A program can pass birds that somebody has picked one by one (`Choice::wanted`). They come before clearer ones, also if something is wrong with them, and are only left out if the scene has no place for what they do, for example no water.
 
 **Unclear birds.** Sometimes beaker knows neither the pose of a bird nor where its legs are. It would sit on a wire, which can contradict the photo: in one of our examples, this was a pelican that swims. It is left out if there are at least three others. Of 331 birds in our scenes, 105 would sit on a wire, and 15 of these are unclear. 13 of the 15 are left out anyway, because they overlap another bird.
 
