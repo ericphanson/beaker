@@ -77,6 +77,14 @@ impl Backdrops {
         }
     }
 
+    /// The picture that was chosen last, once its file is there.
+    pub fn there(&self) -> Option<Scenery> {
+        self.file
+            .as_ref()
+            .and(self.chosen)
+            .map(|(scenery, _)| scenery)
+    }
+
     /// Since when somebody waits for a file.
     pub fn since(&self) -> Option<f64> {
         let (_, since) = self.chosen.filter(|_| self.file.is_none())?;
