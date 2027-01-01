@@ -255,11 +255,31 @@ Of the 109 standing birds with a label on both legs, 58 can walk even with perfe
 
 The same is true for wings: of 204 flying birds, 146 can beat all visible wings with perfect joints. Among the other 58, the rig adds a wing that has no label to 21 birds, usually because it finds the shape of a second wing in the outline. In 12, a wing lies somewhere else than its label, in 13, one is missing, mostly because another bird overlaps this one, and 12 have the right wings, but they can hardly move in this view.
 
-### Teacher, and the rules for what it may mark
+### A teacher that marks more birds
+
+Labels from agents cost time and tokens, and after about 300 birds, more of them no longer helped the feet. So we trained a large network on our labels, which then marks the joints of thousands of other birds, and the head learns from these, too.
+
+The teacher is [DINOv2](https://github.com/facebookresearch/dinov2) (ViT-B/14 with registers), which has 87 million weights and would be far too large for beaker. Its code and its weights have the Apache License 2.0, and its authors trained it on photos without any labels. So everything that the teacher knows about joints comes from our own labels. `detector_model/joints/teacher.py` fine-tunes it on a square of 448 pixels around the bird, for 80 epochs, with lower learning rates for the early layers and the same loss as for the head. That takes 20 to 45 minutes on a GPU.
+
+Five teachers were trained in the same cross-validation as the head, with only the 456 labeled birds of the first round for each. Every joint is better than with the head:
+
+| | Head of the first round | Teacher |
+|---|---|---|
+| Visible joints within 10%, reported or not | 88.5% | 95.6% |
+| Feet | 66% | 76% |
+| Wings | 75% | 91% |
+
+The teacher is too certain which joints are visible. If its logits are divided by 3, they fit the labels of the cross-validation, and the head learns from these probabilities instead of a yes or no.
+
+**The birds to be marked** are from 26,800 photos on iNaturalist with a CC0 or CC BY license. `more_birds.py` keeps birds under the same conditions as for the labels, which left 13,675 by 4,500 photographers, 1,042 of them flying. None of these photographers has a bird in dev or a test. In each fold of the cross-validation, the teacher that hasn't seen the held-out birds marks the others, and birds by the photographers of the held-out ones are left out.
+
+For a smaller set of 1,000, we chose 400 standing birds of which the teacher is sure that it sees both legs, 200 of which it isn't sure, 250 flying ones and 150 random ones.
+
+### Rules for the marked birds
 
 This section was written on January 1, 2027 at 01:53 UTC, when the teacher was measured, and before any head was trained with birds that it had marked.
 
-**The teacher** is DINOv2 (ViT-B/14), fine-tuned on our labels. It is much larger than the detector, so beaker can't use it, but it can mark the joints of thousands of other birds from which the head learns. Five teachers were trained in the same cross-validation as the head. The rule for which joints they may mark was written down after the first fold and before the other four. For legs and feet, it asked for at least 6 points more standing feet with the same share of false ones, and a 95% interval without zero. That was met. For wings, it asked for a higher share of birds with all visible wings in place in each of the five folds. That wasn't met: the teacher is better in four folds and by 15 points over all, but in the first fold it has 28 of 34 birds right, and the head has 29. This fold was already known when the rule was written, so the rule was badly chosen. We keep to it nevertheless, and the marks for wings don't count as confirmed.
+**What the teacher may mark.** The rule for which joints the teachers may mark was written down after the first fold and before the other four. For legs and feet, it asked for at least 6 points more standing feet with the same share of false ones, and a 95% interval without zero. That was met. For wings, it asked for a higher share of birds with all visible wings in place in each of the five folds. That wasn't met: the teacher is better in four folds and by 15 points over all, but in the first fold it has 28 of 34 birds right, and the head has 29. This fold was already known when the rule was written, so the rule was badly chosen. We keep to it nevertheless, and the marks for wings don't count as confirmed.
 
 Two questions are left, which are about the head and not about the teacher. All results are from the cross-validation on the 550 birds of the first round, and each variant counts as the mean of two seeds. The teacher of a fold hasn't seen its birds, and no photographer of the held-out birds has a marked bird in the training. The two measures above decide.
 
