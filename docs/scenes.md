@@ -186,8 +186,11 @@ These are the pictures that come with beaker. Heights are fractions of the heigh
 | park | 0 | 0.50 | | 0.68 to 1.0 | town or garden, forest |
 | farm | 0.46 | 0.473 | | 0.78 to 1.0 | open land, town or garden |
 | common | 0.49 | 0.50 | | 0.70 to 0.97 | open land, town or garden |
+| marsh | 0.36 | 0.363 | 0.505 to 0.575 | 0.885 to 0.955 | wetland, open land |
+| forest | 0.40 | 0.40 | | | forest |
+| glade | 0 | 0.33 | | 0.56 to 0.95 | forest, town or garden |
 
-The last three are photos of real places (`Scenery::is_place`). Beaker never chooses them by itself, so they only appear if somebody asks for them.
+The last six are photos of real places (`Scenery::is_place`). Beaker never chooses them by itself, so they only appear if somebody asks for them.
 
 **Which one is chosen.** First, the stage needs a place for the birds: water if some swim, ground if some walk. Among those that have it, beaker takes the one that looks most like the habitats in the photos. Water without swimmers and ground without walkers count against a picture, because they look empty, unless up to seven birds sit on something there. Without a habitat, beaker takes the first one in the table that suits. If birds hide their feet, each of them counts for the dunes, where they can stand behind the grass. If some birds are on the ground and others on the water, only the sea and the waves are left.
 
@@ -203,7 +206,7 @@ A picture that somebody chooses can lack a place for some birds. These are left 
 
 In front of a painting, birds can have any size that looks good. A photo of a place is different. People know how large a bench or a leaf is, so a bird of the wrong size looks pasted on, and in the first trials, this was more important than everything else.
 
-**Sizes.** `Stage::eye` is the height of the camera above the ground, 1.6 meters in our photos. Everything that is as high as the camera is at the height of the horizon, wherever it stands. So on the ground at the height `y`, one meter is `(y - horizon) / eye` of the height of the picture, and no other measurement is needed. `Perch::meter` is the same for a bough or a roof, measured with something whose size is known. The roof in "farm" comes toward the camera, so it has one length for each end, and birds get larger along it.
+**Sizes.** `Stage::eye` is the height of the camera above the ground. It is 1.6 meters in most of our photos, and 1.3 in "glade". "Marsh" was taken from higher up: with 5.3 meters, the rushes at its near edge are about 70 cm high. Everything that is as high as the camera is at the height of the horizon, wherever it stands. So on the ground at the height `y`, one meter is `(y - horizon) / eye` of the height of the picture, and no other measurement is needed. `Perch::meter` is the same for a bough or a roof, measured with something whose size is known. Nothing beside the bare bough in "forest" has a known size, so its scale is an estimate. The roof in "farm" comes toward the camera, so it has one length for each end, and birds get larger along it.
 
 **Larger than in nature.** At true sizes, a robin on a lawn has 15 pixels on a laptop, and nobody finds it. So birds on the ground, and separately those that sit, are enlarged if the one in the middle would be small, up to 2.5 times (`SEEN` and `LARGER` in `plan/real.rs`). Small birds also prefer the near part of the ground. Birds in the air can be at any distance, so they only have to match the others. They stay above the horizon, because below it they would fly lower than the eyes of a person.
 
@@ -214,6 +217,11 @@ In front of a painting, birds can have any size that looks good. A photo of a pl
 | park | 0.97 | 1.06 | 0.02 |
 | farm | 0.66 | 0.88 | 0.08 |
 | common | 0.60 | 0.62 | 0.06 |
+| marsh | 1.0 | | 0.02 |
+| forest | 0.8 | | 0.12 |
+| glade | 0.9 | | 0 |
+
+For the last three, we chose the values by eye only. The birds in "marsh" and "glade" are near, and the air is clear. With a `haze` of 0.05 to 0.08, black birds looked transparent there. In "forest", the bough is in the mist, and so are the birds.
 
 `Choice::light` is the part of it that birds get: 1 is all of it, and 0 leaves them as they are in their photos. Collages and prints never use it.
 
