@@ -141,6 +141,8 @@ We also looked at numbers without a criterion:
 
 ![Six test photos with bands, a horizon and some birds](../models/stages-test.jpg)
 
+*Photos, from left to right. First row: [As gaviotas](https://www.flickr.com/photos/ddacal/5601613616/) by diegodacal ([CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/)), [photo 554580612](https://www.inaturalist.org/photos/554580612) by Jake B ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)), [photo 243338130](https://www.inaturalist.org/photos/243338130) by Aurélien Coste ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Second row: [photo 428894215](https://www.inaturalist.org/photos/428894215) by Madison Hart ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), [Wood Ducks](https://www.flickr.com/photos/juliejordanscott/5257423759/) by juliejordanscott ([CC BY 2.0](https://creativecommons.org/licenses/by/2.0/)), [photo 400471891](https://www.inaturalist.org/photos/400471891) by Mr. Satterly ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)). We made the photos smaller, and added the bands, the horizon and the birds. Because of the first photo, the picture as a whole is under [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/), and not under the license of beaker's code.*
+
 Birds are placed at random in the bands of water (blue) and ground (orange). The white ones are in a right place according to the labels, and the red ones in a wrong place. The dashed line is the horizon, if it is in the photo. The first row has the three photos with the most birds in a wrong place, and the second row three that were drawn at random from the 30 photos with at most 10%:
 
 1. A wet beach, which the head takes for shallow water. All birds are in a wrong place.
@@ -161,7 +163,7 @@ Of the 44 good stages with water or ground, 11 are not offered with a band. Six 
 
 - **High grass** is still taken for a lawn sometimes, although it was rare in the photos of reeds that we kept out of the training (1%). This is the most common error in the test.
 - **Wet sand** with a reflection looks like water.
-- **Blurred backgrounds** count as ground if the labelers could tell what they are. Nothing warns that a sharp bird in them looks odd.
+- **Blurred backgrounds**, as in the last picture above, count as ground if one can tell what they are. The band is right, but a sharp bird in front of the blur seems to float, so this is a bad stage. Nothing warns about it yet. beaker could compare the detail in the rows of the band with that of the photo's own birds, or apply its [blur score](../blur-score/README.md) to these rows. We tried neither.
 - **Photos without birds** are only in the training of the map. The score learned from photos with birds, so we don't know how well it works for landscapes without any.
 - All labels for the test and for dev are by agents and by the author, who are AI models. They may share errors that the second labeling doesn't show.
 - The judgment of what a good stage is comes from the author alone, who looked at 590 small pictures. The labelers of the test agreed with the resulting score, but we didn't ask any people.
@@ -169,16 +171,5 @@ Of the 44 good stages with water or ground, 11 are not offered with a band. Six 
 ## Credits
 
 The map learned from the [COCO-Stuff](https://github.com/nightrome/cocostuff) annotations by Holger Caesar, Jasper Uijlings and Vittorio Ferrari, and the [COCO](https://cocodataset.org) annotations of the COCO Consortium, which are both under CC BY 4.0. We merged their classes into four and reduced them to 40 x 40 cells.
-
-The photos in the picture above, from left to right, with bands and birds added by us:
-
-| | Photographer | License |
-|---|---|---|
-| 1 | [diegodacal](https://www.flickr.com/photo.gne?id=5601613616) on Flickr | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/), also for our version of this photo |
-| 2 | [Jake B](https://www.inaturalist.org/photos/554580612) on iNaturalist | CC0 |
-| 3 | [Aurélien Coste](https://www.inaturalist.org/photos/243338130) on iNaturalist | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| 4 | [Madison Hart](https://www.inaturalist.org/photos/428894215) on iNaturalist | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| 5 | [juliejordanscott](https://www.flickr.com/photo.gne?id=5257423759) on Flickr | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
-| 6 | [Mr. Satterly](https://www.inaturalist.org/photos/400471891) on iNaturalist | CC0 |
 
 The pages of all test photos are in `detector_model/results/stages-test.csv`, and the result for each of them is in `stages-test-rows.csv`.
