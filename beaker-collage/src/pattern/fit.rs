@@ -118,12 +118,18 @@ impl Fit {
         seed: u64,
         tell: &mut dyn FnMut(f32, &Repeat) -> bool,
     ) -> Result<Repeat> {
-        /// Arrangements that are compared at the same time. This must not depend on the number of threads.
-        const AT_ONCE: usize = 8;
-        const POOL: usize = 4;
-        const NUDGES: usize = 3;
-        /// The fraction of the work that the first two steps are.
-        const DONE: [f32; 2] = [0.6, 0.9];
+        let mut search = self.start(birds, seed)?;
+        loop {
+            let goes_on = search.step();
+            let best = search.best();
+            if !tell(search.done(), &best) || !goes_on {
+                return Ok(best);
+            }
+        }
+    }
+
+    /// Begins a search of which the caller does one step after the other.
+    pub fn start(&self, birds: &[Bird], seed: u64) -> Result<Search> {
         ensure!(
             (1..=MOST).contains(&self.birds.len()),
             "a pattern of interlocking birds has 1 to {MOST} different birds, not {}",
@@ -132,88 +138,24 @@ impl Fit {
         for bird in &self.birds {
             ensure!(*bird < birds.len(), "there is no bird number {bird}");
         }
-        let bodies = self
-            .birds
-            .iter()
-            .map(|bird| Body::new(&birds[*bird], self.space));
-        let bodies = Vec::from_iter(bodies);
+        let bodies = self.birds.iter();
+        let bodies = Vec::from_iter(bodies.map(|bird| Body::new(&birds[*bird], self.space)));
         let mut dice = Dice::new(seed);
         let motifs = self.motifs(&mut dice);
-        let mut best = self.side_by_side(&bodies);
-        let coarse = COARSE[usize::from(self.birds.len() > 2)];
-
-        let mut pool: Vec<Rough> = Vec::new();
-        let mut shown = 0.0;
-        for (k, some) in motifs.chunks(AT_ONCE).enumerate() {
-            let rough = some
-                .par_iter()
-                .map(|motif| Rough::new(&bodies, motif, coarse));
-            pool.extend(Vec::from_par_iter(rough).into_iter().flatten());
-            pool.sort_by(|a, b| b.merit.total_cmp(&a.merit));
-            pool.truncate(POOL);
-            // The first of each clearly better kind is polished at once, so that there is something to see.
-            if let Some(first) = pool.first().filter(|first| first.merit > shown + 0.03) {
-                shown = first.merit;
-                let polished = first.polished(&bodies, dice.fork());
-                if polished.merit > best.merit {
-                    best = polished;
-                }
-            }
-            let done = ((k + 1) * AT_ONCE).min(motifs.len()) as f32 / motifs.len() as f32;
-            if !tell(DONE[0] * done, &self.named(&best)) {
-                return Ok(self.named(&best));
-            }
-        }
-        let pool = Vec::from_iter(pool.into_iter().map(|rough| (rough, dice.fork())));
-        let polished = pool
-            .par_iter()
-            .map(|(rough, dice)| rough.polished(&bodies, dice.clone()));
-        for polished in Vec::from_par_iter(polished) {
-            if polished.merit > best.merit {
-                best = polished;
-            }
-        }
-        // Then the turns change a little.
-        for step in 0..NUDGES {
-            let done = DONE[1] + (1.0 - DONE[1]) * step as f32 / NUDGES as f32;
-            if !tell(done, &self.named(&best)) {
-                return Ok(self.named(&best));
-            }
-            if best.places.len() < 2 || self.turn <= 0.0 {
-                break;
-            }
-            let wide = 5.0 / (1.0 + step as f32 / 2.0);
-            let tries = Vec::from_iter((0..POOL).map(|_| dice.fork()));
-            let nudged = tries.into_par_iter().map(|mut dice| {
-                let mut nudged = best.clone();
-                for place in &mut nudged.places {
-                    place.turn = wrap(place.turn + wide * dice.bell());
-                    if self.turn < 180.0 {
-                        place.turn = place.turn.clamp(-self.turn, self.turn);
-                    }
-                }
-                let shapes = shapes(&bodies, &nudged.places, FINE[0].0);
-                let tables = Tables::new(&shapes, FINE[0].0, None);
-                polish(&tables, &nudged, 3500, 2.5, &mut dice)
-            });
-            for nudged in Vec::from_par_iter(nudged) {
-                if nudged.merit > best.merit + 0.002 {
-                    best = nudged;
-                }
-            }
-        }
-        let best = self.named(&best);
-        tell(1.0, &best);
-        Ok(best)
-    }
-
-    /// With positions in the list of all birds instead of in that of the pattern.
-    fn named(&self, repeat: &Repeat) -> Repeat {
-        let mut repeat = repeat.clone();
-        for place in &mut repeat.places {
-            place.bird = self.birds[place.bird];
-        }
-        repeat
+        let mut search = Search {
+            fit: self.clone(),
+            best: self.side_by_side(&bodies),
+            bodies,
+            motifs,
+            dice,
+            pool: Vec::new(),
+            shown: 0.0,
+            round: 0,
+            jobs: Vec::new(),
+            tried: Vec::new(),
+        };
+        search.begin_round();
+        Ok(search)
     }
 
     /// The groups of turned and mirrored birds to try.
@@ -273,6 +215,178 @@ impl Fit {
             steps: [Point::new(far * count as f32, 0.0), Point::new(0.0, far)],
             places: (0..count).map(place).collect(),
             merit: 0.0,
+        }
+    }
+}
+
+/// A search for a dense arrangement, which can rest after each step.
+///
+/// It has rounds of jobs that don't depend on each other. A step does as many of them as there are threads, which does not
+/// change the result.
+pub struct Search {
+    fit: Fit,
+    bodies: Vec<Body>,
+    /// The groups of birds to try in the first rounds.
+    motifs: Vec<Vec<Place>>,
+    dice: Dice,
+    /// The best of them, in order.
+    pool: Vec<Rough>,
+    /// The merit of the last one that was polished at once.
+    shown: f32,
+    best: Repeat,
+    round: usize,
+    /// What is left to do in this round, and what it has found so far.
+    jobs: Vec<Job>,
+    tried: Vec<Tried>,
+}
+
+enum Job {
+    /// Finds the best arrangements of the motif with this number.
+    Try(usize),
+    /// Improves one of the pool.
+    Polish(usize, Dice),
+    /// Changes the turns of the best one by about so many degrees.
+    Nudge(f32, Dice),
+}
+
+enum Tried {
+    Rough(Option<Box<Rough>>),
+    Repeat(Repeat),
+}
+
+impl Search {
+    /// Motifs that are compared at the same time. This must not depend on the number of threads.
+    const AT_ONCE: usize = 8;
+    const POOL: usize = 4;
+    const NUDGES: usize = 3;
+    /// The fraction of the work that the motifs are, and the same with polishing.
+    const DONE: [f32; 2] = [0.6, 0.9];
+
+    /// Does a part of the work. Returns whether something is left.
+    pub fn step(&mut self) -> bool {
+        if !self.jobs.is_empty() {
+            let count = self.jobs.len().min(rayon::current_num_threads());
+            let jobs = Vec::from_iter(self.jobs.drain(..count));
+            let tried = jobs.into_par_iter().map(|job| self.work(job));
+            let tried = Vec::from_par_iter(tried);
+            self.tried.extend(tried);
+            if self.jobs.is_empty() {
+                self.end_round();
+                self.round += 1;
+                self.begin_round();
+            }
+        }
+        !self.jobs.is_empty()
+    }
+
+    /// The fraction of the work that is done.
+    pub fn done(&self) -> f32 {
+        if self.jobs.is_empty() {
+            return 1.0;
+        }
+        let part = self.tried.len() as f32 / (self.jobs.len() + self.tried.len()) as f32;
+        let [first, second] = Self::DONE;
+        match self.round.checked_sub(self.tries()) {
+            None => first * (self.round as f32 + part) / self.tries() as f32,
+            Some(0) => first + (second - first) * part,
+            Some(nudge) => {
+                second + (1.0 - second) * ((nudge - 1) as f32 + part) / Self::NUDGES as f32
+            }
+        }
+    }
+
+    /// The best arrangement so far, with positions in the list of all birds instead of in that of the pattern.
+    pub fn best(&self) -> Repeat {
+        let mut repeat = self.best.clone();
+        for place in &mut repeat.places {
+            place.bird = self.fit.birds[place.bird];
+        }
+        repeat
+    }
+
+    /// The number of rounds in which motifs are tried.
+    fn tries(&self) -> usize {
+        self.motifs.len().div_ceil(Self::AT_ONCE)
+    }
+
+    fn begin_round(&mut self) {
+        let first = self.round * Self::AT_ONCE;
+        let can_turn = self.best.places.len() > 1 && self.fit.turn > 0.0;
+        self.jobs = match self.round.checked_sub(self.tries()) {
+            None => {
+                let last = (first + Self::AT_ONCE).min(self.motifs.len());
+                (first..last).map(Job::Try).collect()
+            }
+            Some(0) if self.pool.is_empty() => {
+                self.round += 1;
+                return self.begin_round();
+            }
+            Some(0) => {
+                let pool = 0..self.pool.len();
+                pool.map(|k| Job::Polish(k, self.dice.fork())).collect()
+            }
+            Some(nudge) if nudge <= Self::NUDGES && can_turn => {
+                let wide = 5.0 / (1.0 + (nudge - 1) as f32 / 2.0);
+                let nudge = |_| Job::Nudge(wide, self.dice.fork());
+                (0..Self::POOL).map(nudge).collect()
+            }
+            Some(_) => {
+                // Whoever keeps the search only needs the best one.
+                self.pool = Vec::new();
+                Vec::new()
+            }
+        };
+    }
+
+    fn work(&self, job: Job) -> Tried {
+        let bodies = &self.bodies;
+        match job {
+            Job::Try(motif) => {
+                let coarse = COARSE[usize::from(bodies.len() > 2)];
+                Tried::Rough(Rough::new(bodies, &self.motifs[motif], coarse).map(Box::new))
+            }
+            Job::Polish(rough, dice) => Tried::Repeat(self.pool[rough].polished(bodies, dice)),
+            Job::Nudge(wide, mut dice) => {
+                let (mut nudged, limit) = (self.best.clone(), self.fit.turn);
+                for place in &mut nudged.places {
+                    place.turn = wrap(place.turn + wide * dice.bell());
+                    if limit < 180.0 {
+                        place.turn = place.turn.clamp(-limit, limit);
+                    }
+                }
+                let shapes = shapes(bodies, &nudged.places, FINE[0].0);
+                let tables = Tables::new(&shapes, FINE[0].0, None);
+                Tried::Repeat(polish(&tables, &nudged, 3500, 2.5, &mut dice))
+            }
+        }
+    }
+
+    fn end_round(&mut self) {
+        let is_nudged = self.round > self.tries();
+        for tried in std::mem::take(&mut self.tried) {
+            match tried {
+                Tried::Rough(rough) => self.pool.extend(rough.map(|rough| *rough)),
+                Tried::Repeat(repeat) => {
+                    let least = self.best.merit + if is_nudged { 0.002 } else { 0.0 };
+                    if repeat.merit > least {
+                        self.best = repeat;
+                    }
+                }
+            }
+        }
+        if self.round >= self.tries() {
+            return;
+        }
+        self.pool.sort_by(|a, b| b.merit.total_cmp(&a.merit));
+        self.pool.truncate(Self::POOL);
+        // The first of each clearly better kind is polished at once, so that there is something to see.
+        let first = self.pool.first();
+        if let Some(first) = first.filter(|first| first.merit > self.shown + 0.03) {
+            self.shown = first.merit;
+            let polished = first.polished(&self.bodies, self.dice.fork());
+            if polished.merit > self.best.merit {
+                self.best = polished;
+            }
         }
     }
 }

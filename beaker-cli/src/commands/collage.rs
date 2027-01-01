@@ -505,6 +505,7 @@ fn choices(args: &Collage) -> Choices {
         shadow: args.shadow.unwrap_or(0.0),
         star: None,
         piece: args.piece,
+        repeat: None,
         seed: args.seed,
         dials: args.adjust.iter().copied().collect(),
     }
