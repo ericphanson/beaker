@@ -97,6 +97,34 @@ pub(crate) enum Route {
 }
 
 impl Route {
+    /// The place of a bird that stays there, or the middle of the way of one that flies. `None` if it goes around.
+    pub fn middle(&self) -> Option<Point> {
+        match self {
+            Self::Circle(circle) => Some(circle.center),
+            Self::Pass(passes) => Some(passes.first()?.middle),
+            Self::Hover(hover) => Some(hover.at),
+            Self::Approach(approach) => Some(approach.middle()),
+            Self::Float(float) => Some(float.at),
+            Self::Sit(sit) => Some(sit.at),
+            Self::Swim(_) | Self::Ground(_) => None,
+        }
+    }
+
+    /// Moves the whole way of a bird that flies, so that its middle is there.
+    pub fn go_to(&mut self, to: Point) {
+        match self {
+            Self::Circle(circle) => circle.center = to,
+            Self::Pass(passes) => passes.iter_mut().for_each(|pass| pass.middle = to),
+            Self::Hover(hover) => hover.at = to,
+            Self::Approach(approach) => {
+                let by = to - approach.middle();
+                approach.from += by;
+                approach.to += by;
+            }
+            Self::Float(_) | Self::Swim(_) | Self::Ground(_) | Self::Sit(_) => {}
+        }
+    }
+
     /// How much larger a bird that stays in its place is there. For the others, this is about 1.
     pub fn near(&self) -> f32 {
         match self {
@@ -174,7 +202,8 @@ pub(crate) struct Pass {
     /// The width of the canvas, and how far outside of it the bird begins.
     pub across: f32,
     pub outside: f32,
-    pub height: f32,
+    /// Where it is after half of the time.
+    pub middle: Point,
     /// How much higher or lower it ends.
     pub slope: f32,
     pub rise: f32,
@@ -187,6 +216,15 @@ pub(crate) struct Pass {
 }
 
 impl Pass {
+    /// How far the middle is from the edge at which it comes.
+    fn halfway(&self) -> f32 {
+        if self.goes_right {
+            self.middle.x
+        } else {
+            self.across - self.middle.x
+        }
+    }
+
     fn at(&self, gone: f32, part: f32) -> Point {
         let far = self.speed * gone - self.outside;
         let x = if self.goes_right {
@@ -194,14 +232,16 @@ impl Pass {
         } else {
             self.across - far
         };
-        let y = self.height
-            + self.slope * (far / self.across - 0.5)
+        let y = self.middle.y
+            + self.slope * (far / self.across - self.halfway() / self.across)
             + self.rise * wave(self.waves * part + self.phase);
         Point::new(x, y)
     }
 
     fn spot(&self, time: f32, seconds: f32, body: &Body) -> Option<Spot> {
-        let gone = (time - self.starts).rem_euclid(seconds);
+        // If the middle is farther away, it comes earlier.
+        let starts = self.starts - (self.halfway() - self.across / 2.0) / self.speed;
+        let gone = (time - starts).rem_euclid(seconds);
         if self.speed * gone > self.across + 2.0 * self.outside {
             return None;
         }
@@ -252,6 +292,12 @@ pub(crate) struct Approach {
 }
 
 impl Approach {
+    /// Where it is after half of the time.
+    fn middle(&self) -> Point {
+        let [far, close] = self.distance;
+        self.from + (self.to - self.from) * (2.0 / (far + close))
+    }
+
     fn spot(&self, time: f32, seconds: f32) -> Option<Spot> {
         let gone = (time - self.starts).rem_euclid(seconds) / self.takes;
         if gone >= 1.0 {

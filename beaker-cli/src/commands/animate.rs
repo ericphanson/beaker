@@ -309,7 +309,10 @@ fn unmet(
     for photo in &cast.photos {
         let birds = scene.actors.iter();
         for actor in birds.filter(|actor| photo.birds.contains(&actor.bird)) {
-            let Some(wish) = wishes.get(&actor.bird) else {
+            // Somebody who has chosen a place for a bird that stands or sits wants it to stay there.
+            let is_placed = (named.get(&actor.bird)).is_some_and(|(_, who)| who.at.is_some());
+            let wish = wishes.get(&actor.bird);
+            let Some(wish) = wish.filter(|_| !is_placed || actor.role == scene::Role::Fly) else {
                 continue;
             };
             let who = match named.get(&actor.bird) {
@@ -632,6 +635,8 @@ fn in_scene(
         shots,
     };
     let scene = Arc::new(Scene::new(birds, &skins, &choice));
+    let remarks = plan::remarks(named, &choice.places, &scene);
+    remarks.iter().for_each(|text| log::warn!("{text}"));
     let unmet = Vec::from_iter(unmet(cast, named, &scene, &choice.wishes));
     if named.is_empty() {
         unmet.iter().for_each(|text| log::warn!("{text}"));

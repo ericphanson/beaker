@@ -1769,13 +1769,215 @@ fn birds_in_a_place_have_their_true_size() {
     }
 }
 
+/// A point of the background on the canvas.
+fn on_canvas(scene: &Scene, [x, y]: [f32; 2]) -> Point {
+    let whole = scene.part.size();
+    Point::new(
+        (x - scene.part.left) / whole.x * scene.size[0] as f32,
+        (y - scene.part.top) / whole.y * scene.size[1] as f32,
+    )
+}
+
+fn put(x: f32, y: f32) -> Where {
+    Where {
+        at: Some(At::Point([x, y])),
+        ..Where::default()
+    }
+}
+
+/// A wall or a sky, without any place for birds.
+fn nowhere(sky: f32) -> Stage {
+    Stage {
+        water: None,
+        ground: None,
+        horizon: None,
+        eye: None,
+        cover: None,
+        perches: Vec::new(),
+        birds: Vec::new(),
+        scenery: None,
+        sky,
+        ..Stage::of(Scenery::Farm)
+    }
+}
+
+#[test]
+fn a_bird_can_be_anywhere() {
+    let does = [OnGround, InVegetation, InWater, Flying];
+    let (birds, skins) = birds(&does);
+    let photo = Stage::of(Scenery::Park);
+    for (stage, is_wall) in [
+        (nowhere(0.0), true),
+        (nowhere(1.0), false),
+        (Stage::of(Scenery::Farm), false),
+        (photo, false),
+    ] {
+        for plot in [Plot::Roam, Plot::Rest] {
+            let places = [[0.3, 0.2], [0.5, 0.15], [0.7, 0.25], [0.5, 0.3]];
+            let chosen = Choice {
+                stage: Some(stage.clone()),
+                places: (0..).zip(places.map(|[x, y]| put(x, y))).collect(),
+                ..choice(1, plot)
+            };
+            let scene = Scene::new(&birds, &skins, &chosen);
+            assert!(scene.left_out.is_empty(), "{:?}", scene.left_out);
+            assert_eq!(scene.actors.len(), 4);
+            assert!(!scene.perches.iter().any(|perch| perch.is_drawn));
+            let middle = on_canvas(&scene, places[3]);
+            let flies = scene.actors.iter().find(|actor| actor.bird == 3).unwrap();
+            assert!((flies.route.middle().unwrap() - middle).length() < 0.1);
+            for time in [0.0, 13.0] {
+                for shown in scene.at(time, &skins) {
+                    let actor = &scene.actors[shown.actor];
+                    assert!(actor.reasons[0]
+                        .text
+                        .as_ref()
+                        .unwrap()
+                        .contains("put it there"));
+                    if shown.bird == 3 {
+                        continue;
+                    }
+                    let at = on_canvas(&scene, places[shown.bird]);
+                    assert!((shown.base - at).length() < 0.1);
+                    assert!(shown.ground.is_none() && shown.water.is_none());
+                    // Never a speck.
+                    assert!(shown.size > 25.0, "{plot:?} {is_wall}: {}", shown.size);
+                }
+            }
+        }
+    }
+    // On the ground, it has a shadow, and only there.
+    let farm = Stage::of(Scenery::Farm);
+    let [far, _] = farm.ground.unwrap();
+    for (y, on, is_there) in [
+        (far + 0.05, None, true),
+        (far - 0.1, None, false),
+        (farm.horizon.unwrap() - 0.1, Some("ground"), false),
+    ] {
+        let place = Where {
+            on: on.map(String::from),
+            ..put(0.5, y)
+        };
+        assert_eq!(place.mistake(Some(&farm)), None);
+        let chosen = Choice {
+            stage: Some(farm.clone()),
+            places: BTreeMap::from([(1, place)]),
+            ..choice(1, Plot::Rest)
+        };
+        let scene = Scene::new(&birds, &skins, &chosen);
+        let shown = scene.at(0.0, &skins);
+        let shown = shown.iter().find(|shown| shown.bird == 1).unwrap();
+        assert_eq!(shown.ground.is_some(), is_there, "{y}");
+    }
+}
+
+#[test]
+fn the_height_of_a_bird_depends_on_nothing_else() {
+    let does = [
+        OnGround,
+        InVegetation,
+        InWater,
+        Flying,
+        OnGround,
+        OnGround,
+        OnGround,
+    ];
+    let (birds, skins) = birds(&does);
+    let farm = Stage::of(Scenery::Farm);
+    let heights = [0.1, 0.25];
+    for (bird, place) in [
+        (0, Where::default()),
+        (0, put(0.5, 0.95)),
+        (1, put(0.5, 0.2)),
+        (3, put(0.5, 0.3)),
+    ] {
+        for stage in [&farm, &Stage::of(Scenery::Park), &Stage::of(Scenery::River)] {
+            for count in [4, 7] {
+                for height in heights {
+                    let place = Where {
+                        height: Some(height),
+                        scale: Some(3.0),
+                        ..place.clone()
+                    };
+                    let chosen = Choice {
+                        stage: Some(stage.clone()),
+                        places: BTreeMap::from([(bird, place)]),
+                        wanted: vec![bird],
+                        ..choice(2, Plot::Rest)
+                    };
+                    let scene = Scene::new(&birds[..count], &skins[..count], &chosen);
+                    let Some(k) = scene.actors.iter().position(|one| one.bird == bird) else {
+                        // There is no ground in front of the bridge.
+                        assert!(bird == 0);
+                        continue;
+                    };
+                    let shown = scene.at(0.0, &skins);
+                    let shown = shown.iter().find(|shown| shown.actor == k).unwrap();
+                    let now = scene.place(shown).height.unwrap();
+                    assert!(
+                        (now / height - 1.0).abs() < 1e-3,
+                        "{bird}: {now}, not {height}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_scene_tells_where_its_birds_are() {
+    let (birds, skins) = birds(&[OnGround, InVegetation, InWater, Flying]);
+    for plot in [Plot::Roam, Plot::Rest] {
+        let usual = Choice {
+            stage: Some(Stage::of(Scenery::Farm)),
+            ..choice(3, plot)
+        };
+        let scene = Scene::new(&birds, &skins, &usual);
+        for shown in scene.at(5.0, &skins) {
+            let actor = &scene.actors[shown.actor];
+            if shown.bird != actor.bird {
+                continue;
+            }
+            let choice = Choice {
+                places: BTreeMap::from([(actor.bird, scene.place(&shown))]),
+                wishes: BTreeMap::from([(
+                    actor.bird,
+                    Wish {
+                        way: Some(actor.way),
+                        ..Wish::default()
+                    },
+                )]),
+                part: Some(scene.part),
+                ..usual.clone()
+            };
+            let after = Scene::new(&birds, &skins, &choice);
+            let all = after.at(5.0, &skins);
+            let it = all.iter().find(|one| one.bird == shown.bird);
+            let Some(it) = it.filter(|_| actor.role != Role::Fly) else {
+                let same = after
+                    .actors
+                    .iter()
+                    .find(|one| one.bird == shown.bird)
+                    .unwrap();
+                let off = same.route.middle().unwrap() - actor.route.middle().unwrap();
+                assert!(off.length() < 0.1);
+                continue;
+            };
+            let off = (it.base - shown.base).length() / shown.size;
+            assert!(off < 0.5, "{plot:?} {}: {off}", shown.bird);
+            assert!((it.size / shown.size - 1.0).abs() < 1e-3);
+            assert_eq!(it.right.x > 0.0, shown.right.x > 0.0);
+        }
+    }
+}
+
 #[test]
 fn birds_are_where_somebody_wants_them() {
     let wanted = |on: &str, at: Option<At>, faces: Option<Side>| Where {
         on: Some(on.into()),
         at,
         faces,
-        scale: None,
+        ..Where::default()
     };
     let places = BTreeMap::from([
         (0, wanted("ridge", Some(At::Along(0.5)), Some(Side::Left))),
@@ -1801,20 +2003,15 @@ fn birds_are_where_somebody_wants_them() {
             };
             let scene = Scene::new(&birds, &skins, &choice);
             let of = |bird: usize| scene.actors.iter().find(|actor| actor.bird == bird);
-            // Somebody who flies in the photo can't stand on the ground.
-            let why = scene.left_out.iter().find(|(bird, _)| *bird == 3);
-            let why = why.unwrap().1.text.as_ref().unwrap();
-            assert!(why.contains("because it flies in your photo"), "{why}");
+            // A bird that flies in the photo can't stand there, so it flies.
+            let middle = of(3).unwrap().route.middle().unwrap();
+            assert!((middle - on_canvas(&scene, [0.3, 0.9])).length() < 0.1);
             for time in [0.0, 11.0, 29.0] {
                 let shown = scene.at(time, &skins);
                 for bird in [0, 1] {
                     let shown = shown.iter().find(|shown| shown.bird == bird).unwrap();
                     let at = places[&bird].point(&stage).unwrap();
-                    let whole = scene.part.size();
-                    let at = Point::new(
-                        (at.x - scene.part.left) / whole.x * size[0] as f32,
-                        (at.y - scene.part.top) / whole.y * size[1] as f32,
-                    );
+                    let at = on_canvas(&scene, [at.x, at.y]);
                     let off = (shown.base - at).length() / size[1] as f32;
                     assert!(off < 0.01, "bird {bird} of {seed}: {off}");
                 }
@@ -2057,7 +2254,23 @@ fn a_wrong_place_is_an_error_that_helps() {
         (Some("ground"), point, Some(&farm), None),
         (Some("ground"), None, None, None),
         (None, None, None, None),
-        (None, along, Some(&farm), Some("\"at\" needs \"on\"")),
+        // Anywhere in the picture, also where there is nothing of the kind.
+        (None, point, Some(&farm), None),
+        (Some("water"), point, Some(&farm), None),
+        (
+            Some("ground"),
+            Some(At::Point([0.4, 0.2])),
+            Some(&farm),
+            None,
+        ),
+        (None, along, Some(&farm), Some("needs \"on\"")),
+        (None, point, None, Some("needs a \"background\"")),
+        (
+            None,
+            Some(At::Point([0.4, 1.2])),
+            Some(&farm),
+            Some("from 0 to 1"),
+        ),
         (Some("ridge"), None, None, Some("needs a \"background\"")),
         (
             Some("bough"),
@@ -2065,6 +2278,7 @@ fn a_wrong_place_is_an_error_that_helps() {
             Some(&farm),
             Some("only \"ridge\", \"ground\""),
         ),
+        (Some("water"), None, Some(&farm), Some("only \"ridge\"")),
         (
             Some("ridge"),
             point,
@@ -2072,12 +2286,6 @@ fn a_wrong_place_is_an_error_that_helps() {
             Some("a number from 0 to 1"),
         ),
         (Some("ground"), along, Some(&farm), Some("a point [x, y]")),
-        (
-            Some("ground"),
-            Some(At::Point([0.4, 0.2])),
-            Some(&farm),
-            Some("above the horizon"),
-        ),
     ] {
         let why = mistake(on, at, stage);
         let is_right = match (wanted, &why) {

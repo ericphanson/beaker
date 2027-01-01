@@ -1,12 +1,14 @@
 //! Birds with a place that somebody has chosen. They are there first, and the others find their places around them.
 
 use beaker_collage::geometry::{Point, Rect};
+use beaker_collage::Perch;
 
 use super::perch::Place;
 use super::{Planner, Player, Why};
 use crate::dice::For;
 use crate::idle::Move;
 use crate::pace::{ahead, Side, Way};
+use crate::scene::brief::is_surface;
 use crate::scene::habit::{Role, View, ON_GROUND, STANDS};
 use crate::scene::route::{Float, Route, Sit};
 use crate::scene::stage::{Needs, Stage};
@@ -70,43 +72,76 @@ impl Player<'_> {
         self.view != View::Front && self.place.is_none_or(is_open)
     }
 
-    /// Gives it the role that it has on what somebody has chosen for it, whatever it does in its photo. A bird that flies there
-    /// can't have another one.
-    pub fn go_on(&mut self) {
-        let Some(on) = self.on().filter(|_| self.role != Role::Fly) else {
+    /// Gives it the role that suits what somebody has chosen, whatever it does in its photo. Without `on`, its place decides that: a
+    /// bird swims or wades if it does so in its photo and there is water, and otherwise it stands there, on the ground or in front
+    /// of anything else. Somebody who says what is there can know more about the picture than beaker, but there is nothing above
+    /// the horizon. A bird that flies can't have another role.
+    pub fn go_on(&mut self, stage: Option<&Stage>) {
+        let (Some(place), false) = (self.place, self.role == Role::Fly) else {
             return;
+        };
+        let point = stage.and_then(|stage| Some((stage, place.point(stage)?)));
+        let on = match (place.on.as_deref(), point) {
+            (Some(on), Some((stage, at))) if is_surface(on) => (!stage.is_above(at)).then_some(on),
+            (None, Some((stage, at))) => {
+                let swims = matches!(self.role, Role::Swim | Role::Wade);
+                let there = stage.surface(at);
+                there.filter(|there| swims || *there == "ground")
+            }
+            (None, None) => return,
+            (on, _) => on,
         };
         let has_legs = !self.skin.rig.legs.is_empty();
         let role = match on {
-            "ground" => Role::Walk,
-            "water" if self.role != Role::Swim && has_legs => Role::Wade,
-            "water" => Role::Swim,
-            _ => Role::Perch,
+            None | Some("ground") => Role::Walk,
+            Some("water") if place.on.is_none() => self.role,
+            Some("water") if self.role != Role::Swim && has_legs => Role::Wade,
+            Some("water") => Role::Swim,
+            Some(_) => Role::Perch,
         };
+        self.is_free = on.is_none();
         self.is_up = role == Role::Perch && matches!(self.role, Role::Walk | Role::Wade);
         self.role = role;
     }
 }
 
 impl Planner<'_> {
-    /// The place of this bird, which is at this point of the canvas. `None` if nobody can see it.
-    pub fn fixed(&self, player: &Player, at: Point) -> Option<Fixed> {
-        if !Rect::of_size(self.canvas).contains(at) {
-            return None;
-        }
-        if player.role != Role::Perch {
-            let near = self.sizes.at(at.y);
-            let perch = None;
-            return Some(Fixed { at, near, perch });
-        }
+    /// The place of this bird, which is at this point of the canvas. `has_distance` is whether the water or the ground is there.
+    pub fn fixed(&self, player: &Player, at: Point, has_distance: bool) -> Fixed {
         let mut perches = self.places.iter().enumerate();
-        let (number, perch) = perches.find(|(_, perch)| player.on() == Some(perch.called()))?;
-        let along = perch.nearest(at);
-        Some(Fixed {
-            at,
-            near: self.ruler(perch).near(along),
-            perch: Some((number, along)),
-        })
+        let is_it = |(_, perch): &(usize, &Perch)| player.on() == Some(perch.called());
+        let perch = perches.find(|one| player.role == Role::Perch && is_it(one));
+        let near = match perch {
+            Some((_, perch)) => self.ruler(perch).near(perch.nearest(at)),
+            None if has_distance => self.sizes.at(at.y),
+            None => self.usual_near(player),
+        };
+        let perch = perch.map(|(number, perch)| (number, perch.nearest(at)));
+        Fixed { at, near, perch }
+    }
+
+    /// How large a bird usually is in this scene, compared with its full size. In the sky or on a wall, nobody can say how far away it
+    /// is, and the distance below the horizon would make it a speck.
+    fn usual_near(&self, player: &Player) -> f32 {
+        if self.sizes.meter.is_some() {
+            return self.near_of(player);
+        }
+        let zone = self.ground.or(self.water);
+        zone.map_or(1.0, |[far, near]| self.sizes.at((far + near) / 2.0))
+    }
+
+    /// Lets a bird that flies do so around the place that somebody has chosen for it.
+    pub fn fly_around(&mut self, player: &Player) {
+        let Some(Fixed { at, .. }) = player.fixed else {
+            return;
+        };
+        let count = self.actors.len();
+        self.hover(&[player]);
+        self.fly(&[player]);
+        for number in count..self.actors.len() {
+            self.actors[number].route.go_to(at);
+            self.tracks[number] = self.track(&self.actors[number], player);
+        }
     }
 
     /// Lets a bird hop to these places beside its own, each at its moment. It is in its place again after it was away, or halfway
@@ -135,12 +170,13 @@ impl Planner<'_> {
 
     /// Puts a bird in its place.
     pub fn put(&mut self, player: &Player) {
-        let Some(Fixed { at, near, perch }) = player.fixed else {
+        let Some(Fixed { at, near, perch }) = player.fixed.filter(|_| player.role != Role::Fly)
+        else {
             return;
         };
+        let near = player.near_or(near);
         let mut dice = player.own.dice(For::Route);
-        // Most look into the scene.
-        let goes_right = player.faces_right((at.x < self.canvas.x / 2.0) == (dice.roll() < 0.75));
+        let goes_right = player.faces_right(player.looks_right());
         let turns = Vec::new();
         let (own, route, why) = if let Some((perch, along)) = perch {
             if self.perches.is_empty() {
@@ -172,6 +208,7 @@ impl Planner<'_> {
             });
             let so = match player.role {
                 Role::Wade => STANDS,
+                _ if player.is_free => "Stands there",
                 _ => ON_GROUND,
             };
             (player.clone(), route, Why::new(Way::Stay, "Stands", so))

@@ -2149,6 +2149,28 @@ fn a_plan_says_where_the_birds_are() {
     plan["birds"]["low"]["at"] = json!([0.6, 0.8]);
     animate(&plan);
     assert!(film != fs::read(folder.path("animation.gif")).unwrap());
+
+    // Anywhere else, beaker does it as well, and only remarks what may surprise somebody.
+    plan["birds"] = json!({
+        "sky": {"photo": "a.jpg", "at": [0.7, 0.2], "height": 0.2, "way": "walk"},
+        "hill": {"photo": "a.jpg", "on": "ground", "at": [0.6, 0.2]},
+        "lake": {"photo": "a.jpg", "on": "water", "at": [0.6, 0.85]},
+        "out": {"photo": "a.jpg", "at": [0.1, 0.5]},
+    });
+    let told = plan.to_string();
+    let told = fed(&folder, &["animate", "--plan=-", "--json"], told.as_bytes());
+    let said = errors(&told);
+    assert!(told.status.success(), "{said}");
+    let birds = &lines(&told)[0]["animation"]["birds"];
+    assert_eq!(birds.as_array().unwrap().len(), 4);
+    for hint in [
+        "sky: \"way\" has no effect",
+        "hill: its place is above the horizon",
+        "out: its place is outside",
+    ] {
+        assert!(said.contains(hint), "{said}");
+    }
+    assert!(!said.contains("lake"), "{said}");
 }
 
 #[test]

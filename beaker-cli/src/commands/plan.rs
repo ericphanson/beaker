@@ -5,7 +5,7 @@ use std::iter::repeat_n;
 use std::path::Path;
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
-use beaker::animation::scene::{Brief, Deed, Journey, Stage, Where, Who};
+use beaker::animation::scene::{Brief, Deed, Journey, Role, Scene, Stage, Where, Who};
 use beaker::collage::geometry::Rect;
 use beaker::collage::Bird;
 use beaker::count;
@@ -113,6 +113,8 @@ fn follow(args: &mut Animate, mut brief: Brief, folder: &Path) -> Result<Brief> 
             times.map(|times| valid(name, times, parse)).transpose()?;
         }
         scale(name, who.scale)?;
+        let height = who.height.map(|height| valid(name, height, cli::height));
+        height.transpose()?;
         for photo in [&mut who.photo].into_iter().chain(&mut who.flying) {
             *photo = folder.join(&photo);
             ensure!(
@@ -159,12 +161,10 @@ pub fn places(
     let place = |bird| {
         let who = named.get(&bird).copied();
         let mut place = brief.place(who.map(|(_, who)| who));
-        let has_both = |(_, who): (_, &Who)| {
-            let is_told = who.at.is_some() || !who.acts.is_empty();
-            is_told && (who.way.is_some() || who.side.is_some())
-        };
+        let has_both =
+            |(_, who): (_, &Who)| !who.acts.is_empty() && (who.way.is_some() || who.side.is_some());
         let mistake = match who.is_some_and(has_both) {
-            true => Some("with \"at\" or \"acts\", leave out \"way\" and \"side\"".into()),
+            true => Some("with \"acts\", leave out \"way\" and \"side\"".into()),
             false => place.mistake(stage),
         };
         if let Some((why, (name, _))) = mistake.zip(who) {
@@ -178,6 +178,34 @@ pub fn places(
         .filter(|(_, place)| *place != Where::default())
         .collect();
     (places, wrong)
+}
+
+/// What is there, but may look different from what somebody expects of the places in the plan.
+pub fn remarks(named: &Named, places: &BTreeMap<usize, Where>, scene: &Scene) -> Vec<String> {
+    let mut remarks = Vec::new();
+    for (bird, (name, who)) in named {
+        let Some(place) = places.get(bird).filter(|place| place.at.is_some()) else {
+            continue;
+        };
+        let mut actors = scene.actors.iter().filter(|actor| actor.bird == *bird);
+        let flies = actors.any(|actor| actor.role == Role::Fly);
+        if let Some(on) = place.on.as_ref().filter(|_| flies) {
+            remarks.push(format!(
+                "{name}: it flies in its photo, so it flies around its place and isn't on the {on}"
+            ));
+        } else if let Some(remark) = place.remark(&scene.stage, scene.part) {
+            remarks.push(format!("{name}: {remark}"));
+        }
+        if who.side.is_some() {
+            remarks.push(format!("{name}: \"side\" has no effect because of \"at\""));
+        }
+        if who.way.is_some() && !flies {
+            remarks.push(format!(
+                "{name}: \"way\" has no effect because of \"at\", where it stays"
+            ));
+        }
+    }
+    remarks
 }
 
 /// Leaves out the photos that the plan doesn't name, unless somebody has asked for more birds. Records of them still tell what is

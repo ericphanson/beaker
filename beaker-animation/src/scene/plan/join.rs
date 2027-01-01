@@ -99,7 +99,7 @@ impl Planner<'_> {
     fn is_free(&self, player: &Player, place: Place) -> bool {
         let perch = &self.perches[place.perch];
         let at = perch.at(place.along);
-        let near = self.ruler(perch).near(place.along);
+        let near = player.near_or(self.ruler(perch).near(place.along));
         let reach = player.reach(place.goes_right).map(|reach| reach * near);
         let beside = BESIDE * (reach[0] + reach[1]);
         let [left, right] = [at.x - reach[0], at.x + reach[1]];

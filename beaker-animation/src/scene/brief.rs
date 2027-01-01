@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use beaker_collage::geometry::Point;
+use beaker_collage::geometry::{Point, Rect};
 use serde::Deserialize;
 
 use super::{Plot, Stage};
@@ -55,6 +55,7 @@ pub struct Who {
     pub at: Option<At>,
     pub faces: Option<Side>,
     pub scale: Option<f32>,
+    pub height: Option<f32>,
     /// What it does, in any order.
     #[serde(default)]
     pub acts: Vec<Deed>,
@@ -164,25 +165,33 @@ impl Deed {
 pub struct Where {
     /// On what: `ground`, `water`, or what a [`Perch`](beaker_collage::Perch) of the background is called.
     pub on: Option<String>,
-    /// A bird with a place stays there.
+    /// A bird with a place stays there, and is never left out. One that flies does so around that place.
     pub at: Option<At>,
     /// The side to which it looks.
     pub faces: Option<Side>,
-    /// How many times as large as it would be there, if the scale of the background is known, and otherwise, as usual.
+    /// How many times as large as it would be there, if the scale of the background is known, and otherwise, as usual. What is usual
+    /// depends on how many birds there are, so another bird makes all others smaller.
     pub scale: Option<f32>,
+    /// The height of the bird as a part of the height of the picture. Nothing else changes it, and `scale` has no effect.
+    pub height: Option<f32>,
 }
 
 /// A place in the background.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(
     untagged,
-    expecting = "a place is a number from 0 to 1 on something, or a point [x, y] on the ground or the water"
+    expecting = "a place is a number from 0 to 1 on something, or a point [x, y] anywhere else"
 )]
 pub enum At {
     /// How far along a perch, from its first point at 0 to its last one at 1.
     Along(f32),
-    /// In fractions of the width and the height of the picture.
+    /// In fractions of the width and the height of the picture of the background, and not of the part that is shown.
     Point([f32; 2]),
+}
+
+/// Whether this is the name of the ground or the water, and not of something in the background.
+pub(super) fn is_surface(on: &str) -> bool {
+    ["ground", "water"].contains(&on)
 }
 
 impl Brief {
@@ -193,6 +202,7 @@ impl Brief {
             at: who.at,
             faces: who.faces,
             scale: who.scale,
+            height: who.height,
         });
         let mut place = place.unwrap_or_default();
         place.scale = place.scale.or(self.scale);
@@ -284,17 +294,33 @@ impl Who {
 
 impl Where {
     /// What is wrong about it with this background, or `None` if a bird can be there. Without a background, beaker chooses one that
-    /// suits the birds.
+    /// suits the birds. A point can be anywhere in the picture, also where beaker wouldn't put a bird.
     pub fn mistake(&self, stage: Option<&Stage>) -> Option<String> {
-        let Some(on) = &self.on else {
-            let why = "\"at\" needs \"on\", such as \"ground\"";
-            return self.at.map(|_| why.into());
-        };
-        let is_surface = ["ground", "water"].contains(&on.as_str());
+        let is_part = |at: &f32| (0.0..=1.0).contains(at);
+        if let Some(At::Point(at)) = self.at {
+            if !at.iter().all(is_part) {
+                return Some("a point is in fractions of the background, from 0 to 1".into());
+            }
+        }
+        let is_surface = self.on.as_deref().is_none_or(is_surface);
         let Some(stage) = stage else {
             let is_open = is_surface && self.at.is_none();
             return (!is_open).then(|| "a place needs a \"background\"".into());
         };
+        match (&self.on, self.at) {
+            (None, None) => return None,
+            (None, Some(At::Along(_))) => {
+                let why = "a number \"at\" something needs \"on\", and anywhere else, a place is a point [x, y]";
+                return Some(why.into());
+            }
+            (Some(on), Some(At::Along(_))) if is_surface => {
+                return Some(format!("a place on the {on} is a point [x, y]"));
+            }
+            // Somebody can know more about the picture than beaker.
+            (_, Some(At::Point(_))) if is_surface => return None,
+            _ => {}
+        }
+        let on = self.on.as_ref()?;
         let mut names = Vec::from_iter(stage.perches.iter().map(|perch| perch.called()));
         names.extend(stage.ground.map(|_| "ground"));
         names.extend(stage.water.map(|_| "water"));
@@ -314,25 +340,23 @@ impl Where {
                 return self.at.map(|_| why);
             }
         }
-        let is_part = |at: &f32| (0.0..=1.0).contains(at);
-        match self.at? {
-            At::Along(at) if is_surface || !is_part(&at) => Some(match is_surface {
-                true => format!("a place on the {on} is a point [x, y]"),
-                false => format!("a place on the {on} is a number from 0 to 1"),
-            }),
-            At::Point(_) if !is_surface => {
-                Some(format!("a place on the {on} is a number from 0 to 1"))
-            }
-            At::Point(at) if !at.iter().all(is_part) => {
-                let why = "a point is in fractions of the background, from 0 to 1";
-                Some(why.into())
-            }
-            At::Point([_, y]) => {
-                let is_above = stage.horizon.is_some_and(|horizon| y <= horizon);
-                is_above.then(|| format!("there is no {on} above the horizon"))
-            }
-            At::Along(_) => None,
+        let is_right = match self.at? {
+            At::Along(at) => is_part(&at),
+            At::Point(_) => false,
+        };
+        (!is_right).then(|| format!("a place on the {on} is a number from 0 to 1"))
+    }
+
+    /// What somebody may not expect, although nothing is wrong. `part` is what is shown of the background.
+    pub fn remark(&self, stage: &Stage, part: Rect) -> Option<String> {
+        let at = self.point(stage)?;
+        if !part.contains(at) {
+            return Some("its place is outside of the part of the background that is shown".into());
         }
+        let on = self.on.as_deref().filter(|on| is_surface(on))?;
+        stage
+            .is_above(at)
+            .then(|| format!("its place is above the horizon, so it is there without any {on}"))
     }
 
     /// The place in the picture of the background.

@@ -37,7 +37,7 @@ pub use stage::{Needs, Stage};
 pub use surfaces::CELLS;
 
 use crate::idle::Idle;
-use crate::pace::{Lively, Way, Wish};
+use crate::pace::{Lively, Side, Way, Wish};
 use crate::reason::Reason;
 use crate::skin::{Pose, Skin};
 use crate::wind::Wind;
@@ -74,6 +74,8 @@ pub struct Actor {
     pub cannot: Vec<Does>,
     /// Its feet can't be seen in the photo, so it stands behind something.
     is_hidden: bool,
+    /// It stands on the ground, where it has a shadow.
+    is_on_ground: bool,
     /// What it sits on: the position in [`Scene::perches`].
     pub perch: Option<usize>,
     /// It sits on a plant, which is in front of everything else.
@@ -203,7 +205,8 @@ pub struct Choice {
     pub wind: f32,
     /// What somebody wants of single birds, by their positions in the list.
     pub wishes: BTreeMap<usize, Wish>,
-    /// Where somebody wants single birds to be. Nothing may be [wrong](Where::mistake) about it.
+    /// Where somebody wants single birds to be. Nothing may be [wrong](Where::mistake) about it. Those with a [place](Where::at) are
+    /// never left out.
     pub places: BTreeMap<usize, Where>,
     /// The birds that somebody lets fly away. The others stay, unless nobody has been chosen and one of them can leave.
     pub journeys: BTreeMap<usize, Journey>,
@@ -333,6 +336,32 @@ impl Scene {
         shown
     }
 
+    /// The place of a bird at a moment, as in [`Choice::places`]. For one that flies, this is the middle of its way. Without the
+    /// `height`, a bird that somebody moves gets larger and smaller with the distance.
+    pub fn place(&self, shown: &Shown) -> Where {
+        let actor = &self.actors[shown.actor];
+        let at = actor.route.middle().unwrap_or(shown.base);
+        let (part, [width, height]) = (self.part, self.size.map(|side| side as f32));
+        let at = [
+            part.left + at.x / width * part.size().x,
+            part.top + at.y / height * part.size().y,
+        ];
+        let is_mirrored = shown.right.x < 0.0;
+        let goes_right = is_mirrored == matches!(actor.view(), View::Side { goes_right: false });
+        let side = if goes_right { Side::Right } else { Side::Left };
+        // In the air, it gets larger and smaller on its way.
+        let size = match actor.role {
+            Role::Fly => actor.body.size,
+            _ => shown.size,
+        };
+        Where {
+            at: Some(At::Point(at)),
+            faces: (actor.role != Role::Fly).then_some(side),
+            height: Some(2.0 * actor.body.half.y * size / height),
+            ..Where::default()
+        }
+    }
+
     /// The same if the wind also moves what birds sit on.
     fn seen(&self, time: f32, skins: &[Skin], air: Option<&Air>) -> Vec<Shown> {
         let mut shown = self.at(time, skins);
@@ -390,7 +419,6 @@ impl Actor {
         let (right, down) = (across * width, Point::new(-across.y, across.x));
         let base = spot.at - Point::new(0.0, above * size);
         let at = base - right * self.base.x - down * self.base.y;
-        let is_on_ground = self.role == Role::Walk && !self.is_hidden;
         let is_in_water = matches!(self.role, Role::Swim | Role::Wade);
         let depth = match self.role {
             Role::Fly => 0.1 * spot.near,
@@ -410,7 +438,8 @@ impl Actor {
             size,
             depth,
             water: is_in_water.then_some(spot.at.y + spot.air * size),
-            ground: is_on_ground.then_some((spot.at + Point::new(0.0, spot.air * size), spot.air)),
+            ground: (self.is_on_ground)
+                .then_some((spot.at + Point::new(0.0, spot.air * size), spot.air)),
             speed: spot.speed,
         }
     }

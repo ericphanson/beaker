@@ -1470,6 +1470,11 @@ pub(crate) fn scale(text: &str) -> Result<f32, String> {
     number(text, 0.2, 5.0)
 }
 
+/// How high a bird is, compared with the picture.
+pub(crate) fn height(text: &str) -> Result<f32, String> {
+    number(text, 0.01, 3.0)
+}
+
 /// Parses a color name, `#rgb`, `#rrggbb` or `r,g,b`.
 fn color(text: &str) -> Result<[u8; 3], String> {
     let text = text.trim().to_lowercase();

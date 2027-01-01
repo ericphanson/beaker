@@ -102,6 +102,9 @@ impl Planner<'_> {
     /// How large this bird will probably be, compared with its full size. Only in a place whose scale is known, because it makes a
     /// great difference there.
     pub fn near_of(&self, player: &Player) -> f32 {
+        if player.exact.is_some() {
+            return 1.0;
+        }
         if let Some(fixed) = player.fixed {
             return fixed.near;
         }

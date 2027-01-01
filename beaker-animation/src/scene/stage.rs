@@ -785,6 +785,27 @@ impl fmt::Display for Needs {
 }
 
 impl Stage {
+    /// Whether this point of the picture is above the horizon, where there can't be any ground or water.
+    pub(super) fn is_above(&self, at: Point) -> bool {
+        self.horizon.is_some_and(|horizon| at.y <= horizon)
+    }
+
+    /// What is at this point of the picture: `water`, `ground`, or neither.
+    pub(super) fn surface(&self, at: Point) -> Option<&'static str> {
+        if !(self.across[0]..=self.across[1]).contains(&at.x) {
+            return None;
+        }
+        let zones = [("water", self.water), ("ground", self.ground)];
+        let zones = zones.into_iter().filter_map(|(name, zone)| {
+            let [far, near] = zone.filter(|[far, _]| *far <= at.y)?;
+            // Below all of them, it is still the nearest one. Where there are both, one begins in front of the other.
+            let is_inside = at.y <= near;
+            Some((is_inside, if is_inside { far } else { near }, name))
+        });
+        let first = zones.max_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        first.map(|(.., name)| name)
+    }
+
     /// The pictures in which birds can move, in the order of [`Scenery::ALL`]. The others are only for collages.
     pub fn sceneries() -> impl Iterator<Item = Scenery> {
         let is_known = |scenery: &Scenery| STAGES.iter().any(|(one, ..)| one == scenery);

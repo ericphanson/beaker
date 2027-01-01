@@ -231,7 +231,7 @@ Every field of a plan is optional. Beaker follows those that are there, and deci
 | seconds, seed, plot, often, much, speed, wind, light | Like the options with these names |
 | background, stage | Like the options with these names. If one of them is on the command line, neither of these fields has an effect |
 | part | The left, top, right and bottom edge of the part of the background that you want to see, in fractions, such as `[0.4,0,0.8,0.9]`. If it doesn't have the same shape as the animation, one sees a little more of the background |
-| scale | How many times as large as usual all birds are, from 0.2 to 5 |
+| scale | How many times as large as usual all birds are, from 0.2 to 5. In front of a photo whose scale is known, such as `park`, 1 is the size that a bird would have there. Everywhere else, the usual size depends on how many birds there are: with one more, all others get smaller. To keep the size of a bird, use its `height` |
 | birds | The birds in the scene, each under a name of your choice |
 
 An option on the command line has priority over the plan. A name in `birds` is only a label, and messages use it. Each bird has these fields:
@@ -243,11 +243,16 @@ An option on the command line has priority over the plan. A name in `birds` is o
 | way, side, often, much | Like the options with these names, but for this bird |
 | seed | The `seed` of the bird in the [output](#fields), a number below 2^32. With it, the bird does the same under another name or from another file. Without it, its name in the plan counts |
 | on | What it is on: `ground`, `water`, or the name of something in the background, such as `ridge` in `farm`. If the name is wrong, the error lists the right ones |
-| at | Its place there, if you don't want to leave that to beaker. On the ground or the water, this is a point as fractions of the width and height of the background, such as `[0.5,0.77]`, and on everything else a number from 0 at the left end to 1 at the right end. The bird stays there, so it can't have `way` or `side` |
+| at | Its place, if you don't want to leave that to beaker. Anywhere in the picture, this is a point as fractions of the width and height of the background, such as `[0.5,0.77]`. With the name of something in `on`, it is a number from 0 at the left end to 1 at the right end. The bird stays there, and beaker never leaves it out |
 | faces | `left` or `right`: the side to which it looks |
 | scale | Like the field `scale` of the plan, but for this bird |
+| height | The height of the bird as a fraction of the height of the picture, from 0.01 to 3. Nothing else changes its size then: not the other birds, not its place, and not `scale` |
 | flying | Path of a second photo that shows this bird, or another one of its species, in flight. It has to be the only bird in that photo. With it, the bird can fly away and come back |
 | acts | What it does at some moments, such as `[{"time":13,"does":"leave"},{"time":29,"does":"come"}]`, in any order. Around that, beaker lets it do other things, unless `often` is 0. With `acts`, a bird can't have `way` or `side` |
+
+A point `at` can be where beaker would never put a bird, such as in the sky or on a wall. Without `on`, a bird that swims or wades in its photo does so if there is water, and any other bird stands there as in its photo. It only has a shadow on the ground. There, it gets larger and smaller with the distance, and above the horizon, it has its usual size. If you say that it is on the `ground` or the `water`, beaker believes you, also if it has found none in your photo, but not above the horizon.
+
+A bird that flies in its photo does so around the point `at`: it circles there, or does what you choose with `way`. Other birds stay where they are, so `way` has no effect for them if they have a place, and neither has `side`. In such cases, beaker only prints a remark.
 
 | Field of an act | Meaning |
 |:--|:--|

@@ -266,7 +266,7 @@ impl Planner<'_> {
                 why = why.with(Reason::new(known, Source::Stage, so));
             }
             let own = Player {
-                size: seat.place.size,
+                size: player.exact.unwrap_or(seat.place.size),
                 perch: Some(perch),
                 is_flat: places[perch].kind.is_broad(),
                 ..player.clone()
@@ -645,7 +645,7 @@ impl Planner<'_> {
         // In a picture, the line is the upper edge of something that has a surface. Exactly on it, a bird seems to float.
         let is_exact = perch.is_drawn || self.plant_of(place.perch).is_some();
         let deep = if is_exact { 0.0 } else { DEEP };
-        let near = self.ruler(perch).near(place.along);
+        let near = player.near_or(self.ruler(perch).near(place.along));
         let high = player.bounds.size().y * player.size * near;
         let route = Route::Sit(Sit {
             at: perch.at(place.along) + Point::new(0.0, deep * high),
@@ -811,7 +811,8 @@ impl Planner<'_> {
             let is_left = at.x < self.canvas.x / 2.0;
             let side = seat.player.wish.side;
             let is_wrong = side.is_some_and(|side| (side == Side::Left) != is_left);
-            let [left, right] = seat.reach.map(|reach| reach * ruler.near(along));
+            let near = seat.player.near_or(ruler.near(along));
+            let [left, right] = seat.reach.map(|reach| reach * near);
             let [left, right] = [at.x - left, at.x + right];
             let meets = self.own.iter().any(|own| {
                 own.left < right && left < own.right && own.top < at.y && at.y < own.bottom + 2.0
