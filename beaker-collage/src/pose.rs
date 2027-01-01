@@ -4,6 +4,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::bird::About;
+
 /// Whether a bird is flying, or else where it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -46,6 +48,30 @@ pub enum Habitat {
     RockOrSnow,
     /// Streets and buildings, and also gardens, parks and feeders.
     TownOrGarden,
+}
+
+impl Habitat {
+    pub const ALL: [Self; 7] = [
+        Self::OpenWater,
+        Self::Wetland,
+        Self::Shore,
+        Self::Forest,
+        Self::OpenLand,
+        Self::RockOrSnow,
+        Self::TownOrGarden,
+    ];
+
+    /// The habitat of a bird, or what its pose tells about it.
+    pub(crate) fn of(about: &About) -> Option<Self> {
+        let of_pose = |pose: Pose| match pose {
+            Pose::InWater => Some(Self::OpenWater),
+            Pose::OnGround => Some(Self::OpenLand),
+            Pose::InVegetation => Some(Self::Forest),
+            Pose::OnStructure => Some(Self::TownOrGarden),
+            Pose::Flying => None,
+        };
+        about.habitat.or_else(|| of_pose(about.pose?))
+    }
 }
 
 impl fmt::Display for Habitat {

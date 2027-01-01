@@ -115,15 +115,7 @@ impl Doing {
 }
 
 /// In the order of the filter.
-pub const HABITATS: [Habitat; 7] = [
-    Habitat::OpenWater,
-    Habitat::Wetland,
-    Habitat::Shore,
-    Habitat::Forest,
-    Habitat::OpenLand,
-    Habitat::RockOrSnow,
-    Habitat::TownOrGarden,
-];
+pub const HABITATS: [Habitat; 7] = Habitat::ALL;
 
 /// What was decided about a photo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
