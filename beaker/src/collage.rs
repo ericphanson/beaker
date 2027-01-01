@@ -260,10 +260,15 @@ fn names_of(birds: &[&detector::Bird]) -> Option<Names> {
     let mut families = names.iter().map(|name| Names::from(*name).family);
     let family = families.next()?;
     let is_same = families.all(|other| other == family);
+    let traits = match names[..] {
+        [name] => crate::traits::of(&name.scientific),
+        _ => None,
+    };
     Some(Names {
         english: english.map(joined),
         scientific: joined(scientific),
         family: family.filter(|_| is_same),
+        traits,
     })
 }
 
@@ -273,6 +278,7 @@ impl From<&Name> for Names {
             english: name.english.clone(),
             scientific: name.scientific.clone(),
             family: name.family().map(|family| family.scientific.into()),
+            traits: crate::traits::of(&name.scientific),
         }
     }
 }
@@ -447,7 +453,9 @@ mod tests {
         assert_eq!(known.names.unwrap().scientific, "Pica");
         let both = about(&[&bird, &bird], [0.0; 2], 1.0);
         assert_eq!((both.others, both.head), (1, None));
-        assert_eq!(both.names.unwrap().scientific, "Pica");
+        let both = both.names.unwrap();
+        assert_eq!(both.scientific, "Pica");
+        assert_eq!(both.traits, crate::traits::of("Pica"));
         assert_eq!(about(&[], [0.0; 2], 1.0), About::default());
         let mut other = bird.clone();
         other.body.bbox.x1 = 0.0;
@@ -458,6 +466,8 @@ mod tests {
         assert_eq!(all.unwrap(), "Corvus and Pica"); // From left to right
         let family = |birds: &[&detector::Bird]| about(birds, [0.0; 2], 1.0).names?.family;
         assert_eq!(family(&[&bird, &other]).unwrap(), "Corvidae");
+        let two = about(&[&bird, &other], [0.0; 2], 1.0).names.unwrap();
+        assert_eq!(two.traits, None); // A magpie and a crow differ in size
         let mut third = other.clone();
         let name = third.species.as_mut().unwrap().name.as_mut().unwrap();
         name.scientific = "Larus".into();
