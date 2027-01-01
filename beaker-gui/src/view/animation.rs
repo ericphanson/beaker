@@ -981,10 +981,13 @@ impl Collages {
         ));
         if self.animation.is_paused.is_none() {
             let text = "Paused, because your device is set to reduce motion";
-            let size = why::size(&painter, text);
+            let in_two_lines = text.replace("device is", "device\nis");
+            let fits = why::size(&painter, text).x < canvas.width() - 16.0;
+            let lines = if fits { text } else { &in_two_lines };
+            let size = why::size(&painter, lines);
             let middle = center + vec2(0.0, PLAY + 10.0 + size.y / 2.0);
             let place = Rect::from_center_size(middle, size);
-            why::tag(&painter, place, text, 1.0);
+            why::tag(&painter, place, lines, 1.0);
             let id = ui.scope_id().with("why paused");
             let response = ui.interact(place, id, Sense::hover());
             response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));

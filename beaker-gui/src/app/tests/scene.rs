@@ -603,7 +603,7 @@ fn a_paused_animation_has_a_large_button_to_play_it() {
     const PLAY: &str = "Play the animation";
     const WHY: &str = "Paused, because your device is set to reduce motion";
     crate::WANTS_CALM.set(true);
-    for size in [PHONE, [1280.0, 800.0]] {
+    for size in [[390.0, 660.0], [1280.0, 800.0]] {
         for way in ["On the move", "At rest", "Collage"] {
             let mut gui = at_scene(30.0, size);
             let go = |gui: &mut Gui, way: &str| {
