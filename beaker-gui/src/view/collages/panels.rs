@@ -10,6 +10,7 @@ use egui::{
     WidgetInfo,
 };
 
+use super::backdrops::part;
 use super::cast::Seat;
 use super::choose::close_up;
 use super::film::{tile, Film, NAME};
@@ -28,17 +29,19 @@ pub enum Panel {
     Adjust,
     Print,
     Paper,
+    Decor,
     Format,
 }
 
 impl Panel {
     /// From what is in the collage to how it is printed.
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Birds,
         Self::Design,
         Self::Adjust,
         Self::Print,
         Self::Paper,
+        Self::Decor,
         Self::Format,
     ];
 
@@ -56,6 +59,7 @@ impl Panel {
             Self::Adjust => "Adjust",
             Self::Print => "Print",
             Self::Paper => "Paper",
+            Self::Decor => "Decor",
             Self::Format => "Format",
         }
     }
@@ -81,6 +85,8 @@ const PORTRAIT: f32 = 56.0;
 /// colors, so that the field for the title can be seen below both rows.
 const SWATCH: f32 = 38.0;
 const SCENERY_ON_DESK: f32 = 56.0;
+/// Only one of them can be chosen.
+const RADIO: Role = Role::RadioButton;
 /// The height of the picture on which the piece of a photo is dragged.
 const PICKER: f32 = 156.0;
 const PICKER_ON_DESK: f32 = 220.0;
@@ -122,6 +128,7 @@ impl Drawer for Collages {
             Panel::Adjust => self.adjust(ui, cx),
             Panel::Print => self.prints(ui, cx),
             Panel::Paper => self.paper(ui, cx),
+            Panel::Decor => self.decoration_row(ui, cx),
             Panel::Format => self.formats(ui, cx),
         }
     }
@@ -131,12 +138,17 @@ impl Drawer for Collages {
         let kind = self.kind();
         kind.which().is_none() && !kind.is_from_photo()
     }
+
+    fn heading(&self, tab: usize, cx: &Cx) -> Option<String> {
+        let panel = Panel::all(cx).nth(tab);
+        (panel == Some(Panel::Decor)).then(|| "Decorations".into())
+    }
 }
 
 impl Collages {
     /// While a bird is held, a phone shows the other photos of it here. A computer has room for them below the picture.
     fn shows_others(&self, cx: &Cx) -> bool {
-        self.held.is_some() && !cx.frame.is_desk()
+        self.holds_bird() && !cx.frame.is_desk()
     }
 
     pub fn designs(&mut self, ui: &mut Ui, cx: &mut Cx) {
@@ -462,7 +474,8 @@ impl Collages {
         row(ui, "papers", 4.0, is_desk, |row| {
             for (paper, color, name) in papers.chain(has_background.then_some(none)) {
                 let is_now = paper == now;
-                if row.item(is_now, |ui| swatch(ui, &name, SWATCH, is_now, plain(color))) {
+                let paint = plain(color);
+                if row.item(is_now, |ui| swatch(ui, &name, SWATCH, RADIO, is_now, paint)) {
                     chosen = Some(paper);
                 }
             }
@@ -470,7 +483,7 @@ impl Collages {
         if has_background {
             let side = if is_desk { SCENERY_ON_DESK } else { SWATCH };
             // On a computer, all panels are in one column, and this one may be below the edge.
-            let place = Rect::from_min_size(ui.cursor().min, vec2(1.0, side));
+            let place = Rect::everything_below(ui.cursor().top());
             let previews = match ui.is_rect_visible(place) {
                 true => self.backdrops.previews(ui.ctx()),
                 false => None,
@@ -481,17 +494,13 @@ impl Collages {
                     let paint = |painter: &Painter, place: Rect| {
                         plain(Some(scenery.origin().color))(painter, place);
                         if let Some(previews) = previews {
-                            let rows = Scenery::ALL.len().div_ceil(PREVIEWS_ACROSS);
-                            let each = vec2(1.0 / PREVIEWS_ACROSS as f32, 1.0 / rows as f32);
-                            let corner =
-                                vec2((k % PREVIEWS_ACROSS) as f32, (k / PREVIEWS_ACROSS) as f32);
-                            let part = Rect::from_min_size((corner * each).to_pos2(), each);
+                            let part = part(k, Scenery::ALL.len(), PREVIEWS_ACROSS);
                             let picture = RectShape::filled(place, 6.0, Color32::WHITE);
                             painter.add(picture.with_texture(previews.id(), part));
                         }
                     };
-                    let name = scenery_title(scenery);
-                    if row.item(is_now, |ui| swatch(ui, &name, side, is_now, paint)) {
+                    let name = title(scenery.name());
+                    if row.item(is_now, |ui| swatch(ui, &name, side, RADIO, is_now, paint)) {
                         chosen = Some(Paper::Picture(scenery));
                     }
                 }
@@ -519,7 +528,7 @@ impl Collages {
                 for (sheet, color, name) in sheets {
                     let is_now = sheet == now;
                     if row.item(is_now, |ui| {
-                        swatch(ui, &name, SWATCH, is_now, plain(Some(color)))
+                        swatch(ui, &name, SWATCH, RADIO, is_now, plain(Some(color)))
                     }) {
                         chosen = Some(sheet);
                     }
@@ -754,13 +763,11 @@ fn print_title(technique: Technique) -> &'static str {
     }
 }
 
-/// The name of a picture behind the birds, which is also its name in the command.
-pub fn scenery_title(scenery: Scenery) -> String {
-    let name = scenery.name();
+/// The name of a background or a decoration, which is also its name in the command.
+pub fn title(name: &str) -> String {
     name[..1].to_uppercase() + &name[1..]
 }
 
-/// A choice in a word or two. Returns whether it was touched.
 /// The width of a [`chip`].
 fn chip_width(ui: &Ui, text: &str) -> f32 {
     let text = ui
@@ -770,7 +777,8 @@ fn chip_width(ui: &Ui, text: &str) -> f32 {
     (text.size().x + 2.0 * padding).ceil()
 }
 
-fn chip(ui: &mut Ui, text: &str, is_on: bool) -> bool {
+/// A choice in a word or two. Returns whether it was touched.
+pub fn chip(ui: &mut Ui, text: &str, is_on: bool) -> bool {
     let height = widgets::touch_height(ui).min(40.0);
     Button::new(text)
         .on(is_on)
@@ -821,11 +829,12 @@ fn plain(color: Option<[u8; 3]>) -> impl FnOnce(&Painter, Rect) {
     }
 }
 
-/// A paper to choose. Returns whether it was touched.
-fn swatch(
+/// A paper or a decoration to choose. Returns whether it was touched.
+pub fn swatch(
     ui: &mut Ui,
     name: &str,
     side: f32,
+    role: Role,
     is_chosen: bool,
     paint: impl FnOnce(&Painter, Rect),
 ) -> bool {
@@ -841,7 +850,7 @@ fn swatch(
         painter.rect_stroke(place, 6.0, ring, StrokeKind::Outside);
     }
     widgets::focus_ring(ui, &response, rect);
-    response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, is_chosen, name));
+    response.widget_info(|| WidgetInfo::selected(role, true, is_chosen, name));
     response.on_hover_text(name).clicked()
 }
 

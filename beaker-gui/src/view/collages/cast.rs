@@ -9,7 +9,7 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
-use beaker::collage::{About, Bird, Flaw};
+use beaker::collage::{About, Bird, Decoration, Flaw};
 use beaker::sort::Sort;
 use beaker::species::Rank;
 use image::{Rgba, RgbaImage};
@@ -24,6 +24,8 @@ const MOST: usize = 40;
 const MOST_ON_PHONE: usize = 24;
 /// With fewer species, several photos of each make a better collage.
 const FEW: usize = 5;
+/// Instead of the position of a photo, for the numbers of decorations.
+const DECORATIONS: usize = usize::MAX - 1;
 /// How many birds of a species or a series are tried until one is whole.
 const TRIES: usize = 4;
 /// A bird touches the edge of its photo if less than this fraction of the photo is between them.
@@ -144,6 +146,23 @@ impl Cast {
             });
             self.members.len() as u32 - 1
         })
+    }
+
+    /// The number of a decoration, which is moved and turned like a bird.
+    pub fn decoration(&mut self, decoration: Decoration) -> u32 {
+        let number = self.number(Item::bird(DECORATIONS, decoration as usize));
+        if self.birds.get(number as usize).is_none() {
+            self.keep(number, nobody());
+        }
+        number
+    }
+
+    /// Remembers what a bird or a decoration looks like.
+    pub fn keep(&mut self, number: u32, bird: Bird) {
+        while self.birds.len() <= number as usize {
+            self.birds.push(nobody());
+        }
+        self.birds[number as usize] = bird;
     }
 
     fn has_picture(&self, number: u32) -> bool {
@@ -484,10 +503,7 @@ impl Cast {
             self.fits += u32::from(was_swapped);
             member.picture = Picture::Cut;
         }
-        while self.birds.len() <= number as usize {
-            self.birds.push(nobody());
-        }
-        self.birds[number as usize] = bird;
+        self.keep(number, bird);
         true
     }
 
@@ -536,7 +552,8 @@ impl Cast {
     /// The photos have other places in the collection now. Returns the numbers of the birds whose photos are gone.
     pub fn move_to(&mut self, place: impl Fn(Item) -> Option<Item>) -> BTreeSet<u32> {
         let mut gone = BTreeSet::new();
-        for (number, member) in (0..).zip(&mut self.members) {
+        let all = (0..).zip(&mut self.members);
+        for (number, member) in all.filter(|(_, member)| member.item.photo != DECORATIONS) {
             member.item = place(member.item).unwrap_or_else(|| {
                 gone.insert(number);
                 Item::bird(usize::MAX, number as usize)

@@ -740,9 +740,11 @@ pub fn drawer(
     // A single tab can take the place of the usual ones for a while. It is open if one of those is.
     let last = tabs.len().checked_sub(1);
     let open_tab = open.zip(last).map(|(open, last)| open.min(last));
+    // More than two rows of them would take the place of what is below.
+    let has_rows = is_column && tabs.len() <= 6;
     let bar_height = if !parts.has_tabs {
         0.0
-    } else if is_column {
+    } else if has_rows {
         ROW * tabs.len().div_ceil(3) as f32
     } else {
         TABS
@@ -750,7 +752,7 @@ pub fn drawer(
     let bar = rect.with_max_y(rect.top() + bar_height);
     within(ui, bar, "tabs", |ui| {
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-        if is_column {
+        if has_rows {
             let inner = bar.shrink2(vec2(8.0, 0.0));
             let width = inner.width() / tabs.len().min(3) as f32;
             for (k, tab) in tabs.iter().enumerate() {

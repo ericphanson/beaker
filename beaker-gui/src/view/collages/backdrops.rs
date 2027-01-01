@@ -4,7 +4,8 @@
 use std::collections::BTreeSet;
 
 use beaker::collage::Scenery;
-use egui::{ColorImage, Context, TextureHandle, TextureOptions};
+use egui::{pos2, vec2, ColorImage, Context, Rect, TextureHandle, TextureOptions};
+use image::RgbaImage;
 
 use super::piece::Place;
 use crate::collage::studio::Desk;
@@ -13,10 +14,17 @@ use crate::examples;
 
 // Returns nothing until the file is there.
 #[cfg(target_arch = "wasm32")]
-use crate::web::{background, is_missing};
+pub use crate::web::{background, is_missing};
 
 #[cfg(not(target_arch = "wasm32"))]
-fn background(name: &str) -> Option<Vec<u8>> {
+pub fn background(name: &str) -> Option<Vec<u8>> {
+    use beaker::collage::{decor, Decoration};
+    if let Some(name) = name.strip_prefix(DECORATIONS) {
+        let mut all = Decoration::ALL.iter();
+        let decoration = all.find(|decoration| decoration.name() == name);
+        let file = decoration.map_or(decor::PREVIEWS, |decoration| decoration.file());
+        return Some(file.to_vec());
+    }
     let scenery = Scenery::ALL.iter().find(|scenery| scenery.name() == name);
     let file = scenery.map_or(beaker::collage::backdrop::PREVIEWS, |scenery| {
         scenery.file()
@@ -24,8 +32,24 @@ fn background(name: &str) -> Option<Vec<u8>> {
     Some(file.to_vec())
 }
 #[cfg(not(target_arch = "wasm32"))]
-fn is_missing(_: &str) -> bool {
+pub fn is_missing(_: &str) -> bool {
     false
+}
+
+/// The folder of the decorations in that of the backgrounds.
+pub const DECORATIONS: &str = "decorations/";
+
+/// The part of a picture with all previews that shows one of them. They are in rows of `across`.
+pub fn part(number: usize, count: usize, across: usize) -> Rect {
+    let each = vec2(1.0 / across as f32, 1.0 / count.div_ceil(across) as f32);
+    let corner = vec2((number % across) as f32, (number / across) as f32) * each;
+    Rect::from_min_size(pos2(corner.x, corner.y), each)
+}
+
+pub fn texture(ctx: &Context, name: &str, picture: &RgbaImage) -> TextureHandle {
+    let size = [picture.width() as usize, picture.height() as usize];
+    let picture = ColorImage::from_rgba_unmultiplied(size, picture);
+    ctx.load_texture(name, picture, TextureOptions::LINEAR)
 }
 
 #[derive(Default)]
@@ -82,10 +106,8 @@ impl Backdrops {
     /// All pictures side by side, in the order of `Scenery::ALL`.
     pub fn previews(&mut self, ctx: &Context) -> Option<&TextureHandle> {
         if self.previews.is_none() {
-            let picture = examples::picture(&background("previews")?)?.into_rgb8();
-            let size = [picture.width() as usize, picture.height() as usize];
-            let picture = ColorImage::from_rgb(size, &picture);
-            self.previews = Some(ctx.load_texture("backgrounds", picture, TextureOptions::LINEAR));
+            let picture = examples::picture(&background("previews")?)?.into_rgba8();
+            self.previews = Some(texture(ctx, "backgrounds", &picture));
         }
         self.previews.as_ref()
     }
