@@ -311,7 +311,7 @@ impl Studio {
         let loops = (SECONDS * FRAMES) as u32;
         all.extend((from..from + count).map(|frame| {
             let time = (frame % loops) as f32 / FRAMES;
-            let layers = frame::write(&scene.frame(time, skins, tags));
+            let layers = frame::write(&scene.frame(time, skins, None, tags));
             let answer = Answer::Frame {
                 number,
                 frame,
@@ -377,6 +377,7 @@ impl Studio {
             seconds: SECONDS,
             seed: wish.seed,
             lively: wish.lively,
+            wind: 1.0,
             wishes: BTreeMap::new(),
             plot: wish.plot,
             most: wish.most,
@@ -548,7 +549,7 @@ impl Studio {
         let whole = self.whole_stage(set);
         let whole = whole.context("the picture behind the birds is missing")?;
         let (scene, skins) = (set.scene.clone(), set.skins.clone());
-        let reel = Reel::new(scene, &set.birds, skins, whole, &[], OF_GIF);
+        let reel = Reel::new(scene, &set.birds, skins, whole, &[], None, OF_GIF);
         gif.reel = Some(match gif.is_explained {
             true => reel.explained(),
             false => reel,

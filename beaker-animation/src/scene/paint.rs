@@ -31,6 +31,8 @@ pub enum Look {
     Bones(usize),
     /// A text of [`Tags::texts`](super::explain::Tags::texts). The two points are corners of the box around it.
     Tag(usize),
+    /// The picture of the stage where the wind moves it. The triangles are those of its [`Air`](super::air::Air).
+    Stage,
 }
 
 /// A picture or a color on triangles.
@@ -129,8 +131,8 @@ impl Layer {
 }
 
 impl Scene {
-    /// The wires that beaker draws. They are between the stage and everything else, and never move.
-    pub fn wires(&self) -> Layer {
+    /// The wires that beaker draws. They never move.
+    fn wires(&self) -> Layer {
         let mut layer = Layer::plain([58, 60, 66]);
         let width = (0.0026 * self.size[0].min(self.size[1]) as f32).max(1.2);
         for perch in self.perches.iter().filter(|perch| perch.is_drawn) {
@@ -142,7 +144,7 @@ impl Scene {
         layer
     }
 
-    /// Everything that is in front of the stage and its wires at a moment, from back to front.
+    /// Everything that is in front of the stage at a moment, from back to front.
     pub fn layers(&self, time: f32, skins: &[Skin]) -> Vec<Layer> {
         let shown = self.at(time, skins);
         // For the birds.
@@ -156,9 +158,12 @@ impl Scene {
         own.sort_by(|(_, a), (_, b)| a.bottom.total_cmp(&b.bottom));
         let mut own = own.into_iter().peekable();
         let mut layers: Vec<Layer> = Vec::new();
+        let mut before_wires = 0;
         for k in 0..=shown.len() {
-            if k == behind && self.cover.is_some() {
-                layers.push(Layer::new(Look::Front));
+            if k == behind {
+                let front = Layer::new(Look::Front);
+                layers.extend(self.cover.is_some().then_some(front));
+                before_wires = layers.len();
             }
             let next = shown.get(k);
             let is_before = |own: &Rect| next.is_none_or(|next| 1.0 + own.bottom < next.depth);
@@ -181,6 +186,10 @@ impl Scene {
             if let Some(next) = next {
                 self.show(next, skins, time, &mut layers);
             }
+        }
+        let wires = self.wires();
+        if !wires.points.is_empty() {
+            layers.insert(before_wires, wires);
         }
         layers
     }
@@ -285,19 +294,10 @@ impl Scene {
     }
 }
 
-/// The picture of the stage in this size, with the wires.
+/// The picture of the stage in this size.
 pub fn backdrop(scene: &Scene, picture: RgbImage, size: [u32; 2]) -> RgbaImage {
     // The middle isn't used for a part.
-    let mut canvas = Backdrop::new(picture, Point::default()).part(scene.part, size);
-    let times = size[0] as f32 / scene.size[0] as f32;
-    let mut wires = scene.wires();
-    for point in &mut wires.points {
-        *point = *point * times;
-    }
-    if let Look::Plain(color) = wires.look {
-        fill_plain(&mut canvas, &wires, color);
-    }
-    canvas
+    Backdrop::new(picture, Point::default()).part(scene.part, size)
 }
 
 /// The part of a stage that hides the feet of birds behind it, for example the grass on a dune: everything below the sky. `stage`
@@ -539,7 +539,7 @@ impl Stickers {
                     continue;
                 }
                 // `Reel` draws these.
-                Look::Bones(_) | Look::Tag(_) => continue,
+                Look::Bones(_) | Look::Tag(_) | Look::Stage => continue,
             };
             let (Some(picture), skin) = (&self.pictures[bird], &skins[bird]) else {
                 continue;

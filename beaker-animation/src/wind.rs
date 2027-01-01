@@ -29,7 +29,7 @@ const WAVES: [f32; 5] = [0.5, 0.9, 1.0, 0.7, 0.5];
 #[derive(Debug, Clone)]
 pub struct Wind {
     long: f32,
-    strength: f32,
+    pub(crate) strength: f32,
     from_left: bool,
     /// When each gust comes into the picture, and how strong it is.
     gusts: Vec<(f32, f32)>,
