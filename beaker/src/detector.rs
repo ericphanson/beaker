@@ -248,6 +248,16 @@ pub struct Crop {
     pub suffix: String,
 }
 
+/// What the file names of all crops of a photo have before their class.
+const CROP: &str = "_crop-";
+
+/// The part of a path that is the same for all crops of a photo, and the whole path of any other photo.
+pub fn whole(photo: &str) -> &str {
+    let is_name = |end: &str| !end.contains(['/', '\\']);
+    let parts = photo.rsplit_once(CROP).filter(|(_, end)| is_name(end));
+    parts.map_or(photo, |(whole, _)| whole)
+}
+
 /// The crops of the wanted parts of all birds in a photo. If there are several birds, the file names have their numbers.
 pub fn crops(birds: &[Bird], is_wanted: impl Fn(Class) -> bool) -> Vec<Crop> {
     let mut crops = Vec::new();
@@ -262,7 +272,7 @@ pub fn crops(birds: &[Bird], is_wanted: impl Fn(Class) -> bool) -> Vec<Crop> {
                     bird,
                     class,
                     bbox: part.bbox,
-                    suffix: format!("_crop-{}{number}{letter}", class.name()),
+                    suffix: format!("{CROP}{}{number}{letter}", class.name()),
                 });
             }
         }
@@ -843,6 +853,9 @@ mod tests {
             ..Bird::default()
         });
         let crops = crops(&birds, |class| matches!(class, Class::Bird | Class::Eye));
+        let whole = |crop: &Crop| whole(&format!("a_crop-b/c{}.jpg", crop.suffix)).to_string();
+        assert!(crops.iter().all(|crop| whole(crop) == "a_crop-b/c"));
+        assert_eq!(super::whole("a_crop-b/c.jpg"), "a_crop-b/c.jpg");
         let names = crops.iter().map(|crop| (crop.bird, crop.suffix.as_str()));
         let expected = [
             (0, "_crop-bird-01"),

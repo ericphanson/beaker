@@ -1,6 +1,9 @@
 //! How a bird flies on and on: it beats its wings a few times, and then it glides and holds them still. Wings that beat all
 //! the time look restless, above all in a loop.
 
+use beaker_collage::geometry::Dice;
+
+use crate::pace::ahead;
 use crate::rig::{Rig, FASTEST, SLOWEST};
 use crate::skin::{smooth, Pose};
 
@@ -34,29 +37,6 @@ impl Rhythm {
         }
     }
 
-    /// The same for a loop of this many seconds, so that it ends as it began.
-    pub fn in_loop(self, seconds: f32) -> Self {
-        let all = (self.beats * seconds).round().max(1.0);
-        let beats = all / seconds;
-        let usual = self.glide * beats;
-        // Glides can be a little shorter than usual, but not much. If there is time left, the rows get longer.
-        let rows = (all / (self.row + 0.7 * usual)).floor();
-        if rows < 1.0 {
-            return Self {
-                beats,
-                glide: 0.0,
-                ..self
-            };
-        }
-        let round = all / rows;
-        let row = (round - usual).floor().max(self.row);
-        Self {
-            beats,
-            row,
-            glide: (round - row) / beats,
-        }
-    }
-
     /// How long a row and a glide take together, in beats.
     pub fn round(&self) -> f32 {
         self.row + self.glide * self.beats
@@ -78,5 +58,74 @@ impl Rhythm {
         let since = count.rem_euclid(self.round());
         let share = smooth(since / BEGINS) * smooth((self.row - since) / ENDS);
         (since, share)
+    }
+}
+
+/// Rows of beats in a loop, with glides in between. Neither the rows nor the glides are equally long, because a rhythm is
+/// noticed after a while.
+#[derive(Debug, Clone)]
+pub(crate) struct Rows {
+    long: f32,
+    beats: f32,
+    /// When each row begins, and how many beats it has.
+    rows: Vec<[f32; 2]>,
+}
+
+impl Rows {
+    pub fn new(usual: Rhythm, long: f32, dice: &mut Dice) -> Self {
+        let count = (long * usual.beats / usual.round()).round().max(1.0) as usize;
+        if usual.glide <= 0.0 {
+            let all = (long * usual.beats).round().max(1.0);
+            return Self {
+                long,
+                beats: all / long,
+                rows: vec![[dice.roll() * long, all]],
+            };
+        }
+        let beats = Vec::from_iter(
+            (0..count).map(|_| (usual.row * dice.between(0.6, 1.4)).round().max(1.0)),
+        );
+        let shares = Vec::from_iter((0..count).map(|_| dice.between(0.4, 1.6)));
+        let glides = (long - beats.iter().sum::<f32>() / usual.beats).max(0.0);
+        let scale = glides / shares.iter().sum::<f32>();
+        let mut at = dice.roll() * long;
+        let rows = beats.iter().zip(shares).map(|(beats, share)| {
+            let from = at;
+            at += beats / usual.beats + scale * share;
+            [from, *beats]
+        });
+        Self {
+            long,
+            beats: usual.beats,
+            rows: rows.collect(),
+        }
+    }
+
+    /// Beats the wings in this pose, and returns how much of the time from one row to the next has passed, from 0 to 1.
+    pub fn flap(&self, time: f32, pose: &mut Pose) -> f32 {
+        let since = |row: &[f32; 2]| ahead(row[0], time, self.long);
+        let now = (0..self.rows.len())
+            .min_by(|a, b| since(&self.rows[*a]).total_cmp(&since(&self.rows[*b])));
+        let now = now.unwrap_or_default();
+        let [from, row] = self.rows[now];
+        let [next, _] = self.rows[(now + 1) % self.rows.len()];
+        let whole = match self.rows.len() {
+            1 => self.long,
+            _ => ahead(from, next, self.long),
+        };
+        let since = ahead(from, time, self.long);
+        let rhythm = Rhythm {
+            beats: self.beats,
+            row,
+            glide: whole - row / self.beats,
+        };
+        // Wings that never rest have only one row, which goes on after the end of the loop.
+        let glide = if rhythm.glide < 0.02 {
+            0.0
+        } else {
+            rhythm.glide
+        };
+        Rhythm { glide, ..rhythm }.flap(since * self.beats, 1.0, pose);
+        since / whole
     }
 }

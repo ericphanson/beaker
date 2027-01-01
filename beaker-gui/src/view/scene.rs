@@ -547,13 +547,19 @@ impl Scenes {
         let now = ui.input(|input| input.time);
         let seconds = (now - self.last).clamp(0.0, 0.1) as f32;
         self.last = now;
-        let is_same = match (&self.coming, &self.shown) {
-            (Some(coming), Some(shown)) => coming.wish == shown.wish,
-            _ => false,
-        };
-        if let (true, Some(coming), Some(shown)) = (is_same, &mut self.coming, &self.shown) {
-            // Only its pictures are others, so it goes on where it is.
-            coming.frames.follow(&shown.frames);
+        let mut is_same = false;
+        if let Some((coming, shown)) = self.coming.as_mut().zip(self.shown.as_ref()) {
+            // Only its pictures are others.
+            is_same = coming.wish == shown.wish;
+            let lively = shown.wish.lively;
+            let wish = Wish {
+                lively,
+                ..coming.wish.clone()
+            };
+            if wish == shown.wish {
+                // The same birds are in the same places, so it goes on where it is.
+                coming.frames.follow(&shown.frames);
+            }
         }
         let coming = self.coming.as_mut();
         if coming.is_some_and(|coming| coming.is_complete(&self.stickers)) {
@@ -976,7 +982,7 @@ impl Collages {
             self.backdrops.fetch(scenery, live);
         }
         let ready = self.ready();
-        let motion = &self.choice.recipe.motion;
+        let motion = self.motion();
         let [width, height] = self.format(cx.frame).size(self.screen);
         let times = LONGEST / width.max(height) as f32;
         let its = |(_, bird): &(u32, u32)| {
@@ -995,6 +1001,8 @@ impl Collages {
             scenery: motion.scenery.filter(|_| photo.is_none()),
             photo,
             plot: motion.way.plot(),
+            lively: motion.lively,
+            most: motion.most,
             seed: motion.seed,
             size: [width, height].map(|side| (side as f32 * times).round() as u32),
         };
@@ -1009,7 +1017,10 @@ impl Collages {
             None => !is_open || ready.len() >= FIRST.min(self.present()),
             Some(asked) => {
                 let old = &asked.wish;
-                let chosen = |wish: &Wish| (wish.plot, wish.seed, wish.scenery, wish.size);
+                let chosen = |wish: &Wish| {
+                    let Wish { plot, seed, .. } = *wish;
+                    (plot, seed, wish.scenery, wish.size, wish.lively, wish.most)
+                };
                 let stage = |wish: &Wish| {
                     let photo = wish.photo.as_ref();
                     photo.map(|photo| (photo.number, photo.stage.clone()))

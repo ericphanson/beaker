@@ -12,7 +12,7 @@ use beaker::count;
 use beaker_animation::scene::explain::{beside_all, texts, Still, Tag};
 use beaker_animation::scene::frame::read;
 use beaker_animation::scene::paint::{Layer, Look as Of};
-use beaker_animation::{Bone, Fix, Joint, Moves, Reason, Source};
+use beaker_animation::{Bone, Fix, Joint, Lively, Reason, Source};
 use egui::epaint::{Mesh, Vertex};
 use egui::{
     pos2, vec2, Color32, CursorIcon, Key, Pos2, Rect, Response, RichText, Role, Sense, Shape,
@@ -24,9 +24,9 @@ use super::panels::chip;
 use super::scene::Film;
 use super::{is_choosing, pill, quiet, Collages, Wish};
 use crate::bones;
-use crate::collage::animation::{Make, Motion, Move, Way, MOST, SECONDS, SPEEDS};
+use crate::collage::animation::{How, Make, Motion, Move, Way, MOST};
 use crate::collage::studio::animation::{Actor, Answer, Order};
-use crate::collage::studio::scene::{Order as OfScene, FRAMES};
+use crate::collage::studio::scene::Order as OfScene;
 use crate::collage::studio::{Desk, Order as Any};
 use crate::collage::{self, Format, Paper, Plan};
 use crate::collection::Item;
@@ -38,8 +38,10 @@ use crate::view::{toggle_bones, Action, Cx, Drawer, Tab, Title, Tone, Verb, View
 use crate::why;
 use crate::widgets::{self, knob, row, Button, Icon, Look, Segmented, Turned, KNOB};
 
-/// How long the birds need to begin to move, in seconds.
+/// How long the birds need to begin to move, or to move in another way, in seconds.
 const BEGIN: f32 = 0.6;
+/// If a point of a bird would go so far at once, in units, it goes there slowly.
+const JUMP: f32 = 0.02;
 /// The time between two frames, in milliseconds. Heads turn within 100.
 const FRAME: u64 = 33;
 /// A joint is taken by a finger or a mouse that is so close to it, in points.
@@ -51,7 +53,7 @@ const STEP: f32 = 0.02;
 /// The radius of the button that plays a paused animation, in points.
 const PLAY: f32 = 36.0;
 /// How long a hint stays, in seconds.
-const HINT: f64 = 6.0;
+const HINT: f64 = 4.0;
 /// How long the pointer stays on a bird before its reasons appear, in seconds.
 const STAY: f64 = 0.15;
 
@@ -66,12 +68,12 @@ pub struct Animation {
     frames: Frames,
     /// When they went on, in seconds.
     last: f64,
-    /// What the frames show: the motions, and the versions of the birds when all were there. Whenever it changes, another round
-    /// begins.
-    shown: (Moves, Vec<u32>),
+    /// What the frames show: how the birds move, and the version and the place of each one when all were there. Whenever it
+    /// changes, another round begins.
+    wanted: (How, Vec<(u32, Place)>),
     round: u32,
-    /// From this frame on, they show the loop from this time on, at this speed.
-    pace: Pace,
+    /// The round of the last frame that was on the screen.
+    shown: Option<u32>,
     /// How many of its frames are still to come.
     #[cfg(test)]
     due: u32,
@@ -89,45 +91,51 @@ pub struct Animation {
     tags: Tags,
     /// The bird under the pointer, and since when.
     pointed: (Option<u32>, f64),
-    /// The hint over the picture, and since when.
-    hint: (&'static str, f64),
+    /// Since when there was a hint over the picture: one for everybody, and one for those who want to see why.
+    hints: [Option<f64>; 2],
 }
 
-struct Pace {
-    frame: u32,
-    time: f32,
-    speed: f32,
+/// A knob of the tab "Motion".
+struct Dial {
+    name: &'static str,
+    /// Its marks are at the same distance from each other.
+    marks: &'static [f32],
+    part: fn(&mut Lively) -> &mut f32,
 }
 
-impl Default for Pace {
-    fn default() -> Self {
-        Self {
-            frame: 0,
-            time: 0.0,
-            speed: 1.0,
-        }
-    }
-}
+const DIALS: [Dial; 3] = [
+    Dial {
+        name: "How often",
+        marks: &[0.0, 0.5, 1.0, 2.0, 5.0, 10.0],
+        part: |lively| &mut lively.often,
+    },
+    Dial {
+        name: "How much",
+        marks: &[0.0, 0.5, 1.0, 1.5],
+        part: |lively| &mut lively.much,
+    },
+    Dial {
+        name: "Speed",
+        marks: &[0.25, 0.5, 1.0, 2.0],
+        part: |lively| &mut lively.speed,
+    },
+];
 
-impl Pace {
-    /// The time in the loop that a frame shows. All frames that are ordered come after the first one.
-    fn at(&self, frame: u32) -> f32 {
-        let seconds = f64::from(frame.saturating_sub(self.frame)) * f64::from(self.step());
-        ((f64::from(self.time) + seconds) % f64::from(SECONDS)) as f32
+impl Dial {
+    /// Where a value is, from 0 to the number of the last mark.
+    fn place(&self, value: f32) -> f32 {
+        let pairs = self.marks.windows(2);
+        let part = |pair: &[f32]| ((value - pair[0]) / (pair[1] - pair[0])).clamp(0.0, 1.0);
+        pairs.map(part).sum()
     }
 
-    fn step(&self) -> f32 {
-        self.speed / FRAMES
-    }
-
-    /// From a frame on, everything is as fast as this. Returns whether that is new.
-    fn change(&mut self, frame: u32, speed: f32) -> bool {
-        let is_new = speed != self.speed;
-        if is_new {
-            let time = self.at(frame);
-            *self = Self { frame, time, speed };
-        }
-        is_new
+    /// The round value at a place.
+    fn value(&self, place: f32) -> f32 {
+        let last = (place as usize).min(self.marks.len() - 2);
+        let [from, to] = [self.marks[last], self.marks[last + 1]];
+        let value = from + (to - from) * (place - last as f32);
+        let parts = if value > 2.0 { 2.0 } else { 20.0 };
+        (value * parts).round() / parts
     }
 }
 
@@ -155,6 +163,8 @@ struct Moving {
     reasons: Vec<Reason>,
     /// How much it moves, from 0 to 1. While a joint is dragged, the bird is as in its photo.
     awake: f32,
+    /// Where its points were when it began to move in another way. `None` if that was as in the photo.
+    before: Option<[Vec<Point>; 2]>,
     /// Where the vertices of the mesh and `Actor::ends` are now.
     now: [Vec<Point>; 2],
 }
@@ -166,6 +176,7 @@ impl Moving {
             mesh,
             reasons: Vec::new(),
             awake: 0.0,
+            before: None,
             now: Default::default(),
         };
         new.now = new.still();
@@ -187,9 +198,22 @@ impl Moving {
         Some([points(Of::Bird(version))?, points(Of::Bones(version))?])
     }
 
+    /// Goes to points that belong to other motions than the last ones. It begins where it is, so that it does not jump.
+    fn change(&mut self, points: Option<[&[Point]; 2]>) {
+        let was = std::mem::take(&mut self.now);
+        self.follow(points);
+        let all = was.iter().zip(&self.now);
+        let mut all = all.flat_map(|(was, now)| was.iter().zip(now));
+        if points.is_some() && all.any(|(was, now)| (*now - *was).length() > JUMP) {
+            (self.before, self.awake) = (Some(was), 0.0);
+            self.follow(points);
+        }
+    }
+
     /// Goes to these points, as far as it is awake.
     fn follow(&mut self, points: Option<[&[Point]; 2]>) {
-        self.now = self.still();
+        self.before.take_if(|_| points.is_none());
+        self.now = self.before.clone().unwrap_or_else(|| self.still());
         let share = self.awake * self.awake * (3.0 - 2.0 * self.awake);
         for (now, to) in self.now.iter_mut().zip(points.into_iter().flatten()) {
             for (at, to) in now.iter_mut().zip(to) {
@@ -258,8 +282,7 @@ enum What {
 struct Collage {
     plan: Plan,
     fixes: BTreeMap<u32, Fix>,
-    moves: Moves,
-    speed: f32,
+    how: How,
 }
 
 impl PartialEq for Collage {
@@ -273,9 +296,7 @@ impl PartialEq for Collage {
             plan.size = [0, 0];
             (plan, BTreeMap::from_iter(birds))
         };
-        (self.moves, self.speed) == (other.moves, other.speed)
-            && self.fixes == other.fixes
-            && whole(self) == whole(other)
+        self.how == other.how && self.fixes == other.fixes && whole(self) == whole(other)
     }
 }
 
@@ -359,6 +380,7 @@ impl Animation {
             is_paused: self.is_paused,
             number: self.number,
             round: self.round,
+            hints: self.hints,
             gif,
             ..Self::default()
         };
@@ -366,21 +388,24 @@ impl Animation {
     }
 
     /// Goes on with the frames, and moves the birds whose mesh has the newest corrections. Returns whether anything moves.
-    fn tick(&mut self, ui: &Ui, fixes: &BTreeMap<u32, Fix>, moves: &Moves) -> bool {
+    fn tick(&mut self, ui: &Ui, fixes: &BTreeMap<u32, Fix>, is_still: bool) -> bool {
         let now = ui.input(|input| input.time);
         let seconds = (now - self.last).clamp(0.0, 0.1) as f32;
         self.last = now;
         let is_paused = self.is_paused();
-        let is_moving = !is_paused && moves.breathe > 0.0;
+        let is_moving = !is_paused && !is_still;
         if is_moving {
             self.frames.go_on(seconds);
         }
         let layers = self.frames.layers();
+        let round = self.frames.round();
+        let is_new = std::mem::replace(&mut self.shown, round) != round;
         let is_there = |_: &u32, new: &mut Moving| new.find(&layers).is_some();
         for (bird, mut new) in self.coming.extract_if(is_there) {
             new.awake = self.actors.get(&bird).map_or(0.0, |old| old.awake);
             self.actors.insert(bird, new);
         }
+        let mut goes_on = is_moving;
         for (bird, own) in &mut self.actors {
             let fix = fixes.get(bird).cloned().unwrap_or_default();
             let points = own.find(&layers).filter(|_| own.actor.fix == fix);
@@ -388,31 +413,34 @@ impl Animation {
                 own.awake = 0.0;
             } else if !is_paused {
                 own.awake = (own.awake + seconds / BEGIN).min(1.0);
+                goes_on |= own.awake < 1.0;
             }
-            own.follow(points);
+            match is_new {
+                true => own.change(points),
+                false => own.follow(points),
+            }
         }
-        is_moving
+        goes_on
     }
 
     /// Orders the next frames with these birds. They are made again if the birds or their motions are others now.
     fn order_frames(
         &mut self,
         live: &Desk,
-        birds: &[u32],
-        (moves, speed): (Moves, f32),
+        birds: &[(u32, Place)],
+        how: How,
         fixes: &BTreeMap<u32, Fix>,
     ) {
-        let version = |bird: &u32| {
+        let version = |(bird, place): &(u32, Place)| {
             let own = self.coming.get(bird).or(self.actors.get(bird))?;
             let fix = fixes.get(bird).cloned().unwrap_or_default();
-            (own.actor.fix == fix).then_some(own.actor.version)
+            (own.actor.fix == fix).then_some((own.actor.version, *place))
         };
         // Until all birds have their mesh, those that come are in the frames that are ordered later.
-        let versions = birds.iter().map(version).collect::<Option<Vec<_>>>();
-        let wanted = (moves, versions.unwrap_or_else(|| self.shown.1.clone()));
-        let is_faster_or_slower = self.pace.change(self.frames.now(), speed);
-        if wanted != self.shown || is_faster_or_slower {
-            self.shown = wanted;
+        let all = birds.iter().map(version).collect::<Option<Vec<_>>>();
+        let wanted = (how, all.unwrap_or_else(|| self.wanted.1.clone()));
+        if wanted != self.wanted {
+            self.wanted = wanted;
             self.round += 1;
             self.frames.renew();
             #[cfg(test)]
@@ -420,16 +448,14 @@ impl Animation {
                 self.due = 0;
             }
         }
-        let (round, pace) = (self.round, &self.pace);
+        let round = self.round;
         self.frames.order(|from, count| {
             live.order(Any::Animation(Order::Frames {
                 round,
                 birds: birds.to_vec(),
-                moves,
+                how,
                 from,
                 count,
-                time: pace.at(from),
-                step: pace.step(),
             }));
             #[cfg(test)]
             {
@@ -699,8 +725,7 @@ impl Collages {
                             number,
                             plan: of.plan.clone().into(),
                             fixes: of.fixes.clone().into_iter().collect(),
-                            moves: of.moves,
-                            speed: of.speed,
+                            how: of.how,
                         }),
                         What::Scene(of) => Any::Scene(OfScene::Gif {
                             number,
@@ -750,8 +775,7 @@ impl Collages {
         (is_there && is_finished && self.has_birds()).then(|| Collage {
             plan: asked.plan.clone(),
             fixes: self.choice.fixes.clone(),
-            moves: self.choice.recipe.motion.moves(),
-            speed: self.choice.recipe.motion.speed(),
+            how: self.motion().how(),
         })
     }
 
@@ -825,8 +849,8 @@ impl Collages {
         }
         let (look, aiming) = self.aim();
         let held = self.held_bird();
-        let moves = self.choice.recipe.motion.moves();
-        let is_moving = self.animation.tick(ui, &self.choice.fixes, &moves);
+        let is_still = self.motion().is_still();
+        let is_moving = self.animation.tick(ui, &self.choice.fixes, is_still);
         let seats = self.seats().into_iter();
         let birds = seats.filter_map(|seat| Some((seat.id, seat.shown?)));
         let decorations = &self.choice.decorations;
@@ -872,7 +896,7 @@ impl Collages {
         self.stage.paint(ui, canvas, &self.cast.birds, &wish);
         let painted = painted.into_inner();
         self.draw_bones(ui, canvas, &bones.into_inner());
-        self.order_birds(painted, moves);
+        self.order_birds(painted);
         if is_moving && self.has_birds() {
             let soon = Duration::from_millis(FRAME);
             ui.ctx().request_repaint_after(soon);
@@ -1024,11 +1048,13 @@ impl Collages {
     }
 
     /// Orders the meshes of birds that have none for their picture and their corrections, and the next frames.
-    fn order_birds(&mut self, painted: Vec<(u32, TextureId, [f32; 4])>, moves: Moves) {
+    fn order_birds(&mut self, painted: Vec<(u32, TextureId, [f32; 4])>) {
         let Some(live) = &self.live else {
             return;
         };
-        let birds = Vec::from_iter(painted.iter().map(|(bird, ..)| *bird));
+        // While they fly to their places, they already move as they will there.
+        let place = |(bird, ..): &(u32, _, _)| Some((*bird, self.stage.home(*bird)?));
+        let birds = Vec::from_iter(painted.iter().filter_map(place));
         for (bird, texture, area) in painted {
             let fix = self.choice.fixes.get(&bird).cloned().unwrap_or_default();
             let new = (texture, self.cast.joints, fix.clone());
@@ -1038,9 +1064,8 @@ impl Collages {
             }
         }
         if !birds.is_empty() {
-            let (fixes, speed) = (&self.choice.fixes, self.choice.recipe.motion.speed());
-            self.animation
-                .order_frames(live, &birds, (moves, speed), fixes);
+            let (how, fixes) = (self.motion().how(), &self.choice.fixes);
+            self.animation.order_frames(live, &birds, how, fixes);
         }
     }
 
@@ -1212,47 +1237,41 @@ impl Collages {
         }
     }
 
-    /// A knob for a share of what is natural, in percent: from the least to the most, in steps.
-    fn motion_knob(
-        &mut self,
-        ui: &mut Ui,
-        name: &str,
-        range: [f32; 3],
-        part: fn(&mut Motion) -> &mut f32,
-    ) {
-        let motion = &mut self.choice.recipe.motion;
-        let (value, usual) = (*part(motion), *part(&mut Motion::default()));
-        let (text, is_own) = (format!("{:.0}%", 100.0 * value), value != usual);
-        let range = range.map(|value| 100.0 * value);
-        let turned = knob(ui, KNOB.x, name, &text, 100.0 * value, range, false, is_own);
-        // So that it is easy to get back to 100%.
-        let rounded = |percent: f32| (percent / 5.0).round() / 20.0;
+    /// A knob for a part of the motion. Returns its new value, and whether that is the last one.
+    fn turn_motion(&mut self, turned: Option<Turned>, to: impl Fn(&mut Motion, Option<f32>)) {
         let (value, is_done) = match turned {
             None => return,
-            Some(Turned::To(value)) => (rounded(value), false),
-            Some(Turned::Done(value)) => (rounded(value), true),
-            Some(Turned::Reset) => (usual, true),
+            Some(Turned::To(value)) => (Some(value), false),
+            Some(Turned::Done(value)) => (Some(value), true),
+            Some(Turned::Reset) => (None, true),
         };
         self.begin();
-        *part(&mut self.choice.recipe.motion) = value;
+        to(&mut self.choice.recipe.motion, value);
         if is_done {
             self.commit(|_| {});
         }
     }
 
-    /// How much the birds move, how fast, and which motions there are.
+    /// How often and how much the birds move, how fast, and in a collage, which motions there are.
     fn show_motion(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let is_desk = cx.frame.is_desk();
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            self.motion_knob(ui, "How much", [0.0, MOST, 0.1], |motion| {
-                &mut motion.amount
-            });
-            let [slowest, fastest] = SPEEDS;
-            self.motion_knob(ui, "Speed", [slowest, fastest, 0.1], |motion| {
-                &mut motion.speed
-            });
+            for dial in &DIALS {
+                let value = *(dial.part)(&mut self.choice.recipe.motion.lively);
+                let usual = *(dial.part)(&mut Lively::default());
+                let (text, is_own) = (format!("{:.0}%", 100.0 * value), value != usual);
+                let range = [0.0, dial.marks.len() as f32 - 1.0, 0.1];
+                let place = dial.place(value);
+                let turned = knob(ui, KNOB.x, dial.name, &text, place, range, false, is_own);
+                self.turn_motion(turned, |motion, place| {
+                    *(dial.part)(&mut motion.lively) = place.map_or(usual, |at| dial.value(at));
+                });
+            }
         });
+        if self.is_scene() {
+            return;
+        }
         ui.add_space(if is_desk { 10.0 } else { 6.0 });
         let mut touched = None;
         row(ui, "moves", 6.0, is_desk, |row| {
@@ -1273,10 +1292,28 @@ impl Collages {
         }
         if is_desk {
             ui.add_space(10.0);
-            let rule =
-                "Only birds in the air move their wings, and only birds on the ground their tails.";
-            quiet(ui, rule);
+            quiet(ui, "Birds that fly in their photo beat their wings. The others flick their tails, and can hop.");
         }
+    }
+
+    /// How many birds a scene can have at most.
+    pub(super) fn show_most(&mut self, ui: &mut Ui) {
+        let most = self.ready().len().min(MOST);
+        let value = self.choice.recipe.motion.most.min(most);
+        let is_own = self.choice.recipe.motion.most != Motion::default().most;
+        let range = [1.0, most as f32, 1.0];
+        let (text, value) = (value.to_string(), value as f32);
+        let turned = knob(ui, KNOB.x, "How many", &text, value, range, false, is_own);
+        self.turn_motion(turned, |motion, value| {
+            let usual = Motion::default().most;
+            motion.most = value.map_or(usual, |value| value.round() as usize);
+        });
+    }
+
+    /// How the birds move. While a knob is turned, that is as before.
+    pub(super) fn motion(&self) -> &Motion {
+        let before = self.before.as_ref().map(|(choice, _)| choice);
+        &before.unwrap_or(&self.choice).recipe.motion
     }
 
     /// The birds, beginning with those that are left out.
@@ -1308,21 +1345,18 @@ impl Collages {
             }
             return;
         }
-        let text = match (cx.settings.shows_bones, cx.frame.is_desk(), self.is_scene()) {
-            (true, true, _) => "Point at a bird to see why it does what it does",
-            (true, false, _) => "Touch a bird to see why it does what it does",
-            (false, ..) if is_known => "",
-            (false, true, true) => "Click a bird to change it",
-            (false, false, true) => "Touch a bird to change it",
-            (false, true, false) => "Click a bird to correct its joints",
-            (false, false, false) => "Touch a bird to correct its joints",
+        let shows_why = cx.settings.shows_bones;
+        let text = match (shows_why, cx.frame.is_desk()) {
+            (true, true) => "Point at a bird to see why it does what it does",
+            (true, false) => "Touch a bird to see why it does what it does",
+            (false, _) if is_known => return,
+            (false, true) => "Click a bird to change it",
+            (false, false) => "Touch a bird to change it",
         };
         let now = ui.input(|input| input.time);
-        if self.animation.hint.0 != text {
-            self.animation.hint = (text, now);
-        }
-        let left = self.animation.hint.1 + HINT - now;
-        if left > 0.0 && !text.is_empty() {
+        let since = self.animation.hints[usize::from(shows_why)].get_or_insert(now);
+        let left = *since + HINT - now;
+        if left > 0.0 {
             let left = Duration::from_secs_f64(left);
             ui.ctx().request_repaint_after(left);
             pill(ui, canvas, text, None);
@@ -1396,7 +1430,7 @@ impl Collages {
             let own = animation.actors.get(&bird);
             let is_new = own.is_some_and(|own| {
                 let version = own.actor.version;
-                own.actor.fix == fix && animation.shown.1.contains(&version)
+                own.actor.fix == fix && animation.wanted.1.iter().any(|(own, _)| *own == version)
             });
             asked.is_some_and(|asked| (asked.1, &asked.2) == (self.cast.joints, &fix)) && is_new
         };

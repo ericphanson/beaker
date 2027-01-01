@@ -10,21 +10,18 @@ use beaker_animation::clip::Made;
 use beaker_animation::scene::explain::Tags;
 use beaker_animation::scene::paint::{self, Layer, Look};
 use beaker_animation::scene::{frame, Choice, Plot, Reel, Stage};
-use beaker_animation::{Bone, Fix, Moves, Reason, Scene, Skin};
+use beaker_animation::{Bone, Fix, Lively, Reason, Scene, Skin};
 use image::RgbImage;
 use serde::{Deserialize, Serialize};
 
 use super::{animation, premultiplied, Member, Studio, Told, STALE};
+use crate::collage::animation::SECONDS;
 use crate::examples;
 
-/// How long a scene is, in seconds, and how many frames the page gets for each of them. It draws more if the screen can show
-/// more.
-pub const SECONDS: f32 = 12.0;
+/// How many frames the page gets for each second. It draws more if the screen can show more.
 pub const FRAMES: f32 = 30.0;
 /// Frames per second of a GIF.
 const OF_GIF: f32 = 25.0;
-/// More birds would be too many to watch.
-const MOST: usize = 12;
 
 /// What a scene depends on.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -36,6 +33,9 @@ pub struct Wish {
     pub scenery: Option<Scenery>,
     pub photo: Option<Background>,
     pub plot: Plot,
+    pub lively: Lively,
+    /// How many birds there are at most.
+    pub most: usize,
     pub seed: u64,
     pub size: [u32; 2],
 }
@@ -371,9 +371,10 @@ impl Studio {
             size: wish.size,
             seconds: SECONDS,
             seed: wish.seed,
-            moves: Moves::default(),
+            lively: wish.lively,
+            wishes: BTreeMap::new(),
             plot: wish.plot,
-            most: MOST,
+            most: wish.most,
             there: (0..numbers.len())
                 .filter(|k| there.contains(&numbers[*k]))
                 .collect(),

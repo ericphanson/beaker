@@ -1728,13 +1728,21 @@ fn animate_makes_a_scene_and_says_why_birds_do_what_they_do() {
     );
     assert_ne!(first, make(&["--explain"]).1);
     assert_ne!(first, make(&["--seed=1"]).1);
+    for option in ["--often=0", "--often=10", "--much=0", "--speed=0.5"] {
+        assert_ne!(first, make(&[option]).1, "{option}");
+    }
+    let (told, _) = make(&["--often=0", "--speed=1.3"]);
+    let options = &told[0]["made_by"]["animate"];
+    assert_eq!(options["often"], 0.0);
+    assert_eq!(options["much"], Value::Null, "{options}");
+    assert_eq!(options["speed"], 1.3);
     let (told, _) = make(&["--plot=rest", "--background=sea", "--no-names"]);
     assert_eq!(told[0]["animation"]["background"], "sea");
     assert_eq!(told[0]["animation"]["birds"][0]["name"], Value::Null);
     let told = folder.beaker(&[SHORT, &["a.jpg", "--no-names"]].concat());
     let line = String::from_utf8(told.stdout).unwrap();
     assert!(
-        line.contains("bird: ") && line.contains("(on the ground, "),
+        line.contains("bird: ") && line.contains("(on the ground, ") && line.contains("% sure)"),
         "{line}"
     );
 
@@ -1747,8 +1755,9 @@ fn animate_makes_a_scene_and_says_why_birds_do_what_they_do() {
     let told = folder.json(&[SHORT, &["."]].concat());
     let count = |photo: &Value| photo["animation"]["birds"].as_array().unwrap().len();
     assert_eq!((count(&told[0]), count(&told[1])), (1, 0));
-    let why = &told[1]["animation"]["left_out"][0]["known"];
-    assert_eq!(why, "Same series as another photo");
+    let why = &told[1]["animation"]["left_out"][0]["text"];
+    let expected = "Not in the scene, because you have a better photo from the same moment.";
+    assert_eq!(why, expected);
 }
 
 #[test]
@@ -1839,7 +1848,43 @@ fn animate_takes_an_own_photo_if_somebody_says_where_its_water_is() {
                 assert!(errors(&told).contains(problem), "{}", errors(&told));
             }
         }
+        if problem.is_some_and(|problem| problem.contains("no bird has")) {
+            // It still says why each bird was left out.
+            let its = &lines(&told)[0]["animation"];
+            assert_eq!(its["left_out"][0]["known"], "No ground marked");
+            assert_eq!((&its["birds"], &its["file"]), (&json!([]), &Value::Null));
+            let told =
+                folder.beaker(&[SHORT, &["a.jpg", own, "--stage=stages/meadow.json"]].concat());
+            let text = String::from_utf8(told.stdout).unwrap();
+            assert_eq!(text.trim(), "a.jpg: left out: no ground marked");
+        }
     }
+}
+
+#[test]
+fn animate_ignores_names_in_the_input_if_it_should() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    let named = folder.beaker(&["identify", "--json", "a.jpg"]);
+    fs::write(folder.path("names.jsonl"), named.stdout).unwrap();
+    let animate = |options: &[&str]| {
+        let told = folder.json(&[SHORT, options].concat());
+        told[0]["animation"].clone()
+    };
+    let (named, nameless) = (animate(&["names.jsonl"]), ["names.jsonl", "--no-names"]);
+    assert!(named["birds"][0]["name"].is_string());
+    assert_eq!(animate(&nameless), animate(&["a.jpg", "--no-names"]));
+}
+
+#[test]
+fn animate_knows_that_crops_of_a_photo_show_different_birds() {
+    let folder = Folder::with(&[("example-2-birds.jpg", "a.jpg")]);
+    assert!(folder
+        .beaker(&["crop", "a.jpg", "-o", "crops"])
+        .status
+        .success());
+    let told = folder.json(&[SHORT, &["crops"]].concat());
+    let count = |photo: &Value| photo["animation"]["birds"].as_array().unwrap().len();
+    assert_eq!(Vec::from_iter(told.iter().map(count)), [1, 1], "{told:?}");
 }
 
 #[test]
@@ -1866,6 +1911,8 @@ fn animate_never_replaces_another_file_and_refuses_options_without_effect() {
         ),
         (&["--size=3000x100"], 2, "at most 2000"),
         (&["--seconds=1"], 2, "2"),
+        (&["--often=11"], 2, "from 0 to 10"),
+        (&["--speed=0"], 2, "from 0.25 to 2"),
     ] {
         let told = folder.beaker(&[&["animate", "a.jpg"], options].concat());
         assert_eq!(told.status.code(), Some(code), "{options:?}");

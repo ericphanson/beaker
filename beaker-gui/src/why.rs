@@ -2,20 +2,18 @@
 
 use std::sync::Arc;
 
-use beaker_animation::{Reason, Source};
+use beaker_animation::{sentences, Reason, Sentence};
 use egui::text::LayoutJob;
 use egui::{
     pos2, vec2, Color32, CursorIcon, Galley, LayerId, Order, Painter, Rect, RichText, Role, Sense,
     TextFormat, Ui, Vec2, WidgetInfo,
 };
 
-use crate::bones::percent;
-use crate::style::{ink, medium, pencil, sans, serif, CORNER, NAME, SMALL};
+use crate::style::{self, ink, medium, pencil, sans, serif, CORNER, NAME, SMALL};
 
 /// Behind tags and reasons.
 pub const PLATE: Color32 = Color32::from_rgba_premultiplied(11, 16, 21, 168);
 const SHEET: Color32 = Color32::from_rgb(28, 35, 42);
-const QUIET: Color32 = Color32::from_gray(0xb4);
 /// The space between a bird and the list of reasons.
 const BESIDE: f32 = 8.0;
 /// Around the text of a tag, and of the reasons.
@@ -43,42 +41,24 @@ pub fn tag(painter: &Painter, place: Rect, text: &str, opacity: f32) {
     painter.galley_with_override_text_color(place.min + WITHIN, text, color);
 }
 
-/// How beaker knows it.
-fn origin(reason: &Reason) -> String {
-    let from = match reason.from {
-        Source::Photo => "from the photo",
-        Source::Outline => "from its outline",
-        Source::Species => "from its species",
-        Source::Stage => "from the background",
-        Source::Person => "your choice",
-        Source::Chance => "by chance",
+/// The sentences below each other. Each begins with what one sees.
+fn listed(job: &mut LayoutJob, sentences: &[Sentence], color: Color32) {
+    let mut add = |text: &str, font| {
+        job.append(text, 0.0, TextFormat::simple(font, color));
     };
-    let sure = |sure: f32| format!("{from}, {} sure", percent(sure));
-    reason.sure.map_or(from.into(), sure)
-}
-
-/// The reasons below each other, `[text, quiet]` are their colors.
-fn listed(job: &mut LayoutJob, reasons: &[Reason], [text, quiet]: [Color32; 2]) {
-    let mut add = |text: &str, font, color| {
-        let format = TextFormat::simple(font, color);
-        job.append(text, 0.0, format);
-    };
-    for (k, reason) in reasons.iter().enumerate() {
+    for (k, Sentence { bold, rest }) in sentences.iter().enumerate() {
         if k > 0 {
-            add("\n\n", sans(6.0), text);
+            add("\n\n", sans(6.0));
         }
-        add(&reason.known, medium(SMALL), text);
-        let origin = format!("  {}", origin(reason));
-        add(&origin, sans(SMALL - 1.0), quiet);
-        add("\n", sans(6.0), text);
-        add(&reason.so, sans(SMALL), text);
+        add(bold, style::bold(SMALL));
+        add(rest, sans(SMALL));
     }
 }
 
-/// The reasons in the panel beside or below the picture.
+/// Why, in the panel beside or below the picture.
 pub fn list(ui: &mut Ui, reasons: &[Reason]) {
     let mut job = LayoutJob::default();
-    listed(&mut job, reasons, [ink(), pencil()]);
+    listed(&mut job, &sentences(reasons), ink());
     ui.add(egui::Label::new(job).wrap());
 }
 
@@ -94,17 +74,18 @@ pub fn link(ui: &mut Ui, text: &str) -> bool {
 /// Lists beside a bird why it moves as it does. It can be larger than the picture, but it stays in `room`, and covers as little
 /// of the bird as possible.
 pub fn beside(ui: &Ui, bird: Rect, room: Rect, title: &str, reasons: &[Reason]) -> Rect {
+    let sentences = sentences(reasons);
     let text = |count: usize| {
         let title = format!("{title}\n");
         let mut job =
             LayoutJob::single_section(title, TextFormat::simple(serif(NAME), Color32::WHITE));
         job.append("\n", 0.0, TextFormat::simple(sans(6.0), Color32::WHITE));
-        listed(&mut job, &reasons[..count], [Color32::WHITE, QUIET]);
+        listed(&mut job, &sentences[..count], Color32::WHITE);
         job.wrap.max_width = WIDEST.min(room.width() - 2.0 * AROUND);
         ui.painter().layout_job(job)
     };
     // If there is not enough room for all of them, the last ones are the least important.
-    let counts = (0..=reasons.len()).rev();
+    let counts = (0..=sentences.len()).rev();
     let mut texts = counts.map(text);
     let fits = |text: &Arc<Galley>| text.size().y + 2.0 * AROUND <= room.height();
     let Some(text) = texts.find(fits) else {

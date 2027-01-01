@@ -24,7 +24,6 @@ pub struct Clip {
     cast: Vec<(Puppet, Act)>,
     seconds: f32,
     /// How fast the birds are, where 1 is natural.
-    speed: f32,
     /// The time of a frame in hundredths of a second.
     delay: u16,
     frames: usize,
@@ -43,20 +42,12 @@ impl Clip {
             above,
             cast: Vec::new(),
             seconds,
-            speed: 1.0,
             delay,
             frames: (100.0 * seconds / f32::from(delay)).round().max(1.0) as usize,
             samples: Vec::new(),
             film: None,
             next: 0,
         }
-    }
-
-    /// The birds do everything faster or slower. So that the end fits to the beginning, `seconds` has to be as much shorter or
-    /// longer than what they do.
-    pub fn at_speed(mut self, speed: f32) -> Self {
-        self.speed = speed;
-        self
     }
 
     pub fn size(&self) -> [u32; 2] {
@@ -74,7 +65,7 @@ impl Clip {
     }
 
     pub fn frame(&self, number: usize) -> RgbaImage {
-        let time = self.speed * self.seconds * number as f32 / self.frames as f32;
+        let time = self.seconds * number as f32 / self.frames as f32;
         let mut canvas = self.below.clone();
         for (puppet, act) in &self.cast {
             puppet.draw(&mut canvas, &act.pose(time));

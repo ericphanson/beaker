@@ -4,6 +4,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use beaker::animation::scene::Plot;
+use beaker::animation::{Lively, SECONDS};
 use beaker::collage::dial::Scale;
 use beaker::collage::pattern::kaleidoscope::{Kaleidoscope, Way};
 use beaker::collage::print::{Inks, Technique, INKS};
@@ -671,9 +672,22 @@ pub struct Animate {
     #[arg(long, value_name = "WIDTHxHEIGHT", default_value = "840x560", value_parser = frame_size)]
     pub size: [u32; 2],
 
-    /// Length of the animation, which then starts again. [default: 12, or 6 with --layout]
-    #[arg(long, value_name = "SECONDS", value_parser = seconds)]
-    pub seconds: Option<f32>,
+    /// Length of the animation, which then starts again
+    #[arg(long, value_name = "SECONDS", default_value_t = SECONDS, value_parser = seconds)]
+    pub seconds: f32,
+
+    /// How often the birds do something, compared with what is usual: 2 is twice as often, and 0 is never, so that they only
+    /// breathe and blink. Usually, something small happens every two or three seconds, no matter how many birds there are
+    #[arg(long, value_name = "TIMES", value_parser = often)]
+    pub often: Option<f32>,
+
+    /// How large the movements of their bodies are, compared with what is usual, from 0 to 1.5
+    #[arg(long, value_name = "TIMES", value_parser = much)]
+    pub much: Option<f32>,
+
+    /// How fast they move, compared with what is usual, from 0.25 to 2
+    #[arg(long, value_name = "TIMES", value_parser = speed)]
+    pub speed: Option<f32>,
 
     /// What happens in the scene
     #[arg(long, default_value = "roam", value_parser = plot(), conflicts_with = "layout")]
@@ -1111,7 +1125,7 @@ const LAYOUTS: [(&str, &str, Layout); 13] = [
     ),
     (
         "silhouette",
-        "In the outline of a bird, which you can choose with --main",
+        "In the outline of a bird",
         Layout::Shape(Shape::Bird(None)),
     ),
     (
@@ -1220,6 +1234,18 @@ fn seconds(text: &str) -> Result<f32, String> {
     number(text, 2.0, 60.0)
 }
 
+fn often(text: &str) -> Result<f32, String> {
+    number(text, Lively::LEAST.often, Lively::MOST.often)
+}
+
+fn much(text: &str) -> Result<f32, String> {
+    number(text, Lively::LEAST.much, Lively::MOST.much)
+}
+
+fn speed(text: &str) -> Result<f32, String> {
+    number(text, Lively::LEAST.speed, Lively::MOST.speed)
+}
+
 /// Parses a color name, `#rgb`, `#rrggbb` or `r,g,b`.
 fn color(text: &str) -> Result<[u8; 3], String> {
     let text = text.trim().to_lowercase();
@@ -1259,6 +1285,22 @@ mod tests {
     #[test]
     fn the_command_line_is_consistent() {
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn help_texts_only_mention_options_that_exist() {
+        let mut all = Cli::command();
+        all.build();
+        for command in all.get_subcommands_mut() {
+            let help = command.render_long_help().to_string();
+            let is_end = |letter: char| !letter.is_ascii_alphabetic() && letter != '-';
+            let words = help.split(is_end).filter(|word| word.starts_with("--"));
+            for option in words.filter_map(|word| word.strip_prefix("--")) {
+                let mut known = command.get_arguments().filter_map(|arg| arg.get_long());
+                let name = command.get_name();
+                assert!(known.any(|known| known == option), "{name}: --{option}");
+            }
+        }
     }
 
     #[test]

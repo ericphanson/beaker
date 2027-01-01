@@ -708,11 +708,19 @@ impl Collages {
                 cx.act(Action::Enter(Step::Birds));
             }
         };
+        let is_scene = self.is_scene();
         if is_desk {
+            if is_scene {
+                self.show_most(ui);
+                ui.add_space(6.0);
+            }
             choose(ui, cx, None);
             ui.add_space(10.0);
         }
         row(ui, "birds", 6.0, is_desk, |row| {
+            if is_scene && !is_desk {
+                row.item(false, |ui| self.show_most(ui));
+            }
             for (bird, reason, seat) in out.into_iter().chain(there) {
                 let is_held = seat.is_some() && seat == self.held;
                 let is_in = seat.is_some();

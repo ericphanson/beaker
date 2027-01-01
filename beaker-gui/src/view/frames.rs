@@ -17,7 +17,9 @@ const ENOUGH: u32 = 8;
 /// The frames that are there, by their numbers since it began.
 #[derive(Default)]
 pub struct Frames {
-    known: BTreeMap<u32, Vec<Layer>>,
+    /// Each with its round.
+    known: BTreeMap<u32, (u32, Vec<Layer>)>,
+    round: u32,
     /// The next one to order.
     next: u32,
     /// Where it is now.
@@ -37,12 +39,18 @@ impl Frames {
     }
 
     pub fn put(&mut self, frame: u32, layers: Vec<Layer>) {
-        self.known.insert(frame, layers);
+        self.known.insert(frame, (self.round, layers));
     }
 
     /// From now on, other frames are needed. Those that are there are shown until then.
     pub fn renew(&mut self) {
         self.next = self.now();
+        self.round += 1;
+    }
+
+    /// How often other frames were needed before the one that is shown, if there is one.
+    pub fn round(&self) -> Option<u32> {
+        self.known.get(&self.now()).map(|(round, _)| *round)
     }
 
     /// Orders what is needed next: so many frames from a number on.
@@ -85,12 +93,12 @@ impl Frames {
     /// What has to be drawn now.
     pub fn layers(&self) -> Vec<Layer> {
         let now = self.now();
-        let Some(first) = self.known.get(&now) else {
+        let Some((round, first)) = self.known.get(&now) else {
             return Vec::new();
         };
         match self.known.get(&(now + 1)) {
-            Some(next) => between(first, next, self.at.fract() as f32),
-            None => first.clone(),
+            Some((same, next)) if same == round => between(first, next, self.at.fract() as f32),
+            _ => first.clone(),
         }
     }
 
@@ -102,6 +110,6 @@ impl Frames {
     /// The one with which it begins.
     #[cfg(test)]
     pub fn first(&self) -> &[Layer] {
-        &self.known[&0]
+        &self.known[&0].1
     }
 }

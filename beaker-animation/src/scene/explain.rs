@@ -9,7 +9,7 @@ use super::paint::Layer;
 use super::text::{plate, Writer};
 use super::{Actor, Scene};
 use crate::draw::Puppet;
-use crate::reason::{Reason, Source};
+use crate::reason::{percent, Reason, Source};
 use crate::skin::{smooth, Skin};
 
 /// Moments of the loop in a second at which the places of the tags are worked out. In between, they move evenly.
@@ -32,7 +32,7 @@ const DARK: [u8; 3] = [16, 24, 32];
 const LIGHT: [u8; 3] = [255; 3];
 
 impl Actor {
-    /// What the bird does, and what is known about it that decided this, for example `Swims · In water 94%`.
+    /// What the bird does, and what is known about it that decided this, for example `In the water, 94% sure → swims`.
     pub fn tag(&self) -> String {
         tag(self.verb, self.reasons.first())
     }
@@ -54,11 +54,9 @@ fn tag(verb: &str, why: Option<&Reason>) -> String {
     let Some(why) = why else {
         return verb.into();
     };
-    // Nothing is certain.
-    let sure = why
-        .sure
-        .map(|sure| format!(" {:.0}%", (100.0 * sure).round().min(99.0)));
-    format!("{verb} · {}{}", why.known, sure.unwrap_or_default())
+    let sure = why.sure.map(|sure| format!(", {} sure", percent(sure)));
+    let sure = sure.unwrap_or_default();
+    format!("{}{sure} → {}", why.known, verb.to_lowercase())
 }
 
 /// A small text beside a bird.
@@ -459,10 +457,9 @@ pub fn beside_all(
     tags.unwrap_or_default()
 }
 
-/// What the tag of a bird in a collage can say, the longest text first: the two most important facts that decide how it moves,
-/// unless that was left to chance.
+/// What the tag of a bird in a collage can say, the longest text first: the two most important facts that decide how it moves.
 pub fn texts(reasons: &[Reason]) -> Vec<String> {
-    let known = reasons.iter().filter(|why| why.from != Source::Chance);
+    let known = reasons.iter().filter(|why| why.text.is_some());
     let known = Vec::from_iter(known.take(2).map(|why| why.known.as_str()));
     (1..=known.len())
         .rev()
@@ -633,11 +630,11 @@ impl Scene {
         let route = |actor: &Actor| {
             let skin = &skins[actor.bird];
             let mut points: Vec<Point> = Vec::new();
-            let count = (self.seconds * 25.0) as usize;
+            let count = (self.long() * 25.0) as usize;
             for k in 0..count {
                 let time = k as f32 / 25.0;
-                let spot = actor.route.spot(time, self.seconds, skin, &actor.body);
-                let at = match (spot, actor.at(time, self.seconds, skin)) {
+                let spot = actor.route.spot(time, self.long(), skin, &actor.body);
+                let at = match (spot, actor.at(time, self.long(), skin)) {
                     (_, Some(shown)) if shown.bird != actor.bird => shown.at,
                     // Steps and hops don't belong to the route.
                     (Some(spot), Some(_)) => {

@@ -4,15 +4,21 @@ use std::collections::BTreeSet;
 
 use beaker::collage::Scenery;
 use beaker_animation::scene::{Plot, Stage};
-use beaker_animation::{Act, Moves, Rig};
+use beaker_animation::{Act, Lively, Moves, Part};
 use serde::{Deserialize, Serialize};
 
-/// After this many seconds, everything begins again. A GIF is as long.
-pub const SECONDS: f32 = 6.0;
-/// The largest motion that is not a distortion, where 1 is natural.
-pub const MOST: f32 = 1.5;
-/// The lowest and the highest speed, where 1 is natural.
-pub const SPEEDS: [f32; 2] = [0.5, 2.0];
+/// After so many seconds, everything begins again. Tests do not wait for the whole film.
+pub const SECONDS: f32 = if cfg!(test) {
+    6.0
+} else {
+    beaker_animation::SECONDS
+};
+/// How many birds a scene can have, and how many it has unless a person wants others. More would be too many to watch.
+pub const MOST: usize = 20;
+const USUAL: usize = 12;
+
+/// Which motions there are, and how lively the whole picture is.
+pub type How = (Moves, Lively);
 
 /// A motion that can be switched off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -88,10 +94,9 @@ pub struct Motion {
     pub seed: u64,
     /// Motions of birds that stay in their places.
     pub off: BTreeSet<Move>,
-    /// From 0 to `MOST`.
-    pub amount: f32,
-    /// Within `SPEEDS`. The film is as much shorter or longer.
-    pub speed: f32,
+    pub lively: Lively,
+    /// How many birds a scene has at most.
+    pub most: usize,
 }
 
 impl Default for Motion {
@@ -101,23 +106,16 @@ impl Default for Motion {
             scenery: None,
             seed: 0,
             off: [Move::Hop].into(),
-            amount: 1.0,
-            speed: 1.0,
+            lively: Lively::default(),
+            most: USUAL,
         }
     }
 }
 
 impl Motion {
-    pub fn moves(&self) -> Moves {
-        let amount = self.amount.clamp(0.0, MOST);
-        let of = |one: Move| {
-            if self.off.contains(&one) {
-                0.0
-            } else {
-                amount
-            }
-        };
-        Moves {
+    pub fn how(&self) -> How {
+        let of = |one: Move| f32::from(!self.off.contains(&one));
+        let moves = Moves {
             nod: of(Move::Nod),
             look: of(Move::Look),
             tail: of(Move::Tail),
@@ -126,17 +124,19 @@ impl Motion {
             hop: of(Move::Hop),
             // Whoever switches everything off wants a picture that is still.
             breathe: Move::ALL.map(of).into_iter().fold(0.0, f32::max),
-        }
+        };
+        (moves, self.lively)
     }
 
-    pub fn speed(&self) -> f32 {
-        self.speed.clamp(SPEEDS[0], SPEEDS[1])
+    /// Whether the birds of a collage move at all.
+    pub fn is_still(&self) -> bool {
+        self.lively.much == 0.0 || self.off.len() == Move::ALL.len()
     }
 }
 
-/// What a bird does, on the screen and in a GIF. Each bird does something else, and always the same.
-pub fn act(rig: &Rig, moves: Moves, bird: u32) -> Act {
-    Act::new(rig, moves, SECONDS, bird.into())
+/// What the birds of a collage do, from back to front, on the screen and in a GIF. It is always the same.
+pub fn acts(parts: &[Part], (moves, lively): How) -> Vec<Act> {
+    Act::all(parts, moves, lively, SECONDS, 0)
 }
 
 /// A part of a photo that has a place for birds.
