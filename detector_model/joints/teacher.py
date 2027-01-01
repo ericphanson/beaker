@@ -7,7 +7,7 @@ DINOV2 is a copy of github.com/facebookresearch/dinov2 with dinov2_vitb14_reg.pt
 weights have the Apache License 2.0. The weights were trained on photos without any labels, so all that the teacher knows
 about joints is from our labels. It sees a square around the bird, and finds for each joint a map of its place and
 whether it can be seen, as the head does. Each line of MARKS.jsonl has all 16 joints on the rulers of the labels, and with
-`seen` how likely each one is visible.
+`seen` how likely each one is visible. The teacher is too sure of itself, so its logits are divided by 3 for that.
 """
 
 import argparse
@@ -225,7 +225,7 @@ def mark(args) -> None:
             with torch.autocast(args.device, dtype=torch.bfloat16):
                 place, seen = teacher(given(list(pool.map(view, few)), args.device))
             points = decoded(place, at, REACH).cpu().numpy().astype(float)
-            chance = seen.sigmoid().cpu().numpy()
+            chance = (seen / args.heat).sigmoid().cpu().numpy()
             for bird, joints, sure in zip(few, points, chance):
                 matrix = square(bird)
                 in_it = (joints * SIDE - matrix[:, 2]) / matrix[0, 0]
@@ -254,6 +254,9 @@ def main() -> None:
     parser.add_argument("--batch", type=int, default=16)
     parser.add_argument("--rate", type=float, default=5e-4)
     parser.add_argument("--back", type=float, default=3e-5, help="the rate of DINOv2")
+    parser.add_argument(
+        "--heat", type=float, default=3, help="divides the logits of its marks"
+    )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--threads", type=int, default=4)
