@@ -521,7 +521,7 @@
   "size": [2400, 2233],
   "color": [157, 156, 176],
   "habitats": ["wetland"],
-  "suits": ["open_water", "forest"],
+  "suits": ["open_water"],
   "horizon": null
  },
  {

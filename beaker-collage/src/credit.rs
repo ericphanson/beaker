@@ -180,8 +180,12 @@ impl fmt::Display for Credit {
         match &self.title {
             Some(title) if !self.is_photo() || by.is_empty() => {
                 f.write_str(title)?;
-                if !by.is_empty() {
-                    f.write_str(", ")?;
+                let has_maker = self.author.is_some() || self.year.is_some();
+                match has_maker {
+                    _ if by.is_empty() => {}
+                    true => f.write_str(", ")?,
+                    // Only the license follows.
+                    false => f.write_str(" · ")?,
                 }
                 f.write_str(&by)
             }

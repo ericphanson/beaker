@@ -484,10 +484,7 @@ mod tests {
         };
         use Scenery::*;
         for (habitat, pictures) in [
-            (
-                Habitat::Forest,
-                &[Woods, Beeches, Ferns, Brook, Jungle, Mist][..],
-            ),
+            (Habitat::Forest, &[Woods, Beeches, Ferns, Brook, Jungle][..]),
             (
                 Habitat::Wetland,
                 &[River, Grasses, Brook, Jungle, Lake, Ice, Mist, Bois],
