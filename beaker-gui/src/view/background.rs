@@ -110,9 +110,12 @@ fn grip(place: Rect, band: Band, at: f32) -> Pos2 {
         Band::Water => 0.34,
         Band::Ground => 0.66,
     };
+    // It is never outside of the photo.
+    let room = place.shrink2(vec2(0.0, GRIP.y / 2.0 + 2.0));
+    let y = place.top() + at * place.height();
     pos2(
         place.left() + across * place.width(),
-        place.top() + at * place.height(),
+        y.max(room.top()).min(room.bottom()),
     )
 }
 
@@ -206,7 +209,7 @@ impl Collages {
         let shape = |photo: &usize| grid_shape(collection.photos[*photo].size());
         let (tiles_at, layout, _) = crate::view::tiles_of(area, cx, false, |width| {
             let shapes = photos.iter().map(|photo| shape(photo).0);
-            justified(shapes, width, high, gap, 0.0, 0.0)
+            justified(shapes, width, high, gap, 0.0, gap)
         });
         let now = self.choice.background;
         let now = now.map(|number| self.cast.item(number).photo);
@@ -335,7 +338,6 @@ impl Collages {
         }
         let held = self.backgrounds.drag.map(|(band, edge, _)| (band, edge));
         for (band, edge, at) in bands.edges() {
-            // Half of a grip can be outside of the photo.
             let is_held = held == Some((band, edge));
             draw_grip(ui.painter(), grip(place, band, at), is_held);
         }
@@ -382,10 +384,11 @@ impl Collages {
         };
         let nearest = |from: Pos2| {
             let edges = bands.edges().map(|(band, edge, at)| {
-                let away = grip(place, band, at) - from;
-                (away.y.abs() + ASIDE * away.x.abs(), away.y, band, edge)
+                let off = place.top() + at * place.height() - from.y;
+                let aside = (grip(place, band, at).x - from.x).abs();
+                (off.abs() + ASIDE * aside, off, band, edge)
             });
-            let edges = edges.filter(|(_, away, ..)| away.abs() < REACH);
+            let edges = edges.filter(|(_, off, ..)| off.abs() < REACH);
             edges.min_by(|a, b| a.0.total_cmp(&b.0))
         };
         let pressed = origin.filter(|_| response.is_pointer_button_down_on());

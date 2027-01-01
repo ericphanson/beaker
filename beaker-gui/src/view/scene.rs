@@ -469,7 +469,9 @@ impl Scenes {
         let all = self.shown.iter().flat_map(|set| &set.plan.left_out);
         let mut reasons: Vec<(&Reason, usize)> = Vec::new();
         for (_, why) in all {
-            match reasons.iter_mut().find(|(other, _)| *other == why) {
+            // How sure the model is differs from bird to bird.
+            let is_same = |other: &Reason| (&other.known, &other.so) == (&why.known, &why.so);
+            match reasons.iter_mut().find(|(other, _)| is_same(other)) {
                 Some((_, count)) => *count += 1,
                 None => reasons.push((why, 1)),
             }
@@ -705,6 +707,9 @@ impl Collages {
             };
             if row.item(false, |ui| ui.vertical(other).inner) {
                 chosen = Some(Chosen::Other);
+            }
+            if is_desk {
+                row.ui.end_row();
             }
             for (k, &scenery) in Scenery::ALL.iter().enumerate() {
                 let is_now = now == Some(scenery);

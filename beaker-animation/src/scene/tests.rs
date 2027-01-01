@@ -691,6 +691,32 @@ fn wires_need_sky() {
 }
 
 #[test]
+fn heads_are_in_the_picture_if_the_ground_begins_at_its_top() {
+    let upper = Some([0.0, 0.5]);
+    for (pose, water, ground) in [(OnGround, None, upper), (InWater, upper, None)] {
+        let (birds, skins) = birds(&[pose; 4]);
+        let stage = Stage {
+            scenery: None,
+            water,
+            ground,
+            horizon: None,
+            ..Stage::of(Scenery::Dunes)
+        };
+        for (seed, plot) in (0..8).flat_map(|seed| [(seed, Plot::Roam), (seed, Plot::Rest)]) {
+            let choice = Choice {
+                stage: Some(stage.clone()),
+                ..choice(seed, plot)
+            };
+            let scene = Scene::new(&birds, &skins, &choice);
+            let areas = areas(&scene, &birds, &skins, 0.0);
+            assert_eq!(areas.len(), 4);
+            let top = areas.iter().map(|area| area.top).fold(f32::MAX, f32::min);
+            assert!(top >= 0.0, "{pose:?}, {seed}: {top}");
+        }
+    }
+}
+
+#[test]
 fn a_bird_is_not_in_front_of_its_own_photo() {
     let (birds, skins) = birds(&[Flying; 3]);
     let choice = Choice {

@@ -270,7 +270,11 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
     let (stage, why_stage) = match &choice.stage {
         Some(stage) => {
             let so = "It is behind the birds";
-            let why = Reason::new("A chosen picture", Source::Person, so);
+            let known = match stage.scenery {
+                Some(_) => "A chosen picture",
+                None => "A chosen photo",
+            };
+            let why = Reason::new(known, Source::Person, so);
             (stage.clone(), why)
         }
         None => Stage::choose(needs, &habitats),
@@ -282,7 +286,7 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
     let zone = |zone: Option<[f32; 2]>| {
         let [far, near] = zone?.map(on_canvas);
         // At the very top, the heads of the birds would be outside.
-        (far < 0.93 * height && near > 0.2 * height).then_some([far, near.min(height)])
+        (far < 0.93 * height && near > 0.2 * height).then_some([far.max(0.0), near.min(height)])
     };
     let (water, ground) = (zone(stage.water), zone(stage.ground));
     // Above beaker's own pictures, wires look good everywhere.
@@ -492,9 +496,8 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
     if rests {
         planner.stand(&of(Role::Walk), planner.ground);
         // It is only shallow near the edge.
-        let shallow = planner
-            .water
-            .map(|zone| [0.6, 1.0].map(|part| Planner::lane(zone, part)));
+        let water = planner.water;
+        let shallow = water.map(|[far, near]| [far + 0.6 * (near - far), near]);
         planner.stand(&of(Role::Wade), shallow);
         planner.float(&of(Role::Swim));
         if let Some((who, flying)) = &pair {
@@ -1047,8 +1050,13 @@ impl Planner<'_> {
     }
 
     /// A height in a zone, from its far edge at 0 to its near edge at 1.
-    fn lane(zone: [f32; 2], part: f32) -> f32 {
-        zone[0] + (zone[1] - zone[0]) * part
+    /// If the water or the ground begins at the top of the picture, there is still room for the head of this bird.
+    fn lane(&self, player: &Player, [far, near]: [f32; 2], part: f32) -> f32 {
+        let high = (player.base().y - player.bounds.top) * player.size;
+        // The bird gets larger on the way down.
+        let far = (0..3).fold(far, |y, _| far.max(1.1 * high * self.sizes.at(y)));
+        let far = far.min(near);
+        far + (near - far) * part
     }
 
     fn walk(&mut self, players: &[&Player]) {
@@ -1069,7 +1077,7 @@ impl Planner<'_> {
             let why = self.why_place(why, "Ground", "Is somewhere on it");
             self.add(&[player], true, why, |planner, dice| {
                 let part = (lane as f32 + dice.between(0.2, 0.8)) / players.len() as f32;
-                let y = Self::lane(zone, 0.12 + 0.76 * part);
+                let y = planner.lane(player, zone, 0.12 + 0.76 * part);
                 vec![planner.to_and_fro(player, y, 0.62, player.habit.gait(), dice)]
             });
         }
@@ -1083,7 +1091,7 @@ impl Planner<'_> {
             let why = self.why_place(Why::new("Wades"), "Water", SHALLOW);
             self.add(&[player], true, why, |planner, dice| {
                 // It is only shallow near the edge.
-                let y = Self::lane(zone, dice.between(0.68, 0.95));
+                let y = planner.lane(player, zone, dice.between(0.68, 0.95));
                 vec![planner.to_and_fro(player, y, 0.25, Gait::Walks, dice)]
             });
         }
@@ -1147,7 +1155,7 @@ impl Planner<'_> {
             };
             self.add(&[player], true, why, |planner, dice| {
                 let part = (lane as f32 + dice.between(0.1, 0.9)) / players.len() as f32;
-                let y = Self::lane(zone, 0.10 + 0.82 * part);
+                let y = planner.lane(player, zone, 0.10 + 0.82 * part);
                 let near = planner.sizes.at(y);
                 // Most look into the scene.
                 let (x, is_left) = planner.across(player, near, dice);
@@ -1169,7 +1177,7 @@ impl Planner<'_> {
         for player in players {
             let why = self.why_place(Why::new("Drifts"), "Water", "Drifts a little there");
             self.add(&[player], true, why, |planner, dice| {
-                let line = Self::lane(zone, dice.between(0.2, 0.9));
+                let line = planner.lane(player, zone, dice.between(0.2, 0.9));
                 let near = planner.sizes.at(line);
                 let (x, is_left) = planner.across(player, near, dice);
                 vec![Route::Float(Float {
@@ -1329,7 +1337,7 @@ impl Planner<'_> {
         };
         let (still, pod): (Vec<_>, Vec<_>) =
             (players.iter().copied()).partition(|player| player.view == View::Front);
-        let middle = Self::lane(zone, 0.5);
+        let middle = (zone[0] + zone[1]) / 2.0;
         let long =
             |player: &Player| 2.0 * player.body().half.x * player.size * self.sizes.at(middle);
         let [left, right] = self.room;
@@ -1370,7 +1378,8 @@ impl Planner<'_> {
             let deep = dice.between(-0.07, 0.07) * high;
             let swim = |k: usize, dice: &mut Dice| {
                 let row = ((k + first) % rows) as f32 + dice.between(-0.22, 0.22);
-                let line = Self::lane(zone, 0.24 + 0.56 * (row + 0.5) / rows as f32);
+                let part = 0.24 + 0.56 * (row + 0.5) / rows as f32;
+                let line = planner.lane(pod[k], zone, part);
                 Route::Swim(Swim {
                     center: Point::new(center + aside[k], line),
                     wide,

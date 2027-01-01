@@ -100,7 +100,11 @@ pub fn more(ui: &mut Ui, text: &str, rest: &str) {
         false => format!("{text}…"),
     };
     let text = RichText::new(text).font(sans(SMALL)).color(pencil());
-    let label = egui::Label::new(text).wrap().sense(Sense::click());
+    let label = egui::Label::new(text).sense(Sense::click());
+    let label = match is_open {
+        true => label.wrap(),
+        false => label.truncate(),
+    };
     let response = ui.add(label).on_hover_cursor(CursorIcon::PointingHand);
     if response.clicked() {
         ui.data_mut(|data| data.insert_temp(id, !is_open));
