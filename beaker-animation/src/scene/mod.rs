@@ -25,6 +25,7 @@ use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::{Bird, Perch};
 use serde::{Deserialize, Serialize};
 
+use air::Air;
 pub use brief::{Brief, Who};
 pub use habit::{Role, View};
 pub use light::Light;
@@ -280,6 +281,15 @@ impl Scene {
         });
         let mut shown = Vec::from_iter(shown);
         shown.sort_by(|a, b| a.depth.total_cmp(&b.depth));
+        shown
+    }
+
+    /// The same if the wind also moves what birds sit on.
+    fn seen(&self, time: f32, skins: &[Skin], air: Option<&Air>) -> Vec<Shown> {
+        let mut shown = self.at(time, skins);
+        if let Some(air) = air {
+            air.carry(self, time, &mut shown);
+        }
         shown
     }
 }
