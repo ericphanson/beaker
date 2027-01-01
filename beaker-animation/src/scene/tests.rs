@@ -2060,7 +2060,7 @@ fn windy(scenery: Scenery, choice: Choice) -> (Scene, Vec<Skin>, Option<Air>) {
 }
 
 #[test]
-fn the_wind_moves_grass_and_clouds_and_nothing_else() {
+fn the_wind_moves_grass_clouds_and_water_and_nothing_else() {
     let (width, height) = image::load_from_memory(WIND)
         .unwrap()
         .to_rgb8()
@@ -2076,6 +2076,10 @@ fn the_wind_moves_grass_and_clouds_and_nothing_else() {
                 | Scenery::Park
                 | Scenery::Farm
                 | Scenery::Common
+                | Scenery::Marsh
+                | Scenery::Forest
+                | Scenery::Glade
+                | Scenery::Sunset
         );
         assert_eq!(air.is_some(), moves, "{scenery:?}");
         let wind = 0.0;
@@ -2103,6 +2107,13 @@ fn a_moving_picture_has_no_gaps_and_no_folds_and_ends_as_it_began() {
             (Scenery::Farm, 1.0),
             (Scenery::Common, 1.0),
             (Scenery::Common, 3.0),
+            (Scenery::Sunset, 1.0),
+            (Scenery::Sunset, 3.0),
+            (Scenery::Marsh, 1.0),
+            (Scenery::Marsh, 3.0),
+            (Scenery::Forest, 1.0),
+            (Scenery::Glade, 1.0),
+            (Scenery::Glade, 3.0),
         ] {
             // A strong wind is the harder test, so it gets more seeds.
             if wind < 2.0 && seed >= 4 {

@@ -1,5 +1,6 @@
-//! What the wind does to the picture of the stage: grass and leaves go a little to and fro, and clouds drift. A small map says what
-//! moves and how far, and a mesh over the whole picture follows it. Who can draw a bird can also draw this.
+//! What the wind does to the picture of the stage: grass and leaves go a little to and fro, clouds drift, and there are low waves on
+//! water. A small map says what moves and how far, and a mesh over the whole picture follows it. Who can draw a bird can also draw
+//! this.
 
 use beaker_collage::geometry::{Dice, Point, Rect};
 use beaker_collage::image::{RgbImage, Rgba, RgbaImage};
@@ -19,12 +20,13 @@ const POINTS: f32 = 72.0;
 /// Full scale of the map: how far something goes in the strongest usual gust, and how fast clouds drift at most, in a second. Both
 /// are parts of the height of the picture.
 const SWAYS: f32 = 0.01;
-const DRIFTS: f32 = 0.0022;
+const DRIFTS: f32 = 0.0044;
 /// What the map has as the direction of a place that stays still, and how far from it is still nothing.
 const STILL: f32 = 128.0;
 const NOTHING: f32 = 1.0;
-/// Where the third number of the map is greater than this, something drifts, and elsewhere it sways.
-const IS_CLOUD: f32 = 64.0;
+/// The third number of the map for what drifts, and for water. Everything else sways.
+const CLOUD: u8 = 128;
+const WATER: u8 = 255;
 /// Leaves that are about this close to each other sway together. In heights of the picture.
 const CLUMP: f32 = 0.1;
 /// How long it takes to go to and fro, in seconds. Each clump has its own mixture of these.
@@ -41,7 +43,39 @@ const MOST: f32 = 2.0;
 /// Each triangle of the mesh keeps at least this part of its area. Below 0, it would be folded.
 const LEAST: f32 = 0.15;
 /// After so many seconds at most, clouds are where they were.
-const BACK: f32 = 60.0;
+const BACK: f32 = 40.0;
+/// The waves on water: how close together they are, how much they slant, and how many seconds they take. They are higher in the
+/// picture where the water is near, and the first number is for how many radians they have until it is e times as near.
+const WAVES: [[f32; 3]; 8] = [
+    [13.1, 4.9, 2.5],
+    [-11.2, 2.3, 2.9],
+    [9.7, -3.7, 3.2],
+    [8.2, 3.9, 3.5],
+    [7.1, -1.2, 3.9],
+    [-6.0, -2.6, 4.3],
+    [5.2, 1.7, 4.7],
+    [4.4, -2.0, 5.1],
+];
+/// How far water goes up and down because of each wave on average, in heights of the picture, and how far it goes to the side compared
+/// with that. Short waves are lower: one as close as this is as high as the average.
+const RISES: f32 = 0.0013;
+const USUAL: f32 = 7.2;
+const ASIDE: f32 = 0.25;
+/// Farther away than this, waves are lower, or they would fold. This is how far below the horizon the water is, in heights of the
+/// picture.
+const IS_FAR: f32 = 0.12;
+/// The same for the place nearest to the horizon, where waves would otherwise be too small to be seen.
+const FARTHEST: f32 = 0.012;
+/// Far water needs more rows of the mesh, at most so many instead of one. They should be this far apart, compared with how far below
+/// the horizon they are.
+const ROWS: f32 = 4.0;
+const APART: f32 = 0.06;
+/// How much of its movement water has without any wind, how much a gust adds, and how many seconds later. With more than the last
+/// number, waves would fold.
+const CALM: f32 = 0.8;
+const GUST: f32 = 0.9;
+const LATE: f32 = 1.4;
+const HIGHEST: f32 = 1.4;
 /// The movement ends at the edges of the canvas, because there is nothing behind them. So wide is the strip in which it gets less, in
 /// heights of the canvas.
 const EDGE: f32 = 0.08;
@@ -65,10 +99,17 @@ struct Place {
     at: Point,
     /// How far it goes at most, in pixels, or how far it drifts in a second. The wind comes from the left in this.
     far: Point,
-    drifts: bool,
+    how: How,
     /// Near the edges, it moves less toward them.
     free: Point,
-    swings: Swings,
+}
+
+#[derive(Debug, Clone)]
+enum How {
+    Sways(Swings),
+    Drifts,
+    /// How much of the sine and the cosine of each of the [`WAVES`] this place has.
+    Waves([[f32; 2]; WAVES.len()]),
 }
 
 /// How much of each of the [`SWINGS`] a place has: along the wind, and across it, each from two beginnings.
@@ -76,8 +117,9 @@ type Swings = [[f32; 4]; SWINGS.len()];
 
 impl Air {
     /// `maps` is the decoded [`WIND`](beaker_collage::backdrop::WIND). Each pixel of a map is a part of the whole picture of the
-    /// stage. Its red and its green say where this place goes, to the right and down, and its blue says how: see [`IS_CLOUD`]. `None`
-    /// if nothing behind the birds moves, or there is no wind.
+    /// stage. Its red and its green say where this place goes, to the right and down, and its blue says how: 128 is for clouds, 255
+    /// for water, and 0 for everything else. For water, only the green counts. `None` if nothing behind the birds moves, or there is
+    /// no wind.
     pub fn new(scene: &Scene, maps: &RgbImage) -> Option<Self> {
         let scenery = scene.stage.scenery?;
         let number = Scenery::ALL.iter().position(|one| *one == scenery)?;
@@ -95,30 +137,60 @@ impl Air {
         let (part, whole) = (scene.part, scene.part.size());
         // The whole picture would be this high on the canvas.
         let high = size.y / whole.y;
-        let clumps = Clumps::new(size.x / whole.x / high);
-        let count = (across as usize + 1, down as usize + 1);
-        let uv = (0..count.0 * count.1).map(|k| {
-            let (x, y) = (k % count.0, k / count.0);
-            Point::new(x as f32 / across, y as f32 / down)
+        let ratio = size.x / whole.x / high;
+        let clumps = Clumps::new(ratio);
+        let horizon = scene.stage.horizon.unwrap_or(0.0);
+        // How far below the horizon a place is.
+        let near = |y: f32| (y - horizon).max(0.0) + FARTHEST;
+        let columns = Vec::from_iter((0..=across as usize).map(|x| x as f32 / across));
+        let rows = (0..down as usize).flat_map(|row| {
+            let [here, next] = [row, row + 1].map(|row| part.top + row as f32 / down * whole.y);
+            let is_wet = [here, next].into_iter().any(|y| {
+                let mut kinds = columns.iter().map(|x| map.at(part.left + x * whole.x, y).1);
+                kinds.any(|kind| kind == WATER)
+            });
+            let more = if is_wet {
+                ((next - here) / (APART * near(here)))
+                    .ceil()
+                    .clamp(1.0, ROWS)
+            } else {
+                1.0
+            };
+            (0..more as usize)
+                .map(move |k| ((row as f32 + k as f32 / more) / down, 1.0 / more / down))
         });
-        let uv = Vec::from_iter(uv);
-        let place = |uv: Point| {
+        // Each with its distance to the next one.
+        let rows = Vec::from_iter(rows.chain([(1.0, 1.0 / down)]));
+        let count = (columns.len(), rows.len());
+        let all = rows
+            .iter()
+            .flat_map(|(y, apart)| columns.iter().map(move |x| (Point::new(*x, *y), *apart)));
+        let place = |(uv, apart): (Point, f32)| {
             let at = Point::new(uv.x * size.x, uv.y * size.y);
             let (x, y) = (part.left + uv.x * whole.x, part.top + uv.y * whole.y);
-            let (way, drifts) = map.at(x, y);
+            let (way, kind) = map.at(x, y);
             let room = EDGE * size.y;
+            let (far, how) = match kind {
+                CLOUD => (way * DRIFTS, How::Drifts),
+                WATER => {
+                    let near = near(y);
+                    let up = RISES * way.y * (near / IS_FAR).min(1.0);
+                    let waves = waves((x - 0.5) * ratio, near, apart * whole.y);
+                    (Point::new(ASIDE * up, up), How::Waves(waves))
+                }
+                _ => (way * SWAYS, How::Sways(clumps.at(x, y))),
+            };
             Place {
                 at,
-                far: way * (high * if drifts { DRIFTS } else { SWAYS }),
-                drifts,
+                far: far * high,
+                how,
                 free: Point::new(
                     smooth(at.x.min(size.x - at.x) / room),
                     smooth(at.y.min(size.y - at.y) / room),
                 ),
-                swings: clumps.at(x, y),
             }
         };
-        let places = Vec::from_iter(uv.iter().copied().map(place));
+        let places = Vec::from_iter(all.clone().map(place));
         let mut moving = (places.iter()).filter(|place| place.far != Point::default());
         moving.next()?;
         let seats = scene.actors.iter().map(|actor| {
@@ -129,7 +201,7 @@ impl Air {
             let uv = Point::new(sit.at.x / size.x, sit.at.y / size.y);
             // A plant in front isn't a part of the picture.
             let is_in_picture = !perch.is_drawn && !actor.is_in_front;
-            is_in_picture.then(|| place(uv))
+            is_in_picture.then(|| place((uv, 1.0 / down)))
         });
         let seats = seats.collect();
         let corners = (0..count.1 - 1).flat_map(|y| (0..count.0 - 1).map(move |x| [x, y]));
@@ -141,7 +213,7 @@ impl Air {
         Some(Self {
             places,
             seats,
-            uv,
+            uv: all.map(|(uv, _)| uv).collect(),
             triangles: triangles.collect(),
             steps: false,
         })
@@ -158,24 +230,32 @@ impl Air {
             let part = (scene.begin + time * scene.speed) / long;
             libm::sincosf(TAU * (times * part).fract())
         };
-        let swings = SWINGS.map(|takes| turn((long / takes).round().max(1.0)));
+        let turns = |takes: f32| turn((long / takes).round().max(1.0));
+        let (swings, rolls) = (SWINGS.map(turns), WAVES.map(|[.., takes]| turns(takes)));
         // Clouds go one way, and then back.
         let times = (long / BACK).ceil();
-        let drifted = limited(scene.wind.strength) * turn(times).0 * long / times / TAU;
+        let usual = limited(scene.wind.strength, MOST);
+        let drifted = usual * turn(times).0 * long / times / TAU;
         let side = scene.wind.side();
-        let stirs = STIRS * limited(scene.wind.strength);
         let off = move |place: &Place| {
             let Point { x, y } = place.far;
-            if place.drifts {
-                return Point::new(side * x, y) * drifted;
-            }
-            let wind = limited(scene.wind(time, place.at.x));
+            let swings = match &place.how {
+                How::Sways(its) => swings.iter().zip(its),
+                How::Drifts => return Point::new(side * x, y) * drifted,
+                How::Waves(its) => {
+                    let wave = |((sin, cos), [a, b]): (&(f32, f32), &[f32; 2])| sin * a + cos * b;
+                    let wind = limited(scene.wind(time - LATE, place.at.x), MOST).max(0.0);
+                    let strong = limited(CALM * usual + GUST * wind, HIGHEST);
+                    return place.far * (strong * rolls.iter().zip(its).map(wave).sum::<f32>());
+                }
+            };
+            let wind = limited(scene.wind(time, place.at.x), MOST);
             let (mut along, mut across) = (0.0, 0.0);
-            for ((sin, cos), [a, b, c, d]) in swings.iter().zip(place.swings) {
+            for ((sin, cos), [a, b, c, d]) in swings {
                 along += sin * a + cos * b;
                 across += sin * c + cos * d;
             }
-            let own = wind.abs() + stirs;
+            let own = wind.abs() + STIRS * usual;
             let along = LEANS * wind + ALONG * own * along;
             let across = ACROSS * own * across;
             Point::new(side * (x * along - y * across), y * along + x * across)
@@ -318,9 +398,9 @@ fn between(picture: &RgbaImage, at: Point) -> Rgba<u8> {
     }))
 }
 
-/// Hardly changes a usual wind.
-fn limited(wind: f32) -> f32 {
-    let square = (wind / MOST) * (wind / MOST);
+/// Hardly changes a usual wind, but it never gets stronger than `most`.
+fn limited(wind: f32, most: f32) -> f32 {
+    let square = (wind / most) * (wind / most);
     wind / (1.0 + square * square).sqrt().sqrt()
 }
 
@@ -343,31 +423,53 @@ struct Map<'a> {
 }
 
 impl Map<'_> {
-    /// Where a place of the picture goes, compared with the farthest way that is possible, and whether it drifts.
-    fn at(&self, x: f32, y: f32) -> (Point, bool) {
+    /// Where a place of the picture goes, compared with the farthest way that is possible, and what it is.
+    fn at(&self, x: f32, y: f32) -> (Point, u8) {
         let wide = self.maps.width() as usize;
         let near = |part: f32, count: usize| {
             let at = (part * count as f32 - 0.5).clamp(0.0, (count - 1) as f32);
-            (at as usize, (at as usize + 1).min(count - 1), at.fract())
+            let share = at.fract();
+            [
+                (at as usize, 1.0 - share),
+                ((at as usize + 1).min(count - 1), share),
+            ]
         };
-        let (left, right, x) = near(x, wide);
-        let (top, bottom, y) = near(y, self.high);
-        let pixel = |x: usize, y: usize| {
+        let (across, down) = (near(x, wide), near(y, self.high));
+        let pixels = [0, 1, 2, 3].map(|k| {
+            let ((x, a), (y, b)) = (across[k % 2], down[k / 2]);
             let y = self.number * self.high + y;
-            self.maps.get_pixel(x as u32, y as u32).0.map(f32::from)
-        };
-        let [red, green, blue] = std::array::from_fn(|k| {
-            let row = |at: usize| pixel(left, at)[k] * (1.0 - x) + pixel(right, at)[k] * x;
-            row(top) * (1.0 - y) + row(bottom) * y
+            (self.maps.get_pixel(x as u32, y as u32).0, a * b)
         });
-        let way = Point::new(red - STILL, green - STILL);
+        let nearest = (pixels.iter()).max_by(|a, b| a.1.total_cmp(&b.1));
+        let kind = nearest.map_or(0, |(pixel, _)| pixel[2]);
+        // What is beside it and moves in another way stays still, as far as this place is concerned.
+        let same = pixels.iter().filter(|(pixel, _)| pixel[2] == kind);
+        let way = same.fold(Point::default(), |sum, ([red, green, _], share)| {
+            sum + Point::new(f32::from(*red) - STILL, f32::from(*green) - STILL) * *share
+        });
         let way = if way.length() < NOTHING {
             Point::default()
         } else {
             way
         };
-        (way / 127.0, blue > IS_CLOUD)
+        (way / 127.0, kind)
     }
+}
+
+/// How much of each of the [`WAVES`] a place has, so far to the right of the middle of the picture and so far below the horizon, in
+/// heights of the picture. Those that are too small for a mesh whose rows are this far apart are left out.
+fn waves(x: f32, near: f32, apart: f32) -> [[f32; 2]; WAVES.len()] {
+    /// A wave needs so many rows, and with twice as many it is complete.
+    const NEEDS: f32 = 2.5;
+    let mut begins = 0.0;
+    WAVES.map(|[close, slants, _]| {
+        begins += 0.382;
+        let high = TAU * near / close.abs();
+        let share = smooth(high / (NEEDS * apart) - 1.0) * (USUAL / close.abs()).sqrt();
+        let at = slants * x + close * libm::logf(near) + TAU * begins;
+        let (sin, cos) = libm::sincosf(at);
+        [share * cos, share * sin]
+    })
 }
 
 /// Smooth random patterns over the whole picture, which are the same in every scene.

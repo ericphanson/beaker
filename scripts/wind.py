@@ -7,8 +7,8 @@ the list of backgrounds has changed.
 
 The file has a small map for each background, in the order of backgrounds.json, one below the other. Each pixel is a part of the whole
 picture. Red and green are where this part goes, to the right and down, if the wind comes from the left: 128 is nowhere, and 1 and 255
-are as far as possible. Blue is how: 0 for leaves that go to and fro in the wind, and 128 for clouds that drift all the time.
-beaker-animation/src/scene/air.rs reads it.
+are as far as possible. Blue is how: 0 for leaves that go to and fro in the wind, 128 for clouds that drift all the time, and 255 for
+water. There, green is how much the waves move it, from 128 to 255, and red isn't used. beaker-animation/src/scene/air.rs reads it.
 
 Rules say what moves in simple pictures. In photos with trunks, boughs and houses, somebody has drawn outlines, too, and wind/ has the
 finished maps. A background without a rule and without a map stays still.
@@ -26,7 +26,7 @@ PICTURES = ROOT / "beaker-collage" / "backgrounds"
 # The size of one map, and the width at which pictures are looked at.
 SIZE = (160, 112)
 WIDTH = 1280
-SWAYS, DRIFTS = 0, 128
+SWAYS, DRIFTS, WATER = 0, 128, 255
 
 
 def ramp(x, first, last):
@@ -37,11 +37,11 @@ def blurred(map, part):
     return cv2.GaussianBlur(map.astype(np.float32), (0, 0), part * map.shape[0])
 
 
-def clouds(picture, x, y, end=0.8):
-    """Faster farther up, where clouds are nearer, and still at the horizon."""
+def clouds(picture, x, y, end=0.8, fast=0.5):
+    """Faster farther up, where clouds are nearer, and still at the horizon. Painted ones go half as fast as those in photos."""
     sides = ramp(x, 0, 0.08) * (1 - ramp(x, 0.92, 1))
     up = np.clip((end - y) / end, 0, 1) ** 0.7 * ramp(y, 0, 0.05)
-    return sides * up, 0 * x, DRIFTS
+    return fast * sides * up, 0 * x, DRIFTS
 
 
 def grasses(picture, x, y):
@@ -71,9 +71,14 @@ def dunes(picture, x, y):
     stalks = np.ones((round(0.025 * len(y)), 1), np.uint8)
     far = 0.6 * blurred(cv2.dilate(far, stalks, anchor=(0, 0)), 0.008)
     sun = np.hypot((x - 0.54) * picture.shape[1] / len(y), y - 0.55)
-    sky, _, _ = clouds(picture, x, y, end=0.6)
+    sky, _, _ = clouds(picture, x, y, end=0.6, fast=1)
     sky *= ramp(sun, 0.05, 0.25)
     return np.where(y < 0.6, sky, far), np.where(y < 0.6, 0, 0.15 * far), np.where(y < 0.6, DRIFTS, SWAYS)
+
+
+def sunset(picture, x, y):
+    """Only the sea. Its waves are painted, so they move less than the reflections in a pond would."""
+    return 0 * x, 0.6 * ramp(y, 0.72, 0.74), np.where(y > 0.72, WATER, SWAYS)
 
 
 def map_of(name):
@@ -81,7 +86,7 @@ def map_of(name):
     if finished.exists():
         return np.asarray(Image.open(finished).convert("RGB"))
     still = np.full((*SIZE[::-1], 3), (128, 128, SWAYS), np.uint8)
-    moves = {"clouds": clouds, "grasses": grasses, "dunes": dunes}.get(name)
+    moves = {"clouds": clouds, "grasses": grasses, "dunes": dunes, "sunset": sunset}.get(name)
     if moves is None:
         return still
     picture = Image.open(PICTURES / f"{name}.webp").convert("RGB")
