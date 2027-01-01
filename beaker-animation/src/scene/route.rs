@@ -96,6 +96,16 @@ pub(crate) enum Route {
     Sit(Sit),
 }
 
+impl Route {
+    /// How much larger a bird that stays in its place is there. For the others, this is about 1.
+    pub fn near(&self) -> f32 {
+        match self {
+            Self::Sit(sit) => sit.near,
+            _ => 1.0,
+        }
+    }
+}
+
 /// Around a point in the air, on a circle that is seen from a little below.
 #[derive(Debug, Clone)]
 pub(crate) struct Circle {

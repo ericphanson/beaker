@@ -76,6 +76,7 @@ fn main() -> Result<()> {
             Some("rest") => Plot::Rest,
             _ => Plot::Roam,
         },
+        light: options.get("light", 1.0),
         most: options.get("most", 20),
         there: Vec::new(),
         wanted: Vec::new(),

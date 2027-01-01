@@ -42,12 +42,12 @@ By default, all birds are about equally large. With `Dial::Sizes`, an eagle is l
 
 ## Backgrounds
 
-`backgrounds/` has twelve pictures that are in the public domain: paintings, Japanese prints and photographs of skies, water and land. `backgrounds.json` lists them with their sources, and `just backgrounds FOLDER` makes the WebP files from the scans in a folder, or downloads those that are missing.
+`backgrounds/` has twelve pictures that are in the public domain, which are paintings, Japanese prints and photographs of skies, water and land, and three photos of places that Eric P. Hanson took for beaker (CC0). `backgrounds.json` lists them with their sources, and `just backgrounds FOLDER` makes the WebP files from the scans in a folder, or downloads those that are missing.
 
 - **What makes a good one:** Birds are the subject, so a background needs large quiet areas and little contrast. Dark, white and colorful birds all have to stand out from it. We compared about 50 pictures behind the same birds. We left out most photographs of forests, reeds and waves, because they have as much fine detail as feathers, and pictures in the colors of the birds.
 - **`Backdrop`** fills a canvas of any shape with a picture. Its `focus` is a point that stays visible. A program decodes the file, because the crate has no decoder for WebP. `Arrangement::picture_on` draws birds on the canvas, and `Backdrop::under` puts it behind a pattern.
 - **Birds on a picture** have a white border of 0.8% instead of 2.2% (`Finish::on_picture`). Without any border, dark birds merge with each other and with dark pictures. With the usual one, they look like stickers. Names have a soft halo, so that they can be read on light and dark parts of the picture.
-- **`backdrop::suiting`** scores the pictures for some birds, for the order in the GUI and for `--background picture`, which takes one of the best (`backdrop::best`).
+- **`backdrop::suiting`** scores the pictures for some birds, for the order in the GUI and for `--background picture`, which takes one of the best (`backdrop::best`). It never takes one of the photos of places, because birds only look at home there if they have their true size, as in a scene.
   - A picture suits a bird if it shows the habitat of the bird's photo, or if birds from there look right in front of it (`suits` in `backgrounds.json`). If the habitat is unknown, the pose tells something about it, as for decorations.
   - The sky suits every bird half as well, so birds from many habitats get the sky. Birds in flight also add to pictures with a high sky.
   - The night counts half, because most birds are seen by day.

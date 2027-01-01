@@ -20,7 +20,7 @@ const LISTS: [(&str, &str, &[&str]); 2] = [
 /// The fields that both lists have.
 const IN_BOTH: [&str; 6] = ["name", "title", "author", "year", "license", "source"];
 /// What only the scripts need.
-const LEFT_OUT: [&str; 3] = ["scan", "crop", "fold"];
+const LEFT_OUT: [&str; 4] = ["scan", "crop", "fold", "soft"];
 
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
@@ -78,6 +78,10 @@ fn rust(pictures: &str, field: &str, value: &Value) -> Option<String> {
         "focus" | "pivot" => list(value, |one| Some(format!("{:?}", one.as_f64()?)))?,
         "height" | "horizon" if value.is_null() => "None".into(),
         "height" | "horizon" => format!("Some({:?})", value.as_f64()?),
+        "year" | "source" if pictures == "Scenery" => match value {
+            Value::Null => "None".into(),
+            _ => format!("Some({:?})", value.as_str()?),
+        },
         _ => format!("{:?}", value.as_str()?),
     })
 }

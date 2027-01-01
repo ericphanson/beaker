@@ -10,7 +10,7 @@ use beaker_collage::image::{RgbImage, Rgba, RgbaImage};
 use beaker_collage::{Backdrop, Bird, Place};
 use rayon::prelude::*;
 
-use super::{Role, Scene, Shown};
+use super::{Light, Role, Scene, Shown};
 use crate::rig::{Fix, Rig};
 use crate::skin::{smooth, Skin};
 
@@ -386,7 +386,7 @@ fn area(bird: &Bird) -> Rect {
 }
 
 /// The picture of a bird for a scene, and where each vertex of its skin is in it, as fractions of its size. `size` is the largest
-/// size at which the bird is shown, in pixels per unit.
+/// size at which the bird is shown, in pixels per unit. [`Scene::light`] still has to shine on it.
 pub fn picture(bird: &Bird, skin: &Skin, size: f32) -> (RgbaImage, Vec<Point>) {
     let upright = Place::new(0, Point::default(), size.min(1.5 * bird.unit));
     let sticker = Sticker::new(bird, &upright, upright.size, &Finish::PLAIN);
@@ -402,8 +402,9 @@ pub fn picture(bird: &Bird, skin: &Skin, size: f32) -> (RgbaImage, Vec<Point>) {
 }
 
 impl Picture {
-    fn new(bird: &Bird, skin: &Skin, size: f32) -> Self {
-        let (picture, uv) = picture(bird, skin, size);
+    fn new(bird: &Bird, skin: &Skin, size: f32, light: Light) -> Self {
+        let (mut picture, uv) = picture(bird, skin, size);
+        light.shine(&mut picture);
         let (width, height) = picture.dimensions();
         let premultiplied = |pixel: &Rgba<u8>| {
             let [r, g, b, alpha] = pixel.0.map(f32::from);
@@ -452,7 +453,9 @@ impl Stickers {
             .par_iter()
             .zip(skins)
             .enumerate()
-            .map(|(k, (bird, skin))| Some(Picture::new(bird, skin, scene.largest(k)?)));
+            .map(|(k, (bird, skin))| {
+                Some(Picture::new(bird, skin, scene.largest(k)?, scene.light))
+            });
         Self {
             pictures: pictures.collect(),
             own: Vec::new(),

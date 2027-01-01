@@ -212,7 +212,8 @@ fn options(args: &Animate) -> Value {
     // As they were typed: 1.3 instead of 1.2999999523162842
     let typed = |it: Option<f32>| it.and_then(|it| it.to_string().parse::<f64>().ok());
     let [often, much] = [&args.often, &args.much].map(|option| typed(said(option, None)));
-    json!({"often": often, "much": much, "speed": typed(args.speed)})
+    let [speed, light] = [args.speed, args.light].map(typed);
+    json!({"often": often, "much": much, "speed": speed, "light": light})
 }
 
 /// Saves a GIF, and returns its name and size.
@@ -473,6 +474,7 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
         wanted: wishes.keys().copied().collect(),
         wishes,
         plot: args.plot,
+        light: args.light.unwrap_or(1.0),
         most: args.birds.into(),
         there,
         shots,
