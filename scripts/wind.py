@@ -66,7 +66,7 @@ def dunes(picture, x, y):
     far = ramp(below, 0, tuft) * ramp(blurred(grass, 0.006), 0.2, 0.6)
     # Single stalks are higher than the rest, and the sky beside them goes with them.
     stalks = np.ones((round(0.025 * len(y)), 1), np.uint8)
-    far = blurred(cv2.dilate(far, stalks, anchor=(0, 0)), 0.008)
+    far = 0.6 * blurred(cv2.dilate(far, stalks, anchor=(0, 0)), 0.008)
     sun = np.hypot((x - 0.54) * picture.shape[1] / len(y), y - 0.55)
     sky, _, _ = clouds(picture, x, y, end=0.6)
     sky *= ramp(sun, 0.05, 0.25)

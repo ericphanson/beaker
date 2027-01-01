@@ -31,6 +31,9 @@ const SWINGS: [f32; 4] = [3.5, 2.6, 2.0, 1.6];
 const LEANS: f32 = 0.6;
 const ALONG: f32 = 0.5;
 const ACROSS: f32 = 0.25;
+/// Leaves are never quite still: a clump always goes as far by itself as in a wind of this strength, in addition to the real one. So
+/// something moves at any time, by a few points on the screen of a phone.
+const STIRS: f32 = 0.3;
 /// Nothing goes farther than in a wind that is so many times as strong as usual, or it would look like rubber.
 const MOST: f32 = 2.0;
 /// After so many seconds at most, clouds are where they were.
@@ -139,6 +142,7 @@ impl Air {
         let times = (long / BACK).ceil();
         let drifted = limited(scene.wind.strength) * turn(times).0 * long / times / TAU;
         let side = scene.wind.side();
+        let stirs = STIRS * limited(scene.wind.strength);
         let off = |place: &Place| {
             let Point { x, y } = place.far;
             if place.drifts {
@@ -150,8 +154,9 @@ impl Air {
                 along += sin * a + cos * b;
                 across += sin * c + cos * d;
             }
-            let along = LEANS * wind + ALONG * wind.abs() * along;
-            let across = ACROSS * wind.abs() * across;
+            let own = wind.abs() + stirs;
+            let along = LEANS * wind + ALONG * own * along;
+            let across = ACROSS * own * across;
             Point::new(side * (x * along - y * across), y * along + x * across)
         };
         let point = |place: &Place| {

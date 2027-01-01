@@ -1641,6 +1641,8 @@ fn a_moving_picture_has_no_gaps_and_no_folds_and_ends_as_it_began() {
             (Scenery::Grasses, 3.0),
             (Scenery::Clouds, 1.0),
             (Scenery::Clouds, 3.0),
+            (Scenery::Dunes, 1.0),
+            (Scenery::Dunes, 3.0),
         ] {
             // How large the triangles are, compared with those in the picture. Below 0, they would be folded.
             let shares = if wind > 1.0 { 0.2..1.8 } else { 0.6..1.4 };
