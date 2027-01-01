@@ -22,7 +22,7 @@ const WEAKER: [f32; 2] = [0.4, 0.65];
 const FAINT: f32 = 0.3;
 /// How strong the breeze is at most, to either side, and how large the waves are that it consists of. The first one goes to and
 /// fro about once in a [`ROUND`], and the last one five times.
-const BREEZE: f32 = 0.26;
+const BREEZE: f32 = 0.4;
 const WAVES: [f32; 5] = [0.5, 0.9, 1.0, 0.7, 0.5];
 
 /// The wind in a loop.
@@ -235,7 +235,7 @@ mod tests {
     fn it_is_the_same_on_every_device() {
         let wind = wind(SECONDS, 1);
         let some = [0.0, 7.3, 21.9, 35.5].map(|time| wind.at(time, 0.4).to_bits());
-        let wanted = [1036801748, 1043361445, 1047224122, 1043182185];
+        let wanted = [1042050618, 1042115813, 1048994805, 1048875416];
         assert_eq!(some, wanted, "not even the last bit differs");
     }
 }
