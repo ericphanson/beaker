@@ -15,12 +15,16 @@ beaker animate photos/ -o out.gif --layout ring --size 720x550
 |---|---|
 | `rig.rs` | `Rig::of` chooses the joints, and `Rig::corrected` also applies what a person has corrected (`Fix`). Head, eyes and directions come from the detector (`About`), and so do the other joints, if `About::joints` has them. A rig is only a few points in units of the bird |
 | `limbs.rs` | Decides which of the detector's joints are used |
-| `wings.rs` | How spread wings beat, and wings that are only known from the outline |
+| `spread.rs` | Spread wings of which only the outline is known |
+| `wings.rs`, `rhythm.rs` | How spread wings beat and how far, and rows of beats with glides in between |
 | `walk.rs` | How a bird walks |
-| `grid.rs`, `skin.rs` | `Skin` is a mesh over the picture, in which each vertex has weights for the head, the tail, the legs and the wings. `Skin::bent` returns where the vertices are in a `Pose` |
-| `act.rs` | `Act` is a loop of poses: quick turns of the head with pauses, blinks, flicks of the tail, breaths, hops, and wing beats. A seed always gives the same loop |
+| `takeoff.rs` | How a bird leaves the ground, with two photos of it |
+| `grid.rs`, `fill.rs`, `skin.rs` | `Skin` is a mesh over the picture, in which each vertex has weights for the head, the tail, the legs and the wings. `Skin::bent` returns where the vertices are in a `Pose` |
+| `act.rs` | `Act` is a loop of poses: quick turns of the head with pauses, blinks, flicks of the tail, breaths, shifts of weight, hops, and wing beats. A seed always gives the same loop |
+| `bones.rs`, `pins.rs`, `reason.rs` | What "Show bones" draws: the bones, which follow the mesh, and why the bird moves as it does. A `Reason` is recorded where the decision is made |
 | `draw.rs` | Draws the mesh without a GPU, for files. The GUI paints the same triangles as a textured mesh |
 | `gif.rs`, `clip.rs` | Animated GIFs with one palette, in which each frame only has the pixels that changed. `Clip` makes them in small steps, so that the GUI can show how far it is, and stop |
+| `scene/` | Birds that move through a picture ([scenes.md](scenes.md)) |
 
 **Joints from the outline.** This is what beaker uses without the joints of the detector. The body is the largest circle that fits into the outline outside of the head. The neck is on the shortest path from the head to the body that stays inside the outline, so it also works for herons. The bill and the crest are whatever is only connected to the body through the head. Thin parts that point down are legs, unless a single long one points exactly away from the head, which is a tail. If in doubt, we choose legs, because a tail that stays still looks fine, but a bird that swings its legs does not.
 
@@ -36,13 +40,35 @@ beaker animate photos/ -o out.gif --layout ring --size 720x550
 
 **Walking** needs two known legs that don't touch each other. Each leg swings by 20 degrees to the front and to the back, and the ankle bends while the leg goes forward. `Skin::walk` returns the pose and how far the bird has come, so that the foot that carries it stays exactly where it is. The body goes up and down a little as a result. Each leg has triangles of its own, so that the legs can pass each other, and the one that ends lower in the photo is in front.
 
-`Skin::stride` is 0 for birds that can't walk. Only 46 of the 344 standing training birds (13%) and 7 of the 61 dev birds can: often a leg is hidden or isn't found, and in photos from the side, the legs or the toes often touch. The mesh is too coarse to cut them apart. The page doesn't use walking yet. `animate -- walk` makes a GIF.
+`Skin::stride` is 0 for birds that can't walk. 52 training birds and 7 dev birds can, and both of their legs are in the right place in 47 and 7 of them. Most others stand with a leg that is hidden or not found, or with legs that touch. Better joints alone wouldn't change much: of 109 training birds with two labeled legs, 58 could walk if all joints were where the labels have them, and in 31 of the other 51, the legs touch.
 
-**Wing beats** turn each wing around the long axis of the bird, first the inner part up to the wrist, and the outer part a little later. A photo doesn't show how far a wing points toward the camera, so we estimate it: the shorter a wing looks compared with the other one, the more its tip goes up and down, and if the body looks short, the bird flies toward the camera or away from it. The wings beat by up to 32 degrees to each side, but by less if a wing would lose more than 40% of its area, because its feathers would only be squeezed.
+**Legs that touch aren't cut apart.** We tried it with a minimum cut between the lines of the two legs, and wrote down first that at most 1 in 10 of the new walkers may look broken. In the first set for confirmation, 5 of 14 did. After a stricter rule for short and thick legs, it was 8 of 29 in a second set: toes of the far foot stayed with the near leg, or ground between the feet moved along with one of them. None of nine measures told these birds from the others, so we removed the cut.
 
-If the joints of a wing aren't known, everything beside the body turns, as far as the outline shows it.
+**Wing beats** turn each wing around the long axis of the bird, first the inner part up to the wrist, and the outer part a little later. A photo doesn't show how far a wing points toward the camera, so we estimate it: the shorter a wing looks compared with the other one, the more its tip goes up and down, and if the body looks short, the bird flies toward the camera or away from it.
 
-`Pose::flap` takes the number of beats so far and their strength, which can both change over time. With a strength of 0, the bird glides with the wings of the photo. The page always beats the wings evenly.
+How far wings go depends on the bird, because feathers that are squeezed or stretched too much look broken. There are limits for calm beats, which go on for a long time, and for the strong ones of a bird that leaves the ground:
+
+| Limit | Calm | Strong |
+|---|---|---|
+| Angle to each side | 32° | 45° |
+| A wing keeps at least this part of its area | 40% | 40% |
+| and at least this part of the length of the longer wing in the photo | 60% | 70% |
+| Its parts get at most this many times as long | 1.3 | 1.6 |
+| Neighbors in the mesh move at most this far apart | 0.12 units | 0.12 units |
+
+If the tips would move by less than a quarter of the wing's length, the bird holds its wings still, which 12% of the birds do. So does a bird that another one overlaps in the photo, because it would pull a part of that one along. The others beat through 38° (calm) and 43° (strong) on average.
+
+An AI model judged frames of birds from the training photos, and we chose the limits from its answers. With the first limits, 2 of 24 birds were broken in calm beats and 5 in strong ones. With the present ones, it is 3 and 5 of 59 training birds, and 0 of 14 dev birds, which were judged once. **14 birds are few.** Even with none broken among them, up to about 1 in 5 could be broken in general (95% confidence). Three of the training birds look broken at almost any angle.
+
+**Rate.** Large birds beat their wings more slowly. If beaker knows the species, the rate follows from its mass (to the power of -1/6, from 2.1 beats per second at 15 g to 1.4 at 3 kg), and otherwise from the length of the wings compared with the head. All of these are slower than in nature, because faster beats look restless, and a GIF needs at least ten frames for each.
+
+**Glides.** Wings that beat all the time look restless, too. So a bird beats them 3 to 5 times and then holds them still for 0.8 to 1.8 seconds (`Rhythm`). Fast wings have the longer rows and the shorter glides. The body doesn't bob with the beats, and the head moves by at most 0.4% of the bird's length from one frame to the next.
+
+If the joints of a wing aren't known, everything beside the body turns, as far as the outline shows it. `Pose::flap` takes the number of beats so far and their strength, which can both change over time. With a strength of 0, the bird glides with the wings of the photo.
+
+**Take-offs** need two photos of a bird, one in which it sits and one in which it flies. The bird crouches, pushes itself off with its legs and leaps, and when it is in the air, the second photo takes the place of the first. At this moment, the bird has the same direction, size and angle in both. The size comes from whatever can be compared best: the distance from the eye to the tip of the bill, else the length of the back, else the size of the head. We don't blend the photos, because a blend of two poses has four wings, and a cut during a fast movement is hardly visible. `Takeoff::is_from_side` is false if the second photo shows the bird from the front or from behind. Then it seems to slide, and another photo is better.
+
+Photos that fit are rare, but exist. We searched iNaturalist for CC0 observations whose text mentions flight or landing. Of 1,673, 102 have a sitting and a flying bird, and both are large enough in 29. We prepared 23 of these pairs, and 22 of them give a take-off.
 
 ## Joints from the detector
 
@@ -83,27 +109,31 @@ About 40% of the birds have at least one joint in a wrong place, so a limb is le
 
 A bird with a spread wing counts as flying even if the detector says otherwise, and a bird that seems to fly but has no visible shoulder doesn't beat its wings.
 
-We chose these limits on the 545 birds with which the head was trained, using joints from a cross-validation, and confirmed them on 86 dev birds. The birds have labeled joints, and a joint is right if it is within 12% of the longer side from the label (neck and base of the tail: 15%). The test birds of the head were not used.
+Birds in the air need two more rules. Their legs can point anywhere, so feet don't have to be lower than the body. And the head is too careful about them, so they count from a lower visibility on. With these rules, 21 training birds have legs in the air, and they are right in 20. In the dev birds, all 6 are right.
+
+We chose the limits on the 545 birds with which the head was trained, using joints from a cross-validation, and confirmed them on 86 dev birds. The birds have labeled joints, and a joint is right if it is within 12% of the longer side from the label (neck and base of the tail: 15%). The test birds of the head were not used. These are the results with the [second head](training/joints.md):
 
 | Right | Training: outline | Training: detector | Dev: outline | Dev: detector |
 |---|---|---|---|---|
-| Neck | 439 of 499 (88%) | 484 of 499 (97%) | 70 of 84 (83%) | 82 of 84 (98%) |
-| Tip of the tail | 286 of 478 (60%) | 383 of 440 (87%) | 45 of 78 (58%) | 67 of 71 (94%) |
-| Base and tip of the tail | 266 of 478 (56%) | 376 of 440 (85%) | 42 of 78 (54%) | 66 of 71 (93%) |
-| Foot | 177 of 350 (51%) | 215 of 242 (89%) | 27 of 49 (55%) | 33 of 34 (97%) |
-| Hip and foot | 152 of 350 (43%) | 187 of 242 (77%) | 22 of 49 (45%) | 26 of 34 (76%) |
-| Ankle | - | 63 of 83 (76%) | - | 5 of 8 |
-| Wing tip | - | 282 of 289 (98%) | - | 40 of 40 |
-| Shoulder, wrist and tip | - | 247 of 289 (85%) | - | 36 of 40 (90%) |
-| Tip of a second wing from the outline | - | 39 of 52 (75%) | - | 5 of 5 |
+| Neck | 439 of 499 (88%) | 482 of 499 (97%) | 70 of 84 (83%) | 82 of 84 (98%) |
+| Tip of the tail | 286 of 478 (60%) | 415 of 467 (89%) | 45 of 78 (58%) | 68 of 73 (93%) |
+| Base and tip of the tail | 266 of 478 (56%) | 406 of 467 (87%) | 42 of 78 (54%) | 66 of 73 (90%) |
+| Foot | 178 of 352 (51%) | 237 of 262 (90%) | 27 of 50 (54%) | 33 of 34 (97%) |
+| Hip and foot | 152 of 352 (43%) | 209 of 262 (80%) | 22 of 50 (44%) | 28 of 34 (82%) |
+| Ankle | - | 70 of 80 (88%) | - | 7 of 9 |
+| Wing tip | - | 285 of 297 (96%) | - | 35 of 35 |
+| Shoulder, wrist and tip | - | 246 of 297 (83%) | - | 33 of 35 (94%) |
+| Tip of a second wing from the outline | - | 36 of 44 (82%) | - | 5 of 5 |
 
-The rows count what the rig uses, so they don't show what is missing: in the dev birds, 34 labeled feet weren't used (35 with the outline) and 10 tails (7). A tail that is hidden in the photo moved in 3 dev birds (7 with the outline). Of the 25 dev birds with spread wings, both wings beat in 21, one in 3, and none in 1. In the training birds, it was 154, 33 and 19 of 206.
+The rows count what the rig uses, so they don't show what is missing: 169 labeled feet of the training birds and 34 of the dev birds aren't used, and 47 and 9 tails. Of the 25 dev birds with spread wings, both wings beat in 18, one in 4, and none in 3. In the training birds, it is 155, 31 and 20 of 206.
 
-The dev set is small. For example, the 95% confidence interval for tips of the tail is 86% to 98%. Two of the rules for wings were found by looking at two dev birds and then checked on the training birds, where they changed little. The lower limit for a second wing was chosen on the training birds, after a bird of the table below had shown the problem.
+The dev set is small. For example, the 95% confidence interval for tips of the tail is 85% to 97%. Two of the rules for wings were found by looking at two dev birds and then checked on the training birds, where they changed little.
 
 ### How it looks
 
-One AI agent compared still frames of extreme poses with the old and the new joints, so this is a rough judgment:
+**The second head compared with the first.** Of 100 birds, 52 can walk or beat their wings, and 49 could before. Better: a booby, the tails of gulls, both wings of a vulture, an albatross, an ibis, a magpie that is no longer torn, a lapwing that walks. Worse: a gull that flies toward us has its "tail" at the tip of a wing, a black bird has a shoulder at its tail, and an egret and a booby lost their far wing.
+
+**The first head compared with the outline.** One AI agent compared still frames of extreme poses with the old and the new joints, so this is a rough judgment:
 
 | Birds | Better | Same | Worse |
 |---|---|---|---|
@@ -129,10 +159,10 @@ Scenes are described in [scenes.md](scenes.md#in-the-gui). With "Collage", the p
 | `app/tests/animation.rs` | The tests |
 
 - **Drawing.** The studio sends a `Skin` for each bird. The page bends it 30 times per second and paints it with the texture that the page Collages uses. Until the mesh of a bird is there, it stands still. If the animation is paused or all motions are off, nothing is drawn any more.
-- **Loop.** Each bird has its own loop of 6 seconds, which depends on its number, so a GIF shows what was on the screen.
+- **Loop.** Each bird has its own loop of 6 seconds, which depends on its number, so a GIF shows what was on the screen. Hops are off unless somebody switches them on.
 - **Less motion.** If the system asks for less motion, the animation starts paused, and all birds are as in their photos.
 - **Joints.** Touching a bird shows its joints. Each one can be dragged or moved with the arrow keys, and there is a switch between "Sitting" and "Flying". Corrections are kept in `Choice::fixes`, so they can be undone. They belong to the number of the bird and not to its seat, because another photo in the same seat has other joints, and the first one gets its own back. The studio then finds the other joints again: once the tail is where it should be, the leg beside it is a leg.
-- **GIF.** It is 800 pixels wide or high, with 20 frames per second. It has a background even if the collage has none, because a GIF has no half-transparent pixels. A change to the collage or its motion stops it.
+- **GIF.** It is 800 pixels wide or high, with 25 frames per second. It has a background even if the collage has none, because a GIF has no half-transparent pixels. A change to the collage or its motion stops it.
 
 **Time per frame.** With 20 birds, a frame kept the page's thread busy for 3.1 ms (median; 95% took less than 4.5 ms) on a page of 390 x 844 points with two pixels per point, and for 3.3 ms (9.6 ms) on one of 1280 x 800 points. This was Chromium on a busy server without a GPU, where the drawing itself only managed 10 to 13 frames per second. We haven't measured it on a real phone or computer yet. While the animation is paused, no frames are drawn.
 
@@ -195,36 +225,57 @@ Instead, we labeled joints ourselves and trained a small head for beaker's detec
 
 ## Limitations
 
-- About 9% of the birds with spread wings don't move them, and in 16%, only one wing moves (training birds). Often only one can be seen, but if there are two, it looks odd.
-- Almost half of the visible feet aren't found. Such a foot isn't held in place, which shows when the bird hops.
-- All birds beat their wings 2.2 times per second, although large birds are slower and small ones much faster.
+- About 10% of the birds with spread wings don't move them, and in 15%, only one wing moves (training birds). Often only one can be seen, but if there are two, it looks odd.
+- About 40% of the visible feet aren't used. Such a foot isn't held in place, which shows when the bird hops.
 - Sometimes, tail feathers or feet beside the body are taken for the second wing.
-- The joints of the detector only work with ONNX Runtime on the CPU so far, so not on the website, and not with CoreML. On the website, only the birds of the examples have them.
+- Wings beat more slowly than in nature.
+- On this branch, the joints of the detector only work with ONNX Runtime on the CPU, so not on the website, and not with CoreML. On the website, only the birds of the examples have them. This changes with the first of the [next steps](#next-steps).
 - There is one joint for the neck. Long necks bend, but they don't stretch or fold.
-- Folded wings never open, and birds don't take off. Most birds can't walk.
+- Folded wings never open. A take-off needs a second photo, and most birds can't walk.
 - Several birds that overlap in a photo are one cutout without a known head, so they only breathe and hop.
 - Birds that turn with their place in a collage keep their shadow, which then turns as well, as in the GUI.
 - GIFs have 255 colors for all birds together. Plumage with fine gradients shows a dot pattern.
 - Neighbors in a tight layout can touch when a head or a wing moves, because `arrange` doesn't know how far they reach.
 
-## How a series could drive the motion
+## Several photos of one bird
 
-This is a plan. Nothing of it has been built or tried.
+A series shows how the same bird moves, so its photos could drive the animation. This is what came of our ideas:
 
-In a series, the user has photographed how the same bird moves. beaker already knows which photos belong together and when they were taken, up to fractions of a second if the camera writes them. `Collection::best_bird_of_series` finds the same bird in each shot. From the simplest to the hardest:
+| Idea | Result |
+|---|---|
+| Change the photo while the bird moves | Used for take-offs, with two photos (see [above](#how-it-works)) |
+| Wing beats from a burst: the shots of a flying bird, sorted by the phase of the beat | Stopped. Only 2 to 4 of 51 series from our evaluation set for series have enough shots for it |
+| Turn the head to where the bird looked in the other shots | Not tried. It needs no other cutouts, because the detector already measures the directions |
+| Bend one shot into the next | Not tried. Where a wing or a foot is hidden in one of the shots, there is nothing to show |
 
-1. **Borrow the poses.** We keep the best shot, and `Act` turns the head to where the bird looked in the other shots instead of to random angles. The detector already measures the directions of the head and the body in each shot, so this needs no other cutouts. Differences of more than 25 degrees would be left out, because the photo doesn't show the other side of the face. What moves is still a single photo, but the bird only looks where it really looked.
-2. **Change the photo while the head turns.** Birds turn their heads within a tenth of a second and then hold still, so a cut to another shot can look like such a turn. Between the cuts, each shot moves a little as now. All shots need cutouts with the same size and position: scaled by the size of the head, as in the comparison of a series, and aligned at the feet, or at the body for birds in flight. Shots with another background or exposure would also need their colors matched.
-3. **Wing beats from a burst.** With 8 or more photos per second, a slow wing beat has several real phases. Sorted by the angle of the wings, they could be a loop. This needs the tips of the wings, and therefore the joints from the detector.
-4. **Bending one shot into the next** would fill the gaps. Where a wing or a foot is hidden in one of the shots, the mesh has nothing to show there, so we would only try it between similar poses.
+## What better joints would bring
 
-We would start with the second one. It gives the largest gain, since all poses are real, and beaker has everything it needs except the alignment. The question for a test is in which fraction of series the cuts look like motion and not like a jump, judged on series by other photographers than those with which the rules were made. A bird that hops to another twig between two shots has to end the loop.
+This is the wish list for another training of the head, the most important wish first. It is based on the birds whose rigs we looked at.
+
+1. **Wings that aren't found.** 10% of the birds with spread wings have none, so these birds hang in the air without moving. A further 15% have only one, although both can often be seen. Flying birds are what people look at first.
+2. **The far wing.** It is often narrow, or partly behind the body. The second head misses it in some birds in which the first one found it, such as an egret and a booby.
+3. **The tail of a bird that flies toward the camera.** It is sometimes marked at the tip of a wing. No joint at all would be better, because then the tail stays still.
+4. **Shoulders in the wrong place:** at the tail, or beside the head or the bill. One wrong joint makes a whole wing useless. In the training birds, 96% of the tips are in the right place, but only 83% of the wings have all three joints there.
+5. **Tips of wings and tails that are mixed up.** Five rules that compare the two didn't help on 270 wings of training birds.
+6. **Hidden feet that are reported as visible** in standing birds. Such a bird could walk with a leg that isn't there.
+7. **Feet and tails of flying birds.** The head is too careful about them.
+8. **Ankles.** Only 42% of the visible ones are found. Without them, legs turn at the hip, which looks stiff but not wrong.
+
+More labels of the same kind would help little: after about 300 birds, they no longer made the feet better ([joints.md](training/joints.md)). And whether a bird can walk depends more on legs that touch in the photo than on the joints.
 
 ## Next steps
 
-1. **The joints on every device.** The website and CoreML need the additional outputs, too, and the file of the head has to be small enough to be downloaded with the page "Animation". Results on all devices have to be compared.
-2. **Other formats:** animated WebP has more colors and is smaller, and MP4 is what messengers expect. Neither has been tried.
-3. **Series:** the first try, as described above.
+1. **The joints on every device.** They become a download of their own with 0.8 MB, which extends the detector. The library, `beaker detect --joints` and "Bones" on the page of a photo use it first. After that, this branch can use it, too, and nobody needs `BEAKER_JOINTS_MODEL_PATH` any more.
+2. **The page Animation within the size limit.** The page's program can have 1,660,000 bytes, and with this page it is larger (see the table). So a web worker should compute the frames, and the page only draw them. Scenes do this already, and the birds in a collage follow.
+3. **Other formats:** animated WebP has more colors and is smaller, and MP4 is what messengers expect. Neither has been tried.
+
+| The page's program | Bytes (Zstandard) |
+|---|---|
+| main at 9a5eeb45 (#155) | 1,646,821 |
+| With the page Animation, at 780cbb43 | 1,710,441 |
+| Also with the bones on the page of a photo, and the rig in the page, at 8c3ff3db | 1,727,590 |
+| main at da0c6356 (#162) | 1,649,448 |
+| Also with the bones on the page of a photo, but found in the worker | 1,650,356 |
 
 ## Keeping the branch easy to merge
 
