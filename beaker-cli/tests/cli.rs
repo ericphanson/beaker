@@ -2085,7 +2085,7 @@ fn the_documentation_lists_exactly_the_fields_that_are_printed() {
         &["cutout", "--mask"],
         &["collage", "--decorations=moon"],
         &["collage", "many", "--background=picture"],
-        SHORT,
+        &[SHORT, &["--much=in/sub/two.jpg=0.5"]].concat(),
         &[SHORT, &["many", "--layout=ring"]].concat(),
         &["quality"],
     ] {
