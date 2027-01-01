@@ -3,15 +3,17 @@
 //! Every vertex has a weight for the head, the tail and the legs, from 0 to 1. A joint does not turn the vertices between
 //! two parts by a mean of two positions, which would make the neck thinner, but by a part of its angle.
 
+use std::collections::BTreeMap;
+
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::Bird;
 use serde::{Deserialize, Serialize};
 
 use crate::bones::Pin;
-use crate::cut::Legs;
+use crate::grid::Grid;
 use crate::limbs::Leg;
 use crate::reason::{Reason, Source};
-use crate::rig::{is_beyond_neck, Eye, Joint, Line, Rig, Shape};
+use crate::rig::{is_beyond_neck, legs, Eye, Joint, Line, Rig, Shape};
 use crate::wings::{fields, from_line, Beat, CALM, STRONG};
 
 /// Cells of the mesh along the longer side of the picture, and across an eye.
@@ -26,6 +28,8 @@ const TORN: f32 = 0.05;
 /// The longest step for which this is checked: how far a leg swings and how far its ankle bends, in degrees.
 const STEP: f32 = 25.0;
 const LIFT: f32 = 60.0;
+/// Legs that are closer than this, in cells of the grid, can't be told apart well enough to move them past each other.
+const APART: f32 = 3.0;
 
 /// How a bird deviates from its photo at a moment. All zeros is the photo.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -129,28 +133,6 @@ pub(crate) struct Weights {
     pub wings: [[f32; 2]; 2],
 }
 
-impl Weights {
-    /// The mean of those of three vertices with these shares.
-    pub(crate) fn mean(all: [&Self; 3], shares: [f32; 3]) -> Self {
-        let mean = |value: fn(&Self) -> f32| {
-            let [a, b, c] = all.map(value);
-            a * shares[0] + b * shares[1] + c * shares[2]
-        };
-        Self {
-            head: mean(|w| w.head),
-            tail: mean(|w| w.tail),
-            carried: mean(|w| w.carried),
-            chest: mean(|w| w.chest),
-            ankles: [mean(|w| w.ankles[0]), mean(|w| w.ankles[1])],
-            feet: [mean(|w| w.feet[0]), mean(|w| w.feet[1])],
-            wings: [
-                [mean(|w| w.wings[0][0]), mean(|w| w.wings[0][1])],
-                [mean(|w| w.wings[1][0]), mean(|w| w.wings[1][1])],
-            ],
-        }
-    }
-}
-
 /// The long lists are not serialized with the rest, because they would be large as JSON. See [`Skin::lists`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Skin {
@@ -244,7 +226,7 @@ impl Skin {
             let room = -bird.outline.distance(eye.at) / eye.radius;
             (0.92 * room).min(LIDS)
         });
-        let (weights, legs) = weights(bird, &rig, &shape, &rest);
+        let (weights, hindrance) = weights(bird, &rig, &shape, &rest);
         let mut skin = Self {
             parts: [triangles.len(), 0, 0],
             free: [1.0; 6],
@@ -258,8 +240,8 @@ impl Skin {
             ground,
             rig,
         };
-        if legs.hindrance.is_none() {
-            skin.part_legs(&legs, &shape);
+        if hindrance.is_none() {
+            skin.part_legs(&distances);
         }
         skin.sort_wings();
         skin.pin();
@@ -298,11 +280,11 @@ impl Skin {
             step([0.0; 2], [LIFT, 0.0]),
             step([0.0; 2], [0.0, LIFT]),
         ];
-        let (steps, known) = match legs.hindrance {
+        let (steps, known) = match hindrance {
             Some(known) => (0.0, known),
             None => match skin.untorn(&steps, TORN, &distances) {
                 0.0 => (0.0, "Its legs would tear off the picture"),
-                steps => (steps, "Both legs are visible"),
+                steps => (steps, "Two legs that are apart"),
             },
         };
         let so = match steps > 0.0 {
@@ -329,6 +311,61 @@ impl Skin {
             [one, other] => (leg == 0) == (one.foot.y < other.foot.y),
             _ => false,
         }
+    }
+
+    /// Gives each of two legs triangles of its own, so that nothing is stretched between them when they pass each other.
+    /// Where they touch, they stay connected.
+    fn part_legs(&mut self, distances: &[f32]) {
+        let share = |w: &Weights, leg: usize| w.ankles[leg] + w.feet[leg];
+        let leg_at = |k: u32| {
+            let w = &self.weights[k as usize];
+            let nearest = usize::from(share(w, 1) > share(w, 0));
+            (share(w, nearest) > 0.02).then_some(nearest)
+        };
+        let [one, other] = self.rig.legs[..] else {
+            return;
+        };
+        let mut parts = [const { Vec::new() }; 3];
+        let mut copies = BTreeMap::new();
+        for mut triangle in std::mem::take(&mut self.triangles) {
+            let legs = triangle.map(leg_at);
+            let is_seen =
+                |leg| (0..3).any(|k| legs[k] == Some(leg) && distances[triangle[k] as usize] < 0.0);
+            let is_between = legs.contains(&Some(0)) && legs.contains(&Some(1));
+            let leg = if is_between && !(is_seen(0) && is_seen(1)) {
+                let at = triangle.map(|k| self.rest[k as usize]);
+                let middle = (at[0] + at[1] + at[2]) / 3.0;
+                let nearest = usize::from(from_leg(&other, middle) < from_leg(&one, middle));
+                for k in triangle
+                    .iter_mut()
+                    .zip(legs)
+                    .filter(|(_, leg)| *leg == Some(1 - nearest))
+                {
+                    let count = (distances.len() + copies.len()) as u32;
+                    *k.0 = *copies.entry((*k.0, nearest)).or_insert(count);
+                }
+                Some(nearest)
+            } else {
+                legs.into_iter().flatten().next()
+            };
+            parts[leg.map_or(0, |leg| if self.is_behind(leg) { 1 } else { 2 })].push(triangle);
+        }
+        let mut copies = Vec::from_iter(copies);
+        copies.sort_by_key(|(_, copy)| *copy);
+        for ((k, leg), _) in copies {
+            let at = self.rest[k as usize];
+            let [carried, ankle, foot] = shares_of([one, other][leg], at);
+            let mut weights = self.weights[k as usize];
+            (weights.ankles, weights.feet) = ([0.0; 2], [0.0; 2]);
+            (weights.ankles[leg], weights.feet[leg]) = (ankle, foot);
+            if [one, other][leg].ankle.is_some() {
+                weights.carried = carried;
+            }
+            self.rest.push(at);
+            self.weights.push(weights);
+        }
+        self.parts = parts.each_ref().map(Vec::len);
+        self.triangles = parts.concat();
     }
 
     /// Puts the triangles of the far wing before those of the body, and the near wing after them, because the wings go past the
@@ -682,8 +719,15 @@ pub(crate) fn smooth(x: f32) -> f32 {
     x * x * (3.0 - 2.0 * x)
 }
 
+/// How far a point is from the line of a leg, which goes on to the toes.
+fn from_leg(leg: &Leg, at: Point) -> f32 {
+    let ankle = leg.ankle.unwrap_or(leg.hip);
+    let toes = leg.foot + (leg.foot - ankle) * 0.2;
+    from_line(at, [leg.hip, ankle]).min(from_line(at, [ankle, toes]))
+}
+
 /// How much a place on a leg moves with the body, the ankle and the foot. Together, they are 1.
-pub(crate) fn shares_of(leg: Leg, at: Point) -> [f32; 3] {
+fn shares_of(leg: Leg, at: Point) -> [f32; 3] {
     let share = |[from, to]: [Point; 2]| {
         let line = to - from;
         ((at - from).dot(line) / line.dot(line).max(1e-6)).clamp(0.0, 1.0)
@@ -701,8 +745,75 @@ pub(crate) fn shares_of(leg: Leg, at: Point) -> [f32; 3] {
     }
 }
 
+/// The legs of the rig with their cells. A person can have moved a foot, so that it is not at the end of a thin part.
+fn legs_of(bird: &Bird, rig: &Rig, shape: &Shape) -> Vec<(Leg, Vec<usize>)> {
+    let Shape { grid, is_in } = shape;
+    let from_leg = |leg: &Leg, k: usize| from_leg(leg, grid.center(k));
+    let mut found = legs(bird, rig, shape);
+    let mut its = Vec::from_iter(rig.legs.iter().map(|leg| {
+        let away = |one: &Line| (one.from - leg.hip).length() + (one.to - leg.foot).length();
+        // Another grid gives slightly other joints.
+        if let Some(k) = found.iter().position(|(one, _)| away(one) < 0.15) {
+            return (*leg, found.swap_remove(k).1);
+        }
+        let is_near = |k: &usize| is_in[*k] && from_leg(leg, *k) < 0.35 * rig.girth;
+        (*leg, (0..grid.len()).filter(is_near).collect())
+    }));
+
+    // Toes that are farther away are only connected to the body through the leg.
+    let mut rest = is_in.clone();
+    for k in its.iter().flat_map(|(_, cells)| cells) {
+        rest[*k] = false;
+    }
+    let (piece, sizes) = grid.pieces(&rest);
+    for (leg, cells) in &mut its {
+        let mut are_toes = vec![false; sizes.len()];
+        for next in cells.iter().flat_map(|&k| grid.around(k)) {
+            if let Some(piece) = piece[next] {
+                are_toes[piece] = true;
+            }
+        }
+        for k in 0..grid.len() {
+            let away = |from: Point| (grid.center(k) - from).length();
+            if let Some(piece) = piece[k].filter(|_| away(leg.hip) < away(leg.foot)) {
+                are_toes[piece] = false;
+            }
+        }
+        cells.extend((0..grid.len()).filter(|&k| piece[k].is_some_and(|piece| are_toes[piece])));
+    }
+
+    // Two legs can touch.
+    if let [(one, cells), (other, others)] = &mut its[..] {
+        cells.retain(|&k| !others.contains(&k) || from_leg(one, k) < from_leg(other, k));
+        others.retain(|k| !cells.contains(k));
+    }
+    its
+}
+
+/// How far apart two legs are where they are nearest, in units. They always meet at the body.
+fn gap(legs: &[(Leg, Vec<usize>)], grid: &Grid) -> f32 {
+    let [one, other] = legs else {
+        return 0.0;
+    };
+    let below = |(leg, cells): &(Leg, Vec<usize>)| {
+        let least = 0.3 * (leg.foot - leg.hip).length();
+        let at = cells.iter().map(|&k| grid.center(k));
+        Vec::from_iter(at.filter(|at| (*at - leg.hip).length() > least))
+    };
+    let others = below(other);
+    let gaps = below(one)
+        .into_iter()
+        .flat_map(|at| others.iter().map(move |other| (at - *other).length()));
+    gaps.fold(f32::INFINITY, f32::min)
+}
+
 /// The weights of these points, and what keeps the bird from walking.
-fn weights(bird: &Bird, rig: &Rig, shape: &Shape, points: &[Point]) -> (Vec<Weights>, Legs) {
+fn weights(
+    bird: &Bird,
+    rig: &Rig,
+    shape: &Shape,
+    points: &[Point],
+) -> (Vec<Weights>, Option<&'static str>) {
     let Shape { grid, is_in } = shape;
     let cells = 0..grid.len();
     let from_body = grid.paths(is_in, &[shape.nearest(rig.body)]);
@@ -753,9 +864,9 @@ fn weights(bird: &Bird, rig: &Rig, shape: &Shape, points: &[Point]) -> (Vec<Weig
         filled(Vec::from_iter(fixed))
     });
 
-    let legs = Legs::of(bird, rig, shape);
+    let legs = legs_of(bird, rig, shape);
     let mut is_leg = vec![false; grid.len()];
-    for k in legs.cells.iter().flat_map(|(_, cells)| cells) {
+    for k in legs.iter().flat_map(|(_, cells)| cells) {
         is_leg[*k] = true;
     }
     let tail = rig.tail.map(|Line { from, to }| {
@@ -778,12 +889,19 @@ fn weights(bird: &Bird, rig: &Rig, shape: &Shape, points: &[Point]) -> (Vec<Weig
     });
 
     let mut carried = Vec::from_iter(is_in.iter().map(|is_in| is_in.then_some(1.0)));
+    let hindrance = match legs.len() {
+        0 => Some("No legs found"),
+        1 => Some("Only one leg found"),
+        2 if gap(&legs, grid) > APART * grid.cell => None,
+        2 => Some("Its legs touch"),
+        _ => Some("Too many legs found"),
+    };
     let (mut ankles, mut feet) = (Vec::new(), Vec::new());
-    for &(leg, ref cells) in &legs.cells {
+    for (leg, cells) in legs {
         let length = (leg.foot - leg.hip).length();
         let mut bends = Vec::from_iter(is_in.iter().map(|is_in| is_in.then_some(0.0)));
         let mut steps = bends.clone();
-        for &k in cells {
+        for k in cells {
             let at = grid.center(k);
             let [body, ankle, foot] = shares_of(leg, at);
             (bends[k], steps[k]) = (Some(ankle), Some(foot));
@@ -831,5 +949,5 @@ fn weights(bird: &Bird, rig: &Rig, shape: &Shape, points: &[Point]) -> (Vec<Weig
             wings: shares,
         }
     };
-    (points.iter().map(weights).collect(), legs)
+    (points.iter().map(weights).collect(), hindrance)
 }

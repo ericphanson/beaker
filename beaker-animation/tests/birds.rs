@@ -109,7 +109,7 @@ fn a_piece_that_is_apart_keeps_its_shape() {
         for (&a, &b) in foot.iter().zip(&foot[1..]) {
             let before = (skin.rest[a] - skin.rest[b]).length();
             let after = (bent[a] - bent[b]).length();
-            assert!((after - before).abs() <= 0.02 * before, "{before} {after}");
+            assert!((after / before - 1.0).abs() < 0.02, "{before} {after}");
         }
     }
 }
@@ -429,20 +429,11 @@ fn with_joints(bird: &Bird, change: impl Fn(&mut Joints)) -> Bird {
 
 /// A wader on two long legs.
 fn wader() -> (Bird, Joints) {
-    wader_on([180.0, 230.0])
-}
-
-/// The same with its feet at these places.
-fn wader_on(feet: [f32; 2]) -> (Bird, Joints) {
-    let leg = |k: usize, y: f32| {
-        let hip = [180.0, 230.0][k];
-        hip + (feet[k] - hip) * (y - 180.0) / 165.0
-    };
     let is_in = |x: f32, y: f32| {
         let body = ((x - 200.0) / 110.0).powi(2) + ((y - 120.0) / 60.0).powi(2) < 1.0;
         let head = (x - 320.0).powi(2) + (y - 60.0).powi(2) < 30.0 * 30.0;
         let tail = (40.0..110.0).contains(&x) && (110.0..135.0).contains(&y);
-        let legs = [0, 1].map(|k| (x - leg(k, y)).abs() < 7.0 && (120.0..350.0).contains(&y));
+        let legs = [180.0, 230.0].map(|leg| (x - leg).abs() < 7.0 && (120.0..350.0).contains(&y));
         body || head || tail || legs.contains(&true)
     };
     let color = |x, y| Rgba([90, 80, 70, if is_in(x as f32, y as f32) { 255 } else { 0 }]);
@@ -465,7 +456,7 @@ fn wader_on(feet: [f32; 2]) -> (Bird, Joints) {
             neck: mark(290.0, 90.0),
             tail_base: mark(105.0, 122.0),
             tail: mark(42.0, 122.0),
-            legs: [0, 1].map(|k| [180.0, 260.0, 345.0].map(|y| mark(leg(k, y), y))),
+            legs: [180.0, 230.0].map(|x| [180.0, 260.0, 345.0].map(|y| mark(x, y))),
             wings: Default::default(),
         }),
         ..About::default()
@@ -571,48 +562,7 @@ fn a_foot_that_carries_the_bird_stays_on_the_ground() {
     assert!(one_leg.walk(0.0).is_none());
     assert_eq!(one_leg.stride(), 0.0);
     let known = [&walker, &one_leg].map(|skin| skin.walks.known.as_str());
-    assert_eq!(known, ["Both legs are visible", "Only one leg found"]);
-}
-
-#[test]
-fn legs_that_touch_can_pass_each_other() {
-    // The feet touch, or one leg is in front of the other.
-    for feet in [[200.0, 212.0], [225.0, 185.0]] {
-        let (bird, _) = wader_on(feet);
-        let skin = skin(&bird);
-        assert_eq!(skin.walks.known, "Both legs are visible", "{feet:?}");
-        assert!(skin.stride() > 0.9);
-        let sides = |at: &[Point], [a, b, c]: [u32; 3]| {
-            [(a, b), (b, c), (c, a)].map(|(k, next)| (at[k as usize] - at[next as usize]).length())
-        };
-        // Nothing is stretched between them.
-        for turns in [0.0, 0.25, 0.5, 0.75] {
-            let (pose, _) = skin.walk(turns).unwrap();
-            let bent = skin.bent(&pose);
-            for triangle in &skin.triangles {
-                for (now, rest) in sides(&bent, *triangle)
-                    .iter()
-                    .zip(sides(&skin.rest, *triangle))
-                {
-                    assert!(*now < 2.5 * rest + 0.01, "{feet:?} {turns} {now} {rest}");
-                }
-            }
-        }
-        // Without a pose, the whole bird is there.
-        let is_covered = |at: Point| {
-            skin.triangles.iter().any(|triangle| {
-                let [a, b, c] = triangle.map(|k| skin.rest[k as usize] - at);
-                let cross = |a: Point, b: Point| a.x * b.y - a.y * b.x;
-                let turns = [cross(a, b), cross(b, c), cross(c, a)];
-                turns.iter().all(|turn| *turn >= -1e-6) || turns.iter().all(|turn| *turn <= 1e-6)
-            })
-        };
-        let pixels = bird.pixels.enumerate_pixels().step_by(7);
-        for (x, y, _) in pixels.filter(|(_, _, pixel)| pixel.0[3] > 0) {
-            let at = bird.to_units(Point::new(x as f32 + 0.5, y as f32 + 0.5));
-            assert!(is_covered(at), "{feet:?} {x} {y}");
-        }
-    }
+    assert_eq!(known, ["Two legs that are apart", "Only one leg found"]);
 }
 
 #[test]

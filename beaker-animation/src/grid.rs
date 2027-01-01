@@ -44,14 +44,6 @@ impl Grid {
         self.corner + Point::new(x as f32 + 0.5, y as f32 + 0.5) * self.cell
     }
 
-    /// The cell that a point is in.
-    pub fn cell_at(&self, point: Point) -> Option<usize> {
-        let at = (point - self.corner) / self.cell;
-        let (x, y) = (at.x.floor(), at.y.floor());
-        let is_in = (0.0..self.columns as f32).contains(&x) && (0.0..self.rows as f32).contains(&y);
-        is_in.then_some(y as usize * self.columns + x as usize)
-    }
-
     /// All eight cells around one.
     pub fn touching(&self, k: usize) -> impl Iterator<Item = usize> + '_ {
         let (x, y) = (k % self.columns, k / self.columns);
