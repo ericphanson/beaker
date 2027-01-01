@@ -6,13 +6,21 @@ use super::*;
 use crate::nav::Step;
 use crate::stir;
 
-/// The corners of all pictures on the screen.
+/// The corners of all pictures on the canvas of the collage.
 fn corners(gui: &Gui) -> Vec<Vec<Pos2>> {
-    let shapes = gui.output().shapes.iter();
+    let canvas = gui.state().views.collages.canvas_on_screen();
+    let on_canvas = |mesh: &egui::Mesh| {
+        let middle = mesh.calc_bounds().center();
+        canvas.contains(middle).then(|| {
+            let corners = mesh.vertices.iter();
+            corners.map(|one| one.pos - canvas.min.to_vec2()).collect()
+        })
+    };
     let of_picture = |shape: &Shape| match shape {
-        Shape::Mesh(mesh) => Some(mesh.vertices.iter().map(|vertex| vertex.pos).collect()),
+        Shape::Mesh(mesh) => on_canvas(mesh),
         _ => None,
     };
+    let shapes = gui.output().shapes.iter();
     shapes
         .filter_map(|shape| of_picture(&shape.shape))
         .collect()
@@ -44,30 +52,28 @@ fn tap_at(gui: &mut Gui, at: [f32; 2]) {
 fn a_bird_of_a_collage_answers_and_its_neighbors_stay() {
     let mut gui = collages_at(60.0, PHONE);
     rest(&mut gui);
-    let at = gui.state().views.collages.a_bird();
-    // The first tap also opens the panel of the bird.
-    tap_at(&mut gui, at);
-    assert_eq!(stir::count(&gui.ctx), 1);
-    rest(&mut gui);
-    gui.run_steps(90);
-    assert_eq!(stir::count(&gui.ctx), 0);
-    assert!(!goes_on(&gui), "nobody taps, so nothing is drawn anew");
-
-    let at = gui.state().views.collages.a_bird();
-    let before = corners(&gui);
-    let pose = birds(&gui);
-    tap_at(&mut gui, at);
-    let mut far = 0.0_f32;
-    for _ in 0..60 {
-        gui.step();
-        let all = moved_by(&before, &corners(&gui));
-        assert!(all.len() <= 1, "{all:?}");
-        far = all.into_iter().fold(far, f32::max);
-        assert_eq!(moved(&pose, &birds(&gui)), 0);
+    gui.run_steps(60);
+    // The first tap opens the panel of the bird, and the second one closes it.
+    for _ in 0..2 {
+        assert!(!goes_on(&gui), "nobody taps, so nothing is drawn anew");
+        let at = gui.state().views.collages.a_bird();
+        let before = corners(&gui);
+        let pose = birds(&gui);
+        tap_at(&mut gui, at);
+        assert_eq!(stir::count(&gui.ctx), 1);
+        let mut far = 0.0_f32;
+        for _ in 0..60 {
+            gui.step();
+            let all = moved_by(&before, &corners(&gui));
+            assert!(all.len() <= 1, "{all:?}");
+            far = all.into_iter().fold(far, f32::max);
+            assert_eq!(moved(&pose, &birds(&gui)), 0);
+        }
+        assert!((0.5..20.0).contains(&far), "{far}");
+        assert_eq!(corners(&gui), before);
+        assert_eq!(stir::count(&gui.ctx), 0);
+        rest(&mut gui);
     }
-    assert!((0.5..20.0).contains(&far), "{far}");
-    assert_eq!(corners(&gui), before);
-    assert_eq!(stir::count(&gui.ctx), 0);
 }
 
 #[test]
@@ -93,6 +99,7 @@ fn a_pattern_answers_where_it_is_tapped() {
     let before = corners(&gui);
     let canvas = gui.state().views.collages.canvas_on_screen();
     tap_at(&mut gui, canvas.center().into());
+    assert_eq!(stir::count(&gui.ctx), 1);
     gui.run_steps(3);
     // A part of the picture is painted above it.
     assert_eq!(corners(&gui).len(), before.len() + 1);
