@@ -6,7 +6,7 @@ pub(crate) mod branch;
 pub(crate) mod class;
 mod crowd;
 pub(crate) mod flock;
-mod foot;
+pub(crate) mod foot;
 pub(crate) mod group;
 pub(crate) mod packed;
 pub(crate) mod pairs;

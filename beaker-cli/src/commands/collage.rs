@@ -443,7 +443,7 @@ fn make(
                 let picture = picture.expect("the file is part of beaker");
                 decoration.cutout(picture.into_rgba8())
             };
-            arrangement.plant(&mut birds, cutout);
+            arrangement.plant(&mut birds, |plant| Some(cutout(plant)));
             let scenery = match args.background {
                 Background::Scenery(scenery) => Some(scenery),
                 _ => None,

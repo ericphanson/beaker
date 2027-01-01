@@ -596,6 +596,26 @@ impl Cast {
         cuts
     }
 
+    /// Returns these birds if beaker should look for their joints now. They are all cut out, and nothing else is left to do.
+    pub fn ask_joints(
+        &mut self,
+        collection: &Collection,
+        seats: &[u32],
+        wanted: &BTreeSet<u32>,
+    ) -> Vec<Cut> {
+        if self.is_busy() || !self.joining.is_empty() || self.problem.is_some() {
+            return Vec::new();
+        }
+        let needs = Needs {
+            joints: true,
+            ..Needs::default()
+        };
+        let birds = self.without_joints(seats, wanted).into_iter();
+        let cuts = Vec::from_iter(birds.filter_map(|bird| self.order(collection, bird, needs)));
+        self.joining = cuts.iter().map(|cut| cut.number).collect();
+        cuts
+    }
+
     /// The birds that are cut out, and whose joints nobody has looked for yet.
     fn without_joints(&self, seats: &[u32], wanted: &BTreeSet<u32>) -> Vec<u32> {
         let seats = self.seats(seats, wanted).into_iter();

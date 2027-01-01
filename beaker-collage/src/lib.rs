@@ -132,6 +132,7 @@ pub use draw::{draw, Finish};
 pub use favorites::Favorites;
 pub use flaw::Flaw;
 pub use geometry::{Point, Rect};
+pub use layouts::foot::foot;
 pub use pattern::Pattern;
 pub use perch::Perch;
 pub use place::{Place, Stance};
@@ -546,7 +547,7 @@ fn arrange_all(
     let mut spare = Vec::new();
     if layout == Layout::Branch {
         let some = chosen.iter().map(|&k| (&birds[k], wanted.contains(&k)));
-        let some = branch::some(&Vec::from_iter(some), style.seed);
+        let some = branch::some(&Vec::from_iter(some), chosen.len(), style.seed);
         let some = Vec::from_iter(some.into_iter().map(|k| chosen[k]));
         spare = std::mem::replace(&mut chosen, some);
         spare.retain(|k| !chosen.contains(k));

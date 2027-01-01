@@ -104,8 +104,14 @@ impl Collages {
             let birds = small(&self.cast, &seats);
             let favorites = Favorites::among(&birds);
             for kind in kinds {
-                let its = favorites.of(&kind.design()).into_iter();
-                let its = its.map(|k| seats[k].0).collect();
+                let its = match kind {
+                    Kind::Branch => {
+                        let seed = self.choice.recipe.tuning(kind).seed;
+                        favorites.on_branch(self.count(), seed)
+                    }
+                    _ => favorites.of(&kind.design()),
+                };
+                let its = its.into_iter().map(|k| seats[k].0).collect();
                 self.choice.decided.stars.insert(kind, its);
             }
         }
@@ -131,20 +137,22 @@ impl Collages {
             let mut its = stars.get(kind).into_iter().flatten();
             its.any(|seat| there.contains(seat))
         };
-        let kinds = Kind::ALL.into_iter().filter(|kind| kind.which().is_some());
-        kinds.filter(|kind| !has_one(kind)).collect()
+        let count = self.count();
+        let kinds = Kind::ALL.into_iter();
+        let kinds = kinds.filter(|kind| kind.has_special(count) && !has_one(kind));
+        kinds.collect()
     }
 
     /// Whether everything is decided that the picture of a design needs. Those in which every bird has one place only need their
     /// paper, and the first picture of others needs a few birds.
     pub fn is_decided(&self, kind: Kind) -> bool {
         let decided = &self.choice.decided;
-        let is_there = |seat: u32| self.list().contains(&seat);
-        let has_places = self.choice.recipe.places(kind, 1) > 0;
-        match kind.which() {
-            Some(_) => !self.choice.special(kind, self.size, is_there).is_empty(),
-            None if has_places => !decided.colors.is_empty(),
-            None => !decided.stars.is_empty(),
+        if kind.has_special(self.count()) {
+            !self.special_in(kind).is_empty()
+        } else if self.choice.recipe.places(kind, 1) > 0 {
+            !decided.colors.is_empty()
+        } else {
+            !decided.stars.is_empty()
         }
     }
 
