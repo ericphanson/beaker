@@ -7,6 +7,7 @@ use egui::{OpenUrl, Ui};
 use super::{line, models, quiet, say, section, End, Sheet};
 use crate::style::pencil;
 use crate::view::Cx;
+use crate::work;
 
 #[derive(Default)]
 pub struct How;
@@ -14,13 +15,14 @@ pub struct How;
 const MORE: &str = "https://github.com/ericphanson/beaker/blob/main/docs/models.md";
 
 /// The multiplications of each model in billions, for one photo or one bird, from `tools/operations.py`. There are about
-/// as many additions. A new model needs new numbers, so this has the names of those that were counted.
+/// as many additions. A new model needs new numbers, so this has the names of those that were counted. For bones, the detector
+/// looks at the photo again, and they only add 0.15 billion per bird to that.
 const WORK: [(Role, &str, f64, &str); 4] = [
     (
         Role::Detect,
         "bird-orientation-detector-v3.1.0",
         12.6,
-        "photo",
+        "photo, and twice as many with bones",
     ),
     (Role::Identify, "bird-species-model-v2.1.0", 6.9, "bird"),
     (Role::Cutout, "bird-cutout-768", 2.0, "bird"),
@@ -86,15 +88,10 @@ impl Sheet for How {
         );
         section(ui, "Four small models");
         for (role, _, billions, each) in WORK {
-            let (title, mut does) = models::about(role);
-            let (mut bytes, mut twice) = (default_model(role).bytes, "");
-            // It looks at the photo again for bones. They only add 0.15 billion multiplications per bird to that.
-            if role == Role::Detect {
-                does = "Also heads, directions, poses, sharpness and bones";
-                bytes += default_model(Role::Joints).bytes;
-                twice = ", and twice as many with bones";
-            }
-            let note = format!("{does}. {billions:.1} billion multiplications per {each}{twice}");
+            let (title, does) = models::about(role);
+            let bytes = work::files(role).map(|file| default_model(file).bytes);
+            let bytes = bytes.sum();
+            let note = format!("{does}. {billions:.1} billion multiplications per {each}");
             let size = format!("{} MB", megabytes(bytes));
             line(ui, title, &note, End::Text(&size));
         }

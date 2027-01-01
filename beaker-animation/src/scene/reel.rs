@@ -27,7 +27,7 @@ pub struct Reel {
     scene: Arc<Scene>,
     skins: Arc<[Skin]>,
     stickers: Stickers,
-    /// What is behind all birds, and what hides the feet of some of them, if the wind doesn't move them.
+    /// What is behind all birds, and what hides the feet of some of them. The wind moves both in the same way.
     background: RgbaImage,
     front: Option<RgbaImage>,
     air: Option<Air>,
@@ -103,16 +103,17 @@ impl Reel {
         let (scene, skins) = (&self.scene, &self.skins);
         let at = |number: usize| scene.seconds * number as f32 / self.frames as f32;
         let time = at(number);
-        let paint = |canvas: &mut RgbaImage, layers: &[Layer]| {
-            (self.stickers).paint(canvas, layers, skins, self.front.as_ref());
-        };
-        let mut frame = match &self.air {
+        let moved = |picture: &RgbaImage| match &self.air {
             Some(air) => {
                 let each = (100.0 / f32::from(self.delay) / DRIFTS).round().max(1.0) as usize;
                 let each = if air.only_drifts { each } else { 1 };
-                air.draw(scene, at(number / each * each), &self.background)
+                air.draw(scene, at(number / each * each), picture)
             }
-            None => self.background.clone(),
+            None => picture.clone(),
+        };
+        let (mut frame, front) = (moved(&self.background), self.front.as_ref().map(moved));
+        let paint = |canvas: &mut RgbaImage, layers: &[Layer]| {
+            self.stickers.paint(canvas, layers, skins, front.as_ref());
         };
         if let Some(Notes { writer, marks, .. }) = &self.notes {
             paint(&mut frame, marks);
@@ -125,9 +126,9 @@ impl Reel {
                 writer.word(&mut frame, word.text, word.at - Point::new(0.0, up));
             }
         }
-        paint(&mut frame, &scene.layers(time, skins));
+        paint(&mut frame, &scene.layers(time, skins, self.air.as_ref()));
         if let Some(Notes { writer, tags, .. }) = &self.notes {
-            for shown in scene.at(time, skins) {
+            for shown in scene.seen(time, skins, self.air.as_ref()) {
                 let bones = skins[shown.bird].bones(&shown.pose);
                 // Thin on small birds.
                 let width = (shown.size / 40.0).clamp(1.1, 2.0);

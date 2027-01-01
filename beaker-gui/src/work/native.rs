@@ -32,9 +32,9 @@ use image::RgbImage;
 
 use super::cuts::{problem, Cuts, Step, Told};
 use super::{
-    check_part, color_image, copy, copy_name, crop, cutout_name, joints_file, joints_name, made_by,
-    read_joints, tile, tile_from_copy, Excerpt, Known, News, Options, Post, Program, Want, LEVELS,
-    NO_OUTLINE,
+    check_part, color_image, copy, copy_name, crop, cutout_name, files, joints_file, joints_name,
+    made_by, read_joints, tile, tile_from_copy, Excerpt, Known, News, Options, Post, Program, Want,
+    LEVELS, NO_OUTLINE,
 };
 use crate::collage::cutouts::{Cut, Cutout, MOST};
 use crate::collage::Detail;
@@ -147,7 +147,7 @@ pub fn can_pick_folders() -> bool {
     true
 }
 
-/// How many bytes have to be downloaded before a model can be used.
+/// How many bytes of this file have to be downloaded.
 pub fn missing(role: Role, _: &Options) -> Option<u64> {
     models::missing(role, &Choice::from_env(role))
 }
@@ -357,6 +357,7 @@ fn analyze_all(
         device: options.device,
         threads: options.threads,
     };
+    let is_first = missing(Role::Detect, options).is_some();
     let open = |role: Role| {
         let file = models::locate(role, &Choice::from_env(role), watch)?;
         Model::open(&file, session, watch)
@@ -472,10 +473,20 @@ fn analyze_all(
             },
         );
     });
-    match detector.0.into_inner() {
-        Some(Err(error)) => bail!(error),
-        _ => Ok(()),
+    if let Some(Err(error)) = detector.0.into_inner() {
+        bail!(error);
     }
+    if is_first {
+        // The other files of the detector. If this fails, they are downloaded when they are needed.
+        let watch = Watch {
+            tell: &|_| {},
+            ..*watch
+        };
+        for file in files(Role::Detect).skip(1) {
+            models::locate(file, &Choice::from_env(file), &watch).ok();
+        }
+    }
+    Ok(())
 }
 
 /// Makes the pictures that are in the queue until it is closed.

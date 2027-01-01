@@ -133,11 +133,11 @@ We measured this with 217 CC0 birds (`pace.rs` in the examples). On the move, st
 
 ## Wind
 
-In two of beaker's pictures, something moves behind the birds: the blades of the grasses sway, and the clouds drift. `Choice.wind` and `--wind` make the wind stronger or weaker. 1 is the usual strength, and at 0 there is none.
+In some of beaker's pictures, among them the photos of the dunes, the park, the farm and the common, something always moves a little: grass and leaves sway, and clouds drift. `Choice.wind` and `--wind` make the wind stronger or weaker. 1 is the usual strength, and at 0 there is none.
 
-**One wind for everything.** `wind.rs` says how strong the wind is at each moment and place of a scene, so whatever moves in a scene moves in the same air. In 36 seconds, six to nine gusts cross the picture at uneven times, each within 1.6 seconds, and a breeze between them never quite stops. Strong gusts come when the birds rest, if that is possible. The wind is a formula without a memory and is the same on every device, and the loop has no seam.
+**One wind for everything.** `wind.rs` says how strong the wind is at each moment and place of a scene, so whatever moves in a scene moves in the same air. In 36 seconds, six to nine gusts cross the picture at uneven times, each within 1.6 seconds, and the breeze between them never quite stops. Strong gusts come when the birds rest, if that is possible. The wind is a formula without a memory and is the same on every device, and the loop has no seam.
 
-**A map for each picture** says what moves. `backgrounds/wind.webp` has one with 160 x 112 pixels for each background, and all of them together have 6 KB. `just wind` makes them from rules, for example that only the thin blades of the grasses move and that their tips move farthest. Each pixel says in which direction its place goes, how far, and whether it sways in the gusts or drifts all the time. What isn't in a map stays still.
+**A map for each picture** says what moves. `backgrounds/wind.webp` has one with 160 x 112 pixels for each background, and all of them together have about 20 KB. `just wind` makes them from rules, for example that only the thin blades of the grasses move and that their tips move farthest. In the photos of the park, the farm and the common, trunks, boughs, houses and the sun have to stay still, so we also drew outlines by hand, and `scripts/wind/` has the finished maps. Each pixel says in which direction its place goes, how far, and whether it sways in the gusts or drifts all the time. What isn't in a map stays still.
 
 **A mesh moves the picture,** as with the birds (`scene/air.rs`). It has 72 points along the longer side. We compared it with 160 points: no place was more than 1.4 pixels off on a canvas of 840 x 560, and we saw no difference. A usual gust moves the tip of a blade by about half a percent of the height of the picture. Neighboring places have similar random swings, so a tuft moves together, and the movement gets smaller toward the edges of the canvas, because there is nothing behind them. However strong the wind is, the mesh never folds, which a test checks.
 
@@ -145,7 +145,9 @@ In two of beaker's pictures, something moves behind the birds: the blades of the
 
 **Files get larger,** because a GIF has to store what has changed. With seven birds at rest and 36 seconds, it has 6.3 instead of 2.9 MB in front of the grasses and 8.9 instead of 3.0 MB in front of the clouds. Clouds drift by about one pixel per second, so a GIF only gets five new pictures of them in a second.
 
-If grass in the picture hides the feet of birds, it would have to move with the rest. No picture needs this yet, so there is no wind in such a scene.
+The grass on the dunes can also be in front of the birds. It is the same picture, so the same mesh moves it, and birds stand between blades that sway. A bird on a twig that moves goes to and fro with it.
+
+**Something always moves, but not much.** People should see within a few seconds that it isn't a photo, and then look at the birds. On a phone that is 390 points wide, the tips of the grass on the dunes go about 2 points to and fro within five seconds if there is no gust, and about 5 if the scene is as high as the phone and the picture is larger. Clumps also go to and fro on their own when there is hardly any wind, because otherwise everything would stand still whenever the breeze turns.
 
 ## Size and depth
 

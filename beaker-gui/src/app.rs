@@ -498,7 +498,7 @@ impl App {
         } else {
             self.has_fetched_first = true;
             let mut models = self.missing_models();
-            models.retain(|role| *role == Role::Detect);
+            models.retain(|role| work::files(Role::Detect).any(|file| file == *role));
             if self.has_examples && !models.is_empty() {
                 work::look_ahead();
             }
@@ -514,11 +514,12 @@ impl App {
     }
 
     /// The models that have to be downloaded, in the order in which their results are wanted. Only collages need the one for
-    /// cutouts.
+    /// cutouts. The other files of the detector come last, so that nobody waits longer for names.
     fn missing_models(&self) -> Vec<Role> {
         let needed = self.settings.options.roles();
         let mut all = vec![Role::Detect, Role::Identify, Role::Cutout, Role::Quality];
         all.retain(|role| *role == Role::Cutout || needed.contains(role));
+        all.extend(work::files(Role::Detect).skip(1));
         all.retain(|role| work::missing(*role, &self.settings.options).is_some());
         all
     }
