@@ -8,8 +8,9 @@ use fast_image_resize::{PixelType, ResizeOptions, Resizer};
 use image::{imageops, DynamicImage, RgbImage, RgbaImage};
 use serde::{Deserialize, Serialize};
 
-use crate::geometry::{Point, Rect};
-use crate::pose::Habitat;
+use crate::bird::Bird;
+use crate::geometry::{Dice, Point, Rect};
+use crate::pose::{Habitat, Pose};
 
 /// A selection of pictures with their names, each of which is a file in a folder of this crate. `build.rs` makes the list
 /// of their origins from the JSON file in this folder.
@@ -89,8 +90,54 @@ pub struct Origin {
     pub color: [u8; 3],
     /// What it shows, for birds of these habitats and for [`decor`](crate::decor). A sky has none.
     pub habitats: &'static [Habitat],
+    /// Other habitats with birds that look right in front of it.
+    pub suits: &'static [Habitat],
     /// Where the sky ends, as a fraction of the height: 0 if the picture has no sky, and `None` if the sky has no clear end.
     pub horizon: Option<f32>,
+}
+
+/// How well each picture suits these birds, from 0 to 1.5.
+pub fn suiting(birds: &[&Bird]) -> Vec<(Scenery, f32)> {
+    let mean = |fits: &dyn Fn(&Bird) -> f32| {
+        let all = birds.iter().map(|bird| fits(bird));
+        all.sum::<f32>() / birds.len().max(1) as f32
+    };
+    let flying = mean(&|bird| f32::from(bird.about.pose == Some(Pose::Flying)));
+    let score = |scenery: &Scenery| {
+        let (origin, is_sky) = (scenery.origin(), *scenery == Scenery::Sky);
+        let fits = |habitat: &Habitat| {
+            let mut all = origin.habitats.iter().chain(origin.suits);
+            match all.any(|one| one == habitat) {
+                true => 1.0,
+                // The sky suits all birds, but where they live suits them better.
+                false if is_sky => 0.5,
+                false => 0.0,
+            }
+        };
+        // A bird from an unknown habitat can be from any.
+        let usual = Habitat::ALL.iter().map(fits).sum::<f32>() / Habitat::ALL.len() as f32;
+        let fits = mean(&|bird| Habitat::of(&bird.about).as_ref().map_or(usual, fits));
+        // Birds in flight need a high sky, and nobody sees one behind the grasses.
+        let sky = if is_sky {
+            1.0
+        } else {
+            origin.horizon.unwrap_or(0.0)
+        };
+        let score = fits + 0.5 * flying * sky;
+        // Most birds are seen by day.
+        let light = if *scenery == Scenery::Night { 0.5 } else { 1.0 };
+        light * score
+    };
+    Scenery::ALL.iter().map(|one| (*one, score(one))).collect()
+}
+
+/// A picture that suits these birds best. If several do, the seed decides.
+pub fn best(birds: &[&Bird], seed: u64) -> Scenery {
+    let mut dice = Dice::new(seed.wrapping_mul(31) + birds.len() as u64);
+    let all = suiting(birds).into_iter();
+    let all = all.map(|(scenery, score)| (scenery, score * dice.between(0.8, 1.0)));
+    let best = all.max_by(|a, b| a.1.total_cmp(&b.1));
+    best.expect("there are pictures").0
 }
 
 impl Scenery {
@@ -215,8 +262,10 @@ impl Backdrop {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::made_up;
     use image::codecs::webp::WebPDecoder;
     use image::{ImageDecoder, Rgb, Rgba};
+    use std::collections::BTreeSet;
     use std::io::Cursor;
 
     #[test]
@@ -297,6 +346,47 @@ mod tests {
             let near = 0.05 * size[1] as f32;
             let (above, below) = (light(end - near), light(end + near));
             assert!(above > below + 20, "{size:?}: {above} {below}");
+        }
+    }
+
+    #[test]
+    fn a_picture_suits_the_habitats_of_the_birds() {
+        let from = |habitats: &[Option<Habitat>], pose: Pose| {
+            let mut birds = made_up::birds(habitats.len());
+            for (bird, habitat) in birds.iter_mut().zip(habitats) {
+                (bird.about.habitat, bird.about.pose) = (*habitat, Some(pose));
+            }
+            birds
+        };
+        use Scenery::{
+            Clouds, Dunes, Dusk, Grasses, Mountains, River, Sea, Sky, Sunset, Waves, Woods,
+        };
+        for (habitat, pictures) in [
+            (Habitat::Forest, &[Woods][..]),
+            (Habitat::Wetland, &[River, Grasses]),
+            (Habitat::RockOrSnow, &[Mountains]),
+            (Habitat::OpenLand, &[Clouds, Grasses, Dunes]),
+            (Habitat::OpenWater, &[River, Dusk, Sunset, Sea, Waves]),
+            (Habitat::Shore, &[Dusk, Sunset, Sea, Waves, Dunes]),
+            (Habitat::TownOrGarden, &[Clouds, Grasses, Woods]),
+        ] {
+            let birds = from(&[Some(habitat); 3], Pose::OnGround);
+            let birds = Vec::from_iter(&birds);
+            assert_eq!(best(&birds, 7), best(&birds, 7));
+            // Each of them has its turn.
+            let found = BTreeSet::from_iter((0..60).map(|seed| best(&birds, seed)));
+            assert_eq!(found, pictures.iter().copied().collect(), "{habitat}");
+        }
+        // The sky suits all birds.
+        for birds in [
+            from(&Habitat::ALL.map(Some), Pose::OnGround),
+            from(&[None; 3], Pose::Flying),
+            from(&[Some(Habitat::Forest), None, None], Pose::Flying),
+            Vec::new(),
+        ] {
+            let all = suiting(&Vec::from_iter(&birds)).into_iter();
+            let most = all.max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)));
+            assert_eq!(most.unwrap().0, Sky);
         }
     }
 

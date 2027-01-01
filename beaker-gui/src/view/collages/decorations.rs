@@ -100,7 +100,7 @@ impl Collages {
     }
 
     /// The birds, and the picture behind them.
-    fn surroundings(&self) -> (Vec<&Bird>, Option<Scenery>) {
+    pub fn surroundings(&self) -> (Vec<&Bird>, Option<Scenery>) {
         let birds = self.ready().into_iter();
         let birds = birds.map(|(_, bird)| &self.cast.birds[bird as usize]);
         let scenery = match self.choice.recipe.paper {

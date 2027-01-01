@@ -14,7 +14,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::ser::{Formatter, Serializer};
 use serde_json::{json, Map, Value};
 
-use crate::collage::Decoration;
+use crate::collage::{Decoration, Scenery};
 use crate::detector::{or_default, Bird, Detections};
 use crate::geometry::PixelRect;
 use crate::models;
@@ -126,6 +126,13 @@ pub struct Cutout {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InCollage {
     pub file: String,
+    /// The picture behind the birds, if it is one of beaker's.
+    #[serde(
+        default,
+        deserialize_with = "or_default",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub background: Option<Scenery>,
     /// What is around the birds of all photos.
     #[serde(
         default,

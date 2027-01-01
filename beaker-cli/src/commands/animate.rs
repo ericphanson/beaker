@@ -13,7 +13,7 @@ use beaker::animation::scene::paint::skin;
 use beaker::animation::scene::{Actor, Choice, Reel, Stage};
 use beaker::animation::{Act, Clip, Moves, Reason, Rig, Scene, Skin, Source};
 use beaker::collage::geometry::median;
-use beaker::collage::{arrange, save_memory, Bird, Design, Layout, Place, Shape};
+use beaker::collage::{arrange, backdrop, save_memory, Bird, Design, Layout, Place, Shape};
 use beaker::count;
 use beaker::mark::may_replace;
 use beaker::outputs::{marked_gif, save_bytes};
@@ -129,7 +129,7 @@ fn check(args: &Animate) -> Result<()> {
     check_usage(args.text.is_none() || is_text, "--text needs --layout text")?;
     collage::check_text("--text", args.text.as_deref())?;
     let (is_right, why) = match &args.background {
-        Background::Auto => (true, ""),
+        Background::Auto | Background::Picture => (true, ""),
         Background::Transparent => (false, "an animation cannot be transparent"),
         Background::Plain(_) => (
             args.layout.is_some(),
@@ -188,6 +188,7 @@ fn line(its: &InAnimation, nameless: &str) -> String {
         let place = bird.place.iter().map(|place| {
             collage::line(&InCollage {
                 file: String::new(),
+                background: None,
                 places: vec![place.clone()],
                 decorations: Vec::new(),
                 left_out: Vec::new(),
@@ -379,8 +380,12 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
 /// The birds of a collage move in their places.
 fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Result<Film> {
     let birds = &cast.birds;
-    let like = like_collage(args, layout);
-    let backdrop = collage::backdrop(&args.background)?;
+    let mut like = like_collage(args, layout);
+    if like.background == Background::Picture {
+        let scenery = backdrop::best(&Vec::from_iter(birds), args.seed);
+        like.background = Background::Scenery(scenery);
+    }
+    let backdrop = collage::picture_of(&like.background)?;
     let style = collage::style(&like, layout.clone(), None);
     let arrangement = arrange(birds, args.size, &style, &|_| !watch.is_stopped())?;
     let finish = collage::finish(birds, &arrangement, backdrop.as_ref(), &like);
@@ -427,7 +432,7 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
     let frames = clip.frames();
     let gif = drawn(|| clip.step(), frames, watch)?;
 
-    let background = match &args.background {
+    let background = match &like.background {
         Background::Scenery(scenery) => Some(scenery.name().to_string()),
         Background::File(path) => Some(name_of(path)),
         _ => None,
