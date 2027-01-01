@@ -27,7 +27,7 @@ use anyhow::{Context, Result};
 use beaker_animation::clip::Made;
 use beaker_animation::draw::Puppet;
 use beaker_animation::scene::air::Air;
-use beaker_animation::scene::{Choice, Plot, Reel, Scene, Stage};
+use beaker_animation::scene::{Changes, Choice, Plot, Reel, Scene, Stage};
 use beaker_animation::{Act, Clip, Moves, Part, Reason, Rig, Skin, Wish};
 use beaker_collage::backdrop::WIND;
 use beaker_collage::geometry::median;
@@ -68,6 +68,8 @@ fn main() -> Result<()> {
         _ => (None, None, Vec::new()),
     };
     let choice = Choice {
+        keys: Vec::new(),
+        changes: Changes::default(),
         stage,
         size: size(&options)?,
         seconds: options.get("seconds", 12.0),
@@ -224,6 +226,7 @@ fn collage(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
 
 fn acts(puppets: &[Puppet], seconds: f32, seed: u64, options: &Options) -> Vec<Act> {
     let parts = puppets.iter().map(|puppet| Part {
+        key: puppet.place.bird as u64,
         skin: &puppet.skin,
         place: puppet.place,
         wish: Wish::default(),

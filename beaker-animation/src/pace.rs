@@ -243,6 +243,12 @@ impl Moments {
         )
     }
 
+    /// Those of a bird that comes later. It gets as many as the others have on average.
+    pub fn of_one_more(&self, wish: Wish, dice: &mut Dice) -> Self {
+        let quiet = self.quiet.clone();
+        Self::new(self.long, 2.0 / self.rest, &[wish], quiet, dice)
+    }
+
     /// All that are left, in their order.
     pub fn rest(self) -> Vec<f32> {
         self.free

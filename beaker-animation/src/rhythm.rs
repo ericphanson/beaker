@@ -82,9 +82,14 @@ impl Rows {
                 rows: vec![[dice.roll() * long, all]],
             };
         }
-        let beats = Vec::from_iter(
+        let mut beats = Vec::from_iter(
             (0..count).map(|_| (usual.row * dice.between(0.6, 1.4)).round().max(1.0)),
         );
+        // In a loop of two seconds, a long row would not be over when it begins again.
+        while beats.iter().sum::<f32>() > (long * usual.beats).max(count as f32) {
+            let longest = beats.iter_mut().max_by(|a, b| a.total_cmp(b));
+            *longest.expect("there is a row") -= 1.0;
+        }
         let shares = Vec::from_iter((0..count).map(|_| dice.between(0.4, 1.6)));
         let glides = (long - beats.iter().sum::<f32>() / usual.beats).max(0.0);
         let scale = glides / shares.iter().sum::<f32>();

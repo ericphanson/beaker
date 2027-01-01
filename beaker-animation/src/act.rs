@@ -2,10 +2,11 @@
 //! tails, breathe, shift their weight, and sometimes hop. Birds in the air beat their wings once to three times, and hold them as
 //! in the photo after that. One after the other does so, as in a scene. The same seed always gives the same loop.
 
-use beaker_collage::geometry::{Dice, Point, Rect};
+use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::Place;
 use serde::{Deserialize, Serialize};
 
+use crate::dice::{distinct, For, Own, PICTURE};
 use crate::idle::{deal, Can, Idle, Member, SLOWLY};
 use crate::pace::{Lively, Moments, Wish, GAP_IN_COLLAGE};
 use crate::reason::{Reason, Source};
@@ -69,6 +70,8 @@ const IN_THE_AIR: f32 = 0.6;
 /// A bird of a collage.
 #[derive(Debug, Clone, Copy)]
 pub struct Part<'a> {
+    /// The [key](crate::key) of the bird.
+    pub key: u64,
     pub skin: &'a Skin,
     pub place: Place,
     pub wish: Wish,
@@ -135,7 +138,8 @@ impl Act {
     pub fn new(rig: &Rig, moves: Moves, seconds: f32, seed: u64) -> Self {
         let wish = Wish::default();
         let one = (rig, Point::default(), wish, 1.0);
-        let mut all = Self::plan(&[one], moves, Lively::default(), seconds, seed);
+        let own = Own::new(seed, 0);
+        let mut all = Self::plan(&[one], &[own], moves, Lively::default(), seconds, seed);
         all.remove(0)
     }
 
@@ -152,12 +156,16 @@ impl Act {
             (rig, part.place.at / longer, lively.allow(part.wish), room)
         });
         let all = Vec::from_iter(all);
-        Self::plan(&all, moves, lively, seconds, seed)
+        let keys = Vec::from_iter(parts.iter().map(|part| part.key));
+        let owns = distinct(&keys, keys.len()).into_iter();
+        let owns = Vec::from_iter(owns.map(|key| Own::new(seed, key)));
+        Self::plan(&all, &owns, moves, lively, seconds, seed)
     }
 
     /// Each bird with its place in units of the longer side of the collage, and how far its wings can beat.
     fn plan(
         birds: &[(&Rig, Point, Wish, f32)],
+        owns: &[Own],
         moves: Moves,
         lively: Lively,
         seconds: f32,
@@ -165,8 +173,8 @@ impl Act {
     ) -> Vec<Self> {
         let Lively { often, much, speed } = lively.possible();
         let long = seconds * speed;
-        let mut dice = Dice::new(seed);
-        let member = |&(rig, at, wish, room): &(&Rig, Point, Wish, f32)| {
+        let picture = Own::new(seed, PICTURE);
+        let member = |(&(rig, at, wish, room), &own): (&(&Rig, Point, Wish, f32), &Own)| {
             let mut moves = moves.times(much * wish.much);
             moves.wings *= room;
             if rig.is_flying {
@@ -176,6 +184,8 @@ impl Act {
             let turns = rig.head.is_some();
             let looks_at_us = rig.head.is_some_and(|head| head.looks_at_us);
             Member {
+                own,
+                dice: own.dice(For::Does),
                 can: Can {
                     look: turns && moves.nod.max(moves.look) > 0.0,
                     looks_at_us,
@@ -190,15 +200,16 @@ impl Act {
                 at,
                 wish,
                 busy: Vec::new(),
-                idle: Idle::new(long, moves, &mut dice.fork()),
+                idle: Idle::new(long, moves, &mut own.dice(For::Body)),
                 stands: Vec::new(),
                 notices: Vec::new(),
             }
         };
-        let mut members = Vec::from_iter(birds.iter().map(member));
+        let mut members = Vec::from_iter(birds.iter().zip(owns).map(member));
         let wishes = Vec::from_iter(birds.iter().map(|(_, _, wish, _)| *wish));
+        let mut dice = picture.dice(For::Moments);
         let moments = Moments::new(long, often / GAP_IN_COLLAGE, &wishes, Vec::new(), &mut dice);
-        deal(&mut members, moments, &mut dice);
+        deal(&mut members, moments, picture);
         let act = |((rig, .., room), member): (&(&Rig, Point, Wish, f32), Member)| Self {
             seconds,
             speed,
@@ -281,6 +292,7 @@ mod tests {
     /// All of them in a row.
     fn parts(skins: &[Skin]) -> Vec<Part<'_>> {
         let part = |(k, skin)| Part {
+            key: k as u64,
             skin,
             place: Place::new(k, Point::new(120.0 * k as f32, 100.0), 50.0),
             wish: Wish::default(),
