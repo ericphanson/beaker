@@ -1,7 +1,5 @@
 # Joints of birds
 
-**Work in progress.** The head is trained and tested, but beaker doesn't include it yet.
-
 To move the head, the tail, the legs and the wings of a cutout, beaker has to know where they begin and end. We want to read that from the detector, instead of running another model: a small head gets the final feature of a bird's query and the detector's feature maps inside its box, and returns the joints. The detector itself stays as it is, so none of its results change.
 
 On the birds of the last test, the head finds 89% of the visible joints, and 94% of those are off by less than 10% of the bird's length. For each bird, it needs 1.2% of the multiplications of one run of the detector.

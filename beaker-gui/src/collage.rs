@@ -15,11 +15,12 @@ use beaker::collage::pattern::{fit, Choices, Ground, Pattern};
 use beaker::collage::print::{Inks, Print, Technique};
 use beaker::collage::title::{Edge, Spot, Title};
 use beaker::collage::{
-    ground, part_of, text, Decoration, Design, Finish, Flaw, Gaze, Layout, Names, Point, Rect,
-    Scenery, Shape, Stance, Style, Typeface,
+    ground, part_of, text, Decoration, Design, Finish, Flaw, Gaze, Layout, Point, Rect, Scenery,
+    Shape, Stance, Style, Typeface,
 };
 use beaker::photo::Photo;
 use beaker::sort::Sort;
+use beaker::species::Name;
 use beaker_animation::Fix;
 use image::RgbImage;
 use serde::{Deserialize, Serialize};
@@ -174,8 +175,8 @@ impl Kind {
         Style::of(self.layout(WORD, None))
     }
 
-    /// Whether every bird has one place, so that it can be moved by hand, and decorations can be beside it.
-    pub fn is_loose(self) -> bool {
+    /// Whether every bird has one place, unless a person wants it several times.
+    fn is_loose(self) -> bool {
         self.pattern().is_none() && !matches!(self, Self::Word | Self::Wrapping)
     }
 
@@ -317,6 +318,12 @@ impl Knob {
                 Dial::Frieze => "Rows",
                 Dial::Symmetry => "Symmetry",
                 Dial::Letters => "Font",
+                Dial::Times => "Repeat",
+                Dial::Middle => "Middle bird",
+                Dial::Hole => "Open middle",
+                Dial::Wires => "Wires",
+                Dial::Rows => "Rows",
+                Dial::Depth => "Depth",
                 Dial::Sizes => "True sizes",
             },
         }
@@ -617,6 +624,12 @@ impl Recipe {
         self.tuning(kind).looks.unwrap_or_default()
     }
 
+    /// Whether every bird has one place, so that it can be moved by hand, and decorations can be beside it.
+    pub fn is_loose(&self, kind: Kind) -> bool {
+        let times = self.tuning(kind).dials.count(Dial::Times);
+        kind.is_loose() && times.is_none_or(|times| times < 2)
+    }
+
     pub fn max_turn(&self, kind: Kind) -> f32 {
         self.tuning(kind).turn.unwrap_or(kind.style().max_turn)
     }
@@ -678,6 +691,8 @@ impl Recipe {
                     Dial::Close => 100.0,
                     // So that there is more to find in other arrangements. See `Rosette::variant`.
                     Dial::Facing => (tuning.seed % 2) as f32,
+                    Dial::Times => 1.0,
+                    Dial::Depth => 60.0,
                     _ => 3.0,
                 }),
             ),
@@ -1005,8 +1020,9 @@ pub struct Plan {
     pub places: usize,
     pub wanted: Vec<u32>,
     /// The names of the birds, in the same order, if they stand below the birds or decide about their sizes. Without them, these
-    /// are the names that beaker gave the birds when it cut them out.
-    pub names: Vec<Option<Names>>,
+    /// are the names that beaker gave the birds when it cut them out. The studio knows the families and sizes of the species,
+    /// and the page of the website may still be waiting for them.
+    pub names: Vec<Option<Name>>,
     pub design: Design,
     pub style: Style,
     pub choices: Choices,
@@ -1116,7 +1132,7 @@ impl Choice {
         };
         let mut hands = Vec::from_iter(birds.iter().filter_map(hand));
         hands.order_by_key(|(_, hand)| hand.raised);
-        let decorations = self.decorations.iter().filter(|_| kind.is_loose());
+        let decorations = self.decorations.iter().filter(|_| recipe.is_loose(kind));
         let decorations = decorations.map(|one| {
             let hand = self.hands.get(&one.number);
             (*one, hand.copied().unwrap_or_default())

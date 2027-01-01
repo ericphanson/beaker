@@ -226,10 +226,12 @@ def answers(
     photos: list[Path],
     noise: int = 0,
     unknown: float = np.nan,
+    others_of: np.ndarray | None = None,
 ) -> list[list[np.ndarray]]:
-    """The outputs for each photo, with the first box or place for the first photo and so on. `noise` changes each value of a
-    pixel by at most that much, of 255."""
+    """The outputs for each photo, with the first box or place for the first photo and so on, or the first one of `others_of`.
+    `noise` changes each value of a pixel by at most that much, of 255."""
     (mean, sd), facts = INPUTS[role]
+    facts = facts if others_of is None else others_of
     first, *others = runs.get_inputs()
     size = first.shape[2:]
     result = []

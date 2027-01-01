@@ -59,8 +59,16 @@ fn buzz(milliseconds: u32) {
 fn is_calm() -> bool {
     #[cfg(target_arch = "wasm32")]
     return web::is_calm();
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(test, not(target_arch = "wasm32")))]
+    return WANTS_CALM.get();
+    #[cfg(not(any(test, target_arch = "wasm32")))]
     false
+}
+
+#[cfg(test)]
+thread_local! {
+    /// What the system says in a test.
+    static WANTS_CALM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Whether to show how many pictures a second the screen gets.
@@ -115,7 +123,8 @@ mod native {
             cache: Some(folder),
             ..Choice::default()
         };
-        for role in [Role::Detect, Role::Identify, Role::Cutout, Role::Quality] {
+        let roles = [Role::Detect, Role::Identify, Role::Cutout, Role::Quality];
+        for role in roles.into_iter().chain([Role::Joints]) {
             if let Err(error) = locate(role, &choice, &Default::default()) {
                 eprintln!("{error:#}");
                 std::process::exit(1);

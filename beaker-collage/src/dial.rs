@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::pattern::Pattern;
 use crate::{Design, Layout, Shape};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Dial {
     Tint,
     Close,
@@ -24,6 +24,12 @@ pub enum Dial {
     Frieze,
     Symmetry,
     Letters,
+    Times,
+    Middle,
+    Hole,
+    Wires,
+    Rows,
+    Depth,
     Sizes,
 }
 
@@ -53,7 +59,7 @@ pub struct Facts {
 }
 
 impl Dial {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 18] = [
         Self::Tint,
         Self::Close,
         Self::Face,
@@ -65,6 +71,12 @@ impl Dial {
         Self::Frieze,
         Self::Symmetry,
         Self::Letters,
+        Self::Times,
+        Self::Middle,
+        Self::Hole,
+        Self::Wires,
+        Self::Rows,
+        Self::Depth,
         Self::Sizes,
     ];
 
@@ -76,18 +88,21 @@ impl Dial {
             Design::Pattern(Pattern::Fit) => &[Self::Birds, Self::Tones],
             Design::Pattern(Pattern::Border) => &[Self::Frieze],
             Design::Pattern(Pattern::Tiles) => &[Self::Symmetry],
-            Design::Layout(Layout::Shape(Shape::Text(_))) => &[Self::Letters],
-            // In the other layouts, every face has to be seen, the birds fill a shape evenly, or those far away are small.
-            Design::Layout(
-                Layout::Packed
-                | Layout::Ring
-                | Layout::Stare(_)
-                | Layout::Pairs
-                | Layout::Plate
-                | Layout::Wires
-                | Layout::Repeat,
-            ) => &[Self::Sizes],
-            _ => &[],
+            Design::Pattern(Pattern::Flower | Pattern::Escher) => &[],
+            // `Sizes` is missing where every face has to be seen, where the birds fill a shape evenly, and where those far
+            // away are small.
+            Design::Layout(layout) => match layout {
+                Layout::Shape(Shape::Text(_)) => &[Self::Letters, Self::Times],
+                Layout::Shape(_) => &[Self::Times],
+                Layout::Stare(_) => &[Self::Middle, Self::Sizes],
+                Layout::Ring => &[Self::Hole, Self::Sizes],
+                Layout::Wires => &[Self::Wires, Self::Sizes],
+                Layout::Plate => &[Self::Rows, Self::Sizes],
+                Layout::Class => &[Self::Rows],
+                Layout::Flock(_) => &[Self::Depth],
+                Layout::Packed | Layout::Pairs | Layout::Repeat => &[Self::Sizes],
+                Layout::Group => &[],
+            },
         }
     }
 
@@ -110,6 +125,12 @@ impl Dial {
             Self::Frieze => ("frieze", words(&FRIEZES), Some(0.0)),
             Self::Symmetry => ("symmetry", words(&SYMMETRIES), Some(0.0)),
             Self::Letters => ("letters", words(&LETTERS), Some(0.0)),
+            Self::Times => ("times", (Count, [1.0, 10.0, 1.0]), None),
+            Self::Middle => ("middle", (Percent, [100.0, 300.0, 10.0]), Some(150.0)),
+            Self::Hole => ("hole", (Percent, [0.0, 80.0, 4.0]), Some(32.0)),
+            Self::Wires => ("wires", (Count, [1.0, 9.0, 1.0]), None),
+            Self::Rows => ("rows", (Count, [1.0, 16.0, 1.0]), None),
+            Self::Depth => ("depth", (Percent, [0.0, 90.0, 5.0]), None),
             Self::Sizes => ("sizes", words(&SWITCH), Some(0.0)),
         };
         Facts {
@@ -134,6 +155,12 @@ impl Dial {
             Self::Frieze => "how the birds in each row stand",
             Self::Symmetry => "symmetry in which the piece of the photo is repeated",
             Self::Letters => "font of the word that the birds fill",
+            Self::Times => "how often each bird appears",
+            Self::Middle => "size of the middle bird, compared with the others",
+            Self::Hole => "width of the open middle, compared with the picture",
+            Self::Wires => "number of wires, if the birds have room",
+            Self::Rows => "number of rows, if the birds have room",
+            Self::Depth => "how much smaller the birds far away are",
             Self::Sizes => "draw large species larger than small ones",
         }
     }
@@ -289,16 +316,29 @@ impl Dials {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::made_up;
     use crate::pattern::border::Frieze;
     use crate::pattern::kaleidoscope::Way;
     use crate::pattern::{Choices, Ground};
     use crate::Typeface;
+    use crate::{arrange, made_up, Style};
+
+    /// The layouts that have dials of their own. A word is a shape, too.
+    fn layouts() -> [Layout; 7] {
+        [
+            Layout::Shape(Shape::Heart),
+            Layout::Stare(None),
+            Layout::Ring,
+            Layout::Wires,
+            Layout::Class,
+            Layout::Plate,
+            Layout::FLOCK,
+        ]
+    }
 
     #[test]
     fn every_dial_belongs_to_a_design_and_can_be_read() {
-        let word = Design::Layout(Layout::Shape(Shape::Text("BIRD".into())));
-        let layouts = Layout::ALL.map(Design::Layout).into_iter().chain([word]);
+        let word = Layout::Shape(Shape::Text("BIRD".into()));
+        let layouts = layouts().into_iter().chain([word]).map(Design::Layout);
         let designs = Vec::from_iter(Pattern::ALL.map(Design::Pattern).into_iter().chain(layouts));
         let used = Vec::from_iter(designs.iter().flat_map(|design| Dial::of(design)));
         for dial in Dial::ALL {
@@ -324,6 +364,45 @@ mod tests {
             (dials.count(Dial::Rings), dials.own(Dial::Tint)),
             (Some(2), None)
         );
+    }
+
+    #[test]
+    fn dials_change_a_layout_unless_they_are_as_usual() -> anyhow::Result<()> {
+        let birds = made_up::birds(6);
+        for layout in layouts() {
+            let design = Design::Layout(layout.clone());
+            let places = |dials| {
+                let style = Style {
+                    dials,
+                    spacing: 0.3,
+                    ..Style::of(layout.clone())
+                };
+                let found = arrange(&birds, [900, 600], &style, &|_| true)?;
+                anyhow::Ok((found.places, found.setting.dials))
+            };
+            let (plain, decided) = places(Dials::default())?;
+            // Only birds with names have true sizes, as in the tests of `arrange`.
+            for dial in Dial::of(&design)
+                .iter()
+                .filter(|dial| **dial != Dial::Sizes)
+            {
+                let Facts { range, usual, .. } = dial.facts();
+                let with = |value| places([(*dial, value)].into_iter().collect());
+                let others = [with(range[0])?.0, with(range[1])?.0];
+                assert!(others[0] != others[1], "{dial:?} changes nothing");
+                // What a layout has decided itself is rounded for the knob.
+                let near = if usual.is_some() { 0.0 } else { 15.0 };
+                let usual = usual.or(decided.own(*dial));
+                let again = with(usual.expect("the layout says what it has decided"))?.0;
+                let moved = again
+                    .iter()
+                    .zip(&plain)
+                    .map(|(a, b)| (a.at - b.at).length());
+                let moved = moved.fold(0.0, f32::max);
+                assert!(moved <= near, "{dial:?} moves birds by {moved}");
+            }
+        }
+        Ok(())
     }
 
     #[test]

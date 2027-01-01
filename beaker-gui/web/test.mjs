@@ -33,6 +33,27 @@ function assemble(title) {
 }
 const versions = ['one', 'two', 'three'].map(assemble);
 
+// The colors of a part of the page, as soon as they stay the same.
+async function colors(page, clip) {
+  const look = async () => {
+    const shot = await page.screenshot({ clip });
+    return page.evaluate(async shot => {
+      const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${shot}`)).blob());
+      const canvas = new OffscreenCanvas(64, 8).getContext('2d');
+      canvas.imageSmoothingQuality = 'high';
+      canvas.drawImage(picture, 0, 0, 64, 8);
+      return [...canvas.getImageData(0, 0, 64, 8).data];
+    }, shot.toString('base64'));
+  };
+  let last, now = await look();
+  while (String(now) !== String(last)) {
+    await page.waitForTimeout(2000);
+    [last, now] = [now, await look()];
+  }
+  return now;
+}
+const differs = (one, other) => Math.max(...one.map((value, k) => Math.abs(value - other[k])));
+
 for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(',')) {
   describe(name, () => {
     let browser, context, page, server, site;
@@ -71,8 +92,13 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       assert.equal(await page.evaluate(() => new SharedArrayBuffer(8).byteLength), 8);
     });
 
-    // The program of the page has started, and that of its workers is here. Only then is a version used without a network.
-    const complete = page => page.waitForFunction(() => window.started && !beaker.program());
+    // The program of the page has started, and that of its workers and the tables are here. Only then is a version used
+    // without a network.
+    const hasPrograms = page => page.waitForFunction(() => window.started && !beaker.program());
+    const complete = async page => {
+      await hasPrograms(page);
+      await page.evaluate(() => beaker.tablesAreHere);
+    };
 
     test('each program is downloaded once, in the smaller file, and that of the workers comes last', async () => {
       await complete(page);
@@ -131,11 +157,103 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       await page.waitForTimeout(500);
       await page.keyboard.type('Café');
       await page.waitForTimeout(500);
-      while (!more().length) await page.waitForTimeout(50);
-      assert.deepEqual(more(), ['species.txt.zst']);
+      const lists = ['families.txt.zst', 'species.txt.zst', 'traits.txt.zst'];
+      while (more().length < 3) await page.waitForTimeout(50);
+      assert.deepEqual(more(), lists);
       await page.keyboard.type(' Ωμέγα');
-      while (more().length < 4) await page.waitForTimeout(50);
-      assert.deepEqual(more(), ['Literata-Italic.ttf.zst', 'Literata.ttf.zst', 'SourceSans3.ttf.zst', 'species.txt.zst']);
+      while (more().length < 6) await page.waitForTimeout(50);
+      assert.deepEqual(more(), ['Literata-Italic.ttf.zst', 'Literata.ttf.zst', 'SourceSans3.ttf.zst', ...lists]);
+    });
+
+    test('species are in the same order when the list of families arrives late', { skip: name === 'firefox', timeout: 90_000 }, async () => {
+      const app = join(versions[0], 'app-one');
+      const texts = Object.fromEntries(['families', 'traits'].map(name => [name, readFileSync(join(app, `${name}.txt`), 'utf8')]));
+      // The list is there in the first frame, or soon after that, or later than birds wait for it.
+      const look = async when => {
+        let isBroken = when !== 'at once';
+        const server = await serve(path => isBroken && path.includes('families') ? null : versions[0]);
+        const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+        if (when === 'at once') {
+          await page.addInitScript(texts => {
+            const replace = () => {
+              if (!window.beaker?.list) return setTimeout(replace, 1);
+              const { list } = beaker;
+              beaker.list = name => texts[name] ? new TextEncoder().encode(texts[name]) : list(name);
+            };
+            replace();
+          }, texts);
+        }
+        await page.goto(server.address);
+        await hasPrograms(page);
+        // The photos, because the birds at the top move
+        const settled = () => colors(page, { x: 0, y: 560, width: 1280, height: 180 });
+        if (when === 'soon') {
+          await page.waitForTimeout(2000);
+          isBroken = false;
+        }
+        if (when === 'late') {
+          // Nothing moves while somebody is further down.
+          await page.waitForFunction(() => beaker.isMissing('families'), null, { timeout: 20_000 });
+          const first = await settled();
+          await page.mouse.move(219, 600); // Between two birds, because the one below the pointer looks different
+          await page.mouse.wheel(0, 300);
+          const before = await settled();
+          isBroken = false;
+          await page.waitForFunction(() => beaker.list('families'), null, { timeout: 20_000 });
+          assert.ok(differs(before, await settled()) < 4, 'birds change their places while somebody looks at them');
+          await page.mouse.click(246, 53); // "Species" leads to the top
+          await page.waitForTimeout(1000);
+          assert.ok(differs(first, await settled()) > 30, 'the order is the same without the list, so this tests nothing');
+        }
+        await page.waitForFunction(() => beaker.list('families'), null, { timeout: 20_000 });
+        const now = await settled();
+        await page.context().close();
+        server.close();
+        return now;
+      };
+      const usual = await look('at once');
+      for (const when of ['soon', 'late']) {
+        // Either the page or a worker makes the small pictures, which are slightly different.
+        const most = differs(usual, await look(when));
+        assert.ok(most < 30, `if the list comes ${when}, colors differ by ${most}`);
+      }
+    });
+
+    test('birds are shown soon if the tables of the species do not arrive', { skip: name === 'firefox', timeout: 60_000 }, async () => {
+      const asked = [];
+      const server = await serve(path => {
+        asked.push(path);
+        return /families|traits/.test(path) ? null : versions[0];
+      });
+      const page = await (await browser.newContext()).newPage();
+      await page.goto(`${server.address}#collages`);
+      await hasPrograms(page);
+      // Beaker only cuts out birds that it knows.
+      for (let wait = 0; !asked.some(path => path.includes('cutouts/')); wait += 100) {
+        assert.ok(wait < 15_000, 'the birds still wait');
+        await page.waitForTimeout(100);
+      }
+      assert.equal(await page.evaluate(() => beaker.list('families')), undefined);
+      await page.context().close();
+      server.close();
+    });
+
+    test('birds have their true sizes in a collage while the page has no tables of the species', { skip: name === 'firefox', timeout: 60_000 }, async () => {
+      const server = await serve(path => (/families|traits/.test(path) ? null : versions[0]));
+      const look = async dials => {
+        const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+        const settings = { collage: { kind: 'Circle', tuned: { Circle: { dials } } } };
+        await page.addInitScript(settings => { localStorage['beaker settings'] = settings; }, JSON.stringify(settings));
+        await page.goto(`${server.address}#collages`);
+        await hasPrograms(page);
+        await page.waitForFunction(() => beaker.isMissing('families'), null, { timeout: 20_000 });
+        const now = await colors(page, { x: 160, y: 140, width: 700, height: 470 });
+        assert.equal(await page.evaluate(() => beaker.list('families')), undefined);
+        await page.context().close();
+        return now;
+      };
+      assert.ok(differs(await look(''), await look('sizes=yes')) > 60, 'the sizes are the same');
+      server.close();
     });
 
     test('a background is downloaded when a collage needs it, and stays without a network', { skip: name === 'firefox' }, async () => {
@@ -244,6 +362,15 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       await page.waitForTimeout(5000); // See `fresh` in sw.js
       assert.equal(await open(''), 'two');
       await page.waitForFunction(() => document.getElementById('loading')?.textContent.includes('cannot start'));
+      site = () => null;
+      assert.equal(await open(''), 'one');
+      await complete(page);
+      // Everything arrives but one of the tables.
+      site = path => (path.includes('app-two/traits') ? null : versions[1]);
+      await page.waitForTimeout(5000);
+      assert.equal(await open(''), 'two');
+      await hasPrograms(page);
+      await page.waitForTimeout(1000);
       site = () => null;
       assert.equal(await open(''), 'one');
       await complete(page);

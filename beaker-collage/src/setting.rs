@@ -6,6 +6,7 @@ use image::{Rgba, RgbaImage};
 use rayon::prelude::*;
 
 use crate::bird::Outline;
+use crate::dial::{Dial, Dials};
 use crate::draw::{over, SHADOW};
 use crate::geometry::{on_curve, Point, Rect};
 use crate::ground::{ink, HEART, MAT};
@@ -48,6 +49,11 @@ pub struct Setting {
     pub captions: Vec<Caption>,
     /// The top and the bottom of each row of birds that has names above or below it. See [`Place::in_row`](crate::Place::in_row).
     pub rows: Vec<[f32; 2]>,
+    /// What the layout has decided about its dials, as far as it depends on the birds.
+    pub dials: Dials,
+    /// The least and the greatest value of a dial with which these birds still look good. Other values count as the nearest
+    /// of them.
+    pub limits: Vec<(Dial, [f32; 2])>,
 }
 
 /// A wire that sags: a quadratic curve with these control points. The last number is its width.

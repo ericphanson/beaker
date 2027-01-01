@@ -15,8 +15,8 @@ use beaker_animation::scene::paint::{Layer, Look as Of};
 use beaker_animation::{Bone, Fix, Joint, Moves, Reason, Source};
 use egui::epaint::{Mesh, Vertex};
 use egui::{
-    pos2, vec2, Color32, Key, Pos2, Rect, Response, RichText, Role, Sense, Stroke, TextureId, Ui,
-    WidgetInfo,
+    pos2, vec2, Color32, CursorIcon, Key, Pos2, Rect, Response, RichText, Role, Sense, Shape,
+    Stroke, TextureId, Ui, Vec2, WidgetInfo,
 };
 
 use super::frames::Frames;
@@ -46,6 +46,8 @@ const REACH: f32 = 28.0;
 const BEAT: f32 = 0.15;
 /// How far a joint goes with an arrow key, in units of the bird.
 const STEP: f32 = 0.02;
+/// The radius of the button that plays a paused animation, in points.
+const PLAY: f32 = 36.0;
 /// How long the pointer stays on a bird before its reasons appear, in seconds.
 const STAY: f64 = 0.15;
 
@@ -437,9 +439,8 @@ impl View for Animated<'_> {
         let mut verbs = vec![play.symbol(icon, false)];
         let bones = || {
             let is_on = cx.settings.shows_bones;
-            let name = if is_on { "Hide bones" } else { "Show bones" };
-            let verb = Verb::new(name, toggle_bones(cx)).key(Key::B, "B");
-            verb.symbol(Icon::Bones, is_on)
+            let verb = Verb::new("Show why", toggle_bones(cx)).key(Key::B, "B");
+            verb.symbol(Icon::Why, is_on)
         };
         if collages.holds_bird() {
             verbs.extend(collages.undo_verbs(cx));
@@ -743,6 +744,48 @@ impl Collages {
         }
         if shows_bones && self.has_birds() {
             self.explain(ui, cx, canvas, &response);
+        }
+        if self.has_birds() && !self.stage.is_empty() {
+            self.offer_to_play(ui, canvas);
+        }
+    }
+
+    /// While the animation is paused, there is a button in the middle of it, as on a video. If a bird is selected, it would be
+    /// in the way of its joints, and there is still the one in the bar.
+    pub(super) fn offer_to_play(&mut self, ui: &Ui, canvas: Rect) {
+        if !self.animation.is_paused() || self.holds_bird() {
+            return;
+        }
+        let (center, text) = (canvas.center(), "Play the animation");
+        let button = Rect::from_center_size(center, Vec2::splat(2.0 * PLAY));
+        // The bar has the same button for the keyboard.
+        let response = ui.interact(button, ui.scope_id().with("play"), Sense::CLICK);
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, text));
+        let painter = ui.painter().with_clip_rect(canvas);
+        let plate = match response.hovered() {
+            true => why::PLATE.to_opaque(),
+            false => why::PLATE,
+        };
+        painter.circle_filled(center, PLAY, plate);
+        let corners = [(-0.28, -0.45), (0.5, 0.0), (-0.28, 0.45)];
+        let corners = corners.map(|(x, y)| center + PLAY * vec2(x, y));
+        painter.add(Shape::convex_polygon(
+            corners.to_vec(),
+            Color32::WHITE,
+            Stroke::NONE,
+        ));
+        if self.animation.is_paused.is_none() {
+            let text = "Paused, because your device is set to reduce motion";
+            let size = why::size(&painter, text);
+            let middle = center + vec2(0.0, PLAY + 10.0 + size.y / 2.0);
+            let place = Rect::from_center_size(middle, size);
+            why::tag(&painter, place, text, 1.0);
+            let id = ui.scope_id().with("why paused");
+            let response = ui.interact(place, id, Sense::hover());
+            response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
+        }
+        if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+            self.make_animation(Make::Play);
         }
     }
 

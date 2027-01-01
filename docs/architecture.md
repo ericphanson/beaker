@@ -4,7 +4,7 @@ Beaker consists of six packages:
 
 - **`beaker/`** is the library that does the actual work. It doesn't print anything, doesn't parse arguments, and its error messages don't mention command-line options.
 - **`beaker-collage/`** arranges and draws cutouts of birds. It has no models and opens no files, so the library, the command-line tool and the GUI all use it ([collage.md](collage.md)).
-- **`beaker-animation/`** finds the bones of these cutouts, from the joints that the detector has found and from the outline, and moves them, in a collage ([animation.md](animation.md)) or through a scene ([scenes.md](scenes.md)). It doesn't have models and doesn't open files either.
+- **`beaker-animation/`** finds the bones of these cutouts, from the joints that an addition to the detector has found and from the outline, and moves them, in a collage ([animation.md](animation.md)) or through a scene ([scenes.md](scenes.md)). It doesn't have models and doesn't open files either.
 - **`beaker-cli/`** is the command-line tool `beaker`. It handles arguments, text output and the progress bar, and has one file per command.
 - **`beaker-gui/`** is the GUI, which uses the same library and runs natively and in browsers. [window.md](window.md) describes how it is built.
 - **`beaker-engine/`** runs the models on the CPU in browsers, in place of ONNX Runtime ([README](../beaker-engine/README.md)).

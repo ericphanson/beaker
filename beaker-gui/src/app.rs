@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use beaker::models::Role;
 use beaker::photo::{is_photo, real, Found, Why};
-use beaker::sort::Sort;
+use beaker::sort::{gather, Sort};
 use beaker::watch::{self, megabytes, Stage};
 use egui::{Event, FocusDirection, Key, Modifiers, Ui, ViewportCommand};
 
@@ -21,7 +21,7 @@ use crate::frame::{self, Away, DrawerSize, Frame, Message};
 use crate::full::FullPhotos;
 use crate::kept::{self, Diary, Entry, Kept};
 use crate::nav::{Nav, Over, Place, Step};
-use crate::outline::Outlines;
+use crate::outline::{self, Outlines};
 use crate::recent::Recent;
 use crate::save::{self, Plan, What};
 use crate::settings::Settings;
@@ -81,7 +81,20 @@ impl Default for Open {
 /// When so many photos can be seen, beaker asks for its models.
 const ENOUGH: usize = 8;
 
+/// A list often comes to rest a little below its top.
+const AT_TOP: f32 = 4.0;
+
 const UNDO: Option<(&str, Action)> = Some(("Undo", Action::Undo));
+
+/// The families of birds, which are a file of the website.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Families {
+    /// Birds wait for them.
+    Awaited,
+    /// Birds are shown without them.
+    Late,
+    Known,
+}
 
 pub struct App {
     /// What was opened. Nothing if the first screen is shown.
@@ -107,6 +120,7 @@ pub struct App {
     /// The first photos of the series that the owner is done with.
     passed: HashSet<usize>,
 
+    families: Families,
     /// What is shown, for which version of the collection and which query.
     shown: Shown,
     shown_for: Option<(u64, Query)>,
@@ -189,6 +203,10 @@ impl App {
             has_asked: false,
             read: 0,
             has_fetched_first: false,
+            families: match crate::names::take_families() {
+                true => Families::Known,
+                false => Families::Awaited,
+            },
             has_fetched: false,
             quiet_since: None,
             is_selecting: false,
@@ -524,6 +542,17 @@ impl App {
         ));
     }
 
+    /// Whether the birds can change their places without moving what somebody is looking at.
+    fn may_sort_again(&self, ctx: &egui::Context) -> bool {
+        if self.is_moving {
+            ctx.request_repaint(); // To ask again when it has come to rest
+            return false;
+        }
+        let is_list = self.nav.place == Place::Species && self.nav.steps().is_empty();
+        let is_at_top = is_list && self.nav.over.is_none() && self.scrolled < AT_TOP;
+        is_at_top || self.nav.place != self.page.0
+    }
+
     /// Takes the news from the background.
     fn hear(&mut self, ctx: &egui::Context) {
         // What somebody clicks or types is about what was on the screen, so nothing changes in that moment.
@@ -535,7 +564,22 @@ impl App {
         // Uploading many pictures at once would stop the scrolling. While the view moves, one large tile fills the room.
         let mut room = if self.is_moving { 50 } else { 400 };
         let mut has_changed = false;
-        while room > 0 {
+        // What is known about birds waits for the families, or the birds would change their places when these arrive. But it
+        // does not wait for long, because the download can fail.
+        let may_take = match self.families {
+            Families::Awaited => true,
+            Families::Late => self.may_sort_again(ctx),
+            Families::Known => false,
+        };
+        if may_take && crate::names::take_families() {
+            self.families = Families::Known;
+            self.collection.renew_families();
+        }
+        if self.families == Families::Awaited && crate::names::are_families_late() {
+            self.families = Families::Late;
+        }
+        let goes_on = self.families != Families::Awaited;
+        while room > 0 && goes_on {
             let news = self.news.try_recv().ok();
             let of_save = || self.saving.as_ref()?.news.try_recv().ok();
             let Some(news) = news.or_else(of_save) else {
@@ -610,7 +654,7 @@ impl App {
                 // Others were left out for a reason that nobody needs to know, such as a RAW file beside its JPEG.
                 let unreadable = found.left_out.iter();
                 let unreadable = unreadable.filter(|(_, why)| **why == Why::Unreadable);
-                let unreadable = unreadable.map(|(path, why)| (path.clone(), *why)).collect();
+                let unreadable = gather(unreadable.map(|(path, why)| (path.clone(), *why)));
                 self.status
                     .lost
                     .extend(beaker::photo::left_out(&unreadable));
@@ -681,15 +725,16 @@ impl App {
                 self.views.collages.put(ctx, number, cutout);
             }
             News::Traced(number, traced) => {
-                cutouts::note(&mut self.cuts, number, false);
+                outline::note(&mut self.cuts, number, &traced);
                 self.views.photo.outlines.put(number, traced);
             }
             News::Excerpt(bird, closeness, detail) => {
                 self.views.collages.see(ctx, bird, closeness, detail);
             }
-            News::Cutting(event) => self.status.hear(event),
+            News::Cutting(event) => self.status.hear_cutting(event),
             News::AllCut(result) => {
                 (self.cutting, self.cuts) = (None, Vec::new());
+                self.status.end_cutting(None);
                 let problem = result.as_ref().err().map(String::as_str);
                 self.views.photo.outlines.end(problem);
                 self.views.collages.end(result);
