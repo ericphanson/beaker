@@ -183,6 +183,7 @@ impl Act {
                     peck: false,
                     flick: !rig.is_flying && rig.tail.is_some() && moves.tail > 0.0,
                     hop: !rig.is_flying && !rig.is_cut && moves.hop > 0.0,
+                    sidle: false,
                     beat: (rig.flaps && moves.wings > 0.0).then(|| rig.beats()),
                     stays: true,
                 },
@@ -190,6 +191,8 @@ impl Act {
                 wish,
                 busy: Vec::new(),
                 idle: Idle::new(long, moves, &mut dice.fork()),
+                stands: Vec::new(),
+                notices: Vec::new(),
             }
         };
         let mut members = Vec::from_iter(birds.iter().map(member));
