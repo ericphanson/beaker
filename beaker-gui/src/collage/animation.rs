@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use beaker::collage::Scenery;
+use beaker::collage::{Decoration, Scenery};
 use beaker_animation::scene::{Plot, Stage};
 use beaker_animation::{Act, Lively, Moves, Part};
 use serde::{Deserialize, Serialize};
@@ -92,6 +92,8 @@ pub struct Motion {
     pub way: Way,
     /// The picture behind a scene. `None` for the one that suits the birds.
     pub scenery: Option<Scenery>,
+    /// Plants on which birds of a scene sit: `None` for none, and an empty list for one that suits the birds.
+    pub plants: Option<Vec<Decoration>>,
     /// Another number gives another scene.
     pub seed: u64,
     /// Motions of birds that stay in their places.
@@ -106,6 +108,7 @@ impl Default for Motion {
         Self {
             way: Way::default(),
             scenery: None,
+            plants: None,
             seed: 0,
             off: [Move::Hop].into(),
             lively: Lively::default(),

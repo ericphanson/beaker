@@ -17,7 +17,7 @@ use crate::skin::{smooth, Skin};
 
 const TAU: f32 = std::f32::consts::TAU;
 
-/// What is on the triangles of a layer. Things that aren't birds, such as plants, will be another kind.
+/// What is on the triangles of a layer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Look {
     /// The picture of a bird. The triangles are those of its [`Skin`].
@@ -50,6 +50,8 @@ pub struct Layer {
     pub triangles: Vec<[u32; 3]>,
 }
 
+/// The triangles of four corners.
+const CORNERS: [[u32; 3]; 2] = [[0, 1, 2], [0, 2, 3]];
 const WHITE: [u8; 3] = [255; 3];
 const DARK: [u8; 3] = [24, 30, 40];
 
@@ -183,7 +185,7 @@ impl Scene {
                             Point::new(own.right, own.bottom),
                             Point::new(own.left, own.bottom),
                         ],
-                        triangles: vec![[0, 1, 2], [0, 2, 3]],
+                        triangles: CORNERS.into(),
                         ..Layer::new(Look::Own(number))
                     });
                 }
@@ -209,7 +211,7 @@ impl Scene {
             let bough = planted.decoration.origin().bough.as_ref()?;
             Some(Layer {
                 points: planted.corners(bough).into(),
-                triangles: vec![[0, 1, 2], [0, 2, 3]],
+                triangles: CORNERS.into(),
                 ..Layer::new(Look::Plant(k))
             })
         })
@@ -422,6 +424,28 @@ pub fn picture(bird: &Bird, skin: &Skin, size: f32) -> (RgbaImage, Vec<Point>) {
     });
     let uv = uv.collect();
     (picture, uv)
+}
+
+/// The picture of a plant for a scene, and its mesh, whose points are fractions of the picture. `scale` is how many pixels one of
+/// the canvas becomes. [`Scene::light`] still has to shine on it.
+pub fn plant(plant: &Plant, cutout: &Bird, scale: f32) -> (RgbaImage, Layer) {
+    let place = plant.planted.place(0, cutout);
+    let size = (place.size * scale).min(1.5 * cutout.unit);
+    let sticker = Sticker::new(cutout, &Place::new(0, Point::default(), size), size, &Finish::PLAIN);
+    let picture = sticker.picture();
+    let corner = Point::new(sticker.corner[0] as f32, sticker.corner[1] as f32);
+    let [right, bottom] = [cutout.pixels.width(), cutout.pixels.height()].map(|side| side as f32);
+    let corners = [[0.0, 0.0], [right, 0.0], [right, bottom], [0.0, bottom]];
+    let uv = corners.map(|[x, y]| {
+        let at = cutout.to_units(Point::new(x, y)) * size - corner;
+        Point::new(at.x / picture.width() as f32, at.y / picture.height() as f32)
+    });
+    let mesh = Layer {
+        points: uv.into(),
+        triangles: CORNERS.into(),
+        ..Layer::new(Look::Plant(0))
+    };
+    (picture, mesh)
 }
 
 impl Picture {
