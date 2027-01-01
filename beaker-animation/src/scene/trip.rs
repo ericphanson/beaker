@@ -10,7 +10,8 @@ use crate::takeoff::Takeoff;
 
 #[derive(Debug, Clone)]
 pub(crate) struct Trip {
-    pub takeoff: Takeoff,
+    /// How it leaves, and how it comes back.
+    pub ways: [Takeoff; 2],
     /// The bird with the photo in which it flies.
     pub flying: usize,
     /// Why this photo is used.
@@ -28,7 +29,7 @@ const SLOWER: f32 = 0.7;
 impl Trip {
     /// How long before it leaves the ground it begins to crouch. It needs the same time to settle after the landing.
     pub fn begins(&self) -> f32 {
-        self.takeoff.begins() / SLOWER
+        self.ways[0].begins() / SLOWER
     }
 
     /// Where the bird is, and in which photo, from the moment at which it crouches until it has settled again. `shown` is
@@ -42,10 +43,10 @@ impl Trip {
         let (seat, idle) = (Self::seat_of(&shown), &shown.pose);
         let moment = if time < self.farthest() {
             let since = SLOWER * (time - self.leaves);
-            self.takeoff.at(since, &seat, idle)
+            self.ways[0].at(since, &seat, idle)
         } else {
             let since = SLOWER * (time - self.lands);
-            self.takeoff.landing(since, &seat, idle)
+            self.ways[1].landing(since, &seat, idle)
         };
         let place = moment.place;
         let far = 2.5 * place.size;
