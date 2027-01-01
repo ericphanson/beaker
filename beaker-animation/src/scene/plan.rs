@@ -208,16 +208,12 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
         is_shown
     });
     if let Some(stage) = &choice.stage {
-        players.retain(|player| {
-            let missing = match player.role {
-                Role::Swim | Role::Wade if stage.water.is_none() => "No water in the picture",
-                Role::Walk if stage.ground.is_none() => "No ground in the picture",
-                _ => return true,
-            };
-            let why = Reason::new(missing, Source::Stage, LEFT_OUT);
-            left_out.push((player.bird, why));
-            false
-        });
+        let has = [
+            stage.water.is_some(),
+            stage.ground.is_some(),
+            stage.cover.is_some(),
+        ];
+        left_out.extend(drop_misfits(&mut players, has));
     }
 
     // Birds in the air don't rest. One of them can be the same bird as one that does.
@@ -274,6 +270,24 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
         (far < 0.93 * height && near > 0.2 * height).then_some([far, near.min(height)])
     };
     let (water, ground) = (zone(stage.water), zone(stage.ground));
+    let is_gone = |band: Option<_>, zone: Option<_>| band.is_some() && zone.is_none();
+    let (no_water, no_ground) = (
+        needs.water > 0 && is_gone(stage.water, water),
+        needs.ground > 0 && is_gone(stage.ground, ground),
+    );
+    if choice.stage.is_some() && (no_water || no_ground) {
+        // Too little of it is on the canvas, so other birds take the places of those that need it.
+        let stage = Stage {
+            water: stage.water.filter(|_| !no_water),
+            ground: stage.ground.filter(|_| !no_ground),
+            ..stage
+        };
+        let choice = Choice {
+            stage: Some(stage),
+            ..choice.clone()
+        };
+        return plan(birds, skins, &choice);
+    }
     let used = [
         water.filter(|_| needs.water > 0),
         ground.filter(|_| needs.ground > 0),
@@ -321,23 +335,12 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
         actors: Vec::new(),
         tracks: Vec::new(),
     };
-    // Birds whose feet are hidden in the photo can stand behind something. Otherwise, they are only there if they are alone.
-    let all_hide = players.iter().all(Player::hides_feet);
-    players.retain(|player| {
-        let (known, from) = match player.role {
-            Role::Swim | Role::Wade if planner.water.is_none() => {
-                ("No water in the picture", Source::Stage)
-            }
-            Role::Walk if planner.ground.is_none() => ("No ground in the picture", Source::Stage),
-            Role::Walk if player.hides_feet() && planner.cover.is_none() && !all_hide => (
-                "Hidden feet, and nothing in the picture to stand behind",
-                Source::Photo,
-            ),
-            _ => return true,
-        };
-        left_out.push((player.bird, Reason::new(known, from, LEFT_OUT)));
-        false
-    });
+    let has = [
+        planner.water.is_some(),
+        planner.ground.is_some(),
+        planner.cover.is_some(),
+    ];
+    left_out.extend(drop_misfits(&mut players, has));
 
     let count = players.len().max(1) as f32;
     let side = canvas
@@ -549,6 +552,29 @@ fn fault(bird: &Bird, role: Role, has_heads: bool) -> Option<Fault> {
         known,
         from,
     })
+}
+
+/// Takes away the birds that have no place in a picture with or without water, ground and something to stand behind. Returns them
+/// with the reasons.
+fn drop_misfits(players: &mut Vec<Player>, has: [bool; 3]) -> Vec<(usize, Reason)> {
+    let [has_water, has_ground, has_cover] = has;
+    // Birds whose feet are hidden in the photo can stand behind something. Otherwise, they are only there if they are alone.
+    let all_hide = players.iter().all(Player::hides_feet);
+    let mut left_out = Vec::new();
+    players.retain(|player| {
+        let (known, from) = match player.role {
+            Role::Swim | Role::Wade if !has_water => ("No water in the picture", Source::Stage),
+            Role::Walk if !has_ground => ("No ground in the picture", Source::Stage),
+            Role::Walk if player.hides_feet() && !has_cover && !all_hide => (
+                "Hidden feet, and nothing in the picture to stand behind",
+                Source::Photo,
+            ),
+            _ => return true,
+        };
+        left_out.push((player.bird, Reason::new(known, from, LEFT_OUT)));
+        false
+    });
+    left_out
 }
 
 /// The same text with a capital letter.

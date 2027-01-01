@@ -622,6 +622,30 @@ fn many_birds_are_too_many() {
 }
 
 #[test]
+fn others_take_the_places_of_birds_that_dont_fit_into_a_chosen_picture() {
+    let poses = Vec::from_iter((0..20).map(|k| if k % 2 == 0 { OnGround } else { InWater }));
+    let (birds, skins) = birds(&poses);
+    // No ground at all, and a strip that is too narrow.
+    for ground in [None, Some([0.97, 1.0])] {
+        let stage = Stage {
+            water: Some([0.5, 0.97]),
+            ground,
+            ..Stage::of(Scenery::Sea)
+        };
+        let choice = Choice {
+            stage: Some(stage),
+            most: 8,
+            ..choice(1, Plot::Roam)
+        };
+        let scene = Scene::new(&birds, &skins, &choice);
+        assert!(scene.actors.iter().all(|actor| actor.role != Role::Walk));
+        assert_eq!((scene.actors.len(), scene.left_out.len()), (8, 12));
+        let why = (scene.left_out.iter()).filter(|(_, why)| why.known.contains("No ground"));
+        assert_eq!(why.count(), 10);
+    }
+}
+
+#[test]
 fn birds_with_a_missing_part_are_left_out_if_there_are_others() {
     let (mut birds, skins) = birds(&[OnGround; 4]);
     birds[0].is_cut[0] = true;
