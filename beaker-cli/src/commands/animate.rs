@@ -35,7 +35,7 @@ use rayon::prelude::*;
 use serde_json::{json, Value};
 
 use super::cast::{Cast, Scissors, Told, HIDDEN};
-use super::plan::{self, Named};
+use super::plan::{self, Flying, Named};
 use super::{check_usage, collage, find, pipe, real, standard_input, Job};
 use crate::cli::{Animate, Background, Collage, General, Said, Target, Titling, WAYS};
 use crate::progress;
@@ -109,7 +109,7 @@ pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
     if told.is_err() || cast.photos.is_empty() {
         return job.finish(told, None);
     }
-    let (cast, named) = plan::cast(cast, brief)?;
+    let (cast, named, flying) = plan::cast(cast, brief)?;
 
     let watch = progress::watch();
     watch.tell(Event::Arranging);
@@ -118,7 +118,7 @@ pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
     } else if let Some(layout) = &args.layout {
         in_places(&cast, layout, args, &watch)
     } else {
-        in_scene(&cast, brief, &named, set, args, &watch)
+        in_scene(&cast, brief, &named, &flying, set, args, &watch)
     };
     // An interruption is an error at once, and other errors are reported after the photos.
     watch.check()?;
@@ -258,6 +258,15 @@ fn unmet(
         known.map_or("", |(_, name)| *name)
     };
     let mut unmet = BTreeSet::new();
+    let leaves = scene.actors.iter().filter(|one| one.in_flight().is_some());
+    let leaves = Vec::from_iter(leaves.map(|one| one.bird));
+    let missing = Vec::from_iter(scene.left_out.iter().map(|(bird, _)| *bird));
+    for (bird, (who, _)) in named.iter().filter(|(_, (_, who))| who.flying.is_some()) {
+        if !leaves.contains(bird) && !missing.contains(bird) {
+            let why = "it has to sit, stand or swim in the first photo and fly in the second one";
+            unmet.insert(format!("{who} can't leave: {why}"));
+        }
+    }
     for (bird, why) in &scene.left_out {
         if let Some((who, _)) = named.get(bird) {
             let why = why.known.to_lowercase();
@@ -512,6 +521,7 @@ fn in_scene(
     cast: &Cast,
     brief: &Brief,
     named: &Named,
+    flying: &Flying,
     set: Option<Set>,
     args: &Animate,
     watch: &Watch,
@@ -544,7 +554,9 @@ fn in_scene(
     let there = (0..birds.len()).filter(|&bird| Some(shots[bird].series) == own);
     let there = there.collect();
     let wishes = wishes(cast, named, args);
-    let (places, wrong) = plan::places(brief, named, birds.len(), stage.as_ref());
+    let (places, mut wrong) = plan::places(brief, named, birds.len(), stage.as_ref());
+    let (journeys, why) = plan::journeys(named, flying, args.seconds);
+    wrong.extend(why);
     follows(&wrong, args)?;
     let mut keys = cast.keys();
     for (&bird, (name, _)) in named {
@@ -555,6 +567,7 @@ fn in_scene(
         keys,
         changes: Changes::default(),
         places,
+        journeys,
         part: brief.part.map(plan::part).transpose()?,
         stage,
         size: args.size,

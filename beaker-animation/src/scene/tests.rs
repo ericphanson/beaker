@@ -63,6 +63,7 @@ fn choice(seed: u64, plot: Plot) -> Choice {
         keys: Vec::new(),
         changes: Changes::default(),
         places: BTreeMap::new(),
+        journeys: BTreeMap::new(),
         part: None,
         stage: None,
         size: [840, 560],
@@ -524,12 +525,15 @@ fn a_bird_only_leaves_if_another_photo_shows_it_in_the_air() {
     name(0, "Grus grus");
     name(1, "Pica pica");
     let scene = name(2, "Ciconia ciconia");
-    assert!(scene.actors.iter().all(|actor| actor.trip.is_none()));
+    assert!(scene.actors.iter().all(|actor| actor.trips.is_empty()));
 
     let scene = name(2, "Pica pica");
     // The bird in the air is another picture of one that is there already.
     assert_eq!(scene.actors.len(), 3);
-    let gone = scene.actors.iter().position(|actor| actor.trip.is_some());
+    let gone = scene
+        .actors
+        .iter()
+        .position(|actor| !actor.trips.is_empty());
     let gone = gone.expect("a bird leaves");
     assert_eq!(scene.actors[gone].bird, 1);
     let track = track(&scene, &skins, gone);
@@ -573,9 +577,9 @@ fn a_bird_that_flies_away_leaves_the_picture_and_never_jumps() {
                     };
                     let scene = Scene::new(&birds, &skins, &choice);
                     let case = format!("{count} {pose:?} {size:?} {seed}");
-                    let mut gone = scene.actors.iter().filter(|actor| actor.trip.is_some());
+                    let mut gone = scene.actors.iter().filter(|actor| !actor.trips.is_empty());
                     let actor = gone.next().expect(&case);
-                    let trip = actor.trip.as_ref().unwrap();
+                    let trip = &actor.trips[0];
                     let at = |time: f32| actor.at(time, SECONDS, &skins[actor.bird]);
                     let [width, height] = size.map(|side| side as f32);
                     let is_in =
@@ -666,7 +670,10 @@ fn a_bird_flies_away_above_the_others() {
     }
     for seed in 0..12 {
         let scene = Scene::new(&birds, &skins, &choice(seed, Plot::Rest));
-        let leaves = scene.actors.iter().position(|actor| actor.trip.is_some());
+        let leaves = scene
+            .actors
+            .iter()
+            .position(|actor| !actor.trips.is_empty());
         let shown = scene.at(0.0, &skins);
         let y = |shown: &&Shown| shown.base.y;
         let [highest, own] = [

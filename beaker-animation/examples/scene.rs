@@ -71,6 +71,7 @@ fn main() -> Result<()> {
         keys: Vec::new(),
         changes: Changes::default(),
         places: BTreeMap::new(),
+        journeys: BTreeMap::new(),
         part: None,
         stage,
         size: size(&options)?,

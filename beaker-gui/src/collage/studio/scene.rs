@@ -399,6 +399,7 @@ impl Studio {
             wind: 1.0,
             wishes: BTreeMap::new(),
             places: BTreeMap::new(),
+            journeys: BTreeMap::new(),
             part: None,
             plot: wish.plot,
             light: 1.0,

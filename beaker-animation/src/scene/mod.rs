@@ -26,7 +26,7 @@ use beaker_collage::{Bird, Perch};
 use serde::{Deserialize, Serialize};
 
 use air::Air;
-pub use brief::{At, Brief, Where, Who};
+pub use brief::{At, Brief, Deed, Does, Where, Who};
 pub use habit::{Role, View};
 pub use light::Light;
 pub use plan::MARKED;
@@ -67,7 +67,7 @@ pub struct Actor {
     flap: Option<Flap>,
     idle: Idle,
     /// When it flies away and comes back, and how.
-    trip: Option<Trip>,
+    trips: Vec<Trip>,
     /// Its feet can't be seen in the photo, so it stands behind something.
     is_hidden: bool,
     /// What it sits on: the position in [`Scene::perches`].
@@ -187,6 +187,8 @@ pub struct Choice {
     pub wishes: BTreeMap<usize, Wish>,
     /// Where somebody wants single birds to be. Nothing may be [wrong](Where::mistake) about it.
     pub places: BTreeMap<usize, Where>,
+    /// The birds that somebody lets fly away. The others stay, unless nobody has been chosen and one of them can leave.
+    pub journeys: BTreeMap<usize, Journey>,
     /// A part of the stage's picture, in fractions, that somebody wants to see. The canvas shows as little more as possible.
     /// `None` is the part that suits the birds.
     pub part: Option<Rect>,
@@ -207,6 +209,16 @@ pub struct Choice {
     /// depends on the positions in the list.
     pub keys: Vec<u64>,
     pub changes: Changes,
+}
+
+/// A bird that flies away and comes back.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Journey {
+    /// The bird of the list that shows it in the air. Several birds can have the same one, and it is nowhere else.
+    pub flying: usize,
+    /// When it is away: from the second of the film at which it leaves to that at which it is back. Both are in their order, and it
+    /// can come back after the end, in the next loop. Empty if nobody has chosen that.
+    pub away: Vec<[f32; 2]>,
 }
 
 /// What somebody has changed since the birds got their places. All others stay where they are.
@@ -240,7 +252,7 @@ impl Scene {
         let sizes = self.actors.iter().filter_map(|actor| {
             // A bough can be much nearer than the ground.
             let size = actor.body.size * actor.route.near().max(1.0);
-            let trip = actor.trip.as_ref().filter(|trip| trip.flying == bird);
+            let trip = actor.trips.iter().find(|trip| trip.flying == bird);
             let flying = trip.map(|trip| size * trip.ways[0].size);
             flying.or((actor.bird == bird).then_some(size))
         });
@@ -302,7 +314,7 @@ impl Scene {
 impl Actor {
     /// The position in the list of birds of the one that is in the air while this bird is away, and why it is that one.
     pub fn in_flight(&self) -> Option<(usize, &[Reason])> {
-        let trip = self.trip.as_ref()?;
+        let trip = self.trips.first()?;
         Some((trip.flying, &trip.reasons))
     }
 
@@ -331,8 +343,9 @@ impl Actor {
             above = flap.beat(time, &mut pose);
         }
         let shown = self.shown(&spot, pose, above);
-        match &self.trip {
-            Some(trip) => trip.at(time, shown),
+        let mut trips = self.trips.iter();
+        match trips.find_map(|trip| Some((trip, trip.moment(time, seconds)?))) {
+            Some((trip, moment)) => trip.at(moment, shown),
             None => Some(shown),
         }
     }

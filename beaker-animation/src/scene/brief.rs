@@ -40,6 +40,8 @@ pub struct Brief {
 #[serde(deny_unknown_fields)]
 pub struct Who {
     pub photo: PathBuf,
+    /// Another photo that shows it in flight. It has no other bird.
+    pub flying: Option<PathBuf>,
     /// A point on it, in fractions of the width and the height of the photo, if there are several birds.
     pub bird: Option<[f32; 2]>,
     pub often: Option<f32>,
@@ -51,6 +53,26 @@ pub struct Who {
     pub at: Option<At>,
     pub faces: Option<Side>,
     pub scale: Option<f32>,
+    /// What it does, in any order.
+    #[serde(default)]
+    pub acts: Vec<Deed>,
+}
+
+/// What a bird does at a second of the film.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Deed {
+    pub time: f32,
+    pub does: Does,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Does {
+    /// It takes off and flies away.
+    Leave,
+    /// It lands in its place. If this is the first thing that it does, it isn't there at the beginning.
+    Come,
 }
 
 /// Where somebody wants a bird to be, and how large. What isn't said is open.
@@ -91,6 +113,64 @@ impl Brief {
         let mut place = place.unwrap_or_default();
         place.scale = place.scale.or(self.scale);
         place
+    }
+}
+
+impl Who {
+    /// When it is away in a film of so many seconds, as in a [`Journey`](super::Journey), or what is wrong about it. The film is a
+    /// loop, so whoever leaves also comes, even if nobody has said when.
+    pub fn away(&self, seconds: f32) -> Result<Vec<[f32; 2]>, String> {
+        /// How long it is away at least, and how long it sits between two flights.
+        const AWAY: f32 = 4.0;
+        const SITS: f32 = 2.0;
+        /// It is away for this part of what is left of the film if nobody has said when it comes back.
+        const LATER: f32 = 0.6;
+        let mut acts = self.acts.clone();
+        acts.sort_by(|a, b| a.time.total_cmp(&b.time));
+        if let Some(Deed { time, .. }) = acts.iter().find(|act| !(0.0..seconds).contains(&act.time))
+        {
+            return Err(format!(
+                "there is no second {time} in a film of {seconds} seconds"
+            ));
+        }
+        let [Some(first), Some(last)] = [acts.first(), acts.last()].map(Option::<&_>::copied)
+        else {
+            return Ok(Vec::new());
+        };
+        if first.does == last.does {
+            let time = match last.does {
+                Does::Leave => last.time + (LATER * (seconds - last.time)).max(AWAY),
+                Does::Come => seconds + (first.time - AWAY).min(-SITS),
+            };
+            let does = match last.does {
+                Does::Leave => Does::Come,
+                Does::Come => Does::Leave,
+            };
+            acts.push(Deed { time, does });
+        }
+        if first.does == Does::Come {
+            acts.remove(0);
+            acts.push(Deed {
+                time: first.time + seconds,
+                ..first
+            });
+        }
+        let begins = acts.first().map(|act| act.time + seconds);
+        let next = acts[1..].iter().map(|act| act.time).chain(begins);
+        for (k, (act, next)) in acts.iter().zip(next).enumerate() {
+            let (wanted, least, what) = match k % 2 {
+                0 => (Does::Leave, AWAY, "\"leave\" and the next \"come\""),
+                _ => (Does::Come, SITS, "\"come\" and the next \"leave\""),
+            };
+            if act.does != wanted {
+                return Err("\"leave\" and \"come\" have to take turns".into());
+            }
+            if next - act.time < least {
+                return Err(format!("there have to be {least} seconds between {what}"));
+            }
+        }
+        let away = acts.chunks_exact(2);
+        Ok(away.map(|pair| [pair[0].time, pair[1].time]).collect())
     }
 }
 

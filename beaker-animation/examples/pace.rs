@@ -413,6 +413,7 @@ fn choice(plot: Plot, most: usize, seed: u64, options: &Options) -> Choice {
         wind: 1.0,
         wishes: BTreeMap::new(),
         places: BTreeMap::new(),
+        journeys: BTreeMap::new(),
         part: None,
         plot,
         light: 1.0,

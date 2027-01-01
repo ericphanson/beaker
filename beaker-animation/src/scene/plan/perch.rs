@@ -274,7 +274,7 @@ impl Planner<'_> {
             None => (lowest, 1),
         };
         // Nobody sits above a bird that flies away.
-        let leaves = |group: &Group| group.iter().any(|one| Some(one.bird) == self.leaves);
+        let leaves = |group: &Group| group.iter().any(|one| self.times_away(one.bird).is_some());
         if let Some(k) = groups.iter().position(leaves) {
             groups.swap(0, k);
         }
