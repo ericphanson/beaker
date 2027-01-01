@@ -1175,6 +1175,8 @@ fn identify_can_leave_out_all_other_birds() {
     assert!(told.contains(skipped), "{told}");
     // The bird was only identified to genus, but all species of the genus are magpies.
     assert_eq!(only("magpie").0, ["./a.jpg"]);
+    // The family of the monk parakeet has the name New World and African Parrots.
+    assert_eq!(only("parrots").0, ["./b.jpg"]);
     // No sidecar is written for a photo that was skipped.
     let (photos, told) = only("osprey");
     assert_eq!(photos.len(), 0);
@@ -2901,9 +2903,9 @@ fn errors_in_the_input_are_explained() {
             "beaker detect --close-ups --json photos/ > birds.jsonl",
         ),
         (
-            &["identify", "--only=osprey,magpies", "a.jpg"],
+            &["identify", "--only=osprey,magp", "a.jpg"],
             2,
-            "no species matches \"magpies\"; use whole words of",
+            "no bird is called \"magp\"; use whole words of",
         ),
         (
             &["cutout", "birds.jsonl"],

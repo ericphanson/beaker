@@ -481,8 +481,8 @@ pub struct Identify {
     #[arg(long, value_name = "PERCENT", default_value = species::SURE, value_parser = ["95", "98"])]
     pub accuracy: String,
 
-    /// Only report these birds, and skip photos without them. Accepts English and scientific names, or whole
-    /// words from them, such as osprey,"gray heron",larus
+    /// Only report these birds, and skip photos without them. Accepts English and scientific names of species, genera and
+    /// families, or whole words from them, such as osprey,"gray heron",parrot,larus
     #[arg(long, value_name = "NAMES", value_delimiter = ',', value_parser = bird_name)]
     pub only: Vec<String>,
 

@@ -90,7 +90,7 @@ example.jpg: 1 bird cut out, saved example_cutout.png
 ```bash
 beaker identify photos/
 beaker identify --location 52.37,4.9 photos/   # set the location of photos that don't have one
-beaker identify --only osprey,larus photos/    # only list photos of ospreys, or of gulls in the genus Larus
+beaker identify --only osprey,parrot photos/   # only list photos of ospreys, or of any parrot
 beaker identify --xmp photos/                  # save the names as keywords in XMP sidecar files
 ```
 

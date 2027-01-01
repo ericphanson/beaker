@@ -275,8 +275,11 @@ impl Namer {
         })
     }
 
-    /// The scientific names of all species that match one of `wanted`, and of all genera and families in which every
-    /// species matches. Fails if one of `wanted` does not match any species.
+    /// The scientific names of all species, genera and families that match one of `wanted`. The name of a species has to
+    /// contain these words. A genus or family has to be called that: `crow` is enough for the genus Corvus, which has the
+    /// name Crows and Ravens, but it does not include the ravens. `parrot` includes all species of the Old World Parrots,
+    /// whatever their names are. If every species of a genus or family matches, it matches too. Fails if one of `wanted` is
+    /// not the name of any bird.
     pub fn only(&self, wanted: &[String]) -> Result<HashSet<String>> {
         self.facts.only(wanted)
     }
@@ -335,6 +338,28 @@ pub fn words(name: &str) -> Vec<String> {
     let words = name.split(|letter: char| !letter.is_alphanumeric());
     let words = words.filter(|word| !word.is_empty());
     words.map(String::from).collect()
+}
+
+/// The words of a name, all in the singular, so that people can ask for `crows` too. The results are only for comparison:
+/// `magpie` becomes `magpy`, as `magpies` does.
+fn singulars(name: &str) -> Vec<String> {
+    const ENDS: [(&str, &str); 9] = [
+        ("geese", "goose"),
+        ("mice", "mouse"),
+        ("ies", "y"),
+        ("ie", "y"),
+        ("ches", "ch"),
+        ("shes", "sh"),
+        ("xes", "x"),
+        ("ses", ""),
+        ("s", ""),
+    ];
+    let singular = |word: String| {
+        let mut ends = ENDS.iter();
+        let found = ends.find_map(|(end, one)| Some(format!("{}{one}", word.strip_suffix(end)?)));
+        found.unwrap_or(word)
+    };
+    words(name).into_iter().map(singular).collect()
 }
 
 /// Removes the accent from a lowercase letter.
@@ -442,6 +467,70 @@ struct Groups {
     of: Vec<usize>,
 }
 
+/// What a species, genus or family is called, for [`Facts::only`].
+struct Called {
+    scientific: Vec<String>,
+    /// The name of a species, or each kind of bird in the name of a group: Crows, Jays, and Magpies.
+    english: Vec<Vec<String>>,
+    is_species: bool,
+    /// Whether the last kind is the only one. Western and Clark's Grebes are all grebes, but not all Nightjars and Allies
+    /// are nightjars.
+    is_one_kind: bool,
+}
+
+/// How the name of a group fits the name of the birds that somebody wants.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Fit {
+    /// Some of the birds in it have this name.
+    Some,
+    /// All of them are called that.
+    All,
+}
+
+impl Called {
+    fn new(rank: Rank, scientific: &str, english: &str) -> Self {
+        let scientific = singulars(scientific);
+        if rank == Rank::Species {
+            return Self {
+                scientific,
+                english: vec![singulars(english)],
+                is_species: true,
+                is_one_kind: true,
+            };
+        }
+        let list = english.replace(" and ", ",");
+        let kinds = list.split(',').map(str::trim);
+        let kinds = Vec::from_iter(kinds.filter(|kind| !matches!(*kind, "" | "Allies")));
+        let is_plural = |kind: &&str| words(kind).last() != singulars(kind).last();
+        let others = kinds.split_last().map_or(&[][..], |(_, others)| others);
+        let has_others = list.ends_with("Allies") || others.iter().any(is_plural);
+        Self {
+            scientific,
+            english: kinds.into_iter().map(singulars).collect(),
+            is_species: false,
+            is_one_kind: !has_others,
+        }
+    }
+
+    fn fit(&self, wanted: &[String]) -> Option<Fit> {
+        let has = |name: &[String]| name.windows(wanted.len()).any(|some| some == wanted);
+        if has(&self.scientific) {
+            return Some(Fit::All);
+        }
+        let mut kinds = self.english.iter();
+        if self.is_species {
+            return kinds.any(|name| has(name)).then_some(Fit::All);
+        }
+        let last = self.english.last()?;
+        match self.is_one_kind && last.ends_with(wanted) {
+            true => Some(Fit::All),
+            false => kinds
+                .any(|kind| kind.ends_with(wanted))
+                .then_some(Fit::Some),
+        }
+    }
+}
+
 impl Frame {
     fn portrait(&self, pixels: &RgbImage, bird: BBox) -> Result<RgbImage> {
         shrunk(&self.square(pixels, bird), self.side, self.side)
@@ -525,20 +614,34 @@ impl Facts {
     }
 
     fn only(&self, wanted: &[String]) -> Result<HashSet<String>> {
-        let names = self.ranks[0].1.names.iter();
-        let names = names.map(|(scientific, english)| {
-            [scientific, english.as_deref().unwrap_or_default()].map(words)
+        let called = self.ranks.each_ref().map(|(rank, groups)| {
+            let names = groups.names.iter();
+            let called = names.map(|(scientific, english)| {
+                Called::new(*rank, scientific, english.as_deref().unwrap_or_default())
+            });
+            Vec::from_iter(called)
         });
-        let names = Vec::from_iter(names);
-        let mut is_wanted = vec![false; names.len()];
+        let mut is_wanted = vec![false; self.ranks[0].1.names.len()];
+        let mut all = HashSet::new();
         for wanted in wanted {
-            let part = words(wanted);
-            let fits = |name: &Vec<String>| name.windows(part.len()).any(|some| some == part);
-            let mut fitting = (0..names.len())
-                .filter(|&k| names[k].iter().any(fits))
-                .peekable();
-            ensure!(fitting.peek().is_some(), "no species matches \"{wanted}\"");
-            fitting.for_each(|k| is_wanted[k] = true);
+            let part = singulars(wanted);
+            let mut is_known = false;
+            for ((_, groups), called) in self.ranks.iter().zip(&called) {
+                let fits = Vec::from_iter(called.iter().map(|called| called.fit(&part)));
+                for (is_wanted, &group) in is_wanted.iter_mut().zip(&groups.of) {
+                    *is_wanted |= fits[group] == Some(Fit::All);
+                }
+                for (name, _) in groups
+                    .names
+                    .iter()
+                    .zip(&fits)
+                    .filter(|(_, fit)| fit.is_some())
+                {
+                    all.insert(name.0.clone());
+                    is_known = true;
+                }
+            }
+            ensure!(is_known, "no bird is called \"{wanted}\"");
         }
         let groups = self.ranks.iter().flat_map(|(_, groups)| {
             let mut is_all_wanted = vec![true; groups.names.len()];
@@ -549,7 +652,8 @@ impl Facts {
             let names = names.filter(|(_, is_all_wanted)| *is_all_wanted);
             names.map(|(name, _)| name.0.clone())
         });
-        Ok(groups.collect())
+        all.extend(groups);
+        Ok(all)
     }
 
     /// The name of the lowest rank that is certain enough, given the probability of each species.
@@ -772,12 +876,29 @@ mod tests {
         );
         assert_eq!(only(&["avis"]).unwrap(), "Avis, Avis ruber, Avis viridis");
         assert!(only(&["bird"]).unwrap().contains("Avidae"));
-        for unknown in ["birds", "bird red", "red green", "avidae"] {
+        let all = "Avidae, Avis, Avis ruber, Avis viridis, Caela, Caela azul";
+        for name in ["birds", "all birds", "avidae"] {
+            assert_eq!(only(&[name]).unwrap(), all, "{name}");
+        }
+        for unknown in ["bird red", "red green", "ally"] {
             let error = only(&["red", unknown]).unwrap_err().to_string();
             assert!(
-                error.ends_with(&format!("matches \"{unknown}\"")),
+                error.ends_with(&format!("is called \"{unknown}\"")),
                 "{error}"
             );
+        }
+        for (one, many) in [
+            ("Magpie", "magpies"),
+            ("Canada goose", "Canada geese"),
+            ("tufted titmouse", "tufted titmice"),
+            ("finch", "finches"),
+            ("thrush", "thrushes"),
+            ("ibis", "ibises"),
+            ("albatross", "albatrosses"),
+            ("booby", "boobies"),
+            ("tinamou", "tinamous"),
+        ] {
+            assert_eq!(singulars(one), singulars(many));
         }
         assert_eq!(
             words("Ross's Gray-headed  Gull"),
@@ -789,6 +910,33 @@ mod tests {
             ("Rüppell's Kōkako-Araçari", "ruppell’s kokako aracari"),
         ] {
             assert_eq!(words(name), words(typed));
+        }
+    }
+
+    /// If beaker only knows the genus or family, its name decides.
+    #[test]
+    fn birds_are_wanted_by_the_names_of_their_groups() {
+        for (name, wanted, expected) in [
+            ("Crows and Ravens", "crow", Some(Fit::Some)),
+            ("Crows and Ravens", "ravens", Some(Fit::Some)),
+            ("Crows, Jays, and Magpies", "jay", Some(Fit::Some)),
+            ("Crows, Jays, and Magpies", "magpie", Some(Fit::Some)),
+            ("New World and African Parrots", "parrot", Some(Fit::All)),
+            ("Western and Clark's Grebes", "grebe", Some(Fit::All)),
+            ("Typical Owls", "owl", Some(Fit::All)),
+            ("Nightjars and Allies", "nightjar", Some(Fit::Some)),
+            ("New World and African Parrots", "african", None),
+            ("Old World Parrots", "old world", None),
+            ("Parrotbills", "parrot", None),
+            ("", "parrot", None),
+        ] {
+            let called = Called::new(Rank::Family, "Familia", name);
+            assert_eq!(
+                called.fit(&singulars(wanted)),
+                expected,
+                "{wanted} in {name}"
+            );
+            assert_eq!(called.fit(&singulars("familia")), Some(Fit::All));
         }
     }
 
