@@ -90,6 +90,7 @@ impl Lively {
         Wish {
             often: (wish.often).clamp(0.0, most.often / all.often.max(1.0)),
             much: (wish.much).clamp(0.0, most.much / all.much.max(1.0)),
+            ..wish
         }
     }
 }
