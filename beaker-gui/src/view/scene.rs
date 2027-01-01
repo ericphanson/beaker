@@ -192,12 +192,18 @@ impl Set {
         move |at| canvas.min + vec2(at.x, at.y) * times
     }
 
-    /// Draws the picture behind the birds, or the part of it in front of them, as the wind moves it at this moment.
-    fn paint_stage(&self, painter: &Painter, canvas: Rect, part: &Option<Sticker>, opacity: f32) {
+    /// Draws the picture behind the birds, or the part of it in front of them, as the wind moves it in these layers.
+    fn paint_stage(
+        &self,
+        painter: &Painter,
+        canvas: Rect,
+        part: &Option<Sticker>,
+        layers: &[Layer],
+        opacity: f32,
+    ) {
         let Some(part) = part else {
             return;
         };
-        let layers = self.frames.layers();
         let stage = layers.first().filter(|layer| layer.look == Look::Stage);
         let to_screen = self.to_screen(canvas);
         match stage.and_then(|stage| picture(stage, part, |_| opacity, &to_screen)) {
@@ -208,8 +214,8 @@ impl Set {
         }
     }
 
-    /// Draws its part of the birds, and of what is in front of them. Returns the layers.
-    fn paint(&self, painter: &Painter, canvas: Rect, part: Part) -> Vec<Layer> {
+    /// Draws its part of the birds, and of what is in front of them.
+    fn paint(&self, painter: &Painter, canvas: Rect, layers: &[Layer], part: Part) {
         let to_screen = self.to_screen(canvas);
         let explained = self.explained.as_ref().filter(|_| self.is_explained);
         for mark in explained.iter().flat_map(|(_, marks)| marks) {
@@ -217,8 +223,7 @@ impl Set {
                 painter.add(plain(mark, color, part, &to_screen));
             }
         }
-        let layers = self.frames.layers();
-        for layer in &layers {
+        for layer in layers {
             match layer.look {
                 Look::Bird(bird) => {
                     let sticker = self.stickers.get(bird).and_then(Option::as_ref);
@@ -230,15 +235,16 @@ impl Set {
                 Look::Plain(color) => {
                     painter.add(plain(layer, color, part, &to_screen));
                 }
-                Look::Front => self.paint_stage(painter, canvas, &self.front, part.of(1.0)),
+                Look::Front => {
+                    self.paint_stage(painter, canvas, &self.front, layers, part.of(1.0));
+                }
                 // Beaker's pictures have no birds of their own, and the stage is there already.
                 Look::Own(_) | Look::Stage | Look::Bones(_) | Look::Tag(_) => {}
             }
         }
         if let Some((explained, _)) = explained.filter(|_| part.has_marks()) {
-            self.explain(painter, explained, &layers, &to_screen);
+            self.explain(painter, explained, layers, &to_screen);
         }
-        layers
     }
 
     fn explain(
@@ -733,24 +739,26 @@ impl Collages {
             true => (Part::Goes(1.0 - share), Part::Comes(share)),
             false => (Part::Over(1.0), Part::Over(share)),
         };
+        let shown = shown.as_ref().map(|set| (set, set.frames.layers()));
         let paint_stage = || {
-            if let Some(shown) = shown {
-                shown.paint_stage(&painter, canvas, &shown.behind, share);
+            if let Some((set, layers)) = &shown {
+                set.paint_stage(&painter, canvas, &set.behind, layers, share);
             }
         };
         if let Some(before) = before {
-            before.paint_stage(&painter, canvas, &before.behind, 1.0);
+            let layers = before.frames.layers();
+            before.paint_stage(&painter, canvas, &before.behind, &layers, 1.0);
             // It is the same picture, but maybe in another wind.
             if blends {
                 paint_stage();
             }
-            before.paint(&painter, canvas, goes);
+            before.paint(&painter, canvas, &layers, goes);
         }
         if !blends {
             paint_stage();
         }
-        let layers = shown.as_ref().map(|set| set.paint(&painter, canvas, comes));
-        if let Some((set, layers)) = shown.as_ref().zip(layers) {
+        if let Some((set, layers)) = shown {
+            set.paint(&painter, canvas, &layers, comes);
             let at = |at: Option<Pos2>| set.bird_at(&layers, canvas, at?);
             let touched = response
                 .clicked()
