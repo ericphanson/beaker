@@ -116,8 +116,9 @@ impl Sheet for How {
         say(
             ui,
             "On a photo, \"Bones\" shows where the neck, the back, the tail, the legs and the spread wings of a bird are. A \
-             small addition to the model that finds birds marks these places. It learned them from about 1,900 birds, and still \
-             misses some, most often feet. Beaker doesn't draw what it isn't sure of.",
+             small addition to the model that finds birds marks these places, and beaker only downloads it (1 MB) when you use \
+             it. It learned from about 1,900 birds, and still misses some places, most often feet. Beaker doesn't draw what it \
+             isn't sure of.",
         );
         section(ui, "What about generative AI?");
         ui.add_space(8.0);
