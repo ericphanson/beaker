@@ -214,6 +214,7 @@ Without `--layout`, a single bird becomes a rosette, two birds touch bills, and 
 beaker animate photos/ -o birds.gif                        # birds fly, swim and walk around in a scene
 beaker animate photos/ -o wire.gif --plot rest             # they stay in their places and look around
 beaker animate photos/ -o sea.gif --background sea
+beaker animate photos/ -o lively.gif --often 3             # the birds do something three times as often
 beaker animate photos/ -o why.gif --explain                # also show why each bird does what it does
 beaker animate photos/ -o ring.gif --layout ring           # a collage whose birds move in their places
 ```
@@ -222,7 +223,9 @@ Beaker cuts the birds out of your photos, and lets each one do what it did in it
 
 Beaker chooses one of its 12 pictures to suit the birds and the places where you took the photos, unless you use `--background`. To use a photo of your own, you have to [describe where the water, the ground and the sky are](./docs/json.md#your-own-photo-as-the-background-of-a-scene). With `--explain`, the animation also shows the bones with which beaker moves the birds, their routes, and what each decision is based on, and `--json` prints all of these reasons.
 
-The animation is a GIF of 12 seconds that repeats without a jump. Use `--seconds`, `--size` and `--birds` to change its length, its size and how many birds it can have. The same photos and options always give the same animation. To get a different one, use `--seed`.
+The animation is calm. One bird does something small, then another one, and sometimes nothing happens for a few seconds. To change this, use `--often` for how often the birds do something, `--much` for how large their movements are, and `--speed` for how fast everything goes. These are factors, so 1 is the usual value, and 2 is twice as much.
+
+It is a GIF of 36 seconds that repeats without a jump. Use `--seconds`, `--size` and `--birds` to change its length, its size and how many birds it can have. The same photos and options always give the same animation. To get a different one, use `--seed`.
 
 ## Output files
 

@@ -47,6 +47,15 @@ fn birds(poses: &[Seen]) -> (Vec<Bird>, Vec<Skin>) {
     (birds, skins)
 }
 
+fn magpie() -> Names {
+    Names {
+        english: None,
+        scientific: "Pica pica".into(),
+        family: None,
+        traits: None,
+    }
+}
+
 fn choice(seed: u64, plot: Plot) -> Choice {
     Choice {
         stage: None,
@@ -464,12 +473,7 @@ fn a_bird_that_flies_away_leaves_the_picture_and_never_jumps() {
             poses.push(Flying);
             let (mut birds, skins) = birds(&poses);
             for bird in &mut birds {
-                bird.about.names = Some(Names {
-                    english: None,
-                    scientific: "Pica pica".into(),
-                    family: None,
-                    traits: None,
-                });
+                bird.about.names = Some(magpie());
             }
             for size in [[840, 560], [640, 800], [450, 800], [800, 267]] {
                 for seed in 0..6 {
@@ -504,6 +508,96 @@ fn a_bird_that_flies_away_leaves_the_picture_and_never_jumps() {
                 }
             }
         }
+    }
+}
+
+/// For how many seconds the head of each bird is behind another one.
+fn hidden_heads(scene: &Scene, birds: &[Bird], skins: &[Skin]) -> Vec<f32> {
+    const STEP: f32 = 0.2;
+    let mut seconds = vec![0.0; scene.actors.len()];
+    for k in 0..(scene.seconds / STEP) as usize {
+        let shown = scene.at(k as f32 * STEP, skins);
+        for (number, back) in shown.iter().enumerate() {
+            let Some(head) = skins[back.bird].rig.head else {
+                continue;
+            };
+            let head = back.to_canvas(head.middle);
+            let covers = |front: &Shown| {
+                let (off, right, down) = (head - front.at, front.right, front.down);
+                let whole = right.x * down.y - right.y * down.x;
+                let x = (off.x * down.y - off.y * down.x) / whole;
+                let y = (right.x * off.y - right.y * off.x) / whole;
+                birds[front.bird].outline.distance(Point::new(x, y)) < 0.0
+            };
+            if shown[number + 1..].iter().any(covers) {
+                seconds[back.actor] += STEP;
+            }
+        }
+    }
+    seconds
+}
+
+#[test]
+fn nobody_swims_behind_another_bird_for_long() {
+    let (mut birds, _) = birds(&[InWater, InWater, OnGround, OnGround, InWater]);
+    for bird in &mut birds[..2] {
+        // Without its legs, it swims.
+        let body = skin(bird).rig;
+        let line = bird.middle.y + (body.body.y + body.girth) * bird.unit;
+        let (width, pixels) = (bird.pixels.width(), &*bird.pixels);
+        let above = image::imageops::crop_imm(pixels, 0, 0, width, line as u32);
+        *bird = Bird::new(above.to_image(), bird.about.clone()).unwrap();
+    }
+    let skins = Vec::from_iter(birds.iter().map(skin));
+    for scenery in [Scenery::Sea, Scenery::Waves] {
+        for seed in 0..12 {
+            let choice = Choice {
+                stage: Some(Stage::of(scenery)),
+                ..choice(seed, Plot::Roam)
+            };
+            let scene = Scene::new(&birds, &skins, &choice);
+            let roles = scene.actors.iter().map(|actor| actor.role);
+            assert_eq!(roles.clone().filter(|role| *role == Role::Swim).count(), 2);
+            for (role, hidden) in roles.zip(hidden_heads(&scene, &birds, &skins)) {
+                let is_right = role != Role::Swim || hidden < 2.0;
+                assert!(is_right, "{scenery:?} {seed}: {hidden} s");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_bird_flies_away_above_the_others() {
+    let mut poses = vec![InVegetation; 8];
+    poses.push(Flying);
+    let (mut birds, skins) = birds(&poses);
+    for bird in &mut birds {
+        bird.about.names = Some(magpie());
+    }
+    for seed in 0..12 {
+        let scene = Scene::new(&birds, &skins, &choice(seed, Plot::Rest));
+        let leaves = scene.actors.iter().position(|actor| actor.trip.is_some());
+        let shown = scene.at(0.0, &skins);
+        let y = |shown: &&Shown| shown.base.y;
+        let [highest, own] = [
+            shown
+                .iter()
+                .map(|shown| shown.base.y)
+                .fold(f32::MAX, f32::min),
+            shown
+                .iter()
+                .find(|shown| Some(shown.actor) == leaves)
+                .as_ref()
+                .map_or(0.0, y),
+        ];
+        assert!(
+            own < highest + 40.0,
+            "{seed}: at {own}, and another one at {highest}"
+        );
+        let hidden = hidden_heads(&scene, &birds, &skins)
+            .into_iter()
+            .sum::<f32>();
+        assert!(hidden < 0.5, "{seed}: {hidden} s");
     }
 }
 

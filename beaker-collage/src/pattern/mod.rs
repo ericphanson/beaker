@@ -24,7 +24,7 @@ use image::{Rgba, RgbaImage};
 use serde::{Deserialize, Serialize};
 
 use self::border::{Borders, Frieze};
-use self::fit::{Fit, Look};
+use self::fit::{Fit, Look, Repeat, Search};
 use self::kaleidoscope::{Head, Kaleidoscope, Source};
 use self::mosaic::Mosaic;
 use self::rosette::Rosette;
@@ -33,6 +33,7 @@ use crate::dial::{Dial, Dials};
 use crate::draw::Finish;
 use crate::geometry::Point;
 use crate::ground::{liveliness, suiting};
+use crate::place::Place;
 
 /// The patterns, for programs that offer them by name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,6 +88,8 @@ pub struct Choices {
     pub star: Option<usize>,
     /// The piece of the photo that the flower or the tiles repeat. The number of `copies` is not taken from here.
     pub piece: Option<Kaleidoscope>,
+    /// How birds interlock, if it is known from a [search](Pattern::search).
+    pub repeat: Option<Repeat>,
     /// Another number gives another picture, but the first is the best guess.
     pub seed: u64,
     /// What else this pattern has to adjust.
@@ -101,6 +104,7 @@ impl Default for Choices {
             spacing: None,
             star: None,
             piece: None,
+            repeat: None,
             max_turn: None,
             may_mirror: true,
             border: 0.0,
@@ -163,7 +167,8 @@ impl Pattern {
     ) -> Result<Drawn> {
         ensure!(!birds.is_empty(), "there are no birds");
         let alone = choices.star.filter(|star| *star < birds.len());
-        if let Some(star) = alone.filter(|_| birds.len() > 1 && self != Self::Mosaic) {
+        let takes_all = matches!(self, Self::Fit | Self::Escher | Self::Mosaic);
+        if let Some(star) = alone.filter(|_| birds.len() > 1 && !takes_all) {
             let choices = Choices {
                 star: Some(0),
                 ..choices.clone()
@@ -217,23 +222,20 @@ impl Pattern {
                 (source.picture(&piece, size), vec![bird])
             }
             Self::Fit | Self::Escher => {
-                let (mut fit, mut look) = if self == Self::Escher {
-                    Fit::alternating(best(birds, 1)[0])
-                } else {
-                    let count = dials.count(Dial::Birds);
-                    (Fit::of(birds, count), Look::default())
+                let (fit, look) = self.fit(birds, choices);
+                let is_known = |place: &Place| place.bird < birds.len();
+                let found = match &choices.repeat {
+                    Some(known) if known.places.iter().all(is_known) => known.clone(),
+                    _ => {
+                        let is_stopped = Cell::new(false);
+                        let found = fit.search(birds, seed, &mut |done, _| {
+                            is_stopped.set(!progress(done));
+                            !is_stopped.get()
+                        })?;
+                        ensure!(!is_stopped.get(), "stopped");
+                        found
+                    }
                 };
-                fit.turn = choices.max_turn.unwrap_or(fit.turn);
-                fit.may_mirror = choices.may_mirror;
-                fit.space = choices.spacing.unwrap_or(fit.space);
-                look.count = choices.copies.unwrap_or(look.count);
-                look.has_tones = dials.is_on(Dial::Tones).unwrap_or(look.has_tones);
-                let is_stopped = Cell::new(false);
-                let found = fit.search(birds, seed, &mut |done, _| {
-                    is_stopped.set(!progress(done));
-                    !is_stopped.get()
-                })?;
-                ensure!(!is_stopped.get(), "stopped");
                 let finish = finish(&fit.birds);
                 (found.picture(birds, size, &look, &finish), fit.birds)
             }
@@ -272,6 +274,34 @@ impl Pattern {
             picture,
             birds: chosen,
         })
+    }
+
+    /// The search for how birds interlock, for a program that does other things between its steps. The best arrangement goes
+    /// to [`Choices::repeat`]. Other patterns have none.
+    pub fn search(self, birds: &[Bird], choices: &Choices) -> Result<Option<Search>> {
+        ensure!(!birds.is_empty(), "there are no birds");
+        let interlocks = matches!(self, Self::Fit | Self::Escher);
+        let search = interlocks.then(|| self.fit(birds, choices).0.start(birds, choices.seed));
+        search.transpose()
+    }
+
+    /// How birds should interlock, and how they look then.
+    fn fit(self, birds: &[Bird], choices: &Choices) -> (Fit, Look) {
+        let Choices { dials, .. } = choices;
+        let alone = choices.star.filter(|star| *star < birds.len());
+        let (mut fit, mut look) = if self == Self::Escher {
+            Fit::alternating(alone.unwrap_or_else(|| best(birds, 1)[0]))
+        } else {
+            let usual = Fit::of(birds, dials.count(Dial::Birds));
+            let birds = alone.map_or(usual.birds, |star| vec![star]);
+            (Fit { birds, ..usual }, Look::default())
+        };
+        fit.turn = choices.max_turn.unwrap_or(fit.turn);
+        fit.may_mirror = choices.may_mirror;
+        fit.space = choices.spacing.unwrap_or(fit.space);
+        look.count = choices.copies.unwrap_or(look.count);
+        look.has_tones = dials.is_on(Dial::Tones).unwrap_or(look.has_tones);
+        (fit, look)
     }
 }
 

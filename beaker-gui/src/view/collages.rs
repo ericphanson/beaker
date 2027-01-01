@@ -2082,8 +2082,15 @@ impl Collages {
             fits: self.cast.fits,
         };
         let is_new = last != Some(&asked);
-        if is_new && !is_waiting && !birds.is_empty() {
-            let number = self.ordered.as_ref().map_or(0, |(number, ..)| *number);
+        let number = self.ordered.as_ref().map_or(0, |(number, ..)| *number);
+        // The search for how birds interlock takes long, so another choice doesn't wait for its end. The pictures for a knob
+        // that is being turned do, or there would be none.
+        let replaces = |last: &Asked| !is_rough && last.plan.is_replaced_by(&asked.plan);
+        let is_overtaken = is_waiting && !birds.is_empty() && last.is_some_and(replaces);
+        if is_overtaken {
+            self.outdated = number;
+        }
+        if is_new && (!is_waiting || is_overtaken) && !birds.is_empty() {
             let number = number.max(self.stage.shown) + 1;
             let is_same_round = last.is_some_and(|last| last.round == asked.round);
             let stays = self.back.is_some() || self.is_arranged() || is_held || is_same_round;

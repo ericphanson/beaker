@@ -1728,8 +1728,11 @@ fn animate_makes_a_scene_and_says_why_birds_do_what_they_do() {
     );
     assert_ne!(first, make(&["--explain"]).1);
     assert_ne!(first, make(&["--seed=1"]).1);
-    for option in ["--often=0", "--often=10", "--much=0", "--speed=0.5"] {
-        assert_ne!(first, make(&[option]).1, "{option}");
+    // So much happens in two seconds only if the birds move often.
+    let lively = make(&["--often=10"]).1;
+    assert!(first != lively);
+    for option in ["--much=0", "--speed=2"] {
+        assert!(lively != make(&["--often=10", option]).1, "{option}");
     }
     let (told, _) = make(&["--often=0", "--speed=1.3"]);
     let options = &told[0]["made_by"]["animate"];

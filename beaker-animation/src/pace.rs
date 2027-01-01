@@ -5,18 +5,39 @@
 use beaker_collage::geometry::Dice;
 use serde::{Deserialize, Serialize};
 
+// The numbers that set the pace are all here. None of them comes from a measurement of films by others. We chose them by eye in
+// films of our own, and the pace of scenes has been approved in these. The pace of collages has not been yet.
+
 /// The usual length of a loop in seconds. In a shorter one, people soon notice that everything happens again.
 pub const SECONDS: f32 = 36.0;
+/// The mean time between two moments at which something begins in a scene with many birds, in seconds.
+pub(crate) const GAP_IN_SCENE: f32 = 2.4;
+/// The same in a collage. It is shorter, because nobody goes anywhere, and people wanted more motion than the first films had.
+pub(crate) const GAP_IN_COLLAGE: f32 = 1.7;
 
 /// The shortest gap, compared with the mean one, and how many times the mean one the longest can be.
 const SHORTEST: f32 = 0.2;
 const LONGEST: f32 = 3.2;
-
 /// How much closer together they can be, so that there is a quiet time elsewhere.
 const CLOSER: f32 = 1.25;
-
 /// The first thing happens after so many seconds at most.
 const FIRST: f32 = 1.5;
+
+/// How long a bird rests at least between two things, in seconds. Besides, only one bird of a picture beats its wings in its place
+/// at a time.
+pub(crate) const REST: f32 = 1.2;
+/// How long a bird that looks somewhere keeps looking there, in seconds.
+pub(crate) const STAYS: [f32; 2] = [3.5, 16.0];
+
+/// Somebody flies past about this often in a scene, in seconds, or several together, one after the other.
+pub(crate) const PASSES: f32 = 17.0;
+/// The time before and after something that everybody looks at, in which nothing else begins, in seconds.
+pub(crate) const QUIET: [f32; 2] = [2.0, 3.5];
+/// Which part of the moments of a scene belongs to birds that walk somewhere, and to those that turn around.
+pub(crate) const WALKS: f32 = 0.35;
+pub(crate) const TURNS: f32 = 0.15;
+/// How long a bird that has gone somewhere stays there, and one that has turned around, in seconds.
+pub(crate) const AWAY: [f32; 2] = [4.0, 15.0];
 
 /// How lively a picture is. 1 is the usual value of each.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

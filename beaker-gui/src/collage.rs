@@ -1101,6 +1101,7 @@ impl Choice {
             shadow: recipe.shadow.unwrap_or(0.0),
             star,
             piece: own.filter(|_| its.is_some()).map(|(_, piece)| *piece),
+            repeat: None,
             seed: tuning.seed,
             dials: tuning.dials,
         };
@@ -1208,6 +1209,12 @@ impl Plan {
             (style, star, plan.size)
         };
         key(self) == key(other)
+    }
+
+    /// Whether a person has chosen something else since they chose this pattern. More birds for the same one don't count.
+    pub fn is_replaced_by(&self, newer: &Self) -> bool {
+        let key = |plan: &Self| (plan.design.clone(), plan.choices.clone(), plan.star());
+        matches!(self.design, Design::Pattern(_)) && key(self) != key(newer)
     }
 
     /// Until a font is there, the title or the word is in the usual one.
@@ -1632,6 +1639,31 @@ mod tests {
             let is_alone = birds == [3];
             assert_eq!(is_alone, kind.is_of_one(), "{kind:?}: {birds:?}");
         }
+    }
+
+    #[test]
+    fn another_choice_replaces_a_pattern_but_more_birds_do_not() {
+        let plan = |kind, star, seed, count| {
+            let mut choice = Choice {
+                star,
+                ..Choice::default()
+            };
+            choice.recipe.tune(kind).seed = seed;
+            choice.plan(kind, &seats(0..count), [300, 200])
+        };
+        let puzzle = plan(Kind::Puzzle, None, 0, 3);
+        assert!(!puzzle.is_replaced_by(&plan(Kind::Puzzle, None, 0, 4)));
+        for other in [
+            plan(Kind::Puzzle, Some(1), 0, 3),
+            plan(Kind::Puzzle, None, 1, 3),
+            plan(Kind::Page, None, 0, 3),
+        ] {
+            assert!(puzzle.is_replaced_by(&other));
+        }
+        let chosen = |star| plan(Kind::Counterchange, Some(star), 0, 3);
+        assert!(chosen(1).is_replaced_by(&chosen(2)));
+        let page = plan(Kind::Page, None, 0, 3);
+        assert!(!page.is_replaced_by(&puzzle));
     }
 
     /// As a shell takes a command apart.

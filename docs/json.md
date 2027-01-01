@@ -89,7 +89,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | `animation.reasons[]` | Why the scene has this background, and what else is the same for all birds, also with `known`, `from`, `sure`, `so` and `text` | |
 | `quality` | Quality score from 0 to 100, where higher is better | `quality` |
 | `sharpness` | Sharpness of the whole photo, with `blur`, `resolved` and `pixels` | `quality` |
-| `made_by` | How the results of `detect`, `identify`, `cutout`, `collage`, `animate` and `quality` were computed, for example `{"detect":{"version":"0.8.0","model":"bird-orientation-detector-v3.1.0","small_birds":true}}`. `version` is the version of beaker. With `detect --joints` and `animate`, `joints` has an entry of its own. If you use your own model, `model` is its file name without the extension, followed by its MD5 checksum; for `collage` and `animate`, it is the cutout model. The other fields are the options that change the results, if you used them: `confidence`, `small_birds` and `close_ups` (of how many birds) for `detect`, `accuracy`, `ignore_location` and `only` for `identify`, and `any_subject` for `cutout` | all |
+| `made_by` | How the results of `detect`, `identify`, `cutout`, `collage`, `animate` and `quality` were computed, for example `{"detect":{"version":"0.8.0","model":"bird-orientation-detector-v3.1.0","small_birds":true}}`. `version` is the version of beaker. With `detect --joints` and `animate`, `joints` has an entry of its own. If you use your own model, `model` is its file name without the extension, followed by its MD5 checksum; for `collage` and `animate`, it is the cutout model. The other fields are the options that change the results, if you used them: `confidence`, `small_birds` and `close_ups` (of how many birds) for `detect`, `accuracy`, `ignore_location` and `only` for `identify`, `any_subject` for `cutout`, and `often`, `much` and `speed` for `animate` | all |
 | `error` | Why the photo could not be processed. Such a record has no other results | all |
 
 ### Reasons
@@ -106,7 +106,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | from | How it knows that: `photo` (one of its models has seen it in the photo), `outline` (worked out from the outline of the cutout), `species` (typical of the species), `stage` (the background), `person` (chosen by you) or `chance` (the random numbers of `--seed`) |
 | sure | Confidence of the model from 0 to 1. Omitted if there is none |
 | so | What follows from it |
-| text | The sentence that the GUI shows, which begins with `so`. Omitted if it would tell people little, for example because a random number decided. People read the first three of them |
+| text | A sentence for people, which begins with `so`. Omitted if it would tell people little, for example because a random number decided. People read the first three of them |
 
 All of these texts can change in any version. `beaker animate --explain` shows the most important ones in the animation.
 
