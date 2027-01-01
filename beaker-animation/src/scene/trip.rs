@@ -5,6 +5,7 @@ use beaker_collage::geometry::Point;
 use beaker_collage::Place;
 
 use super::Shown;
+use crate::reason::Reason;
 use crate::takeoff::Takeoff;
 
 #[derive(Debug, Clone)]
@@ -12,6 +13,8 @@ pub(crate) struct Trip {
     pub takeoff: Takeoff,
     /// The bird with the photo in which it flies.
     pub flying: usize,
+    /// Why this photo is used.
+    pub reasons: Vec<Reason>,
     /// Where the bird is before it leaves, and after it has come back.
     pub seat: Place,
     /// When the photos change, in seconds after the beginning of the loop.

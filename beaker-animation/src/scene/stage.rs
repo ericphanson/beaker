@@ -1,9 +1,10 @@
 //! Where the sky, the water and the ground are in a picture: in those that come with beaker, or in somebody's own photo.
 
 use beaker_collage::geometry::Rect;
+use beaker_collage::image::RgbaImage;
 use beaker_collage::pose::Habitat;
 use beaker_collage::traits::Traits;
-use beaker_collage::Scenery;
+use beaker_collage::{Bird, Scenery};
 use serde::{Deserialize, Serialize};
 
 use crate::reason::{Reason, Source};
@@ -15,7 +16,8 @@ pub struct Stage {
     /// Which of the pictures of beaker it is. `None` is another photo.
     #[serde(skip)]
     pub scenery: Option<Scenery>,
-    /// Its width divided by its height.
+    /// Its width divided by its height. A file may leave it to the program that opens the picture.
+    #[serde(default)]
     pub ratio: f32,
     /// Where the sky ends: 0 if there is none, and 1 if there is nothing else.
     pub sky: f32,
@@ -39,9 +41,10 @@ pub struct Stage {
     /// knows their species.
     #[serde(default)]
     pub traits: Vec<Option<Traits>>,
-    /// Something behind which birds can stand: its left and right end, and the height at which their feet are.
+    /// Something behind which birds can stand: its left and right end, its upper edge, and the height at which the feet of large
+    /// birds are.
     #[serde(skip)]
-    pub cover: Option<[f32; 3]>,
+    pub cover: Option<[f32; 4]>,
 }
 
 const fn whole() -> [f32; 2] {
@@ -94,7 +97,7 @@ impl From<&Known> for Stage {
             traits: Vec::new(),
             cover: match scenery {
                 // The grass on the ridge.
-                Scenery::Dunes => Some([0.05, 0.97, 0.70]),
+                Scenery::Dunes => Some([0.05, 0.97, 0.64, 0.70]),
                 _ => None,
             },
         }
@@ -114,6 +117,48 @@ impl Stage {
     pub fn of(scenery: Scenery) -> Self {
         let mut stages = STAGES.iter().filter(|(one, ..)| *one == scenery);
         stages.next().expect("every picture has a stage").into()
+    }
+
+    /// Adds the birds in the picture of the stage, which were cut out of it. Returns the cutouts in the order of
+    /// [`Stage::birds`], for [`Reel::new`](super::Reel::new). Where the stage already has the box of a bird, it gets the box of
+    /// the cutout that is there.
+    pub fn with_own(mut self, birds: &[Bird]) -> (Self, Vec<Option<RgbaImage>>) {
+        /// Two boxes are of the same bird if they share this part of the larger one.
+        const SAME: f32 = 0.4;
+        let area = |[left, top, right, bottom]: [f32; 4]| {
+            (right - left).max(0.0) * (bottom - top).max(0.0)
+        };
+        let shared = |a: [f32; 4], b: [f32; 4]| {
+            area([
+                a[0].max(b[0]),
+                a[1].max(b[1]),
+                a[2].min(b[2]),
+                a[3].min(b[3]),
+            ])
+        };
+        let mut cutouts = vec![None; self.birds.len()];
+        self.traits.resize(self.birds.len(), None);
+        for bird in birds {
+            let Some(part) = bird.about.part else {
+                continue;
+            };
+            // Its place is in widths of the photo.
+            let [top, bottom] = [part.top, part.bottom].map(|y| y * self.ratio);
+            let cut = [part.left, top, part.right, bottom];
+            let is_it = |own: &[f32; 4]| shared(*own, cut) > SAME * area(*own).max(area(cut));
+            let known = self.birds.iter().position(is_it);
+            let number = known.unwrap_or_else(|| {
+                self.birds.push(cut);
+                self.traits.push(None);
+                cutouts.push(None);
+                cutouts.len() - 1
+            });
+            self.birds[number] = cut;
+            let names = bird.about.names.as_ref();
+            self.traits[number] = names.and_then(|names| names.traits);
+            cutouts[number] = Some(RgbaImage::clone(&bird.pixels));
+        }
+        (self, cutouts)
     }
 
     fn has(&self, needs: Needs) -> bool {

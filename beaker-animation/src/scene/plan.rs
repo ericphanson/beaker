@@ -4,7 +4,7 @@ use beaker_collage::geometry::{median, Dice, Point, Rect};
 use beaker_collage::pose::Habitat;
 use beaker_collage::setting::Wire;
 use beaker_collage::traits::{Flight, Gait, Traits};
-use beaker_collage::Bird;
+use beaker_collage::{Bird, Flaw};
 
 use super::habit::{hidden_feet, Habit, Role, View};
 use super::idle::{Can, Idle};
@@ -37,6 +37,7 @@ const FULL_SKY: f32 = 0.16;
 const BELOW: f32 = 1.2;
 /// What birds that wade do on the water.
 const SHALLOW: &str = "Stays near the edge, where it is shallow";
+const LEFT_OUT: &str = "Left out";
 
 /// What is known about a bird before it has a route.
 #[derive(Clone)]
@@ -90,8 +91,8 @@ struct Planner<'a> {
     /// The left and the right end of both.
     room: [f32; 2],
     sizes: Sizes,
-    /// The left and the right end of something behind which birds can stand, and where their feet are.
-    cover: Option<[f32; 3]>,
+    /// The left and the right end of something behind which birds can stand, its upper edge, and where their feet are.
+    cover: Option<[f32; 4]>,
     dice: Dice,
     actors: Vec<Actor>,
     tracks: Vec<Track>,
@@ -162,28 +163,30 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
             }
         },
     ));
-    // A bird that ends at the edge of its photo looks cut off in the air. In the water, its lower edge isn't seen.
     let mut left_out = Vec::new();
-    let missing = |player: &Player| {
-        let bird = &birds[player.bird];
-        let [left, top, right, bottom] = bird.is_cut;
-        let hides_bottom = player.role == Role::Swim;
-        if bird.is_torn() {
-            Some("In several pieces")
-        } else if left || top || right || bottom && !hides_bottom {
-            Some("Cut off at the edge of the photo")
-        } else {
-            None
-        }
-    };
-    if players.iter().any(|player| missing(player).is_none()) {
+    let heads = birds.iter().filter(|bird| bird.head.is_some()).count();
+    let has_heads = 2 * heads > birds.len();
+    let flaw = |player: &Player| flaw(&birds[player.bird], player.role, has_heads);
+    // If all of them have one, they are better than nothing.
+    if players.iter().any(|player| flaw(player).is_none()) {
         players.retain(|player| {
-            let missing = missing(player);
-            if let Some(known) = missing {
-                let why = Reason::new(known, Source::Outline, "Left out");
-                left_out.push((player.bird, why));
-            }
-            missing.is_none()
+            let flaw = flaw(player);
+            left_out.extend(flaw.clone().map(|why| (player.bird, why)));
+            flaw.is_none()
+        });
+    }
+    if let Some(stage) = &choice.stage {
+        players.retain(|player| {
+            let missing = match player.role {
+                Role::Swim | Role::Wade if stage.water.is_none() => "No water in the picture",
+                Role::Walk if stage.ground.is_none() && !player.hides_feet() => {
+                    "No ground in the picture"
+                }
+                _ => return true,
+            };
+            let why = Reason::new(missing, Source::Stage, LEFT_OUT);
+            left_out.push((player.bird, why));
+            false
         });
     }
 
@@ -204,6 +207,9 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
             (player.bird, why)
         }));
     }
+
+    let chosen = pair.as_ref().map(|(who, _)| *who);
+    left_out.extend(pick(&mut players, birds, choice, chosen));
 
     let has = |roles: &[Role]| players.iter().any(|player| roles.contains(&player.role));
     let needs = Needs {
@@ -268,9 +274,9 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
         room: stage.across.map(across),
         sizes: Sizes::new(horizon, &zones, on_canvas(1.0)),
         own: own.collect(),
-        cover: stage
-            .cover
-            .map(|[left, right, y]| [across(left), across(right), on_canvas(y)]),
+        cover: stage.cover.map(|[left, right, top, feet]| {
+            [across(left), across(right), on_canvas(top), on_canvas(feet)]
+        }),
         dice: Dice::new(choice.seed.wrapping_mul(0x9e37).wrapping_add(17)),
         actors: Vec::new(),
         tracks: Vec::new(),
@@ -284,7 +290,7 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
             _ => None,
         };
         if let Some(known) = missing {
-            let why = Reason::new(known, Source::Stage, "Left out");
+            let why = Reason::new(known, Source::Stage, LEFT_OUT);
             left_out.push((player.bird, why));
         }
         missing.is_none()
@@ -422,11 +428,85 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
         cover: planner
             .cover
             .filter(|_| !hidden.is_empty())
-            .map(|[_, _, y]| y),
+            .map(|[.., feet]| feet),
         own: planner.own,
         actors: planner.actors,
         left_out,
     }
+}
+
+/// Why a bird would spoil the scene, as it would spoil a collage.
+fn flaw(bird: &Bird, role: Role, has_heads: bool) -> Option<Reason> {
+    let [left, top, right, bottom] = bird.is_cut;
+    // In the water, the lower edge isn't seen.
+    let is_cut = left || top || right || bottom && role != Role::Swim;
+    let is_alone = bird.about.others == 0;
+    let (known, from) = if !is_alone {
+        ("Overlaps another bird in its photo".into(), Source::Photo)
+    } else if bird.is_torn() {
+        (Flaw::Torn.to_string(), Source::Outline)
+    } else if is_cut {
+        (Flaw::CutOff.to_string(), Source::Outline)
+    } else if has_heads && bird.head.is_none() {
+        (Flaw::Headless.to_string(), Source::Photo)
+    } else {
+        return None;
+    };
+    let mut letters = known.chars();
+    let first = letters.next().map(|letter| letter.to_ascii_uppercase());
+    let known = String::from_iter(first.into_iter().chain(letters));
+    Some(Reason::new(known, from, LEFT_OUT))
+}
+
+/// Keeps as many birds as a scene may have: the clearest ones, of as many species as possible. Returns the others. The bird
+/// `chosen` stays.
+fn pick(
+    players: &mut Vec<Player>,
+    birds: &[Bird],
+    choice: &Choice,
+    chosen: Option<usize>,
+) -> Vec<(usize, Reason)> {
+    /// A bird that looks sharp at this size, in pixels per unit, is sharp enough.
+    const CRISP: f32 = 150.0;
+    if players.len() <= choice.most {
+        return Vec::new();
+    }
+    let mut dice = Dice::new(choice.seed ^ 0x51c7);
+    let mut score = |player: &Player| {
+        let clear = (birds[player.bird].crisp() / CRISP).min(1.0);
+        let is_side = matches!(player.view, View::Side { .. });
+        let is_chosen = chosen == Some(player.bird);
+        clear
+            + if is_side { 0.3 } else { 0.0 }
+            + if is_chosen { 1e3 } else { 0.0 }
+            + dice.between(0.0, 0.3)
+    };
+    let scores = Vec::from_iter(players.iter().map(&mut score));
+    let mut picked: Vec<usize> = Vec::new();
+    while picked.len() < choice.most {
+        let worth = |k: &usize| {
+            let same = picked
+                .iter()
+                .filter(|other| players[**other].habit == players[*k].habit);
+            scores[*k] - 0.5 * same.count() as f32
+        };
+        let others = (0..players.len()).filter(|k| !picked.contains(k));
+        let Some(best) = others.max_by(|a, b| worth(a).total_cmp(&worth(b))) else {
+            break;
+        };
+        picked.push(best);
+    }
+    let mut number = 0..;
+    let mut left_out = Vec::new();
+    players.retain(|player| {
+        let is_picked = number.next().is_some_and(|k| picked.contains(&k));
+        if !is_picked {
+            let known = format!("{} others are clearer or of other species", choice.most);
+            left_out.push((player.bird, Reason::new(known, Source::Photo, LEFT_OUT)));
+        }
+        is_picked
+    });
+    left_out
 }
 
 /// A bird that rests, and the position of one in the air that can take its place, because it is of the same species. The best
@@ -590,6 +670,7 @@ impl Planner<'_> {
         } || self.choice.plot == Plot::Rest && !flies;
         Actor {
             bird: player.bird,
+            name: player.habit.name().map(Into::into),
             role: player.role,
             verb: why.verb,
             reasons,
@@ -776,7 +857,12 @@ impl Planner<'_> {
             self.add(&[player], true, why, |planner, dice| {
                 let high = player.bounds.size().y * player.size;
                 let (left, right, y, near) = match planner.cover {
-                    Some([left, right, y]) => (left, right, y, planner.sizes.at(y)),
+                    Some([left, right, top, feet]) => {
+                        // As large as those on the ground in front of it, and most of a small bird is above it.
+                        let far = planner.ground.map_or(feet, |ground| ground[0]);
+                        let near = planner.sizes.at(feet.max(far));
+                        (left, right, feet.min(top + 0.4 * high * near), near)
+                    }
                     None => (0.0, planner.canvas.x, planner.canvas.y + 0.04 * high, 1.1),
                 };
                 let margin = player.body().half.x * player.size * near;
@@ -856,6 +942,11 @@ impl Planner<'_> {
         let so = "Flies away and comes back";
         let why = Reason::new(known, Source::Species, so);
         actor.reasons.insert(1, why);
+        let known = "On the ground or in the water in another photo of the same species";
+        let so = "Is shown while that bird is away";
+        let mut reasons = flying.reasons[..1].to_vec();
+        reasons.push(Reason::new(known, Source::Species, so));
+        reasons.extend_from_slice(&takeoff.reasons[1..]);
         if let Route::Sit(sit) = &mut actor.route {
             // It may not turn around just before it leaves.
             sit.turns.clear();
@@ -866,6 +957,7 @@ impl Planner<'_> {
         actor.trip = Some(Trip {
             takeoff: takeoff.clone(),
             flying: flying.bird,
+            reasons,
             seat: Trip::seat_of(&shown),
             leaves,
             lands,

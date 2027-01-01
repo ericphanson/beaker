@@ -38,6 +38,10 @@ impl Habit {
         }
     }
 
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     /// `None` is a bird without a name. It does nothing unusual.
     pub fn flight(&self) -> Option<Flight> {
         self.traits.map(|traits| traits.flight)

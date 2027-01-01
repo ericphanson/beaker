@@ -346,7 +346,8 @@ pub struct Picture {
 
 /// The pictures of all birds of a scene.
 pub struct Stickers {
-    pictures: Vec<Picture>,
+    /// `None` for those that the scene leaves out.
+    pictures: Vec<Option<Picture>>,
     /// Those that are in the picture of the stage, as large as on the canvas, and where they are.
     own: Vec<Option<(RgbaImage, [i64; 2])>>,
 }
@@ -422,8 +423,8 @@ impl Stickers {
             .zip(skins)
             .enumerate()
             .map(|(k, (bird, skin))| {
-                let size = 1.25 * scene.size_of(k);
-                Picture::new(bird, skin, size)
+                let size = 1.25 * scene.size_of(k)?;
+                Some(Picture::new(bird, skin, size))
             });
         Self {
             pictures: pictures.collect(),
@@ -436,7 +437,7 @@ impl Stickers {
     /// more than their share of them.
     pub fn colors(&self, pixels: usize) -> RgbaImage {
         const WIDTH: usize = 256;
-        let pictures = self.pictures.iter().map(|picture| {
+        let pictures = self.pictures.iter().flatten().map(|picture| {
             let opaque = picture.pixels.iter().filter(|pixel| pixel[3] > 250.0);
             Vec::from_iter(opaque.map(|&[r, g, b, _]| [r, g, b].map(|value| value as u8)))
         });
@@ -517,7 +518,9 @@ impl Stickers {
                     continue;
                 }
             };
-            let (picture, skin) = (&self.pictures[bird], &skins[bird]);
+            let (Some(picture), skin) = (&self.pictures[bird], &skins[bird]) else {
+                continue;
+            };
             let paint = |k: [usize; 3], [a, b, c]: [f32; 3]| {
                 let uv = picture.uv[k[0]] * a + picture.uv[k[1]] * b + picture.uv[k[2]] * c;
                 let opacity = layer.opacity.get(k[0]).map_or(1.0, |first| {

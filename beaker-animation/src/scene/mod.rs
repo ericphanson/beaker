@@ -9,8 +9,10 @@ mod habit;
 mod idle;
 pub mod paint;
 mod plan;
+mod reel;
 mod route;
 mod stage;
+mod text;
 mod trip;
 
 use beaker_collage::geometry::{Point, Rect};
@@ -18,6 +20,7 @@ use beaker_collage::setting::Wire;
 use beaker_collage::Bird;
 
 pub use habit::{Role, View};
+pub use reel::Reel;
 pub use stage::{Needs, Stage};
 
 use crate::act::{Act, Moves};
@@ -32,6 +35,8 @@ use trip::Trip;
 pub struct Actor {
     /// Its position in the list of birds.
     pub bird: usize,
+    /// The name of its species, or of its genus or family if the species is uncertain.
+    pub name: Option<String>,
     pub role: Role,
     /// What it does in this scene in one or two words, for example `Circles`.
     pub verb: &'static str,
@@ -155,6 +160,8 @@ pub struct Choice {
     pub seed: u64,
     pub moves: Moves,
     pub plot: Plot,
+    /// At most this many birds. If there are more, the scene has the clearest ones, of as many species as possible.
+    pub most: usize,
 }
 
 impl Scene {
@@ -163,14 +170,14 @@ impl Scene {
         plan::plan(birds, skins, choice)
     }
 
-    /// The usual size of a bird, in pixels per unit. It can be a little larger when it is near.
-    fn size_of(&self, bird: usize) -> f32 {
+    /// The usual size of a bird, in pixels per unit. It can be a little larger when it is near. `None` if the bird is left out.
+    fn size_of(&self, bird: usize) -> Option<f32> {
         let sizes = self.actors.iter().filter_map(|actor| {
             let trip = actor.trip.as_ref().filter(|trip| trip.flying == bird);
             let flying = trip.map(|trip| trip.seat.size * trip.takeoff.size);
             flying.or((actor.bird == bird).then_some(actor.body.size))
         });
-        sizes.fold(1.0, f32::max)
+        sizes.reduce(f32::max)
     }
 
     /// All birds that can be seen at a moment, from back to front.
@@ -188,6 +195,12 @@ impl Scene {
 }
 
 impl Actor {
+    /// The position in the list of birds of the one that is in the air while this bird is away, and why it is that one.
+    pub fn in_flight(&self) -> Option<(usize, &[Reason])> {
+        let trip = self.trip.as_ref()?;
+        Some((trip.flying, &trip.reasons))
+    }
+
     /// From where the photo shows the bird.
     pub fn view(&self) -> View {
         self.body.view

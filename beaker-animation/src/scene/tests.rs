@@ -51,6 +51,7 @@ fn choice(seed: u64, plot: Plot) -> Choice {
         seed,
         moves: Moves::default(),
         plot,
+        most: 20,
     }
 }
 
@@ -370,7 +371,10 @@ fn everything_has_a_reason() {
 #[test]
 fn tags_follow_their_birds_calmly_and_keep_off_heads() {
     for (skins, scene) in scenes() {
-        let size = |text: &str| Point::new(7.0 * text.len() as f32, 22.0);
+        let size = |lines: &[String]| {
+            let longest = lines.iter().map(String::len).max().unwrap_or(0);
+            Point::new(7.0 * longest as f32, 22.0 * lines.len() as f32)
+        };
         let tags = Tags::new(&scene, &skins, size);
         let whole = Rect::around([Point::default(), Point::new(840.0, 560.0)]);
         let at = |k: usize| tags.at(k as f32 * FRAME);
@@ -390,16 +394,37 @@ fn tags_follow_their_birds_calmly_and_keep_off_heads() {
                     let jolt = before + after - tag.area.center() * 2.0;
                     assert!(jolt.length() < 2.5, "{jolt:?} at {k}");
                 }
-                let own = shown.iter().find(|shown| shown.actor == tag.actor);
-                let own = own.expect("its bird can be seen");
-                let Some(head) = skins[own.bird].rig.head else {
+                assert!(shown.iter().any(|shown| shown.actor == tag.actor));
+            }
+            // Of all birds, not only of its own one.
+            for bird in &shown {
+                let Some(head) = skins[bird.bird].rig.head else {
                     continue;
                 };
+                let head = bird.to_canvas(head.middle);
+                let clear = now.iter().filter(|tag| tag.opacity > 0.5);
                 seen += 1;
-                covered += usize::from(tag.area.contains(own.to_canvas(head.middle)));
+                covered += usize::from(clear.into_iter().any(|tag| tag.area.contains(head)));
             }
         }
         assert!(covered * 50 <= seen, "{covered} of {seen}");
+    }
+}
+
+#[test]
+fn a_few_birds_have_their_names_on_their_tags() {
+    for (count, lines) in [(3, 2), (9, 1)] {
+        let (mut birds, skins) = birds(&vec![InWater; count]);
+        for bird in &mut birds {
+            bird.about.names = Some(Names {
+                english: Some("Tufted Duck".into()),
+                ..Names::default()
+            });
+        }
+        let scene = Scene::new(&birds, &skins, &choice(1, Plot::Roam));
+        let tags = Tags::new(&scene, &skins, |_| Point::new(90.0, 20.0)).at(0.0);
+        assert!(!tags.is_empty() && tags.iter().all(|tag| tag.lines.len() == lines));
+        assert_eq!(tags[0].lines[0] == "Tufted Duck", lines == 2);
     }
 }
 
@@ -419,6 +444,113 @@ fn routes_show_where_birds_go() {
     let (birds, skins) = self::birds(&[InVegetation; 3]);
     let scene = Scene::new(&birds, &skins, &choice(1, Plot::Rest));
     assert!(scene.routes(&skins).iter().all(Vec::is_empty));
+}
+
+#[test]
+fn many_birds_are_too_many() {
+    let (mut birds, skins) = birds(&[OnGround; 30]);
+    for (k, bird) in birds.iter_mut().enumerate() {
+        // Most of them are of one species.
+        let name = if k < 20 {
+            "Common Crane".into()
+        } else {
+            format!("Bird {k}")
+        };
+        bird.about.names = Some(Names {
+            english: Some(name),
+            ..Names::default()
+        });
+    }
+    let choice = Choice {
+        most: 8,
+        ..choice(1, Plot::Roam)
+    };
+    let scene = Scene::new(&birds, &skins, &choice);
+    assert_eq!((scene.actors.len(), scene.left_out.len()), (8, 22));
+    let cranes = scene.actors.iter().filter(|actor| actor.bird < 20);
+    assert!((1..4).contains(&cranes.count()));
+    // Another number gives others.
+    let other = Scene::new(&birds, &skins, &Choice { seed: 2, ..choice });
+    let of = |scene: &Scene| Vec::from_iter(scene.left_out.iter().map(|(bird, _)| *bird));
+    assert!(of(&scene) != of(&other));
+}
+
+#[test]
+fn birds_with_a_missing_part_are_left_out_if_there_are_others() {
+    let (mut birds, skins) = birds(&[OnGround; 4]);
+    birds[0].is_cut[0] = true;
+    birds[1].head = None;
+    birds[2].about.others = 1;
+    let choice = choice(1, Plot::Roam);
+    let scene = Scene::new(&birds, &skins, &choice);
+    let why = Vec::from_iter(scene.left_out.iter().map(|(_, why)| why.known.as_str()));
+    assert_eq!(
+        why,
+        [
+            "Cut off by the edge of the photo",
+            "Its head cannot be seen",
+            "Overlaps another bird in its photo"
+        ]
+    );
+    let scene = Scene::new(&birds[..1], &skins[..1], &choice);
+    assert_eq!(scene.actors.len(), 1);
+}
+
+#[test]
+fn a_scene_becomes_a_gif() {
+    let (birds, skins) = birds(&[Flying, InWater, OnGround]);
+    let choice = Choice {
+        size: [300, 200],
+        seconds: 1.0,
+        ..choice(1, Plot::Roam)
+    };
+    let scene = Scene::new(&birds, &skins, &choice);
+    let picture = || {
+        let file = scene.stage.scenery.unwrap().file();
+        image::load_from_memory(file).unwrap().into_rgb8()
+    };
+    let plain = Reel::new(&scene, &birds, &skins, picture(), &[], 20.0);
+    let mut reel = Reel::new(&scene, &birds, &skins, picture(), &[], 20.0).explained();
+    assert!(plain.frame(0) != reel.frame(0));
+    let mut shares = Vec::new();
+    let gif = loop {
+        match reel.step().unwrap() {
+            crate::clip::Made::Share(share) => shares.push(share),
+            crate::clip::Made::All(gif) => break gif,
+        }
+    };
+    assert!(shares.is_sorted() && shares.last() == Some(&1.0));
+    let mut file = gif::DecodeOptions::new().read_info(&gif[..]).unwrap();
+    let mut time = 0;
+    while let Some(frame) = file.read_next_frame().unwrap() {
+        time += frame.delay;
+    }
+    assert_eq!((file.width(), file.height(), time), (300, 200, 100));
+}
+
+#[test]
+fn the_birds_of_a_stage_come_from_its_photo() {
+    let (mut birds, _) = birds(&[InWater; 2]);
+    // In widths of a photo that is twice as wide as high.
+    let part = |left: f32, top: f32| Rect {
+        left,
+        top,
+        right: left + 0.1,
+        bottom: top + 0.1,
+    };
+    birds[0].about.part = Some(part(0.2, 0.3));
+    birds[1].about.part = Some(part(0.6, 0.3));
+    let stage = Stage {
+        ratio: 2.0,
+        // The second one is roughly where somebody drew a box, and nothing is where the other one is.
+        birds: vec![[0.0, 0.0, 0.05, 0.05], [0.61, 0.58, 0.72, 0.8]],
+        ..Stage::of(Scenery::Dusk)
+    };
+    let (stage, cutouts) = stage.with_own(&birds);
+    let is_there = Vec::from_iter(cutouts.iter().map(Option::is_some));
+    assert_eq!(is_there, [false, true, true]);
+    assert_eq!((stage.birds.len(), stage.traits.len()), (3, 3));
+    assert!((stage.birds[1][1] - 0.6).abs() < 1e-4 && (stage.birds[2][0] - 0.2).abs() < 1e-4);
 }
 
 #[test]
