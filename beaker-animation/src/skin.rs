@@ -9,12 +9,13 @@ use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::Bird;
 use serde::{Deserialize, Serialize};
 
-use crate::bones::Pin;
 use crate::grid::Grid;
 use crate::limbs::Leg;
+use crate::pins::Pin;
 use crate::reason::{Reason, Source};
 use crate::rig::{is_beyond_neck, legs, Eye, Joint, Line, Rig, Shape};
-use crate::wings::{fields, from_line, Beat, CALM, STRONG};
+use crate::spread::from_line;
+use crate::wings::{fields, Beat, CALM, STRONG};
 
 /// Cells of the mesh along the longer side of the picture, and across an eye.
 const CELLS: f32 = 36.0;

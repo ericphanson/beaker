@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::grid::Grid;
 use crate::limbs::{Leg, Limbs, Wing};
 use crate::reason::{Reason, Source};
-use crate::wings;
+use crate::spread;
 
 /// An eye with less confidence is often a dark spot on the plumage.
 const SURE_EYE: f32 = 0.35;
@@ -466,7 +466,7 @@ impl Rig {
                 let joints = |k| [Joint::Shoulder(k), Joint::Wrist(k), Joint::WingTip(k)];
                 let mut joints = (0..limbs.wings.len()).flat_map(joints);
                 rig.sources.extend(from_photo(&mut joints));
-                let others = wings::from_outline(bird, &rig, &limbs, &shape);
+                let others = spread::from_outline(bird, &rig, &limbs, &shape);
                 let missing = 2 - rig.wings.len();
                 let (found, count) = (rig.wings.len(), others.len().min(missing));
                 rig.wings.extend(others.into_iter().take(missing));
