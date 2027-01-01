@@ -5,6 +5,7 @@
 //! explains the choices.
 
 pub mod air;
+mod brief;
 pub mod explain;
 pub mod frame;
 mod habit;
@@ -23,6 +24,7 @@ use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::{Bird, Perch};
 use serde::{Deserialize, Serialize};
 
+pub use brief::{Brief, Who};
 pub use habit::{Role, View};
 pub use plan::MARKED;
 pub use reel::Reel;
@@ -155,6 +157,7 @@ pub struct Zones {
 
 /// What happens in a scene.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Plot {
     /// Birds circle, fly by, swim along and walk around.
     #[default]
