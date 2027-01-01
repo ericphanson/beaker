@@ -19,8 +19,7 @@ mod trip;
 use std::collections::BTreeMap;
 
 use beaker_collage::geometry::{Point, Rect};
-use beaker_collage::setting::Wire;
-use beaker_collage::Bird;
+use beaker_collage::{Bird, Perch};
 use serde::{Deserialize, Serialize};
 
 pub use habit::{Role, View};
@@ -64,6 +63,8 @@ pub struct Actor {
     trip: Option<Trip>,
     /// Its feet can't be seen in the photo, so it stands behind something.
     is_hidden: bool,
+    /// What it sits on: the position in [`Scene::perches`].
+    pub perch: Option<usize>,
 }
 
 /// Where a bird is at a moment, and how it looks.
@@ -120,8 +121,8 @@ pub struct Scene {
     pub stage: Stage,
     /// The part of the stage's picture that is behind the birds, in fractions of the picture.
     pub part: Rect,
-    /// Wires on which birds sit. They are behind all birds.
-    pub wires: Vec<Wire>,
+    /// What birds sit on: a fence or something else in the picture, or wires, which are behind all birds.
+    pub perches: Vec<Perch>,
     pub actors: Vec<Actor>,
     /// Where the birds that are in the picture of the stage are on the canvas, in the order of [`Stage::birds`].
     pub own: Vec<Rect>,
@@ -222,6 +223,18 @@ impl Scene {
                 Some(line) if actor.role == Role::Perch => shown.depth = 2.0 + line,
                 Some(line) if actor.is_hidden => shown.depth = shown.depth.min(1.0 + line),
                 _ => {}
+            }
+            let perch = actor.perch.map(|perch| &self.perches[perch]);
+            if let Some(
+                perch @ Perch {
+                    stands: Some(y), ..
+                },
+            ) = perch
+            {
+                // Birds that stand on the ground in front of a fence are also in front of those that sit on it.
+                shown.depth = 1.0 + y;
+                let is_there = shown.bird == actor.bird && perch.kind.is_broad();
+                shown.ground = is_there.then_some((shown.base, 0.0));
             }
             Some(Shown { actor: k, ..shown })
         });

@@ -7,7 +7,6 @@ use beaker_collage::draw::{Finish, Sticker};
 use beaker_collage::geometry::{Dice, Point, Rect};
 use beaker_collage::image::imageops::{overlay, resize, FilterType};
 use beaker_collage::image::{RgbImage, Rgba, RgbaImage};
-use beaker_collage::setting::Wire;
 use beaker_collage::{Backdrop, Bird, Place};
 use rayon::prelude::*;
 
@@ -130,18 +129,15 @@ impl Layer {
 }
 
 impl Scene {
-    /// The wires, which are between the stage and everything else, and never move.
+    /// The wires that beaker draws. They are between the stage and everything else, and never move.
     pub fn wires(&self) -> Layer {
         let mut layer = Layer::plain([58, 60, 66]);
-        for Wire([a, b, c], width) in &self.wires {
-            let on = |k: u32| {
-                let t = k as f32 / 48.0;
-                (
-                    *a * ((1.0 - t) * (1.0 - t)) + *b * (2.0 * t * (1.0 - t)) + *c * (t * t),
-                    1.0,
-                )
-            };
-            layer.line(&Vec::from_iter((0..=48).map(on)), *width);
+        let width = (0.0026 * self.size[0].min(self.size[1]) as f32).max(1.2);
+        for perch in self.perches.iter().filter(|perch| perch.is_drawn) {
+            layer.line(
+                &Vec::from_iter(perch.line.iter().map(|at| (*at, 1.0))),
+                width,
+            );
         }
         layer
     }

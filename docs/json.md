@@ -227,6 +227,15 @@ Heights are fractions of the height of the photo from the top, and widths are fr
 | ground | The far and the near edge of the ground on which birds can stand. Omit it if there is none |
 | across | The left and the right end of the water and the ground, if they don't go from side to side, such as `[0.1,0.7]` |
 | horizon | The height of the horizon, or where it would be without the trees or hills in front of it. It can be negative, if the camera looked down. Birds get smaller toward it. Without it, all birds have about the same distance |
+| perches | Where birds can sit, such as on a wall. If it is missing, beaker strings wires in front of the sky |
+
+Each object in `perches` is something on which birds sit:
+
+| Field of a perch | Meaning |
+|:--|:--|
+| kind | `bough`, `fence`, `railing`, `post`, `bench`, `wall`, `bridge` or `roof` (or `wire`). It decides which birds from the ground can also be there, and how the feet stand on it |
+| line | The edge on which the feet are, from left to right, such as `[[0.1,0.62],[0.4,0.6]]`. A single point, such as the top of a post, has room for one bird |
+| stands | The height in the photo at which it stands on the ground. Birds on it get smaller if that is far away. Omit it if it is near |
 
 Beaker finds the birds that are in the photo already. They stay where they are, the others can go behind them, and if beaker knows their species, all birds get the right size compared with them.
 
