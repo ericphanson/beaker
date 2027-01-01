@@ -37,7 +37,7 @@ We trained two candidates on all 11,997 photos of COCO, one with the photos of h
 
 | On dev | With high grass | Without |
 |---|---|---|
-| Cells of COCO val2017 that are right | 91.6% | 91.6% |
+| Cells of COCO val2017 that are right | 91.6% | 91.5% |
 | Cells of held-out photos of high grass that count as ground | 1% | 3% |
 | Birds in a wrong place: COCO val2017 | 2.0% | 1.8% |
 | Birds in a wrong place: 21 stages (photos with over 10%) | 2.0% (1 of 19) | 3.0% (2 of 19) |
@@ -73,4 +73,12 @@ One agent labels all 120 test photos, and decides about the criteria. A second a
 
 We also report these numbers, which have no criterion: how much better the map is than the rows in which the photo's own birds swim or stand, how often the score is low if the map is wrong, how far the end of the sky is off, and how much the horizon changes the size of a bird.
 
-`detector_model/stages/criteria.py` computes the numbers and checks the criteria.
+With about 35 offered photos, one or two criteria can be missed by bad luck. So for each criterion we report the 95% interval, and whether it is clearly met (the whole interval is on the right side of the limit), met within the uncertainty, missed within the uncertainty, or clearly missed. What the result means was also written down before the comparison:
+
+- **Use the map** if at most 10% of the birds are in a wrong place, and at most one other criterion is missed, and that one only within the uncertainty.
+- **Use it only as a suggestion that people confirm** if at most 10% of the birds are in a wrong place, but more than that is missed. Then the bands are shown, and people can drag their edges.
+- **Don't use it** if more than 10% of the birds are in a wrong place. Then own photos as stages stay manual.
+
+There is no second try on these photos.
+
+`detector_model/stages/criteria.py` computes the numbers, checks the criteria and applies this rule.

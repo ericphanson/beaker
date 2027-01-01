@@ -111,6 +111,27 @@ CRITERIA = {
 }
 
 
+def judged(name: str, value: float, low: float, high: float) -> str:
+    """Whether the criterion is met, and whether the whole interval is on the same side of the limit."""
+    way, limit = CRITERIA[name]
+    if way == "most":
+        value, low, high, limit = -value, -high, -low, -limit
+    if value >= limit:
+        return "clearly met" if low >= limit else "met within the uncertainty"
+    return "clearly missed" if high < limit else "missed within the uncertainty"
+
+
+def verdict(results: dict[str, str]) -> str:
+    """What the result means. This rule was written down before the comparison with the test labels."""
+    others = dict(results)
+    if "missed" in others.pop("birds in a wrong place"):
+        return "don't use the map: own photos as stages stay manual"
+    missed = [result for result in others.values() if "missed" in result]
+    if not missed or missed == ["missed within the uncertainty"]:
+        return "use the map"
+    return "use the map as a suggestion that people confirm"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -140,14 +161,16 @@ def main() -> None:
         f"{(small.score >= OFFERED).sum()} offered, "
         f"{(small.model.notna() & (small.score >= OFFERED)).sum()} of them with a band"
     )
+    results = {}
     for name, value in found.items():
         low, high = draws[name].quantile([0.025, 0.975])
         line = f"{name:39} {value:6.1%}  ({low:.1%} to {high:.1%})"
         if name in CRITERIA:
             way, limit = CRITERIA[name]
-            passed = value >= limit if way == "least" else value <= limit
-            line += f"  at {way} {limit:.0%}: {'passed' if passed else 'FAILED'}"
+            results[name] = judged(name, value, low, high)
+            line += f"  at {way} {limit:.0%}: {results[name]}"
         print(line)
+    print(f"Verdict: {verdict(results)}")
     sky = (table.sky - table["sky by hand"]).abs()[table.good == 1]
     print(f"end of the sky within 5% of the height: {(sky <= 0.05).mean():.0%}")
     there = table[table.horizon.notna() & table["horizon by hand"].notna()]
