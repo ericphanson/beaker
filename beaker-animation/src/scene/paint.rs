@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use beaker_collage::bough::Planted;
 use beaker_collage::draw::{Finish, Sticker};
 use beaker_collage::geometry::{Dice, Point, Rect};
 use beaker_collage::image::imageops::{overlay, resize, FilterType};
@@ -14,6 +15,7 @@ use super::air::Air;
 use super::{Light, Role, Scene, Shown, IN_FRONT};
 use crate::rig::{Fix, Rig};
 use crate::skin::{smooth, Skin};
+use crate::sway::Swaying;
 
 const TAU: f32 = std::f32::consts::TAU;
 
@@ -23,7 +25,7 @@ pub enum Look {
     /// The picture of a bird. The triangles are those of its [`Skin`].
     Bird(usize),
     Plain([u8; 3]),
-    /// The picture of a plant, by its position in [`Scene::plants`]. The triangles are those of its [`plant`].
+    /// The picture of a plant, by its position in [`Scene::plants`]. [`plant`] has its triangles.
     Plant(usize),
     /// One of the birds in the picture of the stage, by its position in [`Stage::birds`](super::Stage::birds). The four vertices are
     /// the corners of its box. It is drawn again, because another bird is behind it.
@@ -386,8 +388,7 @@ pub struct Stickers {
     pictures: Vec<Option<Picture>>,
     /// Those that are in the picture of the stage, as large as on the canvas, and where they are.
     own: Vec<Option<(RgbaImage, [i64; 2])>>,
-    /// The plants with their triangles.
-    plants: Vec<(Picture, Vec<[u32; 3]>)>,
+    plants: Vec<Waving>,
 }
 
 /// The mesh of a bird for a scene, in which birds have no border and no shadow around them.
@@ -422,20 +423,20 @@ pub fn picture(bird: &Bird, skin: &Skin, size: f32) -> (RgbaImage, Vec<Point>) {
     (picture, uv)
 }
 
-/// The picture of a plant in a scene, by its position in [`Scene::plants`], and its mesh, whose points are fractions of the picture.
-/// `scale` is how many pixels one of the canvas becomes. [`Scene::light`] still has to shine on it.
-pub fn plant(scene: &Scene, plant: usize, cutout: &Bird, scale: f32) -> (RgbaImage, Layer) {
+/// The picture of a plant for a scene or a collage, and its mesh, whose points are fractions of the picture. `scale` is how many
+/// pixels one of the canvas becomes. [`Scene::light`] still has to shine on it.
+pub fn plant(
+    swaying: &Swaying,
+    planted: &Planted,
+    cutout: &Bird,
+    scale: f32,
+) -> (RgbaImage, Vec<Point>, Vec<[u32; 3]>) {
     /// The picture is a little finer than what is shown, or it would get blurred when it bends.
     const FINER: f32 = 1.25;
-    let swaying = &scene.swaying[plant];
-    let place = scene.plants[plant].planted.place(0, cutout);
+    let place = planted.place(0, cutout);
     let size = (place.size * scale * FINER).min(1.5 * cutout.unit);
-    let sticker = Sticker::new(
-        cutout,
-        &Place::new(0, Point::default(), size),
-        size,
-        &Finish::PLAIN,
-    );
+    let upright = Place::new(0, Point::default(), size);
+    let sticker = Sticker::new(cutout, &upright, size, &Finish::PLAIN);
     let picture = sticker.picture();
     let corner = Point::new(sticker.corner[0] as f32, sticker.corner[1] as f32);
     let [wide, high] = [cutout.pixels.width(), cutout.pixels.height()].map(|side| side as f32);
@@ -459,17 +460,35 @@ pub fn plant(scene: &Scene, plant: usize, cutout: &Bird, scale: f32) -> (RgbaIma
             columns.any(|x| picture.get_pixel(x, y).0[3] > 0)
         })
     };
-    let mesh = Layer {
-        triangles: swaying
-            .triangles
-            .iter()
-            .filter(is_covered)
-            .copied()
-            .collect(),
-        points: uv,
-        ..Layer::new(Look::Plant(plant))
-    };
-    (picture, mesh)
+    let triangles = swaying.triangles.iter().filter(is_covered);
+    let triangles = triangles.copied().collect();
+    (picture, uv, triangles)
+}
+
+/// A plant that is painted for a file.
+pub(crate) struct Waving {
+    picture: Picture,
+    triangles: Vec<[u32; 3]>,
+}
+
+impl Waving {
+    pub fn new(swaying: &Swaying, planted: &Planted, cutout: &Bird, light: Light) -> Self {
+        let (picture, uv, triangles) = plant(swaying, planted, cutout, 1.0);
+        Self {
+            picture: Picture::of(picture, uv, light),
+            triangles,
+        }
+    }
+
+    /// `points` are those of the mesh on the canvas.
+    pub fn paint(&self, canvas: &mut RgbaImage, points: &[Point]) {
+        let uv = &self.picture.uv;
+        let paint = |k: [usize; 3], [a, b, c]: [f32; 3]| {
+            let uv = uv[k[0]] * a + uv[k[1]] * b + uv[k[2]] * c;
+            (self.picture.sample(uv), 1.0)
+        };
+        fill(canvas, points, &self.triangles, paint);
+    }
 }
 
 impl Picture {
@@ -592,12 +611,11 @@ impl Stickers {
 
     /// Adds the cutouts of [`Scene::plants`], in the same order.
     pub fn with_plants(mut self, scene: &Scene, cutouts: &[Bird]) -> Self {
-        let drawn = |(k, cutout): (usize, &Bird)| {
-            let (picture, mesh) = plant(scene, k, cutout, 1.0);
-            let picture = Picture::of(picture, mesh.points, scene.light);
-            (picture, mesh.triangles)
-        };
-        self.plants = cutouts.iter().enumerate().map(drawn).collect();
+        let plants = scene.plants.iter().zip(&scene.swaying).zip(cutouts);
+        let plants = plants.map(|((plant, swaying), cutout)| {
+            Waving::new(swaying, &plant.planted, cutout, scene.light)
+        });
+        self.plants = plants.collect();
         self
     }
 
@@ -625,12 +643,8 @@ impl Stickers {
                     continue;
                 }
                 Look::Plant(number) => {
-                    if let Some((plant, triangles)) = self.plants.get(number) {
-                        let paint = |k: [usize; 3], [a, b, c]: [f32; 3]| {
-                            let uv = plant.uv[k[0]] * a + plant.uv[k[1]] * b + plant.uv[k[2]] * c;
-                            (plant.sample(uv), 1.0)
-                        };
-                        fill(canvas, &layer.points, triangles, paint);
+                    if let Some(plant) = self.plants.get(number) {
+                        plant.paint(canvas, &layer.points);
                     }
                     continue;
                 }

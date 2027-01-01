@@ -182,16 +182,17 @@ impl Collages {
     }
 
     /// The plants on which the birds sit.
-    pub fn plants(&self) -> &[Decoration] {
-        let arranged = self.stage.arranged.as_ref();
-        arranged.map_or(&[], |arranged| &arranged.plants)
+    pub fn plants(&self) -> Vec<Decoration> {
+        let arranged = self.stage.arranged.iter();
+        let plants = arranged.flat_map(|arranged| &arranged.grove.plants);
+        plants.map(|plant| plant.decoration).collect()
     }
 
     /// The decorations whose files the picture needs.
     pub fn needed(&self) -> Vec<Decoration> {
         let around = self.choice.decorations.iter().map(|one| one.what);
         let around = around.filter(|_| self.can_move());
-        around.chain(self.plants().iter().copied()).collect()
+        around.chain(self.plants()).collect()
     }
 
     /// Asks for the files of the decorations, and for what a finger can touch of them.

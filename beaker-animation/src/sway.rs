@@ -116,12 +116,11 @@ impl Moved {
 }
 
 impl Held {
-    pub fn now(&self, moved: &[Moved]) -> Point {
-        let all = self
-            .by
-            .iter()
-            .map(|(k, share)| moved[*k].off(self.at) * *share);
-        all.fold(self.at, |sum, off| sum + off)
+    /// How far it has moved.
+    pub fn off(&self, moved: &[Moved]) -> Point {
+        let all = self.by.iter();
+        let all = all.map(|(k, share)| moved[*k].off(self.at) * *share);
+        all.fold(Point::default(), |sum, off| sum + off)
     }
 }
 
@@ -262,9 +261,15 @@ impl Swaying {
         moved
     }
 
+    /// Where the points of the mesh are on the canvas without any wind.
+    pub fn rest(&self) -> Vec<Point> {
+        self.mesh.iter().map(|held| held.at).collect()
+    }
+
     /// Where the points of the mesh are on the canvas then.
     pub fn points(&self, moved: &[Moved]) -> Vec<Point> {
-        self.mesh.iter().map(|held| held.now(moved)).collect()
+        let points = self.mesh.iter();
+        points.map(|held| held.at + held.off(moved)).collect()
     }
 }
 

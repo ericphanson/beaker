@@ -1,5 +1,7 @@
 //! Plants on which birds can sit: where that is, and where such a plant is on the canvas.
 
+use serde::{Deserialize, Serialize};
+
 use crate::bird::Bird;
 use crate::decor::Decoration;
 use crate::geometry::{Dice, Point, Rect};
@@ -60,7 +62,7 @@ pub struct Limb {
 }
 
 /// A plant at its place on a canvas, which is known before somebody has its picture.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Planted {
     pub decoration: Decoration,
     /// Where its pivot is, in pixels.

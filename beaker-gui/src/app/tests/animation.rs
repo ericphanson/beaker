@@ -197,6 +197,34 @@ fn decorations_stand_still_between_the_birds() {
 }
 
 #[test]
+fn a_branch_moves_in_the_wind_with_its_birds() {
+    let mut gui = collages_at(20.0, [1280.0, 800.0]);
+    let collages = &mut gui.state_mut().views.collages;
+    collages.choose_design(Kind::Branch);
+    rest(&mut gui);
+    go(&mut gui, Place::Animation);
+    let furthest = |gui: &Gui| {
+        let sway = gui.state().views.collages.sway();
+        assert!(!sway.is_empty());
+        let far = sway.iter().flatten().map(|off| off.length());
+        far.fold(0.0, f32::max)
+    };
+    let mut most = 0.0_f32;
+    for _ in 0..5 {
+        watch(&mut gui, 10);
+        most = most.max(furthest(&gui));
+    }
+    assert!((1.0..60.0).contains(&most), "{most}");
+    // Without any motion, there is no wind, either.
+    for one in Move::ALL.into_iter().filter(|one| *one != Move::Hop) {
+        click(&mut gui, one.title());
+    }
+    watch(&mut gui, 10);
+    gui.run_steps(60);
+    assert!(furthest(&gui) < 0.01);
+}
+
+#[test]
 fn a_joint_that_is_dragged_changes_only_its_bird() {
     for size in [PHONE, [1280.0, 800.0]] {
         let mut gui = animation(size);

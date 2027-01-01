@@ -318,7 +318,7 @@ impl Scene {
         let plants = Vec::from_iter((0..self.plants.len()).map(|plant| self.bent(plant, time)));
         for bird in &mut shown {
             if let Some((plant, held)) = &self.actors[bird.actor].holds_on {
-                let off = held.now(&plants[*plant]) - held.at;
+                let off = held.off(&plants[*plant]);
                 (bird.at, bird.base) = (bird.at + off, bird.base + off);
             }
         }

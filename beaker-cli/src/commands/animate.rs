@@ -14,11 +14,12 @@ use beaker::animation::scene::explain::label;
 use beaker::animation::scene::paint::skin;
 use beaker::animation::scene::{self, Actor, Changes, Choice, Reel, Stage};
 use beaker::animation::{
-    key, Act, Clip, Lively, Moves, Part, Reason, Rig, Scene, Skin, Source, Way, Wish,
+    key, Act, Boughs, Clip, Lively, Moves, Part, Reason, Rig, Scene, Skin, Source, Way, Wish,
 };
 use beaker::collage::geometry::{median, Point};
 use beaker::collage::{
-    arrange, backdrop, bough, credit, save_memory, Bird, Credit, Design, Layout, Place, Shape,
+    arrange, backdrop, bough, credit, save_memory, Bird, Credit, Decoration, Design, Layout, Place,
+    Shape,
 };
 use beaker::count;
 use beaker::detector::whole;
@@ -169,6 +170,11 @@ fn check(args: &Animate) -> Result<()> {
     let is_text = matches!(args.layout, Some(Layout::Shape(Shape::Text(_))));
     check_usage(args.text.is_none() || is_text, "--text needs --layout text")?;
     collage::check_text("--text", args.text.as_deref())?;
+    let has_wind = matches!(args.layout, None | Some(Layout::Branch));
+    check_usage(
+        args.wind.is_none() || has_wind,
+        "--wind needs a scene or --layout branch, where it moves the plants",
+    )?;
     let (is_right, why) = match &args.background {
         Background::Auto | Background::Picture | Background::File(_) => (true, ""),
         Background::Transparent => (false, "an animation cannot be transparent"),
@@ -606,12 +612,8 @@ fn in_scene(
             &scene,
             &image::load_from_memory(backdrop::WIND)?.into_rgb8(),
         );
-        let plants = scene.plants.iter().map(|plant| {
-            let plant = plant.planted.decoration;
-            let picture = image::load_from_memory(plant.file())?;
-            Ok(plant.cutout(picture.into_rgba8()))
-        });
-        let plants = plants.collect::<Result<Vec<_>>>()?;
+        let plants = scene.plants.iter().map(|plant| plant.planted.decoration);
+        let plants = cutouts(&Vec::from_iter(plants))?;
         let reel = Reel::new(Arc::clone(&scene), birds, skins, picture, &own, air, FRAMES);
         let mut reel = reel.with_plants(&plants);
         if args.explain {
@@ -667,12 +669,33 @@ fn in_scene(
     })
 }
 
+/// The cutouts of plants.
+fn cutouts(plants: &[Decoration]) -> Result<Vec<Bird>> {
+    let cutout = |plant: &Decoration| {
+        let picture = image::load_from_memory(plant.file())?;
+        Ok(plant.cutout(picture.into_rgba8()))
+    };
+    plants.iter().map(cutout).collect()
+}
+
 /// The birds of a collage move in their places.
 fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Result<Film> {
-    let birds = &cast.birds;
+    let is_branch = matches!(layout, Layout::Branch);
     let mut like = like_collage(args, layout);
-    if like.background == Background::Picture {
-        let scenery = backdrop::best(&Vec::from_iter(birds), args.seed);
+    let whole;
+    let mut birds = &cast.birds;
+    if is_branch {
+        // A piece of its perch beside a bird would hang in the air.
+        let birds_alone = birds.iter().cloned().map(Bird::without_loose_pieces);
+        whole = Vec::from_iter(birds_alone);
+        birds = &whole;
+    }
+    if like.background == Background::Picture || is_branch && like.background == Background::Auto {
+        let choose = match is_branch {
+            true => backdrop::behind_boughs,
+            false => backdrop::best,
+        };
+        let scenery = choose(&Vec::from_iter(birds), args.seed);
         like.background = Background::Scenery(scenery);
     }
     let backdrop = collage::picture_of(&like.background)?;
@@ -729,6 +752,13 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
         label(&mut above, birds, &Vec::from_iter(cast));
     }
     let mut clip = Clip::new(below, Some(above), args.seconds, FRAMES);
+    let boughs = &arrangement.setting.boughs;
+    let plants = Vec::from_iter(boughs.iter().map(|planted| planted.decoration));
+    if !boughs.is_empty() {
+        let (wide, strength) = (width as f32, args.wind.unwrap_or(1.0));
+        let in_wind = Boughs::new(boughs, wide, strength, args.seconds, args.seed);
+        clip = clip.with_boughs(in_wind, boughs, &cutouts(&plants)?);
+    }
     for (puppet, act) in puppets.into_iter().zip(acts) {
         clip.add(puppet, act);
     }
@@ -762,7 +792,7 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
         InAnimation {
             file: String::new(),
             background: background.clone(),
-            credits: collage::credits_of(&like, &[]),
+            credits: collage::credits_of(&like, &plants),
             stage: None,
             birds: moving,
             left_out: others.into_iter().map(left_out).collect(),

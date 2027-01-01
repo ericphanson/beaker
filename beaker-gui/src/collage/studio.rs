@@ -5,12 +5,14 @@
 //! above them. Patterns and prints come as a whole.
 
 pub mod animation;
+mod grove;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
 pub mod scene;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 
+pub use grove::Grove;
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::Desk;
 #[cfg(target_arch = "wasm32")]
@@ -25,7 +27,7 @@ use std::sync::Arc;
 use anyhow::{ensure, Context, Result};
 use beaker::collage::decor::{self, Site, Spot};
 use beaker::collage::dial::Dial;
-use beaker::collage::draw::{draw, Sticker};
+use beaker::collage::draw::Sticker;
 use beaker::collage::joints::Joints;
 use beaker::collage::pattern::fit::Search;
 use beaker::collage::pattern::kaleidoscope::{Head, Kaleidoscope, Layer, Source};
@@ -44,6 +46,8 @@ use super::cutouts::joints_on;
 use super::{Closeness, Decorated, Hand, Paper, Plan};
 use crate::examples;
 
+/// Birds move on a stage whose sides have this product, so that a picture with more pixels changes nothing.
+pub const STAGE: f32 = 1000.0 * 1000.0;
 /// Pixels of a preview from side to side.
 pub const PREVIEW: u32 = 256;
 /// A texture of a bird is made again if its place is larger or smaller by this factor.
@@ -135,7 +139,7 @@ pub struct Arranged {
     /// The numbers of the decorations, and whether they are in front of the birds.
     pub decorations: Vec<(u32, bool)>,
     /// The plants on which the birds sit.
-    pub plants: Vec<Decoration>,
+    pub grove: Grove,
     /// The birds in the order of the list from which they were arranged. It is another one than in the plan if birds have
     /// taken free places.
     pub order: Vec<u32>,
@@ -154,6 +158,11 @@ pub struct Arranged {
     pub colors: Vec<[u8; 3]>,
 }
 
+/// From the pixels of a picture to the stage on which birds move.
+pub fn scale([width, height]: [u32; 2]) -> f32 {
+    (STAGE / (width as f32 * height as f32).max(1.0)).sqrt()
+}
+
 /// Pictures come beside it, in RGBA. The opacity is multiplied in, as egui expects it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Answer {
@@ -165,6 +174,12 @@ pub enum Answer {
         number: u64,
         is_above: bool,
         size: [u32; 2],
+    },
+    /// The plants on which the birds sit, and the sizes of their pictures. After the pictures come two layers for each of them:
+    /// its mesh, whose points are fractions of the picture, and where these points are on the canvas of the stage.
+    Plants {
+        number: u64,
+        sizes: Vec<[u32; 2]>,
     },
     /// A bird with its border and its shadow, as it was photographed. `area` is where it is: left, top, width and height
     /// in units of the bird.
@@ -293,6 +308,7 @@ enum Step {
     Backdrop,
     Arrange,
     Below,
+    Plants,
     Above,
     Whole,
     Cutout,
@@ -525,15 +541,6 @@ impl Studio {
         }
     }
 
-    /// Draws what is behind the birds: wires, paper or plants.
-    fn draw_below(&self, canvas: &mut RgbaImage, found: &Arrangement, finish: &Finish) {
-        found.setting.draw_below(canvas, finish);
-        let (mut plants, mut cutouts) = (found.clone(), Vec::new());
-        plants.places.clear();
-        plants.plant(&mut cutouts, |plant| self.cutout_of(plant));
-        draw(canvas, &cutouts, &plants.places, finish);
-    }
-
     /// Pixels of the photo of a bird. They replace those of another bird.
     pub fn see(&mut self, bird: u32, head: Head, closeness: Closeness, layer: Layer) {
         let same = self.photo.take().filter(|photo| photo.bird == bird);
@@ -575,7 +582,8 @@ impl Studio {
                     Design::Pattern(_) => vec![Step::Whole],
                     Design::Layout(_) if plan.print.is_some() => vec![Step::Arrange, Step::Whole],
                     Design::Layout(_) => {
-                        vec![Step::Backdrop, Step::Arrange, Step::Below, Step::Above]
+                        use Step::{Above, Arrange, Backdrop, Below, Plants};
+                        vec![Backdrop, Arrange, Below, Plants, Above]
                     }
                 };
                 self.show = Some(Show {
@@ -1196,10 +1204,9 @@ impl Studio {
                 let known = numbers.iter().zip(birds);
                 let known =
                     known.filter(|(number, bird)| **number < STAND_INS && !bird.is_decoration);
-                let plants = found.setting.boughs.iter();
                 let arranged = Arranged {
                     number,
-                    plants: plants.map(|plant| plant.decoration).collect(),
+                    grove: Grove::of(found),
                     size: found.size,
                     places: places.collect(),
                     decorations: decorations.collect(),
@@ -1226,10 +1233,7 @@ impl Studio {
                 let is_empty = if is_above {
                     setting.mat.is_none() && setting.captions.is_empty()
                 } else {
-                    let has_any = setting.paper.is_some()
-                        || !setting.wires.is_empty()
-                        || !setting.boughs.is_empty();
-                    !has_any && free.is_empty()
+                    setting.paper.is_none() && setting.wires.is_empty() && free.is_empty()
                 };
                 let layer = |size| Answer::Layer {
                     number,
@@ -1246,7 +1250,7 @@ impl Studio {
                 if is_above {
                     found.setting.draw_above(&mut canvas, &finish);
                 } else {
-                    self.draw_below(&mut canvas, &found, &finish);
+                    found.setting.draw_below(&mut canvas, &finish);
                     if !free.is_empty() {
                         let behind = self.canvas(plan.paper, canvas.dimensions().into(), true)?;
                         draw_free(
@@ -1262,6 +1266,12 @@ impl Studio {
                 }
                 let size = canvas.dimensions().into();
                 Ok(vec![(layer(size), Some(premultiplied(canvas)))])
+            }
+            Step::Plants => {
+                let found = found.as_ref().context("there is no arrangement")?;
+                let grove = Grove::of(&found.arrangement);
+                let (sizes, bytes) = self.plants_of(&grove, view[0] as f32);
+                Ok(vec![(Answer::Plants { number, sizes }, Some(bytes))])
             }
             Step::Whole => {
                 let view = if show.is_rough {
@@ -2271,10 +2281,17 @@ mod tests {
             let (mut plants, mut below) = (Vec::new(), None);
             for (answer, picture) in told {
                 match answer {
-                    Answer::Arranged(arranged) => plants = arranged.plants,
-                    Answer::Layer {
-                        is_above: false, ..
-                    } => below = picture,
+                    Answer::Arranged(arranged) => {
+                        let all = arranged.grove.plants.iter();
+                        plants = Vec::from_iter(all.map(|plant| plant.decoration));
+                    }
+                    Answer::Plants { sizes, .. } => {
+                        // Without the meshes after them.
+                        let pixels = sizes.iter().map(|[width, height]| 4 * width * height);
+                        let mut bytes = picture.unwrap_or_default();
+                        bytes.truncate(pixels.sum::<u32>() as usize);
+                        below = Some(bytes);
+                    }
                     _ => {}
                 }
             }

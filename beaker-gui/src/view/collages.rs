@@ -1534,6 +1534,7 @@ impl Collages {
             pin,
             is_transparent: self.choice.recipe.paper == Paper::Transparent,
             bend: None,
+            sway: &[],
         };
         self.stage.paint(ui, canvas, &self.cast.birds, &wish);
         if let Some(Fresh { bird, area }) = &self.fresh {
@@ -2100,7 +2101,7 @@ impl Collages {
             .ordered
             .as_ref()
             .is_some_and(|(number, ..)| *number > self.stage.shown.max(self.outdated));
-        let plants = self.plants().to_vec();
+        let plants = self.plants();
         self.decor.plant(live, &plants);
         let is_branch = kind == Kind::Branch;
         if is_branch && !self.decor.plant_small(live, Place::Large) {

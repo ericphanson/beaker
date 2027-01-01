@@ -28,7 +28,7 @@ use beaker_animation::clip::Made;
 use beaker_animation::draw::Puppet;
 use beaker_animation::scene::air::Air;
 use beaker_animation::scene::{Changes, Choice, Plot, Reel, Scene, Stage};
-use beaker_animation::{Act, Clip, Moves, Part, Reason, Rig, Skin, Wish};
+use beaker_animation::{Act, Boughs, Clip, Moves, Part, Reason, Rig, Skin, Wish};
 use beaker_collage::backdrop::WIND;
 use beaker_collage::geometry::median;
 use beaker_collage::image::imageops::{overlay, resize, FilterType};
@@ -114,12 +114,8 @@ fn main() -> Result<()> {
         }
     };
     let air = Air::new(&scene, &image::load_from_memory(WIND)?.into_rgb8());
-    let plants = scene.plants.iter().map(|plant| {
-        let plant = plant.planted.decoration;
-        let picture = image::load_from_memory(plant.file())?;
-        Ok(plant.cutout(picture.into_rgba8()))
-    });
-    let plants = plants.collect::<Result<Vec<_>>>()?;
+    let plants = scene.plants.iter().map(|plant| plant.planted.decoration);
+    let plants = cutouts_of(plants)?;
     let reel = Reel::new(
         Arc::clone(&scene),
         &birds,
@@ -207,7 +203,13 @@ fn raw(frame: impl Fn(usize) -> RgbaImage + Sync, count: usize, options: &Option
 /// Like `beaker animate --layout`.
 fn collage(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
     let layout: String = options.get("layout", "ring".into());
-    let layouts = [Layout::Ring, Layout::Packed, Layout::Group, Layout::Wires];
+    let layouts = [
+        Layout::Ring,
+        Layout::Packed,
+        Layout::Group,
+        Layout::Wires,
+        Layout::Branch,
+    ];
     let mut layouts = layouts.into_iter();
     let layout = layouts.find(|one| format!("{one:?}").eq_ignore_ascii_case(&layout));
     let seed = options.get("seed", 1);
@@ -239,6 +241,13 @@ fn collage(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
     let seconds = options.get("seconds", 40.0);
     let acts = acts(&puppets, seconds, seed, options);
     let mut clip = Clip::new(below, Some(above), seconds, FRAMES);
+    let boughs = &arrangement.setting.boughs;
+    if !boughs.is_empty() {
+        let (wide, strength) = (arrangement.size[0] as f32, options.get("wind", 1.0));
+        let plants = Boughs::new(boughs, wide, strength, seconds, seed);
+        let cutouts = cutouts_of(boughs.iter().map(|planted| planted.decoration))?;
+        clip = clip.with_boughs(plants, boughs, &cutouts);
+    }
     for (puppet, act) in puppets.into_iter().zip(acts) {
         if options.get("why", 0) == 1 {
             say(&format!("Bird {}", puppet.place.bird), &act.reasons);
@@ -252,6 +261,14 @@ fn collage(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
         save(out, || clip.step())?;
     }
     Ok(())
+}
+
+fn cutouts_of(plants: impl Iterator<Item = Decoration>) -> Result<Vec<Bird>> {
+    let cutout = |plant: Decoration| {
+        let picture = image::load_from_memory(plant.file())?;
+        Ok(plant.cutout(picture.into_rgba8()))
+    };
+    plants.map(cutout).collect()
 }
 
 fn acts(puppets: &[Puppet], seconds: f32, seed: u64, options: &Options) -> Vec<Act> {

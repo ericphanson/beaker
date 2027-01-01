@@ -566,10 +566,17 @@ impl Studio {
     fn picture_of_plant(&mut self) -> Option<Vec<Told>> {
         let set = self.scene.scenes.last()?;
         let (number, k) = (set.number, set.planted);
-        let plant = set.scene.plants.get(k)?.planted.decoration;
-        let cutout = self.birds.get(&(PLANTS + plant as u32))?;
+        let planted = &set.scene.plants.get(k)?.planted;
+        let cutout = self.birds.get(&(PLANTS + planted.decoration as u32))?;
         let scale = set.view[0] as f32 / set.scene.size[0] as f32;
-        let (mut picture, mesh) = paint::plant(&set.scene, k, &cutout.bird, scale);
+        let swaying = set.scene.swaying.get(k)?;
+        let (mut picture, points, triangles) = paint::plant(swaying, planted, &cutout.bird, scale);
+        let mesh = Layer {
+            look: Look::Plant(k),
+            points,
+            opacity: Vec::new(),
+            triangles,
+        };
         set.scene.light.shine(&mut picture);
         let answer = Answer::Plant {
             number,

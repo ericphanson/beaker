@@ -144,6 +144,12 @@ pub fn acts(parts: &[Part], (moves, lively): How) -> Vec<Act> {
     Act::all(parts, moves, lively, SECONDS, 0)
 }
 
+/// How strong the wind in the plants of a collage is. 1 is as usual. Whoever switches everything off wants a picture that is
+/// still.
+pub fn wind((moves, lively): How) -> f32 {
+    f32::from(u8::from(moves.breathe > 0.0 && lively.much > 0.0))
+}
+
 /// A part of a photo that has a place for birds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Band {

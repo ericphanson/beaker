@@ -27,7 +27,7 @@ use crate::bones;
 use crate::collage::animation::{How, Make, Motion, Move, Way, MOST};
 use crate::collage::studio::animation::{Actor, Answer, Order};
 use crate::collage::studio::scene::Order as OfScene;
-use crate::collage::studio::{Desk, Order as Any};
+use crate::collage::studio::{Desk, Grove, Order as Any};
 use crate::collage::{self, Format, Paper, Plan};
 use crate::collection::Item;
 use crate::frame::DrawerSize;
@@ -68,9 +68,9 @@ pub struct Animation {
     frames: Frames,
     /// When they went on, in seconds.
     last: f64,
-    /// What the frames show: how the birds move, and the version and the place of each one when all were there. Whenever it
-    /// changes, another round begins.
-    wanted: (How, Vec<(u32, Place)>),
+    /// What the frames show: how the birds move, the plants, and the version and the place of each bird when all were there.
+    /// Whenever it changes, another round begins.
+    wanted: (How, Grove, Vec<(u32, Place)>),
     round: u32,
     /// The round of the last frame that was on the screen.
     shown: Option<u32>,
@@ -81,6 +81,7 @@ pub struct Animation {
     /// got others at the same moment.
     #[cfg(test)]
     jump: [f32; 2],
+    sway: Sway,
     actors: HashMap<u32, Moving>,
     /// A bird that moves keeps its mesh until there is a frame for the new one.
     coming: HashMap<u32, Moving>,
@@ -163,6 +164,45 @@ impl Default for Tags {
     }
 }
 
+/// How far the points of each plant are from where they rest.
+#[derive(Default)]
+struct Sway {
+    now: Vec<Vec<Point>>,
+    /// Where they were when they began to move in another way.
+    before: Vec<Vec<Point>>,
+    /// How far they have come from there, from 0 to 1.
+    awake: f32,
+}
+
+impl Sway {
+    /// Goes to the points of a frame. `is_new` says that they belong to another motion than the last ones.
+    fn follow(&mut self, layers: &[Layer], is_new: bool, seconds: f32) {
+        if is_new {
+            (self.before, self.awake) = (std::mem::take(&mut self.now), 0.0);
+        }
+        self.awake = (self.awake + seconds / BEGIN).min(1.0);
+        let share = smooth(self.awake);
+        let plants = layers
+            .iter()
+            .filter(|layer| matches!(layer.look, Of::Plant(_)));
+        let now = plants.enumerate().map(|(k, layer)| {
+            let was = self.before.get(k);
+            let was = was.filter(|was| was.len() == layer.points.len());
+            let points = layer.points.iter().enumerate().map(|(k, to)| {
+                let from = was.map_or(Point::default(), |was| was[k]);
+                from + (*to - from) * share
+            });
+            points.collect()
+        });
+        self.now = now.collect();
+    }
+}
+
+/// From 0 to 1 without a jerk at the beginning and the end.
+fn smooth(share: f32) -> f32 {
+    share * share * (3.0 - 2.0 * share)
+}
+
 /// A bird that can move.
 struct Moving {
     actor: Actor,
@@ -227,7 +267,7 @@ impl Moving {
     fn follow(&mut self, points: Option<[&[Point]; 2]>) {
         self.before.take_if(|_| points.is_none());
         self.now = self.before.clone().unwrap_or_else(|| self.still());
-        let share = self.awake * self.awake * (3.0 - 2.0 * self.awake);
+        let share = smooth(self.awake);
         for (now, to) in self.now.iter_mut().zip(points.into_iter().flatten()) {
             for (at, to) in now.iter_mut().zip(to) {
                 *at += (*to - *at) * share;
@@ -450,6 +490,11 @@ impl Animation {
                 false => own.follow(points),
             }
         }
+        if !layers.is_empty() {
+            let seconds = if is_paused { 0.0 } else { seconds };
+            self.sway.follow(&layers, is_new, seconds);
+            goes_on |= !is_paused && self.sway.awake < 1.0;
+        }
         #[cfg(test)]
         for (bird, now) in self.places_of_joints() {
             let was = before
@@ -476,6 +521,7 @@ impl Animation {
         &mut self,
         live: &Desk,
         birds: &[(u32, Place)],
+        grove: &Grove,
         how: How,
         fixes: &BTreeMap<u32, Fix>,
     ) {
@@ -486,7 +532,8 @@ impl Animation {
         };
         // Until all birds have their mesh, those that come are in the frames that are ordered later.
         let all = birds.iter().map(version).collect::<Option<Vec<_>>>();
-        let wanted = (how, all.unwrap_or_else(|| self.wanted.1.clone()));
+        let all = all.unwrap_or_else(|| self.wanted.2.clone());
+        let wanted = (how, grove.clone(), all);
         if wanted != self.wanted {
             self.wanted = wanted;
             self.round += 1;
@@ -501,6 +548,7 @@ impl Animation {
             live.order(Any::Animation(Order::Frames {
                 round,
                 birds: birds.to_vec(),
+                grove: grove.clone(),
                 how,
                 from,
                 count,
@@ -971,6 +1019,7 @@ impl Collages {
             pin: None,
             is_transparent: self.choice.recipe.paper == Paper::Transparent,
             bend: Some(&bend),
+            sway: &self.animation.sway.now,
         };
         self.stage.paint(ui, canvas, &self.cast.birds, &wish);
         let painted = painted.into_inner();
@@ -1137,9 +1186,10 @@ impl Collages {
                 self.animation.asked.insert(bird, new);
             }
         }
-        if !birds.is_empty() {
+        if let Some(arranged) = self.stage.arranged.as_ref().filter(|_| !birds.is_empty()) {
             let (how, fixes) = (self.motion().how(), &self.choice.fixes);
-            self.animation.order_frames(live, &birds, how, fixes);
+            self.animation
+                .order_frames(live, &birds, &arranged.grove, how, fixes);
         }
     }
 
@@ -1515,7 +1565,7 @@ impl Collages {
             let own = animation.actors.get(&bird);
             let is_new = own.is_some_and(|own| {
                 let version = own.actor.version;
-                own.actor.fix == fix && animation.wanted.1.iter().any(|(own, _)| *own == version)
+                own.actor.fix == fix && animation.wanted.2.iter().any(|(own, _)| *own == version)
             });
             asked.is_some_and(|asked| (asked.1, &asked.2) == (self.cast.joints, &fix)) && is_new
         };
@@ -1550,6 +1600,11 @@ impl Collages {
             Some((bird, own.now[0].clone()))
         };
         self.stage.poses().iter().filter_map(shape).collect()
+    }
+
+    /// How far the plants are bent now.
+    pub fn sway(&self) -> Vec<Vec<Point>> {
+        self.animation.sway.now.clone()
     }
 
     pub fn joints_on_screen(&self) -> Vec<(Joint, [f32; 2])> {

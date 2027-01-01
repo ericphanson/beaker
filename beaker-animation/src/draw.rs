@@ -3,7 +3,7 @@
 use beaker_collage::draw::{Finish, Sticker};
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::image::{Rgba, RgbaImage};
-use beaker_collage::{Bird, Place};
+use beaker_collage::{foot, Bird, Place};
 
 use crate::bones::Bone;
 use crate::reason::Source;
@@ -17,6 +17,8 @@ pub(crate) const FINER: f32 = 1.5;
 pub struct Puppet {
     pub skin: Skin,
     pub place: Place,
+    /// Where it holds on to a wire or a bough, in units. `None` for decorations.
+    pub(crate) foot: Option<Point>,
     /// Where each vertex is in the picture, as fractions of its size.
     uv: Vec<Point>,
     /// The bird, with its border and its shadow if it has them. Colors are multiplied by the opacity.
@@ -56,6 +58,7 @@ impl Puppet {
             uv: uv.collect(),
             skin,
             place,
+            foot: (!bird.is_decoration).then(|| foot(bird)),
             picture: picture.pixels().map(premultiplied).collect(),
             size: [width as usize, height as usize],
             bones: None,
@@ -63,7 +66,12 @@ impl Puppet {
     }
 
     pub fn draw(&self, canvas: &mut RgbaImage, pose: &Pose) {
-        let frame = self.place.frame();
+        self.draw_at(self.place.at, canvas, pose);
+    }
+
+    /// The same at another point of the canvas.
+    pub(crate) fn draw_at(&self, at: Point, canvas: &mut RgbaImage, pose: &Pose) {
+        let frame = Place { at, ..self.place }.frame();
         let bent = self.skin.bent(pose);
         let points = Vec::from_iter(bent.iter().map(|p| frame.to_canvas(*p)));
         let mut rest = &self.skin.triangles[..];

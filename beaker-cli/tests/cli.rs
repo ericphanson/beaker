@@ -2018,6 +2018,13 @@ fn animate_lets_the_birds_of_a_collage_move_in_their_places() {
         assert!(birds[0]["reasons"][0]["known"].is_string(), "{birds:?}");
         assert_eq!(birds[0]["verb"], Value::Null);
     }
+    // The plants on which they sit move in the wind.
+    let gif = |wind: &str| {
+        let wind = format!("--wind={wind}");
+        folder.json(&[SHORT, &["a.jpg", "--layout=branch", "-o=branch.gif", &wind]].concat());
+        fs::read(folder.path("branch.gif")).unwrap()
+    };
+    assert!(gif("0") != gif("1"));
     for (background, name) in [("white", false), ("picture", true)] {
         let background = format!("--background={background}");
         let last = ["a.jpg", "--layout=text", "--text=7", &background];
@@ -2197,6 +2204,7 @@ fn animate_never_replaces_another_file_and_refuses_options_without_effect() {
         (&["--text=7"], 2, "--text needs --layout text"),
         (&["--layout=text"], 2, "--text"),
         (&["--layout=rosette"], 2, "rosette"),
+        (&["--layout=ring", "--wind=2"], 2, "--layout branch"),
         (&["--layout=ring", "--plot=rest"], 2, "cannot be used with"),
         (
             &["--stage=a.json", "--background=sky"],

@@ -5130,7 +5130,7 @@ fn a_few_birds_sit_on_a_branch() {
         let ctx = gui.ctx.clone();
         gui.state_mut().views.collages.choose_design(Kind::Branch);
         rest(&mut gui);
-        let plants = |gui: &Gui| gui.state().views.collages.plants().to_vec();
+        let plants = |gui: &Gui| gui.state().views.collages.plants();
         assert!((2..=4).contains(&birds(&gui).len()));
         assert!([1, 2].contains(&plants(&gui).len()));
         let paper = gui.state().views.collages.shown_paper();

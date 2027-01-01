@@ -721,9 +721,9 @@ pub struct Animate {
     #[arg(long, value_name = "TIMES", value_parser = speed)]
     pub speed: Option<f32>,
 
-    /// How strong the wind is that moves the grass or the clouds in some of beaker's pictures, compared with what is usual, from 0
-    /// (none) to 3
-    #[arg(long, value_name = "TIMES", value_parser = wind, conflicts_with = "layout")]
+    /// How strong the wind is, compared with what is usual, from 0 (none) to 3. It moves the plants on which birds sit, and the
+    /// grass or the clouds in some of beaker's pictures
+    #[arg(long, value_name = "TIMES", value_parser = wind)]
     pub wind: Option<f32>,
 
     /// What the bird in a photo does in the scene, such as osprey.jpg=circle. It can circle, pass (fly past), hover, approach

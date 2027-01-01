@@ -7,13 +7,15 @@ use beaker::collage::ground::PAPER;
 use beaker::collage::motion::{Motion, Pose};
 use beaker::collage::{Aiming, Bird, Flaw, Look, Place, Point};
 use beaker::sort::{gather, Sort};
+use beaker_animation::scene::frame::read;
+use beaker_animation::scene::paint::Look as Of;
 use egui::epaint::{Mesh, Vertex};
 use egui::{
     pos2, vec2, Color32, ColorImage, Context, Painter, Pos2, Rect, Shape, Stroke, TextureHandle,
     TextureOptions, Ui, Vec2,
 };
 
-use crate::collage::studio::{Answer, Arranged, Told};
+use crate::collage::studio::{scale, Answer, Arranged, Told, STAGE};
 use crate::collage::Hand;
 use crate::style::{blue, hair, paper, rail};
 
@@ -21,8 +23,6 @@ use crate::style::{blue, hair, paper, rail};
 const REACH: f32 = 8.0;
 /// How long a picture takes to fade in, in seconds.
 const FADE: f64 = 0.22;
-/// Birds move on a canvas whose sides have this product, so that a picture with more pixels changes nothing.
-const AREA: f32 = 1000.0 * 1000.0;
 /// The handle that turns a bird: how far it is from the bird, and its radius, in points.
 const STEM: f32 = 26.0;
 pub const HANDLE: f32 = 15.0;
@@ -33,40 +33,69 @@ struct Sticker {
     area: [f32; 4],
 }
 
-/// A picture that covers the canvas, and when it came.
-#[derive(Default)]
-struct Layer {
-    now: Option<TextureHandle>,
-    before: Option<TextureHandle>,
+/// A plant on which birds sit, and the mesh over its picture.
+struct Plant {
+    texture: TextureHandle,
+    /// Its position in `Arranged::grove`.
+    number: usize,
+    /// Where the points of the mesh are in the picture, and on the canvas on which the birds move.
+    uv: Vec<Point>,
+    rest: Vec<Point>,
+    triangles: Vec<[u32; 3]>,
+}
+
+/// A picture that covers the canvas, or the plants, and when that came.
+struct Layer<T = TextureHandle> {
+    now: Option<T>,
+    before: Option<T>,
     since: f64,
 }
 
-impl Layer {
-    fn put(&mut self, texture: Option<TextureHandle>, time: f64) {
-        self.before = std::mem::replace(&mut self.now, texture);
+impl<T> Default for Layer<T> {
+    fn default() -> Self {
+        let (now, before) = (None, None);
+        Self {
+            now,
+            before,
+            since: 0.0,
+        }
+    }
+}
+
+impl<T> Layer<T> {
+    fn put(&mut self, new: Option<T>, time: f64) {
+        self.before = std::mem::replace(&mut self.now, new);
         self.since = time;
     }
 
-    fn paint(&self, painter: &Painter, canvas: Rect, share: f32) {
+    /// Calls `paint` with the old and the new one, and with the color that makes each of them as opaque as it is now.
+    /// `is_covered` is whether the new one covers the old one.
+    fn show(&self, painter: &Painter, share: f32, is_covered: bool, paint: impl Fn(&T, Color32)) {
         let time = painter.ctx().input(|input| input.time);
         let there = ((time - self.since) / FADE).clamp(0.0, 1.0) as f32;
         let there = if crate::is_calm() { 1.0 } else { there };
         if there < 1.0 {
             painter.ctx().request_repaint();
         }
-        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-        let paint = |texture: &Option<TextureHandle>, share: f32| {
-            if let Some(texture) = texture.as_ref().filter(|_| share > 0.0) {
-                let color = Color32::WHITE.gamma_multiply(share);
-                painter.image(texture.id(), canvas, uv, color);
+        let paint = |one: &Option<T>, share: f32| {
+            if let Some(one) = one.as_ref().filter(|_| share > 0.0) {
+                paint(one, Color32::WHITE.gamma_multiply(share));
             }
         };
-        // The new picture covers the old one, unless there is none.
-        let old = if self.now.is_some() { 1.0 } else { 1.0 - there };
+        let old = if is_covered { 1.0 } else { 1.0 - there };
         if there < 1.0 {
             paint(&self.before, old * share);
         }
         paint(&self.now, there * share);
+    }
+}
+
+impl Layer {
+    fn paint(&self, painter: &Painter, canvas: Rect, share: f32) {
+        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        self.show(painter, share, self.now.is_some(), |texture, color| {
+            painter.image(texture.id(), canvas, uv, color);
+        });
     }
 }
 
@@ -85,6 +114,7 @@ pub struct Stage {
     /// The picture behind everything. It stays when the birds go.
     backdrop: Layer,
     below: Layer,
+    plants: Layer<Vec<Plant>>,
     above: Layer,
     /// A pattern or a print.
     whole: Layer,
@@ -130,6 +160,8 @@ pub struct Wish<'a> {
     pub is_transparent: bool,
     /// Bends the picture of a bird that moves.
     pub bend: Option<super::animation::Bend<'a>>,
+    /// How far the points of each plant have moved.
+    pub sway: &'a [Vec<Point>],
 }
 
 /// For pictures that are shown smaller than they are.
@@ -193,6 +225,37 @@ impl Stage {
                 };
                 layer.put(texture, time);
             }
+            Answer::Plants { number, sizes } if number == self.shown => {
+                let mut plants = Vec::new();
+                let mut bytes = bytes.unwrap_or_default();
+                let mut pictures = Vec::new();
+                for size in sizes {
+                    let count = 4 * size[0] as usize * size[1] as usize;
+                    let rest = bytes.split_off(count.min(bytes.len()));
+                    pictures.push(texture("plant", size, Some(bytes)));
+                    bytes = rest;
+                }
+                let mut meshes = read(&bytes).unwrap_or_default().into_iter();
+                for texture in pictures.into_iter().flatten() {
+                    let (Some(mesh), Some(rest)) = (meshes.next(), meshes.next()) else {
+                        break;
+                    };
+                    let Of::Plant(number) = mesh.look else {
+                        break;
+                    };
+                    plants.push(Plant {
+                        texture,
+                        number,
+                        uv: mesh.points,
+                        rest: rest.points,
+                        triangles: mesh.triangles,
+                    });
+                }
+                if !plants.is_empty() || self.plants.now.is_some() {
+                    let plants = Some(plants).filter(|plants| !plants.is_empty());
+                    self.plants.put(plants, time);
+                }
+            }
             Answer::Sticker { bird, area, size } => {
                 if let Some(texture) = texture("bird", size, bytes) {
                     self.stickers.insert(bird, Sticker { texture, area });
@@ -236,6 +299,7 @@ impl Stage {
         self.motion = Motion::default();
         self.poses.clear();
         (self.below, self.above) = (Layer::default(), Layer::default());
+        self.plants = Layer::default();
     }
 
     /// Without birds there is only paper.
@@ -350,7 +414,7 @@ impl Stage {
     /// The size of the canvas on which the birds move.
     fn size(&self, canvas: Rect) -> Vec2 {
         let shape = canvas.width() / canvas.height();
-        vec2((AREA * shape).sqrt(), (AREA / shape).sqrt())
+        vec2((STAGE * shape).sqrt(), (STAGE / shape).sqrt())
     }
 
     /// A point in fractions of the canvas on the one on which the birds move.
@@ -392,6 +456,7 @@ impl Stage {
                 self.backdrop.paint(&painter, canvas, 1.0);
             }
             self.below.paint(&painter, canvas, 1.0);
+            self.paint_plants(&painter, canvas, wish.sway);
             self.paint_birds(ui, &painter, canvas, birds, wish, seconds);
             self.above.paint(&painter, canvas, 1.0);
         }
@@ -432,6 +497,34 @@ impl Stage {
         let edge = Stroke::new(1.0_f32, hair());
         ui.painter()
             .rect_stroke(canvas, 0.0, edge, egui::StrokeKind::Outside);
+    }
+
+    fn paint_plants(&self, painter: &Painter, canvas: Rect, sway: &[Vec<Point>]) {
+        let Layer { now, before, .. } = &self.plants;
+        // The large picture of a plant covers the small one.
+        let places = |plants: &Option<Vec<Plant>>| {
+            let plants = plants.iter().flatten();
+            Vec::from_iter(plants.map(|plant| plant.rest.first().copied()))
+        };
+        let is_covered = places(now) == places(before);
+        self.plants.show(painter, 1.0, is_covered, |plants, color| {
+            for plant in plants {
+                let off = sway.get(plant.number);
+                let off = off.filter(|off| off.len() == plant.rest.len());
+                let mut mesh = Mesh::with_texture(plant.texture.id());
+                let points = plant.rest.iter().zip(&plant.uv).enumerate();
+                mesh.vertices = Vec::from_iter(points.map(|(k, (rest, uv))| {
+                    let at = *rest + off.map_or(Point::default(), |off| off[k]);
+                    Vertex {
+                        pos: self.to_screen(canvas, at),
+                        uv: pos2(uv.x, uv.y),
+                        color,
+                    }
+                }));
+                mesh.indices = plant.triangles.as_flattened().to_vec();
+                painter.add(mesh);
+            }
+        });
     }
 
     fn paint_birds(
@@ -596,11 +689,6 @@ impl Stage {
             .as_ref()
             .map_or(&[], |arranged| &arranged.left_out)
     }
-}
-
-/// From the pixels of a picture to the canvas on which birds move.
-fn scale([width, height]: [u32; 2]) -> f32 {
-    (AREA / (width as f32 * height as f32).max(1.0)).sqrt()
 }
 
 /// What is behind a picture without a background.

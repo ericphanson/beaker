@@ -5,18 +5,20 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use anyhow::Result;
+use beaker::collage::bough::Planted;
 use beaker::collage::{ground, Bird, Finish, Place, Point, Rect};
 use beaker_animation::clip::Made;
 use beaker_animation::draw::Puppet;
 use beaker_animation::scene::frame;
 use beaker_animation::scene::paint::{Layer, Look};
-use beaker_animation::{Act, Bone, Clip, End, Fix, Part, Reason, Rig, Skin, Source, Wish};
+use beaker_animation::sway::{Held, Moved};
+use beaker_animation::{Act, Bone, Boughs, Clip, End, Fix, Part, Reason, Rig, Skin, Source, Wish};
 use image::{Rgba, RgbaImage};
 use serde::{Deserialize, Serialize};
 
 use super::scene::FRAMES;
-use super::{finish, Plan, Studio, Told};
-use crate::collage::animation::{acts, How, Motion, Move, OF_GIF, SECONDS};
+use super::{finish, Grove, Plan, Studio, Told};
+use crate::collage::animation::{acts, wind, How, Motion, Move, OF_GIF, SECONDS};
 
 /// The longer side of a GIF in pixels. More would make the file too large to send.
 const LONGEST: f32 = 800.0;
@@ -35,6 +37,7 @@ pub enum Order {
     Frames {
         round: u32,
         birds: Vec<(u32, Place)>,
+        grove: Grove,
         how: How,
         from: u32,
         count: u32,
@@ -56,7 +59,7 @@ pub enum Answer {
     /// Why the bird with this version of its mesh moves as it does in the next frames.
     Reasons(u32, Vec<Reason>),
     /// The points of the meshes in units of the birds, and those of the bones: both ends of each of `Actor::bones`, and then
-    /// `Actor::joints`.
+    /// `Actor::joints`. For a plant, how far each point of its mesh has moved on the stage.
     Frame { round: u32, frame: u32 },
     /// How much of a GIF is done.
     Share { number: u64, share: f32 },
@@ -121,7 +124,9 @@ pub struct Work {
     /// The version of the last mesh.
     version: u32,
     /// What the motions in the last frames depend on, with the version of the mesh of each bird.
-    acting: Option<(How, Vec<(u32, Place)>)>,
+    acting: Option<(How, Grove, Vec<(u32, Place)>)>,
+    /// The last plants in the wind, and how strong that was.
+    boughs: Option<(Grove, f32, Boughs)>,
 }
 
 struct Ready {
@@ -130,11 +135,14 @@ struct Ready {
     ends: Vec<End>,
     /// What it did in the last frames.
     act: Option<Act>,
+    /// Its place, and the plant on which it sits there, with the point at which it holds on.
+    holds_on: Option<(Place, usize, Held)>,
 }
 
 struct Frames {
     round: u32,
     birds: Vec<(u32, Place)>,
+    grove: Grove,
     how: How,
     from: u32,
     count: u32,
@@ -167,6 +175,7 @@ impl Work {
             Order::Frames {
                 round,
                 birds,
+                grove,
                 how,
                 from,
                 count,
@@ -175,6 +184,7 @@ impl Work {
                 self.frames.push_back(Frames {
                     round,
                     birds,
+                    grove,
                     how,
                     from,
                     count,
@@ -205,14 +215,35 @@ impl Work {
 }
 
 impl Work {
-    /// Chooses what these birds do, if that is not known yet. Returns why they do that. All of them have a mesh.
-    fn act(&mut self, birds: &[(u32, Place)], how: How) -> Vec<Answer> {
+    /// The plants in a wind of this strength.
+    pub fn in_wind(&mut self, grove: &Grove, strength: f32) -> &Boughs {
+        let known = self.boughs.take();
+        let known = known.filter(|(other, of, _)| (other, *of) == (grove, strength));
+        let known = known.unwrap_or_else(|| (grove.clone(), strength, grove.in_wind(strength)));
+        &self.boughs.insert(known).2
+    }
+
+    /// Chooses what these birds do, if that is not known yet. Returns why they do that. All of them have a mesh. `feet` are the
+    /// points with which they hold on.
+    fn act(
+        &mut self,
+        birds: &[(u32, Place)],
+        feet: &[Point],
+        grove: &Grove,
+        how: How,
+    ) -> Vec<Answer> {
         let version = |(bird, place): &(u32, Place)| (self.birds[bird].version, *place);
-        let acting = Some((how, birds.iter().map(version).collect()));
+        let acting = Some((how, grove.clone(), birds.iter().map(version).collect()));
         if self.acting == acting {
             return Vec::new();
         }
         self.acting = acting;
+        let boughs = self.in_wind(grove, wind(how));
+        let holds = birds.iter().zip(feet).map(|((_, place), foot)| {
+            let (plant, held) = boughs.hold(*foot, place)?;
+            Some((*place, plant, held))
+        });
+        let holds = Vec::from_iter(holds);
         let parts = birds.iter().map(|(bird, place)| Part {
             key: u64::from(*bird),
             skin: &self.birds[bird].skin,
@@ -220,9 +251,10 @@ impl Work {
             wish: Wish::default(),
         });
         let acts = acts(&Vec::from_iter(parts), how);
-        let birds = birds.iter().zip(acts).filter_map(|((bird, _), act)| {
+        let birds = birds.iter().zip(acts).zip(holds);
+        let birds = birds.filter_map(|(((bird, _), act), holds_on)| {
             let ready = self.birds.get_mut(bird)?;
-            ready.act = Some(act);
+            (ready.act, ready.holds_on) = (Some(act), holds_on);
             Some(ready.reasons())
         });
         birds.collect()
@@ -248,12 +280,19 @@ impl Ready {
         Answer::Reasons(self.version, reasons)
     }
 
-    /// The mesh and the bones at a moment of the loop.
-    fn at(&self, time: f32) -> Option<[Layer; 2]> {
+    /// The mesh and the bones at a moment of the loop, in which the plants are bent like this.
+    fn at(&self, time: f32, plants: &[Vec<Moved>]) -> Option<[Layer; 2]> {
         let act = self.act.as_ref()?;
-        let bent = self.skin.bent(&act.pose(time));
+        let mut bent = self.skin.bent(&act.pose(time));
         let end = |end: &End| self.skin.joint_in(&bent, end.joint).unwrap_or(end.at);
-        let ends = self.ends.iter().map(end).collect();
+        let mut ends = Vec::from_iter(self.ends.iter().map(end));
+        if let Some((place, plant, held)) = &self.holds_on {
+            if let Some(plant) = plants.get(*plant) {
+                let by = place.frame().to_bird(place.at + held.off(plant));
+                let all = bent.iter_mut().chain(&mut ends);
+                all.for_each(|at| *at += by);
+            }
+        }
         let which = self.version as usize;
         let looks = [(Look::Bird(which), bent), (Look::Bones(which), ends)];
         Some(looks.map(|(look, points)| layer(look, points, Vec::new())))
@@ -275,6 +314,7 @@ impl Studio {
         let Frames {
             round,
             birds,
+            grove,
             how,
             from,
             count,
@@ -282,15 +322,29 @@ impl Studio {
         let known = birds.iter();
         let known = known.filter(|(bird, _)| self.animation.birds.contains_key(bird));
         let birds = Vec::from_iter(known.copied());
-        let all = self.animation.act(&birds, how);
+        let feet = birds.iter().map(|(bird, _)| {
+            let member = self.birds.get(bird);
+            member.map_or(Point::default(), |member| member.sitting().1)
+        });
+        let feet = Vec::from_iter(feet);
+        let all = self.animation.act(&birds, &feet, &grove, how);
         let mut all = Vec::from_iter(all.into_iter().map(|why| told(why, None)));
         let known = birds.iter().map(|(bird, _)| &self.animation.birds[bird]);
         let known = Vec::from_iter(known);
+        let boughs = self.animation.boughs.as_ref().map(|(_, _, boughs)| boughs);
         let loops = (SECONDS * FRAMES) as u32;
         all.extend((from..from + count).map(|frame| {
             let time = (frame % loops) as f32 / FRAMES;
-            let layers = known.iter().filter_map(|ready| ready.at(time));
-            let layers = frame::write(&Vec::from_iter(layers.flatten()));
+            let plants = boughs.map_or(Vec::new(), |boughs| boughs.at(time));
+            let layers = known.iter().filter_map(|ready| ready.at(time, &plants));
+            let mut layers = Vec::from_iter(layers.flatten());
+            let swaying = boughs.iter().flat_map(|boughs| &boughs.plants).zip(&plants);
+            layers.extend(swaying.enumerate().map(|(k, (swaying, moved))| {
+                let (rest, now) = (swaying.rest(), swaying.points(moved));
+                let off = now.iter().zip(rest).map(|(now, rest)| *now - rest);
+                layer(Look::Plant(k), off.collect(), Vec::new())
+            }));
+            let layers = frame::write(&layers);
             told(Answer::Frame { round, frame }, Some(layers))
         }));
         Some(all)
@@ -322,6 +376,7 @@ impl Studio {
                 skin,
                 ends: actor.ends().collect(),
                 act: None,
+                holds_on: None,
             };
             self.animation.birds.insert(bird, ready);
             return Some(vec![told(Answer::Skin(actor.into()), Some(mesh))]);
@@ -364,7 +419,7 @@ impl Studio {
                     RgbaImage::from_pixel(width, height, Rgba([r, g, b, 255]))
                 }
             };
-            self.draw_below(&mut below, &scene, &finish);
+            scene.setting.draw_below(&mut below, &finish);
             let mut above = RgbaImage::new(width, height);
             scene.setting.draw_above(&mut above, &finish);
             let places = scene.places.iter();
@@ -378,7 +433,17 @@ impl Studio {
             };
             gif.birds = scene.places.iter().map(bird).collect();
             (gif.count, gif.finish) = (gif.birds.len(), finish);
-            gif.clip = Some(Clip::new(below, Some(above), SECONDS, OF_GIF));
+            let mut clip = Clip::new(below, Some(above), SECONDS, OF_GIF);
+            let mut grove = Grove::new(&scene, 1.0);
+            let cutout = |plant: &Planted| Some((*plant, self.cutout_of(plant.decoration)?));
+            let plants = grove.plants.iter().filter_map(cutout);
+            let (plants, cutouts): (Vec<_>, Vec<_>) = plants.unzip();
+            if !plants.is_empty() {
+                grove.plants = plants;
+                let boughs = grove.in_wind(wind(gif.how));
+                clip = clip.with_boughs(boughs, &grove.plants, &cutouts);
+            }
+            gif.clip = Some(clip);
             return Ok(Made::Share(0.0));
         };
         if let Some((number, bird, place)) = gif.birds.pop_front() {
