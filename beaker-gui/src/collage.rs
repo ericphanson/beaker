@@ -16,8 +16,8 @@ use beaker::collage::pattern::{fit, Choices, Ground, Pattern};
 use beaker::collage::print::{Inks, Print, Technique};
 use beaker::collage::title::{Edge, Spot, Title};
 use beaker::collage::{
-    ground, part_of, text, Decoration, Design, Finish, Flaw, Gaze, Layout, Point, Rect, Scenery,
-    Shape, Stance, Style, Typeface,
+    backdrop, bough, ground, part_of, text, Decoration, Design, Finish, Flaw, Gaze, Layout, Point,
+    Rect, Scenery, Shape, Stance, Style, Typeface,
 };
 use beaker::photo::Photo;
 use beaker::sort::Sort;
@@ -49,6 +49,7 @@ pub enum Kind {
     Mosaic,
     Flock,
     Wrapping,
+    Branch,
     Rosette,
     Flower,
     Kaleidoscope,
@@ -60,7 +61,7 @@ pub enum Kind {
 impl Kind {
     /// Those of all birds come first, and then those of [one or a few](Self::is_of_one). The first ones are seen without
     /// scrolling, so they are as different as possible. The place of each is its number.
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::Page,
         Self::Circle,
         Self::Group,
@@ -75,6 +76,7 @@ impl Kind {
         Self::Mosaic,
         Self::Flock,
         Self::Wrapping,
+        Self::Branch,
         Self::Rosette,
         Self::Flower,
         Self::Kaleidoscope,
@@ -100,6 +102,7 @@ impl Kind {
             Self::Pairs => "Pairs",
             Self::Class => "Class photo",
             Self::Wires => "On wires",
+            Self::Branch => "On a branch",
             Self::Mosaic => "Bird of birds",
             Self::Kaleidoscope => "Kaleidoscope",
             Self::Flock => "Flock",
@@ -167,6 +170,7 @@ impl Kind {
             Self::Pairs => Layout::Pairs,
             Self::Class => Layout::Class,
             Self::Wires => Layout::Wires,
+            Self::Branch => Layout::Branch,
             Self::Flock => Layout::FLOCK,
             Self::Wrapping => Layout::Repeat,
             _ => Layout::Packed,
@@ -196,6 +200,8 @@ impl Kind {
             Self::Star => "Center",
             Self::Silhouette => "Its shape",
             Self::Mosaic => "The large one",
+            // Birds that can be moved have other buttons.
+            Self::Branch => return None,
             kind if kind.is_of_one() => "Use it",
             _ => return None,
         })
@@ -207,7 +213,7 @@ impl Kind {
             Self::Star => "In the middle",
             Self::Silhouette => "Its outline",
             Self::Mosaic => "The large one",
-            Self::Rosette | Self::Ribbons | Self::Puzzle => "Birds",
+            Self::Branch | Self::Rosette | Self::Ribbons | Self::Puzzle => "Birds",
             kind if kind.is_of_one() => "Bird",
             _ => return None,
         })
@@ -217,7 +223,8 @@ impl Kind {
     pub fn is_of_one(self) -> bool {
         matches!(
             self,
-            Self::Rosette
+            Self::Branch
+                | Self::Rosette
                 | Self::Flower
                 | Self::Kaleidoscope
                 | Self::Ribbons
@@ -246,6 +253,7 @@ impl Kind {
             Self::Flower | Self::Kaleidoscope | Self::Mosaic => &[Knob::Copies],
             Self::Puzzle => &[Knob::Copies, Knob::Space, Knob::Turn],
             Self::Counterchange => &[Knob::Copies, Knob::Turn],
+            Self::Branch => &[],
         }
     }
 
@@ -327,8 +335,7 @@ impl Knob {
                 Dial::Rows => "Rows",
                 Dial::Depth => "Depth",
                 Dial::Sizes => "True sizes",
-                Dial::Bough => "Bough",
-                Dial::Second => "Second plant",
+                Dial::Bough | Dial::Second => "Plants",
                 Dial::Right => "From the right",
                 Dial::Zoom => "Plant size",
                 Dial::Size => "Bird size",
@@ -425,16 +432,6 @@ pub enum Paper {
     Transparent,
     Color([u8; 3]),
     Picture(Scenery),
-}
-
-impl Paper {
-    /// The border and the shadow that birds have on it unless somebody turns the knobs.
-    fn finish(self) -> Finish {
-        match self {
-            Self::Picture(_) => Finish::on_picture(),
-            _ => Finish::default(),
-        }
-    }
 }
 
 /// The shape and the size of the picture. The pixels of `Screen` are those of the screen in front of the person.
@@ -626,7 +623,28 @@ impl Recipe {
     }
 
     pub fn looks(&self, kind: Kind) -> Looks {
-        self.tuning(kind).looks.unwrap_or_default()
+        let usual = match kind {
+            Kind::Branch => Looks::Middle,
+            _ => Looks::Photo,
+        };
+        self.tuning(kind).looks.unwrap_or(usual)
+    }
+
+    /// The background of a design. Birds on a branch have a painted sky if nobody has chosen anything.
+    pub fn behind(&self, kind: Kind) -> Paper {
+        match self.paper {
+            Paper::Auto if kind == Kind::Branch && self.print.is_none() => {
+                // The same one while birds are still to come.
+                Paper::Picture(backdrop::behind_boughs(&[], self.tuning(kind).seed))
+            }
+            paper => paper,
+        }
+    }
+
+    /// The border and the shadow of the birds unless somebody turns the knobs.
+    fn finish(&self, kind: Kind) -> Finish {
+        let is_on_picture = matches!(self.behind(kind), Paper::Picture(_));
+        Finish::of(&kind.layout(WORD, None), is_on_picture)
     }
 
     /// Whether every bird has one place, so that it can be moved by hand, and decorations can be beside it.
@@ -674,14 +692,18 @@ impl Recipe {
             Knob::Border => (self.border.map(|part| 100.0 * part), {
                 let has = kind.pattern().is_none();
                 if has {
-                    100.0 * self.paper.finish().border
+                    100.0 * self.finish(kind).border
                 } else {
                     0.0
                 }
             }),
             Knob::Shadow => (
                 self.shadow.map(|part| 100.0 * part),
-                if kind.pattern().is_none() { 100.0 } else { 0.0 },
+                if kind.pattern().is_none() {
+                    100.0 * self.finish(kind).shadow
+                } else {
+                    0.0
+                },
             ),
             Knob::Coarse => (
                 (self.coarseness != 1.0).then_some(100.0 * self.coarseness),
@@ -697,6 +719,7 @@ impl Recipe {
                     // So that there is more to find in other arrangements. See `Rosette::variant`.
                     Dial::Facing => (tuning.seed % 2) as f32,
                     Dial::Times => 1.0,
+                    Dial::Right => 0.0,
                     Dial::Depth => 60.0,
                     _ => 3.0,
                 }),
@@ -758,7 +781,8 @@ impl Recipe {
         let own = kind
             .dials()
             .iter()
-            .filter(|dial| kind.sorts() != Some(**dial));
+            .filter(|dial| kind.sorts() != Some(**dial))
+            .filter(|dial| **dial != Dial::Second);
         first.extend(own.map(|dial| Knob::Own(*dial)));
         if kind.pattern().is_none() && self.looks(kind) == Looks::Photo {
             first.retain(|knob| *knob != Knob::Turn);
@@ -1115,8 +1139,11 @@ impl Choice {
     /// How many birds a person can choose in Adjust for a picture of this size.
     pub fn most_stars(&self, kind: Kind, size: [u32; 2]) -> usize {
         let copies = self.recipe.tuning(kind).copies;
-        let pattern = kind.pattern();
-        pattern.map_or(1, |pattern| pattern.most_stars(size, copies))
+        match kind.pattern() {
+            Some(pattern) => pattern.most_stars(size, copies),
+            None if kind == Kind::Branch => bough::MOST,
+            None => 1,
+        }
     }
 
     /// The picture of these birds in a design, which is not always the chosen one. The birds come with their seats.
@@ -1176,11 +1203,11 @@ impl Choice {
             seed: tuning.seed,
             dials: tuning.dials,
         };
-        let paper = match recipe.paper {
+        let paper = match recipe.behind(kind) {
             Paper::Transparent | Paper::Picture(_) if !recipe.has_background(kind) => Paper::Auto,
             paper => paper,
         };
-        let usual = paper.finish();
+        let usual = recipe.finish(kind);
         let finish = Finish {
             border: recipe.border.unwrap_or(usual.border),
             shadow: recipe.shadow.unwrap_or(usual.shadow),
@@ -1209,7 +1236,12 @@ impl Choice {
             let hand = self.hands.get(&one.number);
             (*one, hand.copied().unwrap_or_default())
         });
-        let wanted = birds.iter().filter(|(seat, _)| self.stays(*seat));
+        // Of many birds, only a few have room on a branch.
+        let is_wanted = |(seat, _): &&(u32, u32)| match kind {
+            Kind::Branch => !chosen.is_empty(),
+            _ => self.stays(*seat),
+        };
+        let wanted = birds.iter().filter(is_wanted);
         Plan {
             decorations: decorations.collect(),
             sky: match paper {
@@ -1375,7 +1407,7 @@ impl Plan {
                 }
                 self.title_options().into_iter().for_each(&mut add);
                 if self.print.is_none() {
-                    let finish = self.paper.finish();
+                    let finish = Finish::of(layout, matches!(self.paper, Paper::Picture(_)));
                     if self.finish.border != finish.border {
                         add(format!("--border {:.1}", 100.0 * self.finish.border));
                     }
@@ -1704,7 +1736,8 @@ mod tests {
                 let border = choice.recipe.value(Knob::Border, kind, size).0;
                 if kind.pattern().is_none() && has_picture {
                     assert_eq!(border, 100.0 * plan.finish.border);
-                    assert!(border > 0.0 && border < 100.0 * Finish::default().border);
+                    assert_eq!(border > 0.0, kind != Kind::Branch);
+                    assert!(border < 100.0 * Finish::default().border);
                 }
                 plan.without_picture();
                 assert_ne!(plan.paper, sea);
@@ -1733,7 +1766,8 @@ mod tests {
             .enumerate()
             .all(|(k, kind)| *kind as usize == k));
         for kind in Kind::ALL {
-            assert_eq!(kind.star().is_some(), kind.which().is_some(), "{kind:?}");
+            let has_button = kind.star().is_some() || kind == Kind::Branch;
+            assert_eq!(has_button, kind.which().is_some(), "{kind:?}");
         }
     }
 

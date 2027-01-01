@@ -5,6 +5,9 @@ use crate::decor::Decoration;
 use crate::geometry::{Point, Rect};
 use crate::place::Place;
 
+/// The most birds for which there is room on one or two plants.
+pub const MOST: usize = 7;
+
 /// What a [`Decoration`] has on which birds can sit. Lengths are in widths of its picture, from the top left corner.
 #[derive(Debug)]
 pub struct Bough {
