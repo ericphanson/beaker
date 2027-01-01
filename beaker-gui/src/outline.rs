@@ -50,7 +50,7 @@ impl Traced {
 }
 
 /// The number of pixels from side to side in which an outline is traced. That is enough for a bird as large as a screen.
-const SIDE: u32 = 480;
+pub const SIDE: u32 = 480;
 /// Specks and holes with a smaller area are left out, in such pixels.
 const SPECK: f32 = 16.0;
 /// How far a line may be from the true one, in such pixels.

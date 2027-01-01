@@ -15,6 +15,7 @@ use crate::settings::Layer;
 use crate::style::{ink, medium, BODY, SMALL};
 use crate::view::{Action, Cx};
 use crate::widgets::{self, Button};
+use crate::work::NO_OUTLINE;
 
 /// The height of the switches, with the room above them.
 pub const ROOM: f32 = 54.0;
@@ -138,6 +139,10 @@ pub fn say_why_not(ui: &Ui, cx: &Cx, outlines: &Outlines, item: Item, area: Rect
     };
     let traced = match outlines.get(cx.collection, item) {
         Some(Ok(traced)) => traced,
+        Some(Err(problem)) if problem == NO_OUTLINE => {
+            say_on(ui, "This bird has no clear outline.", area);
+            return false;
+        }
         Some(Err(problem)) => return offer_again(ui, wanted[0], problem, area),
         None => {
             say_on(ui, &loading(&wanted), area);

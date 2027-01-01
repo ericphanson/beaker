@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
 use beaker::collage::cut_out;
+use beaker::collage::joints::Joints;
 use beaker::cutout::Cutter;
 use beaker::detector::{self, Detector};
 use beaker::geometry::PixelRect;
@@ -29,16 +30,16 @@ use beaker::watch::{Event, Watch};
 use egui::{ColorImage, Rect, TextureHandle, TextureOptions};
 use image::RgbImage;
 
+use super::cuts::{Cuts, Step, Told};
 use super::{
     check_part, color_image, copy, copy_name, crop, cutout_name, joints_file, joints_name, made_by,
     read_joints, tile, tile_from_copy, Excerpt, Known, News, Options, Post, Program, Want, LEVELS,
     NO_OUTLINE,
 };
-use crate::collage::cutouts::{Cut, Cutout, Skeleton, MOST};
+use crate::collage::cutouts::{Cut, Cutout, MOST};
 use crate::collage::Detail;
 use crate::collection::{merit, portrait};
 use crate::kept::{id, Diary, Entry, Kept, Line, MOST_BYTES};
-use crate::outline::{Outlines, Traced};
 use crate::view::Pick;
 
 mod save;
@@ -631,27 +632,46 @@ pub fn cut(cuts: Vec<Cut>, options: Options, kept: Arc<Kept>, post: Post) -> Han
             tell: &|event| post.send(News::Cutting(event)),
             stop,
         };
-        let result = cut_all(&cuts, &options, &kept, &post, &watch);
+        let result = cut_all(cuts, &options, &kept, &post, &watch);
         if !watch.is_stopped() {
             post.send(News::AllCut(result.map_err(|error| format!("{error:#}"))));
         }
     })
 }
 
-fn cut_all(cuts: &[Cut], options: &Options, kept: &Kept, post: &Post, watch: &Watch) -> Result<()> {
-    let joints = joints(cuts, options, kept, watch)?;
-    let tell = |cut: &Cut, cutout: Result<Cutout>| {
-        let cutout = cutout.map(|cutout| Box::new(cutout.of(cut)));
-        let cutout = cutout.map_err(|error| format!("{error:#}"));
-        if !Outlines::is_own(cut.number) {
-            post.send(News::Cut(cut.number, cutout));
-        } else if !cutout.as_ref().is_ok_and(|cutout| cutout.is_round) {
-            let joints = joints.get(&cut.number).cloned();
-            let traced = cutout.map(|cutout| Traced::of(&cutout, joints, cut.width));
-            post.send(News::Traced(cut.number, traced));
+fn cut_all(
+    cuts: Vec<Cut>,
+    options: &Options,
+    kept: &Kept,
+    post: &Post,
+    watch: &Watch,
+) -> Result<()> {
+    let tell = |number: u32, told: Told| {
+        post.send(match told {
+            Told::Cutout(cutout) => News::Cut(number, cutout),
+            Told::Traced(traced) => News::Traced(number, traced),
+        });
+    };
+    let all = Mutex::new(Cuts::new(cuts.clone()));
+    let all = || all.lock().unwrap_or_else(PoisonError::into_inner);
+    let put = |cut: &Cut, cutout: Result<Cutout>| {
+        let told = all().put(cut, cutout);
+        if let Some(told) = told {
+            tell(cut.number, told);
         }
     };
-    let left = Mutex::new(Vec::new());
+    let look = |cut: &Cut| {
+        if let Some(joints) = known_joints(cut, kept).filter(|_| cut.with_joints) {
+            all().know(cut, joints);
+        }
+        let known = kept.cutout(&cutout_name(cut));
+        let known = known.and_then(|file| Cutout::read(&file));
+        let round = || {
+            let photo = photo::read(&cut.path)?;
+            Cutout::round(&photo.pixels, &cut.bird).context("the bird is too small")
+        };
+        put(cut, known.map_or_else(round, Ok));
+    };
     let next = std::sync::atomic::AtomicUsize::new(0);
     thread::scope(|scope| {
         for _ in 0..TILE_MAKERS.min(cuts.len()) {
@@ -660,106 +680,77 @@ fn cut_all(cuts: &[Cut], options: &Options, kept: &Kept, post: &Post, watch: &Wa
                     if watch.is_stopped() {
                         return;
                     }
-                    if cut.has_round {
-                        let mut left = left.lock().unwrap_or_else(PoisonError::into_inner);
-                        left.push(cut.clone());
-                        continue;
+                    if !cut.has_round {
+                        look(cut);
                     }
-                    let known = kept.cutout(&cutout_name(cut));
-                    if let Some(cutout) = known.and_then(|file| Cutout::read(&file)) {
-                        tell(cut, Ok(cutout));
-                        continue;
-                    }
-                    let photo = photo::read(&cut.path);
-                    let round = photo.and_then(|photo| {
-                        let round = Cutout::round(&photo.pixels, &cut.bird);
-                        round.context("the bird is too small")
-                    });
-                    if round.is_ok() {
-                        let mut left = left.lock().unwrap_or_else(PoisonError::into_inner);
-                        left.push(cut.clone());
-                    }
-                    tell(cut, round);
                 }
             });
         }
     });
-    let mut left = left.into_inner().unwrap_or_else(PoisonError::into_inner);
-    if left.is_empty() {
-        return Ok(());
-    }
-    left.sort_by_key(|cut| cuts.iter().position(|other| other.number == cut.number));
     let session = session::Options {
         device: options.device,
         threads: options.threads,
     };
-    let file = models::locate(Role::Cutout, &Choice::from_env(Role::Cutout), watch)?;
-    let cutter = Cutter::new(Model::open(&file, session, watch)?)?;
+    let (mut cutter, mut finder) = (None, None);
     // The birds of a flock usually come one after the other.
-    let mut open: Option<(&Path, Photo)> = None;
-    for cut in &left {
+    let mut open: Option<(PathBuf, Photo)> = None;
+    loop {
         watch.check()?;
-        let photo = match open.take().filter(|(path, _)| *path == cut.path) {
-            Some((_, photo)) => photo,
-            None => photo::read(&cut.path)?,
+        let Some((step, cut)) = all().next() else {
+            return Ok(());
         };
-        let (_, photo) = open.insert((&cut.path, photo));
-        let bird = cut_out(photo, std::slice::from_ref(&cut.bird), &cutter, Some(MOST))?;
-        let bird = bird.into_iter().flatten().next();
-        let cutout = bird.map(|bird| Cutout::new(&bird, false));
-        if let Some(file) = cutout.as_ref().and_then(Cutout::file) {
-            kept.keep_cutout(&cutout_name(cut), &file);
+        let photo = match open.take().filter(|(path, _)| *path == cut.path) {
+            Some((_, photo)) => Ok(photo),
+            None => photo::read(&cut.path),
+        };
+        match step {
+            Step::Look => look(&cut),
+            Step::Cut => {
+                if cutter.is_none() {
+                    let file = Choice::from_env(Role::Cutout);
+                    let file = models::locate(Role::Cutout, &file, watch)?;
+                    cutter = Some(Cutter::new(Model::open(&file, session, watch)?)?);
+                }
+                let (_, photo) = open.insert((cut.path.clone(), photo?));
+                let birds = std::slice::from_ref(&cut.bird);
+                let birds = cutter
+                    .as_ref()
+                    .map(|cutter| cut_out(photo, birds, cutter, Some(MOST)));
+                let bird = birds.transpose()?.into_iter().flatten().flatten().next();
+                let cutout = bird.map(|bird| Cutout::new(&bird, false));
+                if let Some(file) = cutout.as_ref().and_then(Cutout::file) {
+                    kept.keep_cutout(&cutout_name(&cut), &file);
+                }
+                put(&cut, cutout.context(NO_OUTLINE));
+            }
+            Step::Joints => {
+                let birds = all().without_joints(Some(&cut.path));
+                let boxes = Vec::from_iter(birds.iter().map(|cut| cut.bird.body.bbox));
+                let finder = finder.get_or_insert_with(|| {
+                    let [detector, head] = [Role::Detect, Role::Joints].map(Choice::from_env);
+                    Finder::open(&detector, &head, options.threads, watch)
+                });
+                let finder = finder.as_ref().map_err(|error| anyhow!("{error:#}"));
+                let found = finder.and_then(|finder| finder.find(&photo?, &boxes));
+                let found = found.map_err(|error| format!("{error:#}"));
+                for (cut, joints) in birds.iter().zip(found.iter().flatten()) {
+                    if let Some(file) = joints_file(cut, *joints) {
+                        kept.keep_cutout(&joints_name(cut), &file);
+                    }
+                }
+                let told = all().join(&birds, &found);
+                for (number, told) in told {
+                    tell(number, told);
+                }
+            }
         }
-        tell(cut, cutout.context(NO_OUTLINE));
     }
-    Ok(())
 }
 
-/// The joints of the birds for which somebody wants them, by the numbers of the birds.
-fn joints(
-    cuts: &[Cut],
-    options: &Options,
-    kept: &Kept,
-    watch: &Watch,
-) -> Result<HashMap<u32, Skeleton>> {
-    let (mut all, mut finder) = (HashMap::new(), None);
-    for birds in cuts.chunk_by(|a, b| a.path == b.path) {
-        let mut left = Vec::new();
-        for cut in birds.iter().filter(|cut| cut.with_joints) {
-            let file = kept.cutout(&joints_name(cut));
-            let stored = file.and_then(|file| read_joints(cut, &file));
-            match cut.bird.joints.map(Some).or(stored) {
-                Some(joints) => drop(all.insert(cut.number, Ok(joints))),
-                None => left.push(cut),
-            }
-        }
-        if left.is_empty() {
-            continue;
-        }
-        watch.check()?;
-        let boxes = Vec::from_iter(left.iter().map(|cut| cut.bird.body.bbox));
-        let found = photo::read(&left[0].path).and_then(|photo| {
-            let finder = finder.get_or_insert_with(|| {
-                let [detector, head] = [Role::Detect, Role::Joints].map(Choice::from_env);
-                Finder::open(&detector, &head, options.threads, watch)
-            });
-            let finder = finder.as_ref().map_err(|error| anyhow!("{error:#}"))?;
-            finder.find(&photo, &boxes)
-        });
-        let found = found.map_err(|error| format!("{error:#}"));
-        for (k, cut) in left.into_iter().enumerate() {
-            let joints = found.as_ref().map(|all| all[k]).map_err(String::clone);
-            let file = joints
-                .as_ref()
-                .ok()
-                .and_then(|joints| joints_file(cut, *joints));
-            if let Some(file) = file {
-                kept.keep_cutout(&joints_name(cut), &file);
-            }
-            all.insert(cut.number, joints);
-        }
-    }
-    Ok(all)
+/// The joints of a bird, if they are there without a model.
+fn known_joints(cut: &Cut, kept: &Kept) -> Option<Option<Joints>> {
+    let stored = || read_joints(cut, &kept.cutout(&joints_name(cut))?);
+    cut.bird.joints.map(Some).or_else(stored)
 }
 
 /// Saves a finished file where the owner wants it.

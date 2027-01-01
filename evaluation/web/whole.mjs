@@ -129,7 +129,7 @@ async function compare(browser, visit, context) {
   const birds = there.reduce((sum, record) => sum + record.birds.length, 0);
   const isSame = all.sameNumberOfBirds === names.length && all.sameKeep === names.length && all.sameHabitat === names.length && all.birds === birds
     && all.sameName === birds && all.sameVerdict === birds && all.samePose === birds
-    && all.sameJoints === birds && Math.max(...Object.values(all.joints)) < 0.05 && all.boxPixels < 2 && all.confidence < 0.02 && all.quality < 1
+    && all.sameJoints === birds && all.joints.away < 0.005 && Math.max(all.joints.seen, all.joints.sure) < 0.05 && all.boxPixels < 2 && all.confidence < 0.02 && all.quality < 1
     && !(result.picture?.far > 0.1);
   if (!isSame) process.exitCode = 1;
   console.log(isSame ? '  the same' : '  DIFFERENT');

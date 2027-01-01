@@ -78,7 +78,7 @@ In the actual test, version 3 still had the thresholds of version 2 and reported
 
 ## Joints
 
-`beaker detect --json --joints` prints where the joints of each bird are: the bill, the neck, the tail, the legs and the wings. In the GUI, "Bones" draws them on a photo. They come from a small addition to the detector with 181,000 weights, which reads what the detector has calculated inside. Its file has 0.8 MB and only works together with this version of the detector. Nothing else needs it, so beaker only downloads it when somebody asks for the joints. The detector then runs a second time, and once more for each bird that it only finds from near.
+`beaker detect --json --joints` prints where the joints of each bird are: the bill, the neck, the tail, the legs and the wings. In the GUI, "Bones" draws them on a photo. They come from a small addition to the detector with 181,000 weights, which reads what the detector has calculated inside. Its file has 0.8 MB and only works together with this version of the detector. Nothing else needs it, so beaker only downloads it when somebody asks for the joints. The detector then runs again on the photo, once for every 8 birds, and once more for each bird that it only finds from near. In the command-line program and on the desktop, this happens on the CPU, whatever `--device` says.
 
 On 159 test birds from iNaturalist, 94% of the joints that it finds are off by less than 10% of the bird's length, and the median is 1.8%. It doesn't find all of them: 73% of the visible feet and 42% of the visible ankles. Which of two legs or wings is the left one is a guess. The labels were made by a Claude model.
 

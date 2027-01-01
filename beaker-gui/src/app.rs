@@ -680,7 +680,10 @@ impl App {
                 self.views.collages.put(ctx, number, cutout);
             }
             News::Traced(number, traced) => {
-                cutouts::note(&mut self.cuts, number, false);
+                let lacks_bones = traced.as_ref().is_ok_and(|traced| traced.bones.is_none());
+                // The outline can come first.
+                self.cuts
+                    .retain(|cut| cut.number != number || cut.with_joints && lacks_bones);
                 self.views.photo.outlines.put(number, traced);
             }
             News::Excerpt(bird, closeness, detail) => {
@@ -689,6 +692,7 @@ impl App {
             News::Cutting(event) => self.status.hear(event),
             News::AllCut(result) => {
                 (self.cutting, self.cuts) = (None, Vec::new());
+                self.status.end_loads(&[Role::Cutout, Role::Joints]);
                 let problem = result.as_ref().err().map(String::as_str);
                 self.views.photo.outlines.end(problem);
                 self.views.collages.end(result);

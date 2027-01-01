@@ -146,6 +146,10 @@ fn detect_finds_joints_on_request() {
     let birds = found["birds"][0].as_object_mut().unwrap();
     birds.remove("joints");
     assert_eq!(found["birds"], plain["birds"]);
+    // Nothing else shows them.
+    let output = folder.beaker(&["detect", "a.jpg", "--joints"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(errors(&output).contains("--json"), "{}", errors(&output));
 }
 
 #[test]

@@ -344,7 +344,8 @@ readers add the lists of a second message to those of the first. So the detector
 see the bones of a bird downloads 0.8 MB instead of a second detector. `tools/add_on.py` makes such a file, `Role::base`
 names the model that it extends, and its metadata contains the MD5 of that model. In a browser, `session_web.js` joins the
 files before it opens them. For our own engine, `convert.py` converts an add-on without the weights of its base, and `join`
-in `engine.js` puts them back. In `models.md5`, an add-on comes after its base.
+in `engine.js` puts them back. In `models.md5`, an add-on comes after its base. If an add-on fails on a GPU or with several
+threads, or if its file is damaged, this changes nothing for its base and the other models.
 
 On 90 photos with 197 birds, Chromium finds the same boxes and joints as the native program, except for rounding: visible
 joints differ by at most 0.0005% of the bird's length, on the CPU and with WebGPU. Finding the joints of all birds of a photo

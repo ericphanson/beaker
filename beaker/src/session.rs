@@ -161,18 +161,20 @@ impl Model {
         // file is such a message, so the two files in a row are a model with the steps, weights and outputs of both.
         let both = [read(base)?, own].concat();
         let session = builder(None, threads)
-            .and_then(|mut builder| Ok(builder.commit_from_memory(&both)?))
+            .and_then(|mut builder| builder.commit_from_memory(&both))
             .with_context(|| cannot_open(file, Device::Cpu))?;
         let mut model = Self::of(session, file, Device::Cpu)?;
         let outputs = model.metadata(&format!("{}.outputs", file.role.name()));
         let own = outputs.map_or(0, |names| names.split(',').count());
         model.skipped = model.opened.output_ranks.len().saturating_sub(own);
         model.opened.output_ranks.drain(..model.skipped);
-        model.run.load_seconds = start.elapsed().as_secs_f64();
+        let seconds = start.elapsed().as_secs_f64();
+        model.run.load_seconds = seconds;
+        log::info!("Opened {} on {} in {seconds:.2} s", file.name, Device::Cpu);
         watch.tell(Event::Opened {
             role: file.role,
             device: Device::Cpu,
-            seconds: model.run.load_seconds,
+            seconds,
         });
         Ok(model)
     }

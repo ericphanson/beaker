@@ -29,6 +29,7 @@ use crate::kept::Line;
 use crate::outline::Traced;
 use crate::save::{Plan, Shot};
 
+mod cuts;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
 #[cfg(target_arch = "wasm32")]
@@ -283,7 +284,7 @@ fn copy_name(id: &str, part: Option<PixelRect>, level: u32) -> String {
 }
 
 /// Why there is no cutout of a bird that does not stand out from what is behind it. Its round piece stays.
-const NO_OUTLINE: &str = "it has no clear outline";
+pub const NO_OUTLINE: &str = "it has no clear outline";
 
 /// The name under which a cutout is kept. Another model makes another one. The number goes up when `About` has more to
 /// tell, or when beaker makes other cutouts with the same model.

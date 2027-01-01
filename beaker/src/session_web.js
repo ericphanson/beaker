@@ -110,7 +110,7 @@ function once(key, work) {
 const compile = (url, answer) => once(url, () => WebAssembly.compileStreaming(answer ?? get(url)));
 
 // Downloads what runs the models in this way. Returns the addresses of the program and of its scripts.
-const fetchProgram = (way, runtime) => once(way + threads, async () => {
+const fetchProgram = (way, runtime, count = threads) => once(way + count, async () => {
   const read = async url => (await get(url)).arrayBuffer();
   // Compiles the program while it is downloaded. This can take much longer, so nobody waits for it here.
   const readAndCompile = async url => {
@@ -124,7 +124,7 @@ const fetchProgram = (way, runtime) => once(way + threads, async () => {
     const program = fetched(`${BUILD.wasm}.wasm`, LITTLE_MEMORY ? read : readAndCompile);
     return Promise.all([program, fetched(BUILD.script), fetched(`${BUILD.wasm}.mjs`)]);
   }
-  const count = threads, scripts = await Promise.all(['engine.js', 'helper.js', 'fzstd.js'].map(name => fetched(name)));
+  const scripts = await Promise.all(['engine.js', 'helper.js', 'fzstd.js'].map(name => fetched(name)));
   const { program } = await import(scripts[0]);
   return [await fetched(program(count), readAndCompile), ...scripts];
 });
@@ -175,6 +175,11 @@ export class WebModel {
     return this.file && (this.total || this.file.bytes);
   }
 
+  // An add-on that fails with several threads, or on the GPU, changes nothing for other models.
+  get threads() {
+    return this.hasOneThread ? 1 : threads;
+  }
+
   get isInMemory() {
     return this.helper?.model === this;
   }
@@ -208,10 +213,11 @@ export class WebModel {
     return this.choosing;
   }
 
-  // How many bytes have to be downloaded before the model can run. Undefined if the file is here.
+  // The size of its own file, without that of `base`. Undefined if the file is here.
   async missing() {
     await Promise.race([this.choose(), sleep(1000)]).catch(() => {});
-    return await missingOf(this.file ?? this.onnx) || undefined; // The files for both ways are about as large
+    const file = this.file ?? this.onnx; // The files for both ways are about as large
+    return await isMarked(file) ? undefined : file.bytes;
   }
 
   // Downloads for about 100 ms and returns the number of bytes that are here, or undefined once everything that the model
@@ -219,7 +225,7 @@ export class WebModel {
   async load() {
     this.isStillOpen();
     if (!this.file && !(await Promise.race([this.choose().then(() => true), sleep(100)]))) return 0;
-    const program = fetchProgram(this.way, this.runtime);
+    const program = fetchProgram(this.way, this.runtime, this.threads);
     if (!this.content) {
       this.loader ??= new Helper();
       const answer = await this.loader.ask(['load', this.file]).catch(error => error);
@@ -254,7 +260,7 @@ export class WebModel {
         } catch (error) {
           // The first time, try the same way again, because phones take the GPU away from pages in the background
           this.stop();
-          if (again || (this.way === 'cpu' && threads > 1)) this.giveUp(error);
+          if (again || (this.way === 'cpu' && this.threads > 1)) this.giveUp(error);
           else console.warn(`beaker: loading ${this.onnx.name} again: ${error.message}`);
         }
       }
@@ -299,13 +305,15 @@ export class WebModel {
   giveUp(error) {
     if (this.isClosed) throw error;
     const warn = what => console.warn(`beaker: cannot run ${this.onnx.name} with ${what}: ${error.message}`);
-    if (this.way === 'cpu' && threads > 1) {
-      warn(`${threads} threads, trying one`);
-      threads = 1;
+    const isAddOn = !!this.onnx.base;
+    if (this.way === 'cpu' && this.threads > 1) {
+      warn(`${this.threads} threads, trying one`);
+      if (isAddOn) this.hasOneThread = true;
+      else threads = 1;
       return;
     }
     if (this.ways.length === 1) throw error;
-    if (LITTLE_MEMORY || (error.isMissing && !gpuWorks)) {
+    if ((LITTLE_MEMORY && !isAddOn) || (error.isMissing && !gpuWorks)) {
       noGpu = error;
       if (!error.isMissing) known.clear(); // ONNX Runtime
     }
@@ -343,8 +351,8 @@ export class WebModel {
       while ((await this.load()) !== undefined);
       this.isStillOpen();
       const { content, file, way } = this;
-      const limit = way === 'webgpu' ? most : threads;
-      const [program, ...scripts] = await fetchProgram(way, this.runtime);
+      const limit = way === 'webgpu' ? most : this.threads;
+      const [program, ...scripts] = await fetchProgram(way, this.runtime, this.threads);
       const module = await compile(program);
       this.isStillOpen();
       this.content = undefined;
@@ -457,7 +465,9 @@ if (globalThis.name === WORKER) {
         const answer = await answers[question](...details);
         postMessage({ answer }, answer instanceof Uint8Array ? [answer.buffer] : []);
       } catch (error) {
-        if (error?.isUnreadable) await Promise.all(partsOf(file).map(unmark)).catch(() => {});
+        // An unpacked base can't be checked, so it would be downloaded again. If it is damaged, its own model finds out.
+        const suspects = error?.isUnreadable ? (file.engine ? [file] : partsOf(file)) : [];
+        await Promise.all(suspects.map(unmark)).catch(() => {});
         const content = details.find(detail => detail instanceof Uint8Array && detail.length); // For the next attempt
         const { message = String(error), isMissing, isUnreadable } = error ?? {};
         postMessage({ error: message, isMissing, isUnreadable, content }, content ? [content.buffer] : []);

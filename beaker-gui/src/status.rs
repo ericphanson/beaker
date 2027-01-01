@@ -228,6 +228,12 @@ impl Status {
         !self.fetching.is_empty()
     }
 
+    /// Nobody waits for these models any more, whether they were opened or not.
+    pub fn end_loads(&mut self, roles: &[Role]) {
+        let is_over = |role| roles.contains(&role) && !self.fetching.contains(&role);
+        self.loads.retain(|load| !is_over(load.role));
+    }
+
     /// The numbers restart when work begins.
     pub fn begin(&mut self) {
         self.state = State::Working;
@@ -456,5 +462,10 @@ mod tests {
         assert_eq!(status.short().unwrap(), "Models 5 of 30 MB");
         status.loads[0].moved -= 2 * PATIENCE;
         assert_eq!(status.short().unwrap(), "Waiting for data");
+        // The connection was gone when beaker looked for the bones, but it goes on with the other model.
+        status.fetching = vec![Role::Identify];
+        status.end_loads(&[Role::Joints, Role::Identify]);
+        let left = Vec::from_iter(status.loads.iter().map(|load| load.role));
+        assert_eq!(left, [Role::Identify]);
     }
 }
