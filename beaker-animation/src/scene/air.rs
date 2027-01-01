@@ -37,6 +37,8 @@ const ACROSS: f32 = 0.25;
 const STIRS: f32 = 0.3;
 /// Nothing goes farther than in a wind that is so many times as strong as usual, or it would look like rubber.
 const MOST: f32 = 2.0;
+/// Each triangle of the mesh keeps at least this part of its area. Below 0, it would be folded.
+const LEAST: f32 = 0.15;
 /// After so many seconds at most, clouds are where they were.
 const BACK: f32 = 60.0;
 /// The movement ends at the edges of the canvas, because there is nothing behind them. So wide is the strip in which it gets less, in
@@ -184,21 +186,55 @@ impl Air {
 
     /// Birds on a twig go to and fro with it.
     pub(super) fn carry(&self, scene: &Scene, time: f32, shown: &mut [Shown]) {
+        if self.seats.iter().all(Option::is_none) {
+            return;
+        }
+        let share = self.moved(scene, time).1;
         for bird in shown {
             let Some(seat) = &self.seats[bird.actor] else {
                 continue;
             };
             for now in Self::points(scene, time, std::iter::once(seat)) {
-                bird.at += now - seat.at;
-                bird.base += now - seat.at;
+                let off = (now - seat.at) * share;
+                bird.at += off;
+                bird.base += off;
             }
         }
+    }
+
+    /// Where the points of the mesh are at a moment, and how much of their movement that is. It is less than 1 if a triangle would
+    /// fold otherwise. Everything moves less then, so that nothing is pressed together in one place.
+    fn moved(&self, scene: &Scene, time: f32) -> (Vec<Point>, f32) {
+        let mut points = Vec::from_iter(Self::points(scene, time, self.places.iter()));
+        let cross = |a: Point, b: Point| a.x * b.y - a.y * b.x;
+        let most = |triangle: &[u32; 3]| {
+            let [a, b, c] = triangle.map(|k| {
+                let (rest, now) = (self.places[k as usize].at, points[k as usize]);
+                (rest, now - rest)
+            });
+            let (b, c) = ((b.0 - a.0, b.1 - a.1), (c.0 - a.0, c.1 - a.1));
+            // With a share `s` of the movement, the area minus the least one is `whole + first * s + second * s * s`.
+            let whole = (1.0 - LEAST) * cross(b.0, c.0);
+            let first = cross(b.0, c.1) + cross(b.1, c.0);
+            let second = cross(b.1, c.1);
+            if whole + first + second >= 0.0 {
+                return 1.0;
+            }
+            2.0 * whole / ((first * first - 4.0 * second * whole).sqrt() - first)
+        };
+        let share = self.triangles.iter().map(most).fold(1.0, f32::min);
+        if share < 1.0 {
+            for (now, place) in points.iter_mut().zip(&self.places) {
+                *now = place.at + (*now - place.at) * share;
+            }
+        }
+        (points, share)
     }
 
     /// The picture of the stage at a moment, for those who draw it with a GPU.
     pub fn layer(&self, scene: &Scene, time: f32) -> Layer {
         Layer {
-            points: Self::points(scene, time, self.places.iter()).collect(),
+            points: self.moved(scene, time).0,
             ..Layer::new(Look::Stage)
         }
     }
@@ -208,7 +244,7 @@ impl Air {
     pub(super) fn draw(&self, scene: &Scene, time: f32, picture: &RgbaImage) -> RgbaImage {
         let [width, height] = scene.size;
         let mut canvas = RgbaImage::new(width, height);
-        let points = Vec::from_iter(Self::points(scene, time, self.places.iter()));
+        let points = self.moved(scene, time).0;
         let size = Point::new(picture.width() as f32, picture.height() as f32);
         let cross = |a: Point, b: Point| a.x * b.y - a.y * b.x;
         let pixels = |from: f32, to: f32, count: u32| {

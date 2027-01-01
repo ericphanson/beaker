@@ -1886,7 +1886,8 @@ fn the_wind_moves_grass_and_clouds_and_nothing_else() {
 
 #[test]
 fn a_moving_picture_has_no_gaps_and_no_folds_and_ends_as_it_began() {
-    for (seed, size) in (0..).zip([[840, 560], [560, 840], [300, 1200], [1200, 300]]) {
+    let sizes = [[840, 560], [560, 840], [300, 1200], [1200, 300]];
+    for (seed, size) in (0..8).zip(sizes.into_iter().cycle()) {
         for (scenery, wind) in [
             (Scenery::Grasses, 1.0),
             (Scenery::Grasses, 3.0),
@@ -1900,7 +1901,11 @@ fn a_moving_picture_has_no_gaps_and_no_folds_and_ends_as_it_began() {
             (Scenery::Common, 1.0),
             (Scenery::Common, 3.0),
         ] {
-            let case = format!("{scenery:?} {size:?} {wind}");
+            // A strong wind is the harder test, so it gets more seeds.
+            if wind < 2.0 && seed >= 4 {
+                continue;
+            }
+            let case = format!("{scenery:?} {size:?} {wind}, seed {seed}");
             let seconds = if wind > 1.0 { 60.0 } else { SECONDS };
             let choice = Choice {
                 size,
@@ -1957,7 +1962,7 @@ fn a_moving_picture_has_no_gaps_and_no_folds_and_ends_as_it_began() {
                 }
                 last = now;
             }
-            assert!((0.003..0.05).contains(&most), "{case}: {most}");
+            assert!((0.002..0.05).contains(&most), "{case}: {most}");
         }
     }
 }
