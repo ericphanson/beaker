@@ -13,6 +13,7 @@ use crate::distance::{distances, smoothed};
 use crate::geometry::{median, Point, Rect};
 use crate::ground::PAPER;
 use crate::place::Place;
+use crate::Layout;
 
 /// The two shadows, in sizes of the bird: offset to the right and down, blur, and opacity. One lies close
 /// to the bird, like that of paper, and the other is wide and soft.
@@ -79,6 +80,22 @@ impl Finish {
             border: 0.008,
             is_on_picture: true,
             ..Self::default()
+        }
+    }
+
+    /// How a layout looks best, on a picture or on one color. Birds on a bough look as if they were painted there.
+    pub fn of(layout: &Layout, is_on_picture: bool) -> Self {
+        let usual = match is_on_picture {
+            true => Self::on_picture(),
+            false => Self::default(),
+        };
+        match layout {
+            Layout::Branch => Self {
+                border: 0.0,
+                shadow: 0.0,
+                ..usual
+            },
+            _ => usual,
         }
     }
 

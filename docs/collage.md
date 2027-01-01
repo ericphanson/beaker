@@ -13,6 +13,7 @@ The crate `beaker-collage` arranges and draws birds. It has no models and opens 
 | `title`, `typeface` | A title above or below the birds: its lines and its size in a picture, and the fonts that come with beaker |
 | `backdrop` | Pictures behind the birds. `Scenery` lists those that come with beaker |
 | `decor` | Plants and other things around the birds. `Decoration` lists those that come with beaker |
+| `bough` | Where birds can sit on a plant, for the layout `branch` |
 | `dial` | The table of settings that only some designs have, such as the number of rings. The knobs in the GUI and `--adjust` both follow from it |
 | `pattern` | Patterns that repeat a few birds. One module for each: `rosette`, `kaleidoscope` (flower and tiles), `fit` (also Escher), `mosaic`, `border` |
 | `print` | Prints of a finished picture: `scene` (its input), `color` and `press` (choosing and mixing inks), and one module for each technique |
@@ -35,7 +36,7 @@ Birds that the detector reports as flying have this in `About::pose`. They may b
 
 ## True sizes
 
-By default, all birds are about equally large. With `Dial::Sizes`, an eagle is larger than a wren. Their true sizes differ by a factor of about eight, so we use the square root of the species' size (`Traits::size`), compared with the median of the birds in the picture. Birds without a name have the median size.
+By default, all birds are about equally large. With `Dial::Sizes`, an eagle is larger than a wren. Their true sizes differ by a factor of about eight, so we use the square root of the species' size (`Traits::size`), compared with the median of the birds in the picture. Birds without a name have the median size. `Branch` has true sizes unless somebody turns them off.
 
 - **Few pixels:** a bird from a small part of a photo can be enlarged to twice its pixels for its true size. If the picture then has less detail than its size in pixels allows, `Arrangement::fitted` makes it smaller.
 - **The bird in the middle** of `Stare` is as many times larger than usual for its species as `Dial::Middle` says, so a wren in the middle can be smaller than an eagle beside it.
@@ -103,6 +104,18 @@ The museums have released their scans under CC0, or list the works as public dom
 - **What makes a good one:** It has a clear shape and few holes, and nothing from the rest of the picture is attached to it. Where the edge of the plate cuts off a branch, the decoration has a place at the edge of the canvas (`Site::Above`), and plants with a soft lower edge stand on it.
 - **`Origin`** also has the habitats that a decoration suits, where it belongs (`Site`), how high it really is, and how it moves in a scene (`Motion`) around its `pivot`.
 - **Patterns** and the seamless tile of `repeat` have no decorations. Prints do.
+
+## On a branch
+
+`Layout::Branch` (`layouts/branch.rs`) puts two to four birds on a bough, and leaves most of the picture to the plant and the sky. It was made after a film of small birds on a larch twig.
+
+- **Plants with perches:** `bough` in `decorations.json` has the places where birds can sit as lines along the upper edge of the wood, and how the plant looks good on a canvas. Each line also has the mass of the heaviest bird that it holds. Such a bird rarely sits on a thinner twig, but it can, because small differences in size don't disturb in a picture like this. The plants don't have their true sizes, either.
+- **There is no score for a good picture,** because the best ones would all look the same. The dice choose the plant, its side, its turn and the perches. The first arrangement is taken in which nothing is wrong: no bird touches another, leaves the canvas or stands on two boughs at once, and nobody sees the cut end of a bough. If nothing like that is found, the birds become smaller.
+- **How many birds:** up to seven birds are all there. From more, the layout takes two to four, and the others are in `Arrangement::spare`. Those that somebody asks for with `--main` are always among them. Birds that were photographed on a branch are taken more often than birds in flight.
+- **A second plant** is there in one of five pictures, and always with more than five birds. One of the two stands on the ground. It needs at least one bird, because without one it looks forgotten.
+- **Feet:** the detector knows where they are (`layouts/foot.rs`). If it doesn't see them, the bird sits on the lowest point on the side of its belly, as on wires, so a tail that hangs down is no foot. Pieces of the perch in the photo that hang in the air are removed (`Bird::without_loose_pieces`).
+- **What it looks like:** there are no borders and no shadows (`Finish::of`), because they make stickers of the birds. Birds sit upright and lean a little on a slope. Behind them is a painting with a calm sky (`backdrop::behind_boughs`), unless somebody chooses another background.
+- **Programs draw the plants:** the layout only says where they are (`Setting::boughs`), and `Arrangement::plant` adds their cutouts behind the birds. So a program can load the picture of a plant when it needs it.
 
 ## In a GUI
 

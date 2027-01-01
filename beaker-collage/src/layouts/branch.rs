@@ -1,0 +1,607 @@
+//! A few birds on a bough from an old print, and maybe on a second one. Most of the picture is left to the plant and the sky.
+//!
+//! There is no best picture. The places come from the dice, and the first ones are taken in which nothing is wrong: no bird
+//! touches another or leaves the canvas, and nobody sees where the bough ends.
+
+use anyhow::Result;
+
+use super::foot::foot;
+use super::{Arranged, Task};
+use crate::aim::{Aiming, Look};
+use crate::bird::Bird;
+use crate::bough::{Bough, Planted, Stand, Twig};
+use crate::decor::{Decoration, Site};
+use crate::dial::{Dial, Dials};
+use crate::geometry::{Dice, Point, Rect};
+use crate::place::{Place, Posed};
+use crate::pose::{Habitat, Pose};
+use crate::setting::Setting;
+use crate::Gaze;
+
+/// For the sizes of the birds: how much heads count.
+const HEADS: f32 = 0.3;
+/// So many birds have room on one bough, and on two.
+const ONE: usize = 5;
+const TWO: usize = 7;
+/// How many birds there are if somebody has more of them.
+const SOME: [usize; 4] = [2, 3, 3, 4];
+/// More birds than this are smaller.
+const FEW: usize = 4;
+/// How often there are two boughs, if one would be enough for two or more birds.
+const SECOND: f32 = 0.2;
+/// How often a plant that lies on the ground is the only one, compared with others.
+const LOW: f32 = 0.35;
+/// The size of a bird that goes with the widths of [`Stand`], compared with the side of a square that is as large as the
+/// canvas. Larger birds sit on a larger bough, but it grows less than they do.
+const BIRD: f32 = 0.095;
+const GROWS: f32 = 0.5;
+const TRIES: usize = 400;
+/// A plant that is wider than this fills the picture, so that there is no room for a second one.
+const FULL: f32 = 1.2;
+/// How much of the box of one plant can be in that of another.
+const CROSSED: f32 = 0.2;
+/// Birds are larger on a plant that fills the picture, where they would be lost among the leaves.
+const ON_LARGE: f32 = 0.8;
+/// A second plant without a bird is as bad as this, in sizes of a bird.
+const EMPTY: f32 = 0.3;
+/// What is hardly seen, in sizes of a bird.
+const GOOD: f32 = 0.04;
+/// The least gaps between birds, in sizes of a bird, for the places that each bird tries. Most birds have room around them, but
+/// some sit side by side.
+const GAPS: [f32; 7] = [1.0, 0.7, 0.4, 0.12, 0.12, 0.12, 0.12];
+/// The same for the edge of the canvas.
+const EDGE: f32 = 0.2;
+/// How far a bird leans on a slope, as a fraction of the slope.
+const LEANS: f32 = 0.35;
+/// After this part of the tries, the birds get smaller, down to this.
+const LATE: f32 = 0.4;
+const SMALLER: f32 = 0.5;
+
+/// The number of birds that would fill the same part of the canvas if all of them were as large as these. Somebody wants so
+/// many of them.
+pub(crate) fn usual(count: usize, wanted: usize) -> f32 {
+    let count = if count > TWO { FEW.max(wanted) } else { count };
+    let more = count.saturating_sub(FEW) as f32;
+    count.min(FEW) as f32 + 0.5 * more
+}
+
+/// The positions of the birds for which there is room. Those that were photographed on a branch come first more often than
+/// others, and all that somebody wants, for which it says `true`, are there.
+pub(crate) fn some(birds: &[(&Bird, bool)], seed: u64) -> Vec<usize> {
+    let mut dice = Dice::new(seed.wrapping_mul(0x5bd1_e995));
+    let wanted = birds.iter().filter(|(_, is_wanted)| *is_wanted).count();
+    let count = match birds.len() {
+        count if count <= TWO => count,
+        _ => SOME[dice.below(SOME.len())].max(wanted),
+    };
+    let mut order = Vec::from_iter(birds.iter().enumerate().map(|(k, (bird, is_wanted))| {
+        let chance = match bird.about.pose {
+            Some(Pose::InVegetation) => 1.0,
+            Some(Pose::OnStructure) => 0.7,
+            Some(Pose::OnGround) | None => 0.5,
+            Some(Pose::InWater | Pose::Flying) => 0.1,
+        };
+        // The one with the highest number comes first as often as it has a share in the sum of all.
+        let first = libm::powf(dice.roll().max(1e-6), 1.0 / chance);
+        (k, if *is_wanted { 1.0 + first } else { first })
+    }));
+    order.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let mut some = Vec::from_iter(order.into_iter().take(count).map(|(k, _)| k));
+    some.sort_unstable();
+    some
+}
+
+/// A plant that has places for birds.
+type Plant = (Decoration, &'static Bough);
+
+/// One way to arrange everything.
+struct Planting {
+    /// In sizes of a bird.
+    bad: f32,
+    places: Vec<Place>,
+    boughs: Vec<Planted>,
+}
+
+pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
+    let canvas = task.canvas;
+    let side = (canvas.x * canvas.y).sqrt();
+    let dials = &task.style.dials;
+    let large = dials.get(Dial::Size).unwrap_or(1.0);
+    let feet = Vec::from_iter(task.birds.iter().map(|bird| foot(bird)));
+    let mut dice = Dice::new(task.style.seed);
+    let is_right = dice.roll() < 0.5;
+    let is_right = dials.is_on(Dial::Right).unwrap_or(is_right);
+    let (mut plants, more) = plants(task, &mut dice);
+    let wide = dials.get(Dial::Zoom).unwrap_or(1.0) * libm::powf(task.usual / side / BIRD, GROWS);
+
+    let posed = |bird| Posed::new(bird, Place::new(0, Point::default(), 1.0), 0.0);
+    let mut seated = Seated {
+        task,
+        sizes: task.even(HEADS),
+        larger: 1.0,
+        feet,
+        posed: task.birds.iter().map(|bird| posed(bird)).collect(),
+    };
+    let mut search = |plants: &[Plant]| -> Result<Planting> {
+        let widest = plants.iter().map(|plant| plant.1.stand.width);
+        let large = task.usual * large * libm::powf(widest.fold(1.0, f32::max), ON_LARGE);
+        let mut best: Option<Planting> = None;
+        for k in 0..TRIES {
+            let part = k as f32 / TRIES as f32;
+            (task.progress)(part)?;
+            let seed = task.style.seed.wrapping_mul(TRIES as u64);
+            let mut dice = Dice::new(seed.wrapping_add(k as u64));
+            // The second one comes in from the other side.
+            let sides = [is_right, !is_right].into_iter();
+            let boughs = plants.iter().zip(sides);
+            let is_alone = plants.len() == 1;
+            let boughs = boughs.map(|(plant, is_right)| {
+                let planted = planted(*plant, canvas, wide, is_right, is_alone, part, &mut dice);
+                (planted, plant.1)
+            });
+            let boughs = Vec::from_iter(boughs);
+            let late = ((part - LATE) / (1.0 - LATE)).max(0.0);
+            seated.larger = large * (1.0 + (SMALLER - 1.0) * late);
+            let (places, mut bad) = seated.on(&boughs, &mut dice);
+            bad += boughs.iter().map(|one| ends(one, canvas)).sum::<f32>();
+            if let [one, other] = &boughs[..] {
+                bad += (crossed(one, other, canvas) - CROSSED).max(0.0);
+            }
+            if best.as_ref().is_none_or(|best| bad < best.bad) {
+                let boughs = boughs.into_iter().map(|one| one.0).collect();
+                best = Some(Planting {
+                    bad,
+                    places,
+                    boughs,
+                });
+            }
+            if best.as_ref().is_some_and(|best| best.bad <= GOOD) {
+                break;
+            }
+        }
+        Ok(best.expect("there are some tries"))
+    };
+    let mut found = search(&plants)?;
+    if let Some(more) = more.filter(|_| found.bad > GOOD) {
+        // All of these birds have no room on one plant.
+        let other = search(&[plants[0], more])?;
+        if other.bad < found.bad {
+            plants.push(more);
+            found = other;
+        }
+    }
+    let Planting { places, boughs, .. } = found;
+    let number = |dial: Dial, plant: Option<&Plant>| {
+        let name = plant.map_or("none", |(plant, _)| plant.name());
+        dial.value(name).unwrap_or_default()
+    };
+    let has_sizes = dials.is_on(Dial::Sizes) != Some(false);
+    let chosen = [
+        (Dial::Bough, number(Dial::Bough, plants.first())),
+        (Dial::Second, number(Dial::Second, plants.get(1))),
+        (Dial::Right, f32::from(is_right)),
+        (Dial::Sizes, f32::from(has_sizes)),
+    ];
+    let setting = Setting {
+        boughs,
+        dials: Dials::from_iter(chosen),
+        ..Setting::default()
+    };
+    Ok((places, canvas / 2.0, setting))
+}
+
+/// One or two plants: those that somebody has chosen, or others that suit most of the birds. And maybe one more in case that
+/// there isn't enough room for the birds.
+fn plants(task: &Task, dice: &mut Dice) -> (Vec<Plant>, Option<Plant>) {
+    let all = Vec::from_iter(Decoration::ALL.iter().filter_map(|plant| {
+        let bough = plant.origin().bough.as_ref()?;
+        Some((*plant, bough))
+    }));
+    let habitats = task
+        .birds
+        .iter()
+        .filter_map(|bird| Habitat::of(&bird.about));
+    let habitats = Vec::from_iter(habitats);
+    let is_low = |plant: &Plant| plant.0.origin().site == Site::Ground;
+    let any = |first: Option<&Plant>, dice: &mut Dice| {
+        let chance = |plant: &Plant| {
+            let suits = |habitat: &&Habitat| plant.0.origin().habitats.contains(habitat);
+            let suiting = habitats.iter().filter(suits).count() as f32;
+            let low = if is_low(plant) { LOW } else { 1.0 };
+            low * (0.4 + suiting / habitats.len().max(1) as f32)
+        };
+        // One of two stands on the ground, and the other one is in the air.
+        let suits = |plant: &&Plant| {
+            first.is_none_or(|first| is_low(first) != is_low(plant) && plant.1.stand.width < FULL)
+        };
+        // More birds than one plant holds need room for a second one.
+        let is_enough = |plant: &&Plant| task.birds.len() <= ONE || plant.1.stand.width < FULL;
+        let drawn = all.iter().filter(suits).filter(is_enough);
+        let drawn = drawn.map(|plant| {
+            (
+                plant,
+                libm::powf(dice.roll().max(1e-6), 1.0 / chance(plant)),
+            )
+        });
+        let first = drawn.max_by(|a, b| a.1.total_cmp(&b.1));
+        *first.expect("there are several boughs").0
+    };
+    // `Some(None)` for no second one
+    let own = |dial: Dial| {
+        let name = dial.text(task.style.dials.choice(dial)? as f32 + 1.0);
+        Some(all.iter().find(|(plant, _)| plant.name() == name))
+    };
+    let first = own(Dial::Bough).flatten().copied();
+    // The dice roll in any case, so that the choice of one bough doesn't change the other.
+    let other = any(None, dice);
+    let first = first.unwrap_or(other);
+    let has_two = dice.roll() < SECOND && task.birds.len() > 1 || task.birds.len() > ONE;
+    let has_two = has_two && first.1.stand.width < FULL;
+    let other = any(Some(&first), dice);
+    match own(Dial::Second) {
+        Some(own) => ([first].into_iter().chain(own.copied()).collect(), None),
+        None if has_two => (vec![first, other], None),
+        None => (vec![first], (first.1.stand.width < FULL).then_some(other)),
+    }
+}
+
+/// A place for a plant. Later tries, for which `part` is larger, go farther from the one that is usual for it.
+fn planted(
+    (decoration, bough): Plant,
+    canvas: Point,
+    wide: f32,
+    is_right: bool,
+    is_alone: bool,
+    part: f32,
+    dice: &mut Dice,
+) -> Planted {
+    let Stand { at, width, turn } = bough.stand;
+    let side = (canvas.x * canvas.y).sqrt();
+    let is_low = decoration.origin().site == Site::Ground;
+    let mut near = |by: f32| dice.between(-by, by);
+    let mut x = at[0] + near(0.03);
+    let mut y = at[1];
+    if is_low {
+        x = if is_alone { 0.5 } else { at[0] } + near(0.1);
+        y += near(0.03);
+    } else {
+        y += near(0.06 + 0.3 * part);
+    }
+    let is_mirrored = is_right != (at[0] > 0.5);
+    // What is outside is as far outside on a high canvas as on a wide one.
+    let across = |part: f32, long: f32| {
+        let inside = part.clamp(0.0, 1.0);
+        inside * long + (part - inside) * side
+    };
+    let width = (width * wide * (1.0 + near(0.1))).min(1.6 * canvas.x / side) * side;
+    let turn = turn + near(7.0);
+    Planted {
+        decoration,
+        at: Point::new(
+            across(if is_mirrored { 1.0 - x } else { x }, canvas.x),
+            across(y, canvas.y),
+        ),
+        width,
+        turn: if is_mirrored { -turn } else { turn },
+        is_mirrored,
+    }
+}
+
+/// Whether somebody sees the cut end of a bough, or a log that is in the air.
+fn ends((planted, bough): &(Planted, &Bough), canvas: Point) -> f32 {
+    let bounds = planted.bounds(bough);
+    let is_wrong = match planted.decoration.origin().site {
+        Site::Ground => bounds.bottom < canvas.y,
+        _ => Rect::of_size(canvas).contains(planted.at),
+    };
+    f32::from(is_wrong)
+}
+
+/// How much of the smaller one of two plants is where the other one is. Their boxes are enough to see that.
+fn crossed(one: &(Planted, &Bough), other: &(Planted, &Bough), canvas: Point) -> f32 {
+    let seen = |a: Rect, b: Rect| Rect {
+        left: a.left.max(b.left),
+        top: a.top.max(b.top),
+        right: a.right.min(b.right),
+        bottom: a.bottom.min(b.bottom),
+    };
+    let area = |rect: Rect| (rect.right - rect.left).max(0.0) * (rect.bottom - rect.top).max(0.0);
+    let [one, other] =
+        [one, other].map(|(planted, bough)| seen(planted.bounds(bough), Rect::of_size(canvas)));
+    area(seen(one, other)) / area(one).min(area(other)).max(1.0)
+}
+
+/// What is needed to let the birds sit down again and again.
+struct Seated<'a, 'b> {
+    task: &'a Task<'b>,
+    /// Compared with each other.
+    sizes: Vec<f32>,
+    larger: f32,
+    feet: Vec<Point>,
+    posed: Vec<Posed<'b>>,
+}
+
+impl Seated<'_, '_> {
+    /// A place for each bird, and how bad they are, in sizes of a bird.
+    fn on(&mut self, boughs: &[(Planted, &'static Bough)], dice: &mut Dice) -> (Vec<Place>, f32) {
+        let view = Rect::of_size(self.task.canvas);
+        let all = boughs.iter().enumerate().flat_map(|(k, (planted, bough))| {
+            let perches = bough.perches.iter();
+            perches.map(move |perch| {
+                let line = perch.line.iter().map(|p| planted.to_canvas(bough, *p));
+                (perch, Vec::from_iter(line), k)
+            })
+        });
+        let perches = Vec::from_iter(all);
+        let mut taken = vec![0; perches.len()];
+        let mut busy = vec![0; boughs.len()];
+        let mut order = Vec::from_iter(0..self.sizes.len());
+        for k in (1..order.len()).rev() {
+            order.swap(k, dice.below(k + 1));
+        }
+        let mut places: Vec<Place> = Vec::new();
+        let mut bad = 0.0;
+        for bird in order {
+            let size = self.sizes[bird] * self.larger;
+            let chance = |(perch, others): (&(&Twig, Vec<Point>, usize), &i32)| {
+                let inside = perch.1.iter().filter(|p| view.grown(-size).contains(**p));
+                let room = Rect::around(inside.copied()).size();
+                let room = (room.length() / size).min(2.0);
+                let room = if room.is_finite() { 0.3 + room } else { 0.0 };
+                let names = self.task.birds[bird].about.names.as_ref();
+                let mass = names.and_then(|names| names.traits).map_or(0.0, |t| t.mass);
+                let holds = if mass > perch.0.holds { 0.1 } else { 1.0 };
+                // There are better places than beside another bird, but sometimes two sit together.
+                room * holds
+                    * libm::powf(0.4, *others as f32)
+                    * libm::powf(0.7, busy[perch.2] as f32)
+            };
+            let chances = Vec::from_iter(perches.iter().zip(&taken).map(chance));
+            let mut found: Option<(f32, Place, usize)> = None;
+            for gap in GAPS {
+                let mut roll = dice.roll() * chances.iter().sum::<f32>();
+                let perch = chances.iter().position(|chance| {
+                    roll -= chance;
+                    roll < 0.0
+                });
+                let perch = perch.unwrap_or(0);
+                let place = self.sitting(bird, &perches[perch].1, dice);
+                let worse = self.badness(place, &places, perch, &perches, gap);
+                // What is too near for the first places can be right for the last ones.
+                if found.as_ref().is_none_or(|(least, ..)| worse <= *least) {
+                    found = Some((worse, place, perch));
+                }
+                if worse <= 0.0 {
+                    break;
+                }
+            }
+            if let Some((worse, place, perch)) = found {
+                self.posed[bird].put(place);
+                taken[perch] += 1;
+                busy[perches[perch].2] += 1;
+                places.push(place);
+                bad += worse;
+            }
+        }
+        let empty = busy.iter().filter(|count| **count == 0).count();
+        (places, bad + EMPTY * empty as f32)
+    }
+
+    /// A bird somewhere on this line, which it holds with its feet.
+    fn sitting(&self, bird: usize, line: &[Point], dice: &mut Dice) -> Place {
+        let (at, slope) = along(line, dice.between(0.06, 0.94));
+        let middle = self.task.canvas.x / 2.0;
+        // Most birds look into the picture.
+        let is_left = at.x < middle;
+        let is_in = dice.roll() < 0.75;
+        let look = match self.task.style.gaze {
+            Gaze::In | Gaze::Around => Look::Toward(if is_left == is_in { 0.0 } else { 180.0 }),
+            Gaze::Out => Look::Toward(if is_left { 180.0 } else { 0.0 }),
+            _ => self.task.look(self.task.canvas / 2.0, 0.0),
+        };
+        let place = Place::new(bird, at, self.sizes[bird] * self.larger);
+        // Birds sit upright and look only to the left or the right, but they lean on a slope.
+        let (usual, most) = (self.task.style.aiming(), self.task.style.max_turn);
+        let aiming = Aiming {
+            max_turn: 0.0,
+            ..usual
+        };
+        let mut place = aiming.aim(self.task.birds[bird], place, look, 0.0).place;
+        if look != Look::AsPhotographed {
+            place.turn += (LEANS * slope).clamp(-most, most);
+        }
+        place.at += at - place.frame().to_canvas(self.feet[bird]);
+        place
+    }
+
+    /// How much a bird leaves the canvas, touches others or stands on two boughs at once.
+    fn badness(
+        &mut self,
+        place: Place,
+        others: &[Place],
+        own: usize,
+        perches: &[(&Twig, Vec<Point>, usize)],
+        gap: f32,
+    ) -> f32 {
+        let canvas = self.task.canvas;
+        self.posed[place.bird].put(place);
+        let one = &self.posed[place.bird];
+        let bounds = place.bounds(one.bird);
+        let outside = [
+            -bounds.left,
+            -bounds.top,
+            bounds.right - canvas.x,
+            bounds.bottom - canvas.y,
+        ];
+        let outside = outside.map(|by| (by / place.size + EDGE).max(0.0));
+        let gap = gap * place.size;
+        let touching = others.iter().map(|other| {
+            let apart = one.gap(&self.posed[other.bird], gap).distance;
+            let covers = if apart < 0.0 { 0.5 } else { 0.0 };
+            covers + (gap - apart).max(0.0) / place.size
+        });
+        let frame = place.frame();
+        let others = perches.iter().enumerate().filter(|(k, _)| *k != own);
+        let mut others = others.flat_map(|(_, (_, line, _))| line);
+        let is_below = |p: &Point| {
+            let p = frame.to_bird(*p);
+            p.y > 0.0 && one.bird.outline.distance(p) < 0.0
+        };
+        let stands_twice = f32::from(others.any(is_below));
+        2.0 * outside.iter().sum::<f32>() + 2.0 * touching.sum::<f32>() + 0.3 * stands_twice
+    }
+}
+
+/// The point after a part of a line from left to right, and how much it goes down there, in degrees.
+fn along(line: &[Point], part: f32) -> (Point, f32) {
+    let long = |ends: &[Point]| (ends[1] - ends[0]).length();
+    let mut left = part * line.windows(2).map(long).sum::<f32>();
+    for ends in line.windows(2) {
+        let long = long(ends);
+        if left <= long {
+            let step = ends[1] - ends[0];
+            let step = if step.x < 0.0 { -step } else { step };
+            return (
+                ends[0] + (ends[1] - ends[0]) * (left / long.max(1e-6)),
+                step.angle(),
+            );
+        }
+        left -= long;
+    }
+    (line[line.len() - 1], 0.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{arrange, made_up, Arrangement, Layout, Style};
+
+    fn arranged(birds: &[Bird], size: [u32; 2], seed: u64, dials: &str) -> Arrangement {
+        let style = Style {
+            seed,
+            dials: dials.to_string().into(),
+            ..Style::of(Layout::Branch)
+        };
+        arrange(birds, size, &style, &|_| true).unwrap()
+    }
+
+    /// How far a point is from a line.
+    fn off(point: Point, line: &[Point]) -> f32 {
+        let off = line.windows(2).map(|ends| {
+            let (along, from) = (ends[1] - ends[0], point - ends[0]);
+            let part = (from.dot(along) / along.dot(along)).clamp(0.0, 1.0);
+            (from - along * part).length()
+        });
+        off.fold(f32::INFINITY, f32::min)
+    }
+
+    #[test]
+    fn each_bird_holds_one_perch_and_touches_nobody() {
+        let birds = made_up::birds(7);
+        for seed in 0..40 {
+            let count = 1 + seed as usize % 7;
+            let size = [[1200, 800], [800, 1200], [1000, 1000]][seed as usize % 3];
+            let found = arranged(&birds[..count], size, seed, "");
+            assert_eq!(found.places.len(), count);
+            let perches = found.setting.boughs.iter().flat_map(|planted| {
+                let bough = planted.decoration.origin().bough.as_ref().unwrap();
+                let line = |perch: &Twig| {
+                    Vec::from_iter(perch.line.iter().map(|p| planted.to_canvas(bough, *p)))
+                };
+                Vec::from_iter(bough.perches.iter().map(line))
+            });
+            let perches = Vec::from_iter(perches);
+            let posed = found.places.iter();
+            let posed = Vec::from_iter(posed.map(|p| Posed::new(&birds[p.bird], *p, 0.0)));
+            for (k, one) in posed.iter().enumerate() {
+                let (place, frame) = (one.place, one.place.frame());
+                let holds = frame.to_canvas(foot(one.bird));
+                let least = perches.iter().map(|line| off(holds, line));
+                let least = least.fold(f32::INFINITY, f32::min);
+                assert!(least < 1.0, "{seed}: bird {k} is {least} pixels off");
+                // A jay that stands on two boughs at once looks wrong.
+                let holding = perches.iter().filter(|line| {
+                    line.iter().any(|p| {
+                        let p = frame.to_bird(*p);
+                        p.y > 0.0 && one.bird.outline.distance(p) < -0.05
+                    })
+                });
+                assert!(holding.count() < 2, "{seed}: bird {k} stands on two boughs");
+                for other in &posed[..k] {
+                    let gap = one.gap(other, place.size).distance;
+                    assert!(gap > 0.0, "{seed}: {gap}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn plants_come_in_from_outside() {
+        let birds = made_up::birds(4);
+        for seed in 0..40 {
+            let size = [[1200, 800], [800, 1200]][seed as usize % 2];
+            let found = arranged(&birds, size, seed, "");
+            let canvas = Point::new(size[0] as f32, size[1] as f32);
+            let boughs = found.setting.boughs;
+            assert!([1, 2].contains(&boughs.len()));
+            for planted in &boughs {
+                let bough = planted.decoration.origin().bough.as_ref().unwrap();
+                assert_eq!(ends(&(*planted, bough), canvas), 0.0, "{seed}: {planted:?}");
+            }
+            if let [one, other] = &boughs[..] {
+                let is_low = |planted: &Planted| planted.decoration.origin().site == Site::Ground;
+                assert_ne!(is_low(one), is_low(other));
+            }
+        }
+    }
+
+    #[test]
+    fn somebody_can_choose_the_plants_and_the_sides() {
+        let birds = made_up::birds(3);
+        let size = [1200, 800];
+        let names = |found: &Arrangement| {
+            let boughs = found.setting.boughs.iter();
+            Vec::from_iter(boughs.map(|planted| planted.decoration.name()))
+        };
+        let found = arranged(&birds, size, 1, "bough=alder,second=log,right=no");
+        assert_eq!(names(&found), ["alder", "log"]);
+        let [alder, log] = &found.setting.boughs[..] else {
+            panic!("there are two plants");
+        };
+        assert!(alder.at.x < 400.0 && log.at.x > 800.0);
+        let other = arranged(&birds, size, 1, "bough=alder,second=log,right=yes");
+        assert!(other.setting.boughs[0].at.x > 800.0);
+        for seed in 0..8 {
+            let found = arranged(&birds, size, seed, "bough=ardisia,second=none");
+            assert_eq!(names(&found), ["ardisia"]);
+        }
+        // What was decided can be chosen, with the same result.
+        let found = arranged(&birds, size, 5, "");
+        let again = arranged(&birds, size, 5, &found.setting.dials.to_string());
+        assert_eq!(names(&found), names(&again));
+        assert_eq!(found.places, again.places);
+    }
+
+    #[test]
+    fn a_few_of_many_birds_are_shown_and_wanted_ones_first() {
+        let birds = made_up::birds(20);
+        for seed in 0..10 {
+            let found = arranged(&birds, [1200, 800], seed, "");
+            assert!((2..=4).contains(&found.places.len()));
+            assert_eq!(found.places.len() + found.spare.len(), 20);
+            let style = Style {
+                seed,
+                ..Style::of(Layout::Branch)
+            };
+            let found =
+                crate::arrange_with(&birds, &[4, 11], [1200, 800], &style, &|_| true).unwrap();
+            let has = |bird| found.places.iter().any(|place| place.bird == bird);
+            assert!(has(4) && has(11), "{seed}");
+            // All of them are there if somebody wants that.
+            let wanted = Vec::from_iter(0..12);
+            let found = crate::arrange_with(&birds, &wanted, [1200, 800], &style, &|_| true);
+            let found = found.unwrap();
+            assert_eq!(found.places.len(), 12);
+        }
+    }
+}

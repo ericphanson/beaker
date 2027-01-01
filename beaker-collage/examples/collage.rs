@@ -16,8 +16,8 @@ use beaker_collage::image::{self, DynamicImage};
 use beaker_collage::pattern::{Choices, Drawn, Pattern};
 use beaker_collage::print::{self, Print, Scene, INKS};
 use beaker_collage::{
-    arrange, decor, ground, made_up, About, Arrangement, Bird, Decoration, Finish, Layout, Scenery,
-    Style,
+    arrange, backdrop, decor, ground, made_up, About, Arrangement, Bird, Decoration, Finish,
+    Layout, Scenery, Style,
 };
 use serde_json::{json, Value};
 
@@ -66,6 +66,9 @@ fn main() -> Result<()> {
         println!("{what}: {:.1} ms", start.elapsed().as_secs_f64() * 1e3);
     };
     let mut birds = birds(rest.get(1), count)?;
+    if style.layout == Layout::Branch {
+        birds = birds.into_iter().map(Bird::without_loose_pieces).collect();
+    }
     time("birds", start);
     let start = Instant::now();
     let mut found = arrange(&birds, size, &style, &|_| true)?;
@@ -76,6 +79,14 @@ fn main() -> Result<()> {
     let scenery = background
         .map(serde_json::from_value::<Scenery>)
         .transpose()?;
+    let scenery = scenery.or_else(|| {
+        let is_branch = style.layout == Layout::Branch;
+        is_branch.then(|| backdrop::behind_boughs(&Vec::from_iter(&birds), style.seed))
+    });
+    found.plant(&mut birds, |plant| {
+        let picture = image::load_from_memory(plant.file());
+        plant.cutout(picture.expect("the file is part of beaker").into_rgba8())
+    });
     // A number is the seed for decorations that suit the birds.
     let (decorations, are_some) = match changes.get("decorations") {
         Some(Value::Number(seed)) => {
@@ -134,11 +145,11 @@ fn main() -> Result<()> {
     let finish = match &picture {
         Some(picture) => Finish {
             ground: Some(picture.color()),
-            ..Finish::on_picture()
+            ..Finish::of(&style.layout, true)
         },
         None => Finish {
             ground: Some(ground::pale(&shown)),
-            ..Finish::default()
+            ..Finish::of(&style.layout, false)
         },
     };
     time("ground", start);
@@ -148,6 +159,7 @@ fn main() -> Result<()> {
         None => found.picture(&birds, &finish),
     };
     time("draw", start);
+    println!("{:?}", found.setting.dials.to_string());
     println!("{}", quality(&birds, &found));
     DynamicImage::from(canvas).into_rgb8().save(out)?;
     Ok(())

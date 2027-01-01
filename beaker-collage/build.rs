@@ -14,7 +14,7 @@ const LISTS: [(&str, &str, &[&str]); 2] = [
     (
         "decorations",
         "Decoration",
-        &["habitats", "site", "height", "motion", "pivot"],
+        &["habitats", "site", "height", "motion", "pivot", "bough"],
     ),
 ];
 /// The fields that both lists have.
@@ -58,7 +58,10 @@ fn origin(entry: &Map<String, Value>, pictures: &str, own: &[&str]) -> Result<St
         }
     }
     let fields = fields.into_iter().map(|field| {
-        let value = entry.get(field).ok_or(format!("has no `{field}`"))?;
+        let value = match (entry.get(field), field) {
+            (None, "bough") => return Ok("bough: None".into()),
+            (value, _) => value.ok_or(format!("has no `{field}`"))?,
+        };
         let value = rust(pictures, field, value)
             .ok_or_else(|| format!("has a wrong kind of value for `{field}`: {value}"))?;
         Ok(format!("{field}: {value}"))
@@ -76,10 +79,31 @@ fn rust(pictures: &str, field: &str, value: &Value) -> Option<String> {
         "habitats" | "suits" => format!("&{}", list(value, |one| name("Habitat", one))?),
         "size" | "color" => list(value, |one| Some(one.as_u64()?.to_string()))?,
         "focus" | "pivot" => list(value, |one| Some(format!("{:?}", one.as_f64()?)))?,
+        "bough" => format!("Some({})", bough(value)?),
         "height" | "horizon" if value.is_null() => "None".into(),
         "height" | "horizon" => format!("Some({:?})", value.as_f64()?),
         _ => format!("{:?}", value.as_str()?),
     })
+}
+
+/// The places for birds on a plant.
+fn bough(value: &Value) -> Option<String> {
+    let number = |value: &Value| Some(format!("{:?}", value.as_f64()?));
+    let point = |value: &Value| list(value, number);
+    let perch = |value: &Value| {
+        let holds = number(value.get("holds")?)?;
+        let line = list(value.get("line")?, point)?;
+        Some(format!("Twig {{ holds: {holds}, line: &{line} }}"))
+    };
+    let stand = value.get("stand")?;
+    Some(format!(
+        "Bough {{ height: {}, stand: Stand {{ at: {}, width: {}, turn: {} }}, perches: &{} }}",
+        number(value.get("height")?)?,
+        point(stand.get("at")?)?,
+        number(stand.get("width")?)?,
+        number(stand.get("turn")?)?,
+        list(value.get("perches")?, perch)?,
+    ))
 }
 
 fn list(value: &Value, item: impl Fn(&Value) -> Option<String>) -> Option<String> {
