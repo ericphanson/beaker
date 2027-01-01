@@ -91,26 +91,6 @@ pub fn link(ui: &mut Ui, text: &str) -> bool {
     response.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
-/// A quiet sentence that a touch continues with another one.
-pub fn more(ui: &mut Ui, text: &str, rest: &str) {
-    let id = ui.scope_id().with(text);
-    let is_open = ui.data(|data| data.get_temp(id).unwrap_or(false));
-    let text = match is_open {
-        true => format!("{text}\n{rest}"),
-        false => format!("{text}…"),
-    };
-    let text = RichText::new(text).font(sans(SMALL)).color(pencil());
-    let label = egui::Label::new(text).sense(Sense::click());
-    let label = match is_open {
-        true => label.wrap(),
-        false => label.truncate(),
-    };
-    let response = ui.add(label).on_hover_cursor(CursorIcon::PointingHand);
-    if response.clicked() {
-        ui.data_mut(|data| data.insert_temp(id, !is_open));
-    }
-}
-
 /// Lists beside a bird why it moves as it does. It can be larger than the picture, but it stays in `room`, and covers as little
 /// of the bird as possible.
 pub fn beside(ui: &Ui, bird: Rect, room: Rect, title: &str, reasons: &[Reason]) -> Rect {

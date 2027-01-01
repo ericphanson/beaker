@@ -25,6 +25,7 @@ use anyhow::{ensure, Context, Result};
 use beaker::collage::decor::{self, Site, Spot};
 use beaker::collage::dial::Dial;
 use beaker::collage::draw::Sticker;
+use beaker::collage::joints::Joints;
 use beaker::collage::pattern::kaleidoscope::{Head, Kaleidoscope, Layer, Source};
 use beaker::collage::pattern::{Choices, Ground, Pattern};
 use beaker::collage::print::{self, Scene};
@@ -37,6 +38,7 @@ use image::codecs::jpeg::JpegEncoder;
 use image::{imageops, DynamicImage, ImageFormat, RgbImage, RgbaImage};
 use serde::{Deserialize, Serialize};
 
+use super::cutouts::joints_on;
 use super::{Closeness, Decorated, Hand, Paper, Plan};
 use crate::examples;
 
@@ -79,6 +81,8 @@ pub enum Order {
         plan: Box<Plan>,
         kind: Kind,
     },
+    /// The joints of a bird, in fractions of the photo's width.
+    Joints(u32, Box<Joints>),
     Animation(animation::Order),
     Scene(scene::Order),
 }
@@ -484,6 +488,12 @@ impl Studio {
             }
             Order::Previews(plans) => self.previews = plans.into(),
             Order::Save { number, plan, kind } => self.save = Some((number, *plan, kind)),
+            Order::Joints(number, joints) => {
+                if let Some(Member { bird, .. }) = self.birds.get_mut(&number) {
+                    bird.about.joints = joints_on(&bird.about, bird.pixels.width(), *joints);
+                    self.scene.outdate(number);
+                }
+            }
             Order::Animation(order) => {
                 if matches!(order, animation::Order::NoGif) {
                     self.scene.end_gif();

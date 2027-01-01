@@ -102,6 +102,8 @@ pub struct Settings {
     pub collage: crate::collage::Recipe,
     /// Whether somebody has found out that the birds of a collage can be touched.
     pub knows_collages: bool,
+    /// The same for an animation.
+    pub knows_animations: bool,
     /// How shots are chosen.
     pub rules: Rules,
     pub kinds: KindOrder,

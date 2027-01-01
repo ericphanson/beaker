@@ -2,18 +2,18 @@
 
 This page explains how beaker's models were made, how well their training went, and how far you can trust their results. We trained all of them for beaker. The README of each model has the details, and [Training](training/README.md) explains the decisions behind them: why we chose a network, the photos and the length of the training, what we expected, and what went wrong.
 
-| | [Detector](../detector_model/README.md) | [Poses and habitats](#poses-and-habitats) | [Species](../species_model/README.md) | [Cutouts](../cutout_model/README.md) | [Quality](../quality_model/README.md) |
-|---|---|---|---|---|---|
-| **Purpose** | Find birds, heads, eyes and beaks, and which way the birds are facing | Predict what each bird is doing or sitting on, and the habitat | Identify the species | Remove the background | Score the technical quality of a photo |
-| **Architecture** | D-FINE-S | Two small outputs of the detector | 8 blocks of DINOv2 ViT-S/14 and a location network | HGNetV2 b0 with a small decoder | HGNetV2 b0 |
-| **Parameters** | 10 million, including poses and habitats | | 20 million | 2.3 million | 1.8 million |
-| **Multiplications** ([`operations.py`](../tools/operations.py)) | 12.6 billion per photo | Included | 6.9 billion per bird | 2.0 billion per bird | 0.3 billion per photo |
-| **Input (pixels)** | Photo, 640×640 | Same as the detector | Bird, 280×280, and location and date if known | Bird, 768×768, and its bounding box | Photo, 224×224 |
-| **File size** | 13.0 MB | Part of the detector's file | 21.1 MB | 2.8 MB | 2.1 MB |
-| **Download for browsers** ([why it is smaller](training/smaller-files.md)) | 6.3 MB | | 10.3 MB | 1.4 MB | 1.1 MB |
-| **Training data** | 410,000 photos, most of them labeled by larger models | The same photos, with the answers of the previous version | 1,439,000 photos with the answers of a larger model, and 29 million observations for the location | 30,000 birds | 121,000 photos, scored by a larger model |
-| **Result on test photos** | Finds 90% of the birds, and 96% of those that span at least a tenth of the photo | 93% of the reported poses (92 to 95%) and 85% of the habitats (83 to 87%) are correct | 88.3% correct (87.7 to 88.8%), or 94.1% with location and date (93.7 to 94.5%) | 20.0% have a serious error (17.6 to 22.5%) | Same score as the larger model to within 0.6 points on average, but [not tested as a quality score for birds](#quality) |
-| **License** | Non-commercial | Non-commercial | Non-commercial | Non-commercial | Apache 2.0 |
+| | [Detector](../detector_model/README.md) | [Poses and habitats](#poses-and-habitats) | [Species](../species_model/README.md) | [Cutouts](../cutout_model/README.md) | [Quality](../quality_model/README.md) | [Joints](#joints) |
+|---|---|---|---|---|---|---|
+| **Purpose** | Find birds, heads, eyes and beaks, and which way the birds are facing | Predict what each bird is doing or sitting on, and the habitat | Identify the species | Remove the background | Score the technical quality of a photo | Find the bill, neck, tail, legs and wings |
+| **Architecture** | D-FINE-S | Two small outputs of the detector | 8 blocks of DINOv2 ViT-S/14 and a location network | HGNetV2 b0 with a small decoder | HGNetV2 b0 | A small addition to the detector |
+| **Parameters** | 10 million, including poses and habitats | | 20 million | 2.3 million | 1.8 million | 0.2 million |
+| **Multiplications** ([`operations.py`](../tools/operations.py)) | 12.6 billion per photo | Included | 6.9 billion per bird | 2.0 billion per bird | 0.3 billion per photo | 0.15 billion per bird, and another run of the detector |
+| **Input (pixels)** | Photo, 640×640 | Same as the detector | Bird, 280×280, and location and date if known | Bird, 768×768, and its bounding box | Photo, 224×224 | Photo, 640×640, and bounding boxes of the birds |
+| **File size** | 13.0 MB | Part of the detector's file | 21.1 MB | 2.8 MB | 2.1 MB | 0.8 MB |
+| **Download for browsers** ([why it is smaller](training/smaller-files.md)) | 6.3 MB | | 10.3 MB | 1.4 MB | 1.1 MB | 0.8 MB, if needed |
+| **Training data** | 410,000 photos, most of them labeled by larger models | The same photos, with the answers of the previous version | 1,439,000 photos with the answers of a larger model, and 29 million observations for the location | 30,000 birds | 121,000 photos, scored by a larger model | 900 birds labeled by a Claude model, and 1,000 by a larger model that learned from those |
+| **Result on test photos** | Finds 90% of the birds, and 96% of those that span at least a tenth of the photo | 93% of the reported poses (92 to 95%) and 85% of the habitats (83 to 87%) are correct | 88.3% correct (87.7 to 88.8%), or 94.1% with location and date (93.7 to 94.5%) | 20.0% have a serious error (17.6 to 22.5%) | Same score as the larger model to within 0.6 points on average, but [not tested as a quality score for birds](#quality) | Finds 89% of the visible joints, and 94% of those are off by less than 10% of the bird's length |
+| **License** | Non-commercial | Non-commercial | Non-commercial | Non-commercial | Apache 2.0 | Non-commercial |
 
 The percentages in parentheses are 95% confidence intervals. "Non-commercial" means that you may only use the model for non-commercial research and education, because of the [licenses of the training photos](../README.md#license).
 

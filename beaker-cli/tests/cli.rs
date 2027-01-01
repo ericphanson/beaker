@@ -1986,6 +1986,7 @@ fn records_say_how_their_results_were_computed() {
     expected["collage"] = own(Role::Cutout);
     assert_eq!(all[2], expected);
     expected["animate"] = own(Role::Cutout);
+    expected["joints"] = own(Role::Joints);
     assert_eq!(all[3], expected);
     expected["quality"] = own(Role::Quality);
     assert_eq!(all[4], expected);

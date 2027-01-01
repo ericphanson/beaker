@@ -58,6 +58,8 @@ pub enum Order {
         font: f32,
         /// The scene on the screen. The studio keeps it, and forgets the others.
         shown: u64,
+        /// The versions of the pictures of birds that the page has. It drops those that are not in the scene on the screen.
+        has: Vec<u32>,
     },
     /// So many frames from this one on. After the last one of the loop, they begin again.
     Frames {
@@ -152,6 +154,7 @@ struct Coming {
     view: [u32; 2],
     font: f32,
     shown: u64,
+    has: Vec<u32>,
 }
 
 /// A bird that can move.
@@ -161,7 +164,7 @@ struct Ready {
     fix: Fix,
     bird: Bird,
     skin: Skin,
-    /// The version and the size of the picture that the page has, see [`STALE`].
+    /// The version and the size of its last picture, see [`STALE`].
     picture: Option<(u32, f32)>,
 }
 
@@ -219,6 +222,7 @@ impl Work {
                 view,
                 font,
                 shown,
+                has,
             } => {
                 let wish = *wish;
                 self.plan = Some(Coming {
@@ -227,6 +231,7 @@ impl Work {
                     view,
                     font,
                     shown,
+                    has,
                 });
             }
             Order::Frames {
@@ -252,6 +257,11 @@ impl Work {
 
     pub fn put_behind(&mut self, photo: u32, pixels: RgbImage) {
         self.photo = Some((photo, pixels));
+    }
+
+    /// A bird is known better now. The scenes that are there keep it as it is.
+    pub fn outdate(&mut self, bird: u32) {
+        self.birds.remove(&bird);
     }
 
     pub fn end_gif(&mut self) {
@@ -339,6 +349,7 @@ impl Studio {
             view,
             font,
             shown,
+            has,
         } = coming;
         let its = |(bird, names): &(u32, Option<Names>)| {
             let ready = self.scene.birds.get(bird)?;
@@ -365,6 +376,7 @@ impl Studio {
             there: (0..numbers.len())
                 .filter(|k| there.contains(&numbers[*k]))
                 .collect(),
+            wanted: Vec::new(),
             // The collage has only one photo of each series, unless a person wants more.
             shots: Vec::new(),
         };
@@ -374,24 +386,30 @@ impl Studio {
         let versions = numbers.iter().enumerate().map(|(k, number)| {
             let size = scene.largest(k).map(|size| size * scale);
             let ready = work.birds.get_mut(number);
-            let version = size.zip(ready).map(|(size, ready)| match ready.picture {
-                Some((version, old)) if size < STALE * old && old < 3.0 * size => version,
-                _ => {
-                    work.version += 1;
-                    ready.picture = Some((work.version, size));
-                    work.pictures.push_back(Picture {
-                        number: *number,
-                        version: work.version,
-                        bird: birds[k].clone(),
-                        skin: skins[k].clone(),
-                        size,
-                    });
-                    work.version
+            let version = size.zip(ready).map(|(size, ready)| {
+                let fits = |(version, old): &(u32, f32)| {
+                    has.contains(version) && size < STALE * old && *old < 3.0 * size
+                };
+                if let Some((version, _)) = ready.picture.filter(fits) {
+                    return version;
                 }
+                work.version += 1;
+                ready.picture = Some((work.version, size));
+                work.pictures.push_back(Picture {
+                    number: *number,
+                    version: work.version,
+                    bird: birds[k].clone(),
+                    skin: skins[k].clone(),
+                    size,
+                });
+                work.version
             });
             (*number, version)
         });
-        let versions = versions.collect();
+        let versions: Vec<(u32, Option<u32>)> = versions.collect();
+        // Nobody waits for the pictures of the scene before any more.
+        let is_due = |one: &Picture| versions.contains(&(one.number, Some(one.version)));
+        work.pictures.retain(is_due);
         let number_of = |bird: usize| numbers[bird];
         let planned = Planned {
             number,
@@ -414,7 +432,11 @@ impl Studio {
                 .collect(),
             reasons: scene.reasons.clone(),
         };
-        work.scenes.retain(|set| set.number == shown);
+        // A GIF of a scene that was there before has not begun yet.
+        let gif = work.gif.as_ref().filter(|gif| gif.reel.is_none());
+        let filmed = gif.map(|gif| gif.scene);
+        work.scenes
+            .retain(|set| set.number == shown || Some(set.number) == filmed);
         work.scenes.push(Set {
             number,
             has_stage: planned.actors.is_empty(),

@@ -27,4 +27,5 @@ Google Fonts, except for `book.ttf`, which was reduced in the same way with font
 beaker reads. If a title has a letter that its font lacks, all of it is written in Noto Sans.
 
 Beaker draws single letters, so Noto Sans has all characters but none of its layout tables:
-`pyftsubset NotoSans-Regular.ttf --unicodes='*' --layout-features= --output-file=smaller.ttf`.
+`pyftsubset NotoSans-Regular.ttf --unicodes='*' --layout-features= --output-file=smaller.ttf`. `arrow.py` adds an arrow (→),
+which Noto Sans doesn't have.

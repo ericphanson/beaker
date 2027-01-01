@@ -3,6 +3,7 @@
 mod calendar;
 mod dial;
 pub mod film;
+mod finger;
 mod follow;
 mod grid;
 mod histogram;
@@ -30,6 +31,9 @@ use crate::style::{
 pub use calendar::calendar;
 pub use dial::dial;
 pub use film::{Film, Frame as Shot};
+#[cfg(test)]
+pub use finger::tests::{button, touch};
+use finger::{drag, slide};
 pub use follow::scroll;
 use follow::Follow;
 pub use grid::{columns, justified, sections, Did, Grid, Layout, Tile, Tiles};
@@ -88,9 +92,12 @@ pub fn has_keys(ctx: &egui::Context) -> bool {
     !(is_covered || ctx.text_edit_focused() || Popup::is_any_open(ctx))
 }
 
-/// Whether a key without Ctrl or Alt was pressed, if keys are for the view.
+/// Whether a key without Ctrl or Alt was pressed, if keys are for the view. The space bar is for the button that has the focus.
 pub fn pressed(ui: &Ui, key: Key) -> bool {
-    has_keys(ui) && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key))
+    let is_for_button = key == Key::Space && ui.memory(|memory| memory.focused().is_some());
+    has_keys(ui)
+        && !is_for_button
+        && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key))
 }
 
 /// Whether the screen is that of a phone, where everything that can be touched needs more room and there is no keyboard.
