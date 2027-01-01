@@ -24,14 +24,14 @@ use super::panels::chip;
 use super::scene::Film;
 use super::{is_choosing, pill, quiet, Collages, Wish};
 use crate::bones;
-use crate::collage::animation::{How, Make, Motion, Move, Way, MOST};
+use crate::collage::animation::{FileKind, How, Make, Motion, Move, Way, MOST};
 use crate::collage::studio::animation::{Actor, Answer, Order};
 use crate::collage::studio::scene::Order as OfScene;
 use crate::collage::studio::{Desk, Order as Any};
 use crate::collage::{self, Format, Paper, Plan};
 use crate::collection::Item;
 use crate::frame::DrawerSize;
-use crate::nav::{self, Step};
+use crate::nav::{self, Over, Step};
 use crate::sheets::collage::can_share;
 use crate::style::{blue, bold, paper, sans, BODY};
 use crate::view::{toggle_bones, Action, Cx, Drawer, Tab, Title, Tone, Verb, View};
@@ -270,9 +270,10 @@ impl Moving {
     }
 }
 
-/// A GIF that is made or ready.
+/// A GIF, or another file with the animation, that is made or ready.
 struct Gif {
     number: u64,
+    kind: FileKind,
     of: Subject,
     share: f32,
     done: Option<Result<Arc<Vec<u8>>, String>>,
@@ -615,7 +616,7 @@ impl View for Animated<'_> {
             if is_scene {
                 verbs.push(make("Shuffle", Make::Shuffle).key(Key::S, "S"));
             }
-            let save = make("Save GIF", Make::Gif).look(Look::Main);
+            let save = Verb::new("Save", Action::Show(Over::Animation)).look(Look::Main);
             let is_ready = collages.subject().is_some() && !cx.status.wait.is_on();
             let save = save.enabled(is_ready);
             verbs.extend([Verb::Space, bones(), save]);
@@ -623,19 +624,20 @@ impl View for Animated<'_> {
         };
         match &gif.done {
             None => {
-                let text = format!("Making the GIF: {:.0}%", 100.0 * gif.share);
-                verbs.extend([Verb::Say(text), Verb::Space, make("Stop", Make::NoGif)]);
+                let text = format!("Making the {}: {:.0}%", gif.kind.noun(), 100.0 * gif.share);
+                verbs.extend([Verb::Say(text), Verb::Space, make("Stop", Make::NoFile)]);
             }
             Some(Err(_)) => verbs.extend([
-                Verb::Say("The GIF could not be made".into()),
+                Verb::Say(format!("The {} could not be made", gif.kind.noun())),
                 Verb::Space,
-                make("Close", Make::NoGif),
+                make("Close", Make::NoFile),
             ]),
             Some(Ok(bytes)) => {
-                let (name, mime) = (collages.gif_name(), "image/gif");
+                let name = format!("{}.{}", collages.film_name(), gif.kind.extension());
+                let mime = gif.kind.mime();
                 let size = format!("{:.1} MB", bytes.len() as f64 / 1e6);
                 verbs.extend([Verb::Say(size), Verb::Space]);
-                verbs.push(make("Close", Make::NoGif).look(Look::Bare));
+                verbs.push(make("Close", Make::NoFile).look(Look::Bare));
                 let can_share = can_share(&name, mime);
                 let give = |text: &str, is_shared: bool| {
                     let act = Action::Give(name.clone(), mime, bytes.clone(), is_shared);
@@ -796,18 +798,20 @@ impl Collages {
         match make {
             Make::Play => animation.is_paused = Some(!animation.is_paused()),
             Make::Shuffle => self.commit(|choice| choice.recipe.motion.seed += 1),
-            Make::Gif => {
+            Make::File(kind) => {
                 if let Some((of, live)) = self.subject().zip(self.live.as_ref()) {
                     let number = self.animation.number + 1;
                     live.order(match &of.what {
                         What::Collage(of) => Any::Animation(Order::Gif {
                             number,
+                            kind,
                             plan: of.plan.clone().into(),
                             fixes: of.fixes.clone().into_iter().collect(),
                             how: of.how,
                         }),
                         What::Scene(of) => Any::Scene(OfScene::Gif {
                             number,
+                            kind,
                             scene: of.number,
                             is_explained: of.is_explained,
                         }),
@@ -815,13 +819,14 @@ impl Collages {
                     self.animation.number = number;
                     self.animation.gif = Some(Gif {
                         number,
+                        kind,
                         of,
                         share: 0.0,
                         done: None,
                     });
                 }
             }
-            Make::NoGif => {
+            Make::NoFile => {
                 if let Some(live) = &self.live {
                     live.order(Any::Animation(Order::NoGif));
                 }
@@ -858,13 +863,18 @@ impl Collages {
         })
     }
 
-    fn gif_name(&self) -> String {
+    /// What a file with the animation is called, without its ending. `None` while there is nothing to save.
+    pub fn film_to_save(&self) -> Option<String> {
+        self.subject().map(|_| self.film_name())
+    }
+
+    fn film_name(&self) -> String {
         let title = match self.is_scene() {
             true => format!("birds {}", self.choice.recipe.motion.way.title()),
             false => self.kind().title(self.count()).into(),
         };
         let title = title.to_lowercase();
-        format!("{}.gif", title.replace([' ', ','], "-").replace("--", "-"))
+        title.replace([' ', ','], "-").replace("--", "-")
     }
 
     /// The bird that is selected, if it is on the canvas.
@@ -903,7 +913,7 @@ impl Collages {
             return;
         };
         if self.subject().is_some_and(|subject| subject != gif.of) {
-            self.make_animation(Make::NoGif);
+            self.make_animation(Make::NoFile);
         }
     }
 

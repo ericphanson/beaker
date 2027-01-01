@@ -5,8 +5,10 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
+use beaker::collage::credit::credits;
 use beaker::collage::{bough, Bird, Decoration, Names, Point, Scenery};
 use beaker_animation::clip::Made;
+use beaker_animation::live::{About, Live, Staged};
 use beaker_animation::scene::air::{finer, Air};
 use beaker_animation::scene::explain::Tags;
 use beaker_animation::scene::paint::{self, Layer, Look};
@@ -16,7 +18,7 @@ use image::RgbImage;
 use serde::{Deserialize, Serialize};
 
 use super::{animation, premultiplied, Member, Studio, Told, PLANTS, STALE};
-use crate::collage::animation::{OF_GIF, SECONDS};
+use crate::collage::animation::{FileKind, OF_GIF, SECONDS};
 use crate::examples;
 
 /// How many frames the page gets for each second. It draws more if the screen can show more.
@@ -84,6 +86,7 @@ pub enum Order {
     /// The answers are those to `animation::Order::Gif`, and `animation::Order::NoGif` ends it.
     Gif {
         number: u64,
+        kind: FileKind,
         scene: u64,
         is_explained: bool,
     },
@@ -224,9 +227,11 @@ struct Picture {
 
 struct Gif {
     number: u64,
+    kind: FileKind,
     scene: u64,
     is_explained: bool,
-    reel: Option<Reel>,
+    /// Does the next step, once it has begun.
+    step: Option<Box<dyn FnMut() -> Result<Made> + Send>>,
 }
 
 impl Ready {
@@ -271,14 +276,16 @@ impl Work {
             } => self.frames.push_back((number, from, count, is_explained)),
             Order::Gif {
                 number,
+                kind,
                 scene,
                 is_explained,
             } => {
                 self.gif = Some(Gif {
                     number,
+                    kind,
                     scene,
                     is_explained,
-                    reel: None,
+                    step: None,
                 });
             }
         }
@@ -496,7 +503,7 @@ impl Studio {
             reasons: scene.reasons.clone(),
         };
         // A GIF of a scene that was there before has not begun yet.
-        let gif = work.gif.as_ref().filter(|gif| gif.reel.is_none());
+        let gif = work.gif.as_ref().filter(|gif| gif.step.is_none());
         let filmed = gif.map(|gif| gif.scene);
         work.scenes
             .retain(|set| set.number == shown || Some(set.number) == filmed);
@@ -638,35 +645,42 @@ impl Studio {
     }
 
     fn scene_step(&self, gif: &mut Gif) -> Result<Made> {
-        if let Some(reel) = &mut gif.reel {
-            return reel.step();
+        if let Some(step) = &mut gif.step {
+            return step();
         }
         let mut scenes = self.scene.scenes.iter();
         let set = scenes.find(|set| set.number == gif.scene);
         let set = set.context("it is not there any more")?;
         let whole = self.whole_stage(set);
         let whole = whole.context("the picture behind the birds is missing")?;
-        let (scene, skins) = (set.scene.clone(), set.skins.clone());
+        let (scene, skins, air) = (set.scene.clone(), set.skins.clone(), set.air.clone());
         let plants = scene.plants.iter().map(|plant| {
             let plant = self.birds.get(&(PLANTS + plant.planted.decoration as u32));
             plant.map(|plant| plant.bird.clone())
         });
         let plants = plants.collect::<Option<Vec<_>>>();
         let plants = plants.context("the picture of a plant is missing")?;
-        let reel = Reel::new(
-            scene,
-            &set.birds,
-            skins,
-            whole,
-            &[],
-            set.air.clone(),
-            OF_GIF,
-        );
-        let reel = reel.with_plants(&plants);
-        gif.reel = Some(match gif.is_explained {
-            true => reel.explained(),
-            false => reel,
-        });
+        let Some(kind) = gif.kind.live() else {
+            let reel = Reel::new(scene, &set.birds, skins, whole, &[], air, OF_GIF);
+            let reel = reel.with_plants(&plants);
+            let mut reel = match gif.is_explained {
+                true => reel.explained(),
+                false => reel,
+            };
+            gif.step = Some(Box::new(move || reel.step()));
+            return Ok(Made::Share(0.0));
+        };
+        let names = scene.actors.iter().map(|actor| actor.name.as_deref());
+        let scenery = scene.stage.scenery.filter(|_| set.photo.is_none());
+        let of_plants = scene.plants.iter();
+        let of_plants = of_plants.map(|plant| plant.planted.decoration.credit());
+        let credits = credits(scenery.map(Scenery::credit).into_iter().chain(of_plants));
+        let about = About::birds(&Vec::from_iter(names), credits);
+        let file = scenery.and_then(|scenery| self.sceneries.get(&scenery));
+        let file = file.cloned();
+        let staged = Staged::new(scene, &set.birds, skins, whole, file, Vec::new(), air)?;
+        let mut live = Live::new(Box::new(staged.with_plants(&plants)?), about, kind);
+        gif.step = Some(Box::new(move || live.step()));
         Ok(Made::Share(0.0))
     }
 }

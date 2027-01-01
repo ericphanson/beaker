@@ -10,7 +10,7 @@ use rayon::prelude::*;
 
 use super::{still, File, Mesh, Name, Picture, Source, ALL};
 use crate::scene::air::Air;
-use crate::scene::paint::{backdrop, front, picture as of_bird, pictured, Layer, Look};
+use crate::scene::paint::{backdrop, front, picture as of_bird, plant as of_plant, Layer, Look};
 use crate::scene::Scene;
 use crate::skin::Skin;
 
@@ -70,13 +70,9 @@ impl Staged {
     pub fn with_plants(mut self, cutouts: &[Bird]) -> Result<Self> {
         let plants = self.scene.plants.iter().zip(cutouts);
         let plants = plants.map(|(plant, cutout)| {
-            let (width, height) = cutout.pixels.dimensions();
-            let corners = [(0, 0), (width, 0), (width, height), (0, height)];
-            let corners = corners.map(|(x, y)| cutout.to_units(Point::new(x as f32, y as f32)));
-            let size = FINER * plant.planted.place(0, cutout).size;
-            let (mut picture, places) = pictured(cutout, &corners, size);
+            let (mut picture, mesh) = of_plant(plant, cutout, FINER);
             self.scene.light.shine(&mut picture);
-            Ok((places, Picture::cutout(&picture)?))
+            Ok((mesh.points, Picture::cutout(&picture)?))
         });
         self.plants = plants.collect::<Result<_>>()?;
         Ok(self)

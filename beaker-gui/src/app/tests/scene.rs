@@ -5,9 +5,9 @@ use std::sync::Mutex;
 use beaker::collage::Decoration;
 use beaker_animation::scene::paint::{Layer, Look};
 
-use super::animation::{go, knob, turn};
+use super::animation::{go, knob, save, turn};
 use super::*;
-use crate::collage::animation::{Way, SECONDS};
+use crate::collage::animation::{FileKind, Way, SECONDS};
 
 pub(super) fn at_scene(frames: f32, size: [f32; 2]) -> Gui<'static> {
     let mut gui = collages_at(frames, size);
@@ -44,7 +44,8 @@ fn places(gui: &Gui) -> Vec<(usize, [f32; 2])> {
 fn birds_move_through_a_scene_until_they_are_paused() {
     for size in [PHONE, [1280.0, 800.0]] {
         let mut gui = at_scene(30.0, size);
-        assert_sees(&gui, &["Pause", "Shuffle", "Save GIF", "On the move"]);
+        assert_sees(&gui, &["Pause", "Shuffle", "On the move"]);
+        assert!(can_save(&gui));
         assert_sees(&gui, &["Scene: ", "Auto", "Sea"]);
         let first = places(&gui);
         assert!(!first.is_empty());
@@ -263,10 +264,10 @@ fn a_scene_does_not_need_a_design_whose_birds_move() {
         click(&mut gui, "Collage");
         settle(&mut gui);
         assert_sees(&gui, &["Other designs", "Change its design under Collages"]);
-        assert!(!sees(&gui, "Save GIF") && !sees(&gui, "How much"));
+        assert!(!can_save(&gui) && !sees(&gui, "How much"));
         click(&mut gui, "On the move");
         wait(&mut gui);
-        assert_sees(&gui, &["Save GIF"]);
+        assert!(can_save(&gui));
     }
 }
 
@@ -301,7 +302,7 @@ fn a_gif_of_a_scene_stays_while_the_picture_gets_another_size() {
         [[1280.0, 800.0], [1200.0, 800.0], [1210.0, 760.0]],
     ] {
         let mut gui = at_scene(30.0, sizes[0]);
-        click(&mut gui, "Save GIF");
+        save(&mut gui, FileKind::Gif);
         for [x, y] in sizes.into_iter().skip(1) {
             gui.set_size([x, y].into());
             wait(&mut gui);
@@ -317,7 +318,7 @@ fn a_gif_of_a_scene_stays_while_the_picture_gets_another_size() {
 fn a_gif_that_stops_the_studio_says_so() {
     let mut gui = at_scene(30.0, PHONE);
     for _ in 0..2 {
-        click(&mut gui, "Save GIF");
+        save(&mut gui, FileKind::Gif);
         wait_for(&mut gui, "Making the GIF");
         gui.state_mut().views.collages.break_down();
         gui.run_steps(2);
@@ -325,7 +326,7 @@ fn a_gif_that_stops_the_studio_says_so() {
         wait(&mut gui);
         assert_sees(&gui, &["The GIF could not be made"]);
         click(&mut gui, "Close");
-        assert_sees(&gui, &["Save GIF"]);
+        assert!(can_save(&gui));
     }
 }
 
@@ -426,10 +427,10 @@ fn birds_can_be_chosen_from_the_animation() {
     assert_eq!(gui.state().nav.place, Place::Animation);
     assert_eq!(gui.state().nav.steps(), [Step::Birds]);
     assert_sees(&gui, &["Choose birds"]);
-    assert!(!sees(&gui, "Shuffle") && !sees(&gui, "Save GIF"));
+    assert!(!sees(&gui, "Shuffle") && !can_save(&gui));
     click(&mut gui, "Done");
     wait(&mut gui);
-    assert_sees(&gui, &["Save GIF"]);
+    assert!(can_save(&gui));
 }
 
 #[test]
@@ -467,7 +468,7 @@ fn another_photo_takes_the_place_of_a_bird() {
         wait(&mut gui);
         assert!(who(&gui).contains(&bird));
         click(&mut gui, "Done");
-        assert_sees(&gui, &["Save GIF"]);
+        assert!(can_save(&gui));
     }
 }
 
@@ -499,10 +500,10 @@ fn a_scene_shows_how_it_is_made() {
 #[test]
 fn a_gif_of_a_scene_is_as_long_as_the_scene() {
     let mut gui = at_scene(30.0, PHONE);
-    click(&mut gui, "Save GIF");
+    save(&mut gui, FileKind::Gif);
     click(&mut gui, "Stop");
-    assert_sees(&gui, &["Save GIF"]);
-    click(&mut gui, "Save GIF");
+    assert!(can_save(&gui));
+    save(&mut gui, FileKind::Gif);
     // The birds move meanwhile.
     let before = places(&gui);
     wait_until(&mut gui, |gui| places(gui) != before);
@@ -520,7 +521,7 @@ fn a_gif_of_a_scene_is_as_long_as_the_scene() {
     // Another scene makes it outdated.
     click(&mut gui, "At rest");
     wait(&mut gui);
-    assert_sees(&gui, &["Save GIF"]);
+    assert!(can_save(&gui));
 }
 
 #[test]
@@ -631,7 +632,8 @@ fn a_person_says_where_birds_have_a_place_in_their_photo() {
         assert_sees(&gui, &["Top of the ground: 60%"]);
         click(&mut gui, "Done");
         wait(&mut gui);
-        assert_sees(&gui, &["Scene: ", "Save GIF"]);
+        assert_sees(&gui, &["Scene: "]);
+        assert!(can_save(&gui));
         // The line says why birds are missing, and leads to where that can be changed. A phone only has room for one reason.
         if sees(&gui, " marked") {
             click_first(&mut gui, " marked");

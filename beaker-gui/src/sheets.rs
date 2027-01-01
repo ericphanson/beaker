@@ -2,6 +2,7 @@
 //! sheet returns its title and its buttons, and draws what is between them. Closing it changes nothing, so "Done" and
 //! "Close" are the same.
 
+pub mod animation;
 pub mod collage;
 pub mod credits;
 pub mod find;
@@ -73,6 +74,7 @@ const PAD: f32 = 12.0;
 #[derive(Default)]
 pub struct Sheets {
     about: About,
+    pub animation: animation::Save,
     pub collage: collage::Save,
     pub credits: credits::Credits,
     find: find::Find,
@@ -98,6 +100,7 @@ impl Sheets {
     fn sheet(&mut self, over: Over) -> Option<&mut dyn Sheet> {
         Some(match over {
             Over::About(_) => &mut self.about,
+            Over::Animation => &mut self.animation,
             Over::Collage => &mut self.collage,
             Over::Credits => &mut self.credits,
             Over::Find => &mut self.find,
@@ -296,7 +299,7 @@ fn body(
     let title = sheet.title(cx);
     is_over |= ui.input(|input| input.key_pressed(egui::Key::Escape));
     // A menu below its button needs no title.
-    if head.height() == HEAD {
+    if head.height() > PAD + 1.0 {
         is_over |= title_line(ui, sheet, &title, head);
     }
 

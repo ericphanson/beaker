@@ -116,6 +116,11 @@ fn click(gui: &mut Gui, label: &str) {
     step(gui);
 }
 
+/// Whether the page offers to save what it shows.
+fn can_save(gui: &Gui) -> bool {
+    gui.query_by_label("Save").is_some()
+}
+
 /// Turns the wheel of a mouse, which stays where it is.
 fn wheel(gui: &mut Gui, by: f32) {
     gui.event(Event::MouseWheel {
@@ -1534,7 +1539,7 @@ fn one_line_fills_once_until_everything_is_there() {
         let mut go_on = |gui: &mut Gui| {
             gui.step();
             shares.push(gui.state().status.wait.share());
-            let button = gui.query_by_label("Save GIF");
+            let button = gui.query_by_label("Save");
             ready.push(button.is_some_and(|button| !button.accesskit_node().is_disabled()));
         };
         for photo in 0..25 {
@@ -2662,6 +2667,7 @@ fn every_view_fits_every_size() {
             Over::Rules,
             Over::Save,
             Over::Collage,
+            Over::Animation,
             Over::Credits,
             Over::Settings,
             Over::How,

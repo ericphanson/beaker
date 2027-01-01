@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use beaker::collage::{Decoration, Scenery};
 use beaker_animation::scene::{Plot, Stage};
-use beaker_animation::{Act, Lively, Moves, Part};
+use beaker_animation::{live, Act, Lively, Moves, Part};
 use serde::{Deserialize, Serialize};
 
 /// After so many seconds, everything begins again. Tests make shorter films with fewer frames.
@@ -264,6 +264,63 @@ impl Bands {
     }
 }
 
+/// The kind of file that an animation is saved as.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FileKind {
+    #[default]
+    Gif,
+    /// Draws the animation on a canvas in somebody's own page.
+    Script,
+    /// The same with a page around it.
+    Page,
+}
+
+impl FileKind {
+    pub const ALL: [Self; 3] = [Self::Gif, Self::Script, Self::Page];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Gif => "GIF",
+            Self::Script => "Script",
+            Self::Page => "Web page",
+        }
+    }
+
+    /// As it is called in a sentence.
+    pub fn noun(self) -> &'static str {
+        match self {
+            Self::Gif => "GIF",
+            Self::Script => "script",
+            Self::Page => "page",
+        }
+    }
+
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Gif => "gif",
+            Self::Script => "js",
+            Self::Page => "html",
+        }
+    }
+
+    pub fn mime(self) -> &'static str {
+        match self {
+            Self::Gif => "image/gif",
+            Self::Script => "text/javascript",
+            Self::Page => "text/html",
+        }
+    }
+
+    /// Its kind for the library, if a browser draws it.
+    pub fn live(self) -> Option<live::Kind> {
+        match self {
+            Self::Gif => None,
+            Self::Script => Some(live::Kind::Script),
+            Self::Page => Some(live::Kind::Page),
+        }
+    }
+}
+
 /// What the buttons in the strip ask for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Make {
@@ -271,9 +328,9 @@ pub enum Make {
     Play,
     /// Another scene with the same birds.
     Shuffle,
-    Gif,
-    /// Stops making a GIF, or forgets the finished one.
-    NoGif,
+    File(FileKind),
+    /// Stops making a file, or forgets the finished one.
+    NoFile,
 }
 
 #[cfg(test)]

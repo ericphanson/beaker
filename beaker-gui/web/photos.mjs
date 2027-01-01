@@ -86,7 +86,7 @@ test('one line fills once until the scene is complete, and then the GIF is ready
       const isDark = (x, y) => canvas.getImageData(x, y, 1, 1).data[1] < 90;
       let length = 0;
       while (length < 390 && isDark(length, 33)) length++;
-      return [length, isDark(304, 5)]; // The line above the tabs, and whether "Save GIF" can be touched
+      return [length, isDark(320, 5)]; // The line above the tabs, and whether "Save" can be touched
     }, shot.toString('base64')));
     await page.waitForTimeout(50);
   }

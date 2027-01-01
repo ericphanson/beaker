@@ -7,6 +7,8 @@ beaker animate photos/ -o birds.js     # for a page of your own
 beaker animate photos/ -o birds.html   # a complete page with the same, to look at or for an iframe
 ```
 
+The [GUI](../beaker-gui/) makes the same files. On the page Animation, choose "Save", and then "Script" or "Web page". They show what was on the page, so they are 36 seconds long.
+
 Upload `birds.js`, and write this where the animation should be:
 
 ```html

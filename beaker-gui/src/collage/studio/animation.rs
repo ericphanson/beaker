@@ -4,10 +4,11 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use beaker::collage::{ground, Bird, Finish, Place, Point, Rect};
 use beaker_animation::clip::Made;
 use beaker_animation::draw::Puppet;
+use beaker_animation::live::{About, Live};
 use beaker_animation::scene::frame;
 use beaker_animation::scene::paint::{Layer, Look};
 use beaker_animation::{Act, Bone, Clip, End, Fix, Part, Reason, Rig, Skin, Source, Wish};
@@ -16,10 +17,13 @@ use serde::{Deserialize, Serialize};
 
 use super::scene::FRAMES;
 use super::{finish, Plan, Studio, Told};
-use crate::collage::animation::{acts, How, Motion, Move, OF_GIF, SECONDS};
+use crate::collage::animation::{acts, FileKind, How, Motion, Move, OF_GIF, SECONDS};
+use crate::collage::Paper;
 
-/// The longer side of a GIF in pixels. More would make the file too large to send.
+/// The longer side of a GIF in pixels. More would make the file too large to send. A browser draws the same few pictures again and
+/// again, so those can be sharp on every screen.
 const LONGEST: f32 = 800.0;
+const LONGEST_LIVE: f32 = 1200.0;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Order {
@@ -42,6 +46,7 @@ pub enum Order {
     /// It replaces the last one.
     Gif {
         number: u64,
+        kind: FileKind,
         plan: Box<Plan>,
         fixes: Vec<(u32, Fix)>,
         how: How,
@@ -142,10 +147,15 @@ struct Frames {
 
 struct Gif {
     number: u64,
+    kind: FileKind,
     plan: Plan,
     fixes: Vec<(u32, Fix)>,
     how: How,
     clip: Option<Clip>,
+    /// Makes a file for a browser out of `clip` when all birds are in it.
+    live: Option<Live>,
+    /// The names of the birds in it.
+    names: Vec<Option<String>>,
     /// The birds that are not in `clip` yet, from back to front.
     birds: VecDeque<(u32, Bird, Place)>,
     /// Those that are ready, with their numbers unless they are decorations.
@@ -182,16 +192,20 @@ impl Work {
             }
             Order::Gif {
                 number,
+                kind,
                 plan,
                 fixes,
                 how,
             } => {
                 self.gif = Some(Gif {
                     number,
+                    kind,
                     plan: *plan,
                     fixes,
                     how,
                     clip: None,
+                    live: None,
+                    names: Vec::new(),
                     birds: VecDeque::new(),
                     puppets: Vec::new(),
                     typical: 1.0,
@@ -346,12 +360,20 @@ impl Studio {
 
     /// The next step of a GIF.
     fn film(&mut self, gif: &mut Gif, is_wanted: &(dyn Fn() -> bool + Sync)) -> Result<Made> {
+        let all = |made, count| match made {
+            Made::Share(frames) => Made::Share(share(count, count, frames)),
+            all => all,
+        };
+        if let Some(live) = &mut gif.live {
+            return Ok(all(live.step()?, gif.count));
+        }
         let Some(clip) = &mut gif.clip else {
             // As on the screen, although better cutouts may have come since.
             let stays = self.pictures.back().map(|(number, _)| (*number, false));
             let found = self.arranged(&gif.plan, 0, stays, is_wanted)?;
             let [width, height] = found.arrangement.size;
-            let times = (LONGEST / width.max(height) as f32).min(1.0);
+            let longest = gif.kind.live().map_or(LONGEST, |_| LONGEST_LIVE);
+            let times = (longest / width.max(height) as f32).min(1.0);
             let scene = found.arrangement.clone().scaled(times);
             let shown = found.shown();
             let finish = finish(&gif.plan, &shown);
@@ -387,6 +409,11 @@ impl Studio {
             let rig = Rig::corrected(&bird, &fix);
             let puppet = Puppet::new(&bird, rig, place, gif.typical, &gif.finish);
             let number = (!bird.is_decoration).then_some(number);
+            if !bird.is_decoration {
+                let names = bird.about.names;
+                gif.names
+                    .push(names.map(|names| names.english.unwrap_or(names.scientific)));
+            }
             gif.puppets.push((puppet, number));
             if gif.birds.is_empty() {
                 let parts = gif.puppets.iter().filter_map(|(puppet, bird)| {
@@ -411,14 +438,21 @@ impl Studio {
                     };
                     clip.add(puppet, act.expect("each bird has one"));
                 }
+                if let Some(kind) = gif.kind.live() {
+                    let clip = gif.clip.take().context("there is no clip")?;
+                    let credits = match gif.plan.paper {
+                        Paper::Picture(scenery) => vec![scenery.credit()],
+                        _ => Vec::new(),
+                    };
+                    let names = Vec::from_iter(gif.names.iter().map(Option::as_deref));
+                    let about = About::birds(&names, credits);
+                    gif.live = Some(Live::new(Box::new(clip), about, kind));
+                }
             }
             let done = gif.count - gif.birds.len();
             return Ok(Made::Share(share(done, gif.count, 0.0)));
         }
-        Ok(match clip.step()? {
-            Made::Share(frames) => Made::Share(share(gif.count, gif.count, frames)),
-            all => all,
-        })
+        Ok(all(clip.step()?, gif.count))
     }
 }
 
@@ -440,6 +474,7 @@ mod tests {
         let plan = choice.plan(Kind::Page, &seats, [300, 200]);
         studio.take(super::super::Order::Animation(Order::Gif {
             number: 1,
+            kind: FileKind::Gif,
             plan: plan.into(),
             fixes: Vec::new(),
             how: Motion::default().how(),

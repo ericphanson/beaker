@@ -26,7 +26,7 @@ use curves::{fewer, PER_SECOND, STRIDES};
 use numbers::{Sort, Writer};
 pub use pictures::{File, Picture, ALL};
 pub use scene::Staged;
-use shapes::{largest, Row, Shapes};
+use shapes::{largest, Row, Search, Shapes};
 
 /// The longer side of the canvas is this long in the unit of all points and limits, no matter how many pixels it has.
 pub const LONG: f32 = 840.0;
@@ -44,7 +44,7 @@ const TRIES: usize = 3;
 /// A frame doesn't fit if a vertex is so far away. Some of that is because the shapes have whole numbers, which more moments don't change.
 const FAR: f32 = 0.6;
 /// So many frames are made at once. It is the same number on every computer, because it decides about their order.
-const MANY: usize = 64;
+const MANY: usize = 16;
 
 const PLAYER: &str = include_str!("player.js");
 const PAGE: &str = include_str!("page.html");
@@ -178,7 +178,8 @@ struct Thing {
 
 enum Step {
     Samples(Vec<usize>),
-    Shapes(usize),
+    /// Of this mesh.
+    Shapes(usize, Option<Search>),
     Frames(Vec<Shown>),
 }
 
@@ -190,6 +191,7 @@ pub struct Live {
     meshes: Vec<Moving>,
     step: Step,
     tries: usize,
+    share: f32,
 }
 
 fn rows_of(layer: &Layer) -> [Row; 3] {
@@ -232,6 +234,7 @@ impl Live {
             meshes: Vec::new(),
             step: Step::Samples(samples),
             tries: 0,
+            share: 0.0,
             source,
         }
     }
@@ -258,9 +261,21 @@ impl Live {
         })
     }
 
-    /// How far it is, from 0 to 1, or the file. Not to be called again after that.
+    /// How far it is, from 0 to 1, or the file. Not to be called again after that. A step is short, so that a program can do
+    /// something else in between.
     pub fn step(&mut self) -> Result<Made> {
-        match std::mem::replace(&mut self.step, Step::Shapes(0)) {
+        Ok(match self.next()? {
+            // It doesn't go back if more samples are needed.
+            Made::Share(share) => {
+                self.share = self.share.max(share);
+                Made::Share(self.share)
+            }
+            all => all,
+        })
+    }
+
+    fn next(&mut self) -> Result<Made> {
+        match std::mem::replace(&mut self.step, Step::Shapes(0, None)) {
             Step::Samples(mut samples) => {
                 let some = samples.split_off(samples.len().saturating_sub(MANY));
                 let layers = some.into_par_iter().map(|frame| self.layers(frame));
@@ -275,18 +290,24 @@ impl Live {
                 }
                 Ok(Made::Share(0.1 * (1.0 - left).max(0.0)))
             }
-            Step::Shapes(next) => {
-                if let Some(moving) = self.meshes.get_mut(next) {
-                    // The rows are needed again if the shapes don't fit to all frames.
-                    let rows = moving.rows.clone();
-                    moving.shapes = Some(Shapes::new(&moving.mesh.places, rows, CLOSE));
-                }
-                let all = self.meshes.len();
-                self.step = match next + 1 < all {
-                    true => Step::Shapes(next + 1),
-                    false => Step::Frames(Vec::new()),
+            Step::Shapes(mesh, search) => {
+                let all = self.meshes.len() as f32;
+                let share = |meshes: f32| Ok(Made::Share(0.1 + 0.4 * meshes / all));
+                let Some(moving) = self.meshes.get_mut(mesh) else {
+                    self.step = Step::Frames(Vec::new());
+                    return Ok(Made::Share(0.5));
                 };
-                Ok(Made::Share(0.1 + 0.1 * (next + 1) as f32 / all as f32))
+                // The rows are needed again if the shapes don't fit to all frames.
+                let new = || Search::new(&moving.mesh.places, moving.rows.clone());
+                let mut search = search.unwrap_or_else(new);
+                if search.go_on(CLOSE) {
+                    let done = mesh as f32 + search.share();
+                    self.step = Step::Shapes(mesh, Some(search));
+                    return share(done);
+                }
+                moving.shapes = Some(search.shapes());
+                self.step = Step::Shapes(mesh + 1, None);
+                share(mesh as f32 + 1.0)
             }
             Step::Frames(mut done) => {
                 let end = (done.len() + MANY).min(self.frames);
@@ -298,7 +319,7 @@ impl Live {
                 if end < self.frames {
                     let share = end as f32 / self.frames as f32;
                     self.step = Step::Frames(done);
-                    return Ok(Made::Share(0.2 + 0.75 * share));
+                    return Ok(Made::Share(0.5 + 0.45 * share));
                 }
                 if let Some(samples) = self.bad(&done) {
                     self.tries += 1;

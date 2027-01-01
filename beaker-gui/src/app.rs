@@ -1177,6 +1177,10 @@ impl App {
                     self.nav.go(Place::Collages);
                 }
                 let is_play = matches!(make, Make::Animate(animation::Make::Play));
+                // One can watch the birds while the file is made.
+                if matches!(make, Make::Animate(animation::Make::File(_))) {
+                    self.nav.close();
+                }
                 self.views.collages.make(make, &self.collection);
                 if is_play && crate::is_calm() {
                     let plays = !self.views.collages.is_paused();
@@ -1432,7 +1436,7 @@ impl App {
         // As the button "Save" does there
         let save = match self.nav.place {
             Place::Collages => Action::Show(Over::Collage),
-            Place::Animation => Action::Make(Make::Animate(animation::Make::Gif)),
+            Place::Animation => Action::Show(Over::Animation),
             _ => Action::Show(Over::Save),
         };
         let can_save = self.nav.place != Place::Collages || self.views.collages.can_be_saved();
@@ -1732,6 +1736,9 @@ impl App {
             }
             if cx.nav.over == Some(Over::Collage) {
                 sheets.collage.offer = views.collages.offer(cx.collection);
+            }
+            if cx.nav.over == Some(Over::Animation) {
+                sheets.animation.name = views.collages.film_to_save();
             }
             if cx.nav.over == Some(Over::Credits) {
                 sheets.credits.leaf = views.collages.leaf();

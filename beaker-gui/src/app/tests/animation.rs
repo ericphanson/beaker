@@ -4,7 +4,7 @@ use beaker::collage::Point;
 use beaker_animation::Joint;
 
 use super::*;
-use crate::collage::animation::{Move, Way};
+use crate::collage::animation::{FileKind, Move, Way};
 use crate::collage::Format;
 
 /// The page with the example photos, once all birds can move.
@@ -23,6 +23,17 @@ pub(super) fn go(gui: &mut Gui, place: Place) {
         // Until all have begun to move.
         watch(gui, 20);
     }
+}
+
+/// Makes a file with the animation.
+pub(super) fn save(gui: &mut Gui, kind: FileKind) {
+    click(gui, "Save");
+    // The sheet comes from below.
+    gui.run_steps(5);
+    click(gui, kind.title());
+    click(gui, &format!("Make the {}", kind.noun()));
+    // It goes away again.
+    gui.run_steps(5);
 }
 
 /// Lets so many frames of the screen pass. A step here takes less time than the studio has on a real screen.
@@ -104,7 +115,8 @@ fn the_birds_of_the_collage_move_until_they_are_paused() {
         let mut gui = collages_at(20.0, size);
         let there = birds(&gui).len();
         go(&mut gui, Place::Animation);
-        assert_sees(&gui, &["Pause", "Save GIF"]);
+        assert_sees(&gui, &["Pause"]);
+        assert!(can_save(&gui));
         show(&mut gui, "Motion");
         let knobs = ["How often", "How much", "Speed"];
         assert_sees(&gui, &knobs);
@@ -176,7 +188,7 @@ fn what_is_changed_in_the_collage_shows_in_the_animation() {
     let ctx = gui.ctx.clone();
     gui.state_mut().apply(Action::Go(Place::Animation), &ctx);
     settle(&mut gui);
-    assert!(!sees(&gui, "Save GIF"));
+    assert!(!can_save(&gui));
     click(&mut gui, "Other designs");
     assert_eq!(gui.state().nav.place, Place::Collages);
 }
@@ -191,7 +203,8 @@ fn decorations_stand_still_between_the_birds() {
     assert_eq!(places.len(), there + 1);
     // The fern is still selected, but it has no joints.
     go(&mut gui, Place::Animation);
-    assert_sees(&gui, &["Save GIF", "Nod"]);
+    assert_sees(&gui, &["Nod"]);
+    assert!(can_save(&gui));
     assert_eq!(moved(&places, &in_picture(&gui)), 0);
     assert_eq!(shapes(&gui).len(), there);
 }
@@ -242,7 +255,7 @@ fn a_joint_that_is_dragged_changes_only_its_bird() {
         assert_eq!(moved(&mut gui, "Undo"), [bird]);
         assert!(!gui.state().views.collages.is_fixed(bird));
         click(&mut gui, "Done");
-        assert_sees(&gui, &["Save GIF"]);
+        assert!(can_save(&gui));
 
         let bird = select(&mut gui);
         drag_joint(&mut gui, joint, [-14.0, 9.0]);
@@ -327,11 +340,11 @@ fn all_birds_have_a_tag_or_none_has() {
 fn a_gif_has_the_birds_of_the_collage() {
     let mut gui = animation(PHONE);
     let number = birds(&gui).len();
-    click(&mut gui, "Save GIF");
-    assert!(!sees(&gui, "Save GIF"));
+    save(&mut gui, FileKind::Gif);
+    assert!(!can_save(&gui));
     click(&mut gui, "Stop");
-    assert_sees(&gui, &["Save GIF"]);
-    click(&mut gui, "Save GIF");
+    assert!(can_save(&gui));
+    save(&mut gui, FileKind::Gif);
     // The birds move meanwhile.
     let before = shapes(&gui);
     watch(&mut gui, 10);
@@ -385,13 +398,13 @@ fn a_gif_has_the_birds_of_the_collage() {
     show(&mut gui, "Motion");
     click(&mut gui, "Tail");
     gui.run_steps(3);
-    assert_sees(&gui, &["Save GIF"]);
+    assert!(can_save(&gui));
 }
 
 #[test]
 fn a_gif_of_the_collage_stays_while_the_phone_is_turned() {
     let mut gui = animation(PHONE);
-    click(&mut gui, "Save GIF");
+    save(&mut gui, FileKind::Gif);
     for [x, y] in [[844.0, 390.0], PHONE, [390.0, 790.0]] {
         gui.set_size([x, y].into());
         settle(&mut gui);
@@ -536,4 +549,40 @@ fn birds_get_their_joints_once_they_move() {
     go(&mut gui, Place::Collages);
     go(&mut gui, Place::Animation);
     assert_eq!(joints(&gui), 1);
+}
+
+/// A collage and a scene as files for a website, in which a browser draws them.
+#[test]
+fn a_website_gets_a_script_or_a_page() {
+    for (way, name) in [(Way::Places, "side-by-side"), (Way::Roam, "birds-")] {
+        let mut gui = collages_at(20.0, PHONE);
+        gui.state_mut().views.collages.set_way(way);
+        let ctx = gui.ctx.clone();
+        gui.state_mut().apply(Action::Go(Place::Animation), &ctx);
+        settle(&mut gui);
+        wait_until(&mut gui, |gui| {
+            gui.state().views.collages.film_to_save().is_some()
+        });
+        gui.run_steps(2);
+        click(&mut gui, "Save");
+        gui.run_steps(5);
+        click(&mut gui, "Script");
+        assert_sees(
+            &gui,
+            &["<script src=\"", name, ".js\"></script>", "Copy this line"],
+        );
+        click(&mut gui, "Close");
+        gui.run_steps(5);
+        for kind in [FileKind::Script, FileKind::Page] {
+            save(&mut gui, kind);
+            assert_sees(&gui, &[&format!("Making the {}", kind.noun())]);
+            wait_until(&mut gui, |gui| gui.state().views.collages.gif().is_some());
+            let file = gui.state().views.collages.gif().unwrap();
+            let file = std::str::from_utf8(&file).unwrap();
+            assert_eq!(file.starts_with("<!DOCTYPE html>"), kind == FileKind::Page);
+            assert!(file.contains("\"pictures\":") && file.contains("Animation of "));
+            wait_for(&mut gui, " MB");
+            click(&mut gui, "Close");
+        }
+    }
 }

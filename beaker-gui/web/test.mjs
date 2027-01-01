@@ -5,6 +5,7 @@ import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import playwright from 'playwright';
 import { started } from './orders.mjs';
 import { serve } from './serve.mjs';
@@ -33,22 +34,24 @@ function assemble(title) {
 }
 const versions = ['one', 'two', 'three'].map(assemble);
 
-// The colors of a part of the page, as soon as they stay the same.
+// The colors of a part of the page.
+async function look(page, clip) {
+  const shot = await page.screenshot({ clip });
+  return page.evaluate(async shot => {
+    const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${shot}`)).blob());
+    const canvas = new OffscreenCanvas(64, 8).getContext('2d');
+    canvas.imageSmoothingQuality = 'high';
+    canvas.drawImage(picture, 0, 0, 64, 8);
+    return [...canvas.getImageData(0, 0, 64, 8).data];
+  }, shot.toString('base64'));
+}
+
+// The same, as soon as they stay the same.
 async function colors(page, clip) {
-  const look = async () => {
-    const shot = await page.screenshot({ clip });
-    return page.evaluate(async shot => {
-      const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${shot}`)).blob());
-      const canvas = new OffscreenCanvas(64, 8).getContext('2d');
-      canvas.imageSmoothingQuality = 'high';
-      canvas.drawImage(picture, 0, 0, 64, 8);
-      return [...canvas.getImageData(0, 0, 64, 8).data];
-    }, shot.toString('base64'));
-  };
-  let last, now = await look();
+  let last, now = await look(page, clip);
   while (String(now) !== String(last)) {
     await page.waitForTimeout(2000);
-    [last, now] = [now, await look()];
+    [last, now] = [now, await look(page, clip)];
   }
   return now;
 }
@@ -312,6 +315,52 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       await page.waitForFunction(() => beaker.background('sea') || beaker.isMissing('sea'));
       assert.ok(await page.evaluate(() => beaker.isMissing('sea') && !beaker.isMissing('night')));
       await page.context().close();
+    });
+
+    test('an animation that is saved as a web page fits a phone, and asks for nothing', { skip: name === 'firefox', timeout: 240_000 }, async () => {
+      const server = await serve(() => versions[0]);
+      const options = { viewport: { width: 390, height: 760 }, hasTouch: true };
+      const page = await (await browser.newContext({ ...options, acceptDownloads: true })).newPage();
+      await page.goto(`${server.address}#animation`);
+      await hasPrograms(page);
+      // The button at the bottom right, "Save" and later "Download", is black when something is ready.
+      const isReady = async () => {
+        const start = Date.now();
+        while ((await look(page, { x: 325, y: 664, width: 32, height: 4 }))[0] > 60) {
+          assert.ok(Date.now() - start < 150_000, 'it is never ready');
+          await page.waitForTimeout(500);
+        }
+      };
+      await isReady();
+      for (const [x, y] of [[345, 681], [313, 477], [195, 729]]) { // Save, Web page, Make the page
+        await page.touchscreen.tap(x, y);
+        await page.waitForTimeout(1000);
+      }
+      await isReady();
+      const [download] = await Promise.all([page.waitForEvent('download'), page.touchscreen.tap(330, 681)]);
+      assert.equal(download.suggestedFilename(), 'birds-on-the-move.html');
+      const file = join(temporary, `${name}.html`);
+      await download.saveAs(file);
+      await page.context().close();
+      server.close();
+
+      const saved = await (await browser.newContext(options)).newPage();
+      const asked = [], errors = [];
+      saved.on('request', request => asked.push(request.url().slice(0, 100)));
+      saved.on('pageerror', error => errors.push(String(error)));
+      await saved.goto(pathToFileURL(file).href);
+      const its = await saved.evaluate(async () => {
+        const canvas = document.querySelector('canvas');
+        await canvas.beaker.ready;
+        return { page: document.documentElement.scrollWidth, canvas: canvas.clientWidth, text: canvas.getAttribute('aria-label') };
+      });
+      assert.deepEqual([its.page, its.canvas], [390, 390]);
+      assert.match(its.text, /^Animation of \d+ birds: /);
+      const shown = new Set(await look(saved, { x: 50, y: 50, width: 290, height: 290 }));
+      assert.ok(shown.size > 30, `it only has ${shown.size} colors`);
+      assert.equal(asked.filter(url => !/^(data|blob):/.test(url)).length, 1, asked.join('\n'));
+      assert.deepEqual(errors, []);
+      await saved.context().close();
     });
 
     test('the small pictures of the backgrounds are downloaded on the page that shows them', { skip: name === 'firefox' }, async () => {

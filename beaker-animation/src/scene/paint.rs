@@ -431,17 +431,12 @@ fn area(bird: &Bird) -> Rect {
 /// The picture of a bird for a scene, and where each vertex of its skin is in it, as fractions of its size. `size` is the largest
 /// size at which the bird is shown, in pixels per unit. [`Scene::light`] still has to shine on it.
 pub fn picture(bird: &Bird, skin: &Skin, size: f32) -> (RgbaImage, Vec<Point>) {
-    pictured(bird, &skin.rest, size)
-}
-
-/// The same for these points, which are in units of the bird.
-pub(crate) fn pictured(bird: &Bird, points: &[Point], size: f32) -> (RgbaImage, Vec<Point>) {
     let upright = Place::new(0, Point::default(), size.min(1.5 * bird.unit));
     let sticker = Sticker::new(bird, &upright, upright.size, &Finish::PLAIN);
     let picture = sticker.picture();
     let (width, height) = picture.dimensions();
     let corner = Point::new(sticker.corner[0] as f32, sticker.corner[1] as f32);
-    let uv = points.iter().map(|p| {
+    let uv = skin.rest.iter().map(|p| {
         let at = *p * upright.size - corner;
         Point::new(at.x / width as f32, at.y / height as f32)
     });
