@@ -171,6 +171,8 @@ pub struct PlaceInCollage {
 /// The result of `beaker animate` for a photo.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InAnimation {
+    /// Empty if it could not be saved, for example because no bird has a place in it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub file: String,
     /// The name of the picture behind the birds, or the path of a photo. `None` for a plain color.
     #[serde(skip_serializing_if = "Option::is_none")]

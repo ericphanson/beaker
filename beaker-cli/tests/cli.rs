@@ -1840,7 +1840,43 @@ fn animate_takes_an_own_photo_if_somebody_says_where_its_water_is() {
                 assert!(errors(&told).contains(problem), "{}", errors(&told));
             }
         }
+        if problem.is_some_and(|problem| problem.contains("no bird has")) {
+            // It still says why each bird was left out.
+            let its = &lines(&told)[0]["animation"];
+            assert_eq!(its["left_out"][0]["known"], "No ground marked");
+            assert_eq!((&its["birds"], &its["file"]), (&json!([]), &Value::Null));
+            let told =
+                folder.beaker(&[SHORT, &["a.jpg", own, "--stage=stages/meadow.json"]].concat());
+            let text = String::from_utf8(told.stdout).unwrap();
+            assert_eq!(text.trim(), "a.jpg: left out: no ground marked");
+        }
     }
+}
+
+#[test]
+fn animate_ignores_names_in_the_input_if_it_should() {
+    let folder = Folder::with(&[(ONE, "a.jpg")]);
+    let named = folder.beaker(&["identify", "--json", "a.jpg"]);
+    fs::write(folder.path("names.jsonl"), named.stdout).unwrap();
+    let animate = |options: &[&str]| {
+        let told = folder.json(&[SHORT, options].concat());
+        told[0]["animation"].clone()
+    };
+    let (named, nameless) = (animate(&["names.jsonl"]), ["names.jsonl", "--no-names"]);
+    assert!(named["birds"][0]["name"].is_string());
+    assert_eq!(animate(&nameless), animate(&["a.jpg", "--no-names"]));
+}
+
+#[test]
+fn animate_knows_that_crops_of_a_photo_show_different_birds() {
+    let folder = Folder::with(&[("example-2-birds.jpg", "a.jpg")]);
+    assert!(folder
+        .beaker(&["crop", "a.jpg", "-o", "crops"])
+        .status
+        .success());
+    let told = folder.json(&[SHORT, &["crops"]].concat());
+    let count = |photo: &Value| photo["animation"]["birds"].as_array().unwrap().len();
+    assert_eq!(Vec::from_iter(told.iter().map(count)), [1, 1], "{told:?}");
 }
 
 #[test]
