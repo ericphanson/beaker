@@ -13,7 +13,7 @@
 
 [Smaller files](smaller-files.md) explains how we later reduced the downloads of all four models by a quarter, without training them again.
 
-Three pages are about plans for animated birds, which aren't in beaker yet: [Joints](joints.md) describes an addition to the detector. [A map of a bird's parts](parts.md) and [View, contact, activity and light](details.md) describe two models that we tested by hand and then didn't train.
+Four pages are about plans for animated birds, which aren't in beaker yet: [Joints](joints.md) and [Stages](stages.md) describe two additions to the detector. The first one finds the joints of a bird, and the second one the water, the ground and the sky in a photo. [A map of a bird's parts](parts.md) and [View, contact, activity and light](details.md) describe two models that we tested by hand and then didn't train.
 
 The costs are estimates from running times and account balances, and each page says what they include. The detector's page also covers the classifiers for poses and habitats. Version 3 of the detector and version 2 of the species model are smaller than the versions before them, and beaker has used both since version 0.8.
 
