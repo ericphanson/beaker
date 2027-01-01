@@ -143,7 +143,7 @@ In some of beaker's pictures, among them all photos, something always moves a li
 
 **Files get larger,** because a GIF has to store what has changed. With seven birds at rest and 36 seconds, it has 6.3 instead of 2.9 MB in front of the grasses and 8.9 instead of 3.0 MB in front of the clouds. Clouds drift by about one pixel per second, so a GIF only gets five new pictures of them in a second.
 
-The grass on the dunes can also be in front of the birds. It is the same picture, so the same mesh moves it, and birds stand between blades that sway.
+The grass on the dunes can also be in front of the birds. It is the same picture, so the same mesh moves it, and birds stand between blades that sway. A bird on a twig that moves goes to and fro with it.
 
 **Something always moves, but not much.** People should see within a few seconds that it isn't a photo, and then look at the birds. On a phone that is 390 points wide, the tips of the grass on the dunes go about 2 points to and fro within five seconds if there is no gust, and about 5 if the scene is as high as the phone and the picture is larger. Clumps also go to and fro on their own when there is hardly any wind, because otherwise everything would stand still whenever the breeze turns.
 

@@ -6,7 +6,8 @@ use beaker_collage::image::{RgbImage, Rgba, RgbaImage};
 use beaker_collage::Scenery;
 
 use super::paint::{Layer, Look};
-use super::Scene;
+use super::route::Route;
+use super::{Scene, Shown};
 use crate::draw::FINER;
 use crate::skin::smooth;
 
@@ -46,6 +47,8 @@ const EDGE: f32 = 0.08;
 #[derive(Debug, Clone)]
 pub struct Air {
     places: Vec<Place>,
+    /// For each of [`Scene::actors`], the place where it sits, if that is in the picture.
+    seats: Vec<Option<Place>>,
     /// Where each point of the mesh is in the picture behind the birds, as fractions of its size.
     pub uv: Vec<Point>,
     pub triangles: Vec<[u32; 3]>,
@@ -96,7 +99,7 @@ impl Air {
             Point::new(x as f32 / across, y as f32 / down)
         });
         let uv = Vec::from_iter(uv);
-        let places = uv.iter().map(|uv| {
+        let place = |uv: Point| {
             let at = Point::new(uv.x * size.x, uv.y * size.y);
             let (x, y) = (part.left + uv.x * whole.x, part.top + uv.y * whole.y);
             let (way, drifts) = map.at(x, y);
@@ -111,11 +114,20 @@ impl Air {
                 ),
                 swings: clumps.at(x, y),
             }
-        });
-        let places = Vec::from_iter(places);
+        };
+        let places = Vec::from_iter(uv.iter().copied().map(place));
         let mut moving = (places.iter()).filter(|place| place.far != Point::default());
         let only_drifts = moving.clone().all(|place| place.drifts);
         moving.next()?;
+        let seats = scene.actors.iter().map(|actor| {
+            let perch = &scene.perches[actor.perch?];
+            let Route::Sit(sit) = &actor.route else {
+                return None;
+            };
+            let uv = Point::new(sit.at.x / size.x, sit.at.y / size.y);
+            (!perch.is_drawn).then(|| place(uv))
+        });
+        let seats = seats.collect();
         let corners = (0..count.1 - 1).flat_map(|y| (0..count.0 - 1).map(move |x| [x, y]));
         let triangles = corners.flat_map(|[x, y]| {
             let first = (y * count.0 + x) as u32;
@@ -124,14 +136,19 @@ impl Air {
         });
         Some(Self {
             places,
+            seats,
             uv,
             triangles: triangles.collect(),
             only_drifts,
         })
     }
 
-    /// Where the points of the mesh are at a moment.
-    fn points(&self, scene: &Scene, time: f32) -> Vec<Point> {
+    /// Where these places are at a moment.
+    fn points<'a>(
+        scene: &'a Scene,
+        time: f32,
+        places: impl Iterator<Item = &'a Place> + 'a,
+    ) -> impl Iterator<Item = Point> + 'a {
         let long = scene.long();
         let turn = |times: f32| {
             let part = (scene.begin + time * scene.speed) / long;
@@ -143,7 +160,7 @@ impl Air {
         let drifted = limited(scene.wind.strength) * turn(times).0 * long / times / TAU;
         let side = scene.wind.side();
         let stirs = STIRS * limited(scene.wind.strength);
-        let off = |place: &Place| {
+        let off = move |place: &Place| {
             let Point { x, y } = place.far;
             if place.drifts {
                 return Point::new(side * x, y) * drifted;
@@ -159,17 +176,29 @@ impl Air {
             let across = ACROSS * own * across;
             Point::new(side * (x * along - y * across), y * along + x * across)
         };
-        let point = |place: &Place| {
+        places.map(move |place| {
             let Point { x, y } = off(place);
             place.at + Point::new(x * place.free.x, y * place.free.y)
-        };
-        self.places.iter().map(point).collect()
+        })
+    }
+
+    /// Birds on a twig go to and fro with it.
+    pub(super) fn carry(&self, scene: &Scene, time: f32, shown: &mut [Shown]) {
+        for bird in shown {
+            let Some(seat) = &self.seats[bird.actor] else {
+                continue;
+            };
+            for now in Self::points(scene, time, std::iter::once(seat)) {
+                bird.at = bird.at + (now - seat.at);
+                bird.base = bird.base + (now - seat.at);
+            }
+        }
     }
 
     /// The picture of the stage at a moment, for those who draw it with a GPU.
     pub fn layer(&self, scene: &Scene, time: f32) -> Layer {
         Layer {
-            points: self.points(scene, time),
+            points: Self::points(scene, time, self.places.iter()).collect(),
             ..Layer::new(Look::Stage)
         }
     }
@@ -179,7 +208,7 @@ impl Air {
     pub(super) fn draw(&self, scene: &Scene, time: f32, picture: &RgbaImage) -> RgbaImage {
         let [width, height] = scene.size;
         let mut canvas = RgbaImage::new(width, height);
-        let points = self.points(scene, time);
+        let points = Vec::from_iter(Self::points(scene, time, self.places.iter()));
         let size = Point::new(picture.width() as f32, picture.height() as f32);
         let cross = |a: Point, b: Point| a.x * b.y - a.y * b.x;
         let pixels = |from: f32, to: f32, count: u32| {

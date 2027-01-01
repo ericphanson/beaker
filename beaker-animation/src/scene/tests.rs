@@ -345,7 +345,7 @@ fn birds_on_wires_are_in_front_of_the_grass() {
     skins[0].rig.legs.clear();
     for plot in [Plot::Roam, Plot::Rest] {
         let scene = Scene::new(&birds, &skins, &choice(1, plot));
-        let layers = scene.layers(3.0, &skins);
+        let layers = scene.layers(3.0, &skins, None);
         let at = |look: Look| layers.iter().position(|layer| layer.look == look);
         let front = at(Look::Front).unwrap();
         assert!(at(Look::Bird(0)).unwrap() < front);
@@ -1711,6 +1711,40 @@ fn a_moving_picture_has_no_gaps_and_no_folds_and_ends_as_it_began() {
             assert!((0.003..0.05).contains(&most), "{case}: {most}");
         }
     }
+}
+
+#[test]
+fn birds_on_a_twig_go_with_it() {
+    let maps = image::load_from_memory(WIND).unwrap().into_rgb8();
+    let groups: [(Traits, &[Seen]); 2] = [(SPARROW, &[InVegetation; 2]), (CRANE, &[OnGround; 2])];
+    let (skins, scene) = in_place(Scenery::Common, &groups, 1.0);
+    let air = Air::new(&scene, &maps).unwrap();
+    let size = Point::new(scene.size[0] as f32, scene.size[1] as f32);
+    let rest = air
+        .uv
+        .iter()
+        .map(|uv| Point::new(uv.x * size.x, uv.y * size.y));
+    let rest = Vec::from_iter(rest);
+    let mut most = 0.0;
+    for time in (0..72).map(|k| 0.5 * k as f32) {
+        let picture = air.layer(&scene, time).points;
+        let both = scene.at(time, &skins).into_iter();
+        for (still, now) in both.zip(scene.seen(time, &skins, Some(&air))) {
+            let by = now.base - still.base;
+            if scene.actors[now.actor].perch.is_none() {
+                assert_eq!(by, Point::default());
+                continue;
+            }
+            // The next point of the mesh goes almost the same way.
+            let far = |k: &usize| (rest[*k] - still.base).length();
+            let next = (0..rest.len()).min_by(|a, b| far(a).total_cmp(&far(b)));
+            let next = next.unwrap();
+            let off = (picture[next] - rest[next] - by).length();
+            assert!(off < 1.5, "at {time}: {off}");
+            most = f32::max(most, by.length());
+        }
+    }
+    assert!(most > 2.0, "{most}");
 }
 
 #[test]

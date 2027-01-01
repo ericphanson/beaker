@@ -126,9 +126,9 @@ impl Reel {
                 writer.word(&mut frame, word.text, word.at - Point::new(0.0, up));
             }
         }
-        paint(&mut frame, &scene.layers(time, skins));
+        paint(&mut frame, &scene.layers(time, skins, self.air.as_ref()));
         if let Some(Notes { writer, tags, .. }) = &self.notes {
-            for shown in scene.at(time, skins) {
+            for shown in scene.seen(time, skins, self.air.as_ref()) {
                 let bones = skins[shown.bird].bones(&shown.pose);
                 // Thin on small birds.
                 let width = (shown.size / 40.0).clamp(1.1, 2.0);
