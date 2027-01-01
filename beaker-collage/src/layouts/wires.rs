@@ -65,6 +65,9 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
     let size = size(count);
     let step = canvas.y / (count as f32 + 0.45);
 
+    // Following the outline of a bird takes much longer than moving it.
+    let posed = |bird| Posed::new(bird, Place::new(0, Point::default(), 1.0), 0.0);
+    let mut posed = Vec::from_iter(task.birds.iter().map(|bird| posed(bird)));
     let mut best: Option<(f32, Vec<Place>, Vec<Wire>)> = None;
     for k in 0..ROUNDS * TRIES {
         let (round, k) = (k / TRIES, k % TRIES);
@@ -89,7 +92,7 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
         let wires = Vec::from_iter((0..count).map(wire));
         let sizes = Vec::from_iter(even.iter().map(|even| even * size));
         let places = perched(task, &sizes, &feet, &wires, &mut dice);
-        let bad = badness(task, &places);
+        let bad = badness(canvas, &mut posed, &places);
         if best.as_ref().is_none_or(|(least, ..)| bad < *least) {
             best = Some((bad, places, wires));
         }
@@ -197,18 +200,20 @@ fn perched(
 }
 
 /// How much birds touch each other or leave the canvas, in sizes (of the smaller one).
-fn badness(task: &Task, places: &[Place]) -> f32 {
-    let posed = |place: &Place| Posed::new(task.birds[place.bird], *place, 0.0);
-    let posed = Vec::from_iter(places.iter().map(posed));
+fn badness(canvas: Point, posed: &mut [Posed], places: &[Place]) -> f32 {
+    for place in places {
+        posed[place.bird].put(*place);
+    }
     let mut bad = 0.0;
-    for (k, one) in posed.iter().enumerate() {
-        let size = one.place.size;
+    for (k, place) in places.iter().enumerate() {
+        let (one, size) = (&posed[place.bird], place.size);
         let gap = 0.05 * size;
-        for two in &posed[..k] {
-            bad += (gap - one.gap(two, gap).distance).max(0.0) / size.min(two.place.size);
+        for two in &places[..k] {
+            let apart = one.gap(&posed[two.bird], gap).distance;
+            bad += (gap - apart).max(0.0) / size.min(two.size);
         }
-        let bounds = one.place.bounds(one.bird);
-        let outside = [-bounds.top, bounds.bottom - task.canvas.y];
+        let bounds = place.bounds(one.bird);
+        let outside = [-bounds.top, bounds.bottom - canvas.y];
         bad += outside.map(|by| by.max(0.0) / size).iter().sum::<f32>();
     }
     bad
