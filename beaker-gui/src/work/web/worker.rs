@@ -1284,6 +1284,9 @@ impl Cutting {
             Told::Traced(traced) => {
                 return answer(self.collection, &Answer::Traced(number, traced), None)
             }
+            Told::Joints(joints) => {
+                return answer(self.collection, &Answer::Joints(number, joints), None)
+            }
             Told::Cutout(cutout) => cutout,
         };
         let what = cutout.as_ref().map(|cutout| {
@@ -1407,7 +1410,13 @@ impl Cutting {
     async fn look(&self, cut: &Cut) {
         if cut.with_joints {
             let joints = known_joints(cut, &self.options).await;
-            self.cuts.borrow_mut().know(cut, joints);
+            let told = self.cuts.borrow_mut().know(cut, joints);
+            if let Some(told) = told {
+                self.tell(cut.number, told);
+            }
+        }
+        if cut.has_cutout {
+            return;
         }
         let own = self.cuts.borrow().cutout(cut);
         let cutout = match own {

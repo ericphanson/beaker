@@ -694,15 +694,25 @@ fn cutouts() -> Folders {
             bird: bird.clone(),
             habitat: photo.record.habitat.map(|habitat| habitat.name),
             has_round: true,
+            has_cutout: false,
             with_joints: false,
         });
+        let cuts = Vec::from_iter(cuts);
         let (news, told) = channel();
         let post = Post {
             news,
             ctx: gui.ctx.clone(),
         };
-        let kept = Kept::new(Some(folder.clone())).into();
-        let _work = work::cut(cuts.collect(), Default::default(), kept, post);
+        let kept = Kept::new(Some(folder.clone()));
+        // Otherwise an animation would need the model for the joints.
+        for cut in &cuts {
+            let joints = examples::joints(&cut.path, cut.index);
+            kept.keep_cutout(
+                &work::joints_name(cut),
+                &work::joints_file(cut, joints).unwrap(),
+            );
+        }
+        let _work = work::cut(cuts, Default::default(), kept.into(), post);
         while !matches!(told.recv(), Ok(News::AllCut(_)) | Err(_)) {}
     });
     Folders {

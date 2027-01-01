@@ -424,3 +424,16 @@ fn hints_go_away_by_themselves() {
     click(&mut gui, "Done");
     assert!(!sees(&gui, "Touch a bird"));
 }
+
+#[test]
+fn birds_get_their_joints_once_they_move() {
+    let mut gui = collages_at(20.0, PHONE);
+    let joints = |gui: &Gui| gui.state().views.collages.rounds_of_joints();
+    assert_eq!(joints(&gui), 0);
+    go(&mut gui, Place::Animation);
+    assert_eq!(joints(&gui), 1);
+    // They stay known.
+    go(&mut gui, Place::Collages);
+    go(&mut gui, Place::Animation);
+    assert_eq!(joints(&gui), 1);
+}

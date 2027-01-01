@@ -27,6 +27,7 @@ use std::sync::Arc;
 
 use beaker::collage::dial::Dial;
 use beaker::collage::geometry::wrap;
+use beaker::collage::joints::Joints;
 use beaker::collage::pattern::kaleidoscope::Way;
 use beaker::collage::print::Technique;
 use beaker::collage::{Aiming, Decoration, Look, Point, Scenery, Stance};
@@ -614,6 +615,14 @@ impl Collages {
             .add(number, &cutout.at_most(SMALL_CUTOUT));
     }
 
+    /// Takes the joints of a bird, if beaker has found them.
+    pub fn put_joints(&mut self, number: u32, joints: Option<Joints>) {
+        let is_wanted = self.cast.put_joints(number, joints.is_some());
+        if let (true, Some(live), Some(joints)) = (is_wanted, &self.live, joints) {
+            live.order(Order::Joints(number, joints.into()));
+        }
+    }
+
     /// Takes a part of a photo from `work::excerpt`.
     pub fn see(
         &mut self,
@@ -1128,15 +1137,23 @@ impl Collages {
             .look(cx, source, self.choice.seats.as_deref(), new);
         let seats = self.cast.coming.as_deref().unwrap_or(self.list());
         let (seats, wanted) = (seats.to_vec(), &self.choice.wanted);
+        // Only birds that move need joints.
+        let is_moving = cx.nav.place == Page::Animation;
         let cuts = match self.gives_up() {
             true => Vec::new(),
-            false => self.cast.ask(cx.collection, &seats, wanted),
+            false => self.cast.ask(cx.collection, &seats, wanted, is_moving),
         };
         if new == New::Complete && cuts.is_empty() && !self.cast.is_busy() {
             self.cast.complete(wanted);
             self.listed.clear();
             (self.is_growing, self.planned) = (false, 0);
         }
+        let cuts = match cuts.is_empty() && is_moving && !self.is_growing && !self.gives_up() {
+            true => self
+                .cast
+                .ask_joints(cx.collection, &seats, &self.choice.wanted),
+            false => cuts,
+        };
         if !cuts.is_empty() {
             cx.act(Action::Cut(cuts));
         }
@@ -2251,7 +2268,7 @@ impl Collages {
             return false;
         }
         let is_whole = self.stage.is_whole() || !self.stage.poses().is_empty();
-        let is_open = self.is_open() || self.expected > 0;
+        let is_open = self.is_open() || self.expected > 0 || self.cast.joined().is_some();
         !is_open && self.ordered.is_some() && self.ordered_at().is_none() && is_whole
     }
 
@@ -2479,6 +2496,11 @@ impl Collages {
     pub fn cut_out_last(&mut self, is_done: bool) {
         let last = self.ready().last().expect("there are birds").1;
         self.cast.cut_out_last(last, is_done);
+    }
+
+    /// How many times birds have got their joints.
+    pub fn rounds_of_joints(&self) -> u32 {
+        self.cast.joints
     }
 
     pub fn is_cutting(&self) -> bool {

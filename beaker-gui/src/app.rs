@@ -753,6 +753,10 @@ impl App {
                 outline::note(&mut self.cuts, number, &traced);
                 self.views.photo.outlines.put(number, traced);
             }
+            News::Joints(number, joints) => {
+                self.cuts.retain(|cut| cut.number != number);
+                self.views.collages.put_joints(number, joints);
+            }
             News::Excerpt(bird, closeness, detail) => {
                 self.views.collages.see(ctx, bird, closeness, detail);
             }

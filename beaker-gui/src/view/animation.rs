@@ -77,8 +77,8 @@ pub struct Animation {
     actors: HashMap<u32, Moving>,
     /// A bird that moves keeps its mesh until there is a frame for the new one.
     coming: HashMap<u32, Moving>,
-    /// Which meshes were ordered: for this texture, and with these corrections.
-    asked: HashMap<u32, (TextureId, Fix)>,
+    /// Which meshes were ordered: for this texture, after joints came so many times, and with these corrections.
+    asked: HashMap<u32, (TextureId, u32, Fix)>,
     /// The joint that is dragged, and how far it was from the finger.
     drag: Option<(Joint, egui::Vec2)>,
     gif: Option<Gif>,
@@ -254,6 +254,8 @@ pub(super) struct Collage {
     fixes: BTreeMap<u32, Fix>,
     moves: Moves,
     speed: f32,
+    /// See `Cast::joints`.
+    joints: u32,
 }
 
 impl Animation {
@@ -560,7 +562,9 @@ impl View for Animated<'_> {
     fn progress(&self) -> Option<f32> {
         let gif = self.0.animation.gif.as_ref();
         let share = gif.filter(|gif| gif.done.is_none()).map(|gif| gif.share);
-        share.or(self.0.progress())
+        let joined = self.0.cast.joined();
+        let joined = joined.map(|[known, all]| known as f32 / all as f32);
+        share.or(self.0.progress()).or(joined)
     }
 }
 
@@ -706,6 +710,7 @@ impl Collages {
             fixes: self.choice.fixes.clone(),
             moves: self.choice.recipe.motion.moves(),
             speed: self.choice.recipe.motion.speed(),
+            joints: self.cast.joints,
         })
     }
 
@@ -977,7 +982,7 @@ impl Collages {
         let birds = Vec::from_iter(painted.iter().map(|(bird, ..)| *bird));
         for (bird, texture, area) in painted {
             let fix = self.choice.fixes.get(&bird).cloned().unwrap_or_default();
-            let new = (texture, fix.clone());
+            let new = (texture, self.cast.joints, fix.clone());
             if self.animation.asked.get(&bird) != Some(&new) {
                 live.order(Any::Animation(Order::Skin { bird, area, fix }));
                 self.animation.asked.insert(bird, new);
@@ -1344,7 +1349,7 @@ impl Collages {
                 let version = own.actor.version;
                 own.actor.fix == fix && animation.shown.1.contains(&version)
             });
-            asked.is_some_and(|asked| asked.1 == fix) && is_new
+            asked.is_some_and(|asked| (asked.1, &asked.2) == (self.cast.joints, &fix)) && is_new
         };
         let places = self.stage.poses().iter();
         let mut birds = places

@@ -87,6 +87,8 @@ pub enum News {
     Cut(u32, Result<Box<Cutout>, String>),
     /// The outline and the bones of a bird on the page of its photo, by its number.
     Traced(u32, Result<Traced, String>),
+    /// The joints of a bird that is cut out, in fractions of the photo's width, if beaker finds them.
+    Joints(u32, Option<Joints>),
     /// The model that cuts out birds is being downloaded or opened.
     Cutting(Event),
     /// No more birds come, for this reason if there is one.
@@ -295,7 +297,7 @@ fn cutout_name(cut: &Cut) -> String {
 }
 
 /// The name under which the joints of a bird are kept.
-fn joints_name(cut: &Cut) -> String {
+pub fn joints_name(cut: &Cut) -> String {
     let (id, bird, model) = (
         crate::kept::id(&cut.path),
         cut.index,
@@ -305,7 +307,7 @@ fn joints_name(cut: &Cut) -> String {
 }
 
 /// The joints of a bird for the cache. The next analysis of a photo can find another bird in its place.
-fn joints_file(cut: &Cut, joints: Option<Joints>) -> Option<Vec<u8>> {
+pub fn joints_file(cut: &Cut, joints: Option<Joints>) -> Option<Vec<u8>> {
     serde_json::to_vec(&(cut.bird.body.bbox, joints)).ok()
 }
 

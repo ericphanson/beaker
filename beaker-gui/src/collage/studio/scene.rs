@@ -256,6 +256,11 @@ impl Work {
         self.photo = Some((photo, pixels));
     }
 
+    /// A bird is known better now. The scenes that are there keep it as it is.
+    pub fn outdate(&mut self, bird: u32) {
+        self.birds.remove(&bird);
+    }
+
     pub fn end_gif(&mut self) {
         self.gif = None;
     }

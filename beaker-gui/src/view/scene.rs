@@ -80,6 +80,7 @@ struct Asked {
     /// As in `super::Asked`.
     round: u32,
     fits: u32,
+    joints: u32,
 }
 
 /// The picture of a bird, and the mesh over it.
@@ -950,6 +951,7 @@ impl Collages {
         let view = [canvas.width(), canvas.height()];
         let view = view.map(|side| ((side * pixels).round() as u32).max(16));
         let (round, fits) = (self.cast.round, self.cast.fits);
+        let joints = self.cast.joints;
         let (is_open, since) = (self.is_open(), self.scenes.since());
         let is_due = match &self.scenes.asked {
             None if self.is_growing => ready.len() >= FIRST,
@@ -962,7 +964,8 @@ impl Collages {
                     photo.map(|photo| (photo.number, photo.stage.clone()))
                 };
                 let is_chosen = chosen(old) != chosen(&wish) || stage(old) != stage(&wish);
-                let is_other = (round, fits, view) != (asked.round, asked.fits, asked.view);
+                let is_other = (round, fits, joints, view)
+                    != (asked.round, asked.fits, asked.joints, asked.view);
                 // While photos are analyzed, birds that are new wait until all are there.
                 let is_gone = old.birds.iter().any(|(bird, _)| !is_ready(bird));
                 is_chosen
@@ -997,6 +1000,7 @@ impl Collages {
             view,
             round,
             fits,
+            joints,
         });
     }
 }
@@ -1015,7 +1019,8 @@ impl Collages {
     pub fn is_scene_done(&self) -> bool {
         let shown = self.scenes.shown.as_ref();
         let has_all = shown.is_some_and(|set| set.frames.is_full());
-        self.scenes.since().is_none() && self.scenes.share == 1.0 && has_all
+        let is_last = self.scenes.since().is_none() && self.cast.joined().is_none();
+        is_last && self.scenes.share == 1.0 && has_all
     }
 
     pub fn scene_now(&self) -> Vec<Layer> {

@@ -650,6 +650,7 @@ fn cut_all(
         post.send(match told {
             Told::Cutout(cutout) => News::Cut(number, cutout),
             Told::Traced(traced) => News::Traced(number, traced),
+            Told::Joints(joints) => News::Joints(number, joints),
         });
     };
     let all = Mutex::new(Cuts::new(cuts.clone()));
@@ -663,7 +664,13 @@ fn cut_all(
     let look = |cut: &Cut| {
         if cut.with_joints {
             let joints = known_joints(cut, kept);
-            all().know(cut, joints);
+            let told = all().know(cut, joints);
+            if let Some(told) = told {
+                tell(cut.number, told);
+            }
+        }
+        if cut.has_cutout {
+            return;
         }
         let known = kept.cutout(&cutout_name(cut));
         let known = known.and_then(|file| Cutout::read(&file));
