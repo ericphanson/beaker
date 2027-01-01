@@ -30,21 +30,31 @@ const LIGHT: [u8; 3] = [255; 3];
 impl Actor {
     /// What the bird does, and what is known about it that decided this, for example `Swims · In water 94%`.
     pub fn tag(&self) -> String {
-        let Some(why) = self.reasons.first() else {
-            return self.verb.into();
-        };
-        // Nothing is certain.
-        let sure = why
-            .sure
-            .map(|sure| format!(" {:.0}%", (100.0 * sure).round().min(99.0)));
-        format!("{} · {}{}", self.verb, why.known, sure.unwrap_or_default())
+        tag(self.verb, self.reasons.first())
     }
 
-    /// The same below the name of the bird, if its name is known and `has_room`.
-    fn lines(&self, has_room: bool) -> Vec<String> {
-        let name = self.name.iter().filter(|_| has_room).cloned();
-        name.chain([self.tag()]).collect()
+    /// The same below the name of the bird, if its name is known and `has_room`. If it flies away, then also what its tag says in
+    /// the meantime.
+    fn lines(&self, has_room: bool) -> [Option<Vec<String>>; 2] {
+        let away = self
+            .in_flight()
+            .map(|(_, reasons)| tag("Flies away", reasons.first()));
+        [Some(self.tag()), away].map(|tag| {
+            let name = self.name.iter().filter(|_| has_room).cloned();
+            Some(name.chain([tag?]).collect())
+        })
     }
+}
+
+fn tag(verb: &str, why: Option<&Reason>) -> String {
+    let Some(why) = why else {
+        return verb.into();
+    };
+    // Nothing is certain.
+    let sure = why
+        .sure
+        .map(|sure| format!(" {:.0}%", (100.0 * sure).round().min(99.0)));
+    format!("{verb} · {}{}", why.known, sure.unwrap_or_default())
 }
 
 /// A small text beside a bird.
@@ -70,12 +80,14 @@ pub struct Tags {
 
 #[derive(Debug, Clone)]
 struct Tagged {
-    lines: Vec<String>,
+    /// Here, and while it is away.
+    lines: [Option<Vec<String>>; 2],
     /// The size of the box around the text.
     size: Point,
     side: Side,
     /// The box around the bird and the opacity of the tag at some moments. `None` while the bird can't be seen.
     boxes: Vec<Option<(Rect, f32)>>,
+    is_away: Vec<bool>,
 }
 
 /// Where a tag is: above or below its bird, and how far to the right of the middle, in widths of the tag.
@@ -145,6 +157,7 @@ impl Tags {
                 .map(|skin| Rect::around(skin.rest.iter().copied())),
         );
         let mut boxes = vec![vec![None; count]; scene.actors.len()];
+        let mut is_away = vec![vec![false; count]; scene.actors.len()];
         let mut heads = vec![Vec::new(); count];
         for k in 0..count {
             for shown in scene.at(k as f32 * scene.seconds / count as f32, skins) {
@@ -157,6 +170,7 @@ impl Tags {
                 // Far away, a tag would be larger than its bird.
                 let is_near = smooth((shown.size / usual - 0.25) / 0.2);
                 boxes[shown.actor][k] = Some((area, is_near));
+                is_away[shown.actor][k] = shown.bird != scene.actors[shown.actor].bird;
                 if let Some(head) = skins[shown.bird].rig.head {
                     let reach = Point::new(1.0, 1.0) * head.radius * shown.size;
                     let at = shown.to_canvas(head.middle);
@@ -164,17 +178,21 @@ impl Tags {
                 }
             }
         }
-        let tagged = scene.actors.iter().zip(boxes).map(|(actor, boxes)| {
+        let boxes = boxes.into_iter().zip(is_away);
+        let tagged = (scene.actors.iter().zip(boxes)).map(|(actor, (boxes, is_away))| {
             let lines = actor.lines(scene.actors.len() <= FEW);
             let side = Side {
                 is_above: false,
                 aside: 0.0,
             };
+            let sizes = lines.iter().flatten().map(|lines| size(lines));
+            let larger = |a: Point, b: Point| Point::new(a.x.max(b.x), a.y.max(b.y));
             Tagged {
-                size: size(&lines),
+                size: sizes.fold(Point::default(), larger),
                 lines,
                 side,
                 boxes: calm(&boxes, canvas),
+                is_away,
             }
         });
         let mut tags = Self {
@@ -182,14 +200,17 @@ impl Tags {
             seconds: scene.seconds,
             birds: tagged.collect(),
         };
-        tags.choose_sides(&heads, &scene.own);
-        tags.make_way(&scene.own);
+        // The note stays where it is, as the birds of the picture do.
+        let note = scene.note(size).map(|(_, area)| area);
+        let taken = Vec::from_iter(scene.own.iter().copied().chain(note));
+        tags.choose_sides(&heads, &taken);
+        tags.make_way(&taken);
         tags
     }
 
     /// Where two tags meet, for example because a bird flies past another one, the later one fades for a while. So does a tag that
-    /// gets in front of another bird, or of one of the birds in the picture, `own`.
-    fn make_way(&mut self, own: &[Rect]) {
+    /// gets in front of another bird, or of something in the picture that is `taken`.
+    fn make_way(&mut self, taken: &[Rect]) {
         for number in 0..self.birds.len() {
             let (before, rest) = self.birds.split_at_mut(number);
             let (tag, after) = (&rest[0], &rest[1..]);
@@ -205,7 +226,7 @@ impl Tags {
                 });
                 let birds = before.iter().chain(after);
                 let birds = birds.filter_map(|other| Some(&other.boxes[k].as_ref()?.0));
-                let birds = birds.chain(own).map(|bird| shared(&near, &body(bird)));
+                let birds = birds.chain(taken).map(|bird| shared(&near, &body(bird)));
                 Some(tags.chain(birds).fold(0.0, f32::max))
             };
             let covered = Vec::from_iter((0..boxes.len()).map(covered));
@@ -218,7 +239,7 @@ impl Tags {
     }
 
     /// Each tag in turn goes to the side on which it covers least, given the sides of the others.
-    fn choose_sides(&mut self, heads: &[Vec<Rect>], own: &[Rect]) {
+    fn choose_sides(&mut self, heads: &[Vec<Rect>], taken: &[Rect]) {
         const ROUNDS: usize = 3;
         /// Only some of the moments are compared.
         const EACH: usize = 4;
@@ -232,7 +253,7 @@ impl Tags {
                     let side = Side { is_above, aside };
                     let mut cost = 0.0;
                     for (k, heads) in heads.iter().enumerate().step_by(EACH) {
-                        cost += self.cost(number, side, k, heads, own);
+                        cost += self.cost(number, side, k, heads, taken);
                     }
                     // If nothing is in the way, it is below the middle.
                     let usual = if is_above { 0.05 } else { 0.0 } + 0.05 * aside.abs();
@@ -249,7 +270,7 @@ impl Tags {
     }
 
     /// What a tag would cover at a moment.
-    fn cost(&self, number: usize, side: Side, k: usize, heads: &[Rect], own: &[Rect]) -> f32 {
+    fn cost(&self, number: usize, side: Side, k: usize, heads: &[Rect], taken: &[Rect]) -> f32 {
         let tag = &self.birds[number];
         let Some((bird, opacity)) = &tag.boxes[k] else {
             return 0.0;
@@ -260,8 +281,8 @@ impl Tags {
             .iter()
             .map(|head| 4.0 * shared(&area, head))
             .sum::<f32>();
-        let own = own.iter().map(|own| 4.0 * shared(&area, &body(own)));
-        cost += own.sum::<f32>();
+        let taken = taken.iter().map(|taken| 4.0 * shared(&area, &body(taken)));
+        cost += taken.sum::<f32>();
         for (_, other) in (self.birds.iter().enumerate()).filter(|(k, _)| *k != number) {
             if let Some((bird, _)) = &other.boxes[k] {
                 let theirs = other.area(other.side, bird, self.canvas).0;
@@ -287,9 +308,10 @@ impl Tags {
                 bottom: mix(a.bottom, b.bottom),
             };
             let opacity = mix(from, to);
-            (opacity > 0.01).then(|| Tag {
+            let lines = &tag.lines[usize::from(tag.is_away[first as usize % count])];
+            (opacity > 0.01).then_some(Tag {
                 actor,
-                lines: tag.lines.clone(),
+                lines: lines.clone()?,
                 area: tag.area(tag.side, &bird, self.canvas).0,
                 opacity,
             })
@@ -494,6 +516,15 @@ pub struct Word {
 }
 
 impl Scene {
+    /// Why it is this picture, unless somebody has chosen it, and the box around this text, in the lower left corner. `size` is
+    /// that of [`Tags::new`].
+    pub fn note(&self, size: impl Fn(&[String]) -> Point) -> Option<(&str, Rect)> {
+        let why = self.reasons.iter().find(|why| why.from == Source::Photo)?;
+        let size = size(std::slice::from_ref(&why.known));
+        let corner = Point::new(0.5 * size.y, self.size[1] as f32 - 1.5 * size.y);
+        Some((&why.known, Rect::around([corner, corner + size])))
+    }
+
     /// The heights at which there are lines, each with the word that belongs to it.
     fn lines(&self) -> Vec<(f32, Option<(&'static str, bool)>)> {
         let height = self.size[1] as f32;

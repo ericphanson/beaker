@@ -6,7 +6,7 @@ use beaker_collage::setting::Wire;
 use beaker_collage::traits::{Flight, Gait, Traits};
 use beaker_collage::{Bird, Flaw};
 
-use super::habit::{hidden_feet, Habit, Role, View};
+use super::habit::{has_open_wings, hidden_feet, Habit, Role, View};
 use super::idle::{Can, Idle};
 use super::route::{
     pitch, Approach, Body, Circle, Flap, Float, Ground, Hover, Pass, Route, Sit, Swim,
@@ -45,6 +45,8 @@ const BLURRED: f32 = 3.0;
 /// What birds that wade do on the water.
 const SHALLOW: &str = "Stays near the edge, where it is shallow";
 const LEFT_OUT: &str = "Left out";
+/// Birds without the end of their tail or a foot are only there if there are fewer others than this.
+const FEW: usize = 3;
 
 /// What is known about a bird before it has a route.
 #[derive(Clone)]
@@ -60,6 +62,8 @@ struct Player<'a> {
     /// Where its feet probably are, even if they can't be seen, in units.
     feet: Vec<Point>,
     size: f32,
+    /// What is wrong with it, if it is there anyway.
+    flaw: Option<String>,
     /// Why it has this role, this view and this size.
     reasons: Vec<Reason>,
 }
@@ -168,6 +172,7 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
                 bounds: Rect::around(bird.outline.extremes.iter().copied()),
                 feet: hidden_feet(bird),
                 size: 0.0,
+                flaw: None,
                 reasons,
             }
         },
@@ -175,15 +180,31 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
     let mut left_out = Vec::new();
     let heads = birds.iter().filter(|bird| bird.head.is_some()).count();
     let has_heads = 2 * heads > birds.len();
-    let flaw = |player: &Player| flaw(&birds[player.bird], player.role, has_heads);
-    // If all of them have one, they are better than nothing.
-    if players.iter().any(|player| flaw(player).is_none()) {
-        players.retain(|player| {
-            let flaw = flaw(player);
-            left_out.extend(flaw.clone().map(|why| (player.bird, why)));
-            flaw.is_none()
-        });
-    }
+    let fault = |player: &Player| fault(&birds[player.bird], player.role, has_heads);
+    let faults = Vec::from_iter(players.iter().map(fault));
+    let without = faults.iter().filter(|fault| fault.is_none()).count();
+    let is_small = |fault: &Option<Fault>| fault.as_ref().is_some_and(|fault| !fault.is_large);
+    // Birds with a large fault are better than nothing.
+    let shows_large = without == 0 && !faults.iter().any(is_small);
+    let mut faults = faults.into_iter();
+    players.retain_mut(|player| {
+        let Some(fault) = faults.next().flatten() else {
+            return true;
+        };
+        let is_shown = shows_large || !fault.is_large && without < FEW;
+        let so = match is_shown {
+            true => "Shown, because there are few others",
+            false => LEFT_OUT,
+        };
+        let why = Reason::new(sentence(&fault.known), fault.from, so);
+        if is_shown {
+            player.reasons.push(why);
+            player.flaw = Some(fault.known);
+        } else {
+            left_out.push((player.bird, why));
+        }
+        is_shown
+    });
     if let Some(stage) = &choice.stage {
         players.retain(|player| {
             let missing = match player.role {
@@ -458,27 +479,46 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
     }
 }
 
-/// Why a bird would spoil the scene, as it would spoil a collage.
-fn flaw(bird: &Bird, role: Role, has_heads: bool) -> Option<Reason> {
+/// What would spoil a scene about a bird.
+struct Fault {
+    /// Such a bird is only there if nobody else is.
+    is_large: bool,
+    known: String,
+    from: Source,
+}
+
+fn fault(bird: &Bird, role: Role, has_heads: bool) -> Option<Fault> {
     let [left, top, right, bottom] = bird.is_cut;
     // In the water, the lower edge isn't seen.
     let is_cut = left || top || right || bottom && role != Role::Swim;
-    let is_alone = bird.about.others == 0;
-    let (known, from) = if !is_alone {
-        ("Overlaps another bird in its photo".into(), Source::Photo)
+    let (is_large, known, from) = if bird.about.others > 0 {
+        let known = "it overlaps another bird in its photo";
+        (true, known.into(), Source::Photo)
     } else if bird.is_torn() {
-        (Flaw::Torn.to_string(), Source::Outline)
+        (true, Flaw::Torn.to_string(), Source::Outline)
     } else if is_cut {
-        (Flaw::CutOff.to_string(), Source::Outline)
+        (true, Flaw::CutOff.to_string(), Source::Outline)
     } else if has_heads && bird.head.is_none() {
-        (Flaw::Headless.to_string(), Source::Photo)
+        (true, Flaw::Headless.to_string(), Source::Photo)
+    } else if role == Role::Perch && has_open_wings(bird) {
+        (true, "its wings are open".into(), Source::Photo)
+    } else if bird.has_lost_part {
+        (false, Flaw::Torn.to_string(), Source::Outline)
     } else {
         return None;
     };
-    let mut letters = known.chars();
+    Some(Fault {
+        is_large,
+        known,
+        from,
+    })
+}
+
+/// The same text with a capital letter.
+fn sentence(text: &str) -> String {
+    let mut letters = text.chars();
     let first = letters.next().map(|letter| letter.to_ascii_uppercase());
-    let known = String::from_iter(first.into_iter().chain(letters));
-    Some(Reason::new(known, from, LEFT_OUT))
+    String::from_iter(first.into_iter().chain(letters))
 }
 
 /// Keeps as many birds as a scene may have: the clearest ones, of as many species as possible. Returns the others. The bird
@@ -696,6 +736,7 @@ impl Planner<'_> {
             name: player.habit.name().map(Into::into),
             role: player.role,
             verb: why.verb,
+            flaw: player.flaw.clone(),
             reasons,
             body: player.body(),
             base: player.base(),

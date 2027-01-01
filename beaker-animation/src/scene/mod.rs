@@ -40,6 +40,8 @@ pub struct Actor {
     pub role: Role,
     /// What it does in this scene in one or two words, for example `Circles`.
     pub verb: &'static str,
+    /// What is wrong with it, for example that it is partly hidden in the photo. It is there because there are few others.
+    pub flaw: Option<String>,
     /// Why it does that, and why it is where it is, the most important reason first. The first one is that of the role.
     pub reasons: Vec<Reason>,
     body: Body,

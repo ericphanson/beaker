@@ -1,7 +1,7 @@
 //! A GIF of a scene, made in steps, so that a program can show how far it is, and stop.
 
 use anyhow::Result;
-use beaker_collage::geometry::{Point, Rect};
+use beaker_collage::geometry::Point;
 use beaker_collage::image::{RgbImage, RgbaImage};
 use beaker_collage::{Backdrop, Bird};
 use rayon::prelude::*;
@@ -13,7 +13,6 @@ use super::Scene;
 use crate::clip::Made;
 use crate::draw::draw_bones;
 use crate::gif::{Colors, Film};
-use crate::reason::Source;
 use crate::skin::Skin;
 
 /// The palette is chosen from so many frames.
@@ -75,12 +74,8 @@ impl<'a> Reel<'a> {
         let tags = Tags::new(scene, self.skins, |lines| writer.size(lines));
         let marks = scene.marks(self.skins);
         self.stickers.paint(canvas, &marks, self.skins, None);
-        // Why it is this picture, unless somebody has chosen it.
-        if let Some(why) = scene.reasons.iter().find(|why| why.from == Source::Photo) {
-            let size = writer.size(&[&why.known]);
-            let corner = Point::new(0.5 * size.y, height - 1.5 * size.y);
-            let area = Rect::around([corner, corner + size]);
-            writer.plate(canvas, &[&why.known], &area, 1.0);
+        if let Some((note, area)) = scene.note(|lines| writer.size(lines)) {
+            writer.plate(canvas, &[note], &area, 1.0);
         }
         for word in scene.words() {
             let high = writer.size(&[word.text]).y;

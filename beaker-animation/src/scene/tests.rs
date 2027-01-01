@@ -342,6 +342,20 @@ fn a_bird_only_leaves_if_another_photo_shows_it_in_the_air() {
     let track = track(&scene, &skins, gone);
     let is_in_the_air = |shown: &Option<Shown>| shown.is_some_and(|shown| shown.bird == 2);
     assert!(track.iter().any(is_in_the_air) && track.iter().any(Option::is_none));
+    let tags = Tags::new(&scene, &skins, |_| Point::new(90.0, 20.0));
+    for (k, shown) in track.iter().enumerate() {
+        let verb = match shown {
+            Some(shown) if shown.bird == 2 => "Flies away",
+            _ => "Stands",
+        };
+        let tags = tags.at(k as f32 * FRAME);
+        let mut tags = tags.iter().filter(|tag| tag.actor == gone);
+        // Its text changes up to a moment earlier or later than its picture.
+        let is_right = tags.all(|tag| tag.lines[1].starts_with(verb));
+        let near = [k.saturating_sub(4), (k + 4).min(track.len() - 1)];
+        let changes = is_in_the_air(&track[near[0]]) != is_in_the_air(&track[near[1]]);
+        assert!(is_right || changes, "{k}");
+    }
     // It comes back to its place.
     let [first, last] = [0, track.len() - 1].map(|k| track[k].unwrap());
     assert_eq!((first.bird, last.bird), (1, 1));
@@ -469,6 +483,7 @@ fn tags_follow_their_birds_calmly_and_keep_off_heads() {
         };
         let tags = Tags::new(&scene, &skins, size);
         let whole = Rect::around([Point::default(), Point::new(840.0, 560.0)]);
+        let note = scene.note(size).map(|(_, area)| area);
         let at = |k: usize| tags.at(k as f32 * FRAME);
         let count = (scene.seconds / FRAME).round() as usize;
         let (mut covered, mut seen) = (0, 0);
@@ -477,6 +492,7 @@ fn tags_follow_their_birds_calmly_and_keep_off_heads() {
             let shown = scene.at((k + 1) as f32 * FRAME, &skins);
             for tag in now.iter().filter(|tag| tag.opacity > 0.3) {
                 assert!(tag.area.corners().into_iter().all(|p| whole.contains(p)));
+                assert!(note.is_none_or(|note| !note.contains(tag.area.center())));
                 let same = |tags: &[Tag]| {
                     let mut tags = tags.iter();
                     tags.find(|other| other.actor == tag.actor)
@@ -581,11 +597,45 @@ fn birds_with_a_missing_part_are_left_out_if_there_are_others() {
         [
             "Cut off by the edge of the photo",
             "Its head cannot be seen",
-            "Overlaps another bird in its photo"
+            "It overlaps another bird in its photo"
         ]
     );
     let scene = Scene::new(&birds[..1], &skins[..1], &choice);
-    assert_eq!(scene.actors.len(), 1);
+    let flaw = scene.actors[0].flaw.as_deref();
+    assert_eq!(flaw, Some("cut off by the edge of the photo"));
+}
+
+#[test]
+fn birds_without_the_end_of_a_tail_are_there_if_there_are_few_others() {
+    let (mut birds, skins) = birds(&[OnGround; 5]);
+    birds[0].has_lost_part = true;
+    birds[1].is_cut[0] = true;
+    let choice = choice(1, Plot::Roam);
+    let shown = |number: usize| {
+        let scene = Scene::new(&birds[..number], &skins[..number], &choice);
+        let mut shown =
+            Vec::from_iter((scene.actors.iter()).map(|its| (its.bird, its.flaw.clone())));
+        shown.sort();
+        shown
+    };
+    let lost = (0, Some("partly hidden in the photo".to_string()));
+    // Nobody else, one bird that lacks more, two others, and three.
+    assert_eq!(shown(1), std::slice::from_ref(&lost));
+    assert_eq!(shown(2), std::slice::from_ref(&lost));
+    assert_eq!(shown(4), [lost, (2, None), (3, None)]);
+    assert_eq!(shown(5), [(2, None), (3, None), (4, None)]);
+}
+
+#[test]
+fn birds_with_open_wings_do_not_sit_if_there_are_others() {
+    let (mut birds, skins) = birds(&[InVegetation, InVegetation, OnGround]);
+    for bird in [0, 2] {
+        let joints = birds[bird].about.joints.get_or_insert_default();
+        joints.wings[0][0].seen = -0.5;
+    }
+    let scene = Scene::new(&birds, &skins, &choice(1, Plot::Roam));
+    let why = Vec::from_iter((scene.left_out.iter()).map(|(bird, why)| (*bird, &*why.known)));
+    assert_eq!(why, [(0, "Its wings are open")]);
 }
 
 #[test]
