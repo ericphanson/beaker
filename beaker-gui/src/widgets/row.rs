@@ -19,6 +19,8 @@ pub struct Row<'a> {
     widths: Vec<f32>,
     /// The number of the chosen thing and where it is.
     chosen: Option<(usize, Rangef)>,
+    /// Whether several things can be chosen. Then the row stays where it is when a person chooses one.
+    pub is_still: bool,
 }
 
 impl Row<'_> {
@@ -118,9 +120,10 @@ fn show(ui: &mut Ui, id: Id, gap: f32, wraps: bool, content: &mut dyn FnMut(&mut
             ui,
             widths: vec![],
             chosen: None,
+            is_still: false,
         };
         content(&mut row);
-        (row.widths, row.chosen)
+        (row.widths, row.chosen, row.is_still)
     };
     if wraps {
         ui.horizontal_wrapped(|ui| {
@@ -167,14 +170,15 @@ fn show(ui: &mut Ui, id: Id, gap: f32, wraps: bool, content: &mut dyn FnMut(&mut
             ui.add_space(EDGE - used);
             done
         });
-        let (widths, chosen) = line.inner;
+        let (widths, chosen, is_still) = line.inner;
         if fitting(&widths, gap, room) != used {
             // Then nobody sees this frame.
             ui.ctx().request_discard("the gap of a row");
             return (widths, None);
         }
         let number = chosen.map(|(k, _)| k);
-        if let Some((_, sides)) = chosen.filter(|_| number != before) {
+        let is_new = number != before && !(is_still && is_same);
+        if let Some((_, sides)) = chosen.filter(|_| is_new) {
             let animation = match before {
                 Some(_) => ui.style().scroll_animation,
                 None => ScrollAnimation::none(),

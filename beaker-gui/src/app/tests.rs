@@ -2073,8 +2073,8 @@ fn the_special_bird_of_a_design_is_chosen_under_adjust() {
         for (kind, question) in [
             (Kind::Mosaic, "The large one"),
             (Kind::Star, "In the middle"),
-            (Kind::Rosette, "Bird"),
-            (Kind::Ribbons, "Bird"),
+            (Kind::Rosette, "Birds"),
+            (Kind::Ribbons, "Birds"),
             (Kind::Kaleidoscope, "Bird"),
             (Kind::Page, ""),
         ] {
@@ -2093,7 +2093,7 @@ fn the_special_bird_of_a_design_is_chosen_under_adjust() {
                 assert!(knob.bottom() <= end, "{kind:?}: {knob:?}, {end}");
             }
             let star = |gui: &Gui| gui.state().views.collages.special();
-            assert_eq!(star(&gui), None);
+            assert_eq!(star(&gui), []);
             // On a computer, the same birds are also in the list of all.
             let is_chosen = |gui: &Gui| {
                 let birds = gui.get_all_by_label_contains("Brown Pelican");
@@ -2105,12 +2105,76 @@ fn the_special_bird_of_a_design_is_chosen_under_adjust() {
             birds.last().unwrap().click_accesskit();
             settle(&mut gui);
             assert!(is_chosen(&gui));
-            let item = star(&gui).unwrap();
+            let item = star(&gui)[0];
             let name = gui.state().collection.name(item).1.unwrap();
             assert_eq!(name.english.as_deref(), Some("Brown Pelican"));
             gui.get_by_label("Auto").click_accesskit();
             settle(&mut gui);
-            assert_eq!(star(&gui), None);
+            assert_eq!(star(&gui), []);
+        }
+    }
+}
+
+#[test]
+fn several_birds_are_chosen_for_a_pattern_one_after_the_other() {
+    let chosen = |gui: &Gui| {
+        let collection = &gui.state().collection;
+        let birds = gui.state().views.collages.special().into_iter();
+        let names = birds.map(|bird| collection.name(bird).1.unwrap().english.clone().unwrap());
+        Vec::from_iter(names)
+    };
+    // On a computer, the same birds are also in the list of all.
+    let touch = |gui: &mut Gui, name: &str| {
+        let birds = gui.get_all_by_label_contains(name);
+        birds.last().unwrap().click_accesskit();
+        gui.step();
+    };
+    for size in [[390.0, 844.0], [1280.0, 800.0]] {
+        let mut gui = collages(size);
+        cut_out(&mut gui);
+        if size[0] < 500.0 {
+            click(&mut gui, "Adjust");
+        }
+        let names = [
+            "Brown Pelican",
+            "Killdeer",
+            "Red Kite",
+            "Southern Lapwing",
+            "Rock Kestrel",
+        ];
+        for (kind, most, why) in [
+            (Kind::Rosette, 3, "At most three birds"),
+            (Kind::Puzzle, 4, "At most four birds"),
+        ] {
+            gui.state_mut().views.collages.choose_design(kind);
+            settle(&mut gui);
+            for count in 1..=most {
+                // Nobody waits for the picture.
+                touch(&mut gui, names[count - 1]);
+                assert_eq!(chosen(&gui), names[..count]);
+            }
+            settle(&mut gui);
+            assert!(!sees(&gui, why));
+            touch(&mut gui, names[most]);
+            gui.step();
+            assert_sees(&gui, &[why]);
+            assert_eq!(chosen(&gui), names[..most]);
+            // Another touch takes a bird out, and "Undo" brings it back.
+            touch(&mut gui, names[1]);
+            assert_eq!(chosen(&gui)[..2], [names[0], names[2]]);
+            click(&mut gui, "Undo");
+            assert_eq!(chosen(&gui), names[..most]);
+            // A design that uses one of them starts with the first, and another one replaces all.
+            gui.state_mut()
+                .views
+                .collages
+                .choose_design(Kind::Counterchange);
+            settle(&mut gui);
+            touch(&mut gui, names[2]);
+            assert_eq!(chosen(&gui), [names[2]]);
+            touch(&mut gui, names[2]);
+            assert!(chosen(&gui).is_empty());
+            settle(&mut gui);
         }
     }
 }

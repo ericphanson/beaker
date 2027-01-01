@@ -136,10 +136,10 @@ The option needs exactly one photo. In the GUI, you can drag the piece around on
 | `close` | `mosaic` | 0 to 100 | 100, or 0 for a bird without a visible head | How close up the large bird is: 0 shows all of it, and 100 only its head |
 | `tint` | `mosaic` | 0 to 100 | 72 | How far the small birds take on the colors of the large one |
 | `face` | `mosaic` | 0 to 100 | 72 | How much smaller the birds on the face are |
-| `rings` | `rosette` | 1 to 5 | Depends on the birds | Number of rings, one inside the other |
+| `rings` | `rosette` | 1 to 5 | Depends on the birds | Number of rings, one inside the other. Each bird of `--main` has at least one |
 | `lean` | `rosette` | -90 to 90 | 0 | How many degrees each bird is tilted |
 | `facing` | `rosette` | `yes` or `no` | Depends on `--seed` | The birds of each ring stand bill to bill |
-| `birds` | `fit` | 1 to 4 | Depends on the birds | Number of different birds |
+| `birds` | `fit` | 1 to 4 | Depends on the birds | Number of different birds. It has no effect with `--main` |
 | `tones` | `fit` | `yes` or `no` | `no` | Light and dark shapes behind the birds |
 | `frieze` | `border` | `mixed`, `bill-to-bill`, `one-way`, `tumbling-pairs`, `tumbling`, `upside-down`, `reflected-pairs` or `reflected` | `mixed` | How the birds in each row stand |
 | `symmetry` | `tiles` | `auto`, or a [wallpaper group](#flowers-and-wallpaper) | `auto` | Symmetry in which the piece of the photo is repeated |

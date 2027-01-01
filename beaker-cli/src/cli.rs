@@ -514,9 +514,10 @@ pub struct Collage {
     pub title: Titling,
 
     /// Use the bird in this photo, which must be one of the PHOTOS, for the middle of --layout stare, the outline of
-    /// silhouette, the large bird of mosaic, or as the only bird of another pattern. By default, beaker chooses the bird
+    /// silhouette, the large bird of mosaic, or as the only bird of another pattern. By default, beaker chooses the bird.
+    /// Repeat the option for up to three birds in rosette, four in fit, and one for each row of border
     #[arg(long, value_name = "PHOTO", value_parser = PathBufValueParser::new().try_map(file))]
-    pub main: Option<PathBuf>,
+    pub main: Vec<PathBuf>,
 
     /// Fine-tune the layout, such as rings=2,lean=20
     #[arg(

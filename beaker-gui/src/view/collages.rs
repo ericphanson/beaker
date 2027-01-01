@@ -380,7 +380,7 @@ impl View for Collages {
                 verbs.push(make("Take out", Make::TakeOut).key(Key::Delete, "Del"));
             }
             let star = self.kind().star().filter(|_| is_bird);
-            if let Some(star) = star.filter(|_| self.choice.star != Some(held)) {
+            if let Some(star) = star.filter(|_| self.choice.stars != [held]) {
                 verbs.push(make(star, Make::Star));
             } else if self.can_move() {
                 verbs.push(make("Flip", Make::Flip).key(Key::F, "F"));
@@ -485,7 +485,7 @@ impl Collages {
             }
             Make::Star => {
                 if let Some(held) = self.held.take() {
-                    self.make_special(Some(held));
+                    self.make_special(vec![held]);
                 }
             }
             Make::Flip => {
@@ -683,9 +683,11 @@ impl Collages {
             command: plan
                 .filter(|_| !is_corrected)
                 .map(|plan| {
-                    let main = plan.star().map(|bird| self.cast.item(bird).photo);
-                    let main = main.map(|photo| collection.photos[photo].source.path.display());
-                    plan.command(&photos, main.map(|main| main.to_string()).as_deref())
+                    let main = plan.stars().into_iter().map(|bird| {
+                        let photo = &collection.photos[self.cast.item(bird).photo];
+                        photo.source.path.display().to_string()
+                    });
+                    plan.command(&photos, &Vec::from_iter(main))
                 })
                 .unwrap_or_default(),
             differs: plan.map(differs).unwrap_or_default(),
@@ -858,10 +860,11 @@ impl Collages {
         }
     }
 
-    /// The bird of this seat is the one in the middle, the large one and so on. `None` leaves that to beaker.
-    fn make_special(&mut self, seat: Option<u32>) {
+    /// The bird of this seat is the one in the middle, the large one and so on, or a pattern repeats the birds of these seats.
+    /// Without any, beaker chooses.
+    fn make_special(&mut self, seats: Vec<u32>) {
         self.commit(|choice| {
-            choice.star = seat;
+            choice.stars = seats;
             choice.pieces.clear();
         });
     }
@@ -960,7 +963,7 @@ impl Collages {
                 choice.kept.remove(&id);
                 choice.empty.remove(&id);
                 choice.out.push(bird);
-                choice.star = choice.star.filter(|star| *star != id);
+                choice.stars.retain(|star| *star != id);
             }
         });
     }
@@ -1008,18 +1011,18 @@ impl Collages {
                     value = found.unwrap_or(value);
                 }
                 // There are no more rings or kinds than birds, but a bird can be in several rings.
-                let is_many = match knob {
-                    Knob::Own(Dial::Rings) => !is_own,
-                    Knob::Own(Dial::Birds) => true,
-                    _ => false,
-                };
-                let most = if is_many {
-                    self.to_repeat() as f32
-                } else {
-                    f32::MAX
+                let most = match (knob, self.special_count()) {
+                    (Knob::Own(Dial::Birds), count @ 1..) => {
+                        value = count as f32;
+                        count
+                    }
+                    (Knob::Own(Dial::Birds), 0) => self.count().max(1),
+                    (Knob::Own(Dial::Rings), 0) if !is_own => self.count().max(1),
+                    (Knob::Own(Dial::Rings), count) if !is_own => count,
+                    _ => usize::MAX,
                 };
                 let [least, highest, _] = self.knob_range(knob);
-                (value.min(most).clamp(least, highest), is_own)
+                (value.min(most as f32).clamp(least, highest), is_own)
             }
         }
     }
@@ -1030,21 +1033,21 @@ impl Collages {
         let arranged = self.stage.arranged.as_ref();
         let mut limits = arranged.into_iter().flat_map(|arranged| &arranged.limits);
         let limits = limits.find(|(dial, _)| knob == Knob::Own(*dial));
+        // Each chosen bird has a ring.
+        let least = match knob {
+            Knob::Own(Dial::Rings) => least.max(self.special_count() as f32),
+            _ => least,
+        };
         limits.map_or([least, most, step], |(_, [least, most])| {
             [*least, *most, step]
         })
     }
 
-    /// How many birds there are for a design that repeats a few of them: one if somebody has chosen it.
-    fn to_repeat(&self) -> usize {
-        match self
-            .choice
-            .star
-            .is_some_and(|star| self.list().contains(&star))
-        {
-            true => 1,
-            false => self.count().max(1),
-        }
+    /// How many birds somebody has chosen for this design.
+    fn special_count(&self) -> usize {
+        let stars = self.choice.stars.iter();
+        let count = stars.filter(|star| self.list().contains(star)).count();
+        count.min(self.choice.most_stars(self.kind(), self.size))
     }
 
     fn turn(&mut self, knob: Knob, turned: Turned) {
@@ -2069,10 +2072,10 @@ impl Collages {
         self.backdrops.bring(side, Place::Previews);
         self.fonts.bring(side, Place::Previews);
         let is_ready = self.original.is_ready();
-        let (star, others): (Vec<_>, Vec<_>) = birds
-            .iter()
-            .partition(|(seat, _)| Some(*seat) == self.choice.star);
-        let all = Vec::from_iter(star.into_iter().chain(others));
+        let mut all = birds.clone();
+        let stars = &self.choice.stars;
+        let place = |seat: u32| stars.iter().position(|star| *star == seat);
+        all.sort_by_key(|(seat, _)| place(*seat).unwrap_or(stars.len()));
         // The previews change less often than the picture.
         let is_there = |bird: &(u32, u32)| birds.contains(bird);
         let has_enough = 3 * self.sample.len() > all.len() && self.sample.iter().all(is_there);
@@ -2313,10 +2316,11 @@ impl Collages {
         self.cast.item(bird)
     }
 
-    pub fn special(&self) -> Option<Item> {
-        let seats = self.seats().into_iter();
-        let mut special = seats.filter(|seat| Some(seat.id) == self.choice.star);
-        special.next().map(|seat| self.cast.item(seat.bird))
+    pub fn special(&self) -> Vec<Item> {
+        let seats = self.seats();
+        let bird = |star: &u32| seats.iter().find(|seat| seat.id == *star);
+        let birds = self.choice.stars.iter().filter_map(bird);
+        birds.map(|seat| self.cast.item(seat.bird)).collect()
     }
 
     pub fn is_out(&self, seat: u32) -> bool {

@@ -131,6 +131,8 @@ pub enum Action {
     HandOver(bool),
     /// Copies a text.
     CopyText(String),
+    /// Shows a message for a moment.
+    Say(String),
     StopSaving,
     /// Closes the message about what was saved.
     Dismiss,
