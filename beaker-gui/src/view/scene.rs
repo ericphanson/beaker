@@ -93,7 +93,7 @@ struct Asked {
     joints: u32,
 }
 
-/// The picture of a bird, and the mesh over it.
+/// The picture of a bird or of a stage, and the mesh over it.
 struct Sticker {
     version: u32,
     texture: TextureHandle,
@@ -105,7 +105,8 @@ struct Sticker {
 struct Set {
     plan: Planned,
     wish: Wish,
-    behind: Option<TextureHandle>,
+    /// Without a mesh if nothing in it moves.
+    behind: Option<Sticker>,
     front: Option<TextureHandle>,
     /// In the order of `Planned::birds`, as soon as all are there.
     stickers: Vec<Option<Arc<Sticker>>>,
@@ -193,17 +194,24 @@ impl Set {
         move |at| canvas.min + vec2(at.x, at.y) * times
     }
 
-    /// Draws its part of the picture over what is there. Returns the layers.
+    /// Draws the picture behind the birds, as the wind moves it at this moment.
+    fn paint_stage(&self, painter: &Painter, canvas: Rect, opacity: f32) {
+        let Some(behind) = &self.behind else {
+            return;
+        };
+        let layers = self.frames.layers();
+        match layers.first().filter(|layer| layer.look == Look::Stage) {
+            Some(stage) => {
+                let to_screen = self.to_screen(canvas);
+                painter.extend(picture(stage, behind, |_| opacity, &to_screen));
+            }
+            None => whole(painter, canvas, &behind.texture, opacity),
+        }
+    }
+
+    /// Draws its part of the birds, and of what is in front of them. Returns the layers.
     fn paint(&self, painter: &Painter, canvas: Rect, part: Part) -> Vec<Layer> {
         let to_screen = self.to_screen(canvas);
-        let whole = |texture: &Option<TextureHandle>, opacity: f32| {
-            if let Some(texture) = texture.as_ref().filter(|_| opacity > 0.0) {
-                let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-                let color = Color32::WHITE.gamma_multiply(opacity);
-                painter.image(texture.id(), canvas, uv, color);
-            }
-        };
-        whole(&self.behind, part.stage());
         let explained = self.explained.as_ref().filter(|_| self.is_explained);
         for mark in explained.iter().flat_map(|(_, marks)| marks) {
             if let Look::Plain(color) = mark.look {
@@ -216,14 +224,19 @@ impl Set {
                 Look::Bird(bird) => {
                     let sticker = self.stickers.get(bird).and_then(Option::as_ref);
                     if let Some(sticker) = sticker {
-                        painter.extend(picture(layer, sticker, part, &to_screen));
+                        let opacity = |opacity| part.of(opacity);
+                        painter.extend(picture(layer, sticker, opacity, &to_screen));
                     }
                 }
                 Look::Plain(color) => {
                     painter.add(plain(layer, color, part, &to_screen));
                 }
-                Look::Front => whole(&self.front, part.of(1.0)),
-                // Beaker's pictures have no birds of their own, and the page doesn't move them yet.
+                Look::Front => {
+                    if let Some(front) = &self.front {
+                        whole(painter, canvas, front, part.of(1.0));
+                    }
+                }
+                // Beaker's pictures have no birds of their own, and the stage is there already.
                 Look::Own(_) | Look::Stage | Look::Bones(_) | Look::Tag(_) => {}
             }
         }
@@ -361,18 +374,17 @@ impl Part {
         }
     }
 
-    fn stage(self) -> f32 {
-        match self {
-            Self::Over(share) => share,
-            Self::Goes(_) => 1.0,
-            Self::Comes(_) => 0.0,
-        }
-    }
-
     /// Bones and tags are only drawn for one of the two.
     fn has_marks(self) -> bool {
         matches!(self, Self::Over(1.0) | Self::Comes(_))
     }
+}
+
+/// A picture that fills the canvas.
+fn whole(painter: &Painter, canvas: Rect, texture: &TextureHandle, opacity: f32) {
+    let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+    let color = Color32::WHITE.gamma_multiply(opacity);
+    painter.image(texture.id(), canvas, uv, color);
 }
 
 /// Soft shapes in one color.
@@ -392,11 +404,11 @@ fn plain(layer: &Layer, [r, g, b]: [u8; 3], part: Part, to_screen: &dyn Fn(Point
     }
 }
 
-/// A bird, if its mesh and its picture belong together.
+/// A bird or a stage, if its mesh and its picture belong together.
 fn picture(
     layer: &Layer,
     sticker: &Sticker,
-    part: Part,
+    shown: impl Fn(f32) -> f32,
     to_screen: &dyn Fn(Point) -> Pos2,
 ) -> Option<egui::Shape> {
     if layer.points.len() != sticker.uv.len() {
@@ -409,7 +421,7 @@ fn picture(
             .map(|((at, uv), opacity)| Vertex {
                 pos: to_screen(*at),
                 uv: pos2(uv.x, uv.y),
-                color: Color32::WHITE.gamma_multiply(part.of(opacity)),
+                color: Color32::WHITE.gamma_multiply(shown(opacity)),
             })
             .collect(),
         indices: sticker.triangles.clone(),
@@ -427,6 +439,21 @@ impl Scenes {
             let image = ColorImage::from_rgba_premultiplied(size, pixels);
             ctx.load_texture(name, image, SMOOTH)
         };
+        // The pixels of a picture, and after them its mesh.
+        let sticker = |name: &str, version: u32, size: [u32; 2]| {
+            let pixels = 4 * (size[0] * size[1]) as usize;
+            let (pixels, mesh) = bytes.split_at_checked(pixels)?;
+            let mesh = read(mesh)?.pop();
+            let (uv, triangles) = mesh
+                .map(|mesh| (mesh.points, mesh.triangles))
+                .unwrap_or_default();
+            Some(Sticker {
+                version,
+                texture: texture(name, size, pixels),
+                uv,
+                triangles: triangles.into_flattened(),
+            })
+        };
         match answer {
             Answer::Planned(plan) => {
                 let asked = self.asked.as_ref();
@@ -440,10 +467,9 @@ impl Scenes {
                 size,
             } => {
                 if let Some(set) = self.set(number) {
-                    let texture = Some(texture("scene", size, &bytes));
                     match is_front {
-                        true => set.front = texture,
-                        false => set.behind = texture,
+                        true => set.front = Some(texture("scene", size, &bytes)),
+                        false => set.behind = sticker("scene", 0, size),
                     }
                 }
             }
@@ -452,17 +478,7 @@ impl Scenes {
                 version,
                 size,
             } => {
-                let pixels = 4 * (size[0] * size[1]) as usize;
-                let Some((pixels, mesh)) = bytes.split_at_checked(pixels) else {
-                    return;
-                };
-                if let Some(mesh) = read(mesh).and_then(|mut layers| layers.pop()) {
-                    let sticker = Sticker {
-                        version,
-                        texture: texture("bird", size, pixels),
-                        uv: mesh.points,
-                        triangles: mesh.triangles.into_flattened(),
-                    };
+                if let Some(sticker) = sticker("bird", version, size) {
                     self.stickers.insert(bird, sticker.into());
                 }
             }
@@ -717,12 +733,26 @@ impl Collages {
             painter.rect_filled(canvas, 0.0, paper());
         }
         let share = share * share * (3.0 - 2.0 * share);
-        let (goes, comes) = match before.is_some() && *keeps_places {
+        let blends = before.is_some() && *keeps_places;
+        let (goes, comes) = match blends {
             true => (Part::Goes(1.0 - share), Part::Comes(share)),
             false => (Part::Over(1.0), Part::Over(share)),
         };
+        let paint_stage = || {
+            if let Some(shown) = shown {
+                shown.paint_stage(&painter, canvas, share);
+            }
+        };
         if let Some(before) = before {
+            before.paint_stage(&painter, canvas, 1.0);
+            // It is the same picture, but maybe in another wind.
+            if blends {
+                paint_stage();
+            }
             before.paint(&painter, canvas, goes);
+        }
+        if !blends {
+            paint_stage();
         }
         let layers = shown.as_ref().map(|set| set.paint(&painter, canvas, comes));
         if let Some((set, layers)) = shown.as_ref().zip(layers) {
