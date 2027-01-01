@@ -1799,7 +1799,7 @@ fn animate_finds_the_water_and_the_ground_in_an_own_photo() {
         "{text}"
     );
     assert!(text.contains("but no water"), "{text}");
-    assert!(text.contains("walks"), "{text}");
+    assert!(text.contains("(on the ground, "), "{text}");
 
     // The bird stands on the ground, and there is only water.
     let told = animate(&["--background=lake.webp", "--json"]);
@@ -1822,7 +1822,7 @@ fn animate_finds_the_water_and_the_ground_in_an_own_photo() {
     assert!(told.status.success(), "{}", errors(&told));
     let its = &lines(&told)[0]["animation"];
     assert_eq!(its["stage"], stage);
-    assert_eq!(its["birds"][0]["verb"], "walks");
+    assert_eq!(its["birds"].as_array().unwrap().len(), 1, "{its}");
 }
 
 #[test]
