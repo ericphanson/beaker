@@ -9,8 +9,9 @@ use super::{Arranged, Task};
 use crate::bird::Bird;
 use crate::geometry::{Point, Rect};
 use crate::place::Place;
-use crate::setting::{Caption, Setting};
-use crate::text::{captions, Line, Weight};
+use crate::setting::{Caption, Lettering, Setting};
+use crate::text::{captions, Line};
+use crate::typeface::Typeface;
 use crate::Look;
 
 /// How much heads count for the sizes of the birds.
@@ -145,6 +146,7 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
                     size: text * if *is_scientific { SMALLER } else { 1.0 },
                     is_scientific: *is_scientific,
                     bird: Some(cell.place.bird),
+                    look: Lettering::default(),
                 });
                 line += LEADING * text;
             }
@@ -182,7 +184,7 @@ fn cell(task: &Task, k: usize, text: f32, long: f32) -> Cell {
         names.truncate(1);
     }
     let scientific = bird.about.names.as_ref().map(|names| &names.scientific);
-    let width = |line: &str| Line::new(line, Weight::Caption).width * text;
+    let width = |line: &str| Line::new(line, Typeface::Book).width * text;
     let mut lines = Vec::new();
     for name in names {
         let is_scientific = scientific.is_some_and(|scientific| scientific == name);
@@ -330,7 +332,7 @@ mod tests {
     fn covered(birds: &[Bird], found: &Arrangement) -> f32 {
         let mut most = 0.0_f32;
         for caption in &found.setting.captions {
-            let line = Line::new(&caption.text, Weight::Caption);
+            let line = Line::new(&caption.text, Typeface::Book);
             let left = caption.at - Point::new(line.width * caption.size / 2.0, 0.0);
             let name = line.bounds().map(|p| left + p * caption.size);
             for place in &found.places {

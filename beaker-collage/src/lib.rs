@@ -109,7 +109,9 @@ pub mod print;
 pub mod seats;
 pub mod setting;
 pub mod text;
+pub mod title;
 pub mod traits;
+pub mod typeface;
 
 use anyhow::{ensure, Result};
 pub use image;
@@ -126,6 +128,8 @@ pub use geometry::{Point, Rect};
 pub use pattern::Pattern;
 pub use place::{Place, Stance};
 pub use setting::Setting;
+pub use title::Title;
+pub use typeface::Typeface;
 
 use image::{Rgba, RgbaImage};
 
@@ -257,6 +261,8 @@ pub struct Style {
     pub spacing: f32,
     /// Whether [`Layout::Class`] and [`Layout::Plate`] show the names of the birds, as far as they are known.
     pub has_names: bool,
+    #[serde(default)]
+    pub dials: Dials,
     /// Another seed gives another arrangement.
     pub seed: u64,
 }
@@ -285,6 +291,7 @@ impl Style {
             may_mirror: true,
             spacing,
             has_names: true,
+            dials: Dials::default(),
             seed: 0,
         }
     }
@@ -454,7 +461,7 @@ pub fn arrange_with(
             layout,
             gaze,
             spacing: style.spacing.clamp(-1.0, 1.0),
-            ..*style
+            ..style.clone()
         },
         progress: &progress,
     };
@@ -539,15 +546,28 @@ impl Arrangement {
         self
     }
 
-    /// Puts a title above everything. The canvas gets higher by `room` pixels.
-    pub fn titled(mut self, title: &str, room: f32) -> Self {
-        let room = room.round().max(1.0);
-        let down = Point::new(0.0, room);
+    /// Puts a title above or below everything. `size` is the one that the whole picture should have: the birds were arranged
+    /// on a canvas that is lower by [`Title::room`].
+    pub fn titled(mut self, title: &Title, size: [u32; 2]) -> Self {
+        let set = title.set(size);
+        if set.lines.is_empty() {
+            return self;
+        }
+        let times = self.size[0] as f32 / size[0] as f32;
+        let own = size.map(|side| side as f32 * times);
+        let set = title.set_in(set.lines, own, title.usual(size, times));
+        let room = set.room;
+        let top = if title.spot.is_below() {
+            self.size[1] as f32
+        } else {
+            let down = Point::new(0.0, room);
+            self.places.iter_mut().for_each(|place| place.at += down);
+            self.center += down;
+            self.setting.shift(down);
+            0.0
+        };
         self.size[1] += room as u32;
-        self.places.iter_mut().for_each(|place| place.at += down);
-        self.center += down;
-        self.setting.shift(down);
-        self.setting.add_title(title, self.size[0] as f32, room);
+        self.setting.add_title(title, set, self.size[0] as f32, top);
         self
     }
 
@@ -603,6 +623,7 @@ impl Arrangement {
 
 #[cfg(test)]
 mod tests {
+    use super::title::Spot;
     use super::*;
     use crate::pose::Pose;
     use geometry::wrap;
@@ -886,20 +907,29 @@ mod tests {
         for layout in Layout::ALL {
             let style = layout.clone();
             let found = arranged(&birds, SIZE, &Style::of(layout));
-            let titled = found.clone().titled("Birds of 2026", 100.0);
-            assert_eq!(titled.size, [found.size[0], found.size[1] + 100]);
-            // Below the title, everything looks as before.
-            let below = found.size[1];
-            let [plain, titled] = [&found, &titled].map(|found| {
-                let mut picture = found.picture(&birds, &Finish::default());
-                let (width, height) = picture.dimensions();
-                let top = height - below;
-                image::imageops::crop(&mut picture, 0, top, width, below).to_image()
-            });
-            let differ = |(a, b): (&u8, &u8)| a.abs_diff(*b) > 40;
-            let pairs = plain.iter().zip(titled.iter());
-            let share = pairs.filter(|pair| differ(*pair)).count() as f32 / plain.len() as f32;
-            assert!(share < 0.02, "{} {share}", style.name());
+            let size = found.size;
+            for spot in [Spot::Top, Spot::BottomLeft] {
+                let title = Title {
+                    text: "Birds of 2026".into(),
+                    spot,
+                    ..Title::default()
+                };
+                let titled = found.clone().titled(&title, SIZE);
+                let room = titled.size[1] - size[1];
+                let times = size[0] as f32 / SIZE[0] as f32;
+                assert_eq!(room, (title.room(SIZE) * times).round() as u32);
+                // Beside the title, everything looks as before.
+                let part = |found: &Arrangement, top: u32| {
+                    let mut picture = found.picture(&birds, &Finish::default());
+                    image::imageops::crop(&mut picture, 0, top, size[0], size[1]).to_image()
+                };
+                let plain = part(&found, 0);
+                let titled = part(&titled, if spot.is_below() { 0 } else { room });
+                let differ = |(a, b): (&u8, &u8)| a.abs_diff(*b) > 40;
+                let pairs = plain.iter().zip(titled.iter());
+                let share = pairs.filter(|pair| differ(*pair)).count() as f32 / plain.len() as f32;
+                assert!(share < 0.02, "{} {share}", style.name());
+            }
         }
     }
 

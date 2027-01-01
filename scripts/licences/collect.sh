@@ -32,7 +32,7 @@ else
         grep -o '"manifest_path":"[^"]*ort-sys[^"]*"' | cut -d'"' -f4 | tr -s '\\' /)
     version=$(grep -om1 'ms@[0-9.]*' "$(dirname "$runtime")/build/download/dist.tsv")
 fi
-heading "The fonts Noto Sans, Alegreya and National Park"
+heading "The fonts of collages"
 cat beaker-collage/fonts/README.md <(echo) beaker-collage/fonts/OFL.txt
 for file in LICENSE ThirdPartyNotices.txt; do
     heading "ONNX Runtime ${version#ms@}, $file"

@@ -1513,12 +1513,9 @@ impl App {
                 view.verbs(&cx)
             };
             let is_collage = place == Place::Collages && steps.is_empty();
-            let is_low = view.drawer(&cx).is_some_and(|drawer| drawer.is_low());
-            let size = |tab: Option<usize>| match tab {
-                Some(_) if is_low => DrawerSize::Low,
-                Some(_) => DrawerSize::Open,
-                None => DrawerSize::Tabs,
-            };
+            let open = view.drawer(&cx).map(|drawer| drawer.size());
+            let open = open.unwrap_or(DrawerSize::Open);
+            let size = |tab: Option<usize>| tab.map_or(DrawerSize::Tabs, |_| open);
             let drawer = if has_filters {
                 if frame.is_desk() {
                     DrawerSize::Left
@@ -1540,7 +1537,7 @@ impl App {
             // Behind a sheet with a text field, nothing moves.
             let page = area.with_max_y(area.max.y + if has_sheet { keyboard } else { 0.0 });
             let drawer = match drawer {
-                DrawerSize::Low | DrawerSize::Open
+                DrawerSize::Low | DrawerSize::Open | DrawerSize::High
                     if keyboard > 0.0 && !has_sheet && !frame.is_desk() =>
                 {
                     DrawerSize::Field

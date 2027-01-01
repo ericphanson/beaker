@@ -37,7 +37,7 @@ pub use histogram::histogram;
 pub use icon::Icon;
 pub use index::Index;
 pub use knob::{knob, Turned, SIZE as KNOB};
-pub use row::{fade, row};
+pub use row::{fade, row, Row};
 pub use slider::Slider;
 pub use stars::{star, stars};
 

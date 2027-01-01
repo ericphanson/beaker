@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 
 use beaker::collage::pattern::kaleidoscope::{Head, Layer};
-use beaker::collage::{About, Decoration, Rect, Scenery};
+use beaker::collage::{About, Decoration, Rect, Scenery, Typeface};
 use image::{RgbImage, RgbaImage};
 use js_sys::Uint8Array;
 use serde::{Deserialize, Serialize};
@@ -35,6 +35,7 @@ enum Message {
     Photo(u32, Head, Closeness, Rect, [u32; 2]),
     Scenery(Scenery),
     Decoration(u32, Decoration),
+    Font(Typeface),
     Order(Order),
 }
 
@@ -107,6 +108,11 @@ impl Desk {
         self.send(&message, Some(Uint8Array::from(file)));
     }
 
+    /// The file of a font that somebody has chosen.
+    pub fn install(&self, font: Typeface, file: &[u8]) {
+        self.send(&Message::Font(font), Some(Uint8Array::from(file)));
+    }
+
     pub fn order(&self, order: Order) {
         self.send(&Message::Order(order), None);
     }
@@ -165,6 +171,7 @@ pub fn studio_take(text: &str, bytes: Option<Uint8Array>) {
             let file = bytes.map(|bytes| bytes.to_vec()).unwrap_or_default();
             studio.lend(number, decoration, &file);
         }
+        Message::Font(font) => font.install(bytes.map(|bytes| bytes.to_vec()).unwrap_or_default()),
         Message::Order(order) => studio.take(order),
     });
 }

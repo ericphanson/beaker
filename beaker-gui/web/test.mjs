@@ -165,6 +165,29 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       await page.context().close();
     });
 
+    test('the font of a title is downloaded when a collage needs it, and stays without a network', { skip: name === 'firefox' }, async () => {
+      const log = [];
+      const server = await serve(() => versions[0], 0, { log });
+      const page = await (await browser.newContext()).newPage();
+      await page.addInitScript(() => {
+        localStorage['beaker settings'] = '{"collage":{"title":"Herons","lettering":{"font":"script"}}}';
+      });
+      await page.goto(server.address);
+      await complete(page);
+      const fonts = () => log.map(({ path }) => path).filter(path => path.startsWith('fonts')).map(path => path.split('/').pop());
+      assert.deepEqual(fonts(), []);
+      await page.evaluate(() => { location.hash = '#collages'; });
+      while (!fonts().length) await page.waitForTimeout(50);
+      const isThere = () => page.waitForFunction(() => beaker.font('script'), null, { timeout: 30_000 });
+      await isThere();
+      assert.deepEqual(fonts(), ['script.ttf.zst']);
+      server.close();
+      await page.reload();
+      await complete(page);
+      await isThere();
+      await page.context().close();
+    });
+
     test('the program is found without the smaller file, too', async () => {
       const server = await serve(path => (path.endsWith('.zst') ? temporary : versions[0]));
       const page = await (await browser.newContext()).newPage();

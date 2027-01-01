@@ -35,7 +35,7 @@ function find(url, event) {
   const path = url.slice(registration.scope.length);
   if (path === '' || path === 'index.html') return page(event);
   // Up to beaker 0.8, `runtime` was called `ort`, and a tab with such a version may still be open
-  if (/^(app|ort|runtime|examples|backgrounds)-[^/]+\/.*(?<!\.model)$/.test(path)) return file(url, event, path);
+  if (/^(app|ort|runtime|examples|backgrounds|fonts)-[^/]+\/.*(?<!\.model)$/.test(path)) return file(url, event, path);
 }
 
 // On the first visit the page loads a second time, and tells before what it is going to need. So the downloads begin at

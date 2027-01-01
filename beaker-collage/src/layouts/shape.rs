@@ -11,8 +11,9 @@ use crate::packing::{grow, Room};
 use crate::pattern::sprawl;
 use crate::place::Place;
 use crate::setting::Setting;
-use crate::text::{Line, Weight};
-use crate::Shape;
+use crate::text::Line;
+use crate::typeface::Typeface;
+use crate::{Dial, Shape, Style};
 
 /// How much of the canvas a shape takes up at most.
 const FILLED: f32 = 0.93;
@@ -54,7 +55,7 @@ pub(crate) fn arrange(task: &Task, shape: &Shape) -> Result<Arranged> {
             paper
         }
         Shape::Text(text) => {
-            let paper = text_shape(canvas, text)?;
+            let paper = text_shape(canvas, text, letters(&task.style))?;
             let letters = text.split_whitespace().map(|word| word.chars().count());
             let enough = PER_LETTER * letters.sum::<usize>();
             let count = task.birds.len().max(1);
@@ -213,7 +214,13 @@ pub(crate) fn clearest(birds: &[&Bird]) -> usize {
 }
 
 /// Words, on as many lines as let the letters be largest.
-fn text_shape(canvas: Point, text: &str) -> Result<Outline> {
+/// The font that a person has chosen for a word, or the usual one.
+fn letters(style: &Style) -> Typeface {
+    let chosen = style.dials.count(Dial::Letters).unwrap_or(0);
+    Typeface::WIDE[chosen]
+}
+
+fn text_shape(canvas: Point, text: &str, font: Typeface) -> Result<Outline> {
     let words = Vec::from_iter(text.split_whitespace());
     let mut options = Vec::new();
     // Each bit says whether there is a line break after a word.
@@ -237,7 +244,7 @@ fn text_shape(canvas: Point, text: &str) -> Result<Outline> {
             options.push(vec![number[..half].to_string(), number[half..].to_string()]);
         }
     }
-    let set = options.iter().map(|lines| set(canvas, lines));
+    let set = options.iter().map(|lines| set(canvas, lines, font));
     let best = set.max_by(|(a, ..), (b, ..)| a.total_cmp(b));
     let edges = best.filter(|(area, ..)| *area > 0.0);
     let Some((_, edges, bolder)) = edges else {
@@ -250,7 +257,7 @@ fn text_shape(canvas: Point, text: &str) -> Result<Outline> {
 
 /// Lines of text that fill the canvas: the area of the letters, about, their edges, and by how much they
 /// should be bolder.
-fn set(canvas: Point, lines: &[String]) -> (f32, Vec<[Point; 2]>, f32) {
+fn set(canvas: Point, lines: &[String], font: Typeface) -> (f32, Vec<[Point; 2]>, f32) {
     let room = canvas * FILLED;
     let gap = LEADING * canvas.y;
     let high = (room.y - gap * (lines.len() - 1) as f32) / lines.len() as f32;
@@ -264,7 +271,7 @@ fn set(canvas: Point, lines: &[String]) -> (f32, Vec<[Point; 2]>, f32) {
                 x += BLANK;
                 continue;
             }
-            let glyph = Line::new(&letter.to_string(), Weight::Heavy);
+            let glyph = Line::new(&letter.to_string(), font);
             if glyph.edges.is_empty() {
                 continue;
             }
