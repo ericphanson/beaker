@@ -229,6 +229,9 @@ fn about(birds: &[&detector::Bird], [left, top]: [f32; 2], scale: f32) -> About 
         body_angle: bird.body.angle_degrees,
         detail: bird.sharpness.and_then(|judged| judged.sharpness.detail),
         pose: bird.body.pose.map(|pose| pose.name),
+        joints: bird
+            .joints
+            .map(|joints| joints.moved(|at| (at - Point::new(left, top)) * scale)),
         names: names_of(birds),
         ..About::default()
     }

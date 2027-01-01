@@ -80,6 +80,22 @@ The last column shows which commands add the field. If a field has no entry ther
 | `made_by` | How the results of `detect`, `identify`, `cutout`, `collage` and `quality` were computed, for example `{"detect":{"version":"0.8.0","model":"bird-orientation-detector-v3.1.0","small_birds":true}}`. `version` is the version of beaker. If you use your own model, `model` is its file name without the extension, followed by its MD5 checksum; for `collage`, it is the cutout model. The other fields are the options that change the results, if you used them: `confidence`, `small_birds` and `close_ups` (of how many birds) for `detect`, `accuracy`, `ignore_location` and `only` for `identify`, and `any_subject` for `cutout` | all |
 | `error` | Why the photo could not be processed. Such a record has no other results | all |
 
+### Joints
+
+Beaker can also find the joints of each bird, but it doesn't download the model for this yet. If you have it, set `BEAKER_JOINTS_MODEL_PATH` to its path. Then the commands that run the detector run it on the processor, and also print `birds[].joints`. This has the fields `bill` (its tip), `neck` (its base), `tail_base`, `tail` (its tip), `legs` and `wings`. Each of the two `legs` is a list of three joints: where the leg leaves the feathers, the ankle and the foot. Each of the two `wings` has the shoulder, the wrist and the tip. Which leg or wing is the left one is a guess. [joints.md](training/joints.md) describes the joints in detail. Each joint looks like this:
+
+```json
+{"at":{"x":131.5,"y":165.3},"seen":7.1,"sure":0.89}
+```
+
+| Field of a joint | Meaning |
+|:--|:--|
+| at | Where it is, in pixels of the photo. If the joint is hidden, this is the best guess |
+| seen | Above 0 if the joint can be seen. For the bill, the neck and the tail, this is not reliable |
+| sure | How certain the place is, from 0 to 1 |
+
+### Omitted fields
+
 A field is omitted if the command did not compute it, or if there is nothing to report. For example, if a record has a `width` but no `taken`, the photo has no capture time.
 
 The output only contains ASCII characters, so `ö` is written as `\u00f6`. File names that are not valid Unicode can't be represented in JSON, so beaker reports an error for these photos. In the `photo` field of the error record, each invalid byte is written as an escape sequence such as `\xf6`.

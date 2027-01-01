@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use crate::distance::{signed_distances, smoothed};
 use crate::flaw::{self, Flaw};
 use crate::geometry::{elevation, Point, Rect};
+use crate::joints::Joints;
 use crate::place::Place;
 use crate::pose::{Habitat, Pose};
 use crate::traits::Traits;
@@ -79,6 +80,8 @@ pub struct About {
     pub pose: Option<Pose>,
     /// The habitat in the photo. `None` if it is uncertain. It isn't known to `beaker::collage::cut_out`, so set it afterward.
     pub habitat: Option<Habitat>,
+    /// `None` if the detector hasn't looked for them. Collages don't need them.
+    pub joints: Option<Joints>,
     /// How many other birds are in the picture, because they overlap in the photo.
     pub others: usize,
     /// The typical color of the place where the bird was, for prints.
@@ -357,6 +360,7 @@ impl Bird {
         for part in parts.chain(&mut about.eyes) {
             part.area = part.area.map(scaled);
         }
+        about.joints = about.joints.map(|joints| joints.moved(scaled));
     }
 }
 
@@ -393,6 +397,7 @@ fn trimmed(pixels: RgbaImage, mut about: About) -> Option<(RgbaImage, About)> {
     for part in parts.chain(&mut about.eyes) {
         part.area = part.area.map(|p| p - corner);
     }
+    about.joints = about.joints.map(|joints| joints.moved(|at| at - corner));
     let whole = Point::new(pixels.width() as f32, pixels.height() as f32);
     let part = about.part;
     let part = part.unwrap_or(Rect::of_size(whole / whole.x));
@@ -712,7 +717,27 @@ fn spread(points: &[Point], count: usize) -> Vec<Point> {
 
 #[cfg(test)]
 mod tests {
+    use image::Rgba;
+
     use super::*;
+
+    #[test]
+    fn joints_stay_where_they_are_on_the_bird() {
+        // The bird begins 30 pixels from the left and 20 from the top.
+        let pixels = RgbaImage::from_fn(200, 120, |x, y| {
+            let is_in = (30..170).contains(&x) && (20..100).contains(&y);
+            Rgba([90, 130, 170, if is_in { 255 } else { 0 }])
+        });
+        let mut joints = Joints::default();
+        joints.legs[1][2].at = Point::new(70.0, 90.0);
+        let about = About {
+            joints: Some(joints),
+            ..About::default()
+        };
+        let bird = Bird::new(pixels, about).unwrap();
+        let foot = |bird: &Bird| bird.about.joints.unwrap().legs[1][2].at;
+        assert_eq!(foot(&bird), Point::new(40.0, 70.0));
+    }
 
     #[test]
     fn a_pose_is_kept_and_older_files_can_be_read() {

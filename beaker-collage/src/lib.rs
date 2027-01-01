@@ -94,6 +94,7 @@ pub mod faces;
 mod flaw;
 pub mod geometry;
 pub mod ground;
+pub mod joints;
 mod layouts;
 #[doc(hidden)]
 pub mod made_up;
