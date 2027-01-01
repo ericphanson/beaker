@@ -161,8 +161,10 @@ fn what_is_changed_in_the_collage_shows_in_the_animation() {
     go(&mut gui, Place::Collages);
     gui.state_mut().views.collages.print_dots();
     settle(&mut gui);
+    assert!(!sees(&gui, "The print is left out"));
     go(&mut gui, Place::Animation);
     assert_eq!(birds(&gui).len(), first - 1);
+    assert_sees(&gui, &["The print is left out while the birds move."]);
     // In a kaleidoscope, there are no birds that could move.
     go(&mut gui, Place::Collages);
     let collages = &mut gui.state_mut().views.collages;
@@ -195,6 +197,10 @@ fn decorations_stand_still_between_the_birds() {
 fn a_joint_that_is_dragged_changes_only_its_bird() {
     for size in [PHONE, [1280.0, 800.0]] {
         let mut gui = animation(size);
+        // So that every bird turns its head within a few seconds.
+        show(&mut gui, "Motion");
+        turn(&mut gui, "How often", 20);
+        watch(&mut gui, 10);
         click(&mut gui, "Pause");
         let before = shapes(&gui);
         let places = birds(&gui);
@@ -407,11 +413,7 @@ fn no_tab_of_the_animation_has_to_be_scrolled_on_a_phone() {
                 // Then it also says which birds are left out.
                 wait_until(&mut gui, |gui| gui.state().views.collages.is_scene_done());
             }
-            let tabs = match way {
-                Way::Places => &["Scene", "Motion", "Birds"][..],
-                _ => &["Scene", "Birds"],
-            };
-            for tab in tabs {
+            for tab in ["Scene", "Motion", "Birds"] {
                 open_tab(&mut gui, tab);
                 let too_high = crate::frame::TOO_HIGH.get();
                 assert!(too_high < 0.5, "{way:?}, {tab}: {too_high} on {size:?}");
@@ -428,8 +430,11 @@ fn no_tab_of_the_animation_has_to_be_scrolled_on_a_phone() {
 
 #[test]
 fn a_hint_is_shown_once() {
-    let mut gui = animation(PHONE);
-    assert_sees(&gui, &["Touch a bird to change it"]);
+    let mut gui = collages_at(20.0, PHONE);
+    gui.state_mut().views.collages.set_way(Way::Places);
+    let ctx = gui.ctx.clone();
+    gui.state_mut().apply(Action::Go(Place::Animation), &ctx);
+    wait_for(&mut gui, "Touch a bird to change it");
     gui.run_steps(300);
     for place in [Place::Collages, Place::Animation] {
         go(&mut gui, place);
@@ -452,9 +457,19 @@ fn a_hint_is_shown_once() {
     assert!(!sees(&gui, "Touch a bird"));
 }
 
+/// The knob with this name. Its label also has the value.
+pub(super) fn knob<'a>(gui: &'a Gui, name: &str) -> egui_kittest::Node<'a> {
+    let mut knobs = gui.get_all_by_role(egui::Role::Slider);
+    let is_it = |knob: &egui_kittest::Node| {
+        let label = knob.accesskit_node().label();
+        label.is_some_and(|label| label.starts_with(name))
+    };
+    knobs.find(is_it).expect(name)
+}
+
 /// Turns the knob with this name by so many steps.
 pub(super) fn turn(gui: &mut Gui, name: &str, steps: i32) {
-    gui.get_by_role_and_label(egui::Role::Slider, name).focus();
+    knob(gui, name).focus();
     gui.run_steps(2);
     let key = match steps > 0 {
         true => Key::ArrowRight,
@@ -468,37 +483,27 @@ pub(super) fn turn(gui: &mut Gui, name: &str, steps: i32) {
 #[test]
 fn birds_do_not_jump_when_they_move_in_another_way() {
     let mut gui = animation([1280.0, 800.0]);
-    let furthest = |a: &Shapes, b: &Shapes| {
-        let pairs = a
-            .iter()
-            .flat_map(|(bird, shape)| shape.iter().zip(&b[bird]));
-        pairs.map(|(a, b)| (*a - *b).length()).fold(0.0, f32::max)
-    };
     let round = |gui: &Gui| gui.state().views.collages.round_on_screen();
     let mut far = 0.0_f32;
-    for (knob, steps) in [
-        ("Speed", 9),
-        ("How much", 9),
-        ("How often", 9),
-        ("Speed", -9),
+    for (name, steps) in [
+        ("Speed", 3),
+        ("How much", 3),
+        ("How often", 3),
+        ("Speed", -3),
     ] {
-        turn(&mut gui, knob, steps);
-        let (mut last, before) = (shapes(&gui), round(&gui));
-        wait_until(&mut gui, |gui| gui.state().views.collages.can_all_move());
-        for _ in 0..40 {
-            if round(&gui) != before {
-                break;
-            }
-            last = shapes(&gui);
-            gui.step();
-        }
-        assert_ne!(round(&gui), before, "{knob}");
+        let before = round(&gui);
+        turn(&mut gui, name, steps);
+        wait_until(&mut gui, |gui| round(gui) > before);
+        watch(&mut gui, 20);
         let first = shapes(&gui);
-        let jump = furthest(&last, &first);
-        assert!(jump < 0.03, "{knob}: {jump}");
         watch(&mut gui, 40);
-        far = far.max(furthest(&first, &shapes(&gui)));
+        for (bird, now) in shapes(&gui) {
+            let ways = now.iter().zip(&first[&bird]);
+            far = ways.map(|(a, b)| (*a - *b).length()).fold(far, f32::max);
+        }
     }
+    let jump = gui.state().views.collages.furthest_jump();
+    assert!(0.0 < jump && jump < 0.03, "{jump}");
     assert!(far > 0.05, "nothing has moved: {far}");
 }
 

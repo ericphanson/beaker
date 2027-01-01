@@ -136,7 +136,7 @@ impl Sheet for How {
                  A small addition to the model that finds birds marks these places.{} It learned from about 1,900 birds, and \
                  still misses some places, most often feet. Beaker doesn't draw what it isn't sure of.",
                 match cfg!(target_arch = "wasm32") {
-                    true => " Your browser only downloads it (1 MB) when you use \"Bones\".",
+                    true => " Your browser only downloads it (1 MB) when you use \"Bones\" or let birds move.",
                     false => "",
                 }
             ),
@@ -145,17 +145,18 @@ impl Sheet for How {
         ui.add_space(8.0);
         say(
             ui,
-            "In an animation, each bird is still a single photo. The model that finds the birds also finds their joints, such \
-             as the neck, the ankles and the tips of the wings. Beaker covers the bird with a mesh of small triangles, \
-             which works like a sheet of rubber. When a wing turns around the shoulder, the mesh stretches, and the picture \
-             on it bends along. Nothing is drawn or added: every feather comes from your photo.",
+            "In an animation, birds fly, swim and walk through a scene, or move in their places in a collage, but each one is \
+             still a photo. Beaker covers it with a mesh of small triangles, which works like a sheet of rubber. The places \
+             that \"Bones\" shows are its joints: when a wing turns around the shoulder, the mesh stretches, and the picture on \
+             it bends along. Nothing is drawn or added: every feather comes from your photos.",
         );
         say(
             ui,
-            "What a bird does follows from a few simple rules. If it was flying in the photo, it beats its wings, and if it \
-             was sitting, it looks around and flicks its tail. When it does that is left to chance, so the birds don't all \
-             move at once. A wing holds still if beaker can't find it, or if moving it would tear the picture. Turn on \
-             \"Show why\" to see the joints, and the reasons for what each bird does. An open circle is only a guess from the outline.",
+            "What a bird does follows from its photo and a few simple rules. If it was flying, it beats its wings, if it was \
+             swimming, it swims, and if it was sitting, it looks around and flicks its tail. A bird only flies away if there \
+             is also a photo of its species in the air. A wing holds still if beaker can't find it, or if moving it would \
+             tear the picture. Only the moments and the places are left to chance. Turn on \"Show why\" to see the joints, and \
+             the reasons for what each bird does. An open circle is only a guess from the outline.",
         );
         section(ui, "What about generative AI?");
         ui.add_space(8.0);

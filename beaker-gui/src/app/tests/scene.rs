@@ -4,7 +4,7 @@ use std::sync::Mutex;
 
 use beaker_animation::scene::paint::{Layer, Look};
 
-use super::animation::turn;
+use super::animation::{knob, turn};
 use super::*;
 use crate::collage::animation::{Way, SECONDS};
 
@@ -265,7 +265,9 @@ fn open_again(gui: &mut Gui) {
     let photos = &gui.state().collection.photos;
     let sources = Vec::from_iter(photos.iter().map(|photo| photo.source.clone()));
     let records = Vec::from_iter(photos.iter().map(|photo| photo.record.clone()));
+    let collage = gui.state_mut().collage();
     gui.state_mut().close();
+    gui.state_mut().last_collage = collage;
     gui.state_mut().status.begin();
     let found = Found {
         photos: sources,
@@ -422,7 +424,7 @@ fn a_scene_shows_how_it_is_made() {
     gui.run_steps(20);
     assert!(!has(&gui, bones));
     // Why birds are not in it.
-    assert_sees(&gui, &["left out: the scene has room for"]);
+    assert_sees(&gui, &["left out: scene is full"]);
 }
 
 #[test]
@@ -462,13 +464,13 @@ fn a_scene_is_as_lively_as_somebody_wants() {
             open_tab(&mut gui, "Motion");
         }
         // While a finger is on the knob, the scene stays.
-        let knob = gui.get_by_role_and_label(egui::Role::Slider, "How often");
-        let [x, y]: [f32; 2] = knob.rect().center().into();
+        let [x, y]: [f32; 2] = knob(&gui, "How often").rect().center().into();
         touch(&mut gui, egui::TouchPhase::Start, [x, y]);
         for k in 1..=10 {
             touch(&mut gui, egui::TouchPhase::Move, [x + 8.0 * k as f32, y]);
         }
-        assert!(gui.state().views.collages.is_scene_done());
+        wait(&mut gui);
+        assert!(wish(&gui) == first);
         touch(&mut gui, egui::TouchPhase::End, [x + 80.0, y]);
         wait(&mut gui);
         let second = wish(&gui);
@@ -661,10 +663,15 @@ fn a_bird_that_is_left_out_of_a_scene_says_why() {
     let mut gui = at_scene(30.0, PHONE);
     assert_sees(&gui, &["left out"]);
     open_tab(&mut gui, "Birds");
+    // Each has its own reason.
+    let left_out = gui.state().views.collages.left_out_of_scene();
+    assert!(left_out.len() > 5 && left_out.iter().all(|(_, why)| !why.is_empty()));
+    let labels = gui.get_all_by_label_contains(", left out: ").count();
+    assert_eq!(labels, left_out.len());
     click_first(&mut gui, ", left out: ");
     gui.run_steps(5);
     // It has a place among the birds, so it isn't put in, but selected.
-    assert_sees(&gui, &["others are clearer or of other species", "Done"]);
+    assert_sees(&gui, &["which are clearer or of other species", "Done"]);
     let count = gui.state().views.collages.birds_in_scene().len();
     click(&mut gui, "Take out");
     wait(&mut gui);

@@ -77,6 +77,9 @@ pub struct Animation {
     /// How many of its frames are still to come.
     #[cfg(test)]
     due: u32,
+    /// The furthest that any point went at once when the birds began to move in another way.
+    #[cfg(test)]
+    jump: f32,
     actors: HashMap<u32, Moving>,
     /// A bird that moves keeps its mesh until there is a frame for the new one.
     coming: HashMap<u32, Moving>,
@@ -134,7 +137,11 @@ impl Dial {
         let last = (place as usize).min(self.marks.len() - 2);
         let [from, to] = [self.marks[last], self.marks[last + 1]];
         let value = from + (to - from) * (place - last as f32);
-        let parts = if value > 2.0 { 2.0 } else { 20.0 };
+        let parts = match value {
+            ..0.5 => 100.0,
+            ..=2.0 => 20.0,
+            _ => 2.0,
+        };
         (value * parts).round() / parts
     }
 }
@@ -415,9 +422,17 @@ impl Animation {
                 own.awake = (own.awake + seconds / BEGIN).min(1.0);
                 goes_on |= own.awake < 1.0;
             }
+            #[cfg(test)]
+            let was = own.now[0].clone();
             match is_new {
                 true => own.change(points),
                 false => own.follow(points),
+            }
+            #[cfg(test)]
+            if is_new {
+                let ways = was.iter().zip(&own.now[0]);
+                let ways = ways.map(|(was, now)| (*now - *was).length());
+                self.jump = ways.fold(self.jump, f32::max);
             }
         }
         goes_on
@@ -655,10 +670,9 @@ impl Animated<'_> {
         let (is_scene, shows_why) = (self.0.is_scene(), cx.settings.shows_bones);
         let has_others = self.0.has_other_photos(cx);
         let panels = match (self.0.holds_bird(), is_scene) {
-            (false, true) => [Some(Panel::Scene), Some(Panel::Birds), None],
             // The birds of a pattern do not move, but those of a scene do.
             (_, false) if !self.0.has_birds() => [Some(Panel::Scene), None, None],
-            (false, false) => [Panel::Scene, Panel::Motion, Panel::Birds].map(Some),
+            (false, _) => [Panel::Scene, Panel::Motion, Panel::Birds].map(Some),
             // There is always something to read about a bird, and about one that is left out, that is the first question.
             (true, true) => {
                 let photos = has_others.then_some(Panel::Photos);
@@ -1052,9 +1066,12 @@ impl Collages {
         let Some(live) = &self.live else {
             return;
         };
-        // While they fly to their places, they already move as they will there.
-        let place = |(bird, ..): &(u32, _, _)| Some((*bird, self.stage.home(*bird)?));
-        let birds = Vec::from_iter(painted.iter().filter_map(place));
+        // While they fly to their places, they already move as they will there. In the picture, one that is selected can be in
+        // front of the others, but not in the GIF.
+        let places = self.stage.homes().iter();
+        let places = places.map(|place| (place.bird as u32, *place));
+        let is_painted = |(bird, _): &(u32, Place)| painted.iter().any(|(own, ..)| own == bird);
+        let birds = Vec::from_iter(places.filter(is_painted));
         for (bird, texture, area) in painted {
             let fix = self.choice.fixes.get(&bird).cloned().unwrap_or_default();
             let new = (texture, self.cast.joints, fix.clone());
@@ -1234,6 +1251,10 @@ impl Collages {
         let design = Button::new("Change its design under Collages").font(sans(BODY));
         if design.height(height).show(ui).clicked() {
             cx.act(Action::Go(nav::Place::Collages));
+        }
+        if self.choice.recipe.print.is_some() && self.has_birds() {
+            ui.add_space(6.0);
+            quiet(ui, "The print is left out while the birds move.");
         }
     }
 
@@ -1443,6 +1464,10 @@ impl Collages {
 
     pub fn round_on_screen(&self) -> Option<u32> {
         self.animation.shown
+    }
+
+    pub fn furthest_jump(&self) -> f32 {
+        self.animation.jump
     }
 
     /// The birds as they are bent now.

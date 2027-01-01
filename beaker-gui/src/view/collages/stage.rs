@@ -312,8 +312,14 @@ impl Stage {
 
     /// Where a bird belongs in the arrangement.
     pub fn home(&self, number: u32) -> Option<Place> {
-        let mut places = self.arranged.iter().flat_map(|arranged| &arranged.places);
+        let mut places = self.homes().iter();
         places.find(|place| place.bird == number as usize).copied()
+    }
+
+    /// The places of the arrangement, from back to front.
+    pub fn homes(&self) -> &[Place] {
+        let arranged = self.arranged.as_ref();
+        arranged.map_or(&[], |arranged| &arranged.places)
     }
 
     /// Where the birds are now.

@@ -818,9 +818,7 @@ impl Collages {
             for (why, count) in &left_out {
                 let text = format!("{count} left out: {}", why.known.to_lowercase());
                 if photo.is_some() && why.known.ends_with(MARKED) {
-                    // It is clear which photo, and a phone has no room for more.
-                    let text = text.trim_end_matches(" in the photo");
-                    is_touched |= why::link(ui, text);
+                    is_touched |= why::link(ui, &text);
                     continue;
                 }
                 super::quiet(ui, &text);
@@ -1100,6 +1098,10 @@ impl Collages {
     /// What the scene on the screen depends on.
     pub fn wish_of_scene(&self) -> Wish {
         self.scenes.shown.as_ref().unwrap().wish.clone()
+    }
+
+    pub fn left_out_of_scene(&self) -> Vec<(u32, String)> {
+        self.scenes.without_place()
     }
 
     pub fn count_in_scene(&self) -> usize {
