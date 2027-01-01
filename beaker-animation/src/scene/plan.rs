@@ -1287,14 +1287,17 @@ impl Planner<'_> {
                 sidle: hops && !player.hides_feet() && busy.is_empty(),
                 ..Can::default()
             };
+            let (half, middle) = (player.bounds.size() / 2.0, player.bounds.center());
+            let faces_right = !matches!(player.view, View::Side { goes_right: false });
             let stand = |k: usize| {
                 let time = (k as f32 + 0.5) / MOMENTS as f32 * long;
-                let spot = actor.route.spot(time, long, player.skin, &actor.body)?;
+                let shown = actor.at(time, long, player.skin)?;
+                let area = shown.bounds(half, middle);
                 Some(Stand {
-                    at: spot.at,
-                    half: actor.body.half * actor.body.size * spot.near,
-                    unit: actor.body.size * spot.near,
-                    goes_right: spot.width > 0.0,
+                    at: area.center(),
+                    half: area.size() / 2.0,
+                    unit: shown.size,
+                    goes_right: (shown.right.x > 0.0) == faces_right,
                 })
             };
             let at = actor.route.spot(0.0, long, player.skin, &actor.body);
@@ -1303,7 +1306,7 @@ impl Planner<'_> {
                 at: at.map_or(Point::default(), |spot| {
                     spot.at / self.canvas.x.max(self.canvas.y)
                 }),
-                stands: (0..MOMENTS).filter_map(stand).collect(),
+                stands: (0..MOMENTS).map(stand).collect(),
                 notices: Vec::new(),
                 wish: player.wish,
                 busy,

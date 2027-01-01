@@ -76,21 +76,25 @@ pub(super) fn sidle(members: &mut [Member], dice: &mut Dice) {
         let Some(stand) = one.stand(0.0) else {
             continue;
         };
-        // How much room there is to the left and to the right.
-        let mut room = [f32::MAX; 2];
-        for other in members.iter().filter(|other| !std::ptr::eq(*other, one)) {
-            let other = other.stand(0.0).filter(|other| stand.is_beside(other));
-            if let Some(other) = other {
-                let side = usize::from(other.at.x > stand.at.x);
-                room[side] = room[side].min(stand.gap(&other));
+        let wide = 2.0 * stand.half.x;
+        // How far away the nearest neighbor to the left and to the right is, and the nearest bird at any height, at any time.
+        let (mut near, mut room) = ([f32::MAX; 2], [f32::MAX; 2]);
+        let others = members.iter().filter(|other| !std::ptr::eq(*other, one));
+        for other in others.flat_map(|other| other.stands.iter().flatten()) {
+            let side = usize::from(other.at.x > stand.at.x);
+            let gap = stand.gap(other) / wide;
+            if stand.is_beside(other) {
+                near[side] = near[side].min(gap);
+            }
+            if (stand.at.y - other.at.y).abs() < stand.half.y + other.half.y {
+                room[side] = room[side].min(gap);
             }
         }
-        let wide = 2.0 * stand.half.x;
-        let near = usize::from(room[1] < room[0]);
-        let gap = room[near] / wide;
+        let side = usize::from(near[1] < near[0]);
+        let gap = near[side];
         let (toward, free, notices) = match gap < TIGHT[0] {
-            true => (1 - near, room[1 - near] / wide - TIGHT[0], Notices::HopAway),
-            false => (near, gap - TIGHT[1], Notices::HopCloser),
+            true => (1 - side, room[1 - side] - TIGHT[0], Notices::HopAway),
+            false => (side, room[side] - TIGHT[1], Notices::HopCloser),
         };
         let by = dice.between(FAR[0], FAR[1]).min(free);
         if gap < 1.0 && by >= FAR[0] {
@@ -251,7 +255,7 @@ mod tests {
                 },
                 busy: Vec::new(),
                 idle: Idle::new(SECONDS, Moves::all(1.0), &mut dice),
-                stands: if see { vec![stand] } else { Vec::new() },
+                stands: if see { vec![Some(stand)] } else { Vec::new() },
                 notices: Vec::new(),
             }
         };

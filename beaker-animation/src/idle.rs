@@ -310,8 +310,8 @@ pub(crate) struct Member {
     /// When it does something else already, and how long that takes.
     pub busy: Vec<[f32; 2]>,
     pub idle: Idle,
-    /// Where it is at moments that are evenly spread over the loop. Empty if it doesn't look where its neighbors look.
-    pub stands: Vec<Stand>,
+    /// Where it is at moments that are evenly spread over the loop, unless it is away. Empty if it does not notice its neighbors.
+    pub stands: Vec<Option<Stand>>,
     /// What it does because of its neighbors.
     pub notices: Vec<Notices>,
 }
@@ -347,7 +347,7 @@ impl Member {
     fn stand(&self, time: f32) -> Option<Stand> {
         let part = time / self.idle.long;
         let number = (part * self.stands.len() as f32) as usize;
-        self.stands.get(number).copied()
+        *self.stands.get(number)?
     }
 
     /// Takes something away that it would do.
