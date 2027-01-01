@@ -1,5 +1,7 @@
 //! Where the sky, the water and the ground are in a picture: in those that come with beaker, or in somebody's own photo.
 
+use std::fmt;
+
 use beaker_collage::geometry::Rect;
 use beaker_collage::image::RgbaImage;
 use beaker_collage::pose::Habitat;
@@ -107,10 +109,26 @@ impl From<&Known> for Stage {
 /// What a scene needs.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Needs {
-    pub water: bool,
-    pub ground: bool,
-    /// Birds fly in it or sit on a wire.
-    pub sky: bool,
+    /// How many birds swim or stand in the water.
+    pub water: usize,
+    /// How many birds are on the ground, and how many of them have hidden feet.
+    pub ground: usize,
+    pub hidden: usize,
+}
+
+impl fmt::Display for Needs {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let count = |count: usize| match count {
+            1 => "1 bird".to_string(),
+            _ => format!("{count} birds"),
+        };
+        match (self.water, self.ground) {
+            (0, 0) => write!(f, "No birds in the water or on the ground"),
+            (0, ground) => write!(f, "{} on the ground", count(ground)),
+            (water, 0) => write!(f, "{} in the water", count(water)),
+            (water, ground) => write!(f, "{} in the water, {ground} on the ground", count(water)),
+        }
+    }
 }
 
 impl Stage {
@@ -162,12 +180,12 @@ impl Stage {
     }
 
     fn has(&self, needs: Needs) -> bool {
-        self.water.is_some() >= needs.water && self.ground.is_some() >= needs.ground
+        (self.water.is_some() || needs.water == 0) && (self.ground.is_some() || needs.ground == 0)
     }
 
     /// The stage that suits the birds best, and why. `habitats` counts the birds from each habitat.
     pub fn choose(needs: Needs, habitats: &[(Habitat, usize)]) -> (Self, Reason) {
-        let only_sky = !needs.water && !needs.ground;
+        let only_sky = needs.water == 0 && needs.ground == 0;
         let score = |stage: &Stage| {
             let points = |(habitat, count): &(Habitat, usize)| {
                 let place = stage.habitats.iter().position(|one| one == habitat);
@@ -181,9 +199,11 @@ impl Stage {
             let most = most.max_by(|(_, a), (_, b)| a.total_cmp(b));
             let suits = suits.sum::<f32>();
             // Birds in the air have more room if there is nothing else, and water without swimmers looks empty.
-            let is_empty =
-                stage.water.is_some() != needs.water || stage.ground.is_some() != needs.ground;
-            let score = suits
+            let is_empty = stage.water.is_some() && needs.water == 0
+                || stage.ground.is_some() && needs.ground == 0;
+            // Birds with hidden feet need something to stand behind.
+            let hides = stage.cover.map_or(0.0, |_| needs.hidden as f32);
+            let score = suits + hides
                 - if is_empty { 0.6 } else { 0.0 }
                 - if only_sky && stage.sky < 0.8 {
                     1e3
@@ -202,10 +222,17 @@ impl Stage {
         let known = match habitat {
             Some((habitat, 1)) => format!("Habitat of one bird: {habitat}"),
             Some((habitat, count)) => format!("Habitat of {count} birds: {habitat}"),
-            None => "What the birds do in their photos".into(),
+            None => needs.to_string(),
         };
         let name = stage.scenery.map_or("the first one", Scenery::name);
-        let why = Reason::new(known, Source::Photo, format!("The picture is {name}"));
+        let so = format!("The picture is {name}");
+        let why = match (needs.hidden, stage.cover) {
+            (1.., Some(_)) => {
+                let known = format!("{known}, hidden feet");
+                Reason::new(known, Source::Photo, format!("{so}, with grass in front"))
+            }
+            _ => Reason::new(known, Source::Photo, so),
+        };
         (stage, why)
     }
 
@@ -219,8 +246,8 @@ impl Stage {
         let least = if self.scenery.is_some() { LEAST } else { 1.0 };
         let most = (self.ratio / canvas).min(1.0);
         let used = [
-            self.water.filter(|_| needs.water),
-            self.ground.filter(|_| needs.ground),
+            self.water.filter(|_| needs.water > 0),
+            self.ground.filter(|_| needs.ground > 0),
         ];
         let used = used.into_iter().flatten();
         let ends = used.reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1])]);
@@ -264,9 +291,9 @@ mod tests {
             }
             for canvas in [0.5, 0.8, 1.0, 1.5, 2.2] {
                 let needs = Needs {
-                    water: stage.water.is_some(),
-                    ground: stage.ground.is_some(),
-                    sky: true,
+                    water: stage.water.iter().len(),
+                    ground: stage.ground.iter().len(),
+                    hidden: 0,
                 };
                 for needs in [needs, Needs::default()] {
                     let part = stage.part(needs, canvas);
@@ -284,7 +311,7 @@ mod tests {
         let needs = |water, ground| Needs {
             water,
             ground,
-            sky: true,
+            hidden: 0,
         };
         let choose = |needs, habitat| {
             let (stage, why) = Stage::choose(needs, &[(habitat, 3)]);
@@ -293,15 +320,15 @@ mod tests {
                 .contains(&format!("Habitat of 3 birds: {habitat}")));
             stage.scenery.unwrap()
         };
-        assert_eq!(choose(needs(true, true), Shore), Scenery::Sea);
-        assert_eq!(choose(needs(true, false), Wetland), Scenery::River);
-        assert_eq!(choose(needs(false, true), Forest), Scenery::Woods);
-        assert_eq!(choose(needs(false, false), OpenLand), Scenery::Sky);
+        assert_eq!(choose(needs(2, 1), Shore), Scenery::Sea);
+        assert_eq!(choose(needs(3, 0), Wetland), Scenery::River);
+        assert_eq!(choose(needs(0, 3), Forest), Scenery::Woods);
+        assert_eq!(choose(needs(0, 0), OpenLand), Scenery::Sky);
         // Nothing has to be known.
-        let (stage, why) = Stage::choose(needs(true, false), &[]);
+        let (stage, why) = Stage::choose(needs(2, 0), &[]);
         assert_eq!(stage.scenery, Some(Scenery::Dusk));
         assert!(!why.known.contains("Habitat"));
-        assert!(Stage::choose(needs(false, true), &[]).0.ground.is_some());
+        assert!(Stage::choose(needs(0, 2), &[]).0.ground.is_some());
     }
 
     #[test]
@@ -314,7 +341,7 @@ mod tests {
         assert_eq!((stage.scenery, stage.horizon), (None, Some(-0.3)));
         assert_eq!(stage.birds, [[0.63, 0.35, 0.75, 0.57]]);
         let needs = Needs {
-            water: true,
+            water: 1,
             ..Needs::default()
         };
         // All of it is visible if the canvas has the same shape, and most of the water otherwise.

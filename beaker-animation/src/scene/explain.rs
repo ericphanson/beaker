@@ -2,9 +2,14 @@
 //! lines at the edges of the water and of the ground, and dots along the routes. A program draws the texts in a font of its own.
 
 use beaker_collage::geometry::{Point, Rect};
+use beaker_collage::image::RgbaImage;
+use beaker_collage::Bird;
 
 use super::paint::Layer;
+use super::text::Writer;
 use super::{Actor, Scene};
+use crate::draw::Puppet;
+use crate::reason::{Reason, Source};
 use crate::skin::{smooth, Skin};
 
 /// Moments of the loop in a second at which the places of the tags are worked out. In between, they move evenly.
@@ -364,6 +369,45 @@ pub fn beside(
         tags.extend(found);
     }
     tags
+}
+
+/// What the tag of a bird in a collage can say, the longest text first: the two most important facts that decide how it moves,
+/// unless that was left to chance.
+pub fn texts(reasons: &[Reason]) -> Vec<String> {
+    let known = reasons.iter().filter(|why| why.from != Source::Chance);
+    let known = Vec::from_iter(known.take(2).map(|why| why.known.as_str()));
+    (1..=known.len())
+        .rev()
+        .map(|count| known[..count].join(" · "))
+        .collect()
+}
+
+/// Writes tags on the canvas of a file, beside birds that move in their places in a collage. Each comes with its reasons.
+pub fn label(canvas: &mut RgbaImage, birds: &[Bird], cast: &[(&Puppet, &[Reason])]) {
+    let size = Point::new(canvas.width() as f32, canvas.height() as f32);
+    let writer = Writer::new(size.y);
+    let still = cast.iter().map(|(puppet, reasons)| {
+        let (place, frame) = (&puppet.place, puppet.place.frame());
+        let head = puppet.skin.rig.head.map(|head| {
+            Rect::around([frame.to_canvas(head.middle)]).grown(head.radius * place.size)
+        });
+        Still {
+            texts: texts(reasons),
+            area: place.bounds(&birds[place.bird]),
+            head,
+        }
+    });
+    let is_on_other = |bird: usize, at: Point| {
+        let mut others = cast.iter().enumerate().filter(|(other, _)| *other != bird);
+        others.any(|(_, (puppet, _))| {
+            let (place, outline) = (&puppet.place, &birds[puppet.place.bird].outline);
+            outline.distance(place.frame().to_bird(at)) < 0.0
+        })
+    };
+    let still = Vec::from_iter(still);
+    for tag in beside(size, &still, &[], |text| writer.size(&[text]), is_on_other) {
+        writer.plate(canvas, &tag.lines, &tag.area, tag.opacity);
+    }
 }
 
 /// Averages boxes over a while, and lowers the opacity of tags whose birds are mostly outside of the canvas.

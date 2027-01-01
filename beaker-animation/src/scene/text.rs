@@ -108,10 +108,14 @@ fn blend(canvas: &mut RgbaImage, at: Point, color: [u8; 3], opacity: f32) {
     if at.x < 0.0 || at.y < 0.0 {
         return;
     }
-    if let Some(Rgba(pixel)) = canvas.get_pixel_mut_checked(at.x as u32, at.y as u32) {
+    if let Some(Rgba([pixel @ .., alpha])) = canvas.get_pixel_mut_checked(at.x as u32, at.y as u32)
+    {
+        let all = opacity + f32::from(*alpha) / 255.0 * (1.0 - opacity);
+        let share = if all > 0.0 { opacity / all } else { 0.0 };
         for (below, above) in pixel.iter_mut().zip(color) {
-            let mixed = f32::from(*below) + (f32::from(above) - f32::from(*below)) * opacity;
+            let mixed = f32::from(*below) + (f32::from(above) - f32::from(*below)) * share;
             *below = mixed.round() as u8;
         }
+        *alpha = (255.0 * all).round() as u8;
     }
 }

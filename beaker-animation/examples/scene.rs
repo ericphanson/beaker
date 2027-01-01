@@ -141,7 +141,9 @@ fn bird(file: &str, known: &Value) -> Result<Bird> {
     let name = known["file"].as_str().context("a bird has no file")?;
     let pixels = image::open(Path::new(file).with_file_name(name))?.into_rgba8();
     let about: About = serde_json::from_value(known.clone())?;
-    Bird::new(pixels, about).with_context(|| format!("nothing can be seen in {name}"))
+    let bird = Bird::new(pixels, about);
+    let bird = bird.with_context(|| format!("nothing can be seen in {name}"))?;
+    Ok(bird.without_loose_pieces())
 }
 
 /// A photo as a stage, with the cutouts of the birds in it.

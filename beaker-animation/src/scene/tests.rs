@@ -1,6 +1,6 @@
 use beaker_collage::pose::Pose::{self as Seen, Flying, InVegetation, InWater, OnGround};
 use beaker_collage::traits::{Flight, Gait, Life, Traits};
-use beaker_collage::{made_up, Names, Scenery};
+use beaker_collage::{made_up, Names, Place, Scenery};
 
 use super::explain::{Tag, Tags};
 use super::paint::skin;
@@ -127,7 +127,7 @@ fn only_birds_in_the_air_leave_the_picture() {
                 let role = scene.actors[shown.actor].role;
                 let at = shown.base;
                 assert!((0.0..=width).contains(&at.x), "{role:?} at {at:?}");
-                assert!((0.0..=1.1 * height).contains(&at.y), "{role:?} at {at:?}");
+                assert!((0.0..=height).contains(&at.y), "{role:?} at {at:?}");
                 let is_in_water = matches!(role, Role::Swim | Role::Wade);
                 assert_eq!(shown.water.is_some(), is_in_water);
             }
@@ -167,6 +167,98 @@ fn birds_rarely_cover_each_other() {
         let share = covered as f32 / seen as f32;
         assert!(share < 0.08, "{share} of {} birds", scene.actors.len());
     }
+}
+
+/// The boxes around all birds at a moment.
+fn areas(scene: &Scene, birds: &[Bird], skins: &[Skin], seconds: f32) -> Vec<Rect> {
+    let area = |shown: Shown| {
+        let bounds = Place::new(0, Point::default(), 1.0).bounds(&birds[shown.bird]);
+        shown.bounds(bounds.size() / 2.0, bounds.center())
+    };
+    scene.at(seconds, skins).into_iter().map(area).collect()
+}
+
+#[test]
+fn birds_on_wires_have_room_also_when_they_turn_around() {
+    for (count, wires) in [(4, 1..=2), (7, 2..=3), (12, 2..=4)] {
+        let (birds, skins) = birds(&vec![InVegetation; count]);
+        for seed in 0..6 {
+            let scene = Scene::new(&birds, &skins, &choice(seed, Plot::Rest));
+            assert!(wires.contains(&scene.wires.len()), "{}", scene.wires.len());
+            for k in 0..24 {
+                let areas = areas(&scene, &birds, &skins, k as f32 * SECONDS / 24.0);
+                assert_eq!(areas.len(), count);
+                for (n, a) in areas.iter().enumerate() {
+                    assert!(a.top >= 0.0 && a.bottom <= 560.0, "{a:?}");
+                    // A bird that looks around can lean toward another one.
+                    let a = a.grown(-4.0);
+                    let covers = |b: &Rect| {
+                        a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+                    };
+                    assert!(!areas[n + 1..].iter().any(covers), "{count} birds: {a:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_few_birds_are_large() {
+    let sets = [
+        &[InVegetation][..],
+        &[Flying],
+        &[OnGround],
+        &[InWater; 2],
+        &[InVegetation, OnGround, Flying],
+    ];
+    for set in sets {
+        let (birds, skins) = birds(set);
+        for seed in 0..4 {
+            let scene = Scene::new(&birds, &skins, &choice(seed, Plot::Roam));
+            let areas = (0..24).flat_map(|k| areas(&scene, &birds, &skins, k as f32 * 0.5));
+            let sides = areas.map(|area| area.size().x.max(area.size().y));
+            let largest = sides.fold(0.0, f32::max);
+            assert!(largest > 150.0, "{set:?}: {largest}");
+        }
+    }
+}
+
+#[test]
+fn feet_that_are_hidden_need_something_in_front() {
+    let (birds, mut skins) = birds(&[OnGround; 3]);
+    skins[0].rig.legs.clear();
+    let scene = Scene::new(&birds, &skins, &choice(1, Plot::Roam));
+    assert!(scene.stage.cover.is_some() && scene.left_out.is_empty());
+    assert!(scene.reasons[0].known.contains("hidden feet"));
+    let choice = Choice {
+        stage: Some(Stage::of(Scenery::Woods)),
+        ..choice(1, Plot::Roam)
+    };
+    let scene = Scene::new(&birds, &skins, &choice);
+    assert_eq!(scene.actors.len(), 2);
+    assert!(scene.left_out[0].1.known.contains("Hidden feet"));
+}
+
+#[test]
+fn only_birds_that_are_clearly_blurred_get_smaller() {
+    let (mut birds, skins) = birds(&[InVegetation]);
+    let mut size = |detail: Option<f32>| {
+        birds[0].about.detail = detail;
+        let choice = Choice {
+            size: [1000, 700],
+            ..choice(1, Plot::Rest)
+        };
+        let scene = Scene::new(&birds, &skins, &choice);
+        let actor = &scene.actors[0];
+        let is_told = actor
+            .reasons
+            .iter()
+            .any(|why| why.known.contains("Blurred"));
+        (actor.body.size, is_told)
+    };
+    let [unknown, blurred, uncertain] = [None, Some(2.0), Some(4.0)].map(&mut size);
+    assert!(blurred.0 < 0.9 * unknown.0 && blurred.1);
+    assert_eq!((uncertain, unknown.1), (unknown, false));
 }
 
 #[test]
