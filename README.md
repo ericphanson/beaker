@@ -224,7 +224,7 @@ Beaker cuts the birds out of your photos, and lets each one do what it did in it
 
 Beaker chooses one of its 12 pictures to suit the birds and the places where you took the photos, unless you use `--background`. There are also photos of three places, `park`, `farm` and `common`, in which birds are about as large as they would be there, and darker in the evening. To keep them as bright as in your photos, use `--light 0`. The background can also be a photo of your own, in which beaker finds the water, the ground and the sky. If it gets them wrong, you can [describe them yourself](./docs/json.md#your-own-photo-as-the-background-of-a-scene). With `--explain`, the animation also shows the bones with which beaker moves the birds, their routes, and what each decision is based on, and `--json` prints all of these reasons.
 
-The animation is calm. One bird does something small, then another one, and sometimes nothing happens for a few seconds. To change this, use `--often` for how often the birds do something, `--much` for how large their movements are, and `--speed` for how fast everything goes. These are factors, so 1 is the usual value, and 2 is twice as much. With the name of a photo, `--often` and `--much` are for the bird in it, such as `--often osprey.jpg=3`. The others don't move more often because of that, and if the scene doesn't have room for all birds, this one comes first.
+The animation is calm. One bird does something small, then another one, and sometimes nothing happens for a few seconds. To change this, use `--often` for how often the birds do something, `--much` for how large their movements are, and `--speed` for how fast everything goes. These are factors, so 1 is the usual value, and 2 is twice as much. With the name of a photo, `--often` and `--much` are for the bird in it, such as `--often osprey.jpg=3`. The others don't move more often because of that, and if the scene doesn't have room for all birds, this one comes first. In front of two of beaker's pictures, `grasses` and `clouds`, the blades sway and the clouds drift. `--wind` makes the wind stronger or weaker, and `--wind 0` switches it off.
 
 Beaker also decides what each bird does and where. To change that for the bird in a photo, use `--way` and `--side`, such as `--way osprey.jpg=circle --side heron.jpg=left`. Each bird can only do what suits its photo and its species: a bird that stands on the ground can walk or stay there, but it can't fly.
 
@@ -282,7 +282,7 @@ All coordinates are in pixels, after applying the EXIF orientation.
 
 ## GUI
 
-[`beaker-gui`](./beaker-gui/) shows your best photo of each species, sorted by family, and opens the photos of a species when you click on it. You can filter the photos, and go through each series along with the choices of `beaker cull` to decide for yourself which shots to keep. It also makes collages that you can change by hand. You can save photos, crops, cutouts, names and ratings, and copy the command that does the same.
+[`beaker-gui`](./beaker-gui/) shows your best photo of each species, sorted by family, and opens the photos of a species when you click on it. You can filter the photos, and go through each series along with the choices of `beaker cull` to decide for yourself which shots to keep. It also makes collages that you can change by hand, and animations of your birds as GIFs. You can save photos, crops, cutouts, names and ratings, and copy the command that does the same.
 
 ![The GUI on a phone: the opening, the head of a bird, and a series](./beaker-gui/docs/phone.jpg)
 

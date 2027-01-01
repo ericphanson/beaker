@@ -701,6 +701,7 @@ dependencies = [
  "egui",
  "egui_kittest",
  "futures-lite",
+ "gif",
  "image",
  "js-sys",
  "libc",

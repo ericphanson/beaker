@@ -1,3 +1,6 @@
+mod animation;
+mod scene;
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::net::TcpListener;
@@ -692,15 +695,25 @@ fn cutouts() -> Folders {
             bird: bird.clone(),
             habitat: photo.record.habitat.map(|habitat| habitat.name),
             has_round: true,
+            has_cutout: false,
             with_joints: false,
         });
+        let cuts = Vec::from_iter(cuts);
         let (news, told) = channel();
         let post = Post {
             news,
             ctx: gui.ctx.clone(),
         };
-        let kept = Kept::new(Some(folder.clone())).into();
-        let _work = work::cut(cuts.collect(), Default::default(), kept, post);
+        let kept = Kept::new(Some(folder.clone()));
+        // Otherwise an animation would need the model for the joints.
+        for cut in &cuts {
+            let joints = examples::joints(&cut.path, cut.index);
+            kept.keep_cutout(
+                &work::joints_name(cut),
+                &work::joints_file(cut, joints).unwrap(),
+            );
+        }
+        let _work = work::cut(cuts, Default::default(), kept.into(), post);
         while !matches!(told.recv(), Ok(News::AllCut(_)) | Err(_)) {}
     });
     Folders {
@@ -2609,6 +2622,7 @@ fn every_view_fits_every_size() {
             vec![Action::Done(0, Step::End)],
             vec![Action::Go(Place::Collages)],
             vec![Action::Enter(Step::Birds)],
+            vec![Action::Go(Place::Animation)],
             vec![Action::Go(Place::Photos), Action::Show(Over::Filter)],
         ];
         steps.extend(sheets.map(|sheet| vec![Action::Show(sheet)]));
@@ -2624,6 +2638,8 @@ fn every_view_fits_every_size() {
                     filters: Some(tab),
                     view: Some(tab),
                     collage: Some(tab),
+                    animation: Some(tab),
+                    bird: Some(tab),
                 };
                 step(&mut gui);
                 check_buttons(&gui, size, is_phone, 100 * k + tab);
@@ -5233,11 +5249,11 @@ fn the_knobs_are_where_their_choice_is() {
         let tabs = Vec::from_iter(tabs.filter_map(|tab| tab.accesskit_node().label()));
         let is_desk = size[0] > 1000.0;
         if !is_desk {
-            // After the four places
+            // After the five places
             let names = [
                 "Birds", "Design", "Adjust", "Title", "Paper", "Decor", "Print", "Format",
             ];
-            assert_eq!(tabs[4..], names);
+            assert_eq!(tabs[5..], names);
             assert_sees(&gui, &["Side by side", "Circle"]);
             open_tab(&mut gui, "Print");
         }

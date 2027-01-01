@@ -27,6 +27,7 @@ use crate::reason::{number, Reason, Source};
 use crate::rig::WINGS_STILL;
 use crate::skin::{Pose, Skin};
 use crate::takeoff::Takeoff;
+use crate::wind::Wind;
 use perch::MARGIN;
 
 /// How many moments of the loop are compared, and how many routes for each bird.
@@ -688,7 +689,7 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
         planner.wade(&of(Role::Wade));
         planner.fly(&of(Role::Fly));
     }
-    planner.enliven(&players);
+    let wind = planner.enliven(&players);
     if let Some((who, flying)) = &pair {
         match players.iter().find(|player| player.bird == *who) {
             Some(who) => planner.trip(who, flying),
@@ -718,6 +719,7 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
         stage,
         part,
         perches,
+        wind,
         cover: planner
             .cover
             .filter(|_| !hidden.is_empty())
@@ -1360,10 +1362,11 @@ impl Planner<'_> {
         self.moments = Moments::new(long, often / GAP_IN_SCENE, &wishes, quiet, &mut self.times);
     }
 
-    /// Gives the moments that are left to the birds. All of them have their places now.
-    fn enliven(&mut self, players: &[Player]) {
+    /// Gives the moments that are left to the birds, and the pauses between them to the wind. All birds have their places now.
+    fn enliven(&mut self, players: &[Player]) -> Wind {
         let long = self.long;
         let moments = std::mem::take(&mut self.moments);
+        let quiet = moments.quiet.clone();
         let mut dice = self.dice.fork();
         let rests = self.choice.plot == Plot::Rest;
         let mut members = Vec::new();
@@ -1426,6 +1429,8 @@ impl Planner<'_> {
             whose.push(k);
         }
         deal(&mut members, moments, &mut dice);
+        let begins = members.iter().flat_map(|member| &member.busy);
+        let begins = Vec::from_iter(begins.map(|[from, _]| *from));
         for (k, mut member) in whose.into_iter().zip(members) {
             let actor = &mut self.actors[k];
             actor.idle = member.idle;
@@ -1441,6 +1446,7 @@ impl Planner<'_> {
                 why.says(" now and then.")
             }));
         }
+        Wind::new(long, self.choice.wind, &begins, &quiet, &mut dice)
     }
 
     /// When each of these birds goes somewhere and comes back, or turns around and back. All of them together get this part of
