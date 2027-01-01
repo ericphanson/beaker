@@ -1954,6 +1954,16 @@ fn animate_takes_the_description_of_an_own_photo() {
             &[own],
             Some("missing field `sky`"),
         ),
+        (
+            r#"{"sky":0.5,"perchs":[]}"#,
+            &[own],
+            Some("unknown field `perchs`"),
+        ),
+        (
+            r#"{"sky":0.5,"perches":[{"name":"ground","kind":"wall","line":[[0.1,0.4],[0.9,0.4]]}]}"#,
+            &[own],
+            Some("cannot be called \"ground\""),
+        ),
         // The bird stands on the ground.
         (
             r#"{"sky":1.0}"#,

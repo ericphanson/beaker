@@ -166,8 +166,8 @@ impl Planner<'_> {
 
     /// Why a bird sits on one of these.
     pub fn why_sits(perches: &[Perch], perch: &Perch) -> Why {
-        let name = perch.kind.name();
-        let others = perches.iter().filter(|other| other.kind == perch.kind);
+        let name = perch.called();
+        let others = perches.iter().filter(|other| other.called() == name);
         let so = match others.count() {
             1 => format!("Sits on the {name}"),
             _ => format!("Sits on a {name}"),

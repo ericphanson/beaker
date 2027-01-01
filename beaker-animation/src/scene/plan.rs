@@ -16,7 +16,7 @@ use super::habit::{has_open_wings, hidden_feet, Habit, Role, View, ON_GROUND, ST
 use super::route::{
     pitch, Approach, Body, Circle, Flap, Float, Ground, Hover, Pass, Route, Sit, Swim, SWAY,
 };
-use super::stage::{Needs, Stage};
+use super::stage::{name_of, Needs, Stage};
 use super::trip::Trip;
 use super::{Actor, Changes, Choice, Plot, Scene, Zones};
 use crate::act::Moves;
@@ -1109,7 +1109,7 @@ fn drop_misfits(players: &mut Vec<Player>, plot: Plot, has: Has) -> Vec<(usize, 
         Role::Walk if !has.ground && player.can_go_up(has.perches) => None,
         Role::Walk if !has.ground => Some(has.lacks("No", "ground")),
         Role::Perch if !has.perches.is_empty() && !player.is_held(has.perches) => {
-            let name = has.perches[0].kind.name();
+            let name = name_of(has.perches);
             let can_stand = has.ground && !player.skin.rig.legs.is_empty();
             let because = format!("the {name} is too thin for it");
             let why = Reason::new(format!("Too heavy for the {name}"), Source::Stage, LEFT_OUT);

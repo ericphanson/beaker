@@ -217,7 +217,7 @@ You can also write the description yourself:
 {"photo":"lake.jpg","sky":0.42,"water":[0.47,0.8],"ground":[0.86,1.0],"horizon":0.4}
 ```
 
-Heights are fractions of the height of the photo from the top, and widths are fractions of its width from the left.
+Heights are fractions of the height of the photo from the top, and widths are fractions of its width from the left. Beaker refuses a description with other fields than these, because they are probably misspelled:
 
 | Field of a stage | Meaning |
 |:--|:--|
@@ -235,6 +235,7 @@ Each object in `perches` is something on which birds sit:
 
 | Field of a perch | Meaning |
 |:--|:--|
+| name | What you call it, such as `low bough`. Beaker uses it in its reasons, or the kind if it is missing. Two perches can't have the same name, and none can be called `ground` or `water` |
 | kind | `bough`, `fence`, `railing`, `post`, `bench`, `wall`, `bridge` or `roof` (or `wire`). It decides which birds from the ground can also be there, and how the feet stand on it |
 | line | The edge on which the feet are, from left to right, such as `[[0.1,0.62],[0.4,0.6]]`. A single point, such as the top of a post, has room for one bird |
 | stands | The height in the photo at which it stands on the ground. Birds on it get smaller if that is far away. Omit it if it is near |

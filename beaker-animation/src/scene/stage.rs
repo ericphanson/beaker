@@ -16,6 +16,7 @@ use crate::reason::{capitalized, number, Reason, Source};
 /// A picture in which birds can move. Heights are fractions of the height of the upright picture from the top, and widths are
 /// fractions of its width.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Stage {
     /// Which of the pictures of beaker it is. `None` is another photo.
     #[serde(skip)]
@@ -86,6 +87,7 @@ const GRASS: Cover = Cover {
 /// Where birds can sit in a picture of beaker, measured in the picture. See [`Perch`].
 struct Seats {
     scenery: Scenery,
+    name: &'static str,
     kind: Kind,
     stands: Option<f32>,
     meter: Option<[f32; 2]>,
@@ -95,6 +97,7 @@ struct Seats {
 
 const BRIDGE: Seats = Seats {
     scenery: Scenery::River,
+    name: "bridge",
     kind: Kind::Bridge,
     stands: Some(0.68),
     meter: None,
@@ -111,6 +114,7 @@ const BRIDGE: Seats = Seats {
 };
 const BOUGH: Seats = Seats {
     scenery: Scenery::Park,
+    name: "big bough",
     kind: Kind::Bough,
     stands: None,
     meter: Some([0.118; 2]),
@@ -134,6 +138,7 @@ const PERCHES: &[Seats] = &[
     BRIDGE,
     BOUGH,
     Seats {
+        name: "right bough",
         meter: Some([0.120; 2]),
         line: &[
             [0.781, 0.300],
@@ -145,6 +150,7 @@ const PERCHES: &[Seats] = &[
         ..BOUGH
     },
     Seats {
+        name: "low bough",
         meter: Some([0.117; 2]),
         line: &[
             [0.578, 0.422],
@@ -159,6 +165,7 @@ const PERCHES: &[Seats] = &[
     // The ridge comes toward the camera.
     Seats {
         scenery: Scenery::Farm,
+        name: "ridge",
         kind: Kind::Roof,
         stands: None,
         meter: Some([0.0096, 0.0213]),
@@ -182,6 +189,7 @@ const PERCHES: &[Seats] = &[
     // A thin twig of a willow, near the camera.
     Seats {
         scenery: Scenery::Common,
+        name: "twig",
         kind: Kind::Bough,
         stands: None,
         meter: Some([0.45; 2]),
@@ -290,6 +298,7 @@ impl From<&Known> for Stage {
             perches: {
                 let its = PERCHES.iter().filter(|seats| seats.scenery == scenery);
                 let perch = |seats: &Seats| Perch {
+                    name: Some(seats.name.into()),
                     kind: seats.kind,
                     line: seats.line.iter().map(|[x, y]| Point::new(*x, *y)).collect(),
                     stands: seats.stands,
@@ -303,6 +312,18 @@ impl From<&Known> for Stage {
             traits: Vec::new(),
             cover: (scenery == Scenery::Dunes).then_some(GRASS),
         }
+    }
+}
+
+/// What birds sit on in a picture with these places, for a sentence.
+///
+/// # Panics
+///
+/// If there is none.
+pub fn name_of(perches: &[Perch]) -> &str {
+    match perches {
+        [only] => only.called(),
+        _ => perches[0].kind.name(),
     }
 }
 
@@ -363,6 +384,36 @@ impl Stage {
             traits: Vec::new(),
             ..self.clone()
         }
+    }
+
+    /// What is wrong in a description that somebody has written, or `None` if beaker can use it.
+    pub fn mistake(&self) -> Option<String> {
+        let sides = [
+            Some([0.0, self.sky]),
+            self.water,
+            self.ground,
+            Some(self.across),
+        ];
+        let is_part = |[first, last]: [f32; 2]| 0.0 <= first && first <= last && last <= 1.0;
+        if !sides.into_iter().flatten().all(is_part) {
+            let why = "heights and widths are fractions from 0 to 1, and the far edge of the water or of the ground comes \
+                       before the near one";
+            return Some(why.into());
+        }
+        let names = self.perches.iter().filter_map(|perch| perch.name.as_ref());
+        let names = Vec::from_iter(names);
+        names.iter().enumerate().find_map(|(k, name)| {
+            let is_taken = ["ground", "water"].contains(&name.as_str());
+            if is_taken {
+                return Some(format!(
+                    "a perch cannot be called \"{name}\", because that is a part of the picture"
+                ));
+            }
+            let is_twice = names[..k].contains(name);
+            is_twice.then(|| {
+                format!("two perches are called \"{name}\", so give one of them another name")
+            })
+        })
     }
 
     /// Adds the birds in the picture of the stage, which were cut out of it. Returns the cutouts in the order of
@@ -481,7 +532,7 @@ impl Stage {
             }
             None if needs.ground > 0 => format!("{} on the ground", who(needs.ground)),
             None if needs.perched > 0 && !self.perches.is_empty() => {
-                format!("there is a {} to sit on", self.perches[0].kind.name())
+                format!("there is a {} to sit on", name_of(&self.perches))
             }
             None => "that suits birds in the air and on wires".into(),
         };
@@ -645,6 +696,11 @@ mod tests {
             let picture = image::load_from_memory(scenery.file()).unwrap();
             let ratio = picture.width() as f32 / picture.height() as f32;
             assert!((stage.ratio - ratio).abs() < 0.001, "{scenery:?}: {ratio}");
+            assert_eq!(stage.mistake(), None, "{scenery:?}");
+            assert!(
+                stage.perches.iter().all(|perch| perch.name.is_some()),
+                "{scenery:?}"
+            );
             for [far, near] in [stage.water, stage.ground].into_iter().flatten() {
                 assert!(stage.sky <= far && far < near && near <= 1.0, "{scenery:?}");
                 assert!(stage.horizon.unwrap() < far, "{scenery:?}");
@@ -689,6 +745,43 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_description_with_a_mistake_is_refused() {
+        let read = |perches: &str| -> serde_json::Result<Stage> {
+            serde_json::from_str(&format!(r#"{{"sky":0.5,{perches}}}"#))
+        };
+        let perches = |names: [&str; 2]| {
+            let names = names.map(|name| format!(r#"{{{name}"kind":"roof","line":[[0.1,0.4]]}}"#));
+            read(&format!(r#""perches":[{}]"#, names.join(",")))
+                .unwrap()
+                .mistake()
+        };
+        assert_eq!(perches(["", ""]), None);
+        assert_eq!(perches([r#""name":"ridge","#, r#""name":"gable","#]), None);
+        let twice = perches([r#""name":"ridge","#; 2]).unwrap();
+        assert!(
+            twice.contains("two perches are called \"ridge\""),
+            "{twice}"
+        );
+        let taken = perches(["", r#""name":"water","#]).unwrap();
+        assert!(taken.contains("cannot be called \"water\""), "{taken}");
+
+        for (wrong, field) in [
+            (r#""perchs":[]"#, "perchs"),
+            (r#""light":{"gain":1,"hase":0}"#, "hase"),
+            (
+                r#""perches":[{"kind":"roof","line":[],"nme":"ridge"}]"#,
+                "nme",
+            ),
+        ] {
+            let problem = read(wrong).unwrap_err().to_string();
+            assert!(
+                problem.contains(&format!("unknown field `{field}`")),
+                "{problem}"
+            );
         }
     }
 
@@ -763,7 +856,7 @@ mod tests {
     fn a_photo_can_be_a_stage() {
         let text = r#"{
             "ratio": 1.3333, "sky": 0.0, "water": [0.31, 0.615], "ground": null, "across": [0.1, 0.8], "horizon": -0.3,
-            "habitats": ["wetland"], "birds": [[0.63, 0.35, 0.75, 0.57]], "name": "reeds"
+            "habitats": ["wetland"], "birds": [[0.63, 0.35, 0.75, 0.57]]
         }"#;
         let stage: Stage = serde_json::from_str(text).unwrap();
         assert_eq!((stage.scenery, stage.horizon), (None, Some(-0.3)));

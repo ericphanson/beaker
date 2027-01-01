@@ -9,7 +9,7 @@ use super::{Planner, Player, Sizes};
 use crate::pace::Way;
 use crate::reason::{Reason, Source};
 use crate::scene::habit::{Role, ON_GROUND};
-use crate::scene::stage::Stage;
+use crate::scene::stage::{name_of, Stage};
 
 /// The true size to the eye of a bird about which nothing is known, in centimeters: that of a thrush.
 pub const UNKNOWN: f32 = 12.0;
@@ -209,13 +209,10 @@ impl Player<'_> {
     /// nobody would see it there.
     pub fn go_down(&mut self, stage: &Stage, canvas: f32) {
         let can_stand = stage.ground.is_some() && !self.skin.rig.legs.is_empty();
-        let [Perch { kind, .. }, ..] = stage.perches[..] else {
-            return;
-        };
-        if self.role != Role::Perch || !can_stand {
+        if self.role != Role::Perch || !can_stand || stage.perches.is_empty() {
             return;
         }
-        let name = kind.name();
+        let name = name_of(&stage.perches);
         let size = 100.0 * self.true_size();
         let mut held = stage
             .perches

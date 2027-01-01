@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 /// How birds look in the light of a place, compared with their photos.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Light {
     /// Their brightness: 1 is that of their photos.
     pub gain: f32,
