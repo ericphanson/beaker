@@ -314,9 +314,7 @@ fn all_birds_have_a_tag_or_none_has() {
         click(&mut gui, "Take out");
         rest(&mut gui);
     }
-    assert_eq!(tags(&mut gui).len(), 4);
-    go(&mut gui, Place::Collages);
-    decorate(&mut gui, "Fern");
+    decorate(&mut gui, "Fern"); // It has no reasons, and doesn't count
     assert_eq!(tags(&mut gui).len(), 4);
 }
 

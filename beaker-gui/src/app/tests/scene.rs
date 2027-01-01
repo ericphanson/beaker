@@ -161,7 +161,14 @@ fn a_scene_appears_while_the_animation_is_paused() {
     settle(&mut gui);
     click(&mut gui, "Pause");
     click(&mut gui, "On the move");
-    watch_alone(&mut gui, |gui| gui.state().views.collages.is_scene_done());
+    watch_alone(&mut gui, |gui| {
+        // The page asks for the next frame itself. The studio only does so while it still has something to send.
+        let mut screens = gui.output().viewport_output.values();
+        let goes_on = screens.any(|screen| screen.repaint_delay < Duration::from_millis(100));
+        let collages = &gui.state().views.collages;
+        assert!(goes_on || !collages.is_scene_appearing());
+        collages.is_scene_done()
+    });
 }
 
 #[test]

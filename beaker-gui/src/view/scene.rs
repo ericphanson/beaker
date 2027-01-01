@@ -1069,6 +1069,11 @@ impl Collages {
         self.choice.recipe.motion.way = way;
     }
 
+    /// Whether the first scene or the next one doesn't cover everything yet.
+    pub fn is_scene_appearing(&self) -> bool {
+        self.scenes.shown.is_some() && self.scenes.share < 1.0
+    }
+
     /// Whether the scene that was ordered last is on the screen and has all frames that were ordered.
     pub fn is_scene_done(&self) -> bool {
         let shown = self.scenes.shown.as_ref();
