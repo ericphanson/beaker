@@ -120,8 +120,10 @@ def random_view(box, rng) -> np.ndarray:
     return mirrored(matrix) if rng.random() < 0.5 else matrix
 
 
-def seen_through(photo: np.ndarray, matrix: np.ndarray, rng=None) -> np.ndarray:
-    """The input of the network. What is outside of the photo is black or gray, as at random."""
+def seen_through(
+    photo: np.ndarray, matrix: np.ndarray, rng=None, side: int = SIDE
+) -> np.ndarray:
+    """The input of a network. What is outside of the photo is black or gray, as at random."""
     zoom = np.sqrt(abs(np.linalg.det(matrix[:, :2])))
     if zoom < 0.9:  # smooth first, as a filter for a smaller picture does
         sigma = 0.4 * np.sqrt(1 / zoom**2 - 1)
@@ -134,7 +136,7 @@ def seen_through(photo: np.ndarray, matrix: np.ndarray, rng=None) -> np.ndarray:
     if rng is not None and rng.random() < 0.5:
         mode = cv2.BORDER_REFLECT_101
     seen = cv2.warpAffine(
-        photo, moved, (SIDE, SIDE), flags=flags, borderMode=mode, borderValue=border
+        photo, moved, (side, side), flags=flags, borderMode=mode, borderValue=border
     )
     if rng is None:
         return seen
@@ -152,7 +154,7 @@ def views(bird, augmented: int, rng) -> list[tuple[str, np.ndarray, bool]]:
         ("whole", whole(width, height), False),
         ("close", close_up(box, width, height), False),
     ]
-    if bird.split == "train" and augmented:
+    if bird.split in ("train", "marked") and augmented:
         found += [(f"{name} mirrored", mirrored(m), False) for name, m, _ in found]
         found += [
             (f"random {k}", random_view(box, rng), True) for k in range(augmented)

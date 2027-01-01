@@ -40,6 +40,13 @@ def read(paths: list[Path]) -> dict[str, np.ndarray]:
     return found
 
 
+def read_marks(path: Path) -> tuple[dict, dict]:
+    """For each bird that the teacher marked, the 16 joints on the rulers, and how likely each one is visible."""
+    lines = [json.loads(line) for line in path.open()]
+    points = {e["photo"]: np.array([e[name] for name in NAMES], float) for e in lines}
+    return points, {e["photo"]: np.array(e["seen"]) for e in lines}
+
+
 def in_photo(points: np.ndarray, bird) -> np.ndarray:
     """From the rulers to pixels of the photo."""
     x0, y0, x1, y1 = bird.area
