@@ -1477,7 +1477,9 @@ async fn known(cut: &Cut, options: &Options) -> Result<Cutout> {
     let example = example(&cut.path).filter(|_| !options.fresh_examples);
     if let Some((file, part)) = example.and_then(|example| example.cutout(cut.index)) {
         if let Some(file) = example_file(&file).await {
-            return Cutout::stored(&file, part, cut.width, &cut.bird);
+            let mut bird = cut.bird.clone();
+            bird.joints = bird.joints.or(examples::joints(&cut.path, cut.index));
+            return Cutout::stored(&file, part, cut.width, &bird);
         }
     }
     let photo = photo_at(&cut.path).await?;
