@@ -1658,6 +1658,7 @@ fn a_moving_picture_has_no_gaps_and_no_folds_and_ends_as_it_began() {
             let air = air.unwrap();
             let at = |time: f32| air.layer(&scene, time).points;
             let [width, height] = size.map(|side| side as f32);
+            let high = height / scene.part.size().y;
             let rest = air
                 .uv
                 .iter()
@@ -1676,8 +1677,8 @@ fn a_moving_picture_has_no_gaps_and_no_folds_and_ends_as_it_began() {
             let (mut most, mut last) = (0.0, at(0.0));
             for k in 1..=(seconds * 5.0) as usize {
                 let now = at(k as f32 / 5.0);
-                // In the fifth of a second since the last time.
-                let step = far(&now, &last) / height;
+                // In the fifth of a second since the last time, in heights of the whole picture.
+                let step = far(&now, &last) / high;
                 assert!(
                     step < if wind > 1.0 { 0.015 } else { 0.007 },
                     "{case}: {step}"
