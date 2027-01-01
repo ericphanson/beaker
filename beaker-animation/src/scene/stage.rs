@@ -204,37 +204,126 @@ const PERCHES: &[Seats] = &[
             [0.358, 0.138],
         ],
     },
+    // A bare bough in the mist, in front of treetops far below.
+    Seats {
+        scenery: Scenery::Forest,
+        name: "bare bough",
+        kind: Kind::Bough,
+        stands: None,
+        meter: Some([0.157; 2]),
+        holds: None,
+        line: &[
+            [0.757, 0.776],
+            [0.768, 0.787],
+            [0.783, 0.788],
+            [0.804, 0.807],
+            [0.822, 0.830],
+            [0.839, 0.853],
+            [0.865, 0.879],
+        ],
+    },
+    // An arching twig of a maple, near the camera.
+    Seats {
+        scenery: Scenery::Glade,
+        name: "twig",
+        kind: Kind::Bough,
+        stands: None,
+        meter: Some([0.355; 2]),
+        holds: Some(120.0),
+        line: &[
+            [0.335, 0.252],
+            [0.360, 0.245],
+            [0.390, 0.235],
+            [0.405, 0.233],
+            [0.449, 0.224],
+            [0.477, 0.219],
+            [0.498, 0.216],
+            [0.507, 0.212],
+            [0.552, 0.222],
+            [0.585, 0.244],
+            [0.610, 0.277],
+        ],
+    },
+    Seats {
+        scenery: Scenery::Glade,
+        name: "high twig",
+        kind: Kind::Bough,
+        stands: None,
+        meter: Some([0.355; 2]),
+        holds: Some(60.0),
+        line: &[
+            [0.675, 0.149],
+            [0.700, 0.151],
+            [0.725, 0.160],
+            [0.750, 0.178],
+            [0.775, 0.203],
+        ],
+    },
 ];
 
-/// The height of the camera in the photos of places. See [`Stage::eye`].
-const EYE: f32 = 1.6;
+/// What is known about a photo of a place. `docs/scenes.md` says how it was measured.
+struct Place {
+    scenery: Scenery,
+    /// See [`Stage::eye`]. `None` if nobody can stand or swim in the picture.
+    eye: Option<f32>,
+    light: Light,
+}
 
-/// The light in the photos of places, measured in the picture. `docs/scenes.md` says how.
-const LIGHTS: &[(Scenery, Light)] = &[
-    (
-        Scenery::Park,
-        Light {
+const PLACES: &[Place] = &[
+    Place {
+        scenery: Scenery::Park,
+        eye: Some(1.6),
+        light: Light {
             gain: 0.97,
             haze: 0.02,
             air: [150, 160, 150],
         },
-    ),
-    (
-        Scenery::Farm,
-        Light {
+    },
+    Place {
+        scenery: Scenery::Farm,
+        eye: Some(1.6),
+        light: Light {
             gain: 0.66,
             haze: 0.08,
             air: [200, 145, 90],
         },
-    ),
-    (
-        Scenery::Common,
-        Light {
+    },
+    Place {
+        scenery: Scenery::Common,
+        eye: Some(1.6),
+        light: Light {
             gain: 0.60,
             haze: 0.06,
             air: [165, 165, 135],
         },
-    ),
+    },
+    Place {
+        scenery: Scenery::Marsh,
+        eye: Some(5.3),
+        light: Light {
+            gain: 1.0,
+            haze: 0.02,
+            air: [165, 190, 220],
+        },
+    },
+    Place {
+        scenery: Scenery::Forest,
+        eye: None,
+        light: Light {
+            gain: 0.8,
+            haze: 0.12,
+            air: [170, 195, 190],
+        },
+    },
+    Place {
+        scenery: Scenery::Glade,
+        eye: Some(1.3),
+        light: Light {
+            gain: 0.9,
+            haze: 0.0,
+            air: [200, 205, 200],
+        },
+    },
 ];
 
 const fn whole() -> [f32; 2] {
@@ -276,11 +365,15 @@ const STAGES: &[Known] = &[
     (Scenery::Park,      1.333, 0.00, Some(0.50), None,                Some([0.68, 1.0]), &[TownOrGarden, Forest]),
     (Scenery::Farm,      1.333, 0.46, Some(0.473), None,               Some([0.78, 1.0]), &[OpenLand, TownOrGarden]),
     (Scenery::Common,    1.333, 0.49, Some(0.50), None,                Some([0.70, 0.97]), &[OpenLand, TownOrGarden]),
+    (Scenery::Marsh,     1.345, 0.36, Some(0.363), Some([0.505, 0.575]), Some([0.885, 0.955]), &[Wetland, OpenLand]),
+    (Scenery::Forest,    1.335, 0.40, Some(0.40), None,                None,              &[Forest]),
+    (Scenery::Glade,     1.500, 0.00, Some(0.33), None,                Some([0.56, 0.95]), &[Forest, TownOrGarden]),
 ];
 
 impl From<&Known> for Stage {
     fn from(known: &Known) -> Self {
         let (scenery, ratio, sky, horizon, water, ground, habitats) = *known;
+        let place = PLACES.iter().find(|place| place.scenery == scenery);
         Self {
             scenery: Some(scenery),
             ratio,
@@ -289,11 +382,8 @@ impl From<&Known> for Stage {
             ground,
             across: whole(),
             horizon,
-            eye: scenery.is_place().then_some(EYE),
-            light: {
-                let mut lights = LIGHTS.iter().filter(|(one, _)| *one == scenery);
-                lights.next().map(|(_, light)| *light)
-            },
+            eye: place.and_then(|place| place.eye),
+            light: place.map(|place| place.light),
             habitats: habitats.to_vec(),
             perches: {
                 let its = PERCHES.iter().filter(|seats| seats.scenery == scenery);

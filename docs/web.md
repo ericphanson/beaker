@@ -302,7 +302,7 @@ are in [evaluation/web/models](../evaluation/web/models/README.md).
   cutout on an NVIDIA RTX A4000.
 - **Without WebGPU, all models are usable on the CPU**: with 4 threads, the detector takes 0.6 to 0.9 s, the species model 0.3 s
   and the others 0.1 s.
-- **The first visit downloads 17 MB** for all four models on the CPU, and 19 MB with a GPU, after the compression of GitHub Pages. What
+- **The first visit downloads 18 MB** for all four models on the CPU, and 20 MB with a GPU, after the compression of GitHub Pages. What
   runs the models adds 0.03 MB on the CPU, and 1.7 or 2.6 MB with a GPU. Each model is only downloaded when it is needed.
 - **The times and memory of the detector on this page are for version 2**, which browsers used until version 0.7. On an EPYC
   9575F with two threads, version 3 takes 358 instead of 1,022 ms, and 181 instead of 440 MB of memory. With WebGPU on an RTX
@@ -344,8 +344,9 @@ none.
 **Add-ons.** The joints are found by a head that reads the detector's inner maps, and so are the water and the ground in a
 photo. The file of an add-on contains only the head, and belongs behind the detector's file: the two in a row are a valid
 ONNX model. An ONNX file is a Protocol Buffers message, and readers add the lists of a second message to those of the first.
-So the detector stays as it is, and a visitor who wants to see the bones of a bird downloads 0.8 MB instead of a second
-detector. `tools/add_on.py` makes such a file, `Role::base` names the model that it extends, and its metadata contains the
+So the detector stays as it is, and the bones of a bird need a download of 0.8 MB instead of a second detector. In the GUI,
+both add-ons are a part of the model that finds birds: they are downloaded with it, and it has one entry with the size of all
+three files. `tools/add_on.py` makes such a file, `Role::base` names the model that it extends, and its metadata contains the
 MD5 of that model. In a browser, `session_web.js` joins the files before it opens them. For our own engine, `convert.py`
 converts an add-on without the weights of its base, and `join` in `engine.js` puts them back. In `models.md5`, an add-on
 comes after its base. If an add-on fails on a GPU or with several threads, or if its file is damaged, this changes nothing
@@ -912,13 +913,14 @@ which moves about a second from the second step to the first. The last column ha
 same way on 4G: the first bird took 36 s instead of 12 s, and the first name another 39 s instead of 20 s. Before the changes that
 this section describes, the screen stood still for up to 8.9 s.
 
-- **Models are downloaded ahead of time**, as soon as somebody opens the file dialog or drags files onto the page, so choosing
-  photos and downloading happen in parallel. The detector and the program that runs it come first, then the models for species, cutouts
-  and quality.
-- **On a good connection, the detector and that program are downloaded even earlier**, once the page has been idle for 3
-  seconds. A connection counts as good if `navigator.connection` reports an `effectiveType` of `4g`, at least 5 Mbit/s, no
-  `saveData` and no mobile data. Safari and Firefox don't have this API. The other models still wait for the file dialog,
-  because many visitors only look at the examples.
+- **Models are downloaded ahead of time**, as soon as somebody opens the file dialog or drags files onto the page, so
+  choosing photos and downloading happen in parallel. The detector and the program that runs it come first, then the models
+  for species, cutouts and quality, and at last the detector's [add-ons](#the-files-for-browsers), because nobody waits for
+  them.
+- **On a good connection, the detector, its add-ons and that program are downloaded even earlier**, once the page has been
+  idle for 3 seconds. A connection counts as good if `navigator.connection` reports an `effectiveType` of `4g`, at least 5
+  Mbit/s, no `saveData` and no mobile data. Safari and Firefox don't have this API. The other models still wait for the file
+  dialog, because many visitors only look at the examples.
 - **Beaker only asks before the download on mobile data or if `saveData` is on.** Otherwise it shows the size and the progress,
   and a button to stop. A stopped download resumes where it left off. If the connection drops, beaker retries for about 30
   seconds, and again when photos need a model.

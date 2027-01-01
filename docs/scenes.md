@@ -44,9 +44,11 @@ Three rules decided most of what follows:
 
 **Swimming or standing.** The pose "in water" includes herons that stand in the water. A heron that glides over a lake like a duck looks wrong, so beaker checks three things: whether the body is high above the lower edge of the bird, whether the detector sees feet, and whether there are legs, unless the species lives on the water. On 32 birds in water that we labeled by hand and that weren't used to write the rule, it is right for 28 (88%) if the height of the water line is known. Without the joints of the detector, or with the pose that the model itself predicts, it is right for 23 (72%).
 
+**Birds that overlap.** Birds that overlap in the photo are cut out together, and nobody knows where the head of each of them is. But they nearly always do the same. Of 4,762 such groups in our evaluation photos, the detector reported a single pose for 91%, none for 5%, and different ones for 5%, mostly "in water" and "on the ground" at the edge of a pond. So the pose with the most votes counts. Together, two birds are 1.5 times as large to the eye as one of them, and three are 1.9 times as large (`traits::together`). Without that, a pair of geese looks like goslings beside a single goose. A group swims like a single bird, but on the ground it stays in its place, because its legs can't move.
+
 **Views.** A bird that is seen from the front or from behind would slide if it went to a side. It stands, drifts in one place on the water, or comes closer from far away in the air. Whether a photo shows a bird in profile is decided from its joints: if the bill is close to the tip of the tail from left to right (less than 0.74 of the longer side of the bird), *and* the neck is close to the base of the tail (less than 1.2 girths), it isn't in profile. The first limit is the one from [details.md](training/details.md). Alone, it stopped 40 of our birds, of which 23 were in profile, for example ostriches, whose long legs make their trunk look short, and birds that feed. The second limit was chosen on our own set of birds and then checked on 45 other birds that aren't in the air: together, the two limits find 6 of the 8 birds that are not in profile, and wrongly stop 1 of the other 37. With the first limit alone, it would be all 8, but 6 of 37 wrongly. A wrongly stopped bird only moves less. For birds in the air, the limits don't work, and `is_from_side` in `takeoff.rs` decides which photo is good enough for a take-off.
 
-**Missing parts.** In a collage, a bird that is cut off at the edge of the photo can hide its edge. In a scene, it would move through the picture with half a wing. Beaker therefore leaves out birds that are cut off or torn, those without a head if most others have one, and those that overlap another bird in the photo, unless no other bird is left. If there are more birds than the scene may have (12 in the command), it keeps the clearest ones, of as many species as possible.
+**Missing parts.** In a collage, a bird that is cut off at the edge of the photo can hide its edge. In a scene, it would move through the picture with half a wing. Beaker therefore leaves out birds that are cut off or torn, those without a head if most others have one, and those that overlap another bird in the photo, unless no other bird is left. Two or three birds that overlap while they stand or swim aren't left out, because they look good together. If there are more birds than the scene may have (12 in the command), it keeps the clearest ones, of as many species as possible.
 
 Beaker only knows that a head is missing if the detector doesn't report one. Sometimes it reports the head of a bird that hides it behind a leaf or its own back, with a confidence of about 0.5 and without eyes or a bill. We found no rule that leaves out such birds and keeps the others, because ostriches whose heads can be seen well look the same to the detector.
 
@@ -80,7 +82,7 @@ We chose the rule with the same pieces, so these numbers are a little too good.
 
 Birds on water or on the ground that are seen from the front only drift or stay, and so do all of them in a scene at rest. A bird that hides its feet or hardly walks only stays. Birds that stay, walk, drift, hover or sit can be on the left or on the right, and the others need the whole width. In 800 scenes with 1 to 20 birds, half of the birds got a random wish. Of 3,014 wishes, one wasn't followed: in a loop of 12 seconds, a bird had no time left for a walk. Of 1,376 birds with a side, 4 were on the other one, all on a wire where most birds should be on the same side.
 
-**Unclear birds.** Sometimes beaker knows neither the pose of a bird nor where its legs are. It would sit on a wire, which can contradict the photo: in one of our examples, this was a pelican that swims. It is left out if there are at least three others. Of 331 birds in our scenes, 105 would sit on a wire, and 15 of these are unclear. 13 of the 15 are left out anyway, because they overlap another bird.
+**Unclear birds.** Sometimes beaker knows neither the pose of a bird nor where its legs are. It would sit on a wire, which can contradict the photo: in one of our examples, this was a pelican that swims. It is left out if there are at least three others. Of 331 birds in our scenes, 105 would sit on a wire, and 15 of these were unclear. 13 of the 15 overlap another bird, and beaker didn't know a pose of such birds yet.
 
 **Open wings.** A bird that holds its wings open in the photo would sit on its wire like that for the whole scene. It is left out if there are others. The feathers of a closed wing hide the shoulder, so beaker looks at how clearly the detector sees a shoulder. The detector is certain above 0, but it is often too careful, so the limit is -1. We chose it with the photos of our own scenes. Of 314 sitting birds from CUB-200, the rule finds four: a crow, a hummingbird and a warbler with open wings, and a woodpecker whose wings are closed.
 
@@ -135,11 +137,11 @@ We measured this with 217 CC0 birds (`pace.rs` in the examples). On the move, st
 
 ## Wind
 
-In two of beaker's pictures, something moves behind the birds: the blades of the grasses sway, and the clouds drift. `Choice.wind` and `--wind` make the wind stronger or weaker. 1 is the usual strength, and at 0 there is none.
+In some of beaker's pictures, among them all photos, something always moves a little: grass and leaves sway, and clouds drift. `Choice.wind` and `--wind` make the wind stronger or weaker. 1 is the usual strength, and at 0 there is none.
 
-**One wind for everything.** `wind.rs` says how strong the wind is at each moment and place of a scene, so whatever moves in a scene moves in the same air. In 36 seconds, six to nine gusts cross the picture at uneven times, each within 1.6 seconds, and a breeze between them never quite stops. Strong gusts come when the birds rest, if that is possible. The wind is a formula without a memory and is the same on every device, and the loop has no seam.
+**One wind for everything.** `wind.rs` says how strong the wind is at each moment and place of a scene, so whatever moves in a scene moves in the same air. In 36 seconds, six to nine gusts cross the picture at uneven times, each within 1.6 seconds, and the breeze between them never quite stops. Strong gusts come when the birds rest, if that is possible. The wind is a formula without a memory and is the same on every device, and the loop has no seam.
 
-**A map for each picture** says what moves. `backgrounds/wind.webp` has one with 160 x 112 pixels for each background, and all twelve together have 6 KB. `just wind` makes them from rules, for example that only the thin blades of the grasses move and that their tips move farthest. Each pixel says in which direction its place goes, how far, and whether it sways in the gusts or drifts all the time. What isn't in a map stays still.
+**A map for each picture** says what moves. `backgrounds/wind.webp` has one with 160 x 112 pixels for each background, and all of them together have about 20 KB. `just wind` makes them from rules, for example that only the thin blades of the grasses move and that their tips move farthest. In the photos of the park, the farm and the common, trunks, boughs, houses and the sun have to stay still, so we also drew outlines by hand, and `scripts/wind/` has the finished maps. Each pixel says in which direction its place goes, how far, and whether it sways in the gusts or drifts all the time. What isn't in a map stays still.
 
 **A mesh moves the picture,** as with the birds (`scene/air.rs`). It has 72 points along the longer side. We compared it with 160 points: no place was more than 1.4 pixels off on a canvas of 840 x 560, and we saw no difference. A usual gust moves the tip of a blade by about half a percent of the height of the picture. Neighboring places have similar random swings, so a tuft moves together, and the movement gets smaller toward the edges of the canvas, because there is nothing behind them. However strong the wind is, the mesh never folds, which a test checks.
 
@@ -147,7 +149,9 @@ In two of beaker's pictures, something moves behind the birds: the blades of the
 
 **Files get larger,** because a GIF has to store what has changed. With seven birds at rest and 36 seconds, it has 6.3 instead of 2.9 MB in front of the grasses and 8.9 instead of 3.0 MB in front of the clouds. Clouds drift by about one pixel per second, so a GIF only gets five new pictures of them in a second.
 
-If grass in the picture hides the feet of birds, it would have to move with the rest. No picture needs this yet, so there is no wind in such a scene.
+The grass on the dunes can also be in front of the birds. It is the same picture, so the same mesh moves it, and birds stand between blades that sway. A bird on a twig that moves goes to and fro with it.
+
+**Something always moves, but not much.** People should see within a few seconds that it isn't a photo, and then look at the birds. On a phone that is 390 points wide, the tips of the grass on the dunes go about 2 points to and fro within five seconds if there is no gust, and about 5 if the scene is as high as the phone and the picture is larger. Clumps also go to and fro on their own when there is hardly any wind, because otherwise everything would stand still whenever the breeze turns.
 
 ## Size and depth
 
@@ -190,8 +194,11 @@ These are the pictures that come with beaker. Heights are fractions of the heigh
 | park | 0 | 0.50 | | 0.68 to 1.0 | town or garden, forest |
 | farm | 0.46 | 0.473 | | 0.78 to 1.0 | open land, town or garden |
 | common | 0.49 | 0.50 | | 0.70 to 0.97 | open land, town or garden |
+| marsh | 0.36 | 0.363 | 0.505 to 0.575 | 0.885 to 0.955 | wetland, open land |
+| forest | 0.40 | 0.40 | | | forest |
+| glade | 0 | 0.33 | | 0.56 to 0.95 | forest, town or garden |
 
-The last three are photos of real places (`Scenery::is_place`). Beaker never chooses them by itself, so they only appear if somebody asks for them.
+The last six are photos of real places (`Scenery::is_place`). Beaker never chooses them by itself, so they only appear if somebody asks for them.
 
 **Which one is chosen.** First, the stage needs a place for the birds: water if some swim, ground if some walk. Among those that have it, beaker takes the one that looks most like the habitats in the photos. Water without swimmers and ground without walkers count against a picture, because they look empty, unless up to seven birds sit on something there. Without a habitat, beaker takes the first one in the table that suits. If birds hide their feet, each of them counts for the dunes, where they can stand behind the grass. If some birds are on the ground and others on the water, only the sea and the waves are left.
 
@@ -207,7 +214,7 @@ A picture that somebody chooses can lack a place for some birds. These are left 
 
 In front of a painting, birds can have any size that looks good. A photo of a place is different. People know how large a bench or a leaf is, so a bird of the wrong size looks pasted on, and in the first trials, this was more important than everything else.
 
-**Sizes.** `Stage::eye` is the height of the camera above the ground, 1.6 meters in our photos. Everything that is as high as the camera is at the height of the horizon, wherever it stands. So on the ground at the height `y`, one meter is `(y - horizon) / eye` of the height of the picture, and no other measurement is needed. `Perch::meter` is the same for a bough or a roof, measured with something whose size is known. The roof in "farm" comes toward the camera, so it has one length for each end, and birds get larger along it.
+**Sizes.** `Stage::eye` is the height of the camera above the ground. It is 1.6 meters in most of our photos, and 1.3 in "glade". "Marsh" was taken from higher up: with 5.3 meters, the rushes at its near edge are about 70 cm high. Everything that is as high as the camera is at the height of the horizon, wherever it stands. So on the ground at the height `y`, one meter is `(y - horizon) / eye` of the height of the picture, and no other measurement is needed. `Perch::meter` is the same for a bough or a roof, measured with something whose size is known. Nothing beside the bare bough in "forest" has a known size, so its scale is an estimate. The roof in "farm" comes toward the camera, so it has one length for each end, and birds get larger along it.
 
 **Larger than in nature.** At true sizes, a robin on a lawn has 15 pixels on a laptop, and nobody finds it. So birds on the ground, and separately those that sit, are enlarged if the one in the middle would be small, up to 2.5 times (`SEEN` and `LARGER` in `plan/real.rs`). Small birds also prefer the near part of the ground. Birds in the air can be at any distance, so they only have to match the others. They stay above the horizon, because below it they would fly lower than the eyes of a person.
 
@@ -218,6 +225,11 @@ In front of a painting, birds can have any size that looks good. A photo of a pl
 | park | 0.97 | 1.06 | 0.02 |
 | farm | 0.66 | 0.88 | 0.08 |
 | common | 0.60 | 0.62 | 0.06 |
+| marsh | 1.0 | | 0.02 |
+| forest | 0.8 | | 0.12 |
+| glade | 0.9 | | 0 |
+
+For the last three, we chose the values by eye only. The birds in "marsh" and "glade" are near, and the air is clear. With a `haze` of 0.05 to 0.08, black birds looked transparent there. In "forest", the bough is in the mist, and so are the birds.
 
 `Choice::light` is the part of it that birds get: 1 is all of it, and 0 leaves them as they are in their photos. Collages and prints never use it.
 

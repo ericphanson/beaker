@@ -406,7 +406,12 @@ async fn fetch_all(options: &session::Options, stop: &AtomicBool) -> Result<()> 
     while let Some(role) = with(|state| state.downloading.front().copied()) {
         if session::missing(role, options).await.is_some() {
             let watch = Watch { tell: &tell, stop };
-            session::download(role, options, &watch).await?;
+            let result = session::download(role, options, &watch).await;
+            if result.is_err() && role.base().is_some() {
+                // Nobody waits for bones, water and ground. Whoever wants them later starts another download.
+                return Ok(());
+            }
+            result?;
         }
         if stop.load(Ordering::Relaxed) {
             break;

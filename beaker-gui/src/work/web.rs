@@ -301,7 +301,7 @@ fn session_options(device: Device) -> session::Options {
 async fn missing_models() -> Vec<(Device, Role, u64)> {
     let mut asked = Vec::new();
     for device in [Device::Auto, Device::Cpu] {
-        for role in [&ROLES[..], &[Role::Cutout, Role::Joints]].concat() {
+        for role in [&ROLES[..], &[Role::Cutout, Role::Joints, Role::Surfaces]].concat() {
             let bytes = async move {
                 let bytes = session::missing(role, &session_options(device)).await;
                 Ok(bytes.map(|bytes| bytes as f64).into())
@@ -361,7 +361,7 @@ pub fn can_pick_folders() -> bool {
     web::can_pick_folders()
 }
 
-/// How many bytes have to be downloaded before a model can be used.
+/// How many bytes of this file have to be downloaded.
 pub fn missing(role: Role, options: &Options) -> Option<u64> {
     with(|page| page.missing(role, options.device))
 }

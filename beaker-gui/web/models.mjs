@@ -14,7 +14,8 @@ const folder = mkdtempSync(join(tmpdir(), 'photos-'));
 readdirSync(PHOTOS).filter(name => name.endsWith('.webp')).slice(0, 2).forEach(name => cpSync(join(PHOTOS, name), join(folder, name)));
 after(() => rmSync(folder, { recursive: true }));
 // Parts of the names of the models, in the order in which their results are wanted
-const ALL = ['detector', 'species', 'cutout', 'quality'];
+const ALL = ['detector', 'species', 'cutout', 'quality', 'joints', 'surfaces'];
+const DETECTOR = ['detector', 'joints', 'surfaces'];
 const isModel = ({ path }) => /^models\/|\.model$/.test(path);
 
 // Opens the site in a browser that says this about its connection. Safari and Firefox say nothing. `find` returns the directory
@@ -97,7 +98,7 @@ test('on a good connection the detector comes after the examples, and the others
   const { page, log, asked, heard, choose, wait } = await visit(context, { connection: FAST });
   await heard('Fetched');
   await wait(4000);
-  assert.deepEqual(asked(), ['detector']);
+  assert.deepEqual(asked(), DETECTOR);
   const small = readdirSync(join(PHOTOS, 'small')).filter(name => log.some(({ path }) => path.endsWith(`small/${name}`)));
   assert.deepEqual(small, readdirSync(join(PHOTOS, 'small')), 'so that no tile waits beside the models');
   const examples = log.filter(({ path }) => path.startsWith('examples'));
@@ -105,7 +106,7 @@ test('on a good connection the detector comes after the examples, and the others
   await page.evaluate(() => { heard.length = 0; });
   await choose();
   await heard('Fetched');
-  assert.deepEqual(asked(), ALL);
+  assert.deepEqual(asked(), [...DETECTOR, 'species', 'cutout', 'quality']);
 });
 
 for (const connection of [{ ...FAST, saveData: true }, { ...FAST, type: 'cellular' }]) {

@@ -19,14 +19,14 @@ impl Scene {
         air: Option<&Air>,
         tags: Option<&Tags>,
     ) -> Vec<Layer> {
-        let mut layers = self.layers(time, skins);
+        let mut layers = self.layers(time, skins, air);
         if let Some(air) = air {
             layers.insert(0, air.layer(self, time));
         }
         let Some(tags) = tags else {
             return layers;
         };
-        for shown in self.at(time, skins) {
+        for shown in self.seen(time, skins, air) {
             let bones = skins[shown.bird].bones(&shown.pose);
             let ends = bones.iter().flat_map(|bone| &bone.ends);
             layers.push(Layer {

@@ -29,11 +29,18 @@ const FEW: usize = 4;
 /// How often there are two boughs, if one would be enough for two or more birds.
 const SECOND: f32 = 0.2;
 /// How often a plant that lies on the ground is the only one, compared with others.
-const LOW: f32 = 0.35;
+const LOW: f32 = 0.5;
+/// A bird that is heavier than this, in grams, suits a rock better than a bough, which has only this part of its usual chance.
+const LARGE: f32 = 700.0;
+const TOO_LARGE: f32 = 0.05;
+/// The same for a plant on which there is no room for all birds.
+const TOO_SMALL: f32 = 0.02;
 /// The size of a bird that goes with the widths of [`Stand`], compared with the side of a square that is as large as the
 /// canvas. Larger birds sit on a larger bough, but it grows less than they do.
 const BIRD: f32 = 0.095;
 const GROWS: f32 = 0.5;
+/// How far birds sit from each other on the same twig, in sizes of a bird.
+const APART: f32 = 1.3;
 const TRIES: usize = 400;
 /// A plant that is wider than this fills the picture, so that there is no room for a second one.
 const FULL: f32 = 1.2;
@@ -186,34 +193,15 @@ fn plants(task: &Task, dice: &mut Dice) -> (Vec<Plant>, Option<Plant>) {
         let bough = plant.origin().bough.as_ref()?;
         Some((*plant, bough))
     }));
-    let habitats = task
-        .birds
-        .iter()
-        .filter_map(|bird| Habitat::of(&bird.about));
-    let habitats = Vec::from_iter(habitats);
-    let is_low = |plant: &Plant| plant.0.origin().site == Site::Ground;
+    let suits = Suits::new(&task.birds);
     let any = |first: Option<&Plant>, dice: &mut Dice| {
-        let chance = |plant: &Plant| {
-            let suits = |habitat: &&Habitat| plant.0.origin().habitats.contains(habitat);
-            let suiting = habitats.iter().filter(suits).count() as f32;
-            let low = if is_low(plant) { LOW } else { 1.0 };
-            low * (0.4 + suiting / habitats.len().max(1) as f32)
-        };
         // One of two stands on the ground, and the other one is in the air.
-        let suits = |plant: &&Plant| {
+        let can_be = |plant: &&Plant| {
             first.is_none_or(|first| is_low(first) != is_low(plant) && plant.1.stand.width < FULL)
         };
         // More birds than one plant holds need room for a second one.
         let is_enough = |plant: &&Plant| task.birds.len() <= ONE || plant.1.stand.width < FULL;
-        let drawn = all.iter().filter(suits).filter(is_enough);
-        let drawn = drawn.map(|plant| {
-            (
-                plant,
-                libm::powf(dice.roll().max(1e-6), 1.0 / chance(plant)),
-            )
-        });
-        let first = drawn.max_by(|a, b| a.1.total_cmp(&b.1));
-        *first.expect("there are several boughs").0
+        suits.one_of(all.iter().filter(can_be).filter(is_enough), dice)
     };
     // `Some(None)` for no second one
     let own = |dial: Dial| {
@@ -234,6 +222,73 @@ fn plants(task: &Task, dice: &mut Dice) -> (Vec<Plant>, Option<Plant>) {
     }
 }
 
+fn is_low(plant: &Plant) -> bool {
+    plant.0.origin().site == Site::Ground
+}
+
+/// What decides which plants suit some birds.
+struct Suits {
+    habitats: Vec<Habitat>,
+    is_large: bool,
+    count: f32,
+}
+
+impl Suits {
+    fn new(birds: &[&Bird]) -> Self {
+        let habitats = birds.iter().filter_map(|bird| Habitat::of(&bird.about));
+        Self {
+            habitats: habitats.collect(),
+            is_large: birds.iter().any(|bird| mass(bird) > LARGE),
+            count: birds.len() as f32,
+        }
+    }
+
+    /// How likely a plant is, compared with others.
+    fn chance(&self, plant: &Plant) -> f32 {
+        let has = |habitat: &&Habitat| plant.0.origin().habitats.contains(habitat);
+        let suiting = self.habitats.iter().filter(has).count() as f32;
+        let site = match (is_low(plant), self.is_large) {
+            (true, false) => LOW,
+            (false, true) => TOO_LARGE,
+            _ => 1.0,
+        };
+        let room = room(plant.1);
+        let is_small = room.ceil() < self.count;
+        let small = if is_small { TOO_SMALL } else { 1.0 };
+        let room = (room / self.count).min(1.0);
+        site * small * room * room * (0.4 + suiting / self.habitats.len().max(1) as f32)
+    }
+
+    /// Each of them as often as its chance says.
+    fn one_of<'a>(&self, plants: impl Iterator<Item = &'a Plant>, dice: &mut Dice) -> Plant {
+        // As in `some`, the one with the highest number comes first.
+        let drawn = plants.map(|plant| {
+            let number = libm::logf(dice.roll().max(1e-6)) / self.chance(plant);
+            (*plant, number)
+        });
+        let first = drawn.max_by(|a, b| a.1.total_cmp(&b.1));
+        first.expect("there are several plants").0
+    }
+}
+
+/// In grams, or 0 if nobody knows.
+fn mass(bird: &Bird) -> f32 {
+    let names = bird.about.names.as_ref();
+    names
+        .and_then(|names| names.traits)
+        .map_or(0.0, |traits| traits.mass)
+}
+
+/// About how many birds have room on a plant.
+fn room(bough: &Bough) -> f32 {
+    let birds = bough.perches.iter().map(|twig| {
+        let parts = twig.line.windows(2);
+        let long = parts.map(|part| libm::hypotf(part[1][0] - part[0][0], part[1][1] - part[0][1]));
+        1.0 + long.sum::<f32>() * bough.stand.width / (APART * BIRD)
+    });
+    birds.sum()
+}
+
 /// A place for a plant. Later tries, for which `part` is larger, go farther from the one that is usual for it.
 fn planted(
     (decoration, bough): Plant,
@@ -251,7 +306,9 @@ fn planted(
     let mut x = at[0] + near(0.03);
     let mut y = at[1];
     if is_low {
-        x = if is_alone { 0.5 } else { at[0] } + near(0.1);
+        // One that is alone is in the middle, unless it is small.
+        let away = if is_alone { 1.0 - width } else { 1.0 };
+        x = 0.5 + away.clamp(0.0, 1.0) * (at[0] - 0.5) + near(0.1);
         y += near(0.03);
     } else {
         y += near(0.06 + 0.3 * part);
@@ -413,9 +470,8 @@ impl Seated<'_, '_> {
                 let room = Rect::around(inside.copied()).size();
                 let room = (room.length() / size).min(2.0);
                 let room = if room.is_finite() { 0.3 + room } else { 0.0 };
-                let names = self.task.birds[bird].about.names.as_ref();
-                let mass = names.and_then(|names| names.traits).map_or(0.0, |t| t.mass);
-                let holds = if mass > perch.0.holds { 0.1 } else { 1.0 };
+                let mass = mass(self.task.birds[bird]).max(1.0);
+                let holds = (perch.0.holds / mass).min(1.0);
                 // There are better places than beside another bird, but sometimes two sit together.
                 room * holds
                     * libm::powf(0.4, *others as f32)
@@ -540,6 +596,8 @@ fn along(line: &[Point], part: f32) -> (Point, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bird::Names;
+    use crate::traits::{Flight, Gait, Life, Traits};
     use crate::{arrange, made_up, Arrangement, Layout, Style};
 
     fn arranged(birds: &[Bird], size: [u32; 2], seed: u64, dials: &str) -> Arrangement {
@@ -667,6 +725,39 @@ mod tests {
             let widths = [&found, &larger].map(|found| found.setting.boughs[0].width);
             assert!(widths[1] > widths[0], "{seed}: {widths:?}");
         }
+    }
+
+    #[test]
+    fn plants_have_room_for_the_birds_and_hold_them() {
+        let count = |birds: &[Bird], is_one: &dyn Fn(Decoration) -> bool| {
+            let first = |seed| {
+                let found = arranged(birds, [1200, 800], seed, "");
+                found.setting.boughs[0].decoration
+            };
+            (0..60).filter(|seed| is_one(first(*seed))).count()
+        };
+        let is_stump = |plant| plant == Decoration::Stump;
+        let is_low = |plant: Decoration| plant.origin().site == Site::Ground;
+        let mut birds = made_up::birds(5);
+        // They would be tiny on a stump.
+        assert!(count(&birds, &is_stump) < 3);
+        birds.truncate(3);
+        assert!(count(&birds, &is_low) < 30);
+        let ostrich = Traits {
+            mass: 111_000.0,
+            wing: 900.0,
+            company: 0.5,
+            life: Life::Ground,
+            gait: Gait::Runs,
+            flight: Flight::Never,
+            is_nocturnal: false,
+        };
+        let names = Names {
+            traits: Some(ostrich),
+            ..Names::default()
+        };
+        birds[1].about.names = Some(names);
+        assert!(count(&birds, &is_low) > 50);
     }
 
     #[test]
