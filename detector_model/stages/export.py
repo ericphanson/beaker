@@ -3,7 +3,8 @@
     python export.py CELLS HEAD.pt score.json OUT.onnx
 
 The inputs are the four maps of the detector for a whole photo. The output `surfaces` has the logits of sky, water, ground and
-rest in 40 x 40 cells, and `stage` the logit of being a good stage.
+rest in 40 x 40 cells, and `stage` the logit of being a good stage. With --half, the weights are stored with 16 bits, and a
+program that opens the file unpacks them to 32 bits.
 """
 
 import argparse
@@ -49,6 +50,23 @@ class Surfaces(nn.Module):
         return self.head(torch.cat(found[:-1], 1), found[-1]), self.stage(means)
 
 
+def halved(model: onnx.ModelProto) -> onnx.ModelProto:
+    """The same graph with weights of 16 bits, each of which goes through a Cast to 32 bits."""
+    casts = []
+    for each in model.graph.initializer:
+        if each.data_type != onnx.TensorProto.FLOAT or np.prod(each.dims) < 16:
+            continue
+        name, values = each.name, onnx.numpy_helper.to_array(each)
+        small = onnx.numpy_helper.from_array(values.astype("f2"), f"{name}_half")
+        each.CopyFrom(small)
+        casts.append(onnx.helper.make_node("Cast", [small.name], [name], to=1))
+    nodes = casts + list(model.graph.node)
+    del model.graph.node[:]
+    model.graph.node.extend(nodes)
+    onnx.checker.check_model(model)
+    return model
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -57,6 +75,7 @@ def main() -> None:
     parser.add_argument("head", type=Path)
     parser.add_argument("score", type=Path)
     parser.add_argument("out", type=Path)
+    parser.add_argument("--half", action="store_true")
     args = parser.parse_args()
     saved = torch.load(args.head)
     known, counts = saved["args"], list(MAPS.values())
@@ -77,6 +96,8 @@ def main() -> None:
         dynamo=False,
     )
     onnxslim.slim(str(args.out), str(args.out))
+    if args.half:
+        onnx.save(halved(onnx.load(args.out)), args.out)
     session = onnxruntime.InferenceSession(args.out, providers=["CPUExecutionProvider"])
     found = session.run(None, {n: v.numpy() for n, v in zip(names, given)})
     with torch.inference_mode():
@@ -85,7 +106,7 @@ def main() -> None:
     model = onnx.load(args.out)
     print("operators:", " ".join(sorted({node.op_type for node in model.graph.node})))
     weights = sum(int(np.prod(each.dims)) for each in model.graph.initializer)
-    print(f"{weights} weights, {args.out.stat().st_size / 1000:.0f} kB with 32 bits")
+    print(f"{weights} weights, {args.out.stat().st_size / 1000:.0f} kB")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # Stages from people's own photos
 
-**Work in progress.** The training isn't finished, and nobody has looked at the results on the test photos.
+**Work in progress.** The head is trained and tested, but beaker doesn't include it yet.
 
 In a scene, birds from several photos move in front of a background. If the background is somebody's own photo, beaker has to know where its water, its ground and its sky are, so that ducks swim on the lake and not on the lawn. It also has to know which photos can be a background at all.
 
@@ -10,6 +10,10 @@ As with the [joints](joints.md), we read this from the detector's feature maps, 
 - **The score** tells how likely it is that the photo is a good stage.
 
 A scene doesn't use the map itself, but what follows from it: the end of the sky, and a band of rows for the water and one for the ground, in which at least 95% of the width is that surface. A rough horizon gives the size of far and near birds. People will be able to correct all of this.
+
+**Where the head is unsure, there is no band.** Cells only count as water or ground if the head is at least 80% certain. So beaker sometimes finds no room for swimmers or walkers in a photo that has some, and then people can add a band themselves.
+
+On the test photos, 5% of the birds would be in a wrong place, such as a duck on the sand, and four of the 34 photos that beaker would offer with a band have more than one such bird in ten. The score doesn't warn about these four. The head needs 1.2% of the multiplications of one run of the detector, and 318 kB.
 
 ## Photos and labels
 
@@ -30,6 +34,28 @@ COCO-Stuff has one class for grass, whether it is a lawn or a stand of reeds. A 
 No photographer of the test is in any other group of the table, or in a list of photographers of our other training and test photos, as far as we know the names. Among the other groups, a few people appear twice: 23 in the photos of high grass and in those for the score, and up to 6 of the 21 dev stages are by people with a photo in one of these two. We don't know the names of the photographers of COCO, but left out everybody of whom we found a photo in COCO. On iNaturalist, the test only has accounts that are newer than iNaturalist 2017, from which the detector learned. The test photos were drawn at random from photos with the name of a bird, and the detector had to find a bird in them. Nobody looked at them before the criteria below were written down, and nobody compared their labels with a head before the head was chosen. `detector_model/results/stages-test.csv` lists them.
 
 [LABELS.md](../../detector_model/stages/LABELS.md) has the instructions for the outlines. On the 36 dev photos, the agent and the author agree for 28 of the 30 photos that the author judged as good or as no stage. But the agent called all 6 photos good in which the author sees little room. After that, we made the definition of "limited" more precise. The dev photos weren't labeled again.
+
+## Head
+
+`detector_model/stages/head.py` gets the detector's feature maps of the whole photo. One map comes from the backbone, and three from the encoder. A linear layer reduces their 832 channels to 192 principal components of the COCO photos, on a grid of 40 x 40 cells, or 20 x 20 for the last map. Five residual blocks with 64 channels and depthwise convolutions with dilations of 1, 2, 4, 8 and 1 follow. Each block also gets the means of each row and of the whole photo, because a lake is often as wide as the photo. The head returns four numbers for each cell, whose softmax is the probability of sky, water, ground and something else.
+
+The score is a linear model on the means of the 192 components over the whole photo. It was fitted separately from the head.
+
+Together, they have 147,000 weights including the principal components, which are 608 kB with 32 bits and 318 kB with 16 bits. On 457 photos of dev, 23 of the 731,200 cells have another kind with 16 bits, the score changes by less than 0.001, and one photo has another band. So 16 bits are enough. The head needs 0.15 billion multiplications for a photo, and one run of the detector needs 12.6 billion. On one core of a server, the head takes 9 ms and the detector 450 ms.
+
+`detector_model/stages/bands.py` computes the bands and the horizon from the map. A band has at least 6% of the height. If a part of the width has clearly larger bands than the whole, such as 80% of it without the tree on the left, the bands are for this part. The birds that are already in the photo don't interrupt a band, and added birds keep out of their way.
+
+The horizon is only a guess: a little above the far edge of the surface, or between this edge and the end of the sky. It is often above the photo, because many photos of birds look down on them or are taken with a long lens. A bird whose feet are at the height `y` is drawn `(y - horizon) / (1 - horizon)` times as large as at the bottom of the photo.
+
+## Training
+
+Since the detector is frozen, we computed its feature maps only once, for two views of each training photo: the whole photo, half of them mirrored, and a random part of it with a random size and angle. The training took 28 minutes on three cores of a server without a GPU. Computing the feature maps takes about 3 hours on one core.
+
+The loss is the cross-entropy with the fractions of the four kinds in each cell. We trained for 12 epochs with AdamW, a learning rate of 0.003 with cosine decay, dropout of 0.1 and batches of 32 views, and used an exponential moving average of the weights.
+
+The plots follow when the trainings for them are finished.
+
+The third plot shows how certain the head has to be before a cell counts as water or ground. Without this rule, 6% of the birds on COCO val2017 are in a wrong place. At 80%, it is 2%, but the photos with a band fall from 81% to 71%. We chose 80% with two earlier heads, which were trained on 5,000 photos.
 
 ## Choice of the head
 
@@ -69,7 +95,7 @@ beaker never offers photos in which a bird takes up half of a side or more, beca
 
 The numbers on dev are from two preliminary heads, which were trained on 5,000 photos of COCO. The first five are for only 36 photos, of which 15 to 17 were offered with a band, so a single photo changes the second and the third number by 6 points. The last three are from a cross-validation on the 550 judged photos that were drawn at random, and measure the score against the author's own judgment. Other labelers will agree less with it.
 
-One agent labels all 120 test photos, and decides about the criteria. A second agent labels 30 of them independently, 15 from each source, which were drawn at random before. This shows how far two careful labelings are apart. (Because of the limit for tokens, it only labeled the first 24.)
+One agent labels all 120 test photos, and decides about the criteria. A second agent labels 30 of them independently, 15 from each source, which were drawn at random before. This shows how far two careful labelings are apart. (Because of a limit for the cost of the labels, it only labeled the first 24.)
 
 We also report these numbers, which have no criterion: how much better the map is than the rows in which the photo's own birds swim or stand, how often the score is low if the map is wrong, how far the end of the sky is off, and how much the horizon changes the size of a bird.
 
@@ -82,3 +108,77 @@ With about 35 offered photos, one or two criteria can be missed by bad luck. So 
 There is no second try on these photos.
 
 `detector_model/stages/criteria.py` computes the numbers, checks the criteria and applies this rule.
+
+## Results of the test
+
+The head meets all eight criteria, four of them clearly and four within the uncertainty. According to the rule above, beaker may **use the map**. Of the 120 test photos, 89 have no large bird. beaker would offer 49 of them as a stage, 34 with a band of water or ground.
+
+| | Criterion | Limit | Dev | Test | 95% interval | |
+|---|---|---|---|---|---|---|
+| 1 | Birds in a wrong place | at most 10% | 6.4% | 5.3% | 0.5 to 12.5 | met within the uncertainty |
+| 2 | Photos with more than 10% of the birds in a wrong place | at most 25% | 21% | 11.8% (4 of 34) | 2.5 to 23.5 | clearly met |
+| 3 | Photos with more than half in a wrong place | at most 10% | 7% | 2.9% (1 of 34) | 0 to 9.7 | clearly met |
+| 4 | Good stages that are offered with a band | at least 70% | 74% | 75% (33 of 44) | 61 to 87 | met within the uncertainty |
+| 5 | Better than the lower half of the photo | at least 20 points | 30 | 27 points | 15 to 40 | met within the uncertainty |
+| 6 | Pairs of a good stage and none in the right order | at least 90% | | 98.9% | 96.7 to 100 | clearly met |
+| 7 | Offered photos that are no stage | at most 10% | | 0 of 49 | 0 to 7 | clearly met |
+| 8 | Good stages that are offered | at least 80% | | 87% (47 of 54) | 78 to 96 | met within the uncertainty |
+
+The column for dev is for the same head and the 36 dev photos. There are no numbers for the score, because it was fitted on these photos. The interval of the seventh criterion is an exact one, because drawing from 49 photos without an error always gives 0.
+
+So the result is good enough to use the map, but with 34 photos we can't exclude that over 10% of the birds are in a wrong place.
+
+We also looked at numbers without a criterion:
+
+- **The score doesn't warn about a wrong map.** All four photos with more than 10% of the birds in a wrong place are good stages for the labeler, and have a score of at least 0.91. Only the certainty of the head can warn.
+- **The certainty helped less than on COCO.** Without the rule of 80%, beaker would offer 41 instead of 34 photos with a band, and 7.7% instead of 5.3% of the birds would be in a wrong place. Of the eight photos with more than 10%, the rule takes the band away from two, corrects two and leaves four as they are. It also costs five photos whose band would have been right.
+- Compared to the rows in which the photo's own birds swim or stand, 17 points fewer birds are in a wrong place (6 to 28).
+- The end of the sky is within 5% of the height of the photo for 94% of the good stages. With the horizon by hand, the size of a bird at 70% of the height would change by less than 25% in 93% of the photos.
+
+**The second labeling.** On the 24 photos that two agents labeled, both agree which ones are good stages, and 92% of the area has the same kind of surface (86 to 97). If one of them is judged by the other, 2% and 4% of the birds are in a wrong place (0.4 to 3 and 0.1 to 11). These 24 photos happen to include all four photos with a wrong band, and only 12 that are offered with one, so 14% of the birds are in a wrong place according to either labeler (1 to 33). The two agree about the errors, so these are errors of the head and not of the labels. The photos for the second labeling were drawn before anyone had labeled any. That all four are among them is a coincidence with a chance of about 1%, and it shows how much the result depends on single photos.
+
+### The worst and some typical photos
+
+![Six test photos with bands, a horizon and some birds](../models/stages-test.jpg)
+
+Birds are placed at random in the bands of water (blue) and ground (orange). The white ones are in a right place according to the labels, and the red ones in a wrong place. The dashed line is the horizon, if it is in the photo. The first row has the three photos with the most birds in a wrong place, and the second row three that were drawn at random from the 30 photos with at most 10%:
+
+1. A wet beach, which the head takes for shallow water. All birds are in a wrong place.
+2. High grass behind a lawn (44%).
+3. A strip of high grass in front of a meadow (17%).
+4. Gravel and grass.
+5. The head finds both the water and the bank.
+6. A blurred field behind a wire. The band is right according to the labels, but the added birds would seem to float in front of the blur.
+
+In the fourth photo with more than 10% of the birds in a wrong place, some walkers on a gravel bank stand on the rocks at its edge (11%).
+
+### Good stages without a band
+
+Of the 44 good stages with water or ground, 11 are not offered with a band. Six of them have a score above 0.5, but the head isn't certain enough: dark soil with leaves, paving stones, stone steps, a concrete terrace, rocks, and a meadow in front of a mountain. Five have a score below 0.5: soil with flowers, a street in front of a hall, a railing, the floor of a forest, and a garden with a person. Only the meadow is a landscape.
+
+
+## Limitations
+
+- **High grass** is still taken for a lawn sometimes, although it was rare in the photos of reeds that we kept out of the training (1%). This is the most common error in the test.
+- **Wet sand** with a reflection looks like water.
+- **Blurred backgrounds** count as ground if the labelers could tell what they are. Nothing warns that a sharp bird in them looks odd.
+- **Photos without birds** are only in the training of the map. The score learned from photos with birds, so we don't know how well it works for landscapes without any.
+- All labels for the test and for dev are by agents and by the author, who are AI models. They may share errors that the second labeling doesn't show.
+- The judgment of what a good stage is comes from the author alone, who looked at 590 small pictures. The labelers of the test agreed with the resulting score, but we didn't ask any people.
+
+## Credits
+
+The map learned from the [COCO-Stuff](https://github.com/nightrome/cocostuff) annotations by Holger Caesar, Jasper Uijlings and Vittorio Ferrari, and the [COCO](https://cocodataset.org) annotations of the COCO Consortium, which are both under CC BY 4.0. We merged their classes into four and reduced them to 40 x 40 cells.
+
+The photos in the picture above, from left to right, with bands and birds added by us:
+
+| | Photographer | License |
+|---|---|---|
+| 1 | [diegodacal](https://www.flickr.com/photo.gne?id=5601613616) on Flickr | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/), also for our version of this photo |
+| 2 | [Jake B](https://www.inaturalist.org/photos/554580612) on iNaturalist | CC0 |
+| 3 | [Aurélien Coste](https://www.inaturalist.org/photos/243338130) on iNaturalist | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| 4 | [Madison Hart](https://www.inaturalist.org/photos/428894215) on iNaturalist | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| 5 | [juliejordanscott](https://www.flickr.com/photo.gne?id=5257423759) on Flickr | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
+| 6 | [Mr. Satterly](https://www.inaturalist.org/photos/400471891) on iNaturalist | CC0 |
+
+The pages of all test photos are in `detector_model/results/stages-test.csv`, and the result for each of them is in `stages-test-rows.csv`.
