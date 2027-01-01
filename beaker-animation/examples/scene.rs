@@ -26,7 +26,7 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use beaker_animation::clip::Made;
 use beaker_animation::draw::Puppet;
-use beaker_animation::scene::{Choice, Plot, Reel, Scene, Stage};
+use beaker_animation::scene::{Changes, Choice, Plot, Reel, Scene, Stage};
 use beaker_animation::{Act, Clip, Moves, Part, Reason, Rig, Skin, Wish};
 use beaker_collage::geometry::median;
 use beaker_collage::image::imageops::{overlay, resize, FilterType};
@@ -66,6 +66,7 @@ fn main() -> Result<()> {
         _ => (None, None, Vec::new()),
     };
     let choice = Choice {
+        changes: Changes::default(),
         stage,
         size: size(&options)?,
         seconds: options.get("seconds", 12.0),

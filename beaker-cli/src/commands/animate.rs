@@ -11,7 +11,7 @@ use beaker::animation::clip::Made;
 use beaker::animation::draw::Puppet;
 use beaker::animation::scene::explain::label;
 use beaker::animation::scene::paint::skin;
-use beaker::animation::scene::{self, Actor, Choice, Reel, Stage};
+use beaker::animation::scene::{self, Actor, Changes, Choice, Reel, Stage};
 use beaker::animation::{
     Act, Clip, Lively, Moves, Part, Reason, Rig, Scene, Skin, Source, Way, Wish,
 };
@@ -516,6 +516,7 @@ fn in_scene(cast: &Cast, set: Option<Set>, args: &Animate, watch: &Watch) -> Res
     let there = there.collect();
     let wishes = wishes(cast, args);
     let choice = Choice {
+        changes: Changes::default(),
         stage,
         size: args.size,
         seconds: args.seconds,
