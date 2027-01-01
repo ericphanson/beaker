@@ -4,7 +4,7 @@ use std::sync::Mutex;
 
 use beaker_animation::scene::paint::{Layer, Look};
 
-use super::animation::{knob, turn};
+use super::animation::{go, knob, turn};
 use super::*;
 use crate::collage::animation::{Way, SECONDS};
 
@@ -488,6 +488,14 @@ fn a_scene_is_as_lively_as_somebody_wants() {
         }
         wait(&mut gui);
         assert!(wish(&gui) == first);
+        // The page Collages has nothing of that.
+        go(&mut gui, Place::Collages);
+        settle(&mut gui);
+        if size == PHONE {
+            open_tab(&mut gui, "Birds");
+        }
+        assert_sees(&gui, &["Choose birds"]);
+        assert!(!sees(&gui, "How many"));
     }
 }
 

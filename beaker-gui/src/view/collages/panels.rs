@@ -718,6 +718,7 @@ impl Collages {
     /// The birds to choose from. In a scene, birds can also be `without_place`, for these reasons.
     pub fn members(&mut self, ui: &mut Ui, cx: &mut Cx, without_place: Option<Vec<(u32, String)>>) {
         let mut touched = None;
+        let is_scene = without_place.is_some();
         // Those that are out come first, because the others can be seen in the picture.
         let seats = self.seats();
         let left_out = match without_place {
@@ -748,7 +749,6 @@ impl Collages {
                 cx.act(Action::Enter(Step::Birds));
             }
         };
-        let is_scene = self.is_scene();
         if is_desk {
             if is_scene {
                 self.show_most(ui);

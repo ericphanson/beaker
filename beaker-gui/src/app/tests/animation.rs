@@ -14,7 +14,7 @@ fn animation(size: [f32; 2]) -> Gui<'static> {
     gui
 }
 
-fn go(gui: &mut Gui, place: Place) {
+pub(super) fn go(gui: &mut Gui, place: Place) {
     let ctx = gui.ctx.clone();
     gui.state_mut().views.collages.set_way(Way::Places);
     gui.state_mut().apply(Action::Go(place), &ctx);
