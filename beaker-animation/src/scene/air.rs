@@ -72,8 +72,7 @@ impl Air {
     pub fn new(scene: &Scene, maps: &RgbImage) -> Option<Self> {
         let scenery = scene.stage.scenery?;
         let number = Scenery::ALL.iter().position(|one| *one == scenery)?;
-        // What hides the feet of birds would have to move as well.
-        if scene.wind.strength == 0.0 || scene.cover.is_some() {
+        if scene.wind.strength == 0.0 {
             return None;
         }
         let map = Map {
@@ -170,7 +169,8 @@ impl Air {
         }
     }
 
-    /// The canvas at a moment, without the birds. `picture` is what is behind them, in the size that [`finer`] gives.
+    /// The canvas at a moment, without the birds. `picture` is what is behind them, or the part of it that is in front of some of
+    /// them, in the size that [`finer`] gives.
     pub(super) fn draw(&self, scene: &Scene, time: f32, picture: &RgbaImage) -> RgbaImage {
         let [width, height] = scene.size;
         let mut canvas = RgbaImage::new(width, height);

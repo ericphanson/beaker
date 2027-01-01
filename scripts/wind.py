@@ -34,15 +34,16 @@ def blurred(map, part):
     return cv2.GaussianBlur(map.astype(np.float32), (0, 0), part * map.shape[0])
 
 
-def clouds(gray, x, y):
+def clouds(picture, x, y, end=0.8):
     """Faster farther up, where clouds are nearer, and still at the horizon."""
     sides = ramp(x, 0, 0.08) * (1 - ramp(x, 0.92, 1))
-    up = np.clip((0.8 - y) / 0.8, 0, 1) ** 0.7 * ramp(y, 0, 0.05)
+    up = np.clip((end - y) / end, 0, 1) ** 0.7 * ramp(y, 0, 0.05)
     return sides * up, 0 * x, DRIFTS
 
 
-def grasses(gray, x, y):
+def grasses(picture, x, y):
     """Only the blades, and their tips go farthest. The paper between them stays still."""
+    gray = np.asarray(Image.fromarray(picture).convert("L"))
     around = cv2.medianBlur(gray, 61).astype(np.float32)
     thin = np.abs(gray.astype(np.float32) - around) > 14
     blades = ramp(blurred(thin, 0.012), 0.08, 0.3)
@@ -51,20 +52,41 @@ def grasses(gray, x, y):
     return far, 0.35 * far, SWAYS
 
 
+def dunes(picture, x, y):
+    """The grass on the dunes, whose tips go farthest, in front of clouds. The sand and the sun stay still."""
+    color = cv2.cvtColor(picture, cv2.COLOR_RGB2HSV)[..., 1] / 255.0
+    warm = picture[..., 0].astype(np.float32) - picture[..., 2]
+    dark = ramp(-picture.mean(axis=2), -95, -60)
+    grass = np.maximum(ramp(blurred(color, 0.004), 0.3, 0.45) * ramp(warm, 20, 45), dark) * ramp(y, 0.6, 0.62)
+    # How much grass is below each place: the tufts are about a tenth of the picture high.
+    tuft = 0.09 * len(y)
+    below = np.zeros_like(x)
+    for row in reversed(range(len(y) - 1)):
+        below[row] = grass[row + 1] * (below[row + 1] + 1)
+    far = ramp(below, 0, tuft) * ramp(blurred(grass, 0.006), 0.2, 0.6)
+    # Single stalks are higher than the rest, and the sky beside them goes with them.
+    stalks = np.ones((round(0.025 * len(y)), 1), np.uint8)
+    far = blurred(cv2.dilate(far, stalks, anchor=(0, 0)), 0.008)
+    sun = np.hypot((x - 0.54) * picture.shape[1] / len(y), y - 0.55)
+    sky, _, _ = clouds(picture, x, y, end=0.6)
+    sky *= ramp(sun, 0.05, 0.25)
+    return np.where(y < 0.6, sky, far), np.where(y < 0.6, 0, 0.15 * far), np.where(y < 0.6, DRIFTS, SWAYS)
+
+
 def map_of(name):
     still = np.full((*SIZE[::-1], 3), (128, 128, SWAYS), np.uint8)
-    moves = {"clouds": clouds, "grasses": grasses}.get(name)
+    moves = {"clouds": clouds, "grasses": grasses, "dunes": dunes}.get(name)
     if moves is None:
         return still
     picture = Image.open(PICTURES / f"{name}.webp").convert("RGB")
     size = (WIDTH, round(WIDTH * picture.height / picture.width))
-    gray = np.asarray(picture.resize(size, Image.Resampling.BOX).convert("L"))
+    picture = np.asarray(picture.resize(size, Image.Resampling.BOX))
     y, x = np.mgrid[0 : size[1], 0 : size[0]].astype(np.float32)
-    *way, kind = moves(gray, x / size[0], y / size[1])
+    *way, kind = moves(picture, x / size[0], y / size[1])
     for k, far in enumerate(way):
         small = cv2.resize(far, SIZE, interpolation=cv2.INTER_AREA)
         still[..., k] = (128 + 127 * small).round().clip(1, 255)
-    still[..., 2] = kind
+    still[..., 2] = cv2.resize(0 * x + kind, SIZE, interpolation=cv2.INTER_NEAREST)
     return still
 
 

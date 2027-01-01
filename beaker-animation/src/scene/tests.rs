@@ -1619,7 +1619,7 @@ fn the_wind_moves_grass_and_clouds_and_nothing_else() {
         let air = windy(scenery, choice(1, Plot::Rest)).2;
         let drifts = air.map(|air| air.only_drifts);
         let wanted = match scenery {
-            Scenery::Grasses => Some(false),
+            Scenery::Grasses | Scenery::Dunes => Some(false),
             Scenery::Clouds => Some(true),
             _ => None,
         };

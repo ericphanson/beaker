@@ -103,9 +103,9 @@ struct Sticker {
 struct Set {
     plan: Planned,
     wish: Wish,
-    /// Without a mesh if nothing in it moves.
+    /// The picture behind the birds, and the part of it that is in front of them. Without a mesh if nothing in it moves.
     behind: Option<Sticker>,
-    front: Option<TextureHandle>,
+    front: Option<Sticker>,
     /// In the order of `Planned::birds`, as soon as all are there.
     stickers: Vec<Option<Arc<Sticker>>>,
     explained: Option<(Explained, Vec<Layer>)>,
@@ -192,18 +192,19 @@ impl Set {
         move |at| canvas.min + vec2(at.x, at.y) * times
     }
 
-    /// Draws the picture behind the birds, as the wind moves it at this moment.
-    fn paint_stage(&self, painter: &Painter, canvas: Rect, opacity: f32) {
-        let Some(behind) = &self.behind else {
+    /// Draws the picture behind the birds, or the part of it in front of them, as the wind moves it at this moment.
+    fn paint_stage(&self, painter: &Painter, canvas: Rect, part: &Option<Sticker>, opacity: f32) {
+        let Some(part) = part else {
             return;
         };
         let layers = self.frames.layers();
-        match layers.first().filter(|layer| layer.look == Look::Stage) {
-            Some(stage) => {
-                let to_screen = self.to_screen(canvas);
-                painter.extend(picture(stage, behind, |_| opacity, &to_screen));
+        let stage = layers.first().filter(|layer| layer.look == Look::Stage);
+        let to_screen = self.to_screen(canvas);
+        match stage.and_then(|stage| picture(stage, part, |_| opacity, &to_screen)) {
+            Some(moved) => {
+                painter.add(moved);
             }
-            None => whole(painter, canvas, &behind.texture, opacity),
+            None => whole(painter, canvas, &part.texture, opacity),
         }
     }
 
@@ -229,11 +230,7 @@ impl Set {
                 Look::Plain(color) => {
                     painter.add(plain(layer, color, part, &to_screen));
                 }
-                Look::Front => {
-                    if let Some(front) = &self.front {
-                        whole(painter, canvas, front, part.of(1.0));
-                    }
-                }
+                Look::Front => self.paint_stage(painter, canvas, &self.front, part.of(1.0)),
                 // Beaker's pictures have no birds of their own, and the stage is there already.
                 Look::Own(_) | Look::Stage | Look::Bones(_) | Look::Tag(_) => {}
             }
@@ -465,9 +462,10 @@ impl Scenes {
                 size,
             } => {
                 if let Some(set) = self.set(number) {
+                    let sticker = sticker("scene", 0, size);
                     match is_front {
-                        true => set.front = Some(texture("scene", size, &bytes)),
-                        false => set.behind = sticker("scene", 0, size),
+                        true => set.front = sticker,
+                        false => set.behind = sticker,
                     }
                 }
             }
@@ -737,11 +735,11 @@ impl Collages {
         };
         let paint_stage = || {
             if let Some(shown) = shown {
-                shown.paint_stage(&painter, canvas, share);
+                shown.paint_stage(&painter, canvas, &shown.behind, share);
             }
         };
         if let Some(before) = before {
-            before.paint_stage(&painter, canvas, 1.0);
+            before.paint_stage(&painter, canvas, &before.behind, 1.0);
             // It is the same picture, but maybe in another wind.
             if blends {
                 paint_stage();
