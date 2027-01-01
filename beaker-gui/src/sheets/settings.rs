@@ -276,17 +276,19 @@ fn models(ui: &mut Ui, cx: &mut Cx) {
     section(ui, "Models");
     let needed = [Role::Detect, Role::Identify, Role::Quality, Role::Cutout];
     let mut missing = 0;
-    for role in needed.into_iter().chain([Role::Joints]) {
+    for role in needed {
         let (title, note) = super::models::about(role);
-        let bytes = work::missing(role, &cx.settings.options);
-        let load = cx.status.loads.iter().find(|load| load.role == role);
+        let options = &cx.settings.options;
+        let bytes = work::missing_of(role, options);
+        let load = super::models::load(role, cx.status, options);
         let end = match (bytes, load) {
             (None, _) => "Downloaded".into(),
             (_, Some(load)) => load.numbers(),
             (Some(bytes), _) => format!("{} MB", megabytes(bytes)),
         };
-        // A browser downloads all of them but the one that has to be asked for.
-        if work::ASKS && needed.contains(&role) || cx.settings.options.roles().contains(&role) {
+        // A browser downloads all of them, and the analysis those that it needs.
+        let is_needed = options.roles().contains(&role) && work::missing(role, options).is_some();
+        if work::ASKS || is_needed {
             missing += bytes.unwrap_or(0);
         }
         line(ui, title, note, End::Text(&end));
