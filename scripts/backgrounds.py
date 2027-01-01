@@ -20,7 +20,7 @@ import urllib.request
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image, ImageCms, ImageFilter
 
 SIDE = 2400
 # The bytes of one picture. One with much detail gets fewer pixels before its quality suffers.
@@ -33,6 +33,7 @@ ACROSS = 4
 # Half of the width of the strip that hides a fold, in pixels.
 FOLD = 9
 AGENT = {"User-Agent": "beaker-tools/0.1"}
+Image.MAX_IMAGE_PIXELS = None
 
 
 def scan(entry, folder):
@@ -41,7 +42,20 @@ def scan(entry, folder):
         request = urllib.request.Request(entry["scan"], headers=AGENT)
         with urllib.request.urlopen(request, timeout=120) as answer:
             file.write_bytes(answer.read())
-    return Image.open(file).convert("RGB")
+    return in_srgb(Image.open(file))
+
+
+def in_srgb(picture):
+    """Some museums save in Adobe RGB, and the colors would be pale without the profile."""
+    profile = picture.info.pop("icc_profile", None)
+    if profile:
+        profile = ImageCms.ImageCmsProfile(io.BytesIO(profile))
+        if "srgb" not in ImageCms.getProfileDescription(profile).lower():
+            picture = ImageCms.profileToProfile(
+                picture, profile, ImageCms.createProfile("sRGB"), outputMode="RGB"
+            )
+            picture.info.pop("icc_profile", None)
+    return picture.convert("RGB")
 
 
 def without_fold(picture, at):
@@ -95,15 +109,8 @@ def main():
     args.scans.mkdir(parents=True, exist_ok=True)
     file = args.to / "backgrounds.json"
     entries = json.loads(file.read_text())
-    down = -(-len(entries) // ACROSS)
-    previews = Image.new("RGB", (ACROSS * PREVIEW, down * PREVIEW))
-    for number, entry in enumerate(entries):
-        row, column = divmod(number, ACROSS)
-        place = (column * PREVIEW, row * PREVIEW)
-        made = args.to / f"{entry['name']}.webp"
+    for entry in entries:
         if args.names and entry["name"] not in args.names:
-            picture = Image.open(made).convert("RGB")
-            previews.paste(square(picture, entry["focus"]), place)
             continue
         picture = scan(entry, args.scans)
         if fold := entry.get("fold"):
@@ -116,8 +123,14 @@ def main():
         entry["color"] = [round(c) for c in np.asarray(picture).mean(axis=(0, 1))]
         data, how = small_enough(picture, entry.get("soft"))
         entry["size"] = list(Image.open(io.BytesIO(data)).size)
-        made.write_bytes(data)
+        (args.to / f"{entry['name']}.webp").write_bytes(data)
         print(f"{entry['name']}: {how}, {len(data)} bytes")
+    down = -(-len(entries) // ACROSS)
+    previews = Image.new("RGB", (ACROSS * PREVIEW, down * PREVIEW))
+    for number, entry in enumerate(entries):
+        row, column = divmod(number, ACROSS)
+        picture = Image.open(args.to / f"{entry['name']}.webp").convert("RGB")
+        place = (column * PREVIEW, row * PREVIEW)
         previews.paste(square(picture, entry["focus"]), place)
     data = webp(previews, 72)
     (args.to / "previews.webp").write_bytes(data)

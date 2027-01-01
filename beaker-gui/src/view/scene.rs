@@ -12,7 +12,7 @@ use beaker::count;
 use beaker::geometry::PixelRect;
 use beaker_animation::scene::frame::read;
 use beaker_animation::scene::paint::{Layer, Look};
-use beaker_animation::scene::MARKED;
+use beaker_animation::scene::{Stage, MARKED};
 use beaker_animation::{Bone, Reason};
 use egui::epaint::{Mesh, RectShape, Vertex, WHITE_UV};
 use egui::{
@@ -874,12 +874,12 @@ impl Collages {
             if is_desk {
                 row.ui.end_row();
             }
-            for (k, &scenery) in Scenery::ALL.iter().enumerate() {
+            for scenery in Stage::sceneries() {
                 let is_now = now == Some(scenery);
                 let paint = |painter: &Painter, place: Rect| {
                     colored(Some(scenery.origin().color))(painter, place);
                     if let Some(previews) = previews {
-                        let part = part(k, Scenery::ALL.len(), PREVIEWS_ACROSS);
+                        let part = part(scenery as usize, Scenery::ALL.len(), PREVIEWS_ACROSS);
                         let picture = RectShape::filled(place, 6.0, Color32::WHITE);
                         painter.add(picture.with_texture(previews.id(), part));
                     }

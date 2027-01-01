@@ -46,9 +46,9 @@ By default, all birds are about equally large. With `Dial::Sizes`, an eagle is l
 
 ## Backgrounds
 
-`backgrounds/` has twelve pictures that are in the public domain: paintings, Japanese prints and photographs of skies, water and land. There are also six photos of places that Eric P. Hanson took for beaker (CC0). `backgrounds.json` lists them with their sources, which `beaker pictures` prints, and `just backgrounds FOLDER` makes the WebP files from the scans in a folder, or downloads those that are missing.
+`backgrounds/` has 26 pictures that are in the public domain: paintings, drawings, Japanese prints and photographs of skies, water, woods, mountains, fields and towns. There are also six photos of places that Eric P. Hanson took for beaker (CC0). `backgrounds.json` lists them with their sources, which `beaker pictures` prints, and `just backgrounds FOLDER` makes the WebP files from the scans in a folder, or downloads those that are missing. It converts the colors of a scan to sRGB. The files have 10 MB together. They are a part of the command and the desktop GUI, and the website downloads each one when somebody chooses it.
 
-- **What makes a good one:** Birds are the subject, so a background needs large quiet areas and little contrast. Dark, white and colorful birds all have to stand out from it. We compared about 50 pictures behind the same birds. We left out most photographs of forests, reeds and waves, because they have as much fine detail as feathers, and pictures in the colors of the birds.
+- **What makes a good one:** Birds are the subject, so a background needs large quiet areas and little contrast. Dark, white and colorful birds all have to stand out from it. We compared about 50 pictures behind the same birds. We left out most photographs of forests, reeds and waves, because they have as much fine detail as feathers, and pictures in the colors of the birds. Fourteen others came later, for habitats that had few pictures or none, such as forest, rock and snow, and town.
 - **`Backdrop`** fills a canvas of any shape with a picture. Its `focus` is a point that stays visible. A program decodes the file, because the crate has no decoder for WebP. `Arrangement::picture_on` draws birds on the canvas, and `Backdrop::under` puts it behind a pattern.
 - **Birds on a picture** have a white border of 0.8% instead of 2.2% (`Finish::on_picture`). Without any border, dark birds merge with each other and with dark pictures. With the usual one, they look like stickers. Names have a soft halo, so that they can be read on light and dark parts of the picture.
 - **`backdrop::suiting`** scores the pictures for some birds, for the order in the GUI and for `--background picture`, which takes one of the best (`backdrop::best`). It never takes one of the photos of places, because birds only look at home there if they have their true size, as in a scene.
@@ -72,17 +72,17 @@ By default, all birds are about equally large. With `Dial::Sizes`, an eagle is l
 | `reeds` | Yellow-breasted Rail, 1836 | Robert Havell after John James Audubon | [National Gallery of Art](https://www.nga.gov/artworks/32470) |
 | `marigold` | Marsh Marigold (Caltha palustris), 1924 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26116) |
 | `iris` | Western Blue Flag (Iris missouriensis), 1933 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26083) |
-| `grass` | The Large Piece of Turf, 1503 | Albrecht Dürer | [Albertina, via Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Albrecht_D%C3%BCrer_-_The_Large_Piece_of_Turf,_1503_-_Google_Art_Project.jpg) |
-| `phlox` | Prairie Titlark, 1830 | Robert Havell after John James Audubon | [National Gallery of Art](https://www.nga.gov/artworks/30599) |
+| `grass` | The Large Piece of Turf, 1503 | Albrecht Dürer | [Albertina](https://sammlungenonline.albertina.at/objects/39098) |
+| `phlox` | Prairie Titlark | Robert Havell, Jr. after John James Audubon | [National Gallery of Art](https://www.nga.gov/artworks/30599) |
 | `mushrooms` | Untitled (Study of Mushrooms), 1880 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26503) |
 | `campion` | Moss Campion (Silene acaulis), 1924 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26134) |
 | `poppies` | Mexican Poppy (Eschscholtzia mexicana), 1927 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26125) |
 | `thistle` | Thistle (Cirsium arizonica), 1938 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26392) |
 | `cactus` | Lloyd's Strawberry Cactus (Echinocereus lloydii), 1925 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26108) |
-| `fern` | Three fern fronds, 19th century | Unknown artist | [Wellcome Collection](https://wellcomecollection.org/works/ccfgcanx) |
-| `pine` | Ponderosa pine, about 1857 | Unknown artist | [Wellcome Collection](https://wellcomecollection.org/works/v9ynte87) |
-| `shells` | Snails, about 1575 | Joris Hoefnagel | [National Gallery of Art](https://www.nga.gov/artworks/69870) |
-| `log` | The Fallen Tree, 1804 | Robert Hills | [Yale Center for British Art, via Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Robert_Hills_-_The_Fallen_Tree_-_B1977.14.5910_-_Yale_Center_for_British_Art.jpg) |
+| `fern` | Three fern fronds | Unknown artist | [Wellcome Collection](https://wellcomecollection.org/works/ccfgcanx) |
+| `pine` | Ponderosa pine (Pinus ponderosa Douglas ex Lawson & P. Lawson): two trees in open landscape, about 1857 | Unknown artist | [Wellcome Collection](https://wellcomecollection.org/works/v9ynte87) |
+| `shells` | Plate 50: A Partial Mantis Shrimp with Tower Snail Shells, about 1575 to the 1590s | Joris Hoefnagel | [National Gallery of Art](https://www.nga.gov/artworks/69870) |
+| `log` | The Fallen Tree, 1804 | Robert Hills | [Yale Center for British Art](https://collections.britishart.yale.edu/catalog/tms:9738) |
 | `stump` | Studies of the trunk, blossoms and fruit of a wild apple tree (Malus sylvestris), 1788 | Ludwig Pfleger | [The Metropolitan Museum of Art](https://www.metmuseum.org/art/collection/search/388418) |
 | `rock` | Study of a rock, early 19th century | Unknown artist | [The Metropolitan Museum of Art](https://www.metmuseum.org/art/collection/search/343295) |
 | `larch` | Western Larch (Larix occidentalis), 1923 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26546) |
@@ -90,15 +90,15 @@ By default, all birds are about equally large. With `Dial::Sizes`, an eagle is l
 | `winterberry` | Winterberry (Ilex verticillata), 1920 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26577) |
 | `willow` | Pussy Willow (Salix discolor), 1920 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26246) |
 | `alder` | Hazel Alder (Alnus regosa), 1920 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26066) |
-| `ardisia` | Ardisia solanacea, branch with flowers and fruit, 1685 | Hendrik van Rheede | [Wellcome Collection](https://wellcomecollection.org/works/ypy84zcw) |
-| `nutmeg` | Myristica malabarica, branch with fruit and flowers, 1683 | Hendrik van Rheede | [Wellcome Collection](https://wellcomecollection.org/works/hxhmzq2r) |
+| `ardisia` | A plant (Ardisia solanacea): branch with flowers and fruit and separate flowers, fruit and seeds, 1685 | Hendrik van Rheede | [Wellcome Collection](https://wellcomecollection.org/works/ypy84zcw) |
+| `nutmeg` | A plant (Myristica malabarica): branch with fruit, kernels, flowers and floral segments, 1683 | Hendrik van Rheede | [Wellcome Collection](https://wellcomecollection.org/works/hxhmzq2r) |
 | `apple` | The same sheet as for the stump | Ludwig Pfleger | [The Metropolitan Museum of Art](https://www.metmuseum.org/art/collection/search/388418) |
 | `maple` | Untitled (Autumn Leaves), 1877 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26507) |
 | `kite` | Kite Flying, about 1766 | Suzuki Harunobu | [The Metropolitan Museum of Art](https://www.metmuseum.org/art/collection/search/54541) |
-| `balloon` | Aerostation, about 1785 | Unknown artist | [Smithsonian Libraries](https://library.si.edu/digital-library/book/scrapbookofearly00upco) |
+| `balloon` | Luchtballon van de heer Augustin, 1806 | Unknown artist | [Rijksmuseum](https://id.rijksmuseum.nl/200548587) |
 | `moon` | Full Moon, 1864 | Lewis M. Rutherfurd | [National Gallery of Art](https://www.nga.gov/artworks/213437) |
 
-The museums have released their scans under CC0, or list the works as public domain.
+The museums have released their scans under CC0 1.0 or marked them with the Public Domain Mark 1.0 (`license` in `decorations.json`). The same is true for the backgrounds.
 
 - **A decoration is a `Bird`** without a head (`Decoration::cutout`), so everything that places, turns and draws birds also works for it. A program adds the cutouts after its birds and calls `decor::spot` and `Arrangement::add` for each. `Bird::is_decoration` tells them apart, because decorations are never counted, named or used to choose a color. They have no border and no shadow. We compared both with several strengths: a border fills the gaps between leaves, and a shadow blurs them.
 - **`decor::spot`** finds a place where the decoration belongs and where there is room. Plants stand on the lower edge of the canvas, branches reach in from a side or from above, and what flies is in the sky. Behind birds, at least half of a plant is visible. In front of them, it can only cover the lowest fifth of a bird, and never a head or a bill. This hides feet that are missing because the bird stood in grass or water. Names, the paper of a heart and other decorations stay free, too. If there is no room, a decoration gets smaller, down to 42% of its usual size.

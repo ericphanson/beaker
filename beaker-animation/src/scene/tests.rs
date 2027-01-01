@@ -484,7 +484,7 @@ fn birds_do_what_their_photos_show() {
 #[test]
 fn every_stage_takes_all_birds_that_have_a_place_there() {
     let (birds, skins) = birds(&[Flying, OnGround, InWater]);
-    for &scenery in Scenery::ALL {
+    for scenery in Stage::sceneries() {
         let stage = Some(Stage::of(scenery));
         let choice = Choice {
             stage,
@@ -1639,7 +1639,7 @@ fn only_photos_of_places_have_a_light() {
         let (_, scene) = in_place(scenery, &[(SPARROW, &[OnGround])], light);
         scene.light
     };
-    for &scenery in Scenery::ALL {
+    for scenery in Stage::sceneries() {
         assert!(light(scenery, 0.0).is_none(), "{scenery:?}");
         assert_eq!(light(scenery, 1.0).is_none(), !scenery.is_place());
     }
@@ -1864,7 +1864,7 @@ fn the_wind_moves_grass_and_clouds_and_nothing_else() {
         .to_rgb8()
         .dimensions();
     assert_eq!((width, height), (160, 112 * Scenery::ALL.len() as u32));
-    for &scenery in Scenery::ALL {
+    for scenery in Stage::sceneries() {
         let air = windy(scenery, choice(1, Plot::Rest)).2;
         let drifts = air.map(|air| air.only_drifts);
         let wanted = match scenery {

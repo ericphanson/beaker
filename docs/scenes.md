@@ -137,7 +137,7 @@ We measured this with 217 CC0 birds (`pace.rs` in the examples). On the move, st
 
 ## Wind
 
-In some of beaker's pictures, among them all photos, something always moves a little: grass and leaves sway, and clouds drift. `Choice.wind` and `--wind` make the wind stronger or weaker. 1 is the usual strength, and at 0 there is none.
+In some of beaker's pictures, among them the photos of the dunes, the park, the farm and the common, something always moves a little: grass and leaves sway, and clouds drift. `Choice.wind` and `--wind` make the wind stronger or weaker. 1 is the usual strength, and at 0 there is none.
 
 **One wind for everything.** `wind.rs` says how strong the wind is at each moment and place of a scene, so whatever moves in a scene moves in the same air. In 36 seconds, six to nine gusts cross the picture at uneven times, each within 1.6 seconds, and the breeze between them never quite stops. Strong gusts come when the birds rest, if that is possible. The wind is a formula without a memory and is the same on every device, and the loop has no seam.
 
@@ -198,7 +198,7 @@ These are the pictures that come with beaker. Heights are fractions of the heigh
 | forest | 0.40 | 0.40 | | | forest |
 | glade | 0 | 0.33 | | 0.56 to 0.95 | forest, town or garden |
 
-The last six are photos of real places (`Scenery::is_place`). Beaker never chooses them by itself, so they only appear if somebody asks for them.
+The last six are photos of real places (`Scenery::is_place`). Beaker never chooses them by itself, so they only appear if somebody asks for them. The other backgrounds have no stage, so they can only be behind a collage, including one whose birds move in their places (`--layout`).
 
 **Which one is chosen.** First, the stage needs a place for the birds: water if some swim, ground if some walk. Among those that have it, beaker takes the one that looks most like the habitats in the photos. Water without swimmers and ground without walkers count against a picture, because they look empty, unless up to seven birds sit on something there. Without a habitat, beaker takes the first one in the table that suits. If birds hide their feet, each of them counts for the dunes, where they can stand behind the grass. If some birds are on the ground and others on the water, only the sea and the waves are left.
 

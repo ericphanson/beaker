@@ -89,6 +89,20 @@ pictures![
     Marsh "marsh",
     Forest "forest",
     Glade "glade",
+    Beeches "beeches",
+    Ferns "ferns",
+    Brook "brook",
+    Jungle "jungle",
+    Boulders "boulders",
+    Granite "granite",
+    Snow "snow",
+    Lake "lake",
+    Ice "ice",
+    Mist "mist",
+    Desert "desert",
+    Harbor "harbor",
+    Sunrise "sunrise",
+    Bois "bois",
 ];
 
 /// All pictures in one small file in WebP: squares in rows of [`PREVIEWS_ACROSS`], in the order of [`Scenery::ALL`].
@@ -366,6 +380,7 @@ impl Backdrop {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::credit::FREE;
     use crate::made_up;
     use image::codecs::webp::WebPDecoder;
     use image::{ImageDecoder, Rgb, Rgba};
@@ -377,7 +392,7 @@ mod tests {
         for scenery in Scenery::ALL {
             let origin = scenery.origin();
             assert_eq!(origin.name, *scenery);
-            assert_eq!(origin.license, "CC0 1.0");
+            assert!(FREE.contains(&origin.license), "{scenery:?}");
             let has_page = |source: &str| source.starts_with("https://");
             assert!(origin.source.is_none_or(has_page), "{scenery:?}");
             for text in [origin.title, origin.author] {
@@ -395,7 +410,7 @@ mod tests {
     #[test]
     fn every_picture_is_small_and_has_the_color_of_the_list() {
         let mut all = PREVIEWS.len();
-        assert!(all < 60_000, "{all}");
+        assert!(all < 100_000, "{all}");
         for scenery in Scenery::ALL {
             let file = scenery.file();
             all += file.len();
@@ -410,7 +425,9 @@ mod tests {
                 assert!(is.abs_diff(should) <= 2, "{scenery:?}: {color:?}");
             }
         }
-        assert!(all < 6_000_000, "{all}");
+        // The command and the desktop program contain all of them, so that they work offline. Beyond 20 MB, it may be better to
+        // download a picture when somebody chooses it, as the website does.
+        assert!(all < 12_000_000, "{all}");
     }
 
     /// Red on the left, green in the middle, and blue on the right.
@@ -469,23 +486,43 @@ mod tests {
             }
             birds
         };
-        use Scenery::{
-            Clouds, Dunes, Dusk, Grasses, Mountains, River, Sea, Sky, Sunset, Waves, Woods,
-        };
+        use Scenery::*;
         for (habitat, pictures) in [
-            (Habitat::Forest, &[Woods][..]),
-            (Habitat::Wetland, &[River, Grasses]),
-            (Habitat::RockOrSnow, &[Mountains]),
-            (Habitat::OpenLand, &[Clouds, Grasses, Dunes]),
-            (Habitat::OpenWater, &[River, Dusk, Sunset, Sea, Waves]),
-            (Habitat::Shore, &[Dusk, Sunset, Sea, Waves, Dunes]),
-            (Habitat::TownOrGarden, &[Clouds, Grasses, Woods]),
+            (Habitat::Forest, &[Woods, Beeches, Ferns, Brook, Jungle][..]),
+            (
+                Habitat::Wetland,
+                &[River, Grasses, Brook, Jungle, Lake, Ice, Mist, Bois],
+            ),
+            (
+                Habitat::RockOrSnow,
+                &[Mountains, Brook, Boulders, Granite, Snow, Ice],
+            ),
+            (
+                Habitat::OpenLand,
+                &[Clouds, Grasses, Dunes, Granite, Snow, Desert],
+            ),
+            (
+                Habitat::OpenWater,
+                &[
+                    River, Dusk, Sunset, Sea, Waves, Boulders, Lake, Ice, Mist, Harbor, Bois,
+                ],
+            ),
+            (
+                Habitat::Shore,
+                &[Dusk, Sunset, Sea, Waves, Dunes, Boulders, Harbor],
+            ),
+            (
+                Habitat::TownOrGarden,
+                &[
+                    Clouds, Grasses, Woods, Beeches, Ferns, Lake, Harbor, Sunrise, Bois,
+                ],
+            ),
         ] {
             let birds = from(&[Some(habitat); 3], Pose::OnGround);
             let birds = Vec::from_iter(&birds);
             assert_eq!(best(&birds, 7), best(&birds, 7));
             // Each of them has its turn.
-            let found = BTreeSet::from_iter((0..60).map(|seed| best(&birds, seed)));
+            let found = BTreeSet::from_iter((0..200).map(|seed| best(&birds, seed)));
             assert_eq!(found, pictures.iter().copied().collect(), "{habitat}");
         }
         // The sky suits all birds.
