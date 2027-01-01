@@ -1675,6 +1675,9 @@ impl Collages {
         }
         if !self.has_birds() {
             self.touch = None;
+            if response.clicked() {
+                self.answer(ui, response.interact_pointer_pos());
+            }
             return;
         }
         let kind = self.kind();
