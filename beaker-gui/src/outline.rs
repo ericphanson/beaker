@@ -161,7 +161,11 @@ impl Outlines {
     /// Takes an answer of `work::cut`.
     pub fn put(&mut self, number: u32, traced: Result<Traced, String>) {
         if let Some(entry) = self.all.get_mut((number - FIRST) as usize) {
-            entry.traced = Some(traced);
+            match (&mut entry.traced, traced) {
+                // Without bones, it still has an outline.
+                (Some(Ok(old)), Err(problem)) => old.bones = Some(Err(problem)),
+                (old, new) => *old = Some(new),
+            }
             // An earlier question can be answered in between.
             let waits = entry.asked == Some(true) && entry.is_missing(true);
             entry.asked = entry.asked.filter(|_| waits);

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, bail, Context, Result};
 use beaker::collage::cut_out;
 use beaker::cutout::Cutter;
-use beaker::detector;
+use beaker::detector::{self, Detector};
 use beaker::geometry::PixelRect;
 use beaker::joints::Finder;
 use beaker::models::{self, Choice, Role};
@@ -737,26 +737,26 @@ fn joints(
             continue;
         }
         watch.check()?;
-        let finder = finder.get_or_insert_with(|| {
-            let [detector, head] = [Role::Detect, Role::Joints].map(Choice::from_env);
-            Finder::open(&detector, &head, options.threads, watch)
-        });
         let boxes = Vec::from_iter(left.iter().map(|cut| cut.bird.body.bbox));
-        let found = finder.as_ref().map_err(|error| format!("{error:#}"));
-        let found = found.and_then(|finder| {
-            let found = photo::read(&left[0].path).and_then(|photo| finder.find(&photo, &boxes));
-            found.map_err(|error| format!("{error:#}"))
+        let found = photo::read(&left[0].path).and_then(|photo| {
+            let finder = finder.get_or_insert_with(|| {
+                let [detector, head] = [Role::Detect, Role::Joints].map(Choice::from_env);
+                Finder::open(&detector, &head, options.threads, watch)
+            });
+            let finder = finder.as_ref().map_err(|error| anyhow!("{error:#}"))?;
+            finder.find(&photo, &boxes)
         });
+        let found = found.map_err(|error| format!("{error:#}"));
         for (k, cut) in left.into_iter().enumerate() {
-            let joints = found.as_ref().map(|all| all[k]);
-            if let Some(file) = joints
+            let joints = found.as_ref().map(|all| all[k]).map_err(String::clone);
+            let file = joints
                 .as_ref()
                 .ok()
-                .and_then(|joints| joints_file(cut, **joints))
-            {
+                .and_then(|joints| joints_file(cut, *joints));
+            if let Some(file) = file {
                 kept.keep_cutout(&joints_name(cut), &file);
             }
-            all.insert(cut.number, joints.map_err(String::clone));
+            all.insert(cut.number, joints);
         }
     }
     Ok(all)
