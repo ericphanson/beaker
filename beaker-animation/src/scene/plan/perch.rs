@@ -24,7 +24,7 @@ const JOINS: [f32; 2] = [0.8, 0.28];
 const CLOSE: [f32; 2] = [0.02, 0.32];
 const APART: f32 = 1.5;
 /// Birds stay this far away from the sides of the canvas, as a part of its width.
-pub(super) const MARGIN: f32 = 0.03;
+pub(super) const MARGIN: f32 = 0.045;
 
 /// How likely a bird that stands on the ground in its photo is on something in the picture instead, if others are there.
 const UP: f32 = 0.18;
@@ -278,13 +278,18 @@ impl Planner<'_> {
     /// the perches, at most by the factor `less` otherwise.
     fn line_up(&mut self, rows: Vec<Vec<Group>>, perches: &[Perch], less: f32, why: &[Why]) {
         /// Which part of a perch the birds need at most, with the least distances between them.
-        const FULL: [f32; 2] = [0.72, 0.95];
+        const FULL: [f32; 2] = [0.75, 0.95];
+        /// How often one end of each perch is left empty, and which part the birds need then.
+        const EMPTY: f32 = 0.4;
+        const LESS_FULL: [f32; 2] = [0.5, 0.68];
         /// So many random rows are compared if they aren't as wanted.
         const ROWS: usize = 40;
         /// How far below the line the feet are, as a part of the height of the bird.
         const DEEP: f32 = 0.04;
         let count = rows.iter().flatten().map(Vec::len).sum::<usize>();
-        let full = self.dice.between(FULL[0], FULL[1]);
+        let is_empty = self.dice.roll() < EMPTY;
+        let full = if is_empty { LESS_FULL } else { FULL };
+        let full = self.dice.between(full[0], full[1]);
         let mut all = Vec::new();
         for (groups, perch) in rows.into_iter().zip(perches) {
             let groups = self.seats(groups, perch);
@@ -315,9 +320,10 @@ impl Planner<'_> {
         for (number_of_perch, (groups, gaps)) in all.iter().enumerate() {
             let perch = &perches[number_of_perch];
             let mut best: Option<(usize, Vec<f32>)> = None;
+            let aside = if is_empty { 8.0 } else { 1.0 };
             for _ in 0..ROWS {
                 let mut dice = self.dice.fork();
-                let along = self.row(groups, gaps, perch, less, &mut dice);
+                let along = self.row(groups, gaps, perch, [less, aside], &mut dice);
                 let wrong = self.wrong(groups, perch, &along);
                 if best.as_ref().is_none_or(|(least, _)| wrong < *least) {
                     best = Some((wrong, along));
@@ -344,6 +350,7 @@ impl Planner<'_> {
                 let own = Player {
                     size: less * seat.player.size,
                     perch: Some(number_of_perch),
+                    is_flat: perch.kind.is_broad(),
                     ..seat.player.clone()
                 };
                 // In a picture, the line is the upper edge of something that has a surface. Exactly on it, a bird seems to float.
@@ -436,19 +443,18 @@ impl Planner<'_> {
         gaps
     }
 
-    /// How far from the left end of the perch each bird sits, at random.
+    /// How far from the left end of the perch each bird sits, at random. `less` is the factor for the size of the birds, and one
+    /// end gets `aside` times as much room as by chance.
     fn row(
         &self,
         groups: &[Vec<Seat>],
         gaps: &[f32],
         perch: &Perch,
-        less: f32,
+        [less, aside]: [f32; 2],
         dice: &mut Dice,
     ) -> Vec<f32> {
         /// How much larger the gap is between birds that somebody wants on one side and the others.
         const ASIDE: f32 = 6.0;
-        /// How often one end is left empty, and how much more room it gets then.
-        const EMPTY: [f32; 2] = [0.45, 5.0];
         let seats = || groups.iter().flatten();
         let (Some(first), Some(last)) = (seats().next(), seats().last()) else {
             return Vec::new();
@@ -461,9 +467,7 @@ impl Planner<'_> {
         }
         shares.push(-libm::logf(dice.roll().max(1e-3)));
         let count = seats().count();
-        if dice.roll() < EMPTY[0] {
-            shares[if dice.roll() < 0.5 { 0 } else { count }] *= EMPTY[1];
-        }
+        shares[if dice.roll() < 0.5 { 0 } else { count }] *= aside;
         for (side, is_left) in [(Side::Left, true), (Side::Right, false)] {
             let these = seats().filter(|seat| seat.player.wish.side == Some(side));
             let these = these.count();

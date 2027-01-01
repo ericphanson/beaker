@@ -95,6 +95,8 @@ struct Player<'a> {
     perch: Option<usize>,
     /// The photo shows it on the ground, and here it stands on a wall or something else. `role` is [`Role::Perch`] then.
     is_up: bool,
+    /// It sits on something flat.
+    is_flat: bool,
 }
 
 /// What birds do on a route, and the reasons for the route.
@@ -248,6 +250,7 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
                 wish: wish(choice, k),
                 perch: None,
                 is_up: false,
+                is_flat: false,
             }
         },
     ));
@@ -1135,12 +1138,12 @@ impl Player<'_> {
                 let middle = sum / feet.len() as f32;
                 let lowest = feet.iter().map(|foot| foot.y).fold(f32::MIN, f32::max);
                 let down = match self.role {
-                    // The toes are in front of the foot.
-                    Role::Walk | Role::Perch if self.role == Role::Walk || self.is_up => {
-                        (lowest + 0.05).max(bounds.bottom - 0.10).min(bounds.bottom)
-                    }
                     Role::Wade => shallow,
-                    _ => middle.y,
+                    // The tail can be below the feet.
+                    Role::Perch if !self.is_up && self.is_flat => lowest,
+                    Role::Perch if !self.is_up => middle.y,
+                    // The toes are in front of the foot.
+                    _ => (lowest + 0.05).max(bounds.bottom - 0.10).min(bounds.bottom),
                 };
                 Point::new(middle.x, down)
             }

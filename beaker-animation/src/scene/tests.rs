@@ -1351,7 +1351,7 @@ fn on(scenery: Scenery, poses: &[Seen], seed: u64) -> (Vec<Bird>, Vec<Skin>, Sce
 
 #[test]
 fn birds_sit_on_what_is_in_the_picture() {
-    for scenery in [Scenery::Woods, Scenery::River] {
+    for scenery in [Scenery::River] {
         for (count, seed) in [1, 3, 6, 12]
             .into_iter()
             .flat_map(|n| (0..6).map(move |k| (n, k)))

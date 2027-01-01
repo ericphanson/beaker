@@ -15,7 +15,7 @@ Three rules decided most of what follows:
 | `habit.rs` | `Role::of` decides what a bird does (fly, swim, wade, walk or perch), and `View::of` from which side the photo shows it. Both return their reasons |
 | `stage.rs` | `Stage` describes where the water, the ground and the sky are in a picture, and `Stage::choose` finds the one that suits the birds |
 | `plan.rs` | `Scene::new` leaves out bad birds, sets their sizes, and finds a route for each bird |
-| `plan/perch.rs` | Birds that sit, and the wires on which they do. Each is a `Perch` (`beaker-collage/src/perch.rs`), a line for the feet |
+| `plan/perch.rs` | Birds that sit, and on what: a place in the picture or a wire. Each is a `Perch` (`beaker-collage/src/perch.rs`), a line for the feet |
 | `route.rs` | The routes: where a bird is at a moment, how large, and how it is turned |
 | `../idle.rs`, `../pace.rs` | What a bird does in its place, such as looking around or pecking, and when. Collages use them, too |
 | `trip.rs` | A bird that flies away and comes back, with two photos |
@@ -33,8 +33,8 @@ Three rules decided most of what follows:
 | Flying | Circles, flies past, hovers, or comes closer, depending on the species, the view, and whether there are birds below |
 | In the water | Swims in a pod, or wades if it stands in the water |
 | On the ground | Walks, runs or hops a little, and pauses |
-| In vegetation or on a structure | Sits on a wire |
-| Pose uncertain | Flies if its wings are spread, walks if legs can be seen, and otherwise sits on a wire |
+| In vegetation or on a structure | Sits on something in the picture, or else on a wire |
+| Pose uncertain | Flies if its wings are spread, walks if legs can be seen, and otherwise sits |
 
 **Swimming or standing.** The pose "in water" includes herons that stand in the water. A heron that glides over a lake like a duck looks wrong, so beaker checks three things: whether the body is high above the lower edge of the bird, whether the detector sees feet, and whether there are legs, unless the species lives on the water. On 32 birds in water that we labeled by hand and that weren't used to write the rule, it is right for 28 (88%) if the height of the water line is known. Without the joints of the detector, or with the pose that the model itself predicts, it is right for 23 (72%).
 
@@ -69,7 +69,7 @@ We chose the rule with the same pieces, so these numbers are a little too good.
 | Flies, seen from the side | Circle or pass, also above birds on the ground or on the water. Hover, if the species does that |
 | Flies, seen from the front or from behind | Approach. Hover, if the species does that |
 | Swims | Swim with the others, or drift in its place |
-| Stands on the ground or in shallow water | Walk around, or stay |
+| Stands on the ground or in shallow water | Walk around, or stay. Sit, if the stage has something that suits the species |
 | Sits | Sit |
 
 Birds on water or on the ground that are seen from the front only drift or stay, and so do all of them in a scene at rest. A bird that hides its feet or hardly walks only stays. Birds that stay, walk, drift, hover or sit can be on the left or on the right, and the others need the whole width. In 800 scenes with 1 to 20 birds, half of the birds got a random wish. Of 3,014 wishes, one wasn't followed: in a loop of 12 seconds, a bird had no time left for a walk. Of 1,376 birds with a side, 4 were on the other one, all on a wire where most birds should be on the same side.
@@ -96,7 +96,13 @@ The water line isn't the lower edge of the cutout, because photos show swimmers 
 
 If the feet are hidden in the photo, for example by grass, a bird on bare sand would float. In the dunes, it stands behind the grass on the ridge, so beaker prefers this picture for such birds. In other pictures they are left out, unless the scene would otherwise be empty. At first, they stood in front of all others, and the lower edge of the picture hid their feet, but that looked like a mistake.
 
-**On a wire.** Birds that sit in the photo get a wire. If there are more than six, or if they are too wide for it, they get more wires at other heights: up to four, or up to two above the horizon if there are other birds on the ground, on the water or in the air. Some birds turn around, so each has as much room on both sides of its feet as its longer side needs. The gaps between the birds are random. In a photo of your own, wires are only strung in front of the sky, because in front of a meadow or a lake they look pasted on. If less than a fifth of the canvas is sky, birds that sit are left out, and others take their places. Only if fewer than three other birds would be there, up to six birds share one wire at the top. With the same 25 photos of birds in front of 21 landscapes, this rule changes 13 scenes: 8 landscapes with ground have 8 birds and no wire instead of 12 birds and one wire, and 5 lakes without sky have 8 birds and one wire instead of 11 birds and two wires.
+**Sitting.** Some pictures have something to sit on, such as the bridge in the picture "river" (`Stage::perches`). Birds that sit in their photos are there, and only if there is nothing, beaker strings wires. Birds that sit on a wall or a bridge are behind those on the ground and in the water, as far away as the place where it stands, and therefore smaller, but never smaller than 55% of the usual size. Their feet are a little below the line, by 4% of the height of the bird, because a bird that stands exactly on an edge seems to float.
+
+Real birds don't sit in even rows. Two or three are close together, then there is a gap, and then one sits alone. So birds of the same species or from the same photo usually form a group, and others sometimes do. Within a group, the gaps are 2 to 32% of the width of a bird, and groups are at least 1.5 widths apart, unless the perch is full. The rest of the room is distributed very unevenly, and in 40% of the scenes, one end stays empty. Nothing forbids a strange neighborhood, and another seed gives another one.
+
+A bird that stands on the ground in its photo can also be on such a place: always if the picture has no ground, if somebody chooses that, and otherwise now and then. It depends on the weight and the way of life of its species (`Player::can_go_up`): an egret on a bridge is fine, but not on a wire. Birds whose feet can't be seen stay on the ground.
+
+**On a wire.** If there are more than six, or if they are too wide for it, they get more wires at other heights: up to four, or up to two above the horizon if there are other birds on the ground, on the water or in the air. Some birds turn around, so each has as much room on both sides of its feet as its longer side needs. The gaps between the birds are random. In a photo of your own, wires are only strung in front of the sky, because in front of a meadow or a lake they look pasted on. If less than a fifth of the canvas is sky, birds that sit are left out, and others take their places. Only if fewer than three other birds would be there, up to six birds share one wire at the top. With the same 25 photos of birds in front of 21 landscapes, this rule changes 13 scenes: 8 landscapes with ground have 8 birds and no wire instead of 12 birds and one wire, and 5 lakes without sky have 8 birds and one wire instead of 11 birds and two wires.
 
 **Resting** (`Plot::Rest`) is the quiet kind of scene: all birds stay in their places. If another photo shows the same species in flight and from the side, one of the birds crouches, leaps, and flies away after about a third of the loop. A few of the others look up, one after the other, and it comes back before the loop ends, from the other side. So that it doesn't fly across the others, it sits on the highest wire, and it goes to the side and climbs at the angle with the fewest birds in its way. A small bird flies faster, so that it is outside of the picture before its way back begins. In loops shorter than 6 seconds, nobody flies away. The bird changes its photo during the leap, when the wings move most.
 
@@ -159,7 +165,7 @@ These are the pictures that come with beaker. Heights are fractions of the heigh
 | sky | 1.0 | | | | open land, shore, open water |
 | clouds | 0.82 | | | | open land, open water |
 
-**Which one is chosen.** First, the stage needs a place for the birds: water if some swim, ground if some walk. Among those that have it, beaker takes the one that looks most like the habitats in the photos. Water without swimmers and ground without walkers count against a picture, because they look empty. Without a habitat, beaker takes the first one in the table that suits. If birds hide their feet, each of them counts for the dunes, where they can stand behind the grass. If some birds are on the ground and others on the water, only the sea and the waves are left.
+**Which one is chosen.** First, the stage needs a place for the birds: water if some swim, ground if some walk. Among those that have it, beaker takes the one that looks most like the habitats in the photos. Water without swimmers and ground without walkers count against a picture, because they look empty, unless up to seven birds sit on something there. Without a habitat, beaker takes the first one in the table that suits. If birds hide their feet, each of them counts for the dunes, where they can stand behind the grass. If some birds are on the ground and others on the water, only the sea and the waves are left.
 
 A picture that somebody chooses can lack a place for some birds. These are left out with a reason, such as "No water in this scene", because a duck on a meadow would contradict its photo.
 
@@ -167,9 +173,11 @@ A picture that somebody chooses can lack a place for some birds. These are left 
 
 **The part of the picture.** If birds swim or walk, beaker enlarges the part of its own picture with the water and the ground, so that there is enough room for them. Of an own photo, a scene shows as much as the shape of the canvas allows.
 
+**Places to sit** are in `PERCHES` in `stage.rs`, measured in the picture. Each has a kind, a line for the feet, and the height at which it stands. We also tried the fence in the picture "woods". It is so faint in the painting that half of the birds seemed to hang in the air, so it isn't used.
+
 ## How beaker shows its decisions
 
-With `--explain` (`Reel::explained`), a scene shows how it is made: the bones that bend each bird, its route as dots, the edges of the water and of the ground, and a tag beside each bird with the most important reason and what follows from it, such as "In the water, 97% sure → swims". Up to six birds also have their names there.
+With `--explain` (`Reel::explained`), a scene shows how it is made: the bones that bend each bird, its route as dots, the edges of the water and of the ground, the line on which birds sit, and a tag beside each bird with the most important reason and what follows from it, such as "In the water, 97% sure → swims". Up to six birds also have their names there.
 
 **Reasons are recorded where the decision is made,** as a `Reason` in the same branch of the code: what is known, where that comes from (the photo, the outline, the species, the stage, a person or chance), how sure the model is, and what follows from it. They are never worked out again for the screen, because such an explanation could differ from what the program did. Whoever adds a rule also adds its reason. What was random says so, and the places of water and ground in beaker's own pictures were measured by hand, so nothing claims that a model found them. `beaker animate --json` prints all reasons, also for birds that were left out.
 

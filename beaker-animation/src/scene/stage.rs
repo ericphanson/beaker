@@ -76,9 +76,6 @@ const GRASS: Cover = Cover {
 /// Where birds can sit in a picture of beaker, measured in the picture: the kind, the height at which it stands, and the line.
 #[rustfmt::skip]
 const PERCHES: &[(Scenery, Kind, f32, &[[f32; 2]])] = &[
-    (Scenery::Woods, Kind::Fence, 0.905, &[
-        [0.50, 0.786], [0.55, 0.776], [0.60, 0.766], [0.68, 0.761], [0.77, 0.761], [0.86, 0.769], [0.92, 0.782], [1.0, 0.789],
-    ]),
     (Scenery::River, Kind::Bridge, 0.68, &[
         [0.04, 0.485], [0.13, 0.476], [0.32, 0.470], [0.53, 0.464], [0.70, 0.457], [0.85, 0.459], [0.98, 0.468],
     ]),
@@ -136,6 +133,8 @@ impl From<&Known> for Stage {
                     kind: *kind,
                     line: line.iter().map(|[x, y]| Point::new(*x, *y)).collect(),
                     stands: Some(*stands),
+                    meter: None,
+                    holds: None,
                     is_drawn: false,
                 };
                 its.map(perch).collect()
