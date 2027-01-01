@@ -18,7 +18,9 @@ use super::trip::Trip;
 use super::{Actor, Choice, Plot, Scene, Zones};
 use crate::act::Moves;
 use crate::idle::{deal, Can, Idle, Member};
-use crate::pace::{share, Moments, Wish, AWAY, GAP_IN_SCENE, PASSES, QUIET, TURNS, WALKS};
+use crate::pace::{
+    share, Moments, Side, Way, Wish, AWAY, GAP_IN_SCENE, PASSES, QUIET, TURNS, WALKS,
+};
 use crate::reason::{number, Reason, Source};
 use crate::rig::WINGS_STILL;
 use crate::skin::{Pose, Skin};
@@ -83,11 +85,16 @@ struct Player<'a> {
     reasons: Vec<Reason>,
     /// Why it has this size.
     why_size: Option<Reason>,
+    /// What its photo and its species allow in this scene.
+    ways: Vec<Way>,
+    /// What somebody wants of it, as far as that is possible.
+    wish: Wish,
 }
 
 /// What birds do on a route, and the reasons for the route.
 #[derive(Clone)]
 struct Why {
+    way: Way,
     /// In one or two words.
     verb: &'static str,
     /// What one sees, as the beginning of a sentence.
@@ -98,8 +105,9 @@ struct Why {
 }
 
 impl Why {
-    fn new(verb: &'static str, so: impl Into<String>) -> Self {
+    fn new(way: Way, verb: &'static str, so: impl Into<String>) -> Self {
         Self {
+            way,
             verb,
             so: so.into(),
             and: None,
@@ -230,9 +238,17 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
                 flaw: None,
                 reasons,
                 why_size: None,
+                ways: Vec::new(),
+                wish: wish(choice, k),
             }
         },
     ));
+    for player in &mut players {
+        player.ways = player.ways(choice.plot);
+        // If there is only one, nobody has to choose it.
+        let can = |way: &Way| player.ways.len() > 1 && player.ways.contains(way);
+        player.wish.way = player.wish.way.filter(can);
+    }
     let mut left_out = Vec::new();
     players.retain(|player| {
         let is_there = choice.there.contains(&player.bird);
@@ -633,6 +649,21 @@ fn draft(birds: &[Bird], skins: &[Skin], choice: &Choice, is_chosen: bool) -> Sc
     }
 }
 
+/// The half of a range that somebody has chosen, or all of it.
+fn half([left, right]: [f32; 2], side: Option<Side>) -> [f32; 2] {
+    let middle = (left + right) / 2.0;
+    match side {
+        Some(Side::Left) => [left, middle],
+        Some(Side::Right) => [middle, right],
+        None => [left, right],
+    }
+}
+
+/// The reason for what somebody has chosen.
+fn chosen(so: &str) -> Reason {
+    Reason::new("Your choice", Source::Person, so).because("you chose it")
+}
+
 fn wish(choice: &Choice, bird: usize) -> Wish {
     let wish = choice.wishes.get(&bird).copied();
     choice.lively.allow(wish.unwrap_or_default())
@@ -946,6 +977,36 @@ fn find_pair(
 }
 
 impl Player<'_> {
+    /// What its photo and its species allow. Nobody goes anywhere in a scene at rest.
+    fn ways(&self, plot: Plot) -> Vec<Way> {
+        let is_side = self.view != View::Front;
+        let goes = is_side && plot != Plot::Rest;
+        match self.role {
+            Role::Fly => {
+                let hovers = self.habit.flight() == Some(Flight::Hovers);
+                let ways = match is_side {
+                    true => &[Way::Circle, Way::Pass][..],
+                    false => &[Way::Approach],
+                };
+                let hovers = hovers.then_some(Way::Hover);
+                hovers.into_iter().chain(ways.iter().copied()).collect()
+            }
+            Role::Swim if goes => vec![Way::Swim, Way::Drift],
+            Role::Swim => vec![Way::Drift],
+            Role::Wade if goes => vec![Way::Walk, Way::Stay],
+            Role::Walk if goes && !self.hides_feet() && self.habit.gait() != Gait::Barely => {
+                vec![Way::Walk, Way::Stay]
+            }
+            Role::Wade | Role::Walk => vec![Way::Stay],
+            Role::Perch => vec![Way::Sit],
+        }
+    }
+
+    /// Whether it may do that here: what somebody has chosen, or else everything that is possible.
+    fn may(&self, way: Way) -> bool {
+        (self.wish.way).map_or(self.ways.contains(&way), |chosen| chosen == way)
+    }
+
     /// How good its photo is.
     fn worth(&self, birds: &[Bird]) -> f32 {
         /// A bird that looks sharp at this size, in pixels per unit, is sharp enough.
@@ -986,10 +1047,6 @@ impl Player<'_> {
             half: self.bounds.size() / 2.0,
             hull: 0.62 * self.bounds.size().x / 2.0,
         }
-    }
-
-    fn hovers(&self) -> bool {
-        self.habit.flight() == Some(Flight::Hovers)
     }
 
     /// Its feet can't be seen, although it stands on the ground.
@@ -1078,20 +1135,32 @@ impl Planner<'_> {
     fn actor(&self, player: &Player, route: Route, why: &Why) -> Actor {
         let seed = self.choice.seed.wrapping_mul(1000) + player.bird as u64;
         let mut dice = Dice::new(seed ^ 0x5ce4e);
-        let wish = wish(self.choice, player.bird);
+        let wish = player.wish;
         let lively = self.choice.lively.possible();
         let (first, others) = player.reasons.split_first().expect("a role has a reason");
-        let first = first.clone().so(why.so.as_str());
-        let first = match first.known == "On the ground" && why.so == ON_GROUND {
+        let is_chosen = wish.way == Some(why.way);
+        let first = match is_chosen {
+            true => first.clone(),
+            false => first.clone().so(why.so.as_str()),
+        };
+        let first = match is_chosen || first.known == "On the ground" && why.so == ON_GROUND {
             true => first.same_in_photo(),
             false => first,
         };
-        let mut reasons = vec![match why.and {
+        let first = match why.and {
             Some(and) => first.and(and),
             None => first,
-        }];
+        };
+        let choice = is_chosen.then(|| chosen(why.so.as_str()));
+        let mut reasons = Vec::from_iter(choice.into_iter().chain([first]));
         reasons.extend(player.flaw.clone());
         reasons.extend_from_slice(&why.reasons);
+        if let Some(side) = wish.side.filter(|_| why.way.has_side()) {
+            reasons.push(chosen(match side {
+                Side::Left => "Is on the left",
+                Side::Right => "Is on the right",
+            }));
+        }
         let flies = player.role == Role::Fly && player.skin.can_beat();
         let flap = flies.then(|| {
             let flight = player.habit.flight();
@@ -1127,6 +1196,8 @@ impl Planner<'_> {
             bird: player.bird,
             name: player.habit.name().map(Into::into),
             role: player.role,
+            way: why.way,
+            ways: player.ways.clone(),
             verb: why.verb,
             flaw: player.flaw.as_ref().map(|why| why.known.clone()),
             reasons,
@@ -1152,12 +1223,13 @@ impl Planner<'_> {
         }
         self.pod = self.times.roll();
         if !rests {
-            let swims = |player: &Player| player.role == Role::Swim && player.view != View::Front;
+            let swims = |player: &Player| player.may(Way::Swim);
             if players.iter().any(swims) {
                 let turns = [0.25, 0.75].map(|part| (part - self.pod) * long);
                 quiet.extend(turns.map(|time| [time - before / 2.0, time + after / 2.0]));
             }
-            let passes = players.iter().any(|player| player.role == Role::Fly)
+            let passes = (players.iter())
+                .any(|player| player.may(Way::Pass) || player.may(Way::Approach))
                 && players
                     .iter()
                     .any(|player| !matches!(player.role, Role::Fly | Role::Perch));
@@ -1172,7 +1244,7 @@ impl Planner<'_> {
                 }
             }
         }
-        let wishes = players.iter().map(|player| wish(self.choice, player.bird));
+        let wishes = players.iter().map(|player| player.wish);
         let wishes = Vec::from_iter(wishes);
         self.moments = Moments::new(long, often / GAP_IN_SCENE, &wishes, quiet, &mut self.times);
     }
@@ -1219,7 +1291,7 @@ impl Planner<'_> {
                 at: at.map_or(Point::default(), |spot| {
                     spot.at / self.canvas.x.max(self.canvas.y)
                 }),
-                wish: wish(self.choice, actor.bird),
+                wish: player.wish,
                 busy,
                 idle: actor.idle.clone(),
             });
@@ -1243,7 +1315,7 @@ impl Planner<'_> {
         can: impl Fn(&Player) -> bool,
     ) -> Vec<Vec<f32>> {
         let wishes = players.iter().map(|player| match can(player) {
-            true => wish(self.choice, player.bird),
+            true => player.wish,
             false => Wish {
                 often: 0.0,
                 ..Wish::default()
@@ -1271,9 +1343,24 @@ impl Planner<'_> {
         let more = wishes.iter().map(|wish| moments.more(*wish, dice));
         let more = Vec::from_iter(more);
         let all = count(moments, these, dice).max(least);
-        let times = share(all, &weights, dice).into_iter().zip(more);
-        let times = times.map(|(usual, mut more)| {
+        // Somebody wants these to go somewhere, so they do, also if all moments are taken.
+        let first = players.iter().map(|player| {
             let mut own = Vec::new();
+            if player.wish.way == Some(Way::Walk) {
+                take(moments, 1, &mut own, dice);
+                if own.is_empty() {
+                    let mut others =
+                        Moments::new(moments.long, 1.0, &[Wish::default()], Vec::new(), dice);
+                    take(&mut others, 1, &mut own, dice);
+                }
+            }
+            own
+        });
+        let first = Vec::from_iter(first);
+        let given = first.iter().filter(|own| !own.is_empty()).count();
+        let times = share(all.saturating_sub(given), &weights, dice);
+        let times = times.into_iter().zip(more).zip(first);
+        let times = times.map(|((usual, mut more), mut own)| {
             take(moments, usual, &mut own, dice);
             let others = count(&more, 1.0, dice);
             take(&mut more, others, &mut own, dice);
@@ -1458,14 +1545,26 @@ impl Planner<'_> {
     fn share_room(&mut self, swimmers: &[&Player], players: &[Player]) {
         let wide = |player: &Player| player.bounds.size().x * player.size;
         let pod = swimmers.iter().map(|player| wide(player)).sum::<f32>();
-        let others = players.iter().filter(|player| self.is_before_water(player));
-        let others = others.map(wide).sum::<f32>();
+        let before = || players.iter().filter(|player| self.is_before_water(player));
+        let others = before().map(wide).sum::<f32>();
         if pod == 0.0 || others == 0.0 {
             return;
         }
         let [left, right] = self.room;
         let share = (1.4 * others / (pod + 1.4 * others)).clamp(0.2, 0.8) * (right - left);
-        let [for_pod, for_others] = match self.dice.roll() < 0.5 {
+        // Most of those that somebody wants on one side should find it free.
+        let wants = |side: Side| {
+            before()
+                .filter(|player| player.wish.side == Some(side))
+                .count()
+        };
+        let (left_ones, right_ones) = (wants(Side::Left), wants(Side::Right));
+        let by_chance = self.dice.roll() < 0.5;
+        let is_left = match left_ones == right_ones {
+            true => by_chance,
+            false => left_ones > right_ones,
+        };
+        let [for_pod, for_others] = match is_left {
             true => [[left + share, right], [left, left + share]],
             false => [[left, right - share], [right - share, right]],
         };
@@ -1477,12 +1576,15 @@ impl Planner<'_> {
             return;
         };
         let order = self.shuffled(players.len());
-        let goes =
-            |player: &Player| player.view != View::Front && player.habit.gait() != Gait::Barely;
-        let times = self.times(players, WALKS, 1, 0.3, goes);
+        let times = self.times(players, WALKS, 1, 0.3, |player| player.may(Way::Walk));
         for ((player, lane), goes) in players.iter().zip(order).zip(times) {
             let why = match (player.view, player.habit.gait()) {
-                (View::Front, _) => Why::new("Stands", ON_GROUND).with(player.why_still("walk")),
+                _ if player.wish.way == Some(Way::Stay) => {
+                    Why::new(Way::Stay, "Stands", "Stays in its place")
+                }
+                (View::Front, _) => {
+                    Why::new(Way::Stay, "Stands", ON_GROUND).with(player.why_still("walk"))
+                }
                 (_, gait) => {
                     let (verb, so) = match gait {
                         Gait::Barely => ("Stands", ON_GROUND),
@@ -1491,7 +1593,12 @@ impl Planner<'_> {
                         Gait::Runs => ("Runs", "Runs around"),
                         Gait::Hops | Gait::Climbs => ("Hops", "Hops around"),
                     };
-                    let why = Why::new(verb, so);
+                    let way = if verb == "Stands" {
+                        Way::Stay
+                    } else {
+                        Way::Walk
+                    };
+                    let why = Why::new(way, verb, so);
                     match verb == "Stands" && gait != Gait::Barely {
                         true => why,
                         false => why.with(player.habit.why_gait()),
@@ -1511,11 +1618,14 @@ impl Planner<'_> {
         let Some(zone) = self.water else {
             return;
         };
-        let times = self.times(players, WALKS, 1, 0.3, |player| player.view != View::Front);
+        let times = self.times(players, WALKS, 1, 0.3, |player| player.may(Way::Walk));
         for (player, goes) in players.iter().zip(times) {
             let why = match goes.is_empty() {
-                true => Why::new("Stands", STANDS),
-                false => Why::new("Wades", "Wades in shallow water"),
+                true if player.wish.way == Some(Way::Stay) => {
+                    Why::new(Way::Stay, "Stands", "Stays in its place")
+                }
+                true => Why::new(Way::Stay, "Stands", STANDS),
+                false => Why::new(Way::Walk, "Wades", "Wades in shallow water"),
             };
             let why = self.why_place(why, "Water", SHALLOW);
             self.add(&[player], true, why, |planner, dice| {
@@ -1534,8 +1644,11 @@ impl Planner<'_> {
                 Some(_) => "Stands in the grass",
                 None => "Stands at the lower edge",
             };
-            let mut why =
-                Why::new("Stands", so).with(Reason::new("Hidden feet", Source::Photo, so));
+            let mut why = Why::new(Way::Stay, "Stands", so).with(Reason::new(
+                "Hidden feet",
+                Source::Photo,
+                so,
+            ));
             why.and = Some("its feet are hidden");
             self.add(&[player], true, why, |planner, dice| {
                 let high = player.bounds.size().y * player.size;
@@ -1547,6 +1660,7 @@ impl Planner<'_> {
                     }
                     None => ([0.0, planner.canvas.x], 1.1),
                 };
+                let [left, right] = half([left, right], player.wish.side);
                 let margin = player.body().half.x * player.size * near;
                 let x = dice.between(left + margin, (right - margin).max(left + margin + 1.0));
                 let y = match &planner.cover {
@@ -1580,9 +1694,12 @@ impl Planner<'_> {
         let turns = self.times(players, TURNS, 0, 0.0, |player| player.view != View::Front);
         for ((player, lane), turns) in players.iter().zip(order).zip(turns) {
             let why = match player.role {
-                Role::Wade => self.why_place(Why::new("Stands", STANDS), "Water", SHALLOW),
+                Role::Wade => {
+                    let why = Why::new(Way::Stay, "Stands", STANDS);
+                    self.why_place(why, "Water", SHALLOW)
+                }
                 _ => {
-                    let why = Why::new("Stands", ON_GROUND);
+                    let why = Why::new(Way::Stay, "Stands", ON_GROUND);
                     self.why_place(why, "Ground", "Stands there")
                 }
             };
@@ -1608,8 +1725,8 @@ impl Planner<'_> {
             return;
         };
         for player in players {
-            let mut why = Why::new("Drifts", "Drifts on the water");
-            if self.choice.plot != Plot::Rest {
+            let mut why = Why::new(Way::Drift, "Drifts", "Drifts on the water");
+            if self.choice.plot != Plot::Rest && player.view == View::Front {
                 why = why.with(player.why_still("swim"));
             }
             let why = self.why_place(why, "Water", "Drifts a little there");
@@ -1815,9 +1932,17 @@ impl Planner<'_> {
     /// How far to the left and to the right a bird of this size can be on the water or on the ground.
     fn inside(&self, player: &Player, near: f32) -> [f32; 2] {
         let margin = player.body().half.x * player.size * near + 0.03 * self.canvas.x;
+        let [left, right] = half(self.room, player.wish.side);
         let [left, right] = match self.sides {
-            Some([_, side]) if self.is_before_water(player) => side,
-            _ => self.room,
+            // Somebody who has chosen a side gets it, even if the pod is there.
+            Some([_, [from, to]])
+                if self.is_before_water(player)
+                    && (player.wish.side.is_none()
+                        || to.min(right) - from.max(left) > 2.0 * margin) =>
+            {
+                [left.max(from), right.min(to)]
+            }
+            _ => [left, right],
         };
         let [left, right] = [left + margin, right - margin];
         if left < right {
@@ -1884,7 +2009,7 @@ impl Planner<'_> {
             return;
         };
         let (still, pod): (Vec<_>, Vec<_>) =
-            (players.iter().copied()).partition(|player| player.view == View::Front);
+            (players.iter().copied()).partition(|player| !player.may(Way::Swim));
         let middle = (zone[0] + zone[1]) / 2.0;
         let long =
             |player: &Player| 2.0 * player.body().half.x * player.size * self.sizes.at(middle);
@@ -1914,11 +2039,11 @@ impl Planner<'_> {
         let slack = (room - whole) / 2.0 - wide;
         let high = zone[1] - zone[0];
         let why = match pod.len() {
-            0 | 1 => Why::new("Swims", "Swims back and forth"),
+            0 | 1 => Why::new(Way::Swim, "Swims", "Swims back and forth"),
             _ => {
                 let so = "Swims together with them";
                 let why = Reason::new("Other swimmers", Source::Photo, so);
-                Why::new("Swims", "Swims with the others").with(why)
+                Why::new(Way::Swim, "Swims", "Swims with the others").with(why)
             }
         };
         let why = self.why_place(why, "Water", "Swims to one side and back");
@@ -1949,13 +2074,15 @@ impl Planner<'_> {
     /// Birds that stay where they are in the air. They choose first, because the others move at times that depend on how
     /// lively they are.
     fn hover(&mut self, players: &[&Player]) {
-        for player in players.iter().filter(|player| player.hovers()) {
-            let why = Why::new("Hovers", "Hovers");
+        for player in players.iter().filter(|player| player.may(Way::Hover)) {
+            let why = Why::new(Way::Hover, "Hovers", "Hovers");
             self.add(&[player], true, why, |planner, dice| {
                 let body = player.body();
                 let margin = Point::new(0.8 + body.half.x, 0.6 + body.half.y) * body.size;
+                let [left, right] = half([0.0, planner.canvas.x], player.wish.side);
+                let (left, right) = (left + margin.x, right - margin.x);
                 let at = Point::new(
-                    dice.between(margin.x, (planner.canvas.x - margin.x).max(margin.x + 1.0)),
+                    dice.between(left, right.max(left + 1.0)),
                     dice.between(margin.y, (0.8 * planner.air).max(margin.y + 1.0)),
                 );
                 vec![Route::Hover(Hover {
@@ -1968,19 +2095,26 @@ impl Planner<'_> {
     }
 
     fn fly(&mut self, players: &[&Player]) {
+        /// So many circle if nobody has chosen what they do.
+        const CIRCLE: usize = 9;
         let (coming, flying): (Vec<_>, Vec<_>) = (players.iter().copied())
-            .filter(|player| !player.hovers())
-            .partition(|player| player.view == View::Front);
+            .filter(|player| !player.may(Way::Hover))
+            .partition(|player| player.may(Way::Approach));
+        // In front of a wide sky, birds circle in small groups. Above others, only some do, and the others pass by.
         let mut others = self.actors.iter();
         let is_only_sky = others.all(|actor| matches!(actor.role, Role::Perch | Role::Fly));
-        // In front of a wide sky, birds circle in small groups. Above others, only some do, and the others pass by.
-        let circling = match is_only_sky {
-            true => flying.len().min(9),
+        let is_chosen = |player: &&&Player| player.wish.way == Some(Way::Circle);
+        let mut free = match is_only_sky {
+            true => CIRCLE.saturating_sub(flying.iter().filter(is_chosen).count()),
             false => 0,
         };
-        let (rings, passing) = flying.split_at(circling);
+        let (rings, passing): (Vec<_>, Vec<_>) = flying.iter().partition(|player| {
+            let usual = player.wish.way.is_none() && free > 0;
+            free -= usize::from(usual);
+            usual || is_chosen(player)
+        });
         let mut groups = Vec::new();
-        let mut left = rings;
+        let mut left = &rings[..];
         while !left.is_empty() {
             let count = match left.len() {
                 4 => 2,
@@ -1994,17 +2128,20 @@ impl Planner<'_> {
         for group in groups {
             self.circle(&group, count, is_only_sky);
         }
-        let times = self.passes(passing);
+        let times = self.passes(&passing);
         for (player, times) in passing.iter().zip(times) {
-            let why = match is_only_sky {
-                true => Reason::new(
-                    "Many birds in the air",
-                    Source::Photo,
-                    "Flies past the others",
-                ),
-                false => Reason::new("Other birds below", Source::Photo, "Flies past above them"),
+            let why = Why::new(Way::Pass, "Flies past", "Flies past");
+            let why = match (player.wish.way, is_only_sky) {
+                (Some(_), _) => why,
+                (None, true) => {
+                    let so = "Flies past the others";
+                    why.with(Reason::new("Many birds in the air", Source::Photo, so))
+                }
+                (None, false) => {
+                    let so = "Flies past above them";
+                    why.with(Reason::new("Other birds below", Source::Photo, so))
+                }
             };
-            let why = Why::new("Flies past", "Flies past").with(why);
             self.add(&[player], false, why, |planner, dice| {
                 vec![Route::Pass(planner.pass(player, &times, dice))]
             });
@@ -2014,7 +2151,7 @@ impl Planner<'_> {
                 .why_view
                 .clone()
                 .so("Comes closer instead of flying past");
-            let why = Why::new("Comes closer", "Flies toward you").with(why);
+            let why = Why::new(Way::Approach, "Comes closer", "Flies toward you").with(why);
             self.add(&[player], false, why, |planner, dice| {
                 let (seconds, across) = (planner.long, planner.canvas.x);
                 let from = Point::new(
@@ -2055,14 +2192,17 @@ impl Planner<'_> {
             most(|player| player.body().half.y * player.size),
         );
         let laps = (self.long / 18.0).round().max(1.0);
-        let known = "No birds on the ground or in the water";
-        let why = Reason::new(known, Source::Photo, "Circles in the sky");
         let so = match group.len() {
             1 => "Circles in the sky".into(),
             2 => "Circles with another bird".into(),
             count => format!("Circles with {} others", number(count - 1)),
         };
-        let why = Why::new("Circles", so).with(why);
+        let why = Why::new(Way::Circle, "Circles", so);
+        let known = "No birds on the ground or in the water";
+        let why = match is_only_sky {
+            true => why.with(Reason::new(known, Source::Photo, "Circles in the sky")),
+            false => why,
+        };
         self.add(group, true, why, |planner, dice| {
             // Half of the room that there is.
             let high = if is_only_sky {
@@ -2272,10 +2412,15 @@ impl Planner<'_> {
             } else {
                 "Sits on a wire"
             };
-            let why = Why::new("Sits", so);
+            let why = Why::new(Way::Sit, "Sits", so);
             let mut own = on_wire(number, count);
             let first = self.dice.below(own.len());
             own.rotate_left(first);
+            own.sort_by_key(|player| match player.wish.side {
+                Some(Side::Left) => 0,
+                None => 1,
+                Some(Side::Right) => 2,
+            });
             self.line_up(&own, players.len(), less, points, why);
         }
         wires
@@ -2290,6 +2435,8 @@ impl Planner<'_> {
         points: [Point; 3],
         mut why: Why,
     ) {
+        /// How much larger the gap is between birds on one side and the others.
+        const APART: f32 = 5.0;
         let across = self.canvas.x;
         // Where each bird looks, when it turns around, and how far it reaches to both sides of its feet.
         let turns = self.times(own, TURNS, 0, 0.0, |player| player.view != View::Front);
@@ -2320,7 +2467,17 @@ impl Planner<'_> {
             .sum::<f32>();
         // Too many birds on one wire get smaller.
         let less = (0.86 * across / used).min(less);
-        let shares = Vec::from_iter((0..=own.len()).map(|_| self.dice.between(0.5, 1.0)));
+        let mut shares = Vec::from_iter((0..=own.len()).map(|_| self.dice.between(0.5, 1.0)));
+        // Those that somebody wants on one side are apart from the others.
+        for (side, is_left) in [(Side::Left, true), (Side::Right, false)] {
+            let count = own
+                .iter()
+                .filter(|player| player.wish.side == Some(side))
+                .count();
+            if count > 0 {
+                shares[if is_left { count } else { own.len() - count }] *= APART;
+            }
+        }
         let gap = (across - less * used).max(0.0) / shares.iter().sum::<f32>();
         if less < 0.97 {
             let so = format!("Drawn {:.0}% smaller", 100.0 * (1.0 - less));

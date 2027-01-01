@@ -199,6 +199,7 @@ fn wishes(cast: &Cast, args: &Animate) -> BTreeMap<usize, Wish> {
             let wish = Wish {
                 often: often.unwrap_or(usual.often),
                 much: much.unwrap_or(usual.much),
+                ..usual
             };
             wishes.extend(photo.birds.clone().map(|bird| (bird, wish)));
         }
