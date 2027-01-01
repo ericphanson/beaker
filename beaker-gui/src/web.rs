@@ -92,6 +92,9 @@ extern "C" {
     /// Whether this device is mainly used with fingers.
     #[wasm_bindgen(js_name = hasFinger)]
     pub fn has_finger() -> bool;
+    /// Whether a finger pressed something last, and not a mouse.
+    #[wasm_bindgen(js_name = isFinger)]
+    pub fn is_finger() -> bool;
     /// Whether the last scroll came from a mouse wheel with notches, not from a trackpad.
     #[wasm_bindgen(js_name = hasNotches)]
     fn has_notches() -> bool;

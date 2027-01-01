@@ -256,6 +256,37 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       server.close();
     });
 
+    test('a finger moves a slider only to the side', { skip: name === 'firefox' }, async () => {
+      const server = await serve(() => versions[0]);
+      const page = await (await browser.newContext({ viewport: { width: 390, height: 660 }, hasTouch: true })).newPage();
+      await page.goto(`${server.address}#photos`);
+      await hasPrograms(page);
+      const near = () => page.evaluate(() => JSON.parse(localStorage['beaker settings'] ?? '{}').near ?? null);
+      await page.touchscreen.tap(213, 581); // View
+      await page.waitForTimeout(1000);
+      await page.touchscreen.tap(300, 302);
+      await page.waitForTimeout(1500);
+      assert.equal(await near(), null, 'a tap moves it');
+      // Playwright only has taps.
+      if (name === 'chromium') {
+        const session = await page.context().newCDPSession(page);
+        const touch = (type, ...touchPoints) => session.send('Input.dispatchTouchEvent', { type, touchPoints });
+        const swipe = async (x, y) => {
+          await touch('touchStart', { x: 200, y: 302 });
+          for (let k = 1; k <= 8; k++) await touch('touchMove', { x: 200 + x * k / 8, y: 302 + y * k / 8 });
+          await touch('touchEnd');
+          await page.waitForTimeout(1500);
+        };
+        await swipe(10, -80);
+        assert.equal(await near(), null, 'scrolling moves it');
+        await swipe(90, 10);
+        const now = await near();
+        assert.ok(now > 0.3 && now < 0.8, `it is at ${now}`);
+      }
+      await page.context().close();
+      server.close();
+    });
+
     test('a background is downloaded when a collage needs it, and stays without a network', { skip: name === 'firefox' }, async () => {
       const log = [];
       const server = await serve(() => versions[0], 0, { log });

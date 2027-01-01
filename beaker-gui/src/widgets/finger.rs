@@ -1,7 +1,7 @@
 //! Fingers on what moves only to the side, such as a knob, a slider, or a row, inside something that scrolls up and down.
 //! A finger that moves up or down scrolls, wherever it was put down.
 
-use egui::{vec2, Id, Pos2, Rangef, Response, Ui, Vec2};
+use egui::{vec2, Event, Id, Pos2, Rangef, Response, Ui, Vec2};
 
 /// How far a finger moves until it is clear what it wants.
 const CLEAR: f32 = 8.0;
@@ -29,17 +29,19 @@ impl Press {
     fn of(ui: &Ui, id: Id, value: f32) -> Option<(Self, Pos2)> {
         let (to, origin, is_new, is_down, is_finger) = ui.input(|input| {
             let pointer = &input.pointer;
+            let is_touch = |event: &Event| matches!(event, Event::Touch { .. });
             (
                 // A finger that lets go has no latest position.
                 pointer.interact_pos(),
                 pointer.press_origin(),
                 pointer.any_pressed(),
                 pointer.any_down(),
-                input.any_touches(),
+                input.any_touches() || input.events.iter().any(is_touch) || crate::is_finger(),
             )
         });
         let id = id.with("press");
-        let mut press = match origin.filter(|_| is_new) {
+        // One that lets go in the same frame began nowhere.
+        let mut press = match origin.or(to).filter(|_| is_new) {
             Some(at) => Self {
                 at,
                 value,
@@ -85,7 +87,8 @@ pub struct Drag {
 /// to the side.
 pub fn drag(ui: &Ui, response: &Response, value: f32) -> Option<Drag> {
     let is_done = response.drag_stopped();
-    if !(response.is_pointer_button_down_on() || response.dragged() || is_done) {
+    let is_down = response.is_pointer_button_down_on();
+    if !(is_down || response.dragged() || response.clicked() || is_done) {
         return None;
     }
     let (press, to) = Press::of(ui, response.id, value)?;
@@ -150,7 +153,7 @@ pub fn take(ui: &Ui, area: Id) -> f32 {
 
 #[cfg(test)]
 pub mod tests {
-    use egui::{pos2, Event, Modifiers, PointerButton, Rect, TouchPhase};
+    use egui::{pos2, Modifiers, PointerButton, Rect, TouchPhase};
     use egui_kittest::Harness;
 
     use super::*;
@@ -374,6 +377,25 @@ pub mod tests {
             touch(&mut gui, TouchPhase::End, (at + vec2(3.0, 2.0)).into());
             assert_eq!(gui.state().0, before, "{k}");
         }
+        // A slow computer sees a whole tap in one frame, and with a mouse it does not matter what was there before.
+        let at = places[SLIDER].left_center() + vec2(40.0, 0.0);
+        let finger = |phase| Event::Touch {
+            device_id: egui::TouchDeviceId(0),
+            id: egui::TouchId(0),
+            phase,
+            pos: at,
+            force: None,
+        };
+        let tap = [button(at, true), finger(TouchPhase::Start), button(at, false)];
+        let tap = tap.into_iter().chain([Event::PointerGone, finger(TouchPhase::End)]);
+        gui.input_mut().events.extend(tap);
+        gui.run_steps(2);
+        assert_eq!(gui.state().0, before);
+        let click = [Event::PointerMoved(at), button(at, true), button(at, false)];
+        gui.input_mut().events.extend(click);
+        gui.run_steps(2);
+        assert!(gui.state().0.slider < 0.1);
+        gui.state_mut().0 = before.clone();
         // It moves far enough only in the frame in which it lets go.
         let at = places[SLIDER].center();
         touch(&mut gui, TouchPhase::Start, at.into());
