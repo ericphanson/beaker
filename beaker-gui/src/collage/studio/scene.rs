@@ -126,8 +126,8 @@ pub enum Order {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Answer {
     Planned(Box<Planned>),
-    /// The picture behind the birds, or the part of it that is in front of their feet. After the first one, its mesh follows as for
-    /// a bird, if the wind moves it.
+    /// The picture behind the birds, or the part of it that is in front of their feet. If the wind moves it, its mesh follows as for
+    /// a bird.
     Stage {
         number: u64,
         is_front: bool,
@@ -560,15 +560,15 @@ impl Studio {
             triangles: air.triangles.clone(),
         });
         let mesh = frame::write(&Vec::from_iter(mesh));
-        let pictures = [(false, Some(behind), mesh), (true, front, Vec::new())].into_iter();
-        let told = pictures.filter_map(|(is_front, picture, mesh)| {
+        let pictures = [(false, Some(behind)), (true, front)].into_iter();
+        let told = pictures.filter_map(|(is_front, picture)| {
             let answer = Answer::Stage {
                 number,
                 is_front,
                 size,
             };
             let mut bytes = premultiplied(picture?);
-            bytes.extend(mesh);
+            bytes.extend(&mesh);
             Some(told(answer, Some(bytes)))
         });
         let told = told.collect();

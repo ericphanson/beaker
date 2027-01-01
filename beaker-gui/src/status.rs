@@ -9,6 +9,7 @@ use web_time::{Duration, Instant};
 
 use crate::collection::{Collection, Item, Photo};
 use crate::save::Plan;
+use crate::wait::{self, Rest, Step, Wait};
 use crate::work::{Program, Saved};
 
 /// How long no data may arrive before beaker says so.
@@ -114,6 +115,8 @@ pub struct Status {
     pub lost: Vec<String>,
     /// Whether the owner has seen what was saved and what failed since the work began.
     pub is_seen: bool,
+    /// How far beaker is with everything that the page waits for.
+    pub wait: Wait,
     /// Whether beaker only reads the photos, because it needs models that the owner has not agreed to download.
     pub needs_models: bool,
 }
@@ -276,10 +279,41 @@ impl Status {
         self.took = self.began.take().map(|began| began.elapsed());
     }
 
-    /// How much is done, with the names. It never goes back, and stays below 1 because photos are scored at the end.
-    pub fn share(&self) -> f32 {
-        let named = self.done - self.unnamed.min(self.done);
-        0.475 * (self.done + named) as f32 / self.all.max(1) as f32
+    /// How long it usually takes to load the models that are on their way, and the program that runs them, in seconds.
+    /// `missing` says how many bytes of a model are still to be downloaded.
+    pub fn loading(&self, missing: impl Fn(Role) -> Option<u64>) -> f32 {
+        let later = self.fetching.iter().filter(|role| {
+            let is_it = |load: &Load| load.role == **role;
+            !self.loads.iter().any(is_it)
+        });
+        let later = later.filter_map(|role| missing(*role));
+        let loads = self.loads.iter();
+        let loads = loads.map(|load| load.total.unwrap_or(load.done) - load.done);
+        let loads = Vec::from_iter(loads.chain(later));
+        let program = self.program.as_ref();
+        let program = program.map_or(0, |program| program.total.saturating_sub(program.done));
+        let bytes = loads.iter().sum::<u64>() + program;
+        wait::PER_MEGABYTE * bytes as f32 / 1e6 + wait::TO_OPEN * loads.len() as f32
+    }
+
+    /// What is left to do for the photos, apart from that.
+    pub fn rest(&self) -> Rest {
+        if !self.is_working() {
+            return Rest::default();
+        }
+        let left = self.all.saturating_sub(self.done);
+        let seconds = wait::PER_PHOTO * left as f32 + wait::PER_NAME * (left + self.unnamed) as f32;
+        let step = match self.short() {
+            Some(text) => Some((Step::Load, text)),
+            None if self.has_rest() => {
+                let step = if left > 0 { Step::Find } else { Step::Name };
+                Some((step, self.short_numbers()))
+            }
+            None => None,
+        };
+        // Photos are also read and scored.
+        let seconds = seconds + wait::TO_OPEN;
+        Rest { seconds, step }
     }
 
     /// `Birds in 412 of 1,204`, and once these are found, `Names in 30 of 1,204`
@@ -358,7 +392,7 @@ impl Status {
         if self.lacks_program() {
             return false;
         }
-        let is_idle = matches!(self.state, State::Idle);
+        let is_idle = matches!(self.state, State::Idle) && self.wait.text().is_none();
         let is_fine = self.failed == 0
             && self.nameless.is_none()
             && self.trouble.is_none()
@@ -390,17 +424,38 @@ mod tests {
     }
 
     #[test]
-    fn the_line_never_goes_back_and_is_not_full_before_the_end() {
+    fn less_is_left_with_every_photo_and_something_until_the_end() {
         let mut status = Status {
             all: 3,
+            state: State::Working,
             ..Status::default()
         };
-        let mut before = -1.0;
+        let mut before = f32::MAX;
         // Birds and then names, in batches
         for (done, unnamed) in [(0, 0), (1, 1), (2, 2), (2, 1), (2, 0), (3, 1), (3, 0)] {
             (status.done, status.unnamed) = (done, unnamed);
-            assert!((before..1.0).contains(&status.share()), "{done}, {unnamed}");
-            before = status.share();
+            let left = status.rest().seconds;
+            assert!(left > 0.0 && left < before, "{done}, {unnamed}");
+            before = left;
+        }
+        status.state = State::Idle;
+        assert_eq!(status.rest(), Rest::default());
+    }
+
+    #[test]
+    fn less_is_left_with_every_megabyte_of_every_model() {
+        let mut status = Status {
+            fetching: vec![Role::Detect, Role::Cutout],
+            ..Status::default()
+        };
+        let mut before = status.loading(|_| Some(30_000_000));
+        assert!(before > 0.0);
+        for done in [0, 10_000_000, 20_000_000] {
+            let (role, total) = (Role::Detect, Some(30_000_000));
+            status.hear(Event::Downloading { role, done, total });
+            let left = status.loading(|_| Some(30_000_000));
+            assert!(left < before || done == 0 && left == before, "{done}");
+            before = left;
         }
     }
 

@@ -51,7 +51,7 @@ const BEAT: f32 = 0.15;
 /// How far a joint goes with an arrow key, in units of the bird.
 const STEP: f32 = 0.02;
 /// The radius of the button that plays a paused animation, in points.
-const PLAY: f32 = 36.0;
+const PLAY: f32 = 28.0;
 /// How long a hint stays, in seconds.
 const HINT: f64 = 4.0;
 /// How long the pointer stays on a bird before its reasons appear, in seconds.
@@ -95,8 +95,8 @@ pub struct Animation {
     tags: Tags,
     /// The bird under the pointer, and since when.
     pointed: (Option<u32>, f64),
-    /// Since when there was a hint over the picture: one for everybody, and one for those who want to see why.
-    hints: [Option<f64>; 2],
+    /// Since when there was a hint over the picture: why it is paused, one for everybody, and one for those who want to see why.
+    hints: [Option<f64>; 3],
 }
 
 /// A knob of the tab "Motion".
@@ -314,6 +314,11 @@ impl PartialEq for Collage {
 }
 
 impl Animation {
+    /// Somebody who has started an animation on a device that is set to reduce motion wants the next ones to play, too.
+    pub fn begin(&mut self, plays: bool) {
+        self.is_paused = (plays && crate::is_calm()).then_some(false);
+    }
+
     pub fn is_paused(&self) -> bool {
         self.is_paused.unwrap_or_else(crate::is_calm)
     }
@@ -611,7 +616,8 @@ impl View for Animated<'_> {
                 verbs.push(make("Shuffle", Make::Shuffle).key(Key::S, "S"));
             }
             let save = make("Save GIF", Make::Gif).look(Look::Main);
-            let save = save.enabled(collages.subject().is_some());
+            let is_ready = collages.subject().is_some() && !cx.status.wait.is_on();
+            let save = save.enabled(is_ready);
             verbs.extend([Verb::Space, bones(), save]);
             return verbs;
         };
@@ -662,10 +668,7 @@ impl View for Animated<'_> {
 
     fn progress(&self) -> Option<f32> {
         let gif = self.0.animation.gif.as_ref();
-        let share = gif.filter(|gif| gif.done.is_none()).map(|gif| gif.share);
-        let joined = self.0.cast.joined();
-        let joined = joined.map(|[known, all]| known as f32 / all as f32);
-        share.or(self.0.progress()).or(joined)
+        gif.filter(|gif| gif.done.is_none()).map(|gif| gif.share)
     }
 }
 
@@ -755,7 +758,35 @@ impl Drawer for Animated<'_> {
     }
 }
 
+/// Where a button covers as little as possible of the birds. If there are several such places, it is the first of these: the
+/// middle, the middle of the lower edge, and the corners.
+fn free_place(canvas: Rect, birds: &[Rect]) -> Pos2 {
+    let inner = canvas.shrink(PLAY + 12.0);
+    let places = [
+        inner.center(),
+        inner.center_bottom(),
+        inner.left_bottom(),
+        inner.right_bottom(),
+        inner.left_top(),
+        inner.right_top(),
+    ];
+    let covered = |center: &Pos2| {
+        let button = Rect::from_center_size(*center, Vec2::splat(2.0 * PLAY));
+        let areas = birds.iter().map(|bird| button.intersect(*bird));
+        let areas = areas.filter(|area| area.is_positive());
+        areas.map(|area| area.area() as u32).sum::<u32>()
+    };
+    places
+        .into_iter()
+        .min_by_key(covered)
+        .unwrap_or(canvas.center())
+}
+
 impl Collages {
+    pub fn is_paused(&self) -> bool {
+        self.animation.is_paused()
+    }
+
     pub(super) fn make_animation(&mut self, make: Make) {
         let animation = &mut self.animation;
         match make {
@@ -963,17 +994,19 @@ impl Collages {
             self.explain(ui, cx, canvas, &response);
         }
         if self.has_birds() && !self.stage.is_empty() {
-            self.offer_to_play(ui, canvas);
+            let birds = self.ready().into_iter();
+            let birds = birds.filter_map(|(_, bird)| self.stage.area_of(&self.cast.birds, bird));
+            self.offer_to_play(ui, cx, canvas, &Vec::from_iter(birds));
         }
     }
 
-    /// While the animation is paused, there is a button in the middle of it, as on a video. If a bird is selected, it would be
-    /// in the way of its joints, and there is still the one in the bar.
-    pub(super) fn offer_to_play(&mut self, ui: &Ui, canvas: Rect) {
-        if !self.animation.is_paused() || self.holds_bird() {
+    /// While the animation is paused, there is a button on it, as on a video. If a bird is selected, it would be in the way of
+    /// its joints, and there is still the one in the bar. It comes after the last bird, so that it stays where it is.
+    pub(super) fn offer_to_play(&self, ui: &Ui, cx: &mut Cx, canvas: Rect, birds: &[Rect]) {
+        if !self.animation.is_paused() || self.holds_bird() || cx.status.wait.is_on() {
             return;
         }
-        let (center, text) = (canvas.center(), "Play the animation");
+        let (center, text) = (free_place(canvas, birds), "Play the animation");
         let button = Rect::from_center_size(center, Vec2::splat(2.0 * PLAY));
         // The bar has the same button for the keyboard.
         let response = ui.interact(button, ui.scope_id().with("play"), Sense::CLICK);
@@ -991,21 +1024,8 @@ impl Collages {
             Color32::WHITE,
             Stroke::NONE,
         ));
-        if self.animation.is_paused.is_none() {
-            let text = "Paused, because your device is set to reduce motion";
-            let in_two_lines = text.replace("device is", "device\nis");
-            let fits = why::size(&painter, text).x < canvas.width() - 16.0;
-            let lines = if fits { text } else { &in_two_lines };
-            let size = why::size(&painter, lines);
-            let middle = center + vec2(0.0, PLAY + 10.0 + size.y / 2.0);
-            let place = Rect::from_center_size(middle, size);
-            why::tag(&painter, place, lines, 1.0);
-            let id = ui.scope_id().with("why paused");
-            let response = ui.interact(place, id, Sense::hover());
-            response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
-        }
         if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-            self.make_animation(Make::Play);
+            cx.act(Action::Make(collage::Make::Animate(Make::Play)));
         }
     }
 
@@ -1255,7 +1275,7 @@ impl Collages {
         let birds = self.scenes.count();
         Title {
             text: self.choice.recipe.motion.way.title().into(),
-            note: match self.cut().filter(|_| !cx.status.is_working()) {
+            note: match self.cut().filter(|_| cx.status.wait.text().is_none()) {
                 Some([cut, all]) => format!("{cut} of {all} cut out"),
                 None if birds > 0 => count(birds, "bird"),
                 None => String::new(),
@@ -1409,7 +1429,7 @@ impl Collages {
         why::list(ui, reasons);
     }
 
-    /// For a moment, one line over the picture says what a person can do.
+    /// For a moment, one line over the picture says what a person can do, once all birds are there.
     pub(super) fn hint(&mut self, ui: &mut Ui, cx: &mut Cx, canvas: Rect) {
         let is_known = cx.settings.knows_animations;
         if self.holds_bird() {
@@ -1420,21 +1440,28 @@ impl Collages {
             }
             return;
         }
-        let shows_why = cx.settings.shows_bones;
-        let text = match (shows_why, cx.frame.is_desk()) {
-            (true, true) => "Point at a bird to see why it does what it does",
-            (true, false) => "Touch a bird to see why it does what it does",
-            (false, _) if is_known => return,
-            (false, true) => "Click a bird to change it",
-            (false, false) => "Touch a bird to change it",
+        if cx.status.wait.is_on() {
+            return;
+        }
+        let why = (self.animation.is_paused() && self.animation.is_paused.is_none())
+            .then_some((0, "Paused: your device is set to reduce motion"));
+        let what = match (cx.settings.shows_bones, cx.frame.is_desk()) {
+            (true, true) => Some((2, "Point at a bird to see why it does what it does")),
+            (true, false) => Some((2, "Touch a bird to see why it does what it does")),
+            (false, _) if is_known => None,
+            (false, true) => Some((1, "Click a bird to change it")),
+            (false, false) => Some((1, "Touch a bird to change it")),
         };
         let now = ui.input(|input| input.time);
-        let since = self.animation.hints[usize::from(shows_why)].get_or_insert(now);
-        let left = *since + HINT - now;
-        if left > 0.0 {
-            let left = Duration::from_secs_f64(left);
-            ui.ctx().request_repaint_after(left);
-            pill(ui, canvas, text, None);
+        for (number, text) in why.into_iter().chain(what) {
+            let since = self.animation.hints[number].get_or_insert(now);
+            let left = *since + HINT - now;
+            if left > 0.0 {
+                let left = Duration::from_secs_f64(left);
+                ui.ctx().request_repaint_after(left);
+                pill(ui, canvas, text, None);
+                return;
+            }
         }
     }
 
