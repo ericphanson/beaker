@@ -14,7 +14,7 @@ mod cutouts;
 use std::collections::BTreeMap;
 
 use anyhow::Result;
-use beaker_animation::scene::{Choice, Plot, Role, Scene, Shown, Stage};
+use beaker_animation::scene::{Changes, Choice, Plot, Role, Scene, Shown, Stage};
 use beaker_animation::{Act, Moves, Part, Pose, Skin, Wish, SECONDS};
 use beaker_collage::geometry::Point;
 use beaker_collage::{Bird, Place, Scenery};
@@ -403,6 +403,8 @@ fn choice(plot: Plot, most: usize, seed: u64, options: &Options) -> Choice {
         .iter()
         .find(|one| options.find("stage") == Some(one.name()));
     Choice {
+        keys: Vec::new(),
+        changes: Changes::default(),
         stage: stage.map(|stage| Stage::of(*stage)),
         size: [840, 560],
         seconds: options.get("seconds", SECONDS),
@@ -421,6 +423,7 @@ fn choice(plot: Plot, most: usize, seed: u64, options: &Options) -> Choice {
 
 fn acts(skins: &[Skin], seconds: f32, seed: u64, options: &Options) -> Vec<Act> {
     let parts = skins.iter().enumerate().map(|(k, skin)| Part {
+        key: k as u64,
         skin,
         place: Place::new(k, Point::new((k % 5) as f32, (k / 5) as f32) * 4.0, 1.0),
         wish: Wish::default(),

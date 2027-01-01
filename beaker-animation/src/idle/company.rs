@@ -2,9 +2,10 @@
 //! later, or one hops closer to its neighbor or a little away from it. Nothing more happens because of that: somebody does
 //! something less for each time.
 
-use beaker_collage::geometry::{Dice, Point};
+use beaker_collage::geometry::Point;
 
 use super::{Doing, Member, Spell, TURN};
+use crate::dice::{race, For, Own};
 use crate::pace::{ahead, share};
 use crate::skin::smooth;
 
@@ -69,7 +70,7 @@ pub(crate) enum Notices {
 }
 
 /// Lets one bird hop closer to its neighbor or away from it, and back.
-pub(super) fn sidle(members: &mut [Member], dice: &mut Dice) {
+pub(super) fn sidle(members: &mut [Member], picture: Own) {
     let mut all = Vec::new();
     let hops = |one: &Member| one.can.sidle && one.wish.often > 0.0 && one.idle.moves.hop > 0.0;
     for (k, one) in members.iter().enumerate().filter(|(_, one)| hops(one)) {
@@ -96,16 +97,22 @@ pub(super) fn sidle(members: &mut [Member], dice: &mut Dice) {
             true => (1 - side, room[1 - side] - TIGHT[0], Notices::HopAway),
             false => (side, room[side] - TIGHT[1], Notices::HopCloser),
         };
-        let by = dice.between(FAR[0], FAR[1]).min(free);
+        let by = one.own.dice(For::Sidles).between(FAR[0], FAR[1]).min(free);
         if gap < 1.0 && by >= FAR[0] {
             let by = if toward == 1 { by } else { -by };
             all.push((k, by * wide / stand.unit, notices));
         }
     }
-    if all.is_empty() || dice.roll() > HOPS {
+    if picture.dice(For::Sidles).roll() > HOPS {
         return;
     }
-    let (k, by, notices) = all[dice.below(all.len())];
+    let chances = all.iter();
+    let chances = chances.map(|(k, ..)| (1.0, members[*k].own.again(0).dice(For::Sidles)));
+    let Some(chosen) = race(chances) else {
+        return;
+    };
+    let (k, by, notices) = all[chosen];
+    let mut dice = members[k].own.again(1).dice(For::Sidles);
     let singles = Vec::from_iter(singles(members));
     for _ in 0..singles.len().min(8) {
         let (owner, old) = singles[dice.below(singles.len())];
@@ -132,7 +139,7 @@ fn singles(members: &[Member]) -> impl Iterator<Item = (usize, Spell)> + '_ {
 }
 
 /// Lets birds look where their neighbors look. Nothing begins in the times `quiet`.
-pub(super) fn notice(members: &mut [Member], quiet: &[[f32; 2]], dice: &mut Dice) {
+pub(super) fn notice(members: &mut [Member], quiet: &[[f32; 2]]) {
     let looks = members.iter().enumerate().flat_map(|(who, one)| {
         let looks = one
             .idle
@@ -144,12 +151,14 @@ pub(super) fn notice(members: &mut [Member], quiet: &[[f32; 2]], dice: &mut Dice
                 }
                 _ => None,
             });
-        looks.map(move |look| (who, look))
+        looks
+            .enumerate()
+            .map(move |(number, look)| (who, number, look))
     });
     let looks = Vec::from_iter(looks);
     // Those that somebody has followed, or that follow another one.
     let mut kept: Vec<(usize, f32)> = Vec::new();
-    for (who, (from, nod, turn)) in looks {
+    for (who, number, (from, nod, turn)) in looks {
         let long = members[who].idle.long;
         let Some(first) = members[who].stand(from) else {
             continue;
@@ -164,7 +173,8 @@ pub(super) fn notice(members: &mut [Member], quiet: &[[f32; 2]], dice: &mut Dice
             stand.map_or(0.0, |stand| first.nearness(&stand))
         });
         let near = Vec::from_iter(near.chain([NOBODY]));
-        let other = (share(1, &near, dice).iter()).position(|count| *count > 0);
+        let mut dice = members[who].own.again(number).dice(For::Notices);
+        let other = (share(1, &near, &mut dice).iter()).position(|count| *count > 0);
         let Some(other) = other.filter(|other| *other < members.len()) else {
             continue;
         };
@@ -228,13 +238,14 @@ pub(super) fn notice(members: &mut [Member], quiet: &[[f32; 2]], dice: &mut Dice
 mod tests {
     use super::*;
     use crate::act::Moves;
+    use crate::dice::PICTURE;
     use crate::idle::{deal, Can, Idle};
     use crate::pace::{Moments, Wish, GAP_IN_SCENE, SECONDS};
 
     /// Two birds close together and one alone. `see` is whether they know where the others are.
     fn three(seed: u64, often: f32, see: bool) -> Vec<Member> {
-        let mut dice = Dice::new(seed);
         let member = |x: f32| {
+            let own = Own::new(seed, x as u64);
             let stand = Stand {
                 at: Point::new(x, 100.0),
                 half: Point::new(40.0, 40.0),
@@ -242,6 +253,8 @@ mod tests {
                 goes_right: true,
             };
             Member {
+                own,
+                dice: own.dice(For::Does),
                 can: Can {
                     look: true,
                     preen: true,
@@ -254,7 +267,7 @@ mod tests {
                     ..Wish::default()
                 },
                 busy: Vec::new(),
-                idle: Idle::new(SECONDS, Moves::all(1.0), &mut dice),
+                idle: Idle::new(SECONDS, Moves::all(1.0), &mut own.dice(For::Body)),
                 stands: if see { vec![Some(stand)] } else { Vec::new() },
                 notices: Vec::new(),
             }
@@ -262,8 +275,10 @@ mod tests {
         let mut all = Vec::from_iter([100.0, 200.0, 600.0].map(member));
         let wishes = Vec::from_iter(all.iter().map(|one| one.wish));
         let pace = 2.0 / GAP_IN_SCENE;
+        let own = Own::new(seed, PICTURE);
+        let mut dice = own.dice(For::Moments);
         let moments = Moments::new(SECONDS, pace, &wishes, Vec::new(), &mut dice);
-        deal(&mut all, moments, &mut dice);
+        deal(&mut all, moments, own);
         all
     }
 

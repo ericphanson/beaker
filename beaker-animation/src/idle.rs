@@ -5,6 +5,7 @@
 use beaker_collage::geometry::{Dice, Point};
 
 use crate::act::Moves;
+use crate::dice::{race, For, Own};
 use crate::pace::{ahead, share, Moments, Wish, REST, STAYS};
 use crate::skin::{smooth, soft, Pose};
 
@@ -303,6 +304,9 @@ fn hop(pose: &mut Pose, part: f32, height: f32) {
 
 /// A bird that gets some of the moments of its picture.
 pub(crate) struct Member {
+    pub own: Own,
+    /// For what it does.
+    pub dice: Dice,
     pub can: Can,
     /// Where it is, in units of the longer side of the picture.
     pub at: Point,
@@ -414,39 +418,42 @@ impl Member {
 
 /// Gives the moments to the birds. Those that should move more often get some more of their own, so that the others move as
 /// they would without them.
-pub(crate) fn deal(members: &mut [Member], moments: Moments, dice: &mut Dice) {
-    let more = members.iter().map(|one| moments.more(one.wish, dice));
+pub(crate) fn deal(members: &mut [Member], moments: Moments, all: Own) {
+    let more = members.iter();
+    let more = more.map(|one| moments.more(one.wish, &mut one.own.dice(For::DoesMore)));
     let more = Vec::from_iter(more);
     let usual = moments.rest;
     let quiet = moments.quiet.clone();
-    give(members, moments, usual, dice);
+    give(members, moments, usual, all);
     for (one, more) in members.iter_mut().zip(more) {
-        give(std::slice::from_mut(one), more, usual, dice);
+        let own = one.own;
+        give(std::slice::from_mut(one), more, usual, own);
     }
     if members.iter().all(|one| one.idle.long >= company::SHORTEST) {
-        company::sidle(members, dice);
-        company::notice(members, &quiet, dice);
+        company::sidle(members, all);
+        company::notice(members, &quiet);
     }
 }
 
 /// Gives the moments to the birds, in random order, so that no part of the loop is livelier than the others. Who gets one rests
 /// before and after that, and its neighbors rarely move then. Only beats of the wings come twice in a row if the bird can do
 /// something else, and only one bird at a time beats them. `usual` is how long birds rest on average, without wishes.
-fn give(members: &mut [Member], moments: Moments, usual: f32, dice: &mut Dice) {
+fn give(members: &mut [Member], moments: Moments, usual: f32, all: Own) {
     let (long, rest) = (moments.long, moments.rest);
-    let mut free = moments.rest();
+    let mut free = Vec::from_iter(moments.rest().into_iter().enumerate());
+    let mut dice = all.dice(For::Gets);
     for k in (1..free.len()).rev() {
         free.swap(k, dice.below(k + 1));
     }
     let eager = members.iter().map(|one| {
         let more = if one.can.beat.is_some() { FLIES } else { 1.0 };
-        more * one.wish.often.min(1.0) * dice.between(EAGER[0], EAGER[1])
+        more * one.wish.often.min(1.0) * one.own.dice(For::Eager).between(EAGER[0], EAGER[1])
     });
     let eager = Vec::from_iter(eager);
     let mut given: Vec<(f32, Point)> = Vec::new();
     let mut beats: Vec<[f32; 2]> = Vec::new();
     let between = |a: f32, b: f32| ahead(a, b, long).min(ahead(b, a, long));
-    while let Some(now) = free.pop() {
+    while let Some((number, now)) = free.pop() {
         let weights = members.iter().zip(&eager).map(|(one, eager)| {
             if !one.is_free(now, 1.0) {
                 return 0.0;
@@ -458,19 +465,23 @@ fn give(members: &mut [Member], moments: Moments, usual: f32, dice: &mut Dice) {
                 .any(|(at, place)| between(*at, now) < 3.0 && (one.at - *place).length() < 0.25);
             eager * smooth(rested) * if is_near { 0.2 } else { 1.0 }
         });
-        let weights = Vec::from_iter(weights);
-        let Some(who) = (share(1, &weights, dice).iter()).position(|count| *count > 0) else {
+        let own = members
+            .iter()
+            .map(|one| one.own.again(number).dice(For::Gets));
+        let Some(who) = race(weights.zip(own)) else {
             continue;
         };
         let one = &mut members[who];
+        let dice = &mut one.dice.fork();
         let own = usual / one.wish.often.max(1.0);
         let stays = [STAYS[0].min(0.3 * own), STAYS[1].min(0.9 * own)];
         // Where it could look back.
-        let back = |one: &Member, from: f32, free: &[f32], dice: &mut Dice| {
-            let at = free.iter().enumerate().filter(|(_, at)| {
-                let gone = ahead(from, **at, long);
-                (stays[0]..stays[1]).contains(&gone)
-                    && one.is_free(now, ahead(now, **at, long) + 1.0)
+        let back = |one: &Member, from: f32, free: &[(usize, f32)], dice: &mut Dice| {
+            let at = free.iter().enumerate().filter(|(_, (_, at))| {
+                let gone = ahead(from, *at, long);
+                // In a short loop, it could still look around when it begins to do so again.
+                let all = ahead(now, from, long) + gone;
+                (stays[0]..stays[1]).contains(&gone) && one.is_free(now, all + 1.0)
             });
             let at = Vec::from_iter(at.map(|(k, _)| k));
             (!at.is_empty()).then(|| at[dice.below(at.len())])
@@ -517,7 +528,7 @@ fn give(members: &mut [Member], moments: Moments, usual: f32, dice: &mut Dice) {
                     let Some(next) = back(one, from, &free, dice) else {
                         break ahead(now, from, long) + turn;
                     };
-                    let to = free.remove(next);
+                    let (_, to) = free.remove(next);
                     let look = one.look(looks, dice);
                     let takes = dice.between(TURN[0], TURN[1]);
                     // The last turn ends while the next one begins, so the head goes straight from one to the other.
