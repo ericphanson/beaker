@@ -1909,6 +1909,42 @@ fn how_a_bird_blinks_does_not_depend_on_the_list() {
 }
 
 #[test]
+fn others_stay_on_a_plant_if_one_leaves_or_comes() {
+    let (birds, skins) = birds(&[InVegetation; 4]);
+    let plants = [Decoration::Log, Decoration::Ardisia, Decoration::Larch];
+    for (seed, plant) in (0..).zip(plants) {
+        let choice = Choice {
+            plants: bough::stand(&[plant], Point::new(840.0, 560.0), seed),
+            most: 3,
+            ..choice(seed, Plot::Rest)
+        };
+        let with = |changes: Changes| {
+            let choice = Choice {
+                changes,
+                ..choice.clone()
+            };
+            Scene::new(&birds, &skins, &choice)
+        };
+        let before = with(Changes::default());
+        let after = with(Changes {
+            out: vec![before.actors[0].bird],
+            ..Changes::default()
+        });
+        assert_eq!(after.actors.len(), before.actors.len() - 1);
+        assert_eq!(after.plants.len(), 1);
+        assert_others_stay(&before, &after);
+        let (bird, _) = before.left_out[0];
+        let after = with(Changes {
+            wanted: vec![bird],
+            most: Some(4),
+            ..Changes::default()
+        });
+        let is_there = after.actors.iter().any(|actor| actor.bird == bird);
+        assert!(is_there, "{}", plant.name());
+    }
+}
+
+#[test]
 fn birds_that_are_new_change_nothing_for_the_others() {
     let mut joined = 0;
     for (mut birds, mut skins, choice) in with_others() {
