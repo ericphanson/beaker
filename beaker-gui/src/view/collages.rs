@@ -15,6 +15,7 @@ mod fonts;
 #[path = "frames.rs"]
 mod frames;
 mod lettering;
+pub mod library;
 mod panels;
 mod piece;
 #[path = "scene.rs"]
@@ -193,6 +194,7 @@ pub struct Collages {
     decor: Decor,
     /// The pictures behind the birds in the order in which they suit the birds.
     sceneries: Vec<Scenery>,
+    library: library::Library,
     /// The decorations in the order in which they suit the birds.
     offered: Vec<Decoration>,
     /// Whether beaker chooses decorations as soon as all birds have their places.
@@ -285,6 +287,13 @@ impl View for Collages {
             // Nothing is wrong with them: they don't help to make the large bird.
             (out, unused) => Aside::Text(format!("{} not used", out + unused)),
         };
+        if let Some(shelf) = library::shelf(cx) {
+            return Title {
+                text: shelf.title().into(),
+                note: String::new(),
+                aside: Aside::Nothing,
+            };
+        }
         if is_choosing(cx) || !has_birds {
             let text = if is_choosing(cx) {
                 "Choose birds"
@@ -365,6 +374,8 @@ impl View for Collages {
         }
         if is_choosing(cx) {
             self.choose_birds(ui, cx, area);
+        } else if let Some(&Step::Library(shelf)) = step {
+            self.library_page(ui, cx, shelf, area);
         } else if step == Some(&Step::Background) {
             self.choose_background(ui, cx, area);
         } else if step == Some(&Step::Places) {
@@ -394,6 +405,9 @@ impl View for Collages {
             }
             self.order(ui, cx, canvas);
         }
+        if library::shelf(cx).is_none() {
+            self.library.close();
+        }
         self.make_files(cx);
     }
 
@@ -403,7 +417,7 @@ impl View for Collages {
         let undo = undo.enabled(!self.past.is_empty());
         let redo = make("Redo", Make::Redo).look(Tone::Bare);
         let redo = (cx.frame.is_desk() && !self.future.is_empty()).then_some(redo);
-        if is_choosing(cx) {
+        if is_choosing(cx) || library::shelf(cx).is_some() {
             let done = Verb::new("Done", Action::Up).look(Tone::Main);
             let verbs = [Some(undo), redo, Some(Verb::Space), Some(done)];
             return verbs.into_iter().flatten().collect();
@@ -451,7 +465,7 @@ impl View for Collages {
     }
 
     fn drawer(&mut self, cx: &Cx) -> Option<&mut dyn Drawer> {
-        let has_drawer = !self.list().is_empty() && !is_choosing(cx);
+        let has_drawer = !self.list().is_empty() && cx.nav.steps().is_empty();
         has_drawer.then_some(self as &mut dyn Drawer)
     }
 
@@ -1485,7 +1499,9 @@ impl Collages {
             count(self.stage.count().unwrap_or(1), "bird")
         );
         response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
-        if !is_choosing(cx) {
+        if self.library.is_open() {
+            // It only shows what the collage will look like.
+        } else if !is_choosing(cx) {
             let is_on_handle = self.turn_by_handle(ui);
             self.touch(ui, cx, &response, canvas);
             self.is_pressed |= is_on_handle;
@@ -1919,6 +1935,10 @@ impl Collages {
         if let Some(since) = waiting {
             busy(ui, canvas, since);
         }
+        if self.library.is_open() {
+            // The line about what is chosen says it.
+            return;
+        }
         let is_changing = self.turning.is_some() || self.touch.is_some() || self.is_dragging;
         if !is_changing && !is_choosing(cx) {
             // Also while one of them is held, as a new one is.
@@ -2123,6 +2143,10 @@ impl Collages {
         let pixels = ui.pixels_per_point();
         let view =
             [canvas.width(), canvas.height()].map(|side| ((side * pixels).round() as u32).max(16));
+        // A small canvas beside the library gets the large picture, which is needed again after that.
+        let large = self.ordered.as_ref().map(|(.., asked)| asked.view);
+        let large = large.filter(|large| self.library.is_open() && large[0] > view[0]);
+        let view = large.unwrap_or(view);
         let is_waiting = self
             .ordered
             .as_ref()

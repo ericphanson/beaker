@@ -21,11 +21,18 @@ pub fn background(name: &str) -> Option<Vec<u8>> {
     use beaker::collage::{decor, Decoration};
     if let Some(name) = name.strip_prefix(DECORATIONS) {
         let mut all = Decoration::ALL.iter();
+        if let Some(name) = name.strip_prefix(SMALL_ONES) {
+            return Some(all.find(|one| one.name() == name)?.small().to_vec());
+        }
         let decoration = all.find(|decoration| decoration.name() == name);
         let file = decoration.map_or(decor::PREVIEWS, |decoration| decoration.file());
         return Some(file.to_vec());
     }
-    let scenery = Scenery::ALL.iter().find(|scenery| scenery.name() == name);
+    let mut all = Scenery::ALL.iter();
+    if let Some(name) = name.strip_prefix(SMALL_ONES) {
+        return Some(all.find(|one| one.name() == name)?.small().to_vec());
+    }
+    let scenery = all.find(|scenery| scenery.name() == name);
     let file = scenery.map_or(beaker::collage::backdrop::PREVIEWS, |scenery| {
         scenery.file()
     });
@@ -38,6 +45,8 @@ pub fn is_missing(_: &str) -> bool {
 
 /// The folder of the decorations in that of the backgrounds.
 pub const DECORATIONS: &str = "decorations/";
+/// The folder with a small file for each of them, in both.
+pub const SMALL_ONES: &str = "small/";
 
 /// The part of a picture with all previews that shows one of them. They are in rows of `across`.
 pub fn part(number: usize, count: usize, across: usize) -> Rect {

@@ -1,6 +1,5 @@
 //! What can be changed about a collage: tabs on a phone, and a column on a computer.
 
-use beaker::collage::backdrop::PREVIEWS_ACROSS;
 use beaker::collage::dial::Dial;
 use beaker::collage::print::Technique;
 use beaker::collage::{backdrop, decor, ground, Decoration, Scenery, Typeface};
@@ -8,7 +7,8 @@ use beaker::sort::Sort;
 use egui::epaint::RectShape;
 use egui::text::LayoutJob;
 use egui::{
-    pos2, vec2, Align, Color32, Id, Painter, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
+    pos2, vec2, Align, Align2, Color32, Id, Painter, Rect, Role, Sense, Stroke, StrokeKind, Ui,
+    WidgetInfo,
 };
 
 use super::backdrops::part;
@@ -16,6 +16,7 @@ use super::cast::Seat;
 use super::choose::{close_up, picture_of};
 use super::film::{tile, Film, NAME};
 use super::lettering::FIELD;
+use super::library::Shelf;
 use super::{stage, Collages};
 use crate::collage::{Format, Kind, Knob, Looks, Paper, MOST_LETTERS, PAPERS};
 use crate::frame::{DrawerSize, Frame};
@@ -597,11 +598,12 @@ impl Collages {
         }
     }
 
-    /// All pictures, from the one that suits the birds best.
-    fn suiting_sceneries(&self) -> Vec<Scenery> {
+    /// All pictures, from the one that suits the birds best. Photos of places are last: beaker doesn't choose them by itself.
+    pub fn suiting_sceneries(&self) -> Vec<Scenery> {
         let (birds, _) = self.surroundings();
         let mut all = backdrop::suiting(&birds);
         all.order_by(|a, b| b.1.total_cmp(&a.1));
+        all.order_by_key(|(scenery, _)| scenery.is_place());
         all.into_iter().map(|(scenery, _)| scenery).collect()
     }
 
@@ -658,7 +660,19 @@ impl Collages {
             }
             for (paper, color, name) in papers.chain(has_background.then_some(none)) {
                 let is_now = paper == now && !is_of_photo;
-                let paint = plain(color);
+                let paint = |painter: &Painter, place: Rect| {
+                    plain(color)(painter, place);
+                    if let (Paper::Auto, Some([r, g, b])) = (paper, color) {
+                        let is_light = Color32::from_rgb(r, g, b).intensity() > 0.5;
+                        let color = if is_light {
+                            Color32::BLACK
+                        } else {
+                            Color32::WHITE
+                        };
+                        let (middle, font) = (Align2::CENTER_CENTER, style::medium(12.0));
+                        painter.text(place.center(), middle, "Auto", font, color);
+                    }
+                };
                 if row.item(is_now, |ui| swatch(ui, &name, SWATCH, RADIO, is_now, paint)) {
                     chosen = Some(Some(paper));
                 }
@@ -673,36 +687,9 @@ impl Collages {
             super::quiet(ui, text);
         }
         if has_background {
-            if self.sceneries.is_empty() || !self.is_open() {
-                // While birds are still to come, the order stays.
-                self.sceneries = self.suiting_sceneries();
-            }
             let has_room = is_desk || !has_sheet;
             let side = if has_room { SCENERY } else { SWATCH };
-            // On a computer, all panels are in one column, and this one may be below the edge.
-            let place = Rect::everything_below(ui.cursor().top());
-            let previews = match ui.is_rect_visible(place) {
-                true => self.backdrops.previews(ui.ctx()),
-                false => None,
-            };
-            row(ui, "pictures", 4.0, is_desk, |row| {
-                for &scenery in &self.sceneries {
-                    let is_now = Paper::Picture(scenery) == now;
-                    let paint = |painter: &Painter, place: Rect| {
-                        plain(Some(scenery.origin().color))(painter, place);
-                        if let Some(previews) = previews {
-                            let k = scenery as usize;
-                            let part = part(k, Scenery::ALL.len(), PREVIEWS_ACROSS);
-                            let picture = RectShape::filled(place, 6.0, Color32::WHITE);
-                            painter.add(picture.with_texture(previews.id(), part));
-                        }
-                    };
-                    let name = title(scenery.name());
-                    if row.item(is_now, |ui| swatch(ui, &name, side, RADIO, is_now, paint)) {
-                        chosen = Some(Some(Paper::Picture(scenery)));
-                    }
-                }
-            });
+            self.few(ui, cx, Shelf::Backgrounds, side, has_room);
         }
         if let Some(paper) = chosen {
             self.commit(|choice| choice.recipe.take_paper(paper, kind));

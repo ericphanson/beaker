@@ -27,6 +27,7 @@ use crate::style::{
     dim, field, ground, hair, ink, medium, pencil, rail, sans, serif, BODY, NAME, ROUND, SMALL,
     TITLE,
 };
+use crate::view::collages::library::About;
 use crate::view::{Action, Cx, Verb};
 use crate::widgets::{self, Button, Look, Segmented};
 
@@ -70,6 +71,7 @@ const PAD: f32 = 12.0;
 
 #[derive(Default)]
 pub struct Sheets {
+    about: About,
     pub collage: collage::Save,
     find: find::Find,
     how: how::How,
@@ -93,6 +95,7 @@ pub struct Sheets {
 impl Sheets {
     fn sheet(&mut self, over: Over) -> Option<&mut dyn Sheet> {
         Some(match over {
+            Over::About(_) => &mut self.about,
             Over::Collage => &mut self.collage,
             Over::Find => &mut self.find,
             Over::How => &mut self.how,

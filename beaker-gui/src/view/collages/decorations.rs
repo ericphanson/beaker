@@ -5,20 +5,21 @@ use std::collections::BTreeMap;
 
 use beaker::collage::{decor, Bird, Decoration, Scenery};
 use beaker::sort::Sort;
-use egui::{Color32, Context, Painter, Pos2, Rect, Role, Stroke, TextureHandle, Ui, Vec2};
+use egui::{Context, Painter, Pos2, Stroke, TextureHandle, Ui, Vec2};
 use image::RgbaImage;
 
-use super::backdrops::{background, is_missing, part, texture, DECORATIONS};
-use super::panels::{chip, swatch, title};
+use super::backdrops::{background, is_missing, texture, DECORATIONS};
+use super::library::Shelf;
+use super::panels::chip;
 use super::piece::Place;
 use super::{quiet, Collages};
 use crate::collage::studio::Desk;
 use crate::collage::{Decorated, Hand, Make, Paper};
 use crate::examples;
 use crate::frame::Frame;
-use crate::style::{field, ink};
+use crate::style::ink;
 use crate::view::Cx;
-use crate::widgets::{self, row, Button};
+use crate::widgets::{self, Button};
 
 /// The side of a decoration to choose.
 const DECORATION: f32 = 60.0;
@@ -31,10 +32,6 @@ impl Collages {
         if !self.can_move() {
             let text = "This design has no room for decorations. Most others do, such as One bird or Side by side.";
             return quiet(ui, text);
-        }
-        if self.offered.is_empty() || !self.is_open() {
-            // While birds are still to come, nothing may move.
-            self.offered = self.suiting();
         }
         let is_desk = cx.frame.is_desk();
         if is_desk {
@@ -49,41 +46,7 @@ impl Collages {
         } else {
             DECORATION
         };
-        // On a computer, all panels are in one column, and this one may be below the edge.
-        let place = Rect::everything_below(ui.cursor().top());
-        let previews = match ui.is_rect_visible(place) {
-            true => self.decor.previews(ui.ctx()).map(|previews| previews.id()),
-            false => None,
-        };
-        let mut chosen = None;
-        row(ui, "decorations", 4.0, is_desk, |row| {
-            for &what in &self.offered {
-                let mut all = self.choice.decorations.iter();
-                let is_in = all.any(|one| one.what == what);
-                let is_coming = is_in && !self.decor.has(what);
-                let paint = |painter: &Painter, place: Rect| {
-                    painter.rect_filled(place, 6.0, field());
-                    if let Some(previews) = previews {
-                        let part =
-                            part(what as usize, Decoration::ALL.len(), decor::PREVIEWS_ACROSS);
-                        let color =
-                            Color32::WHITE.gamma_multiply(if is_coming { 0.3 } else { 1.0 });
-                        painter.image(previews, place.shrink(3.0), part, color);
-                    }
-                    if is_coming {
-                        turning(painter, place.center());
-                    }
-                };
-                let name = title(what.name());
-                let role = Role::CheckBox;
-                if row.item(is_in, |ui| swatch(ui, &name, side, role, is_in, paint)) {
-                    chosen = Some(what);
-                }
-            }
-        });
-        if let Some(what) = chosen {
-            self.toggle(what);
-        }
+        self.few(ui, cx, Shelf::Decorations, side, true);
         if is_desk {
             return;
         }
@@ -174,7 +137,7 @@ impl Collages {
     }
 
     /// All decorations, from the one that suits the birds and the background best.
-    fn suiting(&self) -> Vec<Decoration> {
+    pub fn suiting(&self) -> Vec<Decoration> {
         let (birds, scenery) = self.surroundings();
         let mut all = decor::suiting(&birds, scenery);
         all.order_by(|a, b| b.1.total_cmp(&a.1));
@@ -264,7 +227,7 @@ impl Collages {
 }
 
 /// An open circle that turns, over something that is being downloaded.
-fn turning(painter: &Painter, middle: Pos2) {
+pub fn turning(painter: &Painter, middle: Pos2) {
     let soon = std::time::Duration::from_millis(40);
     painter.ctx().request_repaint_after(soon);
     let begin = match crate::is_calm() {

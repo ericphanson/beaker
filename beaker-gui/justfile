@@ -46,6 +46,7 @@ examples:
 # Make the backgrounds of collages from the scans and photos in a folder, all or some of them (see scripts/backgrounds.py)
 backgrounds folder *names:
     uv run scripts/backgrounds.py {{ quote(folder) }} {{ names }}
+    just small
 
 # Make the maps that say what moves in these backgrounds (see scripts/wind.py)
 wind:
@@ -54,6 +55,11 @@ wind:
 # Make the decorations of collages from the scans in a folder (see scripts/decorations.py)
 decorations folder:
     uv run scripts/decorations.py {{ quote(folder) }}
+    just small
+
+# Make the small pictures of backgrounds and decorations for the page with all of them
+small:
+    uv run scripts/small.py
 
 # Make the icons of the GUI and the website from one of the example photos
 icon:
@@ -134,8 +140,8 @@ web-build:
     examples=examples-$(version "$site/examples")
     mv "$site/examples" "$site/$examples"
     mkdir -p "$site/backgrounds/decorations"
-    cp beaker-collage/backgrounds/*.webp "$site/backgrounds"
-    cp beaker-collage/decorations/*.webp "$site/backgrounds/decorations"
+    cp -r beaker-collage/backgrounds/{*.webp,small} "$site/backgrounds"
+    cp -r beaker-collage/decorations/{*.webp,small} "$site/backgrounds/decorations"
     backgrounds=backgrounds-$(version "$site/backgrounds")
     mv "$site/backgrounds" "$site/$backgrounds"
     mkdir "$site/fonts"

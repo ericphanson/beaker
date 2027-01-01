@@ -63,7 +63,7 @@ fn be_quiet(gui: &mut Gui) {
     panic!("something goes on");
 }
 
-fn tap_at(gui: &mut Gui, at: [f32; 2]) {
+pub(super) fn tap_at(gui: &mut Gui, at: [f32; 2]) {
     touch(gui, TouchPhase::Start, at);
     touch(gui, TouchPhase::End, at);
 }

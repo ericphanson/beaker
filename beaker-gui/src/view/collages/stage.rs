@@ -265,6 +265,26 @@ impl Stage {
         Some(hit.bird as u32)
     }
 
+    /// The part of the canvas that the birds cover, from 0 to 1.
+    pub fn covered(&self, birds: &[Bird]) -> f32 {
+        const ACROSS: usize = 24;
+        let Some(canvas) = self.canvas.filter(|_| !self.is_whole) else {
+            return 1.0;
+        };
+        let size = self.size(canvas);
+        let side = |k: usize, size: f32| (k as f32 + 0.5) / ACROSS as f32 * size;
+        let is_covered = |k: &usize| {
+            let at = Point::new(side(k % ACROSS, size.x), side(k / ACROSS, size.y));
+            let is_on = |place: &Place| {
+                let own = place.frame().to_bird(at);
+                birds[place.bird].outline.distance(own) <= 0.0
+            };
+            self.poses.iter().any(is_on)
+        };
+        let all = ACROSS * ACROSS;
+        (0..all).filter(is_covered).count() as f32 / all as f32
+    }
+
     fn id(number: Option<u32>) -> Id {
         Id::unique("canvas").with(number)
     }
@@ -578,6 +598,33 @@ impl Stage {
         }
         if !self.motion.is_still() {
             ui.ctx().request_repaint();
+        }
+    }
+
+    /// The birds as they are on the canvas, without what is behind them, in the middle of a place of any shape.
+    pub fn paint_small(&self, painter: &Painter, place: Rect) {
+        let Some(canvas) = self.canvas.filter(|_| !self.is_whole) else {
+            return;
+        };
+        let size = self.size(canvas);
+        let scale = (place.size() / size).min_elem();
+        let min = place.center() - 0.5 * scale * size;
+        for pose in &self.poses {
+            let Some(Sticker { texture, area }) = self.stickers.get(&(pose.bird as u32)) else {
+                continue;
+            };
+            let (frame, [left, top, width, height]) = (pose.frame(), *area);
+            let mut mesh = Mesh::with_texture(texture.id());
+            for (x, y) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)] {
+                let at = frame.to_canvas(Point::new(left + x * width, top + y * height));
+                mesh.vertices.push(Vertex {
+                    pos: min + vec2(at.x, at.y) * scale,
+                    uv: pos2(x, y),
+                    color: Color32::WHITE,
+                });
+            }
+            mesh.indices.extend([0, 1, 2, 0, 2, 3]);
+            painter.add(mesh);
         }
     }
 

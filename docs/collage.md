@@ -157,6 +157,7 @@ The page is one large picture of the user's birds. It is there as soon as Collag
 | `view/collages/piece.rs` | The photo that flowers and kaleidoscopes are cut from, on its way to the studio, and the picture on which a person drags the piece |
 | `view/collages/backdrops.rs`, `fonts.rs` | The picture behind the birds and the fonts of titles, on their way to the studios |
 | `view/collages/decorations.rs` | The tab with the decorations, and their files on their way to the studio |
+| `view/collages/library.rs` | The few backgrounds or decorations in a tab, the page with all of them, and the sheet that says where one comes from |
 | `view/collages/lettering.rs` | The title, and what can be chosen about its look |
 | `view/collages/stage.rs` | Moves and paints the birds, as textures on meshes |
 | `view/collages/film.rs`, `panels.rs` | The small pictures, and the tabs under the picture (on a computer, the panel beside it) |
@@ -177,6 +178,11 @@ The page is one large picture of the user's birds. It is there as soon as Collag
   - While birds are still to come, decorations wait. Otherwise, every new arrangement would move them.
   - A decoration that a person moves in front of the head of a bird goes behind it (`decor::may_be_in_front`), unless the person has touched "To the front".
   - **"Decorate for me"** chooses with the rules of `--decorations auto`, and the first time it chooses the same. After that, it begins with a plant that it has not chosen yet for this collage (`Choice::tried`), until all have had their turn. Shuffle also chooses others. What a person has added, moved or changed stays, and counts as one of the two to four. Those without room are left out (`Decorated::is_optional`), except for the first one on the ground, in the water or on a branch.
+- **The library** is the page with all backgrounds or all decorations (`Step::Library`, `#collages/backgrounds`). The tabs have only seven that suit the birds, what is chosen, and the button that leads to this page, so they stay usable when more pictures come with beaker.
+  - The page is in groups (`Origin::group`), and begins with those that suit the birds. Its order is decided when it is opened, and stays while birds are still being found.
+  - On a phone, the collage takes much of the page with the decorations, and little of the page with the backgrounds. So the birds are in front of the pictures in the list there (`Stage::paint_small`), unless they would cover more than half of them. Beside a large collage, the pictures are plain.
+  - The website downloads a small file for each picture when it comes into sight, and nothing before the page is open. `just small` makes these files, which have 9 kB each for the backgrounds and 14 kB for the decorations on average.
+  - Below what is chosen is a line with its author and its license, from its `Credit`, and "About" opens a sheet with the rest.
 - **"On a branch"** has its plants under Adjust (`boughs` in `panels.rs`): "Auto" and everything with perches, of which a person can choose one or two. The same plants under Decor are decorations like all others, and nobody sits on them.
   - The layout says which plants it takes (`Arranged::plants`), and the page then downloads their files, which have up to 400 KB each. Until they are there, the collage shows them from the small pictures in `previews.webp`.
   - Feet decide where a bird sits, and the outline doesn't show them well in leaves or grass: for a quarter to a half of such birds, the guess is off by more than 15% of the bird's size. So the page asks for the joints of the birds that are in the collage, for which it downloads the addition to the detector (0.8 MB). If they come later than the picture, the foot of the bird moves to where it held the branch before.

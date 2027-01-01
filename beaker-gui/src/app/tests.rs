@@ -1,8 +1,9 @@
 mod animation;
+mod library;
 mod scene;
 mod tap;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::net::TcpListener;
 use std::path::Path;
@@ -5180,17 +5181,29 @@ fn a_few_birds_sit_on_a_branch() {
     }
 }
 
-/// Chooses a decoration in its panel, or takes it away.
+/// Chooses a decoration in its panel, or on the page with all of them, or takes it away.
 fn decorate(gui: &mut Gui, name: &str) {
-    let is_open = gui.query_by_label("Moon").is_some();
-    if let Some(tab) = gui.query_by_role_and_label(egui::Role::Tab, "Decor") {
-        if !is_open {
-            tab.click();
-            step(gui);
-        }
+    let all = format!("All {}", Decoration::ALL.len());
+    if gui.query_by_label(&all).is_none() {
+        gui.get_by_role_and_label(egui::Role::Tab, "Decor").click();
+        step(gui);
     }
-    gui.get_by_role_and_label(egui::Role::CheckBox, name)
-        .click_accesskit();
+    if let Some(tile) = gui.query_by_role_and_label(egui::Role::CheckBox, name) {
+        tile.click_accesskit();
+        rest(gui);
+        return;
+    }
+    gui.get_by_label(&all).click_accesskit();
+    gui.run_steps(5);
+    let is_it = |tile: &egui_kittest::Node<'_>| {
+        let label = tile.accesskit_node().label().unwrap_or_default();
+        label.split(": ").next() == Some(name)
+    };
+    let mut tiles = gui.get_all_by_role(egui::Role::CheckBox);
+    tiles.find(is_it).unwrap().click_accesskit();
+    drop(tiles);
+    rest(gui);
+    click(gui, "Done");
     rest(gui);
 }
 
@@ -5203,10 +5216,17 @@ fn decorations_move_like_birds_and_the_birds_stay() {
         let (ctx, before) = (gui.ctx.clone(), birds(&gui));
         let count = gui.state().views.collages.birds();
         let there = |gui: &Gui| gui.state().views.collages.decorations();
-        for (k, name) in ["Moon", "Fern"].into_iter().enumerate() {
-            decorate(&mut gui, name);
+        for (k, what) in [Decoration::Moon, Decoration::Fern].into_iter().enumerate() {
+            decorate(&mut gui, if k == 0 { "Moon" } else { "Fern" });
             assert_eq!(there(&gui).len(), k + 1);
             assert_eq!(birds(&gui).len(), before.len() + k + 1);
+            // One from the panel is held at once. One from the page with all of them has to be touched.
+            if !sees(&gui, "Take out") {
+                let at = gui.state().views.collages.a_point_of_decoration(what);
+                touch(&mut gui, Start, at);
+                touch(&mut gui, End, at);
+                rest(&mut gui);
+            }
             assert_sees(&gui, &["Take out", "Flip", "Done"]);
         }
         assert_eq!(moved(&before, &birds(&gui)), 0);
@@ -5337,8 +5357,9 @@ fn decorations_wait_until_the_birds_have_their_places() {
     let before = wait_for_birds(&mut gui);
     gui.get_by_role_and_label(egui::Role::Tab, "Decor").click();
     step(&mut gui);
-    gui.get_by_role_and_label(egui::Role::CheckBox, "Reeds")
-        .click_accesskit();
+    let mut tiles = gui.get_all_by_role(egui::Role::CheckBox);
+    tiles.next().unwrap().click_accesskit();
+    drop(tiles);
     assert_eq!(moved(&before, &wait_for_birds(&mut gui)), 0);
     let there = |gui: &Gui| gui.state().views.collages.decorations();
     assert!(there(&gui).is_empty());

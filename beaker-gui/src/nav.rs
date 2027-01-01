@@ -3,6 +3,7 @@
 //! history.
 
 use crate::collection::{Collection, Item, Query, Within};
+use crate::view::collages::library::{Shelf, What};
 
 #[cfg(target_arch = "wasm32")]
 use crate::web::History;
@@ -59,6 +60,8 @@ pub enum Step {
     Series(usize, usize),
     /// Where the birds of the collage are chosen.
     Birds,
+    /// All backgrounds or all decorations of collages.
+    Library(Shelf),
     /// Where the photo behind a scene is chosen.
     Background,
     /// Where people say what of that photo has places for birds.
@@ -94,6 +97,8 @@ pub enum Over {
     Settings,
     How,
     Licenses,
+    /// Where a background or a decoration comes from.
+    About(What),
 }
 
 impl Over {
@@ -113,6 +118,9 @@ impl Over {
         (Over::Licenses, "licenses"),
     ];
 }
+
+/// What is before the name of a picture in an address.
+const ABOUT: &str = "about-";
 
 /// How one came to an entry of the history.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -401,6 +409,7 @@ impl Nav {
                 Step::Series(first, shot) if first == shot => format!("/b-{first}"),
                 Step::Series(first, shot) => format!("/b-{first}.{shot}"),
                 Step::Birds => "/birds".into(),
+                Step::Library(shelf) => format!("/{}", shelf.title().to_lowercase()),
                 Step::Background => "/background".into(),
                 Step::Places => "/places".into(),
                 Step::End => "/end".into(),
@@ -409,6 +418,9 @@ impl Nav {
         let is_open = |(over, _): &&(Over, _)| Some(*over) == self.over;
         if let Some((_, word)) = Over::ALL.iter().find(is_open) {
             address += &format!("!{word}");
+        }
+        if let Some(Over::About(what)) = self.over {
+            address += &format!("!{ABOUT}{}", what.name());
         }
         address
     }
@@ -434,6 +446,9 @@ impl Nav {
             .iter()
             .find(|(_, word)| *word == over)
             .map(|(over, _)| *over);
+        if let Some(name) = over.strip_prefix(ABOUT) {
+            self.over = What::of_name(name).map(Over::About);
+        }
     }
 
     pub fn within(&self, collection: &Collection) -> Within {
@@ -491,6 +506,8 @@ fn step(part: &str, collection: &Collection) -> Option<Step> {
             (first.max(shot) < photos.len()).then_some(Step::Series(first, shot))
         }
         "birds" => Some(Step::Birds),
+        "backgrounds" => Some(Step::Library(Shelf::Backgrounds)),
+        "decorations" => Some(Step::Library(Shelf::Decorations)),
         "background" => Some(Step::Background),
         "places" => Some(Step::Places),
         "end" => Some(Step::End),
@@ -546,6 +563,8 @@ mod tests {
             "#series/b-1.2",
             "#series/end!save",
             "#collages/birds",
+            "#collages/backgrounds",
+            "#collages/decorations!about-sea",
         ] {
             let mut nav = Nav::default();
             nav.read(address, &collection);

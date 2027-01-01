@@ -552,6 +552,7 @@ pub fn path(ui: &mut Ui, cx: &mut Cx) {
             Step::Photo(item) | Step::OfKind(item) => cx.collection.photos[item.photo].file_name(),
             Step::Series(..) => "One series".into(),
             Step::Birds => "Choose birds".into(),
+            Step::Library(shelf) => shelf.title().into(),
             Step::Background => "Background".into(),
             Step::Places => "Places for birds".into(),
             Step::End => "The end".into(),

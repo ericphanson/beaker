@@ -1254,7 +1254,7 @@ impl App {
         is_there
             && matches!(
                 step,
-                None | Some(Step::Birds | Step::Background | Step::Places)
+                None | Some(Step::Birds | Step::Library(_) | Step::Background | Step::Places)
             )
     }
 

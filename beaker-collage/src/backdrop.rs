@@ -18,7 +18,7 @@ use crate::pose::{Habitat, Pose};
 macro_rules! pictures {
     ($(#[$about:meta])* $kind:ident in $folder:literal as $role:ident: $($picture:ident $name:literal),* $(,)?) => {
         $(#[$about])*
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
         #[serde(rename_all = "snake_case")]
         pub enum $kind {
             $($picture),*
@@ -61,6 +61,14 @@ macro_rules! pictures {
             pub fn file(self) -> &'static [u8] {
                 match self {
                     $(Self::$picture => include_bytes!(concat!("../", $folder, "/", $name, ".webp"))),*
+                }
+            }
+
+            /// The same with a few hundred pixels, for a list of all of them. `scripts/small.py` makes these files.
+            #[cfg(not(target_arch = "wasm32"))]
+            pub fn small(self) -> &'static [u8] {
+                match self {
+                    $(Self::$picture => include_bytes!(concat!("../", $folder, "/small/", $name, ".webp"))),*
                 }
             }
 
@@ -441,6 +449,27 @@ mod tests {
         // The command and the desktop program contain all of them, so that they work offline. Beyond 20 MB, it may be better to
         // download a picture when somebody chooses it, as the website does.
         assert!(all < 12_000_000, "{all}");
+    }
+
+    /// The page with all of them downloads these one after another.
+    #[test]
+    fn every_small_picture_is_the_same_with_fewer_pixels() {
+        let pictures = Scenery::ALL
+            .iter()
+            .map(|one| (one.name(), one.file(), one.small(), 480));
+        let decorations = crate::Decoration::ALL.iter();
+        let decorations = decorations.map(|one| (one.name(), one.file(), one.small(), 300));
+        for (name, file, small, side) in pictures.chain(decorations) {
+            let size = |file| WebPDecoder::new(Cursor::new(file)).unwrap().dimensions();
+            let ((width, height), (wide, high)) = (size(file), size(small));
+            assert_eq!(wide.max(high), side, "{name}");
+            let off = width as f32 / height as f32 * high as f32 - wide as f32;
+            assert!(
+                off.abs() <= 2.0,
+                "{name}: {width} x {height} and {wide} x {high}"
+            );
+            assert!(small.len() <= 24_000, "{name}: {}", small.len());
+        }
     }
 
     /// Red on the left, green in the middle, and blue on the right.

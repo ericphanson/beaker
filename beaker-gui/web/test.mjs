@@ -314,6 +314,27 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       await page.context().close();
     });
 
+    test('the small pictures of the backgrounds are downloaded on the page that shows them', { skip: name === 'firefox' }, async () => {
+      const log = [];
+      const server = await serve(() => versions[0], 0, { log });
+      const page = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+      await page.goto(`${server.address}#collages`);
+      await complete(page);
+      await page.waitForTimeout(2000);
+      const small = () => log.map(({ path }) => path).filter(path => /^backgrounds.*\/small\//.test(path));
+      assert.deepEqual(small(), []);
+      await page.evaluate(() => { location.hash = '#collages/backgrounds'; });
+      const isThere = name => page.waitForFunction(name => beaker.background(name), `small/${name}`, { timeout: 30_000 });
+      await isThere('sky');
+      // Those further down wait until somebody scrolls there.
+      await page.waitForTimeout(1000);
+      assert.ok(small().length < 12 && small().every(path => !path.includes('decorations/')), small().join());
+      await page.evaluate(() => { location.hash = '#collages/decorations'; });
+      while (!small().some(path => path.includes('decorations/small/'))) await page.waitForTimeout(50);
+      await page.context().close();
+      server.close();
+    });
+
     test('the font of a title is downloaded when a collage needs it, and stays without a network', { skip: name === 'firefox' }, async () => {
       const log = [];
       const server = await serve(() => versions[0], 0, { log });

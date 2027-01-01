@@ -202,9 +202,12 @@ fn show(ui: &mut Ui, id: Id, gap: f32, wraps: bool, content: &mut dyn FnMut(&mut
     let most = output.content_size.x - output.inner_rect.width();
     let offset = output.state.clamped_offset().x;
     let more = [offset, most - offset];
-    fade(ui.painter(), output.inner_rect, more, 0);
+    // The area has all of the height that it could have used.
+    let mut view = output.inner_rect;
+    view.set_height(output.content_size.y);
+    fade(ui.painter(), view, more, 0);
     let is_new = || !ui.input(|input| input.is_scrolling());
-    if ui.rect_contains_pointer(output.inner_rect) && (wheel.is_some() || is_new()) {
+    if ui.rect_contains_pointer(view) && (wheel.is_some() || is_new()) {
         let wheel = Wheel {
             row: id,
             more,
