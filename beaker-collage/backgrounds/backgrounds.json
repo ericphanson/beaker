@@ -918,29 +918,19 @@
   "kind": "photo",
   "short": null,
   "group": "town",
-  "soft": 0.9,
-  "crop": [0, 0, 1, 1],
-  "focus": [0.72, 0.55],
-  "size": [1976, 1524],
-  "color": [94, 103, 105],
+  "crop": [0.4453, 0.5157, 1, 1],
+  "focus": [0.6, 0.1],
+  "size": [1096, 738],
+  "color": [68, 76, 67],
   "habitats": ["town_or_garden"],
   "suits": ["open_land"],
   "stage": {
-   "sky": 0.45,
-   "horizon": 0.694,
+   "sky": 0,
+   "horizon": 0.368,
    "eye": 1.42,
-   "ground": [0.74, 0.99],
-   "across": [0.42, 1],
-   "light": {"gain": 0.72, "haze": 0.03, "air": [150, 165, 190]},
-   "perches": [
-    {"name": "bench", "kind": "bench", "meter": 0.071, "line": [[0.791, 0.748], [0.86, 0.749]]},
-    {
-     "name": "bough",
-     "kind": "bough",
-     "meter": 0.12,
-     "line": [[0.315, 0.184], [0.337, 0.199], [0.357, 0.205], [0.385, 0.178], [0.42, 0.139], [0.449, 0.122]]
-    }
-   ]
+   "ground": [0.649, 0.979],
+   "light": {"gain": 0.8, "haze": 0.03, "air": [150, 165, 190]},
+   "perches": [{"name": "bench", "kind": "bench", "meter": 0.128, "line": [[0.623, 0.48], [0.748, 0.482]]}]
   }
  },
  {

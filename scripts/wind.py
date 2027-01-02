@@ -330,6 +330,13 @@ def desert(picture, x, y):
     return both(x, y < ridge, drift, tufts(x, y, bushes), down=0)
 
 
+def benches(picture, x, y):
+    """The leaves of two young trees. The twigs of the others are in front of houses, which would bend with them."""
+    young = [(0.05, 0.15, 0.220, 0.385, 0.35), (0.635, 0.73, 0.195, 0.385, 0.35)]
+    far = tufts(x, y, young)
+    return far, 0.15 * far, SWAYS
+
+
 # The upper edge of the houses and trees behind the quay, from the left to the right: how far right and how far down.
 ROOFS = [(0, 0.41), (0.55, 0.39), (0.57, 0.26), (0.67, 0.24), (0.76, 0.18), (0.86, 0.17), (0.89, 0.08), (0.94, 0.0)]
 
@@ -356,6 +363,7 @@ RULES = {
     "quay": quay,
     "sunset": sunset,
     "marsh": marsh,
+    "benches": benches,
     "farm": farm,
     "harbor": harbor,
     "ice": ice,
