@@ -10,6 +10,7 @@
 
 mod bird;
 mod decide;
+pub mod flock;
 mod floor;
 mod fly;
 mod go;

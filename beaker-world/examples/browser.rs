@@ -1,5 +1,6 @@
 //! The check numbers of random games for `same.mjs`, which runs this as WebAssembly.
 
+mod flock;
 use std::sync::Mutex;
 
 use beaker_world::kit;

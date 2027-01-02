@@ -2,6 +2,7 @@
 
 #![allow(clippy::disallowed_types, reason = "measuring the speed needs a clock")]
 
+mod flock;
 use std::collections::BTreeMap;
 use std::time::Instant;
 
@@ -14,6 +15,7 @@ Usage: world COMMAND
                               (--numbers: also a check number for each step, to find the first one that differs)
   random COUNT                play so many random games, and count the situations that they reach
   numbers COUNT               print a check number for each of so many random games, for same.mjs
+  flock COUNT STEPS           print the time and check number of each step of a flock
   measure                     print the speed, and how long food lies there until somebody eats it
   feeders COUNT               print who comes to so many random feeders, who never does and why, and how full they are";
 
@@ -28,6 +30,18 @@ fn main() {
             for seed in 0..number(count) {
                 let numbers = kit::numbers(&kit::garden(seed));
                 println!("{seed} {:016x}", numbers[numbers.len() - 1]);
+            }
+        }
+        ["flock", count, steps] => {
+            flock::gather(number(count) as u32);
+            for _ in 0..number(steps) {
+                let start = Instant::now();
+                flock::fly();
+                println!(
+                    "{} {}",
+                    start.elapsed().as_secs_f64() * 1000.,
+                    flock::check_flock()
+                );
             }
         }
         ["measure"] => measure(),

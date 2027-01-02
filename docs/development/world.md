@@ -89,6 +89,27 @@ cargo run --profile fast -p beaker-world --example world -- feeders 1000
 
 This prints how often each species came, how many visits it ate, how often it gave way, why it never came, and how many birds were there at the same time. If a species almost never comes, or if the place is often empty, the rules are wrong even if all tests pass.
 
+## Flocks in flight
+
+```rust
+use beaker_world::flock::{Flock, Input};
+
+let mut flock = Flock::new(1, [25., 0., 10.]); // seed and goal
+flock.add(7, [0., 0., 10.], [1., 0., 0.]); // key, place and initial direction
+let inputs = [(30, Input::Go([25., 0., 18.]))];
+for _ in 0..90 {
+    flock.step(&inputs);
+}
+```
+
+A `Flock` runs on its own. Coordinates are meters across, toward the viewer and up. Draw each bird at `at` with its bill along `direction()` and its back toward `up`. Sort by `near()` to draw distant birds first. The wing phase goes from zero to one on each beat.
+
+Each bird follows its seven nearest neighbors. A k-d tree finds them, breaking ties by key. `Avoid` adds a sphere to fly around. Birds close to a diving falcon turn away, and their neighbors pass on the warning. `Shape` takes a list of points in flight order and closes the outline. Birds join in batches over two seconds and follow moving points spaced evenly along it. Allow about ten seconds including the approach and departure.
+
+After a dive, the test allows four seconds for a small flock with a fixed goal to gather. Birds belong to the same group if a chain of birds at most eight meters apart connects them.
+
+`just world-same` compares small flocks at every step. After that, run `node beaker-world/examples/flock.mjs` to compare 600 steps with 300, 1,000 and 3,000 birds and print the median and slowest step in milliseconds on one thread. Four birds start far from the others.
+
 ## Rules that every change has to keep
 
 - **Birds decide and move at the same time.** In each step, they only see the state before it. Only the best wish comes true, and if two are equally good, the smaller key wins. The order of the birds in the list never matters, so don't add up floating-point numbers in that order.

@@ -49,6 +49,7 @@ world-same count="200":
     target="${CARGO_TARGET_DIR:-target}"
     diff <("$target/fast/examples/world" numbers {{ count }}) \
         <(node beaker-world/examples/same.mjs "$target/wasm32-unknown-unknown/fast/examples/browser.wasm" {{ count }})
+    node beaker-world/examples/flock.mjs --check
     echo "{{ count }} games are the same"
 
 # Download beaker's models
