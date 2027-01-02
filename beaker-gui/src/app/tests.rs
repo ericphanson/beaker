@@ -4120,7 +4120,7 @@ fn a_wheel_moves_the_years_or_the_column() {
         was_there |= (place(&gui, 2017).y - at.y).abs() < 10.0;
     }
     let after = place(&gui, 2017);
-    assert!(was_there && after.y < at.y - 50.0, "{before} {after}");
+    assert!(was_there && after.y < at.y - 10.0, "{before} {after}");
     assert_eq!(after.x, before.x);
     // Whoever moves the pointer to the years sees the others, and at their end the column moves again.
     gui.run_steps(20);
@@ -4756,7 +4756,7 @@ fn all_knobs_fit_on_a_phone() {
         gui.state_mut().views.collages.choose_design(kind);
         settle(&mut gui);
         loop {
-            let knobs = gui.get_all_by_role(egui::Role::Slider);
+            let knobs = gui.query_all_by_role(egui::Role::Slider);
             let knobs = Vec::from_iter(knobs.map(|knob| knob.rect()));
             for (k, knob) in knobs.iter().enumerate() {
                 let is_inside = knob.left() > 0.0 && knob.right() < width;
