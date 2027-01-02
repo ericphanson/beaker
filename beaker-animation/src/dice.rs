@@ -68,6 +68,8 @@ pub(crate) enum For {
     DoesMore,
     Sidles,
     Notices,
+    /// The picture behind the birds.
+    Stage,
 }
 
 /// The source of all dice of a bird or of the picture.

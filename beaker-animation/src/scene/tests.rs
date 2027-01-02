@@ -2021,6 +2021,35 @@ fn birds_far_away_never_make_those_in_front_larger() {
 }
 
 #[test]
+fn small_birds_on_a_bench_never_make_giants_of_those_on_the_ground() {
+    let has_both = |scenery: &Scenery| {
+        let stage = Stage::of(*scenery);
+        stage.eye.is_some() && stage.ground.is_some() && !stage.perches.is_empty()
+    };
+    // The size of a crane on the ground, divided by the length of a meter there, and how many birds sit.
+    let crane = |scenery: Scenery, sparrows: &[Seen]| {
+        let groups: [(Traits, &[Seen]); 2] = [(CRANE, &[OnGround]), (SPARROW, sparrows)];
+        let (skins, scene) = in_place(scenery, &groups, 1.0);
+        let sit = scene
+            .actors
+            .iter()
+            .filter(|actor| actor.role == Role::Perch);
+        let shown = scene.at(0.0, &skins);
+        let crane = shown.iter().find(|one| one.bird == 0).unwrap();
+        let below = crane.base.y - scene.zones.horizon.unwrap();
+        (crane.size / below, sit.count())
+    };
+    let mut beside = 0;
+    for scenery in Stage::sceneries().filter(has_both) {
+        let (alone, _) = crane(scenery, &[]);
+        let (size, sit) = crane(scenery, &[InVegetation; 4]);
+        assert!(size < 2.0 * alone, "{scenery:?}: {size}, {alone}");
+        beside += sit;
+    }
+    assert!(beside > 0);
+}
+
+#[test]
 fn if_all_birds_on_the_ground_are_small_one_of_them_is_near() {
     let is_measured = |stage: &Stage| stage.eye.is_some() && stage.ground.is_some();
     let stages = Vec::from_iter(Stage::sceneries().map(Stage::of).filter(is_measured));
@@ -3006,6 +3035,49 @@ fn new_places_are_for_the_birds_that_are_there() {
             "{number}"
         );
     }
+}
+
+#[test]
+fn the_place_stays_until_somebody_wants_another_one() {
+    let mut others = 0;
+    let lists = lists().into_iter().enumerate();
+    for (number, (list, choice)) in lists.filter(|(_, (_, one))| one.plot == Plot::Natural) {
+        let first = scene_of(&list[..3], &choice, None);
+        let place = first.stage.scenery;
+        if first.actors.is_empty() {
+            continue;
+        }
+        let same = scene_of(&list[..3], &choice, None);
+        assert_eq!(same.stage, first.stage, "{number}");
+        // More birds come, somebody turns a phone, or wants quiet birds, or the best places for them.
+        let all = scene_of(&list, &choice, Some(&first));
+        let turned = Choice {
+            size: [400, 700],
+            ..choice.clone()
+        };
+        let quiet = Choice {
+            plot: Plot::Rest,
+            ..choice.clone()
+        };
+        for asked in [&turned, &quiet] {
+            let next = scene_of(&list, asked, Some(&all));
+            assert_eq!(next.stage.scenery, place, "{number}, {:?}", asked.size);
+        }
+        let (birds, skins, asked) = asked(&list, &choice);
+        let best = all.rearrange(&birds, &skins, &asked);
+        assert_eq!(best.stage.scenery, place, "{number}");
+        // Another seed can bring another place, unless somebody has chosen this one.
+        for seed in 20..22 {
+            let other = Choice {
+                seed,
+                ..choice.clone()
+            };
+            let other = scene_of(&list, &other, Some(&all)).stage.scenery;
+            assert!(other == place || choice.stage.is_none(), "{number}");
+            others += usize::from(other != place);
+        }
+    }
+    assert!(others > 0);
 }
 
 #[test]

@@ -5,7 +5,8 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 pub use beaker_animation::scene::paint::skin;
-use beaker_animation::Lively;
+use beaker_animation::scene::{Choice, Plot};
+use beaker_animation::{Lively, SECONDS};
 use beaker_collage::{image, About, Bird};
 use rayon::prelude::*;
 use serde_json::Value;
@@ -51,6 +52,47 @@ pub fn bird(file: &str, known: &Value) -> Result<Bird> {
     let bird = Bird::new(pixels, about);
     let bird = bird.with_context(|| format!("nothing can be seen in {name}"))?;
     Ok(bird.without_loose_pieces())
+}
+
+/// To which half of the birds this one belongs. Birds of one photo are in the same.
+#[allow(dead_code)]
+pub fn half_of(known: &serde_json::Value) -> u32 {
+    let name = known["file"].as_str().unwrap_or_default();
+    (hash(name.split('-').next().unwrap_or_default()) >> 16) % 2
+}
+
+/// The same on any computer.
+pub fn hash(text: &str) -> u32 {
+    let mix = |hash: u32, byte: u8| (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193);
+    text.bytes().fold(0x811c_9dc5, mix)
+}
+
+/// What is usual for a scene with birds that have these keys.
+#[allow(dead_code)]
+pub fn choice(keys: Vec<u32>, seed: u64) -> Choice {
+    Choice {
+        keys,
+        places: BTreeMap::new(),
+        journeys: BTreeMap::new(),
+        deeds: BTreeMap::new(),
+        part: None,
+        stage: None,
+        size: [1200, 800],
+        seconds: SECONDS,
+        seed,
+        lively: Lively::default(),
+        wind: 1.0,
+        wishes: BTreeMap::new(),
+        plot: Plot::Natural,
+        light: 1.0,
+        most: 12,
+        expected: 0,
+        squeeze: false,
+        there: Vec::new(),
+        wanted: Vec::new(),
+        plants: Vec::new(),
+        shots: Vec::new(),
+    }
 }
 
 /// From the options `often`, `much` and `speed`.

@@ -137,21 +137,27 @@ impl Planner {
             .iter()
             .filter(|player| player.role != Role::Fly && player.exact.is_none());
         let seen = below.map(|player| {
-            let [stands, sits] = SEEN;
-            let seen = if player.role == Role::Perch {
-                sits
-            } else {
-                stands
-            };
-            (self.near_of(player), self.looks(player) / (seen * side))
+            let sits = player.role == Role::Perch;
+            let seen = self.looks(player) / (SEEN[usize::from(sits)] * side);
+            (self.near_of(player), sits, seen)
         });
         let seen = Vec::from_iter(seen);
-        let nearest = seen.iter().map(|(near, _)| *near).fold(0.0, f32::max);
+        let nearest = seen.iter().map(|(near, ..)| *near).fold(0.0, f32::max);
         // If only those count that are less than `times` as far away as the nearest one.
         let larger = |times: f32| {
-            let some = seen.iter().filter(|(near, _)| near * times > nearest);
-            let seen = median(some.map(|(_, seen)| *seen))?;
-            Some(libm::powf(1.0 / seen, 0.8).clamp(1.0, LARGER))
+            let of = |is_one: fn(bool) -> bool| {
+                let some = seen.iter().filter(|(near, ..)| near * times > nearest);
+                let some = some.filter(|(_, sits, _)| is_one(*sits));
+                let seen = median(some.map(|(.., seen)| *seen))?;
+                Some(libm::powf(1.0 / seen, 0.8).clamp(1.0, LARGER))
+            };
+            let all = of(|_| true)?;
+            // Many small birds on a bench would make a giant of the goose beside it. So those that sit don't count more than the
+            // others, whatever their numbers are.
+            Some(match (of(|sits| !sits), of(|sits| sits)) {
+                (Some(below), Some(up)) => all.min((below * up).sqrt()),
+                _ => all,
+            })
         };
         let larger = [larger(FAR_AWAY), larger(f32::MAX)];
         let larger = larger.into_iter().flatten().reduce(f32::min);

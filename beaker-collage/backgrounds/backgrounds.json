@@ -377,7 +377,7 @@
   "suits": ["town_or_garden"],
   "stage": {
    "sky": 0.49,
-   "horizon": 0.5,
+   "horizon": 0.555,
    "eye": 1.6,
    "ground": [0.7, 0.97],
    "light": {"gain": 0.6, "haze": 0.06, "air": [165, 165, 135]},

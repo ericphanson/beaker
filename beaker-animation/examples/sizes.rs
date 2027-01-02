@@ -15,17 +15,16 @@
 #[allow(dead_code)]
 mod cutouts;
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use beaker_animation::scene::{Choice, Plot, Reel, Role, Scene, Stage};
-use beaker_animation::{Lively, Skin};
+use beaker_animation::scene::{Choice, Reel, Role, Scene, Stage};
+use beaker_animation::Skin;
 use beaker_collage::geometry::{Dice, Rect};
 use beaker_collage::{image, Bird};
 use rayon::prelude::*;
 
-use cutouts::{bird, list, skin, Options};
+use cutouts::{bird, choice, half_of, hash, list, skin, Options};
 
 /// So many birds are there before the others come.
 const FIRST: usize = 5;
@@ -92,18 +91,6 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// To which half of the birds this one belongs. Birds of one photo are in the same.
-fn half_of(known: &serde_json::Value) -> u32 {
-    let name = known["file"].as_str().unwrap_or_default();
-    (hash(name.split('-').next().unwrap_or_default()) >> 16) % 2
-}
-
-/// The same on any computer.
-fn hash(text: &str) -> u32 {
-    let mix = |hash: u32, byte: u8| (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193);
-    text.bytes().fold(0x811c_9dc5, mix)
-}
-
 /// Which part of a box another one covers.
 fn covered(own: &Rect, other: &Rect) -> f32 {
     let wide = own.right.min(other.right) - own.left.max(other.left);
@@ -121,27 +108,10 @@ fn run(job: &Job, all: &[(Bird, Skin)], options: &Options) -> Result<String> {
     let size: String = options.get("size", "1200x800".into());
     let (width, height) = size.split_once('x').context("a size is like 1200x800")?;
     let choice = Choice {
-        keys: (0..pool as u32).collect(),
-        places: BTreeMap::new(),
-        journeys: BTreeMap::new(),
-        deeds: BTreeMap::new(),
-        part: None,
         stage: Some(job.stage.clone()),
         size: [width.parse()?, height.parse()?],
-        seconds: 36.0,
-        seed: job.seed,
-        lively: Lively::default(),
-        wind: 1.0,
-        wishes: BTreeMap::new(),
-        plot: Plot::Natural,
-        light: 1.0,
         most: job.most,
-        expected: 0,
-        squeeze: false,
-        there: Vec::new(),
-        wanted: Vec::new(),
-        plants: Vec::new(),
-        shots: Vec::new(),
+        ..choice((0..pool as u32).collect(), job.seed)
     };
     let scene = match options.get("grow", 0) {
         0 => Scene::new(&birds, &skins, &choice),

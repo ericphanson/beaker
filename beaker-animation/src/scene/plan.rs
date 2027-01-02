@@ -310,14 +310,15 @@ impl Sizes {
     }
 }
 
-/// Plans a scene without these birds.
+/// Plans a scene without these birds. `stage` is the one that beaker has chosen for them before.
 pub(super) fn plan(
     birds: &[Bird],
     skins: &[Skin],
     choice: &Choice,
+    stage: Option<&Stage>,
     left_out: &[(usize, Reason)],
 ) -> Scene {
-    let mut scene = on_plants(birds, skins, choice, left_out);
+    let mut scene = on_plants(birds, skins, choice, stage, left_out);
     if let Some(Plan(planner)) = &mut scene.plan {
         planner.asked = Asked::all(birds, skins, choice, &planner.keys);
         // Without the stage that beaker has chosen
@@ -331,16 +332,22 @@ fn on_plants(
     birds: &[Bird],
     skins: &[Skin],
     choice: &Choice,
+    stage: Option<&Stage>,
     left_out: &[(usize, Reason)],
 ) -> Scene {
     let arrange = |choice: &Choice, is_chosen: bool, is_strict: bool| {
         arrange(birds, skins, choice, is_chosen, is_strict, left_out)
     };
-    if choice.plants.is_empty() {
-        return arrange(choice, choice.stage.is_some(), true);
-    }
     let is_chosen = choice.stage.is_some();
-    let stage = choice.stage.clone().unwrap_or_else(|| {
+    let stage = choice.stage.as_ref().or(stage).cloned();
+    if choice.plants.is_empty() {
+        let choice = Choice {
+            stage,
+            ..choice.clone()
+        };
+        return arrange(&choice, is_chosen, true);
+    }
+    let stage = stage.unwrap_or_else(|| {
         // Plants from old prints look best in front of a painting, as in a collage on a bough.
         let mut stage = Stage::of(behind_boughs(&Vec::from_iter(birds), choice.seed));
         // Birds that stand are on the log or the rock, and not somewhere in the painting behind it.

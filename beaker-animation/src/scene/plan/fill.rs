@@ -16,6 +16,7 @@ use crate::rig::Rig;
 use crate::scene::body::Flight;
 use crate::scene::habit::Role;
 use crate::scene::route::Route;
+use crate::scene::stage::Stage;
 use crate::scene::{Actor, Choice, Deed, Scene, Where};
 use crate::skin::Skin;
 
@@ -73,7 +74,7 @@ pub(in crate::scene) fn fill(
     choice: &Choice,
 ) -> Scene {
     let Some(mut old) = before.plan_for(choice).cloned() else {
-        return super::plan(birds, skins, choice, &[]);
+        return super::plan(birds, skins, choice, before.stage_for(choice), &[]);
     };
     let was_wanted = old.wanted();
     let takes_as_long = choice.lively == old.choice.lively && choice.seconds == old.choice.seconds;
@@ -204,8 +205,9 @@ pub(in crate::scene) fn rearrange(
     skins: &[Skin],
     choice: &Choice,
 ) -> Scene {
+    let stage = before.stage_for(choice);
     let Some(old) = before.plan_for(choice) else {
-        return super::plan(birds, skins, choice, &[]);
+        return super::plan(birds, skins, choice, stage, &[]);
     };
     let (keys, was_wanted) = (distinct(&choice.keys, birds.len()), old.wanted());
     let is_called = |bird: &usize| {
@@ -223,7 +225,7 @@ pub(in crate::scene) fn rearrange(
         squeeze: true,
         ..choice.clone()
     };
-    let mut scene = super::plan(birds, skins, &most, &left_out);
+    let mut scene = super::plan(birds, skins, &most, stage, &left_out);
     if let Some(Plan(planner)) = &mut scene.plan {
         planner.choice = choice.clone();
     }
@@ -239,6 +241,15 @@ impl Scene {
     fn plan_for(&self, choice: &Choice) -> Option<&Planner> {
         let Plan(planner) = self.plan.as_ref()?;
         (!self.actors.is_empty() && planner.suits(choice)).then_some(planner)
+    }
+
+    /// The stage of this scene if nobody asks for another one. So birds that have come later don't bring another one when somebody
+    /// turns a phone.
+    fn stage_for(&self, choice: &Choice) -> Option<&Stage> {
+        let Plan(planner) = self.plan.as_ref()?;
+        let what = |choice: &Choice| (choice.stage.clone(), choice.seed, choice.plants.clone());
+        let is_same = what(choice) == what(&planner.choice);
+        (!self.actors.is_empty() && is_same).then_some(&self.stage)
     }
 
     /// Whether most birds that are in both scenes have the same place there.

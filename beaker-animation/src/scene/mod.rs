@@ -296,7 +296,7 @@ pub struct Shot {
 impl Scene {
     /// Plans a scene. `skins` are the meshes of the birds, in the same order. The same seed gives the same scene.
     pub fn new(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Self {
-        plan::plan(birds, skins, choice, &[])
+        plan::plan(birds, skins, choice, None, &[])
     }
 
     /// The scene after something has changed: the list of birds, or what somebody wants of them. Birds of which nothing has changed do

@@ -1,6 +1,6 @@
 //! The first step: who is in a scene, and what each of them can do there.
 
-use beaker_collage::geometry::Rect;
+use beaker_collage::geometry::{Dice, Rect};
 use beaker_collage::perch::Perch;
 use beaker_collage::pose::Habitat;
 use beaker_collage::{foot, Bird, Scenery};
@@ -9,7 +9,7 @@ use super::{
     drop_misfits, drop_repeated, fault, find_pair, full, needs_of, pick, Fault, Has, Player, FEW,
     LEFT_OUT, SHORTEST_TRIP, TOGETHER,
 };
-use crate::dice::Own;
+use crate::dice::{For, Own};
 use crate::pace::Way;
 use crate::reason::{Reason, Source};
 use crate::scene::habit::{hidden_feet, Habit, Role, View};
@@ -209,7 +209,12 @@ impl<'a> Cast<'a> {
         let needs = needs_of(&self.players);
         let suiting = Stage::suiting(needs, &habitats);
         let pictures = suiting.iter().filter_map(|one| one.scenery).collect();
-        let stage = stage.unwrap_or(&suiting[0]).clone();
+        // The same bird decides if others come, as long as its key is the lowest one.
+        let choose = || {
+            let dice = self.players.first().map(|one| one.own.dice(For::Stage));
+            Stage::choose(needs, &habitats, dice.unwrap_or(Dice::new(0)))
+        };
+        let stage = stage.cloned().unwrap_or_else(choose);
         let known = match stage.scenery {
             Some(_) => "A chosen picture",
             None => "Your own photo",

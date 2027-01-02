@@ -200,14 +200,30 @@ pub fn suiting(birds: &[&Bird]) -> Vec<(Scenery, f32)> {
     Scenery::ALL.iter().map(|one| (*one, score(one))).collect()
 }
 
-/// A painting, a print or the sky that suits these birds best. If several do, the seed decides.
+/// A painting, a print or the sky that suits these birds. If several do, the seed decides.
 pub fn best(birds: &[&Bird], seed: u64) -> Scenery {
-    let mut dice = Dice::new(seed.wrapping_mul(31) + birds.len() as u64);
+    let dice = Dice::new(seed.wrapping_mul(31) + birds.len() as u64);
     let all = suiting(birds).into_iter();
     let all = all.filter(|(scenery, _)| !scenery.is_ours());
-    let all = all.map(|(scenery, score)| (scenery, score * dice.between(0.8, 1.0)));
-    let best = all.max_by(|a, b| a.1.total_cmp(&b.1));
-    best.expect("there are pictures").0
+    nearly_best(all, dice).expect("there are pictures")
+}
+
+/// One of those whose score is the highest or nearly as high, by chance. So people don't get the same one again and again. The better
+/// ones are chosen more often. `None` if there are none.
+pub fn nearly_best<T>(all: impl IntoIterator<Item = (T, f32)>, mut dice: Dice) -> Option<T> {
+    /// How much less the score can be, as a part of the highest one.
+    const NEARLY: f32 = 0.3;
+    let all = Vec::from_iter(all);
+    let most = all.iter().map(|(_, score)| *score).reduce(f32::max)?;
+    let least = most - NEARLY * most.abs();
+    // Each has its own number. So if the score of one of them changes, the same one of the others still wins against the rest.
+    let times = all.into_iter().filter_map(|(one, score)| {
+        let roll = -libm::logf(1.0 - dice.roll());
+        let chance = (score - least).max(f32::MIN_POSITIVE);
+        (score >= least).then_some((one, roll / chance))
+    });
+    let first = times.min_by(|a, b| a.1.total_cmp(&b.1));
+    first.map(|(one, _)| one)
 }
 
 /// Paintings that leave room for the plants of [`Layout::Branch`](crate::Layout::Branch).

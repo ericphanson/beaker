@@ -2,8 +2,9 @@
 
 use std::fmt;
 
+use beaker_collage::backdrop::nearly_best;
 use beaker_collage::credit;
-use beaker_collage::geometry::{Point, Rect};
+use beaker_collage::geometry::{Dice, Point, Rect};
 use beaker_collage::image::RgbaImage;
 use beaker_collage::pose::Habitat;
 use beaker_collage::traits::Traits;
@@ -75,8 +76,7 @@ pub struct Cover {
     pub feet: f32,
 }
 
-/// The pictures among which beaker chooses. The first one of several that suit equally well is used most. Photos of places are only
-/// used if somebody chooses them, as in collages.
+/// The pictures among which beaker chooses. Photos of places are only used if somebody chooses them, as in collages.
 const CHOSEN: [Scenery; 12] = [
     Scenery::Sea,
     Scenery::Dusk,
@@ -309,40 +309,54 @@ impl Stage {
         place.map_or(0.0, |place| count as f32 / (1.0 + 0.4 * place as f32))
     }
 
-    /// The pictures among which beaker chooses, from the one that suits the birds best. `habitats` counts the birds from each
-    /// habitat.
-    pub fn suiting(needs: Needs, habitats: &[(Habitat, usize)]) -> Vec<Self> {
+    /// How well this picture suits the birds. `habitats` counts the birds from each habitat.
+    fn score(&self, needs: Needs, habitats: &[(Habitat, usize)]) -> f32 {
         /// So many birds can sit on one thing and aren't very small.
         const MANY: usize = 7;
         let only_sky = needs.water == 0 && needs.ground == 0;
-        let score = |stage: &Stage| {
-            let suits = habitats.iter().map(|one| stage.suits(one)).sum::<f32>();
-            // Birds in the air have more room if there is nothing else, and water without swimmers looks empty.
-            let is_empty = stage.water.is_some() && needs.water == 0
-                || stage.ground.is_some() && needs.ground == 0;
-            // Birds with hidden feet need something to stand behind.
-            let hides = match stage.cover {
-                Some(_) => needs.hidden as f32,
-                None => 0.0,
-            };
-            let has_air = !only_sky || stage.sky >= 0.8;
-            // Birds that sit look more at home on something that is in the picture than on a wire, but there can be several wires.
-            let sits = (1..=MANY * stage.perches.len()).contains(&needs.perched);
-            suits
-                + hides
-                + match (sits, is_empty, has_air) {
-                    (true, ..) => 0.3,
-                    (_, _, false) => -1e3,
-                    (_, true, _) => -0.6,
-                    _ => 0.0,
-                }
+        let suits = habitats.iter().map(|one| self.suits(one)).sum::<f32>();
+        // Most birds are seen by day.
+        let is_dark = self.scenery == Some(Scenery::Night);
+        let suits = if is_dark { 0.5 * suits } else { suits };
+        // Birds in the air have more room if there is nothing else, and water without swimmers looks empty.
+        let is_empty =
+            self.water.is_some() && needs.water == 0 || self.ground.is_some() && needs.ground == 0;
+        // Birds with hidden feet need something to stand behind.
+        let hides = match self.cover {
+            Some(_) => needs.hidden as f32,
+            None => 0.0,
         };
+        let has_air = !only_sky || self.sky >= 0.8;
+        // Birds that sit look more at home on something that is in the picture than on a wire, but there can be several wires.
+        let sits = (1..=MANY * self.perches.len()).contains(&needs.perched);
+        suits
+            + hides
+            + match (sits, is_empty, has_air) {
+                _ if !self.has(needs) => -1e4,
+                (true, ..) => 0.3,
+                (_, _, false) => -1e3,
+                (_, true, _) => -0.6,
+                _ => 0.0,
+            }
+    }
+
+    /// The pictures among which beaker chooses, from the one that suits the birds best.
+    pub fn suiting(needs: Needs, habitats: &[(Habitat, usize)]) -> Vec<Self> {
         let mut all = Vec::from_iter(CHOSEN.map(Self::of));
-        all.sort_by(|a, b| {
-            let has = b.has(needs).cmp(&a.has(needs));
-            has.then(score(b).total_cmp(&score(a)))
-        });
+        let score = |stage: &Self| stage.score(needs, habitats);
+        all.sort_by(|a, b| score(b).total_cmp(&score(a)));
         all
+    }
+
+    /// The picture that beaker takes: one that suits the birds best or nearly as well.
+    pub(super) fn choose(needs: Needs, habitats: &[(Habitat, usize)], dice: Dice) -> Self {
+        // If no picture looks like the habitats, the best score is about 0, and some others are nearly as good.
+        let all = CHOSEN.map(|scenery| {
+            let stage = Self::of(scenery);
+            let score = 1.0 + stage.score(needs, habitats);
+            (stage, score)
+        });
+        nearly_best(all, dice).expect("there are pictures")
     }
 
     /// Why beaker has chosen this stage for so many birds.
@@ -790,6 +804,30 @@ mod tests {
         let all = Stage::suiting(needs(2, 0), &[(Forest, 2)]);
         assert_eq!(all.len(), CHOSEN.len());
         assert!(all.is_sorted_by_key(|stage| stage.water.is_none()));
+    }
+
+    #[test]
+    fn a_chosen_picture_has_room_for_the_birds_and_looks_like_their_habitat() {
+        for (k, habitat) in (0..).zip(Habitat::ALL) {
+            for (water, ground, perched) in [(0, 0, 0), (0, 0, 3), (3, 0, 0), (0, 3, 1), (2, 1, 0)]
+            {
+                let needs = Needs {
+                    water,
+                    ground,
+                    perched,
+                    ..Needs::default()
+                };
+                let habitats = [(habitat, 3)];
+                let best = Stage::suiting(needs, &habitats).swap_remove(0);
+                for seed in 0..20 {
+                    let chosen = Stage::choose(needs, &habitats, Dice::new(100 * k + seed));
+                    assert!(chosen.has(needs), "{needs:?}: {:?}", chosen.scenery);
+                    // If one of them looks like the habitat of the birds, so does this one.
+                    let suits = |stage: &Stage| stage.habitats.contains(&habitat);
+                    assert!(suits(&chosen) || !suits(&best), "{habitat}, {needs:?}");
+                }
+            }
+        }
     }
 
     #[test]
