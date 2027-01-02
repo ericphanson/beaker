@@ -358,6 +358,32 @@
   }
  },
  {
+  "name": "stubble",
+  "title": "Straw on a farm in low sun",
+  "author": "Eric P. Hanson",
+  "year": null,
+  "license": "CC0 1.0",
+  "source": null,
+  "museum": null,
+  "technique": null,
+  "kind": "photo",
+  "short": null,
+  "group": "fields",
+  "crop": [0, 0.3505, 0.6895, 1],
+  "focus": [0.42, 0.15],
+  "size": [1390, 982],
+  "color": [120, 90, 58],
+  "habitats": ["open_land"],
+  "suits": ["town_or_garden"],
+  "stage": {
+   "sky": 0.169,
+   "horizon": 0.189,
+   "eye": 1.6,
+   "ground": [0.538, 1],
+   "light": {"gain": 0.8, "haze": 0.06, "air": [200, 145, 90]}
+  }
+ },
+ {
   "name": "common",
   "title": "Common at sunset",
   "author": "Eric P. Hanson",

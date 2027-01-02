@@ -1945,8 +1945,10 @@ fn birds_in_a_place_have_their_true_size() {
     };
     let groups: [(Traits, &[Seen]); 2] = [(CRANE, &[OnGround; 3]), (CROW, &[OnGround; 3])];
     // Nobody stands on the ground of the others.
-    use Scenery::{Benches, Common, Desert, Farm, Glade, Ice, Marsh, Park};
-    for scenery in [Park, Farm, Common, Marsh, Glade, Benches, Ice, Desert] {
+    use Scenery::{Benches, Common, Desert, Farm, Glade, Ice, Marsh, Park, Stubble};
+    for scenery in [
+        Park, Farm, Stubble, Common, Marsh, Glade, Benches, Ice, Desert,
+    ] {
         let (skins, scene) = in_place(scenery, &groups, 1.0);
         let horizon = scene.stage.horizon.unwrap();
         let horizon = (horizon - scene.part.top) / scene.part.size().y * 800.0;

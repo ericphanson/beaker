@@ -198,6 +198,15 @@ def farm(picture, x, y):
     return far, 0.15 * far, SWAYS
 
 
+def stubble(picture, x, y):
+    """The same as `farm`, of which it shows the left two thirds of the lower half."""
+    left, top, right, bottom = 0, 0.3505, 0.6895, 1
+    far, _, kind = farm(picture, left + x * (right - left), top + y * (bottom - top))
+    # A part of a smaller picture is smaller.
+    far = far / (right - left)
+    return far, 0.15 * far, kind
+
+
 def harbor(picture, x, y):
     """Only the water. The posts, the ropes, the boats and the beams that float on it stay still, and the haze has no clouds."""
     still = inside(
@@ -365,6 +374,7 @@ RULES = {
     "marsh": marsh,
     "benches": benches,
     "farm": farm,
+    "stubble": stubble,
     "harbor": harbor,
     "ice": ice,
     "desert": desert,
