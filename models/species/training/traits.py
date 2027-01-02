@@ -5,7 +5,7 @@
 #     "httpx>=0.28", "pandas>=2.2", "pyarrow>=17", "pypdf>=5", "python-calamine>=0.3",
 # ]
 # ///
-"""Make the table with the size and the way of life of each species that the library contains, and test it.
+"""Make the table with the size, the way of life and the food of each species that the library contains, and test it.
 
     models/species/training/traits.py make --sources DIR
     models/species/training/traits.py test --sources DIR
@@ -13,7 +13,8 @@
     models/species/training/traits.py count CROPS.parquet...
 
 `make` writes beaker/src/traits.txt, which has the families, genera and species in the order of
-beaker/src/families.txt. `test` compares it with other sources, and `show` prints how a species was found.
+beaker/src/families.txt, and lists the species about which the sources say nothing. `test` compares it with other sources
+and with what we expected (traits_expected.csv), and `show` prints how a species was found.
 All three download the sources into DIR, unless they are there already. `count` writes traits_photos.csv
 from the tables of `pack.py`, in how many photos of a species the detector found more than one bird.
 
@@ -25,6 +26,7 @@ import hashlib
 import random
 import re
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 
 import httpx
@@ -38,6 +40,7 @@ FAMILIES = ROOT / "beaker/src/families.txt"
 TABLE = ROOT / "beaker/src/traits.txt"
 PHOTOS = HERE / "traits_photos.csv"
 MOVES = HERE / "traits_moves.csv"
+EXPECTED = HERE / "traits_expected.csv"
 
 PLOS = "https://journals.plos.org/plosbiology/article/file"
 SOURCES = {
@@ -62,6 +65,51 @@ SOURCES = {
         "a2067b481c96ea972ced3c8ea6441aaa",
     ),
 }
+
+# The columns of the European dataset that correspond to ours
+EUROPE_DIET = {
+    "invertebrates": ["Arthropods_Y", "Other invertebrates_Y"],
+    "fish": ["Fish_Y"],
+    "meat": ["Other vertebrates_Y"],
+    "carrion": ["Carrion_Y"],
+    "seeds": ["Granivore_Y"],
+    "fruit": ["Frugivore_Y"],
+    "plants": ["Folivore_Y"],
+}
+EUROPE_TREES = ["Deciduous forest", "Coniferous forest", "Woodland"]
+EUROPE_HABITAT = {
+    "Desert": ["Desert"],
+    "Rock": ["Rocks"],
+    "Grassland": ["Grassland", "Mountain meadows", "Savanna", "Tundra"],
+    "Shrubland": ["Shrub"],
+    "Woodland": EUROPE_TREES,
+    "Forest": EUROPE_TREES,
+    "Human Modified": ["Human settlements"],
+    "Wetland": ["Reed", "Swamps", "Freshwater"],
+    "Riverine": ["Freshwater"],
+    "Coastal": ["Marine"],
+    "Marine": ["Marine"],
+}
+EUROPE_MIGRATION = [
+    "Sedentary",
+    "Facultative migrant",
+    "Short distance migrant",
+    "Long distance migrant",
+]
+# The main food of each niche in AVONET, which has no percentages
+NICHES = {
+    "Frugivore": ["fruit"],
+    "Granivore": ["seeds"],
+    "Nectarivore": ["nectar"],
+    "Herbivore terrestrial": ["plants"],
+    "Herbivore aquatic": ["plants"],
+    "Invertivore": ["invertebrates"],
+    "Vertivore": ["meat"],
+    "Aquatic predator": ["fish", "invertebrates"],
+    "Scavenger": ["carrion"],
+}
+# What beaker calls them
+RENAMED = {"riverine": "river", "coastal": "coast", "marine": "sea"}
 
 # AVONET has the species under the names of three checklists. This is the order in which they are tried.
 CHECKLISTS = {"AVONET2_eBird": 2, "AVONET1_BirdLife": 1, "AVONET3_BirdTree": 3}
@@ -175,7 +223,30 @@ WRONG_MASSES = [
     "Yungipicus temminckii",
 ]
 
-# The letters in the table
+# The columns of EltonTraits with the percentages of each kind of food, and of each layer where a species looks for it.
+# Vunk is "vertebrates-general or unknown", so a few of them may be fish.
+SHARES = {
+    "diet": {
+        "invertebrates": ["Diet-Inv"],
+        "fish": ["Diet-Vfish"],
+        "meat": ["Diet-Vend", "Diet-Vect", "Diet-Vunk"],
+        "carrion": ["Diet-Scav"],
+        "seeds": ["Diet-Seed"],
+        "fruit": ["Diet-Fruit"],
+        "nectar": ["Diet-Nect"],
+        "plants": ["Diet-PlantO"],
+    },
+    "foraging": {
+        "water": ["ForStrat-watbelowsurf", "ForStrat-wataroundsurf"],
+        "ground": ["ForStrat-ground"],
+        "understory": ["ForStrat-understory"],
+        "midstory": ["ForStrat-midhigh"],
+        "canopy": ["ForStrat-canopy"],
+        "air": ["ForStrat-aerial"],
+    },
+}
+
+# The letters in the table. Habitat and migration are columns of AVONET.
 LETTERS = {
     "life": {
         "swimmer": "s",
@@ -196,7 +267,22 @@ LETTERS = {
         "never": "n",
     },
     "is_nocturnal": {True: "n", False: "d"},
+    "habitat": {
+        "Desert": "d",
+        "Rock": "r",
+        "Grassland": "g",
+        "Shrubland": "s",
+        "Woodland": "w",
+        "Forest": "f",
+        "Human Modified": "h",
+        "Wetland": "m",
+        "Riverine": "v",
+        "Coastal": "c",
+        "Marine": "o",
+    },
+    "migration": {1: "s", 2: "p", 3: "m"},
 }
+UNKNOWN = "?"
 
 # Heavier birds don't bound, whatever the table of moves says
 MOST_THAT_BOUND = 200  # g
@@ -241,7 +327,7 @@ def stem(name: str) -> str:
 
 
 def read_sources(folder: Path) -> pd.DataFrame:
-    """AVONET, with one row for each name of a species in each checklist, and where EltonTraits says it feeds."""
+    """AVONET, with one row for each name of a species in each checklist, and what EltonTraits says about its food."""
     book = fetch(folder, "avonet.xlsx")
     sheets = pd.read_excel(
         book,
@@ -252,10 +338,10 @@ def read_sources(folder: Path) -> pd.DataFrame:
         ],
         engine="calamine",
     )
-    ebird = sheets["BirdLife-eBird crosswalk"]
-    ebird = dict(zip(ebird.Species2, ebird.Species1, strict=True))
-    birdtree = sheets["BirdLife–BirdTree crosswalk"]
-    birdtree = dict(zip(birdtree.Species1, birdtree.Species3, strict=True))
+    ebird = sheets["BirdLife-eBird crosswalk"].groupby("Species2").Species1
+    ebird = ebird.agg(list).to_dict()
+    birdtree = sheets["BirdLife–BirdTree crosswalk"].groupby("Species1").Species3
+    birdtree = birdtree.agg(list).to_dict()
     parts = []
     for sheet, number in CHECKLISTS.items():
         part = sheets[sheet].rename(
@@ -269,16 +355,33 @@ def read_sources(folder: Path) -> pd.DataFrame:
         fetch(folder, "eltontraits.txt"), sep="\t", encoding="latin1"
     ).dropna(subset="Scientific")
     elton = elton.set_index("Scientific")
-    # EltonTraits has the names of BirdTree.
-    names = [
-        name if name in elton.index else birdtree.get(ebird.get(name, name))
-        for name in birds.name
-    ]
+    names = [name_in(elton.index, name, ebird, birdtree) for name in birds.name]
     places = {"below": "watbelowsurf", "around": "wataroundsurf", "ground": "ground"}
     for ours, theirs in places.items():
         birds[ours] = elton[f"ForStrat-{theirs}"].reindex(names).fillna(0).to_numpy()
     birds["is_nocturnal"] = (elton.Nocturnal.reindex(names) == 1).to_numpy()
+    for group, kinds in SHARES.items():
+        for kind, columns in kinds.items():
+            birds[f"{group} {kind}"] = elton[columns].sum(axis=1).reindex(names).array
+    birds["certainty"] = elton["Diet-Certainty"].reindex(names).array
+
+    birds = birds.rename(columns={"Habitat": "habitat", "Migration": "migration"})
+    # A few species only have a habitat in one of the checklists.
+    usual = birds.groupby("name").habitat.transform("first")
+    birds["habitat"] = birds.habitat.fillna(usual)
     return birds
+
+
+def name_in(elton: pd.Index, name: str, ebird: dict, birdtree: dict) -> str | None:
+    """The name in EltonTraits, which has those of BirdTree. AVONET leads from the names of eBird to those of BirdLife,
+    and from there to BirdTree. If there are several, the one with the same second word is the same species."""
+    if name in elton:
+        return name
+    lists = ebird.get(name, [name])
+    others = [other for one in lists for other in [*birdtree.get(one, []), one]]
+    others = [other for other in others if other in elton]
+    same = [other for other in others if stem(other) == stem(name)]
+    return next(iter(same or others), None)
 
 
 def match(names: pd.DataFrame, birds: pd.DataFrame) -> pd.DataFrame:
@@ -378,27 +481,43 @@ def build(folder: Path) -> pd.DataFrame:
 
     numbers = ["mass", "wing", "company"]
     classes = list(LETTERS)
-    rows = [table[["way", "name", *numbers, *classes]]]
+    shares = [f"{group} {kind}" for group, kinds in SHARES.items() for kind in kinds]
+    for column in [shares[0], "habitat", "migration"]:
+        unknown = table.index[table[column].isna()]
+        print(f"no {column.split()[0]}: {', '.join(unknown) or 'none'}")
+    others = ["way", "name", "certainty", "Trophic.Niche"]
+    rows = [table[[*others, *numbers, *classes, *shares]]]
     for rank in ["genus", "family"]:
         groups = table.groupby(of[rank])
-        most = groups[classes].agg(lambda values: values.mode()[0])
-        rows.append(groups[numbers].median().join(most))
+        most = groups[classes].agg(lambda values: values.mode().get(0))
+        rows.append(
+            pd.concat([groups[numbers].median(), most, groups[shares].mean()], axis=1)
+        )
     return names[["rank"]].join(pd.concat(rows))
 
 
 def written(table: pd.DataFrame) -> str:
-    """A line for each column, with a character for each row, which compresses to half the size of a normal table.
-    beaker/src/traits.rs reads it."""
+    """A line for each column, with a character for each row, which compresses to half the size of a normal table. The
+    lines with the food have a character for each kind and row. beaker/src/traits.rs reads it."""
 
-    def levels(values: pd.Series) -> str:
+    def levels(values: Iterable[float]) -> str:
         return "".join(chr(ord("!") + round(max(value, 0))) for value in values)
+
+    def shares(group: str) -> str:
+        # In tenths, like in the source. Unknown ones are all 0
+        columns = [f"{group} {kind}" for kind in SHARES[group]]
+        return levels(table[columns].fillna(0).to_numpy().ravel() / 10)
 
     lines = [
         # In steps of 20% and 7%. Both change the size of a drawn bird by at most 4%.
         levels(np.log(table.mass) / np.log(1.2)),
         levels(np.log(table.wing / 20) / np.log(1.07)),
         levels(10 * table.company**0.5),
-        *("".join(table[column].map(letters)) for column, letters in LETTERS.items()),
+        *(
+            "".join(table[column].map(letters).fillna(UNKNOWN))
+            for column, letters in LETTERS.items()
+        ),
+        *map(shares, SHARES),
     ]
     return "\n".join(lines) + "\n"
 
@@ -445,6 +564,10 @@ def test(args: argparse.Namespace) -> None:
     europe = pd.read_csv(
         fetch(args.sources, "europe.txt"), sep="\t", encoding="latin1"
     ).set_index("Species")
+    compare_ways(table, europe)
+    compare_expected(table)
+    compare_niches(table)
+
     both = table.join(europe, how="inner")
     length = pd.to_numeric(both.LengthU_MEAN)
     fit("length in cm", length, both[["mass"]])
@@ -466,6 +589,97 @@ def test(args: argparse.Namespace) -> None:
             f"{says[truth].mean():.0%} of {truth.sum()} that flock, "
             f"{says[~truth].mean():.0%} of {(~truth).sum()} solitary ones"
         )
+
+
+def main_kinds(table: pd.DataFrame, group: str) -> pd.Series:
+    """The kinds of food, or the layers, with the largest percentage. Several can have the same."""
+    shares = table[[f"{group} {kind}" for kind in SHARES[group]]].set_axis(
+        list(SHARES[group]), axis=1
+    )
+    largest = shares.eq(shares.max(axis=1), axis=0)
+    return largest.apply(lambda row: " ".join(row.index[row]), axis=1)
+
+
+def compare_ways(table: pd.DataFrame, europe: pd.DataFrame) -> None:
+    """Diet, habitat and migration compared with the yes and no of the European dataset."""
+    both = table.join(europe.loc[~europe.index.duplicated()], how="inner")
+    print(f"\n{len(both)} species of Europe. At least 10% of the food, according to")
+    print(f"{'':15}{'both':>6}{'only us':>9}{'only them':>11}{'neither':>9}")
+    for kind, columns in EUROPE_DIET.items():
+        ours = both[f"diet {kind}"] >= 10
+        theirs = (both[columns] == 1).any(axis=1)
+        counts = [ours & theirs, ours & ~theirs, ~ours & theirs, ~ours & ~theirs]
+        print("{:15}{:6}{:9}{:11}{:9}".format(kind, *(part.sum() for part in counts)))
+
+    for limit in [10, 30]:
+        pairs = [
+            (both[f"diet {kind}"] >= limit, (both[columns] == 1).any(axis=1))
+            for kind, columns in EUROPE_DIET.items()
+        ]
+        agree = sum((ours & theirs).sum() for ours, theirs in pairs)
+        found = agree / sum(theirs.sum() for _, theirs in pairs)
+        right = agree / sum(ours.sum() for ours, _ in pairs)
+        print(f"With at least {limit}% in ours: {right:.0%} right, {found:.0%} found")
+
+    print("\nIs our habitat one of those in which they breed?")
+    theirs = {
+        habitat: (both[columns] == 1).any(axis=1)
+        for habitat, columns in EUROPE_HABITAT.items()
+    }
+    ours = both.habitat.dropna()
+    agrees = pd.Series({name: theirs[habitat][name] for name, habitat in ours.items()})
+    print(agrees.groupby(ours).agg(["sum", "size"]).to_string())
+    print(f"{agrees.mean():.0%} of {len(agrees)}")
+
+    def farthest(bird: pd.Series) -> str:
+        ways = [way for way in EUROPE_MIGRATION if bird[way] == 1]
+        return "both" if "Sedentary" in ways[:-1] else ways[-1] if ways else "unknown"
+
+    kinds = both.migration.map({1: "sedentary", 2: "partial", 3: "migratory"})
+    print("\n" + pd.crosstab(kinds, both.apply(farthest, axis=1)).to_string())
+
+
+def compare_niches(table: pd.DataFrame) -> None:
+    """Species of which AVONET says that at least 60% of their food is of a kind that they never eat according to
+    EltonTraits."""
+    known = table[table["diet seeds"].notna() & table["Trophic.Niche"].isin(NICHES)]
+    shares = pd.Series(
+        {
+            name: sum(bird[f"diet {kind}"] for kind in NICHES[bird["Trophic.Niche"]])
+            for name, bird in known.iterrows()
+        }
+    )
+    print(
+        f"\nThe main food in AVONET is at least 40% of the diet for {(shares >= 40).mean():.0%} of {len(shares)}"
+    )
+    print(f"species, and not in the diet of {', '.join(shares.index[shares == 0])}")
+
+
+def compare_expected(table: pd.DataFrame) -> None:
+    """The differences from what we expected of 100 species before we looked at the table. An expectation can have
+    several kinds, and a main one in the table has to be among them."""
+    expected = pd.read_csv(EXPECTED, index_col="name")
+    ours = table.loc[expected.index]
+    migration = {1: "sedentary", 2: "partial", 3: "migratory"}
+    found = {
+        "diet": main_kinds(ours, "diet"),
+        "foraging": main_kinds(ours, "foraging"),
+        "habitat": ours.habitat.str.lower().str.replace(" ", "_").replace(RENAMED),
+        "migration": ours.migration.map(migration),
+    }
+    for column, values in found.items():
+        is_expected = [
+            not set(value.split()).isdisjoint(kinds.split())
+            for value, kinds in zip(values, expected[column], strict=True)
+        ]
+        differs = ~pd.Series(is_expected, index=expected.index)
+        for chosen, group in differs.groupby(expected.chosen == "random"):
+            where = "drawn at random" if chosen else "common ones"
+            print(
+                f"\n{column}: as expected for {(~group).sum()} of {len(group)} {where}"
+            )
+            for name in group.index[group]:
+                print(f"  {name}: {values[name]}, and not {expected[column][name]}")
 
 
 def fit(name: str, values: pd.Series, by: pd.DataFrame) -> None:

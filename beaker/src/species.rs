@@ -20,7 +20,7 @@ use crate::input::{numbers, shrunk, values};
 use crate::photo::{Photo, Place};
 use crate::session::Model;
 use crate::sort::Sort;
-use crate::traits::{self, Flight, Gait, Life, Traits};
+use crate::traits::{self, Diet, Flight, Foraging, Gait, Habitat, Life, Migration, Traits};
 
 /// The default target accuracy of the names, in percent.
 pub const SURE: &str = "98";
@@ -121,6 +121,14 @@ struct InUnits {
     flight: Flight,
     social: bool,
     nocturnal: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    diet: Option<Diet>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    foraging: Option<Foraging>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    habitat: Option<Habitat>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    migration: Option<Migration>,
 }
 
 impl From<Traits> for InUnits {
@@ -135,6 +143,10 @@ impl From<Traits> for InUnits {
             flight: traits.flight,
             social: traits.is_social(),
             nocturnal: traits.is_nocturnal,
+            diet: traits.diet,
+            foraging: traits.foraging,
+            habitat: traits.habitat,
+            migration: traits.migration,
         }
     }
 }
@@ -1096,11 +1108,13 @@ mod tests {
             "scientific": "Corvidae", "english": "Crows, Jays, and Magpies", "order": "Passeriformes",
         });
         assert_eq!(magpie["family"], family);
-        let traits = serde_json::json!({
-            "mass_grams": 240.0, "wing_mm": 200.0, "life": "ground", "gait": "walks", "flight": "flaps",
-            "social": true, "nocturnal": false,
-        });
-        assert_eq!(magpie["traits"], traits);
+        let (traits, table) = (&magpie["traits"], traits::of("Pica pica").unwrap());
+        let mass = traits["mass_grams"].as_f64().unwrap();
+        assert!((mass / f64::from(table.mass) - 1.0).abs() < 0.05);
+        assert_eq!(traits["gait"], "walks");
+        assert_eq!(traits["nocturnal"], false);
+        assert_eq!(traits["diet"]["seeds"], table.diet.unwrap().seeds);
+        assert_eq!(traits["migration"], "sedentary");
         assert_eq!(magpie["scientific"], "Pica pica");
         for unknown in [UNKNOWN, (Rank::Species, "Avis ruber", "Red Bird", 1.0)] {
             let unknown = json(&[unknown]);

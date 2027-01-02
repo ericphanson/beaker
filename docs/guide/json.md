@@ -53,7 +53,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | `birds[].species.scientific`, `birds[].species.english` | The name at that rank. Some genera have no English name | |
 | `birds[].species.probability` | Probability of that name, from 0 to 1 | |
 | `birds[].species.family` | Family of that species or genus, with its `scientific` and `english` name and its `order`, such as `Strigiformes`. Omitted if the `rank` is `bird`. It is ignored in the input, because beaker looks it up by the scientific name | |
-| `birds[].species.traits` | What is typical of that species, genus or family: `mass_grams`, `wing_mm` (length of the folded wing), `life` (where it spends most of its time: `swimmer`, `diver`, `wader`, `ground`, `percher`, `flyer` or `mixed`), `gait` (`walks`, `runs`, `hops`, `climbs` or `barely`), `flight` (`flaps`, `bounds`, `glides`, `soars`, `hovers` or `never`), `social` (often seen in groups) and `nocturnal`. These values come from a [table](../../models/species/training/README.md#size-and-way-of-life), not from the photo. Omitted if the `rank` is `bird`, and ignored in the input | |
+| `birds[].species.traits` | What is typical of that species, genus or family: `mass_grams`, `wing_mm` (length of the folded wing), `life` (where it spends most of its time: `swimmer`, `diver`, `wader`, `ground`, `percher`, `flyer` or `mixed`), `gait` (`walks`, `runs`, `hops`, `climbs` or `barely`), `flight` (`flaps`, `bounds`, `glides`, `soars`, `hovers` or `never`), `social` (often seen in groups), `nocturnal`, and what is in the table [below](#food-habitat-and-migration). These values come from a [table](../../models/species/training/README.md#size-and-way-of-life), not from the photo. Omitted if the `rank` is `bird`, and ignored in the input | |
 | `birds[].species.guesses[]` | The five most likely species, regardless of how certain they are, each with `scientific`, `english` and `probability` | |
 | `birds[].joints` | Where the `bill`, the `neck`, the `tail_base`, the `tail`, the `legs` and the `wings` are, see [Joints](#joints) | `detect --joints`, `animate` |
 | `habitat.name` | The surroundings: `open_water` (sea, lake or river), `wetland` (marsh, reedbed or flooded trees), `shore`, `forest`, `open_land` (scrub, grassland, farmland or desert), `rock_or_snow`, or `town_or_garden` (also parks and feeders). If it is uncertain, if the photo only shows the sky, or if no bird was detected, the record has no `habitat` | all but `quality` |
@@ -132,6 +132,23 @@ With `beaker detect --json --joints` and `beaker animate --json`, each bird also
 | at | Where it is, in pixels of the photo. If the joint is hidden, this is the best guess |
 | seen | Above 0 if the joint can be seen. For the bill, the neck and the tail, this is not reliable |
 | sure | How certain the place is, from 0 to 1 |
+
+### Food, habitat and migration
+
+`birds[].species.traits` also has these fields, such as those of the Mallard:
+
+```json
+{"diet":{"invertebrates":40,"fish":10,"meat":10,"carrion":0,"seeds":20,"fruit":0,"nectar":0,"plants":20},"foraging":{"water":80,"ground":20,"understory":0,"midstory":0,"canopy":0,"air":0},"habitat":"wetland","migration":"partial"}
+```
+
+| Field of the traits | Meaning |
+|:--|:--|
+| diet | How much of its food is `invertebrates`, `fish`, `meat` (mammals, birds, reptiles and amphibians), `carrion` (also garbage), `seeds` (also nuts), `fruit`, `nectar` and other parts of `plants`, in percent |
+| foraging | Where it looks for food, in percent: in or on the `water`, on the `ground`, in the `understory` (up to 2 m high), in the `midstory` above it, in the `canopy` of trees, or in the `air` high above everything else |
+| habitat | The habitat where it mainly lives: `desert`, `rock`, `grassland`, `shrubland`, `woodland`, `forest`, `human_modified` (towns, gardens and fields), `wetland` (also lakes), `river`, `coast` or `sea`. The `habitat` of the record is what the photo looks like |
+| migration | `sedentary`, `partial` (some birds migrate, or most only move a short distance) or `migratory` |
+
+The percentages are rough estimates from handbooks. Those of 30 and more are reliable, but 10 only means "maybe". For a few rare species, a field is omitted because the [sources](../../models/species/training/README.md#size-and-way-of-life) don't have it.
 
 ### Omitted fields
 
@@ -394,6 +411,9 @@ jq -c 'select(any(.birds[]?; .species.family.order == "Strigiformes"))' names.js
 
 # List the species from the smallest to the largest, with their mass in grams
 jq -r '.birds[]?.species | select(.rank == "species") | [.traits.mass_grams, .english] | @tsv' names.jsonl | sort -n | uniq
+
+# List the birds that eat seeds
+jq -r '.birds[]?.species | select(.traits.diet.seeds >= 30) | .english' names.jsonl | sort -u
 
 # Try photos that failed again
 jq -c 'select(.error) | {photo}' names.jsonl | beaker identify --json

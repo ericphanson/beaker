@@ -64,5 +64,7 @@ The table with the size and the way of life of each species (beaker/src/traits.t
 et al. 2022. AVONET: morphological, ecological and geographical data for all birds. Ecology Letters 25, 581-597.
 https://doi.org/10.1111/ele.13898, with the data at https://doi.org/10.6084/m9.figshare.16586228.v7. It is licensed under
 the Creative Commons Attribution 4.0 International License, https://creativecommons.org/licenses/by/4.0/. Changes: only
-the mass, the length of the wing and the primary lifestyle are in it, rounded, for the species that `beaker identify` can
-name, along with data from other sources, which models/species/training/README.md lists.
+the mass, the length of the wing, the primary lifestyle, the habitat and the migration are in it, the first two rounded, for
+the species that `beaker identify` can name, along with data from other sources, which models/species/training/README.md
+lists. The diet and where a species looks for food are from EltonTraits 1.0 (Wilman, H. et al. 2014. Ecology 95, 2027.
+https://doi.org/10.1890/13-1917.1), which is in the public domain (CC0).

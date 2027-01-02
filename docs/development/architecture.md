@@ -45,7 +45,7 @@ Beaker consists of six packages:
 | `quality` | Score for the technical quality of a whole photo | `session` |
 | `cutout` | Computing a mask from a photo and its bounding boxes, and removing the background color from the edges | `session`, types from `photo` |
 | `families` | The family and order of each species, and the taxonomic sequence, from a table in the library | nothing |
-| `traits` | The size of each species, how it lives and how it moves, from a table in the library | `families` |
+| `traits` | The size of each species, how it lives and moves, what it eats and where, and whether it migrates, from a table in the library | `families` |
 | `series` | Grouping photos into series, optionally splitting the series by pose, ranking the shots by how much the bird's head shows, and optionally rejecting those with too little detail | capture times, paths from `photo`, types from `detector` |
 | `animation` | The crate `beaker-animation`, which moves the birds of `collage` ([animation.md](./animation.md), [scenes.md](./scenes.md)) | `beaker-animation` |
 | `collage` | Cutting the birds out of many photos for a collage. It re-exports the crate `beaker-collage`, which arranges and draws them ([collage.md](./collage.md)) | `cutout`, types from `photo` and `detector`, `beaker-collage` |

@@ -194,11 +194,11 @@ The same differences apply to the other species of *Alcippe*, and to all jacamar
 
 ## Size and way of life
 
-The library also has a table with typical [traits](../../../beaker/src/traits.rs) of each species, so that collages and animations can draw a swan larger than a wren, and let a sandpiper run and a sparrow hop. `beaker::traits::of("Cygnus olor")` returns them. Genera and families have the median or most common values of their species. [`traits.py`](traits.py) makes the table, which has 14 kB when compressed:
+The library also has a table with typical [traits](../../../beaker/src/traits.rs) of each species, so that collages and animations can draw a swan larger than a wren, and let a sandpiper run and a sparrow hop. `beaker::traits::of("Cygnus olor")` returns them. Genera and families have the median or most common values of their species. [`traits.py`](traits.py) makes the table, which has 220 kB, or 36 kB when compressed with brotli (before the food, habitat and migration were added, it had 67 kB and 14 kB):
 
 ```sh
 ./traits.py make --sources DIR   # downloads the sources into DIR
-./traits.py test --sources DIR   # compares the table with other sources
+./traits.py test --sources DIR   # compares the table with other sources, and with what we expected
 ```
 
 | Trait | Source |
@@ -208,13 +208,33 @@ The library also has a table with typical [traits](../../../beaker/src/traits.rs
 | Whether it is nocturnal | EltonTraits |
 | Company: the fraction of photos with more than one bird | Our detector, on the 1.5 million photos in the data for the [small model](#small-model) ([`traits_photos.csv`](traits_photos.csv)) |
 | Gait and flight, such as walks, runs or hops, and flaps, glides or soars | Entered by hand for orders, families and some genera ([`traits_moves.csv`](traits_moves.csv)). There is no source for all species that we could use |
+| Diet and foraging: percentages of each kind of food, and of each layer where the species looks for it | EltonTraits |
+| Habitat, and whether it migrates | AVONET |
 
 **License.** The dataset of AVONET on figshare is licensed under CC BY 4.0 according to its [metadata](https://api.figshare.com/v2/oai?verb=GetRecord&metadataPrefix=oai_datacite&identifier=oai:figshare.com:article/16586228) and its [entry at DataCite](https://api.datacite.org/dois/10.6084/m9.figshare.16586228.v7), although the `license` field in the other API of figshare is empty. The [paper](https://doi.org/10.1111/ele.13898) has the same license. [NOTICE](../../../NOTICE) mentions it.
 
 **Names.** AVONET has 7,034 of the 7,306 species under the same name in one of its three checklists. Another 176 have moved to a different genus since then, and the script finds them by the second word of the name within the same family. The other 96 are entered by hand in the script, most of them because they were split from another species, whose values they get.
 
+**Food, habitat and migration.** These are the columns of the sources, with their own descriptions:
+
+| Trait | Column and description | Species | Comments |
+|---|---|---|---|
+| Diet | EltonTraits, `Diet-Inv`, `-Vfish`, `-Vend` and others: "estimated % use (categories sum to 100% total)" | 7,304 of 7,306 | For 314 species, EltonTraits has no data, and the value is typical for the genus. For 92, it is typical for the family. Another 137 are "unclear or inferred from a specific congeneric species" |
+| Foraging | EltonTraits, `ForStrat-ground`, `-understory` and others: "Prevalence of: Foraging on ground" etc., also in percent | 7,304 | For 95 species, it isn't "based on species-level data". 338 species have the same value for three or more layers, which usually means that the handbook had no details |
+| Habitat | AVONET, `Habitat`: one of 11, such as "Wetland (= wide range of freshwater aquatic habitats including lakes, marshes, swamps and reedbeds)" | 7,288 | |
+| Migration | AVONET, `Migration`: "1 = Sedentary. 2 = Partially migratory, i.e. minority of population migrates long distances, or most of population undergoes short-distance migration, nomadic movements, distinct altitudinal migration, etc. 3 = Migratory, i.e. majority of population undertakes long-distance migration" | 7,306 | 5,385 are sedentary, 991 partially migratory and 930 migratory |
+
+- The percentages in EltonTraits were estimated from the text of handbooks: "Eats mostly fruit" became 60% or more, and "occasionally eats fruit" at most 10%. We combined mammals and birds (`Vend`), reptiles and amphibians (`Vect`) and "vertebrates-general or unknown" (`Vunk`) into meat, and the two layers below and at the surface of water into one. The table has tenths, and the library returns percentages.
+- The understory ends at a height of 2 m, and the midstory is above it, up to the canopy. "Aerial" in EltonTraits only means "well above vegetation or any structures". Two thirds of the species that AVONET calls aerial, such as the Barn Swallow, hunt lower and have 0% there. `life` tells that they hunt in flight.
+- EltonTraits follows an older checklist. About 530 species, most of which have been split from another one since then, have the values of that one.
+- *Herpsilochmus frater* and *Sporophila iberaensis* aren't in EltonTraits, and 18 species, such as *Diomedea sanfordi*, have no habitat in AVONET. `make` lists them, and the library returns `None`.
+- The sources don't have the season of a food, a second habitat, or how far and when a species migrates. So a Eurasian Blackbird lives in the forest, although it is common in gardens.
+
 **Accuracy.**
 
+- We compared food, habitat and migration with 453 [species of Europe](https://doi.org/10.5061/dryad.n6k3n), for which that dataset says whether a kind of food is at least 10% of the diet. Kinds of food with at least 30% in our table are correct in 93% of the cases, and those with at least 10% in 64%. On the other hand, our table has 93% of the foods in that dataset with at least 10%. So treat 10% as "maybe", and 30% or more as reliable. The habitat is one of those where the species breeds for 91%. Of the 245 species that are migratory in our table, 8 are sedentary in the other one, and of the 104 that are sedentary in ours, none migrates far.
+- Before we looked at the values, we wrote down what we expected of 60 species drawn at random and of 40 common ones from gardens, shores and woods ([`traits_expected.csv`](traits_expected.csv)). `traits.py test` lists the differences. The main food is as expected for 92 of 100 species, the main layer for 90, the habitat for 90, and the migration for 85. Many differences are a matter of opinion, but these values are wrong in EltonTraits: the Northern Cardinal eats 70% "other plants" and no seeds, the Red Crossbill eats more "other plants" than seeds, and the Eurasian Treecreeper eats 40% seeds and looks for food on the ground more often than in trees.
+- AVONET also names the main food of most species, without percentages. It is at least 40% of the diet in EltonTraits for 98% of them. For 26 species the sources contradict each other. For example, the Snow Bunting eats mostly seeds according to AVONET, and none according to EltonTraits. We kept the values of EltonTraits for them.
 - The length of a bird, estimated only from its mass, has a standard deviation of 15% from the lengths of 453 [species of Europe](https://doi.org/10.5061/dryad.n6k3n) (Storchová and Hořák 2018, CC0). Birds with long necks or tails, such as flamingos, are much longer than estimated.
 - The wingspan, estimated from the mass and the wing, has a standard deviation of 8% from those of 115 species (Protocol S1 of [Alerstam et al. 2007](https://doi.org/10.1371/journal.pbio.0050197), CC BY). Both formulas were fitted to the same species.
 - A species counts as social if more than 13% of its photos show several birds. This limit was chosen on 169 species of Europe that live in flocks or alone outside the breeding season. On 195 other species, it is correct for 84%: it finds 81% of the 137 that live in flocks, and is wrong for 10% of the 58 solitary ones.

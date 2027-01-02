@@ -32,6 +32,10 @@ const CRANE: Traits = Traits {
     gait: Gait::Walks,
     flight: Flight::Soars,
     is_nocturnal: false,
+    diet: None,
+    foraging: None,
+    habitat: None,
+    migration: None,
 };
 const SPARROW: Traits = Traits {
     mass: 28.0,

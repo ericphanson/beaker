@@ -127,6 +127,10 @@ mod tests {
                 gait: Gait::Hops,
                 flight: Flight::Flaps,
                 is_nocturnal: false,
+                diet: None,
+                foraging: None,
+                habitat: None,
+                migration: None,
             };
             bird.about.names = Some(Names {
                 traits: Some(traits),

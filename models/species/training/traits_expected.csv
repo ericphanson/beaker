@@ -1,0 +1,101 @@
+name,chosen,diet,foraging,habitat,migration
+Acridotheres melanopterus,random,invertebrates fruit,ground,shrubland woodland grassland,sedentary
+Actinodura morrisoniana,random,invertebrates fruit,midstory canopy understory,forest,sedentary partial
+Amadina erythrocephala,random,seeds,ground,grassland shrubland,sedentary partial
+Botaurus flavicollis,random,fish invertebrates,water ground,wetland,partial
+Campephilus haematogaster,random,invertebrates,understory midstory,forest,sedentary
+Carpodacus edwardsii,random,seeds,ground understory,shrubland forest,partial
+Carpodacus subhimachalus,random,seeds fruit plants,understory ground,forest shrubland,partial
+Ceratopipra erythrocephala,random,fruit,midstory understory,forest,sedentary
+Chloropsis kinabaluensis,random,invertebrates fruit nectar,canopy,forest,sedentary
+Cynanthus canivetii,random,nectar,understory midstory,shrubland woodland forest,sedentary
+Dendroplex picus,random,invertebrates,midstory understory,forest woodland,sedentary
+Dryocopus martius,random,invertebrates,midstory ground,forest,sedentary
+Eleothreptus anomalus,random,invertebrates,air ground,grassland wetland,sedentary partial
+Enicognathus leptorhynchus,random,seeds,ground canopy,forest woodland,sedentary partial
+Eucometis penicillata,random,invertebrates fruit,understory,forest,sedentary
+Euphonia chalybea,random,fruit,canopy midstory,forest,sedentary
+Fringillaria poliopleura,random,seeds,ground,shrubland,sedentary
+Geositta peruviana,random,invertebrates,ground,desert coast,sedentary
+Gymnopithys bicolor,random,invertebrates,understory ground,forest,sedentary
+Heteroscenes pallidus,random,invertebrates,ground midstory canopy,woodland,migratory
+Hippolais icterina,random,invertebrates,canopy midstory,woodland forest,migratory
+Horornis acanthizoides,random,invertebrates,understory,shrubland forest,sedentary partial
+Ianthocincla rufogularis,random,invertebrates fruit,ground understory,forest shrubland,sedentary
+Lamprospiza melanoleuca,random,fruit invertebrates,canopy,forest,sedentary
+Lesbia nuna,random,nectar,understory midstory,shrubland,sedentary
+Limosa lapponica,random,invertebrates,ground water,coast,migratory
+Lophoceros bradfieldi,random,invertebrates,ground midstory,woodland,sedentary partial
+Malacoptila fulvogularis,random,invertebrates,understory,forest,sedentary
+Manorina melanocephala,random,invertebrates nectar,midstory canopy ground,woodland,sedentary
+Melanerpes pygmaeus,random,invertebrates fruit,midstory,woodland forest shrubland,sedentary
+Melanitta deglandi,random,invertebrates,water,sea coast wetland,migratory
+Melopyrrha portoricensis,random,fruit seeds,midstory understory,forest,sedentary
+Momotus coeruliceps,random,invertebrates fruit,understory midstory ground,forest woodland,sedentary
+Myiarchus validus,random,invertebrates fruit,midstory canopy,forest,sedentary
+Nipponia nippon,random,invertebrates fish,ground water,wetland,sedentary partial
+Oenanthe familiaris,random,invertebrates,ground,rock shrubland grassland,sedentary
+Pachyglossa melanozantha,random,fruit invertebrates nectar,canopy,forest,sedentary partial
+Pachyramphus validus,random,invertebrates fruit,canopy midstory,forest woodland,partial
+Patagioenas nigrirostris,random,fruit,canopy,forest,sedentary
+Petrochelidon nigricans,random,invertebrates,air,woodland grassland,migratory partial
+Phoebetria fusca,random,invertebrates fish,water,sea,migratory
+Pipreola aureopectus,random,fruit,midstory,forest,sedentary
+Platalea minor,random,fish invertebrates,water,coast wetland,migratory
+Psarocolius angustifrons,random,fruit invertebrates,canopy,forest,sedentary
+Psittacula cyanocephala,random,seeds fruit,canopy midstory,woodland forest,sedentary partial
+Puffinus elegans,random,fish invertebrates,water,sea,partial migratory
+Pycnonotus flavescens,random,fruit,understory midstory,forest shrubland,sedentary
+Rauenia bonariensis,random,fruit plants seeds,midstory canopy,woodland shrubland,sedentary partial
+Rupornis magnirostris,random,invertebrates meat,ground,woodland forest,sedentary
+Saltator maximus,random,fruit,midstory understory,forest woodland,sedentary
+Sarcoramphus papa,random,carrion,ground,forest,sedentary
+Setophaga coronata,random,invertebrates,midstory canopy,forest,migratory
+Setophaga dominica,random,invertebrates,canopy midstory,forest woodland,migratory partial
+Strix nebulosa,random,meat,ground,forest,partial sedentary
+Tricholaema diademata,random,fruit invertebrates,midstory,woodland shrubland,sedentary
+Trochalopteron peninsulae,random,invertebrates fruit,understory ground,forest,sedentary
+Yungipicus moluccensis,random,invertebrates,midstory canopy,woodland forest,sedentary
+Zapornia akool,random,invertebrates,ground water,wetland,sedentary partial
+Zentrygon chiriquensis,random,seeds fruit,ground,forest,sedentary
+Zosterops erythropleurus,random,invertebrates fruit,midstory canopy,forest woodland,migratory
+Erithacus rubecula,garden,invertebrates,ground understory,woodland forest human_modified,partial
+Turdus merula,garden,invertebrates fruit,ground,forest woodland human_modified,partial
+Parus major,garden,invertebrates,midstory understory,forest woodland,sedentary partial
+Cyanistes caeruleus,garden,invertebrates,canopy midstory,forest woodland,sedentary partial
+Passer domesticus,garden,seeds,ground,human_modified,sedentary
+Fringilla coelebs,garden,seeds invertebrates,ground,forest woodland,partial
+Carduelis carduelis,garden,seeds,understory ground midstory,woodland shrubland grassland human_modified,partial
+Chloris chloris,garden,seeds,ground understory,woodland human_modified,partial
+Pica pica,garden,invertebrates,ground,woodland grassland human_modified shrubland,sedentary
+Sturnus vulgaris,garden,invertebrates,ground,grassland human_modified woodland,partial
+Streptopelia decaocto,garden,seeds,ground,human_modified,sedentary
+Columba palumbus,garden,seeds plants,ground,woodland forest human_modified,partial
+Cardinalis cardinalis,garden,seeds,understory ground,shrubland woodland,sedentary
+Poecile atricapillus,garden,invertebrates,midstory canopy,forest woodland,sedentary
+Turdus migratorius,garden,invertebrates fruit,ground,woodland human_modified forest,migratory
+Archilochus colubris,garden,nectar,understory midstory,woodland forest,migratory
+Junco hyemalis,garden,seeds,ground,forest woodland,partial migratory
+Cyanocitta cristata,garden,seeds invertebrates,midstory ground canopy,forest woodland,partial
+Corvus corone,garden,invertebrates,ground,woodland grassland human_modified,sedentary partial
+Larus argentatus,shore,fish invertebrates,water ground,coast sea,partial migratory
+Haematopus ostralegus,shore,invertebrates,ground,coast,migratory partial
+Calidris alba,shore,invertebrates,ground,coast,migratory
+Arenaria interpres,shore,invertebrates,ground,coast,migratory
+Charadrius hiaticula,shore,invertebrates,ground,coast,migratory
+Ardea cinerea,shore,fish,water,wetland,partial
+Egretta garzetta,shore,fish invertebrates,water,wetland coast,partial
+Sterna hirundo,shore,fish,water air,coast sea wetland,migratory
+Phalacrocorax carbo,shore,fish,water,coast wetland,partial
+Tadorna tadorna,shore,invertebrates,water ground,coast,partial migratory
+Fratercula arctica,shore,fish,water,sea,partial migratory
+Pelecanus occidentalis,shore,fish,water,coast sea,sedentary partial
+Dendrocopos major,wood,invertebrates,midstory canopy,forest,sedentary partial
+Sitta europaea,wood,invertebrates,midstory,forest,sedentary
+Certhia familiaris,wood,invertebrates,midstory,forest,sedentary
+Garrulus glandarius,wood,seeds invertebrates,ground canopy midstory,forest,sedentary partial
+Strix aluco,wood,meat,ground,forest woodland,sedentary
+Phylloscopus collybita,wood,invertebrates,canopy midstory,forest woodland,migratory
+Loxia curvirostra,wood,seeds,canopy,forest,partial
+Nannus troglodytes,wood,invertebrates,understory ground,forest,partial
+Accipiter nisus,wood,meat,midstory understory,forest,partial

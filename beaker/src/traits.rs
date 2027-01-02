@@ -1,15 +1,16 @@
-//! The size of each species, how it lives and how it moves, so that a swan can be drawn larger than a wren, and a
+//! The size of each species, how it lives, moves and feeds, so that a swan can be drawn larger than a wren, and a
 //! sandpiper runs while a sparrow hops. `traits.txt` is written by `models/species/training/traits.py`, and the README beside
 //! it describes the sources and how accurate they are.
 
 use std::sync::OnceLock;
 
-pub use beaker_collage::traits::{Flight, Gait, Life, Traits};
+pub use beaker_collage::traits::{Diet, Flight, Foraging, Gait, Habitat, Life, Migration, Traits};
 
 use crate::families;
 
-/// The lines of the table: mass, wing, company, life, gait, flight, and whether it is nocturnal. Each has a character
-/// for every entry of `families.txt`, in the same order.
+/// The lines of the table: mass, wing, company, life, gait, flight, whether it is nocturnal, habitat, migration, diet and
+/// foraging. Each has a character for every entry of `families.txt`, in the same order. The last two have one for each
+/// field of `Diet` and `Foraging`.
 static TABLE: OnceLock<Vec<&[u8]>> = OnceLock::new();
 
 /// `None` in a program without the feature `tables`, until it calls `set`.
@@ -59,7 +60,58 @@ pub fn of(scientific: &str) -> Option<Traits> {
             _ => Flight::Never,
         },
         is_nocturnal: letter(6) == b'n',
+        habitat: match letter(7) {
+            b'd' => Some(Habitat::Desert),
+            b'r' => Some(Habitat::Rock),
+            b'g' => Some(Habitat::Grassland),
+            b's' => Some(Habitat::Shrubland),
+            b'w' => Some(Habitat::Woodland),
+            b'f' => Some(Habitat::Forest),
+            b'h' => Some(Habitat::HumanModified),
+            b'm' => Some(Habitat::Wetland),
+            b'v' => Some(Habitat::River),
+            b'c' => Some(Habitat::Coast),
+            b'o' => Some(Habitat::Sea),
+            _ => None,
+        },
+        migration: match letter(8) {
+            b's' => Some(Migration::Sedentary),
+            b'p' => Some(Migration::Partial),
+            b'm' => Some(Migration::Migratory),
+            _ => None,
+        },
+        diet: percentages(table[9], position).map(
+            |[invertebrates, fish, meat, carrion, seeds, fruit, nectar, plants]| Diet {
+                invertebrates,
+                fish,
+                meat,
+                carrion,
+                seeds,
+                fruit,
+                nectar,
+                plants,
+            },
+        ),
+        foraging: percentages(table[10], position).map(
+            |[water, ground, understory, midstory, canopy, air]| Foraging {
+                water,
+                ground,
+                understory,
+                midstory,
+                canopy,
+                air,
+            },
+        ),
     })
+}
+
+/// The table has tenths. Three times 33% are three tenths each there, so they are compared with their sum. `None` if all
+/// are 0, because then nothing is known.
+fn percentages<const N: usize>(line: &[u8], position: usize) -> Option<[u8; N]> {
+    let (all, _) = line.as_chunks::<N>();
+    let tenths = all[position].map(|letter| u32::from(letter - b'!'));
+    let sum: u32 = tenths.iter().sum();
+    (sum > 0).then(|| tenths.map(|part| ((100 * part + sum / 2) / sum) as u8))
 }
 
 #[cfg(test)]
@@ -79,15 +131,27 @@ mod tests {
             }
         }
         let table = table().unwrap();
-        assert_eq!(table.len(), 7);
-        for line in table.iter() {
-            assert_eq!(
-                line.len(),
-                names.len(),
-                "run models/species/training/traits.py make"
-            );
-        }
-        let letters = ["sdwgpfm", "wrhcb", "fbgshn", "nd"];
+        let widths = [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            size_of::<Diet>(),
+            size_of::<Foraging>(),
+        ];
+        assert!(
+            table
+                .iter()
+                .map(|line| line.len())
+                .eq(widths.map(|width| width * names.len())),
+            "run models/species/training/traits.py make"
+        );
+        let letters = ["sdwgpfm", "wrhcb", "fbgshn", "nd", "drgswfhmvco?", "spm?"];
         for (line, letters) in table[3..].iter().zip(letters) {
             assert!(line
                 .iter()
@@ -190,6 +254,90 @@ mod tests {
         assert!(!["Erithacus rubecula", "Buteo buteo", "Cuculus canorus"]
             .iter()
             .any(|name| of(name).unwrap().is_social()));
+    }
+
+    #[test]
+    fn percentages_add_up() {
+        let sums = |name: &str| {
+            let traits = of(name).unwrap();
+            let diet = traits.diet.map(|diet| {
+                let animals = [diet.invertebrates, diet.fish, diet.meat, diet.carrion];
+                let plants = [diet.seeds, diet.fruit, diet.nectar, diet.plants];
+                [animals, plants].concat()
+            });
+            let foraging = traits.foraging.map(|layers| {
+                let low = [layers.water, layers.ground, layers.understory];
+                let high = [layers.midstory, layers.canopy, layers.air];
+                [low, high].concat()
+            });
+            [diet, foraging].into_iter().flatten()
+        };
+        for line in include_str!("families.txt").lines() {
+            let names = if let Some((family, _)) = line.split_once('\t') {
+                vec![family.to_owned()]
+            } else if let Some((genus, species)) = line.split_once(' ') {
+                let species = species
+                    .split(' ')
+                    .map(|species| format!("{genus} {species}"));
+                [genus.to_owned()].into_iter().chain(species).collect()
+            } else {
+                continue;
+            };
+            for name in names {
+                for parts in sums(&name) {
+                    let sum: i32 = parts.iter().copied().map(i32::from).sum();
+                    // Each of them is rounded.
+                    assert!(
+                        2 * (sum - 100).abs() <= parts.len() as i32,
+                        "{name}: {parts:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn food_and_habitats_are_not_mixed_up() {
+        let diet = |name| of(name).unwrap().diet.unwrap();
+        assert!(diet("Apus apus").invertebrates > 50);
+        assert!(diet("Pandion haliaetus").fish > 50);
+        assert!(diet("Strix aluco").meat > 50);
+        assert!(diet("Gyps fulvus").carrion > 50);
+        assert!(diet("Serinus canaria").seeds > 50);
+        assert!(diet("Ramphastos toco").fruit > 50);
+        assert!(diet("Archilochus colubris").nectar > 50);
+        assert!(diet("Opisthocomus hoazin").plants > 50);
+
+        let foraging = |name| of(name).unwrap().foraging.unwrap();
+        assert!(foraging("Pandion haliaetus").water > 50);
+        assert!(foraging("Struthio camelus").ground > 50);
+        assert!(foraging("Curruca communis").understory > 50);
+        assert!(foraging("Opisthocomus hoazin").midstory > 50);
+        assert!(foraging("Ramphastos toco").canopy > 50);
+        assert!(foraging("Apus apus").air > 50);
+
+        for (name, habitat) in [
+            ("Ammomanes deserti", Habitat::Desert),
+            ("Tichodroma muraria", Habitat::Rock),
+            ("Alauda arvensis", Habitat::Grassland),
+            ("Curruca communis", Habitat::Shrubland),
+            ("Oriolus oriolus", Habitat::Woodland),
+            ("Strix aluco", Habitat::Forest),
+            ("Passer domesticus", Habitat::HumanModified),
+            ("Botaurus stellaris", Habitat::Wetland),
+            ("Cinclus cinclus", Habitat::River),
+            ("Haematopus ostralegus", Habitat::Coast),
+            ("Fratercula arctica", Habitat::Sea),
+        ] {
+            assert_eq!(of(name).unwrap().habitat, Some(habitat), "{name}");
+        }
+        for (name, migration) in [
+            ("Passer domesticus", Migration::Sedentary),
+            ("Alauda arvensis", Migration::Partial),
+            ("Apus apus", Migration::Migratory),
+        ] {
+            assert_eq!(of(name).unwrap().migration, Some(migration), "{name}");
+        }
     }
 
     #[test]

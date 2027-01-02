@@ -116,6 +116,10 @@ fn heavy_birds_beat_their_wings_more_slowly() {
             gait: Gait::Walks,
             flight: Flight::Flaps,
             is_nocturnal: false,
+            diet: None,
+            foraging: None,
+            habitat: None,
+            migration: None,
         });
         let about = About {
             names: Some(Names {

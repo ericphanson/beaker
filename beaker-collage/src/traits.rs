@@ -1,4 +1,4 @@
-//! The size of a species, how it lives and how it moves, so that a swan can be drawn larger than a wren, and a sandpiper
+//! The size of a species, how it lives, moves and feeds, so that a swan can be drawn larger than a wren, and a sandpiper
 //! runs while a sparrow hops. `beaker::traits::of` has the table with all species.
 
 use serde::{Deserialize, Serialize};
@@ -21,6 +21,85 @@ pub struct Traits {
     pub gait: Gait,
     pub flight: Flight,
     pub is_nocturnal: bool,
+    /// `None` if the source doesn't have the species, which also applies to the following fields.
+    pub diet: Option<Diet>,
+    pub foraging: Option<Foraging>,
+    pub habitat: Option<Habitat>,
+    pub migration: Option<Migration>,
+}
+
+/// What a species eats, as percentages of its food. They add up to 100, apart from rounding, but they are only estimates
+/// that were made from the descriptions in handbooks, mostly in steps of 10.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Diet {
+    /// Insects, worms, snails, crabs, squid and others, on land and in water.
+    pub invertebrates: u8,
+    pub fish: u8,
+    /// Mammals, birds, reptiles and amphibians.
+    pub meat: u8,
+    /// Dead animals, and also garbage and what is thrown overboard from fishing boats.
+    pub carrion: u8,
+    /// Also grain and nuts.
+    pub seeds: u8,
+    pub fruit: u8,
+    /// Also pollen and the sap of trees.
+    pub nectar: u8,
+    /// Leaves, grass, buds, roots, water plants and others.
+    pub plants: u8,
+}
+
+/// Where a species looks for food, as percentages like those of [`Diet`]. Birds that catch insects in flight are counted
+/// at the height where they do that, and only as `air` if they are higher than all plants and buildings: this is how swifts
+/// hunt, but swallows hunt closer to the ground.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Foraging {
+    /// At the surface of water or below it.
+    pub water: u8,
+    pub ground: u8,
+    /// In bushes and trees, up to a height of 2 m.
+    pub understory: u8,
+    /// In trees and high bushes, from a height of 2 m to the canopy.
+    pub midstory: u8,
+    /// In the tops of the trees or just above them.
+    pub canopy: u8,
+    pub air: u8,
+}
+
+/// The habitat where a species mainly lives. Many also live in others: a Eurasian Blackbird comes to gardens, but its
+/// habitat is the forest. [`pose::Habitat`](crate::pose::Habitat) is what the surroundings in a photo look like.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Habitat {
+    Desert,
+    /// Cliffs, mountaintops and other places with hardly any plants.
+    Rock,
+    Grassland,
+    /// Low bushes, also in savannas and along coasts.
+    Shrubland,
+    /// Lower or more open than a forest, also the edges of forests, mangroves, and parks with tall trees.
+    Woodland,
+    Forest,
+    /// Towns, gardens and fields.
+    HumanModified,
+    /// Lakes, marshes, swamps and reedbeds.
+    Wetland,
+    River,
+    /// Beaches, mudflats, estuaries, lagoons and salt marshes.
+    Coast,
+    Sea,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Migration {
+    /// Stays in the same area all year.
+    Sedentary,
+    /// A minority migrates far, or most birds move a short distance, for example down from the mountains.
+    Partial,
+    /// Most birds migrate far.
+    Migratory,
 }
 
 /// Where a species spends most of its time, and finds its food.

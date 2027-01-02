@@ -1002,6 +1002,10 @@ mod tests {
             gait: traits::Gait::Hops,
             flight: traits::Flight::Flaps,
             is_nocturnal: false,
+            diet: None,
+            foraging: None,
+            habitat: None,
+            migration: None,
         };
         let mut birds = birds;
         for (bird, mass) in birds.iter_mut().zip(masses.iter().cycle()) {

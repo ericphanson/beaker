@@ -865,6 +865,10 @@ mod tests {
             gait: Gait::Runs,
             flight: Flight::Never,
             is_nocturnal: false,
+            diet: None,
+            foraging: None,
+            habitat: None,
+            migration: None,
         };
         let names = Names {
             traits: Some(ostrich),
