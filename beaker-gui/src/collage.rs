@@ -28,12 +28,14 @@ use image::RgbImage;
 use serde::{Deserialize, Serialize};
 
 use crate::collection::Item;
+use animation::{Motion, Pace};
 
 /// The designs, by what somebody sees. Most are layouts of `beaker::collage`, and the others are patterns.
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
 )]
 pub enum Kind {
+    Scene,
     #[default]
     Page,
     Circle,
@@ -61,7 +63,8 @@ pub enum Kind {
 impl Kind {
     /// Those of all birds come first, and then those of [one or a few](Self::is_of_one). The first ones are seen without
     /// scrolling, so they are as different as possible. The place of each is its number.
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
+        Self::Scene,
         Self::Page,
         Self::Circle,
         Self::Group,
@@ -89,6 +92,7 @@ impl Kind {
     pub fn title(self, count: usize) -> &'static str {
         match self {
             Self::Guide if count < 2 => "One bird",
+            Self::Scene => "Scene",
             Self::Page => "Side by side",
             Self::Circle => "Circle",
             Self::Group => "Group photo",
@@ -133,9 +137,10 @@ impl Kind {
     }
 
     /// The designs for this many birds, the best first. A single bird is repeated, so they have another order if there was only
-    /// one `at_first`.
+    /// one `at_first`. Only the page Animation can show a scene.
     pub fn suiting(count: usize, at_first: usize) -> Vec<Self> {
-        let fits = Self::ALL.into_iter().filter(|kind| kind.least() <= count);
+        let fits = Self::ALL.into_iter();
+        let fits = fits.filter(|kind| kind.least() <= count && !kind.has_ground());
         let mut fits = Vec::from_iter(fits);
         if at_first < 2 {
             // One that shows it once would not be a collage, but it is what many want.
@@ -202,6 +207,24 @@ impl Kind {
     /// Whether every bird has one place, unless a person wants it several times.
     fn is_loose(self) -> bool {
         self.pattern().is_none() && !matches!(self, Self::Word | Self::Wrapping)
+    }
+
+    /// Whether beaker finds a place that suits each bird: on the ground, on water, on a plant or in the air.
+    pub fn has_ground(self) -> bool {
+        self == Self::Scene
+    }
+
+    /// How much the birds can move. A pattern is a single picture.
+    pub fn paces(self) -> &'static [Pace] {
+        match self {
+            Self::Scene => &Pace::ALL[1..],
+            _ if self.pattern().is_some() => &Pace::ALL[..1],
+            _ => &Pace::ALL,
+        }
+    }
+
+    pub fn can_move(self) -> bool {
+        self.pattern().is_none()
     }
 
     /// Whether the birds lie on a sheet of paper in some shape, which has a color of its own.
@@ -276,7 +299,7 @@ impl Kind {
             Self::Flower | Self::Kaleidoscope | Self::Mosaic => &[Knob::Copies],
             Self::Puzzle => &[Knob::Copies, Knob::Space, Knob::Turn],
             Self::Counterchange => &[Knob::Copies, Knob::Turn],
-            Self::Branch => &[],
+            Self::Scene | Self::Branch => &[],
         }
     }
 
@@ -600,7 +623,9 @@ pub struct Recipe {
     pub print: Option<Technique>,
     pub coarseness: f32,
     pub inks: Option<usize>,
-    pub motion: animation::Motion,
+    /// Whether the page Animation shows a scene, and not the design of the page Collages.
+    pub shows_scene: bool,
+    pub motion: Motion,
 }
 
 impl Default for Recipe {
@@ -622,7 +647,8 @@ impl Default for Recipe {
             print: None,
             coarseness: 1.0,
             inks: None,
-            motion: animation::Motion::default(),
+            shows_scene: true,
+            motion: Motion::default(),
         }
     }
 }
@@ -644,6 +670,32 @@ impl Recipe {
 
     pub fn tune(&mut self, kind: Kind) -> &mut Tuning {
         self.tuned.entry(kind).or_default()
+    }
+
+    /// How much the birds of a design move: as somebody has chosen, if it can do that.
+    pub fn pace(&self, kind: Kind) -> Pace {
+        let own = self.motion.pace.filter(|pace| kind.paces().contains(pace));
+        // Only the page Animation asks, and nobody goes there for a picture that is still.
+        let usual = if kind.can_move() {
+            Pace::Natural
+        } else {
+            Pace::Still
+        };
+        own.unwrap_or(usual)
+    }
+
+    /// How the birds of a design move at its pace.
+    pub fn motion(&self, kind: Kind) -> Motion {
+        let mut motion = self.motion.clone();
+        let lively = &mut motion.lively;
+        match self.pace(kind) {
+            Pace::Still => lively.much = 0.0,
+            // In a scene, they stay in their places then, which is quiet enough.
+            Pace::Quiet if !kind.has_ground() => lively.often *= 0.5,
+            Pace::Quiet | Pace::Natural => {}
+            Pace::Lively => lively.often *= 3.0,
+        }
+        motion
     }
 
     pub fn looks(&self, kind: Kind) -> Looks {
@@ -1725,6 +1777,29 @@ mod tests {
     /// Birds in the seats that were meant for them.
     fn seats(birds: std::ops::Range<u32>) -> Vec<(u32, u32)> {
         birds.map(|bird| (bird, bird)).collect()
+    }
+
+    #[test]
+    fn every_design_has_the_chosen_pace_if_it_can() {
+        let chosen = Pace::ALL.map(Some).into_iter().chain([None]);
+        for (pace, kind) in chosen.flat_map(|pace| Kind::ALL.map(|kind| (pace, kind))) {
+            let mut recipe = Recipe::default();
+            recipe.motion.pace = pace;
+            let now = recipe.pace(kind);
+            assert!(kind.paces().contains(&now));
+            let is_followed = pace.is_none_or(|pace| pace == now || !kind.paces().contains(&pace));
+            assert!(is_followed, "{kind:?} is {now:?} and not {pace:?}");
+            assert_eq!(recipe.motion(kind).is_still(), now == Pace::Still);
+        }
+        for kind in Kind::ALL {
+            let often = kind.paces().iter().map(|pace| {
+                let mut recipe = Recipe::default();
+                recipe.motion.pace = Some(*pace);
+                let lively = recipe.motion(kind).lively;
+                lively.much * lively.often
+            });
+            assert!(often.is_sorted(), "{kind:?}");
+        }
     }
 
     #[test]

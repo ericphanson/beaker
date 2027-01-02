@@ -6,10 +6,10 @@ use beaker::collage::{Decoration, Scenery};
 use beaker_animation::scene::paint::{Layer, Look};
 use beaker_animation::scene::Stage;
 
-use super::animation::{go, knob, save, turn};
+use super::animation::{go, knob, save, shapes, turn, watch};
 use super::library::pictures;
 use super::*;
-use crate::collage::animation::{FileKind, Way, SECONDS};
+use crate::collage::animation::{FileKind, SECONDS};
 use crate::nav::Step;
 use crate::view::collages::library::{Shelf, What};
 
@@ -86,7 +86,7 @@ pub(super) fn put_behind(gui: &mut Gui, scenery: Scenery) {
 fn birds_move_through_a_scene_until_they_are_paused() {
     for size in [PHONE, [1280.0, 800.0]] {
         let mut gui = at_scene(30.0, size);
-        assert_sees(&gui, &["Pause", "Shuffle", "On the move"]);
+        assert_sees(&gui, &["Pause", "Shuffle"]);
         assert!(can_save(&gui));
         assert_sees(&gui, &["Scene: ", "Auto", &all_backgrounds()]);
         let first = places(&gui);
@@ -224,7 +224,7 @@ fn a_few_backgrounds_are_in_the_panel_and_all_of_them_on_their_page() {
 #[test]
 fn the_few_backgrounds_stay_while_birds_come() {
     let (mut gui, records) = analyzing_at([1280.0, 800.0]);
-    gui.state_mut().views.collages.set_way(Way::Roam);
+    gui.state_mut().views.collages.choose_scene(true);
     let ctx = gui.ctx.clone();
     gui.state_mut().apply(Action::Go(Place::Animation), &ctx);
     let mut first = Vec::new();
@@ -323,7 +323,7 @@ fn the_same_choices_give_the_same_scene() {
         assert!(first.len() > 3);
         assert_ne!(first, second);
         assert_eq!(begin(&mut gui, "Shuffle"), second);
-        let resting = begin(&mut gui, "At rest");
+        let resting = begin(&mut gui, "Quiet");
         put_behind(&mut gui, Scenery::Dunes);
         let on_dunes = gui.state().views.collages.scene_begins();
         assert_eq!(begin(&mut gui, "Auto"), resting);
@@ -352,9 +352,9 @@ fn select(gui: &mut Gui) -> u32 {
 
 #[test]
 fn a_bird_that_was_taken_out_of_a_scene_comes_back() {
-    for (size, way) in [(PHONE, "On the move"), ([1280.0, 800.0], "At rest")] {
+    for (size, pace) in [(PHONE, "Lively"), ([1280.0, 800.0], "Quiet")] {
         let mut gui = at_scene(30.0, size);
-        click(&mut gui, way);
+        click(&mut gui, pace);
         wait(&mut gui);
         click(&mut gui, "Pause");
         // The next ones stay at their first frame.
@@ -382,9 +382,9 @@ fn a_bird_that_was_taken_out_of_a_scene_comes_back() {
 
 #[test]
 fn the_others_stay_when_birds_come_or_go() {
-    for (size, way) in [(PHONE, "On the move"), ([1280.0, 1000.0], "At rest")] {
+    for (size, pace) in [(PHONE, "Natural"), ([1280.0, 1000.0], "Quiet")] {
         let mut gui = at_scene(30.0, size);
-        click(&mut gui, way);
+        click(&mut gui, pace);
         wait(&mut gui);
         click(&mut gui, "Pause");
         // The next ones stay at their first frame.
@@ -503,11 +503,11 @@ fn watch_alone(gui: &mut Gui, is_there: impl Fn(&Gui) -> bool) {
 fn a_scene_appears_while_the_animation_is_paused() {
     let mut gui = collages_at(30.0, PHONE);
     let ctx = gui.ctx.clone();
-    gui.state_mut().views.collages.set_way(Way::Places);
+    gui.state_mut().views.collages.choose_scene(false);
     gui.state_mut().apply(Action::Go(Place::Animation), &ctx);
     settle(&mut gui);
     click(&mut gui, "Pause");
-    click(&mut gui, "On the move");
+    click(&mut gui, "Scene");
     watch_alone(&mut gui, |gui| {
         // The page asks for the next frame itself. The studio only does so while it still has something to send.
         let mut screens = gui.output().viewport_output.values();
@@ -539,9 +539,9 @@ fn a_scene_does_not_need_a_design_whose_birds_move() {
         collages.choose_design(Kind::Kaleidoscope);
         click(&mut gui, "Collage");
         settle(&mut gui);
-        assert_sees(&gui, &["Other designs", "Change its design under Collages"]);
+        assert_sees(&gui, &["Other designs", "Change design"]);
         assert!(!can_save(&gui) && !sees(&gui, "How much"));
-        click(&mut gui, "On the move");
+        click(&mut gui, "Scene");
         wait(&mut gui);
         assert!(can_save(&gui));
     }
@@ -584,7 +584,7 @@ fn a_gif_of_a_scene_stays_while_the_picture_gets_another_size() {
             wait(&mut gui);
             wait_until(&mut gui, |gui| gui.state().views.collages.gif().is_some());
         }
-        click(&mut gui, "At rest");
+        click(&mut gui, "Quiet");
         wait(&mut gui);
         assert!(gui.state().views.collages.gif().is_none());
     }
@@ -660,7 +660,7 @@ fn birds_that_come_after_a_change_are_offered() {
         click(&mut gui, "Collage");
         settle(&mut gui);
         assert_sees(&gui, &["Animation: ", "not in it yet"]);
-        click(&mut gui, "On the move");
+        click(&mut gui, "Scene");
         wait(&mut gui);
         click(&mut gui, "Add");
         wait_until(&mut gui, |gui| who(gui).len() > before);
@@ -715,7 +715,7 @@ fn birds_can_be_chosen_from_the_animation() {
 fn another_photo_takes_the_place_of_a_bird() {
     for size in [PHONE, [1280.0, 800.0]] {
         let mut gui = at_scene(30.0, size);
-        click(&mut gui, "At rest");
+        click(&mut gui, "Quiet");
         wait(&mut gui);
         click(&mut gui, "Pause");
         let mut birds = gui.state().views.collages.birds_in_scene().into_iter();
@@ -802,7 +802,7 @@ fn a_gif_of_a_scene_is_as_long_as_the_scene() {
     }
     assert_eq!(hundredths, (100.0 * SECONDS) as u32);
     // Another scene makes it outdated.
-    click(&mut gui, "At rest");
+    click(&mut gui, "Quiet");
     wait(&mut gui);
     assert!(can_save(&gui));
 }
@@ -859,11 +859,26 @@ fn the_collage_moves_if_somebody_wants_that() {
     click(&mut gui, "Collage");
     settle(&mut gui);
     wait_until(&mut gui, |gui| gui.state().views.collages.can_all_move());
-    assert_sees(&gui, &["Animation: ", "Change its design under Collages"]);
+    assert_sees(&gui, &["Animation: ", "Pause"]);
     assert!(!sees(&gui, "Shuffle"));
+    let moves = |gui: &mut Gui| {
+        // They go from the old motion to the new one in a moment.
+        watch(gui, 40);
+        let before = shapes(gui);
+        watch(gui, 20);
+        shapes(gui) != before
+    };
+    assert!(moves(&mut gui));
+    // Then there is nothing to play.
+    click(&mut gui, "Still");
+    assert!(!moves(&mut gui));
+    assert!(!sees(&gui, "Pause") && !sees(&gui, "Play"));
+    // Where the birds are and how they move are taken back one after the other.
+    click(&mut gui, "Undo");
+    assert!(moves(&mut gui));
     click(&mut gui, "Undo");
     gui.run_steps(5);
-    assert_eq!(gui.state().views.collages.way(), Way::Roam);
+    assert!(gui.state().views.collages.shows_scene());
     assert_sees(&gui, &["Scene: ", "Shuffle"]);
 }
 
@@ -952,7 +967,7 @@ fn the_page_for_places_needs_a_photo() {
 fn the_page_for_backgrounds_needs_a_scene() {
     let mut gui = at_scene(30.0, PHONE);
     open_backgrounds(&mut gui);
-    gui.state_mut().views.collages.set_way(Way::Places);
+    gui.state_mut().views.collages.choose_scene(false);
     gui.run_steps(5);
     assert!(gui.state().nav.steps().is_empty());
 }
@@ -963,7 +978,7 @@ fn a_paused_animation_has_a_large_button_to_play_it() {
     const WHY: &str = "Paused: your device is set to reduce motion";
     crate::WANTS_CALM.set(true);
     for size in [[390.0, 660.0], [1280.0, 800.0]] {
-        for way in ["On the move", "At rest", "Collage"] {
+        for way in ["Scene", "Collage"] {
             let mut gui = at_scene(30.0, size);
             let go = |gui: &mut Gui, way: &str| {
                 click(gui, way);
@@ -974,12 +989,12 @@ fn a_paused_animation_has_a_large_button_to_play_it() {
                     wait(gui);
                 }
             };
-            if way != "On the move" {
+            if way == "Collage" {
                 go(&mut gui, way);
             }
             // It doesn't start by itself, and says why, but only for a few seconds.
             assert_sees(&gui, &["Play", PLAY]);
-            assert!(sees(&gui, WHY) || way != "On the move");
+            assert!(sees(&gui, WHY) || way == "Collage");
             let button = gui.get_by_label(PLAY).rect();
             let picture = gui.get_by_label_contains(if way == "Collage" {
                 "Animation: "
@@ -1023,7 +1038,7 @@ fn a_paused_animation_has_a_large_button_to_play_it() {
             touch(&mut gui, egui::TouchPhase::End, at);
             gui.run_steps(3);
             assert_eq!(gui.state().views.collages.selected(), None);
-            for way in ["On the move", "At rest", "Collage"] {
+            for way in ["Scene", "Collage"] {
                 go(&mut gui, way);
                 assert_sees(&gui, &["Pause"]);
                 assert!(!sees(&gui, PLAY));

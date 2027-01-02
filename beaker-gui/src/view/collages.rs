@@ -399,7 +399,7 @@ impl View for Collages {
             self.show_places(ui, cx, area);
         } else if cx.nav.place == Page::Animation {
             let canvas = self.canvas_in(cx, area);
-            if self.is_scene() {
+            if self.animated().has_ground() {
                 self.show_scene(ui, cx, canvas);
             } else {
                 self.animate(ui, cx, canvas);
@@ -783,7 +783,7 @@ impl Collages {
                 Some(Err(problem)) => Some(problem.clone()),
                 _ => self.gives_up().then(|| STOPPED.into()),
             },
-            name: format!("{}.{}", self.file_name(), kind.extension()),
+            name: format!("{}.{}", self.file_name(self.kind()), kind.extension()),
             // It does not know the names that somebody has corrected.
             command: plan
                 .filter(|_| !is_corrected)
@@ -930,7 +930,7 @@ impl Collages {
             false => self.cast.joined(&seats),
         };
         let bones = birds - joined;
-        let is_scene = is_moving && self.is_scene() && !seats.is_empty();
+        let is_scene = is_moving && self.animated().has_ground() && !seats.is_empty();
         let is_coming = status.wait.is_on() && self.scenes.since().is_some();
         let has_scene = is_scene && (cut < all || bones > 0 || is_coming);
         let seconds = wait::PER_CUTOUT * (all - cut) as f32
@@ -2008,7 +2008,7 @@ impl Collages {
             return false;
         }
         // All birds that are ready are in the scene.
-        let has_late = cx.nav.place != Page::Animation || !self.is_scene();
+        let has_late = cx.nav.place != Page::Animation || !self.animated().has_ground();
         let late = if has_late { self.late() } else { 0 };
         let new = self.cast.new.len() + late;
         if new > 0 && !cx.status.is_working() {
@@ -2516,8 +2516,8 @@ impl Collages {
     }
 
     /// Without an extension.
-    fn file_name(&self) -> String {
-        let title = self.kind().title(self.count()).to_lowercase();
+    pub(super) fn file_name(&self, kind: Kind) -> String {
+        let title = kind.title(self.count()).to_lowercase();
         title.replace([' ', ','], "-").replace("--", "-")
     }
 

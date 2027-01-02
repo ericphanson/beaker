@@ -145,7 +145,18 @@ We looked at the 40 birds only once, after everything else was finished. One was
 
 ## The page "Animation" of the GUI
 
-The page has three ways in which birds can move. "On the move" and "At rest" are scenes, which [scenes.md](scenes.md#in-the-gui) describes. With "Collage", the page shows the collage of the page Collages, with the same birds, places, design and background. Both pages share one `Collages` with one `Choice`, so every change on one of them shows on the other, and "Undo" works across both. There are two exceptions. A print is a single picture, so the birds move without it, and the page says so. Patterns such as the kaleidoscope have no separate birds, and the page says that they don't move.
+Two settings decide what the page shows. The first one says where the birds are: in a scene, which [scenes.md](scenes.md#in-the-gui) describes, or in the collage of the page Collages, with the same birds, places, design and background (`Recipe::shows_scene`). The second one says how much they move (`Pace`), and it stays when the first one changes:
+
+| | In a scene | In a collage |
+|---|---|---|
+| Still | Not offered yet | Nobody moves, and there is nothing to play |
+| Quiet | The birds stay in their places (`Plot::Rest`) | They do something half as often as usual |
+| Natural, the default | They walk, swim and fly around (`Plot::Natural`) | What is usual for the library |
+| Lively | They do something three times as often | The same |
+
+The knobs count relative to the pace, so "How often" at 2 means twice as often as is usual for it. What a design can do is asked of the design: `Kind::paces`, `Kind::can_move` and `Kind::has_ground`.
+
+Both pages share one `Collages` with one `Choice`, so every change on one of them shows on the other, and "Undo" works across both. There are two exceptions. A print is a single picture, so the page leaves it out and says so. Patterns such as the kaleidoscope have no separate birds, and the page says that they don't move.
 
 | File in `beaker-gui/src/` | Task |
 |---|---|
@@ -160,9 +171,9 @@ The page has three ways in which birds can move. "On the move" and "At rest" are
 
 | Tab | Scenes | Collage |
 |---|---|---|
-| Scene | The way, [a few backgrounds](scenes.md#in-the-gui), the light of the place, "Show why" | The way, the design, "Show why" |
+| Design | "Scene" or "Collage", the pace, [a few backgrounds](scenes.md#in-the-gui), the light of the place, "Show why" | "Scene" or "Collage", the pace, a button to change the design, "Show why" |
 | Plants | The plants on which birds sit | No such tab, because they belong to the design |
-| Motion | "How often", "Speed" and "How much", and "Wind" if it moves something | The first three, and which motions there are |
+| Motion | "How often", "Speed" and "How much", and "Wind" if it moves something | The first three, and which motions there are. Not there with "Still" |
 | Birds | "How many", and a picture of each bird, also of those that are left out, with the reason | The birds of the collage |
 
 - **The first three knobs** are the `Lively` of the library: how often something happens, how far birds move, and how fast. Every default is calm, and the knobs make the picture livelier. Their scales aren't linear, so that the default and round values are easy to reach. While a knob is turned, the old motion goes on.

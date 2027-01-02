@@ -25,11 +25,11 @@ use super::panels::chip;
 use super::scene::Film;
 use super::{is_choosing, pill, quiet, Collages, Wish};
 use crate::bones;
-use crate::collage::animation::{FileKind, How, Make, Motion, Move, Way, MOST};
+use crate::collage::animation::{FileKind, How, Make, Motion, Move, Pace, MOST};
 use crate::collage::studio::animation::{Actor, Answer, Order};
 use crate::collage::studio::scene::Order as OfScene;
 use crate::collage::studio::{Desk, Order as Any};
-use crate::collage::{self, Format, Paper, Plan};
+use crate::collage::{self, Format, Kind, Paper, Plan};
 use crate::collection::Item;
 use crate::frame::DrawerSize;
 use crate::nav::{self, Over, Step};
@@ -567,7 +567,7 @@ impl View for Animated<'_> {
             Some(Step::Library(_)) => return View::title(&*self.0, cx),
             _ => {}
         }
-        if self.0.is_scene() {
+        if self.0.animated().has_ground() {
             return self.0.title_of_scene(cx);
         }
         if let Some((joint, _)) = self.0.animation.drag {
@@ -588,8 +588,8 @@ impl View for Animated<'_> {
         if is_choosing(cx) || shelf(cx).is_some() {
             return View::verbs(collages, cx);
         }
-        let is_scene = collages.is_scene();
-        if collages.list().is_empty() || !is_scene && !collages.has_birds() {
+        let kind = collages.animated();
+        if collages.list().is_empty() || !kind.can_move() {
             return collages.undo_verbs(cx);
         }
         match cx.nav.steps().last() {
@@ -610,6 +610,7 @@ impl View for Animated<'_> {
         };
         let play = make(name, Make::Play).key(Key::Space, "Space");
         let mut verbs = vec![play.symbol(icon, false)];
+        verbs.retain(|_| collages.pace() != Pace::Still);
         let bones = || {
             let is_on = cx.settings.shows_bones;
             let verb = Verb::new("Show why", toggle_bones(cx)).key(Key::B, "B");
@@ -617,7 +618,7 @@ impl View for Animated<'_> {
         };
         if collages.holds_bird() {
             verbs.extend(collages.undo_verbs(cx));
-            if is_scene && collages.present() > 1 {
+            if kind.has_ground() && collages.present() > 1 {
                 let out = Verb::new("Take out", Action::Make(collage::Make::TakeOut));
                 verbs.insert(0, out.key(Key::Delete, "Del"));
             }
@@ -627,7 +628,7 @@ impl View for Animated<'_> {
         }
         let Some(gif) = &collages.animation.gif else {
             verbs.extend(collages.undo_verbs(cx));
-            if is_scene {
+            if kind.has_ground() {
                 verbs.push(make("Shuffle", Make::Shuffle).key(Key::S, "S"));
                 // A phone has this button beside the birds, where there is more room.
                 if cx.frame.is_desk() {
@@ -651,7 +652,11 @@ impl View for Animated<'_> {
                 make("Close", Make::NoFile),
             ]),
             Some(Ok(bytes)) => {
-                let name = format!("{}.{}", collages.film_name(), gif.kind.extension());
+                let name = format!(
+                    "{}.{}",
+                    collages.file_name(collages.animated()),
+                    gif.kind.extension()
+                );
                 let mime = gif.kind.mime();
                 let size = format!("{:.1} MB", bytes.len() as f64 / 1e6);
                 verbs.extend([Verb::Say(size), Verb::Space]);
@@ -695,7 +700,7 @@ impl View for Animated<'_> {
 /// What can be chosen: about the animation, or about the bird that is selected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Panel {
-    Scene,
+    Design,
     Plants,
     Motion,
     Birds,
@@ -707,7 +712,7 @@ enum Panel {
 impl Panel {
     fn title(self) -> &'static str {
         match self {
-            Self::Scene => "Scene",
+            Self::Design => "Design",
             Self::Plants => "Plants",
             Self::Motion => "Motion",
             Self::Birds => "Birds",
@@ -720,13 +725,13 @@ impl Panel {
 
 impl Animated<'_> {
     fn panels(&self, cx: &Cx) -> Vec<Panel> {
-        let (is_scene, shows_why) = (self.0.is_scene(), cx.settings.shows_bones);
+        let (kind, shows_why) = (self.0.animated(), cx.settings.shows_bones);
         let has_others = self.0.has_other_photos(cx);
-        match (self.0.holds_bird(), is_scene) {
-            // The birds of a pattern do not move, but those of a scene do.
-            (_, false) if !self.0.has_birds() => vec![Panel::Scene],
-            (false, true) => vec![Panel::Scene, Panel::Plants, Panel::Motion, Panel::Birds],
-            (false, false) => vec![Panel::Scene, Panel::Motion, Panel::Birds],
+        match (self.0.holds_bird(), kind.has_ground()) {
+            _ if !kind.can_move() => vec![Panel::Design],
+            (false, true) => vec![Panel::Design, Panel::Plants, Panel::Motion, Panel::Birds],
+            (false, false) if self.0.pace() == Pace::Still => vec![Panel::Design, Panel::Birds],
+            (false, false) => vec![Panel::Design, Panel::Motion, Panel::Birds],
             // There is always something to read about a bird. About one that is left out, that is the first question, and also for
             // somebody who has asked for the reasons.
             (true, true) => {
@@ -758,6 +763,11 @@ impl Drawer for Animated<'_> {
         self.panels(cx).into_iter().filter_map(tab).collect()
     }
 
+    /// "Scene" and "Collage" need no heading, and without it, all panels fit into a low window.
+    fn heading(&self, tab: usize, cx: &Cx) -> Option<String> {
+        (self.panels(cx).get(tab) == Some(&Panel::Design)).then(String::new)
+    }
+
     fn show(&mut self, tab: usize, ui: &mut Ui, cx: &mut Cx) {
         let Some(&panel) = self.panels(cx).get(tab) else {
             return;
@@ -766,7 +776,7 @@ impl Drawer for Animated<'_> {
         ui.add_space(3.0);
         let bird = self.0.held_bird();
         match (panel, bird) {
-            (Panel::Scene, _) => self.0.show_ways(ui, cx),
+            (Panel::Design, _) => self.0.show_design(ui, cx),
             (Panel::Plants, _) => self.0.show_plants(ui, cx),
             (Panel::Motion, _) => self.0.show_motion(ui, cx),
             (Panel::Birds, _) => self.0.show_birds(ui, cx),
@@ -860,7 +870,7 @@ impl Collages {
         if self.cut().is_some() || !self.has_joints(true) {
             return None;
         }
-        let what = match self.is_scene() {
+        let what = match self.animated().has_ground() {
             true => self.scenes.finished().map(|film| What::Scene(film.into())),
             false => self.collage().map(|all| What::Collage(all.into())),
         };
@@ -884,16 +894,19 @@ impl Collages {
 
     /// What a file with the animation is called, without its ending. `None` while there is nothing to save.
     pub fn film_to_save(&self) -> Option<String> {
-        self.subject().map(|_| self.film_name())
+        self.subject().map(|_| self.file_name(self.animated()))
     }
 
-    fn film_name(&self) -> String {
-        let title = match self.is_scene() {
-            true => format!("birds {}", self.choice.recipe.motion.way.title()),
-            false => self.kind().title(self.count()).into(),
-        };
-        let title = title.to_lowercase();
-        title.replace([' ', ','], "-").replace("--", "-")
+    /// The design on this page.
+    pub(super) fn animated(&self) -> Kind {
+        match self.choice.recipe.shows_scene {
+            true => Kind::Scene,
+            false => self.kind(),
+        }
+    }
+
+    pub(super) fn pace(&self) -> Pace {
+        self.choice.recipe.pace(self.animated())
     }
 
     /// The bird that is selected, if it is on the canvas.
@@ -1025,7 +1038,7 @@ impl Collages {
         if shows_bones && self.has_birds() {
             self.explain(ui, cx, canvas, &response);
         }
-        if self.has_birds() && !self.stage.is_empty() {
+        if self.pace() != Pace::Still && !self.stage.is_empty() {
             let birds = self.ready().into_iter();
             let birds = birds.filter_map(|(_, bird)| self.stage.area_of(&self.cast.birds, bird));
             self.offer_to_play(ui, cx, canvas, &Vec::from_iter(birds));
@@ -1313,7 +1326,7 @@ impl Collages {
     fn title_of_scene(&self, cx: &Cx) -> Title {
         let birds = self.scenes.count();
         Title {
-            text: self.choice.recipe.motion.way.title().into(),
+            text: self.animated().title(birds).into(),
             note: match self.cut().filter(|_| cx.status.wait.text().is_none()) {
                 Some([cut, all]) => format!("{cut} of {all} cut out"),
                 None if birds > 0 => count(birds, "bird"),
@@ -1323,30 +1336,39 @@ impl Collages {
         }
     }
 
-    /// What the birds do, and where.
-    fn show_ways(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        let now = self.choice.recipe.motion.way;
-        let is_now = Way::ALL.iter().position(|way| *way == now);
-        let names = Way::ALL.map(Way::title);
-        let mut choice = Segmented::new(&names, is_now.unwrap_or_default());
-        if !cx.frame.is_desk() {
-            choice = choice.fill(ui.available_width());
+    /// Where the birds are, how much they move, and what is behind them.
+    fn show_design(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        let (kind, now) = (self.animated(), self.pace());
+        let paces = kind.paces();
+        let names = Vec::from_iter(paces.iter().map(|pace| pace.title()));
+        let is_now = paces.iter().position(|pace| *pace == now);
+        let (mut design, mut pace) = (None, None);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
+            let other = usize::from(!kind.has_ground());
+            design = Segmented::new(&["Scene", "Collage"], other).show(ui);
+            if !kind.has_ground() {
+                let height = widgets::touch_height(ui);
+                let change = Button::new("Change design").font(sans(BODY));
+                if change.height(height).show(ui).clicked() {
+                    cx.act(Action::Go(nav::Place::Collages));
+                }
+            }
+            if kind.can_move() {
+                pace = Segmented::new(&names, is_now.unwrap_or_default()).show(ui);
+            }
+        });
+        if let Some(design) = design {
+            self.commit(|choice| choice.recipe.shows_scene = design == 0);
         }
-        if let Some(way) = choice.show(ui).map(|k| Way::ALL[k]) {
-            self.commit(|choice| choice.recipe.motion.way = way);
+        if let Some(pace) = pace {
+            self.commit(|choice| choice.recipe.motion.pace = Some(paces[pace]));
         }
         ui.add_space(if cx.frame.is_desk() { 6.0 } else { 4.0 });
-        if self.is_scene() {
-            return self.show_sceneries(ui, cx);
-        }
-        let height = widgets::touch_height(ui).min(40.0);
-        let design = Button::new("Change its design under Collages").font(sans(BODY));
-        if design.height(height).show(ui).clicked() {
-            cx.act(Action::Go(nav::Place::Collages));
-        }
-        if self.choice.recipe.print.is_some() && self.has_birds() {
-            ui.add_space(6.0);
-            quiet(ui, "The print is left out while the birds move.");
+        if kind.has_ground() {
+            self.show_sceneries(ui, cx);
+        } else if self.choice.recipe.print.is_some() && kind.can_move() {
+            quiet(ui, "The print is left out here.");
         }
     }
 
@@ -1373,7 +1395,8 @@ impl Collages {
     fn show_motion(&mut self, ui: &mut Ui, cx: &mut Cx) {
         const GAP: f32 = 4.0;
         let is_desk = cx.frame.is_desk();
-        let has_wind = self.is_scene() && self.scenes.shows(|plan| plan.has_wind);
+        let has_ground = self.animated().has_ground();
+        let has_wind = has_ground && self.scenes.shows(|plan| plan.has_wind);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = GAP;
             // The others stay where they are if there is no wind.
@@ -1392,7 +1415,7 @@ impl Collages {
                 });
             }
         });
-        if self.is_scene() {
+        if has_ground {
             return;
         }
         ui.add_space(if is_desk { 10.0 } else { 6.0 });
@@ -1434,20 +1457,22 @@ impl Collages {
     }
 
     /// How the birds move. While a knob is turned, that is as before.
-    pub(super) fn motion(&self) -> &Motion {
+    pub(super) fn motion(&self) -> Motion {
         let before = self.before.as_ref().map(|(choice, _)| choice);
-        &before.unwrap_or(&self.choice).recipe.motion
+        let recipe = &before.unwrap_or(&self.choice).recipe;
+        recipe.motion(self.animated())
     }
 
     /// The birds, beginning with those that are left out.
     fn show_birds(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        let without_place = self.is_scene().then(|| self.scenes.without_place());
+        let has_ground = self.animated().has_ground();
+        let without_place = has_ground.then(|| self.scenes.without_place());
         self.members(ui, cx, without_place);
     }
 
     /// Why a bird moves as it does.
     fn show_why(&self, ui: &mut Ui, cx: &Cx, bird: u32) {
-        let reasons = match self.is_scene() {
+        let reasons = match self.animated().has_ground() {
             true => self.scenes.reasons(Some(bird)),
             false => self.reasons(bird).unwrap_or_default(),
         };
@@ -1471,7 +1496,8 @@ impl Collages {
         if cx.status.wait.is_on() {
             return;
         }
-        let why = (self.animation.is_paused() && self.animation.is_paused.is_none())
+        let is_paused = self.animation.is_paused() && self.pace() != Pace::Still;
+        let why = (is_paused && self.animation.is_paused.is_none())
             .then_some((0, "Paused: your device is set to reduce motion"));
         let what = match (cx.settings.shows_bones, cx.frame.is_desk()) {
             (true, true) => Some((2, "Point at a bird to see why it does what it does")),
@@ -1652,6 +1678,15 @@ impl Collages {
             [from.x, from.y, to.x, to.y]
         };
         self.stage.poses().iter().map(area).collect()
+    }
+
+    pub fn shows_scene(&self) -> bool {
+        self.choice.recipe.shows_scene
+    }
+
+    /// Shows a scene, or the design of the page Collages.
+    pub fn choose_scene(&mut self, shows_scene: bool) {
+        self.choice.recipe.shows_scene = shows_scene;
     }
 
     pub fn print_dots(&mut self) {

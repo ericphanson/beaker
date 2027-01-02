@@ -734,6 +734,7 @@ pub fn drawer(
                 egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
                     ui.set_width(rect.width() - 40.0);
                     for (k, tab) in tabs.iter().enumerate() {
+                        ui.add_space(if k > 0 { 14.0 } else { 0.0 });
                         let heading = drawer.heading(k, cx);
                         let heading = heading.as_deref().unwrap_or(tab.name);
                         if !heading.is_empty() {
@@ -741,7 +742,6 @@ pub fn drawer(
                             ui.add_space(2.0);
                         }
                         ui.push_id(k, |ui| drawer.show(k, ui, cx));
-                        ui.add_space(14.0);
                     }
                 });
             });

@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use beaker::collage::{Decoration, Scenery};
-use beaker_animation::scene::{Plot, Stage};
+use beaker_animation::scene::Stage;
 use beaker_animation::{live, Act, Lively, Moves, Part};
 use serde::{Deserialize, Serialize};
 
@@ -55,32 +55,24 @@ impl Move {
     }
 }
 
-/// What the birds do.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Way {
-    /// They move through a scene, or sit in it.
-    #[default]
-    Roam,
-    Rest,
-    /// They stay in their places in the collage.
-    Places,
+/// How much the birds move.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Pace {
+    Still,
+    Quiet,
+    Natural,
+    Lively,
 }
 
-impl Way {
-    pub const ALL: [Self; 3] = [Self::Roam, Self::Rest, Self::Places];
+impl Pace {
+    pub const ALL: [Self; 4] = [Self::Still, Self::Quiet, Self::Natural, Self::Lively];
 
     pub fn title(self) -> &'static str {
         match self {
-            Self::Roam => "On the move",
-            Self::Rest => "At rest",
-            Self::Places => "Collage",
-        }
-    }
-
-    pub fn plot(self) -> Plot {
-        match self {
-            Self::Rest => Plot::Rest,
-            _ => Plot::Natural,
+            Self::Still => "Still",
+            Self::Quiet => "Quiet",
+            Self::Natural => "Natural",
+            Self::Lively => "Lively",
         }
     }
 }
@@ -89,7 +81,8 @@ impl Way {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Motion {
-    pub way: Way,
+    /// `None` for what is usual for the [design](super::Recipe::pace).
+    pub pace: Option<Pace>,
     /// The picture behind a scene. `None` for the one that suits the birds.
     pub scenery: Option<Scenery>,
     /// Plants on which birds of a scene sit: `None` for none, and an empty list for one that suits the birds.
@@ -98,6 +91,7 @@ pub struct Motion {
     pub seed: u64,
     /// Motions of birds that stay in their places.
     pub off: BTreeSet<Move>,
+    /// Compared with what is usual for the pace.
     pub lively: Lively,
     /// How strong the wind in a scene is, and how much of the light of the place its birds get. 1 is usual for both.
     pub wind: f32,
@@ -109,7 +103,7 @@ pub struct Motion {
 impl Default for Motion {
     fn default() -> Self {
         Self {
-            way: Way::default(),
+            pace: None,
             scenery: None,
             plants: None,
             seed: 0,

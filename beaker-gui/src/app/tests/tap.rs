@@ -5,7 +5,6 @@ use egui::{Pos2, Role, Shape, TouchPhase};
 use super::animation::go;
 use super::scene::at_scene;
 use super::*;
-use crate::collage::animation::Way;
 use crate::nav::Step;
 use crate::stir;
 
@@ -176,9 +175,9 @@ fn taps_while_paused(gui: &mut Gui, picture: &str, at: [f32; 2], most: usize) {
     // some can still move by a pixel.
     let has_all = |gui: &Gui| {
         let collages = &gui.state().views.collages;
-        match collages.way() {
-            Way::Places => collages.can_all_move(),
-            _ => collages.is_scene_done(),
+        match collages.shows_scene() {
+            true => collages.is_scene_done(),
+            false => collages.can_all_move(),
         }
     };
     let mut before = all(gui);

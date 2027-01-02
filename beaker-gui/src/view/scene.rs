@@ -11,7 +11,7 @@ use beaker::count;
 use beaker::geometry::PixelRect;
 use beaker_animation::scene::frame::read;
 use beaker_animation::scene::paint::{Layer, Look};
-use beaker_animation::scene::Stage;
+use beaker_animation::scene::{Plot, Stage};
 use beaker_animation::{Bone, Reason};
 use egui::epaint::{Mesh, Vertex, WHITE_UV};
 use egui::{
@@ -24,7 +24,7 @@ use super::frames::Frames;
 use super::library::Shelf;
 use super::stage::SMOOTH;
 use super::{busy, pill, Collages, PATIENCE};
-use crate::collage::animation::Way;
+use crate::collage::animation::Pace;
 use crate::collage::studio::scene::{Answer, Candidate, Explained, Order, Planned, Wish};
 use crate::collage::studio::{Desk, Order as Any};
 use crate::collage::Detail;
@@ -830,11 +830,6 @@ impl Rate {
 }
 
 impl Collages {
-    /// Whether the birds move through a scene, and not in their places in the collage.
-    pub(super) fn is_scene(&self) -> bool {
-        self.choice.recipe.motion.way != Way::Places
-    }
-
     /// Shows birds that move through a scene.
     pub(super) fn show_scene(&mut self, ui: &mut Ui, cx: &mut Cx, canvas: Rect) {
         self.let_go_of_collage();
@@ -1230,7 +1225,10 @@ impl Collages {
             scenery: motion.scenery.filter(|_| photo.is_none()),
             photo,
             plants: motion.plants.clone(),
-            plot: motion.way.plot(),
+            plot: match self.pace() {
+                Pace::Quiet => Plot::Rest,
+                _ => Plot::Natural,
+            },
             lively: motion.lively,
             wind: motion.wind,
             light: motion.light,
@@ -1327,14 +1325,6 @@ impl Collages {
 
 #[cfg(test)]
 impl Collages {
-    pub fn way(&self) -> Way {
-        self.choice.recipe.motion.way
-    }
-
-    pub fn set_way(&mut self, way: Way) {
-        self.choice.recipe.motion.way = way;
-    }
-
     /// Whether the first scene or the next one doesn't cover everything yet.
     pub fn is_scene_appearing(&self) -> bool {
         self.scenes.shown.is_some() && self.scenes.share < 1.0

@@ -122,7 +122,7 @@ impl Collages {
             problem: problem
                 .clone()
                 .or(self.gives_up().then(|| super::STOPPED.into())),
-            name: format!("{}-credits.pdf", self.file_name()),
+            name: format!("{}-credits.pdf", self.file_name(self.kind())),
         }
     }
 

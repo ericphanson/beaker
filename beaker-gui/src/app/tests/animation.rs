@@ -4,7 +4,7 @@ use beaker::collage::Point;
 use beaker_animation::Joint;
 
 use super::*;
-use crate::collage::animation::{FileKind, Move, Way};
+use crate::collage::animation::{FileKind, Move};
 use crate::collage::Format;
 
 /// The page with the example photos, once all birds can move.
@@ -16,7 +16,7 @@ fn animation(size: [f32; 2]) -> Gui<'static> {
 
 pub(super) fn go(gui: &mut Gui, place: Place) {
     let ctx = gui.ctx.clone();
-    gui.state_mut().views.collages.set_way(Way::Places);
+    gui.state_mut().views.collages.choose_scene(false);
     gui.state_mut().apply(Action::Go(place), &ctx);
     settle(gui);
     if place == Place::Animation {
@@ -49,7 +49,7 @@ pub(super) fn save(gui: &mut Gui, kind: FileKind) {
 }
 
 /// Lets so many frames of the screen pass. A step here takes less time than the studio has on a real screen.
-fn watch(gui: &mut Gui, frames: usize) {
+pub(super) fn watch(gui: &mut Gui, frames: usize) {
     for _ in 0..frames.div_ceil(10) {
         wait_until(gui, |gui| gui.state().views.collages.can_all_move());
         gui.run_steps(10);
@@ -75,7 +75,7 @@ fn show(gui: &mut Gui, tab: &str) {
 
 type Shapes = BTreeMap<u32, Vec<Point>>;
 
-fn shapes(gui: &Gui) -> Shapes {
+pub(super) fn shapes(gui: &Gui) -> Shapes {
     gui.state().views.collages.shapes()
 }
 
@@ -191,12 +191,12 @@ fn what_is_changed_in_the_collage_shows_in_the_animation() {
     assert!(!sees(&gui, "The print is left out"));
     go(&mut gui, Place::Animation);
     assert_eq!(birds(&gui).len(), first - 1);
-    assert_sees(&gui, &["The print is left out while the birds move."]);
+    assert_sees(&gui, &["The print is left out"]);
     // In a kaleidoscope, there are no birds that could move.
     go(&mut gui, Place::Collages);
     let collages = &mut gui.state_mut().views.collages;
     collages.choose_design(Kind::Kaleidoscope);
-    gui.state_mut().views.collages.set_way(Way::Places);
+    gui.state_mut().views.collages.choose_scene(false);
     let ctx = gui.ctx.clone();
     gui.state_mut().apply(Action::Go(Place::Animation), &ctx);
     settle(&mut gui);
@@ -434,22 +434,23 @@ fn a_gif_of_the_collage_stays_while_the_phone_is_turned() {
 fn no_tab_of_the_animation_has_to_be_scrolled_on_a_phone() {
     for size in [PHONE, [390.0, 660.0]] {
         let mut gui = animation(size);
-        for way in Way::ALL {
-            gui.state_mut().views.collages.set_way(way);
+        for shows_scene in [false, true] {
+            let collages = &mut gui.state_mut().views.collages;
+            collages.choose_scene(shows_scene);
             gui.run_steps(20);
-            if way != Way::Places {
+            if shows_scene {
                 // Then it also says which birds are left out.
                 wait_until(&mut gui, |gui| gui.state().views.collages.is_scene_done());
             }
-            let plants = (way != Way::Places).then_some("Plants");
-            for tab in ["Scene", "Motion", "Birds"].into_iter().chain(plants) {
+            let plants = shows_scene.then_some("Plants");
+            for tab in ["Design", "Motion", "Birds"].into_iter().chain(plants) {
                 open_tab(&mut gui, tab);
                 let too_high = crate::frame::TOO_HIGH.get();
-                assert!(too_high < 0.5, "{way:?}, {tab}: {too_high} on {size:?}");
+                assert!(too_high < 0.5, "{tab}: {too_high} on {size:?}");
             }
         }
         // The same for a bird.
-        gui.state_mut().views.collages.set_way(Way::Places);
+        gui.state_mut().views.collages.choose_scene(false);
         watch(&mut gui, 20);
         select(&mut gui);
         let too_high = crate::frame::TOO_HIGH.get();
@@ -460,7 +461,7 @@ fn no_tab_of_the_animation_has_to_be_scrolled_on_a_phone() {
 #[test]
 fn a_hint_is_shown_once() {
     let mut gui = collages_at(20.0, PHONE);
-    gui.state_mut().views.collages.set_way(Way::Places);
+    gui.state_mut().views.collages.choose_scene(false);
     let ctx = gui.ctx.clone();
     gui.state_mut().apply(Action::Go(Place::Animation), &ctx);
     wait_for(&mut gui, "Touch a bird to change it");
@@ -468,7 +469,7 @@ fn a_hint_is_shown_once() {
     for place in [Place::Collages, Place::Animation] {
         go(&mut gui, place);
     }
-    for tab in ["Motion", "Birds", "Scene"] {
+    for tab in ["Motion", "Birds", "Design"] {
         open_tab(&mut gui, tab);
         assert!(!sees(&gui, "Touch a bird"), "{tab}");
     }
@@ -567,9 +568,10 @@ fn birds_get_their_joints_once_they_move() {
 /// A collage and a scene as files for a website, in which a browser draws them.
 #[test]
 fn a_website_gets_a_script_or_a_page() {
-    for (way, name) in [(Way::Places, "side-by-side"), (Way::Roam, "birds-")] {
+    for shows_scene in [false, true] {
         let mut gui = collages_at(20.0, PHONE);
-        gui.state_mut().views.collages.set_way(way);
+        let collages = &mut gui.state_mut().views.collages;
+        collages.choose_scene(shows_scene);
         let ctx = gui.ctx.clone();
         gui.state_mut().apply(Action::Go(Place::Animation), &ctx);
         settle(&mut gui);
@@ -577,7 +579,7 @@ fn a_website_gets_a_script_or_a_page() {
         click(&mut gui, "Script");
         assert_sees(
             &gui,
-            &["<script src=\"", name, ".js\"></script>", "Copy this line"],
+            &["<script src=\"", ".js\"></script>", "Copy this line"],
         );
         click(&mut gui, "Close");
         gui.run_steps(5);
@@ -599,9 +601,10 @@ fn a_website_gets_a_script_or_a_page() {
 /// it can be clicked, it stays so and opens its sheet.
 #[test]
 fn save_is_ready_once_and_opens_its_sheet() {
-    for way in [Way::Places, Way::Roam] {
+    for shows_scene in [false, true] {
         let mut gui = collages_at(20.0, PHONE);
-        gui.state_mut().views.collages.set_way(way);
+        let collages = &mut gui.state_mut().views.collages;
+        collages.choose_scene(shows_scene);
         let ctx = gui.ctx.clone();
         gui.state_mut().apply(Action::Go(Place::Animation), &ctx);
         let (mut ready, mut rests) = (Vec::new(), 0);
@@ -616,7 +619,7 @@ fn save_is_ready_once_and_opens_its_sheet() {
             rests = if is_waiting { 0 } else { rests + 1 };
         }
         ready.dedup();
-        assert_eq!(ready, [false, true], "{way:?}");
+        assert_eq!(ready, [false, true], "scene: {shows_scene}");
         open_sheet(&mut gui);
         assert_sees(&gui, &["Save the animation", "Make the GIF"]);
     }

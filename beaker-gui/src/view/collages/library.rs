@@ -621,7 +621,8 @@ impl Collages {
     /// The page with all of them, beside the collage or below it. Where the collage is large, the pictures of the backgrounds
     /// are plain, and where it is small, they have the birds in front of them.
     pub fn library_page(&mut self, ui: &mut Ui, cx: &mut Cx, shelf: Shelf, area: Rect) {
-        if shelf == Shelf::Scenes && !(cx.nav.place == Place::Animation && self.is_scene()) {
+        let has_scene = cx.nav.place == Place::Animation && self.animated().has_ground();
+        if shelf == Shelf::Scenes && !has_scene {
             // An address or Undo has led here, where there is no scene.
             return cx.act(Action::Up);
         }
