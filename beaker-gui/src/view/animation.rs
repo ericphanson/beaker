@@ -26,9 +26,8 @@ use super::scene::Film;
 use super::{is_choosing, pill, quiet, Collages, Wish};
 use crate::bones;
 use crate::collage::animation::{FileKind, How, Make, Motion, Move, Pace, MOST};
-use crate::collage::studio::animation::{Actor, Answer, Order};
-use crate::collage::studio::scene::Order as OfScene;
-use crate::collage::studio::{Desk, Order as Any};
+use crate::collage::studio::animation::{Actor, Answer, Frames as Wanted, Order};
+use crate::collage::studio::{film, Desk, Order as Any};
 use crate::collage::{self, Format, Kind, Paper, Plan};
 use crate::collection::Item;
 use crate::frame::DrawerSize;
@@ -388,15 +387,19 @@ impl Animation {
                     }
                 }
             }
-            Answer::Share { number, share } => {
-                if let Some(gif) = self.gif.as_mut().filter(|gif| gif.number == number) {
-                    gif.share = share;
-                }
-            }
-            Answer::Gif { number, result } => {
-                if let Some(gif) = self.gif.as_mut().filter(|gif| gif.number == number) {
-                    gif.done = Some(result.map(|()| bytes.into()));
-                }
+        }
+    }
+
+    /// Takes an answer about the file that is made.
+    pub fn take_film(&mut self, answer: film::Answer, bytes: Option<Vec<u8>>) {
+        let (film::Answer::Share { number, .. } | film::Answer::Done { number, .. }) = answer;
+        let Some(gif) = self.gif.as_mut().filter(|gif| gif.number == number) else {
+            return;
+        };
+        match answer {
+            film::Answer::Share { share, .. } => gif.share = share,
+            film::Answer::Done { result, .. } => {
+                gif.done = Some(result.map(|()| bytes.unwrap_or_default().into()));
             }
         }
     }
@@ -489,6 +492,7 @@ impl Animation {
     fn order_frames(
         &mut self,
         live: &Desk,
+        size: [u32; 2],
         birds: &[(u32, Place)],
         how: How,
         fixes: &BTreeMap<u32, Fix>,
@@ -512,13 +516,14 @@ impl Animation {
         }
         let round = self.round;
         self.frames.order(|from, count| {
-            live.order(Any::Animation(Order::Frames {
+            live.order(Any::Animation(Order::Frames(Wanted {
                 round,
+                size,
                 birds: birds.to_vec(),
                 how,
                 from,
                 count,
-            }));
+            })));
             #[cfg(test)]
             {
                 self.due += count;
@@ -830,21 +835,22 @@ impl Collages {
             Make::File(kind) => {
                 if let Some((of, live)) = self.subject().zip(self.live.as_ref()) {
                     let number = self.animation.number + 1;
-                    live.order(match &of.what {
-                        What::Collage(of) => Any::Animation(Order::Gif {
-                            number,
-                            kind,
+                    let what = match &of.what {
+                        What::Collage(of) => film::Of::Collage {
                             plan: of.plan.clone().into(),
-                            fixes: of.fixes.clone().into_iter().collect(),
+                            fixes: of.fixes.clone(),
                             how: of.how,
-                        }),
-                        What::Scene(of) => Any::Scene(OfScene::Gif {
-                            number,
-                            kind,
-                            scene: of.number,
+                        },
+                        What::Scene(of) => film::Of::Scene {
+                            number: of.number,
                             is_explained: of.is_explained,
-                        }),
-                    });
+                        },
+                    };
+                    live.order(Any::Film(Some(film::Order {
+                        number,
+                        kind,
+                        of: what,
+                    })));
                     self.animation.number = number;
                     self.animation.gif = Some(Gif {
                         number,
@@ -857,7 +863,7 @@ impl Collages {
             }
             Make::NoFile => {
                 if let Some(live) = &self.live {
-                    live.order(Any::Animation(Order::NoGif));
+                    live.order(Any::Film(None));
                 }
                 self.animation.gif = None;
             }
@@ -1180,9 +1186,9 @@ impl Collages {
                 self.animation.meshless.insert(bird);
             }
         }
-        if !birds.is_empty() {
+        if let Some(arranged) = self.stage.arranged.as_ref().filter(|_| !birds.is_empty()) {
             let (how, fixes) = (self.motion().how(), &self.choice.fixes);
-            self.animation.order_frames(live, &birds, how, fixes);
+            (self.animation).order_frames(live, arranged.size, &birds, how, fixes);
         }
     }
 

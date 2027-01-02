@@ -1515,6 +1515,7 @@ impl Collages {
                     self.credits.take(ctx, number, result, bytes);
                 }
                 (Answer::Animation(answer), bytes) => self.animation.take(answer, bytes),
+                (Answer::Film(answer), bytes) => self.animation.take_film(answer, bytes),
                 (Answer::Scene(answer), bytes) => self.scenes.take(ctx, answer, bytes),
                 (told, _) if told.number().is_some_and(|number| number <= self.outdated) => {}
                 (Answer::Cutout { bird, area, size }, Some(bytes)) => {

@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use beaker::collage::{Decoration, Scenery};
 use beaker_animation::scene::Stage;
-use beaker_animation::{live, Act, Lively, Moves, Part};
+use beaker_animation::{live, Lively, Moves};
 use serde::{Deserialize, Serialize};
 
 /// After so many seconds, everything begins again. Tests make shorter films with fewer frames.
@@ -136,11 +136,6 @@ impl Motion {
     pub fn is_still(&self) -> bool {
         self.lively.much == 0.0 || self.off.len() == Move::ALL.len()
     }
-}
-
-/// What the birds of a collage do, from back to front, on the screen and in a GIF. It is always the same.
-pub fn acts(parts: &[Part], (moves, lively): How) -> Vec<Act> {
-    Act::all(parts, moves, lively, SECONDS, 0)
 }
 
 /// A part of a photo that has a place for birds.

@@ -72,10 +72,9 @@ pub(in crate::scene) fn fill(
     skins: &[Skin],
     choice: &Choice,
 ) -> Scene {
-    let mut old = before.plan.0.clone();
-    if !before.suits(choice) {
+    let Some(mut old) = before.plan_for(choice).cloned() else {
         return super::plan(birds, skins, choice, &[]);
-    }
+    };
     let was_wanted = old.wanted();
     let takes_as_long = choice.lively == old.choice.lively && choice.seconds == old.choice.seconds;
     if !takes_as_long {
@@ -205,10 +204,9 @@ pub(in crate::scene) fn rearrange(
     skins: &[Skin],
     choice: &Choice,
 ) -> Scene {
-    if !before.suits(choice) {
+    let Some(old) = before.plan_for(choice) else {
         return super::plan(birds, skins, choice, &[]);
-    }
-    let old = &before.plan.0;
+    };
     let (keys, was_wanted) = (distinct(&choice.keys, birds.len()), old.wanted());
     let is_called = |bird: &usize| {
         let is_placed = choice.places.get(bird).is_some_and(|one| one.at.is_some());
@@ -226,24 +224,31 @@ pub(in crate::scene) fn rearrange(
         ..choice.clone()
     };
     let mut scene = super::plan(birds, skins, &most, &left_out);
-    scene.plan.0.choice = choice.clone();
+    if let Some(Plan(planner)) = &mut scene.plan {
+        planner.choice = choice.clone();
+    }
     scene
 }
 
 impl Scene {
     /// Whether birds can keep their places with this choice. Otherwise, [`fill`](Self::fill) plans everything again.
     pub fn suits(&self, choice: &Choice) -> bool {
-        !self.actors.is_empty() && self.plan.0.suits(choice)
+        self.plan_for(choice).is_some()
+    }
+
+    fn plan_for(&self, choice: &Choice) -> Option<&Planner> {
+        let Plan(planner) = self.plan.as_ref()?;
+        (!self.actors.is_empty() && planner.suits(choice)).then_some(planner)
     }
 
     /// Whether most birds that are in both scenes have the same place there.
     pub fn has_places_of(&self, other: &Self) -> bool {
         let start = |scene: &Self, key: u32| {
-            let Plan(Planner { keys, actors, .. }) = &scene.plan;
+            let Plan(Planner { keys, actors, .. }) = scene.plan.as_ref()?;
             let actor = actors.iter().find(|actor| keys[actor.bird] == key)?;
             Some(actor.script.route.start())
         };
-        let both = self.plan.0.keys.iter();
+        let both = self.plan.iter().flat_map(|Plan(planner)| &planner.keys);
         let both = both.filter_map(|key| Some((start(self, *key)?, start(other, *key)?)));
         let (same, others): (Vec<_>, Vec<_>) =
             both.partition(|(one, other)| (*one - *other).length() < 1e-3);

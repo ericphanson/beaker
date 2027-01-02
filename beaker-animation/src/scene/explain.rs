@@ -3,13 +3,11 @@
 //! font of its own.
 
 use beaker_collage::geometry::{Point, Rect};
-use beaker_collage::image::RgbaImage;
 use beaker_collage::Bird;
 
 use super::paint::Layer;
 use super::text::{plate, Writer};
 use super::{Actor, Scene};
-use crate::draw::Puppet;
 use crate::reason::{percent, Reason, Source};
 use crate::skin::{smooth, Skin};
 
@@ -165,6 +163,14 @@ impl Tags {
         /// With more birds, their names would cover too much.
         const FEW: usize = 6;
         let canvas = Point::new(scene.size[0] as f32, scene.size[1] as f32);
+        if scene.paper.is_some() {
+            // `Scene::label` writes those of a collage.
+            return Self {
+                canvas,
+                seconds: scene.seconds,
+                birds: Vec::new(),
+            };
+        }
         let count = (scene.seconds * PER_SECOND).round().max(1.0) as usize;
         let bounds = Vec::from_iter(
             skins
@@ -468,25 +474,37 @@ pub fn texts(reasons: &[Reason]) -> Vec<String> {
         .collect()
 }
 
-/// Writes tags on the canvas of a file, beside birds that move in their places in a collage. Each comes with its reasons.
-pub fn label(canvas: &mut RgbaImage, birds: &[Bird], cast: &[(&Puppet, &[Reason])]) {
-    /// The room that beating wings need, in units.
-    const BEAT: f32 = 0.15;
-    let size = Point::new(canvas.width() as f32, canvas.height() as f32);
-    let writer = Writer::new(size.y);
-    let still = cast.iter().map(|(puppet, reasons)| Still {
-        texts: texts(reasons),
-        area: puppet.place.bounds(&birds[puppet.place.bird]),
-    });
-    let distance = |bird: usize, at: Point| {
-        let puppet = cast[bird].0;
-        let outline = &birds[puppet.place.bird].outline;
-        let room = if puppet.skin.rig.flaps { BEAT } else { 0.0 };
-        (outline.distance(puppet.place.frame().to_bird(at)) - room) * puppet.place.size
-    };
-    let still = Vec::from_iter(still);
-    for tag in beside_all(size, &still, |text| writer.size(&[text]), distance) {
-        writer.plate(canvas, &tag.lines, &tag.area, tag.opacity);
+impl Scene {
+    /// Writes why they move beside the birds of a collage, on what is above them.
+    pub fn label(&mut self, birds: &[Bird], skins: &[Skin]) {
+        /// The room that beating wings need, in units.
+        const BEAT: f32 = 0.15;
+        let size = self.canvas();
+        let writer = Writer::new(size.y);
+        let places = self.at(0.0, skins).into_iter();
+        let places = Vec::from_iter(places.map(|shown| shown.seat()));
+        let still = places.iter().map(|place| Still {
+            texts: texts(&self.actors[place.bird].reasons),
+            area: place.bounds(&birds[place.bird]),
+        });
+        let distance = |bird: usize, at: Point| {
+            let place = &places[bird];
+            let outline = &birds[place.bird].outline;
+            let flaps = skins[place.bird].rig.flaps;
+            let room = if flaps { BEAT } else { 0.0 };
+            (outline.distance(place.frame().to_bird(at)) - room) * place.size
+        };
+        let still = Vec::from_iter(still);
+        let tags = beside_all(size, &still, |text| writer.size(&[text]), distance);
+        let above = self
+            .paper
+            .iter_mut()
+            .filter_map(|paper| paper.above.as_mut());
+        for above in above {
+            for tag in &tags {
+                writer.plate(above, &tag.lines, &tag.area, tag.opacity);
+            }
+        }
     }
 }
 

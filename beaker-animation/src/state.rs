@@ -22,6 +22,8 @@ pub struct State {
     pub near: f32,
     /// The side to which it looks, from -1 (left) to 1 (right). In between, it is turning around.
     pub facing: f32,
+    /// By how many degrees it is turned clockwise, like a bird in a ring that looks at its middle.
+    pub turn: f32,
     pub on: On,
     pub goes: Goes,
     /// How many seconds have passed for it. What a body always does depends on that, for example its breath.
@@ -40,6 +42,7 @@ impl State {
             up: 0.0,
             near,
             facing: 1.0,
+            turn: 0.0,
             on: On::Air,
             goes: Goes::Stays,
             clock: 0.0,
@@ -70,6 +73,8 @@ pub enum On {
     Perch(Option<usize>),
     /// Nothing. It is always in the air.
     Air,
+    /// The paper of a collage. The bird stays there as if it were glued to it, wherever that is.
+    Paper,
 }
 
 /// How a bird gets around.

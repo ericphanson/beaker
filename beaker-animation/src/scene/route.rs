@@ -41,6 +41,8 @@ pub(crate) enum Route {
     Paddle(Paddle),
     Ground(Ground),
     Sit(Sit),
+    /// It stays as it is.
+    Stays(State),
 }
 
 impl Route {
@@ -53,6 +55,7 @@ impl Route {
             Self::Approach(approach) => Some(approach.middle()),
             Self::Float(float) => Some(float.at),
             Self::Sit(sit) => Some(sit.at),
+            Self::Stays(state) => Some(state.at),
             Self::Swim(_) | Self::Paddle(_) | Self::Ground(_) => None,
         }
     }
@@ -101,7 +104,7 @@ impl Route {
                 approach.from += by;
                 approach.to += by;
             }
-            Self::Float(_) | Self::Swim(_) | Self::Paddle(_) | Self::Ground(_) | Self::Sit(_) => {}
+            _ => {}
         }
     }
 
@@ -965,7 +968,7 @@ impl Ground {
 }
 
 /// The side to which a bird looks.
-fn side(goes_right: bool) -> f32 {
+pub(crate) fn side(goes_right: bool) -> f32 {
     if goes_right {
         1.0
     } else {
@@ -1025,6 +1028,7 @@ impl Route {
             Self::Paddle(paddle) => paddle.state(time, seconds, size),
             Self::Ground(ground) => ground.state(time, seconds),
             Self::Sit(sit) => sit.state(time),
+            Self::Stays(state) => state.clone(),
         })
     }
 }

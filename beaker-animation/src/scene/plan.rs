@@ -29,9 +29,9 @@ use super::route::{
 use super::script::{Script, Trip};
 use super::stage::{name_of, Cover, Needs, Stage};
 use super::{Actor, Choice, Deed, Does, Plant, Plot, Scene, Where, Zones, IN_FRONT};
-use crate::act::Moves;
 use crate::dice::{distinct, For, Own};
 use crate::idle::{deal, Can, Idle, Member, Notices, Stand};
+use crate::manner::Moves;
 use crate::pace::{
     ahead, share, Moments, Side, Way, Wish, AWAY, GAP_IN_SCENE, PASSES, QUIET, TURNS, WALKS,
 };
@@ -318,10 +318,11 @@ pub(super) fn plan(
     left_out: &[(usize, Reason)],
 ) -> Scene {
     let mut scene = on_plants(birds, skins, choice, left_out);
-    let planner = &mut scene.plan.0;
-    planner.asked = Asked::all(birds, skins, choice, &planner.keys);
-    // Without the stage that beaker has chosen
-    planner.choice = choice.clone();
+    if let Some(Plan(planner)) = &mut scene.plan {
+        planner.asked = Asked::all(birds, skins, choice, &planner.keys);
+        // Without the stage that beaker has chosen
+        planner.choice = choice.clone();
+    }
     scene
 }
 
@@ -561,7 +562,9 @@ impl Planner {
                 .collect(),
             actors: self.actors,
             left_out,
-            plan,
+            steps: false,
+            paper: None,
+            plan: Some(plan),
         }
     }
 }

@@ -5,6 +5,7 @@
 //! above them. Patterns and prints come as a whole.
 
 pub mod animation;
+pub mod film;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native;
 pub mod page;
@@ -28,6 +29,7 @@ use beaker::collage::decor::{self, Site, Spot};
 use beaker::collage::dial::Dial;
 use beaker::collage::draw::{draw, Sticker};
 use beaker::collage::faces::{hidden, uncover};
+use beaker::collage::geometry::median;
 use beaker::collage::joints::Joints;
 use beaker::collage::pattern::fit::Search;
 use beaker::collage::pattern::kaleidoscope::{Head, Kaleidoscope, Layer, Source};
@@ -42,6 +44,8 @@ use beaker::sort::Sort;
 use image::codecs::jpeg::JpegEncoder;
 use image::{imageops, DynamicImage, ImageFormat, RgbImage, RgbaImage};
 use serde::{Deserialize, Serialize};
+
+use film::Film;
 
 use super::cutouts::joints_on;
 use super::{Closeness, Decorated, Hand, Paper, Plan};
@@ -102,6 +106,8 @@ pub enum Order {
     Joints(u32, Box<Joints>),
     Animation(animation::Order),
     Scene(scene::Order),
+    /// It replaces the last one. `None` stops it.
+    Film(Option<film::Order>),
 }
 
 /// The kind of file.
@@ -204,6 +210,7 @@ pub enum Answer {
     },
     Animation(animation::Answer),
     Scene(scene::Answer),
+    Film(film::Answer),
     /// The size of a finished file, which comes beside it, or why there is none.
     Saved(u64, Result<[u32; 2], String>),
     Page(u64, Result<page::Ready, String>),
@@ -294,6 +301,13 @@ impl Found {
         let shown = places.map(|place| &self.birds[place.bird]);
         shown.filter(|bird| !bird.is_decoration).collect()
     }
+
+    /// The size of a typical bird, for the borders.
+    fn typical(&self) -> Option<f32> {
+        let places = self.arrangement.places.iter();
+        let of_birds = places.filter(|place| !self.birds[place.bird].is_decoration);
+        median(of_birds.map(|place| place.size))
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -325,6 +339,7 @@ pub struct Studio {
     page: page::Work,
     animation: animation::Work,
     scene: scene::Work,
+    film: Option<Film>,
     /// The arrangements of the last pictures, with their numbers. Moving a bird by hand does not change them, "Undo" goes
     /// back to one of them, and a person can move a bird before the newest is on the screen.
     pictures: VecDeque<(u64, Rc<Known>)>,
@@ -613,13 +628,9 @@ impl Studio {
                     self.scene.outdate(number);
                 }
             }
-            Order::Animation(order) => {
-                if matches!(order, animation::Order::NoGif) {
-                    self.scene.end_gif();
-                }
-                self.animation.take(order);
-            }
+            Order::Animation(order) => self.animation.take(order),
             Order::Scene(order) => self.scene.take(order),
+            Order::Film(order) => self.film = order.map(Film::new),
         }
     }
 
@@ -671,7 +682,8 @@ impl Studio {
             return Some(vec![page]);
         }
         let Some((id, plan)) = self.previews.pop_front() else {
-            return self.set_scene().or_else(|| self.animate(is_wanted));
+            let scene = self.set_scene().or_else(|| self.mesh());
+            return scene.or_else(|| self.film(is_wanted));
         };
         if self.searches(&plan) {
             self.previews.push_front((id, plan));
@@ -1398,11 +1410,7 @@ impl Studio {
         let found = show.found.as_ref()?;
         let (numbers, arrangement) = (&found.numbers, &found.arrangement);
         let times = show.view[0] as f32 / arrangement.size[0] as f32;
-        let places = arrangement.places.iter();
-        let of_birds = places.filter(|place| !found.birds[place.bird].is_decoration);
-        let mut sizes = Vec::from_iter(of_birds.map(|place| place.size * times));
-        sizes.order_by(f32::total_cmp);
-        let typical = *sizes.get(sizes.len() / 2)?;
+        let typical = found.typical()? * times;
         let edges = [show.plan.finish.border, show.plan.finish.shadow];
         let layout = &show.plan.style.layout;
         // Where a bird has several places, all of them show the picture for the largest.
@@ -2089,7 +2097,7 @@ mod tests {
                 let before = before[bird];
                 (now.at - before.at).length() / before.size
             });
-            let away = beaker::collage::geometry::median(away).unwrap();
+            let away = median(away).unwrap();
             if away < 2.0 {
                 settled += 1;
             } else {

@@ -14,6 +14,7 @@ mod habit;
 mod light;
 pub mod paint;
 mod painter;
+pub mod paper;
 mod plan;
 mod reel;
 mod route;
@@ -36,11 +37,14 @@ pub use brief::{At, Brief, Deed, Does, To, Toward, Where, Who};
 pub use habit::{Role, View};
 pub use light::Light;
 pub use painter::Painter;
-pub use reel::Reel;
+pub use paper::{Home, Paper};
+pub use reel::{Made, Reel};
 pub use stage::{Needs, Stage};
 pub use still::canvas;
 pub use surfaces::CELLS;
 
+use crate::draw::FINER;
+use crate::gif::step;
 use crate::pace::{Lively, Side, Way, Wish};
 use crate::reason::Reason;
 use crate::skin::{Pose, Skin};
@@ -149,7 +153,7 @@ impl Shown {
     }
 }
 
-/// The [`Shown::depth`] of birds on a plant, which is more than any height on a canvas.
+/// The [`Shown::depth`] of birds on a plant or on paper, which is more than any height on a canvas.
 const IN_FRONT: f32 = 1e6;
 
 #[derive(Debug, Clone)]
@@ -187,7 +191,12 @@ pub struct Scene {
     pub reasons: Vec<Reason>,
     /// Birds that the stage has no place for, or of which a part is missing, and why.
     pub left_out: Vec<(usize, Reason)>,
-    plan: plan::Plan,
+    /// Plants move in steps, as small movements do in a GIF, see [`gif`](crate::gif).
+    steps: bool,
+    /// What a collage has instead of a stage.
+    pub paper: Option<Paper>,
+    /// `None` for a collage, whose places come from its design.
+    plan: Option<plan::Plan>,
 }
 
 /// The parts of the stage on the canvas, in pixels.
@@ -318,7 +327,17 @@ impl Scene {
             let flying = flight.map(|flight| size * flight.takeoff.size);
             flying.or((actor.bird == bird).then_some(size))
         });
-        Some(1.25 * sizes.reduce(f32::max)?)
+        let finer = if self.paper.is_some() { FINER } else { 1.25 };
+        Some(finer * sizes.reduce(f32::max)?)
+    }
+
+    /// For a GIF, in which small movements that never stop go in steps, so that the file stays small.
+    fn in_steps(mut self) -> Self {
+        for actor in &mut self.actors {
+            actor.body.manner.in_steps();
+        }
+        self.steps = self.paper.is_some();
+        self
     }
 
     /// How many pixels one of the canvas becomes in a picture of this size, across and down.
@@ -394,7 +413,7 @@ impl Scene {
                 _ => {}
             }
             let rig = &skins[shown.bird].rig;
-            if !matches!(state.on, On::Air | On::Water) && !rig.is_cut {
+            if !matches!(state.on, On::Air | On::Water | On::Paper) && !rig.is_cut {
                 // A bird that turns around is narrow for a moment. The wind hardly moves it then, so that it doesn't jump.
                 let right = shown.right.x / shown.size;
                 let forward = self.wind.side() * if rig.faces_right { right } else { -right };
@@ -477,6 +496,7 @@ impl Scene {
 
     /// How the wind bends a plant at a moment.
     fn bent(&self, plant: usize, time: f32) -> Vec<Moved> {
+        let time = if self.steps { step(time) } else { time };
         self.swaying[plant].at(self.begin + time * self.speed)
     }
 }

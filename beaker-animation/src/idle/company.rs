@@ -242,9 +242,9 @@ pub(super) fn notice(members: &mut [Member], quiet: &[[f32; 2]]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::act::Moves;
     use crate::dice::PICTURE;
     use crate::idle::{deal, Can, Idle};
+    use crate::manner::Moves;
     use crate::pace::{Moments, Wish, GAP_IN_SCENE, SECONDS};
 
     /// Two birds close together and one alone. `see` is whether they know where the others are.

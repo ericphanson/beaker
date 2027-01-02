@@ -4,18 +4,16 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use beaker_collage::bough::{self, Planted};
-use beaker_collage::draw::Finish;
-use beaker_collage::image::{Rgba, RgbaImage};
+use beaker_collage::image::{Rgb, RgbImage, Rgba, RgbaImage};
 use beaker_collage::pose::Pose::{Flying, InVegetation, InWater, OnGround};
 use beaker_collage::{arrange, made_up, Decoration, Layout, Scenery, Style};
 
 use super::curves::between;
 use super::*;
-use crate::draw::Puppet;
 use crate::scene::air::Air;
 use crate::scene::paint::skin;
-use crate::scene::{Choice, Plant, Plot, Scene, Stage};
-use crate::{Act, Boughs, Clip, Lively, Moves, Part, Rig, Skin, Wish};
+use crate::scene::{Choice, Home, Paper, Plant, Plot, Scene, Stage};
+use crate::{Lively, Rig, Skin, Wish};
 
 struct Reader<'a> {
     bytes: &'a [u8],
@@ -453,35 +451,35 @@ fn a_scene_moves_as_in_a_gif() {
 }
 
 /// Drawn birds on a branch.
-fn on_branch() -> Clip {
+fn on_branch() -> Staged {
     let birds = made_up::birds(4);
     let style = Style::of(Layout::Branch);
     let arrangement = arrange(&birds, [600, 400], &style, &|_| true).unwrap();
-    let planted = &arrangement.setting.boughs;
+    let mut paper = Paper::new([600, 400], 12.0, 1);
+    paper.plants = arrangement.setting.boughs;
     let cutout = |planted: &Planted| {
         let plant = planted.decoration;
         plant.cutout(image::load_from_memory(plant.file()).unwrap().into_rgba8())
     };
-    let cutouts = Vec::from_iter(planted.iter().map(cutout));
-    let below = RgbaImage::from_pixel(600, 400, Rgba([200, 210, 220, 255]));
-    let boughs = Boughs::new(planted, 600.0, 1.0, 12.0, 1);
-    let mut clip = Clip::new(below, None, 12.0, 25.0).with_boughs(boughs, planted, &cutouts);
-    let puppets = arrangement.places.iter().map(|place| {
-        let bird = &birds[place.bird];
-        Puppet::new(bird, Rig::of(bird), *place, place.size, &Finish::PLAIN)
-    });
-    let puppets = Vec::from_iter(puppets);
-    let parts = Vec::from_iter((0u32..).zip(&puppets).map(|(key, puppet)| Part {
-        key,
-        skin: &puppet.skin,
-        place: puppet.place,
-        wish: Wish::default(),
-    }));
-    let acts = Act::all(&parts, Moves::default(), Lively::default(), 12.0, 1);
-    for (puppet, act) in puppets.into_iter().zip(acts) {
-        clip.add(puppet, act);
-    }
-    clip
+    let cutouts = Vec::from_iter(paper.plants.iter().map(cutout));
+    let homes = arrangement
+        .places
+        .iter()
+        .zip(0u32..)
+        .map(|(place, key)| Home {
+            key,
+            place: *place,
+            wish: Wish::default(),
+        });
+    let homes = Vec::from_iter(homes);
+    let birds = Vec::from_iter(homes.iter().map(|home| birds[home.place.bird].clone()));
+    let skins = birds.iter().zip(&homes);
+    let skins = skins.map(|(bird, home)| paper.skin(bird, Rig::of(bird), &home.place));
+    let skins: Arc<[Skin]> = skins.collect();
+    let scene = Arc::new(Scene::on_paper(&birds, &skins, &homes, paper));
+    let below = RgbImage::from_pixel(600, 400, Rgb([200, 210, 220]));
+    let staged = Staged::new(scene, &birds, skins, below, None, Vec::new(), None).unwrap();
+    staged.with_plants(&cutouts).unwrap()
 }
 
 #[test]

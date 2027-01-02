@@ -1477,8 +1477,8 @@ fn a_scene_becomes_a_gif() {
     let mut shares = Vec::new();
     let gif = loop {
         match reel.step().unwrap() {
-            crate::clip::Made::Share(share) => shares.push(share),
-            crate::clip::Made::All(gif) => break gif,
+            crate::scene::Made::Share(share) => shares.push(share),
+            crate::scene::Made::All(gif) => break gif,
         }
     };
     assert!(shares.is_sorted() && shares.last() == Some(&1.0));

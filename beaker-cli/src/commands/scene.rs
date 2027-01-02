@@ -1,7 +1,7 @@
 //! Scenes: what `beaker animate` and `beaker collage --layout scene` have in common.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::iter::{once, repeat_n};
+use std::iter::repeat_n;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -135,8 +135,8 @@ pub struct Ready {
     pub own: Vec<Option<RgbaImage>>,
     pub air: Option<Air>,
     pub plants: Vec<Bird>,
-    /// Where the picture of the stage comes from.
-    pub from: Credit,
+    /// Where the picture of the stage comes from. `None` for a collage without a picture.
+    pub from: Option<Credit>,
 }
 
 impl Ready {
@@ -163,7 +163,7 @@ impl Ready {
             picture,
             file,
             own,
-            from,
+            from: Some(from),
         })
     }
 
@@ -181,7 +181,7 @@ impl Ready {
     /// Where everything in the scene comes from, apart from the birds.
     pub fn credits(&self) -> Vec<Credit> {
         let plants = decorations(&self.scene).map(Decoration::credit);
-        credit::credits(once(self.from.clone()).chain(plants))
+        credit::credits(self.from.clone().into_iter().chain(plants))
     }
 
     /// The scene at a moment, in a size with the same proportions.

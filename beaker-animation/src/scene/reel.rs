@@ -14,13 +14,20 @@ use super::paint::Layer;
 use super::painter::{Painter, Set};
 use super::text::Writer;
 use super::Scene;
-use crate::clip::Made;
 use crate::draw::draw_bones;
 use crate::gif::{Colors, Film};
 use crate::skin::Skin;
 
 /// The palette is chosen from so many frames.
 const SAMPLES: usize = 4;
+
+/// What there is after a step.
+pub enum Made {
+    /// How much is done, from 0 to 1.
+    Share(f32),
+    /// The file.
+    All(Vec<u8>),
+}
 
 pub struct Reel {
     painter: Painter,
@@ -54,10 +61,7 @@ impl Reel {
         air: Option<Air>,
         per_second: f32,
     ) -> Self {
-        let mut scene = Arc::unwrap_or_clone(scene);
-        for actor in &mut scene.actors {
-            actor.body.manner.in_steps();
-        }
+        let scene = Arc::unwrap_or_clone(scene).in_steps();
         let delay = (100.0 / per_second).round().max(2.0) as u16;
         let (seconds, size) = (scene.seconds, scene.size);
         let (scene, air) = (Arc::new(scene), air.map(Air::in_steps));

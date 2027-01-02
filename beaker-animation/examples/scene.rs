@@ -27,17 +27,13 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::{Context, Result};
-use beaker_animation::clip::Made;
-use beaker_animation::draw::Puppet;
 use beaker_animation::scene::air::Air;
-use beaker_animation::scene::{self, Choice, Painter, Plot, Reel, Scene, Stage};
-use beaker_animation::{Act, Clip, Moves, Part, Reason, Rig, Skin, Wish};
+use beaker_animation::scene::{self, Choice, Home, Made, Painter, Paper, Plot, Reel, Scene, Stage};
+use beaker_animation::{Reason, Rig, Skin, Wish};
 use beaker_collage::geometry::median;
 use beaker_collage::image::imageops::{overlay, resize, FilterType};
 use beaker_collage::image::{self, DynamicImage, RgbImage, Rgba, RgbaImage};
-use beaker_collage::{
-    arrange, bough, Bird, Decoration, Finish, Layout, Place, Point, Scenery, Style,
-};
+use beaker_collage::{arrange, bough, Bird, Decoration, Finish, Layout, Point, Scenery, Style};
 use rayon::prelude::*;
 
 use cutouts::{bird, list, lively, read, skin, Options};
@@ -131,12 +127,7 @@ fn main() -> Result<()> {
         }
     };
     let air = map.and_then(|map| Air::new(&scene, &map.into_rgb8()));
-    let plants = scene.plants.iter().map(|plant| {
-        let plant = plant.planted.decoration;
-        let picture = image::load_from_memory(plant.file())?;
-        Ok(plant.cutout(picture.into_rgba8()))
-    });
-    let plants = plants.collect::<Result<Vec<_>>>()?;
+    let plants = plants_of(&scene)?;
     if let Some(still) = still {
         let start = Instant::now();
         let moment = match still {
@@ -193,19 +184,23 @@ fn main() -> Result<()> {
         scene.layers(choice.seconds * k as f32 / count as f32, &skins, None);
     }
     let meshes = start.elapsed().as_secs_f32() * 1e3 / count as f32;
-    let every = options.get("every", 1.0) * FRAMES;
-    sheet(|k| reel.frame(k), reel.frames(), every).save(Path::new(out).with_extension("jpg"))?;
-    raw(|k| reel.frame(k), reel.frames(), &options)?;
     let roles = Vec::from_iter(scene.actors.iter().map(|actor| (actor.bird, actor.role)));
     println!(
         "{} with {roles:?}, without {:?}: {planned:.0?} for the plan, {meshes:.2} ms for the meshes of a frame",
         wanted.map_or_else(|| format!("{:?}", scene.stage.scenery), str::to_owned),
         Vec::from_iter(scene.left_out.iter().map(|(bird, _)| bird)),
     );
-    if options.get("gif", 1) == 1 {
-        save(out, || reel.step())?;
-    }
-    Ok(())
+    film(out, reel, &options)
+}
+
+/// The cutouts of the plants of a scene.
+fn plants_of(scene: &Scene) -> Result<Vec<Bird>> {
+    let plants = scene.plants.iter().map(|plant| {
+        let plant = plant.planted.decoration;
+        let picture = image::load_from_memory(plant.file())?;
+        Ok(plant.cutout(picture.into_rgba8()))
+    });
+    plants.collect()
 }
 
 fn size(options: &Options) -> Result<[u32; 2]> {
@@ -214,10 +209,17 @@ fn size(options: &Options) -> Result<[u32; 2]> {
     Ok([width.parse()?, height.parse()?])
 }
 
-fn save(out: &str, mut step: impl FnMut() -> Result<Made>) -> Result<()> {
+/// The sheet, all frames for another program, and the GIF.
+fn film(out: &str, mut reel: Reel, options: &Options) -> Result<()> {
+    let every = options.get("every", 1.0) * FRAMES;
+    sheet(|k| reel.frame(k), reel.frames(), every).save(Path::new(out).with_extension("jpg"))?;
+    raw(|k| reel.frame(k), reel.frames(), options)?;
+    if options.get("gif", 1) == 0 {
+        return Ok(());
+    }
     let start = Instant::now();
     let gif = loop {
-        if let Made::All(gif) = step()? {
+        if let Made::All(gif) = reel.step()? {
             break gif;
         }
     };
@@ -266,40 +268,36 @@ fn collage(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
     let mut above = RgbaImage::new(below.width(), below.height());
     arrangement.setting.draw_below(&mut below, &finish);
     arrangement.setting.draw_above(&mut above, &finish);
-    let places = &arrangement.places;
-    let typical = median(places.iter().map(|place| place.size)).unwrap_or(1.0);
-    let puppet = |place: &Place| {
-        let bird = &birds[place.bird];
-        Puppet::new(bird, Rig::of(bird), *place, typical, &finish)
+    let places = arrangement.places;
+    let paper = Paper {
+        lively: lively(options),
+        plants: arrangement.setting.boughs,
+        finish,
+        typical: median(places.iter().map(|place| place.size)).unwrap_or(1.0),
+        above: Some(above),
+        ..Paper::new(arrangement.size, options.get("seconds", 40.0), seed)
     };
-    let puppets = Vec::from_par_iter(places.par_iter().map(puppet));
-    let seconds = options.get("seconds", 40.0);
-    let acts = acts(&puppets, seconds, seed, options);
-    let mut clip = Clip::new(below, Some(above), seconds, FRAMES);
-    for (puppet, act) in puppets.into_iter().zip(acts) {
-        if options.get("why", 0) == 1 {
-            say(&format!("Bird {}", puppet.place.bird), &act.reasons);
-        }
-        clip.add(puppet, act);
-    }
-    let every = options.get("every", 1.0) * FRAMES;
-    sheet(|k| clip.frame(k), clip.frames(), every).save(Path::new(out).with_extension("jpg"))?;
-    raw(|k| clip.frame(k), clip.frames(), options)?;
-    if options.get("gif", 1) == 1 {
-        save(out, || clip.step())?;
-    }
-    Ok(())
-}
-
-fn acts(puppets: &[Puppet], seconds: f32, seed: u64, options: &Options) -> Vec<Act> {
-    let parts = puppets.iter().map(|puppet| Part {
-        key: puppet.place.bird as u32,
-        skin: &puppet.skin,
-        place: puppet.place,
+    let homes = places.iter().map(|place| Home {
+        key: place.bird as u32,
+        place: *place,
         wish: Wish::default(),
     });
-    let parts = Vec::from_iter(parts);
-    Act::all(&parts, Moves::default(), lively(options), seconds, seed)
+    let homes = Vec::from_iter(homes);
+    // In some layouts, birds have several places.
+    let birds = Vec::from_iter(places.iter().map(|place| birds[place.bird].clone()));
+    let skins = birds.par_iter().zip(&places);
+    let skins = skins.map(|(bird, place)| paper.skin(bird, Rig::of(bird), place));
+    let skins: Arc<[Skin]> = Vec::from_par_iter(skins).into();
+    let scene = Arc::new(Scene::on_paper(&birds, &skins, &homes, paper));
+    if options.get("why", 0) == 1 {
+        for actor in &scene.actors {
+            say(&format!("Bird {}", places[actor.bird].bird), &actor.reasons);
+        }
+    }
+    let plants = plants_of(&scene)?;
+    let below = DynamicImage::from(below).into_rgb8();
+    let reel = Reel::new(scene, &birds, skins, below, &[], None, FRAMES);
+    film(out, reel.with_plants(&plants), options)
 }
 
 /// A photo as a stage, with the cutouts of the birds in it.

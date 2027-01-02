@@ -5,8 +5,8 @@
 
 use beaker_collage::geometry::{Dice, Point};
 
-use crate::act::Moves;
 use crate::dice::{race, For, Own};
+use crate::manner::Moves;
 use crate::manner::{in_the_air, Manner, BLINK, FLICK, HOP, SPREADS};
 use crate::pace::{ahead, share, Moments, Wish, REST, STAYS};
 use crate::scene::{Deed, Does, To, Toward};

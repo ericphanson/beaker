@@ -474,7 +474,7 @@ impl Skin {
         self.bent_with(pose, &self.beat())
     }
 
-    /// What decides how the bird moves, whatever it does. [`Act`](crate::Act) and [`Takeoff`](crate::Takeoff) have reasons of
+    /// What decides how the bird moves, whatever it does. A [`Scene`](crate::Scene) and a [`Takeoff`](crate::Takeoff) have reasons of
     /// their own.
     pub fn reasons(&self) -> Vec<Reason> {
         self.rig

@@ -23,13 +23,15 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::{Context, Result};
-use beaker_animation::clip::Made;
-use beaker_animation::draw::Puppet;
+use beaker_animation::draw::draw_bones;
 use beaker_animation::gif::{Colors, Film};
-use beaker_animation::{Act, Ascent, Clip, Moment, Moves, Pose, Rig, Skin, Takeoff};
+use beaker_animation::scene::paint::{picture, skin, Picture};
+use beaker_animation::scene::{Home, Made, Paper, Reel};
+use beaker_animation::{Ascent, Lively, Moment, Moves, Pose, Rig, Scene, Skin, Takeoff, Wish};
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::image::{self, DynamicImage, Rgba, RgbaImage};
 use beaker_collage::{About, Bird, Finish, Place};
@@ -304,21 +306,16 @@ fn sheet(out: &str, birds: &[Bird], options: &Options, what: &str) -> Result<()>
     };
     let rows = birds.par_iter().enumerate().map(|(row, bird)| {
         let mut canvas = RgbaImage::from_pixel(cell * columns as u32, cell, GROUND);
-        let rig = Rig::of(bird);
         let seconds = options.get("seconds", 6.0);
-        let act = Act::new(
-            &rig,
-            options.moves(),
-            seconds,
-            options.get("seed", 1) + row as u64,
-        );
+        let seed = options.get("seed", 1) + row as u64;
         let place = in_cell(
             bird,
             cell as f32,
             options.get("room", ROOM),
             Point::default(),
         );
-        let mut puppet = puppet(bird, rig, place, place.size, options);
+        let mut puppet = Puppet::new(bird, place, options);
+        let act = alone(bird, &puppet.skin, options, seconds, seed);
         let time = |column: usize| seconds * column as f32 / columns as f32;
         // The strongest beat, from the highest place of the wings on.
         let beat = |column: usize| {
@@ -331,7 +328,7 @@ fn sheet(out: &str, birds: &[Bird], options: &Options, what: &str) -> Result<()>
         };
         let poses = match is_act {
             true if options.get("beat", 0.0) > 0.0 => (0..columns).map(beat).collect(),
-            true => (0..columns).map(|column| act.pose(time(column))).collect(),
+            true => (0..columns).map(|column| act(time(column))).collect(),
             false => extremes.clone(),
         };
         for (column, pose) in poses.iter().enumerate() {
@@ -359,7 +356,7 @@ fn walk(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
             options.get("room", ROOM),
             Point::default(),
         );
-        let puppet = puppet(bird, Rig::of(bird), place, place.size, options);
+        let puppet = Puppet::new(bird, place, options);
         if puppet.skin.walk(0.0).is_some() {
             walkers.push((puppet, place.at));
         }
@@ -405,7 +402,7 @@ fn takeoff(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
     for (row, pair) in birds.as_chunks::<2>().0.iter().enumerate() {
         let in_size = |bird: &Bird, size: f32| {
             let place = Place::new(0, Point::default(), size);
-            puppet(bird, Rig::of(bird), place, size, options)
+            Puppet::new(bird, place, options)
         };
         let [sitting, flying] = pair.each_ref().map(|bird| in_size(bird, size));
         let Some(takeoff) = Takeoff::new(&sitting.skin, &flying.skin) else {
@@ -423,7 +420,7 @@ fn takeoff(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
         let strip = if apart { row as f32 + 1.0 } else { 1.0 };
         let ground = strip * height as f32 - 0.4 * size - bottom;
         let seat = Place::new(0, Point::new(side * width as f32, ground), size);
-        let act = Act::new(&sitting.skin.rig, options.moves(), seconds, row as u64);
+        let act = alone(&pair[0], &sitting.skin, options, seconds, row as u64);
         rows.push((sitting, flying, takeoff, seat, act));
     }
     anyhow::ensure!(!rows.is_empty(), "there is no pair");
@@ -471,7 +468,7 @@ fn takeoff(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
         for (k, (sitting, flying, takeoff, seat, act)) in rows.iter_mut().enumerate() {
             // Birds on the same ground leave one after the other.
             let time = if apart { time } else { time - 1.1 * k as f32 };
-            let idle = act.pose(time);
+            let idle = act(time);
             let moment = if time < (leaves + lands) / 2.0 {
                 on_its_way(takeoff, time - leaves, false, seat, &idle)
             } else {
@@ -513,9 +510,9 @@ fn rigs(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
             (k as u32 % columns * cell) as f32,
             (k as u32 / columns * cell) as f32,
         );
-        let rig = Rig::of(bird);
         let place = in_cell(bird, cell as f32, ROOM, corner);
-        let puppet = Puppet::new(bird, rig.clone(), place, place.size, &Finish::PLAIN);
+        let puppet = Puppet::new(bird, place, options);
+        let rig = &puppet.skin.rig;
         puppet.draw(&mut canvas, &Pose::default());
         let frame = place.frame();
         for (p, [head, tail, carried]) in puppet.skin.shares() {
@@ -578,47 +575,109 @@ fn dot(canvas: &mut RgbaImage, at: Point, radius: f32, color: Rgba<u8>) {
     }
 }
 
-/// With bones if the option `bones` tells how wide their lines are.
-fn puppet(bird: &Bird, rig: Rig, place: Place, typical: f32, options: &Options) -> Puppet {
-    let mut puppet = Puppet::new(bird, rig, place, typical, &finish(options));
-    puppet.bones = Some(options.get("bones", 0.0)).filter(|width| *width > 0.0);
-    puppet
+/// A bird that is drawn in any pose, with bones if the option `bones` tells how wide their lines are.
+struct Puppet {
+    skin: Skin,
+    place: Place,
+    picture: Picture,
+    bones: f32,
 }
 
+impl Puppet {
+    fn new(bird: &Bird, place: Place, options: &Options) -> Self {
+        let skin = skin(bird);
+        Self {
+            picture: Picture::new(picture(bird, &skin, 1.5 * place.size)),
+            skin,
+            place,
+            bones: options.get("bones", 0.0),
+        }
+    }
+
+    fn draw(&self, canvas: &mut RgbaImage, pose: &Pose) {
+        let frame = self.place.frame();
+        let points = self.skin.bent(pose).into_iter();
+        let points = Vec::from_iter(points.map(|p| frame.to_canvas(p)));
+        self.picture.paint(canvas, &self.skin, &points, &[]);
+        if self.bones > 0.0 {
+            let bones = self.skin.bones(pose);
+            draw_bones(canvas, &bones, |p| frame.to_canvas(p), self.bones);
+        }
+    }
+}
+
+/// What a bird does that is alone in its picture.
+fn alone(
+    bird: &Bird,
+    skin: &Skin,
+    options: &Options,
+    seconds: f32,
+    seed: u64,
+) -> impl Fn(f32) -> Pose {
+    let paper = Paper {
+        moves: options.moves(),
+        ..Paper::new([100; 2], seconds, seed)
+    };
+    let home = Home {
+        key: 0,
+        place: Place::new(0, Point::new(50.0, 50.0), 20.0),
+        wish: Wish::default(),
+    };
+    let skins = [skin.clone()];
+    let scene = Scene::on_paper(std::slice::from_ref(bird), &skins, &[home], paper);
+    move |time| scene.at(time, &skins)[0].pose
+}
+
+/// Each bird moves as often as if it were alone.
 fn grid(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
+    let start = Instant::now();
     let (cell, columns): (u32, u32) = (options.get("cell", 220), options.get("columns", 6));
     let columns = columns.min(birds.len() as u32);
-    let rows = (birds.len() as u32).div_ceil(columns);
-    let below = RgbaImage::from_pixel(cell * columns, cell * rows, GROUND);
-    let puppets = birds.par_iter().enumerate().map(|(k, bird)| {
-        let k = k as u32;
+    let size = [columns, (birds.len() as u32).div_ceil(columns)].map(|count| count * cell);
+    let homes = birds.iter().zip(0u32..).map(|(bird, k)| {
         let corner = Point::new((k % columns * cell) as f32, (k / columns * cell) as f32);
-        let place = in_cell(bird, cell as f32, ROOM, corner);
-        puppet(bird, Rig::of(bird), place, place.size, options)
+        Home {
+            key: k,
+            place: in_cell(bird, cell as f32, ROOM, corner),
+            wish: Wish::default(),
+        }
     });
-    film(out, below, Vec::from_par_iter(puppets), options)
-}
-
-fn film(out: &str, below: RgbaImage, puppets: Vec<Puppet>, options: &Options) -> Result<()> {
-    let start = Instant::now();
-    let seconds: f32 = options.get("seconds", 6.0);
-    let seed: u64 = options.get("seed", 1);
-    let birds = puppets.len();
-    let mut clip = Clip::new(below, None, seconds, options.get("fps", 25.0));
-    for (puppet, k) in puppets.into_iter().zip(0..) {
-        let act = Act::new(&puppet.skin.rig, options.moves(), seconds, seed * 1000 + k);
-        clip.add(puppet, act);
-    }
+    let homes = Vec::from_iter(homes);
+    let paper = Paper {
+        moves: options.moves(),
+        lively: Lively {
+            often: birds.len() as f32,
+            ..Lively::default()
+        },
+        finish: finish(options),
+        typical: homes[0].place.size,
+        ..Paper::new(size, options.get("seconds", 6.0), options.get("seed", 1))
+    };
+    let skins = birds.iter().zip(&homes);
+    let skins = skins.map(|(bird, home)| paper.skin(bird, Rig::of(bird), &home.place));
+    let skins: Arc<[Skin]> = skins.collect();
+    let scene = Arc::new(Scene::on_paper(birds, &skins, &homes, paper));
+    let below = RgbaImage::from_pixel(size[0], size[1], GROUND);
+    let below = DynamicImage::from(below).into_rgb8();
+    let mut reel = Reel::new(
+        scene,
+        birds,
+        skins,
+        below,
+        &[],
+        None,
+        options.get("fps", 25.0),
+    );
     let bytes = loop {
-        if let Made::All(bytes) = clip.step()? {
+        if let Made::All(bytes) = reel.step()? {
             break bytes;
         }
     };
     std::fs::write(out, &bytes)?;
-    let [width, height] = clip.size();
     println!(
-        "{} frames of {width} x {height} with {birds} birds: {:.1} s, {:.2} MB",
-        clip.frames(),
+        "{} frames of {size:?} with {} birds: {:.1} s, {:.2} MB",
+        reel.frames(),
+        birds.len(),
         start.elapsed().as_secs_f64(),
         bytes.len() as f64 / 1e6
     );

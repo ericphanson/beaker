@@ -32,6 +32,7 @@ Three rules decided most of what follows:
 | `painter.rs` | A `Painter` draws moments of a scene for files, in any size |
 | `still.rs` | `Scene::best` finds the moment that makes the best [picture](#a-scene-as-a-picture) |
 | `reel.rs` | A GIF of a scene, made in steps, so that a program can show how far it is |
+| `paper.rs` | `Scene::on_paper`: a collage whose birds move in their places is a [scene on paper](animation.md#a-collage-is-a-scene-on-paper) |
 | `../live/` | A scene or a moving collage as a [script for a website](../guide/website.md), which draws it on a canvas |
 
 `Scene::new` needs the cutouts (`Bird`), their meshes (`paint::skin`) and a `Choice` with the size, the length, the seed, the plot and optionally a stage. Everything that beaker knows about a bird comes from `Bird::about`: the pose, the habitat, the joints, the name and the traits of its species. Each of them can be missing, and each use has a default that moves less.
@@ -280,7 +281,8 @@ The page Animation shows a scene while it is made. "Quiet", "Natural" and "Livel
 
 | File in `beaker-gui/src/` | Task |
 |---|---|
-| `collage/studio/scene.rs` | Plans the scene, and computes its pictures, frames and GIFs, in a thread or in a web worker. The step for each bird, frame or GIF frame is short, so that a new order never waits long |
+| `collage/studio/scene.rs` | Plans the scene, and computes its pictures and frames, in a thread or in a web worker. The step for each bird or frame is short, so that a new order never waits long |
+| `collage/studio/film.rs` | GIFs and files for a website, a few frames at a time |
 | `view/scene.rs` | Orders all of this and draws it |
 
 - **The studio computes every frame, and the page only draws them.** The page gets 30 frames per second as triangles. Between two frames, every point moves in a straight line, so the motion is as smooth as the screen. The page doesn't need to contain the code that plans scenes and bends birds, which would make the website's first download 75 kB larger, and a slow phone can use a second processor core for it.

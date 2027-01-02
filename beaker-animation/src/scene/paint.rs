@@ -1,7 +1,6 @@
 //! What has to be drawn in a frame, as meshes: birds with their pictures, and soft shapes in plain colors for shadows, ripples
 //! and reflections. A GUI can paint them with a GPU. [`Stickers`] paints them for files.
 
-use beaker_collage::bough::Planted;
 use beaker_collage::draw::{Finish, Sticker};
 use beaker_collage::geometry::{Dice, Point, Rect};
 use beaker_collage::image::imageops::{overlay, resize, FilterType};
@@ -10,12 +9,10 @@ use beaker_collage::{Backdrop, Bird, Place};
 use rayon::prelude::*;
 
 use super::air::Air;
-use super::{Light, Role, Scene, Shown, IN_FRONT};
-use crate::draw::{opaque, unmultiplied};
-use crate::live::Mesh;
+use super::{Role, Scene, Shown, IN_FRONT};
+use crate::draw::FINER;
 use crate::rig::{Fix, Rig};
 use crate::skin::{smooth, Skin};
-use crate::sway::Swaying;
 
 const TAU: f32 = std::f32::consts::TAU;
 
@@ -60,7 +57,7 @@ const WHITE: [u8; 3] = [255; 3];
 const DARK: [u8; 3] = [24, 30, 40];
 
 impl Layer {
-    pub(crate) fn new(look: Look) -> Self {
+    pub fn new(look: Look) -> Self {
         Self {
             look,
             points: Vec::new(),
@@ -346,11 +343,14 @@ pub fn backdrop(scene: &Scene, picture: RgbImage, size: [u32; 2]) -> RgbaImage {
 }
 
 /// The part of a stage that hides the feet of birds behind it, for example the grass on a dune: everything below the sky. `stage`
-/// is the result of [`backdrop`]. `None` if nobody is behind anything.
+/// is the result of [`backdrop`]. `None` if nobody is behind anything. On paper, it is what the design draws above the birds.
 pub fn front(scene: &Scene, stage: &RgbaImage) -> Option<RgbaImage> {
     /// Grass has more color than the sky, by this much. Whether something is light or dark doesn't matter, or clouds would hide
     /// the birds as well.
     const OTHER: [f32; 2] = [0.12, 0.26];
+    if let Some(paper) = &scene.paper {
+        return paper.above.clone();
+    }
     let line = scene.cover? * stage.height() as f32 / scene.size[1] as f32;
     let width = stage.width() as usize;
     let hue = |pixel: &Rgba<u8>| {
@@ -414,7 +414,8 @@ pub struct Stickers {
     pictures: Vec<Option<Picture>>,
     /// Those that are in the picture of the stage, as large as on the canvas, and where they are.
     own: Vec<Option<(RgbaImage, [i64; 2])>>,
-    plants: Vec<Waving>,
+    /// With the triangles on which they are.
+    plants: Vec<(Picture, Vec<[u32; 3]>)>,
 }
 
 /// The mesh of a bird for a scene, in which birds have no border and no shadow around them.
@@ -437,45 +438,72 @@ pub(super) fn area(bird: &Bird) -> Rect {
 /// The picture of a bird for a scene, and where each vertex of its skin is in it, as fractions of its size. `size` is the largest
 /// size at which the bird is shown, in pixels per unit. [`Scene::light`] still has to shine on it.
 pub fn picture(bird: &Bird, skin: &Skin, size: f32) -> (RgbaImage, Vec<Point>) {
-    let upright = Place::new(0, Point::default(), size.min(1.5 * bird.unit));
-    let sticker = Sticker::new(bird, &upright, upright.size, &Finish::PLAIN);
-    let picture = sticker.picture();
+    finished(bird, skin, size, size, &Finish::PLAIN)
+}
+
+/// The same with a border and a shadow, as for [`upright`].
+fn finished(
+    bird: &Bird,
+    skin: &Skin,
+    size: f32,
+    typical: f32,
+    finish: &Finish,
+) -> (RgbaImage, Vec<Point>) {
+    let sharp = size.min(1.5 * bird.unit);
+    let (picture, corner) = upright(bird, sharp, typical * sharp / size, finish);
     let (width, height) = picture.dimensions();
-    let corner = Point::new(sticker.corner[0] as f32, sticker.corner[1] as f32);
     let uv = skin.rest.iter().map(|p| {
-        let at = *p * upright.size - corner;
+        let at = *p * sharp - corner;
         Point::new(at.x / width as f32, at.y / height as f32)
     });
     let uv = uv.collect();
     (picture, uv)
 }
 
+/// A cutout as it was photographed, with so many pixels per unit, and where the upper left corner of this picture is, in its pixels
+/// from the middle of the bird. `typical` is as in [`Sticker::new`].
+pub(super) fn upright(
+    cutout: &Bird,
+    size: f32,
+    typical: f32,
+    finish: &Finish,
+) -> (RgbaImage, Point) {
+    let place = Place::new(0, Point::default(), size);
+    let sticker = Sticker::new(cutout, &place, typical, finish);
+    let [left, top] = sticker.corner.map(|at| at as f32);
+    (sticker.picture(), Point::new(left, top))
+}
+
+impl Scene {
+    /// The picture of a bird in the light of the scene, and where each vertex of its skin is in it, as fractions of its size. It is as
+    /// sharp as a canvas with `times` as many pixels from side to side needs it. `None` if the scene leaves the bird out.
+    pub(crate) fn picture(
+        &self,
+        number: usize,
+        bird: &Bird,
+        skin: &Skin,
+        times: f32,
+    ) -> Option<(RgbaImage, Vec<Point>)> {
+        let size = self.largest(number)? * times;
+        let (mut picture, uv) = match &self.paper {
+            Some(paper) => {
+                let typical = paper.typical * FINER * times;
+                finished(bird, skin, size, typical, &paper.finish)
+            }
+            None => picture(bird, skin, size),
+        };
+        self.light.shine(&mut picture);
+        Some((picture, uv))
+    }
+}
+
 /// The picture of a plant in a scene, by its position in [`Scene::plants`], and its mesh, whose points are fractions of the picture.
 /// `scale` is how many pixels one of the canvas becomes. It should be a [little more](BENDS) than what is shown.
 /// [`Scene::light`] still has to shine on it.
 pub fn plant(scene: &Scene, plant: usize, cutout: &Bird, scale: f32) -> (RgbaImage, Layer) {
-    let planted = &scene.plants[plant].planted;
-    let (picture, mesh) = bending(&scene.swaying[plant], planted, cutout, scale);
-    let layer = Layer {
-        points: mesh.places,
-        triangles: mesh.triangles,
-        ..Layer::new(Look::Plant(plant))
-    };
-    (picture, layer)
-}
-
-/// The same for a plant that isn't in a scene.
-fn bending(swaying: &Swaying, planted: &Planted, cutout: &Bird, scale: f32) -> (RgbaImage, Mesh) {
-    let place = planted.place(0, cutout);
-    let size = (place.size * scale).min(1.5 * cutout.unit);
-    let sticker = Sticker::new(
-        cutout,
-        &Place::new(0, Point::default(), size),
-        size,
-        &Finish::PLAIN,
-    );
-    let picture = sticker.picture();
-    let corner = Point::new(sticker.corner[0] as f32, sticker.corner[1] as f32);
+    let (planted, swaying) = (&scene.plants[plant].planted, &scene.swaying[plant]);
+    let size = (planted.place(0, cutout).size * scale).min(1.5 * cutout.unit);
+    let (picture, corner) = upright(cutout, size, size, &Finish::PLAIN);
     let [wide, high] = [cutout.pixels.width(), cutout.pixels.height()].map(|side| side as f32);
     let [across, down] = [picture.width(), picture.height()].map(|side| side as f32);
     let uv = swaying.uv.iter().map(|uv| {
@@ -498,65 +526,16 @@ fn bending(swaying: &Swaying, planted: &Planted, cutout: &Bird, scale: f32) -> (
         })
     };
     let triangles = swaying.triangles.iter().filter(is_covered);
-    let mesh = Mesh {
+    let layer = Layer {
         triangles: triangles.copied().collect(),
-        places: uv,
+        points: uv,
+        ..Layer::new(Look::Plant(plant))
     };
-    (picture, mesh)
-}
-
-/// A plant that is painted for a file.
-pub(crate) struct Waving {
-    picture: Picture,
-    triangles: Vec<[u32; 3]>,
-}
-
-impl Waving {
-    /// `scale` is as for [`plant`].
-    pub fn new(
-        swaying: &Swaying,
-        planted: &Planted,
-        cutout: &Bird,
-        scale: f32,
-        light: Light,
-    ) -> Self {
-        let (picture, mesh) = bending(swaying, planted, cutout, scale);
-        Self {
-            picture: Picture::of(picture, mesh.places, light),
-            triangles: mesh.triangles,
-        }
-    }
-
-    /// `points` are those of the mesh on the canvas.
-    pub fn paint(&self, canvas: &mut RgbaImage, points: &[Point]) {
-        let uv = &self.picture.uv;
-        let paint = |k: [usize; 3], [a, b, c]: [f32; 3]| {
-            let uv = uv[k[0]] * a + uv[k[1]] * b + uv[k[2]] * c;
-            (self.picture.sample(uv), 1.0)
-        };
-        fill(canvas, points, &self.triangles, paint);
-    }
-
-    pub fn mesh(&self) -> Mesh {
-        Mesh {
-            places: self.picture.uv.clone(),
-            triangles: self.triangles.clone(),
-        }
-    }
-
-    pub fn picture(&self) -> RgbaImage {
-        unmultiplied(&self.picture.pixels, self.picture.size)
-    }
+    (picture, layer)
 }
 
 impl Picture {
-    fn new(bird: &Bird, skin: &Skin, size: f32, light: Light) -> Self {
-        let (picture, uv) = picture(bird, skin, size);
-        Self::of(picture, uv, light)
-    }
-
-    fn of(mut picture: RgbaImage, uv: Vec<Point>, light: Light) -> Self {
-        light.shine(&mut picture);
+    pub fn new((picture, uv): (RgbaImage, Vec<Point>)) -> Self {
         let (width, height) = picture.dimensions();
         let premultiplied = |pixel: &Rgba<u8>| {
             let [r, g, b, alpha] = pixel.0.map(f32::from);
@@ -574,25 +553,44 @@ impl Picture {
         }
     }
 
+    /// Paints a bird whose vertices are at these points of the canvas. `opacity` is as in [`Layer::opacity`].
+    pub fn paint(&self, canvas: &mut RgbaImage, skin: &Skin, points: &[Point], opacity: &[f32]) {
+        let paint = |k: [usize; 3], [a, b, c]: [f32; 3]| {
+            let first = opacity.get(k[0]);
+            let opacity = first.map(|first| first * a + opacity[k[1]] * b + opacity[k[2]] * c);
+            (self.at(k, [a, b, c]), opacity.unwrap_or(1.0))
+        };
+        let mut rest = &skin.triangles[..];
+        for count in skin.parts {
+            let (part, others) = rest.split_at(count.min(rest.len()));
+            fill(canvas, points, part, paint);
+            rest = others;
+        }
+    }
+
+    /// The color between three vertices, with the share of each.
+    fn at(&self, k: [usize; 3], [a, b, c]: [f32; 3]) -> [f32; 4] {
+        self.sample(self.uv[k[0]] * a + self.uv[k[1]] * b + self.uv[k[2]] * c)
+    }
+
     /// Transparent outside of the picture.
     fn sample(&self, uv: Point) -> [f32; 4] {
         let [columns, rows] = self.size;
         let (x, y) = (uv.x * columns as f32 - 0.5, uv.y * rows as f32 - 0.5);
         let (left, top) = (x.floor(), y.floor());
         let (right, down) = (x - left, y - top);
-        let at = |x: f32, y: f32| {
-            let is_in = x >= 0.0 && y >= 0.0 && x < columns as f32 && y < rows as f32;
-            is_in.then(|| self.pixels[y as usize * columns + x as usize])
-        };
+        let (left, top) = (left as isize, top as isize);
         let mut sum = [0.0; 4];
-        for (x, y, share) in [
-            (left, top, (1.0 - right) * (1.0 - down)),
-            (left + 1.0, top, right * (1.0 - down)),
-            (left, top + 1.0, (1.0 - right) * down),
-            (left + 1.0, top + 1.0, right * down),
-        ] {
-            for (sum, value) in sum.iter_mut().zip(at(x, y).unwrap_or_default()) {
-                *sum += share * value;
+        for (y, share) in [(top, 1.0 - down), (top + 1, down)] {
+            if !(0..rows as isize).contains(&y) {
+                continue;
+            }
+            let row = &self.pixels[y as usize * columns..][..columns];
+            // A negative `x` is very large as `usize`, so it is outside, too.
+            for (x, share) in [(left, share * (1.0 - right)), (left + 1, share * right)] {
+                for (sum, value) in sum.iter_mut().zip(row.get(x as usize).unwrap_or(&[0.0; 4])) {
+                    *sum += share * value;
+                }
             }
         }
         sum
@@ -607,10 +605,7 @@ impl Stickers {
             .par_iter()
             .zip(skins)
             .enumerate()
-            .map(|(k, (bird, skin))| {
-                let largest = scene.largest(k)? * times.x;
-                Some(Picture::new(bird, skin, largest, scene.light))
-            });
+            .map(|(k, (bird, skin))| Some(Picture::new(scene.picture(k, bird, skin, times.x)?)));
         Self {
             size,
             pictures: pictures.collect(),
@@ -648,9 +643,10 @@ impl Stickers {
     /// Adds the cutouts of [`Scene::plants`], in the same order.
     pub fn with_plants(mut self, scene: &Scene, cutouts: &[Bird]) -> Self {
         let scale = BENDS * scene.times(self.size).x;
-        let plants = scene.plants.iter().zip(&scene.swaying).zip(cutouts);
-        let plants = plants.map(|((plant, swaying), cutout)| {
-            Waving::new(swaying, &plant.planted, cutout, scale, scene.light)
+        let plants = cutouts.iter().enumerate().map(|(k, cutout)| {
+            let (mut picture, mesh) = plant(scene, k, cutout, scale);
+            scene.light.shine(&mut picture);
+            (Picture::new((picture, mesh.points)), mesh.triangles)
         });
         self.plants = plants.collect();
         self
@@ -682,8 +678,10 @@ impl Stickers {
                     continue;
                 }
                 Look::Plant(number) => {
-                    if let Some(plant) = self.plants.get(number) {
-                        plant.paint(canvas, &points);
+                    if let Some((picture, triangles)) = self.plants.get(number) {
+                        fill(canvas, &points, triangles, |k, shares| {
+                            (picture.at(k, shares), 1.0)
+                        });
                     }
                     continue;
                 }
@@ -697,21 +695,16 @@ impl Stickers {
             let (Some(picture), skin) = (&self.pictures[bird], &skins[bird]) else {
                 continue;
             };
-            let paint = |k: [usize; 3], [a, b, c]: [f32; 3]| {
-                let uv = picture.uv[k[0]] * a + picture.uv[k[1]] * b + picture.uv[k[2]] * c;
-                let opacity = layer.opacity.get(k[0]).map_or(1.0, |first| {
-                    first * a + layer.opacity[k[1]] * b + layer.opacity[k[2]] * c
-                });
-                (picture.sample(uv), opacity)
-            };
-            let mut rest = &skin.triangles[..];
-            for count in skin.parts {
-                let (part, others) = rest.split_at(count.min(rest.len()));
-                fill(canvas, &points, part, paint);
-                rest = others;
-            }
+            picture.paint(canvas, skin, &points, &layer.opacity);
         }
     }
+}
+
+/// The colors of the opaque pixels, which are the same if they were multiplied by the opacity.
+fn opaque(pixels: &[[f32; 4]]) -> Vec<[u8; 3]> {
+    let opaque = pixels.iter().filter(|pixel| pixel[3] > 250.0);
+    let colors = opaque.map(|&[r, g, b, _]| [r, g, b].map(|value| value as u8));
+    colors.collect()
 }
 
 /// Paints a layer in a plain color. `points` is where its vertices are on this canvas.
@@ -776,9 +769,9 @@ fn fill(
             }
         }
     }
-    let layer = layer.iter().enumerate();
-    let layer = layer.map(|(k, (color, opacity))| (k, color.map(|value| value * opacity)));
-    for (k, above) in layer.filter(|(_, above)| above[3] > 0.0) {
+    let layer = layer.into_iter().enumerate();
+    for (k, (color, opacity)) in layer.filter(|(_, (color, _))| color[3] > 0.0) {
+        let above = color.map(|value| value * opacity);
         let (x, y) = (left + k % columns, top + k / columns);
         let below = canvas.get_pixel_mut(x as u32, y as u32);
         let rest = 1.0 - above[3] / 255.0;

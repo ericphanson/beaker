@@ -2,8 +2,8 @@
 //! begins is decided elsewhere, see [`idle`](crate::idle).
 
 use beaker_collage::geometry::Dice;
+use serde::{Deserialize, Serialize};
 
-use crate::act::Moves;
 use crate::gif;
 use crate::skin::{smooth, soft, Pose};
 use crate::state::{Begun, Gesture};
@@ -29,6 +29,55 @@ const ASIDE: f32 = 0.6;
 const PUSH: f32 = 0.28;
 const LAND: f32 = 0.72;
 
+/// How much of each motion a bird shows. 1 is natural, and 0 is none.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Moves {
+    pub nod: f32,
+    pub look: f32,
+    pub blink: f32,
+    pub tail: f32,
+    /// Breathing, and small shifts of the weight.
+    pub breathe: f32,
+    pub hop: f32,
+    pub wings: f32,
+}
+
+impl Default for Moves {
+    fn default() -> Self {
+        Self {
+            hop: 0.0,
+            ..Self::all(1.0)
+        }
+    }
+}
+
+impl Moves {
+    pub(crate) fn all(much: f32) -> Self {
+        Self {
+            nod: much,
+            look: much,
+            blink: much,
+            tail: much,
+            breathe: much,
+            hop: much,
+            wings: much,
+        }
+    }
+
+    pub(crate) fn times(self, much: f32) -> Self {
+        Self {
+            nod: self.nod * much,
+            look: self.look * much,
+            blink: self.blink * much,
+            tail: self.tail * much,
+            breathe: self.breathe * much,
+            hop: self.hop * much,
+            wings: self.wings * much,
+        }
+    }
+}
+
 /// A wave that never stops: how often it goes to and fro in a second, and which part of it is over at the beginning.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Wave {
@@ -52,6 +101,8 @@ pub(crate) struct Manner {
     tail: [Wave; TAIL.len()],
     /// Whether it breathes and sways in steps.
     steps: bool,
+    /// The edge of its photo cuts it off there, and that edge must not move. So it neither leans nor crouches nor hops.
+    pub is_cut: bool,
 }
 
 impl Manner {
@@ -75,6 +126,7 @@ impl Manner {
             sways: SWAYS.map(&mut wave),
             tail: TAIL.map(&mut wave),
             steps: false,
+            is_cut: false,
         }
     }
 
@@ -119,6 +171,9 @@ impl Manner {
         };
         for one in begun {
             self.add(one, &mut pose);
+        }
+        if self.is_cut {
+            (pose.lean, pose.crouch, pose.hop) = (0.0, 0.0, 0.0);
         }
         pose
     }

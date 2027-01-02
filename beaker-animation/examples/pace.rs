@@ -14,8 +14,8 @@ mod cutouts;
 use std::collections::BTreeMap;
 
 use anyhow::Result;
-use beaker_animation::scene::{Choice, Plot, Role, Scene, Shown, Stage};
-use beaker_animation::{Act, Moves, Part, Pose, Skin, Wish, SECONDS};
+use beaker_animation::scene::{Choice, Home, Paper, Plot, Role, Scene, Shown, Stage};
+use beaker_animation::{Pose, Skin, Wish, SECONDS};
 use beaker_collage::geometry::Point;
 use beaker_collage::{Bird, Place};
 use rayon::prelude::*;
@@ -181,11 +181,21 @@ fn of_collage(
     options: &Options,
 ) -> Vec<Track> {
     let count = (seconds * FRAMES).round() as usize;
-    let acts = acts(skins, seconds, seed, options);
-    let track = |(k, act): (usize, &Act)| {
+    let homes = (0..birds.len()).map(|k| Home {
+        key: k as u32,
+        place: Place::new(k, Point::new((k % 5) as f32, (k / 5) as f32) * 4.0, 1.0),
+        wish: Wish::default(),
+    });
+    let paper = Paper {
+        lively: cutouts::lively(options),
+        ..Paper::new([100; 2], seconds, seed)
+    };
+    let scene = Scene::on_paper(birds, skins, &Vec::from_iter(homes), paper);
+    let frames = (0..count).map(|frame| scene.at(frame as f32 / FRAMES, skins));
+    let frames = Vec::from_iter(frames);
+    let track = |k: usize| {
         let at = points(&birds[k], &skins[k]);
-        let poses = (0..count).map(|frame| act.pose(frame as f32 / FRAMES));
-        let poses = Vec::from_iter(poses);
+        let poses = Vec::from_iter(frames.iter().map(|shown| shown[k].pose));
         let shape = |pose: &Pose| {
             let bent = skins[k].bent(&posture(*pose));
             let up = Point::new(0.0, pose.hop);
@@ -195,7 +205,7 @@ fn of_collage(
         let poses = Vec::from_iter(poses.iter().copied().map(Some));
         Track::new(shapes, &poses, skins[k].rig.is_flying)
     };
-    acts.par_iter().enumerate().map(track).collect()
+    (0..birds.len()).into_par_iter().map(track).collect()
 }
 
 /// For how many seconds each bird is hidden: another one covers the middle of its head, or a quarter of it. Birds that are in
@@ -424,21 +434,4 @@ fn choice(plot: Plot, most: usize, seed: u64, options: &Options) -> Choice {
         shots: Vec::new(),
         wanted: Vec::new(),
     }
-}
-
-fn acts(skins: &[Skin], seconds: f32, seed: u64, options: &Options) -> Vec<Act> {
-    let parts = skins.iter().enumerate().map(|(k, skin)| Part {
-        key: k as u32,
-        skin,
-        place: Place::new(k, Point::new((k % 5) as f32, (k / 5) as f32) * 4.0, 1.0),
-        wish: Wish::default(),
-    });
-    let parts = Vec::from_iter(parts);
-    Act::all(
-        &parts,
-        Moves::default(),
-        cutouts::lively(options),
-        seconds,
-        seed,
-    )
 }

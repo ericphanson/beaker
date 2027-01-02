@@ -20,13 +20,26 @@ The joints come from an addition to the detector ([Joints of birds](../../models
 | `walk.rs` | How a bird walks |
 | `takeoff.rs` | How a bird leaves the ground, with two photos of it |
 | `grid.rs`, `fill.rs`, `skin.rs` | `Skin` is a mesh over the picture, in which each vertex has weights for the head, the tail, the legs and the wings. `Skin::bent` returns where the vertices are in a `Pose` |
-| `act.rs` | `Act` is what a bird of a collage does in a loop, and `Act::all` plans all birds of a collage together. A seed always gives the same loop |
 | `idle.rs`, `pace.rs` | What birds do in their places, and when, in collages and in scenes: turns of the head, blinks, flicks of the tail, shifts of weight, hops, and wing beats. See [Pace](scenes.md#pace) |
 | `state.rs`, `manner.rs` | `State` says in plain numbers what a bird does at a moment, and `Manner` turns the small movements of it into a pose, and adds its breath. See [Scenes](scenes.md#overview) |
 | `bones.rs`, `pins.rs`, `reason.rs` | What `--explain` and "Show why" show: the bones, which follow the mesh, and why the bird moves as it does. A `Reason` is recorded where the decision is made |
 | `draw.rs` | Draws the mesh without a GPU, for files. The GUI paints the same triangles as a textured mesh |
-| `gif.rs`, `clip.rs` | Animated GIFs with one palette, in which each frame only has the pixels that changed. The palette comes from a few frames and, to the same extent, from the birds alone, so that a red head stays red in front of a painting. `Clip` makes them in small steps, so that the GUI can show how far it is, and stop |
-| `scene/` | Birds that move through a picture ([scenes.md](scenes.md)) |
+| `gif.rs` | Animated GIFs with one palette, in which each frame only has the pixels that changed. The palette comes from a few frames and, to the same extent, from the birds alone, so that a red head stays red in front of a painting. |
+| `scene/` | Birds that move through a picture ([scenes.md](scenes.md)). `scene/paper.rs` has [collages](#a-collage-is-a-scene-on-paper) |
+
+### A collage is a scene on paper
+
+`Scene::on_paper` makes a [scene](scenes.md) out of a collage. Its stage is a sheet of `Paper` with a size, a border and a shadow for the birds, and whatever is drawn above them. Each bird has a `Home`: the place that the design gave it. There, it does the same small things as a bird that sits in a scene. It never goes anywhere, because its route is `Route::Stays`, but it has a whole body like every bird of a scene, with legs that can walk.
+
+Everything else works as in scenes: a moment of a bird is a `State`, whose `turn` says how far the design has turned the bird, `Scene::at` says what the birds look like, `Reel` makes a GIF, and `Staged` is for a website. These are the differences:
+
+- **Depth.** The birds cover each other as the design wants it, and not by where their feet are. Plants are behind all of them.
+- **Birds aren't planned.** None is left out, and none gets another size. Flowers and the moon stand still.
+- **The wind** only moves plants and the birds on them. It is weaker than in a scene, see [On a branch](collage.md#on-a-branch).
+
+A seed always gives the same loop. The same places at another scale give the same loop, too, so a GIF shows what was on the screen.
+
+### Parts of a bird
 
 **Joints from the outline.** This is what beaker uses without the joints of the detector. The body is the largest circle that fits into the outline outside of the head. The neck is on the shortest path from the head to the body that stays inside the outline, so it also works for herons. The bill and the crest are whatever is only connected to the body through the head. Thin parts that point down are legs, unless a single long one points exactly away from the head, which is a tail. If in doubt, we choose legs, because a tail that stays still looks fine, but a bird that swings its legs does not.
 
@@ -163,7 +176,8 @@ Both pages share one `Collages` with one `Choice`, so every change on one of the
 | `view/animation.rs` | The page: the pictures on their meshes, the joints under a finger, and the tabs. It is a module of `view/collages.rs`, because it uses the same private state |
 | `collage/animation.rs` | What can be chosen (`Motion`, a part of the `Recipe`, so it is kept in the settings) |
 | `view/frames.rs` | The clock: which frames are there, which ones to order, and what is between two of them. Scenes use it, too |
-| `collage/studio/animation.rs` | Everything else, in a thread or in a web worker: choosing the joints, computing the weights, bending the birds, and drawing a GIF frame by frame |
+| `collage/studio/animation.rs` | Everything else for the screen, in a thread or in a web worker: choosing the joints, computing the weights, and bending the birds |
+| `collage/studio/film.rs` | GIFs and files for a website, of collages and of scenes, made in steps |
 | `why.rs` | The reasons of "Show why" as sentences |
 | `app/tests/animation.rs` | The tests |
 

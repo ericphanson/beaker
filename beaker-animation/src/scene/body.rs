@@ -5,7 +5,7 @@ use beaker_collage::traits::Gait;
 use beaker_collage::Place;
 
 use super::habit::View;
-use super::Shown;
+use super::{Shown, IN_FRONT};
 use crate::manner::{Manner, Wave};
 use crate::reason::Reason;
 use crate::skin::{smooth, Pose, Skin};
@@ -84,7 +84,7 @@ impl Body {
         let base = below - Point::new(0.0, air * size);
         let goes_right = !matches!(self.view, View::Side { goes_right: false });
         let width = if goes_right { 1.0 } else { -1.0 } * turned(state.facing);
-        let across = Point::toward(motion.turn) * size;
+        let across = Point::toward(motion.turn + state.turn) * size;
         let (right, down) = (across * width, Point::new(-across.y, across.x));
         let mut pose = self.manner.pose(state.clock, state.head, &state.begun);
         (pose.swing, pose.lift) = (motion.pose.swing, motion.pose.lift);
@@ -108,6 +108,7 @@ impl Body {
             depth: match state.on {
                 On::Air => 0.1 * state.near,
                 On::Perch(_) => 0.2,
+                On::Paper => IN_FRONT,
                 // Farther down in the picture is nearer.
                 On::Ground | On::Shallows | On::Water => 1.0 + below.y,
             },

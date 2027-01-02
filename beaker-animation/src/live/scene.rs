@@ -10,7 +10,7 @@ use rayon::prelude::*;
 
 use super::{still, File, Mesh, Name, Picture, Source, ALL};
 use crate::scene::air::Air;
-use crate::scene::paint::{backdrop, front, picture as of_bird, plant as of_plant, Layer, Look};
+use crate::scene::paint::{backdrop, front, plant as of_plant, Layer, Look};
 use crate::scene::Scene;
 use crate::skin::Skin;
 
@@ -47,12 +47,11 @@ impl Staged {
     ) -> Result<Self> {
         let birds = birds.par_iter().zip(&skins[..]).enumerate();
         let birds = birds.map(|(k, (bird, skin))| {
-            let Some(largest) = scene.largest(k) else {
-                return Ok(None);
-            };
-            let (mut picture, places) = of_bird(bird, skin, FINER * largest);
-            scene.light.shine(&mut picture);
-            Ok(Some((places, Picture::cutout(&picture)?)))
+            // The pictures of a collage are sharp enough, and there are many of them.
+            let finer = if scene.paper.is_some() { 1.0 } else { FINER };
+            let picture = scene.picture(k, bird, skin, finer);
+            let picture = picture.map(|(picture, at)| Ok((at, Picture::cutout(&picture)?)));
+            picture.transpose()
         });
         Ok(Self {
             birds: birds.collect::<Result<_>>()?,
@@ -200,6 +199,9 @@ impl Source for Staged {
             },
             Look::Front => {
                 let front = front(&self.scene, &self.stage(1.0)).context("the scene has one")?;
+                if self.scene.paper.is_some() {
+                    return Picture::cutout(&front);
+                }
                 Picture::Same {
                     look: Look::Stage,
                     mask: File::mask(&front)?,

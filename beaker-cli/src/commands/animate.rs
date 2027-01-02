@@ -7,25 +7,18 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use anyhow::{anyhow, bail, Context, Result};
-use beaker::animation::clip::Made;
-use beaker::animation::draw::Puppet;
 use beaker::animation::live::{About, Live, Staged};
-use beaker::animation::scene::explain::label;
-use beaker::animation::scene::{Actor, Brief, Choice, Does, Reel, Role, Stage};
-use beaker::animation::{
-    Act, Boughs, Clip, Lively, Moves, Part, Reason, Rig, Scene, Source, Way, Wish,
-};
+use beaker::animation::scene::{Actor, Brief, Choice, Does, Home, Made, Paper, Reel, Role, Stage};
+use beaker::animation::{Lively, Reason, Rig, Scene, Source, Way, Wish};
 use beaker::collage::geometry::median;
-use beaker::collage::{
-    arrange, backdrop, save_memory, Bird, Decoration, Design, Layout, Place, Shape,
-};
+use beaker::collage::{arrange, backdrop, save_memory, Bird, Decoration, Design, Layout, Shape};
 use beaker::count;
 use beaker::mark::may_replace;
 use beaker::outputs::{marked_gif, marked_script, save_bytes};
 use beaker::photo::name_of;
 use beaker::record::{InAnimation, InCollage, Moving};
 use beaker::watch::{Event, Watch};
-use image::{Rgba, RgbaImage};
+use image::{DynamicImage, Rgba, RgbaImage};
 use rayon::prelude::*;
 use serde_json::{json, Value};
 
@@ -43,8 +36,6 @@ const FRAMES: f32 = 25.0;
 const LONG: f32 = 120.0;
 /// Each frame of a GIF is a picture, so a longer one would be huge.
 const LONGEST_GIF: f32 = 60.0;
-/// The width of the bones in a collage, in pixels.
-const BONES: f32 = 1.6;
 
 pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
     let (mut args, brief) = plan::read(args)?;
@@ -633,7 +624,7 @@ fn in_scene(
         let unclear = left_out(HIDDEN);
         InAnimation {
             file: String::new(),
-            background: Some(from.name.to_string()),
+            background: from.as_ref().map(|from| from.name.to_string()),
             credits: from_where.clone(),
             credits_files: Vec::new(),
             stage: scene.stage.scenery.is_none().then(|| scene.stage.outline()),
@@ -680,73 +671,51 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
     arrangement.setting.draw_above(&mut above, &finish);
 
     let places = &arrangement.places;
-    let typical = median(places.iter().map(|place| place.size)).unwrap_or(1.0);
-    let puppet = |place: &Place| {
-        let bird = &birds[place.bird];
-        let mut puppet = Puppet::new(bird, Rig::of(bird), *place, typical, &finish);
-        puppet.bones = args.explain.then_some(BONES);
-        puppet
+    let paper = Paper {
+        lively: lively(args),
+        wind: args.wind.unwrap_or(1.0),
+        plants: arrangement.setting.boughs.clone(),
+        finish,
+        typical: median(places.iter().map(|place| place.size)).unwrap_or(1.0),
+        above: Some(above),
+        ..Paper::new(arrangement.size, args.seconds, args.seed)
     };
-    let puppets: Vec<_> = places.par_iter().map(puppet).collect();
     let wishes = wishes(cast, &Named::new(), args);
     let keys = cast.keys(&Named::new());
-    let parts = Vec::from_iter(puppets.iter().map(|puppet| Part {
-        key: keys[puppet.place.bird],
-        skin: &puppet.skin,
-        place: puppet.place,
-        wish: wishes.get(&puppet.place.bird).copied().unwrap_or_default(),
-    }));
-    let acts = Act::all(
-        &parts,
-        Moves::default(),
-        lively(args),
-        args.seconds,
-        args.seed,
-    );
-    let mut reasons = vec![Vec::new(); birds.len()];
-    for (puppet, act) in puppets.iter().zip(&acts) {
-        // In some layouts, birds have several places.
-        let its = &mut reasons[puppet.place.bird];
-        *its = [puppet.skin.reasons(), act.reasons.clone()].concat();
-        its.sort_by_key(|why| why.text.is_none());
-    }
-    if args.explain {
-        let cast = puppets
-            .iter()
-            .map(|puppet| (puppet, &reasons[puppet.place.bird][..]));
-        label(&mut above, birds, &Vec::from_iter(cast));
-    }
-    let mut clip = Clip::new(below, Some(above), args.seconds, FRAMES);
-    let boughs = &arrangement.setting.boughs;
-    let plants = Vec::from_iter(boughs.iter().map(|planted| planted.decoration));
-    if !boughs.is_empty() {
-        let strength = args.wind.unwrap_or(1.0);
-        let in_wind = Boughs::new(boughs, width as f32, strength, args.seconds, args.seed);
-        clip = clip.with_boughs(in_wind, boughs, &scene::cutouts(plants.iter().copied())?);
-    }
-    let named = puppets.iter().map(|puppet| {
-        let names = birds[puppet.place.bird].about.names.as_ref()?;
-        Some(names.english.as_deref().unwrap_or(&names.scientific))
+    let homes = places.iter().map(|place| Home {
+        key: keys[place.bird],
+        place: *place,
+        wish: wishes.get(&place.bird).copied().unwrap_or_default(),
     });
-    let named = Vec::from_iter(named);
-    for (puppet, act) in puppets.into_iter().zip(acts) {
-        clip.add(puppet, act);
+    let homes = Vec::from_iter(homes);
+    // In some layouts, birds have several places.
+    let placed = Vec::from_iter(places.iter().map(|place| birds[place.bird].clone()));
+    let skins = placed.par_iter().zip(places);
+    let skins = skins.map(|(bird, place)| paper.skin(bird, Rig::of(bird), place));
+    let skins = Vec::from_par_iter(skins);
+    let mut scene = Scene::on_paper(&placed, &skins, &homes, paper);
+    if args.explain {
+        scene.label(&placed, &skins);
     }
+    let scene = Arc::new(scene);
+    let plants = Vec::from_iter(scene::decorations(&scene));
+    let ready = Ready {
+        scene: Arc::clone(&scene),
+        skins: skins.into(),
+        picture: DynamicImage::from(below).into_rgb8(),
+        file: None,
+        own: Vec::new(),
+        air: None,
+        plants: scene::cutouts(plants.iter().copied())?,
+        from: collage::behind(&like.background),
+    };
     let still = args.page.credits.is_some().then(|| Still {
-        picture: clip.frame(0),
+        picture: ready.picture(&placed, 0.0, arrangement.size),
         birds: places.iter().map(|place| place.bird).collect(),
         background: like.background.clone(),
         plants: plants.clone(),
     });
-    let frames = clip.frames();
-    let gif = match args.output.live() {
-        Some(kind) => {
-            let about = About::birds(&named, collage::credits_of(&like, &plants));
-            let mut live = Live::new(Box::new(clip), about, kind);
-            drawn(|| live.step(), 100, watch)?
-        }
-        None => drawn(|| clip.step(), frames, watch)?,
-    };
+    let gif = film(ready, &placed, args, watch)?;
 
     let background = match &like.background {
         Background::Scenery(scenery) => Some(scenery.name().to_string()),
@@ -757,6 +726,9 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
         let (mut moving, mut others) = (Vec::new(), Vec::new());
         for bird in photo.birds.clone() {
             let (places, why) = collage::in_collage(birds, &arrangement, bird..bird + 1, 0);
+            let mut actors = scene.actors.iter();
+            let actor = actors.find(|actor| homes[actor.bird].place.bird == bird);
+            let why_it_moves = actor.map_or_else(Vec::new, |actor| actor.reasons.clone());
             let names = birds[bird].about.names.as_ref();
             let name = names.map(|names| names.english.as_ref().unwrap_or(&names.scientific));
             moving.extend(places.into_iter().map(|place| Moving {
@@ -768,7 +740,7 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
                 place: Some(place),
                 wish: wishes.get(&bird).copied(),
                 seed: Some(keys[bird]),
-                reasons: reasons[bird].clone(),
+                reasons: why_it_moves.clone(),
             }));
             others.extend(why);
         }
@@ -788,7 +760,7 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
         of_photos: of_photos(cast, of_photo),
         gif: Ok(gif),
         still,
-        birds: reasons.iter().filter(|its| !its.is_empty()).count(),
+        birds: BTreeSet::from_iter(places.iter().map(|place| place.bird)).len(),
     })
 }
 

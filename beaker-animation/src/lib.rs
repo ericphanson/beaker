@@ -1,13 +1,10 @@
 //! Moves cutouts of birds. This crate has no models and opens no files, so it also works in a browser.
 //!
 //! [`Rig::of`] finds the joints of a [`Bird`](beaker_collage::Bird), [`Skin`] is a mesh over its picture that follows them,
-//! [`Pose`] says how the bird deviates from its photo at a moment, and [`Act`] is a loop of poses.
-//! `docs/development/animation.md` explains the choices.
+//! [`Pose`] says how the bird deviates from its photo at a moment, and a [`Scene`] is a loop in which birds move, in a collage or
+//! somewhere else. `docs/development/animation.md` explains the choices.
 
-pub mod act;
 mod bones;
-pub mod boughs;
-pub mod clip;
 mod dice;
 pub mod draw;
 mod fill;
@@ -32,11 +29,9 @@ mod walk;
 mod wind;
 mod wings;
 
-pub use act::{Act, Moves, Part};
 pub use bones::{Bone, End, Limb};
-pub use boughs::Boughs;
-pub use clip::Clip;
 pub use dice::{distinct, key};
+pub use manner::Moves;
 pub use pace::{Lively, Side, Way, Wish, SECONDS};
 pub use reason::{sentences, Reason, Sentence, Source};
 pub use rhythm::Rhythm;

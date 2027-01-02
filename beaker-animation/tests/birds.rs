@@ -2,15 +2,16 @@
 
 mod common;
 
-use beaker_animation::clip::Made;
-use beaker_animation::draw::Puppet;
+use std::sync::Arc;
+
 use beaker_animation::gif::{Colors, Film};
+use beaker_animation::scene::{Home, Made, Paper, Reel};
 use beaker_animation::{
-    Act, Ascent, Bone, Clip, Fix, Joint, Limb, Lively, Moment, Moves, Part as Member, Pose, Rig,
-    Skin, Source, Takeoff, Wish, SECONDS,
+    Ascent, Bone, Fix, Joint, Limb, Lively, Moment, Moves, Pose, Rig, Scene, Skin, Source, Takeoff,
+    Wish, SECONDS,
 };
 use beaker_collage::geometry::{Point, Rect};
-use beaker_collage::image::{Rgba, RgbaImage};
+use beaker_collage::image::{Rgb, RgbImage, Rgba, RgbaImage};
 use beaker_collage::joints::Joints;
 use beaker_collage::{made_up, About, Bird, Finish, Part, Place};
 use common::{flier, wader, with_joints};
@@ -18,6 +19,46 @@ use common::{flier, wader, with_joints};
 fn skin(bird: &Bird) -> Skin {
     let bounds = Place::new(0, Point::default(), 1.0).bounds(bird);
     Skin::new(bird, Rig::of(bird), &bounds.grown(0.1))
+}
+
+/// Birds that move in their places.
+struct Collage {
+    scene: Scene,
+    skins: Vec<Skin>,
+}
+
+impl Collage {
+    /// One bird.
+    fn of(bird: &Bird, skin: &Skin, moves: Moves, seconds: f32, seed: u64) -> Self {
+        let paper = Paper {
+            moves,
+            ..Paper::new([200, 200], seconds, seed)
+        };
+        let home = Home {
+            key: 0,
+            place: Place::new(0, Point::new(100.0, 100.0), 50.0),
+            wish: Wish::default(),
+        };
+        let skins = vec![skin.clone()];
+        let scene = Scene::on_paper(std::slice::from_ref(bird), &skins, &[home], paper);
+        Self { scene, skins }
+    }
+
+    /// What all of them look like at a moment.
+    fn poses(&self, time: f32) -> Vec<Pose> {
+        let shown = self.scene.at(time, &self.skins).into_iter();
+        shown.map(|shown| shown.pose).collect()
+    }
+
+    fn pose(&self, time: f32) -> Pose {
+        self.poses(time)[0]
+    }
+
+    /// 25 in a second, until the loop is over.
+    fn frames(&self) -> Vec<Vec<Pose>> {
+        let count = (self.scene.seconds * 25.0) as usize;
+        (0..=count).map(|k| self.poses(k as f32 / 25.0)).collect()
+    }
 }
 
 /// Where a point of the bird goes.
@@ -168,13 +209,11 @@ fn a_loop_ends_as_it_began_and_never_folds_a_bird() {
             hop: 1.0,
             ..Moves::default()
         };
-        let act = Act::new(&skin.rig, moves, 5.0, seed as u64);
+        let of = || Collage::of(bird, &skin, moves, 5.0, seed as u64);
+        let act = of();
         let (first, last) = (act.pose(0.0), act.pose(4.9999));
         assert!((first.nod - last.nod).abs() < 0.01 && (first.breath - last.breath).abs() < 1e-3);
-        assert_eq!(
-            first,
-            Act::new(&skin.rig, moves, 5.0, seed as u64).pose(0.0)
-        );
+        assert_eq!(first, of().pose(0.0));
         // Between the head and the back, there may be folds in the air.
         let is_on_bird = |k: &u32| bird.outline.distance(skin.rest[*k as usize]) < 0.0;
         let on_bird = skin.triangles.iter().filter(|t| t.iter().all(is_on_bird));
@@ -199,14 +238,15 @@ fn a_loop_ends_as_it_began_and_never_folds_a_bird() {
 /// When each of these [`waders`] begins to move its head, its tail or its wings after it has been still, in frames. The small
 /// movements that never stop don't count: they are what the same birds do if nothing else may happen.
 fn begins(count: usize, lively: Lively, wish: Wish, seconds: f32, seed: u64) -> Vec<Vec<usize>> {
-    const FRAMES: f32 = 25.0;
     let quiet = Lively {
         often: 0.0,
         ..lively
     };
-    let of = |(act, quiet): (Act, Act)| {
+    let [now, always] =
+        [lively, quiet].map(|lively| waders(count, lively, wish, seconds, seed).frames());
+    let of = |bird: usize| {
         let doing = |frame: usize| {
-            let [now, always] = [&act, &quiet].map(|act| act.pose(frame as f32 / FRAMES));
+            let (now, always) = (now[frame][bird], always[frame][bird]);
             let off = [
                 now.turn - always.turn,
                 now.nod - always.nod,
@@ -214,12 +254,12 @@ fn begins(count: usize, lively: Lively, wish: Wish, seconds: f32, seed: u64) -> 
             ];
             (off, now.beat)
         };
-        let is_moving = |frame: usize| {
-            let ((now, beat), (next, _)) = (doing(frame), doing(frame + 1));
+        let is_moving = |frame: &usize| {
+            let ((now, beat), (next, _)) = (doing(*frame), doing(frame + 1));
             (0..3).any(|k| (now[k] - next[k]).abs() > 0.1) || beat > 0.01
         };
         let (mut begins, mut last) = (Vec::new(), None);
-        for frame in (0..(act.seconds * FRAMES) as usize).filter(|frame| is_moving(*frame)) {
+        for frame in (0..now.len() - 1).filter(is_moving) {
             if last.is_none_or(|last| frame > last + 12) {
                 begins.push(frame);
             }
@@ -227,31 +267,39 @@ fn begins(count: usize, lively: Lively, wish: Wish, seconds: f32, seed: u64) -> 
         }
         begins
     };
-    let acts = [lively, quiet].map(|lively| waders(count, lively, wish, seconds, seed));
-    let [acts, quiet] = acts.map(Vec::into_iter);
-    acts.zip(quiet).map(of).collect()
+    (0..count).map(of).collect()
 }
 
-/// Whether a bird only does what it always does: small turns of the head, and a tail that goes up and down a little.
-fn is_quiet(act: &Act) -> bool {
-    let mut poses = (0..(act.seconds * 25.0) as usize).map(|frame| act.pose(frame as f32 / 25.0));
-    poses.all(|pose| {
+/// Whether each bird only does what it always does: small turns of the head, and a tail that goes up and down a little.
+fn are_quiet(all: &Collage) -> Vec<bool> {
+    let frames = all.frames();
+    let is_quiet = |pose: &Pose| {
         let head = pose.nod.abs() <= 2.6 && pose.turn.abs() <= 4.6;
         head && pose.tail.abs() <= 1.2 && pose.beat == 0.0 && pose.hop == 0.0
-    })
+    };
+    let birds = 0..all.skins.len();
+    let birds = birds.map(|bird| frames.iter().all(|poses| is_quiet(&poses[bird])));
+    birds.collect()
 }
 
 /// So many waders in a row, and what they do. The first one does everything as often as `wish` says.
-fn waders(count: usize, lively: Lively, wish: Wish, seconds: f32, seed: u64) -> Vec<Act> {
-    let skin = skin(&wader().0);
-    let part = |k: usize| Member {
+fn waders(count: usize, lively: Lively, wish: Wish, seconds: f32, seed: u64) -> Collage {
+    let (bird, _) = wader();
+    let skins = vec![skin(&bird); count];
+    let home = |k: usize| Home {
         key: k as u32,
-        skin: &skin,
-        place: Place::new(k, Point::new(4.0 * k as f32, 0.0), 1.0),
+        place: Place::new(k, Point::new(4.0 * k as f32, 50.0), 1.0),
         wish: if k == 0 { wish } else { Wish::default() },
     };
-    let parts = Vec::from_iter((0..count).map(part));
-    Act::all(&parts, Moves::default(), lively, seconds, seed)
+    let homes = Vec::from_iter((0..count).map(home));
+    let paper = Paper {
+        lively,
+        ..Paper::new([100, 100], seconds, seed)
+    };
+    Collage {
+        scene: Scene::on_paper(&vec![bird; count], &skins, &homes, paper),
+        skins,
+    }
 }
 
 #[test]
@@ -314,9 +362,9 @@ fn a_bird_can_move_more_often_than_the_others() {
         ..Wish::default()
     };
     for seed in 0..8 {
-        let acts = waders(8, Lively::default(), never, SECONDS, seed);
-        assert!(is_quiet(&acts[0]), "seed {seed}");
-        assert!(!acts.iter().all(is_quiet), "seed {seed}");
+        let are_quiet = are_quiet(&waders(8, Lively::default(), never, SECONDS, seed));
+        assert!(are_quiet[0], "seed {seed}");
+        assert!(are_quiet.contains(&false), "seed {seed}");
     }
 }
 
@@ -335,7 +383,7 @@ fn a_picture_can_be_livelier() {
         ..Lively::default()
     };
     let none = waders(8, none, Wish::default(), SECONDS, 0);
-    assert!(none.iter().all(is_quiet));
+    assert!(!are_quiet(&none).contains(&false));
     let [usual, more, most] = [1.0, 3.0, 10.0].map(count);
     assert!(
         more > 2 * usual && 2 * most > 5 * usual && most > more,
@@ -348,28 +396,20 @@ fn a_picture_can_be_livelier() {
     };
     let all = |lively, seconds| waders(2, lively, Wish::default(), seconds, 3);
     let (slow, fast) = (all(Lively::default(), 20.0), all(fast, 10.0));
-    for (slow, fast) in slow.iter().zip(&fast) {
-        assert!((0..100).all(|k| slow.pose(0.2 * k as f32) == fast.pose(0.1 * k as f32)));
-    }
+    assert!((0..100).all(|k| slow.poses(0.2 * k as f32) == fast.poses(0.1 * k as f32)));
 }
 
 #[test]
 fn a_gif_shows_the_frames() {
-    let bird = &made_up::birds(1)[0];
-    let place = Place::new(0, Point::new(100.0, 100.0), 60.0);
-    let puppet = Puppet::new(bird, Rig::of(bird), place, 60.0, &Finish::default());
-    let frame = |nod: f32| {
-        let mut canvas = RgbaImage::from_pixel(200, 200, Rgba([210, 225, 235, 255]));
-        puppet.draw(
-            &mut canvas,
-            &Pose {
-                nod,
-                ..Pose::default()
-            },
-        );
-        canvas
+    let frame = |left: u32| {
+        RgbaImage::from_fn(200, 200, |x, y| match (x, y) {
+            _ if x.wrapping_sub(left) < 80 && (60..140).contains(&y) => {
+                Rgba([x as u8, 90, 40, 255])
+            }
+            _ => Rgba([210, 225, 235, 255]),
+        })
     };
-    let frames = [frame(0.0), frame(10.0), frame(10.0), frame(-10.0)];
+    let frames = [frame(50), frame(60), frame(60), frame(40)];
     let mut film = Film::new(Vec::new(), [200, 200], 5, Colors::of(&frames)).unwrap();
     for frame in &frames {
         film.add(frame).unwrap();
@@ -420,25 +460,28 @@ fn a_collage_keeps_the_rare_colors_of_its_birds() {
     });
     let bird = Bird::new(cutout, About::default()).unwrap();
     // A painting has thousands of colors, but no bright ones.
-    let below = RgbaImage::from_fn(480, 320, |x, y| {
+    let below = RgbImage::from_fn(480, 320, |x, y| {
         let grain = (x * 7 + y * 13) % 31;
         let [x, y] = [x / 4, y / 3].map(|part| part as u8);
-        Rgba([90 + x + grain as u8, 110 + y, 130 + (x ^ y) / 2, 255])
+        Rgb([90 + x + grain as u8, 110 + y, 130 + (x ^ y) / 2])
     });
     let place = Place::new(0, Point::new(240.0, 160.0), 0.8 * bird.unit);
-    let puppet = Puppet::new(&bird, Rig::of(&bird), place, place.size, &Finish::PLAIN);
-    let part = Member {
+    let paper = Paper {
+        finish: Finish::PLAIN,
+        ..Paper::new([480, 320], 1.0, 0)
+    };
+    let skins: Arc<[Skin]> = Arc::new([paper.skin(&bird, Rig::of(&bird), &place)]);
+    let home = Home {
         key: 0,
-        skin: &puppet.skin,
         place,
         wish: Wish::default(),
     };
-    let act = Act::all(&[part], Moves::default(), Lively::default(), 1.0, 0).remove(0);
-    let mut clip = Clip::new(below, None, 1.0, 10.0);
-    clip.add(puppet, act);
-    let frame = clip.frame(0);
+    let birds = [bird];
+    let scene = Arc::new(Scene::on_paper(&birds, &skins, &[home], paper));
+    let mut reel = Reel::new(scene, &birds, skins, below, &[], None, 10.0);
+    let frame = reel.frame(0);
     let gif = loop {
-        if let Made::All(gif) = clip.step().unwrap() {
+        if let Made::All(gif) = reel.step().unwrap() {
             break gif;
         }
     };
@@ -636,9 +679,10 @@ fn a_bird_can_glide_between_two_beats() {
 
 #[test]
 fn wings_beat_a_few_times_and_then_hold_still() {
-    let rig = Rig::of(&flier());
+    let bird = flier();
+    let skin = skin(&bird);
     for seed in 0..4 {
-        let act = Act::new(&rig, Moves::default(), SECONDS, seed);
+        let act = Collage::of(&bird, &skin, Moves::default(), SECONDS, seed);
         let poses = (0..900).map(|k| act.pose(k as f32 * SECONDS / 900.0));
         let still = poses.filter(|pose| pose.wings == [0.0; 2]).count();
         assert!((450..870).contains(&still), "{still} of 900 frames");
@@ -647,11 +691,13 @@ fn wings_beat_a_few_times_and_then_hold_still() {
 
 #[test]
 fn what_somebody_switches_off_is_the_reason() {
-    let skin = skin(&flier());
+    let bird = flier();
+    let skin = skin(&bird);
     let act = |moves| {
-        let act = Act::new(&skin.rig, moves, SECONDS, 1);
+        let act = Collage::of(&bird, &skin, moves, SECONDS, 1);
         let beats = (0..360).any(|k| act.pose(0.1 * k as f32).beat > 0.0);
-        let has = |from| act.reasons.iter().any(|reason| reason.from == from);
+        let mut reasons = act.scene.actors[0].reasons.iter();
+        let mut has = |from| reasons.any(|reason| reason.from == from);
         (beats, has(Source::Person))
     };
     assert_eq!(act(Moves::default()), (true, false));
@@ -701,8 +747,8 @@ fn what_is_known_about_a_bird_changes_its_motion_and_the_reason() {
         let bird = Bird::new(bird.pixels.as_ref().clone(), about).unwrap();
         let area = Place::new(0, Point::default(), 1.0).bounds(&bird);
         let skin = Skin::new(&bird, Rig::corrected(&bird, fix), &area.grown(0.1));
-        let act = Act::new(&skin.rig, Moves::default(), SECONDS, 1);
-        let reasons = Vec::from_iter(skin.reasons().into_iter().chain(act.reasons.clone()));
+        let act = Collage::of(&bird, &skin, Moves::default(), SECONDS, 1);
+        let reasons = &act.scene.actors[0].reasons;
         let is_there = |known: &str| reasons.iter().any(|reason| reason.known == known);
         assert!(is_there(known), "{known}: {reasons:?}");
         assert_eq!(
@@ -770,9 +816,9 @@ fn both_wings_beat_and_the_body_stays() {
             wing[0].seen = -3.0;
         }
     });
-    let rig = Rig::of(&hidden);
-    assert!(rig.is_flying && !rig.flaps);
-    let act = Act::new(&rig, Moves::default(), 4.0, 1);
+    let skin = skin(&hidden);
+    assert!(skin.rig.is_flying && !skin.rig.flaps);
+    let act = Collage::of(&hidden, &skin, Moves::default(), 4.0, 1);
     assert!((0..40).all(|k| act.pose(k as f32 / 10.0).beat == 0.0));
 }
 
@@ -949,7 +995,8 @@ fn bends(path: &[Point]) -> f32 {
 #[test]
 fn the_head_flies_smoothly_and_the_wings_beat_evenly() {
     const FRAMES: f32 = 25.0;
-    let (sitting, flying) = (skin(&wader().0), skin(&leftward()));
+    let (bird, sitting) = (leftward(), skin(&wader().0));
+    let flying = skin(&bird);
     let takeoff = Takeoff::new(&sitting, &flying).unwrap();
     let seat = Place::new(0, Point::default(), 80.0);
     let moves = Moves {
@@ -957,7 +1004,7 @@ fn the_head_flies_smoothly_and_the_wings_beat_evenly() {
         look: 0.0,
         ..Moves::default()
     };
-    let act = Act::new(&flying.rig, moves, 6.0, 1);
+    let act = Collage::of(&bird, &flying, moves, 6.0, 1);
     // About twice as long as a unit.
     let length = 2.0 * seat.size * takeoff.size;
     let wing = flying.rig.wings[0];

@@ -5,7 +5,6 @@
 //! [`Live`] makes the file from a [`Source`], in small steps. `player.js` is the other half, which draws it.
 //! `docs/development/scenes.md` explains the format, and `docs/guide/website.md` how to use the file.
 
-mod collage;
 mod curves;
 mod numbers;
 mod pictures;
@@ -20,8 +19,8 @@ use beaker_collage::Credit;
 use rayon::prelude::*;
 use serde_json::{json, Value};
 
-use crate::clip::Made;
 use crate::scene::paint::{Layer, Look};
+use crate::scene::Made;
 use curves::{fewer, PER_SECOND, STRIDES};
 use numbers::{Sort, Writer};
 pub use pictures::{File, Picture, ALL};
