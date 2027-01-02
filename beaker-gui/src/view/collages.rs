@@ -1547,19 +1547,25 @@ impl Collages {
             self.cast.judge(&seats, &self.choice.wanted);
             cuts = ask(self, &seats);
         }
+        let tree = cx.nav.over == Some(Over::Tree);
         if cuts.is_empty() && !self.is_growing {
-            let seats = self.with_joints(self.list());
+            let seats = if tree {
+                self.list().to_vec()
+            } else {
+                self.with_joints(self.list())
+            };
             cuts = self
                 .cast
                 .ask_joints(collection, &seats, &self.choice.wanted);
         }
-        if cuts.is_empty() && !self.is_open() && self.choice.seats.is_none() {
+        if !tree && cuts.is_empty() && !self.is_open() && self.choice.seats.is_none() {
             cuts = self
                 .cast
                 .ask_ahead(collection, &self.choice.wanted, has_set);
         }
-        if is_saving(cx) || cx.nav.over == Some(Over::Tree) {
-            // Both the credits and the tree need to know where the feet are.
+        if is_saving(cx) {
+            // Only a save of the existing picture may defer unfinished birds.
+            // A new tree needs to wait for its cutouts as well as their feet.
             let seats = self.coming().to_vec();
             cx.cuts = self
                 .cast

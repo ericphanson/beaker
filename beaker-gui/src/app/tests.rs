@@ -4570,9 +4570,11 @@ fn great_tree_works_without_photos_and_returns_to_the_start_page() {
 
 #[test]
 fn great_tree_can_switch_from_a_players_cutouts_to_the_included_birds_and_back() {
-    // Use the fixture pictures as a local collection after their cutouts arrive.
-    let mut gui = collages(PHONE);
+    // Start from Photos, before Collages has requested any cutouts.
+    let mut gui = gui(PHONE, Vec::new(), cutouts());
     let ctx = gui.ctx.clone();
+    gui.state_mut().show_examples();
+    gui.step();
     gui.state_mut().has_examples = false;
     gui.state_mut().paths = vec!["/birds/marsh".into()];
     gui.state_mut().apply(Action::Show(Over::Tree), &ctx);
