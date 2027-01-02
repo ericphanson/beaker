@@ -7,14 +7,23 @@ use beaker_collage::reason::{Reason, Source};
 use super::{shared_by, Planner, Player, LEFT_OUT};
 use crate::scene::habit::Role;
 
-/// In a place whose scale is known, birds are at most so much smaller to make room for each other.
-pub(super) const LEAST: f32 = 0.8;
 /// The widths of all birds on the ground or on the water may add up to this part of the room that they have.
 const MOST_COVERED: f32 = 0.85;
 /// Those that stand or swim beside each other.
 const SIDE_BY_SIDE: [&[Role]; 2] = [&[Role::Walk], &[Role::Swim, Role::Wade]];
 
 impl Planner {
+    /// How much smaller birds are at most to make room for each other, so that fewer of them are there if that isn't enough. `None`
+    /// if they get as small as they have to.
+    pub fn least(&self) -> Option<f32> {
+        self.sizes.meter?;
+        match self.choice.sizes {
+            // As good as 1
+            beaker_collage::Sizes::True => Some(0.999),
+            _ => (!self.choice.squeeze).then_some(0.8),
+        }
+    }
+
     /// The birds for which there is no room, and why. `ranks` has the best birds first, which stay. Birds that somebody has chosen stay as
     /// well, and so does one that flies away and comes back.
     pub fn too_many(&self, players: &[Player], ranks: &[usize]) -> Vec<(usize, Reason)> {
@@ -47,11 +56,9 @@ impl Planner {
         ranks: &[usize],
         is_first: impl Fn(&Player) -> bool,
     ) -> Option<(usize, String)> {
-        if self.sizes.meter.is_none() || self.choice.squeeze {
-            return None;
-        }
+        let least = self.least()?;
         SIDE_BY_SIDE.iter().find_map(|roles| {
-            if self.side_by_side(players, roles) >= LEAST {
+            if self.side_by_side(players, roles) >= least {
                 return None;
             }
             let these = players

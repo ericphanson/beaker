@@ -23,6 +23,7 @@ mod piece;
 #[path = "scene.rs"]
 mod scene;
 mod stage;
+mod table;
 
 #[cfg(test)]
 pub use scene::Seen;
@@ -38,7 +39,7 @@ use beaker::collage::geometry::wrap;
 use beaker::collage::joints::Joints;
 use beaker::collage::pattern::kaleidoscope::Way;
 use beaker::collage::print::Technique;
-use beaker::collage::{Aiming, Decoration, Layout, Look, Point, Scenery, Stance};
+use beaker::collage::{Aiming, Decoration, Layout, Look, Point, Scenery, Sizes, Stance};
 use beaker::count;
 use beaker::sort::{gather, Sort};
 use beaker::species::Name;
@@ -54,11 +55,13 @@ use self::choose::Chooser;
 use self::decorations::Decor;
 use self::film::Film;
 use self::fonts::Fonts;
-pub use self::panels::{text_field, title, DESIGNS};
+pub use self::panels::{text_field, title};
 use self::piece::{Original, Place};
 use self::stage::{Stage, Wish};
+#[cfg(test)]
+pub use self::table::knobs;
 use super::{Aside, Cx, Drawer, Title, Verb, View};
-use crate::collage::animation::{self as movement, Pace};
+use crate::collage::animation::{self as movement, Marks, Pace};
 use crate::collage::cutouts::{Cutout, NoCutout};
 use crate::collage::studio::{self, Answer, Desk, Order};
 use crate::collage::{
@@ -165,10 +168,8 @@ pub struct Collages {
     turning: Option<Knob>,
     /// When the last letter was typed, while somebody types.
     typed: Option<f64>,
-    /// Whether the knobs that matter less are there, too.
-    is_more: bool,
-    /// The design of which a phone shows the other knobs, because there is no room for all of them.
-    turned_over: Option<Kind>,
+    /// The tab of which a phone shows the rare settings, because there is no room for all of them.
+    turned_over: Option<table::Tab>,
     /// The seat of the bird that was touched.
     held: Option<u32>,
     touch: Option<Touch>,
@@ -286,7 +287,7 @@ impl View for Collages {
         }
         let seats = self.seats();
         let (there, out, unused) = match kind {
-            Kind::Scene => (self.scenes.count(), 0, 0),
+            Kind::Scene => (self.scenes.count(), self.scenes.without_place().len(), 0),
             _ => {
                 let out = self.left_out(&seats).len();
                 let unused = match kind {
@@ -1327,6 +1328,10 @@ impl Collages {
     fn knob_value(&self, knob: Knob) -> (f32, bool) {
         match knob {
             Knob::Piece | Knob::Angle => self.piece_value(knob),
+            Knob::Most | Knob::Own(Dial::Sizes) => {
+                let (value, is_own) = self.choice.recipe.value(knob, self.kind(), self.size);
+                (value.min(self.knob_range(knob)[1]), is_own)
+            }
             _ => {
                 let (mut value, is_own) = self.choice.recipe.value(knob, self.kind(), self.size);
                 if knob == Knob::Own(Dial::Symmetry) && !is_own {
@@ -1376,6 +1381,10 @@ impl Collages {
         let least = match knob {
             Knob::Own(Dial::Rings) => least.max(self.special_count() as f32),
             _ => least,
+        };
+        let most = match knob {
+            Knob::Most => most.min(self.ready().len().max(1) as f32),
+            _ => most,
         };
         limits.map_or([least, most, step], |(_, [least, most])| {
             [*least, *most, step]
@@ -2423,8 +2432,8 @@ impl Collages {
                     ..name
                 })
             };
-            let has_sizes = plan.style.dials.is_on(Dial::Sizes);
-            let has_sizes = has_sizes.unwrap_or(kind == Kind::Branch);
+            // How large a bird is in nature depends on its species.
+            let has_sizes = plan.style.sizes() != Sizes::Equal;
             if kind.has_names() && plan.style.has_names || has_sizes {
                 plan.names = plan.birds.iter().map(name).collect();
             }
@@ -2458,18 +2467,16 @@ impl Collages {
         if !(waits || is_saving && !birds.is_empty()) {
             birds.clone_from(&ready);
         }
-        let mut plan = plan(&birds);
-        if self.moves() {
-            // A print is a single picture, in which no bird could move.
-            plan.print = None;
-        }
+        let plan = plan(&birds);
         let is_from_photo = plan.is_from_photo;
         if is_from_photo && !self.original.is_ready() {
             let excerpt = its.and_then(|(photo, known)| self.original.read(photo, known, time));
             cx.actions.extend(excerpt.map(Action::Excerpt));
             return;
         }
-        let is_rough = self.turning.is_some() || self.is_dragging;
+        // The picture doesn't show how the birds move.
+        let is_turning = self.turning.is_some_and(|knob| Marks::of(knob).is_none());
+        let is_rough = is_turning || self.is_dragging;
         let cut = |birds: &[u32]| birds.iter().filter(|bird| self.cast.is_cut(**bird)).count();
         // Better cutouts show at once where birds can move. Other pictures are drawn anew when the last one is there.
         let before = last.filter(|last| is_open && last.plan.design == plan.design);
@@ -2634,8 +2641,9 @@ impl Collages {
     fn file_kinds(&self) -> (Vec<studio::Kind>, studio::Kind) {
         use studio::Kind::{Jpeg, Png, Svg};
         let recipe = &self.choice.recipe;
-        let is_lines = matches!(recipe.print, Some(Technique::Lines | Technique::Spiral));
-        let is_transparent = recipe.paper == Paper::Transparent && recipe.print.is_none();
+        let print = recipe.print_of(self.kind());
+        let is_lines = matches!(print, Some(Technique::Lines | Technique::Spiral));
+        let is_transparent = recipe.paper == Paper::Transparent && print.is_none();
         let kinds = if is_transparent {
             vec![Png]
         } else if is_lines {
@@ -2763,12 +2771,6 @@ impl Collages {
 
     pub fn shown_design(&self) -> Kind {
         self.kind()
-    }
-
-    /// The knobs of the design, also those behind "More".
-    pub fn knobs(&self) -> Vec<Knob> {
-        let (first, more) = self.choice.recipe.knobs(self.kind());
-        [first, more].concat()
     }
 
     pub fn dial(&self, dial: Dial) -> f32 {
@@ -3148,7 +3150,12 @@ impl Collages {
     }
 
     pub fn choose_format(&mut self, format: Format) {
-        self.commit(|choice| choice.recipe.format = Some(format));
+        self.set(|recipe| recipe.format = Some(format));
+    }
+
+    /// Changes several settings at once.
+    pub fn set(&mut self, change: impl FnOnce(&mut Recipe)) {
+        self.commit(|choice| change(&mut choice.recipe));
     }
 
     /// As after a browser has stopped the worker that makes the pictures.

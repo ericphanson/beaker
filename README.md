@@ -189,7 +189,7 @@ beaker collage photos/ --layout mosaic --main heron.jpg --adjust close=0   # all
 beaker collage photos/ --layout border --main heron.jpg --main wren.jpg   # the two birds take turns
 beaker collage photos/ --layout rosette --adjust rings=2,lean=20
 beaker collage photos/ --layout text --text HERON --adjust letters=poster
-beaker collage photos/ --layout pairs --adjust sizes=yes   # an eagle is larger than a wren
+beaker collage photos/ --layout pairs --adjust sizes=natural   # an eagle is larger than a wren
 beaker collage photos/ --layout heart --adjust times=4   # each bird four times
 ```
 

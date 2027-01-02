@@ -10,7 +10,6 @@ use crate::packing::{pack, settle, Room};
 use crate::place::{Place, Posed};
 use crate::reason::{Reason, Source, SAME_SIZE};
 use crate::setting::Setting;
-use crate::traits::drawn_sizes;
 use crate::Dial;
 
 /// How much larger the star is than others.
@@ -40,11 +39,7 @@ pub(crate) fn arrange(task: &Task, star: Option<usize>) -> Result<Arranged> {
     let mut birds = task.birds.clone();
     birds[star] = &as_photographed;
     let mut weights = task.weights.clone();
-    let own = match task.style.dials.is_on(Dial::Sizes) {
-        Some(true) => drawn_sizes(&task.birds)[star],
-        _ => 1.0,
-    };
-    let larger = own * task.style.dials.get(Dial::Middle).unwrap_or(LARGER);
+    let larger = task.sizes[star] * task.style.dials.get(Dial::Middle).unwrap_or(LARGER);
     weights[star] = larger;
     let areas = weights.iter().map(|weight| weight * weight).sum::<f32>();
     let size = (COVERED * task.canvas.x * task.canvas.y / areas).sqrt() * larger;
@@ -152,7 +147,7 @@ mod tests {
     use super::*;
     use crate::bird::Names;
     use crate::traits::{Flight, Gait, Life, Traits};
-    use crate::{arrange, made_up, Layout, Style};
+    use crate::{arrange, made_up, Layout, Sizes, Style};
 
     #[test]
     fn the_middle_bird_is_larger_than_others_of_its_size() {
@@ -177,11 +172,8 @@ mod tests {
             });
         }
         // How much larger the bird in the middle is than a usual one.
-        let larger = |star, middle, has_true_sizes| {
-            let dials = [
-                (Dial::Middle, middle),
-                (Dial::Sizes, f32::from(has_true_sizes)),
-            ];
+        let larger = |star, middle, sizes: Sizes| {
+            let dials = [(Dial::Middle, middle), (Dial::Sizes, sizes as u8 as f32)];
             let style = Style {
                 dials: dials.into_iter().collect(),
                 ..Style::of(Layout::Stare(Some(star)))
@@ -192,12 +184,16 @@ mod tests {
             let size = |k| places.iter().find(|place| place.bird == k).unwrap().size;
             size(star) / size(6)
         };
-        for has_true_sizes in [false, true] {
-            let by = larger(0, 300.0, has_true_sizes) / larger(0, 150.0, has_true_sizes);
+        for sizes in [Sizes::Equal, Sizes::Natural] {
+            let by = larger(0, 300.0, sizes) / larger(0, 150.0, sizes);
             assert!(by > 1.4, "{by}"); // The others are enlarged where there is room
         }
-        let [wren, crow] =
-            [0, 5].map(|star| larger(star, 150.0, true) / larger(star, 150.0, false));
+        let of_species = |star| {
+            let [natural, equal] =
+                [Sizes::Natural, Sizes::Equal].map(|sizes| larger(star, 150.0, sizes));
+            natural / equal
+        };
+        let [wren, crow] = [0, 5].map(of_species);
         assert!(wren < 0.7 && crow > 0.9, "{wren} {crow}");
     }
 }

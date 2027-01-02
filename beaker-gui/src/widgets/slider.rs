@@ -27,11 +27,6 @@ impl Slider<'_> {
         } else {
             super::touch_height(ui)
         };
-        self.show_in(ui, height)
-    }
-
-    /// The same where there is only so much room.
-    pub fn show_in(self, ui: &mut Ui, height: f32) -> Option<(f32, bool)> {
         let Self {
             name,
             value,

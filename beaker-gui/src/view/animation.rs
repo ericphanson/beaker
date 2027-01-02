@@ -18,7 +18,7 @@ use egui::{
 use super::panels::chip;
 use super::{pill, quiet, Collages};
 use crate::bones;
-use crate::collage::animation::{FileKind, Make, Motion, Move, Pace, MOST};
+use crate::collage::animation::{FileKind, Make, Motion, Pace};
 use crate::collage::studio::scene::Sheet;
 use crate::collage::studio::{film, Order as Any};
 use crate::collage::{self, Choice};
@@ -26,7 +26,7 @@ use crate::sheets::collage::can_share;
 use crate::style::{blue, bold, paper, sans, BODY};
 use crate::view::{Action, Cx, Verb};
 use crate::why;
-use crate::widgets::{self, knob, row, Button, Icon, Look, Segmented, Turned, KNOB};
+use crate::widgets::{self, Button, Icon, Look, Segmented};
 
 /// A joint is taken by a finger or a mouse that is so close to it, in points.
 const REACH: f32 = 28.0;
@@ -62,61 +62,6 @@ pub struct Animation {
     pointed: (Option<u32>, f64),
     /// Since when there was each hint over the picture, see `Collages::hint`.
     hints: [Option<f64>; 3],
-}
-
-/// A knob of the tab "Motion".
-struct Dial {
-    name: &'static str,
-    /// Its marks are at the same distance from each other.
-    marks: &'static [f32],
-    part: fn(&mut Motion) -> &mut f32,
-}
-
-/// Long names are not beside each other. The last one is only there if something moves in the wind.
-const DIALS: [Dial; 4] = [
-    Dial {
-        name: "How often",
-        marks: &[0.0, 0.5, 1.0, 2.0, 5.0, 10.0],
-        part: |motion| &mut motion.lively.often,
-    },
-    Dial {
-        name: "Speed",
-        marks: &[0.25, 0.5, 1.0, 2.0],
-        part: |motion| &mut motion.lively.speed,
-    },
-    Dial {
-        name: "How much",
-        marks: &[0.0, 0.5, 1.0, 1.5],
-        part: |motion| &mut motion.lively.much,
-    },
-    Dial {
-        name: "Wind",
-        marks: &[0.0, 0.5, 1.0, 2.0, 3.0],
-        part: |motion| &mut motion.wind,
-    },
-];
-
-impl Dial {
-    /// Where a value is, from 0 to the number of the last mark.
-    fn place(&self, value: f32) -> f32 {
-        let pairs = self.marks.windows(2);
-        let part = |pair: &[f32]| ((value - pair[0]) / (pair[1] - pair[0])).clamp(0.0, 1.0);
-        pairs.map(part).sum()
-    }
-
-    /// The round value at a place.
-    fn value(&self, place: f32) -> f32 {
-        let last = (place as usize).min(self.marks.len() - 2);
-        let [from, to] = [self.marks[last], self.marks[last + 1]];
-        let value = from + (to - from) * (place - last as f32);
-        let parts = match value {
-            ..0.5 => 100.0,
-            ..=2.0 => 20.0,
-            ..=3.0 => 10.0,
-            _ => 2.0,
-        };
-        (value * parts).round() / parts
-    }
 }
 
 struct Tags {
@@ -723,90 +668,6 @@ impl Collages {
         }
     }
 
-    /// A knob for a part of the motion. Returns its new value, and whether that is the last one.
-    pub(super) fn turn_motion(
-        &mut self,
-        turned: Option<Turned>,
-        to: impl Fn(&mut Motion, Option<f32>),
-    ) {
-        let (value, is_done) = match turned {
-            None => return,
-            Some(Turned::To(value)) => (Some(value), false),
-            Some(Turned::Done(value)) => (Some(value), true),
-            Some(Turned::Reset) => (None, true),
-        };
-        self.begin();
-        to(&mut self.choice.recipe.motion, value);
-        if is_done {
-            self.commit(|_| {});
-        }
-    }
-
-    /// How often and how much the birds move, how fast, and in a collage, which motions there are.
-    pub(super) fn show_motion(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        const GAP: f32 = 4.0;
-        let is_desk = cx.frame.is_desk();
-        let has_ground = self.kind().has_ground();
-        let has_wind = has_ground && self.scenes.shows(|plan| plan.has_wind);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = GAP;
-            // The others stay where they are if there is no wind.
-            let count = DIALS.len() as f32;
-            let width = (ui.available_width() - (count - 1.0) * GAP) / count;
-            let width = width.min(KNOB.x);
-            for dial in &DIALS[..if has_wind { 4 } else { 3 }] {
-                let value = *(dial.part)(&mut self.choice.recipe.motion);
-                let usual = *(dial.part)(&mut Motion::default());
-                let (text, is_own) = (format!("{:.0}%", 100.0 * value), value != usual);
-                let range = [0.0, dial.marks.len() as f32 - 1.0, 0.1];
-                let place = dial.place(value);
-                let turned = knob(ui, width, dial.name, &text, place, range, false, is_own);
-                self.turn_motion(turned, |motion, place| {
-                    *(dial.part)(motion) = place.map_or(usual, |at| dial.value(at));
-                });
-            }
-        });
-        if has_ground {
-            return;
-        }
-        ui.add_space(if is_desk { 10.0 } else { 6.0 });
-        let mut touched = None;
-        row(ui, "moves", 6.0, is_desk, |row| {
-            for one in Move::ALL {
-                let is_on = !self.choice.recipe.motion.off.contains(&one);
-                if row.item(false, |ui| chip(ui, one.title(), is_on)) {
-                    touched = Some(one);
-                }
-            }
-        });
-        if let Some(one) = touched {
-            self.commit(|choice| {
-                let off = &mut choice.recipe.motion.off;
-                if !off.remove(&one) {
-                    off.insert(one);
-                }
-            });
-        }
-        if is_desk {
-            ui.add_space(10.0);
-            quiet(ui, "Birds that fly in their photo beat their wings. The others flick their tails, and can hop.");
-        }
-    }
-
-    /// How many birds a scene can have at most.
-    pub(super) fn show_most(&mut self, ui: &mut Ui) {
-        let most = self.ready().len().min(MOST);
-        let value = self.choice.recipe.motion.most.min(most);
-        let is_own = self.choice.recipe.motion.most != Motion::default().most;
-        let range = [1.0, most as f32, 1.0];
-        let (text, value) = (value.to_string(), value as f32);
-        let turned = knob(ui, KNOB.x, "How many", &text, value, range, false, is_own);
-        self.turn_motion(turned, |motion, value| {
-            let usual = Motion::default().most;
-            motion.most = value.map_or(usual, |value| value.round() as usize);
-        });
-    }
-
     /// How the birds move. While a knob is turned, that is as before.
     pub(super) fn motion(&self) -> Motion {
         let before = self.before.as_ref().map(|(choice, _)| choice);
@@ -1025,44 +886,5 @@ impl Collages {
     pub fn print_dots(&mut self) {
         let dots = beaker::collage::print::Technique::Inks;
         self.commit(|choice| choice.recipe.print = Some(dots));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use beaker_animation::{Lively, Wind};
-
-    use super::*;
-
-    #[test]
-    fn a_dial_has_round_values_up_to_what_the_library_allows() {
-        for dial in &DIALS {
-            let of = |mut motion: Motion| *(dial.part)(&mut motion);
-            let [least, most] = [(Lively::LEAST, 0), (Lively::MOST, 1)].map(|(lively, end)| {
-                of(Motion {
-                    lively,
-                    wind: Wind::STRENGTHS[end],
-                    ..Motion::default()
-                })
-            });
-            let last = dial.marks.len() - 1;
-            assert_eq!(
-                [dial.marks[0], dial.marks[last]],
-                [least, most],
-                "{}",
-                dial.name
-            );
-            assert!(dial.marks.contains(&of(Motion::default())));
-            // Each key goes on, in both directions.
-            for (from, by) in [(0.0, 0.1), (last as f32, -0.1)] {
-                let mut place = from;
-                let mut value = dial.value(from);
-                while (0.0..last as f32).contains(&(place + by)) {
-                    let next = dial.value(place + by);
-                    assert!((next - value) * by > 0.0, "{}: {value}, {next}", dial.name);
-                    (place, value) = (dial.place(next), next);
-                }
-            }
-        }
     }
 }

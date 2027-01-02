@@ -13,7 +13,6 @@ use beaker_collage::reason::{capitalized, number, Reason, Source};
 use beaker_collage::traits::{Flight, Life};
 use beaker_collage::Perch;
 
-use super::room::LEAST;
 use super::{Planner, Player, Why, LEFT_OUT, TOGETHER};
 use crate::dice::{shuffle, For};
 use crate::pace::{Side, Way, TURNS};
@@ -706,12 +705,10 @@ impl Planner {
         if let Some(player) = lost {
             return Some((player.bird, name(&rows.perches)));
         }
-        if self.sizes.meter.is_none() || self.choice.squeeze {
-            return None;
-        }
+        let least = self.least()?;
         let (full, _) = self.full();
         for ((groups, gaps), perch) in self.beside(&rows, full).iter().zip(&rows.perches) {
-            if self.room(groups, gaps, perch, full).min(rows.less) >= LEAST {
+            if self.room(groups, gaps, perch, full).min(rows.less) >= least {
                 continue;
             }
             let here = groups
@@ -719,7 +716,7 @@ impl Planner {
                 .flatten()
                 .filter(|seat| !is_first(seat.player));
             // One whose head would be above the picture leaves before its neighbors.
-            let is_high = |seat: &Seat| self.headroom(seat.player, perch) < LEAST;
+            let is_high = |seat: &Seat| self.headroom(seat.player, perch) < least;
             let last = here.max_by_key(|seat| (is_high(seat), rank(seat.player.bird)));
             if let Some(seat) = last {
                 return Some((seat.player.bird, name(std::slice::from_ref(perch))));

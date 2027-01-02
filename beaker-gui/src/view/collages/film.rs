@@ -111,19 +111,6 @@ impl Film {
 
     /// A small picture with its name below. Returns whether it was touched.
     pub fn tile(&mut self, ui: &mut Ui, id: u32, name: &str, side: f32, is_chosen: bool) -> bool {
-        self.picture(ui, id, name, vec2(side, side + NAME), is_chosen)
-    }
-
-    /// The same without the name if it has no room.
-    pub fn picture(
-        &mut self,
-        ui: &mut Ui,
-        id: u32,
-        name: &str,
-        room: egui::Vec2,
-        is_chosen: bool,
-    ) -> bool {
-        let side = room.x;
         let paint = |ui: &Ui, rect: Rect| {
             self.seen.insert(id);
             let picture = self.pictures.get(&id);
@@ -133,14 +120,15 @@ impl Film {
                 ui.painter().image(texture.id(), rect, uv, Color32::WHITE);
             }
         };
-        tile(ui, name, vec2(side, side), room, is_chosen, paint)
+        let size = vec2(side, side);
+        tile(ui, name, size, size, is_chosen, paint)
     }
 }
 
 /// The height of a name below a picture.
-pub const NAME: f32 = 24.0;
+const NAME: f32 = 24.0;
 
-/// A picture of this size with its name below, if there is room for it. Returns whether it was touched.
+/// A picture of this size in the middle of `room`, with its name below. Returns whether it was touched.
 pub fn tile(
     ui: &mut Ui,
     name: &str,
@@ -149,9 +137,8 @@ pub fn tile(
     is_chosen: bool,
     paint: impl FnOnce(&Ui, Rect),
 ) -> bool {
-    let width = room.x;
-    let (rect, response) = ui.allocate_exact_size(room, Sense::click());
-    let picture = Rect::from_min_size(rect.min, vec2(width, width));
+    let (rect, response) = ui.allocate_exact_size(room + vec2(0.0, NAME), Sense::click());
+    let picture = Rect::from_min_size(rect.min, room);
     let picture = Rect::from_center_size(picture.center(), size);
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
@@ -163,15 +150,10 @@ pub fn tile(
             let line = egui::Stroke::new(3.0_f32, blue());
             painter.rect_stroke(picture.shrink(0.5), 3.0, line, ring);
         }
-        if room.y >= width + NAME {
-            let color = if is_chosen { ink() } else { pencil() };
-            let text = widgets::elided(painter, name, sans(SMALL), color, width + 6.0);
-            let at = pos2(
-                rect.center().x - text.size().x / 2.0,
-                rect.top() + width + 6.0,
-            );
-            painter.galley(at, text, color);
-        }
+        let color = if is_chosen { ink() } else { pencil() };
+        let text = widgets::elided(painter, name, sans(SMALL), color, room.x + 8.0);
+        let left = rect.center().x - text.size().x / 2.0;
+        painter.galley(pos2(left, rect.top() + room.y + 6.0), text, color);
     }
     widgets::focus_ring(ui, &response, picture.expand(3.0));
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_chosen, name));

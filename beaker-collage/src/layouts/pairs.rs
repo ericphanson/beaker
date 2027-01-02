@@ -50,6 +50,7 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
     let as_one = Task {
         birds: joined.iter().collect(),
         weights: vec![1.0; couples.len()],
+        sizes: vec![1.0; couples.len()],
         largest: couples.iter().map(largest).collect(),
         usual: task.usual,
         sides: vec![None; couples.len()],

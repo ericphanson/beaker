@@ -14,8 +14,8 @@ use beaker::collage::print::{self, Inks, Print, Scene, Technique};
 use beaker::collage::svg::{self, Sheet};
 use beaker::collage::{
     arrange, backdrop, credit, credits, decor, from_photo, ground, save_memory, text, Arrangement,
-    Backdrop, Bird, Credit, Decoration, Design, Dial, Finish, FromPhoto, Layout, Pattern, Place,
-    Point, Reason, Shape, Source, Style, LEFT_OUT,
+    Backdrop, Bird, Credit, Decoration, Design, Dial, Dials, Finish, FromPhoto, Layout, Pattern,
+    Place, Point, Reason, Shape, Sizes, Source, Style, LEFT_OUT,
 };
 use beaker::count;
 use beaker::geometry::PixelRect;
@@ -30,7 +30,9 @@ use super::cast::{hidden, Cast, Scissors, Told};
 use super::page::{Aside, Before, Finished};
 use super::scene::{self, Ready, Set, Wanted};
 use super::{check_usage, find, real, save_as, standard_input, Job};
-use crate::cli::{hold_birds, Background, Collage, Decorations, General, PageOfCredits, Target};
+use crate::cli::{
+    hold_birds, Arranged, Background, Collage, Decorations, General, PageOfCredits, Target,
+};
 use crate::progress;
 
 /// A scene has at most this many birds, as in `beaker animate --birds`.
@@ -71,8 +73,16 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
     );
     // The species also tell how large the birds are, and where they are in a scene.
     let is_branch = args.design() == Some(&Design::Layout(Layout::Branch));
-    let has_sizes = args.adjust.contains(&(Dial::Sizes, 1.0))
-        || is_branch && !args.adjust.contains(&(Dial::Sizes, 0.0));
+    let has_sizes = match args.design() {
+        Some(Design::Layout(layout)) => {
+            let style = Style {
+                dials: dials(args),
+                ..Style::of(layout.clone())
+            };
+            style.sizes() != Sizes::Equal
+        }
+        _ => false,
+    };
     let has_names = (has_places_for_names || is_scene) && !args.no_names || has_sizes;
     // The page shows the birds also if the collage itself needs no cutouts.
     let has_page = args.page.credits.is_some();
@@ -428,11 +438,14 @@ fn check(args: &Collage) -> Result<()> {
             Pattern::Rosette => "--adjust facing=on needs mirrored birds: leave out --no-mirror",
             _ => "with --no-mirror, --adjust frieze can only be mixed, one-way or tumbling",
         };
-        let dials = args.adjust.iter().copied().collect();
-        check_usage(!pattern.needs_mirrors(&dials), why)?;
+        check_usage(!pattern.needs_mirrors(&dials(args)), why)?;
     }
     for (dial, _) in &args.adjust {
-        let dials = args.design().map_or(&[][..], Dial::of);
+        let dials = match &args.layout {
+            Some(Arranged::Design(design)) => Dial::of(design),
+            Some(Arranged::Scene) => &Dial::OF_SCENE,
+            None => &[],
+        };
         let names = Vec::from_iter(dials.iter().map(|dial| dial.facts().name));
         let name = dial.facts().name;
         let why = match &names[..] {
@@ -609,6 +622,7 @@ fn planned(cast: &Cast, set: Option<Set>, args: &Collage) -> Result<Ready> {
         decorations: args.decorations.as_ref(),
         size: canvas(args.size),
         seed: args.seed,
+        sizes: dials(args).sizes().unwrap_or(Sizes::Natural),
         most: MOST,
     };
     let choice = scene::choice(cast, set.as_ref(), &wanted);
@@ -883,10 +897,14 @@ pub fn style(args: &Collage, layout: Layout, main: Option<usize>) -> Style {
         may_mirror: !args.no_mirror,
         spacing: args.spacing.unwrap_or(usual.spacing),
         has_names: !args.no_names,
-        dials: args.adjust.iter().copied().collect(),
+        dials: dials(args),
         seed: args.seed,
         ..usual
     }
+}
+
+fn dials(args: &Collage) -> Dials {
+    args.adjust.iter().copied().collect()
 }
 
 fn choices(args: &Collage) -> Choices {
@@ -912,7 +930,7 @@ fn choices(args: &Collage) -> Choices {
         piece: args.piece,
         repeat: None,
         seed: args.seed,
-        dials: args.adjust.iter().copied().collect(),
+        dials: dials(args),
     }
 }
 

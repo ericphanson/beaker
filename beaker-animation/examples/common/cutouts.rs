@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 pub use beaker_animation::scene::paint::skin;
 use beaker_animation::scene::{Choice, Plot};
 use beaker_animation::{Lively, SECONDS};
-use beaker_collage::{image, About, Bird};
+use beaker_collage::{image, About, Bird, Sizes};
 use rayon::prelude::*;
 use serde_json::Value;
 
@@ -89,6 +89,7 @@ pub fn choice(keys: Vec<u32>, seed: u64) -> Choice {
         expected: 0,
         coming: Vec::new(),
         squeeze: false,
+        sizes: Sizes::Natural,
         there: Vec::new(),
         wanted: Vec::new(),
         plants: Vec::new(),

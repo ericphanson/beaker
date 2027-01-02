@@ -12,6 +12,7 @@ use egui::{
     TextureHandle, TextureOptions, Ui, Vec2,
 };
 
+use super::animation::Bend;
 use crate::collage::studio::{Answer, Arranged, Told};
 use crate::collage::Hand;
 use crate::stir::{self, Bulge, Stir, Way};
@@ -110,6 +111,8 @@ pub struct Stage {
     pub drawn: u64,
     pub problem: Option<String>,
     time: f64,
+    /// As in the last `Wish`.
+    hands: BTreeMap<u32, Hand>,
     /// Where the canvas was.
     pub canvas: Option<Rect>,
     /// What answers to a tap in a pattern or a print, where it is no picture of its own, in fractions of the canvas.
@@ -138,7 +141,7 @@ pub struct Wish<'a> {
     pub pin: Option<Point>,
     pub is_transparent: bool,
     /// Bends the picture of a bird that moves.
-    pub bend: Option<super::animation::Bend<'a>>,
+    pub bend: Option<Bend<'a>>,
 }
 
 /// For pictures that are shown smaller than they are.
@@ -432,6 +435,7 @@ impl Stage {
     /// Paints the collage, and moves the birds.
     pub fn paint(&mut self, ui: &Ui, canvas: Rect, birds: &[Bird], wish: &Wish) {
         self.canvas = Some(canvas);
+        self.hands.clone_from(wish.hands);
         let time = ui.input(|input| input.time);
         let seconds = (time - self.time).clamp(0.0, 0.1) as f32;
         self.time = time;
@@ -512,6 +516,30 @@ impl Stage {
         let edge = Stroke::new(1.0_f32, hair());
         ui.painter()
             .rect_stroke(canvas, 0.0, edge, egui::StrokeKind::Outside);
+    }
+
+    /// Paints the picture as it was, while another piece is made that will take its place.
+    pub fn paint_last(&mut self, ui: &Ui, canvas: Rect, birds: &[Bird], bend: Bend) {
+        let hands = std::mem::take(&mut self.hands);
+        let wish = Wish {
+            look: None,
+            aiming: Aiming {
+                max_turn: 0.0,
+                may_mirror: false,
+                slack: 0.0,
+            },
+            is_moving: false,
+            hands: &hands,
+            grown: 1.0,
+            held: None,
+            handle: None,
+            turning: None,
+            hidden: None,
+            pin: None,
+            is_transparent: false,
+            bend: Some(bend),
+        };
+        self.paint(ui, canvas, birds, &wish);
     }
 
     fn paint_birds(

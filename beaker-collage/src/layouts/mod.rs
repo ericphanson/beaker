@@ -24,7 +24,7 @@ use crate::geometry::{median, Point};
 use crate::place::Place;
 use crate::reason::Reason;
 use crate::setting::Setting;
-use crate::{Gaze, Layout, Style};
+use crate::{Gaze, Layout, Sizes, Style};
 
 /// What a layout has decided about the birds of a [`Task`].
 #[derive(Default)]
@@ -50,6 +50,8 @@ pub(crate) struct Task<'a> {
     pub birds: Vec<&'a Bird>,
     /// The size that each bird should have, compared with the others. About 1.
     pub weights: Vec<f32>,
+    /// The part of that which comes from its species.
+    pub sizes: Vec<f32>,
     /// The size at which each bird would have to be enlarged, if the canvas keeps its size.
     pub largest: Vec<f32>,
     /// The estimated size of a bird with weight 1.
@@ -118,8 +120,10 @@ pub(crate) fn there(style: &Style, look: Look) -> &'static str {
 impl Task<'_> {
     /// The size of each bird, compared with the others, so that they look alike. Birds with small heads
     /// look small, and all heads have the same size if `heads` is 1. If it is 0, only bodies count. No bird gets so
-    /// large that it would have to be enlarged.
+    /// large that it would have to be enlarged. With true sizes, heads don't matter.
     pub fn even(&self, heads: f32) -> Vec<f32> {
+        let is_true = self.style.sizes() == Sizes::True;
+        let heads = if is_true { 0.0 } else { heads };
         let head = |bird: &Bird| bird.head.map(|(_, size)| size).filter(|size| *size > 0.0);
         let usual = median(self.birds.iter().filter_map(|bird| head(bird))).unwrap_or(1.0);
         let even = |k: usize| {

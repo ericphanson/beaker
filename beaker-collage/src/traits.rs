@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::bird::Bird;
+use crate::dial::Sizes;
 use crate::geometry::median;
 use crate::pose::Pose;
 
@@ -236,14 +237,18 @@ pub fn together(others: usize) -> f32 {
     libm::powf(1.0 + others as f32, 0.6)
 }
 
-/// How large to draw these birds compared with each other, so that an eagle is larger than a wren, but the wren can still be
-/// seen. Birds without a name are as large as the usual one.
-pub(crate) fn drawn_sizes(birds: &[&Bird]) -> Vec<f32> {
+/// How large to draw these birds compared with the usual one of them. Birds without a name are as large as that one.
+pub(crate) fn drawn_sizes(birds: &[&Bird], sizes: Sizes) -> Vec<f32> {
+    // With natural sizes, a wren can still be seen beside an eagle.
+    let [least, most] = match sizes {
+        Sizes::True => [0.05, 20.0],
+        _ => [0.45, 2.2],
+    };
     let size = |bird: &&Bird| {
         let traits = bird.about.names.as_ref()?.traits?;
         Some(traits.size(bird.about.pose == Some(Pose::Flying)) * together(bird.about.others))
     };
     let usual = median(birds.iter().filter_map(size)).unwrap_or(1.0);
-    let drawn = |bird| size(bird).map_or(1.0, |size| libm::sqrtf(size / usual).clamp(0.45, 2.2));
+    let drawn = |bird| size(bird).map_or(1.0, |size| sizes.times(size / usual).clamp(least, most));
     birds.iter().map(drawn).collect()
 }

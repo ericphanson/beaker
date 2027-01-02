@@ -1183,7 +1183,9 @@ fn adjustments() -> String {
         let has = designs
             .iter()
             .filter(|(_, design)| Dial::of(design).contains(&dial));
-        let places = Vec::from_iter(has.map(|(name, _)| *name)).join(", ");
+        let scene = Dial::OF_SCENE.contains(&dial).then_some("scene");
+        let places = Vec::from_iter(scene.into_iter().chain(has.map(|(name, _)| *name)));
+        let places = places.join(", ");
         let facts = dial.facts();
         let [least, most, _] = facts.range;
         let values = match facts.scale {

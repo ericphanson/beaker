@@ -14,7 +14,7 @@ use beaker::animation::scene::{
 use beaker::animation::{Lively, Rig, Scene, Skin, Way, Wish};
 use beaker::collage::geometry::median;
 use beaker::collage::{
-    arrange, backdrop, save_memory, Bird, Decoration, Design, Layout, Names, Reason, Shape,
+    arrange, backdrop, save_memory, Bird, Decoration, Design, Layout, Names, Reason, Shape, Sizes,
     LEFT_OUT,
 };
 use beaker::count;
@@ -603,6 +603,7 @@ fn in_scene(
             decorations: args.decorations.as_ref(),
             size: args.size,
             seed: args.seed,
+            sizes: Sizes::Natural,
             most: args.birds.into(),
         },
     );

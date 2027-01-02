@@ -11,14 +11,13 @@ use crate::geometry::{Point, Rect};
 use crate::place::Place;
 use crate::setting::{Caption, Lettering, Setting};
 use crate::text::{captions, Line};
-use crate::traits::drawn_sizes;
 use crate::typeface::Typeface;
 use crate::{Dial, Dials, Look};
 
 /// How much heads count for the sizes of the birds.
 const HEADS: f32 = 0.55;
 /// Birds with long tails or open wings get smaller, so that none is larger than this, in sizes. Width
-/// matters a little less than height. With true sizes, this is for a bird of the usual size, and an eagle can be larger.
+/// matters a little less than height. This is for a species of the usual size, so an eagle can be larger.
 const LONGEST: f32 = 1.75;
 const WIDE: f32 = 0.8;
 /// The space at the edges, as a fraction of the shorter side of the canvas.
@@ -62,11 +61,7 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
     let count = task.birds.len();
     let square = (canvas.x * canvas.y / count.max(1) as f32).sqrt();
     let text = (TEXT * square).clamp(TEXTS[0] * short, TEXTS[1] * short);
-    let longest = match task.style.dials.is_on(Dial::Sizes) {
-        Some(true) => drawn_sizes(&task.birds),
-        _ => vec![1.0; count],
-    };
-    let longest = longest.iter().map(|size| LONGEST * size);
+    let longest = task.sizes.iter().map(|size| LONGEST * size);
     let cells = longest.enumerate();
     let cells = cells.map(|(k, longest)| cell(task, k, longest, text, LONG * square));
     let mut cells = Vec::from_iter(cells);

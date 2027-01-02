@@ -14,7 +14,7 @@ use egui::{
 
 use super::backdrops::{background, part, texture, DECORATIONS, SMALL_ONES};
 use super::decorations::turning;
-use super::panels::{size_of_swatch, swatch, title, RADIO};
+use super::panels::{size_of_swatch, swatch, title, PICTURE, RADIO};
 use super::Collages;
 use crate::collage::Paper;
 use crate::examples;
@@ -26,11 +26,13 @@ use crate::tiles::Picture;
 use crate::view::{Action, Cx};
 use crate::widgets::{self, row, Button, Icon};
 
-/// How many a panel shows, and how many of one's own photos. Beside a scene, these are among the few.
+/// How many a panel shows, and how many of one's own photos. For a scene, these are among the few.
 const FEW: usize = 7;
 const OWN: usize = 3;
 /// The width of the button in a panel that leads to all of them.
 const ALL: f32 = 64.0;
+/// The side of the pictures in a panel on a computer, where five are beside each other.
+const SIDE: f32 = 52.0;
 /// The space between the pictures on the page, and the line with a name below each.
 const GAP: f32 = 8.0;
 const LINE: f32 = 22.0;
@@ -61,6 +63,15 @@ impl Shelf {
             Self::Backgrounds => "backgrounds",
             Self::Decorations => "decorations",
             Self::Scenes => "scenes",
+        }
+    }
+
+    /// The name of the button with which beaker chooses.
+    fn auto(self) -> Option<&'static str> {
+        match self {
+            Self::Backgrounds => None,
+            Self::Decorations => Some("Decorate for me"),
+            Self::Scenes => Some("Auto"),
         }
     }
 
@@ -446,10 +457,11 @@ impl Collages {
         }
     }
 
-    /// The row in a panel: a few that suit the birds, and the way to all of them. Below it, if there is room, a line about the
-    /// one that is chosen.
-    pub fn few(&mut self, ui: &mut Ui, cx: &mut Cx, shelf: Shelf, side: f32, has_line: bool) {
+    /// The row in a panel: a few that suit the birds, and the way to all of them. On a computer, it is a grid, with a line below it
+    /// about the background that is chosen.
+    pub fn few(&mut self, ui: &mut Ui, cx: &mut Cx, shelf: Shelf) {
         let (is_desk, is_scene) = (cx.frame.is_desk(), shelf == Shelf::Scenes);
+        let side = if is_desk { SIDE } else { PICTURE };
         let mut few = self.suiting_things(cx, shelf);
         let is_known = !few.is_empty();
         let own = self.own_photos(shelf);
@@ -476,23 +488,16 @@ impl Collages {
             }
         }
         few.splice(0..0, guests.iter().copied());
-        // On a computer, all panels are in one column, and this one may be below the edge.
-        let place = Rect::everything_below(ui.cursor().top());
-        let previews = match ui.is_rect_visible(place) {
-            true => match shelf {
-                Shelf::Backgrounds | Shelf::Scenes => self.backdrops.previews(ui.ctx()),
-                Shelf::Decorations => self.decor.previews(ui.ctx()),
-            }
-            .cloned(),
-            false => None,
+        let previews = match shelf {
+            Shelf::Backgrounds | Shelf::Scenes => self.backdrops.previews(ui.ctx()),
+            Shelf::Decorations => self.decor.previews(ui.ctx()),
         };
+        let previews = previews.cloned();
         let (mut chosen, is_opened) = (None, Cell::new(false));
         let (mut photo, mut is_choosing, mut is_auto) = (None, false, false);
         let own = self.own_backgrounds(ui, cx, side, own.into_iter());
         let now = self.own_photo(shelf);
         let all = format!("All {}", shelf.count());
-        // On a computer, it has a place in the grid of a scene.
-        let wide = if is_desk && is_scene { side } else { ALL };
         let tile = |ui: &mut Ui, what: What| {
             let is_in = taken.iter().any(|(one, _)| *one == what);
             let is_coming = matches!(what, What::Decoration(one) if is_in && !self.decor.has(one));
@@ -515,16 +520,18 @@ impl Collages {
             swatch(ui, &what.title(), side, what.role(), is_in, paint)
         };
         let mut tiles = |ui: &mut Ui| {
-            let gap = if is_desk && is_scene { 0.0 } else { 4.0 };
+            let gap = if is_desk { 0.0 } else { 4.0 };
             row(ui, ("few", shelf), gap, is_desk, |row| {
-                if is_scene {
-                    let is_now = now.is_none() && taken.is_empty();
+                // For a collage, it is among the colors.
+                if let Some(name) = shelf.auto() {
+                    let is_now = is_scene && now.is_none() && taken.is_empty();
+                    let role = if is_scene { RADIO } else { Role::Button };
                     let paint = |painter: &Painter, place: Rect| {
                         painter.rect_filled(place, 6.0, field());
                         let (middle, font) = (Align2::CENTER_CENTER, medium(12.0));
                         painter.text(place.center(), middle, "Auto", font, ink());
                     };
-                    is_auto = row.item(is_now, |ui| swatch(ui, "Auto", side, RADIO, is_now, paint));
+                    is_auto = row.item(is_now, |ui| swatch(ui, name, side, role, is_now, paint));
                 }
                 for (number, name, picture) in &own {
                     let is_in = now == Some(*number);
@@ -559,7 +566,7 @@ impl Collages {
                     });
                 }
                 if is_desk {
-                    is_opened.set(row.item(false, |ui| all_of_them(ui, &all, vec2(wide, side))));
+                    is_opened.set(row.item(false, |ui| all_of_them(ui, &all, vec2(side, side))));
                 }
             });
         };
@@ -576,8 +583,10 @@ impl Collages {
         if let Some(what) = chosen {
             self.take(shelf, what);
         }
-        if is_auto {
+        if is_auto && is_scene {
             self.put_behind_scene(None, None);
+        } else if is_auto {
+            self.decorate_for_me();
         }
         // The same once more takes it away.
         if let Some(photo) = photo.filter(|_| is_scene) {
@@ -598,7 +607,7 @@ impl Collages {
         if is_opened.get() {
             cx.act(Action::Enter(Step::Library(shelf)));
         }
-        if has_line {
+        if is_desk && shelf != Shelf::Decorations {
             // The line has its place also while nothing is chosen.
             let (mut place, width) = (ui.cursor(), ui.available_width());
             place.set_width(width);

@@ -50,6 +50,33 @@ pub enum Scale {
 /// The words of a switch.
 pub const SWITCH: [&str; 2] = ["no", "yes"];
 
+/// How large birds are beside each other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Sizes {
+    /// All birds are about equally large.
+    Equal,
+    /// Large species are larger, but not by as much as in nature, where a swan is ten times as large as a wren.
+    Natural,
+    /// As in nature. In a place whose scale is known, they are exactly as large as they would be there.
+    True,
+}
+
+impl Sizes {
+    pub const ALL: [Self; 3] = [Self::Equal, Self::Natural, Self::True];
+
+    /// How much larger to draw a bird that is so many times as large as the usual one in nature.
+    pub fn times(self, ratio: f32) -> f32 {
+        match self {
+            Self::Equal => 1.0,
+            Self::Natural => libm::sqrtf(ratio),
+            Self::True => ratio,
+        }
+    }
+}
+
+/// The names of [`Sizes::ALL`].
+pub const SIZES: [&str; 3] = ["equal", "natural", "true"];
+
 /// A row of the table.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Facts {
@@ -87,6 +114,9 @@ impl Dial {
         Self::Zoom,
         Self::Size,
     ];
+
+    /// What can be turned about a scene.
+    pub const OF_SCENE: [Self; 1] = [Self::Sizes];
 
     /// What can be turned about a design. The first ones matter most.
     pub fn of(design: &Design) -> &'static [Self] {
@@ -146,7 +176,7 @@ impl Dial {
             Self::Wires => ("wires", (Count, [1.0, 9.0, 1.0]), None),
             Self::Rows => ("rows", (Count, [1.0, 16.0, 1.0]), None),
             Self::Depth => ("depth", (Percent, [0.0, 90.0, 5.0]), None),
-            Self::Sizes => ("sizes", words(&SWITCH), Some(0.0)),
+            Self::Sizes => ("sizes", words(&SIZES), None),
             Self::Bough => ("bough", words(&BOUGHS), None),
             Self::Second => ("second", words(&SECONDS), None),
             Self::Right => ("right", words(&SWITCH), None),
@@ -180,7 +210,7 @@ impl Dial {
             Self::Wires => "number of wires, if the birds have room",
             Self::Rows => "number of rows, if the birds have room",
             Self::Depth => "how much smaller the birds far away are",
-            Self::Sizes => "draw large species larger than small ones",
+            Self::Sizes => "how much larger large species are than small ones",
             Self::Bough => "plant on which the birds sit",
             Self::Second => "another plant",
             Self::Right => "the bough comes in from the right",
@@ -370,6 +400,12 @@ impl Dials {
     /// Whether a switch is on.
     pub fn is_on(&self, dial: Dial) -> Option<bool> {
         self.count(dial).map(|value| value > 0)
+    }
+
+    /// How large birds are beside each other, if somebody has chosen it.
+    pub fn sizes(&self) -> Option<Sizes> {
+        let word = self.count(Dial::Sizes)?;
+        Sizes::ALL.get(word).copied()
     }
 
     /// The position in a list that comes after a first word, which stands for the best one.

@@ -34,7 +34,7 @@ use std::ops::Range;
 use beaker_collage::bough::Planted;
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::traits::Traits;
-use beaker_collage::{Bird, Perch, Place, Scenery};
+use beaker_collage::{Bird, Perch, Place, Scenery, Sizes};
 use beaker_world::Floor;
 pub use beaker_world::Input;
 use serde::{Deserialize, Serialize};
@@ -278,6 +278,9 @@ pub struct Choice {
     pub plot: Plot,
     /// How much of the [light of the place](Stage::light) is on the birds, from 0 to 1. With 0, they look as in their photos.
     pub light: f32,
+    /// How large birds are beside each other. Usually [`Sizes::Natural`], and in a place whose scale is known, all of them are then
+    /// as large as they would be there, or larger by the same factor if nobody would see them.
+    pub sizes: Sizes,
     /// At most this many birds. If there are more, the scene has the clearest ones, of as many species as possible.
     pub most: usize,
     /// How many birds there will be if more of them come with [`Scene::fill`]. The first ones are then only so large that the others
@@ -287,7 +290,8 @@ pub struct Choice {
     /// stage and for the sizes, and get their places with [`Scene::fill`] when they come.
     pub coming: Vec<usize>,
     /// Whether all birds get smaller if they don't fit beside each other in a place whose scale is known. Otherwise, only as many are
-    /// there as have room at their true size. That is for somebody who has chosen how many birds there are.
+    /// there as have room at their true size. That is for somebody who has chosen how many birds there are, but not for
+    /// [`Sizes::True`].
     pub squeeze: bool,
     /// The birds of the list that are in the photo behind the scene already.
     pub there: Vec<usize>,

@@ -10,7 +10,7 @@ use beaker::animation::scene::air::Air;
 use beaker::animation::scene::paint::skin;
 use beaker::animation::scene::{self, Choice, Painter, Plot, Stage};
 use beaker::animation::{Lively, Scene, Skin, SECONDS};
-use beaker::collage::{bough, credit, Bird, Credit, Decoration, Point};
+use beaker::collage::{bough, credit, Bird, Credit, Decoration, Point, Sizes};
 use beaker::detector::whole;
 use beaker::models::{self, Role};
 use beaker::photo::{self, name_of, Photo};
@@ -56,6 +56,7 @@ pub struct Wanted<'a> {
     /// The canvas on which the scene is planned.
     pub size: [u32; 2],
     pub seed: u64,
+    pub sizes: Sizes,
     /// At most this many birds.
     pub most: usize,
 }
@@ -117,6 +118,7 @@ pub fn choice(cast: &Cast, set: Option<&Set>, wanted: &Wanted) -> Choice {
         expected: 0,
         coming: Vec::new(),
         squeeze: false,
+        sizes: wanted.sizes,
         there: there.collect(),
         wanted: Vec::new(),
         plants: bough::stand(&plants, Point::new(width, height), wanted.seed),

@@ -64,11 +64,8 @@ pub fn keyboard(ctx: &egui::Context) -> f32 {
 const LINE: f32 = 48.0;
 const STRIP: f32 = 54.0;
 const TABS: f32 = 48.0;
+/// Enough for three rows of things to touch, or for two and a row of knobs.
 const CONTENT: f32 = 172.0;
-/// Enough for three rows of things to touch.
-const LOW: f32 = 148.0;
-/// Enough for two such rows and knobs.
-const HIGH: f32 = 196.0;
 const FIELD: f32 = 60.0;
 /// The height of the tabs beside a view, which can be in several rows.
 const ROW: f32 = 50.0;
@@ -130,8 +127,6 @@ pub fn parts(
                 match drawer {
                     DrawerSize::None => 0.0,
                     DrawerSize::Tabs => TABS,
-                    DrawerSize::Low => TABS + LOW,
-                    DrawerSize::High => TABS + HIGH,
                     DrawerSize::Field => FIELD,
                     DrawerSize::Open | DrawerSize::Left => TABS + CONTENT,
                 },
@@ -212,10 +207,7 @@ pub enum DrawerSize {
     None,
     /// Only the tabs, so that a photo above it has more room.
     Tabs,
-    Low,
-    /// Open, as most are.
     Open,
-    High,
     /// Without the tabs, while somebody types into a field of it on a phone. The places and the strip are hidden, too.
     Field,
     /// On a computer, filters are at the left.
@@ -715,20 +707,22 @@ fn show_verb(ui: &mut Ui, cx: &mut Cx, verb: Verb, wide: Option<f32>) {
     }
 }
 
-/// The drawer of a view, or the filters. `open` is the open tab, if one is open.
+/// The drawer of a view, or the filters. `open` is the name of the open tab, if one is open. If there is no such tab now, the first one
+/// is open instead, until it is there again.
 pub fn drawer(
     ui: &mut Ui,
     cx: &mut Cx,
     parts: &Parts,
     drawer: &mut dyn Drawer,
-    open: &mut Option<usize>,
+    open: &mut Option<&'static str>,
 ) {
     let rect = parts.drawer;
     let tabs = drawer.tabs(cx);
     ui.painter().rect_filled(rect, 0.0, ground());
     // Every page begins at the top of its drawer, and the filters do not move it.
     let name = format!("{} {}", tabs.first().map_or("", |tab| tab.name), cx.visit);
-    if cx.frame.is_desk() {
+    let is_desk = cx.frame.is_desk();
+    if is_desk && !drawer.is_one_by_one(cx) {
         return within(ui, rect, "drawer", |ui| {
             let _height = widgets::scroll(ui, &name, None, true, |ui, _| {
                 let margin = egui::Margin::symmetric(20, 14);
@@ -755,12 +749,17 @@ pub fn drawer(
     if is_column {
         let line = rect.with_max_x(rect.left() + 1.0);
         painter.rect_filled(line, 0.0, hair());
-    } else {
+    } else if !is_desk {
         widgets::line(&painter, rect.left(), rect.right(), rect.top(), hair());
     }
-    // A single tab can take the place of the usual ones for a while. It is open if one of those is.
-    let last = tabs.len().checked_sub(1);
-    let open_tab = open.zip(last).map(|(open, last)| open.min(last));
+    let of_name = |name: &str| tabs.iter().position(|tab| tab.name == name).unwrap_or(0);
+    // There is room for one on a computer.
+    let name_now = open.or(is_desk.then_some("")).filter(|_| !tabs.is_empty());
+    let open_tab = name_now.map(of_name);
+    let mut touch = |k: usize| {
+        let closes = open_tab == Some(k) && !is_desk;
+        *open = (!closes).then_some(tabs[k].name);
+    };
     // More than two rows of them would take the place of what is below.
     let has_rows = is_column && tabs.len() <= 6;
     let bar_height = if !parts.has_tabs {
@@ -770,7 +769,9 @@ pub fn drawer(
     } else {
         TABS
     };
-    let bar = rect.with_max_y(rect.top() + bar_height);
+    // The first name begins where the content does.
+    let left = rect.left() + if is_desk { 5.0 } else { 0.0 };
+    let bar = rect.with_min_x(left).with_max_y(rect.top() + bar_height);
     within(ui, bar, "tabs", |ui| {
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
         if has_rows {
@@ -780,7 +781,7 @@ pub fn drawer(
                 let min = inner.min + vec2((k % 3) as f32 * width, (k / 3) as f32 * ROW);
                 let place = Rect::from_min_size(min, vec2(width, ROW));
                 if drawer_tab(ui, place, tab, k, open_tab == Some(k)) {
-                    *open = (open_tab != Some(k)).then_some(k);
+                    touch(k);
                 }
             }
         } else {
@@ -794,7 +795,7 @@ pub fn drawer(
                         drawer_tab(ui, place, tab, k, is_open)
                     });
                     if was_touched {
-                        *open = (!is_open).then_some(k);
+                        touch(k);
                     }
                 }
             });
@@ -804,7 +805,7 @@ pub fn drawer(
         return;
     };
     let content = Rect::from_min_max(pos2(rect.left(), bar.bottom()), rect.max);
-    let content = content.shrink2(vec2(14.0, 6.0));
+    let content = content.shrink2(vec2(if is_desk { 20.0 } else { 14.0 }, 6.0));
     let window = content.expand2(vec2(6.0, 0.0));
     within(ui, window, "content", |ui| {
         let (name, is_typing) = (format!("{name} {tab}"), !parts.has_tabs);
@@ -877,13 +878,13 @@ fn tab_widths(ui: &Ui, tabs: &[Tab], room: f32) -> Vec<f32> {
 fn drawer_tab(ui: &mut Ui, rect: Rect, tab: &Tab, k: usize, is_open: bool) -> bool {
     let response = ui.interact(rect, ui.scope_id().with(("tab", k)), Sense::click());
     let painter = ui.painter();
-    let inner = rect.shrink2(vec2(12.0, 0.0));
+    let mut inner = rect.shrink2(vec2(12.0, 0.0));
     let color = if tab.tone == Tone::Own { blue() } else { ink() };
     if tab.tone == Tone::Any {
         // Nothing is chosen, which takes no words.
         let color = if is_open { ink() } else { pencil() };
         let font = if is_open { bold(BODY) } else { medium(BODY) };
-        painter.text(rect.center(), Align2::CENTER_CENTER, tab.name, font, color);
+        inner = painter.text(rect.center(), Align2::CENTER_CENTER, tab.name, font, color);
     } else {
         let name = widgets::elided(painter, tab.name, sans(SMALL), pencil(), inner.width());
         let top = pos2(inner.left(), rect.center().y - 22.0);

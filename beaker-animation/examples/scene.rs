@@ -5,7 +5,7 @@
 //!
 //! OUT is the name of the GIF. The sheet gets the same name with `.jpg`. BIRDS is the `birds.json` of the example `birds` of
 //! `beaker`. Options: `which=0,3,5` for some of the birds, `stage=sea`, `plot=rest`, `size=840x560`, `seconds=12`, `seed=1`,
-//! `most=20`, `often=1`, `much=1`, `speed=1`, `wind=1`, `explain=1`, `every=1.0` for the seconds between the frames of the
+//! `most=20`, `sizes=natural`, `often=1`, `much=1`, `speed=1`, `wind=1`, `explain=1`, `every=1.0` for the seconds between the frames of the
 //! sheet, `still=2.5` or `still=best` for nothing but a PNG of this second or of the best moment, as `beaker collage --layout scene`
 //! makes it in this `size`, `plants=ardisia,log` or `plants=auto` for plants in front, `gif=0` for only the sheet, `raw=FILE` for
 //! all frames as RGB pixels, for a program that makes a video, `input=FILE` for what people do in it, as in
@@ -35,7 +35,9 @@ use beaker_animation::{Reason, Rig, Skin, Wish};
 use beaker_collage::geometry::median;
 use beaker_collage::image::imageops::{overlay, resize, FilterType};
 use beaker_collage::image::{self, DynamicImage, RgbImage, Rgba, RgbaImage};
-use beaker_collage::{arrange, bough, Bird, Decoration, Finish, Layout, Point, Scenery, Style};
+use beaker_collage::{
+    arrange, bough, Bird, Decoration, Dial, Finish, Layout, Point, Scenery, Sizes, Style,
+};
 use beaker_world::Input;
 use rayon::prelude::*;
 
@@ -108,6 +110,10 @@ fn main() -> Result<()> {
         expected: 0,
         coming: Vec::new(),
         squeeze: options.find("most").is_some(),
+        sizes: Sizes::ALL[options
+            .find("sizes")
+            .and_then(|word| Dial::Sizes.value(word))
+            .map_or(1, |word| word as usize)],
         there: Vec::new(),
         wanted: Vec::new(),
         plants: bough::stand(&plants, canvas, options.get("seed", 1)),

@@ -659,9 +659,16 @@ fn cross(painter: &Painter, center: Pos2, half: f32, color: Color32) {
 pub struct Segmented<'a> {
     choices: &'a [&'a str],
     chosen: usize,
+    /// What the choices are about, if only their place on the screen says it.
+    about: Option<&'a str>,
     height: Option<f32>,
     /// The width of all choices together.
     width: Option<f32>,
+}
+
+/// The width of a choice with this text.
+fn natural(text: &Arc<Galley>) -> f32 {
+    (text.size().x + 20.0).ceil()
 }
 
 impl<'a> Segmented<'a> {
@@ -669,9 +676,15 @@ impl<'a> Segmented<'a> {
         Self {
             choices,
             chosen,
+            about: None,
             height: None,
             width: None,
         }
+    }
+
+    pub fn about(mut self, about: &'a str) -> Self {
+        self.about = Some(about);
+        self
     }
 
     pub fn height(mut self, height: f32) -> Self {
@@ -685,20 +698,30 @@ impl<'a> Segmented<'a> {
         self
     }
 
-    /// Returns the choice that was clicked.
-    pub fn show(self, ui: &mut Ui) -> Option<usize> {
+    fn texts(&self, ui: &Ui) -> Vec<Arc<Galley>> {
         let layout = |text: &&str| {
             let painter = ui.painter();
             painter.layout_no_wrap(text.to_string(), medium(BODY), Color32::PLACEHOLDER)
         };
-        let texts = Vec::from_iter(self.choices.iter().map(layout));
+        self.choices.iter().map(layout).collect()
+    }
+
+    /// The space between the choices and around them.
+    fn gaps(&self) -> f32 {
+        2.0 * (self.choices.len() + 1) as f32
+    }
+
+    /// The width if it isn't as wide as the area.
+    pub fn natural_width(&self, ui: &Ui) -> f32 {
+        self.texts(ui).iter().map(natural).sum::<f32>() + self.gaps()
+    }
+
+    /// Returns the choice that was clicked.
+    pub fn show(self, ui: &mut Ui) -> Option<usize> {
+        let (texts, gaps) = (self.texts(ui), self.gaps());
         let height = self.height.unwrap_or_else(|| touch_height(ui));
-        let gaps = 2.0 * (texts.len() + 1) as f32;
-        let natural = |text: &Arc<Galley>| (text.size().x + 20.0).ceil();
-        let size = match self.width {
-            Some(width) => vec2(width, height),
-            None => vec2(texts.iter().map(natural).sum::<f32>() + gaps, height),
-        };
+        let width = self.width.unwrap_or_else(|| self.natural_width(ui));
+        let size = vec2(width, height);
         let equal = self.width.map(|width| (width - gaps) / texts.len() as f32);
         let (rect, group) = ui.allocate_exact_size(size, Sense::hover());
         ui.painter().rect_filled(rect, CORNER, field());
@@ -723,9 +746,13 @@ impl<'a> Segmented<'a> {
             ui.painter()
                 .galley_with_override_text_color(at, text, color);
             focus_ring(ui, &response, place);
-            response.widget_info(|| {
-                WidgetInfo::selected(Role::RadioButton, true, is_chosen, self.choices[k])
-            });
+            let choice = self.choices[k];
+            let name = match self.about {
+                Some(about) => format!("{about}: {choice}"),
+                None => choice.into(),
+            };
+            response
+                .widget_info(|| WidgetInfo::selected(Role::RadioButton, true, is_chosen, &name));
             if response.clicked() {
                 clicked = Some(k);
             }

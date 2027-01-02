@@ -179,15 +179,7 @@ The numbers are in one table, `Pace::times`. The knobs count relative to the pac
 | `why.rs` | The reasons of "Show why" as sentences |
 | `app/tests/animation.rs` | The tests |
 
-**Tabs.** On a phone, no tab is so high that it has to be scrolled, because a finger that scrolls would turn the knobs. A computer shows all of them beside the picture. Those of a scene fit into a window of 1280 x 800, except for the formats at the end, so nobody has to scroll past the knobs. A test checks both. These tabs depend on the piece:
-
-| Tab | Scenes | Collages |
-|---|---|---|
-| Birds | "How many", and a picture of each bird, also of those that are left out, with the reason | The birds, and "Choose birds" |
-| Background, Plants | [A few backgrounds](scenes.md#in-the-gui), the light of the place, and the plants on which birds sit | Not there. Their background is in the tab "Paper" |
-| Motion | "How often", "Speed" and "How much", and "Wind" if it moves something | The first three, and which motions there are. Not there with "Still" |
-| Adjust, Title, Paper, Decor | Not there | As for a still collage |
-| Print | Not there | Only with "Still" |
+**The settings** of a piece are in the tabs that [every collage has](collage.md#the-collage-maker-of-beakers-gui). "Movement" has "How often", "Speed" and "How much", and in a collage also which motions there are.
 
 - **The first three knobs** are the `Lively` of the library: how often something happens, how far birds move, and how fast. Every default is calm, and the knobs make the picture livelier. Their scales aren't linear, so that the default and round values are easy to reach. While a knob is turned, the old motion goes on.
 - **A bird that is touched** has tabs of its own: other photos of it, and if the piece moves, why it does what it does and its joints. A hint says so once, for four seconds, unless somebody has touched a bird before.

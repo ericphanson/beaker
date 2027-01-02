@@ -12,54 +12,27 @@ use super::backdrops::{background, is_missing, texture, DECORATIONS};
 use super::library::Shelf;
 use super::panels::chip;
 use super::piece::Place;
-use super::{quiet, Collages};
+use super::Collages;
 use crate::collage::studio::Desk;
 use crate::collage::{Decorated, Hand, Make, Paper};
 use crate::examples;
 use crate::frame::Frame;
 use crate::style::ink;
 use crate::view::Cx;
-use crate::widgets::{self, Button};
-
-/// The side of a decoration to choose.
-const DECORATION: f32 = 60.0;
-const DECORATION_ON_DESK: f32 = 56.0;
-const FOR_ME: &str = "Decorate for me";
 
 impl Collages {
     /// Decorations to add or to take away. Those that suit the birds come first.
     pub fn decoration_row(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        if !self.can_move() {
-            let text = "This design has no room for decorations. Most others do, such as One bird or Side by side.";
-            return quiet(ui, text);
-        }
-        let is_desk = cx.frame.is_desk();
-        if is_desk {
-            let button = Button::new(FOR_ME).height(widgets::touch_height(ui));
-            if button.show(ui).clicked() {
-                self.decorate_for_me();
-            }
-            ui.add_space(10.0);
-        }
-        let side = if is_desk {
-            DECORATION_ON_DESK
-        } else {
-            DECORATION
+        // Elsewhere, there is room for it beside the other buttons.
+        let other = self.other_layer().filter(|_| cx.frame == Frame::Hand);
+        let Some((text, make)) = other else {
+            return self.few(ui, cx, Shelf::Decorations);
         };
-        self.few(ui, cx, Shelf::Decorations, side, true);
-        if is_desk {
-            return;
-        }
-        ui.add_space(4.0);
         ui.horizontal(|ui| {
-            if chip(ui, FOR_ME, false) {
-                self.decorate_for_me();
-            }
-            // Elsewhere, there is room for it beside the other buttons.
-            let other = self.other_layer().filter(|_| cx.frame == Frame::Hand);
-            if let Some((_, make)) = other.filter(|(text, _)| chip(ui, text, false)) {
+            if chip(ui, text, false) {
                 self.make(make, cx.collection);
             }
+            self.few(ui, cx, Shelf::Decorations);
         });
     }
 
@@ -76,7 +49,7 @@ impl Collages {
 
     /// Adds decorations that suit the birds and the background. The next time, others take their place. Those that the person
     /// has chosen or changed stay.
-    fn decorate_for_me(&mut self) {
+    pub fn decorate_for_me(&mut self) {
         self.decorates_soon = self.is_open();
         if self.decorates_soon {
             return;

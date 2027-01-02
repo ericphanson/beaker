@@ -6,7 +6,7 @@ use std::sync::Arc;
 use beaker_collage::bough::{self, Planted};
 use beaker_collage::image::{Rgb, RgbImage, Rgba, RgbaImage};
 use beaker_collage::pose::Pose::{Flying, InVegetation, InWater, OnGround};
-use beaker_collage::{arrange, made_up, Decoration, Layout, Scenery, Style};
+use beaker_collage::{arrange, made_up, Decoration, Layout, Scenery, Sizes, Style};
 
 use super::curves::between;
 use super::*;
@@ -403,6 +403,7 @@ fn scene(
         expected: 0,
         coming: Vec::new(),
         squeeze: false,
+        sizes: Sizes::Natural,
         there: Vec::new(),
         wanted: Vec::new(),
         shots: Vec::new(),

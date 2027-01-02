@@ -29,9 +29,7 @@ use crate::sheets::Sheets;
 use crate::status::{Load, State, Status};
 use crate::style::{self, ground, serif, TITLE};
 use crate::tiles::Tiles;
-use crate::view::{
-    self, collages, collages::Collages, facets::Filters, Action, Cx, Drawer, Pick, View,
-};
+use crate::view::{self, collages::Collages, facets::Filters, Action, Cx, Drawer, Pick, View};
 use crate::wait;
 use crate::widgets;
 use crate::work::cuts::{Survey, Wants};
@@ -61,13 +59,16 @@ struct Views {
     filters: Filters,
 }
 
-/// Which tab of a drawer is open on a phone.
+/// The name of a tab, if one is open. An empty name is for the first one.
+type OpenTab = Option<&'static str>;
+
+/// Which tab of each drawer is open.
 struct Open {
-    filters: Option<usize>,
-    view: Option<usize>,
-    collage: Option<usize>,
+    filters: OpenTab,
+    view: OpenTab,
+    collage: OpenTab,
     /// On the same page while a bird is selected.
-    bird: Option<usize>,
+    bird: OpenTab,
 }
 
 /// Which drawer is on the screen, apart from the filters.
@@ -79,7 +80,7 @@ enum DrawerOf {
 }
 
 impl Open {
-    fn of(&mut self, drawer: DrawerOf) -> &mut Option<usize> {
+    fn of(&mut self, drawer: DrawerOf) -> &mut OpenTab {
         match drawer {
             DrawerOf::View => &mut self.view,
             DrawerOf::Collage => &mut self.collage,
@@ -92,10 +93,10 @@ impl Default for Open {
     fn default() -> Self {
         // A photo gets all of the room until somebody touches a tab.
         Self {
-            filters: Some(0),
+            filters: Some(""),
             view: None,
-            collage: Some(collages::DESIGNS),
-            bird: Some(0),
+            collage: Some(""),
+            bird: Some(""),
         }
     }
 }
@@ -1675,9 +1676,7 @@ impl App {
                 Place::Collages if steps.is_empty() => DrawerOf::Collage,
                 _ => DrawerOf::View,
             };
-            let open = view.drawer(&cx).map(|drawer| drawer.size());
-            let open = open.unwrap_or(DrawerSize::Open);
-            let size = |tab: Option<usize>| tab.map_or(DrawerSize::Tabs, |_| open);
+            let size = |tab: OpenTab| tab.map_or(DrawerSize::Tabs, |_| DrawerSize::Open);
             let drawer = if has_filters {
                 if frame.is_desk() {
                     DrawerSize::Left
@@ -1695,9 +1694,7 @@ impl App {
             // Behind a sheet with a text field, nothing moves.
             let page = area.with_max_y(area.max.y + if has_sheet { keyboard } else { 0.0 });
             let drawer = match drawer {
-                DrawerSize::Low | DrawerSize::Open | DrawerSize::High
-                    if keyboard > 0.0 && !has_sheet && !frame.is_desk() =>
-                {
+                DrawerSize::Open if keyboard > 0.0 && !has_sheet && !frame.is_desk() => {
                     DrawerSize::Field
                 }
                 other => other,

@@ -15,13 +15,12 @@ use beaker_animation::scene::{Plot, Stage};
 use beaker_animation::{Bone, Fix, Joint, Reason, Source};
 use egui::epaint::{Mesh, Vertex, WHITE_UV};
 use egui::{
-    pos2, vec2, Align, Align2, Color32, ColorImage, Context, Id, Layout, Painter, Pos2, Rect, Role,
-    Sense, Stroke, TextureHandle, TextureId, Ui, UiBuilder, WidgetInfo,
+    pos2, vec2, Align2, Color32, ColorImage, Context, Id, Painter, Pos2, Rect, Role, Sense, Stroke,
+    TextureHandle, TextureId, Ui, WidgetInfo,
 };
 
 use super::backdrops::is_missing;
 use super::frames::Frames;
-use super::library::Shelf;
 use super::stage::SMOOTH;
 use super::{busy, is_choosing, pill, Collages, PATIENCE};
 use crate::collage::animation::Pace;
@@ -29,14 +28,13 @@ use crate::collage::studio::scene::{
     Answer, Candidate, Explained, Jointed, Order, Planned, Sheet, Wish,
 };
 use crate::collage::studio::{Desk, Order as Any};
-use crate::collage::Detail;
+use crate::collage::{Detail, Kind};
 use crate::collection::{Collection, Item};
 use crate::nav::Step;
 use crate::stir::{self, Stir};
 use crate::style::{blue, hair, paper, pencil, sans, BODY, SMALL};
 use crate::tiles::Picture;
 use crate::view::{Action, Cx};
-use crate::widgets::{self, Button, Slider, Turned};
 use crate::{bones, why};
 
 /// How long a scene needs to cover the last one, and how long the first one needs to appear, in seconds.
@@ -51,8 +49,6 @@ const LONGEST: f32 = 800.0;
 const NOBODY: &str = "These birds cannot be shown";
 /// Screens show 60 pictures a second. Some can show more, which would only use up the battery.
 pub const SOON: Duration = Duration::from_millis(14);
-/// The side of a background in the panel on a computer. Five fit beside each other.
-const SIDE: f32 = 52.0;
 
 #[derive(Default)]
 pub struct Scenes {
@@ -899,22 +895,6 @@ impl Scenes {
         self.scene().map_or(0, |set| set.plan.actors.len())
     }
 
-    /// The reasons why birds are not in the scene, with how many there are for each. The most common one is the first.
-    pub fn left_out(&self) -> Vec<(&Reason, usize)> {
-        let all = self.shown.iter().flat_map(|set| &set.plan.left_out);
-        let mut reasons: Vec<(&Reason, usize)> = Vec::new();
-        for (_, why) in all {
-            // How sure the model is differs from bird to bird.
-            let is_same = |other: &Reason| (&other.known, &other.so) == (&why.known, &why.so);
-            match reasons.iter_mut().find(|(other, _)| is_same(other)) {
-                Some((_, count)) => *count += 1,
-                None => reasons.push((why, 1)),
-            }
-        }
-        reasons.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
-        reasons
-    }
-
     /// The birds that are not in the scene, and why.
     pub fn without_place(&self) -> Vec<(u32, String)> {
         let all = self.shown.iter().flat_map(|set| &set.plan.left_out);
@@ -1116,7 +1096,7 @@ impl Rate {
 impl Collages {
     /// Shows birds that move through a scene.
     pub(super) fn show_scene(&mut self, ui: &mut Ui, cx: &mut Cx, canvas: Rect) {
-        (self.touch, self.is_pressed, self.turning) = (None, false, None);
+        (self.touch, self.is_pressed) = (None, false);
         let response = ui.interact(canvas, ui.scope_id().with("canvas"), Sense::click());
         let name = format!("Scene: {}", count(self.scenes.count(), "bird"));
         response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
@@ -1140,7 +1120,14 @@ impl Collages {
         let photo = self.choice.background;
         let shown = self.scenes.before(photo);
         let before = before.as_ref().filter(|set| set.is_before(photo));
-        if *share < 1.0 || shown.is_none_or(|set| set.behind.is_none()) {
+        if self.keeps_collage() {
+            let scenes = &self.scenes;
+            let bend = |bird, texture, area: [f32; 4], on_screen: &dyn Fn(Point) -> Pos2| {
+                scenes.bend(bird, texture, area, on_screen)
+            };
+            let birds = &self.cast.birds;
+            self.stage.paint_last(ui, canvas, birds, &bend);
+        } else if *share < 1.0 || shown.is_none_or(|set| set.behind.is_none()) {
             painter.rect_filled(canvas, 0.0, paper());
             self.paint_background(ui, cx, canvas);
         }
@@ -1231,111 +1218,16 @@ impl Collages {
         }
     }
 
-    /// What can be chosen about a scene: the picture behind the birds, and something about the place there.
-    pub(super) fn show_sceneries(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        let is_desk = cx.frame.is_desk();
-        let side = widgets::touch_height(ui).max(if is_desk { SIDE } else { 0.0 });
-        self.few(ui, cx, Shelf::Scenes, side, is_desk);
-        ui.add_space(3.0);
-        self.show_place(ui, cx);
-        if cx.settings.shows_bones && is_desk {
-            ui.add_space(12.0);
-            why::list(ui, self.scenes.reasons(None));
-        }
-    }
-
-    /// One line, which is there in every scene, so that nothing below it moves: what can be changed about the place where the birds
-    /// are, and how many of them are left out.
-    fn show_place(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        /// The room for a short text beside the light.
-        const TEXT: f32 = 84.0;
-        let height = if widgets::is_phone(ui) { 36.0 } else { 28.0 };
-        let (_, place) = ui.allocate_space(vec2(ui.available_width(), height));
-        let has_photo = self.choice.background.is_some();
-        let (mut light, mut is_touched) = (None, false);
-        let layout = Layout::left_to_right(Align::Center);
-        let builder = UiBuilder::new().max_rect(place).layout(layout);
-        ui.scope_builder(builder, |ui| {
-            ui.spacing_mut().item_spacing.x = 10.0;
-            if has_photo {
-                let button = Button::new("Places for birds").font(sans(BODY));
-                is_touched = button.height(height).show(ui).clicked();
-            } else if self.scenes.shows(|plan| plan.has_light) {
-                let size = vec2(place.width() - TEXT, height);
-                light = ui.allocate_ui(size, |ui| self.light(ui, height)).inner;
-            }
-            if let Some(text) = self.say_left_out(ui, ui.available_width()) {
-                super::quiet(ui, &text);
-            }
-        });
-        self.turn_motion(light, |motion, value| motion.light = value.unwrap_or(1.0));
-        if is_touched {
-            cx.act(Action::Enter(Step::Places));
-        }
-    }
-
-    /// How much of the light of the place the birds get.
-    fn light(&self, ui: &mut Ui, height: f32) -> Option<Turned> {
-        let value = self.choice.recipe.motion.light;
-        let slider = Slider {
-            name: "Light",
-            value,
-            text: &format!("Light {:.0}%", 100.0 * value),
-            is_own: value != 1.0,
-            step: 0.1,
-            ends: [""; 2],
-        };
-        let (value, is_held) = slider.show_in(ui, height)?;
-        let value = (20.0 * value).round() / 20.0;
-        Some(match is_held {
-            true => Turned::To(value),
-            false => Turned::Done(value),
-        })
-    }
-
-    /// How many birds are not in the scene, and why, if there is room for that.
-    fn say_left_out(&self, ui: &Ui, room: f32) -> Option<String> {
-        let left_out = self.scenes.left_out();
-        let count = left_out.iter().map(|(_, count)| count).sum::<usize>();
-        let short = format!("{count} left out");
-        let why = match &left_out[..] {
-            [] => return None,
-            [(why, _)] => Some(format!("{short}: {}", why.known.to_lowercase())),
-            _ => None,
-        };
-        let longer = why
-            .into_iter()
-            .chain([format!("{short}. \"Birds\" shows why.")]);
-        let fits = |text: &String| {
-            let text = ui
-                .painter()
-                .layout_no_wrap(text.clone(), sans(SMALL), pencil());
-            text.size().x <= room
-        };
-        Some(longer.into_iter().find(fits).unwrap_or(short))
-    }
-
-    /// The plants on which the birds of a scene can sit.
-    pub(super) fn show_plants(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        let now = self.choice.recipe.motion.plants.clone();
-        if let Some(plants) = self.plant_row(ui, cx, now.as_deref(), true) {
-            self.commit(|choice| choice.recipe.motion.plants = plants);
-        }
+    /// Why there are no plants although somebody wants some.
+    pub(super) fn problem_of_plants(&self) -> Option<&'static str> {
+        let now = self.choice.recipe.motion.plants.as_ref()?;
         let shown = self.scenes.scene().map(|set| &set.plan);
-        let is_empty =
-            self.scenes.since().is_none() && shown.is_some_and(|plan| plan.plants.is_empty());
-        if is_empty && now.is_some() {
-            // On a computer, there is some room below the pictures.
-            ui.add_space(if cx.frame.is_desk() { 0.0 } else { 4.0 });
-            let suits = shown.is_some_and(|plan| plan.suits_plants);
-            super::quiet(
-                ui,
-                match suits || now.is_some_and(|plants| !plants.is_empty()) {
-                    true => "No bird can sit on them.",
-                    false => "Choose a plant to put it in front of a photo.",
-                },
-            );
-        }
+        let is_done = self.scenes.since().is_none();
+        let plan = shown.filter(|plan| is_done && plan.plants.is_empty())?;
+        Some(match plan.suits_plants || !now.is_empty() {
+            true => "No bird can sit on them",
+            false => "Choose one for a photo",
+        })
     }
 
     /// Photos that were chosen for the background before, with their names and their pictures in a row of this height.
@@ -1366,6 +1258,13 @@ impl Collages {
             )
         });
         all.collect()
+    }
+
+    /// Whether the last collage is still there, until the first picture of the scene covers it.
+    fn keeps_collage(&self) -> bool {
+        let is_covered = self.scenes.scene().is_some()
+            && (self.scenes.share == 1.0 || self.scenes.before.is_some());
+        !is_covered && self.stage.arranged.is_some()
     }
 
     fn say_about_scene(&mut self, ui: &mut Ui, cx: &mut Cx, canvas: Rect) {
@@ -1430,9 +1329,13 @@ impl Collages {
                     None if !is_open && self.cut_birds().is_empty() => NOBODY.into(),
                     None => "Setting the scene…".into(),
                 };
-                let middle = Align2::CENTER_CENTER;
-                let painter = ui.painter();
-                painter.text(canvas.center(), middle, text, sans(BODY), pencil());
+                if self.keeps_collage() {
+                    pill(ui, canvas, &text, None);
+                } else {
+                    let middle = Align2::CENTER_CENTER;
+                    let painter = ui.painter();
+                    painter.text(canvas.center(), middle, text, sans(BODY), pencil());
+                }
             }
             ui.ctx().request_repaint_after(Duration::from_millis(300));
             return;
@@ -1554,6 +1457,7 @@ impl Collages {
             wind: motion.wind,
             light: motion.light,
             most: motion.most,
+            sizes: self.choice.recipe.sizes(Kind::Scene),
             expected: if is_open { self.count() } else { 0 },
             wanted: (ready.iter())
                 .filter(|(seat, _)| self.choice.wanted.contains(seat))

@@ -8,7 +8,7 @@ use beaker_collage::pose::Pose::{self as Seen, Flying, InVegetation, InWater, On
 use beaker_collage::reason::{sentences, Source};
 use beaker_collage::text::missing;
 use beaker_collage::traits::{Flight, Gait, Life, Traits};
-use beaker_collage::{made_up, Names, Place, Scenery};
+use beaker_collage::{made_up, Names, Place, Scenery, Sizes};
 
 use super::air::{finer, Air};
 use super::explain::{shared, Tag, Tags};
@@ -108,6 +108,7 @@ fn choice(seed: u64, plot: Plot) -> Choice {
         expected: 0,
         coming: Vec::new(),
         squeeze: false,
+        sizes: Sizes::Natural,
         there: Vec::new(),
         wanted: Vec::new(),
         plants: Vec::new(),
@@ -1975,6 +1976,54 @@ fn birds_in_a_place_have_their_true_size() {
         let ratio = mean(&cranes) / mean(&crows);
         assert!((ratio / 2.154 - 1.0).abs() < 0.05, "{scenery:?}: {ratio}");
     }
+}
+
+#[test]
+fn species_are_equally_large_or_differ_as_in_nature() {
+    let (birds, skins) = groups_of(&[(CRANE, &[OnGround; 2]), (SPARROW, &[OnGround; 2])]);
+    let nature = CRANE.size(false) / SPARROW.size(false);
+    let mut has = [false; 2];
+    let sceneries = Stage::sceneries().filter(|one| Stage::of(*one).ground.is_some());
+    for scenery in sceneries {
+        let shown = Sizes::ALL.map(|sizes| {
+            let choice = Choice {
+                stage: Some(Stage::of(scenery)),
+                size: [1200, 800],
+                sizes,
+                ..choice(3, Plot::Rest)
+            };
+            let scene = Scene::new(&birds, &skins, &choice);
+            // In meters, if the scale is known, and otherwise in pixels.
+            let size = |one: &Shown| match (scene.stage.eye, scene.zones.horizon) {
+                (Some(eye), Some(horizon)) => one.size * eye / (one.base.y - horizon),
+                _ => one.size,
+            };
+            let largest = |is_crane: bool| {
+                let all = scene.at(0.0, &skins).into_iter();
+                let these = all.filter(|one| (one.bird < 2) == is_crane);
+                these.map(|one| size(&one)).fold(0.0, f32::max)
+            };
+            [largest(true), largest(false)]
+        });
+        if shown.iter().flatten().any(|size| *size == 0.0) {
+            continue; // No room
+        }
+        let [equal, natural, real] = shown.map(|[crane, sparrow]| crane / sparrow);
+        let is_known = Stage::of(scenery).eye.is_some();
+        has[usize::from(is_known)] = true;
+        if is_known {
+            assert!((equal - 1.0).abs() < 0.05, "{scenery:?}: {equal}");
+            let meters = CRANE.size(false) / 100.0;
+            let off = (shown[2][0] / meters - 1.0).abs();
+            assert!(off < 0.05, "{scenery:?}: {off}");
+            assert!((real / nature - 1.0).abs() < 0.05, "{scenery:?}: {real}");
+        } else {
+            // Birds in front are larger.
+            let is_right = equal < 1.5 && equal < natural && 1.3 * natural < real;
+            assert!(is_right, "{scenery:?}: {equal}, {natural}, {real}");
+        }
+    }
+    assert_eq!(has, [true; 2]);
 }
 
 #[test]

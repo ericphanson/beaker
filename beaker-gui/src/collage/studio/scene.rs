@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
-use beaker::collage::{bough, Bird, Decoration, Names, Place, Point, Rect, Scenery};
+use beaker::collage::{bough, Bird, Decoration, Names, Place, Point, Rect, Scenery, Sizes};
 use beaker_animation::scene::air::{finer, Air};
 use beaker_animation::scene::explain::Tags;
 use beaker_animation::scene::paint::{self, Layer, Look};
@@ -40,6 +40,7 @@ pub struct Wish {
     pub light: f32,
     /// How many birds there are at most.
     pub most: usize,
+    pub sizes: Sizes,
     /// How many there will be if more are on their way. Otherwise 0.
     pub expected: usize,
     /// Those that a person has put in.
@@ -648,6 +649,7 @@ impl Studio {
             plot: wish.plot,
             light: wish.light,
             most: wish.most,
+            sizes: wish.sizes,
             expected: wish.expected,
             coming,
             squeeze: wish.most != Motion::default().most,

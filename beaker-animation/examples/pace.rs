@@ -17,7 +17,7 @@ use anyhow::Result;
 use beaker_animation::scene::{Choice, Home, Paper, Plot, Role, Scene, Shown, Stage};
 use beaker_animation::{Pose, Skin, Wish, SECONDS};
 use beaker_collage::geometry::Point;
-use beaker_collage::{Bird, Place};
+use beaker_collage::{Bird, Place, Sizes};
 use rayon::prelude::*;
 use serde_json::json;
 
@@ -430,6 +430,7 @@ fn choice(plot: Plot, most: usize, seed: u64, options: &Options) -> Choice {
         expected: 0,
         coming: Vec::new(),
         squeeze: true,
+        sizes: Sizes::Natural,
         there: Vec::new(),
         plants: Vec::new(),
         shots: Vec::new(),

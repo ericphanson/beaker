@@ -119,7 +119,7 @@ pub(crate) fn it_leans(task: &Task, place: &Place) -> Option<Reason> {
 mod tests {
     use super::*;
     use crate::geometry::median;
-    use crate::{arrange_with, made_up, Arrangement, Dial, Gaze, Shape, Style, LEFT_OUT};
+    use crate::{arrange_with, made_up, Arrangement, Dial, Gaze, Shape, Sizes, Style, LEFT_OUT};
 
     const SIZE: [u32; 2] = [1200, 800];
     const COUNT: usize = 11;
@@ -168,9 +168,9 @@ mod tests {
         let birds = birds();
         let mut told = 0;
         for style in styles() {
-            for sizes in [0.0, 1.0] {
+            for sizes in Sizes::ALL {
                 let mut style = style.clone();
-                style.dials.set(Dial::Sizes, Some(sizes));
+                style.dials.set(Dial::Sizes, Some(sizes as u8 as f32));
                 let found = arranged(&birds, &[], &style);
                 let usual = median(found.places.iter().map(|place| place.size)).unwrap();
                 let others = found.places.iter().map(|place| place.bird);

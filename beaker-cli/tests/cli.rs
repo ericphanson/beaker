@@ -1589,7 +1589,11 @@ fn collage_has_dials_and_a_special_bird() {
             wrong,
             "only hole, sizes",
         ),
-        (["--layout=group", "--adjust=sizes=yes"], wrong, "no effect"),
+        (
+            ["--layout=group", "--adjust=sizes=true"],
+            wrong,
+            "no effect",
+        ),
         (
             ["--layout=stare", "--main=none.jpg"],
             unusable,
@@ -1807,7 +1811,7 @@ fn collage_can_be_a_scene_as_in_an_animation() {
         (&["--title=Birds"], "a scene has no --title yet"),
         (&["--print=inks"], "a scene cannot be a print"),
         (&["--decorations=moon"], "birds can't sit on the moon"),
-        (&["--adjust=rings=2"], "--adjust rings has no effect"),
+        (&["--adjust=rings=2"], "this --layout has no rings"),
         (
             &["--main=a.jpg"],
             "--main needs a layout with a special bird",

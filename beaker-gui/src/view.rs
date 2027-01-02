@@ -27,7 +27,7 @@ use crate::collection::{
     self, Collection, Filter, Item, Kind, KindOrder, PhotoOrder, Query, Shown, Within,
 };
 use crate::flight::Painted;
-use crate::frame::{DrawerSize, Frame};
+use crate::frame::Frame;
 use crate::full::FullPhotos;
 use crate::kept::Kept;
 use crate::nav::{Nav, Over, Place, Step};
@@ -423,7 +423,8 @@ pub struct Tab {
     pub tone: Tone,
 }
 
-/// Tabs that show their values. On a phone one of them is open, and on a computer all are, below each other.
+/// Tabs that show their values. On a phone one of them is open, and on a computer all are, below each other, unless they are shown
+/// [one by one](Drawer::is_one_by_one).
 pub trait Drawer {
     fn tabs(&self, cx: &Cx) -> Vec<Tab>;
     /// What stands above a tab on a computer, if that is not its name.
@@ -432,9 +433,9 @@ pub trait Drawer {
     }
     /// The content of a tab: 292 to 390 points wide, and 13 points less high than the drawer.
     fn show(&mut self, tab: usize, ui: &mut Ui, cx: &mut Cx);
-    /// How high it is on a phone. What it doesn't need is for the view.
-    fn size(&self) -> DrawerSize {
-        DrawerSize::Open
+    /// Whether a computer, too, shows one tab at a time, because all of them would be too high.
+    fn is_one_by_one(&self, _: &Cx) -> bool {
+        false
     }
 }
 

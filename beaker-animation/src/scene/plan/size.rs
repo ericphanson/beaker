@@ -2,7 +2,7 @@
 
 use beaker_collage::geometry::{median, Point};
 use beaker_collage::reason::{Reason, Source};
-use beaker_collage::traits::together;
+use beaker_collage::Sizes;
 
 use super::real::Larger;
 use super::{
@@ -34,6 +34,11 @@ impl Planner {
     /// makes each of them, and reasons for the whole scene.
     pub fn measure(&mut self, players: &mut [Player]) -> (Vec<f32>, Vec<Reason>) {
         let mut reasons = Vec::new();
+        let sizes = self.choice.sizes;
+        let alone = players
+            .iter()
+            .map(|player| player.true_size() / player.together());
+        self.alike = (sizes == Sizes::Equal).then(|| median(alone)).flatten();
         let canvas = self.canvas;
         let to_come = self.choice.expected.min(self.choice.most);
         let count = players.len().max(to_come).max(1) as f32;
@@ -57,8 +62,18 @@ impl Planner {
             let sitting = players.iter().filter(|player| player.role == Role::Perch);
             (size, median(sitting.filter_map(Player::root)))
         });
+        // With true sizes, those on the plants are compared with all others.
+        let (usual, on_plants) = match (sizes, on_plants) {
+            (Sizes::True, Some((size, _))) => (usual.min(size), None),
+            _ => (usual, on_plants),
+        };
         let real = self.larger(players, 1.0, canvas.x.min(canvas.y));
-        reasons.extend(real.as_ref().map(Larger::why));
+        reasons.extend(match (sizes, &real) {
+            (Sizes::Equal, _) => Some(chosen("All birds are about equally large")),
+            (_, Some(real)) => Some(real.why()),
+            (Sizes::True, None) => Some(chosen("The sizes differ as much as in nature")),
+            (Sizes::Natural, None) => None,
+        });
         self.measure = Measure {
             usual,
             middle,
@@ -67,12 +82,18 @@ impl Planner {
             in_sky: 1.0,
             ..Measure::default()
         };
+        if sizes == Sizes::True && self.measure.real.is_none() {
+            // The largest bird has to fit into the picture, and the others stay as small beside it as they are.
+            let fits = |player: &Player| self.most(player) / self.size_alone(player).0;
+            self.measure.usual *= players.iter().map(fits).fold(1.0, f32::min);
+        }
         let times = players.iter_mut().map(|player| self.size(player));
         (times.collect(), reasons)
     }
 
-    /// Gives a bird its size, and returns how many times as large as the others its species makes it.
-    fn size(&self, player: &mut Player) -> f32 {
+    /// The size that a bird should have, if it was alone. And how many times as large as the others its species makes it, and how much
+    /// of that is because it is a group.
+    fn size_alone(&self, player: &Player) -> (f32, f32, f32) {
         let Measure {
             usual,
             middle,
@@ -82,27 +103,40 @@ impl Planner {
         } = &self.measure;
         let canvas = self.canvas;
         // A group isn't larger because of its species.
-        let group = together(player.habit.others);
+        let group = player.together();
         let on_plant = on_plants.filter(|_| player.role == Role::Perch);
         let middle = on_plant.map_or(*middle, |(_, middle)| middle);
         let times = player.root().zip(middle);
         let times = times.map_or(group.sqrt(), |(own, middle)| own / middle);
-        let (times, of_group) = match real {
-            Some(_) => (times * times, group),
-            None => (times.clamp(DIFFERENT[0], DIFFERENT[1]), group.sqrt()),
+        let (times, of_group) = match (self.choice.sizes, real) {
+            (Sizes::Equal, _) => (group.sqrt(), group.sqrt()),
+            (Sizes::True, _) | (_, Some(_)) => (times * times, group),
+            (Sizes::Natural, None) => (times.clamp(DIFFERENT[0], DIFFERENT[1]), group.sqrt()),
         };
-        // Where it will probably be, compared with the place at which it has its full size.
-        let near = self.near_of(player);
         let usual = match real {
             Some(larger) => self.real_size(player, larger, canvas.x.min(canvas.y)),
             None => usual * times,
         };
         let usual = on_plant.map_or(usual, |(size, _)| size * times);
+        (usual, times, of_group)
+    }
+
+    /// The largest size at which the bird fits into the picture.
+    fn most(&self, player: &Player) -> f32 {
+        let canvas = self.canvas;
+        // Where it will probably be, compared with the place at which it has its full size.
+        let near = self.near_of(player);
         let Point { x: wide, y: high } = player.bounds.size();
         let room = match player.role {
             Role::Fly => self.air,
             _ => canvas.y,
         };
+        (WIDEST * canvas.x / (wide * near)).min(HIGHEST * room / (high * near))
+    }
+
+    /// Gives a bird its size, and returns how many times as large as the others its species makes it.
+    fn size(&self, player: &mut Player) -> f32 {
+        let (usual, times, of_group) = self.size_alone(player);
         if let (Some(size), Some(place)) = (player.exact, player.place) {
             let part = 100.0 * place.height.unwrap_or_default();
             player.size = size;
@@ -115,9 +149,16 @@ impl Planner {
             player.why_size = Some(chosen(&format!("{scale} times as large as {so}")));
             return times;
         }
-        let size = usual
-            .min(WIDEST * canvas.x / (wide * near))
-            .min(HIGHEST * room / (high * near));
+        if self.choice.sizes == Sizes::True {
+            // Exactly that, even if its photo is blurred
+            player.size = match self.measure.real {
+                Some(_) => usual,
+                None => usual.min(self.most(player)),
+            };
+            return times / of_group;
+        }
+        let size = usual.min(self.most(player));
+        let near = self.near_of(player);
         // A blurred bird is smaller, but not by much, because the blur of dark and white birds is hard to measure.
         let crisp = match player.photo.about.detail {
             Some(detail) if detail <= BLURRED => {
@@ -158,7 +199,7 @@ impl Planner {
     pub fn size_of_one_more(&self, player: &mut Player) {
         let times = self.size(player);
         player.shrink(self.common);
-        if player.role == Role::Fly {
+        if player.role == Role::Fly || self.choice.sizes == Sizes::True {
             player.size *= self.measure.in_sky;
         }
         self.why_size(player, times);
@@ -187,7 +228,8 @@ impl Planner {
     /// Makes birds that circle smaller if nobody is below them, because their wings need a lot of room.
     fn share_sky(&mut self, players: &mut [Player]) -> Option<Reason> {
         let is_on_surface = |player: &Player| !matches!(player.role, Role::Fly | Role::Perch);
-        if players.iter().any(is_on_surface) {
+        let is_true = self.choice.sizes == Sizes::True;
+        if players.iter().any(is_on_surface) || is_true && self.measure.real.is_some() {
             return None;
         }
         let area = |player: &Player| {
@@ -201,7 +243,7 @@ impl Planner {
         let less = (FULL_SKY * self.canvas.x * self.air / all.max(f32::MIN_POSITIVE))
             .sqrt()
             .min(1.0);
-        for player in players.iter_mut().filter(flying) {
+        for player in players.iter_mut().filter(|one| is_true || flying(one)) {
             player.size *= less;
         }
         self.measure.in_sky = less;

@@ -60,7 +60,7 @@ fn in_picture(gui: &Gui) -> Vec<Pose> {
     poses.map(pose).collect()
 }
 
-/// Opens a tab on a phone. A computer shows all of them below each other.
+/// Opens a tab, if there is one. A computer has the designs below the picture.
 pub(super) fn show(gui: &mut Gui, tab: &str) {
     if gui.query_by_role_and_label(egui::Role::Tab, tab).is_some() {
         open_tab(gui, tab);
@@ -135,9 +135,12 @@ fn the_birds_of_the_collage_move_until_they_are_paused() {
         gui.run_steps(20);
         assert_sees(&gui, &["Pause"]);
         assert!(can_save(&gui));
-        show(&mut gui, "Motion");
+        show(&mut gui, "Movement");
         let knobs = ["How often", "How much", "Speed"];
         assert_sees(&gui, &knobs);
+        if sees(&gui, "More") {
+            click(&mut gui, "More");
+        }
         assert_sees(&gui, &["Nod", "Look around", "Hop"]);
         assert_eq!(moved(&places, &birds(&gui)), 0);
         let first = shapes(&gui);
@@ -229,6 +232,7 @@ fn decorations_stand_still_between_the_birds() {
     click(&mut gui, "Natural");
     settle(&mut gui);
     gui.run_steps(20);
+    show(&mut gui, "Movement");
     assert_sees(&gui, &["Nod"]);
     assert!(can_save(&gui));
     assert_eq!(moved(&places, &in_picture(&gui)), 0);
@@ -240,7 +244,7 @@ fn a_joint_that_is_dragged_changes_only_its_bird() {
     for size in [PHONE, [1280.0, 800.0]] {
         let mut gui = animation(size);
         // So that every bird turns its head within a few seconds.
-        show(&mut gui, "Motion");
+        show(&mut gui, "Movement");
         turn(&mut gui, "How often", 20);
         settle(&mut gui);
         click(&mut gui, "Pause");
@@ -427,7 +431,7 @@ fn a_gif_has_the_birds_of_the_collage() {
     assert!(10 * moving > 9 * number, "{moving} of {number} move");
 
     // A change makes the file outdated.
-    show(&mut gui, "Motion");
+    show(&mut gui, "Movement");
     click(&mut gui, "Tail");
     gui.run_steps(3);
     assert!(can_save(&gui));
@@ -451,42 +455,11 @@ fn a_gif_of_the_collage_stays_while_the_phone_is_turned() {
 }
 
 #[test]
-fn no_tab_has_to_be_scrolled_on_a_phone() {
-    for size in [PHONE, [390.0, 660.0]] {
-        let mut gui = animation(size);
-        for kind in [Kind::Circle, Kind::Scene] {
-            gui.state_mut().views.collages.choose_design(kind);
-            // Then a scene also says which birds are left out.
-            settle(&mut gui);
-            let its = match kind {
-                Kind::Scene => ["Background", "Plants"],
-                _ => ["Title", "Decor"],
-            };
-            for tab in ["Birds", "Design", "Motion", "Format"]
-                .into_iter()
-                .chain(its)
-            {
-                open_tab(&mut gui, tab);
-                let too_high = crate::frame::TOO_HIGH.get();
-                assert!(too_high < 0.5, "{tab}: {too_high} on {size:?}");
-            }
-        }
-        // The same for a bird.
-        gui.state_mut().views.collages.choose_design(Kind::Circle);
-        settle(&mut gui);
-        gui.run_steps(20);
-        correct(&mut gui);
-        let too_high = crate::frame::TOO_HIGH.get();
-        assert!(too_high < 0.5, "{too_high} on {size:?}");
-    }
-}
-
-#[test]
 fn a_hint_is_shown_once() {
     let mut gui = collages_at(20.0, PHONE);
     assert_sees(&gui, &["Touch a bird to change it"]);
     gui.run_steps(300);
-    for tab in ["Birds", "Format", "Design"] {
+    for tab in ["Birds", "Paper", "Design"] {
         open_tab(&mut gui, tab);
         assert!(!sees(&gui, "Touch a bird"), "{tab}");
     }
@@ -535,6 +508,7 @@ fn birds_do_not_jump_when_they_move_in_another_way() {
     let jump = |gui: &mut Gui| gui.state_mut().views.collages.furthest_jump();
     let first = shapes(&gui);
     jump(&mut gui);
+    show(&mut gui, "Movement");
     for (name, steps) in [
         ("Speed", 3),
         ("How much", 3),

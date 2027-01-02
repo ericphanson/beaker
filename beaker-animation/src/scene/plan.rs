@@ -268,6 +268,8 @@ struct Planner {
     smaller: f32,
     /// How much smaller all birds are, because some of them would have no room otherwise.
     common: f32,
+    /// The size to the eye, in meters, that every species has if all birds are equally large.
+    alike: Option<f32>,
     /// The birds that are in the picture of the stage.
     own: Vec<Rect>,
 }

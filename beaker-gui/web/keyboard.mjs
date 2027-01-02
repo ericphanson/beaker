@@ -87,7 +87,7 @@ for (const [name, resizesPage] of [['webkit', false], ['chromium', false], ['chr
     // The title is below one of the tabs after "Design". A second touch on a tab would close it, and one on the tab at the edge
     // would move the others.
     for (let x = 170; x < WIDTH - 50 && !(await look()).sides; x += 60) {
-      await page.touchscreen.tap(x, 395);
+      await page.touchscreen.tap(x, HEIGHT - 302);
       await page.waitForTimeout(700);
     }
     const before = await look();

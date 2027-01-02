@@ -157,6 +157,7 @@ impl Planner {
             measure: Measure::default(),
             smaller: 1.0,
             common: 1.0,
+            alike: None,
         };
         (planner, unused)
     }

@@ -5,7 +5,7 @@
 use beaker_collage::geometry::median;
 use beaker_collage::reason::{Reason, Source};
 use beaker_collage::traits::{together, Life};
-use beaker_collage::Perch;
+use beaker_collage::{Perch, Sizes as Beside};
 
 use super::{Planner, Player, Sizes};
 use crate::pace::Way;
@@ -132,6 +132,13 @@ impl Planner {
     /// the shorter side of the canvas.
     pub fn larger(&self, players: &[Player], most: f32, side: f32) -> Option<Larger> {
         self.sizes.meter?;
+        if self.choice.sizes == Beside::True {
+            return Some(Larger {
+                fly: Some(1.0),
+                most: 1.0,
+                nearest: 0.0,
+            });
+        }
         // A size that somebody has chosen says nothing about the distance.
         let below = players
             .iter()
@@ -184,7 +191,8 @@ impl Planner {
             _ => Some(larger.most),
         };
         let looks = times.unwrap_or(1.0) * self.looks(player);
-        let speck = SPECK * side;
+        let is_true = self.choice.sizes == Beside::True;
+        let speck = if is_true { 0.0 } else { SPECK * side };
         let looks = if looks < speck {
             (looks * speck).sqrt()
         } else {
@@ -197,7 +205,7 @@ impl Planner {
     /// picture isn't known, so it is the size `usual` then.
     pub fn usual_size(&self, player: &Player, usual: f32) -> (f32, &'static str) {
         match self.sizes.meter {
-            Some(meter) => (player.true_size() * meter, "it would be there"),
+            Some(meter) => (self.true_size(player) * meter, "it would be there"),
             None => (usual, "usual"),
         }
     }
@@ -205,7 +213,13 @@ impl Planner {
     /// How large a bird would look where it probably is.
     fn looks(&self, player: &Player) -> f32 {
         let meter = self.sizes.meter.unwrap_or(1.0);
-        player.true_size() * meter * self.near_of(player)
+        self.true_size(player) * meter * self.near_of(player)
+    }
+
+    /// Its size to the eye in meters, which is that of all others if somebody wants that.
+    fn true_size(&self, player: &Player) -> f32 {
+        let alike = self.alike.map(|size| size * player.together());
+        alike.unwrap_or(player.true_size())
     }
 
     /// The far edge of a zone for this bird. If the scale of the place is known, the first bird stands no farther away than where it
@@ -219,7 +233,7 @@ impl Planner {
         let (Some(meter), Some(horizon)) = (self.sizes.meter, self.sizes.curve.horizon) else {
             return far;
         };
-        let size = player.true_size() * meter;
+        let size = self.true_size(player) * meter;
         let needs = CLEAR * self.canvas.x.min(self.canvas.y) / size;
         let y = horizon + (self.sizes.curve.edge - horizon) * needs;
         let is_beside = |role: Role| match role {
@@ -234,9 +248,14 @@ impl Planner {
 
 impl Player<'_> {
     /// Its size to the eye, in meters.
-    fn true_size(&self) -> f32 {
+    pub fn true_size(&self) -> f32 {
         let size = self.habit.size(self.role == Role::Fly);
-        size.unwrap_or(UNKNOWN * together(self.habit.others)) / 100.0
+        size.unwrap_or(UNKNOWN * self.together()) / 100.0
+    }
+
+    /// How much larger it is because others are in the same cutout.
+    pub fn together(&self) -> f32 {
+        together(self.habit.others)
     }
 
     /// Whether one of these holds it. A crow doesn't sit on a thin twig.

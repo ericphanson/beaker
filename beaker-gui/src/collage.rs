@@ -18,7 +18,7 @@ use beaker::collage::print::{Inks, Print, Technique};
 use beaker::collage::title::{Edge, Spot, Title};
 use beaker::collage::{
     backdrop, bough, ground, part_of, text, Decoration, Design, Finish, Flaw, Gaze, Layout, Point,
-    Rect, Scenery, Shape, Stance, Style, Typeface,
+    Rect, Scenery, Shape, Sizes, Stance, Style, Typeface,
 };
 use beaker::photo::Photo;
 use beaker::sort::Sort;
@@ -28,7 +28,7 @@ use image::RgbImage;
 use serde::{Deserialize, Serialize};
 
 use crate::collection::Item;
-use animation::{Motion, Pace};
+use animation::{Marks, Motion, Pace};
 
 /// The designs, by what somebody sees. Most are layouts of `beaker::collage`, and the others are patterns.
 #[derive(
@@ -246,8 +246,7 @@ impl Kind {
             Self::Star => "In the middle",
             Self::Silhouette => "Its outline",
             Self::Mosaic => "The large one",
-            Self::Branch | Self::Rosette | Self::Ribbons | Self::Puzzle => "Birds",
-            kind if kind.is_of_one() => "Bird",
+            kind if kind.is_of_one() => "Shown",
             _ => return None,
         })
     }
@@ -279,24 +278,29 @@ impl Kind {
         self != Self::Guide
     }
 
-    /// What can be adjusted. The first ones matter most.
-    pub fn knobs(self) -> &'static [Knob] {
-        match self {
-            Self::Circle | Self::Star | Self::Heart | Self::Flock => &[Knob::Turn, Knob::Space],
-            Self::Page | Self::Pairs | Self::Group | Self::Silhouette | Self::Wrapping => {
-                &[Knob::Space, Knob::Turn]
-            }
-            Self::Word | Self::Class | Self::Guide | Self::Wires => &[Knob::Space],
-            Self::Rosette | Self::Ribbons => &[Knob::Copies, Knob::Space],
-            Self::Flower | Self::Kaleidoscope | Self::Mosaic => &[Knob::Copies],
-            Self::Puzzle => &[Knob::Copies, Knob::Space, Knob::Turn],
-            Self::Counterchange => &[Knob::Copies, Knob::Turn],
-            Self::Scene | Self::Branch => &[],
+    /// Whether it has a knob that several designs have.
+    fn has(self, knob: Knob) -> bool {
+        use Kind::{
+            Branch, Class, Counterchange, Flower, Guide, Kaleidoscope, Mosaic, Puzzle, Scene,
+            Wires, Word,
+        };
+        match knob {
+            Knob::Space => !matches!(
+                self,
+                Scene | Branch | Flower | Kaleidoscope | Mosaic | Counterchange
+            ),
+            Knob::Turn if self.pattern().is_some() => matches!(self, Puzzle | Counterchange),
+            Knob::Turn => !matches!(self, Scene | Branch | Word | Class | Guide | Wires),
+            Knob::Copies => self.pattern().is_some(),
+            _ => false,
         }
     }
 
     /// What only this design has.
     pub fn dials(self) -> &'static [Dial] {
+        if self == Self::Scene {
+            return &Dial::OF_SCENE;
+        }
         Dial::of(&match self.pattern() {
             Some(pattern) => Design::Pattern(pattern),
             None => Design::Layout(self.layout(WORD, None)),
@@ -305,11 +309,8 @@ impl Kind {
 
     /// What is chosen from a few pictures, if this design has that.
     pub fn sorts(self) -> Option<Dial> {
-        let mut dials = self.dials().iter().copied();
-        dials.find(|dial| {
-            let has_words = matches!(dial.facts().scale, Scale::Words(_));
-            has_words && !Knob::Own(*dial).is_switch()
-        })
+        let sorts = [Dial::Letters, Dial::Frieze, Dial::Symmetry];
+        sorts.into_iter().find(|dial| self.dials().contains(dial))
     }
 }
 
@@ -332,6 +333,16 @@ pub enum Knob {
     Piece,
     /// How far the piece is turned from where beaker found it. This goes round.
     Angle,
+    /// How often and how much birds move, how fast, and how strong the wind is, compared with what is usual. The marks of these
+    /// knobs are at the same distance from each other.
+    Often,
+    Speed,
+    Much,
+    Wind,
+    /// How much of the light of a place its birds get.
+    Light,
+    /// How many birds a scene has at most.
+    Most,
     /// What only some designs have.
     Own(Dial),
 }
@@ -355,6 +366,12 @@ impl Knob {
             Self::Shadow => "Shadow",
             Self::Coarse => "Coarse",
             Self::Inks => "Inks",
+            Self::Often => "How often",
+            Self::Speed => "Speed",
+            Self::Much => "How much",
+            Self::Wind => "Wind",
+            Self::Light => "Light",
+            Self::Most => "How many",
             Self::Own(dial) => match dial {
                 Dial::Close => "Close-up",
                 Dial::Face => "Fine face",
@@ -372,7 +389,7 @@ impl Knob {
                 Dial::Wires => "Wires",
                 Dial::Rows => "Rows",
                 Dial::Depth => "Depth",
-                Dial::Sizes => "True sizes",
+                Dial::Sizes => "Sizes",
                 Dial::Bough | Dial::Second => "Plants",
                 Dial::Right => "From the right",
                 Dial::Zoom => "Plant size",
@@ -383,7 +400,11 @@ impl Knob {
 
     /// The least and the greatest value, and the step for keys.
     pub fn range(self, kind: Kind) -> [f32; 3] {
+        if let Some(marks) = Marks::of(self) {
+            return marks.range();
+        }
         match self {
+            Self::Most => [1.0, animation::MOST as f32, 1.0],
             Self::Turn if kind == Kind::Counterchange => [0.0, 180.0, 10.0],
             Self::Turn => [0.0, 90.0, 5.0],
             Self::Space => match kind {
@@ -407,6 +428,7 @@ impl Knob {
             Self::Piece => [0.0, -SMALLEST.log2(), 0.1],
             Self::Angle => [-180.0, 180.0, 5.0],
             Self::Own(dial) => dial.facts().range,
+            _ => [0.0, 100.0, 5.0],
         }
     }
 
@@ -418,10 +440,13 @@ impl Knob {
                 _ => format!("{percent:.0}%"),
             };
         }
+        if let Some(marks) = Marks::of(self) {
+            return format!("{:.0}%", 100.0 * marks.value(value));
+        }
         let value = value.round_ties_even();
         let scale = match self {
             Self::Turn | Self::Angle => Scale::Degrees,
-            Self::Copies | Self::Inks => Scale::Count,
+            Self::Copies | Self::Inks | Self::Most => Scale::Count,
             Self::Own(dial) => dial.facts().scale,
             _ => Scale::Percent,
         };
@@ -429,6 +454,14 @@ impl Knob {
             Scale::Degrees => format!("{value:.0}°"),
             Scale::Percent => format!("{value:.0}%"),
             Scale::Count | Scale::Words(_) => format!("{value:.0}"),
+        }
+    }
+
+    /// The words of a choice that is not a number.
+    pub fn words(self) -> &'static [&'static str] {
+        match self {
+            Self::Own(Dial::Sizes) => &["Equal", "Natural", "True"],
+            _ => &[],
         }
     }
 
@@ -646,7 +679,8 @@ impl Recipe {
     /// How many places a picture has for `expected` birds if new ones can come without moving the others, or 0. Patterns and
     /// prints are a single picture, and names are written anew when one changes.
     pub fn places(&self, kind: Kind, expected: usize) -> usize {
-        let is_whole = kind.pattern().is_some() || kind == Kind::Wrapping || self.print.is_some();
+        let is_whole =
+            kind.pattern().is_some() || kind == Kind::Wrapping || self.print_of(kind).is_some();
         match is_whole || kind.has_names() && !self.is_nameless {
             true => 0,
             false => expected,
@@ -659,6 +693,20 @@ impl Recipe {
 
     pub fn tune(&mut self, kind: Kind) -> &mut Tuning {
         self.tuned.entry(kind).or_default()
+    }
+
+    /// How large the birds of a design are beside each other.
+    pub fn sizes(&self, kind: Kind) -> Sizes {
+        self.tuning(kind).dials.sizes().unwrap_or(match kind {
+            Kind::Scene => Sizes::Natural,
+            _ => kind.style().sizes(),
+        })
+    }
+
+    /// How a design is printed. A print is a single picture, so birds move without it.
+    pub fn print_of(&self, kind: Kind) -> Option<Technique> {
+        let is_still = !kind.has_ground() && self.pace(kind) == Pace::Still;
+        self.print.filter(|_| is_still)
     }
 
     /// How much the birds of a design move: as somebody has chosen, if it can do that. Otherwise, only scenes begin to move by
@@ -692,7 +740,7 @@ impl Recipe {
     /// The background of a design. Birds on a branch have a painted sky if nobody has chosen anything.
     pub fn behind(&self, kind: Kind) -> Paper {
         match self.paper {
-            Paper::Auto if kind == Kind::Branch && self.print.is_none() => {
+            Paper::Auto if kind == Kind::Branch && self.print_of(kind).is_none() => {
                 // The same one while birds are still to come.
                 Paper::Picture(backdrop::behind_boughs(&[], self.tuning(kind).seed))
             }
@@ -772,6 +820,20 @@ impl Recipe {
             Knob::Inks => (self.inks.map(|inks| inks as f32), 3.0),
             // The piece belongs to one photo, and not to the recipe: see `view::collages::piece`.
             Knob::Piece | Knob::Angle => (None, 0.0),
+            Knob::Often | Knob::Speed | Knob::Much | Knob::Wind | Knob::Light => {
+                let marks = Marks::of(knob).expect("it has marks");
+                let [now, usual] = [self.motion.clone(), Motion::default()]
+                    .map(|mut motion| marks.place(*motion.part(knob)));
+                ((now != usual).then_some(now), usual)
+            }
+            Knob::Most => {
+                let [now, usual] =
+                    [self.motion.most, Motion::default().most].map(|most| most as f32);
+                ((now != usual).then_some(now), usual)
+            }
+            Knob::Own(Dial::Sizes) => {
+                (tuning.dials.own(Dial::Sizes), self.sizes(kind) as u8 as f32)
+            }
             Knob::Own(dial) => (
                 tuning.dials.own(dial),
                 dial.facts().usual.unwrap_or(match dial {
@@ -801,6 +863,12 @@ impl Recipe {
             Knob::Coarse => self.coarseness = part.unwrap_or(1.0),
             Knob::Inks => self.inks = count,
             Knob::Piece | Knob::Angle => {}
+            Knob::Often | Knob::Speed | Knob::Much | Knob::Wind | Knob::Light => {
+                let marks = Marks::of(knob).expect("it has marks");
+                let usual = *Motion::default().part(knob);
+                *self.motion.part(knob) = value.map_or(usual, |place| marks.value(place));
+            }
+            Knob::Most => self.motion.most = count.unwrap_or(Motion::default().most),
             Knob::Own(dial) => {
                 let value = value.map(f32::round);
                 self.tune(kind).dials.set(dial, value);
@@ -823,39 +891,32 @@ impl Recipe {
 
     /// Whether something can be behind the birds. The paper is a part of a print, and some patterns fill the picture.
     pub fn has_background(&self, kind: Kind) -> bool {
-        self.print.is_none() && !kind.pattern().is_some_and(Pattern::fills_canvas)
+        self.print_of(kind).is_none() && !kind.pattern().is_some_and(Pattern::fills_canvas)
     }
 
-    /// The knobs of the print.
-    pub fn print_knobs(&self) -> &'static [Knob] {
-        match self.print {
-            Some(Technique::Cyanotype | Technique::Engraving) => &[Knob::Coarse],
-            Some(_) => &[Knob::Coarse, Knob::Inks],
-            None => &[],
+    /// Whether a knob changes this design as it is now.
+    pub fn turns(&self, knob: Knob, kind: Kind) -> bool {
+        let (print, is_scene) = (self.print_of(kind), kind.has_ground());
+        match knob {
+            // Birds that look as in their photos don't turn.
+            Knob::Turn if kind.pattern().is_none() => {
+                kind.has(knob) && self.looks(kind) != Looks::Photo
+            }
+            Knob::Turn | Knob::Space | Knob::Copies => kind.has(knob),
+            Knob::Piece | Knob::Angle => kind.is_from_photo(),
+            Knob::Border | Knob::Shadow => {
+                let has_none = kind.is_from_photo() || kind == Kind::Mosaic;
+                print.is_none() && !is_scene && !has_none
+            }
+            Knob::Coarse => print.is_some(),
+            Knob::Inks => !matches!(
+                print,
+                None | Some(Technique::Cyanotype | Technique::Engraving)
+            ),
+            Knob::Often | Knob::Speed | Knob::Much => self.pace(kind) != Pace::Still,
+            Knob::Wind | Knob::Light | Knob::Most => is_scene,
+            Knob::Own(dial) => kind.dials().contains(&dial),
         }
-    }
-
-    /// The knobs of a design: those that matter, and the others.
-    pub fn knobs(&self, kind: Kind) -> (Vec<Knob>, Vec<Knob>) {
-        let mut first = kind.knobs().to_vec();
-        let own = kind
-            .dials()
-            .iter()
-            .filter(|dial| kind.sorts() != Some(**dial))
-            .filter(|dial| **dial != Dial::Second);
-        first.extend(own.map(|dial| Knob::Own(*dial)));
-        if kind.pattern().is_none() && self.looks(kind) == Looks::Photo {
-            first.retain(|knob| *knob != Knob::Turn);
-        }
-        // Borders and shadows are not printed, and a flower has none.
-        let has_edges = self.print.is_none()
-            && !matches!(kind, Kind::Flower | Kind::Kaleidoscope | Kind::Mosaic);
-        let more = if has_edges {
-            vec![Knob::Border, Knob::Shadow]
-        } else {
-            Vec::new()
-        };
-        (first, more)
     }
 
     /// The title of a design, which has no text if nobody wrote one.
@@ -1382,7 +1443,7 @@ impl Choice {
             ground: self.decided.colors.first().copied(),
             ..usual
         };
-        let print = recipe.print.map(|technique| Print {
+        let print = recipe.print_of(kind).map(|technique| Print {
             inks: recipe.inks.map_or(Inks::Auto, Inks::Count),
             paper: match recipe.paper {
                 Paper::Color(color) => Some(color),
@@ -1435,7 +1496,8 @@ impl Choice {
                 _ => None,
             },
             // Dots and lines hide the pixels.
-            is_exact: recipe.print.is_some() || recipe.format.is_some_and(Format::is_exact),
+            is_exact: recipe.print_of(kind).is_some()
+                || recipe.format.is_some_and(Format::is_exact),
         }
     }
 }
@@ -1748,6 +1810,7 @@ pub const PAPERS: [(&str, [u8; 3]); 3] = [
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::view::collages::knobs;
     use beaker_cli::cli::{Cli, Command};
     use clap::Parser;
 
@@ -1816,7 +1879,8 @@ mod tests {
             }
             for (part, print) in [(0.0, None), (0.7, None), (1.0, Some(Technique::Lines))] {
                 let own = kind.dials().iter().map(|dial| Knob::Own(*dial));
-                for knob in kind.knobs().iter().copied().chain(own) {
+                let all = knobs().filter(|knob| choice.recipe.turns(*knob, kind));
+                for knob in Vec::from_iter(all.chain(own)) {
                     let [least, most, _] = knob.range(kind);
                     let value = least + part * (most - least);
                     choice.recipe.turn(knob, kind, Some(value));
@@ -1836,6 +1900,7 @@ mod tests {
                 }
                 choice.recipe.tune(kind).looks = Some(Looks::Outward);
                 let plan = choice.plan(kind, &seats(0..7), size);
+                let print = choice.recipe.print_of(kind);
                 let command = plan.command(&["a bird.jpg".into()], &[], "");
                 let words = shell_words(&command);
                 let cli = Cli::try_parse_from(words).unwrap_or_else(|e| panic!("{command}: {e}"));
@@ -1848,7 +1913,7 @@ mod tests {
                 let title = args.title.title();
                 assert_eq!(title, has_title.then_some(plan.title), "{command}");
                 let text = title.map(|title| title.text);
-                let other = if print.is_some() {
+                let other = if choice.recipe.lettering.is_capital {
                     "IT'S MAY"
                 } else {
                     "It's May"
@@ -1932,7 +1997,7 @@ mod tests {
                     kind,
                     Kind::Flower | Kind::Kaleidoscope | Kind::Counterchange
                 );
-                let has_picture = print.is_none() && !is_full;
+                let has_picture = choice.recipe.print_of(kind).is_none() && !is_full;
                 assert_eq!(plan.paper == sea, has_picture, "{kind:?} {print:?}");
                 let command = plan.command(&["a.jpg".into()], &[], "");
                 assert_eq!(command.contains("--background sea"), has_picture);
@@ -2036,13 +2101,12 @@ mod tests {
                 print: Some(Technique::Inks),
                 ..Recipe::default()
             };
-            let (first, more) = recipe.knobs(kind);
-            for knob in first
-                .into_iter()
-                .chain(more)
-                .chain([Knob::Border, Knob::Shadow])
-                .chain(recipe.print_knobs().iter().copied())
-            {
+            for knob in knobs() {
+                // The piece of a photo is not in the recipe.
+                let is_of_photo = matches!(knob, Knob::Piece | Knob::Angle);
+                if is_of_photo || !recipe.turns(knob, kind) {
+                    continue;
+                }
                 let [least, most, _] = knob.range(kind);
                 let value = |recipe: &Recipe| recipe.value(knob, kind, [2400, 3000]);
                 let (usual, is_own) = value(&recipe);

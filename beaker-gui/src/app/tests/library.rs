@@ -8,14 +8,6 @@ use crate::view::collages::library::{Shelf, What};
 
 const SIZES: [[f32; 2]; 3] = [PHONE, [844.0, 390.0], [1280.0, 800.0]];
 
-/// Opens the panel, where there are tabs.
-fn open_panel(gui: &mut Gui, name: &str) {
-    if let Some(tab) = gui.query_by_role_and_label(egui::Role::Tab, name) {
-        tab.click_accesskit();
-    }
-    settle(gui);
-}
-
 /// What can be chosen in the panel or on the page, in the order of reading, and whether it is chosen.
 fn choices(gui: &Gui, role: egui::Role) -> Vec<(String, bool)> {
     let nodes = gui.query_all_by_role(role).filter_map(|node| {
@@ -45,7 +37,8 @@ fn a_panel_shows_a_few_backgrounds_and_the_page_all_of_them() {
     for size in SIZES {
         let mut gui = collages(size);
         let paper = |gui: &Gui| gui.state().views.collages.shown_paper();
-        open_panel(&mut gui, "Paper");
+        open_tab(&mut gui, "Place");
+        settle(&mut gui);
         let few = pictures(&gui);
         assert!((4..=7).contains(&few.len()), "{few:?}");
         assert!(!few.iter().any(|(_, is_in)| *is_in), "{few:?}");
@@ -86,7 +79,8 @@ fn a_panel_shows_a_few_backgrounds_and_the_page_all_of_them() {
         let now = pictures(&gui);
         assert_eq!(now[0], (what.title(), true));
         assert_eq!(names(&now)[1..4], names(&few)[..3]);
-        assert_sees(&gui, &[&about]);
+        // A phone has no room for that here.
+        assert_eq!(sees(&gui, &about), size == SIZES[2]);
         click(&mut gui, "Undo");
         settle(&mut gui);
         assert_eq!(paper(&gui), Some(Paper::Auto));
@@ -96,7 +90,8 @@ fn a_panel_shows_a_few_backgrounds_and_the_page_all_of_them() {
 #[test]
 fn the_small_collage_leads_back_to_the_large_one() {
     let mut gui = collages(PHONE);
-    open_panel(&mut gui, "Paper");
+    open_tab(&mut gui, "Place");
+    settle(&mut gui);
     click(&mut gui, &format!("All {}", Scenery::ALL.len()));
     settle(&mut gui);
     assert_eq!(gui.state().nav.steps().len(), 1);
@@ -110,7 +105,8 @@ fn the_small_collage_leads_back_to_the_large_one() {
 fn decorations_are_put_into_the_picture_on_their_page() {
     for size in SIZES {
         let mut gui = collages(size);
-        open_panel(&mut gui, "Decor");
+        open_tab(&mut gui, "Place");
+        settle(&mut gui);
         let few = choices(&gui, egui::Role::CheckBox);
         assert!((4..=7).contains(&few.len()), "{few:?}");
         let all = format!("All {}", Decoration::ALL.len());
@@ -150,12 +146,19 @@ fn a_sheet_says_where_a_picture_comes_from() {
     for size in SIZES {
         let mut gui = collages(size);
         let ctx = gui.ctx.clone();
-        open_panel(&mut gui, "Paper");
+        open_tab(&mut gui, "Place");
+        settle(&mut gui);
         let (first, _) = pictures(&gui).swap_remove(0);
         gui.get_by_label(&first).click_accesskit();
         settle(&mut gui);
-        gui.get_by_label(&format!("About {first}"))
-            .click_accesskit();
+        let about = format!("About {first}");
+        if !sees(&gui, &about) {
+            // A phone only has it on the page with all of them.
+            gui.get_by_label(&format!("All {}", Scenery::ALL.len()))
+                .click_accesskit();
+            settle(&mut gui);
+        }
+        gui.get_by_label(&about).click_accesskit();
         gui.run_steps(5);
         let about = match gui.state().nav.over {
             Some(Over::About(what)) => what.title(),
@@ -205,9 +208,7 @@ fn the_pictures_keep_their_order_while_birds_are_found() {
     let (mut gui, records) = analyzing_at([390.0, 664.0]);
     send(&mut gui, (0..4).map(|photo| found_in(&records, photo)));
     settle(&mut gui);
-    gui.get_by_role_and_label(egui::Role::Tab, "Paper")
-        .click_accesskit();
-    gui.run_steps(5);
+    open_tab(&mut gui, "Place");
     let few = pictures(&gui);
     let all = format!("All {}", Scenery::ALL.len());
     send(&mut gui, (4..12).map(|photo| found_in(&records, photo)));
@@ -228,7 +229,8 @@ fn a_photo_of_ones_own_can_be_behind_the_birds() {
         let mut gui = collages(size);
         let ctx = gui.ctx.clone();
         let paper = |gui: &Gui| gui.state().views.collages.shown_paper();
-        open_panel(&mut gui, "Paper");
+        open_tab(&mut gui, "Place");
+        settle(&mut gui);
         gui.get_by_role_and_label(egui::Role::Button, "Your photo")
             .click_accesskit();
         gui.run_steps(5);
@@ -246,7 +248,8 @@ fn a_photo_of_ones_own_can_be_behind_the_birds() {
         };
         let own = paper(&gui);
         assert!(gui.state().views.collages.shown_ground().unwrap().1);
-        assert_sees(&gui, &[&format!("Your photo {name}")]);
+        let chosen = (name.clone(), true);
+        assert!(choices(&gui, egui::Role::RadioButton).contains(&chosen));
         gui.state_mut().apply(Action::Show(Over::Collage), &ctx);
         let offer = file(&mut gui);
         assert!(offer.command.contains("--background "), "{}", offer.command);

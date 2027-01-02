@@ -166,12 +166,10 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
         let name = plant.map_or("none", |(plant, _)| plant.name());
         dial.value(name).unwrap_or_default()
     };
-    let has_sizes = dials.is_on(Dial::Sizes) != Some(false);
     let chosen = [
         (Dial::Bough, number(Dial::Bough, plants.first())),
         (Dial::Second, number(Dial::Second, plants.get(1))),
         (Dial::Right, f32::from(is_right)),
-        (Dial::Sizes, f32::from(has_sizes)),
     ];
     let setting = Setting {
         boughs,
@@ -330,6 +328,7 @@ pub fn seats(
     let count = birds.len();
     let task = Task {
         weights: vec![1.0; count],
+        sizes: vec![1.0; count],
         largest: vec![f32::MAX; count],
         usual: 1.0,
         sides: vec![None; count],

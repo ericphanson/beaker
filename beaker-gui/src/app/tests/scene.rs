@@ -1,5 +1,7 @@
 //! Birds that have places in a scene, and move through it.
 
+use std::collections::HashSet;
+
 use beaker::collage::{Decoration, Scenery};
 use beaker_animation::scene::paint::{Layer, Look};
 use beaker_animation::scene::Stage;
@@ -15,7 +17,7 @@ pub(super) fn at_scene(frames: f32, size: [f32; 2]) -> Gui<'static> {
     let mut gui = collages_at(frames, size);
     click(&mut gui, "Scene");
     settle(&mut gui);
-    show(&mut gui, "Background");
+    show(&mut gui, "Place");
     gui
 }
 
@@ -42,6 +44,10 @@ fn all_backgrounds() -> String {
 
 /// Opens the page with all backgrounds.
 pub(super) fn open_backgrounds(gui: &mut Gui) {
+    // On a phone, the rare settings can be there instead.
+    if gui.query_by_label("Back").is_some() {
+        click(gui, "Back");
+    }
     gui.get_by_label(&all_backgrounds()).click_accesskit();
     settle(gui);
     assert_eq!(gui.state().nav.steps(), [Step::Library(Shelf::Scenes)]);
@@ -98,10 +104,16 @@ fn grasses_move_in_the_wind() {
     assert!(first.is_some());
     gui.run_steps(30);
     assert_ne!(stage(&gui), first);
-    let is_there = |gui: &Gui| sees(gui, "Wind: ");
-    assert!(is_there(&gui));
+    let is_there = |gui: &mut Gui| {
+        open_tab(gui, "Movement");
+        let is_there = sees(gui, "Wind: ");
+        open_tab(gui, "Place");
+        is_there
+    };
+    assert!(is_there(&mut gui));
     // The same birds are at the same places without wind, and it can be stronger again.
     let birds = BTreeSet::from_iter(who(&gui));
+    open_tab(&mut gui, "Movement");
     turn(&mut gui, "Wind", -25);
     settle(&mut gui);
     assert_eq!(gui.state().views.collages.wish_of_scene().wind, 0.0);
@@ -109,10 +121,10 @@ fn grasses_move_in_the_wind() {
     gui.run_steps(30);
     assert_eq!(stage(&gui), calm);
     assert_eq!(BTreeSet::from_iter(who(&gui)), birds);
-    assert!(is_there(&gui));
+    assert!(is_there(&mut gui));
     put_behind(&mut gui, Scenery::Sea);
     assert_eq!(stage(&gui), None);
-    assert!(!is_there(&gui));
+    assert!(!is_there(&mut gui));
     // Something in front of it can move.
     click(&mut gui, "Plants that suit");
     for (plant, can_move) in [("Larch", true), ("Log", false)] {
@@ -120,7 +132,7 @@ fn grasses_move_in_the_wind() {
         for has_plant in [true, false] {
             gui.get_by_label(plant).click_accesskit();
             settle(&mut gui);
-            assert_eq!(is_there(&gui), has_plant && can_move, "{plant}");
+            assert_eq!(is_there(&mut gui), has_plant && can_move, "{plant}");
             if !has_plant {
                 click(&mut gui, "Plants that suit");
             }
@@ -137,24 +149,26 @@ fn birds_can_get_less_of_the_light_of_a_place() {
     let place = Stage::sceneries().find(has_light).unwrap();
     for size in [PHONE, [390.0, 660.0], [1280.0, 800.0]] {
         let mut gui = at_scene(30.0, size);
-        let is_there = |gui: &Gui| {
-            gui.query_by_role_and_label(egui::Role::Slider, "Light")
-                .is_some()
-        };
-        assert!(!is_there(&gui));
+        // A phone has it behind "More", which is only there if there is something.
+        fn is_there(gui: &mut Gui) -> bool {
+            if sees(gui, "More") {
+                click(gui, "More");
+            }
+            sees(gui, "Light: ")
+        }
+        assert!(!is_there(&mut gui));
         put_behind(&mut gui, place);
-        assert!(is_there(&gui));
-        assert!(size[0] > 1000.0 || crate::frame::TOO_HIGH.get() < 0.5);
+        assert!(is_there(&mut gui));
         let light = |gui: &Gui| gui.state().views.collages.wish_of_scene().light;
         assert_eq!(light(&gui), 1.0);
-        turn(&mut gui, "Light", -2);
+        turn(&mut gui, "Light", -4);
         settle(&mut gui);
         assert_eq!(light(&gui), 0.8);
         click(&mut gui, "Undo");
         settle(&mut gui);
-        assert_eq!(light(&gui), 0.9);
+        assert_eq!(light(&gui), 0.85);
         put_behind(&mut gui, Scenery::Sea);
-        assert!(!is_there(&gui));
+        assert!(!is_there(&mut gui));
     }
 }
 
@@ -214,30 +228,13 @@ fn the_few_backgrounds_stay_while_birds_come() {
         gui.run_steps(5);
         let now = pictures(&gui);
         if first.is_empty() {
-            first = now;
+            show(&mut gui, "Place");
+            first = pictures(&gui);
         } else {
             assert_eq!(now, first, "photo {photo}");
         }
     }
     assert_eq!(first.len(), 7);
-}
-
-#[test]
-fn only_the_format_of_a_scene_has_to_be_scrolled_to_on_a_laptop() {
-    // In front of the photo of a place, there is also a line about plants.
-    for scenery in [None, Some(Scenery::Grasses), Some(Scenery::Park)] {
-        let mut gui = at_scene(30.0, [1280.0, 800.0]);
-        if let Some(scenery) = scenery {
-            put_behind(&mut gui, scenery);
-            click(&mut gui, "Plants that suit");
-            settle(&mut gui);
-        }
-        let end = gui.get_by_label("Save").rect().top();
-        for name in ["How many", "Speed", "Wind"] {
-            let bottom = knob(&gui, name).rect().bottom();
-            assert!(bottom < end, "{scenery:?}: {name}");
-        }
-    }
 }
 
 #[test]
@@ -250,9 +247,6 @@ fn birds_sit_on_plants_in_a_scene() {
             layers.filter(is_plant).count()
         };
         assert_eq!(plants(&gui), 0);
-        if size == PHONE {
-            open_tab(&mut gui, "Plants");
-        }
         click(&mut gui, "Plants that suit");
         settle(&mut gui);
         assert_eq!(plants(&gui), 1);
@@ -277,7 +271,7 @@ fn birds_sit_on_plants_in_a_scene() {
             let wish = gui.state().views.collages.wish_of_scene();
             let two = [Decoration::Apple, Decoration::Nutmeg];
             assert_eq!(wish.plants.as_deref(), Some(&two[..]));
-            for tab in ["Motion", "Plants"] {
+            for tab in ["Movement", "Place"] {
                 open_tab(&mut gui, tab);
             }
             let place = gui.get_by_label("Nutmeg").rect();
@@ -401,9 +395,7 @@ fn the_others_stay_when_birds_come_or_go() {
             assert_eq!(count(&gui), first - gone);
             assert_stay(&all, &now);
         }
-        if size == PHONE {
-            open_tab(&mut gui, "Birds");
-        }
+        open_tab(&mut gui, "Birds");
         for back in 1..=2 {
             let before = shapes(&gui);
             click_first(&mut gui, "Taken out. Put it in");
@@ -445,6 +437,37 @@ fn a_scene_appears_while_the_animation_is_paused() {
     click(&mut gui, "Pause");
     click(&mut gui, "Scene");
     settle(&mut gui);
+}
+
+/// The textures in the picture on a phone, which is above the tabs.
+fn painted(gui: &Gui) -> HashSet<egui::TextureId> {
+    let tab = gui.get_by_role_and_label(egui::Role::Tab, "Birds");
+    let below = tab.rect().top();
+    let shapes = gui.output().shapes.iter();
+    let textures = shapes.filter_map(|one| match &one.shape {
+        egui::Shape::Mesh(mesh) if mesh.calc_bounds().top() < below => Some(mesh.texture_id),
+        _ => None,
+    });
+    textures.collect()
+}
+
+/// A scene needs some seconds, in which the canvas isn't empty.
+#[test]
+fn a_collage_stays_until_the_scene_is_there() {
+    let mut gui = collages_at(30.0, PHONE);
+    click(&mut gui, "Still");
+    settle(&mut gui);
+    let birds = painted(&gui);
+    assert!(!birds.is_empty());
+    gui.state_mut().views.collages.choose_design(Kind::Scene);
+    let mut waited = 0;
+    watch(&mut gui, |gui| {
+        if gui.state().views.collages.scenes_now().is_empty() {
+            waited += 1;
+            assert!(birds.is_subset(&painted(gui)));
+        }
+    });
+    assert!(waited > 1 && !birds.is_subset(&painted(&gui)));
 }
 
 #[test]
@@ -690,6 +713,7 @@ fn a_scene_shows_how_it_is_made() {
     gui.run_steps(20);
     assert!(!has(&gui, bones));
     // Why birds are not in it.
+    open_tab(&mut gui, "Birds");
     assert_sees(&gui, &["left out: Scene is full"]);
 }
 
@@ -728,14 +752,11 @@ fn a_gif_of_a_scene_is_as_long_as_the_scene() {
 
 #[test]
 fn a_scene_is_as_lively_as_somebody_wants() {
-    // In a low window, the knobs are below the edge, where a finger doesn't reach them.
-    for size in [PHONE, [1280.0, 1200.0]] {
+    for size in [PHONE, [1280.0, 800.0]] {
         let mut gui = at_scene(30.0, size);
         let wish = |gui: &Gui| gui.state().views.collages.wish_of_scene();
         let first = wish(&gui);
-        if size == PHONE {
-            open_tab(&mut gui, "Motion");
-        }
+        open_tab(&mut gui, "Movement");
         // While a finger is on the knob, the scene stays.
         let [x, y]: [f32; 2] = knob(&gui, "How often").rect().center().into();
         touch(&mut gui, egui::TouchPhase::Start, [x, y]);
@@ -749,9 +770,7 @@ fn a_scene_is_as_lively_as_somebody_wants() {
         let second = wish(&gui);
         assert!(second.lively.often > 1.5, "{:?}", second.lively);
         assert_eq!(second.seed, first.seed);
-        if size == PHONE {
-            open_tab(&mut gui, "Birds");
-        }
+        open_tab(&mut gui, "Birds");
         assert!(who(&gui).len() > 5);
         turn(&mut gui, "How many", -7);
         settle(&mut gui);
@@ -764,9 +783,7 @@ fn a_scene_is_as_lively_as_somebody_wants() {
         // A collage has nothing of that.
         gui.state_mut().views.collages.choose_design(Kind::Circle);
         settle(&mut gui);
-        if size == PHONE {
-            open_tab(&mut gui, "Birds");
-        }
+        open_tab(&mut gui, "Birds");
         assert!(!sees(&gui, "How many"));
     }
 }
@@ -815,8 +832,10 @@ fn birds_have_places_in_a_photo_at_once_and_a_person_can_change_them() {
         click(&mut gui, "Your photo");
         choose_photo(&mut gui);
         assert!(can_save(&gui));
-        // It says that birds are missing, and the button beside that leads to where it can be changed.
+        // Some birds are missing, and a button leads to where that can be changed.
+        open_tab(&mut gui, "Birds");
         assert_sees(&gui, &["left out"]);
+        open_tab(&mut gui, "Place");
         click(&mut gui, "Places for birds");
         let edge = |gui: &Gui, name: &str| gui.get_by_label_contains(name).rect().center();
         let top = |gui: &Gui| edge(gui, "Top of the ground").y;
@@ -1061,7 +1080,6 @@ fn a_paused_animation_has_a_large_button_to_play_it() {
 #[test]
 fn a_bird_that_is_left_out_of_a_scene_says_why() {
     let mut gui = at_scene(30.0, PHONE);
-    assert_sees(&gui, &["left out"]);
     open_tab(&mut gui, "Birds");
     // Each has its own reason.
     let left_out = gui.state().views.collages.left_out_of_scene();

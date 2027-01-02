@@ -123,11 +123,11 @@ The piece shows the photo with everything around the bird. To repeat only the bi
 beaker collage bird.jpg --layout flower --background "#d0e8f0"
 ```
 
-In the GUI, choose the photo or a color under Paper.
+In the GUI, choose the photo or a color under Place.
 
 ## Settings of the layouts and patterns
 
-`beaker collage --adjust NAME=VALUE` changes what only some layouts and patterns have. Separate several settings with commas, for example `--layout stare --adjust middle=200,sizes=yes`. The GUI has the same settings as knobs and buttons under Adjust.
+`beaker collage --adjust NAME=VALUE` changes what only some layouts and patterns have. Separate several settings with commas, for example `--layout stare --adjust middle=200,sizes=natural`. The GUI has the same settings as knobs and buttons.
 
 | Setting | Layouts and patterns | Values | Default | What it changes |
 |---|---|---|---|---|
@@ -137,7 +137,7 @@ In the GUI, choose the photo or a color under Paper.
 | `rows` | `class`, `plate` | 1 to 16 | Depends on the birds | Number of rows |
 | `times` | `heart`, `text`, `silhouette` | 1 to 10 | 1, or more in `text` with few birds | How often each bird appears. With more birds, the shape is easier to recognize |
 | `depth` | `flock` | 0 to 90 | Depends on the number of birds | How much smaller the birds far away are, in percent |
-| `sizes` | `packed`, `ring`, `stare`, `pairs`, `plate`, `wires`, `branch`, `repeat` | `yes` or `no` | `no`, or `yes` in `branch` | Large species are larger than small ones. The differences are smaller than in nature, so that a wren next to an eagle can still be seen. In `stare`, `middle` multiplies the size of the species |
+| `sizes` | `scene`, `packed`, `ring`, `stare`, `pairs`, `plate`, `wires`, `branch`, `repeat` | `equal`, `natural` or `true` | `equal`, or `natural` in `scene` and `branch` | How much larger large species are than small ones. With `natural`, the differences are smaller than in nature, so that a wren next to an eagle can still be seen. With `true`, they are as in nature. In `stare`, `middle` multiplies the size of the species |
 | `bough` | `branch` | `auto`, `log`, `stump`, `rock`, `larch`, `jessamine`, `winterberry`, `alder`, `ardisia`, `nutmeg`, `apple`, `fir`, `oak`, `protium`, `mango` or `cacao` | Depends on the birds and `--seed` | The [plant](../development/collage.md#decorations) on which the birds sit |
 | `second` | `branch` | `auto`, `none`, or the same plants as for `bough` | Depends on the birds and `--seed` | Another plant |
 | `right` | `branch` | `yes` or `no` | Depends on `--seed` | The bough comes in from the right. A second plant is on the other side |

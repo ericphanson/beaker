@@ -5,14 +5,13 @@ use std::sync::Arc;
 use beaker::collage::title::{Edge, Spot};
 use beaker::collage::{ground, Typeface};
 use egui::{
-    vec2, Align, Align2, Color32, FontId, Galley, Layout, Painter, Rect, Sense, Stroke, StrokeKind,
-    Ui, Vec2, WidgetInfo,
+    vec2, Align, Align2, Color32, FontId, Galley, Painter, Rect, Sense, Stroke, StrokeKind, Ui,
+    Vec2, WidgetInfo,
 };
 
 use super::panels::{chip, swatch, text_field, RADIO, SWATCH};
-use super::{quiet, Collages};
+use super::Collages;
 use crate::collage::Lettering;
-use crate::frame::Frame;
 use crate::style::{blue, field, ink, paper, pencil, rail, sans, serif, BODY, CORNER, SMALL};
 use crate::view::photo::capital;
 use crate::view::Cx;
@@ -35,40 +34,34 @@ const SIZES: [(f32, &str, f32); 4] = [
 const CONTRAST: f32 = 25.0;
 
 impl Collages {
-    pub fn title(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        let (kind, is_hand, is_desk) = (self.kind(), cx.frame == Frame::Hand, cx.frame.is_desk());
-        if kind.pattern().is_some() {
-            return quiet(ui, "Patterns have no title. Other designs can have one.");
+    pub fn title(&mut self, ui: &mut Ui, _: &mut Cx) {
+        let mut title = self.choice.recipe.title.clone();
+        if text_field(ui, "collage title", &mut title, "Add a title", FIELD) {
+            self.type_text(ui, |recipe| &mut recipe.title, title);
         }
-        if !kind.has_names() {
-            self.title_field(ui);
-        } else if is_hand {
-            // Below each other, they would be too high for a phone.
-            let size = vec2(ui.available_width(), widgets::touch_height(ui));
-            let beside = Layout::right_to_left(Align::Center);
-            ui.allocate_ui_with_layout(size, beside, |ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                self.names_chip(ui);
-                self.title_field(ui);
-            });
-        } else {
-            self.title_field(ui);
-            ui.add_space(8.0);
-            self.names_chip(ui);
+    }
+
+    /// Whether the names are below the birds.
+    pub fn names_below(&mut self, ui: &mut Ui, _: &mut Cx) {
+        let is_nameless = self.choice.recipe.is_nameless;
+        if chip(ui, "Names of the birds", !is_nameless) {
+            self.commit(|choice| choice.recipe.is_nameless = !is_nameless);
         }
-        let text = self.choice.recipe.title(kind).text;
-        // On a computer, all panels are in one column, and the others are nearer without these.
-        if text.is_empty() && is_desk {
-            return;
-        }
-        let gap = if is_desk { 8.0 } else { 4.0 };
-        ui.add_space(gap);
+    }
+
+    pub fn title_fonts(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let look = self.choice.recipe.lettering;
-        let sample = if text.is_empty() { "Title" } else { &text };
-        let font = self.font_row(ui, is_desk, Typeface::ALL, look.font, sample);
-        ui.add_space(gap);
-        let mut new = font.map(|font| Lettering { font, ..look });
-        let groups = self.looks_of_title(look);
+        let text = self.choice.recipe.title(self.kind()).text;
+        let font = self.font_row(ui, cx.frame.is_desk(), Typeface::ALL, look.font, &text);
+        if let Some(font) = font {
+            self.commit(|choice| choice.recipe.lettering = Lettering { font, ..look });
+        }
+    }
+
+    /// The size, the place, the color and the edge of the title.
+    pub fn title_looks(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        let mut new = None;
+        let groups = self.looks_of_title(self.choice.recipe.lettering);
         let mut show = |row: &mut Row, group: Vec<Choice>| {
             for Choice {
                 name,
@@ -84,7 +77,7 @@ impl Collages {
                 }
             }
         };
-        if is_desk {
+        if cx.frame.is_desk() {
             for (k, group) in groups.into_iter().enumerate() {
                 row(ui, ("look", k), 4.0, true, |row| show(row, group));
             }
@@ -169,20 +162,6 @@ impl Collages {
         response.on_hover_text(&name).clicked()
     }
 
-    fn title_field(&mut self, ui: &mut Ui) {
-        let mut title = self.choice.recipe.title.clone();
-        if text_field(ui, "collage title", &mut title, "Add a title", FIELD) {
-            self.type_text(ui, |recipe| &mut recipe.title, title);
-        }
-    }
-
-    /// Whether the names are below the birds.
-    fn names_chip(&mut self, ui: &mut Ui) {
-        let is_nameless = self.choice.recipe.is_nameless;
-        if chip(ui, "Names of the birds", !is_nameless) {
-            self.commit(|choice| choice.recipe.is_nameless = !is_nameless);
-        }
-    }
     /// What can be chosen about the look of a title, in groups.
     fn looks_of_title(&self, now: Lettering) -> [Vec<Choice>; 4] {
         let mut groups: [Vec<Choice>; 4] = Default::default();

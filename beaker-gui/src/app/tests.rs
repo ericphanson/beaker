@@ -3,6 +3,7 @@ mod bench;
 mod library;
 mod scene;
 mod series;
+mod tabs;
 mod tap;
 mod visit;
 
@@ -221,7 +222,7 @@ fn a_species_opens_its_best_photo_and_the_others_are_beside_it() {
         press(&mut gui, Key::OpenBracket);
         assert_eq!(photo(&gui), Some(Item::bird(2, 0)));
         // The name leads to the family.
-        gui.state_mut().open.view = Some(0);
+        gui.state_mut().open.view = Some("");
         step(&mut gui);
         assert_sees(&gui, &["Ardea alba"]);
         click(&mut gui, "Herons");
@@ -789,7 +790,7 @@ fn a_corrected_name_is_below_the_bird_at_once() {
     gui.state_mut().views.collages.choose_design(Kind::Circle);
     settle(&mut gui);
     assert!(names(&gui).is_empty());
-    // For true sizes, the studio has to know the species.
+    // For natural sizes, the studio has to know the species.
     gui.state_mut().views.collages.set_dial(Dial::Sizes, 1.0);
     settle(&mut gui);
     assert!(names(&gui).contains(&"Diomedea exulans".into()));
@@ -1062,7 +1063,8 @@ fn a_bird_that_was_turned_does_not_look_at_the_circle() {
     assert_ne!(own.3, turned.3);
     let first = birds(&gui);
     click(&mut gui, "Done");
-    click(&mut gui, "Adjust");
+    click(&mut gui, "Birds");
+    click(&mut gui, "More");
     gui.get_by_label("Where I point").click_accesskit();
     settle(&mut gui);
     assert!(moved(&first, &birds(&gui)) > 6);
@@ -1534,8 +1536,7 @@ fn a_chosen_background_stays_during_the_analysis_and_after_it() {
         send(&mut gui, (0..3).map(|photo| found_in(&records, photo)));
         let mut before = settled(&mut gui);
         if !is_early {
-            gui.get_by_role_and_label(egui::Role::Tab, "Paper").click();
-            step(&mut gui);
+            open_tab(&mut gui, "Place");
             gui.get_by_label(name).click_accesskit();
             step(&mut gui);
             assert_eq!(moved(&before, &settled(&mut gui)), 0);
@@ -1598,7 +1599,8 @@ fn birds_look_only_at_the_circle() {
     settle(&mut gui);
     assert_eq!(birds(&gui), first);
 
-    click(&mut gui, "Adjust");
+    click(&mut gui, "Birds");
+    click(&mut gui, "More");
     // It is the last one in a row that a phone scrolls.
     gui.get_by_label("Where I point").click_accesskit();
     settle(&mut gui);
@@ -1792,9 +1794,7 @@ fn several_birds_are_chosen_for_a_pattern_one_after_the_other() {
     for size in [[390.0, 844.0], [1280.0, 800.0]] {
         let mut gui = collages(size);
         settle(&mut gui);
-        if size[0] < 500.0 {
-            click(&mut gui, "Adjust");
-        }
+        open_tab(&mut gui, "Birds");
         let names = [
             "Brown Pelican",
             "Killdeer",
@@ -1802,10 +1802,8 @@ fn several_birds_are_chosen_for_a_pattern_one_after_the_other() {
             "Southern Lapwing",
             "Rock Kestrel",
         ];
-        for (kind, most, why) in [
-            (Kind::Rosette, 3, "At most three birds"),
-            (Kind::Puzzle, 4, "At most four birds"),
-        ] {
+        for (kind, most) in [(Kind::Rosette, 3), (Kind::Puzzle, 4)] {
+            let why = format!("At most {most} birds");
             gui.state_mut().views.collages.choose_design(kind);
             settle(&mut gui);
             for count in 1..=most {
@@ -1814,10 +1812,10 @@ fn several_birds_are_chosen_for_a_pattern_one_after_the_other() {
                 assert_eq!(chosen(&gui), names[..count]);
             }
             settle(&mut gui);
-            assert!(!sees(&gui, why));
+            assert!(!sees(&gui, &why));
             touch(&mut gui, names[most]);
             gui.step();
-            assert_sees(&gui, &[why]);
+            assert_sees(&gui, &[&why]);
             assert_eq!(chosen(&gui), names[..most]);
             // Another touch takes a bird out, and "Undo" brings it back.
             touch(&mut gui, names[1]);
@@ -1845,11 +1843,7 @@ fn a_bird_is_swapped_for_another_photo_of_it() {
         let mut gui = collages(size);
         // Once all birds are cut out, they are arranged anew.
         settle(&mut gui);
-        if size[0] < 500.0 {
-            click(&mut gui, "Birds");
-        } else {
-            click_first(&mut gui, "Birds");
-        }
+        open_tab(&mut gui, "Birds");
         choose_in_row(&mut gui, "Killdeer");
         assert_sees(&gui, &["Other photos of", "Take out"]);
         let before = places(&gui);
@@ -1881,7 +1875,7 @@ fn a_bird_is_swapped_for_another_photo_of_it() {
         click(&mut gui, "Done");
         // The tab that was open before is open again.
         assert!(sees(&gui, "Choose birds"));
-        click_first(&mut gui, "African Oystercatcher");
+        choose_in_row(&mut gui, "African Oystercatcher");
         click(&mut gui, "Take out");
         settle(&mut gui);
         let last = places(&gui);
@@ -1972,7 +1966,7 @@ fn birds_that_could_not_be_cut_out_are_tried_again() {
 #[test]
 fn a_finger_on_a_knob_changes_the_collage_once() {
     let mut gui = collages([390.0, 844.0]);
-    click(&mut gui, "Adjust");
+    click(&mut gui, "Birds");
     let knob = gui.get_by_label_contains("Space: ").rect().center();
     let at = |x: f32| [knob.x + x, knob.y];
     touch(&mut gui, egui::TouchPhase::Start, at(0.0));
@@ -1987,49 +1981,13 @@ fn a_finger_on_a_knob_changes_the_collage_once() {
     assert!(gui.state().views.collages.is_new());
 }
 
-/// Around one bird, the small pictures of the birds are above the knobs, and together they are too high for the panel.
-#[test]
-fn a_finger_that_moves_up_on_a_knob_scrolls_the_panel() {
-    use egui::TouchPhase::{End, Move, Start};
-    let mut gui = collages([390.0, 660.0]);
-    gui.state_mut().views.collages.choose_design(Kind::Star);
-    settle(&mut gui);
-    click(&mut gui, "Adjust");
-    settle(&mut gui);
-    let knob = |gui: &Gui| {
-        let knobs = gui.get_all_by_role(egui::Role::Slider);
-        knobs.map(|knob| knob.rect()).next().expect("it has knobs")
-    };
-    let (first, label) = (knob(&gui), all(&gui));
-    // Up, and back again.
-    for by in [-80.0, 80.0] {
-        let from = knob(&gui).center();
-        let at = |share: f32| (from + egui::vec2(0.2, 1.0) * by * share).into();
-        touch(&mut gui, Start, at(0.0));
-        for k in 1..=8 {
-            touch(&mut gui, Move, at(k as f32 / 8.0));
-        }
-        touch(&mut gui, End, at(1.0));
-        settle(&mut gui);
-        let moved = knob(&gui).top() - first.top();
-        let most = if by < 0.0 { -20.0 } else { 0.5 };
-        assert!(
-            moved < most && (by < 0.0 || moved > -0.5),
-            "{moved} after {by}"
-        );
-    }
-    assert_eq!(all(&gui), label);
-}
-
 /// A flower of the examples, with the knobs and the photo.
 fn flower(size: [f32; 2]) -> Gui<'static> {
     let mut gui = collages(size);
     gui.state_mut().views.collages.choose_design(Kind::Flower);
     settle(&mut gui);
-    if size[0] < 760.0 {
-        click(&mut gui, "Adjust");
-        settle(&mut gui);
-    }
+    open_tab(&mut gui, "Birds");
+    settle(&mut gui);
     gui
 }
 
@@ -2113,6 +2071,7 @@ fn a_touch_brings_the_piece_and_knobs_shape_it() {
     assert!((turned.angle - larger.angle - 5.0).abs() < 0.01);
     assert!((turned.middle() - there.middle()).length() < 1e-4);
     // The piece is the same on a color, and another flower begins with another piece.
+    open_tab(&mut gui, "Place");
     gui.get_by_label("Black").click_accesskit();
     settle(&mut gui);
     assert_eq!(piece(&gui), turned);
@@ -2131,11 +2090,7 @@ fn a_flower_of_another_bird_begins_with_its_own_piece() {
     let photo = "The piece of the photo that is repeated";
     let mut pieces = Vec::new();
     for bird in ["Killdeer", "Red Kite", "Killdeer"] {
-        // The same birds are also below, under Adjust.
-        let first = gui.get_all_by_label(bird).next().unwrap();
-        first.click_accesskit();
-        step(&mut gui);
-        click(&mut gui, "Use it");
+        gui.get_by_label(bird).click_accesskit();
         settle(&mut gui);
         pieces.push(gui.state().views.collages.piece());
         gui.get_by_label(photo).click();
@@ -2210,7 +2165,7 @@ fn every_view_fits_every_size() {
             }
             gui.run_steps(6);
             check_buttons(&gui, size, is_phone, k);
-            for tab in 0..6 {
+            for tab in tabs(&gui) {
                 gui.state_mut().open = Open {
                     filters: Some(tab),
                     view: Some(tab),
@@ -2218,11 +2173,21 @@ fn every_view_fits_every_size() {
                     bird: Some(tab),
                 };
                 step(&mut gui);
-                check_buttons(&gui, size, is_phone, 100 * k + tab);
+                check_buttons(&gui, size, is_phone, k);
             }
             gui.state_mut().open = Open::default();
         }
     }
+}
+
+/// The names of the tabs on the screen that are not places.
+fn tabs(gui: &Gui) -> Vec<&'static str> {
+    let all = gui.query_all_by_role(egui::Role::Tab);
+    let names = all.filter_map(|tab| tab.accesskit_node().label());
+    let names = names.map(|name| name.split(':').next().unwrap_or_default().to_string());
+    let is_place = |name: &String| Place::ALL.iter().any(|place| place.title() == name);
+    let names = names.filter(|name| !is_place(name));
+    names.map(|name| &*name.leak()).collect()
 }
 
 /// No button is outside of the screen, without a name, or on a phone too small for a finger.
@@ -3563,7 +3528,7 @@ fn guesses_stay_where_they_are() {
             let ctx = gui.ctx.clone();
             let photo = Action::Enter(Step::OfKind(Item::bird(0, 0)));
             gui.state_mut().apply(photo, &ctx);
-            gui.state_mut().open.view = Some(0);
+            gui.state_mut().open.view = Some("");
             step(&mut gui);
             let rects =
                 |gui: &Gui| names.map(|(_, name)| gui.get_by_label(&format!("{name}, 20%")).rect());
@@ -3777,7 +3742,7 @@ fn a_bird_without_a_species_asks_for_the_place() {
         let link = "Say where it was taken";
         let photo = Action::Visit(Place::Photos, Step::Photo(Item::bird(0, 0)));
         gui.state_mut().apply(photo, &ctx);
-        gui.state_mut().open.view = Some(0);
+        gui.state_mut().open.view = Some("");
         step(&mut gui);
         assert!(!sees(&gui, link));
         send(&mut gui, [unsure()]);
@@ -4290,11 +4255,10 @@ fn a_phone_keeps_its_keyboard_and_its_layout_while_somebody_types() {
 }
 
 #[test]
-fn a_drawer_stays_where_it_was_scrolled_to_when_the_keyboard_closes() {
-    for (design, tab, hint, by) in [
-        (Kind::Guide, "Title", "Add a title", 0.0),
-        (Kind::Word, "Adjust", "A word", 0.0),
-        (Kind::Word, "Adjust", "A word", -12.0),
+fn a_field_is_where_it_was_when_the_keyboard_closes() {
+    for (design, tab, hint) in [
+        (Kind::Guide, "Title", "Add a title"),
+        (Kind::Word, "Birds", "A word"),
     ] {
         let mut gui = collages([390.0, 664.0]);
         gui.state_mut().views.collages.choose_design(design);
@@ -4302,14 +4266,7 @@ fn a_drawer_stays_where_it_was_scrolled_to_when_the_keyboard_closes() {
         click(&mut gui, tab);
         settle(&mut gui);
         let field = |gui: &Gui| gui.get_by_label(hint).rect();
-        let top = field(&gui);
-        // Beside the rows, which would take the wheel.
-        gui.hover_at(egui::pos2(10.0, 480.0));
-        gui.step();
-        wheel(&mut gui, by);
-        gui.run_steps(20);
         let place = field(&gui);
-        assert!((place.top() - top.top() - by).abs() < 1.0, "{top} {place}");
         for _ in 0..2 {
             click(&mut gui, hint);
             cover(&mut gui, 334.0);
@@ -4318,7 +4275,7 @@ fn a_drawer_stays_where_it_was_scrolled_to_when_the_keyboard_closes() {
             gui.input_mut().focused = false;
             cover(&mut gui, 0.0);
             gui.run_steps(3);
-            assert_eq!(field(&gui), place, "{design:?} {by}");
+            assert_eq!(field(&gui), place, "{design:?}");
             gui.input_mut().focused = true;
         }
     }
@@ -4329,9 +4286,7 @@ fn a_picture_can_be_behind_the_birds() {
     for size in [PHONE, [1280.0, 800.0]] {
         let mut gui = collages(size);
         let paper = |gui: &Gui| gui.state().views.collages.shown_paper();
-        if size == PHONE {
-            gui.get_by_role_and_label(egui::Role::Tab, "Paper").click();
-        }
+        open_tab(&mut gui, "Place");
         settle(&mut gui);
         // The panel has a few that suit the birds, and the page has all.
         let all = format!("All {}", Scenery::ALL.len());
@@ -4366,8 +4321,7 @@ fn a_picture_can_be_behind_the_birds() {
 fn decorate(gui: &mut Gui, name: &str) {
     let all = format!("All {}", Decoration::ALL.len());
     if gui.query_by_label(&all).is_none() {
-        gui.get_by_role_and_label(egui::Role::Tab, "Decor").click();
-        step(gui);
+        open_tab(gui, "Place");
     }
     if let Some(tile) = gui.query_by_role_and_label(egui::Role::CheckBox, name) {
         tile.click_accesskit();
@@ -4536,8 +4490,7 @@ fn decorations_wait_until_the_birds_have_their_places() {
     let (mut gui, records) = analyzing_at([390.0, 664.0]);
     send(&mut gui, (0..4).map(|photo| found_in(&records, photo)));
     let before = settled(&mut gui);
-    gui.get_by_role_and_label(egui::Role::Tab, "Decor").click();
-    step(&mut gui);
+    open_tab(&mut gui, "Place");
     let mut tiles = gui.get_all_by_role(egui::Role::CheckBox);
     tiles.next().unwrap().click_accesskit();
     drop(tiles);
@@ -4552,99 +4505,6 @@ fn decorations_wait_until_the_birds_have_their_places() {
     assert!(there(&gui).len() > 1);
     assert_eq!(gui.state().views.collages.birds(), 20);
     assert!(!sees(&gui, "The decorations come when"));
-}
-
-/// A finger that slides over them turns one, so it could not get to those beyond the edge.
-#[test]
-fn all_knobs_fit_on_a_phone() {
-    let width = 360.0;
-    let mut gui = collages([width, 740.0]);
-    click(&mut gui, "Adjust");
-    let mut count = 0;
-    for kind in Kind::ALL {
-        gui.state_mut().views.collages.choose_design(kind);
-        settle(&mut gui);
-        loop {
-            let knobs = gui.query_all_by_role(egui::Role::Slider);
-            let knobs = Vec::from_iter(knobs.map(|knob| knob.rect()));
-            for (k, knob) in knobs.iter().enumerate() {
-                let is_inside = knob.left() > 0.0 && knob.right() < width;
-                let is_apart = knobs[..k].iter().all(|other| !other.intersects(*knob));
-                assert!(is_inside && is_apart, "{kind:?} {knobs:?}");
-            }
-            count += knobs.len();
-            if !sees(&gui, "More") {
-                break;
-            }
-            click(&mut gui, "More");
-        }
-    }
-    assert!(count > 0);
-}
-
-/// Switches and the button for more are in a line below the knobs, which begins where the chips below it do.
-#[test]
-fn knobs_are_in_columns_on_a_computer() {
-    let mut gui = collages([1440.0, 900.0]);
-    for kind in [
-        Kind::Silhouette,
-        Kind::Circle,
-        Kind::Branch,
-        Kind::Puzzle,
-        Kind::Rosette,
-    ] {
-        gui.state_mut().views.collages.choose_design(kind);
-        settle(&mut gui);
-        if kind == Kind::Circle {
-            // It has a knob for how far they turn then.
-            gui.get_by_label("To the middle").click_accesskit();
-            settle(&mut gui);
-        }
-        if kind != Kind::Silhouette && sees(&gui, "More") {
-            click(&mut gui, "More");
-        }
-        let all = gui.state().views.collages.knobs().into_iter();
-        let (switches, knobs) = all.partition::<Vec<_>, _>(|one| one.is_switch());
-        let painter = gui.ctx.layer_painter(egui::LayerId::background());
-        let mut found = Vec::new();
-        for knob in knobs {
-            let title = knob.title(kind);
-            let is_it = |node: &egui_kittest::Node<'_>| {
-                let label = node.accesskit_node().label().unwrap_or_default();
-                label.starts_with(&format!("{title}: "))
-            };
-            let mut nodes = gui.get_all_by_role(egui::Role::Slider).filter(is_it);
-            let Some(rect) = nodes.next().map(|node| node.rect()) else {
-                continue; // It is chosen from pictures
-            };
-            let font = crate::style::sans(crate::style::BODY - 1.0);
-            let wide = painter.layout_no_wrap(title.into(), font, egui::Color32::BLACK);
-            assert!(wide.size().x <= rect.width(), "{title}: {rect}");
-            found.push(rect);
-        }
-        assert!(found.len() > 1, "{kind:?}");
-        for (k, rect) in found.iter().enumerate() {
-            let above = found[k % 3];
-            assert!(
-                (rect.left() - above.left()).abs() < 0.5,
-                "{kind:?} {found:?}"
-            );
-            assert!(k < 3 || rect.top() >= above.bottom(), "{kind:?} {found:?}");
-        }
-        let low = found.iter().map(|rect| rect.bottom()).fold(0.0, f32::max);
-        let switch = switches.first().map(|switch| switch.title(kind));
-        if let Some(switch) = switch.or(sees(&gui, "More").then_some("More")) {
-            let switch = gui.get_by_label(switch).rect();
-            assert!(switch.top() > low, "{kind:?}: {switch}");
-            assert!((switch.left() - found[0].left()).abs() < 1.0, "{switch}");
-        }
-        if kind.pattern().is_none() {
-            let chip = gui.get_by_label("As in the photo").rect();
-            assert!((chip.left() - found[0].left()).abs() < 1.0, "{chip}");
-            let heading = gui.get_by_label("Birds look").rect();
-            assert!(heading.top() > low && heading.bottom() < chip.top());
-        }
-    }
 }
 
 /// Also if one has to scroll to it.

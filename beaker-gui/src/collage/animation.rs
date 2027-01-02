@@ -7,6 +7,8 @@ use beaker_animation::scene::Stage;
 use beaker_animation::{live, Lively, Moves};
 use serde::{Deserialize, Serialize};
 
+use super::Knob;
+
 /// After so many seconds, everything begins again. Tests make shorter films with fewer frames.
 pub const SECONDS: f32 = if cfg!(test) {
     12.0
@@ -86,6 +88,49 @@ impl Pace {
     }
 }
 
+/// The values at the marks of a knob, which are at the same distance from each other. Between them, the knob has round values.
+#[derive(Debug, Clone, Copy)]
+pub struct Marks(&'static [f32]);
+
+impl Marks {
+    pub fn of(knob: Knob) -> Option<Self> {
+        Some(Self(match knob {
+            Knob::Often => &[0.0, 0.5, 1.0, 2.0, 5.0, 10.0],
+            Knob::Speed => &[0.25, 0.5, 1.0, 2.0],
+            Knob::Much => &[0.0, 0.5, 1.0, 1.5],
+            Knob::Wind => &[0.0, 0.5, 1.0, 2.0, 3.0],
+            Knob::Light => &[0.0, 0.5, 1.0],
+            _ => return None,
+        }))
+    }
+
+    /// The places from the first to the last mark, and the step for keys.
+    pub fn range(self) -> [f32; 3] {
+        [0.0, self.0.len() as f32 - 1.0, 0.1]
+    }
+
+    /// Where a value is.
+    pub fn place(self, value: f32) -> f32 {
+        let pairs = self.0.windows(2);
+        let part = |pair: &[f32]| ((value - pair[0]) / (pair[1] - pair[0])).clamp(0.0, 1.0);
+        pairs.map(part).sum()
+    }
+
+    /// The round value at a place.
+    pub fn value(self, place: f32) -> f32 {
+        let last = (place.max(0.0) as usize).min(self.0.len() - 2);
+        let [from, to] = [self.0[last], self.0[last + 1]];
+        let value = from + (to - from) * (place - last as f32);
+        let parts = match value {
+            ..0.5 => 100.0,
+            ..=2.0 => 20.0,
+            ..=3.0 => 10.0,
+            _ => 2.0,
+        };
+        (value * parts).round() / parts
+    }
+}
+
 /// How the birds move. It is kept in the settings, as a part of the `Recipe`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -126,6 +171,17 @@ impl Default for Motion {
 }
 
 impl Motion {
+    /// What a knob with [`Marks`] turns.
+    pub fn part(&mut self, knob: Knob) -> &mut f32 {
+        match knob {
+            Knob::Speed => &mut self.lively.speed,
+            Knob::Much => &mut self.lively.much,
+            Knob::Wind => &mut self.wind,
+            Knob::Light => &mut self.light,
+            _ => &mut self.lively.often,
+        }
+    }
+
     pub fn how(&self) -> How {
         let of = |one: Move| f32::from(!self.off.contains(&one));
         let moves = Moves {
@@ -375,6 +431,8 @@ pub enum Make {
 
 #[cfg(test)]
 mod tests {
+    use beaker_animation::Wind;
+
     use super::*;
     use crate::examples;
     use crate::work::cuts::Survey;
@@ -439,5 +497,32 @@ mod tests {
         assert_eq!(bands.get(Band::Ground), Some([near - Bands::LEAST, near]));
         let stage = bands.stage(1.5, Vec::new());
         assert_eq!((stage.sky, stage.water), (far, None));
+    }
+
+    #[test]
+    fn a_knob_has_round_values_up_to_what_the_library_allows() {
+        for knob in [Knob::Often, Knob::Speed, Knob::Much, Knob::Wind] {
+            let marks = Marks::of(knob).unwrap();
+            let of = |mut motion: Motion| *motion.part(knob);
+            let ends = [(Lively::LEAST, 0), (Lively::MOST, 1)].map(|(lively, end)| {
+                of(Motion {
+                    lively,
+                    wind: Wind::STRENGTHS[end],
+                    ..Motion::default()
+                })
+            });
+            let [least, most, step] = marks.range();
+            assert_eq!([least, most].map(|at| marks.value(at)), ends, "{knob:?}");
+            assert!(marks.0.contains(&of(Motion::default())));
+            // Each key goes on, in both directions.
+            for (from, by) in [(least, step), (most, -step)] {
+                let (mut place, mut value) = (from, marks.value(from));
+                while (least..most).contains(&(place + by)) {
+                    let next = marks.value(place + by);
+                    assert!((next - value) * by > 0.0, "{knob:?}: {value}, {next}");
+                    (place, value) = (marks.place(next), next);
+                }
+            }
+        }
     }
 }
