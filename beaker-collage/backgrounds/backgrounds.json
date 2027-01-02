@@ -781,6 +781,39 @@
   }
  },
  {
+  "name": "quay",
+  "title": "Venice Dawn 1",
+  "author": "Greg Zaal and Rico Cilliers",
+  "year": "2017",
+  "license": "CC0 1.0",
+  "source": "https://polyhaven.com/a/venice_dawn_1",
+  "museum": null,
+  "technique": null,
+  "kind": "photo",
+  "short": null,
+  "group": "town",
+  "soft": 0.9,
+  "scan": "https://dl.polyhaven.org/file/ph-assets/HDRIs/extra/Backplates/venice_dawn_1/jpg_pretty/DSC07113.jpg",
+  "crop": [0, 0, 1, 1],
+  "focus": [0.36, 0.4],
+  "habitats": ["town_or_garden"],
+  "suits": [],
+  "stage": {
+   "sky": 0.42,
+   "horizon": 0.457,
+   "eye": 0.9,
+   "ground": [0.62, 0.97],
+   "light": {"gain": 0.85, "haze": 0.03, "air": [200, 195, 225]},
+   "perches": [
+    {"name": "left lamp", "kind": "post", "meter": 0.0556, "line": [[0.2542, 0.1288]]},
+    {"name": "right lamp", "kind": "post", "meter": 0.0556, "line": [[0.916, 0.128]]},
+    {"name": "bollard", "kind": "post", "meter": 0.043, "line": [[0.205, 0.484]]}
+   ]
+  },
+  "color": [150, 151, 183],
+  "size": [2400, 1602]
+ },
+ {
   "name": "sunrise",
   "title": "Sunrise over the Rooftops. Motif from Stockholm",
   "author": "Eugène Jansson",

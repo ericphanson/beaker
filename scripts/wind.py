@@ -92,12 +92,26 @@ def dunes(picture, x, y):
     return np.where(y < 0.6, sky, far), np.where(y < 0.6, 0, 0.15 * far), np.where(y < 0.6, DRIFTS, SWAYS)
 
 
+# The upper edge of the houses and trees behind the quay, from the left to the right: how far right and how far down.
+ROOFS = [(0, 0.41), (0.55, 0.39), (0.57, 0.26), (0.67, 0.24), (0.76, 0.18), (0.86, 0.17), (0.89, 0.08), (0.94, 0.0)]
+
+
+def quay(picture, x, y):
+    """Only the clouds. Everything around the lamp on the left and the roofs stays still."""
+    sky, _, _ = clouds(picture, x, y, end=0.42, fast=1)
+    roofs = np.interp(x, *zip(*ROOFS)).astype(np.float32)
+    aside = np.maximum(np.abs(x - 0.252) - 0.024, 0) * picture.shape[1]
+    above = np.maximum(0.118 - y, 0) * picture.shape[0]
+    lamp = np.hypot(aside, above) / picture.shape[0]
+    return sky * ramp(lamp, 0.03, 0.2) * ramp(roofs - y, 0.03, 0.16), 0 * x, DRIFTS
+
+
 def sunset(picture, x, y):
     """Only the sea. Its waves are painted, so they move less than the reflections in a pond would."""
     return 0 * x, 0.6 * ramp(y, 0.72, 0.74), np.where(y > 0.72, WATER, SWAYS)
 
 
-RULES = {"clouds": clouds, "grasses": grasses, "dunes": dunes, "sunset": sunset}
+RULES = {"clouds": clouds, "grasses": grasses, "dunes": dunes, "quay": quay, "sunset": sunset}
 
 
 def map_of(name):

@@ -605,7 +605,7 @@ mod tests {
             (
                 Habitat::TownOrGarden,
                 &[
-                    Clouds, Grasses, Woods, Beeches, Ferns, Lake, Harbor, Sunrise, Bois,
+                    Clouds, Grasses, Woods, Beeches, Ferns, Lake, Harbor, Quay, Sunrise, Bois,
                 ],
             ),
         ] {

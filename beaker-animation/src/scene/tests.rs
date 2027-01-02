@@ -2881,6 +2881,7 @@ fn the_wind_moves_grass_clouds_and_water_and_nothing_else() {
                 | Scenery::Railing
                 | Scenery::Benches
                 | Scenery::Tower
+                | Scenery::Quay
         );
         assert_eq!(air.is_some(), moves, "{scenery:?}");
         let wind = 0.0;
@@ -2944,6 +2945,8 @@ fn a_moving_picture_has_no_gaps_and_no_folds_and_ends_as_it_began() {
             (Scenery::Railing, 3.0),
             (Scenery::Benches, 1.0),
             (Scenery::Tower, 1.0),
+            (Scenery::Quay, 1.0),
+            (Scenery::Quay, 3.0),
         ] {
             // A strong wind is the harder test, so it gets more seeds.
             if wind < 2.0 && seed >= 4 {
