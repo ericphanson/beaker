@@ -1640,14 +1640,24 @@ fn frames_survive_as_bytes_and_have_others_between_them() {
             };
             assert!(half.points == a.points || same.clone().any(is_between));
         }
-        // Each bird that can be seen has its bones, and no text is missing.
+        // The bones must follow the pose of each visible bird, in the same order as the birds.
+        let mut visible = scene.seen(3.0, &skins, None).into_iter();
         let texts = tags.texts();
         let is_there = |layer: &Layer| match layer.look {
             Look::Tag(text) => !texts[text].is_empty() && layer.points.len() == 2,
-            Look::Bones(bird) => layer.points.len() == 2 * skins[bird].rig.bones().len(),
+            Look::Bones(bird) => {
+                let shown = visible.next().expect("a visible bird");
+                let bones = skins[bird].bones(&shown.pose);
+                let ends = bones.iter().flat_map(|bone| &bone.ends);
+                bird == shown.bird
+                    && ends
+                        .map(|end| shown.to_canvas(end.at))
+                        .eq(layer.points.iter().copied())
+            }
             _ => true,
         };
         assert!(first.iter().all(is_there));
+        assert!(visible.next().is_none());
     }
     assert!(read(&[1, 0, 0, 0, 7]).is_none());
 }

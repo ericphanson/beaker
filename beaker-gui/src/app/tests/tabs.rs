@@ -8,18 +8,20 @@ use crate::frame::TOO_HIGH;
 
 const SIZES: [[f32; 2]; 3] = [[1280.0, 800.0], PHONE, [390.0, 660.0]];
 
-/// Shows a design. Nobody works on other pictures while the test looks at its tabs, because that takes long and changes nothing in them.
+/// Only a scene needs a picture to decide which controls to show, for the light and wind.
 fn show_design(gui: &mut Gui, kind: Kind) {
-    gui.bench.go_on();
     gui.state_mut().views.collages.choose_design(kind);
-    gui.run_steps(3);
-    gui.bench.hold("picture");
+    gui.draw();
+    if kind.has_ground() {
+        settle(gui);
+    }
 }
 
 /// Touches a tab, or the button for its other page. The next frame shows what is there then.
 fn turn_to(gui: &mut Gui, name: &str, role: egui::Role) {
     gui.get_by_role_and_label(role, name).click_accesskit();
-    gui.run_steps(2);
+    gui.draw();
+    gui.draw();
 }
 
 /// Says by how much the tab that is open is too high for its place.
@@ -44,7 +46,7 @@ fn nobody_has_to_scroll() {
                     recipe.title = "A walk in May".into();
                     (recipe.motion.pace, recipe.print) = (Some(pace), print);
                 });
-                gui.run_steps(2);
+                gui.draw();
                 for tab in tabs(&gui) {
                     turn_to(&mut gui, tab, egui::Role::Tab);
                     let about = format!("{tab} of {kind:?}, {pace:?}, {print:?}, {size:?}");
@@ -74,7 +76,7 @@ fn all_knobs_are_in_sight() {
             show_design(&mut gui, kind);
             let collages = &mut gui.state_mut().views.collages;
             collages.set(|recipe| recipe.motion.pace = Some(Pace::Lively));
-            gui.run_steps(2);
+            gui.draw();
             for tab in tabs(&gui) {
                 turn_to(&mut gui, tab, egui::Role::Tab);
                 loop {
@@ -109,7 +111,6 @@ fn all_knobs_are_in_sight() {
 fn another_design_keeps_the_tab_that_is_open() {
     for size in SIZES {
         let mut gui = collages_at(20.0, size);
-        gui.bench.hold("picture");
         let is_open = |gui: &Gui, name: &str| {
             let tab = gui.query_by_role_and_label(egui::Role::Tab, name);
             tab.is_some_and(|tab| {
@@ -119,12 +120,12 @@ fn another_design_keeps_the_tab_that_is_open() {
         };
         for name in ["Birds", "Place", "Title", "Paper"] {
             gui.state_mut().views.collages.choose_design(Kind::Circle);
-            gui.run_steps(3);
-            open_tab(&mut gui, name);
+            gui.draw();
+            turn_to(&mut gui, name, egui::Role::Tab);
             // Some have no title. It is open again as soon as there is one.
             for kind in Kind::ALL.into_iter().chain([Kind::Heart]) {
                 gui.state_mut().views.collages.choose_design(kind);
-                gui.run_steps(3);
+                gui.draw();
                 let has_it = tabs(&gui).contains(&name);
                 assert_eq!(is_open(&gui, name), has_it, "{name} of {kind:?}, {size:?}");
             }

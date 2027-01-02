@@ -1795,8 +1795,9 @@ fn several_birds_are_chosen_for_a_pattern_one_after_the_other() {
     };
     for size in [[390.0, 844.0], [1280.0, 800.0]] {
         let mut gui = collages(size);
-        settle(&mut gui);
         open_tab(&mut gui, "Birds");
+        // The list and Undo must work even while the studio is still fitting the first pattern.
+        gui.bench.hold("picture");
         let names = [
             "Brown Pelican",
             "Killdeer",
@@ -1807,13 +1808,12 @@ fn several_birds_are_chosen_for_a_pattern_one_after_the_other() {
         for (kind, most) in [(Kind::Rosette, 3), (Kind::Puzzle, 4)] {
             let why = format!("At most {most} birds");
             gui.state_mut().views.collages.choose_design(kind);
-            settle(&mut gui);
+            gui.step();
             for count in 1..=most {
-                // Nobody waits for the picture.
                 touch(&mut gui, names[count - 1]);
                 assert_eq!(chosen(&gui), names[..count]);
             }
-            settle(&mut gui);
+            gui.step();
             assert!(!sees(&gui, &why));
             touch(&mut gui, names[most]);
             gui.step();
@@ -1829,12 +1829,11 @@ fn several_birds_are_chosen_for_a_pattern_one_after_the_other() {
                 .views
                 .collages
                 .choose_design(Kind::Counterchange);
-            settle(&mut gui);
+            gui.step();
             touch(&mut gui, names[2]);
             assert_eq!(chosen(&gui), [names[2]]);
             touch(&mut gui, names[2]);
             assert!(chosen(&gui).is_empty());
-            settle(&mut gui);
         }
     }
 }

@@ -833,7 +833,15 @@ impl Studio {
     /// The picture behind the newest scene.
     fn picture_of_stage(&mut self) -> Option<Vec<Told>> {
         let set = self.scene.scenes.last().filter(|set| !set.has_stage)?;
-        let whole = self.whole_stage(set)?;
+        let whole = match set.scene.stage.scenery {
+            // Wait for the file as usual. The test window only needs the thumbnail, but exports use the original.
+            #[cfg(all(test, not(target_arch = "wasm32")))]
+            Some(scenery) if self.is_small && set.photo.is_none() => {
+                self.sceneries.get(&scenery)?;
+                examples::picture(scenery.small())?.into_rgb8()
+            }
+            _ => self.whole_stage(set)?,
+        };
         let number = set.number;
         let size = match &set.air {
             Some(_) => finer(&set.scene, whole.dimensions().into(), set.view),

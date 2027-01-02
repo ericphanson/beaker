@@ -29,16 +29,25 @@ impl Grid {
     /// so that a border around the bird moves along.
     pub fn filled(&self, is_in: &[bool], fixed: &[Option<f32>]) -> Vec<f32> {
         let mut values = Vec::from_iter(fixed.iter().map(|value| value.unwrap_or(0.5)));
-        let inside = Vec::from_iter((0..self.len()).filter(|&k| is_in[k] && fixed[k].is_none()));
+        // The same neighbors contribute in the same order on every step.
+        let inside = (0..self.len()).filter(|&k| is_in[k] && fixed[k].is_none());
+        let cells = inside.filter_map(|k| {
+            let mut neighbors = [0; 4];
+            let mut count = 0;
+            for next in self.around(k).filter(|&next| is_in[next]) {
+                neighbors[count] = next;
+                count += 1;
+            }
+            (count > 0).then_some((k, neighbors, count))
+        });
+        let cells = Vec::from_iter(cells);
         for _ in 0..STEPS {
-            for &k in &inside {
-                let near = self.around(k).filter(|&next| is_in[next]);
-                let (sum, count) = near.fold((0.0, 0), |(sum, count), next| {
-                    (sum + values[next], count + 1)
-                });
-                if count > 0 {
-                    values[k] += BEYOND * (sum / count as f32 - values[k]);
-                }
+            for &(k, neighbors, count) in &cells {
+                let sum = neighbors[..count]
+                    .iter()
+                    .map(|&next| values[next])
+                    .sum::<f32>();
+                values[k] += BEYOND * (sum / count as f32 - values[k]);
             }
         }
         // Outward from the bird, one row of cells after the other.

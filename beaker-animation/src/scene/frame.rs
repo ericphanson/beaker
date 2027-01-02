@@ -20,10 +20,12 @@ impl Scene {
         tags: Option<&Tags>,
     ) -> Vec<Layer> {
         let seen = self.seen(time, skins, air);
+        let mut bones = Vec::new();
+        let named = self.named_for(time, skins, &seen, tags.map(|_| &mut bones));
         let mut layers = Vec::from_iter(air.map(|air| air.layer(self, time)));
         // The bird to which the last layer belongs, and the position of its foot.
         let mut last = None;
-        for ([actor, _], layer) in self.named(time, skins, air) {
+        for ([actor, _], layer) in named {
             let shown = seen.iter().find(|shown| shown.actor == actor);
             last = shown.map(|shown| {
                 let foot = last.filter(|(own, _)| *own == actor);
@@ -39,14 +41,7 @@ impl Scene {
         let Some(tags) = tags else {
             return layers;
         };
-        for shown in seen {
-            let bones = skins[shown.bird].bones(&shown.pose);
-            let ends = bones.iter().flat_map(|bone| &bone.ends);
-            layers.push(Layer {
-                points: ends.map(|end| shown.to_canvas(end.at)).collect(),
-                ..Layer::new(Look::Bones(shown.bird))
-            });
-        }
+        layers.extend(bones);
         layers.extend(tags.places(time).map(|(text, area, opacity)| {
             let Rect {
                 left,

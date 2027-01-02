@@ -180,6 +180,17 @@ impl Scene {
         air: Option<&Air>,
     ) -> Vec<([usize; 2], Layer)> {
         let shown = self.seen(time, skins, air);
+        self.named_for(time, skins, &shown, None)
+    }
+
+    /// The picture and the bones of each bird use the same vertices. The bones go above all the other layers.
+    pub(super) fn named_for(
+        &self,
+        time: f32,
+        skins: &[Skin],
+        shown: &[Shown],
+        mut bones: Option<&mut Vec<Layer>>,
+    ) -> Vec<([usize; 2], Layer)> {
         let moment = time;
         // For the birds.
         let time = time * self.speed;
@@ -226,7 +237,17 @@ impl Scene {
                 layers.extend(plants.map(|(k, layer)| ([is_plant, k], layer)));
             }
             if let Some(next) = next {
-                let its = self.layers_of(next, skins, time).into_iter().enumerate();
+                let skin = &skins[next.bird];
+                let bent = skin.bent(&next.pose);
+                if let Some(bones) = &mut bones {
+                    let moved = skin.bones_in(&bent);
+                    let ends = moved.iter().flat_map(|bone| &bone.ends);
+                    bones.push(Layer {
+                        points: ends.map(|end| next.to_canvas(end.at)).collect(),
+                        ..Layer::new(Look::Bones(next.bird))
+                    });
+                }
+                let its = self.layers_of(next, &bent, time).into_iter().enumerate();
                 layers.extend(its.map(|(k, layer)| ([next.actor, k], layer)));
             }
         }
@@ -234,7 +255,7 @@ impl Scene {
         for (k, wires) in wires.filter(|(_, wires)| !wires.points.is_empty()) {
             layers.insert(before_wires + k, ([is_wires, k], wires));
         }
-        for (bird, food) in self.food(moment, &shown) {
+        for (bird, food) in self.food(moment, shown) {
             let at = layers
                 .iter()
                 .position(|([actor, _], _)| Some(*actor) == bird);
@@ -263,9 +284,8 @@ impl Scene {
     }
 
     /// A bird with its shadow, or with its reflection and the ripples around it.
-    fn layers_of(&self, shown: &Shown, skins: &[Skin], time: f32) -> Vec<Layer> {
+    fn layers_of(&self, shown: &Shown, bent: &[Point], time: f32) -> Vec<Layer> {
         let actor = &self.actors[shown.actor];
-        let bent = skins[shown.bird].bent(&shown.pose);
         let points = Vec::from_iter(bent.iter().map(|p| shown.to_canvas(*p)));
         let bird = Layer::new(Look::Bird(shown.bird));
         let mut layers = Vec::new();

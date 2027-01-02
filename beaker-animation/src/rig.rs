@@ -618,9 +618,10 @@ pub(crate) fn is_beyond_neck(bird: &Bird, rig: &Rig, shape: &Shape) -> Vec<bool>
     // the head is not a crest or a bill.
     let skull = PI * head.radius * head.radius / (grid.cell * grid.cell);
     let largest = (0..sizes.len()).max_by_key(|&number| sizes[number]);
+    let body = piece[shape.nearest(rig.body)];
     let is_body = |number: usize| {
         let is_large = sizes[number] as f32 > LARGE * skull;
-        is_large || Some(number) == largest || Some(number) == piece[shape.nearest(rig.body)]
+        is_large || Some(number) == largest || Some(number) == body
     };
     // A short bill may still be connected to the throat then. It is thin, and in front of the eye. A bill that points down
     // has the edge of the shoulder in front of it, so it only reaches as far as the detector has seen it.
@@ -699,12 +700,23 @@ pub(crate) fn legs(bird: &Bird, rig: &Rig, shape: &Shape) -> Vec<(Line, Vec<usiz
         Vec::from_iter((0..grid.len()).filter(|&k| -bird.outline.distance(grid.center(k)) > thin));
     let mut is_thick = vec![false; grid.len()];
     let reach = (thin / grid.cell).ceil() as i32;
+    let reach = reach.min(grid.columns.max(grid.rows) as i32);
+    // Find the width of each row of the disc once, then stamp it at every center.
+    let rows = (-reach..=reach).filter_map(|dy| {
+        let inside =
+            |&dx: &i32| Point::new(dx as f32, dy as f32).length() * grid.cell <= thin * 1.15;
+        Some((dy, (0..=reach).rev().find(inside)? as usize))
+    });
+    let rows = Vec::from_iter(rows);
     for k in deep {
-        let (x, y) = ((k % grid.columns) as i32, (k / grid.columns) as i32);
-        for v in (y - reach).max(0)..=(y + reach).min(grid.rows as i32 - 1) {
-            for u in (x - reach).max(0)..=(x + reach).min(grid.columns as i32 - 1) {
-                let away = Point::new((u - x) as f32, (v - y) as f32).length() * grid.cell;
-                is_thick[v as usize * grid.columns + u as usize] |= away <= thin * 1.15;
+        let (x, y) = (k % grid.columns, k / grid.columns);
+        for &(dy, half) in &rows {
+            let row = y as i32 + dy;
+            if (0..grid.rows as i32).contains(&row) {
+                let start = row as usize * grid.columns;
+                let left = x.saturating_sub(half);
+                let right = (x + half).min(grid.columns - 1);
+                is_thick[start + left..=start + right].fill(true);
             }
         }
     }

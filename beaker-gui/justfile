@@ -12,6 +12,14 @@ gui-build:
 gui-test:
     cd beaker-gui && cargo test --verbose -- --include-ignored
 
+# Measure GUI tests one at a time after the build, e.g. just gui-time 'test(app::tests::tabs::)'
+gui-time filter:
+    #!/usr/bin/env bash
+    set -eu
+    cd beaker-gui
+    cargo nextest run --no-run
+    time cargo nextest run -j 1 -E {{quote(filter)}}
+
 # Format GUI code
 gui-fmt:
     cd beaker-gui && cargo fmt
