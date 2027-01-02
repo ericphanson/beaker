@@ -18,7 +18,7 @@ https://doi.org/10.2173/avilist.v2025, CC BY 4.0), read from the CRAN package av
 `check` looks up a random sample of the table in the IOC World Bird List on ChecklistBank, one species per
 second, and prints the families and orders that differ.
 
-species_model/README.md describes the result.
+models/species/training/README.md describes the result.
 """
 
 import argparse

@@ -4,7 +4,7 @@
 # ///
 """Compute how often beaker would name a species, and how often that name is correct, at every confidence threshold.
 
-    uv run species_model/curves.py --eval DIR
+    uv run models/species/training/curves.py --eval DIR
 
 DIR is the output directory of evaluate.py, which contains the best answer and its confidence for each test photo. The
 script writes `results/curves.csv`, which tools/plots.py uses. This is one row per kind of test photo (see evaluate.py)

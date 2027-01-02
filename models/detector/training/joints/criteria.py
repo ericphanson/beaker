@@ -1,4 +1,4 @@
-"""Check the criteria for the head, which docs/training/joints.md explains, against two labelings of the same birds.
+"""Check the criteria for the head, which README.md explains, against two labelings of the same birds.
 
     python criteria.py DIR HEAD.jsonl RIG.jsonl FIRST.jsonl SECOND.jsonl
 

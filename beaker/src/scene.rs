@@ -1,6 +1,7 @@
 //! What a bird is doing, and the habitat in the photo.
 //!
-//! The detector predicts both along with the birds. `evaluation/pose/RESULTS.md` describes how often they are correct.
+//! The detector predicts both along with the birds. `models/detector/evaluation/pose/RESULTS.md` describes how often they are
+//! correct.
 
 use anyhow::{bail, Context, Result};
 use serde::de::value::{Error, StrDeserializer};

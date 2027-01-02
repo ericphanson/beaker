@@ -15,7 +15,7 @@ import numpy as np
 import onnx
 import onnxruntime
 import torch
-sys.path.append(str(Path(__file__).resolve().parents[2] / "detector_model"))  # data.py and metrics.py
+sys.path.append(str(Path(__file__).resolve().parents[2] / "models/detector/training"))  # data.py and metrics.py
 from data import CLASSES
 from model import load
 

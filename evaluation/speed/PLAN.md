@@ -20,7 +20,7 @@ The commands are `detect`, `identify`, `cutout`, `quality` and `cull`, with thei
 
 ## Photos
 
-The 24 largest development photos of `evaluation/detector` (11 to 22 megapixels, from Wikimedia Commons
+The 24 largest development photos of `models/detector/evaluation` (11 to 22 megapixels, from Wikimedia Commons
 and Birdsnap). A run on 192 photos uses each of them eight times, under different names. All programs get
 the same files. Time also depends on the size of the photos and the number of birds, so the seconds apply
 to photos like these.
@@ -46,7 +46,7 @@ no rule changes here.
 1. **Repeats.** `detect` on all 2,925 development photos, three times, two of them at the same time. The output must be
    the same to the last byte.
 2. **Processor and GPU.** How far boxes, angles, confidences, names and masks are apart.
-3. **Labels.** The scores of `evaluation/detector` and `evaluation/cutout` for both.
+3. **Labels.** The scores of `models/detector/evaluation` and `models/cutout/evaluation` for both.
 
 It fails if a score is worse by more than 0.2 percentage points, or if its 95% interval excludes zero on
 the bad side.
@@ -60,7 +60,7 @@ cannot tell whether the GPU is worse, or whether such birds fall to either side 
 - Each of the 2,925 development photos is saved again in 8 versions. Every colour value of every pixel is
   changed by -1, 0 or +1 at random, which nobody can see. JPEG files are saved with quality 100.
 - Both devices look at every version, without and with close-ups. The scores are those of
-  `evaluation/detector`, where each photo counts with its mean over the 8 versions. So a bird that falls to
+  `models/detector/evaluation`, where each photo counts with its mean over the 8 versions. So a bird that falls to
   either side by chance does so for both devices.
 - The processor would need hours for all. It looks only at the photos where the GPU's answer is unsettled in some
   version: a bird more or less, a confidence below 0.58, or a box that overlaps that of the first version by

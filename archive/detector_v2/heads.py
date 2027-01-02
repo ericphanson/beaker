@@ -1,7 +1,7 @@
 """Small classifiers on the detector's features: what a bird is doing, and what habitat it is in.
 
 `features.py` makes the inputs. `train_heads.py` fits the heads that are exported, and
-`evaluation/pose/develop.py` compares inputs, heads and training data by cross-validation.
+`models/detector/evaluation/pose/develop.py` compares inputs, heads and training data by cross-validation.
 """
 
 import os

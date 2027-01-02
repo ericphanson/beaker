@@ -7,18 +7,23 @@ comparison with simpler alternatives.
 
 | Directory | What is evaluated | Report |
 |---|---|---|
-| `detector/` | confidence thresholds, duplicate removal, tiling, close-ups, and how heads, eyes and beaks are assigned to birds, with version 2 of the detector; and whether the smaller version 3 is as good | [rules](detector/RESULTS.md), [version 3](detector/PLAN-small.md) |
-| `pose/` | the pose of each bird and the habitat of the photo, which small classifiers predicted from the features of version 2 of the detector | [results](pose/RESULTS.md), [version 3](detector/PLAN-small.md#thresholds-for-poses-and-habitats) |
-| `cutout/` | the choice of segmentation model, the margin around each bird, what to remove from a mask, opacity, edge colors | [results](./cutout/RESULTS.md) |
 | `sharpness/` | the blur score, and when beaker calls a head "sharp" or "blurred" | [results](sharpness/RESULTS.md) |
 | `series/` | which photos are grouped into a series, and which shot is kept | [results](series/RESULTS.md) |
 | `cull/` | whether blurry shots can be rejected automatically, and how the shots in a series are ranked | [results](cull/RESULTS.md) |
 | `collage/` | which birds a collage leaves out because they are cut off, hidden, blurred or too small, which of several birds of a species it shows, and where a bird without a visible eye or bill looks | [results](collage/RESULTS.md) |
 | `outline/` | whether the outlines of birds help to tell poses apart, measure blur or find birds that are cut off | [results](outline/RESULTS.md) |
-| `quality/` | whether a small copy of the quality model gives the same scores and agrees as well with people | [results](quality/RESULTS.md) |
-| `species/` | whether a smaller species model is as accurate as the one of beaker 0.7, and how it handles species that it doesn't cover | [results](species/RESULTS.md) |
 | `speed/` | how long beaker takes on a Mac and on Linux, and whether the GPU gives the same results as the CPU | [Mac](speed/RESULTS.md), [Linux](speed/LINUX.md) |
 | `web/` | whether beaker gives the same results in a browser as natively, and how long it takes | [report](../docs/web.md), [speed of the website](../docs/web-speed.md) |
+
+The evaluations of a model, and of the rules around it, are in the directory of this model in [`models/`](../models/README.md):
+
+| Directory | What is evaluated | Report |
+|---|---|---|
+| [`models/detector/evaluation/`](../models/detector/evaluation/) | confidence thresholds, duplicate removal, tiling, close-ups, and how heads, eyes and beaks are assigned to birds, with version 2 of the detector; and whether the smaller version 3 is as good | [rules](../models/detector/evaluation/RESULTS.md), [version 3](../models/detector/evaluation/PLAN-small.md) |
+| [`models/detector/evaluation/pose/`](../models/detector/evaluation/pose/) | the pose of each bird and the habitat of the photo, which small classifiers predicted from the features of version 2 of the detector | [results](../models/detector/evaluation/pose/RESULTS.md), [version 3](../models/detector/evaluation/PLAN-small.md#thresholds-for-poses-and-habitats) |
+| [`models/cutout/evaluation/`](../models/cutout/evaluation/) | the choice of segmentation model, the margin around each bird, what to remove from a mask, opacity, edge colors | [results](../models/cutout/evaluation/RESULTS.md) |
+| [`models/quality/evaluation/`](../models/quality/evaluation/) | whether a small copy of the quality model gives the same scores and agrees as well with people | [results](../models/quality/evaluation/RESULTS.md) |
+| [`models/species/evaluation/`](../models/species/evaluation/) | whether a smaller species model is as accurate as the one of beaker 0.7, and how it handles species that it doesn't cover | [results](../models/species/evaluation/RESULTS.md) |
 
 ## Protocol
 
@@ -59,7 +64,8 @@ Failures are documented where users will see them, together with the other limit
 ### Data
 
 The photos are not in this repository. Each directory has a list of the files with checksums and a script that downloads
-them. `speed/` uses the validation photos of `detector/` and `cutout/`.
+them. `speed/` uses the validation photos of `models/detector/evaluation/` and
+`models/cutout/evaluation/`.
 
 ## Candidates
 
@@ -75,8 +81,8 @@ decides whether we adopt them.
 | Reject shots if no head has enough detail, even the best shot of a series | The best shot of a series can still be blurry, and beaker's author wants to remove such shots | `cull/`: [failed](cull/RESULTS.md#rejecting-blurry-shots), since it also rejects 8% of the good shots. Available as `--min-detail`, but off by default |
 | Split a series by pose, using the position of the head and the directions | Different poses of the same bird are hidden behind the best shot | `outline/`: [works for the author's sequences](outline/RESULTS.md), but separates too many shots of other people. It will be an option |
 | Allow wider edges in large heads | The limits did not depend on the size of the head, and a burst by beaker's author raised the question whether they should | `sharpness/`: [adopted for heads from 200 pixels, based on limited evidence](sharpness/RESULTS.md#how-firm-that-is). Not adopted for smaller heads |
-| Accept a bird just below the threshold if its head was detected with high confidence | A large toucan was reported as "no birds", although its head had a confidence of 0.73 | `detector/`: [rejected](detector/RESULTS.md#a-rule-we-rejected), since it adds more than twice as many false positives as real birds |
-| Use a larger input for the cutout model, or check the mask against the box | BiRefNet_lite missed a bird behind leaves and reported full confidence in 1 of 24 photos | `cutout/`: [both rejected](./cutout/RESULTS.md#alternatives-we-rejected). The larger input was no better, and the check gave too many false alarms |
+| Accept a bird just below the threshold if its head was detected with high confidence | A large toucan was reported as "no birds", although its head had a confidence of 0.73 | `models/detector/evaluation/`: [rejected](../models/detector/evaluation/RESULTS.md#a-rule-we-rejected), since it adds more than twice as many false positives as real birds |
+| Use a larger input for the cutout model, or check the mask against the box | BiRefNet_lite missed a bird behind leaves and reported full confidence in 1 of 24 photos | `models/cutout/evaluation/`: [both rejected](../models/cutout/evaluation/RESULTS.md#alternatives-we-rejected). The larger input was no better, and the check gave too many false alarms |
 | Leave fewer small birds, swimming birds and birds without the end of their tail out of collages, and more blurry and hidden ones | On the validation birds, today's limits left out too many of the former, and kept too many of the latter | `collage/`: [not adopted](collage/RESULTS.md#the-new-limits). It needed fewer corrections in the test, but not significantly fewer in ordinary photos |
 | Try up to four birds of a species until one has no missing part, by stricter rules than today's | Beaker's author does not want birds with missing parts in a collage if beaker chooses the birds | `collage/`: [not adopted](collage/RESULTS.md#choosing-one-bird-of-each-species). It lost fewer species, but did not show significantly fewer birds with a missing part |
 | In collages, treat birds as background if their box has less than a fifth of the largest area instead of a quarter | With version 3 of the detector, the second bird of an example photo was left out | `collage/`: [adopted, based on limited evidence](collage/RESULTS.md#birds-in-the-background). No limit was clearly better than the old one, but this one loses fewer birds |

@@ -2,13 +2,13 @@
 
 The detector is an RF-DETR Medium: 31 MB, 440 MB of WebAssembly memory, and 0.75 s or more per photo in a browser without a GPU, which is most of
 the time a photo takes on a phone. **Can a network of at most 10 MB replace it, at least 2.5 times as fast and about as good?** This was written on
-28 December 2026, before anything was trained. The [protocol](../README.md) applies.
+28 December 2026, before anything was trained. The [protocol](../../../evaluation/README.md) applies.
 
 **Decision: go on.** Networks of 4 to 9 MB are 3 to 5 times as fast. Whether they can be as good is open, so a pilot decides early.
 
 ## Speed
 
-Untrained networks are as fast as trained ones, so we exported candidates with 8-bit weights and timed them (`detector_model/candidates.py`,
+Untrained networks are as fast as trained ones, so we exported candidates with 8-bit weights and timed them (`models/detector/training/candidates.py`,
 `speed.mjs`, `speed.py`, `webgpu.mjs`): onnxruntime-web 1.31.1 on an EPYC 9575F, WebGPU with graph capture in Chromium on an RTX A4500, in ms.
 [speed.csv](small/speed.csv) has all files. The last column shows how many birds the published COCO weights find ([below](#the-teacher)).
 
@@ -135,9 +135,9 @@ the other project, but none of ours. We expect intervals of ±2 points for all b
 | P2 | Eyes right; beaks right | `test2` | ≥ −2, above −5 |
 | P3 | Directions of head and body | CUB (test) | medians ≤ 4° and ≤ 3°; over 30° off: ≤ +1 point |
 | P4 | Poses and habitats that are shown and right | test photos of `pose/` | ≥ −3, above −6 |
-| D1 | `cull`: pairs of shots ranked as people did | opened parts of `series/` and `cull/` | ≥ −1, above −3 |
-| D2 | `collage`: birds left out or kept as people did | dev and test of `collage/` | ≥ −2, above −5 |
-| D3 | Failed cutouts, with the boxes of each detector | validation photos of `cutout/` | ≤ +1, below +2.5 |
+| D1 | `cull`: pairs of shots ranked as people did | opened parts of `evaluation/series/` and `evaluation/cull/` | ≥ −1, above −3 |
+| D2 | `collage`: birds left out or kept as people did | dev and test of `evaluation/collage/` | ≥ −2, above −5 |
+| D3 | Failed cutouts, with the boxes of each detector | validation photos of `models/cutout/evaluation/` | ≤ +1, below +2.5 |
 | D4 | `identify`: same species as with the labeled box | `test2`, birds found by both | ≥ −1, above −3 |
 
 The photos of D1 to D3 have been opened for other questions, but not for a detector. If only the estimate passes, a criterion is undecided.
@@ -173,7 +173,7 @@ We checked the plan on 28 December 2026, before anything was trained, and change
 
 # Second attempt
 
-Written on 29 December 2026, before the long training started. The first detector failed B1 and F2 on dev ([results](../../detector_model/README.md)).
+Written on 29 December 2026, before the long training started. The first detector failed B1 and F2 on dev ([results](../training/README.md)).
 **The criteria above, the table of outcomes and the use of the sealed photos stay as they are:** `test2` and the three sets of 2026 are opened once,
 if dev allows it, and `test3` stays sealed.
 
@@ -181,7 +181,7 @@ if dev allows it, and `test3` stays sealed.
 trainings with other losses, shares or a teacher changed the mean recall by at most 0.7 points, and only that one, with the present detector as
 teacher, by more than its interval. So we change what these short trainings could not test:
 
-- **Photos:** 410,000 instead of 148,000 ([DATA.md](../../detector_model/DATA.md)). 28.5% of the samples have no bird, and 40% come from photos on
+- **Photos:** 410,000 instead of 148,000 ([DATA.md](../training/DATA.md)). 28.5% of the samples have no bird, and 40% come from photos on
   which the first detector made a mistake. Fewer samples come from flocks, where it was already better than the present detector.
 - **Length:** 8.5 million samples in one schedule instead of 1.5 million, 21 passes.
 - **Teacher:** the present detector gives soft labels during the training (`--teacher --learn scores --crowd 4`), but none for birds in photos without
@@ -194,7 +194,7 @@ teacher, by more than its interval. So we change what these short trainings coul
   There are no others. For `test2` and `test3` we rely on the comparison in DATA.md.
 - **Photographers.** All authors of the Open Images photos are known now. 14 training photos were by authors of photos in `dev` (12) and `test2` (2).
   No training photo is known to be by a photographer of the second validation set, the collages or the sets of 2026. COCO names no authors.
-- **These 40 photos are left out** (`detector_model/without.txt`). They are too few to change the earlier results.
+- **These 40 photos are left out** (`models/detector/training/without.txt`). They are too few to change the earlier results.
 - **Labels.** In 40 random training samples with about 150 birds, after cropping and mosaics, every labeled bird was one, except for a drawing. In 20
   photos without a bird in which the teachers are sure of one, one had a bird, a tiny one in the sky.
 - **Fairness.** We judged 30 of the 226 new judgments of `judged.csv` again without seeing the answers. 28 agree.
@@ -292,16 +292,16 @@ photographers (or of places, series or photos, where the photographer is unknown
 | P3 | Most confident bird of each photo. Medians over the reported directions. "Over 30° off" includes birds without a reported direction; we also report it without them |
 | P4 | Part R of the test photos, most confident bird: the reported pose or habitat is right; one that is missing counts as wrong. Each for itself |
 | D1 | The 0.7 order of `cull` in each known series of Commons and archive photos (`dev`, `test-1`, `test-2`, `test-3`): how often a shot that people marked or finished stands above another one. The mean over series |
-| D2 | The 618 judged birds. A bird is left out if the detector misses it (IoU below 0.5) or if the collage "ring" leaves it out. 100% minus the corrections of `collage/score.py`. The other birds of the collage are the same for both detectors |
-| D3 | `cutout/score.py`: "spoiled" cutouts on `dev`, each detector with its own boxes |
+| D2 | The 618 judged birds. A bird is left out if the detector misses it (IoU below 0.5) or if the collage "ring" leaves it out. 100% minus the corrections of `evaluation/collage/score.py`. The other birds of the collage are the same for both detectors |
+| D3 | `models/cutout/evaluation/score.py`: "spoiled" cutouts on `dev`, each detector with its own boxes |
 | D4 | The best guess of `identify` for the box of each detector and for the labeled box is the same species. Birds of `test2` that both detectors find, at most five per photo |
 
-- **D1 leaves out** the series of photographers who also have photos in our training data, found by name, and those of `evaluation/quality/left-out.csv`.
+- **D1 leaves out** the series of photographers who also have photos in our training data, found by name, and those of `models/quality/evaluation/left-out.csv`.
 - **The labels of D2** were made on cutouts with the boxes of the present detector, which favors it a little.
 - **Thresholds.** The effect of the three extra classes (`--others`) is the one of 0, 0.25, 0.5, 0.75 and 1 that finds the most birds on `dev` (mean of birds below 10% in the evaluation photos, of larger ones, and of flocks) at the
   present detector's number of false boxes, at most five per photo. The bird thresholds, which become 0.5 and 0.7, follow from the second validation set as planned. Heads, eyes and beaks get the threshold with the best F1 on the validation
   photos of CUB, as for the present detector.
-- **A third file.** The present detector with coarser weights (20 MB, `evaluation/PLAN-smaller-models.md`) also runs on `test2`, because the photos are opened only once. It isn't part of these criteria.
+- **A third file.** The present detector with coarser weights (20 MB, `models/smaller-files/PLAN-smaller-models.md`) also runs on `test2`, because the photos are opened only once. It isn't part of these criteria.
 
 **Choice of the file and the thresholds** (29 December 2026, 16:35 UTC, before `beaker detect` ran with the small detector):
 
@@ -314,7 +314,7 @@ photographers (or of places, series or photos, where the photographer is unknown
 
 - **File:** the smaller one. The larger one is not 0.3 points better on the second validation set.
 - **The packed files lose about 0.8 points on `dev`** compared to the PyTorch weights, although the second validation set shows no loss. The rule doesn't look at `dev`, so the choice stays, and we look for the reason after the test.
-- **Thresholds:** `--others 0 --birds 0.526 0.635 --thresholds 0.5 0.38 0.44 0.48`, from `detector_model/choose.py`. So the three extra classes no longer lower the score of a bird: the network has learned this difference by itself.
+- **Thresholds:** `--others 0 --birds 0.526 0.635 --thresholds 0.5 0.38 0.44 0.48`, from `models/detector/training/choose.py`. So the three extra classes no longer lower the score of a bird: the network has learned this difference by itself.
 - **Expected problem:** on `dev`, the raw threshold for the present detector's number of false boxes is 0.634, not 0.526. With the threshold that the plan prescribes, the small detector will therefore have more false boxes on `dev` than the
   present one, and find more birds.
 
@@ -335,7 +335,7 @@ photographers (or of places, series or photos, where the photographer is unknown
 - B1 is above −3 points, and neither the interval of F1 nor that of F2 is completely above +1. So **we open the test**, with the file and the thresholds above. All records were made by the same program on the same machine.
 - Speed passes on the CPU: 2.9 times as fast with 2 threads (1,022 and 358 ms), with 181 instead of 440 MB of memory.
 
-**Results of the test** (29 December 2026, 17:35 UTC). All numbers of the sealed photos are in [small/test.csv](small/test.csv), and speed is measured in [detector_model/results/speed-640.jsonl](../../detector_model/results/speed-640.jsonl).
+**Results of the test** (29 December 2026, 17:35 UTC). All numbers of the sealed photos are in [small/test.csv](small/test.csv), and speed is measured in [models/detector/training/results/speed-640.jsonl](../training/results/speed-640.jsonl).
 Differences are small minus present, with 95% intervals.
 
 | | Criterion | n | Present | Small | Difference | |
@@ -442,9 +442,9 @@ It also looked for kinds of photos in which the small detector is worse, on `dev
 Written on 29 December 2026, 18:10 UTC, after the test and before the small detector ran on any of the photos below. The thresholds in the tested file (0.589 for a pose, 0.61 for `flying`, 0.464 for a habitat) were chosen for the present detector. The test
 showed that the small detector is as often right as the present one when it reports a habitat, but reports one less often. So we choose the thresholds again, for the small detector.
 
-- **Rule:** the one of version 2.1.0 ([pose/PLAN.md](../pose/PLAN.md#what-is-compared)). Each threshold is the lowest probability at which the answers above it are right often enough: 94% for poses, 96% for `flying`, and 87% for habitats. A hidden class counts as
+- **Rule:** the one of version 2.1.0 ([pose/PLAN.md](pose/PLAN.md#what-is-compared)). Each threshold is the lowest probability at which the answers above it are right often enough: 94% for poses, 96% for `flying`, and 87% for habitats. A hidden class counts as
   no answer, and the threshold for `flying` is at least the one for poses. We round to three decimals.
-- **Photos:** part R of the development half of [pose/](../pose/PLAN.md#data), 1,475 photos. None of them is a training photo of the small detector, but 605 are by photographers who also took training photos. They share no photographer with the test half.
+- **Photos:** part R of the development half of [pose/](pose/PLAN.md#data), 1,475 photos. None of them is a training photo of the small detector, but 605 are by photographers who also took training photos. They share no photographer with the test half.
 - **Answers:** `beaker detect` 0.7.0 with a copy of the file in which all three thresholds are 0, so that it reports the most likely class with its probability, or nothing if this class is hidden. We use the most confident bird of each photo, if there is one.
 - **Difference to version 2.1.0:** its probabilities came from cross-validation, because its two classifiers had learned from these photos. The small detector hasn't seen them. But its labels for poses and habitats were the answers of version 2.1.0,
   so it may do a little better on them than on other photos.

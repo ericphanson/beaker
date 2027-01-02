@@ -27,7 +27,7 @@ from PIL import Image, ImageOps
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "cull"))
-import rules  # noqa: E402  (finds ../sharpness and docs/blur-score)
+import rules  # noqa: E402  (finds ../sharpness and its blur-score)
 import answers  # noqa: E402
 import score as sharpness  # noqa: E402
 from answers import corners, regions  # noqa: E402

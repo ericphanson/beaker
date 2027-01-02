@@ -11,7 +11,7 @@
 
 gets every photo of `files.parquet` into `DATA/dev`, `DATA/sealed-1`, `-2`, `-3` and `-4`, and
 compares photos and labels with the list. `--rebuild PACK` makes the list of the first four parts
-anew: PACK is the folder with the packs of `detector_model/pack.py`, whose photos must not appear here.
+anew: PACK is the folder with the packs of `models/detector/training/pack.py`, whose photos must not appear here.
 `--add PACK` made the list of `sealed-4`, which came later and from other sources, and leaves the
 others as they are.
 

@@ -5,16 +5,16 @@
 """Choose new test photos of bird species that the species models don't cover, by people who have no photos in the validation
 and test sets.
 
-    uv run evaluation/species/new_photos.py find --taxa taxa.csv.gz --tables TABLES --out observations.parquet
-    uv run evaluation/species/new_photos.py choose observations.parquet --tables TABLES --out photos.parquet \\
-        --list evaluation/species/new-photos.csv
+    uv run models/species/evaluation/new_photos.py find --taxa taxa.csv.gz --tables TABLES --out observations.parquet
+    uv run models/species/evaluation/new_photos.py choose observations.parquet --tables TABLES --out photos.parquet \\
+        --list models/species/evaluation/new-photos.csv
 
 `find` asks the API of iNaturalist for all research-grade observations of these species with a location and an open license,
 with at most one request per second. taxa.csv.gz is from https://inaturalist-open-data.s3.amazonaws.com. TABLES has the
-tables from species_model/: `species.parquet` (the species of the models), `photos.parquet` (the photos of all sets, from table.py) and
+tables from models/species/training/: `species.parquet` (the species of the models), `photos.parquet` (the photos of all sets, from table.py) and
 `more-photos.parquet` (the additional training photos of the small model, from more.py).
 
-`choose` draws the photos at random, and writes the input of species_model/pack.py. First come all photos by people who don't have
+`choose` draws the photos at random, and writes the input of models/species/training/pack.py. First come all photos by people who don't have
 photos in the training set either, then one photo of every other person, and then their second and third ones. It doesn't look
 at the photos.
 """

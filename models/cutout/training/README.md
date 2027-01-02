@@ -2,7 +2,7 @@
 
 A small convolutional network that cuts one bird out of a photo. It gets the view around a detected bird and the bird's bounding box,
 and returns the opacity of every pixel. We trained it on birds alone, with masks from much larger models as labels, so that beaker can
-cut out birds quickly on a phone. [docs/models.md](../docs/models.md) has a summary, along with those of beaker's other models.
+cut out birds quickly on a phone. [models/README.md](../../README.md) has a summary, along with those of beaker's other models.
 
 | | ISNet (beaker 0.6) | BiRefNet_lite | this model |
 |---|---|---|---|
@@ -14,12 +14,12 @@ cut out birds quickly on a phone. [docs/models.md](../docs/models.md) has a summ
 | Time per bird in WebAssembly, 4 threads | 2.2 s | 2.9 s | **0.07 s** |
 | WebAssembly memory | 0.8 GB | 1.6 GB | **87 MB** |
 
-The measures are those of [evaluation/cutout/PLAN.md](../evaluation/cutout/PLAN.md), with the boxes that beaker detects. Compared photo by
+The measures are those of [models/cutout/evaluation/PLAN.md](../evaluation/PLAN.md), with the boxes that beaker detects. Compared photo by
 photo on the test set, this model fails on 5.1 points fewer than BiRefNet_lite (95% interval: 3.3 to 6.8) and on 20.4 points fewer than
 ISNet (18.2 to 22.7). In 158 of the 268 photos that still fail, the detector misses a bird, which no cutout model can repair.
-[RESULTS.md](../evaluation/cutout/RESULTS.md#the-small-cutout-model) has all the results.
+[RESULTS.md](../evaluation/RESULTS.md#the-small-cutout-model) has all the results.
 
-![Failures on the test photos against download size and time per bird, with 95% intervals. This model fails on 20.0% of the photos with 2.6 MB and 0.07 s, MobileNetV4 on 20.2% with 1.9 MB and 0.03 s, EdgeTAM on 22.6% with 9.8 MB and 0.15 s, BiRefNet_lite on 25.1% with 46 MB and 2.9 s, and ISNet on 40.4% with 179 MB and 2.2 s.](../docs/models/cutout-comparison.svg)
+![Failures on the test photos against download size and time per bird, with 95% intervals. This model fails on 20.0% of the photos with 2.6 MB and 0.07 s, MobileNetV4 on 20.2% with 1.9 MB and 0.03 s, EdgeTAM on 22.6% with 9.8 MB and 0.15 s, BiRefNet_lite on 25.1% with 46 MB and 2.9 s, and ISNet on 40.4% with 179 MB and 2.2 s.](../evaluation/cutout-comparison.svg)
 
 In this comparison, the larger models fail more often. A likely reason is that the three existing models are made for any subject, while
 ours only have to learn birds. MobileNetV4 is the smaller network that we [trained as well](#choosing-the-network). The lines are 95%
@@ -28,11 +28,11 @@ on 2.6 points fewer than EdgeTAM (1.3 to 3.9). [`results/test.csv`](results/test
 
 The times come from two different machines, so small differences between them don't mean much. Those for this model and MobileNetV4 were
 measured with onnxruntime-web in Node.js on an AMD EPYC 9554, without preparing the photo or writing the result. Those for the existing
-models were measured in Chromium on an AMD EPYC 4564P for our earlier comparison ([MODELS.md](../evaluation/cutout/MODELS.md)).
+models were measured in Chromium on an AMD EPYC 4564P for our earlier comparison ([MODELS.md](../evaluation/MODELS.md)).
 
 **What goes wrong:** parts of large birds are missing now and then, such as the head of a gannet behind its own wing. In front of a bird,
 driftwood or a tree trunk of the same color may be kept. A clear reflection in the water may be kept as well.
-Legs are lost as well: 25% of the birds in the [test photos](../evaluation/cutout/RESULTS.md#a-second-version-that-loses-fewer-legs) whose
+Legs are lost as well: 25% of the birds in the [test photos](../evaluation/RESULTS.md#a-second-version-that-loses-fewer-legs) whose
 outline has thin legs lose at least part of one. BiRefNet_lite loses them in 33%, and ISNet in 35%.
 
 ## The network
@@ -67,7 +67,7 @@ photos.
 
 ## Training
 
-[How the cutout model was trained](../docs/training/cutouts.md) explains why we trained it like this.
+[How the cutout model was trained](decisions.md) explains why we trained it like this.
 
     python prepare.py open-images --pack PACK --out DIR
     python prepare.py crops --pack PACK --out DIR --cub SEGMENTATIONS --cub-names images.txt
@@ -78,7 +78,7 @@ photos.
     python evaluate.py --data DATA --boxes BOXES.jsonl --masks RUN/last.pt
     python sheets.py photos --data DATA --out sheet.jpg --runs birefnet-lite RUN --ids ID ...
 
-PACK is the training set of the detector (`detector_model/pack.py`), and DATA is the folder that `evaluation/cutout/score.py` uses. Labeling took about
+PACK is the training set of the detector (`models/detector/training/pack.py`), and DATA is the folder that `models/cutout/evaluation/score.py` uses. Labeling took about
 90 minutes on two consumer GPUs (an RTX 5080 and an RTX 3090), and training took about 1 hour and 45 minutes on the RTX 3090.
 
 Training varies the crops on the GPU: imprecise bounding boxes, other margins, birds cut off by the edge of the photo, colors, blur, noise,
@@ -86,7 +86,7 @@ and a second bird pasted in front of or behind the first one.
 
 ## Training curves
 
-![Training losses and validation results against the number of crops seen. All three losses fall quickly over the first 120,000 crops and then slowly until the end. On validation photos, the failure rate stays between 9.6 and 10%, hazy photos go down from 11.6 to 6.4%, and the error at the outline from 0.225 to 0.200.](../docs/models/cutout-training.svg)
+![Training losses and validation results against the number of crops seen. All three losses fall quickly over the first 120,000 crops and then slowly until the end. On validation photos, the failure rate stays between 9.6 and 10%, hazy photos go down from 11.6 to 6.4%, and the error at the outline from 0.225 to 0.200.](cutout-training.svg)
 
 The complete log of this training run was not kept. The blue points are the nine lines of it that we had printed to the terminal while the
 training was running ([`results/training.jsonl`](results/training.jsonl)). Each one is an average over 200 steps, or 6,400 crops. The orange
@@ -113,7 +113,7 @@ between 1.0 and 1.3 million, so a longer training would probably not have helped
 
 ## Version 2: fewer lost legs
 
-**Beaker doesn't use this version.** On the [test photos](../evaluation/cutout/RESULTS.md#a-second-version-that-loses-fewer-legs), it loses a
+**Beaker doesn't use this version.** On the [test photos](../evaluation/RESULTS.md#a-second-version-that-loses-fewer-legs), it loses a
 leg of 22.4% of the birds instead of 25.1%, but it narrowly missed two criteria that we had set before: failures may be more than 1
 point more frequent, and thin pieces of background more than 2 points. The rest of this page describes the first version.
 
@@ -161,7 +161,7 @@ where there is a bird.
 ## Choosing the network
 
 First, we trained each candidate on 120,000 samples from 11,500 crops, which takes 4 to 7 minutes, and compared them on a quarter of the
-validation photos of [evaluation/cutout](../evaluation/cutout/). Times are for onnxruntime-web on an AMD EPYC 9554, per bird, with one
+validation photos of [models/cutout/evaluation](../evaluation/). Times are for onnxruntime-web on an AMD EPYC 9554, per bird, with one
 thread and with four.
 
 | Network | Input | Weights | Time | Failures | Hazy | Error at the outline |
@@ -177,7 +177,7 @@ thread and with four.
 | *for comparison:* BiRefNet_lite | 768 | 44 million | | 12.7% | 0.3% | 0.177 |
 | *for comparison:* ISNet | 1024 | 44 million | | 24.6% | 13.2% | 0.222 |
 
-"Hazy" and "failures" are the measures of [PLAN.md](../evaluation/cutout/PLAN.md). The error at the outline is the mean difference in
+"Hazy" and "failures" are the measures of [PLAN.md](../evaluation/PLAN.md). The error at the outline is the mean difference in
 opacity within 1% of the bird's length around outlines that were drawn with care.
 
 The rows with the detector's features don't look at the bird with an encoder of their own. They reuse the detector's 36 x 36 map
@@ -194,7 +194,7 @@ them on all validation photos:
 | *for comparison:* BiRefNet_lite | 768 | 46 MB | | | 13.4% | 0.2% | 0.166 | 0.200 |
 | *for comparison:* ISNet | 1024 | 179 MB | | | 25.8% | 12.7% | 0.273 | 0.250 |
 
-None of the three fails significantly more often than another. On the [test set](../evaluation/cutout/RESULTS.md#the-small-cutout-model),
+None of the three fails significantly more often than another. On the [test set](../evaluation/RESULTS.md#the-small-cutout-model),
 MobileNetV4 (20.2%) and HGNetV2 (20.0%) were equally good again. We then ranked 80 of their cutouts at the size of a collage without
 knowing which model had made them. Those of HGNetV2 were better in 31 photos and worse in 12, because feet and beaks are complete more
 often and less of the perch is left. It takes more than twice as long, but 0.07 s per bird is still fast, so we use HGNetV2.
@@ -206,7 +206,7 @@ of the detector, and a new cutout model whenever the detector changes.
 ## How beaker uses it
 
 The file is `bird-cutout-768.onnx` (2,763,094 bytes, MD5 `c74b8d111ff21e5fd80c66b67936755f`) in the release `beaker-cutout-model-v4.1`. It
-has the weights of the second version, [stored in fewer bytes](../docs/training/smaller-files.md) than in release `beaker-cutout-model-v4`. The
+has the weights of the second version, [stored in fewer bytes](../../smaller-files/README.md) than in release `beaker-cutout-model-v4`. The
 same file works for the command and in browsers, on the CPU and with WebGPU.
 
 - **`Cutter` in `beaker/src/cutout.rs`** passes the second input, `box`: the bounding box in whole pixels as a fraction of the view, which

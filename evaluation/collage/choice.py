@@ -22,7 +22,7 @@ choices/scored and choices/corrected have the chosen.jsonl of the test, choice-k
 `dev` reads traces.csv: what `choose --facts` measured for the 618 birds of birds.csv, and `sees`, which orders the birds of a
 species as `Worth` does in beaker.
 
-TABLES has photos.parquet of `species_model/table.py`. SEEN is a text file with the numbers of photos on iNaturalist that somebody has
+TABLES has photos.parquet of `models/species/training/table.py`. SEEN is a text file with the numbers of photos on iNaturalist that somebody has
 looked at, or that another evaluation uses. KEY must not be where the judges are.
 """
 
@@ -47,7 +47,7 @@ AGENT = {"User-Agent": "bird-photo-examples/1.0"}
 LICENSES = {"cc0", "cc-by", "cc-by-nc"}
 # At most this many people with the same species
 SAME = 3
-# The classifier never learns from people whose number has one of these values, as in `species_model/table.py`.
+# The classifier never learns from people whose number has one of these values, as in `models/species/training/table.py`.
 UNSEEN = 12
 
 COLUMNS, ROWS = 3, 6

@@ -1,15 +1,15 @@
 # Detector, version 2
 
-This directory contains the training code for version 2 of the model behind `beaker detect`, which beaker 0.7 used, from data preparation to evaluation and ONNX export. Beaker now uses [version 3](../../detector_model/README.md), a smaller network that learned from this one. Version 2 is an RF-DETR Medium with four classes (bird, head, eye and beak) that also predicts the orientation of birds and heads. [docs/models.md](../../docs/models.md) has a summary, along with those of beaker's other models. Training needs a GPU with 24 GB of memory. [`tools/pod.py`](../../tools/pod.py) can rent one.
+This directory contains the training code for version 2 of the model behind `beaker detect`, which beaker 0.7 used, from data preparation to evaluation and ONNX export. Beaker now uses [version 3](../../models/detector/training/README.md), a smaller network that learned from this one. Version 2 is an RF-DETR Medium with four classes (bird, head, eye and beak) that also predicts the orientation of birds and heads. [models/README.md](../../models/README.md) has a summary, along with those of beaker's other models. Training needs a GPU with 24 GB of memory. [`tools/pod.py`](../../tools/pod.py) can rent one.
 
 | File | Purpose |
 |---|---|
-| [`pack.py`](../../detector_model/pack.py) | Pack the photos and bounding boxes from all sources into two files per split |
+| [`pack.py`](../../models/detector/training/pack.py) | Pack the photos and bounding boxes from all sources into two files per split |
 | `teacher.py` | Fill gaps in the original labels: add heads, eyes and beaks, and mark unlabeled birds so that the loss ignores them |
-| [`data.py`](../../detector_model/data.py) | Augmentation and batches |
+| [`data.py`](../../models/detector/training/data.py) | Augmentation and batches |
 | `model.py` | The model, and a loss that ignores missing labels |
 | `train.py` | Training loop |
-| [`metrics.py`](../../detector_model/metrics.py), `evaluate.py` | Metrics on the test set |
+| [`metrics.py`](../../models/detector/training/metrics.py), `evaluate.py` | Metrics on the test set |
 | `export.py` | Export to ONNX. `tools/shrink.py` (at commit da7e411) then quantizes the weights to 8 bits |
 | `results/` | Training logs and test results of this version, which [`tools/plots.py`](../../tools/plots.py) uses for the plots on this page |
 
@@ -57,11 +57,11 @@ The table compares the current model (v2) with the first version (v1), which bea
 | Orientation of the body (CUB) | median error | 3.6° | | **2.2°** |
 | Orientation of the head (CUB) | median error | 4.1° | | **2.9°** |
 
-![Dot plot of v1 and v2 on nine test measurements. v2 finds more birds in field photos (92% instead of 62%), everyday scenes (63% instead of 29%) and flocks (76% instead of 23%), and as many large birds. It places 90 to 96% of the heads, eyes and beaks correctly instead of 58 to 67%, and has false positives in 1.8% and 0.5% of the photos without birds instead of 86% and 92%.](../../docs/models/detector-v1-v2.svg)
+![Dot plot of v1 and v2 on nine test measurements. v2 finds more birds in field photos (92% instead of 62%), everyday scenes (63% instead of 29%) and flocks (76% instead of 23%), and as many large birds. It places 90 to 96% of the heads, eyes and beaks correctly instead of 58 to 67%, and has false positives in 1.8% and 0.5% of the photos without birds instead of 86% and 92%.](../../models/detector/evaluation/detector-v1-v2.svg)
 
 The plot shows v1 and v2 at the same thresholds as in the table. A part is in the right place if its center is within 0.1 head sizes of the label. [`results/test.json`](results/test.json) contains all metrics.
 
-[`evaluation/detector`](../../evaluation/detector/RESULTS.md) tests the complete `beaker detect` command, including the rules that beaker applies to the output of the model, on photos from other datasets.
+[`models/detector/evaluation`](../../models/detector/evaluation/RESULTS.md) tests the complete `beaker detect` command, including the rules that beaker applies to the output of the model, on photos from other datasets.
 
 Notes:
 
@@ -74,9 +74,9 @@ Notes:
 
 ### Precision and recall
 
-![Precision against recall. For birds, precision stays above 90% up to a recall of 80% and then falls quickly. At beaker's threshold, recall is 85% and precision is 85%, or 95% in the photos with birds. For heads, eyes and beaks, precision is 93 to 97% at a recall of 90 to 95%.](../../docs/models/detector-precision-recall.svg)
+![Precision against recall. For birds, precision stays above 90% up to a recall of 80% and then falls quickly. At beaker's threshold, recall is 85% and precision is 85%, or 95% in the photos with birds. For heads, eyes and beaks, precision is 93 to 97% at a recall of 90 to 95%.](../../models/detector/evaluation/detector-precision-recall.svg)
 
-The curves show how precision and recall depend on the confidence threshold. They come from photos that are not in the training set, namely the part of the [test set of the evaluation](../../evaluation/detector/RESULTS.md#data-and-labels) that has been used so far:
+The curves show how precision and recall depend on the confidence threshold. They come from photos that are not in the training set, namely the part of the [test set of the evaluation](../../models/detector/evaluation/RESULTS.md#data-and-labels) that has been used so far:
 
 - **Birds:** 977 photos from PASCAL VOC, Open Images, Wikimedia Commons and camera traps, in which all 1,009 birds are labeled. Of these photos, 281 have no birds. They are harder than typical photos without birds, since another classifier had wrongly detected one in them, and they cause two thirds of the false positives.
 - **Heads, eyes and beaks:** 433 photos of birds from Birdsnap and PASCAL VOC. Most of the birds are large.
@@ -85,11 +85,11 @@ At beaker's threshold, the recall for all 1,401 labeled birds of the test set is
 
 A lower threshold for birds doesn't help much: at 0.3 instead of 0.5, the detector finds 89% of the birds instead of 85%, but 32% of its detections are wrong instead of 15%. It gives 7% of the birds a confidence below 0.05 or misses them completely.
 
-The curves show the output of the network after removing duplicates, without the options `--small-birds` and `--close-ups`. Heads, eyes and beaks outside of the labeled birds are not counted as errors. We didn't use the curves to choose the thresholds. [`curves.py`](../../evaluation/detector/curves.py) computes them.
+The curves show the output of the network after removing duplicates, without the options `--small-birds` and `--close-ups`. Heads, eyes and beaks outside of the labeled birds are not counted as errors. We didn't use the curves to choose the thresholds. [`curves.py`](../../models/detector/evaluation/curves.py) computes them.
 
 ## Training
 
-[Training the detector](../../docs/training/detector.md) explains why we trained it like this.
+[Training the detector](../../models/detector/training/decisions-v2.md) explains why we trained it like this.
 
 This takes about six hours on an RTX 4090, four of them for the last training run.
 
@@ -118,7 +118,7 @@ uv run shrink.py onnx/NAME.onnx --out onnx/NAME-small.onnx
 
 `--photos` is the number of training samples. The final run uses 6.5 times as many samples as there are photos, but the sources are weighted (see `WEIGHTS` in `data.py`), so it uses each photo from CUB-200-2011 about 24 times and each one from iNaturalist 2017 about 5 times.
 
-**Thresholds.** The ONNX file of v2 contains thresholds that were chosen on photos similar to the training data. On other photos, thresholds of 0.5, 0.42, 0.36 and 0.25 [work better](../../evaluation/detector/RESULTS.md), so beaker uses these instead. Pass them to `export.py` when you export a new model. To evaluate a model with the thresholds that beaker uses, pass them to `evaluate.py --thresholds`.
+**Thresholds.** The ONNX file of v2 contains thresholds that were chosen on photos similar to the training data. On other photos, thresholds of 0.5, 0.42, 0.36 and 0.25 [work better](../../models/detector/evaluation/RESULTS.md), so beaker uses these instead. Pass them to `export.py` when you export a new model. To evaluate a model with the thresholds that beaker uses, pass them to `evaluate.py --thresholds`.
 
 **Quantization.** Storing the weights in 8 bits reduces the file to a quarter of its size. The model is as fast as before, and its AP stays within .002 on every source. Doing the calculations in 8 bits as well would save 30% of the time on a CPU, but lower the AP by up to .004 and increase the error of the body orientation by 0.35°.
 
@@ -134,7 +134,7 @@ We trained the detector in three runs. The second and the third one started from
 
 The time is computed from the logged speed, so it doesn't include the start of the program. Run 1 used an older and slower version of `train.py`, in which all batches had the same number of photos. Runs 1 and 2 were planned to be longer (200,000 and 300,000 photos), but we stopped them early and continued from their last checkpoints. The learning rate was still at 94% and 86% of its maximum then.
 
-![Four losses during the three training runs. In run 3, all of them fall quickly over the first 20,000 photos, and then slowly until the end. The direction loss is near zero in run 2, jumps to 0.15 at the start of run 3, and ends at 0.065.](../../docs/models/detector-training.svg)
+![Four losses during the three training runs. In run 3, all of them fall quickly over the first 20,000 photos, and then slowly until the end. The direction loss is near zero in run 2, jumps to 0.15 at the start of run 3, and ends at 0.065.](../../models/detector/training/detector-training.svg)
 
 The faint lines are the values in the logs, which are averages over 100 steps (about 2,100 photos, or 1,600 in run 1). The strong lines are running medians over 5 of these values in runs 1 and 2, and over 15 in run 3 (fewer at both ends). The horizontal axis is more compressed for run 3 than for the other two, and only the vertical axis of the direction loss starts at zero. The training of the teacher is missing from the plot, because we don't have its log.
 
@@ -175,19 +175,19 @@ Version 2.1.0 of the model has two more outputs. Both are probabilities, and the
 
 The metadata of the ONNX file lists the classes in this order (`beaker.pose`, `beaker.habitat`), the classes that should never be shown (`beaker.pose_hidden`, `beaker.habitat_hidden`), and the thresholds: 0.589 for a pose, 0.61 for `flying`, and 0.464 for a habitat. If the most likely class is hidden or its probability is below the threshold, don't show an answer. The labels use older names for some of the classes, which `heads.py` translates.
 
-On the test photos, 90% of the birds get a pose and 94% of those are right. 75% of the photos get a habitat and 88% of those are right. The model is less reliable on photos from sites other than iNaturalist, where 84% of the poses shown are right. [`evaluation/pose`](../../evaluation/pose/RESULTS.md) has the details.
+On the test photos, 90% of the birds get a pose and 94% of those are right. 75% of the photos get a habitat and 88% of those are right. The model is less reliable on photos from sites other than iNaturalist, where 84% of the poses shown are right. [`models/detector/evaluation/pose`](../../models/detector/evaluation/pose/RESULTS.md) has the details.
 
 The next two plots show which classes are confused. Each row contains the test photos with one label, and the numbers are the percentages of them that get each answer. "No answer" means that no bird was detected, that the probability is below the threshold, or that the most likely class is hidden. The classes below the gap are always hidden.
 
-![Confusion matrix of the poses for 1,525 test photos. 94% of the flying birds, 85% of those in water, 85% of those on the ground, 88% of those in vegetation and 66% of those on a structure get the right answer. The largest confusion is that 16% of the birds on a structure are called in vegetation.](../../docs/models/pose-confusion.svg)
+![Confusion matrix of the poses for 1,525 test photos. 94% of the flying birds, 85% of those in water, 85% of those on the ground, 88% of those in vegetation and 66% of those on a structure get the right answer. The largest confusion is that 16% of the birds on a structure are called in vegetation.](../../models/detector/evaluation/pose/pose-confusion.svg)
 
 **Poses.** Of the 86 wrong answers, 35 confuse `on_structure` and `in_vegetation`, for example when a bird sits on a wire or fence in front of plants. Another 18 confuse `on_ground` and `in_water`. Many of these are borderline cases, such as waders on wet sand or in very shallow water.
 
-![Confusion matrix of the habitats for 1,525 test photos. Open water is recognized in 87% of the photos, forest in 79%, shore and town or garden in 69%, open land in 60%, wetland in 51%, and rock or snow in 46%. Among these habitats, the largest confusions are open land called forest and wetland called open land, with 16% each, and wetland called open water with 12%.](../../docs/models/habitat-confusion.svg)
+![Confusion matrix of the habitats for 1,525 test photos. Open water is recognized in 87% of the photos, forest in 79%, shore and town or garden in 69%, open land in 60%, wetland in 51%, and rock or snow in 46%. Among these habitats, the largest confusions are open land called forest and wetland called open land, with 16% each, and wetland called open water with 12%.](../../models/detector/evaluation/pose/habitat-confusion.svg)
 
 **Habitats.** The model mostly confuses habitats that blend into each other. The most common case is open land, which includes scrub, that is called `forest` (40 photos). Wetland is often called `open_land` or `open_water`. The plot only uses the labeler's first choice, but in the results above, the second choice also counts as right. This applies to 95 of the 233 answers that differ from the first choice, and to 19 of the 40 photos of open land that are called `forest`.
 
-[`confusion.csv`](../../evaluation/pose/confusion.csv) has the numbers of photos.
+[`confusion.csv`](../../models/detector/evaluation/pose/confusion.csv) has the numbers of photos.
 
 There are no training curves for the two classifiers, because we didn't log their loss. The habitat classifier is a logistic regression, fitted with L-BFGS in up to 100 iterations. The pose classifier has one hidden layer with 32 units, and was trained with AdamW, on about 12 times as many samples as there are training examples.
 
@@ -212,7 +212,7 @@ python add_heads.py --model bird-orientation-detector-v2.0.0.onnx --heads heads.
     --name bird-orientation-detector-v2.1.0 --thresholds 0.5 0.42 0.36 0.25 --out DIR
 
 # Compare the existing outputs and the run time of both files
-python -I ../../evaluation/pose/same.py --old bird-orientation-detector-v2.0.0.onnx \
+python -I ../../models/detector/evaluation/pose/same.py --old bird-orientation-detector-v2.0.0.onnx \
     --new DIR/bird-orientation-detector-v2.1.0.onnx --photos PHOTOS
 ```
 

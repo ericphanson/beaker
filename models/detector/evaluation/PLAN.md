@@ -120,11 +120,11 @@ and close-ups on. All rules are judged in one opening, by the output of `beaker 
 paired by photo.
 
 ```sh
-git archive 12114b3 | tar x -C SRC && patch -d SRC -p1 < evaluation/detector/variants.patch    # then build SRC
-uv run evaluation/detector/score.py run --data DIR --part dev --program BUILT --answers DIR/answers all
-uv run evaluation/detector/sheets.py make --data DIR --part dev
-uv run evaluation/detector/sheets.py collect --data DIR --part dev FIRST.csv SECOND.csv THIRD.csv
-uv run evaluation/detector/score.py show --data DIR --part dev all --subgroups each --csv FILE
+git archive 12114b3 | tar x -C SRC && patch -d SRC -p1 < models/detector/evaluation/variants.patch    # then build SRC
+uv run models/detector/evaluation/score.py run --data DIR --part dev --program BUILT --answers DIR/answers all
+uv run models/detector/evaluation/sheets.py make --data DIR --part dev
+uv run models/detector/evaluation/sheets.py collect --data DIR --part dev FIRST.csv SECOND.csv THIRD.csv
+uv run models/detector/evaluation/score.py show --data DIR --part dev all --subgroups each --csv FILE
 ```
 
 | Rule | Plain alternative | Judged by | Fails if | If it fails |
@@ -141,7 +141,7 @@ uv run evaluation/detector/score.py show --data DIR --part dev all --subgroups e
 | **Owner of eyes and beaks**: by the head | the nearest head | contested eyes and beaks with the right owner | the same | the same |
 | **A head found by two close-ups** stays with the surer bird | both keep it | heads reported twice, and right heads lost | it loses more right heads than it removes copies | both keep it |
 
-One candidate for a new rule, from the reviews ([README](../README.md)):
+One candidate for a new rule, from the reviews ([README](../../../evaluation/README.md)):
 
 | Rule | Plain alternative | Judged by | Adopted if |
 |---|---|---|---|
@@ -166,7 +166,7 @@ Written on 26 December 2026, with dev evaluated (2,925 photos, 2,647 labelled bi
 part is opened with one command, which compares `new` with `base`, and both with each of their alternatives:
 
 ```sh
-uv run evaluation/detector/score.py show --data DIR --part test1 all --subgroups each --csv FILE --open
+uv run models/detector/evaluation/score.py show --data DIR --part test1 all --subgroups each --csv FILE --open
 ```
 
 Dev numbers are changes in points with 95% intervals. "Better" and "worse" ask for an interval without 0, and

@@ -1,7 +1,7 @@
 # Fewer bits for the same weights
 
 These scripts round the weights of a model so that its file becomes smaller when it is compressed, with as little effect on the answers as
-possible. We made the files of 31 December 2026 with them. [Smaller files](../../docs/training/smaller-files.md) explains the method, the
+possible. We made the files of 31 December 2026 with them. [Smaller files](../../models/smaller-files/README.md) explains the method, the
 choice of the settings and the results.
 
 | Script | Purpose |
@@ -40,7 +40,7 @@ python quantize.py species-32-bit.onnx --out ROUNDED/species.onnx --statistics i
 python ../finish.py identify ROUNDED/species.onnx --name bird-species-model-v2.1.0 --out FINISHED
 
 # Cutout model: 350 birds, which a detector finds in the 560 photos
-python ../../evaluation/fewer-bits/detect.py BOXES DETECT --model released=RELEASED-DETECTOR.onnx
+python ../../models/smaller-files/evaluation/detect.py BOXES DETECT --model released=RELEASED-DETECTOR.onnx
 python prepare.py cutout DETECT --birds BOXES/released.parquet --out CUTOUT
 python collect.py cutout cutout-32-bit.onnx CUTOUT --out cutout.pt
 python quantize.py cutout-32-bit.onnx --out ROUNDED/cutout.onnx --statistics cutout.pt --effect 1e-8 --damping 0.03 --price 0.08

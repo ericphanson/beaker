@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).parents[2] / "archive" / "detector_v2"))
+sys.path.insert(0, str(Path(__file__).parents[4] / "archive" / "detector_v2"))
 from heads import GROUPS, HABITATS, HIDDEN, POSES, name_of  # noqa: E402
 
 

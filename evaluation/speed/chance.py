@@ -6,7 +6,7 @@
 
     uv run evaluation/speed/chance.py --data DIR --program BEAKER --work FOLDER
 
-DIR is the folder of evaluation/detector/fetch.py. FOLDER keeps the changed photos (about 2 GB for each version) and the
+DIR is the folder of models/detector/evaluation/fetch.py. FOLDER keeps the changed photos (about 2 GB for each version) and the
 answers, so the script can be stopped and started again. Another program needs another folder.
 """
 
@@ -23,7 +23,7 @@ import pandas as pd
 from PIL import Image
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "detector"))
+sys.path.insert(0, str(HERE.parents[1] / "models" / "detector" / "evaluation"))
 import score  # noqa: E402
 
 VERSIONS = 8

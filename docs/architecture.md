@@ -9,7 +9,7 @@ Beaker consists of six packages:
 - **`beaker-gui/`** is the GUI, which uses the same library and runs natively and in browsers. [window.md](window.md) describes how it is built.
 - **`beaker-engine/`** runs the models on the CPU in browsers, in place of ONNX Runtime ([README](../beaker-engine/README.md)).
 
-[models.md](models.md) describes the models that the library runs, how we trained them, and how accurate they are.
+[models/README.md](../models/README.md) describes the models that the library runs, how we trained them, and how accurate they are.
 
 ## Design principles
 

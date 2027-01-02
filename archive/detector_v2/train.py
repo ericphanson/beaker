@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 import torch
-sys.path.append(str(Path(__file__).resolve().parents[2] / "detector_model"))  # data.py and metrics.py
+sys.path.append(str(Path(__file__).resolve().parents[2] / "models/detector/training"))  # data.py and metrics.py
 from data import BalancedBatches, Pack, TrainSet, collate
 from model import Criterion, bird_model, normalise
 from rfdetr.main import populate_args

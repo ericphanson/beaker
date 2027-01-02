@@ -4,7 +4,7 @@
 # ///
 """Download the photos of SPAQ that evaluation/sharpness doesn't use, and what people said about them.
 
-    uv run evaluation/quality/fetch.py --out DIR
+    uv run models/quality/evaluation/fetch.py --out DIR
 
 DIR gets `photos/00001.jpg` and so on, and `people.csv` with the mean score of each photo (`score`, from 0 to 100). SPAQ is for
 research and education only. Its photos and scores are not in this repository.
@@ -18,7 +18,7 @@ from pathlib import Path
 
 import polars as pl
 
-SHARPNESS = Path(__file__).resolve().parent.parent / "sharpness"
+SHARPNESS = Path(__file__).resolve().parents[3] / "evaluation/sharpness"
 sys.path.insert(0, str(SHARPNESS))
 from fetch import big_file, client, member  # noqa: E402
 from select_photos import HUB, zip_index  # noqa: E402

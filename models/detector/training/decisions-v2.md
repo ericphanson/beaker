@@ -1,6 +1,6 @@
 # Training the detector
 
-This page explains the decisions behind version 2 of the detector, which beaker 0.7 used, and what we got wrong. Since version 0.8, beaker has used a [smaller version](small-detector.md) that learned from it. [archive/detector_v2/README.md](../../archive/detector_v2/README.md) has the commands and measurements.
+This page explains the decisions behind version 2 of the detector, which beaker 0.7 used, and what we got wrong. Since version 0.8, beaker has used a [smaller version](decisions-v3.md) that learned from it. [archive/detector_v2/README.md](../../../archive/detector_v2/README.md) has the commands and measurements.
 
 Claude, an AI model, made almost all of these decisions, most of them in the night of 25 December 2026. The author of beaker had asked for improvements in general, and provided the budget.
 
@@ -76,7 +76,7 @@ The first labels were bad. Their number looked fine, with a head on 90% of the b
 
 With a budget of $24 for the whole project, we planned 600,000 to 1 million samples for the main run, and then chose 750,000. We expected 4.5 hours and $4. We didn't record why it was exactly 750,000, and there was no rule for stopping early.
 
-![Four losses during the three training runs. In run 3, all of them fall quickly over the first 20,000 photos, and then slowly until the end. The direction loss is near zero in run 2, jumps to 0.15 at the start of run 3, and ends at 0.065.](../models/detector-training.svg)
+![Four losses during the three training runs. In run 3, all of them fall quickly over the first 20,000 photos, and then slowly until the end. The direction loss is near zero in run 2, jumps to 0.15 at the start of run 3, and ends at 0.065.](detector-training.svg)
 
 We stopped run 1 early to make the training faster, and run 2 only kept the GPU busy until the teacher's labels were ready. The direction loss jumps where run 3 starts to use them: before, only 9% of the objects had a direction, and then 61% did.
 
@@ -108,7 +108,7 @@ Our records of that night mention the first four of these risks, but not overfit
 
 ## Expected and actual results
 
-The new detector is better than v1 on every source ([table](../../archive/detector_v2/README.md#results)). In everyday scenes, it is no better than the COCO weights.
+The new detector is better than v1 on every source ([table](../../../archive/detector_v2/README.md#results)). In everyday scenes, it is no better than the COCO weights.
 
 Three of our statements were wrong at first:
 
@@ -116,7 +116,7 @@ Three of our statements were wrong at first:
 - A draft said that the training and test photos had different photographers. But 89% of the test photos from iNaturalist 2017 are by photographers from the training set. On the others, the lead over the COCO weights is no smaller, but recall is 4 points lower.
 - We first reported 79% for flocks. With the threshold that beaker uses now, it's 76%.
 
-A [later test](../../evaluation/detector/RESULTS.md) of `beaker detect` on new sources had fixed criteria for 16 rules, of which 7 passed, 8 were undecided and one failed clearly: beaker reports a bird in 20.6% of 281 photos without birds that had fooled another classifier. The limit was 5%.
+A [later test](../evaluation/RESULTS.md) of `beaker detect` on new sources had fixed criteria for 16 rules, of which 7 passed, 8 were undecided and one failed clearly: beaker reports a bird in 20.6% of 281 photos without birds that had fooled another classifier. The limit was 5%.
 
 ## What we would do differently
 
@@ -135,4 +135,4 @@ On 27 December, the author suggested predicting the pose of each bird and the ha
 
 **Labels.** A Claude model had labeled 2,046 training photos for the author's other project. Doubling the number of labels still raised the accuracy by 1.1 points, so we added about 26,000 photos labeled by other models. This helped poses by 1 point and habitats by 3.
 
-**Result.** We wrote down the [criteria](../../evaluation/pose/PLAN.md) before the test, and [all were met](../../evaluation/pose/RESULTS.md): 90% of the test photos get a pose, 94% of those poses agree with the Claude model's label, and the detector takes 0.5% longer. With BioCLIP 2, about ten times as large, the accuracy is 4 points higher for poses and 7 for habitats. On photos from other sites, only 84% of the poses are right.
+**Result.** We wrote down the [criteria](../evaluation/pose/PLAN.md) before the test, and [all were met](../evaluation/pose/RESULTS.md): 90% of the test photos get a pose, 94% of those poses agree with the Claude model's label, and the detector takes 0.5% longer. With BioCLIP 2, about ten times as large, the accuracy is 4 points higher for poses and 7 for habitats. On photos from other sites, only 84% of the poses are right.

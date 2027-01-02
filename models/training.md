@@ -1,21 +1,21 @@
 # How we trained the models, and why
 
-[docs/models.md](../models.md) describes how well beaker's models work. The pages here explain how we got there: why we chose a network, which photos we used and how many, how long we trained, what we expected, what the risks were, and what went wrong.
+[README.md](README.md) describes how well beaker's models work. The pages here explain how we got there: why we chose a network, which photos we used and how many, how long we trained, what we expected, what the risks were, and what went wrong.
 
 | Model | Network | Photos | Cost |
 |---|---|---|---|
-| [Detector](detector.md), version 2 | RF-DETR Medium | 115,000 | $7 |
-| [Detector, version 3](small-detector.md) | D-FINE-S | 410,000 | $17 |
-| [Species](species.md), version 1 | DINOv2 ViT-S/14 | 779,000 | $3.20 |
-| [Species, version 2](small-species.md) | 8 of the 12 blocks of version 1 | 1,439,000 | $3.80 |
-| [Cutouts](cutouts.md) | HGNetV2 b0 | 30,000 | $2.50 |
-| [Quality](quality.md) | HGNetV2 b0 | 121,000 | $0.65 |
+| [Detector](detector/training/decisions-v2.md), version 2 | RF-DETR Medium | 115,000 | $7 |
+| [Detector, version 3](detector/training/decisions-v3.md) | D-FINE-S | 410,000 | $17 |
+| [Species](species/training/decisions-v1.md), version 1 | DINOv2 ViT-S/14 | 779,000 | $3.20 |
+| [Species, version 2](species/training/decisions-v2.md) | 8 of the 12 blocks of version 1 | 1,439,000 | $3.80 |
+| [Cutouts](cutout/training/decisions.md) | HGNetV2 b0 | 30,000 | $2.50 |
+| [Quality](quality/training/decisions.md) | HGNetV2 b0 | 121,000 | $0.65 |
 
-The detector also has an addition that finds the [joints](joints.md) of a bird. It was trained on 869 labeled birds and 1,000 that a larger model had marked, for about $1.50 for rented GPUs. Another one finds the [water, the ground and the sky](stages.md) in a photo that becomes the background of a [scene](../scenes.md). It was trained on 12,000 photos with labels for each pixel, on a server without a GPU.
+The detector also has an addition that finds the [joints](detector/training/joints/README.md) of a bird. It was trained on 869 labeled birds and 1,000 that a larger model had marked, for about $1.50 for rented GPUs. Another one finds the [water, the ground and the sky](detector/training/stages/README.md) in a photo that becomes the background of a [scene](../docs/scenes.md). It was trained on 12,000 photos with labels for each pixel, on a server without a GPU.
 
-[Smaller files](smaller-files.md) explains how we later reduced the downloads of all four models by a quarter, without training them again.
+[Smaller files](smaller-files/README.md) explains how we later reduced the downloads of all four models by a quarter, without training them again.
 
-Two more pages are about birds that move through a scene: [A map of a bird's parts](parts.md) and [View, contact, activity and light](details.md) describe two models that we tested by hand and then didn't train.
+Two more pages are about birds that move through a scene: [A map of a bird's parts](cutout/training/parts/README.md) and [View, contact, activity and light](detector/training/details/README.md) describe two models that we tested by hand and then didn't train.
 
 The costs are estimates from running times and account balances, and each page says what they include. The detector's page also covers the classifiers for poses and habitats. Version 3 of the detector and version 2 of the species model are smaller than the versions before them, and beaker has used both since version 0.8.
 

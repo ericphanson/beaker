@@ -1,6 +1,6 @@
 # Training a smaller detector
 
-This page explains how we trained version 3 of the detector, which beaker has used since version 0.8, and why it took two attempts. It has a third of the size of [version 2](detector.md), the detector of beaker 0.7. The code and all measurements are in [detector_model/README.md](../../detector_model/README.md), and the criteria are in the [plan](../../evaluation/detector/PLAN-small.md).
+This page explains how we trained version 3 of the detector, which beaker has used since version 0.8, and why it took two attempts. It has a third of the size of [version 2](decisions-v2.md), the detector of beaker 0.7. The code and all measurements are in [README.md](README.md), and the criteria are in the [plan](../evaluation/PLAN-small.md).
 
 Claude, an AI model, made almost all of the decisions, on 28 and 29 December 2026. The author of beaker asked for a smaller detector, provided the budget, and asked for more training after the first attempt had failed.
 
@@ -119,7 +119,7 @@ After 40% of the training, the result has to be better than at the start, or the
 
 **What we expected.** After the experiments, we expected 1 to 2 points more recall, and put the chance of at least 2 points at one in five. Before the start, we put the chance that both failed criteria pass at one in four.
 
-![Losses and recall of all trainings. In the first attempt, recall rises from 78% to 86% and stays below the 88.6% of version 2. In the second attempt, the losses fall slowly until 7.1 million samples, where all of them jump. The new end from 6.8 million samples continues the old curves. Recall on the second validation set exceeds that of version 2 after 2 million samples, recall in flocks does so from the start, and recall on the evaluation photos stays 1.2 points below.](../models/small-detector-training.svg)
+![Losses and recall of all trainings. In the first attempt, recall rises from 78% to 86% and stays below the 88.6% of version 2. In the second attempt, the losses fall slowly until 7.1 million samples, where all of them jump. The new end from 6.8 million samples continues the old curves. Recall on the second validation set exceeds that of version 2 after 2 million samples, recall in flocks does so from the start, and recall on the evaluation photos stays 1.2 points below.](small-detector-training.svg)
 
 The faint lines are the values in the log, and the strong lines are running medians. The two attempts have different photos and losses, so only the shapes of their curves can be compared, not the values.
 
@@ -189,7 +189,7 @@ Most of the photos without birds in this test are difficult on purpose: they sho
 - **Culling.** `beaker cull` puts the shots that people preferred above others in 59.7% of the comparisons instead of 61.5%. The limit was 1 point, and the interval includes no difference.
 - **WebGPU.** The tested file couldn't be opened with it, because the engine is missing one conversion that our 5-bit weights need. The [released file](#after-the-test) opens, but it takes 30.2 ms instead of 28.9.
 
-**What we noticed later.** A second check of the test found three weaknesses that the criteria don't cover. The small detector misses more birds that are right in front of a camera trap, where they are often blurred or cut off by the edge of the photo: it finds 56 of 77, and version 2 finds 69. It draws a second box around a part of a large bird about twice as often, in 2% instead of 1% of the cases. It is also more confident when it is wrong, so beaker marks fewer of its false positives as doubtful. The numbers are in the [plan](../../evaluation/detector/PLAN-small.md#second-check-of-the-test).
+**What we noticed later.** A second check of the test found three weaknesses that the criteria don't cover. The small detector misses more birds that are right in front of a camera trap, where they are often blurred or cut off by the edge of the photo: it finds 56 of 77, and version 2 finds 69. It draws a second box around a part of a large bird about twice as often, in 2% instead of 1% of the cases. It is also more confident when it is wrong, so beaker marks fewer of its false positives as doubtful. The numbers are in the [plan](../evaluation/PLAN-small.md#second-check-of-the-test).
 
 So version 3 mainly helps phones and computers without a fast GPU, and it makes the download smaller. It doesn't make beaker faster where WebGPU works.
 
@@ -202,4 +202,4 @@ The file that beaker downloads has the same trained weights as the tested one, a
 - **The weights are stored in another way.** Three weights of about 5 bits share two bytes. These were one 16-bit number, which WebGPU can't unpack, and are now two separate bytes. The outputs on the CPU are identical to the last bit. So browsers and the native program use the same file.
 - **It has its own thresholds for poses and habitats.** The tested file still had those of version 2. We chose new ones on 1,475 other photos, by the same rule as for version 2: the lowest thresholds at which 94% of the poses, 96% of the birds in flight and 87% of the habitats are correct. In a second look at the test photos, beaker reports a habitat for 80% of them instead of 70%, and for 74% with version 2. But 85.3% of these habitats are correct, and 88.0% with version 2.
 
-All rows of the test are in the [plan](../../evaluation/detector/PLAN-small.md), and the file, its export and its limitations are described in [detector_model/README.md](../../detector_model/README.md#second-attempt).
+All rows of the test are in the [plan](../evaluation/PLAN-small.md), and the file, its export and its limitations are described in [README.md](README.md#second-attempt).

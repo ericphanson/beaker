@@ -45,8 +45,8 @@ cargo run --profile fast --bin beaker -- boxes example.jpg
 | `beaker-cli/` | The command-line tool, with one file per command in `src/commands/` |
 | `beaker-gui/` | The GUI for the desktop and the website |
 | `beaker-engine/`, `beaker-web/` | Running the models in browsers |
-| `detector_model/`, `species_model/`, `cutout_model/`, `quality_model/` | Data preparation, training, evaluation and export of the models |
-| `evaluation/` | Evaluation of the hand-written rules, and measurements of speed |
+| `models/` | Everything about the models, with a directory for each: `training/` has the code, logs and training curves, and `evaluation/` has the plans, labels and results. `models/README.md` summarizes what the models can do |
+| `evaluation/` | Evaluation of the hand-written rules that are not about one model, and measurements of speed |
 | `scripts/`, `tools/` | Scripts that make the files we ship, and scripts for GPUs, datasets and releases of models |
 | `archive/` | Code of the models that beaker no longer uses, and old experiments |
 

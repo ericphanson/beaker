@@ -3,7 +3,7 @@
 # requires-python = ">=3.12"
 # dependencies = ["matplotlib==3.10.8", "numpy>=2"]
 # ///
-"""Make the plots of the model documentation in docs/models.
+"""Make the plots in models/, each beside the page that shows it.
 
     tools/plots.py                             make all plots
     tools/plots.py detector-training           make some of them
@@ -11,8 +11,9 @@
 
 All data comes from files in this repository, so the plots can be made again without the photos or the models.
 
-To add a plot, write a function that returns a figure, and put `@plot` above it. A function called `detector_training`
-makes `docs/models/detector-training.svg`. Start with `figure()`, which sets the width and the background, and take the
+To add a plot, write a function that returns a figure, and put `@plot` with a folder of models/ above it. For example,
+`@plot("detector/training")` and a function called `detector_training` make
+`models/detector/training/detector-training.svg`. Start with `figure()`, which sets the width and the background, and take the
 colors from `COLORS`, in that order. Text is always gray, so use `label()` or a legend to say which line is which.
 Then look at the PNG file: labels must not touch lines, other labels or the edge.
 """
@@ -34,8 +35,9 @@ from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.figure import Figure
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "docs" / "models"
-PLOTS: dict[str, Callable[[], Figure]] = {}
+MODELS = ROOT / "models"
+# The function of each plot, and the folder that it belongs to
+PLOTS: dict[str, tuple[Callable[[], Figure], Path]] = {}
 
 # Shared style -------------------------------------------------------------------------------------------
 
@@ -81,10 +83,14 @@ plt.rcParams.update(
 )
 
 
-def plot(function: Callable[[], Figure]) -> Callable[[], Figure]:
-    """Registers a function that makes a plot."""
-    PLOTS[function.__name__.replace("_", "-")] = function
-    return function
+def plot(folder: str):
+    """Registers a function that makes a plot for this folder of models/."""
+
+    def register(function: Callable[[], Figure]) -> Callable[[], Figure]:
+        PLOTS[function.__name__.replace("_", "-")] = function, MODELS / folder
+        return function
+
+    return register
 
 
 def figure(rows: int = 1, columns: int = 1, height: float = 4, **options):
@@ -113,8 +119,7 @@ def running_median(values: np.ndarray, window: int) -> np.ndarray:
     return np.array([np.median(values[i - h : i + h + 1]) for i, h in enumerate(half)])
 
 
-def save(figure: Figure, name: str, png: Path | None) -> None:
-    OUT.mkdir(parents=True, exist_ok=True)
+def save(figure: Figure, path: Path, png: Path | None) -> None:
     # The computed layout varies by tiny amounts from run to run, which would change the file.
     figure.canvas.draw()
     figure.set_layout_engine("none")
@@ -125,17 +130,17 @@ def save(figure: Figure, name: str, png: Path | None) -> None:
     text = io.StringIO()
     figure.savefig(text, format="svg", metadata={"Date": None, "Creator": None})
     lines = [line.rstrip() for line in text.getvalue().splitlines()]
-    (OUT / f"{name}.svg").write_text("\n".join(lines) + "\n")
+    path.write_text("\n".join(lines) + "\n")
     if png:
         png.mkdir(parents=True, exist_ok=True)
-        figure.savefig(png / f"{name}.png", dpi=96)
+        figure.savefig(png / f"{path.stem}.png", dpi=96)
     plt.close(figure)
 
 
 # Detector -----------------------------------------------------------------------------------------------
 
 
-@plot
+@plot("detector/training")
 def detector_training() -> Figure:
     """The training loss of the three runs behind the detector."""
     runs = []
@@ -191,11 +196,11 @@ def detector_training() -> Figure:
     return fig
 
 
-@plot
+@plot("detector/evaluation")
 def detector_precision_recall() -> Figure:
     """Precision and recall on photos from other datasets, with the thresholds of beaker."""
     curves = {}
-    with (ROOT / "evaluation" / "detector" / "curves.csv").open() as file:
+    with (MODELS / "detector/evaluation/curves.csv").open() as file:
         for row in csv.DictReader(file):
             if row["split"] == "test1" and float(row["precision"] or "nan") > 0:
                 point = [float(row[k]) for k in ("threshold", "recall", "precision")]
@@ -226,7 +231,7 @@ def detector_precision_recall() -> Figure:
     return fig
 
 
-@plot
+@plot("detector/evaluation")
 def detector_v1_v2() -> Figure:
     """The detector of beaker 0.6 (v1) and the current one (v2) on the test sets."""
     results = json.loads(
@@ -284,10 +289,10 @@ def detector_v1_v2() -> Figure:
 # Cutout model, pose and habitat --------------------------------------------------------------------------
 
 
-@plot
+@plot("cutout/training")
 def cutout_training() -> Figure:
     """The losses of the cutout model, and its results on validation photos during training."""
-    folder, batch = ROOT / "cutout_model" / "results", 32
+    folder, batch = MODELS / "cutout/training/results", 32
     lines = (folder / "training.jsonl").read_text().splitlines()
     log = [json.loads(line) for line in lines]
     with (folder / "checkpoints.csv").open() as file:
@@ -331,10 +336,10 @@ def cutout_training() -> Figure:
     return fig
 
 
-@plot
+@plot("cutout/evaluation")
 def cutout_comparison() -> Figure:
     """Failure rate against download size and run time, for the cutout models in the final test."""
-    with (ROOT / "cutout_model" / "results" / "test.csv").open() as file:
+    with (MODELS / "cutout/training/results" / "test.csv").open() as file:
         rows = list(csv.DictReader(file))
     fig, (size, time) = figure(1, 2, height=4.6, sharey=True)
     for row in rows:
@@ -368,7 +373,7 @@ def confusion_matrix(task: str, names: tuple[str, ...], hidden: tuple[str, ...])
     """A heat map with a row for each label, and a column for each answer. The classes in `hidden` are never shown, so they
     have no column."""
     counts = {}
-    with (ROOT / "evaluation" / "pose" / "confusion.csv").open() as file:
+    with (MODELS / "detector/evaluation/pose/confusion.csv").open() as file:
         for row in csv.DictReader(file):
             if row["task"] == task:
                 counts[row["label"], row["answer"]] = int(row["photos"])
@@ -410,14 +415,14 @@ def confusion_matrix(task: str, names: tuple[str, ...], hidden: tuple[str, ...])
     return fig
 
 
-@plot
+@plot("detector/evaluation/pose")
 def pose_confusion() -> Figure:
     """The poses that the model gives to the test photos, by label."""
     names = ("flying", "in_water", "on_ground", "in_vegetation", "on_structure")
     return confusion_matrix("pose", names, ("in_hand",))
 
 
-@plot
+@plot("detector/evaluation/pose")
 def habitat_confusion() -> Figure:
     """The habitats that the model gives to the test photos, by the first choice of the labeler."""
     water = ("open_water", "wetland", "shore")
@@ -429,14 +434,14 @@ def habitat_confusion() -> Figure:
 
 
 def read_species_results() -> dict:
-    path = ROOT / "species_model" / "results" / "results.json"
+    path = MODELS / "species/training/results" / "results.json"
     return json.loads(path.read_text())
 
 
-@plot
+@plot("species/training")
 def species_training() -> Figure:
     """The training of the image network, as far as its progress is known, and its learning rate."""
-    # Image size, number of steps, and the settings in species_model/README.md: batch size, warm-up and learning rate
+    # Image size, number of steps, and the settings in models/species/training/README.md: batch size, warm-up and learning rate
     stages = ((224, 23437, 384, 1000, 1e-3), (336, 11875, 160, 300, 3e-4))
     photos = 779_386  # in the training set, without the ones in which the detector found no bird
     fig, (loss, accuracy, rate) = figure(
@@ -444,7 +449,7 @@ def species_training() -> Figure:
     )
     top, start = 4.0, 0.0
     for side, steps, batch, warmup, peak in stages:
-        path = ROOT / "species_model" / "results" / f"training-{side}px.jsonl"
+        path = MODELS / "species/training/results" / f"training-{side}px.jsonl"
         *rows, last = map(json.loads, path.read_text().splitlines())
         # Each value is the average over the 200 steps before it, so it belongs to the middle of them.
         seen = start + np.array([row["step"] - 100 for row in rows]) * batch / 1e6
@@ -491,19 +496,17 @@ def species_training() -> Figure:
     return fig
 
 
-@plot
+@plot("species/training")
 def species_small_training() -> Figure:
     """The training of the smaller image network, which imitates that of version 1."""
-    path = ROOT / "species_model" / "results" / "small" / "training.jsonl"
+    path = MODELS / "species/training/results" / "small" / "training.jsonl"
     about, *rows = map(json.loads, path.read_text().splitlines())
     batch = int(about["args"]["batch"])
     log = [row for row in rows if "loss" in row]
     checks = [row for row in rows if "dev" in row and "step" in row]
     # Each value is the average over the 200 steps before it, so it belongs to the middle of them.
     seen = np.array([row["step"] - 100 for row in log]) * batch / 1e6
-    version_1 = (
-        88.4  # version 1 on the same validation photos, see species_model/README.md
-    )
+    version_1 = 88.4  # version 1 on the same validation photos, see models/species/training/README.md
     fig, (right, loss) = figure(2, 1, height=7.2, sharex=True)
     for key, color, name in (
         ("teacher_right", LIGHT_BLUE, "version 1, training photos"),
@@ -549,13 +552,13 @@ def species_small_training() -> Figure:
 def read_species_curves(folder: str = "") -> dict[tuple[str, str], np.ndarray]:
     """For each kind of test photo and `with` or `without` location: threshold, photos, named, correct, expected."""
     curves = {}
-    with (ROOT / "species_model" / "results" / folder / "curves.csv").open() as file:
+    with (MODELS / "species/training/results" / folder / "curves.csv").open() as file:
         for sample, location, *numbers in list(csv.reader(file))[1:]:
             curves.setdefault((sample, location), []).append([*map(float, numbers)])
     return {key: np.array(rows).T for key, rows in curves.items()}
 
 
-@plot
+@plot("species/evaluation")
 def species_confidence() -> Figure:
     """How often the species is correct at each confidence, and how often each confidence occurs."""
     curves = read_species_curves()
@@ -621,7 +624,7 @@ def plot_thresholds(curves: dict, settings: dict, start: int = 50) -> Figure:
     return fig
 
 
-@plot
+@plot("species/evaluation")
 def species_thresholds() -> Figure:
     """The thresholds of the larger species model."""
     results, settings = read_species_results(), {}
@@ -635,10 +638,10 @@ def species_thresholds() -> Figure:
     return plot_thresholds(read_species_curves(), settings)
 
 
-@plot
+@plot("species/evaluation")
 def species_small_thresholds() -> Figure:
     """The thresholds of the small species model, after they were raised."""
-    path = ROOT / "evaluation" / "species" / "results" / "test-small-raised.json"
+    path = MODELS / "species/evaluation/results" / "test-small-raised.json"
     results, settings = json.loads(path.read_text()), {}
     for location in ("without", "with"):
         for target in ("90%", "95%", "98%"):
@@ -654,7 +657,7 @@ def species_small_thresholds() -> Figure:
     return plot_thresholds(read_species_curves("small"), settings, start=40)
 
 
-@plot
+@plot("species/evaluation")
 def species_difficulty() -> Figure:
     """The accuracy for different kinds of birds and photos, without and with the location."""
     results = read_species_results()
@@ -720,10 +723,10 @@ def species_difficulty() -> Figure:
 # Quality ------------------------------------------------------------------------------------------------
 
 
-@plot
+@plot("quality/training")
 def quality_training() -> Figure:
     """How closely the small quality model copied the present one during training, on validation photos."""
-    folder, batch = ROOT / "quality_model" / "results", 256
+    folder, batch = MODELS / "quality/training/results", 256
     fig, (left, right) = figure(1, 2, height=3.6, sharex=True)
     runs = (
         ("training-1.jsonl", ORANGE, "MobileNetV4 small", 13),
@@ -754,7 +757,7 @@ def quality_training() -> Figure:
 def read_rounding(model: str) -> list[tuple]:
     """The file before, those with the new rounding from the largest to the smallest, and for two models the 32-bit weights: megabytes
     with Zstandard, result on the validation photos, and the ends of its interval."""
-    folder = ROOT / "evaluation" / "fewer-bits"
+    folder = MODELS / "smaller-files/evaluation"
     results = {
         "detector": ("dev: mean recall at equal false positives, evaluation photos", "e-7 e-12 e-20 e-30 32-bit"),
         "species": ("species right, all, without location", "s-2 s-3 s-5 s-7 32-bit"),
@@ -774,7 +777,7 @@ def read_rounding(model: str) -> list[tuple]:
     return [(sizes[name], found[name], None) for name in names]
 
 
-@plot
+@plot("smaller-files")
 def smaller_files() -> Figure:
     """The results of all four models against the size of the download, for more and more rounding."""
     fig, grid = figure(2, 2, height=6.4)
@@ -825,8 +828,10 @@ def main() -> None:
     if unknown := set(args.names) - set(PLOTS):
         parser.error(f"unknown plot: {', '.join(sorted(unknown))}")
     for name in args.names or PLOTS:
-        save(PLOTS[name](), name, args.png)
-        print(f"docs/models/{name}.svg")
+        function, folder = PLOTS[name]
+        path = folder / f"{name}.svg"
+        save(function(), path, args.png)
+        print(path.relative_to(ROOT))
 
 
 if __name__ == "__main__":

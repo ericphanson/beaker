@@ -1,5 +1,5 @@
-//! Finding the joints of birds. `docs/training/joints.md` describes the model: a small head that reads the inner maps of the detector, as
-//! an add-on for the detector's file (`tools/add_on.py`).
+//! Finding the joints of birds. `models/detector/training/joints/README.md` describes the model: a small head that reads the
+//! inner maps of the detector, as an add-on for the detector's file (`tools/add_on.py`).
 //!
 //! Nothing looks for joints unless somebody needs them. Then the detector looks at the photo once more, this time with the head.
 //! So nobody has to wait for the joints, or to download the head, who only wants to know where the birds are.

@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import torch
 import torch.nn.functional as F
-sys.path.append(str(Path(__file__).resolve().parents[2] / "detector_model"))  # data.py and metrics.py
+sys.path.append(str(Path(__file__).resolve().parents[2] / "models/detector/training"))  # data.py and metrics.py
 from data import ANY, CLASSES, MEAN, STD
 from rfdetr import RFDETRLarge, RFDETRMedium, RFDETRNano, RFDETRSmall
 from scipy.optimize import linear_sum_assignment

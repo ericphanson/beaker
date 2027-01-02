@@ -20,7 +20,7 @@
 set -euo pipefail
 : "${DATA:?is the folder with the photos}"
 here=$(cd "$(dirname "$0")" && pwd)
-pod() { "$here/../../tools/pod.py" "$@"; }
+pod() { "$here/../../../tools/pod.py" "$@"; }
 libraries() {
     # ONNX Runtime wants CUDA 13, which needs a driver of version 580 or later.
     pod ssh "$name" 'pip install -q --break-system-packages --root-user-action ignore \
@@ -32,7 +32,7 @@ shift 3
 
 case $command in
 fetch)
-    link=$("$here/../../tools/bunny.py" sign evaluation --hours 1)
+    link=$("$here/../../../tools/bunny.py" sign evaluation --hours 1)
     pod ssh "$name" 'mkdir -p /root/data'
     # The link goes through a pipe, so that no list of processes shows it.
     for file in "cutout-$part.tar.sha256" "cutout-$part.tar"; do
@@ -51,9 +51,9 @@ build)
         command -v ~/.cargo/bin/cargo >/dev/null || curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal'
     pod ssh "$name" "rm -rf /root/code && mkdir /root/code"
     # Earlier commits have all of beaker in one folder.
-    code=$(cd "$here/../.." && git ls-tree --name-only "$commit" beaker beaker-cli)
+    code=$(cd "$here/../../.." && git ls-tree --name-only "$commit" beaker beaker-cli)
     # shellcheck disable=SC2086 # one or two folders
-    git -C "$here/../.." archive "$commit" $code Cargo.toml Cargo.lock README.md |
+    git -C "$here/../../.." archive "$commit" $code Cargo.toml Cargo.lock README.md |
         pod ssh "$name" 'tar -xm -C /root/code'
     pod ssh "$name" "cd /root/code && CARGO_TARGET_DIR=/root/target ~/.cargo/bin/cargo build -q --release --locked \
         --features cuda && cp -L /root/target/release/beaker /root/bin/beaker-$commit && \

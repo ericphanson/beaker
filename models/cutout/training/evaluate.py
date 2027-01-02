@@ -1,8 +1,8 @@
-"""Run cutout models on the photos of evaluation/cutout, with the boxes that beaker detected.
+"""Run cutout models on the photos of models/cutout/evaluation, with the boxes that beaker detected.
 
     python evaluate.py --data DATA --boxes BOXES.jsonl MODEL [MODEL ...] [--part dev] [--every 4]
 
-DATA is the folder of evaluation/cutout/score.py. MODEL is a name from teachers.py, or a checkpoint of train.py. The
+DATA is the folder of ../evaluation/score.py. MODEL is a name from teachers.py, or a checkpoint of train.py. The
 measures are those of score.py, and the results are saved where `score.py report` finds them, in
 DATA/runs/<name>/PART. For a part of the test set, nothing is printed: `score.py report` opens it. Everything but the network runs on the CPU in the same way as in beaker/src/cutout.rs.
 """
@@ -24,7 +24,7 @@ from torch.utils.data import DataLoader, Dataset
 import crops
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "evaluation" / "cutout"))
+sys.path.insert(0, str(HERE.parent / "evaluation"))
 import score  # noqa: E402
 from models import REFINE  # noqa: E402
 
@@ -186,7 +186,7 @@ def main():
         start = time.time()
         predict, size, name = load(model)
         name = name.lower()
-        # EdgeTAM leaves haze and holes, and evaluation/cutout/models.py has the remedy for both
+        # EdgeTAM leaves haze and holes, and models/cutout/evaluation/models.py has the remedy for both
         args.refine = REFINE["filled"] if "edgetam" in name else None
         names = {f"{name}-{s}" if s else name: s for s in args.spare}
         for name, numbers in evaluate(predict, size, args, names).items():

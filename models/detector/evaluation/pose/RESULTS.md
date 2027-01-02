@@ -6,7 +6,7 @@ On the test photos, beaker reports a pose in 90% of cases, and 94% of those are 
 
 After the test, we renamed some classes, decided not to report the class `sky`, and corrected several statements in this report. [Changes after the test](#changes-after-the-test) lists them all.
 
-**Beaker 0.8 has version 3 of the detector**, which learned the poses and habitats from version 2.1.0. Its results are in [PLAN-small.md](../detector/PLAN-small.md#thresholds-for-poses-and-habitats). This page is about version 2.1.0.
+**Beaker 0.8 has version 3 of the detector**, which learned the poses and habitats from version 2.1.0. Its results are in [PLAN-small.md](../PLAN-small.md#thresholds-for-poses-and-habitats). This page is about version 2.1.0.
 
 Limitations:
 
@@ -250,9 +250,9 @@ The photos keep their photographers' licenses and aren't part of this repository
 | Script | Purpose |
 |---|---|
 | `fetch.py`, `tables.py` | get the photos and labels, and split them |
-| [`archive/detector_v2/features.py`](../../archive/detector_v2/features.py), [`pose_teacher.py`](../../archive/detector_v2/pose_teacher.py) | compute the features of the detector and of BioCLIP 2 |
+| [`archive/detector_v2/features.py`](../../../../archive/detector_v2/features.py), [`pose_teacher.py`](../../../../archive/detector_v2/pose_teacher.py) | compute the features of the detector and of BioCLIP 2 |
 | `develop.py` | compare features, heads and training data on the development half |
-| [`archive/detector_v2/train_heads.py`](../../archive/detector_v2/train_heads.py), [`add_heads.py`](../../archive/detector_v2/add_heads.py) | train the chosen heads and add them to the ONNX file |
+| [`archive/detector_v2/train_heads.py`](../../../../archive/detector_v2/train_heads.py), [`add_heads.py`](../../../../archive/detector_v2/add_heads.py) | train the chosen heads and add them to the ONNX file |
 | `answers.py`, `score.py`, `compare.py` | run the finished file on photos and score it |
 | `same.py` | compare the outputs and the run time of two files |
 | `program.py` | check that `beaker detect --json` reports the answers that were scored |

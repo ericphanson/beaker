@@ -1,4 +1,4 @@
-//! stages [--birds] PHOTO...: the stages that beaker finds in photos, as a list for `detector_model/stages/check.py`.
+//! stages [--birds] PHOTO...: the stages that beaker finds in photos, as a list for `models/detector/training/stages/check.py`.
 use beaker::animation::scene::Stage;
 use beaker::detector::Detector;
 use beaker::models::{locate, Choice, Role};

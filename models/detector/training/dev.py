@@ -3,7 +3,7 @@
     python dev.py --data DIR [--dfine D-FINE] NAME=FILE[@SIDE] ...
 
 FILE is a checkpoint of the small or the present detector, or an ONNX file of either. The photos are those that
-`evaluation/detector/small/teachers.py fetch` downloads. The first detector sets the number of false boxes per photo at a
+`models/detector/evaluation/small/teachers.py fetch` downloads. The first detector sets the number of false boxes per photo at a
 score of 0.5, or --false does. Training calls `summary`.
 """
 
@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(1, str(HERE.parent / "evaluation" / "detector" / "small"))
+sys.path.insert(1, str(HERE.parent / "evaluation" / "small"))
 import metrics  # noqa: E402
 import teachers  # noqa: E402
 from data import BIRD, CLASSES, Labels  # noqa: E402

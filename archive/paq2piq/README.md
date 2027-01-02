@@ -1,8 +1,8 @@
 # PaQ-2-PiQ
 
-This directory exports PaQ-2-PiQ to ONNX. It was the model behind `beaker quality` until beaker 0.7. It scores the technical quality of a whole photo. We didn't train it, and it isn't specific to birds. [docs/models.md](../../docs/models.md#quality) describes what we know about its results.
+This directory exports PaQ-2-PiQ to ONNX. It was the model behind `beaker quality` until beaker 0.7. It scores the technical quality of a whole photo. We didn't train it, and it isn't specific to birds. [models/README.md](../../models/README.md#quality) describes what we know about its results.
 
-[`quality_model/`](../../quality_model/README.md) has the training code of a much smaller network that copies its scores, which beaker has used since version 0.8.
+[`models/quality/training/`](../../models/quality/training/README.md) has the training code of a much smaller network that copies its scores, which beaker has used since version 0.8.
 
 ## Source code
 

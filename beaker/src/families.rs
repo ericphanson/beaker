@@ -1,5 +1,5 @@
 //! The families of birds, and the taxonomic sequence, in which field guides list them. `families.txt` follows
-//! AviList v2025 and is written by `tools/families.py`; `species_model/README.md` describes it.
+//! AviList v2025 and is written by `tools/families.py`; `models/species/training/README.md` describes it.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;

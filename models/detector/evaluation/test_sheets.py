@@ -1,6 +1,6 @@
 """Checks of sheets.py on made-up items and answers whose result is known.
 
-uv run --with-requirements sheets.py --with pytest pytest evaluation/detector/test_sheets.py
+uv run --with-requirements sheets.py --with pytest pytest models/detector/evaluation/test_sheets.py
 """
 
 import argparse

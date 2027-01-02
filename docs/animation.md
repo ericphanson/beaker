@@ -7,7 +7,7 @@ Cutouts of birds can move: they turn their heads, blink, beat their wings, and w
 beaker animate photos/ -o out.gif --layout ring --size 720x550
 ```
 
-The joints come from an addition to the detector ([joints.md](training/joints.md)), which is only downloaded (0.8 MB) when birds are to move, sit on a branch in a collage, or show their joints. Where it doesn't find them, beaker guesses them from the outline.
+The joints come from an addition to the detector ([Joints of birds](../models/detector/training/joints/README.md)), which is only downloaded (0.8 MB) when birds are to move, sit on a branch in a collage, or show their joints. Where it doesn't find them, beaker guesses them from the outline.
 
 ## How it works
 
@@ -87,7 +87,7 @@ Photos that fit are rare, but exist. We searched iNaturalist for CC0 observation
 
 ## Joints from the detector
 
-A small addition to the detector, which we call the head, finds 16 joints of each bird: bill, neck, base and tip of the tail, and for each side the leg, ankle, foot, shoulder, wrist and wing tip. How it was trained and tested is in [joints.md](training/joints.md). `beaker/src/joints.rs` runs it.
+A small addition to the detector, which we call the head, finds 16 joints of each bird: bill, neck, base and tip of the tail, and for each side the leg, ankle, foot, shoulder, wrist and wing tip. How it was trained and tested is in [Joints of birds](../models/detector/training/joints/README.md). `beaker/src/joints.rs` runs it.
 
 ### Which joints are used
 
@@ -106,7 +106,7 @@ A bird with a spread wing counts as flying even if the detector says otherwise, 
 
 Birds in the air need two more rules. Their legs can point anywhere, so feet don't have to be lower than the body. And the head is too careful about them, so they count from a lower visibility on. With these rules, 21 training birds have legs in the air, and they are right in 20. In the dev birds, all 6 are right.
 
-We chose the limits on the 545 birds with which the head was trained, using joints from a cross-validation, and confirmed them on 86 dev birds. The birds have labeled joints, and a joint is right if it is within 12% of the longer side from the label (neck and base of the tail: 15%). The test birds of the head were not used. These are the results with the [second head](training/joints.md):
+We chose the limits on the 545 birds with which the head was trained, using joints from a cross-validation, and confirmed them on 86 dev birds. The birds have labeled joints, and a joint is right if it is within 12% of the longer side from the label (neck and base of the tail: 15%). The test birds of the head were not used. These are the results with the [second head](../models/detector/training/joints/README.md):
 
 | Right | Training: outline | Training: detector | Dev: outline | Dev: detector |
 |---|---|---|---|---|
@@ -238,7 +238,7 @@ The detector gives the head, the eyes, the bill, and the directions of head and 
 
 **A first version works without any of these.** Head, blinks, breaths, and the wings of soaring birds only need what the detector gives already. The error that matters most, a leg taken for the tail, can be corrected by hand, and a cutout in pieces looks wrong with any joints. Better joints help with what the outline doesn't show: which thin part is a leg and which is the tail, where the feet of an upright bird are, and where the wings begin.
 
-Instead, we labeled joints ourselves and trained a small head for beaker's detector. [joints.md](training/joints.md) describes the labels, the training and the test. SuperAnimal-Bird was not used as a teacher: in all photos of flying birds with spread wings, its wing tips were wrong, and for birds with long legs, it placed the feet at the top of the leg.
+Instead, we labeled joints ourselves and trained a small head for beaker's detector. [Joints of birds](../models/detector/training/joints/README.md) describes the labels, the training and the test. SuperAnimal-Bird was not used as a teacher: in all photos of flying birds with spread wings, its wing tips were wrong, and for birds with long legs, it placed the feet at the top of the leg.
 
 ## Limitations
 
@@ -277,4 +277,4 @@ This is the wish list for another training of the head, the most important wish 
 7. **Feet and tails of flying birds.** The head is too careful about them.
 8. **Ankles.** Only 42% of the visible ones are found. Without them, legs turn at the hip, which looks stiff but not wrong.
 
-More labels of the same kind would help little: after about 300 birds, they no longer made the feet better ([joints.md](training/joints.md)). And whether a bird can walk depends more on legs that touch in the photo than on the joints.
+More labels of the same kind would help little: after about 300 birds, they no longer made the feet better ([Joints of birds](../models/detector/training/joints/README.md)). And whether a bird can walk depends more on legs that touch in the photo than on the joints.

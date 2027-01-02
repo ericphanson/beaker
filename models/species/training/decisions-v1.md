@@ -1,6 +1,6 @@
 # How the species model was trained, and why
 
-This chapter explains the decisions behind the model of `beaker identify` in beaker 0.7. Since version 0.8, beaker has used a [smaller version](small-species.md) that learned from it. Complete results and commands are in the [README of the model](../../species_model/README.md).
+This chapter explains the decisions behind the model of `beaker identify` in beaker 0.7. Since version 0.8, beaker has used a [smaller version](decisions-v2.md) that learned from it. Complete results and commands are in the [README of the model](README.md).
 
 Claude, an AI model, made these decisions on 25 and 26 December 2026 with little supervision. Species identification was on the project's wish list, and the author had set the overall budget for GPUs.
 
@@ -73,7 +73,7 @@ We first trained a version with 1.5 million parameters. The correct species was 
 
 The first run had 9 million samples, or 11.5 passes through the photos, and the second one 1.9 million. We didn't record why. The limits were the budget and the four hours.
 
-![Loss, accuracy and learning rate during the two runs. The accuracy reaches 93% on training photos in the first run, and 88.4% on validation photos after the second.](../models/species-training.svg)
+![Loss, accuracy and learning rate during the two runs. The accuracy reaches 93% on training photos in the first run, and 88.4% on validation photos after the second.](species-training.svg)
 
 The training script didn't use the validation photos until the end of a run. We only tested one checkpoint by hand, after 3.8 million samples: 85.3% of the balanced validation photos were correct, compared to 87.5% at the end. So the rest of the run helped.
 
@@ -99,7 +99,7 @@ BioCLIP 2, a much larger public model, was our reference, but we only compared i
 
 ## The test had no written plan
 
-Beaker's [test protocol](../../evaluation/README.md#protocol) requires a plan with criteria before anybody opens the test photos. We had committed this protocol two hours earlier, for beaker's hand-written rules, and didn't record why we didn't apply it here. So there were no criteria that the model could have failed, and there are no confidence intervals.
+Beaker's [test protocol](../../../evaluation/README.md#protocol) requires a plan with criteria before anybody opens the test photos. We had committed this protocol two hours earlier, for beaker's hand-written rules, and didn't record why we didn't apply it here. So there were no criteria that the model could have failed, and there are no confidence intervals.
 
 We scored the final model on the test photos once. However, several technical checks had used test photos before: dry runs of the evaluation with unfinished networks and with BioCLIP 2, and checks of the exported files. We made our choices on validation photos, except for the decision against 8-bit calculations, which came from a check with 400 test photos.
 

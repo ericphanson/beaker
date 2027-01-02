@@ -12,7 +12,7 @@ use crate::work;
 #[derive(Default)]
 pub struct How;
 
-const MORE: &str = "https://github.com/ericphanson/beaker/blob/main/docs/models.md";
+const MORE: &str = "https://github.com/ericphanson/beaker/blob/main/models/README.md";
 
 /// The multiplications of each model in billions, for one photo or one bird, from `tools/operations.py`. There are about
 /// as many additions. A new model needs new numbers, so this has the names of those that were counted. For bones, the detector

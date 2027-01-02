@@ -155,7 +155,7 @@ So the author also wants to know whether outlines can find birds that are cut of
 
 ### Data
 
-The development part of [`cutout/`](../cutout/PLAN.md): its photos from Open Images and PASCAL VOC that have exactly one bird. There are 1,604, by about 1,000
+The development part of [`models/cutout/evaluation/`](../../models/cutout/evaluation/PLAN.md): its photos from Open Images and PASCAL VOC that have exactly one bird. There are 1,604, by about 1,000
 photographers. For each box people have recorded whether it is *truncated*, meaning that the bird goes on beyond the photo (317), and *occluded*, meaning
 that something covers a part of it (198). There are also outlines drawn by people, and BiRefNet's masks from an earlier run. Nothing here comes from a
 sealed part.

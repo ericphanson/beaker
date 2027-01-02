@@ -12,7 +12,7 @@ from pathlib import Path
 import pandas as pd
 
 HERE = Path(__file__).parent
-sys.path.insert(0, str(HERE.parents[1] / "archive" / "detector_v2"))
+sys.path.insert(0, str(HERE.parents[3] / "archive" / "detector_v2"))
 from heads import GROUPS  # noqa: E402
 
 

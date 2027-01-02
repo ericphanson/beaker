@@ -1,6 +1,6 @@
 //! Finding where the sky, the water and the ground are in a photo that becomes the background of an animated scene.
-//! `docs/training/stages.md` describes the model: a small head that reads the inner maps of the detector, as an add-on for the
-//! detector's file (`tools/add_on.py`).
+//! `models/detector/training/stages/README.md` describes the model: a small head that reads the inner maps of the detector, as
+//! an add-on for the detector's file (`tools/add_on.py`).
 
 use anyhow::{ensure, Context, Result};
 

@@ -1,6 +1,6 @@
 """Checks of score.py on made-up answers whose result is known.
 
-uv run --with-requirements score.py --with pytest pytest evaluation/detector/test_score.py
+uv run --with-requirements score.py --with pytest pytest models/detector/evaluation/test_score.py
 """
 
 import json

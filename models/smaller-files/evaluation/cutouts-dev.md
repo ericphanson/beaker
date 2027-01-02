@@ -1,6 +1,6 @@
 # The new cutout file (v4.1) and the one before (v4) on all validation photos
 
-Both ran in the same build of beaker, with the new detector. Made with the scripts in [`evaluation/cutout`](../cutout): `score.py report`, `thin.py report` and
+Both ran in the same build of beaker, with the new detector. Made with the scripts in [`models/cutout/evaluation`](../../cutout/evaluation): `score.py report`, `thin.py report` and
 `pieces.py report`.
 
 ## v4.1 against v4

@@ -32,7 +32,7 @@ The new files had to meet these conditions, which we set before we tested:
 
 1. The answers are at least as close to those of the 32-bit model as the answers of the file before.
 2. No result on the validation photos gets worse by an amount that the interval separates from zero, compared to the file before.
-3. ONNX Runtime unpacks the weights to 32 bits when it opens the file, with operators that our [build for browsers](../web.md#our-own-build-of-onnx-runtime) contains, so the speed and memory stay the same.
+3. ONNX Runtime unpacks the weights to 32 bits when it opens the file, with operators that our [build for browsers](../../docs/web.md#our-own-build-of-onnx-runtime) contains, so the speed and memory stay the same.
 
 Some of the files that we chose [don't meet the first two conditions everywhere](#conditions-that-we-didnt-meet).
 
@@ -77,9 +77,9 @@ We started with 64 photos for the detector. This was too few: the predicted effe
 
 ## The settings
 
-We chose all settings on validation photos. This table shows the candidates that we ran on all of them. [`candidates.csv`](../../evaluation/fewer-bits/candidates.csv) lists the settings and sizes of all candidates.
+We chose all settings on validation photos. This table shows the candidates that we ran on all of them. [`candidates.csv`](evaluation/candidates.csv) lists the settings and sizes of all candidates.
 
-![Change of the results against the download size for the four models. For each model, the change stays close to that of the 32-bit weights until a certain size and grows quickly below it. The files that we chose are left of the files before and have the same or a smaller change.](../models/smaller-files.svg)
+![Change of the results against the download size for the four models. For each model, the change stays close to that of the 32-bit weights until a certain size and grows quickly below it. The files that we chose are left of the files before and have the same or a smaller change.](smaller-files.svg)
 
 **The detector: layers.** The estimates for single layers can be wrong by a factor of 10, because a transformer passes on errors in ways that the approximation ignores. So we rounded one layer at a time and measured the effect on 60 photos ([`layers.py`](../../tools/fewer_bits/layers.py)). The convolutions of the first part matter 5 to 10 times less than predicted, and the layers of the decoder 2 to 4 times more. With these factors ([`detector-layers.json`](../../tools/fewer_bits/detector-layers.json)), the same measured effect needs about 1 MB less.
 
@@ -130,9 +130,9 @@ The overlap doesn't get worse down to 0.9 MB, but a small file is worth little i
 
 ## Results
 
-We ran the files on the test photos once, after the choice, but without a written plan, and the photos were not new: they had been opened for versions 3.0 of the detector and 2.0 of the species model, and those of the species model once before that. We chose none of the settings above with them. The records of the [detector](../../evaluation/detector/OPENED.md) and the [species model](../../evaluation/species/OPENED.md) list every use. We also ran two other candidates for the detector and one for the species model, but the choice was final by then. All changes are in percentage points unless noted, compared to the file before.
+We ran the files on the test photos once, after the choice, but without a written plan, and the photos were not new: they had been opened for versions 3.0 of the detector and 2.0 of the species model, and those of the species model once before that. We chose none of the settings above with them. The records of the [detector](../detector/evaluation/OPENED.md) and the [species model](../species/evaluation/OPENED.md) list every use. We also ran two other candidates for the detector and one for the species model, but the choice was final by then. All changes are in percentage points unless noted, compared to the file before.
 
-**Detector**, on 4,473 test photos ([all measures](../../evaluation/fewer-bits/detector-test.json)):
+**Detector**, on 4,473 test photos ([all measures](evaluation/detector-test.json)):
 
 | | Before | 32-bit weights | New file |
 |---|---|---|---|
@@ -152,7 +152,7 @@ The new file behaves like the 32-bit weights: it is slightly more confident than
 
 97.3% of the birds keep their pose and 91.0% of the photos their habitat. With the 32-bit weights, it is 98.1% and 91.9%, so most of these changes come from the rounding of the file before. We didn't measure whether the poses and habitats became more or less accurate.
 
-**Species**, on 82,756 test photos ([all measures](../../evaluation/fewer-bits/species-test.json)):
+**Species**, on 82,756 test photos ([all measures](evaluation/species-test.json)):
 
 | | Before | 32-bit weights | New file |
 |---|---|---|---|
@@ -166,7 +166,7 @@ The new file behaves like the 32-bit weights: it is slightly more confident than
 
 So the new file is right just as often, but a little less confident, and between 1 in 600 and 1 in 260 photos get a genus instead of a species at the default setting. We didn't adjust the thresholds.
 
-**Cutouts and quality.** We didn't open test photos for these two, because their outputs hardly change. For the cutouts, we ran the complete evaluation on the validation photos with both files ([all measures](../../evaluation/fewer-bits/cutouts-dev.md)):
+**Cutouts and quality.** We didn't open test photos for these two, because their outputs hardly change. For the cutouts, we ran the complete evaluation on the validation photos with both files ([all measures](evaluation/cutouts-dev.md)):
 
 | | Before | New file |
 |---|---|---|
@@ -218,7 +218,7 @@ Before, the native program and browsers had different files of the species model
 
 We first tried a file that always takes one bird. On a machine of GitHub with an ARM processor, naming the 12 birds of a flock took 12% longer with it (10 to 15% in the middle half of 15 rounds), so we let the number free.
 
-With the file that we chose, naming birds takes as long as before on the CPU, and the names are the same ([times](../../evaluation/fewer-bits/species-times.json), medians of 20 rounds in which both programs took turns):
+With the file that we chose, naming birds takes as long as before on the CPU, and the names are the same ([times](evaluation/species-times.json), medians of 20 rounds in which both programs took turns):
 
 | | One bird in each photo | 12 birds in each photo |
 |---|---|---|
@@ -239,7 +239,7 @@ The settings of Zstandard matter, too: a window of 128 KB and matches of at leas
 
 ## What we didn't test
 
-- The photos of the 14 criteria for [version 3 of the detector](small-detector.md), on which the numbers in the README are based. The numbers there are still those of version 3.0.
+- The photos of the 14 criteria for [version 3 of the detector](../detector/training/decisions-v3.md), on which the numbers in the README are based. The numbers there are still those of version 3.0.
 - Photos without any bird from everyday life, except for those in the test set.
 - How accurate poses and habitats are, as opposed to whether they stay the same.
 - Species that the model doesn't know.

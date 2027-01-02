@@ -3,10 +3,10 @@
 # requires-python = ">=3.12"
 # dependencies = ["matplotlib==3.10.8", "numpy>=2"]
 # ///
-"""Plot the training of the head for joints from the logs in ../results/, in the style of ../../tools/plots.py.
+"""Plot the training of the head for joints from the logs in ../results/, in the style of ../../../../tools/plots.py.
 
-detector_model/joints/plots.py joints-training [--png DIR]       makes docs/models/joints-training.svg
-detector_model/joints/plots.py joints-second-training           makes docs/models/joints-second-training.svg
+models/detector/training/joints/plots.py joints-training [--png DIR]       makes models/detector/training/joints/joints-training.svg
+models/detector/training/joints/plots.py joints-second-training           makes models/detector/training/joints/joints-second-training.svg
 """
 
 import json
@@ -17,7 +17,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(
-    0, str(HERE.parent.parent / "tools")
+    0, str(HERE.parents[3] / "tools")
 )  # before this directory, which has a plots.py too
 import plots  # noqa: E402
 from plots import AQUA, BLUE, GRAY, ORANGE, dot, figure, label, plot  # noqa: E402
@@ -54,7 +54,7 @@ def by_epoch(losses, errors, name: str) -> None:
         axes.set_xticks([0, 40, 80, 120])
 
 
-@plot
+@plot("detector/training/joints")
 def joints_second_training():
     """The same for the head of the second round, and the loss of the teacher."""
     fig, (teacher, losses, errors) = figure(1, 3, height=3.9)
@@ -70,7 +70,7 @@ def joints_second_training():
     return fig
 
 
-@plot
+@plot("detector/training/joints")
 def joints_training():
     """The losses and the errors on dev by epoch for three seeds, and the errors by the number of birds."""
     fig, (losses, errors, curve) = figure(1, 3, height=3.9)

@@ -3,7 +3,7 @@
     python export.py --data DIR --picture final.pth --place place.pth --answer answer.pt \\
         --out bird-species-32-bit.onnx
 
-../tools/fewer_bits/quantize.py rounds the weights, and ../tools/finish.py makes the file for beaker. Use check.py to test the
+../../../tools/fewer_bits/quantize.py rounds the weights, and ../../../tools/finish.py makes the file for beaker. Use check.py to test the
 exported files. Everything that beaker needs to run the model is stored in the metadata, which is described in README.md.
 """
 

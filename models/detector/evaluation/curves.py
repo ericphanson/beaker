@@ -4,11 +4,11 @@
 # ///
 """Compute the precision and recall of the detector at every confidence threshold.
 
-    uv run evaluation/detector/curves.py --data DIR
+    uv run models/detector/evaluation/curves.py --data DIR
 
 DIR is the directory of fetch.py and score.py. This needs the raw output of the network, which score.py stores with
 
-    uv run evaluation/detector/score.py run --data DIR --part PART --program BUILT looks
+    uv run models/detector/evaluation/score.py run --data DIR --part PART --program BUILT looks
 
 It writes `curves.csv` with the number of correct boxes, false positives and missed objects at each threshold, for
 `dev` and `test1`, the only part of the test set that has been used. `tools/plots.py` makes a plot of them. If you want

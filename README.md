@@ -297,7 +297,7 @@ beaker detect --json photos/ | jq -r 'select(any(.birds[]?; .pose.name == "flyin
 - **Confidence** goes from 0 to 1. Birds below 0.5 are not reported, and birds below 0.7 are marked as "doubtful". In our validation and test photos with birds, about half of the doubtful birds are false positives, compared to 5% of the others. Use `--confidence 0.7` to leave out the doubtful ones, but note that the other half are real birds. The detector is more confident than that of beaker 0.7, so about 8% of the birds are doubtful now instead of 14%.
 - **Pose** is what a bird is doing or where it is: flying, in water, on the ground, in vegetation, or on a structure such as a wire, a post or a feeder. In our tests, 93% of the birds got a pose. For the others, it was uncertain, or the bird was not detected.
 - **Habitat** describes the surroundings of the birds: open water, wetland, shore, forest, open land, rock or snow, or town or garden. It is only reported for photos with birds. About a fifth of the photos have no habitat, either because it is uncertain or because the photo only shows the sky.
-- **Blur** goes from 0 (sharp) to 100 (very blurry). It is measured at full resolution on the center of the head, and is fairly insensitive to contrast and noise. Since the same blur is less noticeable on a large head, heads over 200 pixels are scored as if they were scaled down to 200 pixels. [How it works](./docs/blur-score/README.md)
+- **Blur** goes from 0 (sharp) to 100 (very blurry). It is measured at full resolution on the center of the head, and is fairly insensitive to contrast and noise. Since the same blur is less noticeable on a large head, heads over 200 pixels are scored as if they were scaled down to 200 pixels. [How it works](./evaluation/sharpness/blur-score/README.md)
 - **Detail** is the square root of the head's size divided by the width of its edges, both in pixels. It is low if the head is blurry, but also if it is small. A head that is four times as large has the same detail if its edges are twice as wide. `cull --min-detail` uses it to reject blurry shots.
 - **Sharp** or **blurred** is what beaker calls a head if this is clear: sharp if the detail is at least 20, and blurred if it is at most 3. Beaker says nothing about the heads in between, which are most of them, because its label would often be wrong there. The numbers are shown for every head. For heads smaller than about 55 pixels and for birds whose head is not visible, beaker says that it can't judge the sharpness.
 - **Quality** goes from 0 to 100, where higher is better. It is a model's estimate of how people would rate the technical quality of the photo as a whole, and has nothing to do with birds.
@@ -365,7 +365,7 @@ On other computers, beaker uses the CPU, or an NVIDIA GPU if you build it with `
 
 We evaluate beaker's models, and the hand-written rules around them, on photos that were not used for development. Where no suitable labels existed, two AI judges labeled the photos independently. Both are instances of the same model and may make the same mistakes, so treat those results as provisional. [`evaluation/`](./evaluation/README.md) describes the method and has all results.
 
-**Detection** (evaluations of [the model](./evaluation/detector/PLAN-small.md) and [the rules](./evaluation/detector/RESULTS.md))
+**Detection** (evaluations of [the model](./models/detector/evaluation/PLAN-small.md) and [the rules](./models/detector/evaluation/RESULTS.md))
 
 - Small birds are often missed. Of the birds that are smaller than about 5% of the photo's width, beaker finds 72% in photos of flocks, but only 49% in photos from camera traps. In everyday scenes, beaker 0.7 found 36%. We haven't measured this again.
 - `--small-birds` finds more of them, at the cost of more false positives. With the detector of beaker 0.7, it found about 10 percentage points more of these birds in photos from camera traps, and added 1 or 2 false positives per 10 photos, most of them marked as doubtful. For camera-trap photos without any birds, the percentage of photos with a false positive went up from 4% to 18%. We haven't repeated these measurements with the present detector. The option has no effect if the longer side of the photo is 1,150 pixels or less.
@@ -375,7 +375,7 @@ We evaluate beaker's models, and the hand-written rules around them, on photos t
 - If a head is inside the bounding boxes of two birds, it is assigned to the wrong one in about 11% of the cases.
 - Photos taken at night, with a phone or with a long lens are not covered by our tests.
 
-**Pose and habitat** (evaluations of [version 3](./evaluation/detector/PLAN-small.md#thresholds-for-poses-and-habitats) and [version 2](./evaluation/pose/RESULTS.md))
+**Pose and habitat** (evaluations of [version 3](./models/detector/evaluation/PLAN-small.md#thresholds-for-poses-and-habitats) and [version 2](./models/detector/evaluation/pose/RESULTS.md))
 
 - About 93% of the poses and 85% of the habitats that beaker reports are correct for photos from iNaturalist. The labels of these test photos come from an AI model.
 - "Flying" is the most reliable pose: all 149 birds that were reported as flying in this test really were.
@@ -383,7 +383,7 @@ We evaluate beaker's models, and the hand-written rules around them, on photos t
 - If the confidence is below 0.7, only about 65% of the poses are correct.
 - We tested some difficult cases only with the detector of beaker 0.7, from which the present one has learned the poses. For everyday photos from Flickr, only about 80% of its poses were correct (based on 47 birds), and 88% for birds that do something unusual for their species. In photos of flocks, it reported only two thirds of the flying birds as flying, mostly because it missed the smallest ones.
 
-**Species** ([evaluation](./species_model/README.md#results))
+**Species** ([evaluation](./models/species/training/README.md#results))
 
 - The model covers 7,306 species, about two thirds of all bird species. Its training data contains hardly any pets or poultry. If a bird belongs to a species that is not covered, beaker reports a wrong species in about 10% of the cases, or 12% if the location is known. Otherwise, it falls back to a genus or a family, or leaves the bird unidentified.
 - A wrong location is worse than no location, so use `--ignore-location` if the bird is not in the wild.
@@ -396,7 +396,7 @@ We evaluate beaker's models, and the hand-written rules around them, on photos t
 - Birds whose head is hidden or too small can't be judged at all. This is more common for blurry birds: in an earlier test, it affected 7% of the birds that the judges considered sharp, and 39% of the blurred ones.
 - When both judges agreed on which of two photos is sharper, beaker agreed with them in 78% of the cases (95% confidence interval: 68 to 86%, from 101 pairs). Ignore small differences in the blur score. In the whole evaluation, there were 58 pairs whose scores differed by less than 5, and only 35 of them were in the correct order.
 
-**Cutouts** ([evaluation](./evaluation/cutout/RESULTS.md))
+**Cutouts** ([evaluation](./models/cutout/evaluation/RESULTS.md))
 
 - About 1 in 5 cutouts has a serious error: more than 10% of the bird is missing, a similar amount of background is left, or one of several birds is missing. The error rate depends on the photo. It is 8% if the bird fills most of the frame, about 35% if there are several birds or something is in front of the bird, and 53% if all birds are shorter than a tenth of the photo's longer side. Beaker can't tell which cutouts are affected, so check them yourself.
 - If a bird is missing from a cutout, it is usually because the detector didn't find it. Occasionally, this happens to a large bird with a confidence just below 0.5. In that case, try again with a lower `--confidence`.
@@ -411,20 +411,20 @@ See [Culling](#culling) for the limitations of `beaker cull`.
 
 ## Models
 
-We trained all of beaker's models ourselves, except for BiRefNet_lite. [docs/models.md](./docs/models.md) explains how they were made, how well the training went, and how far you can trust them.
+We trained all of beaker's models ourselves, except for BiRefNet_lite. [models/README.md](./models/README.md) explains how they were made, how well the training went, and how far you can trust them.
 
 ### Detector
 
-All commands except `quality` use this model. We trained it specifically for beaker. [`detector_model/`](./detector_model/README.md) contains the training code and more details.
+All commands except `quality` use this model. We trained it specifically for beaker. [`models/detector/training/`](./models/detector/training/README.md) contains the training code and more details.
 
 - **Architecture:** [D-FINE-S](https://github.com/Peterande/D-FINE), 10M parameters, with additional outputs for the orientation of birds and heads, the pose of each bird, and the habitat
 - **Training data:** 410,000 photos from iNaturalist, Open Images, COCO, CUB-200-2011 and other public datasets. If nobody had labeled the birds in a photo, larger models did. The previous version of the detector labeled the heads, eyes, beaks, poses and habitats.
 - **Classes:** 4 (bird, head, eye, beak)
 - **Input size:** 640x640 pixels
 - **Poses and habitats:** 5 poses and 7 habitats
-- **File size:** 13 MB, or 6.3 MB compressed. [Weights that matter less have fewer bits](./docs/training/smaller-files.md)
+- **File size:** 13 MB, or 6.3 MB compressed. [Weights that matter less have fewer bits](./models/smaller-files/README.md)
 
-These are the results of `beaker detect` with its default settings on [906 test photos](./evaluation/detector/PLAN-small.md) with 1,277 birds, which were not used for training. The numbers in parentheses are 95% confidence intervals.
+These are the results of `beaker detect` with its default settings on [906 test photos](./models/detector/evaluation/PLAN-small.md) with 1,277 birds, which were not used for training. The numbers in parentheses are 95% confidence intervals.
 
 | Class | Precision | Recall |
 |---|---|---|
@@ -436,7 +436,7 @@ These are the results of `beaker detect` with its default settings on [906 test 
 
 The precision for birds was measured only on photos that contain birds. The model also predicts an orientation: from the tail to the head for a bird, and from the eye to the beak for a head. The median error is 2.8° for both, measured on CUB-200-2011.
 
-This is version 3 of the detector. Its file has a third of the size of version 2, which beaker 0.7 used, and it is almost three times as fast in browsers without WebGPU. It finds about as many birds on the same photos (89.7% instead of 89.1%), and more in photos of flocks (85% instead of 82%). Some things got worse, though: it finds fewer beaks (86.5% instead of 90.0%), and more of the birds that it is confident about are false positives (7.6% instead of 3.4%). It failed 5 of the 14 criteria that we had set before the training. [`docs/models.md`](./docs/models.md#detector) has the comparison. We measured these numbers with the file of version 3.0. Version 3.1 has the same weights, [stored in fewer bytes](./docs/training/smaller-files.md#results), and finds about as many birds on another 4,473 test photos (+0.4 points, −0.2 to 0.9), but slightly fewer in flocks (−0.7 points, −1.5 to 0.1).
+This is version 3 of the detector. Its file has a third of the size of version 2, which beaker 0.7 used, and it is almost three times as fast in browsers without WebGPU. It finds about as many birds on the same photos (89.7% instead of 89.1%), and more in photos of flocks (85% instead of 82%). Some things got worse, though: it finds fewer beaks (86.5% instead of 90.0%), and more of the birds that it is confident about are false positives (7.6% instead of 3.4%). It failed 5 of the 14 criteria that we had set before the training. [`models/README.md`](./models/README.md#detector) has the comparison. We measured these numbers with the file of version 3.0. Version 3.1 has the same weights, [stored in fewer bytes](./models/smaller-files/README.md#results), and finds about as many birds on another 4,473 test photos (+0.4 points, −0.2 to 0.9), but slightly fewer in flocks (−0.7 points, −1.5 to 0.1).
 
 We tested the poses and habitats on 1,525 other iNaturalist photos:
 
@@ -447,11 +447,11 @@ We tested the poses and habitats on 1,525 other iNaturalist photos:
 
 Some photos fit two habitats, so the labels include a second choice, which also counts as correct. If only the first choice counts, 76.7% are correct. These numbers are from a second look at the test photos. In the test itself, version 3 reported a habitat too rarely, so we chose new thresholds on other photos. Compared with version 2, beaker now reports a habitat for more photos (80% instead of 74%), but fewer of them are correct (85% instead of 88%).
 
-With `--joints`, `detect` also finds the bill, neck, tail, legs and wings of each bird, and prints them with `--json`. They come from a small addition to the detector, which has a file of its own (0.8 MB). [docs/models.md](./docs/models.md#joints) says how reliable they are.
+With `--joints`, `detect` also finds the bill, neck, tail, legs and wings of each bird, and prints them with `--json`. They come from a small addition to the detector, which has a file of its own (0.8 MB). [models/README.md](./models/README.md#joints) says how reliable they are.
 
 ### Species model
 
-`identify` uses this model, which we also trained for beaker. [`species_model/`](./species_model/README.md) contains the training code and more details.
+`identify` uses this model, which we also trained for beaker. [`models/species/training/`](./models/species/training/README.md) contains the training code and more details.
 
 - **Architecture:** 8 blocks of a [DINOv2](https://github.com/facebookresearch/dinov2) ViT-S/14 for the image (about 16M parameters), and a small network that predicts how common each species is at a given location and time of year (about 4M parameters)
 - **Training data:** 1.4 million iNaturalist photos with confirmed identifications, up to 300 per species, and 29 million observations for the location network. The model also learned from the answers of a larger one
@@ -470,7 +470,7 @@ With the default setting of `--accuracy 98`, beaker reports a species for 84% of
 
 ### Cutout model
 
-`cutout` and `collage` use a small model that we trained for beaker. [`cutout_model/`](./cutout_model/README.md) contains the training code and more details.
+`cutout` and `collage` use a small model that we trained for beaker. [`models/cutout/training/`](./models/cutout/training/README.md) contains the training code and more details.
 
 - **Architecture:** a small convolutional network with an [HGNetV2](https://github.com/huggingface/pytorch-image-models) encoder (2.3M parameters in total)
 - **Training data:** 30,000 birds from the photos that the detector was trained on, and from other public datasets. The masks come from two much larger models, BiRefNet and SAM 2.1
@@ -500,7 +500,7 @@ The code is licensed under the [Apache License 2.0](./LICENSE). The models have 
 | Quality model | Apache License 2.0. All of its training photos are listed as CC BY or CC0. |
 | BiRefNet_lite (`cutout --any-subject`) | MIT |
 
-The models are provided as is, without any warranty. The evaluation uses labels from several public datasets, some of which are also limited to non-commercial use ([list](./evaluation/detector/PLAN.md#photos)).
+The models are provided as is, without any warranty. The evaluation uses labels from several public datasets, some of which are also limited to non-commercial use ([list](./models/detector/evaluation/PLAN.md#photos)).
 
 ## Development
 
@@ -515,8 +515,8 @@ just ci          # all checks and tests, as in CI
 | [`beaker/`](./beaker/) | The Rust library ([architecture](./docs/architecture.md)) |
 | [`beaker-cli/`](./beaker-cli/) | The command-line tool |
 | [`beaker-gui/`](./beaker-gui/) | The GUI ([how it is built](./docs/window.md)) |
-| [`detector_model/`](./detector_model/), [`species_model/`](./species_model/), [`cutout_model/`](./cutout_model/), [`quality_model/`](./quality_model/) | Data preparation, training and evaluation of the models |
-| [`evaluation/`](./evaluation/) | Tests of the hand-written rules |
+| [`models/`](./models/README.md) | Data, training and evaluation of the models |
+| [`evaluation/`](./evaluation/README.md) | Tests of the hand-written rules |
 | [`archive/`](./archive/) | Code of the models that beaker no longer uses, and old experiments |
 
 See [`AGENTS.md`](./AGENTS.md) for more on the development workflow.

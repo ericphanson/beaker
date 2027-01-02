@@ -129,7 +129,7 @@ def merge(edges: np.ndarray, sam: np.ndarray, person: np.ndarray | None, box, re
 
 def thin_parts(shape: np.ndarray, view, length: float, width: float = 0.04, least: float = 0.04) -> np.ndarray:
     """What an opening with a disk of `width` removes, where it stands out by `least` of the bird's length: legs, beaks and
-    tails. The same as in evaluation/cutout/thin.py. The view is not squeezed for this, so that thin means the same in both
+    tails. The same as in models/cutout/evaluation/thin.py. The view is not squeezed for this, so that thin means the same in both
     directions."""
     wide, high = view[2] - view[0], view[3] - view[1]
     scale = shape.shape[0] / max(wide, high)

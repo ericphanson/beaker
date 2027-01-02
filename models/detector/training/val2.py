@@ -30,7 +30,7 @@ import numpy as np
 import pandas as pd
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(1, str(HERE.parent / "evaluation" / "detector" / "small"))
+sys.path.insert(1, str(HERE.parent / "evaluation" / "small"))
 from data import Pack, decode  # noqa: E402
 from teachers import iou, shared  # noqa: E402
 

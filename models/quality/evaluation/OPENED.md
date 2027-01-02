@@ -1,6 +1,6 @@
 # Tests of the quality model
 
-Each test runs once, for all questions of [the plan](../PLAN-smaller-models.md#quality-model) together. Failures are listed too.
+Each test runs once, for all questions of [the plan](../../smaller-files/PLAN-smaller-models.md#quality-model) together. Failures are listed too.
 
 | Date | Photos | Commit of the plan | Models | Result |
 |---|---|---|---|---|

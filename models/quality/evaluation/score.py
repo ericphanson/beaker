@@ -2,13 +2,13 @@
 # requires-python = ">=3.12"
 # dependencies = ["numpy>=2", "polars>=1.30", "scipy>=1.16"]
 # ///
-"""Compare the scores of two quality models. The plan is in evaluation/PLAN-smaller-models.md.
+"""Compare the scores of two quality models. The plan is in models/smaller-files/PLAN-smaller-models.md.
 
     beaker quality --recursive --json PHOTOS > present.jsonl
     beaker quality --recursive --json --model-path NEW.onnx PHOTOS > new.jsonl
-    uv run evaluation/quality/score.py photos present.jsonl new.jsonl       # Q1: the photos of detector/
-    uv run evaluation/quality/score.py series present.jsonl new.jsonl       # Q2: the series of series/
-    uv run evaluation/quality/score.py people present.jsonl new.jsonl --people people.csv      # Q3: SPAQ
+    uv run models/quality/evaluation/score.py photos present.jsonl new.jsonl       # Q1: the photos of detector/
+    uv run models/quality/evaluation/score.py series present.jsonl new.jsonl       # Q2: the series of series/
+    uv run models/quality/evaluation/score.py people present.jsonl new.jsonl --people people.csv      # Q3: SPAQ
 
 left-out.csv has the photographers who also took training photos. Their photos and series don't count. Intervals are 95%
 intervals from 2,000 resamples of photographers, or of neighboring photos for SPAQ. --save writes the scores of both models
@@ -24,7 +24,7 @@ import numpy as np
 import polars as pl
 from scipy.stats import rankdata
 
-EVALUATION = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[3]
 
 
 def rank_correlation(a: np.ndarray, b: np.ndarray) -> float:
@@ -87,12 +87,12 @@ def main():
         read(args.new, "new"), on="photo", validate="1:1"
     )
     if args.question == "photos":
-        files = pl.read_parquet(EVALUATION / "detector/files.parquet").filter(
-            pl.col("split") == "dev"
-        )
+        files = pl.read_parquet(
+            ROOT / "models/detector/evaluation/files.parquet"
+        ).filter(pl.col("split") == "dev")
         table = table.join(files.select("source", "group", photo="id"), on="photo")
     elif args.question == "series":
-        files = pl.read_parquet(EVALUATION / "series/files.parquet").filter(
+        files = pl.read_parquet(ROOT / "evaluation/series/files.parquet").filter(
             pl.col("part") == "dev"
         )
         table = table.join(

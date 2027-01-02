@@ -1,8 +1,8 @@
 # A map of a bird's parts
 
-**We didn't train this model, because it isn't needed.** The idea was a small addition to the cutout model that says for each pixel whether it belongs to the head, the body, the near wing, the far wing, the tail or the legs. Animations could then draw each wing as a layer of its own, so that it can beat without tearing the body. We drew such maps by hand first, and tested what a perfect model would add. For most flying birds, it adds nothing to what the [joints](joints.md) already make possible.
+**We didn't train this model, because it isn't needed.** The idea was a small addition to the cutout model that says for each pixel whether it belongs to the head, the body, the near wing, the far wing, the tail or the legs. Animations could then draw each wing as a layer of its own, so that it can beat without tearing the body. We drew such maps by hand first, and tested what a perfect model would add. For most flying birds, it adds nothing to what the [joints](../../../detector/training/joints/README.md) already make possible.
 
-[animation.md](../animation.md) describes how beaker moves birds without it.
+[animation.md](../../../../docs/animation.md) describes how beaker moves birds without it.
 
 ## What we compared
 
@@ -15,7 +15,7 @@ Both variants move the wings by the same angles, from 80 degrees below to 80 deg
 
 The far wing of the first tern begins behind its bill. With the joints alone, it drags the bill along, and the layers prevent that. The wings of the second tern don't touch anything else, and both variants look the same. Most flying birds are like the second one.
 
-An agent (Claude Sonnet) judged pictures with nine angles in steps of 20 degrees, without being told which variant it saw. [JUDGING.md](../../cutout_model/parts/JUDGING.md) has its instructions. The range of a bird is the angle between the lowest and the highest position that it can reach without a frame that looks broken.
+An agent (Claude Sonnet) judged pictures with nine angles in steps of 20 degrees, without being told which variant it saw. [JUDGING.md](JUDGING.md) has its instructions. The range of a bird is the angle between the lowest and the highest position that it can reach without a frame that looks broken.
 
 ## Results
 
@@ -46,5 +46,5 @@ One of the six birds with a small range had its long tail mistaken for a second 
 - The judges saw still frames and no motion. On the 23 birds with joints alone, which both of them judged, they agree within 20 degrees for 21. They are the same model, so they may share errors.
 - Claude drew all maps by eye, and nobody else checked them.
 - The random birds are those in which the joints find at least one wing. In 20 of 231 flying birds, they find none, and in 25 more only one of two visible wings. A map could help there, but better joints would as well.
-- With 20 birds, we can't exclude that up to a quarter of all flying birds gain from layers. If animations of birds like the first tern become important, this is worth another look. `cutout_model/parts/draw.py` draws a cutout with rulers, and turns polygons into a map. The code of the trial is on the branch `eph/parts-trial`.
+- With 20 birds, we can't exclude that up to a quarter of all flying birds gain from layers. If animations of birds like the first tern become important, this is worth another look. `models/cutout/training/parts/draw.py` draws a cutout with rulers, and turns polygons into a map. The code of the trial is on the branch `eph/parts-trial`.
 - We didn't test what mistakes in a map would cost, because even maps without mistakes didn't help enough.

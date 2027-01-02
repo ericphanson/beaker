@@ -222,7 +222,7 @@ then measured commit a359466, which has all three changes, on both sets. No rule
 **The published results still hold.** Before measuring, we had decided that they would hold if the whole confidence
 interval of the difference was within 1 point.
 
-**The detector's [new rules](../detector/RESULTS.md) make cutouts slightly worse.** The effect is only significant on
+**The detector's [new rules](../../detector/evaluation/RESULTS.md) make cutouts slightly worse.** The effect is only significant on
 the validation set. In the two sets together, 21 more photos fail and 4 no longer do.
 
 - In 20 of the 21 photos, a bird or part of one is now missing because the detector's threshold went up from 0.46 to
@@ -247,7 +247,7 @@ commit eeea560 `unmerged` and commit a359466 `merged`. In all tables, failed cut
 ## The small cutout model
 
 BiRefNet_lite is too large and too slow for phones, and for browsers without WebGPU. We trained two small networks on birds
-([cutout_model/](../../cutout_model/README.md)) and compared them with BiRefNet_lite, ISNet, and EdgeTAM, the best small model in
+([models/cutout/training/](../training/README.md)) and compared them with BiRefNet_lite, ISNet, and EdgeTAM, the best small model in
 [MODELS.md](./MODELS.md). For this we opened the second part of the test set, `sealed-2`, which nobody had used before. The questions
 and criteria were written down first ([PLAN-small-model.md](./PLAN-small-model.md)).
 
@@ -271,7 +271,7 @@ Test set, 1,340 photos with birds:
 | WebAssembly memory | 87 MB | 50 MB | 0.15 GB | 1.6 GB | 0.8 GB |
 
 Times and memory were not measured on the test set. Those for the new models are without preparing the photo or writing the result, and
-come from a different machine than the others ([cutout_model/](../../cutout_model/README.md)).
+come from a different machine than the others ([models/cutout/training/](../training/README.md)).
 
 The 768-pixel model compared with each of the others, photo by photo. Negative numbers and ratios below 1 are in its favor:
 
@@ -348,7 +348,7 @@ All models still lose many legs and toes. In the cutouts that we looked at, thes
 
 ### A second version that loses fewer legs
 
-We trained the 768-pixel model further to keep more legs ([cutout_model/](../../cutout_model/README.md#version-2-fewer-lost-legs)) and
+We trained the 768-pixel model further to keep more legs ([models/cutout/training/](../training/README.md#version-2-fewer-lost-legs)) and
 compared both versions on the last part of the test set, sealed-3, with criteria that were set before
 ([PLAN-legs.md](./PLAN-legs.md)). **The second version loses fewer legs, but missed two of the four criteria by a small margin, so beaker
 keeps the first one.**
@@ -478,7 +478,7 @@ The complete tables are in [reports/sealed-4.md](./reports/sealed-4.md), and the
 The photos are not in this repository. `fetch.py` downloads them to a directory `DATA` and verifies them.
 
 ```sh
-cd evaluation/cutout
+cd models/cutout/evaluation
 uv run --with-requirements fetch.py python -I fetch.py DATA
 
 # Cut out all validation photos with a build of beaker, compare them with the outlines, and summarize
@@ -486,7 +486,7 @@ uv run --with-requirements score.py python -I score.py --data DATA run NAME dev 
 uv run --with-requirements score.py python -I score.py --data DATA measure NAME dev
 uv run --with-requirements score.py python -I score.py --data DATA report dev NAME
 
-# Legs, beaks and tails, from the saved masks of evaluate.py in cutout_model/ (DATA/runs/NAME/dev/masks)
+# Legs, beaks and tails, from the saved masks of evaluate.py in models/cutout/training/ (DATA/runs/NAME/dev/masks)
 uv run thin.py measure --data DATA --boxes BOXES.jsonl NAME
 uv run thin.py report --data DATA NAME OTHER
 

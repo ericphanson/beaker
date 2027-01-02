@@ -18,7 +18,7 @@ import torch.nn.functional as F
 from torch import nn
 
 CLASSES, POSES, PLACES = 4, 6, 10
-QUANTIZE = Path(__file__).resolve().parents[1] / "tools/fewer_bits/quantize.py"
+QUANTIZE = Path(__file__).resolve().parents[3] / "tools/fewer_bits/quantize.py"
 
 
 def conv(wide: int, out: int, side: int = 1, groups: int = 1, stride: int = 1):

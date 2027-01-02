@@ -7,7 +7,7 @@
     uv run small_models.py cutouts VIEWS.npz NAME=FILE.onnx...    # writes the rows of cutouts.csv
     uv run small_models.py quality PHOTOS.npy NAME=FILE.onnx...   # writes the rows of quality.csv
 
-VIEWS.npz has 700 birds of the validation photos of evaluation/cutout as the model gets them: `photo` [n, 768, 768, 3], `box` [n, 4], and
+VIEWS.npz has 700 birds of the validation photos of models/cutout/evaluation as the model gets them: `photo` [n, 768, 768, 3], `box` [n, 4], and
 `label` [n, 768, 768], which is 1 on the bird, 0 beside it, and 2 where the label doesn't decide. PHOTOS.npy has 5,378 validation photos of
 the detector, [n, 224, 224, 3]. The second name is the released file, which the IoU is compared to."""
 

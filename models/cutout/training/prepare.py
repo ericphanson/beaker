@@ -3,7 +3,7 @@
     python prepare.py open-images --pack PACK --out DIR    birds of Open Images that people have outlined
     python prepare.py crops --pack PACK --out DIR --cub SEGMENTATIONS --cub-names images.txt
 
-PACK is the training set of the detector (detector_model/pack.py). `crops` writes DIR/crops.bin with a JPEG for each bird, and
+PACK is the training set of the detector (models/detector/training/pack.py). `crops` writes DIR/crops.bin with a JPEG for each bird, and
 an outline as PNG if people have drawn one, and DIR/crops.parquet with their places and boxes. Outlines come from
 CUB-200-2011, COCO and Open Images. Nothing by a photographer of evaluation/ is used, as far as Open Images names them.
 """
@@ -29,7 +29,7 @@ MARGIN = 0.30  # more than at run time, so that boxes and views can vary in trai
 LEAST = 28  # pixels
 OPEN_IMAGES = "https://storage.googleapis.com/openimages/"
 COCO = "http://images.cocodataset.org/annotations/annotations_trainval2017.zip"
-EVALUATION = Path(__file__).resolve().parent.parent / "evaluation"
+MODELS = Path(__file__).resolve().parents[2]
 BIRDS = {
     "Bird", "Blue jay", "Canary", "Chicken", "Duck", "Eagle", "Falcon", "Goose", "Magpie", "Ostrich",
     "Owl", "Parrot", "Penguin", "Raven", "Sparrow", "Swan", "Turkey", "Woodpecker",
@@ -56,7 +56,7 @@ def open_images(args):
     (raw / "masks").mkdir(exist_ok=True)
     tested = set()
     for part in ("cutout", "detector"):
-        files = pl.read_parquet(EVALUATION / part / "files.parquet")
+        files = pl.read_parquet(MODELS / part / "evaluation" / "files.parquet")
         tested |= {i[3:] for i in files["id"].to_list() if i.startswith("oi-")}
     people = set()
     for part in ("validation", "test"):

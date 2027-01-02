@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(1, str(HERE.parent / "evaluation" / "detector" / "small"))
+sys.path.insert(1, str(HERE.parent / "evaluation" / "small"))
 import teachers  # noqa: E402
 
 RATES = np.geomspace(0.05, 0.3, 8)

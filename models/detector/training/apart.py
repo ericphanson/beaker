@@ -5,7 +5,7 @@
     python apart.py apart --new thumbs.npz --others tests.npz old.npz --out copies.json
 
 Two photos count as the same picture if the edges in their thumbnails (32 x 32, gray) have a correlation above 0.9, also
-if one of them is mirrored. This is the rule of evaluation/detector/fetch.py. The program only stores thumbnails and names
+if one of them is mirrored. This is the rule of models/detector/evaluation/fetch.py. The program only stores thumbnails and names
 and never shows a photo, so it can compare with photos of sealed test sets without opening them for anything else.
 """
 

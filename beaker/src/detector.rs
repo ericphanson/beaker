@@ -29,7 +29,7 @@ const SURE: f32 = 0.7;
 pub(crate) const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
 pub(crate) const SD: [f32; 3] = [0.229, 0.224, 0.225];
 
-// All rules and constants below were compared with simpler alternatives. See evaluation/detector/RESULTS.md.
+// All rules and constants below were compared with simpler alternatives. See models/detector/evaluation/RESULTS.md.
 
 /// Two boxes of the same class with a higher overlap (IoU) are considered duplicates. Birds can partly hide each other,
 /// but eyes and beaks normally do not overlap, so if their boxes do, one of them is usually inaccurate.

@@ -6,7 +6,7 @@
 
     uv run --with-requirements hidden.py python -I hidden.py DATA DETECTED [--draws N]
 
-DATA is the folder of ../cutout, with the photos and outlines of its development part and BiRefNet's masks in
+DATA is the folder of models/cutout/evaluation, with the photos and outlines of its development part and BiRefNet's masks in
 runs/after/dev/masks. DETECTED is what `beaker detect --json` printed for those photos.
 """
 
@@ -110,7 +110,9 @@ def shape(opacity: np.ndarray, box: np.ndarray, soft: bool) -> list[float]:
 
 
 def birds(data: Path, detected: Path) -> dict:
-    files = pl.read_parquet(HERE.parent / "cutout/files.parquet").filter(
+    files = pl.read_parquet(
+        HERE.parents[1] / "models/cutout/evaluation/files.parquet"
+    ).filter(
         pl.col("split") == "dev",
         pl.col("birds") == 1,
         pl.col("occluded").is_not_null(),

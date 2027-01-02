@@ -671,7 +671,7 @@ def copies(a: np.ndarray, b: np.ndarray, bits: int = COPY) -> np.ndarray:
 
 
 def looks_of_training(packs: Path, to: Path) -> np.ndarray:
-    """The looks of the photos beaker's detector was trained and tested on (detector_model/pack.py)."""
+    """The looks of the photos beaker's detector was trained and tested on (models/detector/training/pack.py)."""
     if not to.exists():
         looks = []
         for table in (packs / "train.parquet", packs / "test.parquet"):

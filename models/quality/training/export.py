@@ -3,7 +3,7 @@
     python export.py RUN/last.pt --out quality-32-bit.onnx [--photos DATA/val2.npy]
 
 The input is `input`, [1, 3, 224, 224] with values from 0 to 1, and the output is `output`, [1, 1], the score.
-../tools/fewer_bits/quantize.py rounds the weights, and ../tools/finish.py makes the file for beaker.
+../../../tools/fewer_bits/quantize.py rounds the weights, and ../../../tools/finish.py makes the file for beaker.
 """
 
 import argparse

@@ -336,7 +336,7 @@ impl View {
 /// tip of the tail, and the neck is close to the base of the tail. Either of them alone would also be the case for many birds in
 /// profile, such as an ostrich, whose long legs and neck make its trunk look short, or one that feeds.
 fn is_foreshortened(bird: &Bird, rig: &Rig) -> bool {
-    /// In units of the longer side of the bird, from `docs/training/details.md`.
+    /// In units of the longer side of the bird, from `models/detector/training/details/README.md`.
     const SHORT: f32 = 0.74;
     /// In units of the girth of the body.
     const TRUNK: f32 = 1.2;

@@ -27,7 +27,7 @@ import numpy as np
 import pandas as pd
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(1, str(HERE.parent / "evaluation" / "detector" / "small"))
+sys.path.insert(1, str(HERE.parent / "evaluation" / "small"))
 from data import ANY, BIRD, HEAD, Pack, decode  # noqa: E402
 from kinds import ANIMAL, PERSON, THING  # noqa: E402
 from teachers import LEAST, QUARTERS, WHOLE, distinct, iou, shared  # noqa: E402

@@ -4,7 +4,7 @@
 # ///
 """How often does beaker see a bird in a photo without one that is large enough for tiles?
 
-    uv run evaluation/detector/empty.py --data DIR --program BEAKER
+    uv run models/detector/evaluation/empty.py --data DIR --program BEAKER
 
 Open Images' photos without birds have at most 1,024 pixels and never get tiles, so score.py cannot tell
 what --small-birds costs there. This takes photos of 2,400 pixels in which people found another animal or

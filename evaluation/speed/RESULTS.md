@@ -34,7 +34,7 @@ the GPU through Core ML, and beaker processes up to 8 photos in parallel.
 - **Computer:** a MacBook Pro with an M5 Max (18 CPU cores, 40 GPU cores) and macOS 26.6, on mains power.
 - **Versions:** "before" is commit dc7815b of the branch `eph/ultra`, and "after" is the same with GPU support and
   parallel processing.
-- **Photos:** the 24 largest validation photos of the [detector evaluation](../detector/RESULTS.md#data-and-labels). The
+- **Photos:** the 24 largest validation photos of the [detector evaluation](../../models/detector/evaluation/RESULTS.md#data-and-labels). The
   runs on 192 photos use each of them eight times. The times depend on the size of the photos and the number of birds.
 - **Method:** `tools/bench.py` runs the versions in random order, with a pause before each run, and repeats a run if
   other programs were too busy. It reports the median, and a 95% confidence interval from a bootstrap over the rounds.
@@ -317,7 +317,7 @@ additional passes, and there is a new Core ML plan. We compared both with the ol
 
 ## The small cutout model
 
-On 29 December 2026, we compared the [cutout model for birds](../../cutout_model/README.md) on the GPU, through Core ML,
+On 29 December 2026, we compared the [cutout model for birds](../../models/cutout/training/README.md) on the GPU, through Core ML,
 with the same model in ONNX Runtime on the CPU. Both versions are builds of commit 2635cfb of `eph/ultra-window`, one of
 them with a plan for this model, and both find the birds with the engine for the M5. The other tables of this report are
 about BiRefNet_lite, which `cutout` used before.
@@ -440,7 +440,7 @@ for the M5. Total time in seconds for `identify` on the large photos, as the med
 
 ## The smaller files of 31 December 2026
 
-The detector, species and cutout models have [new files](../../docs/training/smaller-files.md), and so new plans for Core ML. We compared beaker with the
+The detector, species and cutout models have [new files](../../models/smaller-files/README.md), and so new plans for Core ML. We compared beaker with the
 new files (commit 96577a62) with version 0.8.0, on the Mac with the M5 Max. Total time in seconds and peak memory, as the median of 13 to 15 rounds, and of 7
 for the first run:
 
@@ -521,7 +521,7 @@ tools/bench.py --photos FOLDER AFTER=target/release/beaker BEFORE=/path/to/other
 tools/bench.py --photos FOLDER GPU=target/release/beaker "CPU=target/release/beaker --device cpu"
 
 # Compare the accuracy on both devices over 8 modified versions of each photo.
-# DIR is the output directory of evaluation/detector/fetch.py. Use a new FOLDER for each build of beaker.
+# DIR is the output directory of models/detector/evaluation/fetch.py. Use a new FOLDER for each build of beaker.
 # This tests Core ML. On an M5, add --device auto to test the detector's own engine
 uv run evaluation/speed/chance.py --data DIR --program BEAKER --work FOLDER
 ```

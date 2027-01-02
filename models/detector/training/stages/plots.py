@@ -3,9 +3,9 @@
 # requires-python = ">=3.12"
 # dependencies = ["matplotlib==3.10.8", "numpy>=2"]
 # ///
-"""Plot the training of the head for surfaces from the logs in ../results/, in the style of ../../tools/plots.py.
+"""Plot the training of the head for surfaces from the logs in ../results/, in the style of ../../../../tools/plots.py.
 
-detector_model/stages/plots.py stages-training [--png DIR]       makes docs/models/stages-training.svg
+models/detector/training/stages/plots.py stages-training [--png DIR]       makes models/detector/training/stages/stages-training.svg
 """
 
 import json
@@ -14,7 +14,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(
-    0, str(HERE.parent.parent / "tools")
+    0, str(HERE.parents[3] / "tools")
 )  # before this directory, which has a plots.py too
 import plots
 from plots import BLUE, GRAY, ORANGE, dot, figure, label, plot
@@ -25,7 +25,7 @@ def rows(name: str) -> list[dict]:
     return [json.loads(line) for line in lines]
 
 
-@plot
+@plot("detector/training/stages")
 def stages_training():
     """The losses by epoch for two seeds, the cells that are right by the number of photos, and the birds in a wrong place by
     how certain the head has to be."""

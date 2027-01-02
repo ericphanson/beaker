@@ -3,7 +3,7 @@
 Written before any test photo was opened and before beaker's answers were compared with any label.
 [Changes](#changes) are listed after the plan, followed by the [second round](#second-round), on test2, and the [third](#third-round), about when to say nothing. The
 [protocol](../README.md) applies. The rules are in [sharpness.rs](../../beaker/src/sharpness.rs) and explained
-in [docs/blur-score](../../docs/blur-score/README.md).
+in [blur-score](blur-score/README.md).
 
 A rule **passes** if its whole 95% interval is on the good side of the limit and **fails** if the
 estimate is on the bad side. Between the two it is **not shown**, and beaker's documentation says so.
@@ -163,7 +163,7 @@ and pairs and, if adopted, tested as a program on the next sealed part.
 
 ## Constants
 
-On dev, each is switched off, halved and doubled in [regions.py](../../docs/blur-score/regions.py), which
+On dev, each is switched off, halved and doubled in [regions.py](blur-score/regions.py), which
 gives the same numbers as the program (`score.py check`): denoising 1 px; second blur 2 px; worst
 direction and its 2%; blocks of 8 px; the flattest tenth; `NOISY`; `EVEN`; `STRONGEST_NOISE`; `SMALLEST`;
 blown-out and black blocks; the four numbers of the verdict. One that changes no metric above by a point,
@@ -244,7 +244,7 @@ Made on 26 December 2026 after dev was labelled and scored, before test1 was ope
 | The middle 60% of the head is measured although it failed question 7 | The order of pairs lost one pair of 50. But it is the repair of question 2: "sharp" for a blurred head came from what is behind the head. |
 | The limits of the verdict were fitted on dev (`limits.py`) | Question 2 failed. |
 | Question 3 is decided among the crops of one source and on pairs | All blurred crops are from `inat`, most sharp ones from `commons`. A measure that tells the sources apart, as PaQ-2-PiQ does, seems to tell sharp from blurred. The limit of the plan is reported all the same. |
-| `STRONGEST_NOISE` is removed; `EVEN`, `BLACK` and `BLOWN_OUT` stay, although none of them changes a metric by a point | Without `STRONGEST_NOISE`, no verdict changes in 1,047 dev birds and 768 made worse. `EVEN` decides one bird, a shapeless one in noise, and rightly. The other two matter in the synthetic test before a plain background ([tables](../../docs/blur-score/README.md#evidence)): without them a bird blurred by 8 px, in noise of 10, gets a blur of 28 or 42 instead of 99. |
+| `STRONGEST_NOISE` is removed; `EVEN`, `BLACK` and `BLOWN_OUT` stay, although none of them changes a metric by a point | Without `STRONGEST_NOISE`, no verdict changes in 1,047 dev birds and 768 made worse. `EVEN` decides one bird, a shapeless one in noise, and rightly. The other two matter in the synthetic test before a plain background ([tables](blur-score/README.md#evidence)): without them a bird blurred by 8 px, in noise of 10, gets a blur of 28 or 42 instead of 99. |
 | Shares count only crops with a verdict from the variant itself | Variants withhold verdicts on different crops. |
 | Of pairs, three more numbers: those that `cull` decides, the sharper photo dropped, only one kept | Ties. |
 | Four of test1's 996 label lines were seen, without photo or key | A command that showed the format of the answers printed them. They changed nothing. The judges' remarks on test1, which name no verdict, were read too. |

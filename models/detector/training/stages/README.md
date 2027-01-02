@@ -2,7 +2,7 @@
 
 In a scene, birds from several photos move in front of a background. If the background is somebody's own photo, beaker has to know where its water, its ground and its sky are, so that ducks swim on the lake and not on the lawn. It also has to know which photos can be a background at all.
 
-As with the [joints](joints.md), we read this from the detector's feature maps, instead of running another model. The detector stays as it is, so none of its results change. There are two small additions:
+As with the [joints](../joints/README.md), we read this from the detector's feature maps, instead of running another model. The detector stays as it is, so none of its results change. There are two small additions:
 
 - **The map** tells for each of 40 x 40 cells of the photo whether it shows sky, water, ground on which birds can stand, or something else.
 - **The score** tells how likely it is that the photo is a good stage.
@@ -25,23 +25,23 @@ On the test photos, 5% of the birds would be in a wrong place, such as a duck on
 | Dev | 36 of the 590 photos | Outlines by an agent (Claude Sonnet) |
 | Test | 120 photos of birds, by 120 other people: 60 from iNaturalist and 60 from Flickr | Outlines by agents (Claude Sonnet) |
 
-[COCO-Stuff](https://github.com/nightrome/cocostuff) has the annotations of 164,000 photos of [COCO](https://cocodataset.org) with 172 classes. Its README gives the license of the annotations as CC BY 4.0. The photos belong to their photographers, and their use must follow the terms of Flickr. We only train on them, as the detector does, and publish none of them. `detector_model/stages/surfaces.py` has the list of the classes that we count as sky, water and ground. The cells behind birds are unknown, and so are floors, because they are ground for a bird but not a stage.
+[COCO-Stuff](https://github.com/nightrome/cocostuff) has the annotations of 164,000 photos of [COCO](https://cocodataset.org) with 172 classes. Its README gives the license of the annotations as CC BY 4.0. The photos belong to their photographers, and their use must follow the terms of Flickr. We only train on them, as the detector does, and publish none of them. `models/detector/training/stages/surfaces.py` has the list of the classes that we count as sky, water and ground. The cells behind birds are unknown, and so are floors, because they are ground for a bird but not a stage.
 
 COCO-Stuff has one class for grass, whether it is a lawn or a stand of reeds. A walker in the reeds looks wrong, so we added photos of 14 kinds of reeds and high grass from iNaturalist. What a first head takes for ground in them counts as something else, with a quarter of the weight. 600 of these photos are for training, and 213 show how much high grass is still taken for ground.
 
-No photographer of the test is in any other group of the table, or in a list of photographers of our other training and test photos, as far as we know the names. Among the other groups, a few people appear twice: 23 in the photos of high grass and in those for the score, and up to 6 of the 21 dev stages are by people with a photo in one of these two. We don't know the names of the photographers of COCO, but left out everybody of whom we found a photo in COCO. On iNaturalist, the test only has accounts that are newer than iNaturalist 2017, from which the detector learned. The test photos were drawn at random from photos with the name of a bird, and the detector had to find a bird in them. Nobody looked at them before the criteria below were written down, and nobody compared their labels with a head before the head was chosen. `detector_model/results/stages-test.csv` lists them.
+No photographer of the test is in any other group of the table, or in a list of photographers of our other training and test photos, as far as we know the names. Among the other groups, a few people appear twice: 23 in the photos of high grass and in those for the score, and up to 6 of the 21 dev stages are by people with a photo in one of these two. We don't know the names of the photographers of COCO, but left out everybody of whom we found a photo in COCO. On iNaturalist, the test only has accounts that are newer than iNaturalist 2017, from which the detector learned. The test photos were drawn at random from photos with the name of a bird, and the detector had to find a bird in them. Nobody looked at them before the criteria below were written down, and nobody compared their labels with a head before the head was chosen. `models/detector/training/results/stages-test.csv` lists them.
 
-[LABELS.md](../../detector_model/stages/LABELS.md) has the instructions for the outlines. On the 36 dev photos, the agent and the author agree for 28 of the 30 photos that the author judged as good or as no stage. But the agent called all 6 photos good in which the author sees little room. After that, we made the definition of "limited" more precise. The dev photos weren't labeled again.
+[LABELS.md](LABELS.md) has the instructions for the outlines. On the 36 dev photos, the agent and the author agree for 28 of the 30 photos that the author judged as good or as no stage. But the agent called all 6 photos good in which the author sees little room. After that, we made the definition of "limited" more precise. The dev photos weren't labeled again.
 
 ## Head
 
-`detector_model/stages/head.py` gets the detector's feature maps of the whole photo. One map comes from the backbone, and three from the encoder. A linear layer reduces their 832 channels to 192 principal components of the COCO photos, on a grid of 40 x 40 cells, or 20 x 20 for the last map. Five residual blocks with 64 channels and depthwise convolutions with dilations of 1, 2, 4, 8 and 1 follow. Each block also gets the means of each row and of the whole photo, because a lake is often as wide as the photo. The head returns four numbers for each cell, whose softmax is the probability of sky, water, ground and something else.
+`models/detector/training/stages/head.py` gets the detector's feature maps of the whole photo. One map comes from the backbone, and three from the encoder. A linear layer reduces their 832 channels to 192 principal components of the COCO photos, on a grid of 40 x 40 cells, or 20 x 20 for the last map. Five residual blocks with 64 channels and depthwise convolutions with dilations of 1, 2, 4, 8 and 1 follow. Each block also gets the means of each row and of the whole photo, because a lake is often as wide as the photo. The head returns four numbers for each cell, whose softmax is the probability of sky, water, ground and something else.
 
 The score is a linear model on the means of the 192 components over the whole photo. It was fitted separately from the head.
 
 Together, they have 147,000 weights including the principal components, which are 608 kB with 32 bits and 318 kB with 16 bits. On 457 photos of dev, 23 of the 731,200 cells have another kind with 16 bits, the score changes by less than 0.001, and one photo has another band. So 16 bits are enough. The head needs 0.15 billion multiplications for a photo, and one run of the detector needs 12.6 billion. On one core of a server, the head takes 9 ms and the detector 450 ms.
 
-`detector_model/stages/bands.py` computes the bands and the horizon from the map. A band has at least 6% of the height. If a part of the width has clearly larger bands than the whole, such as 80% of it without the tree on the left, the bands are for this part. The birds that are already in the photo don't interrupt a band, and added birds keep out of their way.
+`models/detector/training/stages/bands.py` computes the bands and the horizon from the map. A band has at least 6% of the height. If a part of the width has clearly larger bands than the whole, such as 80% of it without the tree on the left, the bands are for this part. The birds that are already in the photo don't interrupt a band, and added birds keep out of their way.
 
 The horizon is only a guess: a little above the far edge of the surface, or between this edge and the end of the sky. It is often above the photo, because many photos of birds look down on them or are taken with a long lens. A bird whose feet are at the height `y` is drawn `(y - horizon) / (1 - horizon)` times as large as at the bottom of the photo.
 
@@ -51,7 +51,7 @@ Since the detector is frozen, we computed its feature maps only once, for two vi
 
 The loss is the cross-entropy with the fractions of the four kinds in each cell. We trained for 12 epochs with AdamW, a learning rate of 0.003 with cosine decay, dropout of 0.1 and batches of 32 views, and used an exponential moving average of the weights.
 
-![Losses by epoch, accuracy by the number of training photos, and birds in a wrong place by how certain the head has to be](../models/stages-training.svg)
+![Losses by epoch, accuracy by the number of training photos, and birds in a wrong place by how certain the head has to be](stages-training.svg)
 
 The first plot shows two seeds. The loss on val2017 hardly improves in the last four epochs. The second seed gets 91.5% instead of 91.6% of the cells of val2017 right, and with both, 2.0% of the birds are in a wrong place.
 
@@ -109,7 +109,7 @@ With about 35 offered photos, one or two criteria can be missed by bad luck. So 
 
 There is no second try on these photos.
 
-`detector_model/stages/criteria.py` computes the numbers, checks the criteria and applies this rule.
+`models/detector/training/stages/criteria.py` computes the numbers, checks the criteria and applies this rule.
 
 ## Results of the test
 
@@ -141,7 +141,7 @@ We also looked at numbers without a criterion:
 
 ### The worst and some typical photos
 
-![Six test photos with bands, a horizon and some birds](../models/stages-test.jpg)
+![Six test photos with bands, a horizon and some birds](stages-test.jpg)
 
 *Photos, from left to right. First row: [As gaviotas](https://www.flickr.com/photos/ddacal/5601613616/) by diegodacal ([CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/)), [photo 554580612](https://www.inaturalist.org/photos/554580612) by Jake B ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)), [photo 243338130](https://www.inaturalist.org/photos/243338130) by Aurélien Coste ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Second row: [photo 428894215](https://www.inaturalist.org/photos/428894215) by Madison Hart ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), [Wood Ducks](https://www.flickr.com/photos/juliejordanscott/5257423759/) by juliejordanscott ([CC BY 2.0](https://creativecommons.org/licenses/by/2.0/)), [photo 400471891](https://www.inaturalist.org/photos/400471891) by Mr. Satterly ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)). We made the photos smaller, and added the bands, the horizon and the birds. Because of the first photo, the picture as a whole is under [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/), and not under the license of beaker's code.*
 
@@ -164,7 +164,7 @@ Of the 44 good stages with water or ground, 11 are not offered with a band. Six 
 
 - **High grass** is still taken for a lawn sometimes, although it was rare in the photos of reeds that we kept out of the training (1%). This is the most common error in the test.
 - **Wet sand** with a reflection looks like water.
-- **Blurred backgrounds**, as in the last picture above, count as ground if one can tell what they are. The band is right, but a sharp bird in front of the blur seems to float, so this is a bad stage. Nothing warns about it yet. beaker could compare the detail in the rows of the band with that of the photo's own birds, or apply its [blur score](../blur-score/README.md) to these rows. We tried neither.
+- **Blurred backgrounds**, as in the last picture above, count as ground if one can tell what they are. The band is right, but a sharp bird in front of the blur seems to float, so this is a bad stage. Nothing warns about it yet. beaker could compare the detail in the rows of the band with that of the photo's own birds, or apply its [blur score](../../../../evaluation/sharpness/blur-score/README.md) to these rows. We tried neither.
 - **Photos without birds** are only in the training of the map. The score learned from photos with birds, so we don't know how well it works for landscapes without any.
 - All labels for the test and for dev are by agents and by the author, who are AI models. They may share errors that the second labeling doesn't show.
 - The judgment of what a good stage is comes from the author alone, who looked at 590 small pictures. The labelers of the test agreed with the resulting score, but we didn't ask any people.
@@ -173,4 +173,4 @@ Of the 44 good stages with water or ground, 11 are not offered with a band. Six 
 
 The map learned from the [COCO-Stuff](https://github.com/nightrome/cocostuff) annotations by Holger Caesar, Jasper Uijlings and Vittorio Ferrari, and the [COCO](https://cocodataset.org) annotations of the COCO Consortium, which are both under CC BY 4.0. We merged their classes into four and reduced them to 40 x 40 cells.
 
-The pages of all test photos are in `detector_model/results/stages-test.csv`, and the result for each of them is in `stages-test-rows.csv`.
+The pages of all test photos are in `models/detector/training/results/stages-test.csv`, and the result for each of them is in `stages-test-rows.csv`.

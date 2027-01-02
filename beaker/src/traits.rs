@@ -1,6 +1,6 @@
 //! The size of each species, how it lives and how it moves, so that a swan can be drawn larger than a wren, and a
-//! sandpiper runs while a sparrow hops. `traits.txt` is written by `species_model/traits.py`, and the README beside it
-//! describes the sources and how accurate they are.
+//! sandpiper runs while a sparrow hops. `traits.txt` is written by `models/species/training/traits.py`, and the README beside
+//! it describes the sources and how accurate they are.
 
 use std::sync::OnceLock;
 
@@ -81,7 +81,11 @@ mod tests {
         let table = table().unwrap();
         assert_eq!(table.len(), 7);
         for line in table.iter() {
-            assert_eq!(line.len(), names.len(), "run species_model/traits.py make");
+            assert_eq!(
+                line.len(),
+                names.len(),
+                "run models/species/training/traits.py make"
+            );
         }
         let letters = ["sdwgpfm", "wrhcb", "fbgshn", "nd"];
         for (line, letters) in table[3..].iter().zip(letters) {

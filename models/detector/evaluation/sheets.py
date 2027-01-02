@@ -4,8 +4,8 @@
 # ///
 """Sheets of pictures on which judges answer what no list of labels tells, and what they answered.
 
-    uv run evaluation/detector/sheets.py make --data DIR --part dev
-    uv run evaluation/detector/sheets.py collect --data DIR --part dev FIRST.csv SECOND.csv [THIRD.csv]
+    uv run models/detector/evaluation/sheets.py make --data DIR --part dev
+    uv run models/detector/evaluation/sheets.py collect --data DIR --part dev FIRST.csv SECOND.csv [THIRD.csv]
 
 `make` needs the runs that variants.txt marks "sealed". The sheets go to DIR/labels/sheets/ under a name
 that says nothing, the key to DIR/keys, which judges do not get. INSTRUCTIONS.md is for the judges. The

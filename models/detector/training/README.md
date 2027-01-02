@@ -1,7 +1,7 @@
 # Detector, version 3
 
-This directory contains the training code for the model behind `beaker detect` since version 0.8. It replaces a detector of 31 MB ([version 2](../archive/detector_v2/README.md)) with one of 10 MB, so that beaker runs faster on phones and in browsers. The
-[plan](../evaluation/detector/PLAN-small.md) has the criteria, and [docs/training/small-detector.md](../docs/training/small-detector.md) tells the story of the training.
+This directory contains the training code for the model behind `beaker detect` since version 0.8. It replaces a detector of 31 MB ([version 2](../../../archive/detector_v2/README.md)) with one of 10 MB, so that beaker runs faster on phones and in browsers. The
+[plan](../evaluation/PLAN-small.md) has the criteria, and [decisions-v3.md](decisions-v3.md) tells the story of the training.
 
 **The second attempt finds about as many birds as version 2, and more in flocks, on photos that neither of them had seen. It is 2.9 times as fast in WebAssembly.** It passes 9 of the 14 criteria that we had fixed before the training, and is worse at beaks, false positives and culling
 and with WebGPU. The first attempt wasn't good enough, so we never used it. On this page, "the present detector" is version 2.1.0, as in the plan.
@@ -19,7 +19,7 @@ and with WebGPU. The first attempt wasn't good enough, so we never used it. On t
 
 | File | Purpose |
 |---|---|
-| `pack.py` | Pack the photos and bounding boxes of the datasets, as for [version 2](../archive/detector_v2/README.md#data) |
+| `pack.py` | Pack the photos and bounding boxes of the datasets, as for [version 2](../../../archive/detector_v2/README.md#data) |
 | `label.py` | Pack more photos, and label them with two larger detectors |
 | `data.py` | Load, crop and change the photos |
 | `kinds.py`, `network.py` | The network and its loss |
@@ -47,10 +47,10 @@ This is the detector that we tested. It has the same network as the first one, a
 
 **Training.** We trained on an RTX 5090 with batches of 56, starting from the experiment that trained the first detector with the same recipe for [300,000 more samples](#what-limited-the-first-attempt). The soft labels of the present detector are part of the loss, except in photos without birds or with more than four.
 
-1. 8.1 of 8.5 million planned samples. After 7.1 million, the attention scores in the last layer of the decoder exceeded the range of 16-bit floats, and the network stopped learning ([details](../docs/training/small-detector.md#the-overflow)).
+1. 8.1 of 8.5 million planned samples. After 7.1 million, the attention scores in the last layer of the decoder exceeded the range of 16-bit floats, and the network stopped learning ([details](decisions-v3.md#the-overflow)).
 2. 800,000 more samples from the average of the weights after 6.8 million, with the attention in 32 bits and the rest of the same learning rate schedule. So 7.6 million samples count.
 
-![Losses and recall of all trainings. In the second attempt, the losses fall slowly until 7.1 million samples, where all of them jump. The new end from 6.8 million samples continues the old curves. Recall on the second validation set exceeds that of the present detector after 2 million samples, and recall on the evaluation photos stays 1.2 points below.](../docs/models/small-detector-training.svg)
+![Losses and recall of all trainings. In the second attempt, the losses fall slowly until 7.1 million samples, where all of them jump. The new end from 6.8 million samples continues the old curves. Recall on the second validation set exceeds that of the present detector after 2 million samples, and recall on the evaluation photos stays 1.2 points below.](small-detector-training.svg)
 
 Mean recall at eight rates of false positives, in percent. The present detector has 88.8 on dev, 85.2 in flocks and 97.2 on the second validation set:
 
@@ -68,17 +68,17 @@ the same 92 birds as PyTorch with the same scores. The small file finds 90 of th
 integers instead. `release.py` (both at commit da7e411) added the thresholds for poses and habitats and the check of a GPU to the metadata. The result has the same weights, gives identical outputs on the CPU, and runs everywhere, so there is only one file for native programs and browsers. With beaker's code for browsers and an emulated
 GPU (SwiftShader), the boxes of 20 detections in four photos were the same as on the CPU to within 0.0001 of the photo's size. This was version 3.0.
 
-**Version 3.1** has the same 32-bit weights, but [each one has as many bits as it needs](../docs/training/smaller-files.md). With gzip, as the website sends it, the file has 6.3 MB instead of 8.5 MB. It finds about as many birds on 4,473 test photos (+0.40 points of recall, −0.19 to 0.86), but slightly fewer in flocks (−0.68, −1.49 to 0.06). The commands:
+**Version 3.1** has the same 32-bit weights, but [each one has as many bits as it needs](../../smaller-files/README.md). With gzip, as the website sends it, the file has 6.3 MB instead of 8.5 MB. It finds about as many birds on 4,473 test photos (+0.40 points of recall, −0.19 to 0.86), but slightly fewer in flocks (−0.68, −1.49 to 0.06). The commands:
 
 ```bash
 NAME=bird-orientation-detector-v3.1.0
 python export.py --checkpoint final.pth --dfine D-FINE --side 640 --out DIR --name $NAME --others 0 --birds 0.526 0.635 \
     --thresholds 0.5 0.38 0.44 0.48 --scene-thresholds 0.502 0.72 0.322
-# Then round the weights (../tools/fewer_bits/README.md) and make the file for beaker
-../tools/finish.py detect ROUNDED.onnx --name $NAME --out DIR
+# Then round the weights (../../../tools/fewer_bits/README.md) and make the file for beaker
+../../../tools/finish.py detect ROUNDED.onnx --name $NAME --out DIR
 ```
 
-**Thresholds for poses and habitats.** The tested file still had those of version 2. We [chose new ones](../evaluation/detector/PLAN-small.md#thresholds-for-poses-and-habitats) on 1,475 validation photos of [evaluation/pose](../evaluation/pose/PLAN.md) with the rule of version 2.
+**Thresholds for poses and habitats.** The tested file still had those of version 2. We [chose new ones](../evaluation/PLAN-small.md#thresholds-for-poses-and-habitats) on 1,475 validation photos of [models/detector/evaluation/pose](../evaluation/pose/PLAN.md) with the rule of version 2.
 
 **Range of the values.** The largest attention score in the decoder is now 574 on 300 photos. But one layer of the encoder reaches 19,654, and an intermediate value of the decoder reaches 100,000, because it divides by a number that is at least 0.00001. That is more than a
 16-bit float can store. We haven't tested an engine that computes with 16 bits.
@@ -100,7 +100,7 @@ So the small detector helps on devices without a usable GPU, and makes the downl
 
 ### Test
 
-We ran both detectors once on the test photos, with `beaker detect` and the other commands of beaker 0.7. Nobody had used `test2`, the flocks and the photos of one bird for beaker before. The photos of other animals and COCO had already tested the present detector, and those of D1 to D3 are from the evaluations of these commands. The [plan](../evaluation/detector/PLAN-small.md) has the definitions and all rows. The differences have 95% intervals.
+We ran both detectors once on the test photos, with `beaker detect` and the other commands of beaker 0.7. Nobody had used `test2`, the flocks and the photos of one bird for beaker before. The photos of other animals and COCO had already tested the present detector, and those of D1 to D3 are from the evaluations of these commands. The [plan](../evaluation/PLAN-small.md) has the definitions and all rows. The differences have 95% intervals.
 
 | | Criterion | Present | Small | Difference | |
 |---|---|---|---|---|---|
@@ -133,7 +133,7 @@ shows something clearly worse, or clearly more false positives. It shows neither
 - **Animals in groups** still look like birds to both detectors. In a photo of a beach with dozens of seals, the small one reports 44 birds, and the present one 16. This single photo is the reason why F2 fails: without it, the difference is −1.8 [−7.2, +3.2].
 - **Large birds.** Of the birds that are 10% of the photo or larger, it finds 96.3% instead of 97.0% (−0.7 [−1.9, +0.4]). Its advantage comes from small birds and flocks.
 - **The labels of the flock photos** were made by models, one of which is similar to the small detector, so they may favor it a little.
-- **Shared photographers.** 451 of the 1,525 photos of P4 are by photographers who also took training photos, and 7 of the 2,450 photos of D3 are training photos themselves. Without them, the results are nearly the same ([details](../evaluation/detector/PLAN-small.md#second-check-of-the-test)).
+- **Shared photographers.** 451 of the 1,525 photos of P4 are by photographers who also took training photos, and 7 of the 2,450 photos of D3 are training photos themselves. Without them, the results are nearly the same ([details](../evaluation/PLAN-small.md#second-check-of-the-test)).
 - **One judge** decided the 148 disputed boxes of `test2`, twice and in different orders. Both times, the judge gave the same kind of object for 144 of them.
 - **Not tested:** phones, WebGPU with real photos, and engines that compute with 16 bits.
 
@@ -147,7 +147,7 @@ photos, the 32-bit file finds the same 176 birds as PyTorch. The small file find
 
 | Source | Photos | Share of the samples |
 |---|---|---|
-| Training set of the present detector ([sources](../archive/detector_v2/README.md#data)), without photographers of the collage evaluation | 113,650 | 75% |
+| Training set of the present detector ([sources](../../../archive/detector_v2/README.md#data)), without photographers of the collage evaluation | 113,650 | 75% |
 | More iNaturalist photos of flocks | 11,992 | 15% |
 | Open Images: photos in which people looked for a bird and found none, at most two per photographer | 28,404 | 10% |
 
@@ -155,7 +155,7 @@ photos, the 32-bit file finds the same 176 birds as PyTorch. The small file find
   loss ignores less certain ones.
 - Heads, eyes, beaks and directions: by the present detector, in close-ups of 271,515 birds. Poses and habitats: by the present detector.
 - People, animals and things: by D-FINE-X.
-- No photographer of an Open Images photo in `evaluation/detector` is among those of the 28,404 new photos.
+- No photographer of an Open Images photo in `models/detector/evaluation` is among those of the 28,404 new photos.
 
 ### Training
 
@@ -182,7 +182,7 @@ Speed on an EPYC 9575F, median of 3 to 10 runs in turn with the present detector
 At 704 pixels, the network is a little better, but only 2.46 times as fast; the plan requires 2.5. We could not measure WebGPU with the trained
 file, because the browser found no graphics card on the rented machine. Before the training, D-FINE-S at 640 pixels took 21 ms and the present detector 30 ms.
 
-`beaker detect` with both models, on 2,925 photos (`evaluation/detector/score.py`), with 95% intervals of the difference. We chose the input size, the
+`beaker detect` with both models, on 2,925 photos (`models/detector/evaluation/score.py`), with 95% intervals of the difference. We chose the input size, the
 thresholds and the effect of the three classes on these photos, so the results of the small detector are, if anything, too good:
 
 | | Criterion | Present | Small | Difference | |
@@ -213,9 +213,9 @@ photographers. Five photos of flowers have half of all false positives, which ma
 use the **mean recall** (`compare.py`) at eight rates from 0.05 to 0.3, counting at most five false positives per photo.
 
 **The comparison was fair.** We judged 226 boxes and photos on which the detectors disagreed and that nobody had judged before, without showing which
-detector a box came from (`evaluation/detector/disagree.py`, which also works for test2). F2 falls from 22.0 to 20.0 for the present detector and from 26.9 to
+detector a box came from (`models/detector/evaluation/disagree.py`, which also works for test2). F2 falls from 22.0 to 20.0 for the present detector and from 26.9 to
 24.9 for the small one, F1 from 20.8 to 20.4 and from 16.8 to 16.3; the differences in F2 (+4.9) and recall (B1, −3.0) stay. There was one judge, not the two and a
-third for disputes that [PLAN.md](../evaluation/detector/PLAN.md) requires. All 11 control questions were right and all 24 repeats the same, but the judge recognized some repeats.
+third for disputes that [PLAN.md](../evaluation/PLAN.md) requires. All 11 control questions were right and all 24 repeats the same, but the judge recognized some repeats.
 
 **The small detector finds the birds, but its scores are too low** (`lost.py`, 672 pixels):
 
@@ -262,6 +262,6 @@ of places without birds. We planned to train on such photos with `--shares`, `--
 only if mean recall on the evaluation photos rose by at least 1.5 points while flocks lost at most 1. We expected 1 to 2 points in total, and put the chance of 2 or more at about one in five.
 
 **Decision.** We trained once more, with 8.5 million planned samples and 410,000 photos ([DATA.md](DATA.md)), and checked the result after 40% instead of 2 million samples,
-because the learning rate is still high at that point. The [plan](../evaluation/detector/PLAN-small.md#second-attempt) has the details. An RTX 5090 ($0.69 per
+because the learning rate is still high at that point. The [plan](../evaluation/PLAN-small.md#second-attempt) has the details. An RTX 5090 ($0.69 per
 hour) processes 207 photos per second without compiling, with soft labels from the present detector and batches of 56. Batches of 40 reach 187. On an RTX 4090 in a machine whose
 processor was busy with the work of others, it was 50 to 97.

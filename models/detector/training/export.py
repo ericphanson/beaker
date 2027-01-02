@@ -2,7 +2,7 @@
 
     python export.py --checkpoint final.pth --dfine D-FINE --side 640 --out DIR --name NAME --thresholds BIRD HEAD EYE BEAK
 
-Writes NAME-32-bit.onnx with the inputs, outputs and metadata that beaker expects. ../tools/fewer_bits/quantize.py rounds its weights.
+Writes NAME-32-bit.onnx with the inputs, outputs and metadata that beaker expects. ../../../tools/fewer_bits/quantize.py rounds its weights.
 """
 
 import argparse

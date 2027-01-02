@@ -1,7 +1,7 @@
 # How the cutout model was trained
 
-This page explains the decisions behind the model of `beaker cutout`. The [README of the model](../../cutout_model/README.md) describes how
-to train it, and [models.md](../models.md#cutouts) summarizes how well it works. Claude, an AI model, made the decisions on 28 December
+This page explains the decisions behind the model of `beaker cutout`. The [README of the model](README.md) describes how
+to train it, and [models/README.md](../../README.md#cutouts) summarizes how well it works. Claude, an AI model, made the decisions on 28 December
 2026, except where we mention the author.
 
 ## In short
@@ -31,7 +31,7 @@ a GPU.
 Our first goal was a model as good as BiRefNet_lite with at most 12 MB, 0.4 GB of memory and 1 second per bird. After the author's decision,
 it only had to fail no more often than ISNet. Among such models, the smallest and fastest would win.
 
-At the author's request, we also compared more than 30 [existing models and variants](../../evaluation/cutout/MODELS.md) for about $0.90.
+At the author's request, we also compared more than 30 [existing models and variants](../evaluation/MODELS.md) for about $0.90.
 The best small one, EdgeTAM, has 9.8 MB and failed on 13.8% of the validation photos. Our first pilots already did better, so we continued
 and kept EdgeTAM as the fallback.
 
@@ -102,7 +102,7 @@ well without it.
 
 We didn't record why we chose 1.4 million samples, and there was no rule for stopping early.
 
-![Training losses and validation results of the cutout model](../models/cutout-training.svg)
+![Training losses and validation results of the cutout model](cutout-training.svg)
 
 After 160,000 samples, the failure rate hardly changed. The edges improved until about a million samples, so a longer run would probably
 not have helped much.
@@ -154,6 +154,6 @@ $2.50.
 
 - **Save the complete log.** We ended the rented machine without copying it, so only nine lines remain.
 - **Compare cutouts blind before choosing a network,** and measure thin parts from the start.
-- **Look for photos with permissive licenses,** as we did a day later for the [quality model](quality.md).
+- **Look for photos with permissive licenses,** as we did a day later for the [quality model](../../quality/training/decisions.md).
 - **Vary the number of labels and the weights of the losses.** We don't know whether they limit the model.
 - **Improve the detector first.** In 158 of the 268 failed test photos, it had missed a bird.

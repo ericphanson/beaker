@@ -4,9 +4,9 @@
 # ///
 """Judge the photos in which a detector reports birds that have no label, so that no detector is punished for finding them.
 
-    uv run evaluation/detector/disagree.py make --data DIR --part dev NAME NAME [--limit 6]
-    uv run evaluation/detector/disagree.py collect --data DIR --part dev ANSWERS.csv [SECOND.csv [THIRD.csv]]
-    uv run evaluation/detector/disagree.py again --data DIR --part dev ORDER [ANSWERS.csv SECOND.csv]
+    uv run models/detector/evaluation/disagree.py make --data DIR --part dev NAME NAME [--limit 6]
+    uv run models/detector/evaluation/disagree.py collect --data DIR --part dev ANSWERS.csv [SECOND.csv [THIRD.csv]]
+    uv run models/detector/evaluation/disagree.py again --data DIR --part dev ORDER [ANSWERS.csv SECOND.csv]
 
 NAME is a run of score.py. `make` draws sheets with question 3 of INSTRUCTIONS.md about all photos in which one of the runs has
 a false bird and which nobody has judged. The runs are mixed, and nothing shows which one drew an outline. A tenth of the

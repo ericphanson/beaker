@@ -1,7 +1,7 @@
 # The small species model
 
 `beaker identify` uses a model with two networks: one looks at the bird, and the other one knows which species are common at a place and time of year. We trained
-[a smaller image network](../../species_model/README.md#small-model) to give the same answers as the one of beaker 0.7, because that one is slow in browsers. On this page, the "larger model" is the
+[a smaller image network](../training/README.md#small-model) to give the same answers as the one of beaker 0.7, because that one is slow in browsers. On this page, the "larger model" is the
 one of beaker 0.7. Can the small model replace it?
 
 **Yes, with higher confidence thresholds.** The small model is 2.3 times as fast, and browsers download 12.7 MB instead of 26.6 MB. It identifies slightly more birds correctly than the
@@ -11,7 +11,7 @@ the small model named 8.6% of these birds and the larger one 9.7%, or 12.1% and 
 
 Since version 0.8, beaker has used the small model with the higher thresholds on all devices.
 
-The [plan](../PLAN-smaller-models.md#species-model) set the criteria before the test, and the test ran once ([log](OPENED.md)). 95% confidence intervals are in brackets. They come from
+The [plan](../../smaller-files/PLAN-smaller-models.md#species-model) set the criteria before the test, and the test ran once ([log](OPENED.md)). 95% confidence intervals are in brackets. They come from
 resampling photographers. The test photos are by photographers without photos in the training or validation set, except for most of the `unlisted` ones ([see below](#species-that-the-model-doesnt-cover)).
 
 | | Question | Criterion | Result | |
@@ -45,7 +45,7 @@ How can the small network be better than the one that it imitates? It also learn
 We didn't train the larger network with these photos, so we can't tell how much of the difference is due to them.
 
 The first version of the small network would probably have failed S2, because it was 2.0 points worse than the larger one on rare species in the validation set. We
-[corrected this](../PLAN-smaller-models.md#choice-of-the-files-for-the-test) with the validation photos, before the test.
+[corrected this](../../smaller-files/PLAN-smaller-models.md#choice-of-the-files-for-the-test) with the validation photos, before the test.
 
 The plan mentions 8,167 photos of rare species. This number probably includes photos in which the detector found no bird.
 
@@ -70,7 +70,7 @@ balanced test photos:
 
 - **Species with 300 to 1,000 observations** are the only group with clearly more errors than with the larger model, and only without a location. They also differ clearly
   from the rest of the photos (p < 0.001 after the correction). The validation photos show the same (−0.50 [−0.94, −0.05]). The
-  [correction for rare species](../../species_model/README.md#after-the-training) is a likely reason: before it, this group was 0.4 points better than with the larger model on the
+  [correction for rare species](../training/README.md#after-the-training) is a likely reason: before it, this group was 0.4 points better than with the larger model on the
   validation photos, and the rare species 2.0 points worse.
 - **No family is clearly worse.** The differences between families are about as large as we would expect by chance, and there is no correlation between those in the test and
   those in the validation set. For families with at least 1,000 photos, the lower ends of all intervals are above −2.7 points. Families with fewer photos could have larger
@@ -97,7 +97,7 @@ The model covers 7,306 species, about two thirds of all birds. The 8,956 `unlist
 
 **The higher thresholds** were chosen with validation photos only. We removed the correct species of each photo from the list of answers, to simulate a species that the model doesn't cover,
 and raised the threshold until the small model gave such photos a species name at most as often as the larger model
-([rule](../PLAN-smaller-models.md#after-the-test-higher-thresholds)). We wrote down the rule and the new thresholds before we applied them to the test photos, and
+([rule](../../smaller-files/PLAN-smaller-models.md#after-the-test-higher-thresholds)). We wrote down the rule and the new thresholds before we applied them to the test photos, and
 applied them only once. Still, we only raised them because of this test, so we checked them again [on new photos](#new-photos).
 
 The price is that fewer birds get a species name, but fewer of these names are wrong:
@@ -116,7 +116,7 @@ This would also pass S3. Birds of species that the model doesn't cover are rare 
 
 ### New photos
 
-We had raised the thresholds because of the test photos and then checked them on the same photos. So we collected new ones, and wrote down [the plan](../PLAN-smaller-models.md#confirmation-with-new-photos)
+We had raised the thresholds because of the test photos and then checked them on the same photos. So we collected new ones, and wrote down [the plan](../../smaller-files/PLAN-smaller-models.md#confirmation-with-new-photos)
 before anyone looked at them: 3,222 research-grade photos from iNaturalist that show species that the model doesn't cover. The detector found a bird in 3,121 of them. These show 1,249 species from
 142 families, and are by 2,110 people without photos in the validation and test sets. We ran both released files for browsers on them once ([log](OPENED.md)). Any species name is wrong for these birds:
 
@@ -176,14 +176,14 @@ including the interval. It is as slow as before and downloads 14.9 MB, so it wou
   - 200 random validation photos, half natural and half balanced. In 194 of them, the program found the same bird as `pack.py`. The small model then gave the same most likely species as for the crop to 192 of
     them with location and to 189 without. All species names that it reported were correct (162 and 124). The larger model reported 172 and 129, and 2 of those with location were wrong.
   - The 25 example photos of the website. No bird got a wrong name. One kingfisher gets its family instead of its species, and two chicks of a Killdeer get a more precise name than with the larger model.
-- **Macs.** The test didn't run on a Mac. We later compared Core ML with the CPU on 504 birds, and all of them [got the same name](../speed/RESULTS.md#the-small-species-model).
+- **Macs.** The test didn't run on a Mac. We later compared Core ML with the CPU on 504 birds, and all of them [got the same name](../../../evaluation/speed/RESULTS.md#the-small-species-model).
 - **One machine.** On phones and other processors, the factor may differ from 2.3.
-- **The same test photos were used before**, for the [results of the larger model](../../species_model/README.md#results), but not for choices.
-- The limitations of the [larger model](../../species_model/README.md#limitations) also apply to the small one, for example the errors in the labels.
+- **The same test photos were used before**, for the [results of the larger model](../training/README.md#results), but not for choices.
+- The limitations of the [larger model](../training/README.md#limitations) also apply to the small one, for example the errors in the labels.
 
 ## The released files
 
-Since 31 December 2026, beaker uses version 2.1.0, with the same 32-bit weights and [another rounding](../../docs/training/smaller-files.md). It gives as many correct answers on
+Since 31 December 2026, beaker uses version 2.1.0, with the same 32-bit weights and [another rounding](../../smaller-files/README.md). It gives as many correct answers on
 82,756 test photos. The results on this page are for version 2.0.0:
 
 [The release](https://github.com/ericphanson/beaker/releases/tag/bird-species-model-v2.0.0) has `bird-species-model-v2.0.0.onnx` (21,143,738 bytes, MD5 `7db2d82d47cedc5852911bd2816bf9f9`) and, for browsers,
@@ -206,9 +206,9 @@ The species and all names are the same as in the larger model, so `families.txt`
 answers for each photo with a separate script, and got the same numbers. To run the comparison again:
 
 ```sh
-cd species_model
+cd models/species/training
 python compare.py run bird-species-model-v1.0.0-web.onnx --data DATA --split test --out present.parquet
 python compare.py run bird-species-model-v2.0.0-web.onnx --data DATA --split test --out small.parquet
 python compare.py report --present present.parquet --new small.parquet --known train-photos.parquet \
-    --left-out ../evaluation/species/left-out.csv
+    --left-out ../evaluation/left-out.csv
 ```

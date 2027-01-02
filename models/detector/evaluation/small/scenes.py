@@ -7,7 +7,7 @@
 
     scenes.py LABELS FOUND.jsonl [--split calibration|test] [--without FILE] [--thresholds POSE FLYING HABITAT]
 
-LABELS is `labels.parquet` of evaluation/pose. FOUND has the records of `beaker detect --json` for its part R, with a copy
+LABELS is `labels.parquet` of models/detector/evaluation/pose. FOUND has the records of `beaker detect --json` for its part R, with a copy
 of the model whose three thresholds are 0. Without `--thresholds`, the script chooses them on these photos. It prints how
 often answers are shown and right with these thresholds and those of version 2.1.0. `--without` has photos to leave out.
 """
@@ -25,7 +25,7 @@ VERSION_2 = (0.589, 0.61, 0.464)
 
 def names() -> dict[str, str]:
     """The name in beaker of each pose and habitat in the labels. archive/detector_v2/heads.py has them, but needs PyTorch."""
-    code = (Path(__file__).parents[3] / "archive/detector_v2/heads.py").read_text()
+    code = (Path(__file__).parents[4] / "archive/detector_v2/heads.py").read_text()
     groups, renamed = (
         dict(
             re.findall(

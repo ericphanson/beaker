@@ -2,7 +2,7 @@
 
     python train_heads.py DATA --out heads.npz
 
-`heads.json` defines the inputs, the size and the training settings, which we chose with `evaluation/pose/develop.py` on
+`heads.json` defines the inputs, the size and the training settings, which we chose with `models/detector/evaluation/pose/develop.py` on
 the development half. DATA contains
 
 - `meta/dev.parquet`: the labels, one photo a row;

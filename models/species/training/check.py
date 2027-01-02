@@ -45,7 +45,7 @@ def crop(photo: np.ndarray, box: np.ndarray, facts: dict) -> np.ndarray:
 
 
 def unknown(session: onnxruntime.InferenceSession) -> float:
-    """What stands for an unknown value of the place: -9999 in files from ../tools/finish.py, which have the answers for the check
+    """What stands for an unknown value of the place: -9999 in files from ../../../tools/finish.py, which have the answers for the check
     of a GPU, and NaN in all others."""
     is_finished = "beaker.check" in session.get_modelmeta().custom_metadata_map
     return -9999 if is_finished else np.nan

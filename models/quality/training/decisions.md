@@ -1,7 +1,7 @@
 # How the quality model was trained
 
 This page explains the decisions behind the model of `beaker quality` since version 0.8. The [README of the
-model](../../quality_model/README.md) describes how to train it, and [RESULTS.md](../../evaluation/quality/RESULTS.md) has the
+model](README.md) describes how to train it, and [RESULTS.md](../evaluation/RESULTS.md) has the
 complete test results. Claude, an AI model, made these decisions on 29 December 2026. The author had set the goal and the overall budget.
 
 ## In short
@@ -25,7 +25,7 @@ Until version 0.7, beaker used PaQ-2-PiQ, a ResNet-18 that rates the technical q
 output of `beaker quality`, and one line and one sort order in the GUI. `beaker cull` doesn't use it. In 389 series of similar photos, it
 didn't measurably help to find the best shot.
 
-But the score is on by default in browsers, so every visitor downloaded the model. The new [cutout model](cutouts.md) had just replaced one
+But the score is on by default in browsers, so every visitor downloaded the model. The new [cutout model](../../cutout/training/decisions.md) had just replaced one
 of 46 MB with 2.6 MB, and the author asked us to shrink the others as well where possible. We considered three ways:
 
 - **Store the weights more coarsely.** This needs no training, but it only saved 1.4 MB of a compressed download of 7.8 MB, and the rank
@@ -106,7 +106,7 @@ We chose these values without comparing them with others, and we didn't test whe
 We planned 3 million samples, about 30 minutes. Run 1 needed only 19. It ended just below our goal of 0.97 and was still improving, so we
 made run 2 three times as long. We didn't record why three times and not more or less.
 
-![Loss, rank correlation and mean difference during the training of the quality model](../models/quality-training.svg)
+![Loss, rank correlation and mean difference during the training of the quality model](quality-training.svg)
 
 Run 2 passed 0.97 after about 2 million samples. After 6 million, the loss still went down on the training photos, but the rank correlation
 stayed at 0.975. The last third of the run was therefore nearly useless, although it only cost about 10 cents.

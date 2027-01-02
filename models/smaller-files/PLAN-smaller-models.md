@@ -1,7 +1,7 @@
 # Smaller models for 0.8: plan
 
 The cutout model shrank from 46 to 2.6 MB. Can the others shrink as well? This plan covers the species model, the quality model, and how the weights of all models are
-stored. The smaller detector has a plan of its own. Written on 29 December 2026, before anything was trained. The [protocol](README.md) applies.
+stored. The smaller detector has a plan of its own. Written on 29 December 2026, before anything was trained. The [protocol](../../evaluation/README.md) applies.
 
 | Model | Now | Decision | Goal |
 |---|---|---|---|
@@ -51,10 +51,10 @@ false birds.
 
 ## Quality model
 
-**Result:** the small model passed all criteria ([results](quality/RESULTS.md)). It uses HGNetV2 b0 instead of MobileNetV4 small.
+**Result:** the small model passed all criteria ([results](../quality/evaluation/RESULTS.md)). It uses HGNetV2 b0 instead of MobileNetV4 small.
 
 **Only the number itself needs it:** `beaker quality`, one line and one sort order in the GUI. `cull`, collages and series use the sharpness of the head instead. Adding the
-score doesn't measurably improve the choice of the best shot. In 389 `dev` series of `series/` for which the judges agree on it, sharpness ranks this shot first in 52%, the
+score doesn't measurably improve the choice of the best shot. In 389 `dev` series of `evaluation/series/` for which the judges agree on it, sharpness ranks this shot first in 52%, the
 score in 58%, and both combined in 53 to 56%, depending on the weight (largest gain: +3.1 points [−2.3, +8.5]). Some of these series were selected because two measures of
 sharpness disagree.
 
@@ -69,8 +69,8 @@ switching the score off by default. Coarser weights only save 1.4 MB here, at a 
 
 - **Training:** 3 million samples at 224 pixels from 142,000 whole photos of the detector's training data, scored by the present model. Half of them are made worse at
   random (blur, noise, JPEG, exposure, crops), because good photos have similar scores (standard deviation 3.5).
-- **Test:** (Q1) On the `dev` photos of `detector/`, the rank correlation with the present score is at least 0.97, and the mean difference at most 1 point. (Q2) Within
-  series, two shots that differ by 1 point or more are in the same order in at least 90% of the pairs. (Q3) On the photos of SPAQ that `sharpness/` doesn't use (about
+- **Test:** (Q1) On the `dev` photos of `models/detector/evaluation/`, the rank correlation with the present score is at least 0.97, and the mean difference at most 1 point. (Q2) Within
+  series, two shots that differ by 1 point or more are in the same order in at least 90% of the pairs. (Q3) On the photos of SPAQ that `evaluation/sharpness/` doesn't use (about
   10,800 with ratings by people, new to beaker), the rank correlation with people is at most 0.01 lower, with no interval below −0.02. (Q4) The file has at most 3 MB, and
   is at least 3 times as fast. Choices use the training photos of other photographers, so each test runs once.
 - **Cost:** $0.50, at most $1.00. If Q1 fails, HGNetV2 b0 gets one attempt. Layers on the detector's features would need a new training for each new detector.
@@ -93,7 +93,7 @@ We checked this part of the plan on 29 December 2026, before the training and be
 - **Speed** was measured with untrained weights. Q4 uses the trained file: at least 3 times as fast as the present web file in WebAssembly with one and
   two threads, and as the present file in ONNX Runtime with one and four threads. WebAssembly memory must be at most half.
 - **On the validation photos** we compute the same measures: rank correlation and mean difference; the order of two crops of the same photo that differ
-  by 1 point or more; and the rank correlation with people on the validation photos of `sharpness/` from BID and SPAQ. If the best of two training runs
+  by 1 point or more; and the rank correlation with people on the validation photos of `evaluation/sharpness/` from BID and SPAQ. If the best of two training runs
   has a rank correlation below 0.965, we stop without the test.
 
 **Second training run,** decided on the validation photos and before the test:
@@ -112,9 +112,9 @@ We checked this part of the plan on 29 December 2026, before the training and be
 
 The criteria stay as they are.
 
-**Leaks,** found before the test: our list of excluded photographers didn't cover all of the validation set of `series/`. 43 of its photographers also have photos
+**Leaks,** found before the test: our list of excluded photographers didn't cover all of the validation set of `evaluation/series/`. 43 of its photographers also have photos
 in Open Images that we train on, and 6 photos are the same. Q2 leaves out all their series, 73 of 893, along with 4 photos of Q1 for the same reason
-([list](quality/left-out.csv)). We compared the names and photo numbers on Flickr and Wikimedia Commons, and small gray versions of all test photos,
+([list](../quality/evaluation/left-out.csv)). We compared the names and photo numbers on Flickr and Wikimedia Commons, and small gray versions of all test photos,
 including those of SPAQ, with the training photos.
 
 **The file to test** is `quality-model-v2.onnx`, 1.98 MB, MD5 `b32cb822362984afa60a2b42c072dc73`. On the validation photos:
@@ -126,7 +126,7 @@ including those of SPAQ, with the training photos.
 | Same order of two crops that differ by 1 point or more, 764 pairs | 94.6% |
 | Rank correlation with people, KonIQ-10k (present model: 0.527) | +0.001 [−0.003, +0.004] |
 | LIVE in the Wild (present: 0.590) | −0.006 [−0.017, +0.003] |
-| BID and SPAQ, only 158 and 82 photos of `sharpness/` (present: 0.498 and 0.705) | −0.023 [−0.058, +0.010] and −0.011 [−0.050, +0.025] |
+| BID and SPAQ, only 158 and 82 photos of `evaluation/sharpness/` (present: 0.498 and 0.705) | −0.023 [−0.058, +0.010] and −0.011 [−0.050, +0.025] |
 | WebAssembly with one and two threads | 35 and 25 ms instead of 165 and 97 ms |
 | ONNX Runtime with one and four threads | 10 and 10 ms instead of 65 and 64 ms |
 | WebAssembly memory | 35 MB instead of 231 MB |
@@ -166,7 +166,7 @@ classifier with 256 values 0.6 to 1.1 and 0.2 to 0.8, and arithmetic in 8 bits 1
 
 We checked this part of the plan on 29 December 2026, before the training:
 
-- **Test photos of `unlisted`** aren't all by new photographers, as claimed below and in [species_model/](../species_model/README.md#data). 7,530 of the 9,335 photos are by
+- **Test photos of `unlisted`** aren't all by new photographers, as claimed below and in [models/species/training/](../species/training/README.md#data). 7,530 of the 9,335 photos are by
   photographers who also have photos in the training set, of other species. In `natural` and `balanced`, there are none. S4 is still a fair comparison, since both
   networks were trained on photos by the same people. We also report it for the other 1,805 photos.
 - **The pilot's limit of 3 points** is too high. After the longer training, a gap of 3 points would shrink to 1.2, and coarser weights add another 0.3 to 0.4, so the
@@ -216,7 +216,7 @@ The training ended on 29 December at 12:10 UTC, after 12 million samples. We cho
 - **A correction for rare species.** The first version of the file would probably have failed S2: for species with fewer than 100 observations, it lost 2.0 points
   without location [−2.8, −1.2] and 1.0 with it [−1.6, −0.4]. We had raised the limit from 130 to 300 photos per species, but there are no more photos of
   rare species. So common species were up to 2.3 times as frequent as in the training of the present network, and the new network preferred them. We
-  subtract the logarithm of this ratio from the bias of each species ([`rebalance.py`](../species_model/rebalance.py)). This undoes the change of the
+  subtract the logarithm of this ratio from the bias of each species ([`rebalance.py`](../species/training/rebalance.py)). This undoes the change of the
   frequencies and has no parameter to choose. Half of the correction helped half as much, and one and a half times as much would have helped rare species a little more,
   but we kept the exact one.
 - **Coarser weights:** 4 levels (the root mean square of the weights in rounding steps), with `species_model/coarsen.py` (at commit da7e411). This is the finest rounding
@@ -247,7 +247,7 @@ So it meets S1, S2, S3 and S5 on the validation photos, and we open the test pho
 
 ### Test
 
-The test photos of [species_model/](../species_model/README.md#data) are `natural` (19,344), `balanced` (63,391) and `unlisted` (8,956), by observers who are in no other set. They
+The test photos of [models/species/training/](../species/training/README.md#data) are `natural` (19,344), `balanced` (63,391) and `unlisted` (8,956), by observers who are in no other set. They
 were used once, for the results of the present model, and not for choices. We open them once more, for the present model with coarser weights and the new network together.
 All comparisons are photo by photo with the present model, with 95% intervals over observers.
 
@@ -260,7 +260,7 @@ All comparisons are photo by photo with the present model, with 95% intervals ov
 | S5 | Download at most 13 MB, at least twice as fast with one and two threads and natively, at most 80% of the memory, not slower with WebGPU |
 
 We leave out 36 test photos in all comparisons, because a training photo with the same label shows almost the same picture (the correlation of their thumbnails with
-16 x 16 gray pixels is at least 0.985). They are listed in [left-out.csv](species/left-out.csv). We also report the results with them. This was decided on 29 December,
+16 x 16 gray pixels is at least 0.985). They are listed in [left-out.csv](../species/evaluation/left-out.csv). We also report the results with them. This was decided on 29 December,
 during the training, and without looking at any answers for these photos.
 
 If S1, S2, S3 or S5 fails, beaker doesn't use the network. If only S4 fails, we raise the thresholds on the validation photos and document it. Macs keep the present network
@@ -268,13 +268,13 @@ until their engines support the new one. (Added afterwards: Core ML has supporte
 
 ### After the test: higher thresholds
 
-The test ran on 29 December ([log](species/OPENED.md), [results](species/RESULTS.md)). The small model passed all criteria except S4, so we raise its thresholds, as planned above.
+The test ran on 29 December ([log](../species/evaluation/OPENED.md), [results](../species/evaluation/RESULTS.md)). The small model passed all criteria except S4, so we raise its thresholds, as planned above.
 We wrote this section before applying the new thresholds to the test photos.
 
 - **Rule:** the validation photos have hardly any species that the model doesn't cover, so we simulate them. For each photo, we remove the correct species
   from the list of answers, so that every species name is wrong. We raise the threshold for the species until this happens at most as often as with the present model, for the natural and
   for the balanced photos. The thresholds for the genus and the family are chosen again for the remaining photos, as before
-  ([`unknown.py`](../species_model/unknown.py)). This only uses validation photos, and the same rule applies to all six settings.
+  ([`unknown.py`](../species/training/unknown.py)). This only uses validation photos, and the same rule applies to all six settings.
 - **On the validation photos**, the simulation shows the same weakness as the test: at the default setting, the small model named 8.0% of the simulated unknown species instead of 5.8% (balanced,
   without location), and 10.4% instead of 7.0% with location. We could have found this before the test. With the new thresholds, it names 5.8% and 7.0%. The species
   names that it gives for known species are wrong in 1.6% of the cases instead of 2.0%, and 63.4% of the balanced photos get a species instead of 66.4% with the present model
@@ -287,7 +287,7 @@ We wrote this section before applying the new thresholds to the test photos.
 Written on 29 December 2026, before anyone looked at these photos or ran a model on them. The higher thresholds were only checked on the photos of the test that had made them necessary, so we
 check them on new ones. S4 still counts as failed, whatever the result is.
 
-**Photos:** 3,222 photos of 1,266 species that the models don't cover, by 2,165 people ([list](species/new-photos.csv)). [`new_photos.py`](species/new_photos.py) chose them at random from
+**Photos:** 3,222 photos of 1,266 species that the models don't cover, by 2,165 people ([list](../species/evaluation/new-photos.csv)). [`new_photos.py`](../species/evaluation/new_photos.py) chose them at random from
 all research-grade observations of these species on iNaturalist with a location and a license of CC0, CC BY or CC BY-NC. It takes the first photo of an observation, at most 3 photos per person,
 and at most 10 per species.
 
@@ -311,4 +311,4 @@ any rank, and all numbers for the 259 photos separately. The 95% intervals come 
 - If a difference is above 4 points, we don't build the model into beaker for now.
 - The 259 photos are too few for a conclusion of their own. We expect an interval of about ±3 points.
 
-**Result** (added afterwards): the thresholds are confirmed. The differences are −1.1 points [−1.9, −0.2] without and +0.3 [−0.6, +1.1] with location ([results](species/RESULTS.md#new-photos)).
+**Result** (added afterwards): the thresholds are confirmed. The differences are −1.1 points [−1.9, −0.2] without and +0.3 [−0.6, +1.1] with location ([results](../species/evaluation/RESULTS.md#new-photos)).

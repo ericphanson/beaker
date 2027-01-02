@@ -1,4 +1,4 @@
-"""Check the criteria for the second test, which docs/training/joints.md explains: a new head against the present one, on the same birds.
+"""Check the criteria for the second test, which README.md explains: a new head against the present one, on the same birds.
 
     python second_test.py BIRDS.parquet FEATURES LABELS.jsonl NEW.pt:0.75 PRESENT.pt:0.6 [--split test2] [--rigs NEW,PRESENT]
 

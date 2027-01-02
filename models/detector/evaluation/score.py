@@ -4,11 +4,11 @@
 # ///
 """Run beaker on the photos of a part, and compare what it says with the labels.
 
-    uv run evaluation/detector/score.py run --data DIR --part dev --program BEAKER NAME [--rules RULES]
-    uv run evaluation/detector/score.py run ... all                   what variants.txt lists for the part
-    uv run evaluation/detector/score.py same --data DIR --part dev NAME NAME      do they say the same?
-    uv run evaluation/detector/score.py show --data DIR --part dev NAME[:LOOK] ... [--open] [--csv FILE]
-    uv run evaluation/detector/score.py show ... all                  the comparisons of PLAN.md
+    uv run models/detector/evaluation/score.py run --data DIR --part dev --program BEAKER NAME [--rules RULES]
+    uv run models/detector/evaluation/score.py run ... all                   what variants.txt lists for the part
+    uv run models/detector/evaluation/score.py same --data DIR --part dev NAME NAME      do they say the same?
+    uv run models/detector/evaluation/score.py show --data DIR --part dev NAME[:LOOK] ... [--open] [--csv FILE]
+    uv run models/detector/evaluation/score.py show ... all                  the comparisons of PLAN.md
 
 DIR is the folder of fetch.py. `run` looks in three ways: `plain`, `tiles` (--small-birds) and `close`
 (--close-ups), or in `both` ways at once, and keeps the answers in DIR/runs/NAME/PART. RULES, such as tiles=2,overlap=0, are for a

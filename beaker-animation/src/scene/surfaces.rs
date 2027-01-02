@@ -1,5 +1,5 @@
-//! Where the sky, the water and the ground are in somebody's own photo. `docs/training/stages.md` describes the model that sees
-//! them in the cells of a photo, and how these rules were tested: they are those of `detector_model/stages/bands.py`.
+//! Where the sky, the water and the ground are in somebody's own photo. `models/detector/training/stages/README.md` describes
+//! the model that sees them in the cells of a photo, and how these rules were tested: they are those of `bands.py` there.
 
 use std::ops::Range;
 

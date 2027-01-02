@@ -159,7 +159,7 @@ and RAF were not tested.
 
 ### How long it takes
 
-The times of the species model on this page are for version 1, which browsers used until version 0.7. [Version 2](../species_model/README.md#small-model)
+The times of the species model on this page are for version 1, which browsers used until version 0.7. [Version 2](../models/species/training/README.md#small-model)
 takes less than half the time in WebAssembly. All times are from a rented server with an EPYC 9575F and no GPU, of which we had 16 cores and which ran nothing else. The
 browsers are those of Playwright 1.66.1 on Linux: Chromium 161, Firefox 162 and WebKit 27.2, which is not quite Safari.
 
@@ -226,7 +226,7 @@ in all of these browsers.
 For a collage, large birds are scaled down before they are cut out, because the GUI keeps at most 1,100 pixels of each
 (`most` in `cut_out`). With one thread on the busy server, a bird that is 4,334 pixels wide in a photo of 22 megapixels took
 0.5 s instead of 1.7 s in Chromium, and 0.5 to 0.6 s instead of 1.7 s in WebKit. In a photo of 24 megapixels, it was 0.7 s
-instead of 1.2 s and 0.7 s instead of 1.4 s. On 43 photos of the [development set](../evaluation/cutout/PLAN.md) with birds
+instead of 1.2 s and 0.7 s instead of 1.4 s. On 43 photos of the [development set](../models/cutout/evaluation/PLAN.md) with birds
 of more than 1,100 pixels, the old and new outlines overlap by 97.7% or more (median: 99.4%). For 10 of these birds, somebody
 had drawn the outline by hand, and the average overlap with it went from 94.9% to 94.8%.
 
@@ -305,13 +305,13 @@ are in [evaluation/web/models](../evaluation/web/models/README.md).
   runs the models adds 0.03 MB on the CPU, and 1.7 or 2.6 MB with a GPU. Each model is only downloaded when it is needed.
 - **The times and memory of the detector on this page are for version 2**, which browsers used until version 0.7. On an EPYC
   9575F with two threads, version 3 takes 358 instead of 1,022 ms, and 181 instead of 440 MB of memory. With WebGPU on an RTX
-  3090, it takes 30.2 instead of 28.9 ms ([comparison](../detector_model/README.md#speed)).
+  3090, it takes 30.2 instead of 28.9 ms ([comparison](../models/detector/training/README.md#speed)).
 - **The times and memory of the species model on this page are for version 1**, which browsers used until version 0.7. On a different
   processor (EPYC 9554), version 2 took 278 instead of 633 ms per bird with two threads, and 275 instead of 352 MB of memory
-  ([comparison](../evaluation/species/RESULTS.md#speed)).
+  ([comparison](../models/species/evaluation/RESULTS.md#speed)).
 - **The times and memory of the quality model on this page are for PaQ-2-PiQ**, which beaker used until version 0.7. The present
   model takes about a quarter of the time in WebAssembly and needs less memory
-  ([comparison](../evaluation/quality/RESULTS.md)).
+  ([comparison](../models/quality/evaluation/RESULTS.md)).
 - **Do not write our own shaders yet.** Changing the model files brought factors of 2 to 20 on the GPU.
   Hand-written shaders could bring another factor of 2 at most on the card we measured.
 
@@ -328,7 +328,7 @@ Browsers download the same files as the command:
 | Joints (add-on) | 0.8 MB | 0.7 MB | 0.7 MB | 0.7 MB |
 | Water and ground (add-on) | 0.3 MB | 0.3 MB | 0.3 MB | 0.3 MB |
 
-[Smaller files](training/smaller-files.md) explains how we chose the number of bits for each weight. On a GPU, a visitor also
+[Smaller files](../models/smaller-files/README.md) explains how we chose the number of bits for each weight. On a GPU, a visitor also
 needs one of the [builds of ONNX Runtime](#our-own-build-of-onnx-runtime). For the CPU, `just web-runtime` converts these files for
 [our own engine](#our-own-engine) and compresses them with Zstandard, to 5.7, 9.2, 1.3 and 1.0 MB, 0.8 MB for
 the joints, and 0.3 MB for the water and the ground.
@@ -479,7 +479,7 @@ results least. They have about 5 bits, and operators of ONNX unpack them.
 
 ### A faster cutout
 
-**This has been solved by [our own cutout model](../cutout_model/README.md)**, which beaker has used since 28 December 2026: a
+**This has been solved by [our own cutout model](../models/cutout/training/README.md)**, which beaker has used since 28 December 2026: a
 download of 2.6 MB that needs 87 MB of memory, takes about 0.1 s per bird with 4 threads and 0.2 to 0.3 s with one, and fails
 less often than BiRefNet_lite. The rest of this section is the comparison that led to it.
 

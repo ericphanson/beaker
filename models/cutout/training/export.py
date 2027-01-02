@@ -3,7 +3,7 @@
     python export.py RUN/last.pt --out bird-cutout-32-bit.onnx
 
 The inputs are `image`, [1, 3, size, size] with values from 0 to 1, and `box`, [1, 4]: x0, y0, x1 and y1 of the bird as
-fractions of the image. The output is the opacity, [1, 1, size, size]. ../tools/fewer_bits/quantize.py rounds the weights.
+fractions of the image. The output is the opacity, [1, 1, size, size]. ../../../tools/fewer_bits/quantize.py rounds the weights.
 """
 
 import argparse

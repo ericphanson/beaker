@@ -1,5 +1,5 @@
 //! Identifying the species of a bird from its appearance, and from the location and date of the photo. The model is
-//! described in `species_model/README.md`.
+//! described in `models/species/training/README.md`.
 
 use std::collections::{HashMap, HashSet};
 
@@ -536,7 +536,7 @@ impl Frame {
         shrunk(&self.square(pixels, bird), self.side, self.side)
     }
 
-    /// Crops a square centered on the bird, in the same way as `crop` in species_model/check.py.
+    /// Crops a square centered on the bird, in the same way as `crop` in models/species/training/check.py.
     fn square(&self, pixels: &RgbImage, bird: BBox) -> RgbImage {
         let bird = bird.clipped(pixels.width(), pixels.height());
         let [x1, y1, x2, y2] = [bird.x1, bird.y1, bird.x2, bird.y2].map(f64::from);
@@ -764,8 +764,8 @@ mod tests {
 
     #[test]
     fn the_network_sees_what_python_shows_it() {
-        // The output of `crop` in species_model/check.py times 255, for a bird at the edge of the photo and for a small bird,
-        // with the metadata above. A shift by one pixel changes the second one by 1.5 on average.
+        // The output of `crop` in models/species/training/check.py times 255, for a bird at the edge of the photo and for a
+        // small bird, with the metadata above. A shift by one pixel changes the second one by 1.5 on average.
         let python: [([f32; 4], [u8; 75]); 2] = [
             (
                 [700.4, 500.2, 1279.6, 950.7],

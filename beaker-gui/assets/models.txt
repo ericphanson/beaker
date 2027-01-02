@@ -9,4 +9,4 @@ computer, so it works without the internet. On Windows and Linux, the folder "mo
 - Quality model (quality-model): Apache License 2.0, see LICENSE.
 
 The models are provided as is, without any warranty. How they were trained and how often they are right:
-https://github.com/ericphanson/beaker/blob/main/docs/models.md
+https://github.com/ericphanson/beaker/blob/main/models/README.md

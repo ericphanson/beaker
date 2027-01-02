@@ -11,7 +11,7 @@ score.py calls this. Each file has one JSON object per line, with the photo's na
     simple.jsonl   other measures of the same boxes and photos, calculated here
 
 A variant is either a program, or a change of the measure such as "box=inner60,NOISY=0.06". The change
-is calculated by docs/blur-score/regions.py from the boxes that the program found, which takes minutes
+is calculated by blur-score/regions.py from the boxes that the program found, which takes minutes
 instead of hours. It serves to choose; the final numbers come from a program.
 """
 
@@ -30,7 +30,7 @@ import numpy as np
 import polars as pl
 
 HERE = Path(__file__).parent
-sys.path.insert(0, str(HERE.parents[1] / "docs/blur-score"))
+sys.path.insert(0, str(HERE / "blur-score"))
 import regions  # noqa: E402
 
 cv2.setNumThreads(1)

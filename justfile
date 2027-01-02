@@ -94,7 +94,7 @@ web-compare browsers="chromium,webkit":
 
 # ── Documentation ────────────────────────────────────────────
 
-# Make the plots in docs/models from the data in the repository, or only those with the given names
+# Make the plots in models/ from the data in the repository, or only those with the given names
 plots *names:
     uv run tools/plots.py {{ names }}
 

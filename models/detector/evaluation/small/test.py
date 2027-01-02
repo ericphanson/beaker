@@ -4,7 +4,7 @@
 # ///
 """Score two detectors by the criteria of ../PLAN-small.md. The definitions are in its section "How the test is run".
 
-    uv run evaluation/detector/small/test.py --records DIR --tables DIR --part dev|test [--open] [--out results.csv]
+    uv run models/detector/evaluation/small/test.py --records DIR --tables DIR --part dev|test [--open] [--out results.csv]
 
 DIR/now-SET.jsonl and DIR/small-SET.jsonl are the records of `beaker detect --json` for the present and the small detector.
 The sets are test2 (or dev), flocks, one, nonbirds, coco-nobird, cub, pose, series, collage and cutout. The records of
@@ -26,8 +26,8 @@ import numpy as np
 import pandas as pd
 
 HERE = Path(__file__).resolve().parent
-EVALUATION = HERE.parents[1]
-sys.path[:0] = [str(HERE.parent), str(EVALUATION.parent / "archive" / "detector_v2")]
+ROOT = HERE.parents[3]
+sys.path[:0] = [str(HERE.parent), str(ROOT / "archive" / "detector_v2")]
 import score  # noqa: E402
 
 DRAWS = 2000
@@ -342,7 +342,7 @@ def scenes(out: Rows, records: Path, tables: Path) -> None:
 
 
 def culling(out: Rows, records: Path, beaker: Path) -> None:
-    files = pd.read_parquet(EVALUATION / "series/files.parquet").set_index("id")
+    files = pd.read_parquet(ROOT / "evaluation/series/files.parquet").set_index("id")
     files = files[files.source.isin(["commons", "archive"]) & files.kept.notna()]
     out_ = set(pd.read_csv(LEFT_OUT).who)
     files = files[~files.who.isin(out_)]
@@ -397,7 +397,7 @@ def culling(out: Rows, records: Path, beaker: Path) -> None:
 
 
 def collages(out: Rows, records: Path) -> None:
-    sys.path.insert(0, str(EVALUATION / "collage"))
+    sys.path.insert(0, str(ROOT / "evaluation/collage"))
     import polars as pl
 
     # score.py there has the same name as ours.
@@ -438,10 +438,10 @@ def cutouts(out: Rows, tables: Path) -> None:
     """From the tables of cutout/score.py measure."""
     import polars as pl
 
-    files = pl.read_parquet(EVALUATION / "cutout/files.parquet")
+    files = pl.read_parquet(ROOT / "models/cutout/evaluation/files.parquet")
     rejected = [
         pl.read_csv(p).filter(pl.col("rejected"))["id"].to_list()
-        for p in (EVALUATION / "cutout/checks").glob("dev*.csv")
+        for p in (ROOT / "models/cutout/evaluation/checks").glob("dev*.csv")
     ]
     rejected = sum(rejected, [])
     frames = []

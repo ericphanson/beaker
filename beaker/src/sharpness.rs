@@ -5,7 +5,7 @@
 //! share is taken in the direction where it is highest, because motion blurs an edge in one
 //! direction only. And noise, which looks like fine detail, is found in the flattest parts of the
 //! region; while there is much of it the photo is also measured at half the size, where averaging
-//! has removed most of it. docs/blur-score/README.md has the evidence.
+//! has removed most of it. evaluation/sharpness/blur-score/README.md has the evidence.
 
 use image::RgbImage;
 use rayon::prelude::*;
@@ -572,7 +572,7 @@ mod tests {
     #[test]
     fn agrees_with_the_python_reference() {
         let photo = example("example.jpg");
-        // uv run docs/blur-score/regions.py --photo example.jpg [--box 790 380 170 90]
+        // uv run evaluation/sharpness/blur-score/regions.py --photo example.jpg [--box 790 380 170 90]
         for (region, blur, resolved) in [
             (None, 23.73, 1277.6),
             (Some(rect(790, 380, 170, 90)), 42.77, 75.2),

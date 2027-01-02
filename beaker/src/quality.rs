@@ -91,7 +91,7 @@ mod tests {
         let photo = concat!(env!("CARGO_MANIFEST_DIR"), "/../example.jpg");
         let photo = image::open(photo).unwrap().to_rgb8();
         let score = scorer.score(&photo).unwrap();
-        // From quality_model/export.py. PaQ-2-PiQ gives 74.6.
+        // From models/quality/training/export.py. PaQ-2-PiQ gives 74.6.
         assert!((score - 75.1).abs() < 0.5);
         assert_eq!(scorer.score(&miniature(&photo).unwrap()).unwrap(), score);
     }

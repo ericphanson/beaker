@@ -4,10 +4,10 @@
 # ///
 """Photos, and the labels people gave them, to test the detector's rules on.
 
-    uv run evaluation/detector/fetch.py --out DIR                  fetch the photos of files.parquet
-    uv run evaluation/detector/fetch.py --out DIR --select PACKS   choose, split and list them anew
+    uv run models/detector/evaluation/fetch.py --out DIR                  fetch the photos of files.parquet
+    uv run models/detector/evaluation/fetch.py --out DIR --select PACKS   choose, split and list them anew
 
-PACKS holds train.parquet, train.bin, test.parquet and test.bin of detector_model/pack.py: no photo listed
+PACKS holds train.parquet, train.bin, test.parquet and test.bin of models/detector/training/pack.py: no photo listed
 here may look like one of theirs. PLAN.md says what each source is for.
 
 files.parquet has one row per photo. `split` is dev, test1, test2 or test3; `group` stands for the

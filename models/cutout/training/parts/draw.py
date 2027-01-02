@@ -7,7 +7,7 @@ The rulers go from 0 to 100 along the longer side of the cutout. POLYGONS.json i
 these rulers, such as [["far_wing", [31, 27.5, 40, 26, ...]], ["near_wing", [...]]]. Later polygons cover earlier ones, and
 what no polygon covers is body. Polygons should be generous outside of the bird, because the cutout limits them.
 
-The map is a gray picture as large as the cutout, with the numbers of PARTS. docs/training/parts.md explains what we
+The map is a gray picture as large as the cutout, with the numbers of PARTS. README.md explains what we
 used it for.
 """
 

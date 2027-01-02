@@ -1,4 +1,4 @@
-"""Check the criteria of docs/training/stages.md on photos that were labeled by others.
+"""Check the criteria of README.md on photos that were labeled by others.
 
     python criteria.py STAGES.json LIST.csv LABELS.jsonl --birds BIRDS.jsonl
 

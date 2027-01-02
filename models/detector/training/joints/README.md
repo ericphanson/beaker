@@ -8,7 +8,7 @@ There are two rounds. The first part of this page describes the first head and i
 
 ## Joints
 
-There are 16, and each can be hidden: the tip of the bill, the base of the neck, the base and the tip of the tail, and on both sides the leg (where it leaves the feathers), ankle, foot, shoulder, wrist and wing tip. [LABELS.md](../../detector_model/joints/LABELS.md) defines them.
+There are 16, and each can be hidden: the tip of the bill, the base of the neck, the base and the tip of the tail, and on both sides the leg (where it leaves the feathers), ankle, foot, shoulder, wrist and wing tip. [LABELS.md](LABELS.md) defines them.
 
 Which leg is the left one doesn't matter for an animation, and it is hard to tell in side views and silhouettes. So the loss and the errors use whichever assignment of the two legs fits better, and the same for the wings. A leg must still have its own ankle and foot.
 
@@ -50,7 +50,7 @@ The 90 dev birds were labeled in two batches, and the 570 training birds in nine
 
 ## Head
 
-`detector_model/joints/head.py` samples four feature maps of the detector on a grid of 32 x 32 places, which covers 1.15 times the box of the bird. One map comes from the backbone, and three from the encoder. A linear layer reduces their 832 channels to 208 principal components of the training birds. Four residual blocks with depthwise convolutions follow, with 96 channels and dilations of 1, 2, 4 and 1. For each joint, the head returns a map whose maximum is the place of the joint, and a score for whether it is visible, from the features at that place and the query of the bird.
+`models/detector/training/joints/head.py` samples four feature maps of the detector on a grid of 32 x 32 places, which covers 1.15 times the box of the bird. One map comes from the backbone, and three from the encoder. A linear layer reduces their 832 channels to 208 principal components of the training birds. Four residual blocks with depthwise convolutions follow, with 96 channels and dilations of 1, 2, 4 and 1. For each joint, the head returns a map whose maximum is the place of the joint, and a score for whether it is visible, from the features at that place and the query of the bird.
 
 The head has 181,000 weights including the principal components, which are 740 kB with 32 bits and would be about 180 kB with 8 bits. It needs 0.15 billion multiplications per bird, and one run of the detector needs 12.6 billion. On one core of a server, the head takes 7 ms and the detector 390 ms.
 
@@ -60,7 +60,7 @@ Since the detector is frozen, we computed its features only once, for 52 views o
 
 The loss is the divergence between the map and a normal distribution around the label, plus the distance between the mean of the map and the label, plus the cross-entropy of the visibility. We trained for 120 epochs with AdamW, a learning rate of 0.003 with cosine decay, dropout of 0.3 and batches of about 50 birds, and used an exponential moving average of the weights.
 
-![Losses and errors by epoch, and errors by the number of training birds](../models/joints-training.svg)
+![Losses and errors by epoch, and errors by the number of training birds](joints-training.svg)
 
 The first two plots show three seeds. The loss on dev doesn't improve after about 40 epochs, and the errors stay the same after 60. Dropout and the moving average affect only one of the two losses, so the gap between them is not only overfitting. In the third plot, heads with 12 random views per bird were trained on fewer birds, with the same number of steps. More birds still help: with 550 instead of 300, about 1.5 points more of the joints are within 10%.
 
@@ -75,7 +75,7 @@ Dev has only 90 birds, which is too few to choose between similar heads. So we c
 | 96 | 0.3 | 1.2 | 2.5 | 88.5 | |
 | 128 | 0.5 | 1.7 | 2.3 | 89.4 | +0.8 (−0.1 to 1.8) |
 
-The differences are small. If a joint must also be recognized as visible, the head with 128 channels is no better than the one with 96 (0.1 points, −1.0 to 1.1), while the one with 48 is worse by 1.8 points (0.7 to 2.9). So we chose 96 channels. More layers and more random views made no clear difference on dev, and more dropout helped a little. `detector_model/results/joints-variants.jsonl` has the options and results of these 31 trainings. Seed 0 is the head that we would release, which we decided before we saw the results of the seeds.
+The differences are small. If a joint must also be recognized as visible, the head with 128 channels is no better than the one with 96 (0.1 points, −1.0 to 1.1), while the one with 48 is worse by 1.8 points (0.7 to 2.9). So we chose 96 channels. More layers and more random views made no clear difference on dev, and more dropout helped a little. `models/detector/training/results/joints-variants.jsonl` has the options and results of these 31 trainings. Seed 0 is the head that we would release, which we decided before we saw the results of the seeds.
 
 The table is for the features of the whole photo. If the detector runs again on a close-up of the bird, 1.2 points more of the joints are within 10% (0.3 to 2.2), and 1.8 points more of birds that are smaller than 30% of the photo. That isn't worth another run of the detector for each bird, so the head uses the features of the photo, on every device.
 
@@ -143,7 +143,7 @@ A joint that fails doesn't decide about the head, but the animation only uses jo
 
 There is one more condition for including the head in beaker, which doesn't need the test birds: the outputs of the detector stay bit for bit the same, the head needs at most 2% of the detector's multiplications and 1 MB, and 99% of the joints from the engine for browsers are within 0.5% of the bird's length of those from ONNX Runtime.
 
-`detector_model/joints/criteria.py` checks the five criteria.
+`models/detector/training/joints/criteria.py` checks the five criteria.
 
 ## Results of the test
 
@@ -259,7 +259,7 @@ The same is true for wings: of 204 flying birds, 146 can beat all visible wings 
 
 Labels from agents cost time and tokens, and after about 300 birds, more of them no longer helped the feet. So we trained a large network on our labels, which then marks the joints of thousands of other birds, and the head learns from these, too.
 
-The teacher is [DINOv2](https://github.com/facebookresearch/dinov2) (ViT-B/14 with registers), which has 87 million weights and would be far too large for beaker. Its code and its weights have the Apache License 2.0, and its authors trained it on photos without any labels. So everything that the teacher knows about joints comes from our own labels. `detector_model/joints/teacher.py` fine-tunes it on a square of 448 pixels around the bird, for 80 epochs, with lower learning rates for the early layers and the same loss as for the head. That takes 20 to 45 minutes on a GPU.
+The teacher is [DINOv2](https://github.com/facebookresearch/dinov2) (ViT-B/14 with registers), which has 87 million weights and would be far too large for beaker. Its code and its weights have the Apache License 2.0, and its authors trained it on photos without any labels. So everything that the teacher knows about joints comes from our own labels. `models/detector/training/joints/teacher.py` fine-tunes it on a square of 448 pixels around the bird, for 80 epochs, with lower learning rates for the early layers and the same loss as for the head. That takes 20 to 45 minutes on a GPU.
 
 Five teachers were trained in the same cross-validation as the head, with only the 456 labeled birds of the first round for each. Every joint is better than with the head:
 
@@ -316,9 +316,9 @@ The wider head isn't better: feet +0.7 points (−3.6 to 5.7) and wings −2.1 (
 
 The new head is trained on all 869 labeled birds and 1,000 marked ones with their wings masked. For this, a teacher was trained on all labeled birds, and marked the birds. None of the training birds or marked birds is by a photographer of dev or a test. As in the first round, the head with seed 0 is the one that we would release, which we wrote down before looking at its results on dev.
 
-![Losses of the teacher and of the head, and errors of the head, by epoch](../models/joints-second-training.svg)
+![Losses of the teacher and of the head, and errors of the head, by epoch](joints-second-training.svg)
 
-The figure shows the training of the last teacher, and the one of the head with three seeds. The loss on dev doesn't change much after epoch 40, while the one on the training birds keeps falling, and the share of found joints within 10% stays about the same. The first log of the head had only three points, so we trained it again with the same recipe and seeds, and with results on dev after every four epochs. These are the curves in the figure, and `detector_model/results/joints-second-0.jsonl` to `-2.jsonl` have the numbers. The repetition ended with 92.1, 93.4 and 93.2% of the found joints within 10% on dev, and the original runs with 91.6, 93.7 and 94.0%. During the training, a joint counts as found above a limit of 0, and close-ups are only for comparison. All results below are from the original head with seed 0, which wasn't replaced.
+The figure shows the training of the last teacher, and the one of the head with three seeds. The loss on dev doesn't change much after epoch 40, while the one on the training birds keeps falling, and the share of found joints within 10% stays about the same. The first log of the head had only three points, so we trained it again with the same recipe and seeds, and with results on dev after every four epochs. These are the curves in the figure, and `models/detector/training/results/joints-second-0.jsonl` to `-2.jsonl` have the numbers. The repetition ended with 92.1, 93.4 and 93.2% of the found joints within 10% on dev, and the original runs with 91.6, 93.7 and 94.0%. During the training, a joint counts as found above a limit of 0, and close-ups are only for comparison. All results below are from the original head with seed 0, which wasn't replaced.
 
 The limit for the visibility is from the cross-validation: 0.75 is the lowest one, in steps of 0.05, at which neither the hidden joints of all kinds nor the hidden feet of standing birds or of flying birds are reported more often than by the head of the first round with its limit of 0.6. All numbers are means of two seeds over the 550 birds.
 
@@ -379,7 +379,7 @@ With the first margins, a candidate that is as good as the cross-validation says
 
 The constant for the legs of flying birds is a separate question, which doesn't decide about the head: beaker should only use it if, among the flying test birds, at least 10 points more of the visible feet are found within 10% and at most 15% of the hidden ones are reported.
 
-`detector_model/joints/second_test.py` checks the criteria. The number for the first one comes from the rigs of the branch.
+`models/detector/training/joints/second_test.py` checks the criteria. The number for the first one comes from the rigs of the branch.
 
 ### Results of the second test
 

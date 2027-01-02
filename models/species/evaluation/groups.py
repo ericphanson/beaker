@@ -4,7 +4,7 @@
 # ///
 """Compare the present and the small species model for groups of birds: families, regions, sizes, and how common a species is.
 
-    uv run evaluation/species/groups.py ANSWERS --tables TABLES --out evaluation/species/results/groups.csv
+    uv run models/species/evaluation/groups.py ANSWERS --tables TABLES --out models/species/evaluation/results/groups.csv
 
 ANSWERS has the answers of both models for each photo of the validation set (dev) and the test set, by name, and TABLES has the
 tables of pack.py with the location and the bounding box of each bird. They aren't in this repository.
@@ -43,7 +43,7 @@ def bins(value: pl.Expr, edges: list[int], unit: str) -> pl.Expr:
 
 
 def region(lat: pl.Expr, lon: pl.Expr) -> pl.Expr:
-    """The same rectangles as in species_model/evaluate.py."""
+    """The same rectangles as in models/species/training/evaluate.py."""
     return (
         pl.when(lat.is_null() | lat.is_nan())
         .then(pl.lit("unknown"))

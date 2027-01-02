@@ -1,4 +1,4 @@
-//! The stages in photos are those of `detector_model/stages/stages.py`, where the rules were tested.
+//! The stages in photos are those of `models/detector/training/stages/stages.py`, where the rules were tested.
 //!
 //! `stages.png` has no photos, but what the model saw in 40 x 40 cells of each of these photos on iNaturalist
 //! (`https://www.inaturalist.org/photos/NUMBER`): 13336179 by Lera Miles, 236323205 by María Zeta, 249506478 by Anne Parker,
@@ -18,7 +18,7 @@ struct Expected {
     birds: Vec<[f32; 4]>,
 }
 
-/// What the model saw in some photos, and what the original finds in it (`detector_model/stages/examples.py`).
+/// What the model saw in some photos, and what the original finds in it (`models/detector/training/stages/examples.py`).
 #[test]
 fn the_bands_of_photos_are_those_of_the_original() {
     let all: Vec<Expected> = serde_json::from_str(include_str!("stages.json")).unwrap();

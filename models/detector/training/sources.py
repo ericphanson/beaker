@@ -57,7 +57,7 @@ def order(key: str) -> str:
 
 
 def evaluated(who: str) -> str:
-    """How evaluation/detector/files.parquet names a photographer."""
+    """How models/detector/evaluation/files.parquet names a photographer."""
     return hashlib.sha256(f"beaker detector {who}".encode()).hexdigest()[:10]
 
 

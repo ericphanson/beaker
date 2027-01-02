@@ -97,9 +97,9 @@ In photos with birds, about half of the doubtful birds are false positives, and 
 
 Orientations are given as angles in degrees, measured clockwise from the positive horizontal axis: 0 means facing right, 90 facing down, 180 facing left, and 270 facing up. For a bird, this is the direction from the tail to the head, and for a head, the direction from the eye to the beak.
 
-The pose of a bird is reported if its confidence is at least 0.502, or 0.72 for flying birds. For the habitat, the threshold is 0.322. These thresholds can't be changed, but you can filter the [JSON output](json.md#recipes) if you need a higher confidence. We evaluated both without the options above ([results](../evaluation/detector/PLAN-small.md#thresholds-for-poses-and-habitats)). With `--close-ups`, a bird keeps the pose from the full photo. With `--small-birds`, the pose of a bird that was found in a tile is based on that tile. The habitat always comes from the full photo.
+The pose of a bird is reported if its confidence is at least 0.502, or 0.72 for flying birds. For the habitat, the threshold is 0.322. These thresholds can't be changed, but you can filter the [JSON output](json.md#recipes) if you need a higher confidence. We evaluated both without the options above ([results](../models/detector/evaluation/PLAN-small.md#thresholds-for-poses-and-habitats)). With `--close-ups`, a bird keeps the pose from the full photo. With `--small-birds`, the pose of a bird that was found in a tile is based on that tile. The habitat always comes from the full photo.
 
-The [evaluation of the rules](../evaluation/detector/RESULTS.md) explains how we chose them and how well they worked with the detector of beaker 0.7. We chose the thresholds again for the [present detector](../evaluation/detector/PLAN-small.md).
+The [evaluation of the rules](../models/detector/evaluation/RESULTS.md) explains how we chose them and how well they worked with the detector of beaker 0.7. We chose the thresholds again for the [present detector](../models/detector/evaluation/PLAN-small.md).
 
 ## Flowers and wallpaper
 
@@ -197,7 +197,7 @@ You can replace each model with your own ONNX file. `detect`, `identify`, `cull`
 
 The options and variables for the cutout model also apply to `cutout --any-subject`, which otherwise uses a model of its own.
 
-The model has to have the same inputs and outputs as the one it replaces, but a cutout model without the input for the bounding box works as well. The models for joints and for water and ground are additions to the detector and only work with the version for which they were made, so `animate` and `detect --joints` can't be used with another detector. [`species_model/README.md`](../species_model/README.md#onnx-file) documents them for the species model. Beaker refuses species models that were made for version 0.8.0 or earlier, because they expect another value for an unknown location. `tools/finish.py identify OLD.onnx --name NAME --out DIR` in [beaker's repository](../tools/finish.py) converts them. `beaker version` shows which models and environment variables are in use, and the [JSON output](json.md) says which version, model and options each result comes from.
+The model has to have the same inputs and outputs as the one it replaces, but a cutout model without the input for the bounding box works as well. The models for joints and for water and ground are additions to the detector and only work with the version for which they were made, so `animate` and `detect --joints` can't be used with another detector. [`models/species/training/README.md`](../models/species/training/README.md#onnx-file) documents them for the species model. Beaker refuses species models that were made for version 0.8.0 or earlier, because they expect another value for an unknown location. `tools/finish.py identify OLD.onnx --name NAME --out DIR` in [beaker's repository](../tools/finish.py) converts them. `beaker version` shows which models and environment variables are in use, and the [JSON output](json.md) says which version, model and options each result comes from.
 
 ## Upgrading from 0.8
 

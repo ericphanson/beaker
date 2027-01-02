@@ -1,6 +1,6 @@
 """Compare detectors as teachers: which one finds most birds on development photos at an equal number of false boxes?
 
-    python teachers.py fetch --data DIR        photos: the detector's validation split, and `dev` of evaluation/detector
+    python teachers.py fetch --data DIR        photos: the detector's validation split, and `dev` of models/detector/evaluation
     python teachers.py run --data DIR --checkpoint final.pth --dfine D-FINE NAME...
     python teachers.py show --data DIR NAME...
 
@@ -220,7 +220,7 @@ def network(name: str, args, every: bool = False):
         import rfdetr
 
         if kind == "now":
-            sys.path.insert(0, str(HERE.parents[2] / "archive" / "detector_v2"))
+            sys.path.insert(0, str(HERE.parents[3] / "archive" / "detector_v2"))
             from model import load
 
             model, bird = load(args.checkpoint), 0

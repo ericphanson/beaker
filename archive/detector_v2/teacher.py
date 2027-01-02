@@ -23,7 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import cv2
-sys.path.append(str(Path(__file__).resolve().parents[2] / "detector_model"))  # data.py and metrics.py
+sys.path.append(str(Path(__file__).resolve().parents[2] / "models/detector/training"))  # data.py and metrics.py
 import metrics
 import numpy as np
 import pandas as pd

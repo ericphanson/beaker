@@ -1,4 +1,4 @@
-//! The joints of a bird, as the detector finds them. `docs/training/joints.md` defines them.
+//! The joints of a bird, as the detector finds them. `models/detector/training/joints/README.md` defines them.
 
 use serde::{Deserialize, Serialize};
 

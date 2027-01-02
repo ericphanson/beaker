@@ -29,7 +29,7 @@ import onnxruntime
 from PIL import Image, ImageOps
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[1] / "docs/blur-score"))
+sys.path.insert(0, str(HERE.parent / "sharpness/blur-score"))
 import regions  # noqa: E402
 
 cv2.setNumThreads(1)

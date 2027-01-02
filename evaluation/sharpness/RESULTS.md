@@ -34,7 +34,7 @@ beaker 0.7, "sharp", "soft" and "blurred", and about the measure, which is the s
 ## Third round: when to say nothing
 
 Beaker 0.7 labeled every head as "sharp", "soft" or "blurred", so two shots that look the same could get different labels if their blur was
-close to a limit. Now a head is "sharp" if its [detail](../../docs/blur-score/README.md#labels) (√size / edge width) is at least 20, and
+close to a limit. Now a head is "sharp" if its [detail](blur-score/README.md#labels) (√size / edge width) is at least 20, and
 "blurred" if it is at most 3. The [plan](PLAN.md#third-round) says how we chose these limits on 978 labeled heads, so that each word would be
 right in 95% of the cases. A word is right if both labels of the head are the same as this word. Heads with two different labels are not counted.
 
@@ -342,7 +342,7 @@ made at commit 048e868). The numbers say by how much its kappa with the judges, 
 | Second blur 2 px | – | −0.003, −0.110 | kept, although 1 px has a better AUC on the labels, by 1.8 points (0.4–3.7): to take it would be tuning |
 | Worst direction | −0.070 (−0.131 to −0.013) | – | kept |
 | … and its 2% | −0.006; 8 of 1,047 verdicts change | 0, 0 | kept: a direction without edges has no ratio |
-| Noise check: `NOISY` | −0.018 (−0.048 to 0.010); 7 of 1,047 birds go from sharp to blurred or back | −0.013, −0.008 | kept: without it, heads blurred by 8 px in noise of 10 have a blur of 9 instead of 99 ([synthetic](../../docs/blur-score/README.md#evidence)) |
+| Noise check: `NOISY` | −0.018 (−0.048 to 0.010); 7 of 1,047 birds go from sharp to blurred or back | −0.013, −0.008 | kept: without it, heads blurred by 8 px in noise of 10 have a blur of 9 instead of 99 ([synthetic](blur-score/README.md#evidence)) |
 | … blocks of 8 px, flattest tenth | – | −0.025, −0.021; −0.008, −0.014 | kept |
 | `EVEN` | 0; one bird changes, and wrongly | 0, 0 | kept |
 | `STRONGEST_NOISE` | no verdict changes in 1,047 birds and 768 copies made worse. But the blur of one bird without a head goes from 34 to 100, that of one sharp square from 40 ([after.py](after.py)), and that of the grass in `example.jpg` from 8 | nothing | **removed**, as the plan says, and with it the test on that grass |

@@ -1,6 +1,6 @@
 # View, contact, activity and light
 
-**We didn't train this model, because the scenes don't need it.** Animated scenes let birds walk, swim, sit on a wire or circle in the air. The idea was a small addition to the detector, next to the [joints](joints.md), that describes each bird further:
+**We didn't train this model, because the scenes don't need it.** Animated scenes let birds walk, swim, sit on a wire or circle in the air. The idea was a small addition to the detector, next to the [joints](../joints/README.md), that describes each bird further:
 
 - **View:** whether the bird points toward the camera or away from it, and whether we see it from above or from below
 - **Contact:** whether it swims, wades or stands, and the line where it meets the water, the ground or the branch
@@ -9,7 +9,7 @@
 
 We answered these questions by hand first, and compared scenes with and without the answers. The joints and the cutouts already contain most of what the scenes use.
 
-[scenes.md](../scenes.md) describes how scenes work without it.
+[scenes.md](../../../../docs/scenes.md) describes how scenes work without it.
 
 ## What the answers change in a scene
 
@@ -28,7 +28,7 @@ Only the view helped. Three of the five birds that gained point toward the camer
 
 ## Whether people would agree on the answers
 
-Two agents (Claude Sonnet) labeled the same 60 birds independently, with the instructions in [LABELS.md](../../detector_model/details/LABELS.md). 24 were training birds of the joints, and 36 came from a search for photos whose description mentions a rare activity. We set the limits before the labels were made. One bird was too blurred for one of them, which leaves 59.
+Two agents (Claude Sonnet) labeled the same 60 birds independently, with the instructions in [LABELS.md](LABELS.md). 24 were training birds of the joints, and 36 came from a search for photos whose description mentions a rare activity. We set the limits before the labels were made. One bird was too blurred for one of them, which leaves 59.
 
 | | Agreement | Limit | |
 |---|---|---|---|
@@ -68,6 +68,6 @@ So the joints are good enough to rank birds, but a fixed threshold also catches 
 - Nobody checked the answers by hand a second time. Six of the 101 birds are second copies of the same photos.
 - We judged the cutouts of water birds on small pictures, where an error of 1% or 2% of the bird's size can't be seen.
 - Only 8 birds in the check of the view point toward the camera or away from it. If scenes with walking birds become important, a trained output for the view is the first thing to reconsider. The labelers agreed well on it.
-- `detector_model/details/sheets.py` makes the pages for the labelers, and `answers.py` compares their answers.
+- `models/detector/training/details/sheets.py` makes the pages for the labelers, and `answers.py` compares their answers.
 
 The five photos are from iNaturalist and in the public domain (CC0): [82357337](https://www.inaturalist.org/photos/82357337), [746739327](https://www.inaturalist.org/photos/746739327), [547220272](https://www.inaturalist.org/photos/547220272), [369333928](https://www.inaturalist.org/photos/369333928) and [634996145](https://www.inaturalist.org/photos/634996145).

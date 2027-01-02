@@ -24,7 +24,7 @@ import torch
 import torch.nn.functional as F
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(1, str(HERE.parent / "evaluation" / "detector" / "small"))
+sys.path.insert(1, str(HERE.parent / "evaluation" / "small"))
 from data import BIRD, Pack, decode  # noqa: E402
 from teachers import LEAST, QUARTERS, WHOLE  # noqa: E402
 

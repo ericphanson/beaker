@@ -6,8 +6,8 @@
 
     uv run compare_detectors.py DATA TABLES FIRST OTHER... --set dev|test --out OUT.json
 
-DATA is the directory of the detector's training data (detector_model/README.md). FIRST and OTHER are names of detectors, and all changes are
-in comparison with FIRST. Recall is the mean over eight rates of false positives, as in detector_model/dev.py. The intervals come from random
+DATA is the directory of the detector's training data (models/detector/training/README.md). FIRST and OTHER are names of detectors, and all changes are
+in comparison with FIRST. Recall is the mean over eight rates of false positives, as in models/detector/training/dev.py. The intervals come from random
 samples of the photographers. Where a photographer is unknown, as for all photos of flocks, each photo counts as one of its own, so these
 intervals may be too narrow."""
 
@@ -20,8 +20,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path += [str(ROOT / "detector_model"), str(ROOT / "evaluation/detector/small")]
+ROOT = Path(__file__).resolve().parents[3]
+sys.path += [
+    str(ROOT / "models/detector" / name) for name in ("training", "evaluation/small")
+]
 
 import metrics
 import teachers
@@ -71,7 +73,7 @@ def test_photos(data: Path) -> list[dict]:
                 "whole": True,
             }
         )
-    folder = ROOT / "evaluation/detector"
+    folder = ROOT / "models/detector/evaluation"
     files = pd.read_parquet(folder / "files.parquet")
     files = files[(files.split == "test2") & (files.source != "commons")]
     labels = pd.read_parquet(folder / "labels.parquet")
@@ -320,7 +322,7 @@ def main() -> None:
     }
     first = habitats[args.names[0]]
     seen = set(zip(first.folder, first.id))
-    files = pd.read_parquet(ROOT / "evaluation/detector/files.parquet")
+    files = pd.read_parquet(ROOT / "models/detector/evaluation/files.parquet")
     person = dict(zip(files.id, files.source + files.group.astype(str)))
     if args.set == "test":
         sets = {"test": test_photos(args.data)}

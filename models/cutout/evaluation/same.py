@@ -4,7 +4,7 @@
 # ///
 """Whether two runs gave the same masks, such as one on a CPU and one on a GPU.
 
-uv run evaluation/cutout/same.py DATA/runs/ONE/dev DATA/runs/OTHER/dev
+uv run models/cutout/evaluation/same.py DATA/runs/ONE/dev DATA/runs/OTHER/dev
 """
 
 import json

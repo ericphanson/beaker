@@ -1,4 +1,4 @@
-"""Choose the numbers for export.py by the rules of ../../evaluation/detector/PLAN-small.md.
+"""Choose the numbers for export.py by the rules of ../evaluation/PLAN-small.md.
 
     python choose.py --data DIR NAME ...        reads dev-NAME.parquet and val2-NAME.parquet, and dev-now and val2-now
 
@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(1, str(HERE.parent / "evaluation" / "detector" / "small"))
+sys.path.insert(1, str(HERE.parent / "evaluation" / "small"))
 import dev  # noqa: E402
 import metrics  # noqa: E402
 import teachers  # noqa: E402

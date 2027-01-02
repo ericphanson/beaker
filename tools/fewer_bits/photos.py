@@ -9,7 +9,7 @@ import pandas as pd
 import torch
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
-sys.path.append(str(Path(__file__).resolve().parents[2] / "species_model"))
+sys.path.append(str(Path(__file__).resolve().parents[2] / "models/species/training"))
 from finish import IMAGENET
 
 SIDE = 640  # of the detector's input

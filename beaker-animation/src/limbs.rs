@@ -1,8 +1,8 @@
 //! Which of the joints that the detector has found can be used. About 40% of birds have at least one joint in a wrong place,
 //! so a limb whose joints cannot all be right is left out. Then it does not move, or the outline tells where it is.
 //!
-//! All limits were chosen on birds with labeled joints (`docs/training/joints.md`). Lengths are fractions of the longer side of the
-//! bird.
+//! All limits were chosen on birds with labeled joints (`models/detector/training/joints/README.md`). Lengths are fractions of
+//! the longer side of the bird.
 
 use beaker_collage::geometry::Point;
 use beaker_collage::joints::Mark;
@@ -38,7 +38,7 @@ const FROM_TAIL: f32 = 0.1;
 const NEAR_OTHERS: f32 = 0.12;
 const UNSEEN: f32 = -2.0;
 /// Hips and feet of birds in the air count as visible from this value on. The detector is too careful there
-/// (`docs/training/joints.md`).
+/// (`models/detector/training/joints/README.md`).
 const SEEN_IN_AIR: f32 = -1.25;
 /// The outline and the detector mean the same foot if they are at most this far apart.
 const SAME: f32 = 0.08;

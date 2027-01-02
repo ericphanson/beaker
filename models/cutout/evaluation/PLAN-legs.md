@@ -2,7 +2,7 @@
 
 The cutout model of [PLAN-small-model.md](./PLAN-small-model.md) loses a leg of about a quarter of the birds that have thin legs
 ([RESULTS.md](./RESULTS.md#legs-beaks-and-tails)). We trained it further, with more outlines drawn by people and with a loss for thin parts
-([cutout_model/](../../cutout_model/README.md#version-2-fewer-lost-legs)). This file sets the final test of the second version against the
+([models/cutout/training/](../training/README.md#version-2-fewer-lost-legs)). This file sets the final test of the second version against the
 first one. It was committed before anybody opened the photos. The photos, labels and measures are those of [PLAN.md](./PLAN.md), and legs
 are measured as described in [thin.py](./thin.py).
 
@@ -27,7 +27,7 @@ not seen them. In 2 photos of Open Images, the "bird" is food. `checks/sealed-3-
 
 ## Runs
 
-All runs get the same boxes from `beaker detect`, and the cutouts come from [evaluate.py](../../cutout_model/evaluate.py), as for
+All runs get the same boxes from `beaker detect`, and the cutouts come from [evaluate.py](../training/evaluate.py), as for
 `sealed-2`. The architecture of both versions is the same, so size, speed and memory are not measured again.
 
 | Name | Model |
@@ -67,7 +67,7 @@ be about 1.5 times as wide.
 according to its outline. The judge ranks the cutouts and notes defects, and the names are uncovered after the answers are committed. If
 `legs` looks worse than `small-768` in more photos than it looks better, with a 95% interval that excludes a tie, the first version stays.
 
-The cutouts don't come from `beaker cutout` as the [protocol](../README.md#protocol) asks, since the program has to be built with a model
+The cutouts don't come from `beaker cutout` as the [protocol](../../../evaluation/README.md#protocol) asks, since the program has to be built with a model
 first. If the second version passes, the program has to repeat the result of `legs` on the validation photos.
 
 We also report, without a criterion: the failure rate in each subgroup of `score.py`, all measures for `lite` and `isnet`, the thin pixels kept, the error at the outline and on the reduced

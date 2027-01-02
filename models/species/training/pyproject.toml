@@ -24,4 +24,4 @@ dependencies = [
 package = false
 
 [tool.uv.sources]
-rfdetr = { path = "../archive/detect_rfdetr/rfdetr", editable = true }
+rfdetr = { path = "../../../archive/detect_rfdetr/rfdetr", editable = true }

@@ -8,7 +8,7 @@ to SIDE pixels. On each side, we add a margin of MARGIN, as a fraction of the lo
 beaker uses, to leave room for random crops during training. Areas outside the photo are filled with gray.
 
 The worker processes download, decode, crop and save the photos, and the main process runs the detector on the GPU. This
-script needs the Python environment of ../archive/detector_v2. An RTX 4090 with 16 CPU cores processes about 600 photos per second.
+script needs the Python environment of ../../../archive/detector_v2. An RTX 4090 with 16 CPU cores processes about 600 photos per second.
 Without a GPU, the detector runs on the CPU, which is only practical for a few thousand photos.
 """
 
@@ -145,7 +145,7 @@ def worker(
 def detect(checkpoint: Path, slots: np.ndarray, shared: dict, workers: int) -> None:
     import torch
 
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "archive" / "detector_v2"))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "archive" / "detector_v2"))
     from model import load, normalise
 
     device = "cuda" if torch.cuda.is_available() else "cpu"

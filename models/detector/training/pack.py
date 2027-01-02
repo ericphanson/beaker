@@ -4,7 +4,7 @@
 # ///
 """Pack the photos and bounding boxes of all sources into two files per split.
 
-    uv run detector_model/pack.py --data DIR --out DIR [--only train|test]
+    uv run models/detector/training/pack.py --data DIR --out DIR [--only train|test]
 
 Two large files are much faster to copy to a rented GPU than 100,000 small ones. For each split, this writes
 `<split>.bin` (the concatenated JPEG files) and `<split>.parquet` (one row per photo). README.md lists the sources and

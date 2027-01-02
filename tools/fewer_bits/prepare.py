@@ -1,12 +1,12 @@
 """Chooses the photos for collect.py, and stores them as each model gets them.
 
-    python prepare.py detect PACK --out DETECT              # 560 training photos of the detector (detector_model/pack.py)
-    python prepare.py identify CROPS --out IDENTIFY         # 3,000 validation crops of the species model (species_model/README.md)
+    python prepare.py detect PACK --out DETECT              # 560 training photos of the detector (models/detector/training/pack.py)
+    python prepare.py identify CROPS --out IDENTIFY         # 3,000 validation crops of the species model (models/species/training/README.md)
     python prepare.py cutout DETECT --birds BIRDS.parquet --out CUTOUT
     python prepare.py quality DETECT VAL2 --out QUALITY
 
-BIRDS.parquet has the detector's boxes for the photos in DETECT, from evaluation/fewer-bits/detect.py. VAL2 has the 1,947 validation
-photos of the second look in evaluation/detector/PLAN-small.md. None of these photos were part of a comparison that decided
+BIRDS.parquet has the detector's boxes for the photos in DETECT, from models/smaller-files/evaluation/detect.py. VAL2 has the 1,947 validation
+photos of the second look in models/detector/evaluation/PLAN-small.md. None of these photos were part of a comparison that decided
 something: the comparisons of the species model leave out the crops that we took from its validation set."""
 
 import argparse
@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 from PIL import Image
 
-sys.path.append(str(Path(__file__).resolve().parents[2] / "cutout_model"))
+sys.path.append(str(Path(__file__).resolve().parents[2] / "models/cutout/training"))
 
 DETECT = {"openimages": 120, "inat17": 130, "cub": 40, "nonbirds": 40, "inat-flocks": 130, "coco-bird": 50, "coco-nobird": 50}  # fmt: skip
 

@@ -1,6 +1,6 @@
 # Quality model
 
-The model behind `beaker quality`: a small network that copies the scores of [PaQ-2-PiQ](../archive/paq2piq/README.md), which beaker used until version 0.7. It is much faster and smaller to download, which matters
+The model behind `beaker quality`: a small network that copies the scores of [PaQ-2-PiQ](../../../archive/paq2piq/README.md), which beaker used until version 0.7. It is much faster and smaller to download, which matters
 in browsers and on phones.
 
 | | PaQ-2-PiQ | This model |
@@ -10,7 +10,7 @@ in browsers and on phones.
 | WebAssembly memory | 231 MB | **35 MB** |
 | ONNX Runtime on the CPU, 1 thread | 65 ms | **10 ms** |
 
-Times are for one photo of 224 × 224 pixels, without opening and resizing it, on an AMD EPYC 7702. [evaluation/quality](../evaluation/quality/RESULTS.md) has all results.
+Times are for one photo of 224 × 224 pixels, without opening and resizing it, on an AMD EPYC 7702. [models/quality/evaluation](../evaluation/RESULTS.md) has all results.
 
 ## The network
 
@@ -23,11 +23,11 @@ The same file works natively and in browsers. PaQ-2-PiQ needed a second version 
 
 ## Training
 
-[How the quality model was trained](../docs/training/quality.md) explains why we trained it like this.
+[How the quality model was trained](decisions.md) explains why we trained it like this.
 
 `prepare.py` downloads the photos of a list and stores each of them as a square of 224 pixels, together with a random crop. The list for the chosen model
 has 121,454 photos under CC BY or CC0: 103,941 from Open Images and 17,513 from iNaturalist. We left out photographers with photos in
-`evaluation/`, as far as we know their names. We missed 43 photographers of `series/`, so the test leaves out [their photos](../evaluation/quality/left-out.csv) instead.
+`evaluation/`, as far as we know their names. We missed 43 photographers of `evaluation/series/`, so the test leaves out [their photos](../evaluation/left-out.csv) instead.
 
 `train.py` shows both networks the same picture and trains the small one to return the same score (smooth L1 loss). It also has to predict the features of
 PaQ-2-PiQ's last layer, which is only needed for training. 30% of the pictures are crops, and half of the pictures are made worse on the GPU: blurred,
@@ -43,7 +43,7 @@ enlarged, noisy, compressed, too dark or too bright. Without them, most of the s
 
 The rows are in the order of the training. The results are for 1,648 validation photos by other photographers.
 
-![Training curves](../docs/models/quality-training.svg)
+![Training curves](quality-training.svg)
 
 **Why HGNetV2 b0?** Both networks copied the scores equally well in the pilots, but HGNetV2 b0 agreed better with people on KonIQ-10k and LIVE in the Wild,
 two datasets of photos with ratings. It is 0.6 MB larger.
@@ -61,8 +61,8 @@ python prepare.py photos.parquet --out DATA
 python prepare.py photos.parquet --out DATA --split val2
 python train.py DATA --present quality-model-v1-web.onnx --out RUN --samples 9000000 --encoder hgnetv2_b0.ssld_stage2_ft_in1k
 python export.py RUN/last.pt --out quality-32-bit.onnx --photos DATA/val2.npy
-# Then round the weights (../tools/fewer_bits/README.md) and make the file for beaker
-../tools/finish.py quality ROUNDED.onnx --name quality-model-v2.1 --out .
+# Then round the weights (../../../tools/fewer_bits/README.md) and make the file for beaker
+../../../tools/finish.py quality ROUNDED.onnx --name quality-model-v2.1 --out .
 ```
 
 ## Data and license

@@ -19,9 +19,9 @@ Between `photos` and `verdicts`, beaker runs in DIR, built with `facts.patch`:
     mkdir cutouts; facts one.jsonl cutouts > facts.jsonl    (cargo build --release -p beaker --example facts)
     material draw DIR CUTOUT
 
-TABLES has photos.parquet of `species_model/table.py` and crops.parquet of `cutout_model/prepare.py`. SEEN is a text file with the
+TABLES has photos.parquet of `models/species/training/table.py` and crops.parquet of `models/cutout/training/prepare.py`. SEEN is a text file with the
 numbers of photos on iNaturalist that somebody has looked at, or that another evaluation uses. CUTOUT is the folder that
-`../cutout/fetch.py` fills.
+`models/cutout/evaluation/fetch.py` fills.
 """
 
 import argparse
@@ -39,6 +39,7 @@ import polars as pl
 from PIL import Image
 
 HERE = Path(__file__).resolve().parent
+CUTOUTS = HERE.parents[1] / "models" / "cutout" / "evaluation"
 POOL, BIRDS = HERE / "pool.parquet", HERE / "birds.csv"
 PARTS = {"dev": "dev", "test": "sealed-1"}
 SALT = "beaker collage 1"
@@ -82,7 +83,7 @@ def order(frame: pl.DataFrame, by: str = "id") -> pl.DataFrame:
 
 
 def choose_photos(tables: Path, seen: Path) -> None:
-    listed = pl.read_parquet(HERE.parent / "cutout" / "files.parquet")
+    listed = pl.read_parquet(CUTOUTS / "files.parquet")
     known = set(re.findall(r"\d+", seen.read_text()))
     known |= set(listed["id"].str.extract(r"^inat-(\d+)$").drop_nulls())
     sharpness = pl.read_parquet(HERE.parent / "sharpness" / "files.parquet")
@@ -426,11 +427,11 @@ COLUMNS = [
 
 
 def listed_ids() -> list[str]:
-    return pl.read_parquet(HERE.parent / "cutout" / "files.parquet")["id"].to_list()
+    return pl.read_parquet(CUTOUTS / "files.parquet")["id"].to_list()
 
 
 def listed_rows() -> list[tuple]:
-    listed = pl.read_parquet(HERE.parent / "cutout" / "files.parquet")
+    listed = pl.read_parquet(CUTOUTS / "files.parquet")
     return listed.select("cut_off", "occluded").rows()
 
 

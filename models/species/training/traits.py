@@ -7,17 +7,17 @@
 # ///
 """Make the table with the size and the way of life of each species that the library contains, and test it.
 
-    species_model/traits.py make --sources DIR
-    species_model/traits.py test --sources DIR
-    species_model/traits.py show --sources DIR "Cygnus olor" "Troglodytes aedon"
-    species_model/traits.py count CROPS.parquet...
+    models/species/training/traits.py make --sources DIR
+    models/species/training/traits.py test --sources DIR
+    models/species/training/traits.py show --sources DIR "Cygnus olor" "Troglodytes aedon"
+    models/species/training/traits.py count CROPS.parquet...
 
 `make` writes beaker/src/traits.txt, which has the families, genera and species in the order of
 beaker/src/families.txt. `test` compares it with other sources, and `show` prints how a species was found.
 All three download the sources into DIR, unless they are there already. `count` writes traits_photos.csv
 from the tables of `pack.py`, in how many photos of a species the detector found more than one bird.
 
-species_model/README.md describes the sources, their licenses, and the result.
+models/species/training/README.md describes the sources, their licenses, and the result.
 """
 
 import argparse
@@ -32,9 +32,10 @@ import numpy as np
 import pandas as pd
 import pypdf
 
-HERE = Path(__file__).parent
-FAMILIES = HERE.parent / "beaker/src/families.txt"
-TABLE = HERE.parent / "beaker/src/traits.txt"
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+FAMILIES = ROOT / "beaker/src/families.txt"
+TABLE = ROOT / "beaker/src/traits.txt"
 PHOTOS = HERE / "traits_photos.csv"
 MOVES = HERE / "traits_moves.csv"
 
@@ -494,7 +495,7 @@ if __name__ == "__main__":
     command = commands.add_parser("count")
     command.add_argument("crops", type=Path, nargs="+")
     command.add_argument(
-        "--species", type=Path, default=HERE.parent / "beaker-gui/assets/species.txt"
+        "--species", type=Path, default=ROOT / "beaker-gui/assets/species.txt"
     )
     command.set_defaults(run=count)
     args = parser.parse_args()

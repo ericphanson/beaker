@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).parents[2] / "archive" / "detector_v2"))
+sys.path.insert(0, str(Path(__file__).parents[4] / "archive" / "detector_v2"))
 from heads import HIDDEN, best_strength, fit, folds  # noqa: E402
 from train_heads import (  # noqa: E402
     CLASSES,

@@ -29,7 +29,7 @@ count as "nothing shown": `captive` (zoo, in the hand) and `no scene` (blurred o
 | Test | the test half: 2,082 photos, 1,525 of them in part R | scored once |
 | Several birds | 150 photos from a set of flocks of the same project, with two or more boxed birds, up to 3 birds from each | scored once, after the test half |
 | CC0 | 150 random ones of the 260 CC0 photos from iNaturalist that beaker's collages are made of, at up to 2048 pixels | scored once, after the test half |
-| Other sites | 60 photos of PASCAL VOC 2012 (Flickr) and 60 of Wikimedia Commons, from the development parts of [`cutout/`](../cutout/PLAN.md) and [`sharpness/`](../sharpness/PLAN.md) | scored once, after the test half |
+| Other sites | 60 photos of PASCAL VOC 2012 (Flickr) and 60 of Wikimedia Commons, from the development parts of [`models/cutout/evaluation/`](../../../cutout/evaluation/PLAN.md) and [`evaluation/sharpness/`](../../../../evaluation/sharpness/PLAN.md) | scored once, after the test half |
 
 - The labels were made by a Claude model with a written guide, one label per photo. A second labeler agreed on the pose of
   98 of 100 random photos, and with one of the first labeler's habitats on 91 to 93%. Those are the ceilings.
@@ -118,7 +118,7 @@ development photos of part R.
 - The best pose head of all reached 87.9% (layers 6, 9 and 12, all regions, 64 hidden units), the one chosen 87.5%. The
   best linear head had 87.2%, more than the 0.5 points allowed below the best. For habitat the best had 81.8% and the
   one chosen 81.4%.
-- The heads are in [`archive/detector_v2/heads.json`](../../archive/detector_v2/heads.json).
+- The heads are in [`archive/detector_v2/heads.json`](../../../../archive/detector_v2/heads.json).
 
 ## Corrections and changes after the test
 

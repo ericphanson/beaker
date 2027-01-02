@@ -3,9 +3,9 @@
 # requires-python = ">=3.12"
 # dependencies = ["matplotlib==3.10.8", "numpy>=2"]
 # ///
-"""Plot the trainings of the small detector from the logs in results/, in the style of ../tools/plots.py.
+"""Plot the trainings of the small detector from the logs in results/, in the style of ../../../tools/plots.py.
 
-detector_model/plots.py [--png DIR]       makes docs/models/small-detector-training.svg
+models/detector/training/plots.py [--png DIR]       makes models/detector/training/small-detector-training.svg
 """
 
 import json
@@ -16,7 +16,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(
-    0, str(HERE.parent / "tools")
+    0, str(HERE.parents[2] / "tools")
 )  # before this directory, which has a plots.py too
 import plots  # noqa: E402
 from plots import AQUA, BLUE, GRAY, ORANGE, figure, label, plot, running_median  # noqa: E402
@@ -49,7 +49,7 @@ def curve(axes, name: str, loss: str, start: float, color: str) -> None:
     axes.plot(seen, running_median(values, 9), color=color)
 
 
-@plot
+@plot("detector/training")
 def small_detector_training():
     """The losses of all four trainings, and the birds found on the validation photos."""
     fig, grid = figure(4, 2, height=11, sharex="col", width_ratios=(1, 2))

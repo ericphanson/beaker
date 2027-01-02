@@ -6,7 +6,7 @@
 
 `run` identifies the bird in each crop from pack.py twice, without and with the location. It accepts older files for browsers as
 well, which take one bird at a time. `thresholds` applies other thresholds to the same answers. `report` computes the criteria
-of evaluation/PLAN-smaller-models.md. The intervals contain 95% of 2,000 random samples of observers.
+of models/smaller-files/PLAN-smaller-models.md. The intervals contain 95% of 2,000 random samples of observers.
 """
 
 import argparse
