@@ -8,6 +8,9 @@ license.workspace      = true
 repository.workspace   = true
 authors.workspace      = true
 
+[features]
+flock = []
+
 [dependencies]
 ab_glyph = "0.2.31"
 anyhow = "1.0"

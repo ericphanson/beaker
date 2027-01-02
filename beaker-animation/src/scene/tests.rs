@@ -22,6 +22,7 @@ use crate::state::{Goes, State};
 #[path = "../../tests/common/mod.rs"]
 #[allow(dead_code)]
 mod common;
+mod flock;
 mod leave;
 mod play;
 

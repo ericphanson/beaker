@@ -47,6 +47,9 @@ pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
     if args.output.live().is_some() && brief.seconds.is_none() && !args.typed.contains("seconds") {
         args.seconds = LONG;
     }
+    if args.flock.is_some() && !args.typed.contains("birds") {
+        args.birds = 1000;
+    }
     let (args, brief) = (&args, &brief);
     check(args)?;
     // So that a mistake in this file is found before the photos are searched for birds.
@@ -127,7 +130,9 @@ pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
 
     let watch = progress::watch();
     watch.tell(Event::Arranging);
-    let film = if cast.birds.is_empty() {
+    let film = if let Some(design) = &args.flock {
+        in_flock(&cast, design, set, args, &watch)
+    } else if cast.birds.is_empty() {
         Err(anyhow!("no birds, so there is no animation"))
     } else if let Some(layout) = &args.layout {
         in_places(&cast, layout, args, &watch)
@@ -187,8 +192,20 @@ pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
 
 /// Reports options that contradict each other.
 fn check(args: &Animate) -> Result<()> {
-    let is_text = matches!(args.layout, Some(Layout::Shape(Shape::Text(_))));
-    check_usage(args.text.is_none() || is_text, "--text needs --layout text")?;
+    check_usage(
+        args.birds <= 50 || args.flock.is_some(),
+        "a scene has at most 50 birds, or use --flock",
+    )?;
+    check_usage(
+        args.flock.is_none() || args.output.live().is_none(),
+        "a flock needs a GIF, so end --output in .gif",
+    )?;
+    let is_text = args.flock.as_deref() == Some("text")
+        || matches!(args.layout, Some(Layout::Shape(Shape::Text(_))));
+    check_usage(
+        args.text.is_none() || is_text,
+        "--text needs --layout text or --flock text",
+    )?;
     collage::check_text("--text", args.text.as_deref())?;
     collage::check_page(&args.page)?;
     let has_wind = matches!(args.layout, None | Some(Layout::Branch));
@@ -889,4 +906,127 @@ fn like_collage(args: &Animate) -> Collage {
         search: args.search,
         photos: args.photos.clone(),
     }
+}
+
+fn in_flock(
+    cast: &Cast,
+    design: &str,
+    set: Option<Set>,
+    args: &Animate,
+    watch: &Watch,
+) -> Result<Film> {
+    use beaker::animation::{gif, scene::flock};
+    use beaker::collage::{credit, Credit, Scenery};
+    let (stage, picture, background, from) = if let Some(set) = set {
+        let photo = set.photo;
+        let from = Credit::of(credit::Role::Background, name_of(&photo.path));
+        (set.stage, photo.pixels, Background::File(photo.path), from)
+    } else {
+        let place = match args.background {
+            Background::Scenery(place) => place,
+            _ => Scenery::Harbor,
+        };
+        let picture = image::load_from_memory(place.file())?.into_rgb8();
+        (
+            Stage::of(place),
+            picture,
+            Background::Scenery(place),
+            place.credit(),
+        )
+    };
+    let shape = match design {
+        "heart" => Some(Shape::Heart),
+        "silhouette" => Some(Shape::Bird(None)),
+        "text" => Some(Shape::Text(
+            args.text
+                .clone()
+                .context("use --text to give the flock a word")?,
+        )),
+        _ => None,
+    };
+    let choice = flock::Choice {
+        size: args.size,
+        seed: args.seed,
+        count: args.birds,
+        seconds: args.seconds,
+        light: args.light.unwrap_or(1.),
+        shape,
+    };
+    let mut fliers = flock::Fliers::new(&choice);
+    let mut decisions = Vec::new();
+    for bird in &cast.birds {
+        watch.check()?;
+        decisions.push(fliers.add(bird));
+    }
+    let moving = |k: usize| {
+        let reasons = decisions[k].as_ref().ok()?;
+        Some(Moving {
+            name: cast.birds[k].about.names.as_ref().map(|n| n.usual().into()),
+            verb: Some("flies in the flock".into()),
+            way: None,
+            ways: Vec::new(),
+            flaw: None,
+            place: None,
+            wish: None,
+            seed: None,
+            reasons: reasons.clone(),
+            events: Vec::new(),
+        })
+    };
+    let of_photos = of_photos(cast, |photo| {
+        let left = photo
+            .birds
+            .clone()
+            .filter_map(|k| decisions[k].as_ref().err().cloned());
+        InAnimation {
+            file: String::new(),
+            background: Some(from.name.to_string()),
+            credits: credit::credits([from.clone()]),
+            credits_files: Vec::new(),
+            stage: stage.scenery.is_none().then(|| stage.outline()),
+            birds: photo.birds.clone().filter_map(moving).collect(),
+            left_out: left
+                .chain(repeat_n(hidden(flock::LEFT_OUT), photo.unclear))
+                .collect(),
+            reasons: Vec::new(),
+        }
+    });
+    let mut flock = match fliers.film(&stage, picture) {
+        Ok(film) => film,
+        Err(error) => {
+            return Ok(Film {
+                gif: Err(error),
+                still: None,
+                of_photos,
+                birds: 0,
+            })
+        }
+    };
+    let mut still = None;
+    let frames = (args.seconds * FRAMES).round() as usize;
+    let colors = flock.colors();
+    let mut out = gif::Film::new(Vec::new(), args.size, (100. / FRAMES) as u16, colors)?;
+    for done in 0..frames {
+        watch.check()?;
+        watch.tell(Event::Drawing { done, all: frames });
+        let flights = flock.frame(done as f32 / (frames - 1) as f32);
+        let frame = flock.sky.paint(&flights);
+        out.add(&frame)?;
+        if args.page.credits.is_some() && done == frames * 3 / 5 {
+            still = Some(Still {
+                picture: frame,
+                background: background.clone(),
+                plants: Vec::new(),
+                birds: (0..cast.birds.len())
+                    .filter(|&k| decisions[k].is_ok())
+                    .collect(),
+            });
+        }
+    }
+    Ok(Film {
+        gif: out.finish(),
+        still,
+        of_photos,
+        birds: args.birds.into(),
+    })
 }

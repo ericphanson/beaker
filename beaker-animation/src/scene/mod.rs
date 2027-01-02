@@ -10,6 +10,8 @@ pub mod air;
 mod body;
 mod brief;
 pub mod explain;
+#[cfg(any(test, feature = "flock"))]
+pub mod flock;
 mod food;
 pub mod frame;
 mod habit;

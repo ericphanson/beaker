@@ -15,7 +15,7 @@ Upload `birds.js`, and write this where the animation should be:
 <script src="birds.js"></script>
 ```
 
-The animation is as wide as that place, and as smooth and as sharp as the screen allows, because the browser draws the birds while you look at them. A file of two minutes usually has less than 1 MB, of which about half is the background. A GIF of 36 seconds has up to 20 MB. All options of `beaker animate` work, except for `--explain`. The default length is 120 seconds, and another minute only adds about 30 KB. `--size` sets the shape of the picture. It also decides how many pixels the birds have in the file, which is enough for a place up to twice as wide.
+The animation is as wide as that place, and as smooth and as sharp as the screen allows, because the browser draws the birds while you look at them. A file of two minutes usually has less than 1 MB, of which about half is the background. A GIF of 36 seconds has up to 20 MB. The options `--flock`, `--input` and `--explain` only work for GIFs. The default length is 120 seconds, and another minute only adds about 30 KB. `--size` sets the shape of the picture. It also decides how many pixels the birds have in the file, which is enough for a place up to twice as wide.
 
 ## Options
 

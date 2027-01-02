@@ -238,6 +238,7 @@ beaker animate photos/ -o birds.gif --credits credits.pdf  # also make a page wi
 beaker animate photos/ -o ring.gif --layout ring           # a collage whose birds move in their places
 beaker animate --plan plan.json -o mine.gif                # a scene that you describe in a JSON file
 beaker animate photos/ -o food.gif --input food.json       # seeds fall, and birds come to eat them
+beaker animate photos/ --flock heart --seconds 15 -o heart.gif
 beaker animate photos/ -o birds.js                         # a script that draws the animation on your website
 ```
 
@@ -254,6 +255,8 @@ Beaker also decides what each bird does and where. To change that for the bird i
 It is a GIF of 36 seconds that repeats without a jump. Use `--seconds`, `--size` and `--birds` to change its length, its size and how many birds it can have. The same photos and options always give the same animation. To get a different one, use `--seed`.
 
 For a website, end the output file in `.js` or `.html`. Then the animation isn't a film: the browser draws the birds on a canvas, so it is smooth and sharp, and a file of two minutes has less than a tenth of the size of a GIF. [docs/guide/website.md](./docs/guide/website.md) explains how to put it into your page.
+
+**Flocks.** A single photo of a whole bird in flight, with both wings spread, is enough for a flock of 1,000 birds. Use `--flock free` to let them fly across the sky, `--flock heart` or `--flock silhouette` to trace a heart or the outline of a bird, or `--flock text --text FLY` for a short word. Use `--birds` to change the number. The default background is `harbor`. Flocks are available as GIFs.
 
 ## Output files
 

@@ -831,24 +831,37 @@ pub struct Animate {
     #[arg(long, default_value = "natural", value_parser = plot(), conflicts_with = "layout")]
     pub plot: Plot,
 
-    /// Show at most this many birds in the scene, from 1 to 50. If there are more, beaker chooses the clearest ones, of as
+    /// Make a GIF of a flock from photos of whole birds in flight with both wings spread. Fly freely or trace
+    /// a heart, the silhouette of a bird, or a word given with --text. Choose a background with open sky.
+    /// The default is 1,000 birds over the harbor. Use --birds and --background to change them
+    #[arg(long, value_parser = ["free", "heart", "silhouette", "text"], conflicts_with_all = [
+        "layout", "plot", "plan", "input", "side", "way", "often", "much", "speed", "wind", "decorations", "explain"
+    ])]
+    pub flock: Option<String>,
+
+    /// Number of birds in a flock, or the most birds in a scene (1 to 50). In a scene, beaker chooses the clearest ones, of as
     /// many species as possible. In photos of places, such as window or railing, a scene only has as many birds as have
     /// room there at their true size, unless you use this option: then, all birds get smaller until they fit
     #[arg(
         long,
         value_name = "N",
         default_value_t = 12,
-        value_parser = value_parser!(u8).range(1..=50),
+        value_parser = value_parser!(u16).range(1..),
         conflicts_with = "layout"
     )]
-    pub birds: u8,
+    pub birds: u16,
 
     /// Arrange the birds like beaker collage, and let them move in their places
     #[arg(long, value_parser = layout_that_moves())]
     pub layout: Option<Layout>,
 
-    /// The letters or numbers that the birds fill with --layout text, such as 2026
-    #[arg(long, value_name = "TEXT", required_if_eq("layout", "text"))]
+    /// Letters or numbers for --layout text or --flock text, such as 2026
+    #[arg(
+        long,
+        value_name = "TEXT",
+        required_if_eq("layout", "text"),
+        required_if_eq("flock", "text")
+    )]
     pub text: Option<String>,
 
     /// Don't identify the birds. Then, their species don't decide how large they are and how they move, and --layout class and

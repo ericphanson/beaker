@@ -354,6 +354,19 @@ Nine readers who knew nothing about beaker said what they understood, six with t
 - **Show why** is the same as `--explain`. Point at a bird or tap it to see all of its reasons, and the column beside the scene has those for the picture.
 - **Frames per second:** with `?fps` in the address of the website, a small text shows how many pictures the screen gets, how many frames are ready, and how often one was late.
 
+## Flocks in flight
+
+```bash
+beaker animate photos/ --flock heart --background harbor --seconds 15 -o heart.gif
+beaker animate photos/ --flock text --text FLY --background sky.jpg --birds 1500 -o word.gif
+```
+
+With `--flock free`, the birds cross the sky together. With `heart`, `text` or `silhouette`, they also trace a shape from the collage layouts. A short word leaves more room for turns. Beaker turns the silhouette to face up if that lets it fill more of the sky. Each closed line, including the inside of a letter, gets a share of the birds in proportion to its length. Each group follows its own line in [beaker-world](world.md#flocks-in-flight), so the birds never trace a line from one letter to the next.
+
+Use photos from below or the side that show the whole bird in flight with both wings spread. Beaker mixes copies of the birds that qualify. The output of `--json` explains each choice once per source bird. The default is 1,000 birds over the harbor. Choose a picture with open sky, or describe the sky in your own photo with `--stage`.
+
+The command enables the `flock` feature of `beaker-animation`. In `scene/flock.rs`, `Fliers::add` bends the mesh around the detected joints and saves each wing position at several sizes. `Film::frame` advances the simulation and projects each bird onto two rectangles joined along the body. `Sky::paint` draws them from back to front and leaves the foreground alone. A player can draw the same pictures and rectangles on the GPU. The background stays still. The flock leaves the frame before the GIF begins again. The script player for websites needs a fixed picture for each moving mesh, so the command only writes GIFs for flocks.
+
 ## A scene as a picture
 
 `beaker collage --layout scene` plans a scene like `beaker animate` and draws one moment of it. Both commands use the same code for that (`beaker-cli/src/commands/scene.rs`), so the same photos, background and seed give the same scene, except that a film has at most 12 birds by default and a picture up to 50.

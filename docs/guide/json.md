@@ -86,7 +86,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | `animation.credits[]` | Where the background and the plants in front come from. `role`, `name`, `kind`, `short`, `title`, `author`, `year`, `technique`, `museum`, `license` and `source` as in a line of [`beaker pictures --json`](#pictures), as far as they are known | |
 | `animation.credits_files[]` | Paths of the page that `--credits` makes: one PDF, or one PNG for each page | |
 | `animation.stage` | Where the `sky`, the `water`, the `ground` and the `horizon` are in your own photo, and how far the water and the ground go `across` it, in the format of [`--stage`](#your-own-photo-as-the-background-of-a-scene) | |
-| `animation.birds[]` | The birds from this photo that move. Birds that overlap in the photo share one entry | |
+| `animation.birds[]` | The birds from this photo that move. Birds that overlap in the photo share one entry. With `--flock`, each bird has one entry for all of its copies | |
 | `animation.birds[].name` | The name that `identify` found, in English if there is one. Omitted if even the family is uncertain | |
 | `animation.birds[].verb` | What the bird does in the scene, in one or two words, such as `swims` or `circles`. Omitted with `--layout` | |
 | `animation.birds[].way`, `animation.birds[].ways[]` | The same as a value of `--way`, such as `circle`, and all values that are possible for this bird in this scene or collage | |

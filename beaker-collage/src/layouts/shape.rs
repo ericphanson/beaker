@@ -46,6 +46,45 @@ const NEEDED: f32 = 0.8;
 /// The part of the shape that birds cover, for estimating their size.
 const COVERED: f32 = 0.7;
 
+impl Shape {
+    /// Closed lines around the shape, including holes in letters. For a silhouette, supply the birds to choose from.
+    pub fn outlines(&self, canvas: Point, birds: &[&Bird]) -> Result<Vec<Vec<Point>>> {
+        match self {
+            Self::Heart => Ok(heart(canvas).0.edges()),
+            Self::Text(text) => {
+                Ok(text_shape(canvas, text, Typeface::WIDE[0], TRACK * 2.5)?.edges())
+            }
+            Self::Bird(which) => {
+                let index = which.unwrap_or_else(|| clearest(birds));
+                let bird = birds
+                    .get(index)
+                    .ok_or_else(|| anyhow::anyhow!("no bird for the silhouette"))?;
+                // A vertical pair of wings leaves little room for the tail in a wide sky.
+                // Turn the bird to face up if that lets the outline fill more of the canvas.
+                let mut lines = bird.outline.edges();
+                let mut bounds = Rect::around(lines.iter().flatten().copied());
+                if let Some(angle) = bird.about.body_angle {
+                    let head = Point::toward(angle);
+                    let turn =
+                        |p: Point| Point::new(p.dot(Point::new(-head.y, head.x)), -p.dot(head));
+                    let turned = Rect::around(lines.iter().flatten().copied().map(turn));
+                    if fitting(canvas, turned) > fitting(canvas, bounds) {
+                        for p in lines.iter_mut().flatten() {
+                            *p = turn(*p);
+                        }
+                        bounds = turned;
+                    }
+                }
+                let size = fitting(canvas, bounds);
+                for p in lines.iter_mut().flatten() {
+                    *p = canvas / 2.0 + (*p - bounds.center()) * size;
+                }
+                Ok(lines)
+            }
+        }
+    }
+}
+
 pub(crate) fn arrange(task: &Task, shape: &Shape) -> Result<Arranged> {
     let canvas = task.canvas;
     let mut center = canvas / 2.0;
@@ -59,7 +98,7 @@ pub(crate) fn arrange(task: &Task, shape: &Shape) -> Result<Arranged> {
             paper
         }
         Shape::Text(text) => {
-            let paper = text_shape(canvas, text, letters(&task.style))?;
+            let paper = text_shape(canvas, text, letters(&task.style), TRACK)?;
             let letters = text.split_whitespace().map(|word| word.chars().count());
             enough = enough.max(PER_LETTER * letters.sum::<usize>());
             paper
@@ -250,7 +289,7 @@ fn letters(style: &Style) -> Typeface {
 }
 
 /// Words, on as many lines as let the letters be largest.
-fn text_shape(canvas: Point, text: &str, font: Typeface) -> Result<Outline> {
+fn text_shape(canvas: Point, text: &str, font: Typeface, track: f32) -> Result<Outline> {
     let words = Vec::from_iter(text.split_whitespace());
     let mut options = Vec::new();
     // Each bit says whether there is a line break after a word.
@@ -274,7 +313,7 @@ fn text_shape(canvas: Point, text: &str, font: Typeface) -> Result<Outline> {
             options.push(vec![number[..half].to_string(), number[half..].to_string()]);
         }
     }
-    let set = options.iter().map(|lines| set(canvas, lines, font));
+    let set = options.iter().map(|lines| set(canvas, lines, font, track));
     let best = set.max_by(|(a, ..), (b, ..)| a.total_cmp(b));
     let edges = best.filter(|(area, ..)| *area > 0.0);
     let Some((_, edges, bolder)) = edges else {
@@ -287,7 +326,7 @@ fn text_shape(canvas: Point, text: &str, font: Typeface) -> Result<Outline> {
 
 /// Lines of text that fill the canvas: the area of the letters, about, their edges, and by how much they
 /// should be bolder.
-fn set(canvas: Point, lines: &[String], font: Typeface) -> (f32, Vec<[Point; 2]>, f32) {
+fn set(canvas: Point, lines: &[String], font: Typeface, track: f32) -> (f32, Vec<[Point; 2]>, f32) {
     let room = canvas * FILLED;
     let gap = LEADING * canvas.y;
     let high = (room.y - gap * (lines.len() - 1) as f32) / lines.len() as f32;
@@ -308,7 +347,7 @@ fn set(canvas: Point, lines: &[String], font: Typeface) -> (f32, Vec<[Point; 2]>
             let bounds = glyph.bounds();
             let moved = |p: Point| Point::new(p.x - bounds.left + x, p.y);
             letters.extend(glyph.edges.iter().map(|edge| edge.map(moved)));
-            x += bounds.size().x + TRACK;
+            x += bounds.size().x + track;
         }
         if letters.is_empty() {
             return (0.0, Vec::new(), 0.0);

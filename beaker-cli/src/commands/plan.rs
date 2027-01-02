@@ -129,7 +129,7 @@ fn follow(args: &mut Animate, mut brief: Brief, folder: &Path) -> Result<Brief> 
     ensure!(most <= 50, "{most} birds, but a scene has at most 50");
     if most > 0 {
         let others = if is_open("birds") { 0 } else { args.birds };
-        args.birds = others.max(most as u8);
+        args.birds = others.max(most as u16);
     }
     Ok(brief)
 }
