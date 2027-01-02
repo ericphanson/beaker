@@ -36,7 +36,7 @@ struct Visit {
     left: Vec<usize>,
     has_ended: bool,
     /// Where the lists of birds arrive that are to be cut out, and what is left of the last one.
-    lists: Receiver<Vec<Cut>>,
+    lists: Receiver<Wants>,
     cuts: Cuts,
     /// What the workers have said and the page has not heard.
     on_the_way: VecDeque<News>,
@@ -169,6 +169,8 @@ impl Visit {
                 }
             }
             Step::Cut => told.extend(self.cuts.put(&cut, Ok(cutout(&cut, false)))),
+            // That is about photos.
+            Step::Survey => {}
             Step::Joints => {
                 let birds = self.cuts.group(&cut.path);
                 let joints = vec![Some(Joints::default()); birds.len()];

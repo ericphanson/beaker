@@ -163,10 +163,23 @@ impl Band {
     }
 }
 
-/// Where the sky, the water and the ground are in a photo: the upper and the lower edge of each, as fractions of the height. They
-/// don't overlap, and the sky begins at the top.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct Bands([Option<[f32; 2]>; 3]);
+/// Where the sky, the water and the ground are in a photo.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Bands {
+    /// The upper and the lower edge of each, as fractions of the height. They don't overlap, and the sky begins at the top.
+    rows: [Option<[f32; 2]>; 3],
+    /// The left and the right end of the water and of the ground, as in [`Stage::across`].
+    pub across: [f32; 2],
+}
+
+impl Default for Bands {
+    fn default() -> Self {
+        Self {
+            rows: [None; 3],
+            across: [0.0, 1.0],
+        }
+    }
+}
 
 impl Bands {
     /// Lower ones have no room for birds.
@@ -174,16 +187,34 @@ impl Bands {
     /// How high a new one is, if there is room.
     const USUAL: f32 = 0.4;
 
+    /// Those of a stage.
+    pub fn of(stage: &Stage) -> Self {
+        let sky = (stage.sky >= Self::LEAST).then_some([0.0, stage.sky]);
+        Self {
+            rows: [sky, stage.water, stage.ground],
+            across: stage.across,
+        }
+    }
+
     pub fn get(&self, band: Band) -> Option<[f32; 2]> {
-        self.0[band as usize]
+        self.rows[band as usize]
+    }
+
+    /// Whether birds can swim or walk somewhere.
+    pub fn has_surface(&self) -> bool {
+        let [_, water, ground] = self.rows;
+        water.or(ground).is_some()
     }
 
     /// Takes a band away, or puts it where no other one is.
     pub fn toggle(&mut self, band: Band) {
-        if self.0[band as usize].take().is_some() {
+        if self.rows[band as usize].take().is_some() {
             return;
         }
-        let mut others = Vec::from_iter(self.0.iter_mut().flatten());
+        if !self.has_surface() {
+            self.across = [0.0, 1.0];
+        }
+        let mut others = Vec::from_iter(self.rows.iter_mut().flatten());
         others.sort_by(|a, b| a[0].total_cmp(&b[0]));
         let mut gaps = Vec::new();
         let mut top = 0.0;
@@ -215,7 +246,7 @@ impl Bands {
             }
         }
         let high = height(gap).min(Self::USUAL);
-        self.0[band as usize] = Some(match band {
+        self.rows[band as usize] = Some(match band {
             Band::Sky => [0.0, high],
             _ => [gap[1] - high, gap[1]],
         });
@@ -250,7 +281,7 @@ impl Bands {
                 [upper + Self::LEAST, below.fold(1.0, f32::min)]
             }
         };
-        if let Some(own) = &mut self.0[band as usize] {
+        if let Some(own) = &mut self.rows[band as usize] {
             own[edge] = to.clamp(least.min(most), most);
         }
     }
@@ -259,7 +290,10 @@ impl Bands {
     pub fn stage(&self, ratio: f32, birds: Vec<[f32; 4]>) -> Stage {
         let sky = self.get(Band::Sky).map(|[_, end]| end);
         let [water, ground] = [Band::Water, Band::Ground].map(|band| self.get(band));
-        Stage::by_hand(sky, water, ground, ratio, birds)
+        Stage {
+            across: self.across,
+            ..Stage::by_hand(sky, water, ground, ratio, birds)
+        }
     }
 }
 
@@ -337,6 +371,8 @@ pub enum Make {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::examples;
+    use crate::work::cuts::Survey;
 
     #[test]
     fn bands_never_overlap() {
@@ -366,6 +402,23 @@ mod tests {
             assert_eq!(bands.edges().count(), 5);
             bands.toggle(Band::Water);
             assert_eq!(bands.get(Band::Water), None);
+        }
+    }
+
+    /// So whoever only looks at the edges changes nothing.
+    #[test]
+    fn bands_are_where_beaker_sees_them() {
+        for example in examples::list() {
+            let survey = Survey {
+                photo: 0,
+                path: example.path().into(),
+                ratio: 1.5,
+                birds: Vec::new(),
+            };
+            let stage = examples::stage(&survey).expect("beaker has looked at it");
+            let own = Bands::of(&stage).stage(stage.ratio, Vec::new());
+            let places = |stage: &Stage| (stage.sky, stage.water, stage.ground, stage.across);
+            assert_eq!(places(&own), places(&stage), "{}", example.file);
         }
     }
 

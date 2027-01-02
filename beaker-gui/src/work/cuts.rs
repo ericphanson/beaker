@@ -1,22 +1,79 @@
-//! Which birds are still to be cut out, and what comes first. `native` and `web` do the work.
+//! Which birds are still to be cut out, in which photos beaker looks for water and ground, and what comes first. `native` and `web` do the work.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Error, Result};
+use beaker::animation::scene::Stage;
 use beaker::collage::joints::Joints;
+use beaker::detector::Bird;
 use beaker::joints::BIRDS;
 use beaker::watch::Watch;
+use serde::{Deserialize, Serialize};
 
 use crate::collage::cutouts::{Cut, Cutout, NoCutout};
+use crate::collection::Collection;
 use crate::outline::{Outlines, Traced, SIDE};
 
-/// What a bird needs next. Beaker takes the steps in this order: what needs no model is never behind a model that is still
+/// What the page waits for: the most urgent first.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Wants {
+    pub cuts: Vec<Cut>,
+    pub surveys: Vec<Survey>,
+}
+
+impl Wants {
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub fn is_empty(&self) -> bool {
+        self.cuts.is_empty() && self.surveys.is_empty()
+    }
+}
+
+/// A photo in which beaker looks for the sky, the water and the ground. What it finds belongs to exactly this question.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Survey {
+    pub photo: usize,
+    pub path: PathBuf,
+    /// Its width divided by its height.
+    pub ratio: f32,
+    /// As in [`Stage::birds`], because nobody can see what is behind them.
+    pub birds: Vec<[f32; 4]>,
+}
+
+impl Survey {
+    /// Nothing if the size of the photo is not known yet.
+    pub fn of(collection: &Collection, photo: usize) -> Option<Self> {
+        let own = &collection.photos[photo];
+        let path = own.source.path.clone();
+        Some(Self::new(photo, path, own.size()?, own.birds()))
+    }
+
+    pub fn new(photo: usize, path: PathBuf, size: [u32; 2], birds: &[Bird]) -> Self {
+        let [width, height] = size.map(|side| side as f32);
+        let birds = birds.iter().map(|bird| bird.body.bbox);
+        let birds = birds.map(|at| [at.x1 / width, at.y1 / height, at.x2 / width, at.y2 / height]);
+        Self {
+            photo,
+            path,
+            ratio: width / height,
+            birds: birds.collect(),
+        }
+    }
+
+    /// What the model has found.
+    pub fn stage(&self, chances: &[f32]) -> Stage {
+        Stage::of_photo(chances, self.ratio, self.birds.clone())
+    }
+}
+
+/// What there is to do next. Beaker takes the steps in this order: what needs no model is never behind a model that is still
 /// opened, and a bird that only lacks its joints never holds up another one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Step {
-    /// What is stored about it, or a round piece of its photo.
+    /// What is stored about a bird, or a round piece of its photo.
     Look,
+    /// A whole scene waits for it.
+    Survey,
     Cut,
     Joints,
 }
@@ -64,15 +121,46 @@ pub struct Cuts {
     joints: HashMap<u32, Option<Option<Joints>>>,
     /// The birds that only lack their joints. The page has their outlines.
     cutouts: HashMap<u32, Cutout>,
+    surveys: Vec<Survey>,
 }
 
 impl Cuts {
-    /// The page wants these birds now. It may want the joints of a bird only now.
-    pub fn replace(&mut self, left: Vec<Cut>) {
+    /// The page wants these now. It may want the joints of a bird only now.
+    pub fn replace(&mut self, Wants { cuts, surveys }: Wants) {
+        let left = cuts;
         let is_left = |number: &u32| left.iter().any(|cut| cut.number == *number);
         self.joints.retain(|number, _| is_left(number));
         self.cutouts.retain(|number, _| is_left(number));
-        self.left = left;
+        (self.left, self.surveys) = (left, surveys);
+    }
+
+    /// The photo that is next, unless there is something to do before that.
+    pub fn survey(&self) -> Option<Survey> {
+        let survey = self.surveys.first()?;
+        (!self.has_before(Step::Survey)).then(|| survey.clone())
+    }
+
+    /// Takes what was found in a photo, or why the model doesn't work, which is the answer for all photos. The inner error is only
+    /// about this photo. Fails if the work was stopped.
+    pub fn surveyed(
+        &mut self,
+        survey: &Survey,
+        found: Result<Result<Stage>>,
+        watch: &Watch,
+    ) -> Result<Vec<(Survey, Result<Stage, String>)>> {
+        let surveys = match &found {
+            Ok(_) => {
+                self.surveys.retain(|own| own != survey);
+                vec![survey.clone()]
+            }
+            Err(_) => std::mem::take(&mut self.surveys),
+        };
+        let found = match found.and_then(|found| found) {
+            Ok(stage) => Ok(stage),
+            Err(error) => Err(problem(&error, watch)?),
+        };
+        let told = surveys.into_iter().map(|survey| (survey, found.clone()));
+        Ok(told.collect())
     }
 
     fn step(&self, cut: &Cut) -> Step {
@@ -86,16 +174,17 @@ impl Cuts {
         }
     }
 
+    /// The bird that is next.
     pub fn next(&self) -> Option<(Step, Cut)> {
         let steps = self.left.iter().map(|cut| (self.step(cut), cut));
         let (step, cut) = steps.min_by_key(|(step, _)| *step)?;
         Some((step, cut.clone()))
     }
 
-    /// Whether another bird comes before those that need this step.
-    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    /// Whether there is something to do before this step.
     pub fn has_before(&self, step: Step) -> bool {
-        self.left.iter().any(|cut| self.step(cut) < step)
+        let has_survey = step > Step::Survey && !self.surveys.is_empty();
+        has_survey || self.left.iter().any(|cut| self.step(cut) < step)
     }
 
     /// Takes the joints that are stored, or nothing if there are none.
@@ -205,8 +294,15 @@ mod tests {
 
     fn wanted(left: Vec<Cut>) -> Cuts {
         let mut cuts = Cuts::default();
-        cuts.replace(left);
+        cuts.replace(only(left));
         cuts
+    }
+
+    fn only(cuts: Vec<Cut>) -> Wants {
+        Wants {
+            cuts,
+            ..Wants::default()
+        }
     }
 
     fn cut(number: u32, path: &str, with_joints: bool) -> Cut {
@@ -287,6 +383,35 @@ mod tests {
     }
 
     #[test]
+    fn photos_come_before_the_models_for_birds() {
+        let survey = |photo| Survey {
+            photo,
+            path: "photo.jpg".into(),
+            ratio: 1.5,
+            birds: Vec::new(),
+        };
+        let mut cuts = Cuts::default();
+        cuts.replace(Wants {
+            cuts: vec![cut(0, "photo.jpg", false)],
+            surveys: [0, 1, 2].map(survey).into(),
+        });
+        assert_eq!(cuts.survey(), None);
+        put(&mut cuts, Step::Look, 0, true);
+        assert_eq!(cuts.survey(), Some(survey(0)));
+        assert!(cuts.has_before(Step::Cut));
+        // If one cannot be read, the others can.
+        let watch = Watch::default();
+        let told = cuts.surveyed(&survey(0), Ok(Err(anyhow!("it is gone"))), &watch);
+        assert_eq!(told.unwrap(), [(survey(0), Err("it is gone".into()))]);
+        assert_eq!(cuts.survey(), Some(survey(1)));
+        // Without the model, there is an answer for all of them.
+        let told = cuts.surveyed(&survey(1), Err(anyhow!("no memory")), &watch);
+        let told = Vec::from_iter(told.unwrap().into_iter().map(|(survey, _)| survey));
+        assert_eq!(told, [survey(1), survey(2)]);
+        assert!(!cuts.has_before(Step::Cut));
+    }
+
+    #[test]
     fn birds_of_a_collage_get_their_joints_later() {
         // Those that are stored come with the cutout.
         let mut cuts = wanted(vec![cut(0, "photo.jpg", true)]);
@@ -336,7 +461,7 @@ mod tests {
         put(&mut cuts, Step::Look, PHOTO, false);
         assert!(!cuts.has_before(Step::Joints));
         // Somebody goes to another photo, whose cutout and joints are stored.
-        cuts.replace(vec![cut(PHOTO + 1, "two.jpg", true)]);
+        cuts.replace(only(vec![cut(PHOTO + 1, "two.jpg", true)]));
         assert!(cuts.has_before(Step::Joints));
         let (_, two) = cuts.next().unwrap();
         cuts.know(&two, Some(joints()));
@@ -351,7 +476,7 @@ mod tests {
             let mut cuts = wanted(vec![cut(PHOTO, "photo.jpg", false)]);
             put(&mut cuts, Step::Look, PHOTO, true);
             let (_, running) = cuts.next().unwrap();
-            cuts.replace(vec![cut(PHOTO, "photo.jpg", true)]);
+            cuts.replace(only(vec![cut(PHOTO, "photo.jpg", true)]));
             let told = cuts.put(&running, cutout(false)).map(|(_, told)| told);
             assert_eq!(traced(told), Some(None));
             // No model is needed if its joints are stored.
@@ -373,8 +498,8 @@ mod tests {
         let mut cuts = wanted(photo.clone());
         put(&mut cuts, Step::Look, PHOTO, false);
         let birds = cuts.group("one.jpg".as_ref());
-        cuts.replace(vec![cut(PHOTO + 1, "two.jpg", true)]);
-        cuts.replace(photo);
+        cuts.replace(only(vec![cut(PHOTO + 1, "two.jpg", true)]));
+        cuts.replace(only(photo));
         // Its outline was dropped, so the joints alone are no answer.
         assert!(cuts.join(&birds, &[joints()]).is_empty());
         let (_, own) = cuts.next().expect("it is still wanted");
@@ -481,7 +606,7 @@ mod tests {
             let told = cuts.fail(&birds, "no memory");
             assert!(matches!(told[..], [(1, Told::Joints(None))]), "{told:?}");
             assert!(cuts.next().is_none());
-            cuts.replace(all());
+            cuts.replace(only(all()));
         }
         // A bird without a cutout of its own is not the model's fault.
         let (_, bird) = cuts.next().unwrap();

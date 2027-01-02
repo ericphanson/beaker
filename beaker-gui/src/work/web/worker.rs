@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::task::{Poll, Waker};
 
 use anyhow::{anyhow, Context, Result};
+use beaker::animation::scene::Stage;
 use beaker::collage::cut_out_async;
 use beaker::collage::joints::Joints;
 use beaker::cutout::Cutter;
@@ -26,6 +27,7 @@ use beaker::quality::{self, Scorer};
 use beaker::record::Record;
 use beaker::session::{self, Model};
 use beaker::species::{Namer, Portraits, FRAME};
+use beaker::surfaces;
 use beaker::watch::Watch;
 use egui::ColorImage;
 use futures_lite::future;
@@ -34,10 +36,11 @@ use js_sys::Uint8Array;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
-use super::super::cuts::{problem, Cuts, Step, Told};
+use super::super::cuts::{problem, Cuts, Step, Survey, Told};
 use super::super::{
     check_part, copy, copy_name, crop, cutout_name, joints_file, joints_name, made_by, on_screen,
-    read_joints, tile, tile_from_copy, tile_of, Excerpt, Options, Want, LEVELS, NO_OUTLINE,
+    read_joints, read_stage, stage_name, tile, tile_from_copy, tile_of, Excerpt, Options, Want,
+    LEVELS, NO_OUTLINE,
 };
 use super::{log, session_options, Answer, Order, BLOCK};
 use crate::collage::cutouts::{Cut, Cutout, MOST};
@@ -260,14 +263,14 @@ pub fn take_order(text: &str) {
                     state.downloading.clear();
                 }
             }
-            Order::Cut { cuts, options } => {
+            Order::Cut { wants, options } => {
                 let is_same = |cutting: &Rc<Cutting>| {
                     cutting.collection == collection && cutting.options == options
                 };
-                if cuts.is_empty() || !state.cutting.as_ref().is_some_and(is_same) {
+                if wants.is_empty() || !state.cutting.as_ref().is_some_and(is_same) {
                     state.stop_cutting();
                 }
-                if !cuts.is_empty() {
+                if !wants.is_empty() {
                     let cutting = state.cutting.get_or_insert_with(|| {
                         let cutting = Rc::new(Cutting {
                             collection,
@@ -278,7 +281,7 @@ pub fn take_order(text: &str) {
                         spawn_local(cutting.clone().work());
                         cutting
                     });
-                    cutting.cuts.borrow_mut().replace(cuts);
+                    cutting.cuts.borrow_mut().replace(wants);
                 }
             }
             Order::Tiles { wants, seen } => (state.tiles, state.seen) = (wants, seen),
@@ -1261,7 +1264,7 @@ impl Run {
 
 // Cutouts -------------------------------------------------------------------------------------------------------------
 
-/// The birds of a collage, from an `Order::Cut` until they are cut out or not wanted any more.
+/// What an `Order::Cut` wants, until it is done or not wanted any more.
 struct Cutting {
     collection: u32,
     options: Options,
@@ -1333,7 +1336,56 @@ impl Cutting {
         }
     }
 
-    /// Goes on until no bird is left. Fails after a stop.
+    /// Looks for the sky, the water and the ground in a photo. Returns whether it could: without the model, it only can if that is
+    /// known already.
+    async fn survey(
+        &self,
+        survey: &Survey,
+        surveyor: Option<&surfaces::Finder>,
+        watch: &Watch<'_>,
+    ) -> Result<bool> {
+        let found = match (known_stage(survey, &self.options).await, surveyor) {
+            (Some(stage), _) => Ok(Ok(stage)),
+            (None, None) => return Ok(false),
+            (None, Some(surveyor)) => self.look_around(survey, surveyor).await,
+        };
+        self.tell_survey(survey, found, watch)?;
+        Ok(true)
+    }
+
+    /// Asks the model. The inner error is only about this photo.
+    async fn look_around(
+        &self,
+        survey: &Survey,
+        surveyor: &surfaces::Finder,
+    ) -> Result<Result<Stage>> {
+        let photo = match photo_at(&survey.path).await {
+            Ok(photo) => photo,
+            Err(error) => return Ok(Err(error)),
+        };
+        let stage = survey.stage(&surveyor.find_async(&photo).await?);
+        if is_own(&survey.path.to_string_lossy()) {
+            let name = format!("copies/{}", stage_name(survey));
+            store(&name, &serde_json::to_vec(&stage)?).await;
+        }
+        Ok(Ok(stage))
+    }
+
+    /// The outer error is the answer for all photos.
+    fn tell_survey(
+        &self,
+        survey: &Survey,
+        found: Result<Result<Stage>>,
+        watch: &Watch<'_>,
+    ) -> Result<()> {
+        let told = self.cuts.borrow_mut().surveyed(survey, found, watch)?;
+        for (survey, found) in told {
+            answer(self.collection, &Answer::Surveyed(survey, found), None);
+        }
+        Ok(())
+    }
+
+    /// Goes on until nothing is left. Fails after a stop.
     async fn cut_all(&self) -> Result<()> {
         let collection = self.collection;
         let tell = move |event| answer(collection, &Answer::Cutting(event), None);
@@ -1343,44 +1395,55 @@ impl Cutting {
         };
         let options = session_options(self.options.device);
         let saves_memory = session::has_little_memory();
-        let (mut cutter, mut finder) = (None, None);
+        let (mut cutter, mut finder, mut surveyor) = (None, None, None);
         // The model that is being downloaded and opened, and the step for which it is
         let mut opening = None;
         loop {
             self.turn().await?;
-            let Some((step, cut)) = self.cuts.borrow().next() else {
-                return Ok(());
+            let (survey, next) = {
+                let cuts = self.cuts.borrow();
+                (cuts.survey(), cuts.next())
             };
-            match (step, &mut cutter, &finder) {
-                (Step::Look, ..) => {
-                    self.look(&cut).await;
-                    continue;
-                }
-                (Step::Cut, Some(open), _) => {
-                    match self.cut(&cut, open).await {
-                        Ok(cutout) => self.put(&cut, cutout),
-                        Err(error) => {
-                            cutter = None;
-                            self.fail(step, &error, &watch)?;
-                        }
+            let step = match (&survey, next) {
+                (None, None) => return Ok(()),
+                (Some(survey), _) => {
+                    if self.survey(survey, surveyor.as_ref(), &watch).await? {
+                        continue;
                     }
-                    continue;
+                    Step::Survey
                 }
-                (Step::Joints, _, Some(finder)) => {
-                    self.find_joints(&cut.path, finder, &watch).await?;
-                    continue;
-                }
-                _ => {}
-            }
+                (None, Some((step, cut))) => match (step, &mut cutter, &finder) {
+                    (Step::Look, ..) => {
+                        self.look(&cut).await;
+                        continue;
+                    }
+                    (Step::Cut, Some(open), _) => {
+                        match self.cut(&cut, open).await {
+                            Ok(cutout) => self.put(&cut, cutout),
+                            Err(error) => {
+                                cutter = None;
+                                self.fail(step, &error, &watch)?;
+                            }
+                        }
+                        continue;
+                    }
+                    (Step::Joints, _, Some(finder)) => {
+                        self.find_joints(&cut.path, finder, &watch).await?;
+                        continue;
+                    }
+                    _ => step,
+                },
+            };
             if opening.as_ref().is_none_or(|(of, _)| *of != step) {
                 if !self.has_room(step, &options).await {
                     continue;
                 }
                 if saves_memory {
-                    (cutter, finder) = (None, None);
+                    (cutter, finder, surveyor) = (None, None, None);
                 }
                 let role = match step {
                     Step::Joints => Role::Joints,
+                    Step::Survey => Role::Surfaces,
                     _ => Role::Cutout,
                 };
                 opening = Some((step, Box::pin(Model::open(role, &options, &watch))));
@@ -1400,10 +1463,15 @@ impl Cutting {
             opening = None;
             let opened = match step {
                 Step::Joints => opened.and_then(Finder::new).map(|own| finder = Some(own)),
+                Step::Survey => opened
+                    .and_then(surfaces::Finder::new)
+                    .map(|own| surveyor = Some(own)),
                 _ => opened.and_then(Cutter::new).map(|own| cutter = Some(own)),
             };
-            if let Err(error) = opened {
-                self.fail(step, &error, &watch)?;
+            match (opened, &survey) {
+                (Ok(()), _) => {}
+                (Err(error), Some(survey)) => self.tell_survey(survey, Err(error), &watch)?,
+                (Err(error), None) => self.fail(step, &error, &watch)?,
             }
         }
     }
@@ -1498,6 +1566,16 @@ async fn known(cut: &Cut, options: &Options) -> Result<Cutout> {
     }
     let photo = photo_at(&cut.path).await?;
     Cutout::round(&photo, &cut.bird).context("the bird is too small")
+}
+
+/// The stage in a photo, if it is there without a model.
+async fn known_stage(survey: &Survey, options: &Options) -> Option<Stage> {
+    if !options.fresh_examples && example(&survey.path).is_some() {
+        return examples::stage(survey);
+    }
+    let stored = load(&format!("copies/{}", stage_name(survey))).await;
+    let file = (!stored.is_undefined()).then(|| Uint8Array::new(&stored).to_vec())?;
+    read_stage(survey, &file)
 }
 
 /// The joints of a bird, if they are there without a model.

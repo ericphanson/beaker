@@ -353,6 +353,9 @@ impl View for Collages {
         self.hear(ui.ctx());
         let time = ui.input(|input| input.time);
         self.look(cx, time);
+        if cx.nav.place == Page::Animation && self.animated().has_ground() {
+            self.survey_background(cx);
+        }
         if self.since.is_some() {
             // Beaker doesn't wait for cutouts for ever.
             ui.ctx().request_repaint_after(WAIT);

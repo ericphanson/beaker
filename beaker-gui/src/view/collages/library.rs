@@ -339,11 +339,8 @@ impl Collages {
     fn own_photos(&self, shelf: Shelf) -> Vec<u32> {
         let now = self.own_photo(shelf);
         let mut own = self.library.own.clone();
-        match shelf {
-            Shelf::Backgrounds => {}
-            Shelf::Decorations => own.clear(),
-            // Somebody has said where birds have a place in them.
-            Shelf::Scenes => own.retain(|photo| self.choice.bands.contains_key(photo)),
+        if shelf == Shelf::Decorations {
+            own.clear();
         }
         if let Some(now) = now.filter(|now| !own.contains(now)) {
             own.insert(0, now);

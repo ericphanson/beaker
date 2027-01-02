@@ -1,9 +1,12 @@
-//! A person's own photo behind a scene: the page on which they choose it, and the one on which they say where the sky, the
-//! water and the ground are. Birds only get places there.
+//! A person's own photo behind a scene: the page on which they choose it, and the one on which they can change where the sky, the
+//! water and the ground are. Birds only get places there. Beaker looks for them by itself, and `Choice::bands` only has what a person
+//! has said.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
+use beaker::animation::scene::{Needs, Stage};
 use beaker::collage::{Names, Point, Rect as Area};
+use beaker::geometry::PixelRect;
 use egui::{
     pos2, vec2, Color32, CursorIcon, Id, Key, Painter, Pos2, Rect, Role, Sense, Shape, Stroke, Ui,
     UiBuilder, WidgetInfo,
@@ -20,6 +23,7 @@ use crate::view::photos::caption;
 use crate::view::{Action, Cx};
 use crate::why;
 use crate::widgets::{self, justified, Button, Did, Grid, Tile, Tiles};
+use crate::work::cuts::Survey;
 use crate::work::Excerpt;
 
 /// Pixels on the longest side of the photo in the studio: for a scene, for the file of a collage, and for previews.
@@ -37,9 +41,12 @@ const GRIP: egui::Vec2 = vec2(40.0, 24.0);
 /// How far an edge goes with an arrow key.
 const STEP: f32 = 0.01;
 
-/// What to do on the page with the bands, and what for.
-const HINT: &str = "Add what you see in the photo, and drag the edges to match. Birds swim in the water, walk on the \
-     ground, and sit on wires in front of the sky.";
+/// What the bands are for.
+const HINT: &str = "Birds swim in the water, walk on the ground, and sit on wires in front of the sky. Drag the edges \
+     to match your photo.";
+const MISSING: &str = "Tap Water or Ground to add it. Birds that swim or walk need one of them.";
+/// How long the photo needs to move to the place for the birds, in seconds.
+const GLIDE: f32 = 0.4;
 
 #[derive(Default)]
 pub struct Backgrounds {
@@ -50,6 +57,16 @@ pub struct Backgrounds {
     seen: Option<(u64, u64)>,
     /// The edge under the finger, and how far it was from it.
     drag: Option<(Band, usize, f32)>,
+    /// What beaker has found in each photo, or why it could not look, with the question that this answers.
+    found: Found,
+}
+
+type Found = HashMap<usize, (Survey, Result<Stage, String>)>;
+
+/// The answer to exactly this question.
+fn answer<'a>(found: &'a Found, survey: &Survey) -> Option<&'a Result<Stage, String>> {
+    let (asked, answer) = found.get(&survey.photo)?;
+    (asked == survey).then_some(answer)
 }
 
 impl Backgrounds {
@@ -61,6 +78,8 @@ impl Backgrounds {
         }
         if self.seen.is_none_or(|(visit, _)| visit != cx.visit) {
             self.photos.clear();
+            // Whoever comes back can try again.
+            self.found.retain(|_, (_, found)| found.is_ok());
         }
         self.seen = Some(now);
         let mut new = landscapes(cx.collection);
@@ -105,8 +124,17 @@ fn name(band: Band, edge: usize, at: f32) -> String {
     format!("{end} of the {band}: {:.0}%", 100.0 * at)
 }
 
+/// Where a band is from the left to the right. The sky has all of the width.
+fn part(place: Rect, band: Band, [left, right]: [f32; 2]) -> Rect {
+    let x = |share: f32| place.left() + share * place.width();
+    match band {
+        Band::Sky => place,
+        _ => place.with_min_x(x(left)).with_max_x(x(right)),
+    }
+}
+
 /// Where the grip of an edge is. Two bands can touch, so each has its own place from the left to the right.
-fn grip(place: Rect, band: Band, at: f32) -> Pos2 {
+fn grip(place: Rect, (band, at): (Band, f32), bands: &Bands) -> Pos2 {
     let across = match band {
         Band::Sky => 0.5,
         Band::Water => 0.34,
@@ -115,8 +143,9 @@ fn grip(place: Rect, band: Band, at: f32) -> Pos2 {
     // It is never outside of the photo.
     let room = place.shrink2(vec2(0.0, GRIP.y / 2.0 + 2.0));
     let y = place.top() + at * place.height();
+    let own = part(place, Band::Ground, bands.across);
     pos2(
-        place.left() + across * place.width(),
+        own.left() + across * own.width(),
         y.max(room.top()).min(room.bottom()),
     )
 }
@@ -140,10 +169,46 @@ fn draw_grip(painter: &Painter, at: Pos2, is_held: bool) {
 }
 
 impl Collages {
-    /// The photo that is behind the scene, and where its bands are.
-    fn background(&self) -> Option<(u32, Bands)> {
-        let number = self.choice.background?;
-        Some((number, *self.choice.bands.get(&number)?))
+    /// Takes what beaker has found in a photo.
+    pub fn know_places(&mut self, survey: Survey, found: Result<Stage, String>) {
+        let answer = (survey.photo, (survey, found));
+        self.backgrounds.found.extend([answer]);
+    }
+
+    /// The question about the photo behind the scene.
+    fn survey(&self, collection: &Collection) -> Option<Survey> {
+        Survey::of(collection, self.cast.item(self.choice.background?).photo)
+    }
+
+    /// Asks where the sky, the water and the ground are in the photo behind the scene, unless that is known.
+    pub(super) fn survey_background(&self, cx: &mut Cx) {
+        if self.stage_behind(cx.collection).is_none() {
+            cx.surveys.extend(self.survey(cx.collection));
+        }
+    }
+
+    /// Where birds have places in the photo behind the scene: as somebody has said, and else as beaker sees it. `None` while it looks.
+    pub(super) fn stage_behind(&self, collection: &Collection) -> Option<Stage> {
+        let survey = self.survey(collection)?;
+        let by_hand = |bands: Bands| bands.stage(survey.ratio, survey.birds.clone());
+        if let Some(bands) = self.choice.bands.get(&self.choice.background?) {
+            return Some(by_hand(*bands));
+        }
+        let found = answer(&self.backgrounds.found, &survey)?;
+        Some(found.clone().unwrap_or_else(|_| by_hand(Bands::default())))
+    }
+
+    /// The bands of this stage.
+    fn bands_behind(&self, collection: &Collection) -> Option<Bands> {
+        let by_hand = self.choice.bands.get(&self.choice.background?).copied();
+        by_hand.or_else(|| Some(Bands::of(&self.stage_behind(collection)?)))
+    }
+
+    /// From now on, the bands in the photo behind the scene are those of the person.
+    fn place_bands(&mut self, bands: Bands) {
+        if let Some(number) = self.choice.background {
+            self.choice.bands.insert(number, bands);
+        }
     }
 
     /// What the studio has to know about the photo behind the scene. `birds` are those that could be in it.
@@ -152,18 +217,14 @@ impl Collages {
         collection: &Collection,
         birds: impl Iterator<Item = u32>,
     ) -> Option<Background> {
-        let (number, bands) = self.background()?;
+        let number = self.choice.background?;
+        let mut stage = self.stage_behind(collection)?;
         let own = self.cast.item(number).photo;
-        let photo = &collection.photos[own];
-        let [width, height] = photo.size()?.map(|side| side as f32);
-        let found = photo.birds().iter().map(|bird| bird.body.bbox);
-        let found = found.map(|at| [at.x1 / width, at.y1 / height, at.x2 / width, at.y2 / height]);
-        let mut stage = bands.stage(width / height, found.collect());
         let traits = |bird| {
             let name = collection.name(Item::bird(own, bird)).1?;
             Names::from(name).traits
         };
-        stage.traits = (0..photo.birds().len()).map(traits).collect();
+        stage.traits = (0..stage.birds.len()).map(traits).collect();
         // Other photos of the same series show the same birds.
         let series = collection.first_of(own);
         let is_there = |bird: &u32| collection.first_of(self.cast.item(*bird).photo) == series;
@@ -199,8 +260,60 @@ impl Collages {
         }))
     }
 
-    /// Puts a photo behind the collage, or behind the scene. Whoever chooses it for the first time for a scene says next where
-    /// birds have a place in it.
+    /// Paints the photo that somebody has just chosen, until the scene in front of it is there. It is the part that the scene shows,
+    /// as soon as that is known.
+    pub(super) fn paint_background(&self, ui: &Ui, cx: &mut Cx, canvas: Rect) {
+        let Some(number) = self.choice.background else {
+            return;
+        };
+        let photo = self.cast.item(number).photo;
+        let Some(size) = cx.collection.photos[photo].size() else {
+            return;
+        };
+        let size = vec2(size[0] as f32, size[1] as f32);
+        let stage = self.stage_behind(cx.collection).unwrap_or_else(|| Stage {
+            water: Some([0.0, 1.0]),
+            ..Bands::default().stage(size.x / size.y, Vec::new())
+        });
+        let needs = Needs {
+            water: 1,
+            ground: 1,
+            ..Needs::default()
+        };
+        let part = stage.part(needs, canvas.width() / canvas.height());
+        let corner = [part.left, part.top];
+        let id = Id::unique("behind").with(number);
+        let now = [0, 1].map(|axis| {
+            let id = id.with((axis, canvas.width() as u32));
+            ui.ctx().animate_value_with_time(id, corner[axis], GLIDE)
+        });
+        let pixels = PixelRect {
+            x: (now[0] * size.x) as u32,
+            y: (now[1] * size.y) as u32,
+            width: ((part.right - part.left) * size.x) as u32,
+            height: ((part.bottom - part.top) * size.y) as u32,
+        };
+        match now == corner {
+            true => cx.paint(ui, canvas, photo, Some(pixels)),
+            false => cx.paint_roughly(ui, canvas, photo, Some(pixels)),
+        }
+    }
+
+    /// Opens the page with the bands if the scene is there, but beaker has found neither water nor ground in the photo, and birds have no
+    /// place for that reason. From then on, it is the person who says where they are, so this happens once for each photo.
+    pub(super) fn offer_places(&mut self, cx: &mut Cx, lacks_places: bool) {
+        let number = self.choice.background.filter(|_| lacks_places);
+        let is_beakers = number.is_some_and(|number| !self.choice.bands.contains_key(&number));
+        let survey = self.survey(cx.collection).filter(|_| is_beakers);
+        let found = survey.and_then(|survey| answer(&self.backgrounds.found, &survey));
+        let bands = found.and_then(|found| Some(Bands::of(found.as_ref().ok()?)));
+        if let Some(bands) = bands.filter(|bands| !bands.has_surface()) {
+            self.place_bands(bands);
+            cx.act(Action::Enter(Step::Places));
+        }
+    }
+
+    /// Puts a photo behind the collage, or behind the scene.
     fn put_behind(&mut self, cx: &mut Cx, photo: usize) {
         let number = self.cast.number(Item { photo, bird: None });
         self.library.know(number);
@@ -209,19 +322,20 @@ impl Collages {
             self.commit(|choice| choice.recipe.take_paper(Some(Paper::Photo(number)), kind));
             return cx.act(Action::BackTo(0, None));
         }
-        let is_new = !self.choice.bands.contains_key(&number);
-        self.commit(|choice| {
-            choice.background = Some(number);
-            choice.bands.entry(number).or_default();
-        });
-        cx.act(Action::BackTo(0, is_new.then_some(Step::Places)));
+        self.commit(|choice| choice.background = Some(number));
+        cx.act(Action::BackTo(0, None));
     }
 
     /// The page on which the photo is chosen.
     pub(super) fn choose_background(&mut self, ui: &mut Ui, cx: &mut Cx, area: Rect) {
         let mut own = std::mem::take(&mut self.backgrounds);
         own.look(cx);
-        let Backgrounds { grid, photos, .. } = &mut own;
+        let Backgrounds {
+            grid,
+            photos,
+            found,
+            ..
+        } = &mut own;
         let (collection, scale) = (cx.collection, cx.settings.size.scale());
         let (high, gap) = match cx.frame {
             Frame::Desk => (190.0 * scale, 8.0),
@@ -256,9 +370,16 @@ impl Collages {
             quiet(ui, "Photos with water, grass or sky work best.");
             ui.add_space(10.0);
         };
+        // Whoever chooses one of those that can be seen doesn't have to wait then.
+        let is_ahead = cx.nav.place == Page::Animation && cx.cuts.is_empty();
         let paint = |ui: &mut Ui, cx: &mut Cx, tile: Tile| {
             let photo = photos[tile.index];
             cx.paint(ui, tile.rect, photo, shape(&photo).1);
+            let survey = Survey::of(collection, photo).filter(|_| is_ahead);
+            let is_new =
+                |survey: &Survey| answer(found, survey).is_none() && !cx.surveys.contains(survey);
+            let survey = survey.filter(is_new);
+            cx.surveys.extend(survey);
         };
         let builder = UiBuilder::new().max_rect(tiles_at);
         let did = ui.scope_builder(builder, |ui| {
@@ -284,7 +405,7 @@ impl Collages {
 
     /// The page with the whole photo, on which the sky, the water and the ground can be added and moved.
     pub(super) fn show_places(&mut self, ui: &mut Ui, cx: &mut Cx, area: Rect) {
-        let Some((number, bands)) = self.background() else {
+        let Some(number) = self.choice.background else {
             // Somebody has taken the photo back, or opened this address.
             let mut choose = |ui: &mut Ui| {
                 if Button::new("Your photos").show(ui).clicked() {
@@ -312,10 +433,14 @@ impl Collages {
         let aside = if is_hand { room.x - place.width() } else { 0.0 };
         let place = place.translate(vec2(aside / 2.0, 0.0));
         cx.paint(ui, place, photo, None);
-        self.touch_edges(ui, place);
-        self.press_edges(ui, place);
-        let bands = self.background().map_or(bands, |(_, bands)| bands);
-        self.draw_bands(ui, place, &bands);
+        if let Some(bands) = self.bands_behind(cx.collection) {
+            self.touch_edges(ui, place, bands);
+            self.press_edges(ui, place, bands);
+        }
+        let bands = self.bands_behind(cx.collection);
+        if let Some(bands) = &bands {
+            self.draw_bands(ui, place, bands);
+        }
         let panel = match is_hand {
             true => area
                 .with_min_y(place.bottom() + 12.0)
@@ -329,14 +454,22 @@ impl Collages {
             ui.horizontal_wrapped(|ui| {
                 for band in Band::ALL {
                     let button = Button::new(band.title()).dot(color(band));
-                    let button = button.on(bands.get(band).is_some());
+                    let button = button.on(bands.is_some_and(|bands| bands.get(band).is_some()));
                     if button.show(ui).clicked() {
-                        self.commit(|choice| {
-                            choice.bands.entry(number).or_default().toggle(band);
-                        });
+                        let mut bands = bands.unwrap_or_default();
+                        bands.toggle(band);
+                        self.begin();
+                        self.place_bands(bands);
+                        self.commit(|_| {});
                     }
                 }
             });
+            // It is the last one, so that nothing moves when it goes.
+            match bands {
+                None => quiet(ui, "Looking for sky, water and ground…"),
+                Some(bands) if !bands.has_surface() => quiet(ui, MISSING),
+                _ => {}
+            }
         });
     }
 
@@ -345,7 +478,8 @@ impl Collages {
         let y = |at: f32| place.top() + at * place.height();
         let all = Band::ALL.into_iter();
         for (band, [upper, lower]) in all.filter_map(|band| Some((band, bands.get(band)?))) {
-            let own = place.with_min_y(y(upper)).with_max_y(y(lower));
+            let own = part(place, band, bands.across);
+            let own = own.with_min_y(y(upper)).with_max_y(y(lower));
             painter.rect_filled(own, 0.0, color(band).gamma_multiply(0.42));
             let size = why::size(&painter, band.title());
             let down = (own.height() / 2.0).min(8.0 + size.y / 2.0);
@@ -353,31 +487,24 @@ impl Collages {
             let tag = Rect::from_center_size(tag, size);
             why::tag(&painter, tag, band.title(), 1.0);
         }
-        for (_, _, at) in bands.edges() {
+        for (band, _, at) in bands.edges() {
+            let across = part(place, band, bands.across).x_range();
             for (width, color) in [
                 (3.5_f32, Color32::from_black_alpha(90)),
                 (2.0, Color32::WHITE),
             ] {
-                painter.hline(place.x_range(), y(at), Stroke::new(width, color));
+                painter.hline(across, y(at), Stroke::new(width, color));
             }
         }
         let held = self.backgrounds.drag.map(|(band, edge, _)| (band, edge));
         for (band, edge, at) in bands.edges() {
             let is_held = held == Some((band, edge));
-            draw_grip(ui.painter(), grip(place, band, at), is_held);
-        }
-    }
-
-    fn move_edge(&mut self, (band, edge): (Band, usize), to: f32) {
-        let number = self.choice.background;
-        let bands = number.and_then(|number| self.choice.bands.get_mut(&number));
-        if let Some(bands) = bands {
-            bands.move_edge(band, edge, to);
+            draw_grip(ui.painter(), grip(place, (band, at), bands), is_held);
         }
     }
 
     /// A finger or the mouse moves the nearest edge.
-    fn touch_edges(&mut self, ui: &Ui, place: Rect) {
+    fn touch_edges(&mut self, ui: &Ui, place: Rect, mut bands: Bands) {
         let id = ui.scope_id().with("edges");
         let around = place.expand(GRIP.y / 2.0);
         let response = ui.interact(around, id, Sense::drag());
@@ -400,17 +527,15 @@ impl Collages {
             if let Some(at) = at.filter(|at| self.before.is_some() || has_moved(at)) {
                 self.begin();
                 let to = (at.y + off - place.top()) / place.height();
-                self.move_edge((band, edge), to);
+                bands.move_edge(band, edge, to);
+                self.place_bands(bands);
             }
             return;
         }
-        let Some((_, bands)) = self.background() else {
-            return;
-        };
         let nearest = |from: Pos2| {
             let edges = bands.edges().map(|(band, edge, at)| {
                 let off = place.top() + at * place.height() - from.y;
-                let aside = (grip(place, band, at).x - from.x).abs();
+                let aside = (grip(place, (band, at), &bands).x - from.x).abs();
                 (off.abs() + ASIDE * aside, off, band, edge)
             });
             let edges = edges.filter(|(_, off, ..)| off.abs() < REACH);
@@ -426,13 +551,10 @@ impl Collages {
     }
 
     /// The edges can also be reached with the keyboard, and moved with its arrows.
-    fn press_edges(&mut self, ui: &Ui, place: Rect) {
-        let Some((_, bands)) = self.background() else {
-            return;
-        };
+    fn press_edges(&mut self, ui: &Ui, place: Rect, bands: Bands) {
         for (band, edge, at) in bands.edges() {
             let id = ui.scope_id().with((band, edge));
-            let plate = Rect::from_center_size(grip(place, band, at), GRIP);
+            let plate = Rect::from_center_size(grip(place, (band, at), &bands), GRIP);
             let response = ui.interact(plate, id, Sense::focusable_noninteractive());
             let text = name(band, edge, at);
             response.widget_info(|| WidgetInfo::labeled(Role::Slider, true, &text));
@@ -444,7 +566,9 @@ impl Collages {
             let steps = widgets::steps(ui, &response, back, forth);
             if steps != 0.0 {
                 self.begin();
-                self.move_edge((band, edge), at + steps * STEP);
+                let mut bands = bands;
+                bands.move_edge(band, edge, at + steps * STEP);
+                self.place_bands(bands);
                 self.commit(|_| {});
             }
         }

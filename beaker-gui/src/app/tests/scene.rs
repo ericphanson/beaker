@@ -882,32 +882,29 @@ fn the_collage_moves_if_somebody_wants_that() {
     assert_sees(&gui, &["Scene: ", "Shuffle"]);
 }
 
-/// Goes to the page with the bands of the first photo that is offered.
+/// Puts a photo behind the birds in which beaker sees ground. Nobody has to say where that is.
 fn choose_photo(gui: &mut Gui) {
-    click(gui, "Your photo");
     assert_sees(gui, &["Background", "Photos with water, grass or sky"]);
-    click_first(gui, ".webp, ");
-    assert_sees(gui, &["Places for birds", "Birds swim in the water"]);
+    click_first(gui, "killdeer-");
+    wait(gui);
+    assert!(gui.state().nav.steps().is_empty());
+    assert!(!places(gui).is_empty());
 }
 
 #[test]
-fn a_person_says_where_birds_have_a_place_in_their_photo() {
+fn birds_have_places_in_a_photo_at_once_and_a_person_can_change_them() {
     for size in [PHONE, [1280.0, 800.0]] {
         let mut gui = at_scene(30.0, size);
+        click(&mut gui, "Your photo");
         choose_photo(&mut gui);
-        assert!(!sees(&gui, "Top of the ground"));
-        click(&mut gui, "Ground");
-        let edge = |gui: &Gui| {
-            gui.get_by_label_contains("Top of the ground")
-                .rect()
-                .center()
-        };
-        assert_sees(
-            &gui,
-            &["Top of the ground: 60%", "Bottom of the ground: 100%"],
-        );
+        assert!(can_save(&gui));
+        // It says that birds are missing, and the button beside that leads to where it can be changed.
+        assert_sees(&gui, &["left out"]);
+        click(&mut gui, "Places for birds");
+        let edge = |gui: &Gui, name: &str| gui.get_by_label_contains(name).rect().center();
+        let top = |gui: &Gui| edge(gui, "Top of the ground").y;
         // With a finger.
-        let from = edge(&gui);
+        let from = edge(&gui, "Top of the ground");
         touch(&mut gui, egui::TouchPhase::Start, from.into());
         gui.step();
         for by in [10.0, 20.0, 30.0] {
@@ -916,51 +913,149 @@ fn a_person_says_where_birds_have_a_place_in_their_photo() {
         }
         touch(&mut gui, egui::TouchPhase::End, [from.x, from.y - 30.0]);
         gui.run_steps(3);
-        assert!((edge(&gui).y - (from.y - 30.0)).abs() < 1.0);
-        // With the keyboard.
+        assert!((top(&gui) - (from.y - 30.0)).abs() < 1.0);
+        // With the keyboard. Its name says where the edge is.
+        let bottom = |gui: &Gui| {
+            let edge = gui.get_by_label_contains("Bottom of the ground");
+            edge.accesskit_node().label().unwrap()
+        };
+        let lower = bottom(&gui);
         gui.get_by_label_contains("Bottom of the ground").focus();
         gui.run_steps(2);
         press(&mut gui, Key::ArrowUp);
-        press(&mut gui, Key::ArrowUp);
-        assert_sees(&gui, &["Bottom of the ground: 98%"]);
+        let upper = bottom(&gui);
+        assert_ne!(upper, lower);
         // Each of these is one step.
         click(&mut gui, "Undo");
+        assert_eq!(bottom(&gui), lower);
+        assert!(top(&gui) < from.y - 29.0);
         click(&mut gui, "Undo");
-        assert_sees(&gui, &["Bottom of the ground: 100%"]);
-        click(&mut gui, "Undo");
-        assert_sees(&gui, &["Top of the ground: 60%"]);
+        assert_eq!(top(&gui), from.y);
+        gui.get_by_label_contains("Bottom of the ground").focus();
+        gui.run_steps(2);
+        press(&mut gui, Key::ArrowUp);
         click(&mut gui, "Done");
         wait(&mut gui);
-        assert_sees(&gui, &["Scene: "]);
-        assert!(can_save(&gui));
-        // It says that birds are missing, and the button beside that leads to where it can be changed.
-        assert_sees(&gui, &["left out"]);
-        click(&mut gui, "Places for birds");
-        assert_sees(&gui, &["Top of the ground: 60%"]);
-        click(&mut gui, "Done");
         // Another background, and back without marking everything again.
         put_behind(&mut gui, Scenery::Clouds);
         assert!(!sees(&gui, "Places for birds"));
         click_first(&mut gui, ".webp");
         wait(&mut gui);
         click(&mut gui, "Places for birds");
-        assert_sees(&gui, &["Top of the ground: 60%"]);
+        assert_eq!(bottom(&gui), upper);
     }
 }
 
 #[test]
 fn the_page_for_places_needs_a_photo() {
     let mut gui = at_scene(30.0, PHONE);
+    click(&mut gui, "Your photo");
     choose_photo(&mut gui);
+    click(&mut gui, "Places for birds");
     click(&mut gui, "Undo");
     assert_sees(&gui, &["No photo selected"]);
     click(&mut gui, "Your photos");
-    assert_sees(&gui, &["Photos with water, grass or sky"]);
-    click_first(&mut gui, ".webp, ");
+    choose_photo(&mut gui);
+}
+
+/// A scene in front of this photo, and what beaker is asked about it. Nobody answers except the test.
+fn behind(gui: &mut Gui, lists: &Receiver<Wants>, photo: usize) -> Survey {
+    gui.state_mut().views.collages.put_photo_behind(photo);
+    gui.step();
+    let asked = lists
+        .try_iter()
+        .last()
+        .expect("it is a new question")
+        .surveys;
+    let [survey] = <[Survey; 1]>::try_from(asked).expect("it is the only one");
+    assert_eq!(survey.photo, photo);
+    survey
+}
+
+/// Beaker sees only water in the photo, from this height down to the lower edge, or nothing.
+fn see(gui: &mut Gui, survey: Survey, far: Option<f32>) {
+    let water = far.map(|far| [far, 1.0]);
+    let stage = Stage::by_hand(None, water, None, survey.ratio, survey.birds.clone());
+    gui.state().post.send(News::Surveyed(survey, Ok(stage)));
+    gui.run_steps(3);
+}
+
+fn stage_of_scene(gui: &Gui) -> Stage {
+    let wish = gui.state().views.collages.wish_of_scene();
+    wish.photo.expect("there is a photo behind the birds").stage
+}
+
+/// Somebody chooses three photos before beaker has looked at the first one.
+#[test]
+fn what_beaker_sees_in_a_photo_never_reaches_another_one() {
+    let mut gui = at_scene(30.0, PHONE);
+    let lists = cut_by_hand(&mut gui);
+    let surveys = [0, 1, 2].map(|photo| behind(&mut gui, &lists, photo));
+    let water = [0.2, 0.3, 0.4];
+    for photo in [1, 2, 0] {
+        see(&mut gui, surveys[photo].clone(), Some(water[photo]));
+    }
+    wait(&mut gui);
+    assert_eq!(stage_of_scene(&gui).water, Some([water[2], 1.0]));
+    // What came too late is known when somebody goes back.
+    gui.state_mut().views.collages.put_photo_behind(0);
+    wait(&mut gui);
+    assert_eq!(stage_of_scene(&gui).water, Some([water[0], 1.0]));
+    assert!(lists.try_iter().all(|wants| wants.surveys.is_empty()));
+}
+
+/// The page can be used while beaker still looks at the photo.
+#[test]
+fn what_a_person_has_marked_stays() {
+    let mut gui = at_scene(30.0, PHONE);
+    let lists = cut_by_hand(&mut gui);
+    let survey = behind(&mut gui, &lists, 0);
+    let ctx = gui.ctx.clone();
+    gui.state_mut().apply(Action::Enter(Step::Places), &ctx);
+    gui.run_steps(3);
+    assert_sees(&gui, &["Looking for"]);
+    click(&mut gui, "Ground");
+    gui.get_by_label_contains("Top of the ground").focus();
+    gui.run_steps(2);
+    press(&mut gui, Key::ArrowUp);
+    let top = |gui: &Gui| gui.get_by_label_contains("Top of the ground").rect();
+    let own = top(&gui);
+    see(&mut gui, survey, Some(0.2));
+    assert_eq!(top(&gui), own);
+    assert!(!sees(&gui, "Top of the water"));
     click(&mut gui, "Done");
     wait(&mut gui);
-    // Nobody has marked anything, and there is a scene nevertheless.
-    assert!(!places(&gui).is_empty());
+    let stage = stage_of_scene(&gui);
+    assert!(stage.water.is_none() && stage.ground.is_some());
+}
+
+#[test]
+fn beaker_asks_for_places_once_if_it_finds_none() {
+    let mut gui = at_scene(30.0, PHONE);
+    let lists = cut_by_hand(&mut gui);
+    let survey = behind(&mut gui, &lists, 0);
+    see(&mut gui, survey, None);
+    wait_until(&mut gui, |gui| gui.state().nav.steps() == [Step::Places]);
+    gui.run_steps(3);
+    assert_sees(&gui, &["Tap Water or Ground"]);
+    click(&mut gui, "Done");
+    wait(&mut gui);
+    assert!(gui.state().nav.steps().is_empty());
+}
+
+/// Whoever looks for a photo doesn't have to wait after choosing it.
+#[test]
+fn photos_that_are_offered_are_looked_at_before_somebody_chooses_one() {
+    let mut gui = at_scene(30.0, PHONE);
+    let lists = cut_by_hand(&mut gui);
+    click(&mut gui, "Your photo");
+    let wanted = lists.try_iter().last().unwrap().surveys;
+    assert!(wanted.len() > 1);
+    for survey in wanted {
+        see(&mut gui, survey, Some(0.5));
+    }
+    choose_photo(&mut gui);
+    assert_eq!(stage_of_scene(&gui).water, Some([0.5, 1.0]));
 }
 
 #[test]

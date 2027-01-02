@@ -30,6 +30,7 @@ use crate::collection::Item;
 use crate::outline::{Outlines, Traced};
 use crate::parts::Part;
 use crate::widgets::{button, touch};
+use crate::work::cuts::{Survey, Wants};
 
 mod steady;
 
@@ -690,8 +691,8 @@ fn cutting_at(frames: f32, size: [f32; 2], folders: Folders) -> Gui<'static> {
     gui
 }
 
-/// Birds are only cut out when the test sends their cutouts. Returns where the lists of birds arrive.
-fn cut_by_hand(gui: &mut Gui) -> Receiver<Vec<Cut>> {
+/// Birds are only cut out, and photos only surveyed, when the test sends the answers. Returns where the lists arrive.
+fn cut_by_hand(gui: &mut Gui) -> Receiver<Wants> {
     let (cutting, lists) = work::Cutting::by_hand();
     gui.state_mut().cutting = Some(cutting);
     lists
@@ -739,7 +740,7 @@ fn cutouts() -> Folders {
             ctx: gui.ctx.clone(),
         };
         let kept = Kept::new(Some(folder.clone()));
-        // Otherwise an animation would need the model for the joints.
+        // Otherwise an animation would need the models for the joints, and for the places in a photo behind it.
         for cut in &cuts {
             let joints = examples::joints(&cut.path, cut.index);
             kept.keep_cutout(
@@ -747,8 +748,17 @@ fn cutouts() -> Folders {
                 &work::joints_file(cut, joints).unwrap(),
             );
         }
+        let collection = &gui.state().collection;
+        for photo in 0..collection.photos.len() {
+            let survey = Survey::of(collection, photo).unwrap();
+            let stage = serde_json::to_vec(&examples::stage(&survey).unwrap());
+            kept.keep_cutout(&work::stage_name(&survey), &stage.unwrap());
+        }
         let work = work::Cutting::start(Default::default(), kept.into(), post);
-        work.replace(cuts.clone());
+        work.replace(Wants {
+            cuts: cuts.clone(),
+            ..Wants::default()
+        });
         let mut left = cuts;
         while !left.is_empty() {
             if let News::Cut(number, cutout) = told.recv().unwrap() {

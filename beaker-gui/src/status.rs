@@ -245,12 +245,12 @@ impl Status {
 
     /// Nobody waits for the models of the cutouts any more, whether they were opened or not, apart from the one that comes next.
     pub fn end_cutting(&mut self, next: Option<Role>) {
-        // The joints also need the file of the detector, but the photos may be waiting for it.
+        // Some of them also need the file of the detector, but the photos may be waiting for it.
         let is_analyzing = self.is_working();
         let fetching = &self.fetching;
         self.loads.retain(|load| {
             let is_own = match load.role {
-                Role::Cutout | Role::Joints => true,
+                Role::Cutout | Role::Joints | Role::Surfaces => true,
                 role => role == Role::Detect && !is_analyzing,
             };
             !is_own || next == Some(load.role) || fetching.contains(&load.role)

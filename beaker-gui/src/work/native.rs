@@ -12,6 +12,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Error, Result};
+use beaker::animation::scene::Stage;
 use beaker::collage::cut_out;
 use beaker::collage::joints::Joints;
 use beaker::cutout::Cutter;
@@ -27,14 +28,15 @@ use beaker::record::Record;
 use beaker::session::{self, Model};
 use beaker::sidecar;
 use beaker::species::Namer;
+use beaker::surfaces;
 use beaker::watch::{Event, Watch};
 use egui::{ColorImage, Rect, TextureHandle, TextureOptions};
 
-use super::cuts::{problem, Cuts, Step, Told};
+use super::cuts::{problem, Cuts, Step, Survey, Told, Wants};
 use super::{
     check_part, copy, copy_name, crop, cutout_name, files, joints_file, joints_name, made_by,
-    on_screen, read_joints, tile_from_copy, tile_of, Excerpt, Known, News, Options, Post, Program,
-    Want, LEVELS, NO_OUTLINE,
+    on_screen, read_joints, read_stage, stage_name, tile_from_copy, tile_of, Excerpt, Known, News,
+    Options, Post, Program, Want, LEVELS, NO_OUTLINE,
 };
 use crate::collage::cutouts::{Cut, Cutout, MOST};
 use crate::collage::Detail;
@@ -637,10 +639,10 @@ pub fn excerpt(Excerpt { bird, path, parts }: Excerpt, post: Post) {
     });
 }
 
-/// Cuts out the birds of the last list until this is dropped.
+/// Works on what the page wanted last until this is dropped.
 pub struct Cutting {
     _work: Handle,
-    lists: Sender<Vec<Cut>>,
+    lists: Sender<Wants>,
 }
 
 impl Cutting {
@@ -650,13 +652,13 @@ impl Cutting {
         Self { _work: work, lists }
     }
 
-    pub fn replace(&self, cuts: Vec<Cut>) {
-        let _ = self.lists.send(cuts);
+    pub fn replace(&self, wants: Wants) {
+        let _ = self.lists.send(wants);
     }
 
     /// A test does the work.
     #[cfg(test)]
-    pub fn by_hand() -> (Self, Receiver<Vec<Cut>>) {
+    pub fn by_hand() -> (Self, Receiver<Wants>) {
         let (lists, wanted) = channel();
         let work = Handle(Stop::default());
         (Self { _work: work, lists }, wanted)
@@ -664,7 +666,7 @@ impl Cutting {
 }
 
 fn cut_all(
-    lists: &Receiver<Vec<Cut>>,
+    lists: &Receiver<Wants>,
     options: &Options,
     kept: &Kept,
     post: &Post,
@@ -677,19 +679,25 @@ fn cut_all(
     let mut cuts = Cuts::default();
     let mut tools = Tools::default();
     while !watch.is_stopped() {
-        let next = cuts.next();
-        let wait = next.as_ref().map_or(REST, |_| Duration::ZERO);
-        let (step, cut) = match (lists.recv_timeout(wait), next) {
-            (Ok(list), _) => {
-                cuts.replace(list);
-                continue;
+        let (survey, next) = (cuts.survey(), cuts.next());
+        let is_idle = survey.is_none() && next.is_none();
+        let wait = if is_idle { REST } else { Duration::ZERO };
+        if let Ok(wants) = lists.recv_timeout(wait) {
+            cuts.replace(wants);
+            continue;
+        }
+        if let Some(survey) = survey {
+            let found = tools.survey(&survey, options, kept, &watch);
+            let told = cuts.surveyed(&survey, found, &watch);
+            for (survey, found) in told.into_iter().flatten() {
+                post.send(News::Surveyed(survey, found));
             }
-            (Err(_), None) => {
-                // Open models take a lot of memory.
-                tools = Tools::default();
-                continue;
-            }
-            (Err(_), Some(next)) => next,
+            continue;
+        }
+        let Some((step, cut)) = next else {
+            // Open models take a lot of memory.
+            tools = Tools::default();
+            continue;
         };
         let told = match step {
             Step::Look => Ok(look(&mut cuts, kept)),
@@ -697,6 +705,8 @@ fn cut_all(
                 let told = cuts.put(&cut, cutout);
                 told.into_iter().collect()
             }),
+            // No bird needs it.
+            Step::Survey => continue,
             Step::Joints => tools.find_joints(&cut.path, &mut cuts, options, kept, &watch),
         };
         // All birds that need this model next have the same problem.
@@ -744,10 +754,42 @@ fn look(cuts: &mut Cuts, kept: &Kept) -> Vec<(u32, Told)> {
 struct Tools {
     cutter: Option<Cutter>,
     finder: Option<Finder>,
+    surveyor: Option<surfaces::Finder>,
     photo: Option<(PathBuf, Photo)>,
 }
 
 impl Tools {
+    /// Looks for the sky, the water and the ground in a photo. Fails if the model doesn't work. The result is an error if only this
+    /// photo cannot be read.
+    fn survey(
+        &mut self,
+        survey: &Survey,
+        options: &Options,
+        kept: &Kept,
+        watch: &Watch,
+    ) -> Result<Result<Stage>> {
+        let name = stage_name(survey);
+        let stored = kept.cutout(&name);
+        if let Some(stage) = stored.and_then(|file| read_stage(survey, &file)) {
+            return Ok(Ok(stage));
+        }
+        let surveyor = match &mut self.surveyor {
+            Some(surveyor) => surveyor,
+            none => {
+                let [detector, head] = [Role::Detect, Role::Surfaces].map(Choice::from_env);
+                let threads = options.threads;
+                none.insert(surfaces::Finder::open(&detector, &head, threads, watch)?)
+            }
+        };
+        let photo = match read_again(&mut self.photo, &survey.path) {
+            Ok(photo) => photo,
+            Err(error) => return Ok(Err(error)),
+        };
+        let stage = survey.stage(&surveyor.find(photo)?);
+        kept.keep_cutout(&name, &serde_json::to_vec(&stage)?);
+        Ok(Ok(stage))
+    }
+
     /// Fails if the model doesn't work. The result is an error if only this bird has no cutout.
     fn cut(
         &mut self,
@@ -871,6 +913,37 @@ mod tests {
         }
     }
 
+    /// What comes with the website is what the model finds.
+    #[test]
+    fn the_ground_in_an_example_is_where_the_website_has_it() {
+        let mut all = examples::list().iter();
+        let k = all.position(|example| example.file.starts_with("killdeer"));
+        let k = k.unwrap();
+        let (size, birds) = (examples::glances()[k].1.size, &examples::all_birds()[k]);
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(examples::list()[k].path());
+        let survey = Survey::new(k, path, size.unwrap(), birds);
+        let (news, told) = channel();
+        let post = Post {
+            news,
+            ctx: egui::Context::default(),
+        };
+        let cutting = Cutting::start(Options::default(), Kept::new(None).into(), post);
+        cutting.replace(Wants {
+            surveys: vec![survey.clone()],
+            ..Wants::default()
+        });
+        let found = told.iter().find_map(|news| match news {
+            News::Surveyed(asked, found) => Some((asked, found.unwrap())),
+            _ => None,
+        });
+        let (asked, stage) = found.unwrap();
+        assert_eq!(asked, survey);
+        let known = examples::stage(&survey).unwrap().ground.unwrap();
+        for (found, known) in stage.ground.unwrap().into_iter().zip(known) {
+            assert!((found - known).abs() < 0.02, "{found} instead of {known}");
+        }
+    }
+
     /// The thread goes on after that, because other birds are wanted later.
     #[test]
     fn a_bird_whose_photo_is_gone_has_an_answer_too() {
@@ -881,7 +954,7 @@ mod tests {
         };
         let cutting = Cutting::start(Options::default(), Kept::new(None).into(), post);
         for number in [0, 1 << 31, 1] {
-            cutting.replace(vec![Cut {
+            let cut = Cut {
                 number,
                 path: "/gone.jpg".into(),
                 width: 1400,
@@ -891,7 +964,11 @@ mod tests {
                 has_round: false,
                 has_cutout: false,
                 with_joints: true,
-            }]);
+            };
+            cutting.replace(Wants {
+                cuts: vec![cut],
+                ..Wants::default()
+            });
             let of = match told.recv_timeout(Duration::from_secs(100)).unwrap() {
                 News::Cut(of, Err(NoCutout::Bird(_))) | News::Traced(of, Err(_)) => of,
                 _ => panic!("there is no photo"),

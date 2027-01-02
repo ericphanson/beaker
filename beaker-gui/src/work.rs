@@ -8,6 +8,7 @@ use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
 use anyhow::{ensure, Result};
+use beaker::animation::scene::Stage;
 use beaker::collage::joints::Joints;
 use beaker::collage::Rect;
 use beaker::colors::to_srgb;
@@ -36,7 +37,7 @@ mod native;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 
-use cuts::Told;
+use cuts::{Survey, Told};
 #[cfg(not(target_arch = "wasm32"))]
 use native::model_name;
 #[cfg(target_arch = "wasm32")]
@@ -91,6 +92,8 @@ pub enum News {
     Traced(u32, Result<Traced, String>),
     /// The joints of a bird that is cut out, in fractions of the photo's width, if beaker finds them.
     Joints(u32, Option<Box<Joints>>),
+    /// Where the sky, the water and the ground are in a photo.
+    Surveyed(Survey, Result<Stage, String>),
     /// The model that cuts out birds is being downloaded or opened.
     Cutting(Event),
     /// A part of the photo of a bird, by its number, or why it cannot be read.
@@ -350,6 +353,18 @@ pub fn joints_file(cut: &Cut, joints: Option<Joints>) -> Option<Vec<u8>> {
 fn read_joints(cut: &Cut, file: &[u8]) -> Option<Option<Joints>> {
     let (area, joints): (BBox, _) = serde_json::from_slice(file).ok()?;
     (area == cut.bird.body.bbox).then_some(joints)
+}
+
+/// The name under which the stage in a photo is kept. The number goes up when beaker reads the cells of the model in another way.
+pub fn stage_name(survey: &Survey) -> String {
+    let (id, model) = (crate::kept::id(&survey.path), model_name(Role::Surfaces));
+    format!("{id}-stage-1-{}", &model[..model.len().min(8)])
+}
+
+/// The next analysis of a photo can find other birds, which hide other parts of it.
+fn read_stage(survey: &Survey, file: &[u8]) -> Option<Stage> {
+    let stage: Stage = serde_json::from_slice(file).ok()?;
+    (stage.birds == survey.birds).then_some(stage)
 }
 
 /// Makes a picture from a copy that was kept as JPEG.

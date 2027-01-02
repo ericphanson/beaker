@@ -38,6 +38,7 @@ use crate::status::Status;
 use crate::style::{field, pencil, sans, serif, BODY, INDEX, SMALL, TITLE};
 use crate::tiles::{Picture, Tiles};
 use crate::widgets::{self, Button, Icon, Layout, Look};
+use crate::work::cuts::Survey;
 use crate::work::{Excerpt, Want};
 
 /// What to choose in a dialog.
@@ -175,6 +176,8 @@ pub struct Cx<'a> {
     pub painted: Vec<Painted>,
     /// The birds that the page still needs, most urgent first. They are cut out with a model, which is downloaded for that.
     pub cuts: Vec<Cut>,
+    /// The photos in which it needs to know where the sky, the water and the ground are, most urgent first.
+    pub surveys: Vec<Survey>,
     pub actions: Vec<Action>,
 }
 

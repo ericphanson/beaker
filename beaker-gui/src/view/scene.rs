@@ -12,7 +12,7 @@ use beaker::geometry::PixelRect;
 use beaker_animation::scene::frame::read;
 use beaker_animation::scene::paint::{Layer, Look};
 use beaker_animation::scene::{Plot, Stage};
-use beaker_animation::{Bone, Reason};
+use beaker_animation::{Bone, Reason, Source};
 use egui::epaint::{Mesh, Vertex, WHITE_UV};
 use egui::{
     pos2, vec2, Align, Align2, Color32, ColorImage, Context, Id, Layout, Painter, Pos2, Rect, Role,
@@ -58,6 +58,8 @@ pub struct Scenes {
     base: Option<u64>,
     /// Since when it waits for the first birds.
     waits: Option<f64>,
+    /// Since when it waits for the places for birds in the person's photo.
+    looks: Option<f64>,
     /// It is planned, and its pictures are on their way.
     coming: Option<Set>,
     shown: Option<Set>,
@@ -166,6 +168,12 @@ impl Set {
             frames: Frames::default(),
             is_explained: false,
         }
+    }
+
+    /// Whether this photo is behind the birds, or no photo is chosen.
+    fn is_before(&self, photo: Option<u32>) -> bool {
+        let own = self.wish.photo.as_ref().map(|photo| photo.number);
+        photo.is_none() || own == photo
     }
 
     /// Whether everything is there that it needs to be shown.
@@ -639,9 +647,28 @@ impl Scenes {
 
     /// Since when somebody waits for a scene.
     pub fn since(&self) -> Option<f64> {
-        let asked = self.asked.as_ref()?;
-        let is_there = |set: &Set| set.plan.number == asked.number;
-        (!self.shown.as_ref().is_some_and(is_there)).then_some(asked.since)
+        let asked = self.asked.as_ref();
+        let is_there = |number| self.shows(|plan| plan.number == number);
+        let asked = asked.filter(|asked| !is_there(asked.number));
+        self.looks.or(asked.map(|asked| asked.since))
+    }
+
+    /// The scene on the screen, unless another photo is behind it than the one that is chosen.
+    fn before(&self, photo: Option<u32>) -> Option<&Set> {
+        self.shown.as_ref().filter(|set| set.is_before(photo))
+    }
+
+    /// Whether the last scene in front of this photo has no place for some birds. Those that are in the photo already need none.
+    fn lacks_places(&self, photo: Option<u32>) -> bool {
+        let sets = self.coming.iter().chain(&self.shown);
+        let mut sets = sets.filter(|set| Some(set.plan.number) == self.last());
+        let last = sets.next().filter(|set| set.is_before(photo));
+        last.is_some_and(|set| {
+            let there = set.wish.photo.as_ref().map(|photo| &photo.there);
+            let is_there = |bird| there.is_some_and(|there| there.contains(bird));
+            let mut left_out = set.plan.left_out.iter();
+            left_out.any(|(bird, why)| why.from == Source::Stage && !is_there(bird))
+        })
     }
 
     /// The scene on the screen, if birds are in it and no other one is coming.
@@ -847,14 +874,17 @@ impl Collages {
             .painter()
             .with_clip_rect(canvas.intersect(ui.clip_rect()));
         let Scenes {
-            shown,
             before,
             share,
             keeps_places,
             ..
         } = &self.scenes;
-        if *share < 1.0 || shown.as_ref().is_none_or(|set| set.behind.is_none()) {
+        let photo = self.choice.background;
+        let shown = self.scenes.before(photo);
+        let before = before.as_ref().filter(|set| set.is_before(photo));
+        if *share < 1.0 || shown.is_none_or(|set| set.behind.is_none()) {
             painter.rect_filled(canvas, 0.0, paper());
+            self.paint_background(ui, cx, canvas);
         }
         let share = share * share * (3.0 - 2.0 * share);
         let blends = before.is_some() && *keeps_places;
@@ -862,7 +892,7 @@ impl Collages {
             true => (Part::Goes(1.0 - share), Part::Comes(share)),
             false => (Part::Over(1.0), Part::Over(share)),
         };
-        let shown = shown.as_ref().map(|set| (set, set.frames.layers()));
+        let shown = shown.map(|set| (set, set.frames.layers()));
         let paint_stage = || {
             if let Some((set, layers)) = &shown {
                 set.paint_stage(&painter, canvas, &set.behind, layers, share);
@@ -939,8 +969,12 @@ impl Collages {
             let rate = &mut self.scenes.rate;
             rate.paint(&painter, canvas, now, ahead, is_paused);
         }
-        if self.scenes.count() > 0 && !self.library.is_open() {
+        let has_birds = self.scenes.before(photo).is_some() && self.scenes.count() > 0;
+        if has_birds && !self.library.is_open() {
             self.offer_to_play(ui, cx, canvas, &birds);
+        }
+        if !self.library.is_open() && cx.nav.over.is_none() {
+            self.offer_places(cx, self.scenes.lacks_places(photo));
         }
     }
 
@@ -1119,6 +1153,14 @@ impl Collages {
         if self.library.is_open() && self.scenes.shown.is_some() {
             return;
         }
+        let photo = self.choice.background;
+        if photo.is_some() && self.scenes.before(photo).is_none() {
+            // The photo is there already, and the birds follow.
+            if waiting.is_some_and(|since| since > PATIENCE) {
+                pill(ui, canvas, "Setting the scene…", None);
+            }
+            return;
+        }
         let is_there = self.scenes.shown.is_some() && waiting.is_none();
         if is_there && self.offer_birds(ui, cx, canvas) {
             return;
@@ -1192,6 +1234,11 @@ impl Collages {
             self.decor.plant(live, &set.plan.plants);
         }
         let (is_open, time) = (self.is_open(), ui.input(|input| input.time));
+        if self.choice.background.is_some() && self.stage_behind(cx.collection).is_none() {
+            self.scenes.looks.get_or_insert(time);
+            return;
+        }
+        let looked = self.scenes.looks.take();
         let mut ready = self.ready();
         if is_open && self.scenes.asked.is_none() && self.scenes.base.is_none() {
             let waited = time - *self.scenes.waits.get_or_insert(time);
@@ -1311,7 +1358,7 @@ impl Collages {
         (self.scenes.coming, self.scenes.waits) = (None, None);
         self.scenes.asked = Some(Asked {
             number,
-            since: time,
+            since: looked.unwrap_or(time),
             wish,
             is_planned: false,
             is_open,
@@ -1368,14 +1415,11 @@ impl Collages {
         self.choice.recipe.motion.seed
     }
 
-    /// Takes a photo for the background, without saying where birds have a place in it.
+    /// Takes a photo for the background.
     pub fn put_photo_behind(&mut self, photo: usize) {
         let item = crate::collection::Item { photo, bird: None };
         let number = self.cast.number(item);
-        self.commit(|choice| {
-            choice.background = Some(number);
-            choice.bands.entry(number).or_default();
-        });
+        self.commit(|choice| choice.background = Some(number));
         self.library.know(number);
     }
 

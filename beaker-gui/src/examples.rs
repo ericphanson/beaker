@@ -18,9 +18,12 @@ use serde::Deserialize;
 use crate::work::{Known, News, Post, Want};
 
 mod joints;
+mod stages;
 
 #[cfg(any(test, target_arch = "wasm32"))]
 pub use joints::of as joints;
+#[cfg(any(test, target_arch = "wasm32"))]
+pub use stages::of as stage;
 
 /// One photo, and where it comes from.
 #[derive(Debug, Clone, Deserialize)]

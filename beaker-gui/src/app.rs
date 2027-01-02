@@ -35,6 +35,7 @@ use crate::view::{
 };
 use crate::wait;
 use crate::widgets;
+use crate::work::cuts::{Survey, Wants};
 use crate::work::{self, Handle, Job, Known, News, Options, Post, Saved};
 
 /// The folders for beaker's own files. In a browser and in tests there are none, and then nothing is kept.
@@ -186,8 +187,9 @@ pub struct App {
     saving: Option<Saving>,
     /// Cuts out the birds of the collage, and those of the photo that is open.
     cutting: Option<work::Cutting>,
-    /// Those about which it has not told everything yet.
+    /// Those about which it has not told everything yet, and the photos in which it looks for water and ground.
     cuts: Vec<Cut>,
+    surveys: Vec<Survey>,
     /// What is being written.
     wanted: Option<(Plan, Vec<Item>)>,
     dialog: Option<(Pick, Receiver<Vec<PathBuf>>)>,
@@ -267,6 +269,7 @@ impl App {
             saving: None,
             cutting: None,
             cuts: Vec::new(),
+            surveys: Vec::new(),
             wanted: None,
             dialog: None,
             news,
@@ -388,7 +391,7 @@ impl App {
         // The numbers of the photos are other ones now.
         self.wanted = None;
         self.dialog.take_if(|(pick, _)| *pick == Pick::Target);
-        (self.cutting, self.cuts) = (None, Vec::new());
+        self.stop_cutting();
         (self.collection, self.is_known) = (Collection::default(), false);
         (self.shown, self.shown_for, self.is_held) = (Shown::default(), None, false);
         (self.views, self.message, self.is_selecting) = (Views::default(), None, false);
@@ -485,7 +488,8 @@ impl App {
         if self.has_fetched || self.has_fetched_first || !work::is_fast() {
             return;
         }
-        let is_working = self.status.is_working() || self.saving.is_some() || !self.cuts.is_empty();
+        let is_cutting = !self.cuts.is_empty() || !self.surveys.is_empty();
+        let is_working = self.status.is_working() || self.saving.is_some() || is_cutting;
         if is_working || self.is_moving || !self.tiles.is_complete() {
             self.quiet_since = None;
             return;
@@ -761,6 +765,11 @@ impl App {
                 self.note_cuts();
                 self.views.collages.put_joints(number, joints);
             }
+            News::Surveyed(survey, found) => {
+                self.surveys.retain(|own| *own != survey);
+                self.note_cuts();
+                self.views.collages.know_places(survey, found);
+            }
             News::Excerpt(bird, closeness, detail) => {
                 self.views.collages.see(ctx, bird, closeness, detail);
             }
@@ -777,33 +786,37 @@ impl App {
         }
     }
 
-    /// Once every bird has its answer, nobody waits for the models of the cutouts any more.
+    fn stop_cutting(&mut self) {
+        (self.cutting, self.cuts, self.surveys) = Default::default();
+    }
+
+    /// Once every bird and every photo has its answer, nobody waits for these models any more.
     fn note_cuts(&mut self) {
-        if self.cuts.is_empty() {
+        if self.cuts.is_empty() && self.surveys.is_empty() {
             self.status.end_cutting(None);
         }
     }
 
-    /// Sends these birds, which the open page needs, unless they are on their way already. Those of the page before come after them.
-    /// Returns whether it did.
-    fn cut(&mut self, mut cuts: Vec<Cut>) -> bool {
+    /// Sends what the open page needs, unless it is on its way already. The birds of the page before come after its own. Returns
+    /// whether it did.
+    fn cut(&mut self, Wants { mut cuts, surveys }: Wants) -> bool {
         let is_outline = |cut: &Cut| Outlines::is_own(cut.number);
-        let Some(is_for_photo) = cuts.first().map(is_outline) else {
-            return false;
-        };
+        let is_for_photo = cuts.first().map(is_outline);
         let others = self.cuts.iter();
-        let others = others.filter(|cut| is_outline(cut) != is_for_photo);
+        let others = others.filter(|cut| Some(is_outline(cut)) != is_for_photo);
         cuts.extend(others.cloned());
         let what = |cut: &Cut| (cut.number, cut.has_cutout, cut.with_joints);
-        if cuts.iter().map(what).eq(self.cuts.iter().map(what)) {
+        let is_same = cuts.iter().map(what).eq(self.cuts.iter().map(what));
+        if is_same && surveys == self.surveys {
             return false;
         }
-        self.cuts.clone_from(&cuts);
+        (self.cuts, self.surveys) = (cuts.clone(), surveys.clone());
         let start = || {
             let options = self.settings.options.clone();
             work::Cutting::start(options, self.kept.clone(), self.post.clone())
         };
-        self.cutting.get_or_insert_with(start).replace(cuts);
+        let cutting = self.cutting.get_or_insert_with(start);
+        cutting.replace(Wants { cuts, surveys });
         true
     }
 
@@ -1076,7 +1089,7 @@ impl App {
                 self.collection.set_rules(self.settings.rules);
                 if self.settings.options != before {
                     // The next birds need models for these options.
-                    (self.cutting, self.cuts) = (None, Vec::new());
+                    self.stop_cutting();
                 }
                 let now = &self.settings.options;
                 let is_fresh = before.fresh_examples || now.fresh_examples;
@@ -1530,14 +1543,14 @@ impl App {
         if let Some(soon) = self.status.wait.go_on(rest, time) {
             ctx.request_repaint_after(soon);
         }
-        let (actions, cuts) = self.draw(ui);
+        let (actions, wants) = self.draw(ui);
         if let Some(recipe) = self.views.collages.recipe(&self.settings.collage) {
             self.set(|settings| settings.collage = recipe);
         }
         self.tiles.end_frame(&self.collection);
         self.full.end_frame(&self.collection);
-        let has_cuts = self.cut(cuts);
-        let has_actions = has_cuts || !actions.is_empty();
+        let has_wants = self.cut(wants);
+        let has_actions = has_wants || !actions.is_empty();
         for action in actions {
             self.apply(action, &ctx);
         }
@@ -1576,7 +1589,8 @@ impl App {
         let missing = |role| work::missing(role, &self.settings.options);
         // Whoever only looks at the examples can add photos meanwhile, and the same button offers that.
         let is_about_photos = self.status.wait.text().is_some();
-        let needed = |load: &Load| matches!(load.role, Role::Cutout | Role::Joints);
+        let needed =
+            |load: &Load| matches!(load.role, Role::Cutout | Role::Joints | Role::Surfaces);
         let step = match self.status.loads.iter().any(needed) {
             true => self.status.short().map(|text| (wait::Step::Load, text)),
             false => page.step,
@@ -1587,7 +1601,7 @@ impl App {
         }
     }
 
-    fn draw(&mut self, ui: &mut Ui) -> (Vec<Action>, Vec<Cut>) {
+    fn draw(&mut self, ui: &mut Ui) -> (Vec<Action>, Wants) {
         self.status.is_seen |= self.nav.over == Some(Over::Work) && !self.status.is_working();
         let area = ui.ctx().content_rect();
         let frame = Frame::of(ui.ctx());
@@ -1635,6 +1649,7 @@ impl App {
             full: &mut self.full,
             painted: Vec::new(),
             cuts: Vec::new(),
+            surveys: Vec::new(),
             actions: Vec::new(),
         };
         if is_empty {
@@ -1771,9 +1786,14 @@ impl App {
         }
         self.is_moving = cx.scrolled != self.scrolled;
         self.scrolled = cx.scrolled;
-        let (actions, cuts) = (cx.actions, cx.cuts);
+        let Cx {
+            actions,
+            cuts,
+            surveys,
+            ..
+        } = cx;
         (self.views, self.sheets) = (views, sheets);
-        (actions, cuts)
+        (actions, Wants { cuts, surveys })
     }
 }
 

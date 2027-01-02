@@ -14,6 +14,7 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
 
 use anyhow::anyhow;
+use beaker::animation::scene::Stage;
 use beaker::collage::joints::Joints;
 use beaker::collage::{About, Rect as Area};
 use beaker::models::{self, Role};
@@ -28,9 +29,9 @@ use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{future_to_promise, spawn_local, JsFuture};
 
-use super::cuts::failed;
+use super::cuts::{failed, Survey, Wants};
 use super::{Excerpt, Job, Known, News, Options, Post, Program, Saved, Want};
-use crate::collage::cutouts::{self, Cut, Cutout, NoCutout};
+use crate::collage::cutouts::{self, Cutout, NoCutout};
 use crate::collage::{Closeness, Detail};
 use crate::examples;
 use crate::kept::{Diary, Entry, Kept};
@@ -83,7 +84,7 @@ enum Order {
     Block(usize, PathBuf, [u32; 2]),
     /// Replaces the list of birds to cut out. An empty one stops the work.
     Cut {
-        cuts: Vec<Cut>,
+        wants: Wants,
         options: Options,
     },
     /// Makes files of photos, instead of those that are being made.
@@ -124,6 +125,7 @@ enum Answer {
     Cut(u32, Result<(Box<About>, [u32; 2], bool), NoCutout>),
     Traced(u32, Result<Traced, String>),
     Joints(u32, Option<Box<Joints>>),
+    Surveyed(Survey, Result<Stage, String>),
     Cutting(Event),
     Saving(Event),
     Saved(Result<Saved, String>),
@@ -198,6 +200,14 @@ impl Page {
     fn ask(&mut self, order: Order) {
         self.send(&order);
         self.unanswered.push(order);
+    }
+
+    /// What the worker has not done yet for the open page.
+    fn wants(&mut self) -> Option<&mut Wants> {
+        match &mut self.cuts {
+            Some(Order::Cut { wants, .. }) => Some(wants),
+            _ => None,
+        }
     }
 
     /// A model has been downloaded, as this answer says.
@@ -413,7 +423,7 @@ impl Drop for Handle {
     }
 }
 
-/// The birds that are wanted now, for the worker.
+/// What is wanted now, for the worker.
 pub struct Cutting(Options);
 
 impl Cutting {
@@ -421,10 +431,10 @@ impl Cutting {
         Self(options)
     }
 
-    pub fn replace(&self, cuts: Vec<Cut>) {
+    pub fn replace(&self, wants: Wants) {
         with(|page| {
             let options = self.0.clone();
-            let order = Order::Cut { cuts, options };
+            let order = Order::Cut { wants, options };
             page.send(&order);
             page.cuts = Some(order);
         });
@@ -721,9 +731,9 @@ pub fn hear(text: &str, pixels: Option<Uint8Array>) {
                 News::Block(photo, block, picture(size))
             }
             Answer::Cut(number, result) => {
-                if let Some(Order::Cut { cuts, .. }) = &mut page.cuts {
+                if let Some(wants) = page.wants() {
                     let is_round = result.as_ref().is_ok_and(|(.., is_round)| *is_round);
-                    cutouts::note(cuts, number, is_round);
+                    cutouts::note(&mut wants.cuts, number, is_round);
                 }
                 let cutout = result.and_then(|(about, [width, height], is_round)| {
                     let pixels = pixels.as_ref().map(Uint8Array::to_vec).unwrap_or_default();
@@ -739,16 +749,22 @@ pub fn hear(text: &str, pixels: Option<Uint8Array>) {
                 News::Cut(number, cutout)
             }
             Answer::Traced(number, traced) => {
-                if let Some(Order::Cut { cuts, .. }) = &mut page.cuts {
-                    outline::note(cuts, number, &traced);
+                if let Some(wants) = page.wants() {
+                    outline::note(&mut wants.cuts, number, &traced);
                 }
                 News::Traced(number, traced)
             }
             Answer::Joints(number, joints) => {
-                if let Some(Order::Cut { cuts, .. }) = &mut page.cuts {
-                    cuts.retain(|cut| cut.number != number);
+                if let Some(wants) = page.wants() {
+                    wants.cuts.retain(|cut| cut.number != number);
                 }
                 News::Joints(number, joints)
+            }
+            Answer::Surveyed(survey, found) => {
+                if let Some(wants) = page.wants() {
+                    wants.surveys.retain(|own| *own != survey);
+                }
+                News::Surveyed(survey, found)
             }
             Answer::Excerpt(bird, closeness, result) => {
                 page.unanswered.retain_mut(|order| match order {
@@ -823,9 +839,12 @@ pub fn give_up(problem: &str) {
     with(|page| {
         page.is_idle = true;
         let problem = format!("This browser stopped beaker: {problem}");
-        if let Some(Order::Cut { cuts, .. }) = page.cuts.take() {
-            for cut in cuts {
+        if let Some(Order::Cut { wants, .. }) = page.cuts.take() {
+            for cut in wants.cuts {
                 page.news(News::told(cut.number, failed(&cut, &problem)));
+            }
+            for survey in wants.surveys {
+                page.news(News::Surveyed(survey, Err(problem.clone())));
             }
         }
         page.news(News::Ended(Err(problem)));
