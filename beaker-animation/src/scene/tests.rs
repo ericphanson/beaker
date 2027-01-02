@@ -1809,8 +1809,8 @@ fn birds_from_the_ground_are_also_above_it() {
     );
 }
 
-/// A scene in front of a photo of a place, with birds of one species for each group of poses.
-fn in_place(scenery: Scenery, groups: &[(Traits, &[Seen])], light: f32) -> (Vec<Skin>, Scene) {
+/// Birds of one species for each group of poses.
+fn groups_of(groups: &[(Traits, &[Seen])]) -> (Vec<Bird>, Vec<Skin>) {
     let poses = groups.iter().flat_map(|(_, poses)| poses.iter().copied());
     let (mut birds, skins) = birds(&Vec::from_iter(poses));
     let species = groups
@@ -1823,6 +1823,12 @@ fn in_place(scenery: Scenery, groups: &[(Traits, &[Seen])], light: f32) -> (Vec<
             ..magpie()
         });
     }
+    (birds, skins)
+}
+
+/// A scene in front of a photo of a place, with birds of one species for each group of poses.
+fn in_place(scenery: Scenery, groups: &[(Traits, &[Seen])], light: f32) -> (Vec<Skin>, Scene) {
+    let (birds, skins) = groups_of(groups);
     let choice = Choice {
         stage: Some(Stage::of(scenery)),
         size: [1200, 800],
@@ -1870,6 +1876,50 @@ fn birds_in_a_place_have_their_true_size() {
         // Ten times the mass is 2.15 times the length.
         let ratio = mean(&cranes) / mean(&crows);
         assert!((ratio / 2.154 - 1.0).abs() < 0.05, "{scenery:?}: {ratio}");
+    }
+}
+
+#[test]
+fn birds_far_away_never_make_those_in_front_larger() {
+    const IN_FRONT: usize = 2;
+    // The lamps of the quay are far behind the birds on the ground.
+    let (birds, skins) = groups_of(&[
+        (CRANE, &[OnGround; IN_FRONT]),
+        (SPARROW, &[InVegetation; 3]),
+    ]);
+    let all = Choice {
+        stage: Some(Stage::of(Scenery::Quay)),
+        size: [1200, 800],
+        keys: (0..birds.len() as u32).collect(),
+        ..choice(3, Plot::Rest)
+    };
+    let only = |some: std::ops::Range<usize>| {
+        let choice = Choice {
+            keys: all.keys[some.clone()].to_vec(),
+            ..all.clone()
+        };
+        Scene::new(&birds[some.clone()], &skins[some], &choice)
+    };
+    // How many birds there are, and the size of the largest one on the ground, divided by the length of a meter there.
+    let largest = |scene: &Scene| {
+        let shown = scene.at(0.0, &skins);
+        let (on_ground, on_lamps): (Vec<&Shown>, Vec<_>) =
+            shown.iter().partition(|one| one.bird < IN_FRONT);
+        let horizon = scene.zones.horizon.unwrap();
+        let sizes = on_ground
+            .iter()
+            .map(|one| one.size / (one.base.y - horizon));
+        ([on_ground.len(), on_lamps.len()], sizes.fold(0.0, f32::max))
+    };
+    let ([count, _], alone) = largest(&only(0..IN_FRONT));
+    assert_eq!(count, IN_FRONT);
+    let together = Scene::new(&birds, &skins, &all);
+    // Here, those on the lamps were there first.
+    let later = only(IN_FRONT..birds.len()).fill(&birds, &skins, &all);
+    for scene in [together, later] {
+        let ([on_ground, on_lamps], size) = largest(&scene);
+        assert!(on_ground == IN_FRONT && on_lamps > 0);
+        assert!(size < 1.01 * alone, "{size}, {alone}");
     }
 }
 

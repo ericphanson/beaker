@@ -20,6 +20,9 @@ pub const UNKNOWN: f32 = 12.0;
 /// to be found.
 const SEEN: [f32; 2] = [0.055, 0.065];
 const LARGER: f32 = 2.5;
+/// Birds that are at least this many times as far away as the nearest one never make the others larger. Otherwise, small birds on distant
+/// lamps would make giants of those in front.
+const FAR_AWAY: f32 = 2.0;
 /// A bird prefers to stand no farther away than where it looks this large.
 const CLEAR: f32 = 0.032;
 /// A single bird that is still smaller than this is made somewhat larger.
@@ -76,6 +79,8 @@ pub(super) struct Larger {
     fly: Option<f32>,
     /// Everywhere else.
     most: f32,
+    /// How large the nearest bird that is not in the air is because of its distance, compared with its full size. 0 if nobody is there.
+    nearest: f32,
 }
 
 impl Larger {
@@ -124,11 +129,15 @@ impl Planner {
         })
     }
 
-    /// How much larger than in reality these birds have to be so that one can see them, if the scale of the place is known. Others
-    /// are there already that are `most` times as large. `side` is the shorter side of the canvas.
+    /// How much larger than in reality these birds have to be so that one can see them, if the scale of the place is known. Those in
+    /// front decide that, and those far away can only make it less. Others are there already that are `most` times as large. `side` is
+    /// the shorter side of the canvas.
     pub fn larger(&self, players: &[Player], most: f32, side: f32) -> Option<Larger> {
         self.sizes.meter?;
-        let below = players.iter().filter(|player| player.role != Role::Fly);
+        // A size that somebody has chosen says nothing about the distance.
+        let below = players
+            .iter()
+            .filter(|player| player.role != Role::Fly && player.exact.is_none());
         let seen = below.map(|player| {
             let [stands, sits] = SEEN;
             let seen = if player.role == Role::Perch {
@@ -136,9 +145,18 @@ impl Planner {
             } else {
                 stands
             };
-            self.looks(player) / (seen * side)
+            (self.near_of(player), self.looks(player) / (seen * side))
         });
-        let larger = median(seen).map(|seen| libm::powf(1.0 / seen, 0.8).clamp(1.0, LARGER));
+        let seen = Vec::from_iter(seen);
+        let nearest = seen.iter().map(|(near, _)| *near).fold(0.0, f32::max);
+        // If only those count that are less than `times` as far away as the nearest one.
+        let larger = |times: f32| {
+            let some = seen.iter().filter(|(near, _)| near * times > nearest);
+            let seen = median(some.map(|(_, seen)| *seen))?;
+            Some(libm::powf(1.0 / seen, 0.8).clamp(1.0, LARGER))
+        };
+        let larger = [larger(FAR_AWAY), larger(f32::MAX)];
+        let larger = larger.into_iter().flatten().reduce(f32::min);
         let most = larger.map_or(most, |larger| larger.max(most));
         let in_air = Vec::from_iter(players.iter().filter(|player| player.role == Role::Fly));
         let count = in_air.len().max(1) as f32;
@@ -146,7 +164,7 @@ impl Planner {
             let [least, largest] = IN_AIR.map(|part| part * side / libm::powf(count, 0.25));
             (most * middle).clamp(least, largest) / middle
         });
-        Some(Larger { fly, most })
+        Some(Larger { fly, most, nearest })
     }
 
     /// The full size of a bird in such a place, in pixels for one of its units.
@@ -157,6 +175,8 @@ impl Planner {
                 let own = self.larger(std::slice::from_ref(player), larger.most, side)?;
                 own.fly
             }),
+            // It comes later and is in front of those that have decided how large the others are. So it gets its true size.
+            _ if self.near_of(player) >= FAR_AWAY * larger.nearest => None,
             _ => Some(larger.most),
         };
         let looks = times.unwrap_or(1.0) * self.looks(player);
