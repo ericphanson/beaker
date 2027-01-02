@@ -167,7 +167,7 @@ for (const what of ['Save', 'Cut']) {
     const paths = ['first.jpg', 'third.jpg'];
     const orders = {
       Save: { plan: { what: 'Cutouts' }, shots: paths.map(shot), options: {} },
-      Cut: { cuts: paths.map(cut), options: {} },
+      Cut: { wants: { cuts: paths.map(cut), surveys: [] }, options: {} },
     };
     await order(page, 1, { [what]: orders[what] });
     await answer(page, 1, { Save: 'Saving', Cut: 'Cut' }[what]);
