@@ -154,6 +154,28 @@ impl Rect {
         }
     }
 
+    /// How far to move this box, so that no part of it is outside of a canvas of this size. Where the box `before` was beyond
+    /// an edge, so may this.
+    pub fn back_into(&self, canvas: Point, before: &Self) -> Point {
+        let push = |before: [f32; 2], now: [f32; 2], side: f32| {
+            let near = if before[0] < 0.0 { 0.0 } else { -now[0] };
+            let far = if before[1] > side { 0.0 } else { side - now[1] };
+            near.max(0.0) + far.min(0.0)
+        };
+        Point::new(
+            push(
+                [before.left, before.right],
+                [self.left, self.right],
+                canvas.x,
+            ),
+            push(
+                [before.top, before.bottom],
+                [self.top, self.bottom],
+                canvas.y,
+            ),
+        )
+    }
+
     /// With this much more on each side.
     pub fn grown(&self, by: f32) -> Self {
         Self {

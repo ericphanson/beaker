@@ -556,7 +556,7 @@ impl Stage {
             let is_as_arranged =
                 |hand: &Hand| hand.at.is_none() && hand.grown == 1.0 && hand.stance.is_none();
             if hand.is_none_or(is_as_arranged) && !self.in_front.contains_key(&number) {
-                pose.place = self.in_row(&birds[pose.place.bird], pose.place);
+                pose.place = self.fitted(&birds[pose.place.bird], pose.place);
             }
             self.poses.push(pose.place);
             let sticker = self.stickers.get(&number);
@@ -631,8 +631,8 @@ impl Stage {
         }
     }
 
-    /// The place of a bird that covers no name, although it turns, glides, or was cut out anew.
-    fn in_row(&self, bird: &Bird, place: Place) -> Place {
+    /// The place of a bird that covers no name and isn't cut off by an edge, although it turns, glides, or was cut out anew.
+    fn fitted(&self, bird: &Bird, place: Place) -> Place {
         let Some(arranged) = &self.arranged else {
             return place;
         };
@@ -645,8 +645,14 @@ impl Stage {
             ..place
         };
         let fitted = at_home.in_row(bird, &arranged.rows);
+        // As in `Arrangement::look`, so that nothing moves when the picture is drawn with the same turns
+        let push = self.canvas.map_or(Point::default(), |canvas| {
+            let size = self.size(canvas);
+            let bounds = fitted.bounds(bird);
+            bounds.back_into(Point::new(size.x, size.y), &home.bounds(bird))
+        });
         Place {
-            at: place.at + fitted.at - home.at,
+            at: place.at + fitted.at - home.at + push,
             ..fitted
         }
     }
@@ -793,7 +799,7 @@ mod tests {
             }
             for pose in stage.motion.step(&birds, Some((look, aiming)), 0.0) {
                 let bird = &birds[pose.place.bird];
-                let place = stage.in_row(bird, pose.place);
+                let place = stage.fitted(bird, pose.place);
                 has_moved |= place != pose.place;
                 let bounds = place.bounds(bird);
                 let is_in = |[top, bottom]: &[f32; 2]| {

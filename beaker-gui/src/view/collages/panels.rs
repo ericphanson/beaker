@@ -84,6 +84,8 @@ pub const EACH: u32 = 100;
 const LEAST: f32 = 62.0;
 /// As many knobs fit beside each other on a phone.
 const ON_PHONE: usize = 5;
+/// The columns of knobs on a computer, which are wide enough for all titles.
+const COLUMNS: f32 = 3.0;
 /// The side of the pictures by which designs are chosen.
 const TILE: f32 = 84.0;
 const TILE_ON_DESK: f32 = 96.0;
@@ -280,33 +282,53 @@ impl Collages {
             let count = knobs.len().max(1);
             let each = (room / count as f32 - 4.0).floor();
             let each = if is_desk {
-                // Four in each line, and the chips go wherever there is room.
-                ((across + 8.0) / count.min(4) as f32 - 8.0).floor()
+                ((across + 8.0) / COLUMNS - 8.0).floor()
             } else if each < LEAST {
                 KNOB.x
             } else {
-                each
+                each.min(KNOB.x)
             };
-            let each = each.min(KNOB.x);
-            row(ui, "knobs", 8.0, is_desk, |row| {
-                for one in shown {
-                    row.item(false, |ui| self.knob(ui, one, each, &mut change));
-                }
-                if let Some(other) = other {
-                    let button = Button::new(other).look(widgets::Look::Bare);
-                    let button = row.item(false, |ui| {
-                        // Its text is beside the middle of the knobs, and not of their titles.
-                        let size = vec2(chip_width(ui, other) - 16.0, KNOB.y);
-                        let show = |ui: &mut Ui| button.height(54.0).show(ui);
-                        ui.allocate_ui(size, |ui| ui.vertical(show).inner).inner
-                    });
-                    if button.clicked() && has_pages {
-                        self.turned_over = (other == "More").then_some(kind);
-                    } else if button.clicked() {
-                        self.is_more = true;
+            let mut is_touched = false;
+            if is_desk {
+                row(ui, "knobs", 8.0, true, |row| {
+                    for one in knobs {
+                        row.item(false, |ui| self.knob(ui, one, each, &mut change));
                     }
+                });
+                // They would move the knobs out of their columns.
+                if !switches.is_empty() || other.is_some() {
+                    ui.add_space(8.0);
+                    row(ui, "switches", 6.0, true, |row| {
+                        for one in switches {
+                            row.item(false, |ui| self.switch(ui, one, &mut change));
+                        }
+                        if let Some(other) = other {
+                            is_touched = row.item(false, |ui| chip(ui, other, false));
+                        }
+                    });
                 }
-            });
+            } else {
+                row(ui, "knobs", 8.0, false, |row| {
+                    for one in shown {
+                        row.item(false, |ui| self.knob(ui, one, each, &mut change));
+                    }
+                    if let Some(other) = other {
+                        let button = Button::new(other).look(widgets::Look::Bare);
+                        let button = row.item(false, |ui| {
+                            // Its text is beside the middle of the knobs, and not of their titles.
+                            let size = vec2(chip_width(ui, other) - 16.0, KNOB.y);
+                            let show = |ui: &mut Ui| button.height(54.0).show(ui);
+                            ui.allocate_ui(size, |ui| ui.vertical(show).inner).inner
+                        });
+                        is_touched = button.clicked();
+                    }
+                });
+            }
+            if is_touched && has_pages {
+                self.turned_over = (self.turned_over != Some(kind)).then_some(kind);
+            } else if is_touched {
+                self.is_more = true;
+            }
             if kind.is_from_photo() {
                 ui.add_space(10.0);
                 self.picker(ui, vec2(across, (0.75 * across).min(PICKER_ON_DESK)));
@@ -317,7 +339,7 @@ impl Collages {
         }
         // Patterns look where their symmetry wants it.
         if kind.pattern().is_none() {
-            ui.add_space(6.0);
+            ui.add_space(if is_desk { 10.0 } else { 6.0 });
             self.looks(ui, cx);
         }
     }
@@ -570,21 +592,17 @@ impl Collages {
         };
         // A row that wraps has to know the size beforehand.
         ui.allocate_ui(vec2(width, KNOB.y), |ui| {
-            if is_quiet {
-                ui.multiply_opacity(0.3);
-            }
             if one.is_switch() {
                 // In the middle beside the knobs.
                 let high = widgets::touch_height(ui).min(40.0);
-                let is_on = value > 0.0;
-                let touched = ui.vertical(|ui| {
+                ui.vertical(|ui| {
                     ui.add_space((54.0 - high) / 2.0);
-                    chip(ui, one.title(kind), is_on)
+                    self.switch(ui, one, change);
                 });
-                if touched.inner {
-                    *change = Some((one, Turned::Done(f32::from(!is_on))));
-                }
                 return;
+            }
+            if is_quiet {
+                ui.multiply_opacity(0.3);
             }
             if range[0] == range[1] || one == Knob::Own(Dial::Birds) && !self.has_kinds() {
                 ui.disable();
@@ -595,6 +613,20 @@ impl Collages {
             let turned = knob(ui, width, title, &text, value, range, goes_round, is_own);
             if let Some(turned) = turned {
                 *change = Some((one, turned));
+            }
+        });
+    }
+
+    /// A knob that is only on or off.
+    fn switch(&self, ui: &mut Ui, one: Knob, change: &mut Option<(Knob, Turned)>) {
+        let (title, is_on) = (one.title(self.kind()), self.knob_value(one).0 > 0.0);
+        let size = vec2(chip_width(ui, title), widgets::touch_height(ui).min(40.0));
+        ui.allocate_ui(size, |ui| {
+            if self.turning.is_some() {
+                ui.multiply_opacity(0.3);
+            }
+            if chip(ui, title, is_on) {
+                *change = Some((one, Turned::Done(f32::from(!is_on))));
             }
         });
     }
@@ -619,8 +651,18 @@ impl Collages {
             ("All one way", Looks::OneWay),
             ("Where I point", pinned),
         ];
+        let (question, is_desk) = ("Birds look", cx.frame.is_desk());
+        if is_desk {
+            super::quiet(ui, question);
+            ui.add_space(6.0);
+        }
         let mut chosen = None;
-        row(ui, "looks", 6.0, cx.frame.is_desk(), |row| {
+        row(ui, "looks", 6.0, is_desk, |row| {
+            if !is_desk {
+                // A phone has no room for another line.
+                let high = widgets::touch_height(row.ui).min(40.0);
+                question_beside(row, high, question);
+            }
             for (text, looks) in choices {
                 let is_now = looks == now;
                 if row.item(is_now, |ui| chip(ui, text, is_now)) {
@@ -1019,14 +1061,19 @@ fn chip_width(ui: &Ui, text: &str) -> f32 {
 /// are in the middle beside the pictures. Returns whether the chip was touched.
 fn auto_first(row: &mut Row, side: f32, question: Option<&str>, is_on: bool) -> bool {
     if let Some(question) = question {
-        row.item(false, |ui| {
-            ui.vertical(|ui| {
-                ui.add_space((side - SMALL * 1.3) / 2.0);
-                super::quiet(ui, question);
-            })
-        });
+        question_beside(row, side, question);
     }
     chip_beside(row, side, ["Auto"; 2], is_on)
+}
+
+/// What the things in a row with this height are, in the middle beside them.
+fn question_beside(row: &mut Row, height: f32, question: &str) {
+    row.item(false, |ui| {
+        ui.vertical(|ui| {
+            ui.add_space((height - SMALL * 1.3) / 2.0);
+            super::quiet(ui, question);
+        })
+    });
 }
 
 /// A [`chip`] in a row of pictures with this height, and its name for screen readers.

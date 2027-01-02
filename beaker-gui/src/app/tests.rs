@@ -5572,6 +5572,71 @@ fn all_knobs_fit_on_a_phone() {
     assert_sees(&gui, &["Rings: 3"]);
 }
 
+/// Switches and the button for more are in a line below the knobs, which begins where the chips below it do.
+#[test]
+fn knobs_are_in_columns_on_a_computer() {
+    let mut gui = collages([1440.0, 900.0]);
+    for kind in [
+        Kind::Silhouette,
+        Kind::Circle,
+        Kind::Branch,
+        Kind::Puzzle,
+        Kind::Rosette,
+    ] {
+        gui.state_mut().views.collages.choose_design(kind);
+        settle(&mut gui);
+        if kind == Kind::Circle {
+            // It has a knob for how far they turn then.
+            gui.get_by_label("To the middle").click_accesskit();
+            settle(&mut gui);
+        }
+        if kind != Kind::Silhouette && sees(&gui, "More") {
+            click(&mut gui, "More");
+        }
+        let all = gui.state().views.collages.knobs().into_iter();
+        let (switches, knobs) = all.partition::<Vec<_>, _>(|one| one.is_switch());
+        let painter = gui.ctx.layer_painter(egui::LayerId::background());
+        let mut found = Vec::new();
+        for knob in knobs {
+            let title = knob.title(kind);
+            let is_it = |node: &egui_kittest::Node<'_>| {
+                let label = node.accesskit_node().label().unwrap_or_default();
+                label.starts_with(&format!("{title}: "))
+            };
+            let mut nodes = gui.get_all_by_role(egui::Role::Slider).filter(is_it);
+            let Some(rect) = nodes.next().map(|node| node.rect()) else {
+                continue; // It is chosen from pictures
+            };
+            let font = crate::style::sans(crate::style::BODY - 1.0);
+            let wide = painter.layout_no_wrap(title.into(), font, egui::Color32::BLACK);
+            assert!(wide.size().x <= rect.width(), "{title}: {rect}");
+            found.push(rect);
+        }
+        assert!(found.len() > 1, "{kind:?}");
+        for (k, rect) in found.iter().enumerate() {
+            let above = found[k % 3];
+            assert!(
+                (rect.left() - above.left()).abs() < 0.5,
+                "{kind:?} {found:?}"
+            );
+            assert!(k < 3 || rect.top() >= above.bottom(), "{kind:?} {found:?}");
+        }
+        let low = found.iter().map(|rect| rect.bottom()).fold(0.0, f32::max);
+        let switch = switches.first().map(|switch| switch.title(kind));
+        if let Some(switch) = switch.or(sees(&gui, "More").then_some("More")) {
+            let switch = gui.get_by_label(switch).rect();
+            assert!(switch.top() > low, "{kind:?}: {switch}");
+            assert!((switch.left() - found[0].left()).abs() < 1.0, "{switch}");
+        }
+        if kind.pattern().is_none() {
+            let chip = gui.get_by_label("As in the photo").rect();
+            assert!((chip.left() - found[0].left()).abs() < 1.0, "{chip}");
+            let heading = gui.get_by_label("Birds look").rect();
+            assert!(heading.top() > low && heading.bottom() < chip.top());
+        }
+    }
+}
+
 /// The symmetry is chosen from pictures of the same piece of the photo.
 #[test]
 fn a_symmetry_keeps_the_piece() {

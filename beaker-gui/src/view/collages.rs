@@ -2627,6 +2627,12 @@ impl Collages {
         self.kind()
     }
 
+    /// The knobs of the design, also those behind "More".
+    pub fn knobs(&self) -> Vec<Knob> {
+        let (first, more) = self.choice.recipe.knobs(self.kind());
+        [first, more].concat()
+    }
+
     pub fn dial(&self, dial: Dial) -> f32 {
         self.knob_value(Knob::Own(dial)).0
     }

@@ -726,12 +726,15 @@ impl Arrangement {
         self
     }
 
-    /// Lets all birds look at a point or in a direction, without moving them, unless they would cover a name. This is
-    /// fast enough to do it for each frame, but [`motion::Motion`] looks better in a window.
+    /// Lets all birds look at a point or in a direction. They only move if they would cover a name, or if the edge of the
+    /// canvas would cut off a wing or a tail. This is fast enough to do it for each frame, but [`motion::Motion`] looks better
+    /// in a window.
     pub fn look(&mut self, birds: &[Bird], look: Look, aiming: &Aiming) {
+        let [width, height] = self.size.map(|side| side as f32);
         let rows = &self.setting.rows;
         for place in &mut self.places {
             let bird = &birds[place.bird];
+            let before = place.bounds(bird);
             let aimed = aiming.aim(bird, *place, look, 0.0).place;
             // A person may have moved it out of its row.
             let own = place.in_row(bird, rows);
@@ -742,6 +745,9 @@ impl Arrangement {
             } else {
                 aimed
             };
+            place.at += place
+                .bounds(bird)
+                .back_into(Point::new(width, height), &before);
         }
         uncover(birds, &mut self.places);
     }
@@ -868,6 +874,29 @@ mod tests {
             assert!(overlapping < -0.05, "{layout:?}: {overlapping}");
             assert!(large > small, "{layout:?}: {large} {small}");
         }
+    }
+
+    #[test]
+    fn birds_that_turn_stay_on_the_canvas() {
+        let birds = made_up::birds(16);
+        let style = Style::of(Layout::Ring);
+        let found = arranged(&birds, [900, 600], &style);
+        let [width, height] = found.size.map(|side| side as f32);
+        let mut has_moved = false;
+        for (x, y) in [(0.1, 0.1), (0.9, 0.3), (0.5, 0.95), (0.2, 0.8)] {
+            let mut turned = found.clone();
+            let look = Look::At(Point::new(x * width, y * height));
+            turned.look(&birds, look, &style.aiming());
+            for place in &turned.places {
+                let bounds = place.bounds(&birds[place.bird]);
+                let is_in = bounds.left > -0.1 && bounds.top > -0.1;
+                let is_in = is_in && bounds.right < width + 0.1 && bounds.bottom < height + 0.1;
+                assert!(is_in, "{x} {y}: {bounds:?}");
+                let old = found.places.iter().find(|old| old.bird == place.bird);
+                has_moved |= old.unwrap().at != place.at;
+            }
+        }
+        assert!(has_moved);
     }
 
     #[test]
