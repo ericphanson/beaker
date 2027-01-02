@@ -698,6 +698,8 @@ dependencies = [
  "beaker",
  "beaker-animation",
  "beaker-cli",
+ "beaker-tree",
+ "beaker-world",
  "bytemuck",
  "chrono",
  "clap",
@@ -723,6 +725,15 @@ dependencies = [
  "web-sys",
  "winit",
  "winresource",
+]
+
+[[package]]
+name = "beaker-tree"
+version = "0.8.0"
+dependencies = [
+ "beaker-world",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

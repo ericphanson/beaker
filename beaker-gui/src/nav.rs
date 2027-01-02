@@ -80,6 +80,7 @@ impl Step {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Over {
     Filter,
+    Tree,
     Menu,
     Models,
     Work,
@@ -100,8 +101,9 @@ pub enum Over {
 }
 
 impl Over {
-    const ALL: [(Over, &'static str); 14] = [
+    const ALL: [(Over, &'static str); 15] = [
         (Over::Filter, "filter"),
+        (Over::Tree, "tree"),
         (Over::Menu, "menu"),
         (Over::Models, "models"),
         (Over::Work, "work"),
@@ -239,6 +241,10 @@ impl Nav {
     pub fn open(&mut self, over: Over) {
         if self.over == Some(over) {
             return;
+        }
+        if over == Over::Tree {
+            self.place = Place::Collages;
+            self.steps_mut().clear();
         }
         if self.over.replace(over).is_some() {
             let (_, via) = self.history.here();
@@ -562,6 +568,7 @@ mod tests {
             "#photos!filter",
             "#series/b-1.2",
             "#series/end!save",
+            "#collages!tree",
             "#collages/birds",
             "#collages/backgrounds",
             "#collages/decorations!about-sea",

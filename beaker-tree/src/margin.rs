@@ -195,7 +195,13 @@ impl World {
             .iter()
             .enumerate()
             .filter(|(_, b)| b.seat.is_some())
-            .map(|(j, _)| self.bird_row(j, &cast[j]))
+            .map(|(j, _)| {
+                let mut r = self.bird_row(j, &cast[j]);
+                if let Some(h) = self.happiness(j, cast) {
+                    r["happiness"] = json!(h.score);
+                }
+                r
+            })
             .collect();
         let latest = self
             .milestones
@@ -228,7 +234,13 @@ impl World {
         let detail: String;
         let mut back = "";
         let mut bird = None;
+        if kind == "mood" {
+            if let Some(h) = self.happiness(i, cast) {
+                return self.feelings_page(i, cast, h);
+            }
+        }
         let title = match kind {
+            "happiness" => return self.visitors(cast),
             "standing" | "gift" => return self.standing_page(kind, i, cast),
             "bird" if i < cast.len() => {
                 back = "book";
@@ -236,6 +248,9 @@ impl World {
                 let t = &cast[i];
                 let b = &self.birds[i];
                 detail = t.latin.clone();
+                if let Some(h) = self.happiness(i, cast) {
+                    rows.push(h.summary(i))
+                }
                 rows.push(row(
                     format!("eyes/{i}"),
                     "Through this bird’s eyes",
@@ -491,6 +506,11 @@ impl World {
                     self.families
                 );
                 rows.push(self.progress_row());
+                rows.push(row(
+                    "happiness".into(),
+                    "Happiness",
+                    "See who needs help and what you can change.",
+                ));
                 if self.morning.is_some() {
                     rows.push(row(
                         "review/0".into(),

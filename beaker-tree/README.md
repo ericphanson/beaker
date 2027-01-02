@@ -11,3 +11,5 @@ Use `check` to quote the cost of an edit before `apply` spends sap. Save the res
 Run `cargo test -p beaker-tree` for the rules and replay tests. They use fictional birds. Run `cargo test --profile fast -p beaker-tree trial::gifts -- --ignored --nocapture` to compare identical games with and without each ability.
 
 A storm, a drought or time away cannot end a game. Cutting the last living branch starts a six-day decline. Grow a branch from the trunk to recover. At the end, the clock and edits stop. The host can still offer undo, a saved record or a new tree. A version 5 record remembers how many edits predate this rule. Loading an older game leaves its history intact.
+
+Happiness is a score out of 100 for each visitor you have met. Start at 50 and add the signed values for food, access, nesting and quiet. At 65 the bird is happy. The field book sorts by lowest score first. Its advice uses the same routes as the bird's map. Scores describe the current habitat and add no hidden penalty to a save.

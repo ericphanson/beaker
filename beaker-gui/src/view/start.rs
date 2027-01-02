@@ -69,6 +69,10 @@ fn ways(ui: &mut Ui, cx: &mut Cx) -> egui::Pos2 {
             cx.act(Action::Ask(Pick::Files));
         }
     });
+    ui.add_space(12.);
+    if widgets::link(ui, "Play The Great Tree").clicked() {
+        cx.act(Action::Show(Over::Tree));
+    }
     if crate::app::can_drop() {
         ui.add_space(10.0);
         ui.label(RichText::new("Or drop them here.").color(pencil()));

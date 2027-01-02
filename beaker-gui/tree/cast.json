@@ -1,0 +1,426 @@
+[
+  {
+    "name": "House sparrow",
+    "latin": "Passer domesticus",
+    "mass": 27,
+    "social": 3,
+    "night": false,
+    "migrant": 0,
+    "food": [
+      "seeds"
+    ],
+    "level": "low",
+    "nest": "hole",
+    "guild": "perch"
+  },
+  {
+    "name": "Eurasian blackbird",
+    "proper": true,
+    "latin": "Turdus merula",
+    "mass": 95,
+    "social": 0,
+    "night": false,
+    "migrant": 0,
+    "food": [
+      "bugs",
+      "fruit"
+    ],
+    "level": "ground",
+    "nest": "cup",
+    "guild": "walk"
+  },
+  {
+    "name": "Scarlet-rumped tanager",
+    "latin": "Ramphocelus passerinii",
+    "mass": 32,
+    "social": 2,
+    "night": false,
+    "migrant": 0,
+    "food": [
+      "fruit",
+      "bugs"
+    ],
+    "level": "mid",
+    "nest": "cup",
+    "guild": "perch"
+  },
+  {
+    "name": "Red-crowned woodpecker",
+    "latin": "Melanerpes rubricapillus",
+    "mass": 55,
+    "social": 1,
+    "night": false,
+    "migrant": 0,
+    "food": [
+      "bugs",
+      "fruit"
+    ],
+    "level": "trunk",
+    "nest": "hole",
+    "guild": "climb"
+  },
+  {
+    "name": "Red-winged blackbird",
+    "latin": "Agelaius phoeniceus",
+    "mass": 55,
+    "social": 2,
+    "night": false,
+    "migrant": 2,
+    "food": [
+      "seeds",
+      "bugs"
+    ],
+    "level": "low",
+    "nest": "reed",
+    "guild": "perch"
+  },
+  {
+    "name": "Green kingfisher",
+    "latin": "Chloroceryle americana",
+    "mass": 32,
+    "social": 0,
+    "night": false,
+    "migrant": 0,
+    "food": [
+      "fish"
+    ],
+    "level": "low",
+    "nest": "burrow",
+    "guild": "dive"
+  },
+  {
+    "name": "Amazon kingfisher",
+    "proper": true,
+    "latin": "Chloroceryle amazona",
+    "mass": 137,
+    "social": 0,
+    "night": false,
+    "migrant": 0,
+    "food": [
+      "fish"
+    ],
+    "level": "low",
+    "nest": "burrow",
+    "guild": "dive"
+  },
+  {
+    "name": "Little blue heron",
+    "latin": "Egretta caerulea",
+    "mass": 342,
+    "social": 1,
+    "night": false,
+    "migrant": 0,
+    "food": [
+      "fish",
+      "mud"
+    ],
+    "level": "water",
+    "nest": "platform",
+    "guild": "wade"
+  },
+  {
+    "name": "Snowy egret",
+    "latin": "Egretta thula",
+    "mass": 342,
+    "social": 3,
+    "night": false,
+    "migrant": 1,
+    "food": [
+      "mud",
+      "fish"
+    ],
+    "level": "water",
+    "nest": "platform",
+    "guild": "wade"
+  },
+  {
+    "name": "Yellow-crowned night heron",
+    "latin": "Nyctanassa violacea",
+    "mass": 709,
+    "social": 1,
+    "night": true,
+    "migrant": 1,
+    "food": [
+      "mud"
+    ],
+    "level": "water",
+    "nest": "platform",
+    "guild": "wade"
+  },
+  {
+    "name": "Gray heron",
+    "latin": "Ardea cinerea",
+    "mass": 1470,
+    "social": 2,
+    "night": false,
+    "migrant": 0,
+    "food": [
+      "fish"
+    ],
+    "level": "water",
+    "nest": "platform",
+    "guild": "wade"
+  },
+  {
+    "name": "Great egret",
+    "latin": "Ardea alba",
+    "mass": 851,
+    "social": 2,
+    "night": false,
+    "migrant": 1,
+    "food": [
+      "fish",
+      "mud"
+    ],
+    "level": "water",
+    "nest": "platform",
+    "guild": "wade"
+  },
+  {
+    "name": "White ibis",
+    "latin": "Eudocimus albus",
+    "mass": 851,
+    "social": 4,
+    "night": false,
+    "migrant": 1,
+    "food": [
+      "mud"
+    ],
+    "level": "water",
+    "nest": "platform",
+    "guild": "wade"
+  },
+  {
+    "name": "Roseate spoonbill",
+    "latin": "Platalea ajaja",
+    "mass": 1470,
+    "social": 4,
+    "night": false,
+    "migrant": 1,
+    "food": [
+      "mud",
+      "fish"
+    ],
+    "level": "water",
+    "nest": "platform",
+    "guild": "wade"
+  },
+  {
+    "name": "Green heron",
+    "latin": "Butorides virescens",
+    "mass": 198,
+    "social": 1,
+    "night": false,
+    "migrant": 0,
+    "food": [
+      "fish",
+      "mud"
+    ],
+    "level": "water",
+    "nest": "platform",
+    "guild": "wade"
+  },
+  {
+    "name": "Great blue heron",
+    "latin": "Ardea herodias",
+    "mass": 2540,
+    "social": 2,
+    "night": false,
+    "migrant": 1,
+    "food": [
+      "fish",
+      "mud"
+    ],
+    "level": "water",
+    "nest": "platform",
+    "guild": "wade"
+  },
+  {
+    "name": "Black-bellied whistling-duck",
+    "latin": "Dendrocygna autumnalis",
+    "mass": 709,
+    "social": 4,
+    "night": true,
+    "migrant": 1,
+    "food": [
+      "greens",
+      "seeds"
+    ],
+    "level": "ground",
+    "nest": "largeHole",
+    "guild": "walk"
+  },
+  {
+    "name": "Spotted sandpiper",
+    "latin": "Actitis macularius",
+    "mass": 38,
+    "social": 1,
+    "night": false,
+    "migrant": 2,
+    "food": [
+      "mud"
+    ],
+    "level": "water",
+    "nest": "ground",
+    "guild": "wade"
+  },
+  {
+    "name": "Eurasian magpie",
+    "proper": true,
+    "latin": "Pica pica",
+    "mass": 237,
+    "social": 2,
+    "night": false,
+    "migrant": 0,
+    "food": [
+      "bugs",
+      "prey"
+    ],
+    "level": "ground",
+    "nest": "cup",
+    "guild": "walk"
+  },
+  {
+    "name": "Boat-tailed grackle",
+    "latin": "Quiscalus major",
+    "mass": 165,
+    "social": 2,
+    "night": false,
+    "migrant": 0,
+    "food": [
+      "bugs",
+      "seeds",
+      "mud"
+    ],
+    "level": "ground",
+    "nest": "reed",
+    "guild": "walk"
+  },
+  {
+    "name": "American barn owl",
+    "proper": true,
+    "latin": "Tyto furcata",
+    "mass": 410,
+    "social": 1,
+    "night": true,
+    "migrant": 0,
+    "food": [
+      "prey"
+    ],
+    "level": "trunk",
+    "nest": "largeHole",
+    "guild": "hunt"
+  },
+  {
+    "name": "Black kite",
+    "latin": "Milvus migrans",
+    "mass": 709,
+    "social": 1,
+    "night": false,
+    "migrant": 2,
+    "food": [
+      "prey"
+    ],
+    "level": "sky",
+    "nest": "platform",
+    "guild": "hunt"
+  },
+  {
+    "name": "Osprey",
+    "latin": "Pandion haliaetus",
+    "mass": 1470,
+    "social": 2,
+    "night": false,
+    "migrant": 2,
+    "food": [
+      "fish"
+    ],
+    "level": "sky",
+    "nest": "platform",
+    "guild": "hunt"
+  },
+  {
+    "name": "Common swift",
+    "latin": "Apus apus",
+    "mass": 38,
+    "social": 2,
+    "night": false,
+    "migrant": 2,
+    "food": [
+      "bugs"
+    ],
+    "level": "sky",
+    "nest": "hole",
+    "guild": "fly"
+  },
+  {
+    "name": "Brown pelican",
+    "latin": "Pelecanus occidentalis",
+    "mass": 3657,
+    "social": 4,
+    "night": false,
+    "migrant": 0,
+    "food": [
+      "fish"
+    ],
+    "level": "low",
+    "nest": "ground",
+    "guild": "perch"
+  },
+  {
+    "name": "White stork",
+    "latin": "Ciconia ciconia",
+    "mass": 3657,
+    "social": 4,
+    "night": false,
+    "migrant": 2,
+    "food": [
+      "prey"
+    ],
+    "level": "high",
+    "nest": "platform",
+    "guild": "perch"
+  },
+  {
+    "name": "Fiery-billed aracari",
+    "latin": "Pteroglossus frantzii",
+    "mass": 237,
+    "social": 2,
+    "night": false,
+    "migrant": 0,
+    "food": [
+      "fruit"
+    ],
+    "level": "high",
+    "nest": "largeHole",
+    "guild": "perch"
+  },
+  {
+    "name": "Slaty-tailed trogon",
+    "latin": "Trogon massena",
+    "mass": 137,
+    "social": 0,
+    "night": false,
+    "migrant": 0,
+    "food": [
+      "fruit"
+    ],
+    "level": "mid",
+    "nest": "hole",
+    "guild": "perch"
+  },
+  {
+    "name": "Yellow-throated toucan",
+    "latin": "Ramphastos ambiguus",
+    "mass": 709,
+    "social": 1,
+    "night": false,
+    "migrant": 0,
+    "food": [
+      "fruit"
+    ],
+    "level": "high",
+    "nest": "largeHole",
+    "guild": "perch"
+  }
+]

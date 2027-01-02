@@ -68,3 +68,15 @@ the mass, the length of the wing, the primary lifestyle, the habitat and the mig
 the species that `beaker identify` can name, along with data from other sources, which models/species/training/README.md
 lists. The diet and where a species looks for food are from EltonTraits 1.0 (Wilman, H. et al. 2014. Ecology 95, 2027.
 https://doi.org/10.1890/13-1917.1), which is in the public domain (CC0).
+
+The Great Tree
+
+Bird cutouts in beaker-gui/tree/birds are © Eric P. Hanson. All rights
+reserved. Included by permission in the Beaker repository, website and
+desktop downloads. The software license does not apply to these photos.
+
+Bird mass, habits and migration are adapted from Tobias et al. (2022),
+AVONET, https://doi.org/10.6084/m9.figshare.16586228.v7 (CC BY 4.0,
+https://creativecommons.org/licenses/by/4.0/). See beaker-gui/tree/SOURCES.md
+for the sources and adaptations, and beaker-gui/tree/plates.json for the
+sources and rights of the public domain landscape and botanical artwork.

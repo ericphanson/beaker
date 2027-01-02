@@ -111,14 +111,14 @@ impl Sheets {
             Over::Settings => &mut self.settings,
             Over::View => &mut self.view,
             Over::Work => &mut self.work,
-            // The filters are a drawer.
-            Over::Filter => return None,
+            Over::Filter | Over::Tree => return None,
         })
     }
 
     /// A tap can open or close a sheet after the frame has already been drawn.
     pub fn needs_frame(&self, over: Option<Over>) -> bool {
-        self.is_moving || self.shown != over.filter(|over| *over != Over::Filter)
+        over != Some(Over::Tree)
+            && (self.is_moving || self.shown != over.filter(|over| *over != Over::Filter))
     }
 
     /// Shows the sheet that is open, over everything in `area`. `all` is what the view in front shows, for saving.

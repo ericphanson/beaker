@@ -38,6 +38,7 @@ mod status;
 mod stir;
 mod style;
 mod tiles;
+mod tree;
 mod view;
 mod wait;
 mod why;

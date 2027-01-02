@@ -135,6 +135,8 @@ fn words(ui: &mut Ui, cx: &mut Cx) -> (egui::Pos2, bool) {
         let is_loading = cx.status.is_fetching() || cx.status.lacks_program();
         if let Some(text) = cx.status.short().filter(|_| is_loading) {
             link(ui, cx, &text, Over::Work);
+        } else {
+            link(ui, cx, "Play The Great Tree", Over::Tree);
         }
     });
     (response.rect.center(), ways(ui, cx))
