@@ -19,7 +19,7 @@ use super::Collages;
 use crate::collage::Paper;
 use crate::examples;
 use crate::frame::{within, Frame};
-use crate::nav::{Over, Place, Step};
+use crate::nav::{Over, Step};
 use crate::sheets::{say, Sheet};
 use crate::style::{blue, field, hair, ink, medium, pencil, sans, serif, BODY, NAME, SMALL};
 use crate::tiles::Picture;
@@ -618,9 +618,8 @@ impl Collages {
     /// The page with all of them, beside the collage or below it. Where the collage is large, the pictures of the backgrounds
     /// are plain, and where it is small, they have the birds in front of them.
     pub fn library_page(&mut self, ui: &mut Ui, cx: &mut Cx, shelf: Shelf, area: Rect) {
-        let has_scene = cx.nav.place == Place::Animation && self.animated().has_ground();
-        if shelf == Shelf::Scenes && !has_scene {
-            // An address or Undo has led here, where there is no scene.
+        if (shelf == Shelf::Scenes) != self.kind().has_ground() {
+            // An address or Undo has led here, and this design has no such things.
             return cx.act(Action::Up);
         }
         let is_small = cx.frame == Frame::Hand && shelf != Shelf::Decorations;
@@ -658,7 +657,7 @@ impl Collages {
                 let bar = area.with_min_y(area.bottom() - 104.0);
                 let inner = bar.shrink2(vec2(margin, 8.0));
                 let small = inner.with_max_x(inner.left() + 0.4 * inner.width());
-                let canvas = self.canvas_beside(ui, cx, shelf, small, Align2::LEFT_CENTER);
+                let canvas = self.small_canvas(ui, cx, small, Align2::LEFT_CENTER);
                 // Too small for changing anything in it, so it leads back to the large one.
                 let back = ui.interact(canvas, ui.scope_id().with("back"), Sense::click());
                 let name = match shelf {
@@ -680,7 +679,7 @@ impl Collages {
                 let width = area.width() - 2.0 * margin;
                 let high = (width / shape).min(0.4 * area.height());
                 let top = Rect::from_min_size(area.min + vec2(margin, 4.0), vec2(width, high));
-                let canvas = self.canvas_beside(ui, cx, shelf, top, Align2::CENTER_CENTER);
+                let canvas = self.small_canvas(ui, cx, top, Align2::CENTER_CENTER);
                 let about = pos2(top.left(), canvas.bottom() + 8.0);
                 let about = Rect::from_min_size(about, vec2(width, ABOUT));
                 self.about_taken(ui, cx, shelf, about);
@@ -696,7 +695,7 @@ impl Collages {
                 let left = left.shrink2(vec2(margin, 8.0));
                 let left = left.with_max_x(list.left() - 12.0);
                 let room = left.with_max_y(left.bottom() - ABOUT - 12.0);
-                let canvas = self.canvas_beside(ui, cx, shelf, room, Align2::CENTER_CENTER);
+                let canvas = self.small_canvas(ui, cx, room, Align2::CENTER_CENTER);
                 let about = pos2(left.left(), canvas.bottom() + 12.0);
                 let about = Rect::from_min_size(about, vec2(left.width(), ABOUT));
                 self.about_taken(ui, cx, shelf, about);
@@ -707,23 +706,6 @@ impl Collages {
                 self.groups_in(ui, cx, list, across, shape);
             }
         }
-    }
-
-    /// The collage or the scene beside the list.
-    fn canvas_beside(
-        &mut self,
-        ui: &mut Ui,
-        cx: &mut Cx,
-        shelf: Shelf,
-        area: Rect,
-        align: Align2,
-    ) -> Rect {
-        if shelf != Shelf::Scenes {
-            return self.small_canvas(ui, cx, area, align);
-        }
-        let canvas = self.fitted(cx, area, align);
-        self.show_scene(ui, cx, canvas);
-        canvas
     }
 
     fn about_taken(&mut self, ui: &mut Ui, cx: &mut Cx, shelf: Shelf, area: Rect) {

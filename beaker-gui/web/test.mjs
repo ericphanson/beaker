@@ -297,7 +297,9 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       await page.addInitScript(() => { localStorage['beaker settings'] = '{"collage":{"paper":{"Picture":"night"}}}'; });
       await page.goto(server.address);
       await complete(page);
-      const backgrounds = () => log.map(({ path }) => path).filter(path => path.startsWith('backgrounds')).map(path => path.split('/').pop());
+      // The tile of the design Scene needs the file with the small pictures of all backgrounds
+      const isBackground = path => path.startsWith('backgrounds') && !path.endsWith('/previews.webp');
+      const backgrounds = () => log.map(({ path }) => path).filter(isBackground).map(path => path.split('/').pop());
       assert.deepEqual(backgrounds(), []);
       await page.evaluate(() => { location.hash = '#collages'; });
       const isThere = () => page.waitForFunction(() => beaker.background('night'), null, { timeout: 30_000 });
@@ -321,7 +323,8 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       const server = await serve(() => versions[0]);
       const options = { viewport: { width: 390, height: 760 }, hasTouch: true };
       const page = await (await browser.newContext({ ...options, acceptDownloads: true })).newPage();
-      await page.goto(`${server.address}#animation`);
+      await page.addInitScript(() => { localStorage['beaker settings'] = '{"collage":{"kind":"Scene"}}'; });
+      await page.goto(`${server.address}#collages`);
       await hasPrograms(page);
       // The button at the bottom right, "Save" and later "Download", is black when something is ready.
       const isReady = async () => {

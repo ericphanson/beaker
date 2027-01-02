@@ -135,8 +135,6 @@ pub struct Settings {
     pub credits: Credits,
     /// Whether somebody has found out that the birds of a collage can be touched.
     pub knows_collages: bool,
-    /// The same for an animation.
-    pub knows_animations: bool,
     /// Whether animations play although the device is set to reduce motion, because somebody has started one.
     pub plays: bool,
     /// How shots are chosen.

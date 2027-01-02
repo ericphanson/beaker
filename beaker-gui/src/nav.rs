@@ -15,16 +15,14 @@ pub enum Place {
     Photos,
     Series,
     Collages,
-    Animation,
 }
 
 impl Place {
-    pub const ALL: [Place; 5] = [
+    pub const ALL: [Place; 4] = [
         Place::Species,
         Place::Photos,
         Place::Series,
         Place::Collages,
-        Place::Animation,
     ];
 
     pub fn title(self) -> &'static str {
@@ -33,7 +31,6 @@ impl Place {
             Place::Photos => "Photos",
             Place::Series => "Series",
             Place::Collages => "Collages",
-            Place::Animation => "Animation",
         }
     }
 
@@ -43,7 +40,6 @@ impl Place {
             Place::Photos => "photos",
             Place::Series => "series",
             Place::Collages => "collages",
-            Place::Animation => "animation",
         }
     }
 }
@@ -572,7 +568,7 @@ mod tests {
             "#collages/birds",
             "#collages/backgrounds",
             "#collages/decorations!about-sea",
-            "#animation/scenes",
+            "#collages/scenes",
         ] {
             let mut nav = Nav::default();
             nav.read(address, &collection);

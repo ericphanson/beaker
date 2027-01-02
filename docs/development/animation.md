@@ -1,6 +1,6 @@
 # Animation
 
-Cutouts of birds can move: they turn their heads, blink, beat their wings, and walk. The crate `beaker-animation` finds the joints of a bird, bends its picture, and writes animated GIFs. It has no models, opens no files, and only moves pixels of the photo. `beaker animate` and the [page Animation of the GUI](#the-page-animation-of-the-gui) let birds move through a scene, which [scenes.md](scenes.md) describes, or in their places in a collage:
+Cutouts of birds can move: they turn their heads, blink, beat their wings, and walk. The crate `beaker-animation` finds the joints of a bird, bends its picture, and writes animated GIFs. It has no models, opens no files, and only moves pixels of the photo. `beaker animate` and the [GUI](#collages-that-move-in-the-gui) let birds move through a scene, which [scenes.md](scenes.md) describes, or in their places in a collage:
 
 ```bash
 # A GIF of a collage in which the birds move
@@ -156,42 +156,41 @@ We looked at the 40 birds only once, after everything else was finished. One was
 - **Worse:** in all three birds, a leg isn't found any more. In a hop, its foot slides along with the body.
 - **New flaw:** where a raised wing begins behind the back, its edge can be stretched to a light spot, as in a booby among the dev birds.
 
-## The page "Animation" of the GUI
+## Collages that move in the GUI
 
-Two settings decide what the page shows. The first one says where the birds are: in a scene, which [scenes.md](scenes.md#in-the-gui) describes, or in the collage of the page Collages, with the same birds, places, design and background (`Recipe::shows_scene`). The second one says how much they move (`Pace`), and it stays when the first one changes:
+The page Collages shows every piece: a picture if it is still, and a film if it moves. A scene is a design like the others (`Kind::Scene`, see [scenes.md](scenes.md#in-the-gui)). Somebody chooses above the picture how much the birds move (`Pace`), on a phone above the designs. The choice stays when the design or the background changes, and "Undo" takes it back by itself. Until somebody chooses, scenes begin with "Natural" and all other designs with "Still".
 
 | | In a scene | In a collage |
 |---|---|---|
-| Still | Not offered yet | Nobody moves, and there is nothing to play |
-| Quiet | The birds stay in their places (`Plot::Rest`) | They do something half as often as usual |
-| Natural, the default | They walk, swim and fly around (`Plot::Natural`) | What is usual for the library |
+| Still | The best moment of the scene (`Scene::best`), which "Save" makes as a picture | Nobody moves. "Save" has everything that a collage can be |
+| Quiet | The birds stay in their places (`Plot::Rest`) | They do something a third as often as usual, and move less |
+| Natural | They walk, swim and fly around (`Plot::Natural`) | What is usual for the library |
 | Lively | They do something three times as often | The same |
 
-The knobs count relative to the pace, so "How often" at 2 means twice as often as is usual for it. What a design can do is asked of the design: `Kind::paces`, `Kind::can_move` and `Kind::has_ground`.
-
-Both pages share one `Collages` with one `Choice`, so every change on one of them shows on the other, and "Undo" works across both. There are two exceptions. A print is a single picture, so the page leaves it out and says so. Patterns such as the kaleidoscope have no separate birds, and the page says that they don't move.
+The numbers are in one table, `Pace::times`. The knobs count relative to the pace, so "How often" at 2 means twice as often as is usual for it. What a design can do is asked of the design: `Kind::can_move` and `Kind::has_ground`. Patterns such as the kaleidoscope have no separate birds, so there is no choice for them. A print is a single picture, so the birds move without it, and it comes back with "Still".
 
 | File in `beaker-gui/src/` | Task |
 |---|---|
-| `view/animation.rs` | The page: the pictures on their meshes, the joints under a finger, and the tabs. It is a module of `view/collages.rs`, because it uses the same private state |
+| `view/animation.rs` | What a collage that moves has beside a still one: the knobs, the joints under a finger, the reasons, and the files. It is a module of `view/collages.rs`, because it uses the same private state |
 | `collage/animation.rs` | What can be chosen (`Motion`, a part of the `Recipe`, so it is kept in the settings) |
-| `view/frames.rs` | The clock: which frames are there, which ones to order, and what is between two of them. Scenes use it, too |
+| `view/frames.rs` | The clock: which frames are there, which ones to order, and what is between two of them |
 | `collage/studio/scene.rs`, `view/scene.rs` | The birds as they move, of scenes and of collages, see [scenes.md](scenes.md#in-the-gui) |
-| `collage/studio/film.rs` | GIFs and files for a website, of collages and of scenes, made in steps |
+| `collage/studio/film.rs` | The picture of a still scene, GIFs, and files for a website, made in steps |
 | `why.rs` | The reasons of "Show why" as sentences |
 | `app/tests/animation.rs` | The tests |
 
-**Tabs.** On a phone, no tab is so high that it has to be scrolled, because a finger that scrolls would turn the knobs. A computer shows all of them beside the picture, and those of a scene fit into a window of 1280 x 800, so nobody has to scroll past the knobs. A test checks both.
+**Tabs.** On a phone, no tab is so high that it has to be scrolled, because a finger that scrolls would turn the knobs. A computer shows all of them beside the picture. Those of a scene fit into a window of 1280 x 800, except for the formats at the end, so nobody has to scroll past the knobs. A test checks both. These tabs depend on the piece:
 
-| Tab | Scenes | Collage |
+| Tab | Scenes | Collages |
 |---|---|---|
-| Design | "Scene" or "Collage", the pace, [a few backgrounds](scenes.md#in-the-gui), the light of the place, "Show why" | "Scene" or "Collage", the pace, a button to change the design, "Show why" |
-| Plants | The plants on which birds sit | No such tab, because they belong to the design |
+| Birds | "How many", and a picture of each bird, also of those that are left out, with the reason | The birds, and "Choose birds" |
+| Background, Plants | [A few backgrounds](scenes.md#in-the-gui), the light of the place, and the plants on which birds sit | Not there. Their background is in the tab "Paper" |
 | Motion | "How often", "Speed" and "How much", and "Wind" if it moves something | The first three, and which motions there are. Not there with "Still" |
-| Birds | "How many", and a picture of each bird, also of those that are left out, with the reason | The birds of the collage |
+| Adjust, Title, Paper, Decor | Not there | As for a still collage |
+| Print | Not there | Only with "Still" |
 
 - **The first three knobs** are the `Lively` of the library: how often something happens, how far birds move, and how fast. Every default is calm, and the knobs make the picture livelier. Their scales aren't linear, so that the default and round values are easy to reach. While a knob is turned, the old motion goes on.
-- **A bird that is touched** has tabs of its own: its joints, other photos of it, and why it does what it does. A hint says so once, for four seconds, unless somebody has touched a bird before.
+- **A bird that is touched** has tabs of its own: other photos of it, and if the piece moves, why it does what it does and its joints. A hint says so once, for four seconds, unless somebody has touched a bird before.
 - **Joints from the detector.** Once the birds are cut out and are to move, beaker looks for their joints (`Cut::with_joints`), and keeps them together with the cutouts. Until then, the birds move with the joints from their outlines, and then all of them change at once. The joints of the example photos are already known (`examples/joints.json`).
 
 How a collage moves:
@@ -201,8 +200,8 @@ How a collage moves:
 - **Changes.** If the birds or their motions change, the studio plans them again, and the old motion goes on until the new one is ready. The birds then go from one to the other in 0.6 seconds, so none of them jumps. If a joint is corrected, the bird is as in its photo until the new motion is there.
 - **Standing still.** Until all birds are planned, they stand still. If the animation is paused or all motions are off, nothing is drawn any more.
 - **Less motion.** If the system asks for less motion, the animation starts paused, and all birds are as in their photos.
-- **Joints.** Touching a bird shows its joints. Each one can be dragged or moved with the arrow keys, and there is a switch between "Sitting" and "Flying". Corrections are kept in `Choice::fixes`, so they can be undone. They belong to the number of the bird and not to its seat, because another photo in the same seat has other joints, and the first one gets its own back. The studio then finds the other joints again: once the tail is where it should be, the leg beside it is a leg.
-- **GIF.** It is 800 pixels wide or high, with 25 frames per second. It has a background even if the collage has none, because a GIF has no half-transparent pixels. A change to the collage or its motion stops it, but the pages can be left while it is made.
+- **Joints.** Somebody who holds a bird can choose "Correct the joints". Then its joints can be dragged or moved with the arrow keys, and the bird itself stays in its place. There also is a switch between "Sitting" and "Flying". Corrections are kept in `Choice::fixes`, so they can be undone. They belong to the number of the bird and not to its seat, because another photo in the same seat has other joints, and the first one gets its own back. The studio then finds the other joints again: once the tail is where it should be, the leg beside it is a leg.
+- **GIF.** It is 800 pixels wide or high, with 25 frames per second. It has a background even if the collage has none, because a GIF has no half-transparent pixels. A change to the collage or its motion stops it, but the page can be left while it is made.
 - **Script and web page.** "Save" also offers the two files for a website that [website.md](../guide/website.md) describes (`FileKind` in `collage/animation.rs`). The studio makes them in small steps like a GIF. They have the same 36 seconds, and no explanations if "Show why" is on. Collages in them are 1,200 pixels wide or high.
 
 **Time per frame.** With 20 birds, a frame keeps the page's thread busy for 2.1 to 2.5 ms (median) on a page of 390 x 844 points with two pixels per point, and for 2.3 ms on one of 1280 x 800 points. If the browser slows the thread down four times, it takes 11 ms. This was Chromium on a busy server without a GPU, which only drew 16 to 27 frames per second, so small differences mean little. On one iPhone, the page showed 60 frames per second, and none was late. While the animation is paused, no frames are drawn.

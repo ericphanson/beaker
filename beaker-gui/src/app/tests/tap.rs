@@ -2,7 +2,7 @@
 
 use egui::{Pos2, Role, Shape, TouchPhase};
 
-use super::animation::go;
+use super::animation::{show, watch};
 use super::scene::at_scene;
 use super::*;
 use crate::nav::Step;
@@ -175,7 +175,7 @@ fn taps_while_paused(gui: &mut Gui, picture: &str, at: [f32; 2], most: usize) {
     // some can still move by a pixel.
     let has_all = |gui: &Gui| {
         let collages = &gui.state().views.collages;
-        match collages.shows_scene() {
+        match collages.shown_design() == Kind::Scene {
             true => collages.is_scene_done(),
             false => collages.can_all_move(),
         }
@@ -220,7 +220,10 @@ fn birds_and_decorations_of_a_collage_that_moves_answer() {
     let mut gui = collages_at(60.0, PHONE);
     rest(&mut gui);
     decorate(&mut gui, "Moon");
-    go(&mut gui, Place::Animation);
+    show(&mut gui, "Design");
+    click(&mut gui, "Natural");
+    settle(&mut gui);
+    watch(&mut gui, 20);
     click(&mut gui, "Pause");
     gui.run_steps(10);
     let collages = |gui: &Gui| {
@@ -228,6 +231,6 @@ fn birds_and_decorations_of_a_collage_that_moves_answer() {
         [all.a_point_of_decoration(Decoration::Moon), all.a_bird()]
     };
     for at in collages(&gui) {
-        taps_while_paused(&mut gui, "Animation: ", at, 1);
+        taps_while_paused(&mut gui, ": 20 birds", at, 1);
     }
 }

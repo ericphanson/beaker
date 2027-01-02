@@ -64,13 +64,14 @@ for (const name of (process.env.BROWSERS ?? 'chromium,webkit').split(',')) {
   });
 }
 
-// What somebody sees who opens the page Animation on a phone right after adding photos
+// What somebody sees on a phone who opens the page Collages right after adding photos, and whose last piece was a scene
 test('one line fills once until the scene is complete, and then the GIF is ready', async context => {
   const profile = mkdtempSync(join(tmpdir(), 'profile-'));
   const browser = await playwright.webkit.launchPersistentContext(profile, { viewport: { width: 390, height: 844 } });
   const server = await serve(() => SITE);
   closeAfter(context, browser, server, profile);
   const [page] = browser.pages();
+  await page.addInitScript(() => { localStorage['beaker settings'] = '{"collage":{"kind":"Scene"}}'; });
   await page.goto(`${server.address}#photos`);
   await started(page);
   await add(page, photos.slice(0, 6));
@@ -79,7 +80,7 @@ test('one line fills once until the scene is complete, and then the GIF is ready
   for (let quiet = 0, end = Date.now() + 180_000; quiet < 20 && Date.now() < end; quiet = isReady() ? quiet + 1 : 0) {
     const shot = await page.screenshot({ clip: { x: 0, y: 760, width: 390, height: 40 } });
     seen.push(await page.evaluate(async shot => {
-      if (!location.hash.startsWith('#animation')) location.hash = '#animation'; // New photos open the page Photos
+      if (!location.hash.startsWith('#collages')) location.hash = '#collages'; // New photos open the page Photos
       const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${shot}`)).blob());
       const canvas = new OffscreenCanvas(390, 40).getContext('2d');
       canvas.drawImage(picture, 0, 0);

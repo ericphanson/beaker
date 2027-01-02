@@ -490,7 +490,7 @@ pub fn choice(ui: &mut Ui, title: &str, of: &[&str], chosen: usize) -> Option<us
         ui.add_space(4.0);
     }
     let width = ui.available_width();
-    let choice = Segmented::new(of, chosen).tall();
+    let choice = Segmented::new(of, chosen).height(44.0);
     choice.fill(width).show(ui).filter(|k| *k != chosen)
 }
 

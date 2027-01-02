@@ -1,5 +1,5 @@
-//! Files of birds that move: GIFs, and files for a website. Whether the birds are in a collage or in a scene, both are made in the
-//! same way: in steps, so that other orders are heard in between.
+//! Files of scenes and of birds that move: pictures, GIFs, and files for a website. Whether the birds are in a collage or in a scene,
+//! all are made in the same way: in steps, so that other orders are heard in between.
 
 use std::sync::Arc;
 
@@ -8,13 +8,14 @@ use beaker::collage::credit::credits;
 use beaker::collage::{ground, Bird, Credit, Scenery};
 use beaker_animation::live::{About, Live, Staged};
 use beaker_animation::scene::air::Air;
-use beaker_animation::scene::{Made, Reel};
+use beaker_animation::scene::{Made, Painter, Reel};
 use beaker_animation::{Rig, Scene, Skin};
+use image::codecs::jpeg::JpegEncoder;
 use image::{DynamicImage, RgbImage, Rgba, RgbaImage};
 use serde::{Deserialize, Serialize};
 
 use super::scene::{Collage, Set as Planned};
-use super::{finish, Studio, Told, PLANTS};
+use super::{finish, Studio, Told, PLANTS, QUALITY};
 use crate::collage::animation::{FileKind, OF_GIF};
 use crate::collage::Paper;
 
@@ -31,6 +32,8 @@ pub struct Order {
     pub of: u64,
     /// Whether bones and tags are in it.
     pub is_explained: bool,
+    /// How large a picture is at most.
+    pub size: [u32; 2],
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -79,7 +82,27 @@ impl Film {
 }
 
 impl Set {
-    fn film(self, kind: FileKind) -> Result<Step> {
+    /// The best moment.
+    fn picture(self, size: [u32; 2]) -> Result<Vec<u8>> {
+        let Self { scene, birds, .. } = self;
+        let moment = scene.best(&birds, &self.skins);
+        let size = scene.fitted(moment, &birds, &self.skins, size);
+        let painter = Painter::new(scene, &birds, self.skins, self.picture, &[], self.air, size);
+        let picture = painter.with_plants(&self.plants).picture(moment);
+        let picture = DynamicImage::from(picture).into_rgb8();
+        let mut file = Vec::new();
+        JpegEncoder::new_with_quality(&mut file, QUALITY).encode_image(&picture)?;
+        Ok(file)
+    }
+
+    fn film(self, Order { kind, size, .. }: Order) -> Result<Step> {
+        if kind == FileKind::Picture {
+            let mut set = Some(self);
+            return Ok(Box::new(move || {
+                let set = set.take().context("it is made already")?;
+                Ok(Made::All(set.picture(size)?))
+            }));
+        }
         let Self { scene, birds, .. } = self;
         let (skins, picture, air) = (self.skins, self.picture, self.air);
         let Some(kind) = kind.live() else {
@@ -142,7 +165,7 @@ impl Studio {
             }
             None => self.of_scene(set, order.is_explained)?,
         };
-        set.film(order.kind)
+        set.film(order.clone())
     }
 
     /// A collage of these birds as it is on the screen, although better cutouts may have come since.
@@ -263,6 +286,7 @@ mod tests {
             kind: FileKind::Gif,
             of: 1,
             is_explained: false,
+            size: [300, 200],
         })));
         let told = std::iter::from_fn(|| studio.step(&|| true)).flatten();
         let (_, bytes) = told.last().unwrap();

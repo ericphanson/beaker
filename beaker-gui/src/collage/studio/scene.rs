@@ -49,6 +49,8 @@ pub struct Wish {
     pub size: [u32; 2],
     /// See `collage::Choice::arranged`.
     pub arranged: u32,
+    /// Whether somebody wants a picture and not a film.
+    pub is_still: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -148,6 +150,8 @@ pub struct Planned {
     pub number: u64,
     /// Whether birds that are also in the scene on the screen have the same places there.
     pub keeps_places: bool,
+    /// For a picture that is still, and once all birds are there: its moment in seconds.
+    pub best: Option<f32>,
     pub size: [u32; 2],
     /// The picture of beaker behind the birds, unless it is another photo.
     pub scenery: Option<Scenery>,
@@ -522,6 +526,7 @@ impl Studio {
             number,
             keeps_places: (work.scenes.iter())
                 .any(|set| set.number == shown && set.collage.is_some()),
+            best: None,
             size,
             scenery: None,
             has_front: false,
@@ -704,6 +709,7 @@ impl Studio {
             keeps_places: (work.scenes.iter())
                 .filter(|set| set.number == shown && set.collage.is_none())
                 .any(|set| scene.has_places_of(&set.scene)),
+            best: (wish.is_still && wish.expected == 0).then(|| scene.best(&birds, &skins)),
             size: scene.size,
             scenery: scene.stage.scenery,
             has_front: scene.cover.is_some(),

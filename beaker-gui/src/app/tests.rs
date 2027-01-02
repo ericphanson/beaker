@@ -1491,13 +1491,12 @@ fn analyzing_at(size: [f32; 2]) -> (Gui<'static>, Vec<Record>) {
     (gui, records)
 }
 
-/// On the page of collages and on that of animations, which waits for more.
+/// Scenes wait for more than collages.
 #[test]
 fn one_line_fills_once_until_everything_is_there() {
-    for place in [Place::Collages, Place::Animation] {
+    for design in [Kind::Circle, Kind::Scene] {
         let (mut gui, records) = analyzing_at(PHONE);
-        let ctx = gui.ctx.clone();
-        gui.state_mut().apply(Action::Go(place), &ctx);
+        gui.state_mut().views.collages.choose_design(design);
         let (mut shares, mut ready) = (Vec::new(), Vec::new());
         // Every single frame counts.
         let mut go_on = |gui: &mut Gui| {
@@ -1525,14 +1524,14 @@ fn one_line_fills_once_until_everything_is_there() {
             };
         }
         let end = shares.iter().position(Option::is_none).unwrap();
-        assert!(shares[..end].is_sorted(), "{place:?}: {shares:?}");
+        assert!(shares[..end].is_sorted(), "{design:?}: {shares:?}");
         assert_eq!(shares[end - 1], Some(1.0));
         assert!(
             shares[end..].iter().all(Option::is_none),
-            "{place:?}: {shares:?}"
+            "{design:?}: {shares:?}"
         );
         ready.dedup();
-        assert_eq!(ready, [false, true], "{place:?}");
+        assert_eq!(ready, [false, true], "{design:?}");
     }
 }
 
@@ -2367,14 +2366,18 @@ fn every_view_fits_every_size() {
             vec![Action::Done(0, Step::End)],
             vec![Action::Go(Place::Collages)],
             vec![Action::Enter(Step::Birds)],
-            vec![Action::Go(Place::Animation)],
+            vec![Action::Go(Place::Collages)],
             vec![Action::Go(Place::Photos), Action::Show(Over::Filter)],
         ];
+        let scene = steps.len() - 2;
         steps.extend(sheets.map(|sheet| vec![Action::Show(sheet)]));
         // The tabs of the filters and of a photo have their own content.
         for (k, actions) in steps.into_iter().enumerate() {
             for action in actions {
                 gui.state_mut().apply(action, &ctx);
+            }
+            if k == scene {
+                gui.state_mut().views.collages.choose_design(Kind::Scene);
             }
             gui.run_steps(6);
             check_buttons(&gui, size, is_phone, k);
@@ -2383,7 +2386,6 @@ fn every_view_fits_every_size() {
                     filters: Some(tab),
                     view: Some(tab),
                     collage: Some(tab),
-                    animation: Some(tab),
                     bird: Some(tab),
                 };
                 step(&mut gui);

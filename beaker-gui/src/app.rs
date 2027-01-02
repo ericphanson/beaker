@@ -30,8 +30,7 @@ use crate::status::{Load, State, Status};
 use crate::style::{self, ground, serif, TITLE};
 use crate::tiles::Tiles;
 use crate::view::{
-    self, collages, collages::animation::Animated, collages::Collages, facets::Filters, Action, Cx,
-    Drawer, Pick, View,
+    self, collages, collages::Collages, facets::Filters, Action, Cx, Drawer, Pick, View,
 };
 use crate::wait;
 use crate::widgets;
@@ -67,7 +66,6 @@ struct Open {
     filters: Option<usize>,
     view: Option<usize>,
     collage: Option<usize>,
-    animation: Option<usize>,
     /// On the same page while a bird is selected.
     bird: Option<usize>,
 }
@@ -77,7 +75,6 @@ struct Open {
 enum DrawerOf {
     View,
     Collage,
-    Animation,
     Bird,
 }
 
@@ -86,7 +83,6 @@ impl Open {
         match drawer {
             DrawerOf::View => &mut self.view,
             DrawerOf::Collage => &mut self.collage,
-            DrawerOf::Animation => &mut self.animation,
             DrawerOf::Bird => &mut self.bird,
         }
     }
@@ -99,7 +95,6 @@ impl Default for Open {
             filters: Some(0),
             view: None,
             collage: Some(collages::DESIGNS),
-            animation: Some(0),
             bird: Some(0),
         }
     }
@@ -1111,8 +1106,7 @@ impl App {
             Action::StartAnew => {
                 self.set(|settings| {
                     (settings.agreed_to, settings.has_declined) = Default::default();
-                    (settings.knows_collages, settings.knows_animations) = (false, false);
-                    settings.plays = false;
+                    (settings.knows_collages, settings.plays) = (false, false);
                 });
                 work::start_anew(self.post.clone());
             }
@@ -1275,9 +1269,8 @@ impl App {
     }
 
     fn is_collage(&self) -> bool {
-        let is_there = matches!(self.nav.place, Place::Collages | Place::Animation);
         let step = self.nav.steps().last();
-        is_there
+        self.nav.place == Place::Collages
             && matches!(
                 step,
                 None | Some(Step::Birds | Step::Library(_) | Step::Background | Step::Places)
@@ -1463,8 +1456,7 @@ impl App {
         let redo = Modifiers::COMMAND | Modifiers::SHIFT;
         // As the button "Save" does there
         let save = match self.nav.place {
-            Place::Collages => Action::Show(Over::Collage),
-            Place::Animation => Action::Show(Over::Animation),
+            Place::Collages => Action::Show(self.views.collages.saving()),
             _ => Action::Show(Over::Save),
         };
         let can_save = self.nav.place != Place::Collages || self.views.collages.can_be_saved();
@@ -1576,10 +1568,7 @@ impl App {
     fn rest(&self) -> wait::Rest {
         let photos = self.status.rest();
         let page = match self.nav.place {
-            Place::Collages | Place::Animation => self
-                .views
-                .collages
-                .rest(&self.status, self.nav.place == Place::Animation),
+            Place::Collages => self.views.collages.rest(&self.status),
             _ => wait::Rest::default(),
         };
         let seconds = photos.seconds + page.seconds;
@@ -1659,7 +1648,6 @@ impl App {
             let place = cx.nav.place;
             let steps = cx.nav.steps();
             let is_bird_held = views.collages.holds_bird();
-            let mut animated = Animated(&mut views.collages);
             let view: &mut dyn View = match (place, steps.last()) {
                 _ if cx.nav.photo().is_some() => &mut views.photo,
                 _ if view::shows_photos(&cx) => &mut views.photos,
@@ -1668,8 +1656,7 @@ impl App {
                 (Place::Series, Some(Step::Series(..))) => &mut views.series,
                 (Place::Series, Some(Step::End)) => &mut views.end,
                 (Place::Series, _) => &mut views.all_series,
-                (Place::Collages, _) => &mut *animated.0,
-                (Place::Animation, _) => &mut animated,
+                (Place::Collages, _) => &mut views.collages,
             };
             let has_filters = cx.nav.over == Some(Over::Filter) && view.has_filters();
             let verbs = if has_filters && !frame.is_desk() {
@@ -1678,9 +1665,8 @@ impl App {
                 view.verbs(&cx)
             };
             let drawer_of = match place {
+                Place::Collages if steps.is_empty() && is_bird_held => DrawerOf::Bird,
                 Place::Collages if steps.is_empty() => DrawerOf::Collage,
-                Place::Animation if steps.is_empty() && is_bird_held => DrawerOf::Bird,
-                Place::Animation if steps.is_empty() => DrawerOf::Animation,
                 _ => DrawerOf::View,
             };
             let open = view.drawer(&cx).map(|drawer| drawer.size());
@@ -1755,9 +1741,7 @@ impl App {
             if let Some(message) = &self.message {
                 let place = match place.0 {
                     // It covers no part of the picture.
-                    Place::Collages | Place::Animation => {
-                        parts.line.with_max_y(parts.line.center().y + 35.0)
-                    }
+                    Place::Collages => parts.line.with_max_y(parts.line.center().y + 35.0),
                     _ => parts.body.with_max_y(parts.body.bottom() - cx.foot),
                 };
                 if frame::message(ui, &mut cx, place, message) {
@@ -1770,7 +1754,7 @@ impl App {
                 sheets.collage.offer = views.collages.offer(cx.collection);
             }
             if cx.nav.over == Some(Over::Animation) {
-                sheets.animation.name = views.collages.film_to_save();
+                sheets.animation.offer = views.collages.film_to_save();
             }
             if cx.nav.over == Some(Over::Credits) {
                 sheets.credits.leaf = views.collages.leaf();

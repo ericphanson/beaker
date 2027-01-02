@@ -137,18 +137,18 @@ impl Kind {
     }
 
     /// The designs for this many birds, the best first. A single bird is repeated, so they have another order if there was only
-    /// one `at_first`. Only the page Animation can show a scene.
+    /// one `at_first`.
     pub fn suiting(count: usize, at_first: usize) -> Vec<Self> {
         let fits = Self::ALL.into_iter();
-        let fits = fits.filter(|kind| kind.least() <= count && !kind.has_ground());
-        let mut fits = Vec::from_iter(fits);
+        let mut fits = Vec::from_iter(fits.filter(|kind| kind.least() <= count));
         if at_first < 2 {
             // One that shows it once would not be a collage, but it is what many want.
             fits.order_by_key(|kind| match kind {
-                Self::Rosette => 0,
-                Self::Guide => 1,
-                Self::Wrapping => 3,
-                _ => 2,
+                Self::Scene => 0,
+                Self::Rosette => 1,
+                Self::Guide => 2,
+                Self::Wrapping => 4,
+                _ => 3,
             });
         }
         fits
@@ -204,9 +204,9 @@ impl Kind {
         Style::of(self.layout(WORD, None))
     }
 
-    /// Whether every bird has one place, unless a person wants it several times.
+    /// Whether every bird has one place on the paper, unless a person wants it several times.
     fn is_loose(self) -> bool {
-        self.pattern().is_none() && !matches!(self, Self::Word | Self::Wrapping)
+        self.pattern().is_none() && !matches!(self, Self::Scene | Self::Word | Self::Wrapping)
     }
 
     /// Whether beaker finds a place that suits each bird: on the ground, on water, on a plant or in the air.
@@ -214,15 +214,7 @@ impl Kind {
         self == Self::Scene
     }
 
-    /// How much the birds can move. A pattern is a single picture.
-    pub fn paces(self) -> &'static [Pace] {
-        match self {
-            Self::Scene => &Pace::ALL[1..],
-            _ if self.pattern().is_some() => &Pace::ALL[..1],
-            _ => &Pace::ALL,
-        }
-    }
-
+    /// Whether its birds can move. A pattern is a single picture.
     pub fn can_move(self) -> bool {
         self.pattern().is_none()
     }
@@ -623,8 +615,6 @@ pub struct Recipe {
     pub print: Option<Technique>,
     pub coarseness: f32,
     pub inks: Option<usize>,
-    /// Whether the page Animation shows a scene, and not the design of the page Collages.
-    pub shows_scene: bool,
     pub motion: Motion,
 }
 
@@ -647,7 +637,6 @@ impl Default for Recipe {
             print: None,
             coarseness: 1.0,
             inks: None,
-            shows_scene: true,
             motion: Motion::default(),
         }
     }
@@ -672,29 +661,23 @@ impl Recipe {
         self.tuned.entry(kind).or_default()
     }
 
-    /// How much the birds of a design move: as somebody has chosen, if it can do that.
+    /// How much the birds of a design move: as somebody has chosen, if it can do that. Otherwise, only scenes begin to move by
+    /// themselves.
     pub fn pace(&self, kind: Kind) -> Pace {
-        let own = self.motion.pace.filter(|pace| kind.paces().contains(pace));
-        // Only the page Animation asks, and nobody goes there for a picture that is still.
-        let usual = if kind.can_move() {
-            Pace::Natural
-        } else {
-            Pace::Still
-        };
-        own.unwrap_or(usual)
+        match self.motion.pace {
+            _ if !kind.can_move() => Pace::Still,
+            Some(own) => own,
+            None if kind.has_ground() => Pace::Natural,
+            None => Pace::Still,
+        }
     }
 
     /// How the birds of a design move at its pace.
     pub fn motion(&self, kind: Kind) -> Motion {
         let mut motion = self.motion.clone();
-        let lively = &mut motion.lively;
-        match self.pace(kind) {
-            Pace::Still => lively.much = 0.0,
-            // In a scene, they stay in their places then, which is quiet enough.
-            Pace::Quiet if !kind.has_ground() => lively.often *= 0.5,
-            Pace::Quiet | Pace::Natural => {}
-            Pace::Lively => lively.often *= 3.0,
-        }
+        let [often, much] = self.pace(kind).times();
+        motion.lively.often *= often;
+        motion.lively.much *= much;
         motion
     }
 
@@ -1786,19 +1769,13 @@ mod tests {
             let mut recipe = Recipe::default();
             recipe.motion.pace = pace;
             let now = recipe.pace(kind);
-            assert!(kind.paces().contains(&now));
-            let is_followed = pace.is_none_or(|pace| pace == now || !kind.paces().contains(&pace));
+            let is_followed = pace.is_none_or(|pace| pace == now) || !kind.can_move();
             assert!(is_followed, "{kind:?} is {now:?} and not {pace:?}");
-            assert_eq!(recipe.motion(kind).is_still(), now == Pace::Still);
+            assert!(kind.can_move() || now == Pace::Still);
         }
-        for kind in Kind::ALL {
-            let often = kind.paces().iter().map(|pace| {
-                let mut recipe = Recipe::default();
-                recipe.motion.pace = Some(*pace);
-                let lively = recipe.motion(kind).lively;
-                lively.much * lively.often
-            });
-            assert!(often.is_sorted(), "{kind:?}");
+        let moving = &Pace::ALL[1..];
+        for k in [0, 1] {
+            assert!(moving.iter().map(|pace| pace.times()[k]).is_sorted());
         }
     }
 
@@ -1982,11 +1959,9 @@ mod tests {
 
     #[test]
     fn a_single_bird_is_a_pattern_or_plain() {
-        let first = Vec::from_iter(Kind::suiting(1, 1).into_iter().take(2));
-        assert_eq!(first, [Kind::Rosette, Kind::Guide]);
-        assert_eq!(first[0], Choice::default().kind(1));
+        assert_eq!(Choice::default().kind(1), Kind::Rosette);
         assert_eq!(
-            [1, 2].map(|count| first[1].title(count)),
+            [1, 2].map(|count| Kind::Guide.title(count)),
             ["One bird", "Field guide"]
         );
     }

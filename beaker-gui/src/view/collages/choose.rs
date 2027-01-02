@@ -152,7 +152,7 @@ impl Collages {
             response.widget_info(|| WidgetInfo::labeled(Role::Label, true, "No birds yet"));
             return canvas;
         }
-        self.canvas(ui, cx, canvas);
+        self.show(ui, cx, canvas);
         self.order(ui, cx, canvas);
         canvas
     }

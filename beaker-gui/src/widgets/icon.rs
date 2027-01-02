@@ -10,7 +10,6 @@ pub enum Icon {
     Photos,
     Series,
     Collages,
-    Animation,
     Find,
     More,
     Back,
@@ -86,14 +85,6 @@ impl Icon {
                         painter.circle_stroke(at(x, y), radius, stroke);
                     }
                 }
-            }
-            // To play, in the middle of a frame.
-            Icon::Animation => {
-                frame(Rect::from_min_max(at(-8.5, -7.0), at(8.5, 7.0)), is_filled);
-                let ground = crate::style::ground();
-                let inner = if is_filled { ground } else { color };
-                let play = vec![at(-2.4, -3.6), at(3.8, 0.0), at(-2.4, 3.6)];
-                painter.add(Shape::convex_polygon(play, inner, Stroke::NONE));
             }
             // The corners around a bird, as `parts` draws them. Without the bird, they would mean the full screen.
             Icon::Boxes => {

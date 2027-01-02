@@ -18,7 +18,7 @@ use crate::collage::studio::scene::Background;
 use crate::collage::{Closeness, Paper};
 use crate::collection::{grid_shape, Collection, Item};
 use crate::frame::Frame;
-use crate::nav::{Place as Page, Step};
+use crate::nav::Step;
 use crate::view::photos::caption;
 use crate::view::{Action, Cx};
 use crate::why;
@@ -322,8 +322,8 @@ impl Collages {
     fn put_behind(&mut self, cx: &mut Cx, photo: usize) {
         let number = self.cast.number(Item { photo, bird: None });
         self.library.know(number);
-        if cx.nav.place == Page::Collages {
-            let kind = self.kind();
+        let kind = self.kind();
+        if !kind.has_ground() {
             self.commit(|choice| choice.recipe.take_paper(Some(Paper::Photo(number)), kind));
             return cx.act(Action::BackTo(0, None));
         }
@@ -351,10 +351,11 @@ impl Collages {
             let shapes = photos.iter().map(|photo| shape(photo).0);
             justified(shapes, width, high, gap, 0.0, gap)
         });
-        let now = match (cx.nav.place, self.choice.recipe.paper) {
-            (Page::Collages, Paper::Photo(number)) => Some(number),
-            (Page::Collages, _) => None,
-            _ => self.choice.background,
+        let has_ground = self.kind().has_ground();
+        let now = match self.choice.recipe.paper {
+            _ if has_ground => self.choice.background,
+            Paper::Photo(number) => Some(number),
+            _ => None,
         };
         let now = now.map(|number| self.cast.item(number).photo);
         let is_selected = |k: usize| now == Some(photos[k]);
@@ -376,7 +377,7 @@ impl Collages {
             ui.add_space(10.0);
         };
         // Whoever chooses one of those that can be seen doesn't have to wait then.
-        let is_ahead = cx.nav.place == Page::Animation && cx.cuts.is_empty();
+        let is_ahead = has_ground && cx.cuts.is_empty();
         let paint = |ui: &mut Ui, cx: &mut Cx, tile: Tile| {
             let photo = photos[tile.index];
             cx.paint(ui, tile.rect, photo, shape(&photo).1);

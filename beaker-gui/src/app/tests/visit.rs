@@ -9,6 +9,7 @@ use beaker::species::Rank;
 
 use super::steady::{cutout, flock, records, source};
 use super::*;
+use crate::collage::animation::{self, Pace};
 use crate::collage::studio::native::by_hand::{random, LEFT, SEED};
 use crate::settings::Layer;
 use crate::view::collages::Seen;
@@ -24,7 +25,8 @@ enum Act {
     /// The bird of this photo.
     TakeOut(usize),
     PutIn(usize),
-    Animation,
+    /// How much the birds move.
+    Pace(Pace),
     Collages,
     /// The page of this photo, with the outline of its bird.
     Photo(usize),
@@ -176,7 +178,7 @@ impl Visit {
                     app.apply(Action::Visit(Place::Photos, page), &ctx);
                 }
             }
-            Act::Animation => self.go(Place::Animation),
+            Act::Pace(pace) => make(&mut self.gui, Make::Animate(animation::Make::Pace(pace))),
             Act::Collages => self.go(Place::Collages),
             Act::Add(count) => self.open(self.records.len() + count),
         }
@@ -285,7 +287,7 @@ impl Visit {
             }
         }
         // The button for saving the animation is never active for a moment only.
-        let has_film = self.gui.state().views.collages.film_to_save().is_some();
+        let has_film = self.gui.state().views.collages.film_to_save().0.is_some();
         let is_lost = self.had_film && !has_film;
         assert!(has_news || !is_lost, "nothing is finished any more");
         self.had_film = has_film;
@@ -300,12 +302,8 @@ impl Visit {
     fn is_at_rest(&self) -> bool {
         let app = self.gui.state();
         let collages = &app.views.collages;
-        let is_drawn = match app.nav.place {
-            Place::Animation => collages.is_scene_done(),
-            _ => collages.is_done(),
-        };
         let is_idle = self.left.is_empty() && self.has_ended && app.cuts.is_empty();
-        is_idle && self.on_the_way.is_empty() && is_drawn && LEFT.get() == 0
+        is_idle && self.on_the_way.is_empty() && collages.is_done() && LEFT.get() == 0
     }
 
     /// Nobody does anything any more.
@@ -316,8 +314,8 @@ impl Visit {
         for _ in 0..1500 {
             // While birds move, they always need more frames. The collage of the photos before only comes back with the news.
             let app = self.gui.state_mut();
-            if app.nav.place == Place::Animation && !app.views.collages.is_paused() {
-                let pause = Make::Animate(crate::collage::animation::Make::Play);
+            if app.nav.place == Place::Collages && !app.views.collages.is_paused() {
+                let pause = Make::Animate(animation::Make::Play);
                 app.apply(Action::Make(pause), &ctx);
             }
             self.frame();
@@ -357,14 +355,13 @@ fn play(seed: u64, has_flock: bool, acts: &[(usize, Act)]) -> (Kind, Vec<Item>, 
         }
         visit.act(*act);
     }
-    if visit.gui.state().nav.place != Place::Animation {
-        visit.act(Act::Collages);
-    }
+    visit.act(Act::Collages);
     visit.rest();
     let (kind, items) = visit.end();
     let bars = visit.bars;
     // Birds that move need their joints.
-    visit.act(Act::Animation);
+    visit.act(Act::Design(Kind::Scene));
+    visit.act(Act::Pace(Pace::Natural));
     visit.rest();
     assert!(visit.gui.state().views.collages.knows_feet(), "no joints");
     (kind, items, bars)
@@ -378,7 +375,9 @@ fn some_acts(seed: u64) -> Vec<(usize, Act)> {
         Kind::Branch,
         Kind::Guide,
         Kind::Circle,
+        Kind::Scene,
     ];
+    let paces = [Pace::Still, Pace::Natural, Pace::Lively];
     let mut has_added = false;
     let mut acts = Vec::new();
     for _ in 0..random(7) {
@@ -389,7 +388,7 @@ fn some_acts(seed: u64) -> Vec<(usize, Act)> {
             4 | 5 => Act::Design(designs[random(designs.len())]),
             6 => Act::TakeOut(random(9)),
             7 => Act::PutIn(random(9)),
-            8 => Act::Animation,
+            8 => Act::Pace(paces[random(paces.len())]),
             9 => Act::Photo(random(9)),
             10 if !has_added => {
                 has_added = true;
@@ -448,8 +447,8 @@ fn a_visit_ends_well_whatever_arrives_first() {
     assert!(problems.is_empty(), "\n{}", problems.join("\n"));
 }
 
-/// Somebody looks at a photo and goes on to the animation when the last answer about that photo is on its way. Each bird of the
-/// animation still gets its bones.
+/// Somebody looks at a photo and goes on to a scene when the last answer about that photo is on its way. Each bird of the
+/// scene still gets its bones.
 #[test]
 fn an_answer_to_an_old_question_does_not_end_the_next_ones() {
     SEED.set(Some(5));
@@ -459,24 +458,23 @@ fn an_answer_to_an_old_question_does_not_end_the_next_ones() {
     visit.gui.step();
     assert!(!visit.gui.state().cuts.is_empty());
     while visit.cut() {}
-    visit.act(Act::Animation);
+    visit.act(Act::Collages);
+    visit.act(Act::Design(Kind::Scene));
     visit.gui.step();
     let wanted = visit.gui.state().cuts.len();
-    assert!(
-        wanted > 4,
-        "those of the photo and {wanted} of the animation"
-    );
+    assert!(wanted > 4, "those of the photo and {wanted} of the scene");
     visit.rest();
     assert!(visit.gui.state().views.collages.knows_feet());
 }
 
-/// The first visit to the page Animation, while photos are analyzed and birds are cut out, in several orders.
+/// The first scene, while photos are analyzed and birds are cut out, in several orders.
 #[test]
 fn a_scene_keeps_its_place_and_its_birds_until_somebody_changes_it() {
     for seed in 0..5 {
         SEED.set(Some(seed * 0x9E37_79B9 + 3));
         let mut visit = Visit::new(9, false);
-        visit.act(Act::Animation);
+        // The last piece was one, too.
+        visit.gui.state_mut().settings.collage.kind = Some(Kind::Scene);
         visit.is_watched = true;
         visit.given_up = (seed % 2 == 0).then(|| random(9));
         for _ in 0..random(150) {
@@ -501,9 +499,7 @@ fn a_scene_keeps_its_place_and_its_birds_until_somebody_changes_it() {
         assert_eq!(visit.bars, 1);
         let before = birds(&visit);
         visit.is_watched = false;
-        let ctx = visit.gui.ctx.clone();
-        let shuffle = Make::Animate(crate::collage::animation::Make::Shuffle);
-        visit.gui.state_mut().apply(Action::Make(shuffle), &ctx);
+        visit.act(Act::Shuffle);
         visit.rest();
         assert_ne!(birds(&visit), before);
     }
@@ -515,7 +511,8 @@ fn the_place_is_there_first_and_nobody_waits_for_slow_birds() {
         SEED.set(Some(seed * 0x9E37_79B9 + 3));
         let mut visit = Visit::new(9, false);
         visit.most = 0;
-        visit.act(Act::Animation);
+        // The last piece was one, too.
+        visit.gui.state_mut().settings.collage.kind = Some(Kind::Scene);
         visit.is_watched = true;
         for cut in 0..4 {
             // Ten seconds.

@@ -18,13 +18,14 @@ use super::film::{tile, Film, NAME};
 use super::lettering::FIELD;
 use super::library::Shelf;
 use super::{stage, Collages};
-use crate::collage::{animation, Format, Kind, Knob, Looks, Make, Paper, MOST_LETTERS, PAPERS};
+use crate::collage::animation::{self, Pace};
+use crate::collage::{Format, Kind, Knob, Looks, Make, Paper, MOST_LETTERS, PAPERS};
 use crate::frame::{DrawerSize, Frame};
 use crate::nav::Step;
 use crate::stir;
 use crate::style::{self, blue, field, hair, ink, pencil, sans, BODY, SMALL};
 use crate::view::{Action, Cx, Drawer, Tab, Tone};
-use crate::widgets::{self, knob, row, Button, Icon, Row, Turned, KNOB};
+use crate::widgets::{self, knob, row, Button, Icon, Row, Segmented, Turned, KNOB};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Panel {
@@ -32,31 +33,34 @@ pub enum Panel {
     Design,
     Adjust,
     Title,
+    Background,
+    Plants,
     Paper,
     Decor,
+    Motion,
     Print,
     Format,
+    /// These are about a bird that is held.
+    Photos,
+    Why,
+    Joints,
 }
 
 impl Panel {
-    /// From what is in the collage to how it is printed.
-    const ALL: [Self; 8] = [
+    /// Those about the whole piece, from what is in it to how it is printed.
+    const ALL: [Self; 11] = [
         Self::Birds,
         Self::Design,
         Self::Adjust,
         Self::Title,
+        Self::Background,
+        Self::Plants,
         Self::Paper,
         Self::Decor,
+        Self::Motion,
         Self::Print,
         Self::Format,
     ];
-
-    /// On a computer, the designs are below the picture.
-    fn all(cx: &Cx) -> impl Iterator<Item = Self> {
-        let is_desk = cx.frame.is_desk();
-        let all = Self::ALL.into_iter();
-        all.filter(move |panel| !is_desk || *panel != Self::Design)
-    }
 
     fn title(self) -> &'static str {
         match self {
@@ -64,10 +68,16 @@ impl Panel {
             Self::Design => "Design",
             Self::Adjust => "Adjust",
             Self::Title => "Title",
-            Self::Print => "Print",
+            Self::Background => "Background",
+            Self::Plants => "Plants",
             Self::Paper => "Paper",
             Self::Decor => "Decor",
+            Self::Motion => "Motion",
+            Self::Print => "Print",
             Self::Format => "Format",
+            Self::Photos => "Other photos of",
+            Self::Why => "Why",
+            Self::Joints => "Joints",
         }
     }
 }
@@ -87,7 +97,7 @@ const ON_PHONE: usize = 5;
 /// The columns of knobs on a computer, which are wide enough for all titles.
 const COLUMNS: f32 = 3.0;
 /// The side of the pictures by which designs are chosen.
-const TILE: f32 = 84.0;
+const TILE: f32 = 68.0;
 const TILE_ON_DESK: f32 = 96.0;
 const PORTRAIT: f32 = 56.0;
 /// The least side of a color, and that of a picture behind the birds. On a phone, the pictures are as small as the colors
@@ -109,32 +119,29 @@ pub fn sort_id(kind: Kind, position: u32) -> u32 {
 
 impl Drawer for Collages {
     fn tabs(&self, cx: &Cx) -> Vec<Tab> {
-        if self.shows_others(cx) {
-            return self.other_photos_tab(cx).into_iter().collect();
-        }
-        let tabs = Panel::all(cx).map(|panel| Tab {
-            name: panel.title(),
-            value: String::new(),
-            tone: Tone::Any,
-        });
-        tabs.collect()
+        let tab = |panel: Panel| match panel {
+            Panel::Photos => self.other_photos_tab(cx),
+            _ => Some(Tab {
+                name: panel.title(),
+                value: String::new(),
+                tone: Tone::Any,
+            }),
+        };
+        self.panels(cx).into_iter().filter_map(tab).collect()
     }
 
     fn show(&mut self, tab: usize, ui: &mut Ui, cx: &mut Cx) {
         ui.spacing_mut().item_spacing.y = 0.0;
-        if self.shows_others(cx) {
-            ui.add_space(3.0);
-            return self.other_photos(ui, cx);
-        }
-        let Some(panel) = Panel::all(cx).nth(tab) else {
+        let Some(&panel) = self.panels(cx).get(tab) else {
             return;
         };
         // For the line around what is chosen. Papers have room for it.
         if panel != Panel::Paper {
             ui.add_space(3.0);
         }
+        let held = self.held_bird();
         match panel {
-            Panel::Birds => self.members(ui, cx, None),
+            Panel::Birds => self.members(ui, cx),
             Panel::Design => self.designs(ui, cx),
             Panel::Adjust => self.adjust(ui, cx),
             Panel::Title => self.title(ui, cx),
@@ -142,6 +149,16 @@ impl Drawer for Collages {
             Panel::Paper => self.paper(ui, cx),
             Panel::Decor => self.decoration_row(ui, cx),
             Panel::Format => self.formats(ui, cx),
+            Panel::Background => self.show_sceneries(ui, cx),
+            Panel::Plants => self.show_plants(ui, cx),
+            Panel::Motion => self.show_motion(ui, cx),
+            Panel::Photos => self.other_photos(ui, cx),
+            Panel::Why => held
+                .into_iter()
+                .for_each(|bird| self.show_why(ui, cx, bird)),
+            Panel::Joints => held
+                .into_iter()
+                .for_each(|bird| self.show_fix(ui, cx, bird)),
         }
     }
 
@@ -156,21 +173,62 @@ impl Drawer for Collages {
     }
 
     fn heading(&self, tab: usize, cx: &Cx) -> Option<String> {
-        let panel = Panel::all(cx).nth(tab);
-        (panel == Some(Panel::Decor)).then(|| "Decorations".into())
+        let panels = self.panels(cx);
+        (panels.get(tab) == Some(&Panel::Decor)).then(|| "Decorations".into())
     }
 }
 
 impl Collages {
-    /// While a bird is held, a phone shows the other photos of it here. A computer has room for them below the picture.
-    fn shows_others(&self, cx: &Cx) -> bool {
-        self.holds_bird() && !cx.frame.is_desk()
+    /// What can be changed now. A computer shows the designs, and the other photos of a bird that is held, below the picture.
+    fn panels(&self, cx: &Cx) -> Vec<Panel> {
+        let (is_desk, has_ground) = (cx.frame.is_desk(), self.kind().has_ground());
+        if self.holds_bird() && !(is_desk && !self.has_set()) {
+            let mut panels = Vec::from_iter((!is_desk).then_some(Panel::Photos));
+            // About a bird that is left out, this is the first question, and also for somebody who has asked for the reasons.
+            let held = self.held_bird();
+            let mut without_place = self.scenes.without_place().into_iter();
+            let is_first = cx.settings.shows_bones
+                || !self.has_other_photos(cx)
+                || has_ground && without_place.any(|(out, _)| Some(out) == held);
+            if self.has_set() {
+                panels.insert(if is_first { 0 } else { panels.len() }, Panel::Why);
+            }
+            panels.extend((!has_ground && self.moves()).then_some(Panel::Joints));
+            return panels;
+        }
+        let is_there = |panel: &Panel| match panel {
+            Panel::Design => !is_desk,
+            Panel::Background | Panel::Plants => has_ground,
+            Panel::Adjust | Panel::Title | Panel::Paper | Panel::Decor => !has_ground,
+            Panel::Motion => self.moves(),
+            Panel::Print => !self.has_set(),
+            _ => true,
+        };
+        Panel::ALL.into_iter().filter(is_there).collect()
+    }
+
+    /// How much the birds move, as one of a few words.
+    fn paces(&mut self, ui: &mut Ui) {
+        let size = vec2(ui.available_width(), 36.0);
+        ui.allocate_ui(size, |ui| {
+            if !self.kind().can_move() {
+                ui.add_space(8.0);
+                return super::quiet(ui, "The birds of this design do not move.");
+            }
+            let names = Pace::ALL.map(Pace::title);
+            let choice = Segmented::new(&names, self.pace() as usize);
+            if let Some(k) = choice.height(size.y).fill(size.x).show(ui) {
+                self.make_animation(animation::Make::Pace(Pace::ALL[k]));
+            }
+        });
     }
 
     pub fn designs(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let side = if cx.frame.is_desk() {
             TILE_ON_DESK
         } else {
+            self.paces(ui);
+            ui.add_space(5.0);
             TILE
         };
         let now = self.kind();
@@ -178,7 +236,7 @@ impl Collages {
         let count = self.count();
         let kinds = self.choice.kinds(count);
         // One bird has other designs, which begin at the left.
-        let name = if kinds.first() == Some(&Kind::Rosette) {
+        let name = if kinds.get(1) == Some(&Kind::Rosette) {
             "designs of one"
         } else {
             "designs"
@@ -191,7 +249,11 @@ impl Collages {
                     continue;
                 }
                 let title = kind.title(count);
-                if row.item(is_now, |ui| self.film.tile(ui, id, title, side, is_now)) {
+                let is_touched = row.item(is_now, |ui| match kind {
+                    Kind::Scene => self.tile_of_scene(ui, title, side, is_now),
+                    _ => self.film.tile(ui, id, title, side, is_now),
+                });
+                if is_touched {
                     chosen = Some(kind);
                 }
             }
@@ -199,6 +261,26 @@ impl Collages {
         if let Some(kind) = chosen {
             self.design(kind);
         }
+    }
+
+    /// The place in which the birds are. Before there is one, this is always the same picture, and not another one with each bird that
+    /// beaker finds.
+    fn tile_of_scene(&mut self, ui: &mut Ui, name: &str, side: f32, is_now: bool) -> bool {
+        let own = self.choice.recipe.motion.scenery.or(self.scenes.scenery());
+        let scenery = own.unwrap_or(Scenery::Dunes);
+        let previews = self
+            .backdrops
+            .previews(ui.ctx())
+            .map(|previews| previews.id());
+        let paint = |ui: &Ui, rect: Rect| {
+            if let Some(previews) = previews {
+                let count = Scenery::ALL.len();
+                let part = part(scenery as usize, count, backdrop::PREVIEWS_ACROSS);
+                ui.painter().image(previews, rect, part, Color32::WHITE);
+            }
+        };
+        let size = vec2(side, side);
+        tile(ui, name, size, size + vec2(0.0, NAME), is_now, paint)
     }
 
     fn adjust(&mut self, ui: &mut Ui, cx: &mut Cx) {
@@ -898,23 +980,26 @@ impl Collages {
         }
     }
 
-    /// The birds to choose from. In a scene, birds can also be `without_place`, for these reasons.
-    pub fn members(&mut self, ui: &mut Ui, cx: &mut Cx, without_place: Option<Vec<(u32, String)>>) {
+    /// The birds to choose from. In a scene, some can have no place, and there is a reason for each.
+    fn members(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let mut touched = None;
-        let is_scene = without_place.is_some();
+        let is_scene = self.kind().has_ground();
         // Those that are out come first, because the others can be seen in the picture.
         let seats = self.in_row();
-        let left_out = match without_place {
-            // The collage may have been arranged with others.
-            Some(_) => Vec::from_iter(seats.iter().filter_map(|seat| Some((seat.bird, seat.out?)))),
-            None => self.left_out(&seats),
+        let left_out = match is_scene {
+            // The last collage may have been arranged with others.
+            true => Vec::from_iter(seats.iter().filter_map(|seat| Some((seat.bird, seat.out?)))),
+            false => self.left_out(&seats),
         };
         let is_out = |bird: u32| left_out.iter().any(|(other, _)| *other == bird);
         let unused = self.unused(&seats);
         let own = self.choice.out.iter().map(|&bird| (bird, "Taken out"));
         let out = own.chain(left_out.iter().copied());
         let out = Vec::from_iter(out.map(|(bird, why)| (bird, Some(why), None)));
-        let without_place = without_place.unwrap_or_default();
+        let without_place = match is_scene {
+            true => self.scenes.without_place(),
+            false => Vec::new(),
+        };
         let reason = |seat: &Seat| {
             let mut all = without_place.iter();
             let (_, why) = all.find(|(bird, _)| seat.shown == Some(*bird))?;

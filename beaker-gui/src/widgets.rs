@@ -674,9 +674,8 @@ impl<'a> Segmented<'a> {
         }
     }
 
-    /// For the strip.
-    pub fn tall(mut self) -> Self {
-        self.height = Some(44.0);
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = Some(height);
         self
     }
 

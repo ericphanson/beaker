@@ -162,7 +162,7 @@ The museums have released their scans under CC0 1.0 or marked them with the Publ
 
 ## The collage maker of beaker's GUI
 
-The page is one large picture of the user's birds. It is there as soon as Collages opens, and everything else changes it: designs, prints and formats are small live pictures of the same birds, `Shuffle` makes another arrangement, and `Undo` returns to the one before.
+The page is one large picture of the user's birds. It is there as soon as Collages opens, and everything else changes it: designs, prints and formats are small live pictures of the same birds, `Shuffle` makes another arrangement, and `Undo` returns to the one before. The first design is a [scene](scenes.md#in-the-gui), and all others can [move](animation.md#collages-that-move-in-the-gui), except for patterns.
 
 | File in `beaker-gui/src/` | Task |
 |---|---|
@@ -183,7 +183,7 @@ The page is one large picture of the user's birds. It is there as soon as Collag
 | `sheets/collage.rs` | Saving |
 
 - **Two studios** run at a time: `live` for the large picture and for files, and `side` for the small ones, with fewer birds and small cutouts. In browsers they start one after the other, because WebKit refuses to import the program for two workers at once.
-- **The tabs** go from what is in a collage to how it is printed: Birds, Design, Adjust, Title, Paper, Decor, Print, Format. On a phone, the last ones have to be scrolled to. "Design" is open at first. The knobs of a design are under "Adjust", and those of a print are under "Print", beside its choice.
+- **The tabs** go from what is in a collage to how it is printed: Birds, Design, Adjust, Title, Paper, Decor, Print, Format. While the birds move, Motion takes the place of Print. On a phone, the last ones have to be scrolled to. "Design" is open at first. The knobs of a design are under "Adjust", and those of a print are under "Print", beside its choice.
 - **While a knob turns**, patterns and prints are rough, with half as many pixels from side to side. When it is let go, a sharp one follows. `Order::Show::stays` keeps the arrangement of an earlier picture when birds join it or their cutouts arrive.
 - **Beaker decides once and early.** A person looks at the collage while photos are still being analyzed, so nothing that beaker has chosen by itself may change under their eyes. All of these decisions are made in `view/collages/decide.rs` and kept in `Decided`, a part of the `Choice`. What a person has chosen always comes first.
 

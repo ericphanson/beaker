@@ -11,7 +11,7 @@ use crate::style::{
     CORNER, MARGIN, SMALL,
 };
 use crate::view::{self, Action, Aside, Cx, Drawer, Pick, Tab, Title, Tone, Verb};
-use crate::widgets::{self, Button, Icon, Look};
+use crate::widgets::{self, Button, Icon, Look, Segmented};
 
 /// Where things go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -259,23 +259,19 @@ pub fn band(ui: &mut Ui, cx: &mut Cx, rect: Rect, progress: Option<f32>) {
             });
         }
         Frame::Hand => {
-            // The longest title gets a little more.
-            let width = rect.width() / 6.25;
+            let width = rect.width() / 5.0;
             let (back, tabs) = rect.split_left_right_at_x(rect.left() + width);
             back_or_more(ui, cx, back);
             for (k, place) in Place::ALL.into_iter().enumerate() {
                 let min = tabs.min + vec2(k as f32 * width, 0.0);
-                let mut tab = Rect::from_min_size(min, vec2(width, rect.height()));
-                if place == Place::Animation {
-                    tab.max.x = tabs.right();
-                }
+                let tab = Rect::from_min_size(min, vec2(width, rect.height()));
                 place_tab(ui, cx, place, tab);
             }
         }
         Frame::Side => {
             let (back, tabs) = rect.split_top_bottom_at_y(rect.top() + 52.0);
             back_or_more(ui, cx, back);
-            let height = tabs.height() / 5.0;
+            let height = tabs.height() / 4.0;
             for (k, place) in Place::ALL.into_iter().enumerate() {
                 let min = tabs.min + vec2(0.0, k as f32 * height);
                 let tab = Rect::from_min_size(min, vec2(rect.width(), height));
@@ -354,7 +350,6 @@ fn place_tab(ui: &mut Ui, cx: &mut Cx, place: Place, rect: Rect) {
         Place::Photos => Icon::Photos,
         Place::Series => Icon::Series,
         Place::Collages => Icon::Collages,
-        Place::Animation => Icon::Animation,
     };
     if cx.frame.is_desk() {
         let (font, color) = if is_open {
@@ -551,6 +546,12 @@ pub fn line(ui: &mut Ui, cx: &mut Cx, parts: &Parts, title: &Title, away: &Away)
                         }
                     }
                     Aside::Menu(..) => {}
+                    Aside::Choice(all, now) => {
+                        let names = Vec::from_iter(all.iter().map(|(name, _)| *name));
+                        if let Some(k) = Segmented::new(&names, *now).show(ui) {
+                            cx.act(all[k].1.clone());
+                        }
+                    }
                 }
                 let left = egui::Layout::left_to_right(egui::Align::Center);
                 ui.with_layout(left, |ui| {
@@ -971,12 +972,11 @@ pub fn progress(ui: &mut Ui, share: f32) -> egui::Response {
 }
 
 /// Keys that lead back or to a place.
-pub fn keys() -> [(Key, Place); 5] {
+pub fn keys() -> [(Key, Place); 4] {
     [
         (Key::Num1, Place::Species),
         (Key::Num2, Place::Photos),
         (Key::Num3, Place::Series),
         (Key::Num4, Place::Collages),
-        (Key::Num5, Place::Animation),
     ]
 }

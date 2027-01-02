@@ -75,6 +75,15 @@ impl Pace {
             Self::Lively => "Lively",
         }
     }
+
+    /// How often birds do something, and how much, compared with what is natural.
+    pub fn times(self) -> [f32; 2] {
+        match self {
+            Self::Still | Self::Natural => [1.0, 1.0],
+            Self::Quiet => [1.0 / 3.0, 0.6],
+            Self::Lively => [3.0, 1.0],
+        }
+    }
 }
 
 /// How the birds move. It is kept in the settings, as a part of the `Recipe`.
@@ -130,11 +139,6 @@ impl Motion {
             breathe: Move::ALL.map(of).into_iter().fold(0.0, f32::max),
         };
         (moves, self.lively)
-    }
-
-    /// Whether the birds of a collage move at all.
-    pub fn is_still(&self) -> bool {
-        self.lively.much == 0.0 || self.off.len() == Move::ALL.len()
     }
 }
 
@@ -292,9 +296,11 @@ impl Bands {
     }
 }
 
-/// The kind of file that an animation is saved as.
+/// The kind of file that a scene or an animation is saved as.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FileKind {
+    /// The best moment of a scene.
+    Picture,
     #[default]
     Gif,
     /// Draws the animation on a canvas in somebody's own page.
@@ -304,10 +310,12 @@ pub enum FileKind {
 }
 
 impl FileKind {
-    pub const ALL: [Self; 3] = [Self::Gif, Self::Script, Self::Page];
+    /// Only a scene can be a picture here, and only birds that move can be something else.
+    pub const ALL: [Self; 4] = [Self::Picture, Self::Gif, Self::Script, Self::Page];
 
     pub fn title(self) -> &'static str {
         match self {
+            Self::Picture => "Picture",
             Self::Gif => "GIF",
             Self::Script => "Script",
             Self::Page => "Web page",
@@ -317,6 +325,7 @@ impl FileKind {
     /// As it is called in a sentence.
     pub fn noun(self) -> &'static str {
         match self {
+            Self::Picture => "picture",
             Self::Gif => "GIF",
             Self::Script => "script",
             Self::Page => "page",
@@ -325,6 +334,7 @@ impl FileKind {
 
     pub fn extension(self) -> &'static str {
         match self {
+            Self::Picture => "jpg",
             Self::Gif => "gif",
             Self::Script => "js",
             Self::Page => "html",
@@ -333,6 +343,7 @@ impl FileKind {
 
     pub fn mime(self) -> &'static str {
         match self {
+            Self::Picture => "image/jpeg",
             Self::Gif => "image/gif",
             Self::Script => "text/javascript",
             Self::Page => "text/html",
@@ -342,7 +353,7 @@ impl FileKind {
     /// Its kind for the library, if a browser draws it.
     pub fn live(self) -> Option<live::Kind> {
         match self {
-            Self::Gif => None,
+            Self::Picture | Self::Gif => None,
             Self::Script => Some(live::Kind::Script),
             Self::Page => Some(live::Kind::Page),
         }
@@ -354,8 +365,7 @@ impl FileKind {
 pub enum Make {
     /// Plays or pauses.
     Play,
-    /// Another scene with the same birds.
-    Shuffle,
+    Pace(Pace),
     /// The best places for the birds that are in the scene.
     Arrange,
     File(FileKind),

@@ -28,6 +28,14 @@ pub struct Frames {
 }
 
 impl Frames {
+    /// Begins at a moment, in seconds.
+    pub fn from(moment: f32) -> Self {
+        Self {
+            at: (moment * FRAMES).round().into(),
+            ..Self::default()
+        }
+    }
+
     /// The number of the frame that is shown.
     pub fn now(&self) -> u32 {
         self.at as u32

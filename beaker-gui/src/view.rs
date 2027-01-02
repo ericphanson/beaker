@@ -296,6 +296,8 @@ pub enum Aside {
     Text(String),
     /// A button that opens a sheet.
     Menu(&'static str, Over),
+    /// One of a few words, and what each of them does.
+    Choice(Vec<(&'static str, Action)>, usize),
 }
 
 /// The first line: what is shown, in words.

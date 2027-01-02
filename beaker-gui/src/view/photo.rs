@@ -332,7 +332,7 @@ pub fn controls(
             let names = Vec::from_iter(ways.iter().map(|(_, name)| *name));
             let here = ways.iter().position(|(near, _)| *near == picture.near);
             let here = here.filter(|_| !picture.is_free()).unwrap_or(ways.len());
-            let choice = Segmented::new(&names, here).tall();
+            let choice = Segmented::new(&names, here).height(44.0);
             if let Some(k) = widgets::on_photo(ui, |ui| choice.show(ui)) {
                 picture.go(ways[k].0);
             }
