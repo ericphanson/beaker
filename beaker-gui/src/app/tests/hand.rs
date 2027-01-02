@@ -4,7 +4,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use beaker::collage::Point;
 use beaker_animation::scene::paint::Look;
-use beaker_animation::Way;
 use egui::TouchPhase::{End, Move, Start};
 
 use super::scene::at_scene;
@@ -84,11 +83,7 @@ fn select(gui: &mut Gui, bird: u32) {
     assert_eq!(gui.state().views.collages.selected(), Some(bird));
 }
 
-/// Goes one step back, for which nobody may hold a bird on a phone.
 fn undo(gui: &mut Gui) {
-    if gui.query_by_label("Undo").is_none() {
-        click(gui, "Done");
-    }
     click(gui, "Undo");
     settle(gui);
 }
@@ -108,7 +103,15 @@ fn a_change_of_one_bird_in_a_scene_leaves_the_others_alone() {
         let mut others = all.iter().copied().cycle().skip(k).take(all.len());
         let bird = others.find(|bird| {
             select(&mut gui, *bird);
-            what != "Flip" || gui.query_by_label("Flip").is_some()
+            match what {
+                "Flip" => sees(&gui, "Flip"),
+                "stay" => {
+                    let actor = gui.state().views.collages.acting(*bird);
+                    actor.way != beaker_animation::Way::Stay
+                        && actor.ways.contains(&beaker_animation::Way::Stay)
+                }
+                _ => true,
+            }
         });
         let bird = bird.expect("some birds stay in their places");
         match what {
@@ -116,7 +119,10 @@ fn a_change_of_one_bird_in_a_scene_leaves_the_others_alone() {
                 let to = carry(&mut gui, bird, [-12.0, -14.0]);
                 touch(&mut gui, End, to);
             }
-            "stay" => gui.state_mut().views.collages.ask_to(bird, Way::Stay),
+            "stay" => {
+                open_tab(&mut gui, "What it does");
+                click(&mut gui, "Stays");
+            }
             what => click(&mut gui, what),
         }
         let at = foot(&gui, bird);
@@ -127,7 +133,10 @@ fn a_change_of_one_bird_in_a_scene_leaves_the_others_alone() {
         let told = format!("{what} of {bird} at {size:?}: {now:?}");
         assert!(gui.state().views.collages.blends(), "{told}");
         if what == "stay" {
-            // Not every bird can, and another way begins elsewhere.
+            assert_eq!(
+                gui.state().views.collages.acting(bird).way,
+                beaker_animation::Way::Stay
+            );
             assert!(now.len() <= 1, "{told}");
         } else {
             assert_eq!(now.len(), 1, "{told}");
@@ -156,10 +165,10 @@ fn a_bird_of_a_scene_can_be_as_beaker_had_it() {
     click(&mut gui, "+");
     settle(&mut gui);
     assert_eq!(changed(&gui, &before).len(), 1);
-    click(&mut gui, "Beaker's place");
+    click(&mut gui, "Reset bird");
     settle(&mut gui);
     assert!(changed(&gui, &before).is_empty());
-    assert!(gui.query_by_label("Beaker's place").is_none());
+    assert!(gui.query_by_label("Reset bird").is_none());
 }
 
 /// Nobody has to wait for the studio to go on.
@@ -272,8 +281,77 @@ fn a_bird_of_a_collage_can_be_as_beaker_had_it() {
             settle(&mut gui);
         }
         assert_eq!(moved(&before, &super::birds(&gui)), 1, "{design:?}");
-        click(&mut gui, "Beaker's place");
+        click(&mut gui, "Reset bird");
         settle(&mut gui);
         assert_eq!(moved(&before, &super::birds(&gui)), 0, "{design:?}");
     }
+}
+
+#[test]
+fn the_actions_of_a_bird_fit_on_a_short_phone() {
+    let size = [390.0, 660.0];
+    let mut gui = collages_at(30.0, size);
+    click(&mut gui, "Natural");
+    settle(&mut gui);
+    open_tab(&mut gui, "Birds");
+    choose_in_row(&mut gui, "Killdeer");
+    let seat = gui.state().views.collages.held.unwrap();
+    // Only the controls depend on the design. Keep the same bird and the same plan.
+    gui.bench.hold("picture");
+    for kind in Kind::ALL.into_iter().filter(|kind| kind.can_move()) {
+        let page = &mut gui.state_mut().views.collages;
+        page.choose_design(kind);
+        page.hold(seat);
+        press(&mut gui, Key::Equals);
+        let mut places = Vec::new();
+        for name in gui.state().views.collages.bird_actions() {
+            let at = gui.get_by_label(&name).rect();
+            let fits = at.left() >= 0.0
+                && at.right() <= size[0]
+                && at.top() >= 0.0
+                && at.bottom() <= size[1];
+            assert!(
+                fits && at.height() >= 44.0 && at.width() >= 44.0,
+                "{kind:?} {name}: {at:?}"
+            );
+            assert!(
+                places
+                    .iter()
+                    .all(|other| !at.intersect(*other).is_positive()),
+                "{kind:?} {name}: {at:?} {places:?}"
+            );
+            places.push(at);
+        }
+    }
+}
+
+#[test]
+fn a_moving_collage_changes_only_the_way_of_the_chosen_bird() {
+    use beaker_animation::Way;
+    let mut gui = collages_at(30.0, [390.0, 660.0]);
+    click(&mut gui, "Natural");
+    settle(&mut gui);
+    click(&mut gui, "Pause");
+    let page = &gui.state().views.collages;
+    let before = page.places_now();
+    let seat = page
+        .chosen()
+        .into_iter()
+        .find(|&n| page.acting(n).ways.contains(&Way::Leave))
+        .unwrap();
+    gui.state_mut().views.collages.hold(seat);
+    step(&mut gui);
+    if !sees(&gui, Way::Leave.description()) {
+        open_tab(&mut gui, "What it does");
+    }
+    click(&mut gui, Way::Leave.description());
+    settle(&mut gui);
+    let page = &gui.state().views.collages;
+    assert_eq!(page.places_now(), before);
+    for &n in before.keys() {
+        assert_eq!(page.acting(n).way == Way::Leave, n == seat);
+    }
+    undo(&mut gui);
+    assert_eq!(gui.state().views.collages.acting(seat).way, Way::Stay);
+    assert_eq!(gui.state().views.collages.places_now(), before);
 }

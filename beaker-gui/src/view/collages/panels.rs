@@ -8,8 +8,8 @@ use beaker::sort::Sort;
 use egui::epaint::RectShape;
 use egui::text::LayoutJob;
 use egui::{
-    pos2, vec2, Align, Align2, Color32, Id, Layout, Painter, Rect, Role, Sense, Stroke, StrokeKind,
-    Ui, UiBuilder, Vec2, WidgetInfo,
+    pos2, vec2, Align, Align2, Color32, Id, Key, Layout, Painter, Rect, Role, Sense, Stroke,
+    StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo,
 };
 
 use super::backdrops::part;
@@ -25,30 +25,11 @@ use crate::frame::Frame;
 use crate::nav::Step;
 use crate::stir;
 use crate::style::{self, blue, field, hair, ink, pencil, sans, BODY, SMALL};
-use crate::view::{Action, Cx, Drawer, Tab, Tone};
+use crate::view::{Action, Cx, Drawer, Tab, Tone, Verb};
 use crate::why;
 use crate::widgets::{self, knob, row, Button, Icon, Row, Segmented, Turned, KNOB};
 
-/// What is in a tab.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Panel {
-    Settings(table::Tab),
-    /// These are about a bird that is held.
-    Photos,
-    Why,
-    Joints,
-}
-
-impl Panel {
-    fn title(self) -> &'static str {
-        match self {
-            Self::Settings(tab) => tab.name(),
-            Self::Photos => "Other photos of",
-            Self::Why => "Why",
-            Self::Joints => "Joints",
-        }
-    }
-}
+pub(super) type BirdTab = (&'static str, fn(&mut Collages, &mut Ui, &mut Cx, u32));
 
 /// The previews of prints have the numbers from here.
 pub const PRINTS: u32 = 100;
@@ -92,57 +73,91 @@ pub fn sort_id(kind: Kind, position: u32) -> u32 {
 }
 
 impl Drawer for Collages {
-    fn tabs(&self, cx: &Cx) -> Vec<Tab> {
-        let tab = |panel: Panel| match panel {
-            Panel::Photos => self.other_photos_tab(cx),
-            _ => Some(Tab {
-                name: panel.title(),
-                value: String::new(),
-                tone: Tone::Any,
-            }),
+    fn controls(&mut self, cx: &Cx) -> (Vec<Verb>, Vec<Tab>) {
+        let tab = |name| Tab {
+            name,
+            value: String::new(),
+            tone: Tone::Any,
         };
-        self.panels(cx).into_iter().filter_map(tab).collect()
+        if let Some(seat) = self.held {
+            self.alternatives = self.others(cx);
+            let photos = self.alternatives.is_some();
+            let (buttons, panels) = self.actions(seat, cx.settings.shows_bones, photos);
+            self.bird_tabs = panels;
+            let tabs = self.bird_tabs.iter().map(|(name, _)| tab(*name));
+            return (buttons, tabs.collect());
+        }
+        let tabs = table::tabs(&self.as_piece(), cx.frame.is_desk());
+        let names = tabs.into_iter().map(|one| tab(one.name()));
+        (Vec::new(), names.collect())
     }
 
     fn show(&mut self, tab: usize, ui: &mut Ui, cx: &mut Cx) {
         ui.spacing_mut().item_spacing.y = 0.0;
-        // For the line around what is chosen.
         ui.add_space(3.0);
-        let held = self.held_bird().into_iter();
-        match self.panels(cx).get(tab) {
-            Some(Panel::Settings(tab)) => self.settings(*tab, ui, cx),
-            Some(Panel::Photos) => self.other_photos(ui, cx),
-            Some(Panel::Why) => held.for_each(|bird| self.show_why(ui, cx, bird)),
-            Some(Panel::Joints) => held.for_each(|bird| self.show_fix(ui, cx, bird)),
-            None => {}
+        if self.held.is_some() {
+            if let Some(((_, show), bird)) = self.bird_tabs.get(tab).zip(self.held_bird()) {
+                show(self, ui, cx, bird);
+            }
+        } else {
+            let tabs = table::tabs(&self.as_piece(), cx.frame.is_desk());
+            if let Some(tab) = tabs.get(tab) {
+                self.settings(*tab, ui, cx);
+            }
         }
     }
 
-    fn is_one_by_one(&self, cx: &Cx) -> bool {
-        matches!(self.panels(cx)[..], [Panel::Settings(_), ..])
+    fn is_one_by_one(&self, _: &Cx) -> bool {
+        true
     }
 }
 
 impl Collages {
-    /// What can be changed now. A computer shows the designs, and the other photos of a bird that is held, below the picture.
-    fn panels(&self, cx: &Cx) -> Vec<Panel> {
-        let (is_desk, has_ground) = (cx.frame.is_desk(), self.kind().has_ground());
-        if self.holds_bird() && !(is_desk && !self.has_set()) {
-            let mut panels = Vec::from_iter((!is_desk).then_some(Panel::Photos));
-            // About a bird that is left out, this is the first question, and also for somebody who has asked for the reasons.
-            let held = self.held_bird();
-            let mut without_place = self.scenes.without_place().into_iter();
-            let is_first = cx.settings.shows_bones
-                || !self.has_other_photos(cx)
-                || has_ground && without_place.any(|(out, _)| Some(out) == held);
-            if self.has_set() {
-                panels.insert(if is_first { 0 } else { panels.len() }, Panel::Why);
-            }
-            panels.extend((!has_ground && self.moves()).then_some(Panel::Joints));
-            return panels;
+    /// A button acts at once. A tab shows the choices for this bird.
+    fn actions(&self, seat: u32, explains: bool, photos: bool) -> (Vec<Verb>, Vec<BirdTab>) {
+        let mut buttons = Vec::new();
+        let mut panels = Vec::<BirdTab>::new();
+        let make = |name, make| Verb::new(name, Action::Make(make));
+        let bird = !self.is_decoration(seat);
+        if !bird || self.present() > 1 {
+            buttons.push(make("Take out", Make::TakeOut).key(Key::Delete, "Del"));
         }
-        let tabs = table::tabs(&self.as_piece(), is_desk);
-        tabs.into_iter().map(Panel::Settings).collect()
+        let held = self.held_bird();
+        let actor = held.and_then(|n| self.scenes.actor(n));
+        let side = actor.and_then(|a| a.is_mirrored);
+        let special = bird && self.choice.stars != [seat];
+        if let Some(name) = self.kind().star().filter(|_| special) {
+            buttons.push(make(name, Make::Star));
+        } else if self.is_loose() || self.kind().has_ground() && side.is_some() {
+            buttons.push(make("Flip", Make::Flip).key(Key::F, "F"));
+        }
+        if self.can_move() {
+            buttons.push(make("−", Make::Grow(1.0 / 1.15)).key(Key::Minus, "−"));
+            buttons.push(make("+", Make::Grow(1.15)).key(Key::Plus, "+"));
+        }
+        if let Some(front) = self.stage.is_in_front(seat) {
+            let name = if front { "Behind" } else { "In front" };
+            buttons.push(make(name, Make::InFront(!front)));
+        }
+        let hand = self.choice.hands.get(&seat);
+        if bird && hand.is_some_and(super::Hand::is_changed) {
+            buttons.push(make("Reset bird", Make::Back));
+        }
+        if held.is_some() {
+            if photos {
+                panels.push(("Other photos", Self::other_photos));
+            }
+            if self.moves() && actor.is_some_and(|actor| actor.ways.len() > 1) {
+                panels.push(("What it does", Self::show_ways));
+            }
+            let first = explains || self.kind().has_ground() && actor.is_none();
+            let at = if first { 0 } else { panels.len() };
+            panels.insert(at, ("Why", Self::show_why));
+            if self.moves() && !self.kind().has_ground() {
+                panels.push(("Joints", Self::show_fix));
+            }
+        }
+        (buttons, panels)
     }
 
     /// What decides which settings there are.
@@ -788,24 +803,12 @@ impl Collages {
     pub fn people(&mut self, ui: &mut Ui, cx: &mut Cx) {
         let (kind, is_scene) = (self.kind(), self.kind().has_ground());
         let seats = self.in_row();
-        let of_cutouts = seats.iter().filter_map(|seat| Some((seat.bird, seat.out?)));
-        let left_out = match is_scene {
-            // The last collage may have been arranged with others.
-            true => of_cutouts.collect(),
-            false => self.left_out(&seats),
-        };
+        let left_out = self.left_out(&seats);
         let is_out = |bird: u32| left_out.iter().any(|(other, _)| *other == bird);
         let own = self.choice.out.iter().map(|&bird| (bird, "Taken out"));
         let out = own.chain(left_out.iter().copied());
         let out = out.map(|(bird, why)| (bird, Some(why.to_string()), None));
-        let without_place = match is_scene {
-            true => self.scenes.without_place(),
-            false => Vec::new(),
-        };
-        let reason = |shown: Option<u32>| {
-            let why = without_place.iter().find(|(bird, _)| shown == Some(*bird));
-            why.map(|(_, why)| why.clone())
-        };
+        let reason = |shown| self.scenes.left_out(shown?).map(|why| why.known.clone());
         let there = seats.iter().filter(|seat| !is_out(seat.bird));
         let there = there.map(|seat| (seat.bird, reason(seat.shown), Some(seat.id)));
         let mut birds = Vec::from_iter(there);
@@ -1109,4 +1112,19 @@ pub fn swatch(
 /// A text field. Returns whether the text has changed.
 pub fn text_field(ui: &mut Ui, id: &str, text: &mut String, hint: &str, height: f32) -> bool {
     widgets::search(ui, Id::unique(id), text, hint, height).changed()
+}
+
+#[cfg(test)]
+impl Collages {
+    /// Everything offered to somebody holding a bird with other photos.
+    pub fn bird_actions(&self) -> Vec<String> {
+        let (buttons, tabs) = self.actions(self.held.unwrap(), false, true);
+        let names = buttons.into_iter().map(|verb| match verb {
+            Verb::Do { text, .. } => text,
+            _ => panic!("a bird action needs a button"),
+        });
+        names
+            .chain(tabs.into_iter().map(|(name, _)| name.into()))
+            .collect()
+    }
 }

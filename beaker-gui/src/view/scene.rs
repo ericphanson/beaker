@@ -7,13 +7,13 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 
-use beaker::collage::{Names, Point, Scenery};
+use beaker::collage::{Names, Point, Reason, Scenery, Source};
 use beaker::count;
 use beaker::geometry::PixelRect;
 use beaker_animation::scene::frame::read;
 use beaker_animation::scene::paint::{Layer, Look};
 use beaker_animation::scene::{Plot, Stage};
-use beaker_animation::{Bone, Fix, Joint, Reason, Source, Way};
+use beaker_animation::{Bone, Fix, Joint, Way};
 use egui::epaint::{Mesh, Vertex, WHITE_UV};
 use egui::{
     pos2, vec2, Align2, Color32, ColorImage, Context, Id, Painter, Pos2, Rect, Role, Sense, Stroke,
@@ -883,10 +883,9 @@ impl Scenes {
         Some(set.to_screen(self.canvas?)(set.foot(bird)?))
     }
 
-    /// Whether a bird looks to the other side than in its photo, if it stays in its place.
-    pub fn is_mirrored(&self, bird: u32) -> Option<bool> {
-        let set = self.scene()?;
-        set.plan.actors[set.acting(bird)?].is_mirrored
+    pub fn actor(&self, bird: u32) -> Option<&Acting> {
+        let set = self.shown.as_ref()?;
+        set.plan.actors.get(set.acting(bird)?)
     }
 
     /// How a bird of the scene is now, for somebody who carries it. `None` if it flies, because it goes on then.
@@ -1112,27 +1111,24 @@ impl Scenes {
     }
 
     /// The birds that are not in the scene, and why.
-    pub fn without_place(&self) -> Vec<(u32, String)> {
-        let all = self.shown.iter().flat_map(|set| &set.plan.left_out);
-        all.map(|(bird, why)| (*bird, why.known.clone())).collect()
+    pub fn without_place(&self) -> &[(u32, Reason)] {
+        self.scene().map_or(&[], |set| &set.plan.left_out)
+    }
+
+    pub fn left_out(&self, bird: u32) -> Option<&Reason> {
+        let mut all = self.without_place().iter();
+        all.find_map(|(n, why)| (*n == bird).then_some(why))
     }
 
     /// Why a bird does what it does or is left out, and why it is this picture.
     pub fn reasons(&self, bird: Option<u32>) -> &[Reason] {
-        let Some(set) = &self.shown else {
-            return &[];
+        let Some(bird) = bird else {
+            return self.shown.as_ref().map_or(&[], |set| &set.plan.reasons);
         };
-        match bird {
-            Some(bird) => match set.acting(bird) {
-                Some(k) => &set.plan.actors[k].reasons,
-                None => {
-                    let mut all = set.plan.left_out.iter();
-                    let why = all.find(|(other, _)| *other == bird);
-                    why.map_or(&[], |(_, why)| std::slice::from_ref(why))
-                }
-            },
-            None => &set.plan.reasons,
+        if let Some(actor) = self.actor(bird) {
+            return &actor.reasons;
         }
+        self.left_out(bird).map_or(&[], std::slice::from_ref)
     }
 
     /// Goes on, and shows the next set once it is complete. `fixes` are the corrected joints of the birds of a collage. Without them,
@@ -1224,9 +1220,9 @@ impl Scenes {
     pub fn order_collage(&mut self, live: &Desk, sheet: Sheet, joints: u32) {
         let asked = self.asked.as_ref();
         let old = asked.and_then(|asked| Some((asked.of.collage()?, asked.joints)));
-        let is_wanted = old
-            .as_ref()
-            .is_none_or(|(old, _)| (&old.fixes, old.how) != (&sheet.fixes, sheet.how));
+        let is_wanted = old.as_ref().is_none_or(|(old, _)| {
+            (&old.fixes, &old.ways, old.how) != (&sheet.fixes, &sheet.ways, sheet.how)
+        });
         let is_later =
             old.is_some_and(|(old, known)| old.picture != sheet.picture || known != joints);
         if !is_wanted && !is_later {
@@ -1570,11 +1566,8 @@ impl Collages {
 
     /// What a person did to the birds of a scene, by their numbers.
     fn hands_in_scene(&self) -> BTreeMap<u32, Hand> {
-        let changed = self
-            .choice
-            .hands
-            .iter()
-            .filter(|(_, hand)| hand.is_changed());
+        let all = self.choice.hands.iter();
+        let changed = all.filter(|(_, hand)| hand.is_changed());
         let hands = changed.filter_map(|(seat, hand)| {
             // Nobody is in front of the others because somebody has touched it.
             Some((self.shown_in(*seat)?, Hand { raised: 0, ..*hand }))
@@ -1798,7 +1791,11 @@ impl Collages {
     }
 
     pub fn left_out_of_scene(&self) -> Vec<(u32, String)> {
-        self.scenes.without_place()
+        self.scenes
+            .without_place()
+            .iter()
+            .map(|(n, why)| (*n, why.known.clone()))
+            .collect()
     }
 
     pub fn count_in_scene(&self) -> usize {
@@ -1877,14 +1874,8 @@ impl Collages {
         seen.collect()
     }
 
-    /// Asks a bird to do something, if it can.
-    pub fn ask_to(&mut self, bird: u32, way: Way) {
-        let seat = self
-            .seats()
-            .into_iter()
-            .find(|seat| seat.shown == Some(bird));
-        self.held = seat.map(|seat| seat.id);
-        self.handle(|hand| hand.way = Some(way));
+    pub fn acting(&self, bird: u32) -> &Acting {
+        self.scenes.actor(bird).unwrap()
     }
 
     /// Whether birds that keep their places stay opaque while the last scene takes the place of the one before.
@@ -1894,9 +1885,7 @@ impl Collages {
 
     /// Whether a bird only passes by now and then.
     pub fn passes_by(&self, bird: u32) -> bool {
-        let set = self.scenes.shown.as_ref().unwrap();
-        let actor = set.acting(bird).map(|k| &set.plan.actors[k]);
-        actor.is_some_and(|actor| actor.way == Way::Pass)
+        self.acting(bird).way == Way::Pass
     }
 
     /// Where the birds stand on the screen, or are if they fly.

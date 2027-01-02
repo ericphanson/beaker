@@ -10,30 +10,18 @@ use image::RgbaImage;
 
 use super::backdrops::{background, is_missing, texture, DECORATIONS};
 use super::library::Shelf;
-use super::panels::chip;
 use super::piece::Place;
 use super::Collages;
 use crate::collage::studio::Desk;
-use crate::collage::{Decorated, Hand, Make, Paper};
+use crate::collage::{Decorated, Hand, Paper};
 use crate::examples;
-use crate::frame::Frame;
 use crate::style::ink;
 use crate::view::Cx;
 
 impl Collages {
     /// Decorations to add or to take away. Those that suit the birds come first.
     pub fn decoration_row(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        // Elsewhere, there is room for it beside the other buttons.
-        let other = self.other_layer().filter(|_| cx.frame == Frame::Hand);
-        let Some((text, make)) = other else {
-            return self.few(ui, cx, Shelf::Decorations);
-        };
-        ui.horizontal(|ui| {
-            if chip(ui, text, false) {
-                self.make(make, cx.collection);
-            }
-            self.few(ui, cx, Shelf::Decorations);
-        });
+        self.few(ui, cx, Shelf::Decorations);
     }
 
     /// The birds, and the picture behind them.
@@ -184,18 +172,6 @@ impl Collages {
         // While birds are still to come, it has no place, and a held one would keep them away.
         self.held = (is_new && !self.is_open()).then_some(number);
         self.commit(|choice| choice.decorate(decorations));
-    }
-
-    /// For a held decoration: the button that puts it in front of the birds or behind them.
-    pub fn other_layer(&self) -> Option<(&'static str, Make)> {
-        let held = self.held.filter(|held| self.is_decoration(*held))?;
-        let is_in_front = self.stage.is_in_front(held)?;
-        let text = if is_in_front {
-            "To the back"
-        } else {
-            "To the front"
-        };
-        Some((text, Make::InFront(!is_in_front)))
     }
 }
 

@@ -7,13 +7,13 @@ use std::sync::Arc;
 use beaker_animation::gif::{Colors, Film};
 use beaker_animation::scene::{Home, Made, Paper, Reel};
 use beaker_animation::{
-    Ascent, Bone, Fix, Joint, Limb, Lively, Moment, Moves, Pose, Rig, Scene, Skin, Source, Takeoff,
-    Way, Wish, SECONDS, USUAL,
+    Ascent, Bone, Fix, Joint, Limb, Lively, Moment, Moves, Pose, Rig, Scene, Skin, Takeoff, Way,
+    Wish, SECONDS, USUAL,
 };
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::image::{Rgb, RgbImage, Rgba, RgbaImage};
 use beaker_collage::joints::Joints;
-use beaker_collage::{made_up, About, Bird, Finish, Part, Place};
+use beaker_collage::{made_up, About, Bird, Finish, Part, Place, Source};
 use common::{flier, wader, with_joints};
 
 fn skin(bird: &Bird) -> Skin {

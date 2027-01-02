@@ -40,7 +40,7 @@ fn parts(cx: &Cx) -> Vec<Part> {
 }
 
 impl Drawer for Filters {
-    fn tabs(&self, cx: &Cx) -> Vec<Tab> {
+    fn controls(&mut self, cx: &Cx) -> (Vec<super::Verb>, Vec<Tab>) {
         let clauses = cx.query.filter.clauses();
         let tab = |part: Part| {
             let (name, any, clauses_of): (_, _, &[Clause]) = match part {
@@ -60,7 +60,7 @@ impl Drawer for Filters {
             let tone = if own.is_some() { Tone::Own } else { Tone::Any };
             Tab { name, value, tone }
         };
-        parts(cx).into_iter().map(tab).collect()
+        (Vec::new(), parts(cx).into_iter().map(tab).collect())
     }
 
     fn show(&mut self, tab: usize, ui: &mut Ui, cx: &mut Cx) {

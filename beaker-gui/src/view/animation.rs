@@ -7,8 +7,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use beaker::collage::{Bird, Place, Point};
+use beaker::collage::{Reason, Source};
 use beaker_animation::scene::explain::{beside_all, texts, Still, Tag};
-use beaker_animation::{Bone, Fix, Joint, Reason, Source};
+use beaker_animation::{Bone, Fix, Joint};
 use egui::epaint::Mesh;
 use egui::{
     pos2, vec2, Color32, CursorIcon, Key, Pos2, Rect, Response, RichText, Role, Sense, Shape,
@@ -23,7 +24,7 @@ use crate::collage::studio::scene::Sheet;
 use crate::collage::studio::{film, Order as Any};
 use crate::collage::{self, Choice};
 use crate::sheets::collage::can_share;
-use crate::style::{blue, bold, paper, sans, BODY};
+use crate::style::{blue, bold, paper, BODY};
 use crate::view::{Action, Cx, Verb};
 use crate::why;
 use crate::widgets::{self, Button, Icon, Look, Segmented};
@@ -248,11 +249,13 @@ impl Collages {
         let arranged = self.stage.arranged.as_ref()?;
         let is_there = *number == arranged.number && asked.plan.print.is_none();
         // While a joint is dragged, or a knob is turned, they move as before.
-        let before = self.before.as_ref().map(|(choice, _)| choice);
+        let way = |(seat, hand): (&u32, &collage::Hand)| Some((self.shown_in(*seat)?, hand.way?));
+        let before = self.before.as_ref().map_or(&self.choice, |(c, _)| c);
         let moves = is_there && self.moves();
         moves.then(|| Sheet {
             picture: *number,
-            fixes: before.unwrap_or(&self.choice).fixes.clone(),
+            ways: self.choice.hands.iter().filter_map(way).collect(),
+            fixes: before.fixes.clone(),
             how: self.motion().how(),
         })
     }
@@ -677,13 +680,60 @@ impl Collages {
         recipe.motion(self.kind())
     }
 
-    /// Why a bird moves as it does.
-    pub(super) fn show_why(&self, ui: &mut Ui, cx: &Cx, bird: u32) {
-        let reasons = self.scenes.reasons(Some(bird));
+    /// The choices for this bird in its current place.
+    pub(super) fn show_ways(&mut self, ui: &mut Ui, _: &mut Cx, bird: u32) {
+        let Some(actor) = self.scenes.actor(bird) else {
+            return;
+        };
+        let mut chosen = None;
+        ui.spacing_mut().item_spacing.y = 4.0;
+        ui.horizontal_wrapped(|ui| {
+            for (k, &way) in actor.ways.iter().enumerate() {
+                let mut label = way.description().to_owned();
+                if k == 0 {
+                    label += " (beaker’s choice)";
+                }
+                let on = way == actor.way;
+                if Button::new(&label).on(on).show(ui).clicked() && !on {
+                    chosen = Some((k != 0).then_some(way));
+                }
+            }
+        });
+        if let Some((seat, way)) = self.held.zip(chosen) {
+            self.commit(|choice| {
+                let hand = choice.hands.entry(seat).or_default();
+                hand.way = way;
+                if !hand.is_changed() {
+                    choice.hands.remove(&seat);
+                }
+            });
+        }
+    }
+
+    pub(super) fn show_why(&mut self, ui: &mut Ui, cx: &mut Cx, bird: u32) {
         let name = cx.collection.title_of(self.cast.item(bird));
         ui.label(RichText::new(name).font(bold(BODY)));
         ui.add_space(4.0);
-        why::list(ui, reasons);
+        if self.has_set() {
+            why::list(ui, self.scenes.reasons(Some(bird)));
+        }
+        if self.kind().has_ground() {
+            return;
+        }
+        let Some(seat) = self.held else { return };
+        let requested = self.choice.wanted.contains(&seat) || self.choice.stars.contains(&seat);
+        let chosen = requested || self.pin().is_some();
+        let hand = self.choice.hands.get(&seat).copied().unwrap_or_default();
+        let arranged = self.stage.arranged.as_ref();
+        let original = arranged.and_then(|a| a.reasons.get(&bird));
+        let original = original.map_or(&[][..], Vec::as_slice);
+        let (moved, turned) = (hand.at.is_some(), hand.stance.is_some());
+        let reasons = Reason::edited(original, chosen, moved, turned, hand.grown);
+        if !self.moves() && reasons.iter().all(|why| why.text.is_none()) {
+            ui.label("Beaker chose this spot to fit the birds together.");
+        } else {
+            why::list(ui, &reasons);
+        }
     }
 
     /// For a moment, one line over the picture says what a person can do, once all birds are there.
@@ -744,7 +794,12 @@ impl Collages {
             if chip(ui, "Correct the joints", is_on) {
                 self.animation.corrected = self.held.filter(|_| !is_on);
             }
-            self.show_reset(ui, bird);
+            let has_fix = self.choice.fixes.contains_key(&bird);
+            let reset =
+                Button::new("Reset joints").look(if has_fix { Look::Plain } else { Look::Off });
+            if reset.show(ui).clicked() && has_fix {
+                self.commit(|choice| _ = choice.fixes.remove(&bird));
+            }
         });
         if is_on {
             ui.add_space(6.0);
@@ -757,17 +812,6 @@ impl Collages {
             ui.add_space(8.0);
             let points = "Filled points were found in the photo, and open ones were guessed from the outline.";
             quiet(ui, points);
-        }
-    }
-
-    fn show_reset(&mut self, ui: &mut Ui, bird: u32) {
-        let has_fix = self.choice.fixes.contains_key(&bird);
-        let look = if has_fix { Look::Plain } else { Look::Off };
-        let back = Button::new("Back to beaker's joints").look(look);
-        let height = widgets::touch_height(ui).min(40.0);
-        let back = back.height(height).font(sans(BODY));
-        if back.show(ui).clicked() && has_fix {
-            self.commit(|choice| _ = choice.fixes.remove(&bird));
         }
     }
 }

@@ -429,7 +429,8 @@ pub struct Tab {
 /// Tabs that show their values. On a phone one of them is open, and on a computer all are, below each other, unless they are shown
 /// [one by one](Drawer::is_one_by_one).
 pub trait Drawer {
-    fn tabs(&self, cx: &Cx) -> Vec<Tab>;
+    /// Buttons for immediate changes and tabs for everything with a choice.
+    fn controls(&mut self, cx: &Cx) -> (Vec<Verb>, Vec<Tab>);
     /// What stands above a tab on a computer, if that is not its name.
     fn heading(&self, _tab: usize, _: &Cx) -> Option<String> {
         None

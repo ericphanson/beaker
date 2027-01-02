@@ -28,7 +28,6 @@ mod walk;
 mod wind;
 mod wings;
 
-pub use beaker_collage::reason::{sentences, Reason, Sentence, Source};
 pub use bones::{Bone, End, Limb};
 pub use dice::{distinct, key};
 pub use manner::Moves;

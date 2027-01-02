@@ -666,11 +666,16 @@ fn show_verb(ui: &mut Ui, cx: &mut Cx, verb: Verb, wide: Option<f32>) {
             if fills && wide.is_none() && !cx.frame.is_desk() {
                 button = button.field().wide(Some(ui.available_width()));
             }
-            if let Some((_, name)) = key {
+            if let Some((_, name)) = key.filter(|_| wide.is_none()) {
                 button = button.key(name);
             }
             let is_clicked = button.show(ui).clicked();
-            let is_pressed = key.is_some_and(|(key, _)| widgets::pressed(ui, key));
+            let pressed = |key| widgets::pressed(ui, key);
+            let is_pressed = match key.map(|(key, _)| key) {
+                Some(Key::Delete) => pressed(Key::Delete) || pressed(Key::Backspace),
+                Some(Key::Plus) => pressed(Key::Plus) || pressed(Key::Equals),
+                other => other.is_some_and(pressed),
+            };
             if (is_clicked || is_pressed) && look != Look::Off {
                 cx.act(act);
             }
@@ -717,9 +722,39 @@ pub fn drawer(
     drawer: &mut dyn Drawer,
     open: &mut Option<&'static str>,
 ) {
-    let rect = parts.drawer;
-    let tabs = drawer.tabs(cx);
+    let mut rect = parts.drawer;
+    let (tools, tabs) = drawer.controls(cx);
     ui.painter().rect_filled(rect, 0.0, ground());
+    if !tools.is_empty() {
+        let closed = cx.frame == Frame::Hand && open.is_none();
+        let desk = cx.frame.is_desk();
+        let margin = if desk { 10.0 } else { 2.0 };
+        let least = if desk { 34.0 } else { 44.0 };
+        let inner = rect.shrink2(vec2(10.0, margin));
+        let height = within(ui, inner, "tools", |ui| {
+            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+            let row = ui.horizontal_wrapped(|ui| {
+                for verb in tools {
+                    let Verb::Do { text, .. } = &verb else {
+                        continue;
+                    };
+                    let painter = ui.painter();
+                    let label = painter.layout_no_wrap(text.clone(), medium(BODY), ink());
+                    let width = (label.size().x + 14.0).ceil().max(least);
+                    show_verb(ui, cx, verb, Some(width));
+                }
+                let more = Button::new("More").look(Look::Bare);
+                if closed && !tabs.is_empty() && more.show(ui).clicked() {
+                    *open = Some("");
+                }
+            });
+            row.response.rect.height()
+        });
+        if closed || tabs.is_empty() {
+            return;
+        }
+        rect.min.y += height + 2.0 * margin;
+    }
     // Every page begins at the top of its drawer, and the filters do not move it.
     let name = format!("{} {}", tabs.first().map_or("", |tab| tab.name), cx.visit);
     let is_desk = cx.frame.is_desk();
@@ -762,7 +797,8 @@ pub fn drawer(
         *open = (!closes).then_some(tabs[k].name);
     };
     // More than two rows of them would take the place of what is below.
-    let has_rows = is_column && tabs.len() <= 6;
+    let has_rows = (is_column || is_desk && tabs.len() > 3 && rect.top() > parts.drawer.top())
+        && tabs.len() <= 6;
     let bar_height = if !parts.has_tabs {
         0.0
     } else if has_rows {

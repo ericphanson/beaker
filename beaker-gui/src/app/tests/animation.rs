@@ -93,7 +93,7 @@ fn select(gui: &mut Gui) -> u32 {
     if !sees(gui, "Sitting") {
         show(gui, "Joints");
     }
-    assert_sees(gui, &["Sitting", "Flying", "Back to beaker's joints"]);
+    assert_sees(gui, &["Sitting", "Flying", "Reset joints"]);
     gui.state().views.collages.selected().unwrap()
 }
 
@@ -284,12 +284,12 @@ fn a_joint_that_is_dragged_changes_only_its_bird() {
         // The same moment with and without the correction.
         assert_eq!(moved(&mut gui, "Undo"), [bird]);
         assert!(!gui.state().views.collages.is_fixed(bird));
-        click(&mut gui, "Done");
+        press(&mut gui, Key::Escape);
         assert!(can_save(&gui));
 
         let bird = correct(&mut gui);
         drag_joint(&mut gui, joint, [-7.0, 5.0]);
-        assert_eq!(moved(&mut gui, "Back to beaker's joints"), [bird]);
+        assert_eq!(moved(&mut gui, "Reset joints"), [bird]);
         assert!(!gui.state().views.collages.is_fixed(bird));
         let is_flying = gui.state().views.collages.is_flying(bird);
         click(&mut gui, if is_flying { "Sitting" } else { "Flying" });
@@ -316,7 +316,7 @@ fn bones_and_reasons_show_how_the_birds_are_moved() {
         settle(&mut gui);
         show(&mut gui, "Why");
         assert_sees(&gui, &["because you chose"]);
-        click(&mut gui, "Done");
+        press(&mut gui, Key::Escape);
         click(&mut gui, "Show why");
         assert!(!shown(&gui) && !sees(&gui, "because you chose"));
     }
@@ -475,7 +475,7 @@ fn a_hint_is_shown_once() {
     // Whoever has touched one knows it.
     let mut gui = animation(PHONE);
     select(&mut gui);
-    click(&mut gui, "Done");
+    press(&mut gui, Key::Escape);
     assert!(!sees(&gui, "Touch a bird"));
 }
 

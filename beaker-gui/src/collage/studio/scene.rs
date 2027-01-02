@@ -4,12 +4,13 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
+use beaker::collage::Reason;
 use beaker::collage::{bough, Bird, Decoration, Names, Place, Point, Rect, Scenery, Sizes};
 use beaker_animation::scene::air::{finer, Air};
 use beaker_animation::scene::explain::Tags;
 use beaker_animation::scene::paint::{self, Layer, Look};
 use beaker_animation::scene::{frame, At, Choice, Home, Light, Paper, Plot, Stage, View, Where};
-use beaker_animation::{Bone, End, Fix, Lively, Reason, Rig, Scene, Side, Skin, Way};
+use beaker_animation::{Bone, End, Fix, Lively, Rig, Scene, Side, Skin, Way};
 use image::RgbImage;
 use serde::{Deserialize, Serialize};
 
@@ -79,6 +80,7 @@ pub struct Background {
 pub struct Sheet {
     /// The number of its picture. It has to be the last one that the studio has arranged.
     pub picture: u64,
+    pub ways: BTreeMap<u32, Way>,
     pub fixes: BTreeMap<u32, Fix>,
     pub how: How,
 }
@@ -202,6 +204,7 @@ pub struct Acting {
     pub is_mirrored: Option<bool>,
     /// What it does in a scene.
     pub way: Way,
+    pub ways: Vec<Way>,
     /// The middle of its way through the air, on the canvas.
     pub middle: Option<Point>,
     /// The point of the bird that is on the ground, in its own units.
@@ -282,35 +285,54 @@ pub(super) struct Set {
 pub(super) struct Collage {
     pub found: Arc<Found>,
     pub plan: Plan,
-    pub fixes: BTreeMap<u32, Fix>,
-    pub how: How,
+    pub sheet: Sheet,
 }
 
 impl Collage {
     /// The places of its birds on a canvas with so many times as many pixels, from back to front.
     pub fn homes(&self, times: f32) -> Vec<Home> {
         let places = self.found.arrangement.places.iter();
+        let number = |place: &Place| self.found.numbers[place.bird];
         let homes = places.map(|place| Home {
-            key: self.found.numbers[place.bird],
+            key: number(place),
             place: Place {
                 at: place.at * times,
                 size: place.size * times,
                 ..*place
             },
-            wish: Default::default(),
+            wish: beaker_animation::Wish {
+                way: self.sheet.ways.get(&number(place)).copied(),
+                ..Default::default()
+            },
         });
         homes.collect()
     }
 
     /// How they move. They do the same on the screen and in a file.
     pub fn paper(&self, size: [u32; 2]) -> Paper {
-        let (moves, lively) = self.how;
+        let (moves, lively) = self.sheet.how;
         Paper {
             moves,
             lively,
             ..Paper::new(size, SECONDS, 0)
         }
     }
+}
+
+fn actors(scene: &Scene, number: impl Fn(usize) -> u32) -> Vec<Acting> {
+    let acting = |actor: &beaker_animation::scene::Actor| Acting {
+        birds: std::iter::once(actor.bird)
+            .chain(actor.in_flight().map(|(bird, _)| bird))
+            .map(&number)
+            .collect(),
+        reasons: actor.reasons.clone(),
+        is_mirrored: actor.is_mirrored(),
+        way: actor.way,
+        ways: actor.ways.clone(),
+        middle: scene.middle_of(actor),
+        base: actor.base(),
+    };
+    scene.actors.iter().map(acting).collect()
 }
 
 /// A picture of a bird that the page still has to get.
@@ -500,8 +522,7 @@ impl Studio {
         let (found, show) = (self.found(&sheet)?.clone(), self.show.as_ref()?);
         let collage = Collage {
             plan: show.plan.clone(),
-            fixes: sheet.fixes,
-            how: sheet.how,
+            sheet: *sheet,
             found,
         };
         let homes = collage.homes(1.0);
@@ -549,16 +570,7 @@ impl Studio {
             has_wind: false,
             has_light: false,
             birds: numbers.iter().map(|number| (*number, None)).collect(),
-            actors: (scene.actors.iter())
-                .map(|actor| Acting {
-                    birds: vec![numbers[actor.bird]],
-                    reasons: actor.reasons.clone(),
-                    is_mirrored: actor.is_mirrored(),
-                    way: actor.way,
-                    middle: scene.middle_of(actor),
-                    base: actor.base(),
-                })
-                .collect(),
+            actors: actors(&scene, |k| numbers[k]),
             left_out: Vec::new(),
             reasons: Vec::new(),
             jointed: jointed.collect(),
@@ -768,20 +780,7 @@ impl Studio {
             has_wind: has_twigs || map.as_ref().is_some_and(Air::can_move),
             has_light: scene.stage.light.is_some_and(|light| !light.is_none()),
             birds: versions,
-            actors: (scene.actors.iter())
-                .map(|actor| Acting {
-                    birds: [Some(actor.bird), actor.in_flight().map(|(bird, _)| bird)]
-                        .into_iter()
-                        .flatten()
-                        .map(number_of)
-                        .collect(),
-                    reasons: actor.reasons.clone(),
-                    is_mirrored: actor.is_mirrored(),
-                    way: actor.way,
-                    middle: scene.middle_of(actor),
-                    base: actor.base(),
-                })
-                .collect(),
+            actors: actors(&scene, number_of),
             left_out: (scene.left_out.iter())
                 .map(|(bird, why)| (number_of(*bird), why.clone()))
                 .collect(),

@@ -155,6 +155,7 @@ pub struct Arranged {
     /// taken free places.
     pub order: Vec<u32>,
     pub left_out: Vec<(u32, Flaw)>,
+    pub reasons: BTreeMap<u32, Vec<beaker::collage::Reason>>,
     /// The rows between the names, in which birds stay when they turn.
     pub rows: Vec<[f32; 2]>,
     /// What the layout has decided about its dials, and which values look good with these birds.
@@ -1321,6 +1322,11 @@ impl Studio {
                     #[cfg(any(test, target_arch = "wasm32"))]
                     centers,
                     decorations: decorations.collect(),
+                    reasons: numbers
+                        .iter()
+                        .copied()
+                        .zip(found.reasons.iter().cloned())
+                        .collect(),
                     order: known.map(|(number, _)| *number).collect(),
                     left_out: left_out
                         .map(|(bird, flaw)| (numbers[*bird], *flaw))

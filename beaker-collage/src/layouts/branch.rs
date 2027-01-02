@@ -222,7 +222,7 @@ pub(crate) fn why_some(
             let birds = if count == 1 { "bird" } else { "birds" };
             let room = format!("there is only room for {} {birds}", number(count));
             let reason = Reason::new("Branch is full", Source::Chance, LEFT_OUT);
-            Some(reason.because(&format!("{room}, and chance decided")))
+            Some(reason.because(&room))
         }
         (true, _) if is_wanted => {
             Some(Reason::new("Your choice", Source::Person, so).because("you chose it"))

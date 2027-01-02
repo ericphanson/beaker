@@ -23,7 +23,7 @@ use beaker::species::Rank;
 use image::{Rgba, RgbaImage};
 
 use crate::collage::cutouts::{Cut, Cutout, NoCutout};
-use crate::collage::{reason, Source};
+use crate::collage::Source;
 use crate::collection::{merit, Collection, Item, Photo, Query, Shown};
 use crate::view::Cx;
 use crate::wait::Part;
@@ -232,9 +232,30 @@ impl Cast {
     pub fn flaw(&self, number: u32) -> Option<&'static str> {
         match self.members[number as usize].known {
             Known::Nothing | Known::NoModel(_) => None,
-            Known::Cut(flaw) => flaw.map(reason),
+            Known::Cut(flaw) => flaw.map(Flaw::known),
             Known::Failed(why) => Some(why),
         }
+    }
+
+    /// The note below a photo, also before it is cut out.
+    pub fn note(
+        &self,
+        collection: &Collection,
+        item: Item,
+        beside: &BTreeSet<Item>,
+    ) -> Option<&'static str> {
+        self.known(item)
+            .and_then(|n| self.flaw(n))
+            .or_else(|| is_at_edge(collection, item).then_some("At the edge"))
+            .or_else(|| {
+                let mut others = beside.iter().filter(|other| **other != item);
+                let series = |other: &Item| collection.first_of(other.photo);
+                let same = others.find(|other| series(other) == series(&item))?;
+                match same.photo == item.photo {
+                    true => Some("Same photo"),
+                    false => Some("Same series"),
+                }
+            })
     }
 
     /// Why the model doesn't work, if birds have no cutout because of that.

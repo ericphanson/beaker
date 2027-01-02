@@ -8,7 +8,8 @@ use std::path::{Component, Path, PathBuf};
 
 use anyhow::{anyhow, ensure, Error, Result};
 use beaker_animation::scene::Stage;
-use beaker_animation::{Reason, Way, Wish};
+use beaker_animation::{Way, Wish};
+use beaker_collage::Reason;
 use chrono::NaiveDateTime;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};

@@ -723,10 +723,7 @@ impl Stage {
 
     /// Whether a decoration is in the picture, and in front of the birds.
     pub fn is_in_front(&self, number: u32) -> Option<bool> {
-        let mut decorations = self
-            .arranged
-            .iter()
-            .flat_map(|arranged| &arranged.decorations);
+        let mut decorations = self.arranged.as_ref()?.decorations.iter();
         let its = decorations.find(|(known, _)| *known == number);
         its.map(|(_, is_in_front)| *is_in_front)
     }
@@ -741,9 +738,7 @@ impl Stage {
     }
 
     pub fn left_out(&self) -> &[(u32, Flaw)] {
-        self.arranged
-            .as_ref()
-            .map_or(&[], |arranged| &arranged.left_out)
+        self.arranged.as_ref().map_or(&[], |a| &a.left_out)
     }
 }
 

@@ -590,8 +590,11 @@ fn note_about(part: Part) -> usize {
 }
 
 impl Drawer for OnePhoto {
-    fn tabs(&self, cx: &Cx) -> Vec<Tab> {
-        cx.nav.photo().map_or(Vec::new(), |item| tabs(cx, item))
+    fn controls(&mut self, cx: &Cx) -> (Vec<Verb>, Vec<Tab>) {
+        (
+            Vec::new(),
+            cx.nav.photo().map_or(Vec::new(), |item| tabs(cx, item)),
+        )
     }
 
     fn heading(&self, tab: usize, cx: &Cx) -> Option<String> {

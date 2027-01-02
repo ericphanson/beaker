@@ -72,24 +72,6 @@ struct Open {
     bird: OpenTab,
 }
 
-/// Which drawer is on the screen, apart from the filters.
-#[derive(Debug, Clone, Copy)]
-enum DrawerOf {
-    View,
-    Collage,
-    Bird,
-}
-
-impl Open {
-    fn of(&mut self, drawer: DrawerOf) -> &mut OpenTab {
-        match drawer {
-            DrawerOf::View => &mut self.view,
-            DrawerOf::Collage => &mut self.collage,
-            DrawerOf::Bird => &mut self.bird,
-        }
-    }
-}
-
 impl Default for Open {
     fn default() -> Self {
         // A photo gets all of the room until somebody touches a tab.
@@ -1708,7 +1690,16 @@ impl App {
         } else {
             let place = cx.nav.place;
             let steps = cx.nav.steps();
-            let is_bird_held = views.collages.holds_bird();
+            let open = match place {
+                Place::Collages if steps.is_empty() && views.collages.held.is_some() => {
+                    &mut self.open.bird
+                }
+                Place::Collages if steps.is_empty() => {
+                    self.open.bird = self.open.collage.map(|_| "");
+                    &mut self.open.collage
+                }
+                _ => &mut self.open.view,
+            };
             let view: &mut dyn View = match (place, steps.last()) {
                 _ if cx.nav.photo().is_some() => &mut views.photo,
                 _ if view::shows_photos(&cx) => &mut views.photos,
@@ -1725,11 +1716,6 @@ impl App {
                 false => view.verbs(cx),
             };
             let has_verbs = !verbs(view, &cx).is_empty();
-            let drawer_of = match place {
-                Place::Collages if steps.is_empty() && is_bird_held => DrawerOf::Bird,
-                Place::Collages if steps.is_empty() => DrawerOf::Collage,
-                _ => DrawerOf::View,
-            };
             let size = |tab: OpenTab| tab.map_or(DrawerSize::Tabs, |_| DrawerSize::Open);
             let drawer = if has_filters {
                 if frame.is_desk() {
@@ -1738,7 +1724,7 @@ impl App {
                     size(self.open.filters)
                 }
             } else if view.drawer(&cx).is_some() {
-                size(*self.open.of(drawer_of))
+                size(*open)
             } else {
                 DrawerSize::None
             };
@@ -1796,7 +1782,7 @@ impl App {
                 frame::drawer(ui, &mut cx, &parts, filters, open);
             } else if let Some(drawer) = view.drawer(&cx).filter(|_| drawer != DrawerSize::None) {
                 let drawer: &mut dyn Drawer = drawer;
-                frame::drawer(ui, &mut cx, &parts, drawer, self.open.of(drawer_of));
+                frame::drawer(ui, &mut cx, &parts, drawer, open);
             }
             if let Some(message) = &self.message {
                 let place = match place.0 {

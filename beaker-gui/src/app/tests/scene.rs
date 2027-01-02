@@ -673,7 +673,7 @@ fn another_photo_takes_the_place_of_a_bird() {
             touch(&mut gui, egui::TouchPhase::Start, at);
             touch(&mut gui, egui::TouchPhase::End, at);
             gui.run_steps(3);
-            assert_sees(&gui, &["Done", "Take out"]);
+            assert_sees(&gui, &["Take out"]);
             let has_others = sees(&gui, "Photo 2 of ");
             // Nothing is offered if there is no other photo.
             assert_eq!(sees(&gui, "Photo 1 of "), has_others);
@@ -692,13 +692,13 @@ fn another_photo_takes_the_place_of_a_bird() {
         assert_eq!(same.count(), before.len() - 1, "the others stay");
         if !sees(&gui, "Photo 1 of ") {
             // If the scene has no place for the other one, a phone shows why first.
-            click_first(&mut gui, "Other photos of");
+            click_first(&mut gui, "Other photos");
         }
         // The page has to get the picture of the first one again.
         click_first(&mut gui, "Photo 1 of ");
         settle(&mut gui);
         assert!(who(&gui).contains(&bird));
-        click(&mut gui, "Done");
+        press(&mut gui, Key::Escape);
         assert!(can_save(&gui));
     }
 }
@@ -1066,7 +1066,7 @@ fn a_paused_animation_has_a_large_button_to_play_it() {
             gui.run_steps(3);
             assert!(gui.state().views.collages.selected().is_some());
             assert!(!sees(&gui, PLAY) && !sees(&gui, WHY));
-            click(&mut gui, "Done");
+            press(&mut gui, Key::Escape);
 
             // It plays after a tap on it, and goes on in the others.
             let at = button.center().into();
@@ -1101,7 +1101,7 @@ fn a_bird_that_is_left_out_of_a_scene_says_why() {
     click_first(&mut gui, ", left out: Scene is full");
     gui.run_steps(5);
     // It has a place among the birds, so it isn't put in, but selected.
-    assert_sees(&gui, &["which are clearer or of other species", "Done"]);
+    assert_sees(&gui, &["which are clearer or of other species"]);
     let count = gui.state().views.collages.count_in_scene();
     click(&mut gui, "Take out");
     settle(&mut gui);

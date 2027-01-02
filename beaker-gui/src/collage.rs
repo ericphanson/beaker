@@ -17,8 +17,8 @@ use beaker::collage::pattern::{fit, rosette, Choices, Ground, Pattern};
 use beaker::collage::print::{Inks, Print, Technique};
 use beaker::collage::title::{Edge, Spot, Title};
 use beaker::collage::{
-    backdrop, bough, ground, part_of, text, Decoration, Design, Finish, Flaw, Gaze, Layout, Point,
-    Rect, Scenery, Shape, Sizes, Stance, Style, Typeface,
+    backdrop, bough, ground, part_of, text, Decoration, Design, Finish, Gaze, Layout, Point, Rect,
+    Scenery, Shape, Sizes, Stance, Style, Typeface,
 };
 use beaker::photo::Photo;
 use beaker::sort::Sort;
@@ -1200,6 +1200,13 @@ impl Choice {
         }
     }
 
+    /// Changing motion alone neither changes the picture nor brings the bird to the front.
+    pub fn on_paper(&self, seat: u32) -> Option<Hand> {
+        let mut hand = *self.hands.get(&seat)?;
+        hand.way = None;
+        hand.is_changed().then_some(hand)
+    }
+
     /// Whether the bird of a seat is shown whatever it looks like beside the others.
     pub fn stays(&self, seat: u32) -> bool {
         self.wanted.contains(&seat) || self.kept.contains(&seat)
@@ -1226,8 +1233,6 @@ pub enum Make {
     Star,
     /// Puts a decoration in front of the birds or behind them.
     InFront(bool),
-    /// Lets go of it.
-    Done,
     /// The kind of file to save.
     File(studio::Kind),
     /// The title of the page with the credits, and the sentence below it.
@@ -1474,11 +1479,9 @@ impl Choice {
             ..Print::of(technique)
         });
         let is_layout = kind.pattern().is_none();
-        let hand = |(seat, bird): &(u32, u32)| {
-            let hand = self.hands.get(seat).filter(|_| is_layout)?;
-            Some((*bird, *hand))
-        };
-        let mut hands = Vec::from_iter(birds.iter().filter_map(hand));
+        let placed = birds.iter().filter(|_| is_layout);
+        let mut hands =
+            Vec::from_iter(placed.filter_map(|&(seat, bird)| Some((bird, self.on_paper(seat)?))));
         hands.order_by_key(|(_, hand)| hand.raised);
         let decorations = self.decorations.iter().filter(|_| recipe.is_loose(kind));
         let decorations = decorations.map(|one| {
@@ -1815,11 +1818,6 @@ impl Detail {
     }
 }
 
-/// Why beaker leaves a bird out, in words for a label.
-pub fn reason(flaw: Flaw) -> &'static str {
-    flaw.known()
-}
-
 /// Plain papers that suit everything.
 pub const PAPERS: [(&str, [u8; 3]); 3] = [
     ("White", [255; 3]),
@@ -1837,6 +1835,20 @@ mod tests {
     /// Birds in the seats that were meant for them.
     fn seats(birds: std::ops::Range<u32>) -> Vec<(u32, u32)> {
         birds.map(|bird| (bird, bird)).collect()
+    }
+
+    #[test]
+    fn changing_what_a_bird_does_keeps_the_same_picture() {
+        let mut choice = Choice::default();
+        let picture = |choice: &Choice| choice.plan(Kind::Circle, &seats(0..3), [900, 600]);
+        let before = picture(&choice);
+        choice.hands.entry(1).or_default().way = Some(beaker_animation::Way::Leave);
+        assert_eq!(picture(&choice), before);
+        choice.hand(1).grown = 1.5;
+        let larger = picture(&choice);
+        assert_ne!(larger, before);
+        choice.hands.get_mut(&1).unwrap().way = None;
+        assert_eq!(picture(&choice), larger);
     }
 
     #[test]

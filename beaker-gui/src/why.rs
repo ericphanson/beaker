@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use beaker_animation::{sentences, Reason, Sentence};
+use beaker::collage::{sentences, Reason, Sentence};
 use egui::text::LayoutJob;
 use egui::{
     pos2, vec2, Color32, Galley, LayerId, Order, Painter, Rect, Role, Sense, TextFormat, Ui, Vec2,

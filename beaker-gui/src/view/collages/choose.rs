@@ -5,12 +5,11 @@
 use std::collections::BTreeSet;
 
 use beaker::sort::gather;
-use beaker::species::Rank;
 use egui::{
     pos2, vec2, Align2, Color32, Id, Mesh, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo,
 };
 
-use super::cast::{best_first, is_at_edge};
+use super::cast::best_first;
 use super::Collages;
 use crate::collage::Source;
 use crate::collection::{around, Group, Item, Query};
@@ -18,7 +17,7 @@ use crate::frame::Frame;
 use crate::stir;
 use crate::style::{field, hair, ink, paper, pencil, sans, serif, BODY, SMALL};
 use crate::tiles::Picture;
-use crate::view::{Action, Cx, Tab, Tone};
+use crate::view::{Action, Cx};
 use crate::widgets::{self, columns, row, Button, Did, Grid, Tile, Tiles};
 
 /// The space between tiles, and the room for a name of two lines below them.
@@ -30,9 +29,7 @@ const LINE: f32 = 18.0;
 const SHARE: f32 = 0.38;
 /// Room for the three ways to begin, below each other.
 const WAYS: [f32; 2] = [176.0, 148.0];
-/// The side of the other photos of a bird, on a computer and on a phone. There, the last one that fits is cut off, so that
-/// people see that there are more.
-const TILE: [f32; 2] = [84.0, 96.0];
+const TILE: f32 = 84.0;
 
 /// All birds of the photos that are shown.
 #[derive(Default)]
@@ -172,20 +169,12 @@ impl Collages {
 
     /// The buttons that let beaker choose, or nobody. `show` gets whether one is on. Returns the one that was touched.
     fn ways(&self, mut show: impl FnMut(bool, Button) -> Response) -> Option<Source> {
-        let is_theirs = self.choice.seats.is_none();
-        let has_none = self.list().is_empty();
+        use Source::{Nobody, Series, Species};
+        let by = self.choice.seats.is_none().then(|| self.cast.by());
         let ways = [
-            (
-                "One of each species",
-                Source::Species,
-                is_theirs && self.cast.by() == Source::Species,
-            ),
-            (
-                "One of each series",
-                Source::Series,
-                is_theirs && self.cast.by() == Source::Series,
-            ),
-            ("None", Source::Nobody, has_none),
+            ("One of each species", Species, by == Some(Species)),
+            ("One of each series", Series, by == Some(Series)),
+            ("None", Nobody, self.list().is_empty()),
         ];
         let mut chosen = None;
         for (text, source, is_on) in ways {
@@ -223,9 +212,9 @@ impl Collages {
         let note = |k: usize| {
             let number = self.cast.known(items[k]);
             let left_out = left_out.iter().find(|(bird, _)| Some(*bird) == number);
-            let known = number.and_then(|number| self.cast.flaw(number));
-            let is_at_edge = || is_at_edge(collection, items[k]).then_some("At the edge");
-            left_out.map(|(_, why)| *why).or(known).or_else(is_at_edge)
+            left_out
+                .map(|(_, why)| *why)
+                .or_else(|| self.cast.note(collection, items[k], &there))
         };
         let name = |k: usize| {
             let [place, all] = places[k];
@@ -317,67 +306,32 @@ impl Collages {
     }
 
     /// The photos that show the same bird as the one that is held, without those that have a place of their own.
-    fn others(&self, cx: &Cx) -> Option<(Item, Vec<Item>)> {
+    pub(super) fn others(&self, cx: &Cx) -> Option<(Item, Vec<Item>)> {
         let held = self.cast.item(self.held_seat()?.bird);
         let seats = self.seats();
         let there: BTreeSet<Item> = gather(seats.iter().map(|seat| self.cast.item(seat.bird)));
         let mut others = self.cast.others(cx, held);
         others.retain(|item| *item == held || !there.contains(item));
-        Some((held, others))
-    }
-
-    /// Whether there is more than one photo to choose from for the bird that is held.
-    pub fn has_other_photos(&self, cx: &Cx) -> bool {
-        self.others(cx).is_some_and(|(_, others)| others.len() > 1)
-    }
-
-    /// Says on a phone which photos `other_photos` shows.
-    pub fn other_photos_tab(&self, cx: &Cx) -> Option<Tab> {
-        let (held, others) = self.others(cx)?;
-        let is_certain = cx.collection.name(held).0 == Rank::Species;
-        Some(Tab {
-            name: match others.len() {
-                1 => "No other photo of",
-                _ => "Other photos of",
-            },
-            value: match is_certain {
-                true => cx.collection.title_of(held),
-                false => "this bird".into(),
-            },
-            tone: Tone::Set,
-        })
+        (others.len() > 1).then_some((held, others))
     }
 
     /// Other photos of the bird that is held. One touch puts one of them in its place.
-    pub fn other_photos(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        let Some((held, others)) = self.others(cx) else {
+    pub fn other_photos(&mut self, ui: &mut Ui, cx: &mut Cx, _: u32) {
+        let Some((held, others)) = &self.alternatives else {
             return;
         };
-        ui.spacing_mut().item_spacing.y = 0.0;
-        if cx.frame.is_desk() {
-            if let Some(Tab { name, value, .. }) = self.other_photos_tab(cx) {
-                ui.horizontal(|ui| {
-                    ui.add_space(3.0);
-                    super::quiet(ui, &format!("{name} {value}"));
-                });
-                ui.add_space(4.0);
-            }
-        }
-        let title = cx.collection.title_of(held);
+        let title = cx.collection.title_of(*held);
         let count = others.len();
-        let side = TILE[usize::from(!cx.frame.is_desk())];
-        // Each bird has a row of its own, which begins at its photo.
-        row(ui, others.first(), GAP, false, |row| {
+        let beside = BTreeSet::new();
+        let side = TILE;
+        ui.spacing_mut().item_spacing = vec2(GAP, GAP);
+        ui.horizontal_wrapped(|ui| {
             for (k, &item) in others.iter().enumerate() {
-                let is_it = item == held;
-                let number = self.cast.known(item);
-                let flaw = number.and_then(|number| self.cast.flaw(number));
-                let is_at_edge = is_at_edge(cx.collection, item);
-                let note = flaw.or(is_at_edge.then_some("At the edge")).unwrap_or("");
+                let is_it = item == *held;
+                let note = self.cast.note(cx.collection, item, &beside);
+                let note = note.unwrap_or_default();
                 let size = vec2(side, side + 22.0);
-                let (rect, response) =
-                    row.item(is_it, |ui| ui.allocate_exact_size(size, Sense::click()));
-                let ui = &mut *row.ui;
+                let (rect, response) = ui.allocate_exact_size(size, Sense::click());
                 let place = Rect::from_min_size(rect.min, vec2(side, side));
                 if ui.is_rect_visible(rect) {
                     let part = part_of(cx.collection, item);

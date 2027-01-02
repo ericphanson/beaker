@@ -157,6 +157,23 @@ pub enum Way {
 }
 
 impl Way {
+    /// A short description for somebody choosing what a bird does.
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::Circle => "Circles",
+            Self::Pass => "Flies past",
+            Self::Hover => "Hovers",
+            Self::Approach => "Flies toward you",
+            Self::Swim => "Swims back and forth",
+            Self::Drift => "Drifts",
+            Self::Walk => "Walks around",
+            Self::Wander => "Wanders",
+            Self::Stay => "Stays",
+            Self::Sit => "Perches",
+            Self::Leave => "Flies away and comes back",
+        }
+    }
+
     /// Whether the bird has a place, which can be on the left or on the right.
     pub fn has_side(self) -> bool {
         !matches!(

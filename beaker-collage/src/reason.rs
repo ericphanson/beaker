@@ -71,6 +71,39 @@ impl Reason {
         }
     }
 
+    /// Why a bird looks as it does after somebody edited the arrangement. A program may have requested a bird
+    /// itself to keep the picture steady while more photos arrive. Only a person's own choices count here.
+    pub fn edited(
+        original: &[Self],
+        chosen: bool,
+        moved: bool,
+        turned: bool,
+        scale: f32,
+    ) -> Vec<Self> {
+        let own = |so: &str| Self::new("Your choice", Source::Person, so);
+        let mut reasons = Vec::new();
+        if moved {
+            reasons.push(own("You moved this bird").says(" here."));
+        }
+        if turned {
+            reasons.push(own("You turned this bird").says(" to face this way."));
+        }
+        if scale != 1.0 {
+            let change = (100.0 * (scale - 1.0).abs()).round();
+            let how = if scale > 1.0 { "larger" } else { "smaller" };
+            let size = format!("{change}% {how}");
+            reasons.push(own(&size).says(" than the size beaker chose."));
+        }
+        if reasons.is_empty() {
+            let applies = |why: &&Self| chosen || why.from != Source::Person;
+            reasons.extend(original.iter().filter(applies).cloned());
+            if chosen && reasons.is_empty() {
+                reasons.push(own("In the collage").because("you chose it"));
+            }
+        }
+        reasons
+    }
+
     pub fn sure(self, sure: f32) -> Self {
         let sure = Some(sure);
         Self { sure, ..self }

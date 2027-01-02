@@ -197,7 +197,12 @@ impl Studio {
         };
         let homes = collage.homes(times);
         let skins = homes.iter().zip(&birds).map(|(home, bird)| {
-            let fix = collage.fixes.get(&home.key).cloned().unwrap_or_default();
+            let fix = collage
+                .sheet
+                .fixes
+                .get(&home.key)
+                .cloned()
+                .unwrap_or_default();
             paper.skin(bird, Rig::corrected(bird, &fix), &home.place)
         });
         let skins = Arc::<[Skin]>::from_iter(skins);
@@ -266,6 +271,7 @@ mod tests {
         let plan = choice.plan(Kind::Page, &seats, [300, 200]);
         let sheet = Sheet {
             picture: 1,
+            ways: BTreeMap::new(),
             fixes: BTreeMap::new(),
             how: Motion::default().how(),
         };

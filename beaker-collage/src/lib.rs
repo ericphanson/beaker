@@ -843,6 +843,27 @@ impl Arrangement {
                 .back_into(Point::new(width, height), &before);
         }
         uncover(birds, &mut self.places);
+        let chosen = aim::Chosen {
+            gaze: true,
+            max_turn: false,
+        };
+        let there = match look {
+            Look::At(_) => "to the point you chose",
+            Look::AwayFrom(_) => "away from the point you chose",
+            _ => "in the direction you chose",
+        };
+        let mut seen = vec![false; birds.len()];
+        for place in &self.places {
+            let k = place.bird;
+            let why = aiming.why(&birds[k], place, look, there, chosen);
+            // Only say it if every copy looks that way.
+            if seen[k] {
+                self.reasons[k].retain(|reason| Some(reason) == why.as_ref());
+            } else {
+                self.reasons[k] = why.into_iter().collect();
+                seen[k] = true;
+            }
+        }
     }
 
     /// Draws everything in full size.

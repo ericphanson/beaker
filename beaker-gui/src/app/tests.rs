@@ -713,7 +713,7 @@ fn a_bird_can_be_taken_out_and_put_back() {
     let at = gui.state().views.collages.a_bird();
     touch(&mut gui, egui::TouchPhase::Start, at);
     touch(&mut gui, egui::TouchPhase::End, at);
-    assert_sees(&gui, &["Take out", "Flip", "Done"]);
+    assert_sees(&gui, &["Take out", "Flip"]);
     let before = chosen(&gui).len();
     click(&mut gui, "Take out");
     settle(&mut gui);
@@ -1001,7 +1001,7 @@ fn a_handle_turns_a_bird_and_nothing_else() {
         let flipped = pose(&gui, bird);
         assert_eq!(flipped.3, !turned.3);
         assert!((flipped.2 + turned.2).abs() < 0.1, "{flipped:?}");
-        click(&mut gui, "Done");
+        press(&mut gui, Key::Escape);
         for before in [&after, &first] {
             click(&mut gui, "Undo");
             settle(&mut gui);
@@ -1038,7 +1038,7 @@ fn a_finger_that_rests_on_the_handle_turns_nothing() {
     assert_eq!(moved(&first, &birds(&gui)), 1);
     assert!((pose(&gui, bird).2 - before.2 - 1_f32.to_degrees()).abs() < 3.5);
     // One step back is enough, so the first touch was none.
-    click(&mut gui, "Done");
+    press(&mut gui, Key::Escape);
     click(&mut gui, "Undo");
     settle(&mut gui);
     assert_eq!(moved(&first, &birds(&gui)), 0);
@@ -1064,7 +1064,7 @@ fn a_bird_that_was_turned_does_not_look_at_the_circle() {
     let own = pose(&gui, bird);
     assert_ne!(own.3, turned.3);
     let first = birds(&gui);
-    click(&mut gui, "Done");
+    press(&mut gui, Key::Escape);
     click(&mut gui, "Birds");
     click(&mut gui, "More");
     gui.get_by_label("Where I point").click_accesskit();
@@ -1152,7 +1152,7 @@ fn two_fingers_turn_enlarge_and_move_a_bird() {
     assert!((size(&gui) / large - 1.5).abs() < 0.1);
     assert_sees(&gui, &["Take out"]);
     assert_eq!(moved(&first, &birds(&gui)), 1);
-    click(&mut gui, "Done");
+    press(&mut gui, Key::Escape);
     click(&mut gui, "Undo");
     settle(&mut gui);
     assert_eq!(moved(&first, &birds(&gui)), 0);
@@ -1181,7 +1181,7 @@ fn better_cutouts_move_no_other_bird() {
     let second = birds(&gui);
     assert_eq!(moved(&first, &second), 1);
     // But to shuffle them is a wish.
-    click(&mut gui, "Done");
+    press(&mut gui, Key::Escape);
     click(&mut gui, "Shuffle");
     settle(&mut gui);
     assert!(moved(&second, &birds(&gui)) > 6);
@@ -1206,7 +1206,7 @@ fn nothing_moves_away_while_a_bird_is_held() {
     let now = gui.get_by_label("Turn the bird").rect().center();
     assert!((now - handle).length() < 1.0, "{handle} {now}");
     // They come when the bird is let go.
-    click(&mut gui, "Done");
+    press(&mut gui, Key::Escape);
     settle(&mut gui);
     assert_eq!(birds(&gui).len(), all);
 }
@@ -1241,7 +1241,7 @@ fn late_birds_wait(is_selected: bool) {
     settle(&mut gui);
     assert_eq!(birds(&gui).len(), before.len());
     assert_eq!(moved(&before, &birds(&gui)), 0);
-    click(&mut gui, "Done");
+    press(&mut gui, Key::Escape);
     // Nothing is said as long as birds are being cut out.
     settle(&mut gui);
     assert_sees(&gui, &["4 birds not in it yet"]);
@@ -1284,7 +1284,7 @@ fn undo_goes_back_to_the_places_before() {
     let at = gui.state().views.collages.a_bird();
     let by = inward(&gui, at, [40.0, 100.0]);
     drag(&mut gui, at, by, false);
-    click(&mut gui, "Done");
+    press(&mut gui, Key::Escape);
     let before = birds(&gui);
     // A bird that is put in needs a place, so all are arranged anew.
     let mut all = (0..25).map(|photo| Item::bird(photo, 0));
@@ -1422,7 +1422,7 @@ fn the_design_stays_when_one_of_the_first_birds_is_moved() {
         );
         // The last bird cannot be taken out, however many are still to come.
         assert_eq!(sees(&gui, "Take out"), count > 1);
-        click(&mut gui, "Done");
+        press(&mut gui, Key::Escape);
         // Undone, everything is as before, and other birds come again.
         click(&mut gui, "Undo");
         assert_eq!(moved(&before, &settled(&mut gui)), 0);
@@ -1490,7 +1490,7 @@ fn a_bird_can_be_moved_during_the_analysis() {
     settle(&mut gui);
     assert_eq!(birds(&gui).len(), own.len());
     assert_eq!(moved(&own, &birds(&gui)), 0);
-    click(&mut gui, "Done");
+    press(&mut gui, Key::Escape);
     settle(&mut gui);
     assert_sees(&gui, &["not in it yet"]);
 }
@@ -1759,10 +1759,10 @@ fn birds_are_chosen_beside_the_collage() {
         settle(&mut gui);
         assert!(places(&gui).is_empty());
         assert_sees(&gui, &["No birds yet"]);
-        click(&mut gui, "Killdeer, 1 of 10");
+        click_first(&mut gui, bird);
         settle(&mut gui);
         assert_sees(&gui, &["Side by side: 1 bird"]);
-        click(&mut gui, "Killdeer, 2 of 10");
+        click_first(&mut gui, "Killdeer, 2 of 10");
         settle(&mut gui);
         assert_eq!(places(&gui).len(), 2);
         click(&mut gui, "Done");
@@ -1846,7 +1846,7 @@ fn a_bird_is_swapped_for_another_photo_of_it() {
         settle(&mut gui);
         open_tab(&mut gui, "Birds");
         choose_in_row(&mut gui, "Killdeer");
-        assert_sees(&gui, &["Other photos of", "Take out"]);
+        assert_sees(&gui, &["Other photos", "Take out"]);
         let before = places(&gui);
         let third = "Photo 3 of 10 of Killdeer";
         let place = |gui: &Gui| gui.get_by_label(third).rect();
@@ -1873,7 +1873,7 @@ fn a_bird_is_swapped_for_another_photo_of_it() {
         // It stays when another bird is taken out.
         click(&mut gui, third);
         settle(&mut gui);
-        click(&mut gui, "Done");
+        press(&mut gui, Key::Escape);
         // The tab that was open before is open again.
         assert!(sees(&gui, "Choose birds"));
         choose_in_row(&mut gui, "African Oystercatcher");
@@ -3328,7 +3328,7 @@ fn birds_that_are_repeated_cannot_be_moved() {
         let at = gui.state().views.collages.a_bird();
         touch(&mut gui, egui::TouchPhase::Start, at);
         touch(&mut gui, egui::TouchPhase::End, at);
-        assert_sees(&gui, &["Take out", "Done"]);
+        assert_sees(&gui, &["Take out"]);
         assert!(!sees(&gui, "Flip"), "{design:?}");
         press(&mut gui, Key::Equals);
         touch(&mut gui, egui::TouchPhase::Start, at);
@@ -3369,7 +3369,7 @@ fn the_last_bird_cannot_be_taken_out() {
     let at = gui.state().views.collages.a_bird();
     touch(&mut gui, egui::TouchPhase::Start, at);
     touch(&mut gui, egui::TouchPhase::End, at);
-    assert_sees(&gui, &["Done"]);
+    assert!(gui.state().views.collages.selected().is_some());
     assert!(!sees(&gui, "Take out"));
     press(&mut gui, Key::Backspace);
     settle(&mut gui);
@@ -4327,6 +4327,9 @@ fn a_picture_can_be_behind_the_birds() {
 
 /// Chooses a decoration in its panel, or on the page with all of them, or takes it away.
 fn decorate(gui: &mut Gui, name: &str) {
+    if gui.state().views.collages.held.is_some() {
+        press(gui, Key::Escape);
+    }
     let all = format!("All {}", Decoration::ALL.len());
     if gui.query_by_label(&all).is_none() {
         open_tab(gui, "Place");
@@ -4370,7 +4373,7 @@ fn decorations_move_like_birds_and_the_birds_stay() {
                 touch(&mut gui, End, at);
                 settle(&mut gui);
             }
-            assert_sees(&gui, &["Take out", "Flip", "Done"]);
+            assert_sees(&gui, &["Take out", "Flip"]);
         }
         assert_eq!(moved(&before, &birds(&gui)), 0);
         assert_eq!(gui.state().views.collages.birds(), count);

@@ -31,10 +31,11 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use beaker_animation::scene::air::Air;
 use beaker_animation::scene::{self, Choice, Home, Made, Painter, Paper, Plot, Reel, Scene, Stage};
-use beaker_animation::{Reason, Rig, Skin, Wish};
+use beaker_animation::{Rig, Skin, Wish};
 use beaker_collage::geometry::median;
 use beaker_collage::image::imageops::{overlay, resize, FilterType};
 use beaker_collage::image::{self, DynamicImage, RgbImage, Rgba, RgbaImage};
+use beaker_collage::Reason;
 use beaker_collage::{
     arrange, bough, Bird, Decoration, Dial, Finish, Layout, Point, Scenery, Sizes, Style,
 };

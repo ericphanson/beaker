@@ -3,13 +3,14 @@
 
 use anyhow::{ensure, Result};
 use beaker_collage::geometry::{Dice, Point, Rect};
+use beaker_collage::reason::{Reason, Source};
 use beaker_collage::{Backdrop, Bird, Shape};
 use beaker_world::flock::{self, Flock, Input, Place};
 use beaker_world::STEPS;
 use image::{imageops, RgbImage, RgbaImage};
 
 use super::{paint, Light, Stage, View};
-use crate::{Joint, Pose, Reason, Rig, Source};
+use crate::{Joint, Pose, Rig};
 
 pub const LEFT_OUT: &str = "Not in the flock";
 const PHASES: usize = 12;

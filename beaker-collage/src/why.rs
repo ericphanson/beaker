@@ -42,7 +42,7 @@ impl Size {
             return Some(of_species(most));
         }
         let (known, why) = match bird.crisp() < CRISP * bird.unit {
-            true => ("A little blurred", "it is a little blurred in your photo"),
+            true => ("Less detail", "it would look blurry at a larger size"),
             false => ("Few pixels", "it has few pixels in your photo"),
         };
         let reason = Reason::new(known, Source::Photo, compared(most, self.others));
@@ -275,6 +275,13 @@ mod tests {
             assert!(found.places.iter().any(|place| place.bird == FLAWED[0]));
             let is_right = |by_hand: &[usize]| by_hand == &FLAWED[..1];
             assert!(is_right(&chosen(&found)), "{style:?}");
+            let original = &found.reasons[FLAWED[0]];
+            let automatic = Reason::edited(original, false, false, false, 1.0);
+            assert!(automatic.iter().all(|why| why.from != Source::Person));
+            assert_eq!(Reason::edited(original, true, false, false, 1.0), *original);
+            let moved = Reason::edited(original, false, true, false, 1.0);
+            assert!(moved.iter().any(|why| why.from == Source::Person));
+            assert!(moved.iter().all(|why| !original.contains(why)));
         }
         for layout in [Layout::Stare(Some(3)), Layout::Shape(Shape::Bird(Some(3)))] {
             let found = arranged(&birds, &[], &Style::of(layout));

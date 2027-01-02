@@ -2,7 +2,8 @@
 
 use beaker::collage::joints::{Joints, Mark};
 use beaker::collage::Point;
-use beaker_animation::{Limb, Rig, Source};
+use beaker::collage::Source;
+use beaker_animation::{Limb, Rig};
 use egui::{Color32, Painter, Pos2, Shape, Stroke};
 use serde::{Deserialize, Serialize};
 

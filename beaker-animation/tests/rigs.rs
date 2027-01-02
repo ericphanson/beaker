@@ -2,10 +2,11 @@
 
 mod common;
 
-use beaker_animation::{Fix, Joint, Limb, Rig, Source};
+use beaker_animation::{Fix, Joint, Limb, Rig};
 use beaker_collage::geometry::Point;
 use beaker_collage::joints::{Joints, Mark};
 use beaker_collage::traits::{Flight, Gait, Life, Traits};
+use beaker_collage::Source;
 use beaker_collage::{made_up, About, Bird, Names};
 use common::{flier, mark, wader, with_joints};
 
