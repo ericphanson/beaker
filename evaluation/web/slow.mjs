@@ -27,6 +27,29 @@ export const watchTiles = () => {
     });
   } });
 };
+
+// Runs in the page before anything else. Calls `window.hasCut` whenever all birds are cut out that the page has asked for last.
+export const watchCuts = () => {
+  let birds = new Set();
+  const Real = Worker;
+  window.Worker = class extends Real {
+    constructor(...details) {
+      super(...details);
+      this.addEventListener('message', ({ data: { text } }) => {
+        const [, answer] = text ? JSON.parse(text) : [];
+        const [bird, result] = answer?.Cut ?? answer?.Traced ?? answer?.Joints ?? [];
+        // First, each bird comes as a round piece of its photo.
+        const isRound = answer?.Cut && result.Ok?.[2];
+        if (!isRound && birds.delete(bird) && !birds.size) window.hasCut();
+      });
+    }
+    postMessage(message, ...others) {
+      const order = Array.isArray(message) && message[0] === 'order' && JSON.parse(message[1])[1];
+      if (order?.Cut) birds = new Set(order.Cut.cuts.map(({ number }) => number));
+      super.postMessage(message, ...others);
+    }
+  };
+};
 export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // How long a loop takes in the page, in milliseconds: how fast this processor is, and whether something else keeps it busy.

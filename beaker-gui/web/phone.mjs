@@ -62,7 +62,7 @@ test('a phone that returns no memory cuts out all birds', async context => {
   page.on('console', message => message.type() === 'warning' && warnings.push(message.text()));
   await page.addInitScript(() => {
     window.answers = {};
-    window.wanted = []; // The birds that the collage has asked for last
+    window.wanted = []; // The birds that the collage has asked for, except for those of which it only wants the joints
     const Real = Worker;
     window.Worker = class extends Real {
       constructor(...details) {
@@ -73,7 +73,8 @@ test('a phone that returns no memory cuts out all birds', async context => {
       }
       postMessage(message, ...others) {
         const order = Array.isArray(message) && message.find(part => typeof part === 'string' && part.includes('{"Cut":'));
-        if (order) wanted = JSON.parse(order)[1].Cut.cuts.map(cut => cut.number);
+        const cuts = order ? JSON.parse(order)[1].Cut.cuts : [];
+        wanted = [...new Set([...wanted, ...cuts.filter(cut => !cut.has_cutout).map(cut => cut.number)])];
         super.postMessage(message, ...others);
       }
     };
@@ -91,13 +92,14 @@ test('a phone that returns no memory cuts out all birds', async context => {
   await chooser.setFiles(photos);
   const ended = await heard('Ended');
   await page.evaluate(() => { location.hash = '#collages'; });
-  const cut = await heard('AllCut');
+  // First, each bird comes as a round piece of its photo
+  const isDone = () => wanted.length > 0 && wanted.every(bird => answers.Cut?.some(([other, { Ok }]) => other === bird && !Ok?.[2]));
+  await page.waitForFunction(isDone, null, { timeout: 120_000 });
   await page.waitForTimeout(3000);
   await page.screenshot({ path: join(tmpdir(), 'phone.png') });
-  // First, each bird comes as a round piece of its photo
   const [wanted, cutOut] = await page.evaluate(() => [wanted, answers.Cut.filter(([, { Ok }]) => Ok?.[2] === false).map(([bird]) => bird)]);
   const report = `${reserved / 2 ** 30} GB reserved, ${refused} times refused\n${warnings.join('\n')}`;
   console.log(report);
-  assert.deepEqual([ended, cut], [{ Ok: null }, { Ok: null }], report);
+  assert.deepEqual(ended, { Ok: null }, report);
   assert.ok(wanted.length > 4 && wanted.every(bird => cutOut.includes(bird)), `wanted ${wanted}, cut out ${cutOut}\n${report}`);
 });

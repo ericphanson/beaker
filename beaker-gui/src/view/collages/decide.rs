@@ -36,8 +36,7 @@ impl Collages {
         }
         let waited = time - *self.since.get_or_insert(time);
         let seats = self.seats();
-        let is_left = |seat: &&Seat| seat.out.is_none() && !self.cast.is_settled(seat.bird);
-        let left = seats.iter().filter(is_left).count();
+        let left = seats.iter().filter(|seat| seat.next.is_some()).count();
         if left != self.last_cut.0 || waited == 0.0 {
             self.last_cut = (left, time);
         }
@@ -126,14 +125,13 @@ impl Collages {
     /// and no more come. `None` if it is better to wait for cutouts, after so many seconds.
     fn candidates(&self, cx: &Cx, count: usize, waited: f64) -> Option<Vec<(u32, u32)>> {
         let seats = self.in_order(cx);
-        let is_settled = |seat: &Seat| seat.shown.is_some_and(|bird| self.cast.is_settled(bird));
+        let is_settled = |seat: &Seat| seat.shown.is_some() && seat.next.is_none();
         let has_all = !self.is_growing && seats.iter().all(is_settled);
         let [is_late, is_too_late] = PATIENCE.map(|most| waited > most);
         let count = if is_late { count.min(FEWER) } else { count };
         let first = if has_all { seats.len() } else { count };
         let is_enough = seats.len() >= count && seats.iter().take(first).all(is_settled);
-        // Without the model, there are only round pieces.
-        if !is_enough && !is_too_late && self.cast.problem.is_none() {
+        if !is_enough && !is_too_late {
             return None;
         }
         let ready = seats.iter().filter_map(|seat| Some((seat.id, seat.shown?)));

@@ -24,18 +24,19 @@ use image::codecs::jpeg::JpegEncoder;
 use image::RgbImage;
 use serde::{Deserialize, Serialize};
 
-use crate::collage::cutouts::{Cut, Cutout};
+use crate::collage::cutouts::{Cut, Cutout, NoCutout};
 use crate::collage::{Closeness, Detail};
 use crate::kept::Line;
 use crate::outline::Traced;
 use crate::save::{Plan, Shot};
 
-mod cuts;
+pub mod cuts;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 
+use cuts::Told;
 #[cfg(not(target_arch = "wasm32"))]
 use native::model_name;
 #[cfg(target_arch = "wasm32")]
@@ -45,9 +46,9 @@ use web::model_name;
 pub use native::*;
 #[cfg(target_arch = "wasm32")]
 pub use web::{
-    analyze, ask, can_pick_folders, cut, excerpt, fetch, give, is_costly, is_fast, keep,
-    look_ahead, make_tiles, missing, open, own, program, read, remove_own, save, start_anew,
-    stop_fetching, Cutting, Full, Handle, Queue, ADDS, ASKS, HAS_EXAMPLES,
+    analyze, ask, can_pick_folders, excerpt, fetch, give, is_costly, is_fast, keep, look_ahead,
+    make_tiles, missing, open, own, program, read, remove_own, save, start_anew, stop_fetching,
+    Cutting, Full, Handle, Queue, ADDS, ASKS, HAS_EXAMPLES,
 };
 
 pub enum News {
@@ -85,15 +86,13 @@ pub enum News {
     /// The changes could not be written, or no dialog could be shown.
     Trouble(String),
     /// A bird for a collage, by its number. First it can be a round piece of its photo.
-    Cut(u32, Result<Box<Cutout>, String>),
+    Cut(u32, Result<Box<Cutout>, NoCutout>),
     /// The outline and the bones of a bird on the page of its photo, by its number.
     Traced(u32, Result<Traced, String>),
     /// The joints of a bird that is cut out, in fractions of the photo's width, if beaker finds them.
     Joints(u32, Option<Box<Joints>>),
     /// The model that cuts out birds is being downloaded or opened.
     Cutting(Event),
-    /// No more birds come, for this reason if there is one.
-    AllCut(Result<(), String>),
     /// A part of the photo of a bird, by its number, or why it cannot be read.
     Excerpt(u32, Closeness, Result<Detail, String>),
     /// The name of a file that `give` has written, or why it has not.
@@ -107,6 +106,17 @@ pub struct Excerpt {
     pub bird: u32,
     pub path: PathBuf,
     pub parts: Vec<(Closeness, Rect, f32)>,
+}
+
+impl News {
+    /// An answer about the bird with this number.
+    pub fn told(number: u32, told: Told) -> Self {
+        match told {
+            Told::Cutout(cutout) => Self::Cut(number, cutout),
+            Told::Traced(traced) => Self::Traced(number, traced),
+            Told::Joints(joints) => Self::Joints(number, joints),
+        }
+    }
 }
 
 /// What earlier sessions left behind about the photos.

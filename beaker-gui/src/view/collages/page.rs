@@ -136,8 +136,10 @@ impl Collages {
         };
         let plan = &asked.plan;
         let has_all = self.original.has_all(plan, plan.size) && !self.waits_for_files(plan);
-        // Without their joints, the birds would stand on the lowest point of their outlines.
-        if !has_all || self.cast.joined().is_some() {
+        // Without their joints, the birds would stand on the lowest point of their outlines. `look` asks for the same ones.
+        let in_place = self.cast.seats(&self.in_place(), &self.choice.wanted);
+        let [known, birds] = self.cast.joined(&in_place);
+        if !has_all || known < birds {
             return;
         }
         let settings = &cx.settings.credits;

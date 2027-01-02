@@ -544,6 +544,8 @@ fn birds_that_come_after_a_change_are_offered() {
         let ctx = gui.ctx.clone();
         gui.state_mut().apply(Action::Go(Place::Animation), &ctx);
         wait_in_between(&mut gui);
+        // Nobody has to wait for the last photo to save the animation.
+        assert!(gui.state().views.collages.film_to_save().is_some());
         select(&mut gui);
         click(&mut gui, "Take out");
         wait_in_between(&mut gui);

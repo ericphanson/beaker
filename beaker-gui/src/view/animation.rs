@@ -852,7 +852,7 @@ impl Collages {
     /// What a GIF would show. `None` while that is not finished.
     fn subject(&self) -> Option<Subject> {
         // With their joints, the birds move in other ways.
-        if self.cast.is_busy() || self.cast.joined().is_some() {
+        if self.cut().is_some() || !self.has_joints(true) {
             return None;
         }
         let what = match self.is_scene() {

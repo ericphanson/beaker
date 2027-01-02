@@ -7,6 +7,7 @@ use beaker::collage::{made_up, Favorites};
 use beaker::photo::Source;
 
 use super::*;
+use crate::collage::Plan;
 
 /// What can be seen of beaker's decisions.
 struct Look {
@@ -58,7 +59,11 @@ struct Replay {
     speed: Speed,
     /// Frames since the last bird was cut out.
     waited: usize,
+    /// The model finds no outline of the bird in this photo.
+    given_up: Option<usize>,
     first: Option<Look>,
+    /// The small pictures that were there before photos were added. They stay until their design is decided again.
+    old: BTreeMap<u32, Plan>,
     /// Where the birds are in the last picture.
     places: BTreeMap<u32, [f32; 2]>,
     /// In how many pictures a bird had another place than before. A cutout fits its place a little differently than the round piece.
@@ -72,15 +77,16 @@ impl Replay {
     }
 
     fn of(records: Vec<Record>, design: Option<Kind>, speed: Speed) -> Self {
-        let mut gui = gui_at(FRAMES as f32, PHONE, Vec::new(), Folders::default());
-        gui.state_mut().is_cut_by_hand = true;
+        let gui = gui_at(FRAMES as f32, PHONE, Vec::new(), Folders::default());
         let mut replay = Self {
             gui,
             records: Vec::new(),
             design,
             speed,
             waited: 0,
+            given_up: None,
             first: None,
+            old: BTreeMap::new(),
             places: BTreeMap::new(),
             moves: 0,
         };
@@ -101,13 +107,16 @@ impl Replay {
         };
         let glances = self.records.iter().map(glance);
         let glances = Vec::from_iter((0..).zip(glances));
-        let app = self.gui.state_mut();
         if !known.is_empty() {
+            self.old = self.collages().small_plans().into_iter().collect();
+            let app = self.gui.state_mut();
             let collage = app.collage();
             app.close();
             app.last_collage = collage;
             self.places.clear();
         }
+        let _ = cut_by_hand(&mut self.gui);
+        let app = self.gui.state_mut();
         app.paths = vec!["/birds".into()];
         app.status.begin();
         let found = Found {
@@ -157,19 +166,27 @@ impl Replay {
     fn pass(&mut self, frames: usize) {
         for _ in 0..frames {
             self.cut();
-            self.gui.step();
+            self.step();
             // Every picture is waited for, so that none is missed.
             let start = Instant::now();
             while self.collages().is_drawing() {
                 assert!(start.elapsed().as_secs() < 60, "a picture takes too long");
                 std::thread::sleep(Duration::from_millis(2));
-                self.gui.step();
+                self.step();
             }
             self.look();
         }
     }
 
-    /// Round pieces of all photos are there at once, and then one cutout comes after the other.
+    /// No small picture is ordered before its design is decided, or it would change once more.
+    #[track_caller]
+    fn step(&mut self) {
+        self.gui.step();
+        let early = self.collages().ordered_too_early();
+        assert!(early.is_empty(), "nothing is decided for {early:?}");
+    }
+
+    /// Round pieces of all photos are there at once, and then one cutout comes after the other. Beaker finds no joints.
     fn cut(&mut self) {
         let cuts = self.gui.state().cuts.clone();
         let post = self.gui.state().post.clone();
@@ -186,10 +203,14 @@ impl Replay {
         };
         if let Some(cut) = next {
             self.waited = 0;
-            post.send(News::Cut(cut.number, Ok(cutout(cut, false).into())));
-        }
-        if cuts.len() == 1 {
-            post.send(News::AllCut(Ok(())));
+            let given_up = self.given_up.map(|photo| source(photo).path);
+            post.send(match cut.has_cutout {
+                true => News::Joints(cut.number, None),
+                false if given_up.as_ref() == Some(&cut.path) => {
+                    News::Cut(cut.number, Err(NoCutout::Bird("no outline".into())))
+                }
+                false => News::Cut(cut.number, Ok(cutout(cut, false).into())),
+            });
         }
     }
 
@@ -197,7 +218,8 @@ impl Replay {
         &self.gui.state().views.collages
     }
 
-    /// Everything that beaker has decided must be as in the first picture. Small pictures come later, and are compared from then on.
+    /// Everything that beaker has decided must be as in the first picture. Small pictures come later, and each is compared from the
+    /// decision about its design on.
     #[track_caller]
     fn look(&mut self) {
         if self.gui.state().nav.place != Place::Collages {
@@ -206,7 +228,12 @@ impl Replay {
         let Some((design, special, ground)) = self.collages().decided_now() else {
             return;
         };
-        let small = self.collages().small_now();
+        let mut small = self.collages().small_now();
+        let plans = self.collages().small_plans();
+        let is_old = |(id, plan): &(u32, Plan)| self.old.get(id) == Some(plan);
+        for (id, _) in plans.into_iter().filter(is_old) {
+            small.remove(&id);
+        }
         if let Some(wanted) = self
             .design
             .filter(|wanted| wanted.least() <= self.records.len())
@@ -299,7 +326,7 @@ fn row(gui: &Gui) -> Vec<&'static str> {
     all.into_iter().map(|(_, name)| name).collect()
 }
 
-fn source(photo: usize) -> Source {
+pub fn source(photo: usize) -> Source {
     Source {
         path: format!("/birds/{photo}.jpg").into(),
         relative: format!("{photo}.jpg").into(),
@@ -315,7 +342,7 @@ fn photo(number: usize, series: usize, second: u32, blur: f32) -> Record {
 }
 
 /// Photos of different birds, some of which are sharper than others.
-fn records(count: usize) -> Vec<Record> {
+pub fn records(count: usize) -> Vec<Record> {
     let photo = |number: usize| photo(number, number, 0, 5.0 + (7 * number % 30) as f32);
     (0..count).map(photo).collect()
 }
@@ -326,7 +353,7 @@ fn bird_of(photo: usize) -> beaker::collage::Bird {
 }
 
 /// The bird in a photo, or a round piece of it.
-fn cutout(cut: &Cut, is_round: bool) -> Cutout {
+pub fn cutout(cut: &Cut, is_round: bool) -> Cutout {
     let path = cut.path.file_stem().and_then(|name| name.to_str());
     let photo: usize = path.and_then(|name| name.parse().ok()).expect("a number");
     match is_round {
@@ -515,6 +542,38 @@ fn nothing_changes_when_photos_are_added() {
             if design == Some(Kind::Rosette) {
                 assert_eq!(replay.first().special, its);
             }
+        }
+    }
+}
+
+/// The round piece of the last bird has a place already when it turns out that the bird has no outline. Nothing waits for it.
+#[test]
+fn the_collage_gets_done_without_a_bird_that_is_given_up() {
+    for speed in [FAST, USUAL] {
+        let mut replay = Replay::new(12, Some(Kind::Circle), speed);
+        replay.given_up = Some(11);
+        (0..12).for_each(|photo| replay.analyze([photo]));
+        replay.end();
+        assert_eq!(replay.places.len(), 11);
+    }
+}
+
+/// That page only waits for joints that beaker looks for. In a pattern, no bird has a place of its own, and on a branch, some have
+/// none.
+#[test]
+fn every_design_gets_its_page_with_the_credits() {
+    for design in [Kind::Mosaic, Kind::Branch, Kind::Circle] {
+        let mut replay = Replay::new(12, Some(design), FAST);
+        replay.analyze(0..12);
+        replay.end();
+        let ctx = replay.gui.ctx.clone();
+        let credits = Action::Show(Over::Credits);
+        replay.gui.state_mut().apply(credits, &ctx);
+        let start = Instant::now();
+        while replay.collages().leaf().file.is_none() {
+            assert!(start.elapsed().as_secs() < 60, "{design:?} has no page");
+            std::thread::sleep(Duration::from_millis(5));
+            replay.pass(1);
         }
     }
 }

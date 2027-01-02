@@ -1310,7 +1310,8 @@ impl Collages {
     pub fn is_scene_done(&self) -> bool {
         let shown = self.scenes.shown.as_ref();
         let has_all = shown.is_some_and(|set| set.frames.is_full());
-        let is_last = self.scenes.since().is_none() && self.cast.joined().is_none();
+        let is_last = self.scenes.since().is_none() && self.cut().is_none();
+        let is_last = is_last && self.has_joints(true);
         is_last && self.scenes.share == 1.0 && has_all
     }
 

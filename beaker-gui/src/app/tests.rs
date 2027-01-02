@@ -3,6 +3,7 @@ mod library;
 mod scene;
 mod series;
 mod tap;
+mod visit;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -24,7 +25,7 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
 
 use super::*;
-use crate::collage::cutouts::{Cut, Cutout};
+use crate::collage::cutouts::{Cut, Cutout, NoCutout};
 use crate::collage::{Kind, Paper};
 use crate::collection::tests::{bird, record, sources, EGRET, HERON, MAGPIE};
 use crate::collection::{Item, Photo};
@@ -691,6 +692,13 @@ fn cutting_at(frames: f32, size: [f32; 2], folders: Folders) -> Gui<'static> {
     gui
 }
 
+/// Birds are only cut out when the test sends their cutouts. Returns where the lists of birds arrive.
+fn cut_by_hand(gui: &mut Gui) -> Receiver<Vec<Cut>> {
+    let (cutting, lists) = work::Cutting::by_hand();
+    gui.state_mut().cutting = Some(cutting);
+    lists
+}
+
 /// Where beaker finds all birds of the examples already cut out. That takes a while, so it is done once for all tests.
 fn cutouts() -> Folders {
     static CUT: Once = Once::new();
@@ -733,8 +741,15 @@ fn cutouts() -> Folders {
                 &work::joints_file(cut, joints).unwrap(),
             );
         }
-        let _work = work::cut(cuts, Default::default(), kept.into(), post);
-        while !matches!(told.recv(), Ok(News::AllCut(_)) | Err(_)) {}
+        let work = work::Cutting::start(Default::default(), kept.into(), post);
+        work.replace(cuts.clone());
+        let mut left = cuts;
+        while !left.is_empty() {
+            if let News::Cut(number, cutout) = told.recv().unwrap() {
+                let is_round = cutout.is_ok_and(|cutout| cutout.is_round);
+                cutouts::note(&mut left, number, is_round);
+            }
+        }
     });
     Folders {
         cache: Some(folder),
@@ -1662,6 +1677,7 @@ fn the_last_cutout_moves_no_bird() {
     let (mut gui, records) = analyzing_at([390.0, 664.0]);
     send(&mut gui, (0..25).map(|photo| found_in(&records, photo)));
     let before = wait_for_birds(&mut gui);
+    let _ = cut_by_hand(&mut gui);
     gui.state_mut().views.collages.cut_out_last(false);
     send(&mut gui, [News::Ended(Ok(()))]);
     for _ in 0..40 {
@@ -2415,12 +2431,24 @@ fn birds_that_could_not_be_cut_out_are_tried_again() {
         gui.state().views.collages.has_all_pictures()
     });
     assert!(gui.state().views.collages.is_cutting());
-    gui.state_mut().cutting = None;
-    send(&mut gui, [News::AllCut(Err("no memory".into()))]);
+    let _ = cut_by_hand(&mut gui);
+    let left = Vec::from_iter(gui.state().cuts.iter().map(|cut| cut.number));
+    let problem = || Err(NoCutout::Model("no memory".into()));
+    send(
+        &mut gui,
+        left.iter().map(|bird| News::Cut(*bird, problem())),
+    );
     wait_for(&mut gui, "birds could not be cut out");
+    assert!(!gui.state().views.collages.is_cutting());
+    assert!(gui.state().cuts.is_empty());
     click(&mut gui, "Try again");
+    gui.step();
     assert!(!sees(&gui, "could not be cut out"));
-    assert!(gui.state().cutting.is_some());
+    // The worker that was there first may have told of one more bird meanwhile.
+    for bird in left {
+        let is_asked = gui.state().cuts.iter().any(|cut| cut.number == bird);
+        assert!(is_asked || gui.state().views.collages.has_cutout(bird));
+    }
 }
 
 #[test]
@@ -3592,9 +3620,6 @@ fn a_photo_shows_the_outline_of_its_birds() {
     let has_no_bones = |traced: &Result<Traced, String>| matches!(traced, Ok(traced) if matches!(traced.bones, Some(Err(_))));
     wait_for(&mut gui, has_no_bones, 0);
     assert!(!has(&gui, "Neck, "), "its outline stays, without bones");
-    let traced = Traced::of(&cutout, Some(Ok(joints)), 1400);
-    send(&mut gui, [News::Traced(number, Ok(traced))]);
-    assert!(has(&gui, "Neck, ") && has(&gui, "Beak, "));
     // Somebody can ask for the birds with a problem again.
     let problem =
         "cannot download the model for joints: https://example.org/model.onnx: the server is gone";
@@ -3611,6 +3636,11 @@ fn a_photo_shows_the_outline_of_its_birds() {
     wait_for(&mut gui, is_new, 0);
     gui.step();
     assert!(has(&gui, "Beaker could not find the bones. Try again"));
+    let traced = Traced::of(&cutout, Some(joints), 1400);
+    // A problem that comes after the bones is from an older attempt.
+    let late = News::Traced(number, Err(problem.into()));
+    send(&mut gui, [News::Traced(number, Ok(traced)), late]);
+    assert!(has(&gui, "Neck, ") && has(&gui, "Beak, "));
 }
 
 #[test]

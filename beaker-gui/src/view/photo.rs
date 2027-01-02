@@ -158,12 +158,8 @@ impl View for OnePhoto {
         let is_marked = super::is_marked(cx, self.is_marked(cx));
         let is_traced = is_marked && item.bird.is_some() && !layers::slow(cx).is_empty();
         if is_traced {
-            let cuts = self
-                .outlines
-                .ask(cx.collection, item, cx.settings.layers.has(Layer::Bones));
-            if !cuts.is_empty() {
-                cx.act(Action::Cut(cuts));
-            }
+            let has_bones = cx.settings.layers.has(Layer::Bones);
+            cx.cuts = self.outlines.missing(cx.collection, item, has_bones);
             if seen.is_at_rest {
                 layers::traced(&painter, cx, &self.outlines, item, seen.place, &marks);
             }

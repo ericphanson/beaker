@@ -117,8 +117,6 @@ pub enum Action {
 
     /// Changes the collage.
     Make(Make),
-    /// Cuts out these birds for the collage, and downloads the model for it if that is allowed.
-    Cut(Vec<Cut>),
     /// Reads parts of a photo for a collage.
     Excerpt(Excerpt),
     /// Gives a finished file to the owner: its name, its type and what is in it. On a phone it can go to the share sheet.
@@ -175,6 +173,8 @@ pub struct Cx<'a> {
     pub full: &'a mut FullPhotos,
     /// The pictures in this frame.
     pub painted: Vec<Painted>,
+    /// The birds that the page still needs, most urgent first. They are cut out with a model, which is downloaded for that.
+    pub cuts: Vec<Cut>,
     pub actions: Vec<Action>,
 }
 

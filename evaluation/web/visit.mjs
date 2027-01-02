@@ -19,7 +19,7 @@ import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { serve } from '../../beaker-gui/web/serve.mjs';
-import { LINES, loop, memory, playwright, sleep, watchTiles } from './slow.mjs';
+import { LINES, loop, memory, playwright, sleep, watchCuts, watchTiles } from './slow.mjs';
 
 const SIZES = { phone: { width: 390, height: 844, density: 3 }, desktop: { width: 1440, height: 900, density: 1 } };
 const EXAMPLES = join(import.meta.dirname, '../../beaker-gui/examples');
@@ -67,6 +67,7 @@ const watch = () => {
     first('tile', at);
     if (isLast && !wanted.size) tell('tiles', at);
   };
+  window.hasCut = () => tell('cut');
   const Real = Worker;
   window.Worker = class extends Real {
     constructor(...details) {
@@ -82,7 +83,7 @@ const watch = () => {
         const birds = (kind === 'Analyzed' && value[1].Ok?.birds) || [];
         if (birds.length) first('boxes');
         if (birds.some(bird => bird.species)) first('name');
-        if (['Ended', 'AllCut'].includes(kind)) tell(kind);
+        if (kind === 'Ended') tell(kind);
       });
     }
     postMessage(message, ...others) {
@@ -108,6 +109,7 @@ async function run(name, size, line, slower) {
   await context.exposeFunction('note', (what, at, value) => { notes.push({ what, at, value }); });
   await context.addInitScript(watch);
   await context.addInitScript(watchTiles);
+  await context.addInitScript(watchCuts);
   const heard = async (what, limit = 600_000) => {
     for (let wait = 0; wait < limit; wait += 20) {
       const found = notes.find(note => note.what === what);
@@ -176,7 +178,7 @@ async function run(name, size, line, slower) {
       result.own.files = files(start);
       start = Date.now();
       await page.evaluate(() => { location.hash = '#collages'; });
-      result.own.collage = await after('AllCut');
+      result.own.collage = await after('cut');
       result.own.MB = megabytes();
       [result.own.process, result.own.browser] = most;
     }

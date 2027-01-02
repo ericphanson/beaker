@@ -967,7 +967,7 @@ impl Collages {
             ui.add_space(if without_place.is_empty() { 8.0 } else { 4.0 });
             choose(ui, cx, Some(ui.available_width()));
         }
-        if let Some(problem) = &self.cast.problem {
+        if let Some(problem) = self.cast.problem() {
             ui.add_space(8.0);
             super::quiet(ui, &format!("The birds could not be cut out: {problem}"));
         }

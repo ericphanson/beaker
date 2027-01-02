@@ -6,7 +6,7 @@
 
 pub mod animation;
 #[cfg(not(target_arch = "wasm32"))]
-mod native;
+pub mod native;
 pub mod page;
 pub mod scene;
 #[cfg(target_arch = "wasm32")]

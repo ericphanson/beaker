@@ -158,9 +158,6 @@ pub struct App {
     message: Option<Message>,
     /// The collage of the photos before, until those that are open now have been found.
     last_collage: Option<(Collages, Vec<PathBuf>)>,
-    /// Birds are only cut out when a test sends their cutouts.
-    #[cfg(test)]
-    is_cut_by_hand: bool,
     /// The photos that were open before somebody started over, as long as that can be undone.
     left: Option<Vec<PathBuf>>,
     /// How far the view was scrolled in the last frame.
@@ -189,7 +186,7 @@ pub struct App {
     saving: Option<Saving>,
     /// Cuts out the birds of the collage, and those of the photo that is open.
     cutting: Option<work::Cutting>,
-    /// Those that have no cutout yet.
+    /// Those about which it has not told everything yet.
     cuts: Vec<Cut>,
     /// What is being written.
     wanted: Option<(Plan, Vec<Item>)>,
@@ -248,8 +245,6 @@ impl App {
             open: Open::default(),
             message: None,
             last_collage: None,
-            #[cfg(test)]
-            is_cut_by_hand: false,
             left: None,
             scrolled: 0.0,
             is_moving: false,
@@ -490,8 +485,7 @@ impl App {
         if self.has_fetched || self.has_fetched_first || !work::is_fast() {
             return;
         }
-        let is_working =
-            self.status.is_working() || self.saving.is_some() || self.cutting.is_some();
+        let is_working = self.status.is_working() || self.saving.is_some() || !self.cuts.is_empty();
         if is_working || self.is_moving || !self.tiles.is_complete() {
             self.quiet_since = None;
             return;
@@ -754,27 +748,23 @@ impl App {
             News::Cut(number, cutout) => {
                 let is_round = cutout.as_ref().is_ok_and(|cutout| cutout.is_round);
                 cutouts::note(&mut self.cuts, number, is_round);
+                self.note_cuts();
                 self.views.collages.put(ctx, number, cutout);
             }
             News::Traced(number, traced) => {
                 outline::note(&mut self.cuts, number, &traced);
+                self.note_cuts();
                 self.views.photo.outlines.put(number, traced);
             }
             News::Joints(number, joints) => {
                 self.cuts.retain(|cut| cut.number != number);
+                self.note_cuts();
                 self.views.collages.put_joints(number, joints);
             }
             News::Excerpt(bird, closeness, detail) => {
                 self.views.collages.see(ctx, bird, closeness, detail);
             }
             News::Cutting(event) => self.status.hear_cutting(event),
-            News::AllCut(result) => {
-                (self.cutting, self.cuts) = (None, Vec::new());
-                self.status.end_cutting(None);
-                let problem = result.as_ref().err().map(String::as_str);
-                self.views.photo.outlines.end(problem);
-                self.views.collages.end(result);
-            }
             News::Given(Ok(name)) => self.say(ctx, format!("Saved {name}"), None),
             News::Given(Err(problem)) => {
                 (self.status.trouble, self.status.is_seen) = (Some(problem), false);
@@ -785,6 +775,36 @@ impl App {
                 self.nav.open(Over::Work);
             }
         }
+    }
+
+    /// Once every bird has its answer, nobody waits for the models of the cutouts any more.
+    fn note_cuts(&mut self) {
+        if self.cuts.is_empty() {
+            self.status.end_cutting(None);
+        }
+    }
+
+    /// Sends these birds, which the open page needs, unless they are on their way already. Those of the page before come after them.
+    /// Returns whether it did.
+    fn cut(&mut self, mut cuts: Vec<Cut>) -> bool {
+        let is_outline = |cut: &Cut| Outlines::is_own(cut.number);
+        let Some(is_for_photo) = cuts.first().map(is_outline) else {
+            return false;
+        };
+        let others = self.cuts.iter();
+        let others = others.filter(|cut| is_outline(cut) != is_for_photo);
+        cuts.extend(others.cloned());
+        let what = |cut: &Cut| (cut.number, cut.has_cutout, cut.with_joints);
+        if cuts.iter().map(what).eq(self.cuts.iter().map(what)) {
+            return false;
+        }
+        self.cuts.clone_from(&cuts);
+        let start = || {
+            let options = self.settings.options.clone();
+            work::Cutting::start(options, self.kept.clone(), self.post.clone())
+        };
+        self.cutting.get_or_insert_with(start).replace(cuts);
+        true
     }
 
     fn know(&mut self, known: Known) {
@@ -1054,6 +1074,10 @@ impl App {
                 let before = self.settings.options.clone();
                 self.set(|own| *own = *settings);
                 self.collection.set_rules(self.settings.rules);
+                if self.settings.options != before {
+                    // The next birds need models for these options.
+                    (self.cutting, self.cuts) = (None, Vec::new());
+                }
                 let now = &self.settings.options;
                 let is_fresh = before.fresh_examples || now.fresh_examples;
                 let is_about_these = match self.has_examples {
@@ -1191,30 +1215,6 @@ impl App {
                     let plays = !self.views.collages.is_paused();
                     self.set(|settings| settings.plays = plays);
                 }
-            }
-            Action::Cut(cuts) => {
-                let is_outline = |cut: &Cut| Outlines::is_own(cut.number);
-                let is_for_photo = cuts.iter().any(is_outline);
-                self.cuts.retain(|cut| is_outline(cut) != is_for_photo);
-                let others = std::mem::replace(&mut self.cuts, cuts);
-                self.cuts.extend(others);
-                // The collage waits until the photo that is open has its outlines.
-                if !is_for_photo {
-                    let last = self.cuts.iter().rev();
-                    let count = last.take_while(|cut| is_outline(cut)).count();
-                    self.cuts.rotate_right(count);
-                }
-                #[cfg(test)]
-                if self.is_cut_by_hand {
-                    return;
-                }
-                // This stops the work before it.
-                self.cutting = Some(work::cut(
-                    self.cuts.clone(),
-                    self.settings.options.clone(),
-                    self.kept.clone(),
-                    self.post.clone(),
-                ));
             }
             Action::Excerpt(excerpt) => work::excerpt(excerpt, self.post.clone()),
             Action::Give(name, mime, bytes, is_shared) => {
@@ -1530,13 +1530,14 @@ impl App {
         if let Some(soon) = self.status.wait.go_on(rest, time) {
             ctx.request_repaint_after(soon);
         }
-        let actions = self.draw(ui);
+        let (actions, cuts) = self.draw(ui);
         if let Some(recipe) = self.views.collages.recipe(&self.settings.collage) {
             self.set(|settings| settings.collage = recipe);
         }
         self.tiles.end_frame(&self.collection);
         self.full.end_frame(&self.collection);
-        let has_actions = !actions.is_empty();
+        let has_cuts = self.cut(cuts);
+        let has_actions = has_cuts || !actions.is_empty();
         for action in actions {
             self.apply(action, &ctx);
         }
@@ -1586,7 +1587,7 @@ impl App {
         }
     }
 
-    fn draw(&mut self, ui: &mut Ui) -> Vec<Action> {
+    fn draw(&mut self, ui: &mut Ui) -> (Vec<Action>, Vec<Cut>) {
         self.status.is_seen |= self.nav.over == Some(Over::Work) && !self.status.is_working();
         let area = ui.ctx().content_rect();
         let frame = Frame::of(ui.ctx());
@@ -1633,6 +1634,7 @@ impl App {
             tiles: &mut self.tiles,
             full: &mut self.full,
             painted: Vec::new(),
+            cuts: Vec::new(),
             actions: Vec::new(),
         };
         if is_empty {
@@ -1769,9 +1771,9 @@ impl App {
         }
         self.is_moving = cx.scrolled != self.scrolled;
         self.scrolled = cx.scrolled;
-        let actions = cx.actions;
+        let (actions, cuts) = (cx.actions, cx.cuts);
         (self.views, self.sheets) = (views, sheets);
-        actions
+        (actions, cuts)
     }
 }
 

@@ -8,7 +8,7 @@ use beaker::collage::joints::Joints;
 use beaker::joints::BIRDS;
 use beaker::watch::Watch;
 
-use crate::collage::cutouts::{Cut, Cutout};
+use crate::collage::cutouts::{Cut, Cutout, NoCutout};
 use crate::outline::{Outlines, Traced, SIDE};
 
 /// What a bird needs next. Beaker takes the steps in this order: what needs no model is never behind a model that is still
@@ -21,11 +21,12 @@ pub enum Step {
     Joints,
 }
 
-/// What the page gets to know about a bird.
+/// What the page gets to know about a bird. Each bird in the list gets its own answer, also if it can't be cut out, so the page
+/// never has to hear that the work is over.
 #[derive(Debug)]
 pub enum Told {
     /// For a collage.
-    Cutout(Result<Box<Cutout>, String>),
+    Cutout(Result<Box<Cutout>, NoCutout>),
     Traced(Result<Traced, String>),
     /// For a bird whose cutout the page has: its joints in fractions of the photo's width, if beaker finds them.
     Joints(Option<Box<Joints>>),
@@ -38,12 +39,23 @@ pub fn problem(error: &Error, watch: &Watch) -> Result<String> {
     Ok(format!("{error:#}"))
 }
 
+/// The answer for a bird if the model that it needs next doesn't work.
+pub fn failed(cut: &Cut, problem: &str) -> Told {
+    match (Outlines::is_own(cut.number), cut.has_cutout) {
+        // An outline that the page has already stays.
+        (true, _) => Told::Traced(Err(problem.into())),
+        // The joints are guessed from the outline, as if the detector had found none.
+        (false, true) => Told::Joints(None),
+        (false, false) => Told::Cutout(Err(NoCutout::Model(problem.into()))),
+    }
+}
+
 /// In fractions of the photo's width.
 fn on_photo(joints: Joints, cut: &Cut) -> Joints {
     joints.moved(|at| at * (1.0 / cut.width as f32))
 }
 
-/// The birds that are not done.
+/// The birds that are not done. One leaves the list only with its answer, or if the page does not want it any more.
 #[derive(Default)]
 pub struct Cuts {
     left: Vec<Cut>,
@@ -55,15 +67,7 @@ pub struct Cuts {
 }
 
 impl Cuts {
-    pub fn new(left: Vec<Cut>) -> Self {
-        Self {
-            left,
-            ..Self::default()
-        }
-    }
-
     /// The page wants these birds now. It may want the joints of a bird only now.
-    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub fn replace(&mut self, left: Vec<Cut>) {
         let is_left = |number: &u32| left.iter().any(|cut| cut.number == *number);
         self.joints.retain(|number, _| is_left(number));
@@ -95,23 +99,21 @@ impl Cuts {
     }
 
     /// Takes the joints that are stored, or nothing if there are none.
-    pub fn know(&mut self, cut: &Cut, joints: Option<Option<Joints>>) -> Option<Told> {
+    pub fn know(&mut self, cut: &Cut, joints: Option<Option<Joints>>) -> Option<(u32, Told)> {
         self.joints.insert(cut.number, joints);
         let joints = joints.filter(|_| cut.has_cutout)?;
         self.left.retain(|own| own.number != cut.number);
-        Some(Told::Joints(
-            joints.map(|joints| on_photo(joints, cut).into()),
-        ))
+        let joints = joints.map(|joints| on_photo(joints, cut).into());
+        Some((cut.number, Told::Joints(joints)))
     }
 
     /// The cutout of a bird that only lacks its joints.
-    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub fn cutout(&self, cut: &Cut) -> Option<Cutout> {
         self.cutouts.get(&cut.number).cloned()
     }
 
     /// Takes the cutout of a bird, a round piece of its photo, or why there is none.
-    pub fn put(&mut self, cut: &Cut, cutout: Result<Cutout>) -> Option<Told> {
+    pub fn put(&mut self, cut: &Cut, cutout: Result<Cutout>) -> Option<(u32, Told)> {
         let number = cut.number;
         let cutout = cutout.map(|cutout| cutout.of(cut));
         let is_round = cutout.as_ref().is_ok_and(|cutout| cutout.is_round);
@@ -129,56 +131,62 @@ impl Cuts {
         self.left.retain(|own| own.number != number || waits);
         let cutout = cutout.map_err(|error| format!("{error:#}"));
         if !is_outline {
+            let cutout = cutout.map_err(NoCutout::Bird);
             let joints = joints.flatten().filter(|_| !is_round);
             let with_joints = |cutout: Cutout| match joints {
                 Some(joints) => cutout.with_joints(joints, cut.width),
                 None => cutout,
             };
-            return Some(Told::Cutout(cutout.map(with_joints).map(Box::new)));
+            let cutout = cutout.map(with_joints).map(Box::new);
+            return Some((number, Told::Cutout(cutout)));
         }
         // The round piece has no outline.
-        let trace = |cutout: Cutout| Traced::of(&cutout, joints.map(Ok), cut.width);
-        (!is_round).then(|| Told::Traced(cutout.map(trace)))
+        let trace = |cutout: Cutout| Traced::of(&cutout, joints, cut.width);
+        (!is_round).then(|| (number, Told::Traced(cutout.map(trace))))
     }
 
-    /// The birds that only lack their joints. They are still here until `join`.
-    pub fn without_joints(&self) -> Vec<Cut> {
+    /// The birds that need this step next.
+    pub fn at(&self, step: Step) -> Vec<Cut> {
         let mut cuts = self.left.clone();
-        cuts.retain(|cut| self.step(cut) == Step::Joints);
+        cuts.retain(|cut| self.step(cut) == step);
         cuts
     }
 
     /// Those of one photo for which the model is asked next. A whole flock would take too long, because nothing else can be done
     /// meanwhile.
     pub fn group(&self, path: &Path) -> Vec<Cut> {
-        let mut cuts = self.without_joints();
+        let mut cuts = self.at(Step::Joints);
         cuts.retain(|cut| cut.path == path);
         cuts.truncate(BIRDS);
         cuts
     }
 
-    /// Takes the joints of these birds, or why there are none. Nothing remembers a problem, so that somebody can try again.
-    pub fn join(
-        &mut self,
-        cuts: &[Cut],
-        found: &Result<Vec<Option<Joints>>, String>,
-    ) -> Vec<(u32, Told)> {
+    /// Takes the joints of these birds.
+    pub fn join(&mut self, cuts: &[Cut], found: &[Option<Joints>]) -> Vec<(u32, Told)> {
         let mut told = Vec::new();
-        for (k, cut) in cuts.iter().enumerate() {
-            self.left.retain(|own| own.number != cut.number);
-            // The page may be at another photo by now.
-            if let Some(cutout) = self.cutouts.remove(&cut.number) {
-                let joints = found.as_ref().map(|all| all[k]).map_err(String::clone);
-                let traced = Traced::of(&cutout, Some(joints), cut.width);
-                told.push((cut.number, Told::Traced(Ok(traced))));
+        for (cut, joints) in cuts.iter().zip(found) {
+            let answer = if let Some(cutout) = self.cutouts.remove(&cut.number) {
+                let traced = Traced::of(&cutout, Some(*joints), cut.width);
+                Told::Traced(Ok(traced))
             } else if cut.has_cutout {
-                // Without an answer, they are guessed from the outline, as if there were none.
-                let joints = found.as_ref().ok().and_then(|all| all[k]);
-                let joints = joints.map(|joints| on_photo(joints, cut).into());
-                told.push((cut.number, Told::Joints(joints)));
-            }
+                Told::Joints(joints.map(|joints| on_photo(joints, cut).into()))
+            } else {
+                // The page has left this photo. If it has come back since, the bird is in the list again, and begins anew.
+                continue;
+            };
+            self.left.retain(|own| own.number != cut.number);
+            told.push((cut.number, answer));
         }
         told
+    }
+
+    /// The model that these birds need next doesn't work. Nothing remembers that, so that somebody can try again.
+    pub fn fail(&mut self, cuts: &[Cut], problem: &str) -> Vec<(u32, Told)> {
+        let is_one = |number: u32| cuts.iter().any(|cut| cut.number == number);
+        self.left.retain(|own| !is_one(own.number));
+        self.cutouts.retain(|number, _| !is_one(*number));
+        let told = cuts.iter().map(|cut| (cut.number, failed(cut, problem)));
+        told.collect()
     }
 }
 
@@ -194,6 +202,12 @@ mod tests {
 
     /// The number of the first bird of a photo. Those of a collage begin with 0.
     const PHOTO: u32 = 1 << 31;
+
+    fn wanted(left: Vec<Cut>) -> Cuts {
+        let mut cuts = Cuts::default();
+        cuts.replace(left);
+        cuts
+    }
 
     fn cut(number: u32, path: &str, with_joints: bool) -> Cut {
         Cut {
@@ -228,7 +242,9 @@ mod tests {
         if step == Step::Look && cut.with_joints {
             cuts.know(&cut, None);
         }
-        cuts.put(&cut, cutout(is_round))
+        let (told_of, told) = cuts.put(&cut, cutout(is_round))?;
+        assert_eq!(told_of, number);
+        Some(told)
     }
 
     /// Whether there is an outline, and whether there are bones with it, or a reason why not.
@@ -243,7 +259,7 @@ mod tests {
     #[test]
     fn a_bird_that_lacks_its_joints_holds_up_no_other_one() {
         let collage = [0, 1, 2].map(|number| cut(number, "other.jpg", false));
-        let mut cuts = Cuts::new([vec![cut(PHOTO, "photo.jpg", true)], collage.into()].concat());
+        let mut cuts = wanted([vec![cut(PHOTO, "photo.jpg", true)], collage.into()].concat());
         // All have a round piece before the first model is there.
         assert!(cuts.has_before(Step::Cut));
         assert!(put(&mut cuts, Step::Look, PHOTO, true).is_none());
@@ -263,7 +279,7 @@ mod tests {
         assert_eq!(cuts.next().unwrap().0, Step::Joints);
         assert!(!cuts.has_before(Step::Joints));
         let birds = cuts.group("photo.jpg".as_ref());
-        let mut told = cuts.join(&birds, &Ok(vec![joints()]));
+        let mut told = cuts.join(&birds, &[joints()]);
         assert_eq!((birds.len(), told.len()), (1, 1));
         let (number, told) = told.remove(0);
         assert_eq!((number, traced(Some(told))), (PHOTO, Some(Some(true))));
@@ -273,10 +289,10 @@ mod tests {
     #[test]
     fn birds_of_a_collage_get_their_joints_later() {
         // Those that are stored come with the cutout.
-        let mut cuts = Cuts::new(vec![cut(0, "photo.jpg", true)]);
+        let mut cuts = wanted(vec![cut(0, "photo.jpg", true)]);
         let (_, own) = cuts.next().unwrap();
         assert!(cuts.know(&own, Some(joints())).is_none());
-        let Some(Told::Cutout(Ok(whole))) = cuts.put(&own, cutout(false)) else {
+        let Some((0, Told::Cutout(Ok(whole)))) = cuts.put(&own, cutout(false)) else {
             panic!("there is no cutout");
         };
         let known = whole.about.joints.unwrap();
@@ -287,14 +303,14 @@ mod tests {
             has_cutout: true,
             ..cut(number, "photo.jpg", true)
         };
-        let mut cuts = Cuts::new([0, 1].map(without_joints).into());
+        let mut cuts = wanted([0, 1].map(without_joints).into());
         for _ in 0..2 {
             let (step, cut) = cuts.next().unwrap();
             assert_eq!(step, Step::Look);
             assert!(cuts.know(&cut, None).is_none());
         }
         let birds = cuts.group("photo.jpg".as_ref());
-        let told = cuts.join(&birds, &Ok(vec![joints(), None]));
+        let told = cuts.join(&birds, &[joints(), None]);
         let told = Vec::from_iter(told.into_iter().map(|(number, told)| match told {
             Told::Joints(joints) => (number, joints),
             _ => panic!("only the joints are missing"),
@@ -308,15 +324,15 @@ mod tests {
         assert!(cuts.next().is_none());
 
         // If they are stored, no model is needed.
-        let mut cuts = Cuts::new(vec![without_joints(0)]);
+        let mut cuts = wanted(vec![without_joints(0)]);
         let (_, own) = cuts.next().unwrap();
         let told = cuts.know(&own, Some(None));
-        assert!(matches!(told, Some(Told::Joints(None))) && cuts.next().is_none());
+        assert!(matches!(told, Some((0, Told::Joints(None)))) && cuts.next().is_none());
     }
 
     #[test]
     fn what_is_stored_appears_while_a_model_is_opened() {
-        let mut cuts = Cuts::new(vec![cut(PHOTO, "one.jpg", true)]);
+        let mut cuts = wanted(vec![cut(PHOTO, "one.jpg", true)]);
         put(&mut cuts, Step::Look, PHOTO, false);
         assert!(!cuts.has_before(Step::Joints));
         // Somebody goes to another photo, whose cutout and joints are stored.
@@ -324,7 +340,7 @@ mod tests {
         assert!(cuts.has_before(Step::Joints));
         let (_, two) = cuts.next().unwrap();
         cuts.know(&two, Some(joints()));
-        let told = cuts.put(&two, cutout(false));
+        let told = cuts.put(&two, cutout(false)).map(|(_, told)| told);
         assert_eq!(traced(told), Some(Some(true)));
         assert!(cuts.next().is_none());
     }
@@ -332,27 +348,46 @@ mod tests {
     #[test]
     fn bones_can_be_asked_for_while_the_bird_is_cut_out() {
         for stored in [None, Some(joints())] {
-            let mut cuts = Cuts::new(vec![cut(PHOTO, "photo.jpg", false)]);
+            let mut cuts = wanted(vec![cut(PHOTO, "photo.jpg", false)]);
             put(&mut cuts, Step::Look, PHOTO, true);
             let (_, running) = cuts.next().unwrap();
             cuts.replace(vec![cut(PHOTO, "photo.jpg", true)]);
-            assert_eq!(traced(cuts.put(&running, cutout(false))), Some(None));
+            let told = cuts.put(&running, cutout(false)).map(|(_, told)| told);
+            assert_eq!(traced(told), Some(None));
             // No model is needed if its joints are stored.
             let (step, cut) = cuts.next().unwrap();
             assert_eq!(step, Step::Look);
             cuts.know(&cut, stored);
             let own = cuts.cutout(&cut).unwrap();
-            let told = cuts.put(&cut, Ok(own));
+            let told = cuts.put(&cut, Ok(own)).map(|(_, told)| told);
             assert_eq!(traced(told), Some(stored.map(|_| true)));
             let next = cuts.next().map(|(step, _)| step);
             assert_eq!(next, stored.is_none().then_some(Step::Joints));
         }
     }
 
+    /// Somebody goes to another photo and back while the model looks for the joints.
+    #[test]
+    fn a_bird_that_is_wanted_again_meanwhile_is_not_forgotten() {
+        let photo = vec![cut(PHOTO, "one.jpg", true)];
+        let mut cuts = wanted(photo.clone());
+        put(&mut cuts, Step::Look, PHOTO, false);
+        let birds = cuts.group("one.jpg".as_ref());
+        cuts.replace(vec![cut(PHOTO + 1, "two.jpg", true)]);
+        cuts.replace(photo);
+        // Its outline was dropped, so the joints alone are no answer.
+        assert!(cuts.join(&birds, &[joints()]).is_empty());
+        let (_, own) = cuts.next().expect("it is still wanted");
+        cuts.know(&own, Some(joints()));
+        let told = cuts.put(&own, cutout(false)).map(|(_, told)| told);
+        assert_eq!(traced(told), Some(Some(true)));
+        assert!(cuts.next().is_none());
+    }
+
     #[test]
     fn a_flock_lets_others_go_first() {
         let flock = (0..20).map(|k| cut(PHOTO + k, "flock.jpg", true));
-        let mut cuts = Cuts::new(flock.collect());
+        let mut cuts = wanted(flock.collect());
         for k in 0..20 {
             put(&mut cuts, Step::Look, PHOTO + k, false);
         }
@@ -360,7 +395,7 @@ mod tests {
         while let Some((Step::Joints, cut)) = cuts.next() {
             let birds = cuts.group(&cut.path);
             sizes.push(birds.len());
-            let found = Ok(vec![joints(); birds.len()]);
+            let found = vec![joints(); birds.len()];
             assert_eq!(cuts.join(&birds, &found).len(), birds.len());
         }
         assert_eq!(sizes, [8, 8, 4]);
@@ -374,7 +409,7 @@ mod tests {
             cut(PHOTO, "photo.jpg", true),
             cut(PHOTO + 1, "photo.jpg", true),
         ];
-        let mut cuts = Cuts::new(page.clone());
+        let mut cuts = wanted(page.clone());
         for (k, left) in [(0, 2), (1, 2)] {
             let Some(Told::Traced(traced)) = put(&mut cuts, Step::Look, PHOTO + k, false) else {
                 panic!("there is no outline");
@@ -383,7 +418,7 @@ mod tests {
             assert_eq!(page.len(), left);
         }
         let birds = cuts.group("photo.jpg".as_ref());
-        let told = cuts.join(&birds, &Ok(vec![joints(), None]));
+        let told = cuts.join(&birds, &[joints(), None]);
         for (left, (number, told)) in [1, 0].into_iter().zip(told) {
             let Told::Traced(traced) = told else {
                 panic!("there are no bones");
@@ -415,22 +450,45 @@ mod tests {
         assert!(problem(&error, &watch).is_err());
     }
 
+    /// Nothing is remembered about that, so each of them can be asked for again.
     #[test]
-    fn a_problem_is_forgotten() {
-        let again = || vec![cut(PHOTO, "photo.jpg", true)];
-        let mut cuts = Cuts::new(again());
-        for found in [Err("no connection".to_owned()), Ok(vec![joints()])] {
-            put(&mut cuts, Step::Look, PHOTO, false);
-            let birds = cuts.without_joints();
-            let (_, told) = cuts.join(&birds, &found).remove(0);
-            assert_eq!(traced(Some(told)), Some(Some(found.is_ok())));
+    fn if_a_model_does_not_work_each_bird_that_needs_it_hears_why() {
+        let without_joints = Cut {
+            has_cutout: true,
+            ..cut(1, "photo.jpg", true)
+        };
+        let all = || {
+            vec![
+                cut(0, "photo.jpg", false),
+                without_joints.clone(),
+                cut(PHOTO, "photo.jpg", true),
+            ]
+        };
+        let mut cuts = wanted(all());
+        for _ in 0..2 {
+            cuts.know(&without_joints, None);
+            put(&mut cuts, Step::Look, 0, true);
+            put(&mut cuts, Step::Look, PHOTO, true);
+            let birds = cuts.at(Step::Cut);
+            let told = cuts.fail(&birds, "no memory");
+            let problem = NoCutout::Model("no memory".into());
+            let [(0, Told::Cutout(Err(own))), (PHOTO, Told::Traced(Err(other)))] = &told[..] else {
+                panic!("{told:?}");
+            };
+            assert_eq!((own, other.as_str()), (&problem, "no memory"));
+            // The other model may work.
+            let birds = cuts.at(Step::Joints);
+            let told = cuts.fail(&birds, "no memory");
+            assert!(matches!(told[..], [(1, Told::Joints(None))]), "{told:?}");
             assert!(cuts.next().is_none());
-            cuts.replace(again());
+            cuts.replace(all());
         }
-        // The same for a bird that cannot be cut out.
+        // A bird without a cutout of its own is not the model's fault.
         let (_, bird) = cuts.next().unwrap();
         let told = cuts.put(&bird, Err(anyhow!("the photo is gone")));
-        assert!(matches!(told, Some(Told::Traced(Err(_)))));
-        assert!(cuts.next().is_none());
+        assert!(matches!(
+            told,
+            Some((0, Told::Cutout(Err(NoCutout::Bird(_)))))
+        ));
     }
 }

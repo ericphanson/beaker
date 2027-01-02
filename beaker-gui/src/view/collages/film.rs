@@ -73,9 +73,10 @@ impl Film {
         all.map(|(id, picture)| (*id, &picture.plan))
     }
 
+    /// The pictures that the studio works on.
     #[cfg(test)]
-    pub fn is_drawing(&self) -> bool {
-        !self.ordered.is_empty()
+    pub fn ordered(&self) -> impl Iterator<Item = u32> + '_ {
+        self.ordered.iter().map(|(id, ..)| *id)
     }
 
     /// Whether a picture is on the screen.

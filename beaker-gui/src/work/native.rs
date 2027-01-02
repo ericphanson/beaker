@@ -2,14 +2,16 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io::Read as _;
+use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
+use std::slice;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Error, Result};
 use beaker::collage::cut_out;
 use beaker::collage::joints::Joints;
 use beaker::cutout::Cutter;
@@ -46,6 +48,9 @@ pub use save::save;
 
 /// Pictures for tiles that are made at the same time, beside the photos that are being analyzed.
 const TILE_MAKERS: usize = 4;
+
+/// Models for cutouts stay open for so long after the last bird, because other birds are often wanted soon.
+const REST: Duration = Duration::from_secs(10);
 
 /// The longest side of the picture of a whole photo that goes to the graphics card.
 const SCREEN: u32 = 4096;
@@ -632,140 +637,187 @@ pub fn excerpt(Excerpt { bird, path, parts }: Excerpt, post: Post) {
     });
 }
 
-pub type Cutting = Handle;
+/// Cuts out the birds of the last list until this is dropped.
+pub struct Cutting {
+    _work: Handle,
+    lists: Sender<Vec<Cut>>,
+}
 
-/// Tells which birds are here for a collage, and cuts out the others.
-pub fn cut(cuts: Vec<Cut>, options: Options, kept: Arc<Kept>, post: Post) -> Handle {
-    start(move |stop| {
-        let watch = Watch {
-            tell: &|event| post.send(News::Cutting(event)),
-            stop,
-        };
-        let result = cut_all(cuts, &options, &kept, &post, &watch);
-        if !watch.is_stopped() {
-            post.send(News::AllCut(result.map_err(|error| format!("{error:#}"))));
-        }
-    })
+impl Cutting {
+    pub fn start(options: Options, kept: Arc<Kept>, post: Post) -> Self {
+        let (lists, wanted) = channel();
+        let work = start(move |stop| cut_all(&wanted, &options, &kept, &post, stop));
+        Self { _work: work, lists }
+    }
+
+    pub fn replace(&self, cuts: Vec<Cut>) {
+        let _ = self.lists.send(cuts);
+    }
+
+    /// A test does the work.
+    #[cfg(test)]
+    pub fn by_hand() -> (Self, Receiver<Vec<Cut>>) {
+        let (lists, wanted) = channel();
+        let work = Handle(Stop::default());
+        (Self { _work: work, lists }, wanted)
+    }
 }
 
 fn cut_all(
-    cuts: Vec<Cut>,
+    lists: &Receiver<Vec<Cut>>,
     options: &Options,
     kept: &Kept,
     post: &Post,
-    watch: &Watch,
-) -> Result<()> {
-    let tell = |number: u32, told: Told| {
-        post.send(match told {
-            Told::Cutout(cutout) => News::Cut(number, cutout),
-            Told::Traced(traced) => News::Traced(number, traced),
-            Told::Joints(joints) => News::Joints(number, joints),
-        });
+    stop: &AtomicBool,
+) {
+    let watch = Watch {
+        tell: &|event| post.send(News::Cutting(event)),
+        stop,
     };
-    let all = Mutex::new(Cuts::new(cuts.clone()));
-    let all = || all.lock().unwrap_or_else(PoisonError::into_inner);
-    let put = |cut: &Cut, cutout: Result<Cutout>| {
-        let told = all().put(cut, cutout);
-        if let Some(told) = told {
-            tell(cut.number, told);
-        }
-    };
-    let look = |cut: &Cut| {
-        if cut.with_joints {
-            let joints = known_joints(cut, kept);
-            let told = all().know(cut, joints);
-            if let Some(told) = told {
-                tell(cut.number, told);
+    let mut cuts = Cuts::default();
+    let mut tools = Tools::default();
+    while !watch.is_stopped() {
+        let next = cuts.next();
+        let wait = next.as_ref().map_or(REST, |_| Duration::ZERO);
+        let (step, cut) = match (lists.recv_timeout(wait), next) {
+            (Ok(list), _) => {
+                cuts.replace(list);
+                continue;
             }
+            (Err(_), None) => {
+                // Open models take a lot of memory.
+                tools = Tools::default();
+                continue;
+            }
+            (Err(_), Some(next)) => next,
+        };
+        let told = match step {
+            Step::Look => Ok(look(&mut cuts, kept)),
+            Step::Cut => tools.cut(&cut, options, kept, &watch).map(|cutout| {
+                let told = cuts.put(&cut, cutout);
+                told.into_iter().collect()
+            }),
+            Step::Joints => tools.find_joints(&cut.path, &mut cuts, options, kept, &watch),
+        };
+        // All birds that need this model next have the same problem.
+        let told = told.or_else(|error| {
+            let problem = problem(&error, &watch)?;
+            Ok::<_, Error>(cuts.fail(&cuts.at(step), &problem))
+        });
+        for (number, told) in told.into_iter().flatten() {
+            post.send(News::told(number, told));
         }
-        if cut.has_cutout {
-            return;
-        }
-        let known = kept.cutout(&cutout_name(cut));
-        let known = known.and_then(|file| Cutout::read(&file));
+    }
+}
+
+/// Tells what is there about the next birds without a model. Those without a cutout get a round piece of their photo.
+fn look(cuts: &mut Cuts, kept: &Kept) -> Vec<(u32, Told)> {
+    let look = |cut: &Cut, known: Option<Cutout>| {
+        let stored = || Cutout::read(&kept.cutout(&cutout_name(cut))?);
         let round = || {
             let photo = photo::read(&cut.path)?;
             Cutout::round(&photo, &cut.bird).context("the bird is too small")
         };
-        put(cut, known.map_or_else(round, Ok));
+        let cutout = || known.or_else(stored).map_or_else(round, Ok);
+        let joints = cut.with_joints.then(|| known_joints(cut, kept));
+        (joints, (!cut.has_cutout).then(cutout))
     };
-    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut birds = cuts.at(Step::Look);
+    birds.truncate(TILE_MAKERS);
+    let mut told = Vec::new();
     thread::scope(|scope| {
-        for _ in 0..TILE_MAKERS.min(cuts.len()) {
-            scope.spawn(|| {
-                while let Some(cut) = cuts.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    if watch.is_stopped() {
-                        return;
-                    }
-                    if !cut.has_round {
-                        look(cut);
-                    }
-                }
-            });
+        let all = birds.iter().map(|cut| {
+            let known = cuts.cutout(cut);
+            (cut, scope.spawn(move || look(cut, known)))
+        });
+        for (cut, found) in Vec::from_iter(all) {
+            let (joints, cutout) = found.join().unwrap_or_else(|panic| resume_unwind(panic));
+            told.extend(joints.and_then(|joints| cuts.know(cut, joints)));
+            told.extend(cutout.and_then(|cutout| cuts.put(cut, cutout)));
         }
     });
-    let session = session::Options {
-        device: options.device,
-        threads: options.threads,
-    };
-    let (mut cutter, mut finder) = (None, None);
-    // The birds of a flock usually come one after the other.
-    let mut open: Option<(PathBuf, Photo)> = None;
-    loop {
-        watch.check()?;
-        let Some((step, cut)) = all().next() else {
-            return Ok(());
-        };
-        let photo = match open.take().filter(|(path, _)| *path == cut.path) {
-            Some((_, photo)) => Ok(photo),
-            None => photo::read(&cut.path),
-        };
-        match step {
-            Step::Look => look(&cut),
-            Step::Cut => {
-                if cutter.is_none() {
-                    let file = Choice::from_env(Role::Cutout);
-                    let file = models::locate(Role::Cutout, &file, watch)?;
-                    cutter = Some(Cutter::new(Model::open(&file, session, watch)?)?);
-                }
-                let (_, photo) = open.insert((cut.path.clone(), photo?));
-                let birds = std::slice::from_ref(&cut.bird);
-                let birds = cutter
-                    .as_ref()
-                    .map(|cutter| cut_out(photo, birds, cutter, Some(MOST)));
-                let bird = birds.transpose()?.into_iter().flatten().flatten().next();
-                let cutout = bird.map(|bird| Cutout::new(&bird, false));
-                if let Some(file) = cutout.as_ref().and_then(Cutout::file) {
-                    kept.keep_cutout(&cutout_name(&cut), &file);
-                }
-                put(&cut, cutout.context(NO_OUTLINE));
-            }
-            Step::Joints => {
-                let birds = all().group(&cut.path);
-                let boxes = Vec::from_iter(birds.iter().map(|cut| cut.bird.body.bbox));
-                let finder = finder.get_or_insert_with(|| {
-                    let [detector, head] = [Role::Detect, Role::Joints].map(Choice::from_env);
-                    Finder::open(&detector, &head, options.threads, watch)
-                });
-                let finder = finder.as_ref().map_err(|error| anyhow!("{error:#}"));
-                let photo = photo.map(|photo| &open.insert((cut.path.clone(), photo)).1);
-                let found = finder.and_then(|finder| finder.find(photo?, &boxes));
-                let found = match found {
-                    Ok(found) => Ok(found),
-                    Err(error) => Err(problem(&error, watch)?),
+    told
+}
+
+/// The models that are open, and the photo that was read last, because the birds of a flock usually come one after the other.
+#[derive(Default)]
+struct Tools {
+    cutter: Option<Cutter>,
+    finder: Option<Finder>,
+    photo: Option<(PathBuf, Photo)>,
+}
+
+impl Tools {
+    /// Fails if the model doesn't work. The result is an error if only this bird has no cutout.
+    fn cut(
+        &mut self,
+        cut: &Cut,
+        options: &Options,
+        kept: &Kept,
+        watch: &Watch,
+    ) -> Result<Result<Cutout>> {
+        let cutter = match &mut self.cutter {
+            Some(cutter) => cutter,
+            none => {
+                let session = session::Options {
+                    device: options.device,
+                    threads: options.threads,
                 };
-                for (cut, joints) in birds.iter().zip(found.iter().flatten()) {
-                    if let Some(file) = joints_file(cut, *joints) {
-                        kept.keep_cutout(&joints_name(cut), &file);
-                    }
-                }
-                let told = all().join(&birds, &found);
-                for (number, told) in told {
-                    tell(number, told);
-                }
+                let file = Choice::from_env(Role::Cutout);
+                let file = models::locate(Role::Cutout, &file, watch)?;
+                none.insert(Cutter::new(Model::open(&file, session, watch)?)?)
+            }
+        };
+        let photo = match read_again(&mut self.photo, &cut.path) {
+            Ok(photo) => photo,
+            Err(error) => return Ok(Err(error)),
+        };
+        let birds = cut_out(photo, slice::from_ref(&cut.bird), cutter, Some(MOST))?;
+        let bird = birds.into_iter().flatten().next();
+        let cutout = bird.map(|bird| Cutout::new(&bird, false));
+        if let Some(file) = cutout.as_ref().and_then(Cutout::file) {
+            kept.keep_cutout(&cutout_name(cut), &file);
+        }
+        Ok(cutout.context(NO_OUTLINE))
+    }
+
+    /// Looks for the joints of birds in this photo. Fails if the model doesn't work.
+    fn find_joints(
+        &mut self,
+        path: &Path,
+        cuts: &mut Cuts,
+        options: &Options,
+        kept: &Kept,
+        watch: &Watch,
+    ) -> Result<Vec<(u32, Told)>> {
+        let finder = match &mut self.finder {
+            Some(finder) => finder,
+            none => {
+                let [detector, head] = [Role::Detect, Role::Joints].map(Choice::from_env);
+                none.insert(Finder::open(&detector, &head, options.threads, watch)?)
+            }
+        };
+        let birds = cuts.group(path);
+        let photo = match read_again(&mut self.photo, path) {
+            Ok(photo) => photo,
+            Err(error) => return Ok(cuts.fail(&birds, &problem(&error, watch)?)),
+        };
+        let boxes = Vec::from_iter(birds.iter().map(|cut| cut.bird.body.bbox));
+        let found = finder.find(photo, &boxes)?;
+        for (cut, joints) in birds.iter().zip(&found) {
+            if let Some(file) = joints_file(cut, *joints) {
+                kept.keep_cutout(&joints_name(cut), &file);
             }
         }
+        Ok(cuts.join(&birds, &found))
     }
+}
+
+/// Reads a photo, unless it is the last one that was read.
+fn read_again<'a>(last: &'a mut Option<(PathBuf, Photo)>, path: &Path) -> Result<&'a Photo> {
+    let known = last.take().filter(|(known, _)| known == path);
+    let read = || Ok::<_, Error>((path.into(), photo::read(path)?));
+    Ok(&last.insert(known.map_or_else(read, Ok)?).1)
 }
 
 /// The joints of a bird, if they are there without a model.
@@ -805,6 +857,8 @@ pub fn keep(diary: Arc<Diary>, entries: Vec<Entry>, post: Post) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::collage::cutouts::NoCutout;
+    use crate::examples;
     use image::RgbImage;
     use std::fs;
     use std::sync::mpsc::channel;
@@ -814,6 +868,35 @@ mod tests {
         Post {
             news: channel().0,
             ctx: egui::Context::default(),
+        }
+    }
+
+    /// The thread goes on after that, because other birds are wanted later.
+    #[test]
+    fn a_bird_whose_photo_is_gone_has_an_answer_too() {
+        let (news, told) = channel();
+        let post = Post {
+            news,
+            ctx: egui::Context::default(),
+        };
+        let cutting = Cutting::start(Options::default(), Kept::new(None).into(), post);
+        for number in [0, 1 << 31, 1] {
+            cutting.replace(vec![Cut {
+                number,
+                path: "/gone.jpg".into(),
+                width: 1400,
+                index: 0,
+                bird: examples::birds().remove(0).2,
+                habitat: None,
+                has_round: false,
+                has_cutout: false,
+                with_joints: true,
+            }]);
+            let of = match told.recv_timeout(Duration::from_secs(100)).unwrap() {
+                News::Cut(of, Err(NoCutout::Bird(_))) | News::Traced(of, Err(_)) => of,
+                _ => panic!("there is no photo"),
+            };
+            assert_eq!(of, number);
         }
     }
 

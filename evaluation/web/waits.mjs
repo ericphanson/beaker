@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { serve } from '../../beaker-gui/web/serve.mjs';
-import { LINES, loop, memory, playwright, sleep, watchTiles } from './slow.mjs';
+import { LINES, loop, memory, playwright, sleep, watchCuts, watchTiles } from './slow.mjs';
 
 // The photos that are added. With others, the results could not be compared with those of before.
 const PHOTOS = [
@@ -50,6 +50,7 @@ const listen = () => {
   window.hasTile = (at, isLast) => {
     if (isLast && !wanted.size) heard.push('tiles');
   };
+  window.hasCut = () => heard.push('cut');
   const Real = Worker;
   window.Worker = class extends Real {
     constructor(...details) {
@@ -92,6 +93,7 @@ const context = await playwright.chromium.launchPersistentContext(profile, {
 });
 await context.addInitScript(listen);
 await context.addInitScript(watchTiles);
+await context.addInitScript(watchCuts);
 const slower = Number(values.slower);
 const slow = slower > 1 && spawn('python3', [join(import.meta.dirname, 'slow.py'), profile, slower], { stdio: 'inherit' });
 let isOver = false;
@@ -194,7 +196,7 @@ try {
   const complete = await page.evaluate(`Object.values(records).filter(${isComplete}).length`);
   if (complete < PHOTOS.length) throw new Error(`Only ${complete} photos have a name and a score`);
   await wait('first birds in a collage', go('#collages'), () => heard.includes('Layer') || heard.includes('Sticker'));
-  await wait('complete collage', null, () => heard.includes('AllCut'));
+  await wait('complete collage', null, () => heard.includes('cut'));
   if (!values.short) {
     await sleep(3000 * slower);
     await wait('another collage', async () => { await forget(); await page.keyboard.press('s'); }, () => heard.includes('Layer'));

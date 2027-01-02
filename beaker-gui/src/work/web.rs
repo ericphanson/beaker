@@ -28,8 +28,9 @@ use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{future_to_promise, spawn_local, JsFuture};
 
+use super::cuts::failed;
 use super::{Excerpt, Job, Known, News, Options, Post, Program, Saved, Want};
-use crate::collage::cutouts::{self, Cut, Cutout};
+use crate::collage::cutouts::{self, Cut, Cutout, NoCutout};
 use crate::collage::{Closeness, Detail};
 use crate::examples;
 use crate::kept::{Diary, Entry, Kept};
@@ -120,11 +121,10 @@ enum Answer {
     Full(usize, Result<([u32; 2], [usize; 2]), String>),
     Block(usize, [u32; 2], [usize; 2]),
     /// What is known about a bird, the size of its picture, and whether that is only round.
-    Cut(u32, Result<(Box<About>, [u32; 2], bool), String>),
+    Cut(u32, Result<(Box<About>, [u32; 2], bool), NoCutout>),
     Traced(u32, Result<Traced, String>),
     Joints(u32, Option<Box<Joints>>),
     Cutting(Event),
-    AllCut(Result<(), String>),
     Saving(Event),
     Saved(Result<Saved, String>),
     /// The area of a part of a photo, and its size in pixels.
@@ -144,10 +144,8 @@ struct Page {
     fetch: Option<Order>,
     tiles: Option<Order>,
     unanswered: Vec<Order>,
-    /// The birds that are not cut out yet, to the best of this device.
+    /// The birds about which the worker has not told everything yet.
     cuts: Option<Order>,
-    /// The number of the last order to cut out birds.
-    cutting: u32,
     /// Whether the last `Open` has ended.
     is_idle: bool,
     /// The models that have to be downloaded for each device. The GPU and the CPU need different files.
@@ -415,32 +413,22 @@ impl Drop for Handle {
     }
 }
 
-/// Cutting out goes on until all birds are done or this is dropped. It has the number of its order, because a new order
-/// takes over the work of the one before.
-pub struct Cutting(u32);
+/// The birds that are wanted now, for the worker.
+pub struct Cutting(Options);
 
-impl Drop for Cutting {
-    fn drop(&mut self) {
+impl Cutting {
+    pub fn start(options: Options, _: Arc<Kept>, _: Post) -> Self {
+        Self(options)
+    }
+
+    pub fn replace(&self, cuts: Vec<Cut>) {
         with(|page| {
-            if page.cutting == self.0 && page.cuts.take().is_some() {
-                page.send(&Order::Cut {
-                    cuts: Vec::new(),
-                    options: Options::default(),
-                });
-            }
+            let options = self.0.clone();
+            let order = Order::Cut { cuts, options };
+            page.send(&order);
+            page.cuts = Some(order);
         });
     }
-}
-
-/// Tells which birds are here for a collage, and cuts out the others.
-pub fn cut(cuts: Vec<Cut>, options: Options, _: Arc<Kept>, _: Post) -> Cutting {
-    with(|page| {
-        let order = Order::Cut { cuts, options };
-        page.send(&order);
-        page.cuts = Some(order);
-        page.cutting += 1;
-        Cutting(page.cutting)
-    })
 }
 
 /// Gives a finished file to the owner: with the share sheet of a phone, or as a download.
@@ -740,7 +728,8 @@ pub fn hear(text: &str, pixels: Option<Uint8Array>) {
                 let cutout = result.and_then(|(about, [width, height], is_round)| {
                     let pixels = pixels.as_ref().map(Uint8Array::to_vec).unwrap_or_default();
                     let pixels = RgbaImage::from_raw(width, height, pixels);
-                    let pixels = pixels.ok_or("the picture is incomplete")?;
+                    let incomplete = || NoCutout::Model("the picture is incomplete".into());
+                    let pixels = pixels.ok_or_else(incomplete)?;
                     Ok(Box::new(Cutout {
                         pixels,
                         about: *about,
@@ -778,10 +767,6 @@ pub fn hear(text: &str, pixels: Option<Uint8Array>) {
                 News::Excerpt(bird, closeness, detail)
             }
             Answer::Cutting(event) => News::Cutting(event),
-            Answer::AllCut(result) => {
-                page.cuts = None;
-                News::AllCut(result)
-            }
         };
         page.news(news);
     });
@@ -837,9 +822,13 @@ pub fn shared() {
 pub fn give_up(problem: &str) {
     with(|page| {
         page.is_idle = true;
-        page.news(News::Ended(Err(format!(
-            "This browser stopped beaker: {problem}"
-        ))));
+        let problem = format!("This browser stopped beaker: {problem}");
+        if let Some(Order::Cut { cuts, .. }) = page.cuts.take() {
+            for cut in cuts {
+                page.news(News::told(cut.number, failed(&cut, &problem)));
+            }
+        }
+        page.news(News::Ended(Err(problem)));
     });
 }
 

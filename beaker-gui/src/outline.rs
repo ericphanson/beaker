@@ -3,11 +3,12 @@
 
 use std::path::PathBuf;
 
+use beaker::collage::joints::Joints;
 use egui::{pos2, vec2, Pos2, Rect};
 use serde::{Deserialize, Serialize};
 
 use crate::bones::{Bone, Bones};
-use crate::collage::cutouts::{Cut, Cutout, Skeleton};
+use crate::collage::cutouts::{Cut, Cutout};
 use crate::collection::{Collection, Item};
 
 /// Closed lines around a bird and its holes, in widths of the photo.
@@ -29,8 +30,9 @@ pub fn note(cuts: &mut Vec<Cut>, number: u32, traced: &Result<Traced, String>) {
 }
 
 impl Traced {
-    /// `joints` is nothing if nobody has asked for the bones. `width` is that of the photo.
-    pub fn of(cutout: &Cutout, joints: Option<Skeleton>, width: u32) -> Self {
+    /// `joints` is nothing if nobody has asked for the bones, and `Some(None)` if the detector finds no joints. They are in pixels
+    /// of the photo, which has this width.
+    pub fn of(cutout: &Cutout, joints: Option<Option<Joints>>, width: u32) -> Self {
         let small = cutout.at_most(SIDE);
         let lines = lines(&small);
         let bones = |joints| match joints {
@@ -39,7 +41,7 @@ impl Traced {
         };
         Self {
             lines,
-            bones: joints.map(|joints| joints.map(bones)),
+            bones: joints.map(|joints| Ok(bones(joints))),
         }
     }
 
@@ -85,7 +87,7 @@ impl Key {
     }
 }
 
-/// The outlines that are known, and those that are being made.
+/// The outlines that are known.
 #[derive(Default)]
 pub struct Outlines {
     /// The number of a cutout is the position here, after `FIRST`.
@@ -95,18 +97,6 @@ pub struct Outlines {
 struct Entry {
     key: Key,
     traced: Option<Result<Traced, String>>,
-    /// Whether the answer that is on its way has the bones. Nothing if none is.
-    asked: Option<bool>,
-}
-
-impl Entry {
-    fn is_missing(&self, with_bones: bool) -> bool {
-        match &self.traced {
-            Some(Ok(traced)) => with_bones && traced.bones.is_none(),
-            Some(Err(_)) => false,
-            None => true,
-        }
-    }
 }
 
 impl Outlines {
@@ -118,31 +108,29 @@ impl Outlines {
     fn position(&mut self, key: Key) -> usize {
         let known = self.all.iter().position(|entry| entry.key == key);
         known.unwrap_or_else(|| {
-            self.all.push(Entry {
-                key,
-                traced: None,
-                asked: None,
-            });
+            self.all.push(Entry { key, traced: None });
             self.all.len() - 1
         })
     }
 
-    /// The birds of a photo to cut out, that of `item` first, if that isn't happening yet. They take the place of those
-    /// that were asked for before.
-    pub fn ask(&mut self, collection: &Collection, item: Item, with_bones: bool) -> Vec<Cut> {
+    /// The birds of a photo whose outlines or bones are missing, that of `item` first.
+    pub fn missing(&mut self, collection: &Collection, item: Item, with_bones: bool) -> Vec<Cut> {
         let photo = &collection.photos[item.photo];
         let others = (0..photo.birds().len()).filter(|bird| Some(*bird) != item.bird);
         let birds = Vec::from_iter(item.bird.into_iter().chain(others));
-        let (mut cuts, mut is_new) = (Vec::new(), false);
+        let mut cuts = Vec::new();
         for bird in birds {
             let own = Item::bird(item.photo, bird);
             let (Some(key), Some([width, _])) = (Key::of(collection, own), photo.size()) else {
                 continue;
             };
             let position = self.position(key);
-            let entry = &self.all[position];
-            if entry.is_missing(with_bones) {
-                is_new |= entry.asked.is_none_or(|has_bones| with_bones && !has_bones);
+            let is_missing = match &self.all[position].traced {
+                Some(Ok(traced)) => with_bones && traced.bones.is_none(),
+                Some(Err(_)) => false,
+                None => true,
+            };
+            if is_missing {
                 cuts.push(Cut {
                     number: FIRST + position as u32,
                     path: photo.source.path.clone(),
@@ -156,39 +144,17 @@ impl Outlines {
                 });
             }
         }
-        if !is_new {
-            return Vec::new();
-        }
-        self.end(None);
-        for cut in &cuts {
-            self.all[(cut.number - FIRST) as usize].asked = Some(with_bones);
-        }
         cuts
     }
 
-    /// Takes an answer of `work::cut`.
+    /// Takes an answer of `work::Cutting`.
     pub fn put(&mut self, number: u32, traced: Result<Traced, String>) {
         if let Some(entry) = self.all.get_mut((number - FIRST) as usize) {
             match (&mut entry.traced, traced) {
-                // Without bones, it still has an outline.
+                // Without bones, it still has an outline. An answer can come twice, so what is known stays.
+                (Some(Ok(old)), new) if matches!(old.bones, Some(Ok(_))) => drop(new),
                 (Some(Ok(old)), Err(problem)) => old.bones = Some(Err(problem)),
                 (old, new) => *old = Some(new),
-            }
-            // An earlier question can be answered in between.
-            let waits = entry.asked == Some(true) && entry.is_missing(true);
-            entry.asked = entry.asked.filter(|_| waits);
-        }
-    }
-
-    /// No more cutouts come. Those that are missing have this problem, or can be asked for again.
-    pub fn end(&mut self, problem: Option<&str>) {
-        for entry in &mut self.all {
-            let (Some(_), Some(problem)) = (entry.asked.take(), problem) else {
-                continue;
-            };
-            match &mut entry.traced {
-                Some(Ok(traced)) => traced.bones = Some(Err(problem.into())),
-                traced => *traced = Some(Err(problem.into())),
             }
         }
     }

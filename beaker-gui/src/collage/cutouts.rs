@@ -44,8 +44,14 @@ pub struct Cut {
     pub with_joints: bool,
 }
 
-/// The joints of a bird in pixels of its photo, if beaker finds them, or why it cannot look for them.
-pub type Skeleton = Result<Option<Joints>, String>;
+/// Why there is no cutout of a bird.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum NoCutout {
+    /// It has no clear outline, or its photo can't be read. Another attempt would end in the same way.
+    Bird(String),
+    /// The model doesn't work, for example because it can't be downloaded. Another attempt may succeed.
+    Model(String),
+}
 
 /// Notes that one of these birds has a cutout now, or only a round piece. Returns without those that are done.
 pub fn note(cuts: &mut Vec<Cut>, number: u32, is_round: bool) {

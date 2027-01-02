@@ -355,6 +355,9 @@ test('the examples are analyzed and cut out here if somebody wants that', async 
   assert.equal(new Set((await all('Analyzed')).map(([photo]) => photo)).size, length);
   assert.deepEqual(await all('Cutting'), []);
   await page.evaluate(() => { location.hash = '#collages'; });
-  assert.deepEqual(await heard('AllCut'), { Ok: null });
+  // First, each bird comes as a round piece of its photo
+  const cutout = await page.waitForFunction(() => heard.find(([kind, value]) => kind === 'Cut' && !value[1].Ok?.[2]), null, { timeout: 60_000 });
+  const [, [, { Err }]] = await cutout.jsonValue();
+  assert.equal(Err, undefined);
   assert.notDeepEqual(await all('Cutting'), [], 'the model for cutouts has worked');
 });

@@ -170,20 +170,25 @@ for (const what of ['Save', 'Cut']) {
       Cut: { cuts: paths.map(cut), options: {} },
     };
     await order(page, 1, { [what]: orders[what] });
-    const [begins, ends] = { Save: ['Saving', 'Saved'], Cut: ['Cut', 'AllCut'] }[what];
-    await answer(page, 1, begins);
+    await answer(page, 1, { Save: 'Saving', Cut: 'Cut' }[what]);
     // The second photo is asked for while the model looks at the others.
     const all = kind => page.evaluate(kind => told.map(({ answer }) => answer?.[kind]).filter(Boolean), kind);
-    let result;
-    for (let asked = 0, wait = 0; !result || (await all('Full')).length < asked; wait += 100) {
-      assert.ok(wait < 40_000, `${what}: ${JSON.stringify(result)}, ${asked} photos were asked for`);
-      if ((await all('Full')).length === asked && !result) {
+    // A bird comes first as a round piece of its photo.
+    const ends = {
+      Save: () => all('Saved'),
+      Cut: async () => (await all('Cut')).map(([, result]) => result).filter(({ Ok }) => !Ok?.[2]),
+    }[what];
+    const count = { Save: 1, Cut: paths.length }[what];
+    let results = [];
+    for (let asked = 0, wait = 0; results.length < count || (await all('Full')).length < asked; wait += 100) {
+      assert.ok(wait < 40_000, `${what}: ${JSON.stringify(results)}, ${asked} photos were asked for`);
+      if ((await all('Full')).length === asked && results.length < count) {
         await order(page, 1, { Full: [1, 'second.jpg', 300] });
         asked++;
       }
       await page.waitForTimeout(100);
-      [result] = await all(ends);
+      results = await ends();
     }
-    assert.ok('Ok' in result, JSON.stringify(result));
+    assert.ok(results.every(result => 'Ok' in result), JSON.stringify(results));
   });
 }
