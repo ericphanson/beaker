@@ -18,7 +18,7 @@ use image::RgbImage;
 use serde::{Deserialize, Serialize};
 
 use super::{animation, premultiplied, Member, Studio, Told, PLANTS, STALE};
-use crate::collage::animation::{FileKind, OF_GIF, SECONDS};
+use crate::collage::animation::{FileKind, Motion, OF_GIF, SECONDS};
 use crate::examples;
 
 /// How many frames the page gets for each second. It draws more if the screen can show more.
@@ -436,6 +436,7 @@ impl Studio {
             plot: wish.plot,
             light: 1.0,
             most: wish.most,
+            squeeze: wish.most != Motion::default().most,
             there: of(&there),
             wanted: of(&wish.wanted),
             plants: bough::stand(&plants, Point::new(width, height), wish.seed),

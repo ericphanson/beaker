@@ -682,6 +682,7 @@ fn in_scene(
         plot: args.plot,
         light: args.light.unwrap_or(1.0),
         most: args.birds.into(),
+        squeeze: args.typed.contains("birds"),
         there,
         plants,
         shots,

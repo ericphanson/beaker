@@ -3,7 +3,7 @@
 //! Only if they would be hard to see, they are somewhat larger.
 
 use beaker_collage::geometry::median;
-use beaker_collage::traits::together;
+use beaker_collage::traits::{together, Life};
 use beaker_collage::Perch;
 
 use super::{Planner, Player, Sizes};
@@ -27,6 +27,8 @@ const SPECK: f32 = 0.018;
 /// Birds in the air can be at any distance. They look as large as those on the ground or on a perch, but the one in the middle has
 /// at least the first size, and at most the second one.
 const IN_AIR: [f32; 2] = [0.045, 0.095];
+/// What is known about a bird that doesn't sit on a wire.
+pub const TOO_HEAVY: &str = "Too heavy for a wire";
 /// How far down in their zone birds probably are.
 const MIDDLE: f32 = 0.6;
 
@@ -67,24 +69,16 @@ impl Sizes {
     }
 }
 
-/// How many times as large as they would be there birds are, by what they do.
+/// How many times as large as they would be there birds are. It is the same for all that stand, swim or sit, because people compare them.
 #[derive(Clone, Copy)]
 pub(super) struct Larger {
-    /// In the air, on a perch, and on the ground or the water. `None` if nobody is there.
-    times: [Option<f32>; 3],
-    /// The largest of the last two.
+    /// In the air. `None` if nobody is there.
+    fly: Option<f32>,
+    /// Everywhere else.
     most: f32,
 }
 
 impl Larger {
-    fn of(&self, role: Role) -> Option<f32> {
-        self.times[match role {
-            Role::Fly => 0,
-            Role::Perch => 1,
-            _ => 2,
-        }]
-    }
-
     pub fn why(&self) -> Reason {
         let so = "The birds are as large as they would be there";
         let why = Reason::new("Scale of the background", Source::Stage, so);
@@ -134,35 +128,37 @@ impl Planner<'_> {
     /// are there already that are `most` times as large. `side` is the shorter side of the canvas.
     pub fn larger(&self, players: &[Player], most: f32, side: f32) -> Option<Larger> {
         self.sizes.meter?;
-        let of = |is_one: fn(Role) -> bool| {
-            let these = players.iter().filter(|player| is_one(player.role));
-            median(these.map(|player| self.looks(player)))
-        };
-        let larger =
-            |middle: f32, seen: f32| libm::powf(seen * side / middle, 0.8).clamp(1.0, LARGER);
-        let sit = of(|role| role == Role::Perch).map(|middle| larger(middle, SEEN[1]));
-        let stand = of(|role| !matches!(role, Role::Perch | Role::Fly));
-        let stand = stand.map(|middle| larger(middle, SEEN[0]));
-        let most = [sit, stand].into_iter().flatten().fold(most, f32::max);
-        let count = players.iter().filter(|player| player.role == Role::Fly);
-        let count = count.count().max(1) as f32;
-        let fly = of(|role| role == Role::Fly).map(|middle| {
+        let below = players.iter().filter(|player| player.role != Role::Fly);
+        let seen = below.map(|player| {
+            let [stands, sits] = SEEN;
+            let seen = if player.role == Role::Perch {
+                sits
+            } else {
+                stands
+            };
+            self.looks(player) / (seen * side)
+        });
+        let larger = median(seen).map(|seen| libm::powf(1.0 / seen, 0.8).clamp(1.0, LARGER));
+        let most = larger.map_or(most, |larger| larger.max(most));
+        let in_air = Vec::from_iter(players.iter().filter(|player| player.role == Role::Fly));
+        let count = in_air.len().max(1) as f32;
+        let fly = median(in_air.iter().map(|player| self.looks(player))).map(|middle| {
             let [least, largest] = IN_AIR.map(|part| part * side / libm::powf(count, 0.25));
             (most * middle).clamp(least, largest) / middle
         });
-        Some(Larger {
-            times: [fly, sit, stand],
-            most,
-        })
+        Some(Larger { fly, most })
     }
 
     /// The full size of a bird in such a place, in pixels for one of its units.
     pub fn real_size(&self, player: &Player, larger: &Larger, side: f32) -> f32 {
-        let times = larger.of(player.role).or_else(|| {
-            // It is the first one there.
-            let own = self.larger(std::slice::from_ref(player), larger.most, side)?;
-            own.of(player.role)
-        });
+        let times = match player.role {
+            // It can be the first one there.
+            Role::Fly => larger.fly.or_else(|| {
+                let own = self.larger(std::slice::from_ref(player), larger.most, side)?;
+                own.fly
+            }),
+            _ => Some(larger.most),
+        };
         let looks = times.unwrap_or(1.0) * self.looks(player);
         let speck = SPECK * side;
         let looks = if looks < speck {
@@ -231,10 +227,15 @@ impl Player<'_> {
     pub fn go_down(&mut self, stage: &Stage, plants: &[Perch], canvas: f32) {
         let can_stand = stage.ground.is_some() && !self.skin.rig.legs.is_empty();
         let is_open = self.role == Role::Perch && self.on().is_none();
-        if !is_open || !can_stand || stage.perches.is_empty() {
+        if !is_open || !can_stand || self.is_held(plants) {
             return;
         }
-        if self.is_held(plants) {
+        if stage.perches.is_empty() {
+            if plants.is_empty() && !self.suits_wire() {
+                let because = "a wire is too thin for it";
+                let why = Reason::new(TOO_HEAVY, Source::Species, ON_GROUND).because(because);
+                self.stand(why);
+            }
             return;
         }
         let name = name_of(&stage.perches);
@@ -253,10 +254,25 @@ impl Player<'_> {
         } else {
             return;
         };
-        let why = Reason::new(known, Source::Stage, ON_GROUND).because(&because);
+        self.stand(Reason::new(known, Source::Stage, ON_GROUND).because(&because));
+    }
+
+    /// Stands on the ground instead of sitting, and stays there.
+    fn stand(&mut self, why: Reason) {
         self.role = Role::Walk;
         self.ways = vec![Way::Stay];
         self.wish.way = None;
         self.reasons.push(why);
+    }
+
+    /// Whether anybody has seen such a bird on a wire. Hawks, crows and parrots sit there, but no herons, ducks or eagles.
+    pub fn suits_wire(&self) -> bool {
+        /// The mass of the heaviest bird, and of the heaviest one that lives on or beside the water, in grams.
+        const MOST: f32 = 1500.0;
+        const MOST_AT_WATER: f32 = 300.0;
+        self.habit.traits().is_none_or(|traits| {
+            let is_at_water = matches!(traits.life, Life::Wader | Life::Swimmer);
+            traits.mass <= if is_at_water { MOST_AT_WATER } else { MOST }
+        })
     }
 }

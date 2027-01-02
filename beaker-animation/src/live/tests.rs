@@ -400,6 +400,7 @@ fn scene(
         plot: Plot::Roam,
         light: 1.0,
         most: 20,
+        squeeze: false,
         there: Vec::new(),
         wanted: Vec::new(),
         shots: Vec::new(),

@@ -102,6 +102,7 @@ fn main() -> Result<()> {
         },
         light: options.get("light", 1.0),
         most: options.get("most", 20),
+        squeeze: options.find("most").is_some(),
         there: Vec::new(),
         wanted: Vec::new(),
         plants: bough::stand(&plants, canvas, options.get("seed", 1)),

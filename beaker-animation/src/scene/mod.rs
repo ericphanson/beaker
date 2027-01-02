@@ -228,6 +228,9 @@ pub struct Choice {
     pub light: f32,
     /// At most this many birds. If there are more, the scene has the clearest ones, of as many species as possible.
     pub most: usize,
+    /// Whether all birds get smaller if they don't fit beside each other in a place whose scale is known. Otherwise, only as many are
+    /// there as have room at their true size. That is for somebody who has chosen how many birds there are.
+    pub squeeze: bool,
     /// The birds of the list that are in the photo behind the scene already.
     pub there: Vec<usize>,
     /// The birds of the list that somebody has chosen one by one. They come first, and are only left out if the scene has no
@@ -370,7 +373,16 @@ impl Scene {
         }
     }
 
-    /// The same if the wind also moves what birds sit on.
+    /// Where a bird sits at a moment, because it can hop along its perch, or where it sat before it flew away.
+    fn seat(&self, actor: &Actor, time: f32) -> Option<Point> {
+        let Route::Sit(sit) = &actor.route else {
+            return None;
+        };
+        let time = (self.begin + time * self.speed).rem_euclid(self.long());
+        Some(sit.at + actor.idle.aside(time) * (actor.body.size * sit.near))
+    }
+
+    /// All birds that can be seen, as in [`Scene::at`], if the wind also moves what they sit on.
     fn seen(&self, time: f32, skins: &[Skin], air: Option<&Air>) -> Vec<Shown> {
         let mut shown = self.at(time, skins);
         if let Some(air) = air {

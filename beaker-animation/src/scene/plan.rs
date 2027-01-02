@@ -4,6 +4,7 @@ mod join;
 mod perch;
 mod place;
 mod real;
+mod room;
 
 use std::collections::BTreeMap;
 
@@ -14,7 +15,7 @@ use beaker_collage::geometry::{median, Dice, Point, Rect};
 use beaker_collage::perch::Kind;
 use beaker_collage::pose::Habitat;
 use beaker_collage::traits::{together, Flight, Gait, Traits};
-use beaker_collage::{Bird, Perch};
+use beaker_collage::{foot, Bird, Perch};
 
 use super::explain::shared;
 use super::habit::{has_open_wings, hidden_feet, Habit, Role, View, ON_GROUND, STANDS, UNCLEAR};
@@ -55,8 +56,6 @@ const HIGHEST: f32 = 0.62;
 const DIFFERENT: [f32; 2] = [0.45, 1.8];
 /// Birds are at least this large compared with the usual size, even if those in the picture are smaller.
 const SPECK: f32 = 0.5;
-/// The widths of all birds on the ground or on the water may add up to this part of the room that they have.
-const MOST_COVERED: f32 = 0.85;
 /// So many birds sit on a wire, and the next one sits on another wire.
 const TOGETHER: usize = 6;
 /// Birds fly past above what is wider than this part of the canvas if others sit on it.
@@ -67,6 +66,8 @@ const LOWEST_SKY: f32 = 0.2;
 const FULL_SKY: f32 = 0.16;
 /// How far the feet are below the middle of the body if nothing is known about them, in units of its girth.
 const BELOW: f32 = 1.2;
+/// How far a bird sits below the edge of its perch if its body touches it, in units.
+const DEEP: f32 = 0.05;
 /// A bird is clearly blurred up to this detail, as in the output of `beaker detect`.
 const BLURRED: f32 = 3.0;
 /// In a shorter loop, nobody can fly away and come back in peace, in seconds.
@@ -99,6 +100,8 @@ struct Player<'a> {
     bounds: Rect,
     /// Where its feet probably are, even if they can't be seen, in units.
     feet: Vec<Point>,
+    /// With which point it would sit on something, in units, if its legs can't be seen.
+    sits_on: Option<Point>,
     size: f32,
     /// What is wrong with it, and why it is there anyway.
     flaw: Option<Reason>,
@@ -218,6 +221,8 @@ struct Planner<'a> {
     /// What birds sit on, as soon as somebody does, and how much smaller they are there.
     perches: Vec<Perch>,
     smaller: f32,
+    /// How much smaller all birds are, because some of them would have no room otherwise.
+    common: f32,
     /// The birds that are in the picture of the stage.
     own: Vec<Rect>,
 }
@@ -310,7 +315,7 @@ fn with_changes(
     is_chosen: bool,
     is_strict: bool,
 ) -> Scene {
-    let mut scene = draft(birds, skins, choice, is_chosen, is_strict);
+    let mut scene = draft(birds, skins, choice, is_chosen, is_strict, &[]);
     let Changes { out, wanted, .. } = &choice.changes;
     let without_place = |scene: &Scene| {
         let is_there = |bird: &usize| scene.actors.iter().any(|actor| actor.bird == *bird);
@@ -333,7 +338,7 @@ fn with_changes(
         },
         ..choice.clone()
     };
-    let other = draft(birds, skins, &all, is_chosen, is_strict);
+    let other = draft(birds, skins, &all, is_chosen, is_strict, &[]);
     if without_place(&other).len() < missing.len() {
         return other;
     }
@@ -347,12 +352,14 @@ fn with_changes(
 }
 
 /// `is_chosen` is whether somebody has chosen the stage, and not beaker. If `is_strict` is false, any bird can sit on the plants.
+/// There is no room for the birds of `no_room`.
 fn draft(
     birds: &[Bird],
     skins: &[Skin],
     choice: &Choice,
     is_chosen: bool,
     is_strict: bool,
+    no_room: &[usize],
 ) -> Scene {
     let [width, height] = choice.size.map(|side| side as f32);
     let canvas = Point::new(width, height);
@@ -377,6 +384,7 @@ fn draft(
                 skin,
                 bounds,
                 feet: hidden_feet(bird),
+                sits_on: skin.rig.legs.is_empty().then(|| foot(bird)),
                 size: 0.0,
                 flaw: None,
                 reasons,
@@ -486,6 +494,8 @@ fn draft(
     if let Some(has) = has {
         left_out.extend(drop_misfits(&mut players, has));
     }
+
+    players.retain(|player| !no_room.contains(&player.bird));
 
     let rests = choice.plot == Plot::Rest && players.iter().any(|player| player.role != Role::Fly);
     if !rests {
@@ -640,7 +650,7 @@ fn draft(
             stage: Some(less),
             ..choice.clone()
         };
-        let mut scene = draft(birds, skins, &choice, is_chosen, is_strict);
+        let mut scene = draft(birds, skins, &choice, is_chosen, is_strict, no_room);
         let gone = [(no_water, "water"), (no_ground, "ground"), (no_sky, "sky")];
         for (_, what) in gone.into_iter().filter(|(is_gone, _)| *is_gone) {
             let none = has.lacks("No", what);
@@ -728,6 +738,7 @@ fn draft(
         tracks: Vec::new(),
         perches: Vec::new(),
         smaller: 1.0,
+        common: 1.0,
     };
     for player in &mut players {
         let at = player.place.and_then(|chosen| chosen.point(&stage));
@@ -760,7 +771,7 @@ fn draft(
             stage: Some(stage),
             ..choice.clone()
         };
-        return draft(birds, skins, &choice, is_chosen, is_strict);
+        return draft(birds, skins, &choice, is_chosen, is_strict, no_room);
     }
     left_out.extend(misfits);
     if !has.seats() && players.iter().any(|player| player.role == Role::Perch) {
@@ -903,33 +914,31 @@ fn draft(
     };
     let air = planner.air;
     let times_of = Vec::from_iter(players.iter_mut().map(|player| size(player, air)));
-    // Birds that stand or swim side by side should leave some room between them.
-    let mut smaller = Vec::new();
-    for roles in [&[Role::Walk][..], &[Role::Swim, Role::Wade]] {
-        // Those behind the grass don't stand between the others.
-        let of_these = |player: &&mut Player| {
-            let is_open = !player.is_placed() && player.exact.is_none();
-            roles.contains(&player.role) && !player.hides_feet() && is_open
+    let is_out = |bird: &usize| changes.out.contains(bird);
+    let gone = planner.too_many(&players, &ranks);
+    if !gone.is_empty() {
+        // Others can take their places.
+        let no_room = no_room.iter().copied();
+        let no_room = no_room.chain(gone.iter().map(|(bird, _)| *bird));
+        let choice = Choice {
+            stage: Some(stage),
+            ..choice.clone()
         };
-        let wide =
-            |player: &mut Player| player.bounds.size().x * player.size * planner.near_of(player);
-        let all = players.iter_mut().filter(of_these).map(wide).sum::<f32>();
-        let room = MOST_COVERED * (planner.room[1] - planner.room[0]);
-        let less = (room / all.max(1.0)).min(1.0);
-        for player in players.iter_mut().filter(of_these) {
-            player.size *= less;
-        }
-        smaller.push((roles, less));
-        if less < 1.0 {
-            let count = players.iter_mut().filter(of_these).count();
-            let (known, so) = match roles[0] {
-                Role::Walk => ("share the ground", "The birds on the ground are small"),
-                _ => ("share the water", "The birds in the water are small"),
-            };
-            reasons.push(shared_by(count, known, so));
-        }
+        let no_room = Vec::from_iter(no_room);
+        let mut scene = draft(birds, skins, &choice, is_chosen, is_strict, &no_room);
+        let is_there = |bird: usize| scene.actors.iter().any(|actor| actor.bird == bird);
+        let gone = gone
+            .into_iter()
+            .filter(|(bird, _)| !is_there(*bird) && !is_out(bird));
+        let gone = Vec::from_iter(gone);
+        scene.left_out.extend(gone);
+        scene.left_out.sort_unstable_by_key(|(bird, _)| *bird);
+        return scene;
     }
+    let (common, why) = planner.make_smaller(&mut players);
+    reasons.extend(why);
     // The same for birds that circle, whose wings need a lot of room.
+    let mut less_in_sky = 1.0;
     let is_on_surface = |player: &Player| !matches!(player.role, Role::Fly | Role::Perch);
     if !players.iter().any(is_on_surface) {
         let area = |player: &Player| {
@@ -946,27 +955,32 @@ fn draft(
         for player in players.iter_mut().filter(flying) {
             player.size *= less;
         }
-        smaller.push((&[Role::Fly], less));
+        less_in_sky = less;
         if less < 1.0 {
             let count = players.iter_mut().filter(flying).count();
             let so = "The birds in the sky are small";
             reasons.push(shared_by(count, "share the sky", so));
         }
     }
-    let middle = median(players.iter().map(|player| player.size)).unwrap_or(1.0);
+    // Those on perches get smaller later.
+    let seen = |player: &Player| match player.role {
+        Role::Perch => common * player.size,
+        _ => player.size,
+    };
+    let middle = median(players.iter().map(seen)).unwrap_or(1.0);
     let others = players.len().saturating_sub(1);
     let times_of = times_of.into_iter().chain(later.iter_mut().map(|player| {
         let times = size(player, air);
-        let its = smaller
-            .iter()
-            .filter(|(roles, _)| roles.contains(&player.role));
-        player.size *= its.map(|(_, less)| less).product::<f32>();
+        player.shrink(common);
+        if player.role == Role::Fly {
+            player.size *= less_in_sky;
+        }
         times
     }));
     let times_of = Vec::from_iter(times_of);
     for (player, times) in players.iter_mut().chain(&mut later).zip(times_of) {
         // The size in the scene can also have other causes.
-        let seen = player.size / middle;
+        let seen = seen(player) / middle;
         let times = match times < 1.0 {
             true => times.max(seen).min(1.0),
             false => times.min(seen).max(1.0),
@@ -975,6 +989,7 @@ fn draft(
         let why = || player.habit.why_size(is_flying, times, others);
         player.why_size = Some(player.why_size.take().unwrap_or_else(why));
     }
+    planner.common = common;
     planner.set_times(&players);
     let wind = planner.settle(&players);
     for (who, flying, _) in &journeys {
@@ -994,7 +1009,6 @@ fn draft(
     let mut hides = players.iter().any(Player::hides_feet);
 
     // So many more birds come, and then those that somebody has put in.
-    let is_out = |bird: &usize| changes.out.contains(bird);
     let is_asked = |player: &Player| changes.wanted.contains(&player.bird);
     let asked = later
         .iter()
@@ -1422,6 +1436,11 @@ fn drop_repeated(
 fn drop_misfits(players: &mut Vec<Player>, has: Has) -> Vec<(usize, Reason)> {
     // Birds whose feet are hidden in the photo can stand behind something. Otherwise, they are only there if they are alone.
     let all_hide = players.iter().all(Player::hides_feet);
+    // A heron on a wire is better than nobody.
+    let is_heavy = |player: &Player| {
+        player.role == Role::Perch && has.perches.is_empty() && !player.suits_wire()
+    };
+    let all_are_heavy = players.iter().all(is_heavy);
     let fault = |player: &Player| match player.role {
         Role::Swim | Role::Wade if !has.water => Some(has.lacks("No", "water")),
         Role::Walk if !has.ground && player.can_go_up(has.perches) => None,
@@ -1432,6 +1451,10 @@ fn drop_misfits(players: &mut Vec<Player>, has: Has) -> Vec<(usize, Reason)> {
             let because = format!("the {name} is too thin for it");
             let why = Reason::new(format!("Too heavy for the {name}"), Source::Stage, LEFT_OUT);
             (!can_stand).then(|| why.because(&because))
+        }
+        Role::Perch if is_heavy(player) && !all_are_heavy && !player.is_wanted => {
+            let why = Reason::new(real::TOO_HEAVY, Source::Species, LEFT_OUT);
+            Some(why.because("a wire is too thin for it"))
         }
         Role::Walk if player.hides_feet() && !has.cover && !all_hide => {
             let because = "its feet can't be seen in your photo, and this background has no grass to hide that";
@@ -1675,6 +1698,10 @@ impl Player<'_> {
     fn base(&self) -> Point {
         let rig = &self.skin.rig;
         let bounds = &self.bounds;
+        // As in a collage, but a little lower. Exactly on the perch, its body seems to float.
+        if let (Role::Perch, Some(at)) = (self.role, self.sits_on) {
+            return at - Point::new(0.0, DEEP);
+        }
         match self.role {
             Role::Fly => Point::default(),
             // The photo shows a swimmer from a little above, so its lower edge is in front of the water line.

@@ -6,8 +6,7 @@ use beaker_collage::geometry::{Dice, Point, Rect};
 use beaker_collage::image::{RgbImage, Rgba, RgbaImage};
 
 use super::paint::{Layer, Look};
-use super::route::Route;
-use super::{Scene, Shown};
+use super::{Actor, Scene, Shown};
 use crate::draw::FINER;
 use crate::gif;
 use crate::skin::smooth;
@@ -83,8 +82,6 @@ const EDGE: f32 = 0.08;
 #[derive(Debug, Clone)]
 pub struct Air {
     places: Vec<Place>,
-    /// For each of [`Scene::actors`], the place where it sits, if that is in the picture.
-    seats: Vec<Option<Place>>,
     /// Where each point of the mesh is in the picture behind the birds, as fractions of its size.
     pub uv: Vec<Point>,
     pub triangles: Vec<[u32; 3]>,
@@ -187,17 +184,6 @@ impl Air {
         let places = Vec::from_iter(all.clone().map(place));
         let mut moving = (places.iter()).filter(|place| place.far != Point::default());
         moving.next()?;
-        let seats = scene.actors.iter().map(|actor| {
-            let perch = &scene.perches[actor.perch?];
-            let Route::Sit(sit) = &actor.route else {
-                return None;
-            };
-            let uv = Point::new(sit.at.x / size.x, sit.at.y / size.y);
-            // A plant in front isn't a part of the picture.
-            let is_in_picture = !perch.is_drawn && !actor.is_in_front;
-            is_in_picture.then(|| place((uv, 1.0 / down)))
-        });
-        let seats = seats.collect();
         let corners = (0..count.1 - 1).flat_map(|y| (0..count.0 - 1).map(move |x| [x, y]));
         let triangles = corners.flat_map(|[x, y]| {
             let first = (y * count.0 + x) as u32;
@@ -206,7 +192,6 @@ impl Air {
         });
         Some(Self {
             places,
-            seats,
             uv: all.map(|(uv, _)| uv).collect(),
             triangles: triangles.collect(),
             steps: false,
@@ -278,26 +263,50 @@ impl Air {
 
     /// Birds on a twig go to and fro with it.
     pub(super) fn carry(&self, scene: &Scene, time: f32, shown: &mut [Shown]) {
-        if self.seats.iter().all(Option::is_none) {
+        // A plant in front isn't a part of the picture.
+        let sits = |actor: &Actor| {
+            let perch = actor.perch.map(|perch| &scene.perches[perch]);
+            perch.is_some_and(|perch| !perch.is_drawn) && !actor.is_in_front
+        };
+        if !scene.actors.iter().any(sits) {
             return;
         }
-        let time = self.step(time);
-        let share = self.moved(scene, time).1;
+        let points = self.moved(scene, self.step(time));
         for bird in shown {
-            let Some(seat) = &self.seats[bird.actor] else {
+            let actor = &scene.actors[bird.actor];
+            let Some(seat) = scene.seat(actor, time).filter(|_| sits(actor)) else {
                 continue;
             };
-            for now in Self::points(scene, time, std::iter::once(seat)) {
-                let off = (now - seat.at) * share;
-                bird.at += off;
-                bird.base += off;
-            }
+            let off = self.moved_at(seat, &points);
+            bird.at += off;
+            bird.base += off;
         }
     }
 
-    /// Where the points of the mesh are at a moment, and how much of their movement that is. It is less than 1 if a triangle would
-    /// fold otherwise. Everything moves less then, so that nothing is pressed together in one place.
-    fn moved(&self, scene: &Scene, time: f32) -> (Vec<Point>, f32) {
+    /// How far the picture has moved in this place if its mesh has these points.
+    fn moved_at(&self, at: Point, points: &[Point]) -> Point {
+        /// So that no bird is between two triangles.
+        const ALMOST: f32 = -1e-3;
+        let cross = |a: Point, b: Point| a.x * b.y - a.y * b.x;
+        let mut all = self.triangles.iter().filter_map(|triangle| {
+            let corners = triangle.map(|k| k as usize);
+            let [a, b, c] = corners.map(|k| self.places[k].at);
+            let (b, c, at) = (b - a, c - a, at - a);
+            let [b, c] = [cross(at, c), cross(b, at)].map(|part| part / cross(b, c));
+            // The closer a corner is, the greater is its share.
+            let shares = [1.0 - b - c, b, c];
+            if shares.iter().any(|share| *share < ALMOST) {
+                return None;
+            }
+            let off = corners.map(|k| points[k] - self.places[k].at);
+            Some(off[0] * shares[0] + off[1] * shares[1] + off[2] * shares[2])
+        });
+        all.next().unwrap_or_default()
+    }
+
+    /// Where the points of the mesh are at a moment. Everything moves less if a triangle would fold otherwise, so that nothing is pressed
+    /// together in one place.
+    fn moved(&self, scene: &Scene, time: f32) -> Vec<Point> {
         let mut points = Vec::from_iter(Self::points(scene, time, self.places.iter()));
         let cross = |a: Point, b: Point| a.x * b.y - a.y * b.x;
         let most = |triangle: &[u32; 3]| {
@@ -321,13 +330,13 @@ impl Air {
                 *now = place.at + (*now - place.at) * share;
             }
         }
-        (points, share)
+        points
     }
 
     /// The picture of the stage at a moment, for those who draw it with a GPU.
     pub fn layer(&self, scene: &Scene, time: f32) -> Layer {
         Layer {
-            points: self.moved(scene, time).0,
+            points: self.moved(scene, time),
             ..Layer::new(Look::Stage)
         }
     }
@@ -337,7 +346,7 @@ impl Air {
     pub(super) fn draw(&self, scene: &Scene, time: f32, picture: &RgbaImage) -> RgbaImage {
         let [width, height] = scene.size;
         let mut canvas = RgbaImage::new(width, height);
-        let points = self.moved(scene, time).0;
+        let points = self.moved(scene, time);
         let size = Point::new(picture.width() as f32, picture.height() as f32);
         let cross = |a: Point, b: Point| a.x * b.y - a.y * b.x;
         let pixels = |from: f32, to: f32, count: u32| {

@@ -800,7 +800,8 @@ pub struct Animate {
     pub plot: Plot,
 
     /// Show at most this many birds in the scene, from 1 to 50. If there are more, beaker chooses the clearest ones, of as
-    /// many species as possible
+    /// many species as possible. In photos of places, such as window or railing, a scene only has as many birds as have
+    /// room there at their true size, unless you use this option: then, all birds get smaller until they fit
     #[arg(
         long,
         value_name = "N",

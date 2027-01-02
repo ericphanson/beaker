@@ -94,6 +94,7 @@ fn choice(seed: u64, plot: Plot) -> Choice {
         plot,
         light: 1.0,
         most: 20,
+        squeeze: false,
         there: Vec::new(),
         wanted: Vec::new(),
         plants: Vec::new(),
@@ -1844,9 +1845,17 @@ fn birds_in_a_place_have_their_true_size() {
         // The size divided by the distance below the horizon is the same wherever a bird stands.
         let times = |shown: &Shown| shown.size / (shown.base.y - horizon);
         let shown = scene.at(0.0, &skins);
-        assert_eq!(shown.len(), 6, "{scenery:?}");
         let (cranes, crows): (Vec<_>, Vec<_>) = shown.iter().partition(|one| one.bird < 3);
-        let mean = |all: &[&Shown]| all.iter().map(|one| times(one)).sum::<f32>() / 3.0;
+        // There isn't always room for all of them.
+        assert_eq!(shown.len() + scene.left_out.len(), 6, "{scenery:?}");
+        for (_, why) in &scene.left_out {
+            assert_eq!(why.known, "No room on the ground", "{scenery:?}");
+        }
+        assert!(!cranes.is_empty() && !crows.is_empty(), "{scenery:?}");
+        let mean = |all: &[&Shown]| {
+            let all = Vec::from_iter(all.iter().map(|one| times(one)));
+            all.iter().sum::<f32>() / all.len() as f32
+        };
         for (all, mean) in [(&cranes, mean(&cranes)), (&crows, mean(&crows))] {
             for one in all {
                 let off = (times(one) / mean - 1.0).abs();
@@ -1856,6 +1865,86 @@ fn birds_in_a_place_have_their_true_size() {
         // Ten times the mass is 2.15 times the length.
         let ratio = mean(&cranes) / mean(&crows);
         assert!((ratio / 2.154 - 1.0).abs() < 0.05, "{scenery:?}: {ratio}");
+    }
+}
+
+#[test]
+fn only_as_many_birds_are_there_as_have_room_at_their_true_size() {
+    use Scenery::{Forest, Harbor, Railing, Tower, Window};
+    const MAGPIE: Traits = Traits {
+        mass: 220.0,
+        life: Life::Ground,
+        ..CRANE
+    };
+    const COUNT: usize = 12;
+    for scenery in [Window, Railing, Tower, Harbor, Forest] {
+        let (mut birds, skins) = birds(&[InVegetation; COUNT]);
+        let names = Names {
+            traits: Some(MAGPIE),
+            ..magpie()
+        };
+        let names = Some(names);
+        birds
+            .iter_mut()
+            .for_each(|bird| bird.about.names = names.clone());
+        let usual = Choice {
+            stage: Some(Stage::of(scenery)),
+            size: [1200, 800],
+            ..choice(3, Plot::Rest)
+        };
+        // How large the smallest one is, compared with a magpie there.
+        let smallest = |scene: &Scene| {
+            let shown = scene.at(0.0, &skins).into_iter();
+            let times = shown.map(|one| {
+                let perch = &scene.perches[scene.actors[one.actor].perch.unwrap()];
+                let meter = perch.meter_at(perch.nearest(one.base)).unwrap();
+                one.size / (meter * MAGPIE.size(false) / 100.0)
+            });
+            times.fold(f32::MAX, f32::min)
+        };
+        let scene = Scene::new(&birds, &skins, &usual);
+        let count = scene.actors.len();
+        assert!(
+            (1..COUNT).contains(&count) || scenery == Tower,
+            "{scenery:?}: {count}"
+        );
+        assert!(smallest(&scene) > 0.79, "{scenery:?}: {}", smallest(&scene));
+        assert_eq!(count + scene.left_out.len(), COUNT, "{scenery:?}");
+
+        // Somebody wants all of them.
+        let all = [
+            Choice {
+                squeeze: true,
+                ..usual.clone()
+            },
+            Choice {
+                wanted: (0..COUNT).collect(),
+                ..usual
+            },
+        ];
+        for choice in all {
+            let scene = Scene::new(&birds, &skins, &choice);
+            // A post has only room for one.
+            let most = if scenery == Harbor { 6 } else { COUNT };
+            assert_eq!(scene.actors.len(), most, "{scenery:?}");
+            assert_eq!(scene.left_out.len(), COUNT - most, "{scenery:?}");
+        }
+    }
+}
+
+#[test]
+fn birds_on_a_wire_are_as_large_as_those_on_the_ground() {
+    for count in [1, 4, 9] {
+        let mut poses = vec![OnGround; count];
+        poses.push(InVegetation);
+        let (_, skins, scene) = on(Scenery::Sea, &poses, 3);
+        let shown = scene.at(0.0, &skins);
+        let (wire, ground): (Vec<&Shown>, Vec<_>) = shown.iter().partition(|one| one.bird == count);
+        assert_eq!((wire.len(), ground.len()), (1, count));
+        for one in ground {
+            let ratio = wire[0].size / one.size;
+            assert!((0.8..1.4).contains(&ratio), "{count}: {ratio}");
+        }
     }
 }
 
@@ -2863,12 +2952,23 @@ fn birds_on_a_twig_go_with_it() {
                 assert_eq!(by, Point::default());
                 continue;
             }
-            // The next point of the mesh goes almost the same way.
-            let far = |k: &usize| (rest[*k] - still.base).length();
-            let next = (0..rest.len()).min_by(|a, b| far(a).total_cmp(&far(b)));
-            let next = next.unwrap();
-            let off = (picture[next] - rest[next] - by).length();
-            assert!(off < 1.5, "at {time}: {off}");
+            // The picture goes the same way there, between the three points of the mesh around it.
+            let around = air.triangles.iter().find_map(|triangle| {
+                let [a, b, c] = triangle.map(|k| rest[k as usize]);
+                let cross = |p: Point, q: Point| p.x * q.y - p.y * q.x;
+                let (b, c, to) = (b - a, c - a, still.base - a);
+                let shares = [cross(to, c), cross(b, to)].map(|part| part / cross(b, c));
+                let shares = [1.0 - shares[0] - shares[1], shares[0], shares[1]];
+                let is_inside = shares.iter().all(|share| *share >= -1e-3);
+                is_inside.then_some((triangle, shares))
+            });
+            let (triangle, shares) = around.expect("the mesh covers the canvas");
+            let moved = triangle.iter().zip(shares).map(|(k, share)| {
+                let k = *k as usize;
+                (picture[k] - rest[k]) * share
+            });
+            let off = (moved.fold(Point::default(), |all, one| all + one) - by).length();
+            assert!(off < 0.1, "at {time}: {off}");
             most = f32::max(most, by.length());
         }
     }
