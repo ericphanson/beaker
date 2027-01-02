@@ -50,6 +50,26 @@ pub struct Flight {
 }
 
 impl Flight {
+    /// Sample a flight at a fraction of its duration when the caller schedules
+    /// takeoff and landing. Positions are in picture heights, with y down.
+    pub fn between_perches(from: [f32; 2], to: [f32; 2], part: f32, bird: Flyer) -> [f32; 2] {
+        let point = |[x, y]: [f32; 2]| Point::new(x, y);
+        let mut state = State::new(point(from), 1.0);
+        state.facing = side(point(to) - state.at, 1.0);
+        let goal = Goal {
+            at: point(to),
+            facing: state.facing,
+            turn: 0.0,
+        };
+        let flight = Floor::lawn(1.0).way_over(bird, &state, goal, 1.0, On::Perch(None));
+        flight.show(
+            part.clamp(0.0, 1.0) * flight.long as f32,
+            bird.size,
+            &mut state,
+        );
+        [state.at.x, state.at.y]
+    }
+
     /// What a bird does when it has landed.
     pub const LANDS: Begun = Begun {
         gesture: Gesture::Lean(5.0),
@@ -275,6 +295,25 @@ impl Floor {
             near,
             rests,
             on,
+        }
+    }
+}
+
+#[test]
+fn trips_between_perches_begin_and_end_on_the_wood() {
+    let bird = Flyer {
+        size: 44.,
+        half: 0.3,
+        grams: 50.,
+    };
+    for from in [[-80., 180.], [170., -20.]] {
+        let to = [80., 100.];
+        for (t, end) in [(0., from), (1., to)] {
+            let at = Flight::between_perches(from, to, t, bird);
+            assert!(
+                (at[0] - end[0]).abs() < 0.01 && (at[1] - end[1]).abs() < 0.01,
+                "{at:?} at {t}"
+            );
         }
     }
 }
