@@ -27,11 +27,16 @@ impl Planner {
                 return gone;
             };
             there.retain(|player| player.bird != bird);
-            let why = Reason::new(format!("No room on the {place}"), Source::Stage, LEFT_OUT);
-            let because =
-                format!("there is no room for more birds of their true size on the {place}");
-            gone.push((bird, why.because(&because)));
+            gone.push((bird, no_room(&place)));
         }
+    }
+
+    /// Why one more bird has no room beside these others on the ground or on the water. `None` if it has.
+    pub fn is_too_much(&self, player: &Player, others: &[Player]) -> Option<Reason> {
+        let all = Vec::from_iter(others.iter().chain([player]));
+        let ranks = Vec::from_iter(all.iter().map(|player| player.bird));
+        let (bird, place) = self.without_ground(&all, &ranks, |_| false)?;
+        (bird == player.bird).then(|| no_room(&place))
     }
 
     /// The same as [`without_seat`](Self::without_seat) for birds on the ground or on the water.
@@ -104,6 +109,12 @@ impl Player<'_> {
             self.size *= less;
         }
     }
+}
+
+fn no_room(place: &str) -> Reason {
+    let because = format!("there is no room for more birds of their true size on the {place}");
+    let why = Reason::new(format!("No room on the {place}"), Source::Stage, LEFT_OUT);
+    why.because(&because)
 }
 
 /// Whether it stands or swims beside others with these roles. Those behind the grass don't stand between the others.

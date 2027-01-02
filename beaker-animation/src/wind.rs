@@ -98,12 +98,21 @@ impl Wind {
         for wave in &mut waves {
             wave.size *= BREEZE / most;
         }
-        Self {
+        let wind = Self {
             long,
-            strength: strength.clamp(Self::STRENGTHS[0], Self::STRENGTHS[1]),
+            strength: 1.0,
             from_left: dice.roll() < 0.5,
             gusts,
             waves,
+        };
+        wind.with(strength)
+    }
+
+    /// The same wind, but stronger or weaker.
+    pub fn with(self, strength: f32) -> Self {
+        Self {
+            strength: strength.clamp(Self::STRENGTHS[0], Self::STRENGTHS[1]),
+            ..self
         }
     }
 

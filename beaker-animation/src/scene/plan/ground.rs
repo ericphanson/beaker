@@ -1,5 +1,7 @@
 //! The second step: which part of the stage is on the canvas, and where in it birds can swim, stand, sit and fly.
 
+use std::collections::BTreeMap;
+
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::Perch;
 
@@ -21,7 +23,7 @@ impl Planner {
         players: &[Player],
         choice: &Choice,
         (plants, twigs): (&[Plant], &[Perch]),
-        owns: &[Own],
+        keys: &[u32],
     ) -> (Self, Vec<Perch>) {
         let [width, height] = choice.size.map(|side| side as f32);
         let canvas = Point::new(width, height);
@@ -109,6 +111,9 @@ impl Planner {
             stage: stage.clone(),
             part,
             choice: choice.clone(),
+            keys: keys.to_vec(),
+            asked: BTreeMap::new(),
+            reasons: Vec::new(),
             canvas,
             air: air.clamp(0.4 * height, height),
             clear: clear.clamp(0.4 * height, height),
@@ -137,11 +142,12 @@ impl Planner {
                 feet: on_canvas(cover.feet),
             }),
             all: Own::new(choice.seed, PICTURE),
-            owns: owns.to_vec(),
             count: players.len().max(1),
             long: choice.seconds * choice.lively.possible().speed,
             moments: Moments::default(),
             usual: Moments::default(),
+            begin: 0.0,
+            begins: Vec::new(),
             passes: Vec::new(),
             pod: 0.0,
             away: Vec::new(),
@@ -213,14 +219,13 @@ impl Planner {
             let has_distance = self.stage.surface(at).is_some();
             self.fixed(player, point(at), has_distance)
         });
-        let speed = self.choice.lively.possible().speed;
         let hops = (self.deeds(player.bird)).filter(|deed| deed.does == Does::Hop);
         let hops = hops.filter_map(|deed| {
             let mut there = chosen.clone();
             if let Some(To::Hop(to)) = deed.to {
                 there.at = Some(At::Along(to));
             }
-            Some((speed * deed.time, point(there.point(&self.stage)?)))
+            Some((self.time_of(deed.time), point(there.point(&self.stage)?)))
         });
         player.hops = hops.collect();
     }

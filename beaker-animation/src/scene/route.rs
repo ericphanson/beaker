@@ -111,6 +111,39 @@ impl Route {
         }
     }
 
+    /// Where a bird begins, or the middle of its way if it always goes on.
+    pub fn start(&self) -> Point {
+        match self {
+            Self::Ground(ground) => ground.from,
+            Self::Paddle(paddle) => paddle.legs[0].from,
+            Self::Swim(swim) => swim.center,
+            _ => self.middle().unwrap_or_default(),
+        }
+    }
+
+    /// Fits a way in the air or that of a pod into a loop that is `times` as long and takes `long` then. The others are made
+    /// again, because they depend on what the bird does in this time.
+    pub fn stretch(&mut self, times: f32, long: f32) {
+        match self {
+            Self::Circle(circle) => circle.laps = Circle::laps(long).copysign(circle.laps),
+            Self::Pass(passes) => {
+                let count = passes.len();
+                for pass in passes {
+                    let whole = pass.across + 2.0 * pass.outside;
+                    pass.starts *= times;
+                    pass.speed = pass.speed.max(Pass::slowest(whole, long, count));
+                }
+            }
+            Self::Approach(approach) => {
+                approach.starts *= times;
+                approach.takes = Approach::takes(long);
+            }
+            // It doesn't get faster.
+            Self::Swim(swim) => swim.wide *= times.min(1.0),
+            _ => {}
+        }
+    }
+
     /// Moves the whole way of a bird that flies, so that its middle is there.
     pub fn go_to(&mut self, to: Point) {
         match self {
@@ -158,6 +191,11 @@ pub(crate) struct Circle {
 pub(crate) const SWAY: f32 = 0.07;
 
 impl Circle {
+    /// How many times a bird goes around in a loop that takes `long`.
+    pub fn laps(long: f32) -> f32 {
+        waves(long, 18.0)
+    }
+
     fn at(&self, part: f32) -> (Point, f32) {
         let turns = self.laps * part + self.phase + 0.035 * wave(part + self.sway[0]);
         let radius = self.wide * (1.0 + SWAY * wave(part + self.sway[1]));
@@ -217,6 +255,11 @@ pub(crate) struct Pass {
 }
 
 impl Pass {
+    /// How fast a bird is at least that goes this far so many times in a loop, in pixels per second.
+    pub fn slowest(whole: f32, long: f32, count: usize) -> f32 {
+        1.04 * whole / (long / count as f32)
+    }
+
     /// How far the middle is from the edge at which it comes.
     fn halfway(&self) -> f32 {
         if self.goes_right {
@@ -293,6 +336,11 @@ pub(crate) struct Approach {
 }
 
 impl Approach {
+    /// How many seconds of a loop it takes.
+    pub fn takes(long: f32) -> f32 {
+        0.92 * long.min(16.0)
+    }
+
     /// Where it is after half of the time.
     fn middle(&self) -> Point {
         let [far, close] = self.distance;

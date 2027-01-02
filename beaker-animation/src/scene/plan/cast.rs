@@ -77,6 +77,7 @@ impl<'a> Player<'a> {
             perch: None,
             is_up: false,
             is_flat: false,
+            was: None,
             why_stays: None,
             is_extra: false,
         };
@@ -119,7 +120,8 @@ impl<'a> Cast<'a> {
         let (doubles, mut players): (Vec<_>, Vec<_>) = all.into_iter().partition(flying);
         let mut left_out = Vec::new();
         players.retain(|player| {
-            let is_there = choice.there.contains(&player.bird) && !player.is_placed();
+            let is_there = choice.there.contains(&player.bird);
+            let is_there = is_there && !player.is_placed() && player.was.is_none();
             if is_there {
                 let why = Reason::new("In the background already", Source::Stage, LEFT_OUT);
                 let why = why.because("it is in the background already");
@@ -133,7 +135,7 @@ impl<'a> Cast<'a> {
         let has = stage.map(|stage| Has::of(stage, seats));
         left_out.extend(drop_repeated(&mut players, choice, |player| {
             let is_fine = fault(player).is_none() && has.is_none_or(|has| has.suits(player));
-            (player.is_wanted, is_fine, player.worth())
+            (player.is_sure(), is_fine, player.worth())
         }));
         left_out.extend(drop_faulty(&mut players, fault));
         if let Some(has) = has {
@@ -159,8 +161,9 @@ impl<'a> Cast<'a> {
         // Birds in the air don't rest. One of them can be the same bird as one that does.
         let (mut flying, mut players): (Vec<_>, Vec<_>) =
             (players.into_iter()).partition(|player| player.is_extra);
+        let is_new = players.iter().all(|player| player.was.is_none());
         let pair = find_pair(&players, &flying)
-            .filter(|_| journeys.is_empty() && choice.seconds * speed >= SHORTEST_TRIP);
+            .filter(|_| is_new && journeys.is_empty() && choice.seconds * speed >= SHORTEST_TRIP);
         if let Some((who, k)) = pair {
             chosen = Some(who);
             journeys.push((who, flying.swap_remove(k), Vec::new()));
@@ -176,7 +179,9 @@ impl<'a> Cast<'a> {
             _ => choice.most,
         };
         // Nobody with a place is left out.
-        let most = most.max(players.iter().filter(|one| one.is_placed()).count());
+        let count = |is_one: fn(&Player) -> bool| players.iter().filter(|one| is_one(one)).count();
+        let there = count(|one| one.was.is_some()).min(choice.most);
+        let most = most.max(there).max(count(|one| one.is_placed()));
         let (ranks, later) = pick(&mut players, most, chosen);
         left_out.extend(later.iter().map(|player| (player.bird, full(most))));
         Self {
@@ -240,7 +245,7 @@ fn drop_faulty(
         let Some(fault) = faults.next().flatten() else {
             return true;
         };
-        let is_shown = player.is_wanted || shows_large || !fault.is_large && without < FEW;
+        let is_shown = player.is_sure() || shows_large || !fault.is_large && without < FEW;
         if is_shown {
             player.flaw = Some(fault.but_shown(player.is_wanted));
         } else {

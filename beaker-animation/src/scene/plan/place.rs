@@ -63,7 +63,8 @@ impl Player<'_> {
     /// Whether it goes to the right, or looks to there. Somebody can have chosen that.
     pub fn faces_right(&self, by_chance: bool) -> bool {
         let side = self.place.and_then(|place| place.faces);
-        side.map_or(by_chance, |side| side == Side::Right)
+        let before = || self.faced_right().unwrap_or(by_chance);
+        side.map_or_else(before, |side| side == Side::Right)
     }
 
     /// Whether it can look to the other side now and then.

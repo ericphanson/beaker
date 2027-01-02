@@ -133,8 +133,10 @@ impl Planner {
                     ("No ground in the background", Source::Stage, why)
                 }
                 (_, Some(Way::Sit)) => ("Your choice", Source::Person, "you chose it"),
-                (_, None) if left > 0 && player.own.dice(For::Up).roll() < UP => {
-                    left -= 1;
+                (_, None)
+                    if player.was_up() || left > 0 && player.own.dice(For::Up).roll() < UP =>
+                {
+                    left = left.saturating_sub(1);
                     let why = "birds are in such places now and then";
                     ("Chance", Source::Chance, why)
                 }

@@ -172,6 +172,7 @@ pub struct Scene {
     pub reasons: Vec<Reason>,
     /// Birds that the stage has no place for, or of which a part is missing, and why.
     pub left_out: Vec<(usize, Reason)>,
+    plan: plan::Plan,
 }
 
 /// The parts of the stage on the canvas, in pixels.
@@ -269,6 +270,17 @@ impl Scene {
     /// Plans a scene. `skins` are the meshes of the birds, in the same order. The same seed gives the same scene.
     pub fn new(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Self {
         plan::plan(birds, skins, choice)
+    }
+
+    /// The scene after something has changed: the list of birds, or what somebody wants of them. Birds of which nothing has changed do
+    /// the same as before in the same place. One that has changed stays in its place if it can, and new ones find theirs between the
+    /// others. They only come while there are fewer than [`Choice::most`], and the others that were left out only if that number is
+    /// larger now.
+    ///
+    /// If everything is livelier or takes longer, all birds stay in their places. With another stage, size, seed or plot, or with
+    /// other plants, this is the same as [`Scene::new`]. Birds are the same if they have the same [key](Choice::keys).
+    pub fn fill(&self, birds: &[Bird], skins: &[Skin], choice: &Choice) -> Self {
+        plan::fill(self, birds, skins, choice)
     }
 
     /// The size of a bird when it is near, in pixels per unit. `None` if the bird is left out.

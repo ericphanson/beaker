@@ -1,0 +1,365 @@
+//! Goes on from a scene that is there. What was decided about a bird stays as long as nobody asks for something else about this bird.
+//! So only the gaps are filled: birds that are new or have changed.
+
+use std::collections::BTreeMap;
+
+use beaker_collage::bird::{About, Outline};
+use beaker_collage::geometry::Point;
+use beaker_collage::Bird;
+
+use super::cast::Cast;
+use super::{once, Planner, Player, LEFT_OUT};
+use crate::dice::{distinct, For};
+use crate::pace::{Way, Wish};
+use crate::reason::{Reason, Source};
+use crate::rig::Rig;
+use crate::scene::habit::Role;
+use crate::scene::route::Route;
+use crate::scene::trip::Trip;
+use crate::scene::{Actor, Choice, Deed, Scene, Where};
+use crate::skin::Skin;
+
+/// All that can be different about one bird in a scene.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Asked {
+    about: About,
+    outline: Outline,
+    rig: Rig,
+    wish: Wish,
+    place: Option<Where>,
+    deeds: Vec<Deed>,
+    /// The key of the bird as which it flies away, and when it does.
+    journey: Option<(u32, Vec<[f32; 2]>)>,
+}
+
+/// What was decided about a bird, and what was asked for then.
+#[derive(Clone, Copy)]
+pub(super) struct Was<'a> {
+    asked: &'a Asked,
+    actor: &'a Actor,
+}
+
+impl Asked {
+    /// By the keys of the birds.
+    pub fn all(
+        birds: &[Bird],
+        skins: &[Skin],
+        choice: &Choice,
+        keys: &[u32],
+    ) -> BTreeMap<u32, Self> {
+        let all = birds.iter().zip(skins).zip(keys).enumerate();
+        let all = all.map(|(bird, ((photo, skin), key))| {
+            let journey = choice.journeys.get(&bird);
+            let asked = Self {
+                about: photo.about.clone(),
+                outline: photo.outline.clone(),
+                rig: skin.rig.clone(),
+                wish: choice.wishes.get(&bird).copied().unwrap_or_default(),
+                place: choice.places.get(&bird).cloned(),
+                deeds: choice.deeds.get(&bird).cloned().unwrap_or_default(),
+                journey: journey.and_then(|one| Some((*keys.get(one.flying)?, one.away.clone()))),
+            };
+            (*key, asked)
+        });
+        all.collect()
+    }
+}
+
+/// Fills the gaps of a scene, see [`Scene::fill`].
+pub(in crate::scene) fn fill(
+    before: &Scene,
+    birds: &[Bird],
+    skins: &[Skin],
+    choice: &Choice,
+) -> Scene {
+    let mut old = before.plan.0.clone();
+    if old.actors.is_empty() || !old.suits(choice) {
+        return super::plan(birds, skins, choice);
+    }
+    let takes_as_long = choice.lively == old.choice.lively && choice.seconds == old.choice.seconds;
+    if !takes_as_long {
+        old.stretch(choice.seconds * choice.lively.possible().speed);
+    }
+    let left_out = old.renumber(distinct(&choice.keys, birds.len()), &before.left_out);
+    let asked = Asked::all(birds, skins, choice, &old.keys);
+    let is_same = |bird: usize| old.asked.get(&old.keys[bird]) == asked.get(&old.keys[bird]);
+    let player = |bird: usize| {
+        let (photo, skin, key) = (&birds[bird], &skins[bird], old.keys[bird]);
+        let mut player = Player::new(bird, photo, skin, key, choice, Some(&old.stage));
+        let actor = old.actors.iter().find(|actor| actor.bird == bird);
+        player.was = actor.map(|actor| Was {
+            asked: &old.asked[&key],
+            actor,
+        });
+        player.is_extra &= player.was.is_none();
+        player
+    };
+
+    // Nobody else comes because something has changed about one bird.
+    let can_come = |player: &Player| {
+        let is_known = left_out.contains_key(&player.bird) && is_same(player.bird);
+        !is_known || player.is_wanted || choice.most > old.choice.most
+    };
+    let all = Vec::from_iter((0..birds.len()).map(player).filter(can_come));
+    // Somebody only leaves if the number has changed, and not because another one gets a place by hand.
+    let there = all
+        .iter()
+        .filter(|one| one.was.is_some() || one.is_placed());
+    let most = match choice.most == old.choice.most {
+        true => choice.most.max(there.count()),
+        false => choice.most,
+    };
+    let most = Choice {
+        most,
+        ..choice.clone()
+    };
+    let mut cast = Cast::new(all, &most, Some(&old.stage), old.in_picture(), &[]);
+    let (_, suiting, _) = cast.stage(Some(&old.stage), false);
+
+    let mut planner = old.clone();
+    (planner.choice, planner.asked) = (choice.clone(), asked.clone());
+    for actor in &old.actors {
+        if !cast.players.iter().any(|player| player.bird == actor.bird) {
+            planner.take_out(actor.bird);
+        }
+    }
+    if !takes_as_long {
+        planner.passes.clear();
+        planner.begins.clear();
+        planner.set_times(&cast.players);
+    }
+
+    // First those that have changed, and then new ones, from the best one.
+    let rank = |player: &Player| {
+        let rank = cast.ranks.iter().position(|bird| *bird == player.bird);
+        rank.filter(|_| player.was.is_none())
+    };
+    cast.players.sort_by_key(rank);
+    let later = cast.later.into_iter().filter(|player| player.was.is_none());
+    let mut others = Vec::new();
+    let mut gaps = Vec::new();
+    for player in cast.players.into_iter().chain(later) {
+        if let Some(Was { actor, .. }) = player.was {
+            others.push(Player {
+                role: actor.role,
+                size: actor.body.size,
+                ..player.clone()
+            });
+            let mut flying = actor.trips.iter().map(|trip| trip.flying);
+            if takes_as_long && is_same(player.bird) && flying.all(is_same) {
+                continue;
+            }
+        }
+        gaps.push(player);
+    }
+    let mut reasons = Vec::new();
+    for one in gaps {
+        if one.was.is_none() && planner.actors.len() >= cast.most {
+            break;
+        }
+        let bird = one.bird;
+        planner.take_out(bird);
+        others.retain(|other| other.bird != bird);
+        let journey = planner.journey(&one);
+        (planner.away).extend(journey.iter().map(|(_, away)| (bird, away.clone())));
+        match planner.come(one, &others) {
+            Ok(one) => {
+                if let Some((flying, _)) = journey {
+                    planner.leave(&one, &player(flying), None);
+                }
+                others.push(one);
+            }
+            Err(why) => reasons.push((bird, why)),
+        }
+    }
+
+    // What was true before is still true, apart from birds that have been tried again.
+    let same = left_out.iter().map(|(bird, why)| (*bird, why.clone()));
+    reasons.extend(same.filter(|(bird, _)| is_same(*bird) && choice.most <= old.choice.most));
+    reasons.extend(cast.left_out);
+    let is_there = |bird: usize| {
+        let is_it = |actor: &Actor| {
+            actor.bird == bird || actor.trips.iter().any(|trip| trip.flying == bird)
+        };
+        planner.actors.iter().any(is_it)
+    };
+    let mut left_out = BTreeMap::new();
+    for (bird, why) in reasons {
+        if !is_there(bird) {
+            left_out.entry(bird).or_insert(why);
+        }
+    }
+    let wind = match takes_as_long {
+        true => before.wind.clone().with(choice.wind),
+        false => planner.wind(),
+    };
+    planner.scene(wind, suiting, left_out.into_iter().collect())
+}
+
+impl Planner {
+    /// Gives the birds their positions in another list, in which some can be missing, and returns why the others were left out.
+    fn renumber(
+        &mut self,
+        keys: Vec<u32>,
+        left_out: &[(usize, Reason)],
+    ) -> BTreeMap<usize, Reason> {
+        let before = std::mem::replace(&mut self.keys, keys);
+        let now = |bird: usize| self.keys.iter().position(|key| *key == before[bird]);
+        let mut left_out = Vec::from_iter(left_out.iter().cloned());
+        for actor in &self.actors {
+            // This is only another photo of a bird that is there.
+            let why = Reason::new("In the air in its photo", Source::Photo, LEFT_OUT);
+            let why = why.because("it flies in your photo");
+            left_out.extend(actor.trips.iter().map(|trip| (trip.flying, why.clone())));
+        }
+        let all = std::mem::take(&mut self.actors).into_iter();
+        for (mut actor, track) in all.zip(std::mem::take(&mut self.tracks)) {
+            let Some(bird) = now(actor.bird) else {
+                continue;
+            };
+            actor.bird = bird;
+            let trips = actor.trips.into_iter().filter_map(|trip| {
+                let flying = now(trip.flying)?;
+                Some(Trip { flying, ..trip })
+            });
+            actor.trips = trips.collect();
+            self.actors.push(actor);
+            self.tracks.push(track);
+        }
+        let away = self.actors.iter().filter(|actor| !actor.trips.is_empty());
+        let away = away.map(|actor| (actor.bird, actor.away()));
+        self.away = away.collect();
+        let left_out = left_out.into_iter();
+        left_out
+            .filter_map(|(bird, why)| Some((now(bird)?, why)))
+            .collect()
+    }
+
+    /// As which bird this one flies away, and when. If nobody has chosen that, it does so as before.
+    fn journey(&self, player: &Player) -> Option<(usize, Vec<[f32; 2]>)> {
+        let Some(journey) = self.choice.journeys.get(&player.bird) else {
+            let Was { actor, .. } = player.was.filter(|was| was.asked.journey.is_none())?;
+            return Some((actor.trips.first()?.flying, actor.away()));
+        };
+        let speed = self.choice.lively.possible().speed;
+        let away = journey.away.iter().map(|[leaves, lands]| {
+            let from = self.time_of(*leaves);
+            [from, from + speed * (lands - leaves)]
+        });
+        let mut away = Vec::from_iter(away);
+        if away.is_empty() {
+            away.push(once(self.long, &mut player.own.dice(For::Trip)));
+        }
+        Some((journey.flying, away))
+    }
+
+    /// Whether everything that was decided can stay with this choice.
+    fn suits(&self, choice: &Choice) -> bool {
+        let old = &self.choice;
+        let is_same_stage = choice.stage == old.stage || choice.stage.as_ref() == Some(&self.stage);
+        is_same_stage
+            && choice.plants == old.plants
+            && choice.part == old.part
+            && choice.plot == old.plot
+            && choice.size == old.size
+            && choice.seed == old.seed
+    }
+
+    /// Fits everything into a loop that takes so long.
+    fn stretch(&mut self, long: f32) {
+        let times = long / self.long;
+        self.long = long;
+        self.begin *= times;
+        for actor in &mut self.actors {
+            actor.route.stretch(times, long);
+            for trip in &mut actor.trips {
+                trip.leaves *= times;
+                trip.lands *= times;
+            }
+        }
+    }
+
+    fn take_out(&mut self, bird: usize) {
+        if let Some(number) = self.actors.iter().position(|actor| actor.bird == bird) {
+            self.actors.remove(number);
+            self.tracks.remove(number);
+        }
+        self.away.retain(|(who, _)| *who != bird);
+    }
+}
+
+impl Actor {
+    /// When it leaves and when it is back.
+    fn away(&self) -> Vec<[f32; 2]> {
+        let trips = self.trips.iter();
+        trips.map(|trip| [trip.leaves, trip.lands]).collect()
+    }
+}
+
+impl<'a> Player<'a> {
+    /// Somebody has chosen it, or it is there already.
+    pub fn is_sure(&self) -> bool {
+        self.is_wanted || self.was.is_some()
+    }
+
+    /// What it did before, if it can stay in its place: it still stands, swims, sits or flies, and nobody wants it elsewhere.
+    pub fn place_before(&self) -> Option<&'a Actor> {
+        let Was { asked, actor } = self.was?;
+        let chosen = |place: Option<&Where>| place.map(|place| (place.at, place.on.clone()));
+        let chosen = |place| chosen(place).filter(|(at, on)| at.is_some() || on.is_some());
+        let (wish, before) = (self.wish, asked.wish);
+        let is_same = actor.role == self.role
+            && chosen(self.place) == chosen(asked.place.as_ref())
+            && (wish.side.is_none() || wish.side == before.side)
+            // Each way through the air has its own places.
+            && (self.role != Role::Fly || wish.way == before.way);
+        is_same.then_some(actor)
+    }
+
+    /// Where it was.
+    pub fn point_before(&self) -> Option<Point> {
+        self.place_before().map(|actor| actor.route.start())
+    }
+
+    /// To which side it looked there.
+    pub fn faced_right(&self) -> Option<bool> {
+        match &self.place_before()?.route {
+            Route::Sit(sit) => Some(sit.goes_right),
+            Route::Float(float) => Some(float.goes_right),
+            _ => None,
+        }
+    }
+
+    /// How large it was there, if it still looks the same and nobody wants another size.
+    pub fn size_before(&self) -> Option<f32> {
+        let (Was { asked, .. }, actor) = (self.was?, self.place_before()?);
+        let size = |place: Option<&Where>| place.map(|place| (place.height, place.scale));
+        let is_same = asked.about == self.photo.about
+            && asked.outline == self.photo.outline
+            && size(self.place) == size(asked.place.as_ref());
+        is_same.then_some(actor.body.size)
+    }
+
+    /// Whether it sat on something, although it stands on the ground in its photo.
+    pub fn was_up(&self) -> bool {
+        let sat = self.was.is_some_and(|was| was.actor.role == Role::Perch);
+        sat && self.role == Role::Walk
+    }
+
+    /// Its way through the air or in the pod, if it still does the same.
+    pub fn flight_before(&self, way: Way) -> Option<Route> {
+        let actor = self.place_before().filter(|actor| actor.way == way)?;
+        let mut route = actor.route.clone();
+        match &mut route {
+            Route::Pass(passes) => {
+                let body = self.body();
+                for pass in passes {
+                    pass.outside = (body.half.x + 0.3) * body.size * pass.near;
+                }
+            }
+            Route::Circle(_) | Route::Hover(_) | Route::Approach(_) | Route::Swim(_) => {}
+            _ => return None,
+        }
+        Some(route)
+    }
+}

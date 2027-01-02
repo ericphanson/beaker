@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use beaker_collage::bough::{self, Planted};
 use beaker_collage::decor::Decoration;
+use beaker_collage::geometry::Dice;
 use beaker_collage::image::RgbImage;
 use beaker_collage::pose::Pose::{self as Seen, Flying, InVegetation, InWater, OnGround};
 use beaker_collage::text::missing;
@@ -2583,6 +2584,266 @@ fn a_scene_does_not_depend_on_the_order_of_the_list() {
             format!("{:?}", after.actors)
         );
         assert_eq!(format!("{:?}", before.wind), format!("{:?}", after.wind));
+    }
+}
+
+/// A bird of a list that changes, with all that somebody wants of it.
+#[derive(Clone)]
+struct Listed {
+    key: u32,
+    bird: Bird,
+    skin: Skin,
+    wish: Wish,
+    place: Option<Where>,
+    deeds: Vec<Deed>,
+    is_wanted: bool,
+}
+
+const LISTS: usize = 12;
+/// Scenes of many kinds with six birds, for which there are others that could be there.
+fn lists() -> Vec<(Vec<Listed>, Choice)> {
+    let sets = [
+        birds(&[MIXED, MIXED].concat()),
+        birds(&[InVegetation; 10]),
+        birds(&[OnGround; 10]),
+        birds(&[Flying; 10]),
+        swimmers(10),
+    ];
+    let mut all = Vec::new();
+    for (seed, (birds, skins)) in (0..).zip(sets.iter().cycle().take(LISTS)) {
+        let list = birds.iter().zip(skins).enumerate();
+        let list = list.map(|(k, (bird, skin))| Listed {
+            key: k as u32,
+            bird: bird.clone(),
+            skin: skin.clone(),
+            wish: Wish::default(),
+            place: None,
+            deeds: Vec::new(),
+            is_wanted: false,
+        });
+        let list = Vec::from_iter(list);
+        for plot in [Plot::Natural, Plot::Roam, Plot::Rest] {
+            let mut choice = Choice {
+                most: 6,
+                ..choice(seed, plot)
+            };
+            if seed % 3 == 1 {
+                let pictures = Vec::from_iter(Stage::sceneries());
+                choice.stage = Some(Stage::of(pictures[all.len() % pictures.len()]));
+            }
+            if seed % 5 == 1 {
+                let larch = [Decoration::Larch];
+                choice.plants = bough::stand(&larch, Point::new(840.0, 560.0), seed);
+            }
+            all.push((list.clone(), choice));
+        }
+    }
+    all
+}
+
+fn listed(list: &[Listed], key: u32) -> &Listed {
+    list.iter().find(|one| one.key == key).unwrap()
+}
+
+/// The scene of a list, as it goes on from another one.
+fn scene_of(list: &[Listed], choice: &Choice, before: Option<&Scene>) -> Scene {
+    let birds = Vec::from_iter(list.iter().map(|one| one.bird.clone()));
+    let skins = Vec::from_iter(list.iter().map(|one| one.skin.clone()));
+    let all = || list.iter().enumerate();
+    let choice = Choice {
+        keys: list.iter().map(|one| one.key).collect(),
+        wishes: all().map(|(k, one)| (k, one.wish)).collect(),
+        places: (all().filter_map(|(k, one)| Some((k, one.place.clone()?)))).collect(),
+        deeds: all().map(|(k, one)| (k, one.deeds.clone())).collect(),
+        wanted: (all().filter(|(_, one)| one.is_wanted).map(|(k, _)| k)).collect(),
+        ..choice.clone()
+    };
+    match before {
+        Some(before) => before.fill(&birds, &skins, &choice),
+        None => Scene::new(&birds, &skins, &choice),
+    }
+}
+
+/// Everything about each bird of a scene, by its key.
+fn all_about(scene: &Scene, list: &[Listed]) -> BTreeMap<u32, String> {
+    let all = scene.actors.iter().map(|actor| {
+        let mut own = actor.clone();
+        own.bird = 0;
+        for trip in &mut own.trips {
+            trip.flying = list[trip.flying].key as usize;
+        }
+        (list[actor.bird].key, format!("{own:?}"))
+    });
+    all.collect()
+}
+
+fn assert_same(before: &str, after: &str, told: &str) {
+    let same = before.bytes().zip(after.bytes());
+    let same = same.take_while(|(a, b)| a == b).count();
+    let near = |text: &str| {
+        let text = text.as_bytes();
+        let part = &text[same.saturating_sub(120)..(same + 120).min(text.len())];
+        String::from_utf8_lossy(part).into_owned()
+    };
+    assert!(before == after, "{told}\n{}\n{}", near(before), near(after));
+}
+
+#[test]
+fn a_change_of_one_bird_changes_nothing_about_the_others() {
+    let others = birds(&MIXED);
+    for (number, (mut list, mut choice)) in lists().into_iter().enumerate() {
+        let mut dice = Dice::new(number as u64);
+        let mut scene = scene_of(&list, &choice, None);
+        for step in 0..12 {
+            if scene.actors.is_empty() {
+                break;
+            }
+            let before = all_about(&scene, &list);
+            let same = scene_of(&list, &choice, Some(&scene));
+            assert_eq!(before, all_about(&same, &list), "{number}: nothing changes");
+            assert_eq!(
+                format!("{:?}", scene.left_out),
+                format!("{:?}", same.left_out)
+            );
+
+            // Mostly one that is there
+            let there = scene.actors[dice.below(scene.actors.len())].bird;
+            let k = [there, there, there, dice.below(list.len())][dice.below(4)];
+            let (old, most) = (list[k].clone(), choice.most);
+            let one = &mut list[k];
+            let place = &mut one.place;
+            let what = dice.below(11);
+            match what {
+                0 => one.wish.often = [0.0, 2.5][dice.below(2)],
+                1 => one.wish.much = dice.between(0.0, 2.0),
+                2 => one.wish.side = [None, Some(Side::Left), Some(Side::Right)][dice.below(3)],
+                3 => {
+                    let ways = scene.actors.iter().find(|actor| actor.bird == k);
+                    let ways = ways.map_or(Vec::new(), |actor| actor.ways.clone());
+                    one.wish.way = (!ways.is_empty()).then(|| ways[dice.below(ways.len())]);
+                }
+                4 => place.get_or_insert_default().scale = Some(dice.between(0.5, 1.8)),
+                5 => {
+                    let at = [dice.between(0.3, 0.7), dice.between(0.3, 0.9)];
+                    place.get_or_insert_default().at = Some(At::Point(at));
+                }
+                6 => one.deeds.push(Deed {
+                    time: dice.between(1.0, 30.0),
+                    does: Does::Look,
+                    long: None,
+                    to: None,
+                }),
+                7 | 8 => {
+                    let other = dice.below(others.0.len());
+                    (one.bird, one.skin) = (others.0[other].clone(), others.1[other].clone());
+                    if what == 8 {
+                        one.key = 100 + step;
+                        one.is_wanted = true;
+                        list.push(old.clone());
+                        choice.most = scene.actors.len() + 1;
+                    }
+                }
+                9 => _ = list.remove(k),
+                _ => choice.most = scene.actors.len().saturating_sub(1).max(1),
+            }
+            let told = format!(
+                "scene {number}, step {step}, change {what} of bird {}",
+                old.key
+            );
+            let next = scene_of(&list, &choice, Some(&scene));
+            let after = all_about(&next, &list);
+            for (key, about) in &before {
+                match after.get(key) {
+                    _ if *key == old.key && what != 8 => {}
+                    Some(now) => assert_same(about, now, &format!("{told}: bird {key}")),
+                    // One of them leaves if there can be fewer.
+                    None => assert_eq!(what, 10, "{told}: bird {key} has left"),
+                }
+            }
+            let placed = list.iter().filter_map(|one| one.place.as_ref()?.at);
+            let is_right = choice.most == most || after.len() <= choice.most.max(placed.count());
+            assert!(is_right, "{told}: {}", after.len());
+            // Somebody who was wanted before can have found a place.
+            let can_come = |key: u32| what == 8 || key == old.key || listed(&list, key).is_wanted;
+            let new = after.keys().filter(|key| !before.contains_key(key));
+            let new = Vec::from_iter(new);
+            assert!(new.len() <= 1, "{told}: {new:?} have come");
+            assert!(
+                new.iter().all(|key| can_come(**key)),
+                "{told}: {new:?} has come"
+            );
+            assert_eq!(
+                format!("{:?}", scene.wind),
+                format!("{:?}", next.wind),
+                "{told}"
+            );
+            if let (0 | 1 | 4, Some(k)) = (what, list.iter().position(|one| one.key == old.key)) {
+                let at = |scene: &Scene| {
+                    let actor = scene.actors.iter().find(|actor| actor.bird == k)?;
+                    Some(actor.route.start())
+                };
+                if let Some(before) = at(&scene) {
+                    let now = at(&next).expect("it stays there");
+                    // A larger one may not reach out of the picture.
+                    let most = if what == 4 { 60.0 } else { 1.0 };
+                    assert!((now - before).length() < most, "{told}: {before:?} {now:?}");
+                }
+            }
+            scene = next;
+        }
+    }
+}
+
+#[test]
+fn livelier_birds_stay_in_their_places_also_if_one_was_taken_out() {
+    for (number, (mut list, choice)) in lists().into_iter().enumerate() {
+        let before = scene_of(&list, &choice, None);
+        let Some(first) = before.actors.first() else {
+            continue;
+        };
+        list.remove(first.bird);
+        let before = scene_of(&list, &choice, Some(&before));
+        let usual = Lively::default();
+        for (lively, seconds) in [
+            (
+                Lively {
+                    often: 2.5,
+                    ..usual
+                },
+                SECONDS,
+            ),
+            (
+                Lively {
+                    often: 0.0,
+                    ..usual
+                },
+                SECONDS,
+            ),
+            (
+                Lively {
+                    speed: 2.0,
+                    ..usual
+                },
+                SECONDS,
+            ),
+            (usual, 12.0),
+        ] {
+            let choice = Choice {
+                lively,
+                seconds,
+                ..choice.clone()
+            };
+            let after = scene_of(&list, &choice, Some(&before));
+            assert_eq!(before.actors.len(), after.actors.len(), "{number}");
+            for actor in &before.actors {
+                let now = after.actors.iter().find(|now| now.bird == actor.bird);
+                let now = now.expect("nobody leaves");
+                let far = (now.route.start() - actor.route.start()).length();
+                assert!(far < 1.0, "scene {number}: {actor:?} {now:?}");
+                let ratio = now.body.size / actor.body.size;
+                assert!((ratio - 1.0).abs() < 1e-3, "scene {number}: {ratio}");
+            }
+        }
     }
 }
 
