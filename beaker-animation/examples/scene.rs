@@ -36,6 +36,7 @@ use beaker_collage::geometry::median;
 use beaker_collage::image::imageops::{overlay, resize, FilterType};
 use beaker_collage::image::{self, DynamicImage, RgbImage, Rgba, RgbaImage};
 use beaker_collage::{arrange, bough, Bird, Decoration, Finish, Layout, Point, Scenery, Style};
+use beaker_world::Input;
 use rayon::prelude::*;
 
 use cutouts::{bird, list, lively, read, skin, Options};
@@ -113,11 +114,13 @@ fn main() -> Result<()> {
         shots: Vec::new(),
     };
     let start = Instant::now();
-    let scene = Arc::new(played(
-        Scene::new(&birds, &skins, &choice),
-        &skins,
-        &options,
-    )?);
+    let inputs = inputs(&options)?;
+    let has_visitors = inputs.iter().any(|(_, input)| *input == Input::Open);
+    let scene = match has_visitors {
+        true => Scene::for_visitors(&birds, &skins, &choice),
+        false => Scene::new(&birds, &skins, &choice),
+    };
+    let scene = Arc::new(played(scene, &skins, inputs));
     let planned = start.elapsed();
     let picture = match (picture, scene.stage.scenery) {
         (Some(picture), _) => picture,
@@ -200,31 +203,53 @@ fn main() -> Result<()> {
     film(out, reel, &options)
 }
 
-/// The scene in which people do what the option `input` says.
-fn played(scene: Scene, skins: &[Skin], options: &Options) -> Result<Scene> {
+/// What people do in the scene, as the option `input` says.
+fn inputs(options: &Options) -> Result<Vec<(u32, Input)>> {
     let Some(file) = options.find("input") else {
-        return Ok(scene);
+        return Ok(Vec::new());
     };
-    let inputs = serde_json::from_str(&std::fs::read_to_string(file)?)?;
+    Ok(serde_json::from_str(&std::fs::read_to_string(file)?)?)
+}
+
+/// The scene in which they do that. Prints what the birds do then.
+fn played(scene: Scene, skins: &[Skin], inputs: Vec<(u32, Input)>) -> Scene {
+    if inputs.is_empty() {
+        return scene;
+    }
     let scene = scene.with_inputs(skins, inputs);
     for bird in &scene.record(skins, Vec::new()).birds {
         let Point { x, y } = bird.home;
-        println!("bird {} at {x:.2}, {y:.2}: {:?}", bird.key, bird.travel);
+        let actor = scene.actors.iter().find(|actor| actor.key == bird.key);
+        let name = actor.and_then(|actor| actor.name.as_deref());
+        let name = name.unwrap_or("somebody");
+        println!(
+            "bird {}: {name}, at {x:.2}, {y:.2}, {:?}",
+            bird.key, bird.travel
+        );
     }
-    println!("{:?}", scene.floor().areas);
-    let worlds = (0..=scene.step(scene.seconds)).map(|step| {
-        let time = (step as f32 + 0.5) / scene.step(1.0) as f32;
-        (time, scene.world(time).expect("it has inputs"))
-    });
-    for pair in Vec::from_iter(worlds).windows(2) {
-        let [(_, before), (time, after)] = pair else {
-            continue;
-        };
-        for line in beaker_world::kit::tell(before, after) {
-            println!("{time:6.1} s  {line}");
-        }
+    for area in &scene.floor().areas {
+        println!("{area:?}");
     }
-    Ok(scene)
+    for perch in &scene.floor().perches {
+        let name = scene.perches[perch.number].name.as_deref();
+        let Point { x, y } = perch.middle();
+        let name = name.unwrap_or("perch");
+        println!("{name} at {x:.2}, {y:.2}, {:.2} long", perch.length());
+    }
+    for (bird, why) in &scene.left_out {
+        say(
+            &format!("Without the bird {bird}"),
+            std::slice::from_ref(why),
+        );
+    }
+    for (time, event) in scene.events() {
+        let bird = event
+            .bird
+            .map(|key| format!("bird {key} "))
+            .unwrap_or_default();
+        println!("{time:6.1} s  {bird}{}", event.text);
+    }
+    scene
 }
 
 /// The cutouts of the plants of a scene.
@@ -323,7 +348,7 @@ fn collage(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
     let skins = skins.map(|(bird, place)| paper.skin(bird, Rig::of(bird), place));
     let skins: Arc<[Skin]> = Vec::from_par_iter(skins).into();
     let scene = Scene::on_paper(&birds, &skins, &homes, paper);
-    let scene = Arc::new(played(scene, &skins, options)?);
+    let scene = Arc::new(played(scene, &skins, inputs(options)?));
     if options.get("why", 0) == 1 {
         for actor in &scene.actors {
             say(&format!("Bird {}", places[actor.bird].bird), &actor.reasons);

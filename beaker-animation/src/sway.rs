@@ -39,6 +39,11 @@ const HANGING: (f32, f32) = (0.75, 0.13);
 /// A fruit turns only so much with its twig.
 const STAYS: f32 = 0.3;
 
+/// How far a twig sinks under the heaviest bird that it holds, in longer sides of the picture. When somebody lands or leaps, it goes
+/// farther at first, by so many times as much.
+const SINKS: f32 = 0.012;
+const KICKS: [f32; 2] = [1.1, 0.8];
+
 /// How many steps of a spring there are in a second, and how many of them are kept.
 const KEPT: f32 = 25.0;
 const STEPS: usize = 4;
@@ -54,8 +59,10 @@ const FAINT: f32 = 0.01;
 #[derive(Debug, Clone)]
 pub struct Swaying {
     bones: Vec<Bone>,
-    /// How far each bone turns against the one before it, in radians, at evenly spaced moments of the loop.
+    /// How far the wind turns each bone against the one before it, in radians, at evenly spaced moments of the loop.
     tracks: Vec<f32>,
+    /// How each bone swings.
+    springs: Vec<Spring>,
     long: f32,
     /// The longer side of the picture on the canvas.
     side: f32,
@@ -72,6 +79,25 @@ struct Bone {
     tip: Point,
     hangs: bool,
     rests: Option<Rests>,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct Spring {
+    /// How easily it bends, in radians.
+    gives: f32,
+    /// In radians per second.
+    quickness: f32,
+    damping: f32,
+}
+
+/// A bird that sits on a plant for some time, or has sat there before.
+#[derive(Debug, Clone)]
+pub struct Load {
+    /// How far each bone turns against the one before it after a while.
+    turns: Vec<f32>,
+    /// When it lands and leaps, in seconds.
+    pub from: f32,
+    pub until: f32,
 }
 
 /// A leaf that touches something else goes along with that, from the fork where it begins.
@@ -124,6 +150,22 @@ impl Held {
     }
 }
 
+impl Spring {
+    /// Which part of the way to its new place it has gone so many seconds after somebody has landed, or has leaped.
+    fn answers(&self, since: f32, kick: f32) -> f32 {
+        if since <= 0.0 {
+            return 0.0;
+        }
+        let Self {
+            quickness, damping, ..
+        } = *self;
+        let own = quickness * (1.0 - damping * damping).sqrt();
+        let fades = libm::expf(-damping * quickness * since);
+        let (sin, cos) = libm::sincosf(own * since);
+        1.0 - fades * (cos + damping * quickness / own * sin) + kick * fades * sin
+    }
+}
+
 impl Bone {
     /// The nearest point of it, and its distance.
     fn near(&self, at: Point) -> (Point, f32) {
@@ -169,8 +211,10 @@ impl Swaying {
             let below = first + across + 1;
             [[first, first + 1, below], [first + 1, below + 1, below]]
         });
+        let (tracks, springs) = tracks(&bones, wind, wide, long, seed);
         let mut plant = Self {
-            tracks: tracks(&bones, wind, wide, long, seed),
+            tracks,
+            springs,
             bones,
             long,
             side,
@@ -207,16 +251,55 @@ impl Swaying {
         Held { at, by }
     }
 
-    /// Where the bones are at a moment of the loop.
+    /// What a bird does to the plant that sits at this point and weighs so many times as much as its twig holds. It lands
+    /// after so many seconds, and nobody knows yet when it leaves.
+    pub fn load(&self, at: Point, weight: f32, from: f32) -> Load {
+        let mut carries = vec![0.0; self.bones.len()];
+        for (k, share) in self.hold(at).by {
+            carries[k] = share;
+        }
+        for (k, bone) in self.bones.iter().enumerate().skip(1).rev() {
+            carries[bone.from] += carries[k];
+        }
+        let bones = self.bones.iter().zip(&self.springs).zip(carries);
+        let levers = bones.map(|((bone, spring), carries)| {
+            let lever = at.x - bone.base.x;
+            (lever, spring.gives * carries * lever)
+        });
+        let levers = Vec::from_iter(levers);
+        let sinks: f32 = levers.iter().map(|(lever, turn)| lever * turn).sum();
+        let share = weight * SINKS * self.side / sinks.max(1e-6);
+        Load {
+            turns: levers.iter().map(|(_, turn)| share * turn).collect(),
+            from,
+            until: f32::INFINITY,
+        }
+    }
+
+    /// Where the bones are at a moment of the loop, without birds.
     pub fn at(&self, time: f32) -> Vec<Moved> {
+        self.under(time, &[], 0.0)
+    }
+
+    /// Where the bones are at a moment of the loop if birds are on them. `now` is that moment on the clock of these birds.
+    pub fn under(&self, time: f32, loads: &[&Load], now: f32) -> Vec<Moved> {
         let count = self.bones.len();
         if count == 0 {
             return Vec::new();
         }
         let moments = self.tracks.len() / count;
         let part = time.rem_euclid(self.long) / self.long * moments as f32;
-        let (now, next) = (part as usize % moments, (part as usize + 1) % moments);
-        let (now, next) = (&self.tracks[now * count..], &self.tracks[next * count..]);
+        let at = [part as usize, part as usize + 1].map(|moment| moment % moments);
+        let [before, after] = at.map(|moment| &self.tracks[moment * count..]);
+        let sinks = |k: usize| {
+            let spring = &self.springs[k];
+            let all = loads.iter().map(|load| {
+                let answers = spring.answers(now - load.from, KICKS[0])
+                    - spring.answers(now - load.until, -KICKS[1]);
+                load.turns[k] * answers
+            });
+            all.sum::<f32>()
+        };
         let mut moved: Vec<Moved> = Vec::with_capacity(count);
         // Without the limit, so that it doesn't count twice.
         let mut turned = vec![0.0; count];
@@ -238,7 +321,7 @@ impl Swaying {
                     libm::atan2f(cross(way, now), way.dot(now))
                 }
                 None => {
-                    let own = now[k] + (next[k] - now[k]) * part.fract();
+                    let own = before[k] + (after[k] - before[k]) * part.fract() + sinks(k);
                     let stays = if bone.hangs { STAYS } else { 1.0 };
                     turned[k] = turned[bone.from] * stays + own;
                     let most = MOST.to_radians();
@@ -310,8 +393,8 @@ fn rest(bones: &mut [Bone], limbs: &[Limb]) {
 }
 
 /// How far each bone turns against the one before it, at evenly spaced moments of the loop: for the first moment all bones, then
-/// for the next one.
-fn tracks(bones: &[Bone], wind: &Wind, wide: f32, long: f32, seed: u64) -> Vec<f32> {
+/// for the next one. Also how each bone swings.
+fn tracks(bones: &[Bone], wind: &Wind, wide: f32, long: f32, seed: u64) -> (Vec<f32>, Vec<Spring>) {
     let count = bones.len();
     let moments = (long * KEPT).ceil() as usize;
     let steps = moments * STEPS;
@@ -333,6 +416,7 @@ fn tracks(bones: &[Bone], wind: &Wind, wide: f32, long: f32, seed: u64) -> Vec<f
     let sine = (0..steps).map(|k| libm::sinf(TAU * k as f32 / steps as f32));
     let sine = Vec::from_iter(sine);
     let mut tracks = vec![0.0; moments * count];
+    let mut springs = vec![Spring::default(); count];
     for (k, bone) in bones.iter().enumerate().skip(1) {
         let mut dice = Dice::new(seed.wrapping_mul(0x9e37_79b9).wrapping_add(k as u64));
         let carries = (beyond[k] + length(bone)) / whole;
@@ -371,6 +455,11 @@ fn tracks(bones: &[Bone], wind: &Wind, wide: f32, long: f32, seed: u64) -> Vec<f
         };
         // A spring with a push that stays the same during a step has an exact solution.
         let quickness = TAU * beats;
+        springs[k] = Spring {
+            gives,
+            quickness,
+            damping,
+        };
         let own = quickness * (1.0 - damping * damping).sqrt();
         let fades = libm::expf(-damping * quickness * step);
         let (sin, cos) = libm::sincosf(own * step);
@@ -387,7 +476,7 @@ fn tracks(bones: &[Bone], wind: &Wind, wide: f32, long: f32, seed: u64) -> Vec<f
             speed = fades * (speed * (cos - slowed) - off * quickness * quickness / own * sin);
         }
     }
-    tracks
+    (tracks, springs)
 }
 
 #[cfg(test)]
@@ -428,6 +517,38 @@ mod tests {
                 let far = far.fold(0.0, f32::max);
                 assert!(far < 0.006 * swaying.side, "{plant}, {long} s: {far}");
                 last = next;
+            }
+        }
+    }
+
+    #[test]
+    fn a_twig_dips_under_a_bird_and_comes_back() {
+        const LANDS: f32 = 1.0;
+        const LEAVES: f32 = 9.0;
+        for plant in plants() {
+            let (planted, swaying) = swaying(plant, 30.0, 3);
+            for perch in planted
+                .perches()
+                .iter()
+                .filter(|perch| perch.line.len() > 1)
+            {
+                let held = swaying.hold(perch.line[perch.line.len() / 2]);
+                // How far the twig is below its usual place
+                let down = |weight: f32, time: f32| {
+                    let mut load = swaying.load(held.at, weight, LANDS);
+                    load.until = LEAVES;
+                    let under = held.off(&swaying.under(time, &[&load], time));
+                    (under - held.off(&swaying.at(time))).y / swaying.side
+                };
+                assert_eq!([down(1.0, 0.9), down(1.0, LANDS)], [0.0, 0.0], "{plant}");
+                let [light, heavy] = [0.3, 1.0].map(|weight| down(weight, 8.0));
+                assert!(
+                    0.0 < light && light < heavy && heavy < 0.03,
+                    "{plant}: {heavy}"
+                );
+                // It swings up when the bird leaves, and then it is where it was.
+                assert!(down(1.0, 10.5) < 0.5 * heavy, "{plant}");
+                assert!(down(1.0, 25.0).abs() < 0.0005, "{plant}");
             }
         }
     }

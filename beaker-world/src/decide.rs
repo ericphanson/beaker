@@ -4,7 +4,7 @@
 //!
 //! Birds go where their needs are met best. Food is the only need so far. A bird reserves the place where it will stand, so nobody
 //! ever eats in the place of another bird. A bird that gets nothing goes home, and doesn't wait in front of the food: two birds
-//! that wait there could block each other forever.
+//! that wait there could block each other forever. Visitors decide in `visit.rs`.
 
 use std::cmp::Ordering;
 
@@ -51,6 +51,24 @@ pub enum Reason {
     OutOfReach,
     /// It is in the air, and can't land here.
     InTheAir { thing: u32 },
+    /// A visitor comes for this thing, or eats it.
+    Likes { thing: u32 },
+    /// It waits nearby until the bird with the key `by` leaves this thing to it.
+    Waits { thing: u32, by: u32 },
+    /// It gives way to a heavier bird.
+    GivesWay { to: u32 },
+    /// Nothing that it likes is there. This is what it likes best, or `None` if it likes nothing that people put out.
+    Misses(Option<Offer>),
+    /// There is no free place in which it can sit or stand.
+    NoRoom,
+    /// Enough others are there.
+    Crowded,
+    /// The visits are over.
+    Closed,
+    /// It has eaten enough for now.
+    Full,
+    /// It has, but nobody else is there, so it stays for a while.
+    Alone,
 }
 
 /// What a bird wants to do.
@@ -72,7 +90,7 @@ struct Glance {
 }
 
 /// The order of wishes: the one that is worth more comes first, and a key decides between equal ones.
-fn first(a: (f32, u32), b: (f32, u32)) -> Ordering {
+pub(crate) fn first(a: (f32, u32), b: (f32, u32)) -> Ordering {
     b.0.total_cmp(&a.0).then(a.1.cmp(&b.1))
 }
 
@@ -164,7 +182,7 @@ impl World {
     ) -> Option<Result<Wish, Reason>> {
         let (bird, state) = (&actor.bird, actor.state.as_ref()?);
         let is_busy = matches!(actor.doing, Doing::Eat { .. } | Doing::Pass { .. });
-        if bird.mind == Mind::Script || is_busy || actor.waits > 0 || self.step < actor.full {
+        if bird.mind != Mind::Food || is_busy || actor.waits > 0 || self.step < actor.full {
             return None;
         }
         if self.things.is_empty() {
@@ -205,13 +223,11 @@ impl World {
         if noticed.is_empty() {
             return None;
         }
-        let offers = noticed.into_iter().filter_map(|thing| {
+        let on_floor = noticed.into_iter().filter(|thing| thing.on.is_none());
+        let offers = on_floor.filter_map(|thing| {
             self.floor.between(&bird.travel, at, thing.at)?;
             let seconds = self.time(bird, at, thing.at);
-            let need = match thing.offers {
-                Offer::Food => 1.0,
-            };
-            Some((need / (1.0 + seconds), seconds, thing))
+            Some((1.0 / (1.0 + seconds), seconds, thing))
         });
         let mut offers = Vec::from_iter(offers);
         offers.sort_by(|a, b| first((a.0, a.2.key), (b.0, b.2.key)));
@@ -299,7 +315,7 @@ impl World {
     /// Whether a bird looks at something new now, because its script rests meanwhile.
     fn glances(&self, actor: &Actor, script: &dyn Script) -> Option<Glance> {
         let bird = &actor.bird;
-        let looks = bird.mind != Mind::Script && bird.travel != Travel::Flies;
+        let looks = bird.mind == Mind::Food && bird.travel != Travel::Flies;
         if actor.doing != Doing::Script || !looks {
             return None;
         }

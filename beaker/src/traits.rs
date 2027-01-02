@@ -8,6 +8,23 @@ pub use beaker_collage::traits::{Diet, Flight, Foraging, Gait, Habitat, Life, Mi
 
 use crate::families;
 
+/// Diets of birds of which many people have photos, and for which the table is clearly wrong. The README beside `traits.py` has
+/// the source of each.
+const CORRECTED: [(&str, Diet); 1] = [(
+    // The table has 70% "other plants" and no seeds.
+    "Cardinalis cardinalis",
+    Diet {
+        invertebrates: 30,
+        fish: 0,
+        meat: 0,
+        carrion: 0,
+        seeds: 45,
+        fruit: 25,
+        nectar: 0,
+        plants: 0,
+    },
+)];
+
 /// The lines of the table: mass, wing, company, life, gait, flight, whether it is nocturnal, habitat, migration, diet and
 /// foraging. Each has a character for every entry of `families.txt`, in the same order. The last two have one for each
 /// field of `Diet` and `Foraging`.
@@ -80,7 +97,7 @@ pub fn of(scientific: &str) -> Option<Traits> {
             b'm' => Some(Migration::Migratory),
             _ => None,
         },
-        diet: percentages(table[9], position).map(
+        diet: corrected(scientific).or(percentages(table[9], position).map(
             |[invertebrates, fish, meat, carrion, seeds, fruit, nectar, plants]| Diet {
                 invertebrates,
                 fish,
@@ -91,7 +108,7 @@ pub fn of(scientific: &str) -> Option<Traits> {
                 nectar,
                 plants,
             },
-        ),
+        )),
         foraging: percentages(table[10], position).map(
             |[water, ground, understory, midstory, canopy, air]| Foraging {
                 water,
@@ -103,6 +120,11 @@ pub fn of(scientific: &str) -> Option<Traits> {
             },
         ),
     })
+}
+
+fn corrected(scientific: &str) -> Option<Diet> {
+    let mut all = CORRECTED.into_iter();
+    all.find_map(|(name, diet)| (name == scientific).then_some(diet))
 }
 
 /// The table has tenths. Three times 33% are three tenths each there, so they are compared with their sum. `None` if all
@@ -254,6 +276,17 @@ mod tests {
         assert!(!["Erithacus rubecula", "Buteo buteo", "Cuculus canorus"]
             .iter()
             .any(|name| of(name).unwrap().is_social()));
+    }
+
+    /// If a new table has the right diet, the correction has to go.
+    #[test]
+    fn corrected_diets_are_used_and_still_needed() {
+        for (name, diet) in CORRECTED {
+            assert_eq!(of(name).unwrap().diet, Some(diet), "{name}");
+            let (_, position) = families::find(name).unwrap();
+            let seeds = percentages::<8>(table().unwrap()[9], position).unwrap()[4];
+            assert!(seeds.abs_diff(diet.seeds) >= 30, "{name}");
+        }
     }
 
     #[test]

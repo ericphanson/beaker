@@ -282,6 +282,7 @@
   "site": "ground",
   "height": 0.5,
   "motion": "still",
+  "offers": ["insects", 4],
   "pivot": [0.5, 1],
   "bough": {
    "height": 0.3348,
@@ -367,6 +368,7 @@
   "site": "above",
   "height": null,
   "motion": "swings",
+  "offers": ["seeds", 9],
   "pivot": [1, 0.1],
   "bough": {
    "height": 1.4232,
@@ -406,6 +408,7 @@
   "site": "above",
   "height": null,
   "motion": "swings",
+  "offers": ["nectar", 9],
   "pivot": [0.98, 0.06],
   "bough": {
    "height": 1.373,
@@ -446,6 +449,7 @@
   "site": "side",
   "height": null,
   "motion": "sways",
+  "offers": ["fruit", 9],
   "pivot": [0.5, 1],
   "bough": {
    "height": 1.5306,
@@ -500,6 +504,7 @@
   "site": "side",
   "height": null,
   "motion": "sways",
+  "offers": ["seeds", 9],
   "pivot": [0.2, 1],
   "bough": {
    "height": 1.3912,
@@ -544,6 +549,7 @@
   "site": "side",
   "height": null,
   "motion": "sways",
+  "offers": ["fruit", 9],
   "pivot": [0.96, 1],
   "bough": {
    "height": 0.8171,
@@ -588,6 +594,7 @@
   "site": "side",
   "height": null,
   "motion": "sways",
+  "offers": ["fruit", 9],
   "pivot": [0.985, 0.93],
   "bough": {
    "height": 0.75,
@@ -634,6 +641,7 @@
   "site": "side",
   "height": null,
   "motion": "sways",
+  "offers": ["fruit", 9],
   "pivot": [0.51, 0.99],
   "bough": {
    "height": 1.8758,
@@ -711,6 +719,7 @@
   "site": "side",
   "height": null,
   "motion": "sways",
+  "offers": ["seeds", 9],
   "pivot": [0.965, 0.79],
   "bough": {
    "height": 0.6706,
@@ -755,6 +764,7 @@
   "site": "side",
   "height": null,
   "motion": "sways",
+  "offers": ["fruit", 9],
   "pivot": [0.79, 0.988],
   "bough": {
    "height": 0.7288,
@@ -799,6 +809,7 @@
   "site": "above",
   "height": null,
   "motion": "swings",
+  "offers": ["fruit", 9],
   "pivot": [0.25, 0.03],
   "bough": {
    "height": 1.3281,

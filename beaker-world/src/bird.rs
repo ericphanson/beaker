@@ -26,6 +26,31 @@ pub struct Bird {
     pub mind: Mind,
     /// Nobody else eats here, even while the bird is away.
     pub home: Point,
+    /// Only for [`Mind::Visits`].
+    #[serde(default)]
+    pub taste: Taste,
+}
+
+/// What decides to which places a visitor comes, and how it gets along with others.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct Taste {
+    /// How much of its food is of each kind, from 0 to 1, in the order of [`Offer::ALL`](crate::Offer::ALL).
+    pub likes: [f32; 5],
+    /// How much of its food it finds on the ground or on the water, in bushes, and higher up, from 0 to 1.
+    pub heights: [f32; 3],
+    pub grams: f32,
+    /// Birds with the same number are of the same kind.
+    pub kind: u32,
+    /// How much it lives in groups, from 0 to 1.
+    pub company: f32,
+    /// Whether it can hold on to a twig. Otherwise, it can only stand on something flat.
+    pub grips: bool,
+    /// Whether it goes to perches at all.
+    pub sits: bool,
+    /// Its feet can't be seen in the photo. It can sit on something, but on the ground it would look as if it sank in.
+    pub hides_feet: bool,
+    /// How far it reaches below its feet, for example with its tail, in units.
+    pub below: f32,
 }
 
 /// How a bird gets to another place.
@@ -63,12 +88,20 @@ pub enum Mind {
     Script,
     /// It goes to food, and follows its script if there is none for it.
     Food,
+    /// It comes if there is something for it, and leaves again. See `visit.rs`.
+    Visits,
 }
 
 /// What birds do without any input. It only depends on the time, and is repeated after a while, so animated GIFs can show it, too.
 pub trait Script {
     /// What the bird with this key does at a step. `None` while it is outside of the picture.
     fn state(&self, key: u32, step: u32) -> Option<State>;
+
+    /// How hard it is to see this bird in a part of the world, from 0 to 1. It depends on the picture behind it, which a world doesn't
+    /// know.
+    fn faint(&self, _key: u32, _area: &Rect) -> f32 {
+        0.0
+    }
 }
 
 /// The script of a bird in a game without a scene. It rests at home.
@@ -94,6 +127,7 @@ impl Bird {
             travel,
             mind: Mind::Food,
             home: Point::new(home[0], home[1]),
+            taste: Taste::default(),
         }
     }
 

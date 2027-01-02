@@ -18,6 +18,7 @@ use crate::geometry::{median, Dice, Point, Rect};
 use crate::place::Place;
 use crate::pose::{Habitat, Pose};
 use crate::setting::Setting;
+use crate::traits::Offer;
 use crate::Arrangement;
 
 include!(concat!(env!("OUT_DIR"), "/decorations.rs"));
@@ -123,6 +124,8 @@ pub struct Origin {
     pub motion: Motion,
     /// The point where it is attached or held, as fractions of the width and the height of the picture.
     pub pivot: [f32; 2],
+    /// What birds find on each of its perches, and for how many bites that is enough.
+    pub offers: Option<(Offer, u32)>,
     /// Where birds can sit on it.
     pub bough: Option<Bough>,
 }

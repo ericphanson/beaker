@@ -35,7 +35,9 @@ const LISTS: [List; 2] = [
         pictures: "Decoration",
         about: "Something to put around the birds that comes with beaker.",
         role: "Decoration",
-        own: &["habitats", "site", "height", "motion", "pivot", "bough"],
+        own: &[
+            "habitats", "site", "height", "motion", "offers", "pivot", "bough",
+        ],
         made: &["small", "plates"],
     },
 ];
@@ -111,7 +113,7 @@ impl List {
         }
         let values = fields.into_iter().map(|field| {
             let value = match (entry.get(field), field) {
-                (None, "bough" | "stage") => return Ok(format!("{field}: None")),
+                (None, "bough" | "offers" | "stage") => return Ok(format!("{field}: None")),
                 // Each fact is only in one place.
                 (Some(_), "sky") if entry.contains_key("stage") => {
                     return Err("has `sky` twice, also in its `stage`".into());
@@ -145,6 +147,10 @@ fn rust(field: &str, value: &Value) -> Option<String> {
         "size" | "color" => list(value, |one| Some(one.as_u64()?.to_string()))?,
         "focus" | "pivot" => list(value, |one| Some(format!("{:?}", one.as_f64()?)))?,
         "bough" => format!("Some({})", bough(value)?),
+        "offers" => {
+            let count = value.get(1)?.as_u64()?;
+            format!("Some(({}, {count}))", name("Offer", value.get(0)?)?)
+        }
         // `beaker_animation::Stage` reads it, as it does for the photos of other people.
         "stage" => format!("Some({:?})", value.to_string()),
         "sky" => format!("{:?}", value.as_f64()?),

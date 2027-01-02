@@ -271,7 +271,7 @@ impl Scene {
             layers.push(shadow(shown, ground, actor.body.half));
         }
         let Some(line) = shown.water else {
-            layers.push(Layer { points, ..bird });
+            layers.extend(blurred(Layer { points, ..bird }, shown.blur));
             return layers;
         };
         let wades = actor.role == Role::Wade;
@@ -405,6 +405,29 @@ fn shadow(shown: &Shown, (below, air): (Point, f32), half: Point) -> Layer {
     let wide = (shown.right.length() * half.x * 0.85).max(0.3 * shown.size);
     let spot = Point::new(wide, 0.17 * half.x * shown.size) * (1.0 - 0.6 * air).max(0.4);
     Layer::soft(below, spot, 0.40 / (1.0 + 3.0 * air))
+}
+
+/// A bird that is blurred along its way: many copies of it on top of each other, each of them nearly transparent.
+fn blurred(bird: Layer, way: Point) -> Vec<Layer> {
+    /// The distance between two copies in pixels. With a larger one, edges become lines.
+    const EVERY: f32 = 2.5;
+    const MOST: f32 = 24.0;
+    /// What remains of the background where all copies are on top of each other.
+    const LEFT: f32 = 0.03;
+    let count = (way.length() / EVERY).ceil().min(MOST);
+    if count < 2.0 {
+        return vec![bird];
+    }
+    let opacity = 1.0 - libm::powf(LEFT, 1.0 / count);
+    let copies = (0..count as u32).map(|k| {
+        let off = way * (k as f32 / (count - 1.0) - 0.5);
+        Layer {
+            points: bird.points.iter().map(|point| *point + off).collect(),
+            opacity: vec![opacity; bird.points.len()],
+            ..bird.clone()
+        }
+    });
+    copies.collect()
 }
 
 /// The opacity of each vertex of a bird that is partly under water.

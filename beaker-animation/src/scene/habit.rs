@@ -35,7 +35,7 @@ pub enum Role {
 pub(super) struct Habit {
     name: Option<String>,
     /// Whether that is the name of a species, and not of a genus or a family.
-    is_species: bool,
+    pub is_species: bool,
     traits: Option<Traits>,
     /// See [`About::others`](beaker_collage::About::others).
     pub others: usize,

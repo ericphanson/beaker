@@ -270,6 +270,20 @@ pub struct Moving {
     /// Why it does that. The most important reason is the first one.
     #[serde(default, deserialize_with = "or_default")]
     pub reasons: Vec<Reason>,
+    /// How it reacts to what happens, if the animation has an input.
+    #[serde(
+        default,
+        deserialize_with = "or_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub events: Vec<Reaction>,
+}
+
+/// Something that a bird does, and why.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Reaction {
+    pub seconds: f32,
+    pub text: String,
 }
 
 impl Record {

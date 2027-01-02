@@ -4,23 +4,28 @@ use beaker_collage::geometry::{median, Dice, Point};
 use serde::{Deserialize, Serialize};
 
 use crate::decide::pass;
-use crate::{Begun, Bird, Floor, Gesture, Goal, Input, Motion, Reason, Script, State, STEPS};
+use crate::fly::Flight;
+use crate::visit::Spot;
+use crate::{
+    Begun, Bird, Floor, Gesture, Goal, Input, Mind, Motion, Offer, Perch, Reason, Script, State,
+    Surface, STEPS,
+};
 
 /// A bird looks at the person who tapped it for so many steps.
 const LOOK: u32 = 2 * STEPS;
 /// It lowers its head by so many degrees at most to look at something, and turns it by so many if that is behind it.
 const LOOKS: [f32; 2] = [30.0, 38.0];
-/// A handful of food falls in so many places, so that some birds can eat beside each other, and so far from the first place, in
-/// units of a typical bird.
-const PLACES: usize = 3;
+/// Food falls in so many places at most, so that some birds can eat beside each other, and so far from the first place, in units of
+/// a typical bird.
+const MOST: usize = 12;
 const APART: [f32; 2] = [1.0, 2.0];
 /// A bird that has eaten leaves the rest to others for so many steps.
 const FULL: u32 = 5 * STEPS;
 /// So many steps it takes to pick something up, and to stand there for a moment afterwards.
 pub const PECK: u32 = STEPS;
 /// How many seconds it takes to bend down, and to come up again.
-const BENDS: [f32; 2] = [0.6, 0.7];
-const AFTER: u32 = STEPS / 2;
+pub(crate) const BENDS: [f32; 2] = [0.6, 0.7];
+pub(crate) const AFTER: u32 = STEPS / 2;
 
 /// Everything that decides how a world goes on, apart from the [`Script`] of its birds. It can be cloned or saved at any step to go
 /// back there later.
@@ -37,6 +42,9 @@ pub struct World {
     pub put: u32,
     /// Nobody else sets off before this step, so that the birds don't all come at once.
     pub calm: u32,
+    /// Visitors leave, and nobody else comes.
+    #[serde(default)]
+    pub is_closed: bool,
 }
 
 /// A bird in a world.
@@ -59,6 +67,10 @@ pub struct Actor {
     pub full: u32,
     /// Things with smaller keys have had its attention already.
     pub knows: u32,
+    /// The place of a visitor, or the one to which it is on its way. Nobody else takes it, unless this bird gives way.
+    pub spot: Option<Spot>,
+    /// The step at which it reserved this place or last ate there.
+    pub since: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -84,12 +96,22 @@ pub enum Doing {
     },
     /// It goes back to its script.
     Back(Option<Meet>),
+    /// A visitor is outside of the picture, and doesn't come before this step.
+    Away(u32),
+    /// It flies to its place, or out of the picture if it has none.
+    Flies(Flight),
+    /// It walks or swims there.
+    Goes(Goal),
+    /// It is in its place, and does nothing else before this step.
+    Sits(u32),
+    /// It eats in its place, for so many more steps.
+    Picks { thing: u32, left: u32 },
 }
 
 impl Doing {
     /// Whether it goes to this thing or eats it.
     pub fn eats(&self, key: u32) -> bool {
-        matches!(self, Self::Eat { thing, .. } if *thing == key)
+        matches!(self, Self::Eat { thing, .. } | Self::Picks { thing, .. } if *thing == key)
     }
 
     /// Whether the world decides where it is, and not its script.
@@ -113,14 +135,13 @@ pub struct Thing {
     /// The step at which it was put down.
     pub since: u32,
     pub offers: Offer,
-}
-
-/// The need of a bird that a thing meets.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Offer {
-    /// Enough for one bird. The thing is gone afterwards.
-    Food,
+    /// For how many birds it is enough. Afterwards, it is gone.
+    pub left: u32,
+    /// The position of the perch in [`Floor::perches`] on which it is. Every bird there can reach it. `None` if it is on the floor.
+    pub on: Option<usize>,
+    /// It is a part of its perch, for example a berry, so nobody has to draw it.
+    #[serde(default)]
+    pub grows: bool,
 }
 
 impl World {
@@ -135,6 +156,8 @@ impl World {
             eaten: 0,
             full: 0,
             knows: 0,
+            spot: None,
+            since: 0,
             bird,
         };
         Self {
@@ -145,19 +168,25 @@ impl World {
             things: Vec::new(),
             put: 0,
             calm: 0,
+            is_closed: false,
         }
     }
 
     /// Goes on by 1/30 s, after these inputs. All birds decide and move at the same time: each new state only depends on the states
     /// before the step.
     pub fn step(&mut self, inputs: &[Input], script: &dyn Script) {
-        for input in inputs {
-            self.take(*input);
-        }
+        self.take(inputs);
         self.decide(script);
+        self.host(script);
         let next = self.birds.iter().map(|actor| self.act(actor, script));
         let next = Vec::from_iter(next);
         for (actor, mut next) in self.birds.iter_mut().zip(next) {
+            if let Doing::Picks { thing, left: 0 } = next.doing {
+                let eaten = self.things.iter_mut().find(|other| other.key == thing);
+                eaten.expect("nobody else takes it").left -= 1;
+                next.eaten += 1;
+                next.doing = Doing::Sits(self.step + AFTER);
+            }
             if let Doing::Eat { thing, left: 0, .. } = next.doing {
                 self.things.retain(|other| other.key != thing);
                 next.eaten += 1;
@@ -168,13 +197,36 @@ impl World {
             }
             *actor = next;
         }
+        self.things.retain(|thing| thing.left > 0);
         self.step += 1;
     }
 
-    fn take(&mut self, input: Input) {
+    /// Lets inputs happen before the next step.
+    pub fn take(&mut self, inputs: &[Input]) {
+        inputs.iter().for_each(|input| self.happens(*input));
+    }
+
+    fn happens(&mut self, input: Input) {
         match input {
-            Input::Food(at) if self.floor.rect.contains(at) => self.put(at),
-            Input::Handful(at) if self.floor.rect.contains(at) => self.scatter(at),
+            Input::Food(at) if self.floor.rect.contains(at) => {
+                self.put(at, Offer::Seeds, 1, None);
+            }
+            Input::Handful(at) if self.floor.rect.contains(at) => self.scatter(at, Offer::Seeds, 3),
+            Input::Put { food, at, count } => {
+                let Some(at) = at.or_else(|| self.table()) else {
+                    return;
+                };
+                let is_floor = self.floor.areas.iter().any(|area| area.rect.contains(at));
+                match self.floor.perch_at(at) {
+                    Some((perch, at)) => self.put(at, food, count, Some(perch)),
+                    None if is_floor && self.floor.rect.contains(at) => {
+                        self.scatter(at, food, count as usize);
+                    }
+                    None => {}
+                }
+            }
+            Input::Open => self.open(),
+            Input::Close => self.is_closed = true,
             Input::Tap(key) => {
                 let tapped = self.birds.iter_mut().filter(|actor| actor.bird.key == key);
                 tapped.for_each(Actor::look_up);
@@ -183,26 +235,64 @@ impl World {
         }
     }
 
-    fn put(&mut self, at: Point) {
+    /// Where food belongs if nobody says where: on the longest perch on which birds can stand, or else on the ground. Of several places
+    /// there, it is the one that is the farthest from other food.
+    fn table(&self) -> Option<Point> {
+        let (rect, perches) = (self.floor.rect, self.floor.perches.iter());
+        let longest = perches.max_by(|a, b| {
+            let worth = |perch: &Perch| f32::from(perch.is_broad) * 10.0 + perch.length();
+            worth(a).total_cmp(&worth(b))
+        });
+        let mut areas = self.floor.areas.iter();
+        let ground = areas.find(|area| area.surface != Surface::Water);
+        let places = match (longest, ground) {
+            (Some(perch), None) => [0.5, 0.3, 0.7].map(|part| perch.at(part)),
+            (Some(perch), _) if perch.is_broad => [0.3, 0.7, 0.5].map(|part| perch.at(part)),
+            (_, Some(area)) => {
+                let [left, right] = [
+                    area.rect.left.max(rect.left),
+                    area.rect.right.min(rect.right),
+                ];
+                let y = (area.rect.top + area.rect.bottom) / 2.0;
+                [0.5, 0.3, 0.7].map(|part| Point::new(left + part * (right - left), y))
+            }
+            (None, None) => return None,
+        };
+        let far = |at: &Point| {
+            let all = self.things.iter().map(|thing| (thing.at - *at).length());
+            all.fold(f32::MAX, f32::min)
+        };
+        // The first one of several that are equally far
+        let places = places.into_iter().rev();
+        places.max_by(|a, b| far(a).total_cmp(&far(b)))
+    }
+
+    pub(crate) fn put(&mut self, at: Point, offers: Offer, left: u32, on: Option<usize>) {
+        if left == 0 {
+            return;
+        }
         self.things.push(Thing {
             key: self.put,
             at,
             since: self.step,
-            offers: Offer::Food,
+            offers,
+            left,
+            on,
+            grows: false,
         });
         self.put += 1;
     }
 
-    /// Puts down a handful of food, which falls around this point, if possible where at least two birds have room to eat it.
-    fn scatter(&mut self, at: Point) {
+    /// Puts down food in so many places around this point, if possible where at least two birds have room to eat it.
+    fn scatter(&mut self, at: Point, food: Offer, count: usize) {
         const TRIES: usize = 12;
-        self.put(at);
+        self.put(at, food, 1, None);
         let sizes = self.birds.iter().map(|actor| actor.bird.size);
         let unit = median(sizes).unwrap_or(0.1) * self.floor.sizes.at(at.y);
         let mut dice = Dice::new(u64::from(self.put) << 32 | u64::from(self.seed));
         let first = dice.between(0.0, 360.0);
-        for k in 1..PLACES {
-            let side = first + 360.0 * k as f32 / (PLACES - 1) as f32;
+        for k in 1..count.min(MOST) {
+            let side = first + 360.0 * k as f32 / (count - 1) as f32;
             let mut place = || {
                 let way = Point::toward(side + 90.0 * dice.bell());
                 let way = way * (dice.between(APART[0], APART[1]) * unit);
@@ -224,7 +314,7 @@ impl World {
             let mut beside = places.iter().filter(is_beside);
             let place = beside.clone().find(has_room).or(beside.next());
             if let Some(place) = place.copied() {
-                self.put(place);
+                self.put(place, food, 1, None);
             }
         }
     }
@@ -232,6 +322,9 @@ impl World {
     /// A bird after this step, in which it does what it has decided.
     fn act(&self, actor: &Actor, script: &dyn Script) -> Actor {
         let bird = &actor.bird;
+        if bird.mind == Mind::Visits {
+            return self.visit(actor, script);
+        }
         let scripted = |step: u32| script.state(bird.key, step);
         let (mut next, now) = (actor.clone(), scripted(self.step + 1));
         let (Some(before), Some(now)) = (&actor.state, now) else {
@@ -278,7 +371,7 @@ impl World {
                 next.state = Some(state);
                 return next;
             }
-            Doing::Eat { .. } | Doing::Back(_) => {}
+            _ => {}
         }
         // It also blinks and flicks its tail as usual
         state.begun.retain(|one| one.gesture.is_slight());
@@ -388,9 +481,10 @@ impl Actor {
             }
             Doing::Script => self.doing = Doing::Look(LOOK),
             Doing::Eat { .. } | Doing::Back(_) => {}
-            Doing::Look(_) | Doing::Pass { .. } => return,
+            Doing::Sits(_) => {}
+            _ => return,
         }
-        if moves {
+        if moves && self.bird.mind != Mind::Visits {
             self.waits = LOOK;
         }
         self.begun.push(look(0.0, 30.0, LOOK));

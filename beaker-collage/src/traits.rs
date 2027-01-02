@@ -49,6 +49,53 @@ pub struct Diet {
     pub plants: u8,
 }
 
+/// What birds can find to eat in a place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Offer {
+    Seeds,
+    Fruit,
+    Nectar,
+    Insects,
+    Suet,
+}
+
+impl Offer {
+    pub const ALL: [Self; 5] = [
+        Self::Seeds,
+        Self::Fruit,
+        Self::Nectar,
+        Self::Insects,
+        Self::Suet,
+    ];
+
+    /// Its name in a sentence.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Seeds => "seeds",
+            Self::Fruit => "fruit",
+            Self::Nectar => "nectar",
+            Self::Insects => "insects",
+            Self::Suet => "suet",
+        }
+    }
+}
+
+impl Diet {
+    /// How much of the food is of this kind, from 0 to 1. Nobody finds suet outside of a feeder, where it attracts birds that eat
+    /// insects or dead animals otherwise.
+    pub fn part(&self, offer: Offer) -> f32 {
+        let part = match offer {
+            Offer::Seeds => self.seeds,
+            Offer::Fruit => self.fruit,
+            Offer::Nectar => self.nectar,
+            Offer::Insects => self.invertebrates,
+            Offer::Suet => self.invertebrates + self.carrion,
+        };
+        f32::from(part) / 100.0
+    }
+}
+
 /// Where a species looks for food, as percentages like those of [`Diet`]. Birds that catch insects in flight are counted
 /// at the height where they do that, and only as `air` if they are higher than all plants and buildings: this is how swifts
 /// hunt, but swallows hunt closer to the ground.

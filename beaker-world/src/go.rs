@@ -125,7 +125,9 @@ impl World {
             Travel::Walks { step, .. } => {
                 // It doesn't have to be exactly in front of its food.
                 let near = match actor.doing {
-                    Doing::Eat { .. } => CLOSE * step * actor.bird.unit(&self.floor, state.at),
+                    Doing::Eat { .. } | Doing::Goes(_) => {
+                        CLOSE * step * actor.bird.unit(&self.floor, state.at)
+                    }
                     _ => 0.0,
                 };
                 self.walk(&actor.bird, goal, near, state, motion)

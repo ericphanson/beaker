@@ -1,8 +1,11 @@
 //! Situations in which we know what should happen, and random games in which the rules of `kit` must be true.
 
-use crate::kit::GARDEN;
-use crate::{Bird, Doing, Floor, Input, Mind, Motion, Reason, Record, Script, World, STEPS};
-use beaker_collage::geometry::Point;
+use crate::kit::{Game, FEEDER, GARDEN};
+use crate::{
+    Bird, Doing, Floor, Input, Mind, Motion, Offer, Perch, Reason, Record, Script, State, World,
+    STEPS,
+};
+use beaker_collage::geometry::{Point, Rect};
 
 /// Twice as wide as high.
 fn lawn() -> Record {
@@ -168,16 +171,155 @@ fn birds_set_off_one_after_the_other() {
 }
 
 /// The seeds are always the same, so a change never fails because of a mistake that was there before.
-#[test]
-fn random_games() {
-    match GARDEN.search(0..1000) {
+fn random_games_of(game: &Game, count: u64) {
+    match game.search(0..count) {
         Err(found) => panic!("{found}"),
         Ok(games) => {
-            for (situation, games) in GARDEN.situations.iter().zip(games) {
+            for (situation, games) in game.situations.iter().zip(games) {
                 assert!(games > 0, "no random game tests this: {}", situation.name);
             }
         }
     }
+}
+
+/// A twig with seeds in front of the sky, for one bird.
+fn twig() -> Record {
+    Record::on(Floor {
+        areas: Vec::new(),
+        perches: vec![Perch {
+            number: 0,
+            line: vec![Point::new(1.0, 0.5)],
+            holds: 1000.0,
+            is_broad: false,
+            near: 1.0,
+            offers: Some((Offer::Seeds, 20)),
+        }],
+        ..Floor::lawn(2.0)
+    })
+    .input(0.0, Input::Open)
+}
+
+/// A bird of its own kind that eats nothing but this.
+fn visitor(key: u32, grams: f32, food: Offer) -> Bird {
+    let mut bird = Bird::walks(key, [0.3, 0.7]);
+    bird.size = 0.05;
+    bird.taste.likes[food as usize] = 1.0;
+    bird.taste.grams = grams;
+    bird.taste.kind = key;
+    (bird.taste.grips, bird.taste.sits) = (true, true);
+    bird
+}
+
+/// The reasons of a bird in each half second.
+fn reasons(record: &Record, seconds: u32, key: u32) -> Vec<Reason> {
+    let bird = |world: World| world.birds.into_iter().find(|actor| actor.bird.key == key);
+    let why = |half: u32| bird(record.after(half as f32 / 2.0)).unwrap().why;
+    (1..2 * seconds).map(why).collect()
+}
+
+fn is_there(world: &World, key: u32) -> bool {
+    let mut birds = world.birds.iter();
+    birds.any(|actor| actor.bird.key == key && actor.state.is_some())
+}
+
+#[test]
+fn a_lighter_bird_gives_way_to_a_heavier_one_but_eats_too() {
+    // They are never all there at the same time, so there is a third one.
+    let record = twig()
+        .bird(visitor(1, 15.0, Offer::Seeds))
+        .bird(visitor(2, 90.0, Offer::Seeds))
+        .bird(visitor(3, 90.0, Offer::Fruit));
+    let games = (0..10).map(|seed| Record {
+        seed,
+        ..record.clone()
+    });
+    let games = Vec::from_iter(games);
+    let gives_way = |key, to| {
+        let mut games = games.iter();
+        games.any(|game| reasons(game, 60, key).contains(&Reason::GivesWay { to }))
+    };
+    assert!(gives_way(1, 2) && !gives_way(2, 1));
+    let meals = |key| {
+        let worlds = games.iter().map(|game| game.after(60.0));
+        worlds.map(|world| eaten(&world, key)).sum::<u32>()
+    };
+    assert!(meals(1) > 0 && meals(2) > 0);
+}
+
+#[test]
+fn a_bird_comes_only_when_something_that_it_likes_is_there() {
+    let record = twig().bird(visitor(1, 15.0, Offer::Fruit));
+    assert!((1..30).all(|second| !is_there(&record.after(second as f32), 1)));
+    let misses = Reason::Misses(Some(Offer::Fruit));
+    assert!(reasons(&record, 30, 1).contains(&misses));
+    let fruit = Input::Put {
+        food: Offer::Fruit,
+        at: None,
+        count: 3,
+    };
+    let record = record.input(30.0, fruit);
+    assert!(eaten(&record.after(60.0), 1) > 0);
+}
+
+/// A game in which birds can hardly be seen in the left half.
+struct Dark(Record);
+
+impl Script for Dark {
+    fn state(&self, key: u32, step: u32) -> Option<State> {
+        self.0.state(key, step)
+    }
+
+    fn faint(&self, _: u32, area: &Rect) -> f32 {
+        f32::from(area.center().x < 1.0)
+    }
+}
+
+#[test]
+fn visitors_sit_where_they_can_be_seen() {
+    let mut record = twig().bird(visitor(1, 15.0, Offer::Seeds));
+    record.floor.perches[0].line = vec![Point::new(0.5, 0.5), Point::new(1.5, 0.5)];
+    let places = |script: &dyn Script, seed: u32| {
+        let game = Record {
+            seed,
+            ..record.clone()
+        };
+        let mut world = game.world(script);
+        let mut places = Vec::new();
+        for step in 0..30 * STEPS {
+            world.step(&game.at(step), script);
+            let spot = world.birds[0].spot;
+            places.extend(spot.map(|spot| spot.goal.at.x));
+        }
+        places
+    };
+    for seed in 0..10 {
+        let all = places(&Dark(record.clone()), seed);
+        assert!(!all.is_empty() && all.iter().all(|x| *x > 0.9));
+    }
+    // Otherwise, it sits everywhere
+    let mut all = (0..10).flat_map(|seed| places(&record, seed));
+    assert!(all.any(|x| x < 0.9));
+}
+
+/// Birds of any scene can leave, and not only those that came to eat.
+#[test]
+fn a_bird_that_was_always_there_can_fly_away() {
+    let record = lawn()
+        .bird(visitor(1, 15.0, Offer::Seeds))
+        .input(3.0, Input::Open)
+        .input(3.0, Input::Close);
+    assert!((0..3).all(|second| is_there(&record.after(second as f32), 1)));
+    assert!(!is_there(&record.after(30.0), 1));
+}
+
+#[test]
+fn random_games() {
+    random_games_of(&GARDEN, 1000);
+}
+
+#[test]
+fn random_feeders() {
+    random_games_of(&FEEDER, 300);
 }
 
 /// Games that once broke a rule.

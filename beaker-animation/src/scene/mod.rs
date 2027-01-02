@@ -32,6 +32,7 @@ use std::ops::Range;
 
 use beaker_collage::bough::Planted;
 use beaker_collage::geometry::{Point, Rect};
+use beaker_collage::traits::Traits;
 use beaker_collage::{Bird, Perch, Place, Scenery};
 use beaker_world::Floor;
 pub use beaker_world::Input;
@@ -70,6 +71,9 @@ pub struct Actor {
     pub key: u32,
     /// The name of its species, or of its genus or family if the species is uncertain.
     pub name: Option<String>,
+    is_species: bool,
+    /// See [`Tones::faint`].
+    lightness: f32,
     pub role: Role,
     /// What it does in this scene, and all that somebody can choose for it with a [`Wish`], because its photo and its species
     /// allow it. The first one is what it does by itself in this [`Plot`].
@@ -86,6 +90,8 @@ pub struct Actor {
     body: Body,
     /// What it should do, but can't with this photo or in this place.
     pub cannot: Vec<Does>,
+    /// What is known about its species.
+    traits: Option<Traits>,
     /// Whether it can go to another place, or swim there, if something happens that isn't in its script.
     can_go: bool,
     /// Its feet can't be seen in the photo, so it stands behind something.
@@ -128,6 +134,8 @@ pub struct Shown {
     pub ground: Option<(Point, f32)>,
     /// How fast it goes over the water, in sizes per second, negative to the left.
     pub speed: f32,
+    /// How far it goes while the picture is taken. So it is blurred if it is fast.
+    pub blur: Point,
 }
 
 impl Shown {
@@ -172,6 +180,7 @@ pub struct Scene {
     pub size: [u32; 2],
     /// How long the loop is.
     pub seconds: f32,
+    seed: u64,
     /// How much faster the time of the birds goes, so their loop is longer by this factor.
     speed: f32,
     /// The moment of the routes at which it begins.
@@ -181,6 +190,7 @@ pub struct Scene {
     pub suiting: Vec<Scenery>,
     /// The light in which the birds are. Every picture of a bird goes through [`Light::shine`].
     pub light: Light,
+    tones: Tones,
     /// The part of the stage's picture that is behind the birds, in fractions of the picture.
     pub part: Rect,
     /// What birds sit on: a fence or something else in the picture, or wires, which are behind all birds.
@@ -510,8 +520,14 @@ impl Scene {
         }
         let plants = Vec::from_iter((0..self.plants.len()).map(|plant| self.bent(plant, time)));
         for bird in &mut shown {
-            if let Some((plant, held)) = &self.actors[bird.actor].holds_on {
-                let off = held.off(&plants[*plant]);
+            let off = match self.visitor(bird.actor, time) {
+                Some(_) => self.carried(bird, states[bird.actor].as_ref(), &plants),
+                None => {
+                    let held = self.actors[bird.actor].holds_on.as_ref();
+                    held.map(|(plant, held)| held.off(&plants[*plant]))
+                }
+            };
+            if let Some(off) = off {
                 (bird.at, bird.base) = (bird.at + off, bird.base + off);
             }
         }
@@ -521,7 +537,10 @@ impl Scene {
     /// How the wind bends a plant at a moment.
     fn bent(&self, plant: usize, time: f32) -> Vec<Moved> {
         let time = if self.steps { step(time) } else { time };
-        self.swaying[plant].at(self.begin + time * self.speed)
+        let passed = time * self.speed;
+        let play = self.play.as_ref();
+        let loads = play.map_or_else(Vec::new, |play| play.loads(plant, passed));
+        self.swaying[plant].under(self.begin + passed, &loads, passed)
     }
 }
 

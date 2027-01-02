@@ -11,22 +11,27 @@
 mod bird;
 mod decide;
 mod floor;
+mod fly;
 mod go;
 pub mod kit;
 mod record;
 mod state;
+mod visit;
 mod world;
 
 #[cfg(test)]
 mod tests;
 
-pub use bird::{Bird, Habit, Mind, Script, Travel};
+pub use beaker_collage::traits::Offer;
+pub use bird::{Bird, Habit, Mind, Script, Taste, Travel};
 pub use decide::Reason;
-pub use floor::{Area, Floor, Sizes, Surface};
+pub use floor::{Area, Floor, Perch, Sizes, Surface};
+pub use fly::Flight;
 pub use go::{Goal, Motion, TURNS};
 pub use record::{Input, Record};
 pub use state::{Begun, Gesture, Goes, On, State, USUAL};
-pub use world::{Actor, Doing, Meet, Offer, Thing, World, PECK};
+pub use visit::Spot;
+pub use world::{Actor, Doing, Meet, Thing, World, PECK};
 
 use beaker_collage::geometry::Point;
 

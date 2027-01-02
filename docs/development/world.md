@@ -20,6 +20,7 @@ A `World` is a pure calculation. It advances in fixed steps of 1/30 s, `World::s
 | `world.rs` | `World`, and what happens in one step |
 | `go.rs` | How birds walk, swim and turn around |
 | `decide.rs` | What birds decide to do, and the `Reason` for it |
+| `visit.rs`, `fly.rs` | What visitors do, and how they get there |
 | `record.rs` | `Record` and `Input` |
 | `kit.rs`, `kit/` | Random games with rules that must always be true |
 
@@ -43,6 +44,30 @@ A bird that has eaten has to get back into its loop without a jump. One that wal
 **A bird that eats** bends down around its hips until its bill is on the ground. `Skin::bent_down` finds the pose for each photo, and the distance between the bill and the feet in this pose decides where the bird has to stand.
 
 **The birds come one after the other.** Each bird notices food after a moment of its own, which is shorter if the food is near, and looks at it before it does anything else, unless there was food before. Then only the bird with the best wish sets off, and nobody else does for about a second. So it looks as if each of them had decided for itself. If the nearest bird is still busy, for example because it preens, the others leave the food to it for a few seconds. `Input::Handful` puts down food in three places near each other, so that several birds can come. Each place is for one bird, and a bird that has just eaten leaves the rest to others for a while.
+
+## Visitors
+
+After `Input::Open`, birds are visitors (`Mind::Visits`). `visit.rs` decides what they do, and has one rule for all of them: a bird goes to the place where its needs are met best. The needs are food that it likes, the height at which it usually looks for food, and enough distance from a bird to which it gives way. `Bird::taste` contains all this, and comes from the [table of traits](../../models/species/training/README.md#size-and-way-of-life). There are no exceptions for single species in the rules. If the table is clearly wrong for a common bird, correct its diet in `beaker/src/traits.rs`, and cite a source.
+
+**Heavier birds go first**, unless they are of the same species. This is what observers of birds at feeders in North America found, too: the order is "largely predicted by body mass" ([Miller et al. 2017](https://doi.org/10.1093/beheco/arx108)). Warblers and orioles get their way more often than their mass suggests, and doves, buntings and grosbeaks less often. We don't model that.
+
+**Food can be anywhere.** `Input::Put` puts it on a perch or on the floor. A perch of a plant can also offer something by itself: `offers` in `decorations.json` has the kind of food, and for how many visits it is enough. So a feeder is a decoration like any other, and there is no second kind of object for it.
+
+**Arriving and leaving** (`fly.rs`) doesn't depend on food. A `Flight` leads from a place to another one, or from or to a point outside the picture, in about half a second. Since most photos show birds with closed wings, the scene turns the bird toward its way and blurs it, as a camera would at 1/30 s. `beaker-animation/src/sway.rs` lets the twig dip when a bird lands, and swing back when it leaves.
+
+**Few birds move at the same time.** Only one sets off in a step, and the next one waits for one to three seconds, also at the end when all of them leave.
+
+**The picture is rarely empty.** A bird that has eaten enough leaves, but the last one stays for five to eleven seconds more. If nobody is there, or if all that are there have eaten enough, the next bird comes sooner. The last bird can't wait forever, because others may only have room when it is gone.
+
+**Birds should be easy to see.** A place is worth less if the bird would be hard to see there, or right in front of another one. A world knows nothing about the picture behind it, so it asks the scene (`Script::faint`), which uses the [same formula as the planner](scenes.md#where-birds-can-be-seen). Birds whose feet can't be seen in the photo only sit on something, because on open ground they would look as if they sank in.
+
+`FEEDER` in `kit/feeder.rs` has random feeders with 16 species, and the rules for them, such as "Nobody appears or vanishes in the picture". When you change `visit.rs`, also look at how it changes the visits:
+
+```bash
+cargo run --profile fast -p beaker-world --example world -- feeders 1000
+```
+
+This prints how often each species came, how many visits it ate, how often it gave way, why it never came, and how many birds were there at the same time. If a species almost never comes, or if the place is often empty, the rules are wrong even if all tests pass.
 
 ## Rules that every change has to keep
 
@@ -74,7 +99,7 @@ All this is in the `Game` called `GARDEN` in `kit/garden.rs`:
 - **A new kind of bird, thing or input** belongs in `garden`, which makes up the random games. Each game leaves some kinds out, because extreme games find more mistakes than average ones.
 - **A situation that is easy to get wrong**, such as a tap on a bird that is turning around, needs a `Situation`. The test fails if none of the games reaches it, because then they don't test it.
 
-Another game can have its own `Game`, and uses the rest of the kit as it is. The tests in `beaker-animation/src/scene/tests/play.rs` play the same random games in scenes and collages, and check that feet stay in place in the picture as well.
+Another game can have its own `Game`, such as `FEEDER`, and uses the rest of the kit as it is. The tests in `beaker-animation/src/scene/tests/play.rs` play the same random games in scenes and collages, and check that feet stay in place in the picture as well.
 
 ## Playing a failure again
 

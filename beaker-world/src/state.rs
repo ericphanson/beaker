@@ -101,6 +101,16 @@ impl State {
                 pace: mix(pace, later),
                 stride: if steps == 0.0 { next } else { stride },
             },
+            (
+                Goes::Darts { way, level },
+                Goes::Darts {
+                    way: next,
+                    level: later,
+                },
+            ) => Goes::Darts {
+                way: way + (next - way) * part,
+                level: mix(level, later),
+            },
             (goes, _) => goes,
         };
         let whole = 1.0 / STEPS as f32;
@@ -182,6 +192,9 @@ pub enum Goes {
     /// It flies away from a place where it was. `since` counts the seconds from the leap. Before that, it is negative, and the bird
     /// crouches. `climb` is how steeply it climbs in the end, in degrees.
     Leaves { since: f32, climb: f32, from: Point },
+    /// It is in the air in the photo in which it sits, because there is no other one. `way` is how far it comes in a second, in
+    /// lengths. `level` is how much its body points along its way, from 0 to 1, and not as in its place.
+    Darts { way: Point, level: f32 },
     /// It lands in a place, in which it arrives when `since` is 0. After that, it settles. It has come down at an angle of `climb`.
     Lands { since: f32, climb: f32, to: Point },
 }

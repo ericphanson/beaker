@@ -108,7 +108,7 @@ pub fn elevation(degrees: f32) -> f32 {
 }
 
 /// The point after a fraction of a curve with these control points (de Casteljau).
-pub(crate) fn on_curve(points: &[Point], part: f32) -> Point {
+pub fn on_curve(points: &[Point], part: f32) -> Point {
     let mut points = points.to_vec();
     while points.len() > 1 {
         let between = |pair: &[Point]| pair[0] + (pair[1] - pair[0]) * part;

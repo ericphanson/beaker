@@ -94,6 +94,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | `animation.birds[].wish` | What you want of this bird: `often` and `much` (how often and how much it moves, where 1 is like the others), and `way` and `side`. Omitted if none of `--often`, `--much`, `--way` and `--side` names this photo | |
 | `animation.birds[].seed` | What chance decides about this bird depends on this number (below 2^32) and on `--seed`, and not on the other birds. It comes from the name of the photo and the position of the bird there. In a plan, it can be set | |
 | `animation.birds[].reasons[]` | Why the bird moves like this, the most important reason first. Each one has the fields `known`, `from`, `sure`, `so` and `text`, which are [explained below](#reasons) | |
+| `animation.birds[].events[]` | With `--input`, how the bird reacts: the time in `seconds`, and a `text` such as `Leaves, because it has eaten enough`. Omitted if it doesn't react to anything | |
 | `animation.left_out[]` | Why other birds from this photo are not in the animation, also with `known`, `from`, `sure`, `so` and `text` | |
 | `animation.reasons[]` | Why the scene has this background, and what else is the same for all birds, also with `known`, `from`, `sure`, `so` and `text` | |
 | `quality` | Quality score from 0 to 100, where higher is better | `quality` |
@@ -310,6 +311,9 @@ Each entry has the time in steps of 1/30 second and one input:
 |:--|:--|
 | `{"food":{"x":0.7,"y":0.9}}` | Some seeds fall there, enough for one bird |
 | `{"handful":{"x":0.7,"y":0.9}}` | Seeds fall in up to three places around this point, so that several birds can eat beside each other |
+| `"open"` | From now on, birds are [visitors](#visitors-at-a-feeder), which come and leave |
+| `{"put":{"food":"fruit","count":5}}` | Food for five visits lies there. The kinds are `seeds`, `fruit`, `nectar`, `insects` and `suet`. Beaker chooses the place, for example on a stump, unless you add one, such as `"at":{"x":0.7,"y":0.9}` |
+| `"close"` | The visitors leave one after the other, and nobody else comes |
 | `{"tap":1234}` | You tap on a bird: it stops and looks at you. The number is the `seed` of the bird in the [output](#fields) |
 
 `x` and `y` are distances from the left and the upper edge of the picture. Both are fractions of its height, so in a picture that is 3:2, `x` goes from 0 to 1.5.
@@ -317,6 +321,42 @@ Each entry has the time in steps of 1/30 second and one input:
 Most birds look at the food first. Then birds that are near come one after the other, and go back to what they did before. Which birds can come depends on their photos: birds that stand on the ground walk or hop, birds on the water swim, and birds in the air only pass over the food. Birds on a branch or a wire, and birds whose legs can't be seen, only look. In a collage, birds walk over the background if their feet can be seen. If birds are still on their way at the end, beaker prints a warning, because they jump when the GIF begins again.
 
 `--input` doesn't work with `.js` and `.html` files yet.
+
+### Visitors at a feeder
+
+With `"open"`, the scene is empty at first. Birds arrive, eat what they like, and leave when they have had enough. Save this list as `feeder.json`:
+
+```json
+[
+  [0, "open"],
+  [0, {"put": {"food": "seeds", "count": 9}}],
+  [0, {"put": {"food": "fruit", "count": 5}}],
+  [780, "close"]
+]
+```
+
+```bash
+beaker animate photos/ --input feeder.json --decorations stump --seconds 40 -o feeder.gif
+beaker animate photos/ --input feeder.json --layout ring --seconds 40 -o ring.gif
+```
+
+Who comes depends on the [diet](#food-habitat-and-migration) of each species. A bird comes for food that is at least 10% of its diet, and prefers what is at least 30%. Many plants among the decorations also have something: birds find fruit on `ardisia`, `winterberry` or `mango`, seeds on `oak`, `alder` and `larch`, nectar on `jessamine`, and insects on a `log`. So with one of them, `[[0, "open"], [780, "close"]]` is enough.
+
+- At most 70% of the birds are there at the same time, and never more than six. In a collage, each bird first goes to its own place, comes to the food from there, and usually goes back.
+- A bird doesn't sit beside one of another species that is more than 1.25 times as heavy. It waits until the other one leaves, or looks for another place. A heavier bird may also take its place.
+- Small birds land on twigs. Birds that can't hold on to a twig, such as ducks, need a stump or the ground, and large birds walk there if the way is short enough.
+- At most one of them comes or leaves at a time. The last bird waits for a while, so that the picture is rarely empty.
+- Another `--seed` gives other visits.
+- Birds that fly in their photos can't be visitors, and the output says so. Birds whose species is uncertain eat a little of everything.
+
+To see why each bird comes, waits or leaves, print what happens:
+
+```bash
+beaker animate photos/ --input feeder.json --json -o feeder.gif |
+  jq -r '.animation.birds[] | .name as $name | .events[]? | "\(.seconds) s  \($name): \(.text)"' | sort -n
+```
+
+Close early enough, because the birds leave one after the other. This takes 10 to 15 seconds if there are many. The GIF is repeated, so birds that are still there at the end vanish.
 
 ## Your own photo as the background of a scene
 

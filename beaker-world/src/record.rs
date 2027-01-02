@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use beaker_collage::geometry::Point;
 use serde::{Deserialize, Serialize};
 
-use crate::{Bird, Floor, Habit, Script, State, World, STEPS};
+use crate::{Bird, Floor, Habit, Offer, Script, State, World, STEPS};
 
 /// What a person does. A world ignores an input that is impossible, such as food outside of the floor. So a record stays valid if
 /// somebody takes birds or inputs out of it.
@@ -16,6 +16,18 @@ pub enum Input {
     Food(Point),
     /// Puts down a handful of seeds, which fall around this point and are enough for three birds.
     Handful(Point),
+    /// From now on, birds are visitors. Those that are there stay for a while, and if this is the first step, nobody is there.
+    Open,
+    /// Nobody else comes, and the visitors leave one after the other.
+    Close,
+    /// Puts down food that is enough for so many visits: on the perch at this point, or on the floor. Without a point, it lies where
+    /// people would put it, for example on a stump.
+    Put {
+        food: Offer,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<Point>,
+        count: u32,
+    },
     /// Taps on the bird with this key, which stops for a moment and looks at the person.
     Tap(u32),
 }

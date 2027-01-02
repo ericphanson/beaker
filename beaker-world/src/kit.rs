@@ -4,6 +4,7 @@
 //! situations the games have to reach. [`GARDEN`] is the game of this crate. Another game that is played in a [`World`] only needs
 //! its own `Game`. `docs/development/world.md` has examples.
 
+mod feeder;
 mod garden;
 mod tell;
 
@@ -12,8 +13,9 @@ use std::ops::Range;
 
 use crate::{Input, Record, Script, World, STEPS};
 
+pub use feeder::{feeder, FEEDER, KINDS};
 pub use garden::{garden, inputs, GARDEN};
-pub use tell::tell;
+pub use tell::{tell, Event};
 
 pub struct Game {
     /// Makes the record of a random game from a seed.

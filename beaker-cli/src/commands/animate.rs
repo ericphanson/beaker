@@ -18,7 +18,7 @@ use beaker::count;
 use beaker::mark::may_replace;
 use beaker::outputs::{marked_gif, marked_script, save_bytes};
 use beaker::photo::name_of;
-use beaker::record::{InAnimation, InCollage, Moving};
+use beaker::record::{InAnimation, InCollage, Moving, Reaction};
 use beaker::watch::{Event, Watch};
 use image::{DynamicImage, Rgba, RgbaImage};
 use rayon::prelude::*;
@@ -234,6 +234,11 @@ fn inputs(args: &Animate) -> Result<Option<Vec<(u32, Input)>>> {
         .with_context(|| format!("cannot use {name}"))
 }
 
+/// Whether the birds are visitors.
+fn opens(inputs: &[(u32, Input)]) -> bool {
+    inputs.iter().any(|(_, input)| *input == Input::Open)
+}
+
 /// The same scene, in which birds react to the inputs.
 fn played(scene: Scene, skins: &[Skin], args: &Animate) -> Result<Scene> {
     let Some(inputs) = inputs(args)? else {
@@ -245,12 +250,30 @@ fn played(scene: Scene, skins: &[Skin], args: &Animate) -> Result<Scene> {
             "the input at step {step} comes after the end of the animation, which has {end} steps"
         );
     }
+    let opens = opens(&inputs);
     let scene = scene.with_inputs(skins, inputs);
     if scene.away() > 0 {
         let birds = count(scene.away(), "bird");
-        log::warn!("{birds} will jump at the end, because the animation begins again before the way back is over: use more --seconds, or earlier inputs");
+        match opens {
+            true => log::warn!("{birds} will still be there at the end, and vanish when the animation begins again: use an earlier \"close\""),
+            false => log::warn!("{birds} will jump at the end, because the animation begins again before the way back is over: use more --seconds, or earlier inputs"),
+        }
     }
     Ok(scene)
+}
+
+/// How a bird reacts to the inputs.
+fn events_of(scene: &Scene, actor: &Actor) -> Vec<Reaction> {
+    let events = scene.events().into_iter();
+    let events = events.filter(|(_, event)| event.bird == Some(actor.key));
+    let events = events.map(|(seconds, event)| {
+        let (first, rest) = event.text.split_at(1);
+        Reaction {
+            seconds: (10.0 * seconds).round() / 10.0,
+            text: first.to_uppercase() + rest,
+        }
+    });
+    events.collect()
 }
 
 /// The photos that are mentioned in one of the options.
@@ -601,7 +624,10 @@ fn in_scene(
         squeeze: args.typed.contains("birds"),
         ..usual
     };
-    let scene = Scene::new(birds, &skins, &choice);
+    let scene = match inputs(args)?.is_some_and(|inputs| opens(&inputs)) {
+        true => Scene::for_visitors(birds, &skins, &choice),
+        false => Scene::new(birds, &skins, &choice),
+    };
     let remarks = plan::remarks(named, &choice.places, &scene);
     remarks.iter().for_each(|text| log::warn!("{text}"));
     let unmet = Vec::from_iter(unmet(cast, named, &scene, &choice.wishes));
@@ -645,6 +671,7 @@ fn in_scene(
             wish: choice.wishes.get(&actor.bird).copied(),
             seed: Some(choice.keys[bird]),
             reasons: reasons.to_vec(),
+            events: events_of(&scene, actor),
         };
         scene.actors.iter().find_map(|actor| {
             if actor.bird == bird {
@@ -771,6 +798,7 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
             let mut actors = scene.actors.iter();
             let actor = actors.find(|actor| homes[actor.bird].place.bird == bird);
             let why_it_moves = actor.map_or_else(Vec::new, |actor| actor.reasons.clone());
+            let events = actor.map_or_else(Vec::new, |actor| events_of(&scene, actor));
             let names = birds[bird].about.names.as_ref();
             let name = names.map(|names| names.english.as_ref().unwrap_or(&names.scientific));
             moving.extend(places.into_iter().map(|place| Moving {
@@ -783,6 +811,7 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
                 wish: wishes.get(&bird).copied(),
                 seed: Some(keys[bird]),
                 reasons: why_it_moves.clone(),
+                events: events.clone(),
             }));
             others.extend(why);
         }

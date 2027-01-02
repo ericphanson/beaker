@@ -882,8 +882,8 @@ pub struct Animate {
     pub plan: Option<PathBuf>,
 
     /// A JSON file that says what happens while the birds move, such as [[45, {"handful": {"x": 0.7, "y": 0.9}}]]: after 45
-    /// steps of 1/30 second, a handful of seeds falls, and birds that can get there come and eat them. Only for a GIF.
-    /// docs/guide/json.md explains all inputs
+    /// steps of 1/30 second, a handful of seeds falls, and birds that can get there come and eat them. With [[0, "open"]], the
+    /// scene is empty at first, and birds come and leave. Only for a GIF. docs/guide/json.md explains all inputs
     #[arg(long, value_name = "FILE")]
     pub input: Option<PathBuf>,
 

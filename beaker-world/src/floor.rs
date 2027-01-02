@@ -3,7 +3,7 @@
 use beaker_collage::geometry::{Point, Rect};
 use serde::{Deserialize, Serialize};
 
-use crate::Travel;
+use crate::{Offer, Travel};
 
 /// What birds walk or swim on, as the picture shows it. Places are in lengths, as in a [`State`](crate::State).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -15,6 +15,26 @@ pub struct Floor {
     pub flat: f32,
     /// Birds stay in their area.
     pub areas: Vec<Area>,
+    /// What visitors sit on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub perches: Vec<Perch>,
+}
+
+/// Something above the floor on which birds can sit.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Perch {
+    /// Its position in the list of the scene. See [`On::Perch`](crate::On::Perch).
+    pub number: usize,
+    /// Where the feet are. A single point has room for one bird.
+    pub line: Vec<Point>,
+    /// The mass of the heaviest bird that it holds, in grams.
+    pub holds: f32,
+    /// Whether birds stand on it, as on a stump, instead of holding on to it.
+    pub is_broad: bool,
+    /// How many times as large as usual birds look there.
+    pub near: f32,
+    /// What is on it when the visits begin, and for how many birds it is enough.
+    pub offers: Option<(Offer, u32)>,
 }
 
 /// How much larger birds are where they are nearer. The true size grows evenly with the distance below the horizon.
@@ -57,6 +77,31 @@ impl Surface {
     }
 }
 
+impl Perch {
+    /// The point after a part of its length, from 0 to 1.
+    pub fn at(&self, part: f32) -> Point {
+        let mut left = part * self.length();
+        for pair in self.line.windows(2) {
+            let way = pair[1] - pair[0];
+            let long = way.length();
+            if left <= long && long > 0.0 {
+                return pair[0] + way * (left / long);
+            }
+            left -= long;
+        }
+        self.line[self.line.len() - 1]
+    }
+
+    pub fn middle(&self) -> Point {
+        self.at(0.5)
+    }
+
+    pub fn length(&self) -> f32 {
+        let pairs = self.line.windows(2);
+        pairs.map(|pair| (pair[1] - pair[0]).length()).sum()
+    }
+}
+
 impl Sizes {
     /// Birds have the same size everywhere.
     pub const SAME: Self = Self {
@@ -87,6 +132,7 @@ impl Floor {
             sizes,
             flat,
             areas: vec![Area { surface, rect }],
+            perches: Vec::new(),
         }
     }
 
@@ -123,6 +169,18 @@ impl Floor {
         self.areas = self.areas.into_iter().flat_map(beside).collect();
         self.areas.push(water);
         self
+    }
+
+    /// The perch at this point, and where food lies on it. `None` if there is none so near.
+    pub fn perch_at(&self, at: Point) -> Option<(usize, Point)> {
+        const NEAR: f32 = 0.05;
+        const PARTS: u32 = 20;
+        let points = self.perches.iter().enumerate().flat_map(|(k, perch)| {
+            (0..=PARTS).map(move |part| (k, perch.at(part as f32 / PARTS as f32)))
+        });
+        let far = |(_, there): &(usize, Point)| (*there - at).length();
+        let nearest = points.min_by(|a, b| far(a).total_cmp(&far(b)));
+        nearest.filter(|there| far(there) < NEAR)
     }
 
     pub fn is_paper(&self) -> bool {

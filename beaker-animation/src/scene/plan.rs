@@ -551,9 +551,12 @@ impl Planner {
             sizes: self.sizes.curve,
             flat: Floor::FLAT,
             areas: areas.into_iter().filter_map(area).collect(),
+            perches: Vec::new(),
         };
         Scene {
+            seed: self.choice.seed,
             light,
+            tones: self.tones,
             zones: Zones {
                 water: self.water.map(|zone| zone.map(high)),
                 ground: self.ground.map(|zone| zone.map(high)),
@@ -1371,6 +1374,8 @@ impl Planner {
             bird: player.bird,
             key: player.key,
             name: player.habit.name().map(Into::into),
+            is_species: player.habit.is_species,
+            lightness: self.lightness(player),
             role: player.role,
             way: why.way,
             ways: player.ways.clone(),
@@ -1408,6 +1413,12 @@ impl Planner {
                 trips: Vec::new(),
             },
             cannot: self.deeds(player.bird).map(|deed| deed.does).collect(),
+            traits: player
+                .photo
+                .about
+                .names
+                .as_ref()
+                .and_then(|names| names.traits),
             can_go: player.ways.contains(&Way::Wander) && !player.hides_feet(),
             is_hidden: player.hides_feet(),
             perch: player.perch,
@@ -1762,7 +1773,9 @@ impl Planner {
             });
             let area = shown.bounds(half, middle);
             Some(Spot {
-                faint: self.faint(player, &area),
+                faint: self
+                    .tones
+                    .faint(actor.lightness, &area, self.canvas, &self.part),
                 area,
                 head,
                 depth: if is_in_front { IN_FRONT } else { shown.depth },
@@ -1795,32 +1808,10 @@ impl Planner {
         self.long * best.0 as f32 / MOMENTS as f32
     }
 
-    /// How hard it is to see a bird in this place, from 0 to 1. Small birds need more contrast than large ones, and so do birds in front
-    /// of a cluttered background, such as leaves and twigs.
-    fn faint(&self, player: &Player, area: &Rect) -> f32 {
-        /// The contrast is the difference in lightness, divided by the standard deviation around the bird plus this much.
-        const PLAIN: f32 = 15.0;
-        /// A bird is easy to see if its contrast, times its size as a fraction of the shorter side of the canvas, is at least this.
-        const EASY: f32 = 0.1;
-        let size = area.size();
-        let around = area.grown(0.25 * size.y);
-        let part = &self.part;
-        let x = |x: f32| part.left + x / self.canvas.x * part.size().x;
-        let y = |y: f32| part.top + y / self.canvas.y * part.size().y;
-        let around = Rect {
-            left: x(around.left),
-            top: y(around.top),
-            right: x(around.right),
-            bottom: y(around.bottom),
-        };
-        let Some([behind, spread]) = self.tones.around(&around) else {
-            return 0.0;
-        };
+    /// The lightness of a bird in the light of the scene.
+    fn lightness(&self, player: &Player) -> f32 {
         let light = self.stage.light.unwrap_or_default().part(self.choice.light);
-        let own = lightness(light.on(player.photo.color));
-        let size = (size.x * size.y).sqrt() / self.canvas.x.min(self.canvas.y);
-        let seen = size * (own - behind).abs() / (PLAIN + spread);
-        (1.0 - seen / EASY).max(0.0)
+        lightness(light.on(player.photo.color))
     }
 
     /// How much birds cover each other or crowd together, and how far they are outside if they shouldn't be.

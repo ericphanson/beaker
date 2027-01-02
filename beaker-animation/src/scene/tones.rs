@@ -1,7 +1,7 @@
 //! The lightness of each part of a background. The planner compares it with that of a bird, to choose places where the bird can be
 //! seen.
 
-use beaker_collage::geometry::Rect;
+use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::image::{imageops, RgbImage};
 use serde::{Deserialize, Serialize};
 
@@ -82,7 +82,7 @@ impl Tones {
     }
 
     /// The mean lightness and the standard deviation in this area, whose sides are fractions of the width and the height of the picture.
-    pub(super) fn around(&self, area: &Rect) -> Option<[f32; 2]> {
+    fn around(&self, area: &Rect) -> Option<[f32; 2]> {
         // They can come from a file, with any number of cells.
         if self.0.len() != SIDE * SIDE {
             return None;
@@ -91,6 +91,31 @@ impl Tones {
         let rows = at(area.top)..=at(area.bottom);
         let cells = rows.flat_map(|y| &self.0[y * SIDE..][at(area.left)..=at(area.right)]);
         Some(sum_up(cells.map(|cell| cell.map(f32::from))))
+    }
+
+    /// How hard it is to see a bird in this area of the canvas, from 0 to 1. Small birds need more contrast than large ones, and so do
+    /// birds in front of a cluttered background, such as leaves and twigs. `own` is the lightness of the bird in the light of the scene.
+    pub(super) fn faint(&self, own: f32, area: &Rect, canvas: Point, part: &Rect) -> f32 {
+        /// The contrast is the difference in lightness, divided by the standard deviation around the bird plus this much.
+        const PLAIN: f32 = 15.0;
+        /// A bird is easy to see if its contrast, times its size as a fraction of the shorter side of the canvas, is at least this.
+        const EASY: f32 = 0.1;
+        let size = area.size();
+        let around = area.grown(0.25 * size.y);
+        let x = |x: f32| part.left + x / canvas.x * part.size().x;
+        let y = |y: f32| part.top + y / canvas.y * part.size().y;
+        let around = Rect {
+            left: x(around.left),
+            top: y(around.top),
+            right: x(around.right),
+            bottom: y(around.bottom),
+        };
+        let Some([behind, spread]) = self.around(&around) else {
+            return 0.0;
+        };
+        let size = (size.x * size.y).sqrt() / canvas.x.min(canvas.y);
+        let seen = size * (own - behind).abs() / (PLAIN + spread);
+        (1.0 - seen / EASY).max(0.0)
     }
 }
 

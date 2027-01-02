@@ -15,7 +15,7 @@ use super::habit::Habit;
 use super::paint::upright;
 use super::route::{side, Route};
 use super::script::Script;
-use super::{Actor, Light, Plant, Role, Scene, Stage, View, Zones};
+use super::{Actor, Light, Plant, Role, Scene, Stage, Tones, View, Zones};
 use crate::dice::{distinct, For, Own, PICTURE};
 use crate::draw::FINER;
 use crate::idle::{deal, Can, Idle, Member, SLOWLY};
@@ -135,6 +135,8 @@ impl Scene {
                 bird: k,
                 key: keys[k],
                 name: habit.name().map(Into::into),
+                is_species: habit.is_species,
+                lightness: 0.0,
                 role: Role::Perch,
                 way: Way::Stay,
                 ways: Vec::new(),
@@ -170,6 +172,7 @@ impl Scene {
                     has_shadow: false,
                 },
                 cannot: Vec::new(),
+                traits: bird.about.names.as_ref().and_then(|names| names.traits),
                 can_go: habit.goes_over_paper(bird, &skin.rig),
                 is_hidden: false,
                 perch: None,
@@ -184,11 +187,13 @@ impl Scene {
         Self {
             size: paper.size,
             seconds: paper.seconds,
+            seed: paper.seed,
             speed: paper.lively.possible().speed,
             begin: 0.0,
             stage: Stage::by_hand(None, None, None, width / height, Vec::new()),
             suiting: Vec::new(),
             light: Light::default(),
+            tones: Tones::default(),
             part: ALL,
             perches: Vec::new(),
             actors: does.into_iter().enumerate().map(actor).collect(),

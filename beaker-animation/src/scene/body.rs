@@ -20,6 +20,9 @@ const PUSH: f32 = 0.018;
 const TURN: f32 = 0.5;
 /// A bird that turns around looks like a paper figure that is turned over. It never gets narrower than this part of its width.
 const NARROW: f32 = 0.55;
+/// A visitor in the air is turned toward its way by so many degrees at most, and so many seconds of its way are in one picture.
+const ALONG: f32 = 50.0;
+const SHUTTER: f32 = 0.036;
 
 /// What decides how a bird looks, whatever it does.
 #[derive(Debug, Clone)]
@@ -100,6 +103,11 @@ impl Body {
             Goes::Swims { speed, .. } => speed / (self.size * state.near),
             _ => 0.0,
         };
+        let blur = match state.goes {
+            Goes::Darts { way, .. } => way * (SHUTTER * camera.scale),
+            _ => Point::default(),
+        };
+        let has_shadow = self.has_shadow && !matches!(state.on, On::Perch(_));
         let shown = Shown {
             actor: 0,
             bird,
@@ -117,8 +125,9 @@ impl Body {
                 On::Ground | On::Shallows | On::Water => 1.0 + below.y,
             },
             water: matches!(state.on, On::Water | On::Shallows).then_some(below.y),
-            ground: self.has_shadow.then_some((below, air)),
+            ground: has_shadow.then_some((below, air)),
             speed,
+            blur,
         };
         match &self.flight {
             Some(flight) if has_left => {
@@ -171,6 +180,14 @@ impl Body {
                 });
                 Motion {
                     turn: along * state.facing + roll,
+                    ..Motion::default()
+                }
+            }
+            Goes::Darts { way, level } => {
+                let climb = libm::atan2f(-way.y, way.x.abs()).to_degrees();
+                let along = (-climb - self.pitch).clamp(-ALONG, ALONG);
+                Motion {
+                    turn: along * level * state.facing.signum(),
                     ..Motion::default()
                 }
             }

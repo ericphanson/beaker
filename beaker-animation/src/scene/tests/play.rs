@@ -1,7 +1,8 @@
 //! Scenes in which people do something.
 
-use beaker_world::kit::{self, GARDEN};
-use beaker_world::Input;
+use beaker_collage::traits::Offer;
+use beaker_world::kit::{self, FEEDER, GARDEN};
+use beaker_world::{Input, STEPS};
 
 use super::*;
 
@@ -71,6 +72,39 @@ fn random_games_in_scenes() {
             panic!("{found}");
         }
     }
+}
+
+/// Each scene and each collage can have visitors, and the rules of the feeder are true there as well.
+#[test]
+fn visitors_come_eat_and_leave_in_every_scene() {
+    let food = |food| Input::Put {
+        food,
+        at: None,
+        count: 6,
+    };
+    let inputs = vec![
+        (0, Input::Open),
+        (0, food(Offer::Seeds)),
+        (0, food(Offer::Fruit)),
+        (18 * STEPS, Input::Close),
+    ];
+    let mut eaten = 0;
+    for (number, (skins, scene)) in (0..).zip(all()) {
+        let record = scene.record(&skins, inputs.clone());
+        if let Err(found) = FEEDER.check(number, &record, &scene) {
+            panic!("{found}");
+        }
+        let scene = scene.with_inputs(&skins, inputs.clone());
+        for time in [0.0, scene.seconds - FRAME] {
+            // Birds that fly in their photos can't be visitors.
+            let shown = scene.at(time, &skins).len();
+            let fly = scene.actors.iter().filter(|actor| actor.role == Role::Fly);
+            assert!(shown <= fly.count(), "{number} at {time}");
+        }
+        let birds = &scene.world(scene.seconds).unwrap().birds;
+        eaten += birds.iter().map(|actor| actor.eaten).sum::<u32>();
+    }
+    assert!(eaten > 20, "{eaten}");
 }
 
 /// The world moves the places of birds, and their bodies put the feet on the ground.
