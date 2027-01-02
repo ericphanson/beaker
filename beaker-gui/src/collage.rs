@@ -287,7 +287,7 @@ impl Kind {
         match knob {
             Knob::Space => !matches!(
                 self,
-                Scene | Branch | Flower | Kaleidoscope | Mosaic | Counterchange
+                Scene | Branch | Class | Flower | Kaleidoscope | Mosaic | Counterchange
             ),
             Knob::Turn if self.pattern().is_some() => matches!(self, Puzzle | Counterchange),
             Knob::Turn => !matches!(self, Scene | Branch | Word | Class | Guide | Wires),

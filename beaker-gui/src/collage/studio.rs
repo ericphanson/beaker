@@ -2048,6 +2048,82 @@ mod tests {
         assert_eq!(found(&plan, 3, Some((2, true))).1, ["Goose"; 3]);
     }
 
+    /// One design for each knob, then one knob for each design. The scene and the piece cut
+    /// from a photo have their own controls on the page, so the GUI tests exercise them there.
+    #[test]
+    fn knobs_change_the_picture_already_on_the_page() {
+        use crate::collage::{Knob, Looks, Recipe};
+        use crate::view::collages::knobs;
+
+        let mut studio = studio(6);
+        let seats = Vec::from_iter((0..6).map(|k| (k, k)));
+        let names = seats.iter().map(|(k, _)| {
+            let species = if k % 2 == 0 {
+                "Troglodytes troglodytes"
+            } else {
+                "Haliaeetus albicilla"
+            };
+            Some(Name {
+                english: None,
+                scientific: species.into(),
+                probability: 1.0,
+            })
+        });
+        let names = Vec::from_iter(names);
+        let mut inert = Vec::new();
+        let mut checked = BTreeSet::new();
+        let mut check = |kind, knob| {
+            if !checked.insert((kind, knob)) {
+                return;
+            }
+            let mut choice = Choice::default();
+            let recipe = &mut choice.recipe;
+            recipe.kind = Some(kind);
+            recipe.is_cut_out = true;
+            recipe.paper = Paper::Color([230, 230, 230]);
+            recipe.tune(kind).looks = Some(Looks::Middle);
+            if matches!(knob, Knob::Coarse | Knob::Inks) {
+                recipe.print = Some(Technique::Inks);
+            }
+            assert!(recipe.turns(knob, kind));
+            let size = [300, 200];
+            let [least, most, _] = knob.range(kind);
+            let mut show = |value, stays| {
+                choice.recipe.turn(knob, kind, Some(value));
+                let mut plan = choice.plan(kind, &seats, size);
+                plan.names.clone_from(&names);
+                studio.picture(&plan, size, stays, &|| true).unwrap().0
+            };
+            let first = show(least, None);
+            if first == show(most, Some((0, false))) {
+                inert.push((kind, knob));
+            }
+        };
+        let mut recipe = Recipe::default();
+        for knob in knobs() {
+            if recipe.turns(knob, Design::Scene) || matches!(knob, Knob::Piece | Knob::Angle) {
+                continue;
+            }
+            recipe.print = matches!(knob, Knob::Coarse | Knob::Inks).then_some(Technique::Inks);
+            let kind = Design::ALL
+                .into_iter()
+                .find(|kind| recipe.turns(knob, *kind))
+                .unwrap();
+            check(kind, knob);
+        }
+        let recipe = Recipe::default();
+        for kind in Design::ALL.into_iter().filter(|kind| !kind.has_ground()) {
+            let preferred = [Knob::Own(Dial::Sizes), Knob::Copies, Knob::Space];
+            let knob = preferred
+                .into_iter()
+                .chain(knobs())
+                .find(|knob| recipe.turns(*knob, kind))
+                .unwrap();
+            check(kind, knob);
+        }
+        assert!(inert.is_empty(), "These knobs change nothing: {inert:?}");
+    }
+
     /// The page of the website may have no tables of the species, and then its birds don't bring their sizes.
     #[test]
     fn birds_are_as_large_as_the_species_in_the_plan() {
