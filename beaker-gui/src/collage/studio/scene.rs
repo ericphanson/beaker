@@ -265,7 +265,7 @@ pub(super) struct Set {
     pub scene: Arc<Scene>,
     /// The number of the photo behind it, unless that is a picture of beaker.
     pub photo: Option<u32>,
-    numbers: Vec<u32>,
+    pub numbers: Vec<u32>,
     pub birds: Vec<Bird>,
     pub skins: Arc<[Skin]>,
     tags: Option<Tags>,
@@ -321,10 +321,7 @@ impl Collage {
 
 fn actors(scene: &Scene, number: impl Fn(usize) -> u32) -> Vec<Acting> {
     let acting = |actor: &beaker_animation::scene::Actor| Acting {
-        birds: std::iter::once(actor.bird)
-            .chain(actor.in_flight().map(|(bird, _)| bird))
-            .map(&number)
-            .collect(),
+        birds: actor.cutouts().map(&number).collect(),
         reasons: actor.reasons.clone(),
         is_mirrored: actor.is_mirrored(),
         way: actor.way,

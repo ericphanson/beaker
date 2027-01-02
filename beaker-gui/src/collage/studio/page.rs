@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use anyhow::{ensure, Result};
+use anyhow::{ensure, Context, Result};
 use beaker::collage::credit::Credit;
 use beaker::collage::page::{Paper, Piece, Sheet, Sitter, Words};
 use beaker::collage::print::{self, Printed};
@@ -29,15 +29,27 @@ pub struct Order {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Contents {
-    pub plan: Plan,
-    /// The birds of the plan in the same order.
+    pub source: Source,
     pub sitters: Vec<Sitting>,
-    /// It changes when a bird gets another cutout or its joints, or a plant its file.
-    pub version: [u32; 4],
+    /// A photo chosen from the collection as the background.
+    pub background: Option<Credit>,
+    pub moves: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Source {
+    Collage {
+        plan: Box<Plan>,
+        /// Changes when a bird gets another cutout or its joints, or a plant its file.
+        version: [u32; 4],
+    },
+    /// The same plan and size as for saving a picture.
+    Scene { number: u64, size: [u32; 2] },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Sitting {
+    pub number: u32,
     /// Birds with the same number come from the same photo.
     pub photo: usize,
     pub name: Option<Name>,
@@ -132,10 +144,15 @@ impl Studio {
         let known = self.page.known.take().filter(|(its, _)| *its == of);
         let mut piece = match known {
             Some((_, piece)) => piece,
-            None => self.piece(&of.plan, &of.sitters, is_wanted)?,
+            None => self.piece(&of, is_wanted)?,
         };
         let chosen = words.title.clone().filter(|title| !title.trim().is_empty());
-        let usual = Some(of.plan.title.text.clone()).filter(|title| !title.trim().is_empty());
+        let usual = match &of.source {
+            Source::Collage { plan, .. } if !plan.title.text.trim().is_empty() => {
+                Some(plan.title.text.clone())
+            }
+            _ => None,
+        };
         piece.words = Words {
             title: usual.clone(),
             ..words
@@ -156,44 +173,91 @@ impl Studio {
         Ok((ready, bytes))
     }
 
-    fn piece(
-        &mut self,
-        plan: &Plan,
-        sitters: &[Sitting],
-        is_wanted: &(dyn Fn() -> bool + Sync),
-    ) -> Result<Piece> {
-        let (picture, _) = self.finished(plan, is_wanted)?;
+    fn piece(&mut self, of: &Contents, is_wanted: &(dyn Fn() -> bool + Sync)) -> Result<Piece> {
+        let mut design = None;
+        let mut font = None;
+        let mut is_print = false;
+        let mut own = None;
+        let mut scenery = None;
         let (mut boughs, mut decorations, mut large) = (Vec::new(), Vec::new(), None);
-        let shown: BTreeSet<u32> = match plan.design {
-            Design::Pattern(pattern) if pattern.is_from_photo() => {
-                plan.birds.iter().take(1).copied().collect()
+        let (picture, shown) = match &of.source {
+            Source::Scene { number, size } => {
+                let set = self
+                    .scene
+                    .set(*number)
+                    .context("the scene is no longer available")?;
+                let (picture, moment) = self.of_scene(set, false)?.picture(*size);
+                let scene = &set.scene;
+                let visible = if of.moves {
+                    scene.cast().collect::<BTreeSet<_>>()
+                } else {
+                    let size = picture.dimensions().into();
+                    let places = scene.places_at(moment, &set.birds, &set.skins, size);
+                    places.iter().map(|place| place.bird).collect()
+                };
+                let shown = visible.into_iter().map(|k| set.numbers[k]).collect();
+                boughs.extend(scene.decorations().map(|one| (one, PLANTS + one as u32)));
+                if set.photo.is_some() {
+                    own = self
+                        .whole_stage(set)
+                        .map(|image| DynamicImage::from(image).into_rgba8());
+                } else {
+                    scenery = scene.stage.scenery;
+                }
+                (picture, shown)
             }
-            Design::Pattern(_) => {
-                let shown = plan.birds.iter().filter(|bird| !self.unused.contains(bird));
-                let (numbers, _) = self.birds_of(plan);
-                large = self
-                    .page
-                    .large
-                    .and_then(|large| numbers.get(large).copied());
-                shown.copied().collect()
-            }
-            Design::Layout(_) => {
-                let stays = self.pictures.back().map(|(number, _)| (*number, false));
-                let found = self.arranged(plan, 0, stays, is_wanted)?;
-                let plants = found.arrangement.setting.boughs.iter();
-                boughs.extend(plants.map(|one| (one.decoration, PLANTS + one.decoration as u32)));
-                boughs.sort();
-                boughs.dedup();
-                let places = found.arrangement.places.iter();
-                let there = BTreeSet::from_iter(places.map(|place| found.numbers[place.bird]));
-                let around = plan.decorations.iter().map(|(one, _)| one);
-                let around = around.filter(|one| there.contains(&one.number));
-                decorations.extend(around.map(|one| (one.what, one.number)));
-                there
+            Source::Collage { plan, .. } => {
+                let (picture, _) = self.finished(plan, is_wanted)?;
+                let shown: BTreeSet<u32> = match plan.design {
+                    Design::Pattern(pattern) if pattern.is_from_photo() => {
+                        plan.birds.iter().take(1).copied().collect()
+                    }
+                    Design::Pattern(_) => {
+                        let shown = plan.birds.iter().filter(|bird| !self.unused.contains(bird));
+                        let (numbers, _) = self.birds_of(plan);
+                        large = self
+                            .page
+                            .large
+                            .and_then(|large| numbers.get(large).copied());
+                        shown.copied().collect()
+                    }
+                    Design::Layout(_) => {
+                        let stays = self.pictures.back().map(|(number, _)| (*number, false));
+                        let found = self.arranged(plan, 0, stays, is_wanted)?;
+                        let plants = found.arrangement.setting.boughs.iter();
+                        boughs.extend(
+                            plants.map(|one| (one.decoration, PLANTS + one.decoration as u32)),
+                        );
+                        boughs.sort();
+                        boughs.dedup();
+                        let places = found.arrangement.places.iter();
+                        let there =
+                            BTreeSet::from_iter(places.map(|place| found.numbers[place.bird]));
+                        let around = plan.decorations.iter().map(|(one, _)| one);
+                        let around = around.filter(|one| there.contains(&one.number));
+                        decorations.extend(around.map(|one| (one.what, one.number)));
+                        there
+                    }
+                };
+                design = Some(plan.design.clone());
+                is_print = plan.print.is_some();
+                if !plan.title.text.trim().is_empty() && matches!(plan.design, Design::Layout(_)) {
+                    font = Some(plan.title.font.credit());
+                }
+                match plan.paper {
+                    collage::Paper::Picture(one) => scenery = Some(one),
+                    collage::Paper::Photo(number) => {
+                        let found = self.own.as_ref().filter(|(photo, _)| *photo == number);
+                        own = found.and_then(|(_, behind)| behind.pixels().cloned());
+                    }
+                    _ => {}
+                }
+                (picture.into_rgba8(), shown)
             }
         };
         let mut birds = Vec::new();
-        for (number, sitting) in plan.birds.iter().zip(sitters) {
+        for sitting in &of.sitters {
+            let number = &sitting.number;
             let Some(member) = self.birds.get(number).filter(|_| shown.contains(number)) else {
                 continue;
             };
@@ -208,40 +272,40 @@ impl Studio {
             });
         }
         ensure!(!birds.is_empty(), "there are no birds");
-        let mut sheets = Vec::new();
-        for (k, (what, number)) in boughs.iter().chain(&decorations).enumerate() {
-            let credit = what.credit();
-            if sheets.iter().any(|sheet: &Sheet| sheet.credit == credit) {
-                continue;
-            }
-            // If the plate could not be downloaded, what was cut out of it takes its place.
-            let cutout = || Some(RgbaImage::clone(&self.birds.get(number)?.bird.pixels));
-            let picture = self.page.plate(what.name()).or_else(cutout);
-            sheets.extend(picture.map(|picture| Sheet {
-                credit,
-                picture,
-                holds_birds: k < boughs.len(),
-            }));
-        }
-        if let collage::Paper::Picture(scenery) = plan.paper {
+        let count = boughs.len();
+        boughs.extend(decorations);
+        let plants = Vec::from_iter(boughs.iter().map(|(what, _)| *what));
+        let mut sheets = Sheet::plates(&plants, count, |k, what| {
+            let cutout = || Some(RgbaImage::clone(&self.birds.get(&boughs[k].1)?.bird.pixels));
+            self.page
+                .plate(what.name())
+                .or_else(cutout)
+                .context("the plant is missing")
+        })?;
+        if let Some(scenery) = scenery {
             let file = || Some(examples::picture(self.sceneries.get(&scenery)?)?.into_rgba8());
             let picture = self.page.plate(scenery.name()).or_else(file);
-            sheets.extend(picture.map(|picture| Sheet {
+            sheets.push(Sheet {
                 credit: scenery.credit(),
-                picture,
+                picture: picture.context("the background is missing")?,
                 holds_birds: false,
-            }));
+            });
         }
-        let has_title = !plan.title.text.trim().is_empty();
-        let has_title = has_title && matches!(plan.design, Design::Layout(_));
+        if let Some(credit) = &of.background {
+            sheets.push(Sheet {
+                credit: credit.clone(),
+                picture: own.context("the background photo is missing")?,
+                holds_birds: false,
+            });
+        }
         Ok(Piece {
-            picture: picture.into_rgba8(),
+            picture,
             birds,
             sheets,
-            font: has_title.then(|| plan.title.font.credit()),
-            design: Some(plan.design.clone()),
-            is_print: plan.print.is_some(),
-            moves: false,
+            font,
+            design,
+            is_print,
+            moves: of.moves,
             words: Words::default(),
         })
     }

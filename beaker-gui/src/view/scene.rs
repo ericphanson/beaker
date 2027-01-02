@@ -847,6 +847,11 @@ impl Scenes {
         asked.is_some() && self.planned().is_some_and(is_it)
     }
 
+    pub(super) fn planned_scene(&self) -> Option<&Planned> {
+        let set = self.planned()?;
+        set.of.scene().map(|_| &set.plan)
+    }
+
     /// The number of the last plan, if birds are in it, and whether it is explained.
     pub fn film(&self) -> Option<(u64, bool)> {
         let set = self.planned();
@@ -1784,6 +1789,10 @@ impl Collages {
     pub fn wish_of_scene(&self) -> Wish {
         let set = self.scenes.scene().unwrap();
         set.of.scene().unwrap().clone()
+    }
+
+    pub fn plan_of_scene(&self) -> &Planned {
+        &self.scenes.scene().unwrap().plan
     }
 
     pub fn scenery_of_scene(&self) -> Scenery {

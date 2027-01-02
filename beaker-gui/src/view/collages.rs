@@ -229,6 +229,7 @@ pub struct Collages {
 
     file: Option<File>,
     file_kind: Option<studio::Kind>,
+    output: movement::FileKind,
     credits: page::Credits,
     /// Which collage a browser has stopped, and how often.
     broken: Option<(Choice, u32)>,
@@ -501,12 +502,7 @@ impl View for Collages {
             verbs.extend(is_desk.then_some(done));
             return verbs;
         }
-        // On a phone, the sheet that saves the collage leads there.
-        if is_desk && !has_ground {
-            let credits = Verb::new("Credits", Action::Show(Over::Credits));
-            verbs.push(credits.enabled(!self.stage.is_empty()));
-        }
-        let save = Verb::new("Save", Action::Show(self.saving())).look(Tone::Main);
+        let save = Verb::new("Save", Action::Show(Over::Collage)).look(Tone::Main);
         verbs.push(save.enabled(self.can_be_saved()));
         verbs
     }
@@ -520,7 +516,10 @@ impl View for Collages {
         let [birds, bones] = self.cast.parts(&seats);
         let (birds, bones, has_picture) = match (cx.nav.over, cx.nav.steps().last()) {
             _ if self.gives_up() => return needs,
-            (Some(Over::Collage), _) => (birds, Part::default(), self.made().is_some()),
+            (Some(Over::Collage), _) => {
+                let ready = !self.saves_collage() || self.made().is_some();
+                (birds, bones, ready && self.has_page())
+            }
             (Some(Over::Credits), _) => (birds, bones, self.has_page()),
             // The collage isn't on these pages.
             (_, Some(Step::Background | Step::Places)) => (needs.birds, Part::default(), true),
@@ -604,6 +603,7 @@ impl Collages {
             }
             Make::Undo => self.undo(),
             Make::Redo => self.redo(),
+            Make::Output(kind) => self.output = kind,
             Make::File(kind) => self.file_kind = Some(kind),
             Make::Words(words) => self.credits.write(words),
             Make::Animate(make) => self.make_animation(make),
@@ -719,14 +719,6 @@ impl Collages {
         match self.has_set() {
             true => self.now_shown().is_some(),
             false => !self.stage.is_empty(),
-        }
-    }
-
-    /// The sheet that saves it.
-    pub fn saving(&self) -> Over {
-        match self.has_set() {
-            true => Over::Animation,
-            false => Over::Collage,
         }
     }
 
@@ -1539,7 +1531,7 @@ impl Collages {
                 .cast
                 .ask_ahead(collection, &self.choice.wanted, has_set);
         }
-        if cx.nav.over == Some(Over::Credits) {
+        if is_saving(cx) {
             // On the page with the credits, birds stand on an edge.
             let seats = self.coming().to_vec();
             cx.cuts = self
@@ -2821,7 +2813,7 @@ impl Collages {
 
     /// While the sheet for saving is open, the file is made, so that it is there when the button is touched.
     fn make_files(&mut self, cx: &Cx) {
-        if cx.nav.over != Some(Over::Collage) {
+        if cx.nav.over != Some(Over::Collage) || !self.saves_collage() {
             return;
         }
         let (_, kind) = self.file_kinds();

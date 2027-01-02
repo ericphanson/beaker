@@ -260,16 +260,21 @@ impl Collages {
         })
     }
 
-    /// What a file of a scene or of birds that move is called, without its ending, and which kinds there are. There is no name while
-    /// there is nothing to save.
-    pub fn film_to_save(&self) -> (Option<String>, &'static [FileKind]) {
-        let kinds = match (self.kind().has_ground(), self.moves()) {
-            (true, true) => &FileKind::ALL[..],
-            (true, false) => &FileKind::ALL[..1],
-            (false, _) => &FileKind::ALL[1..],
-        };
-        let name = (self.now_shown()).map(|_| self.file_name(self.kind()));
-        (name, kinds)
+    pub fn output(&self) -> FileKind {
+        if self.moves() {
+            self.output
+        } else {
+            FileKind::Picture
+        }
+    }
+
+    /// The film renderer also makes single pictures of scenes.
+    pub fn saves_collage(&self) -> bool {
+        !self.kind().has_ground() && self.output() == FileKind::Picture
+    }
+
+    pub fn film_to_save(&self) -> Option<String> {
+        self.can_be_saved().then(|| self.file_name(self.kind()))
     }
 
     pub(super) fn pace(&self) -> Pace {

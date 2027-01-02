@@ -8,6 +8,7 @@ import { after, before, describe, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import playwright from 'playwright';
 import { calm, CLOCK, frames, later, SITE } from './orders.mjs';
+import { press } from './controls.mjs';
 import { serve } from './serve.mjs';
 
 const temporary = mkdtempSync(join(tmpdir(), 'site-'));
@@ -223,11 +224,12 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       const settings = { collage: { kind: 'Scene' } };
       const { page } = await visit(t, { ...options, path: '#collages', settings, reducedMotion: 'reduce' });
       await calm(page);
-      for (const [x, y] of [[345, 681], [313, 477], [195, 729]]) { // Save, Web page, Make the page
-        await page.touchscreen.tap(x, y);
-        await calm(page);
-      }
-      const [download] = await Promise.all([page.waitForEvent('download'), page.touchscreen.tap(330, 681)]);
+      page.hasTouch = true;
+      await press(page, 'Button', 'Save');
+      await press(page, 'RadioButton', 'Web page');
+      await press(page, 'Button', 'Make the page');
+      await calm(page);
+      const [download] = await Promise.all([page.waitForEvent('download'), press(page, 'Button', 'Download')]);
       assert.match(download.suggestedFilename(), /\.html$/);
       const file = join(temporary, `${name}.html`);
       await download.saveAs(file);

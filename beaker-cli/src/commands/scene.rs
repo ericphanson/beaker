@@ -160,7 +160,7 @@ impl Ready {
         let map = map.map(image::load_from_memory).transpose()?;
         Ok(Self {
             air: map.and_then(|map| Air::new(&scene, &map.into_rgb8())),
-            plants: cutouts(decorations(&scene))?,
+            plants: cutouts(scene.decorations())?,
             scene: Arc::new(scene),
             skins,
             picture,
@@ -183,7 +183,7 @@ impl Ready {
 
     /// Where everything in the scene comes from, apart from the birds.
     pub fn credits(&self) -> Vec<Credit> {
-        let plants = decorations(&self.scene).map(Decoration::credit);
+        let plants = self.scene.decorations().map(Decoration::credit);
         credit::credits(self.from.clone().into_iter().chain(plants))
     }
 
@@ -194,11 +194,6 @@ impl Ready {
         let painter = Painter::new(scene, birds, skins, picture, &self.own, air, size);
         painter.with_plants(&self.plants).picture(time)
     }
-}
-
-/// The plants in front of a scene.
-pub fn decorations(scene: &Scene) -> impl Iterator<Item = Decoration> + '_ {
-    scene.plants.iter().map(|plant| plant.planted.decoration)
 }
 
 pub fn cutouts(plants: impl Iterator<Item = Decoration>) -> Result<Vec<Bird>> {

@@ -1453,7 +1453,7 @@ impl App {
         let redo = Modifiers::COMMAND | Modifiers::SHIFT;
         // As the button "Save" does there
         let save = match self.nav.place {
-            Place::Collages => Action::Show(self.views.collages.saving()),
+            Place::Collages => Action::Show(Over::Collage),
             _ => Action::Show(Over::Save),
         };
         let can_save = self.nav.place != Place::Collages || self.views.collages.can_be_saved();
@@ -1796,14 +1796,15 @@ impl App {
                     ui.ctx().request_repaint();
                 }
             }
-            if cx.nav.over == Some(Over::Collage) {
-                sheets.collage.offer = views.collages.offer(cx.collection);
-            }
-            if cx.nav.over == Some(Over::Animation) {
-                sheets.animation.offer = views.collages.film_to_save();
-            }
-            if cx.nav.over == Some(Over::Credits) {
-                sheets.credits.leaf = views.collages.leaf();
+            if matches!(cx.nav.over, Some(Over::Collage | Over::Credits)) {
+                let save = &mut sheets.collage;
+                let piece = &views.collages;
+                save.moves = piece.moves();
+                save.kind = piece.output();
+                save.offer = piece.saves_collage().then(|| piece.offer(cx.collection));
+                save.is_page = cx.nav.over == Some(Over::Credits);
+                save.film = piece.film_to_save();
+                save.credits.leaf = piece.leaf();
             }
             sheets.show(ui, &mut cx, area, &all);
         }

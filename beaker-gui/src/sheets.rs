@@ -2,7 +2,6 @@
 //! sheet returns its title and its buttons, and draws what is between them. Closing it changes nothing, so "Done" and
 //! "Close" are the same.
 
-pub mod animation;
 pub mod collage;
 pub mod credits;
 pub mod find;
@@ -74,9 +73,7 @@ const PAD: f32 = 12.0;
 #[derive(Default)]
 pub struct Sheets {
     about: About,
-    pub animation: animation::Save,
     pub collage: collage::Save,
-    pub credits: credits::Credits,
     find: find::Find,
     how: how::How,
     licenses: licenses::Licenses,
@@ -102,9 +99,7 @@ impl Sheets {
     fn sheet(&mut self, over: Over) -> Option<&mut dyn Sheet> {
         Some(match over {
             Over::About(_) => &mut self.about,
-            Over::Animation => &mut self.animation,
-            Over::Collage => &mut self.collage,
-            Over::Credits => &mut self.credits,
+            Over::Collage | Over::Credits => &mut self.collage,
             Over::Find => &mut self.find,
             Over::How => &mut self.how,
             Over::Licenses => &mut self.licenses,
@@ -134,7 +129,7 @@ impl Sheets {
             (self.shown, self.pulled) = (open, 0.0);
             match open {
                 Some(Over::Find) => self.find = find::Find::default(),
-                Some(Over::Credits) => self.credits.begin(),
+                Some(Over::Credits) => self.collage.credits.begin(),
                 Some(Over::Name) => self.name = name::Names::default(),
                 Some(Over::Save) => self.save.begin(cx),
                 Some(Over::Settings) => self.settings.begin(),

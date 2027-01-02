@@ -30,7 +30,7 @@ use crate::bird::{resized, Bird};
 use crate::credit::Credit;
 use crate::geometry::{Point, Rect};
 use crate::ground::{from_lab, lab};
-use crate::Design;
+use crate::{Decoration, Design};
 pub use letters::Face;
 pub use pdf::ROOM;
 
@@ -70,6 +70,29 @@ pub struct Sheet {
     pub picture: RgbaImage,
     /// Whether birds sit on it.
     pub holds_birds: bool,
+}
+
+impl Sheet {
+    /// The whole plates of the plants in a picture. Several cutouts can come from the same plate.
+    /// The plants on which birds sit come first, so that the caption mentions them even if the plate occurs again.
+    pub fn plates(
+        decorations: &[Decoration],
+        boughs: usize,
+        load: impl Fn(usize, Decoration) -> anyhow::Result<RgbaImage>,
+    ) -> anyhow::Result<Vec<Self>> {
+        let mut sheets = Vec::new();
+        for (k, &decoration) in decorations.iter().enumerate() {
+            let credit = decoration.credit();
+            if !sheets.iter().any(|sheet: &Self| sheet.credit == credit) {
+                sheets.push(Self {
+                    credit,
+                    picture: load(k, decoration)?,
+                    holds_birds: k < boughs,
+                });
+            }
+        }
+        Ok(sheets)
+    }
 }
 
 /// What a person can choose about the text.
