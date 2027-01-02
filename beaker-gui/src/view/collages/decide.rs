@@ -89,7 +89,7 @@ impl Collages {
     /// Whether it is better to wait for all cutouts, because they come one right after the other.
     pub fn come_quickly(&mut self, time: f64, waited: f64) -> bool {
         let seats = self.seats();
-        let left = seats.iter().filter(|seat| seat.next.is_some()).count();
+        let left = seats.iter().filter(|seat| seat.waits).count();
         if left != self.last_cut.0 || waited == 0.0 {
             self.last_cut = (left, time);
         }
@@ -142,7 +142,7 @@ impl Collages {
         are_cut: bool,
     ) -> Option<Vec<(u32, u32)>> {
         let seats = self.in_order(cx);
-        let is_settled = |seat: &Seat| seat.shown.is_some() && (seat.next.is_none() || !are_cut);
+        let is_settled = |seat: &Seat| seat.shown.is_some() && !(are_cut && seat.waits);
         let has_all = !self.is_growing && seats.iter().all(is_settled);
         let [is_late, is_too_late] = PATIENCE.map(|most| waited > most);
         let count = if is_late { count.min(FEWER) } else { count };

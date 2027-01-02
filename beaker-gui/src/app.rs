@@ -12,7 +12,7 @@ use beaker::sort::{gather, Sort};
 use beaker::watch::{self, megabytes, Stage};
 use egui::{Event, FocusDirection, Key, Modifiers, Ui, ViewportCommand};
 
-use crate::collage::cutouts::{self, Cut};
+use crate::collage::cutouts::Cut;
 use crate::collage::{animation, Make};
 use crate::collection::{title, Collection, Edit, Filter, Item, Query, Shown, Within};
 use crate::examples;
@@ -21,7 +21,7 @@ use crate::frame::{self, Away, DrawerSize, Frame, Message};
 use crate::full::FullPhotos;
 use crate::kept::{self, Diary, Entry, Kept};
 use crate::nav::{Nav, Over, Place, Step};
-use crate::outline::{self, Outlines};
+use crate::outline::Outlines;
 use crate::recent::Recent;
 use crate::save::{self, Plan, What};
 use crate::settings::Settings;
@@ -30,9 +30,9 @@ use crate::status::{Load, State, Status};
 use crate::style::{self, ground, serif, TITLE};
 use crate::tiles::Tiles;
 use crate::view::{self, collages::Collages, facets::Filters, Action, Cx, Drawer, Pick, View};
-use crate::wait;
+use crate::wait::{Missing, Wait};
 use crate::widgets;
-use crate::work::cuts::{Survey, Wants};
+use crate::work::cuts::{self, Survey, Told, Wants};
 use crate::work::{self, Handle, Job, Known, News, Options, Post, Saved};
 
 /// The folders for beaker's own files. In a browser and in tests there are none, and then nothing is kept.
@@ -179,6 +179,8 @@ pub struct App {
     entries: HashMap<PathBuf, Entry>,
 
     status: Status,
+    /// What the open page still needs, and the line for it.
+    wait: Wait,
     work: Option<Handle>,
     saving: Option<Saving>,
     /// Cuts out the birds of the collage, and those of the photo that is open.
@@ -265,6 +267,7 @@ impl App {
             )),
             entries: HashMap::new(),
             status: Status::default(),
+            wait: Wait::default(),
             work: None,
             saving: None,
             cutting: None,
@@ -620,7 +623,7 @@ impl App {
             room -= match &news {
                 News::Tile(_, Ok(picture)) => 25 + (picture.pixels().len() / 5000) as i32,
                 News::Tile(..) | News::Full(..) => 25,
-                News::Cut(..) | News::Traced(..) | News::Excerpt(..) => 100,
+                News::Told(..) | News::Excerpt(..) => 100,
                 _ => 1,
             };
             has_changed |= !matches!(
@@ -629,8 +632,7 @@ impl App {
                     | News::Full(..)
                     | News::Doing(_)
                     | News::Saving(_)
-                    | News::Cut(..)
-                    | News::Traced(..)
+                    | News::Told(..)
                     | News::Excerpt(..)
                     | News::Cutting(_)
             );
@@ -750,21 +752,16 @@ impl App {
             News::Saving(event) => self.status.saving.get_or_insert_default().hear(event),
             News::Saved(result) => self.saved(result),
             News::Shared => self.status.handed = Some("Shared"),
-            News::Cut(number, cutout) => {
-                let is_round = cutout.as_ref().is_ok_and(|cutout| cutout.is_round);
-                cutouts::note(&mut self.cuts, number, is_round);
+            News::Told(number, told) => {
+                cuts::note(&mut self.cuts, number, &told);
                 self.note_cuts();
-                self.views.collages.put(&self.post, number, cutout);
-            }
-            News::Traced(number, traced) => {
-                outline::note(&mut self.cuts, number, &traced);
-                self.note_cuts();
-                self.views.photo.outlines.put(number, traced);
-            }
-            News::Joints(number, joints) => {
-                self.cuts.retain(|cut| cut.number != number);
-                self.note_cuts();
-                self.views.collages.put_joints(number, joints);
+                match told {
+                    Told::Cutout(cutout) => {
+                        self.views.collages.put(&self.post, number, cutout);
+                    }
+                    Told::Traced(traced) => self.views.photo.outlines.put(number, traced),
+                    Told::Joints(joints) => self.views.collages.put_joints(number, joints),
+                }
             }
             News::Surveyed(survey, found) => {
                 self.surveys.retain(|own| *own != survey);
@@ -805,8 +802,11 @@ impl App {
         let is_for_photo = cuts.first().map(is_outline);
         let others = self.cuts.iter();
         let others = others.filter(|cut| Some(is_outline(cut)) != is_for_photo);
-        cuts.extend(others.cloned());
-        let what = |cut: &Cut| (cut.number, cut.has_cutout, cut.with_joints);
+        cuts.extend(others.cloned().map(|cut| Cut {
+            is_rest: true,
+            ..cut
+        }));
+        let what = |cut: &Cut| (cut.number, cut.has_cutout, cut.with_joints, cut.is_rest);
         let is_same = cuts.iter().map(what).eq(self.cuts.iter().map(what));
         if is_same && surveys == self.surveys {
             return false;
@@ -1537,11 +1537,6 @@ impl App {
         #[cfg(target_arch = "wasm32")]
         self.forget_left();
         self.update();
-        let rest = self.rest();
-        let time = ctx.input(|input| input.time);
-        if let Some(soon) = self.status.wait.go_on(rest, time) {
-            ctx.request_repaint_after(soon);
-        }
         let (actions, wants) = self.draw(ui);
         if let Some(recipe) = self.views.collages.recipe(&self.settings.collage) {
             self.set(|settings| settings.collage = recipe);
@@ -1571,29 +1566,20 @@ impl App {
         self.fetch_if_quiet(&ctx);
     }
 
-    /// What is left to do for the page that is open.
-    fn rest(&self) -> wait::Rest {
-        let photos = self.status.rest();
-        let page = match self.nav.place {
-            Place::Collages => self.views.collages.rest(&self.status),
-            _ => wait::Rest::default(),
+    /// Notes what the open page still needs, once its view is drawn.
+    fn note_missing(ui: &Ui, cx: &mut Cx, page: Missing) {
+        let status = cx.status;
+        let is_awaited = |load: &Load| match load.role {
+            Role::Cutout | Role::Joints | Role::Surfaces => true,
+            _ => status.is_working(),
         };
-        let seconds = photos.seconds + page.seconds;
-        if seconds == 0.0 {
-            return wait::Rest::default();
-        }
-        let missing = |role| work::missing(role, &self.settings.options);
-        // Whoever only looks at the examples can add photos meanwhile, and the same button offers that.
-        let is_about_photos = self.status.wait.text().is_some();
-        let needed =
-            |load: &Load| matches!(load.role, Role::Cutout | Role::Joints | Role::Surfaces);
-        let step = match self.status.loads.iter().any(needed) {
-            true => self.status.short().map(|text| (wait::Step::Load, text)),
-            false => page.step,
-        };
-        wait::Rest {
-            seconds: seconds + self.status.loading(missing),
-            step: photos.step.or(step.filter(|_| is_about_photos)),
+        let has_load = status.program.is_some() || status.loads.iter().any(is_awaited);
+        let text = status.short().filter(|_| has_load);
+        let missing = |role| work::missing(role, &cx.settings.options);
+        let loading = (status.loading(missing), text);
+        let time = ui.input(|input| input.time);
+        if let Some(soon) = cx.wait.go_on(status.missing(page), loading, time) {
+            ui.ctx().request_repaint_after(soon);
         }
     }
 
@@ -1626,6 +1612,7 @@ impl App {
             nav: &self.nav,
             settings: &self.settings,
             status: &self.status,
+            wait: &mut self.wait,
             recent: &self.recent,
             kept: &self.kept,
             name: &name,
@@ -1651,6 +1638,7 @@ impl App {
         if is_empty {
             frame::within(ui, area, "start", |ui| views.start.show(ui, &mut cx));
             sheets.show(ui, &mut cx, area, &[]);
+            Self::note_missing(ui, &mut cx, Missing::default());
         } else {
             let place = cx.nav.place;
             let steps = cx.nav.steps();
@@ -1666,11 +1654,11 @@ impl App {
                 (Place::Collages, _) => &mut views.collages,
             };
             let has_filters = cx.nav.over == Some(Over::Filter) && view.has_filters();
-            let verbs = if has_filters && !frame.is_desk() {
-                view::filter_verbs(&cx)
-            } else {
-                view.verbs(&cx)
+            let verbs = |view: &dyn View, cx: &Cx| match has_filters && !frame.is_desk() {
+                true => view::filter_verbs(cx),
+                false => view.verbs(cx),
             };
+            let has_verbs = !verbs(view, &cx).is_empty();
             let drawer_of = match place {
                 Place::Collages if steps.is_empty() && is_bird_held => DrawerOf::Bird,
                 Place::Collages if steps.is_empty() => DrawerOf::Collage,
@@ -1699,7 +1687,7 @@ impl App {
                 }
                 other => other,
             };
-            let parts = frame::parts(frame, page, scrolls, !verbs.is_empty(), drawer);
+            let parts = frame::parts(frame, page, scrolls, has_verbs, drawer);
             if scrolls {
                 cx.room = parts.line.height();
                 cx.foot = parts.strip.intersect(parts.body).height().max(0.0);
@@ -1714,6 +1702,8 @@ impl App {
             let before = cx.scrolled;
             let all = view.all(&cx);
             frame::within(ui, parts.body, "view", |ui| view.body(ui, &mut cx));
+            let missing = view.missing(&cx);
+            Self::note_missing(ui, &mut cx, missing);
             self.flights.draw(ui, &mut cx, parts.body);
             let place = (cx.nav.place, steps.len());
             let is_other = std::mem::replace(&mut self.away_at, place) != place;
@@ -1728,7 +1718,8 @@ impl App {
             let title = view.title(&cx);
             frame::line(ui, &mut cx, &parts, &title, &self.away);
             if drawer != DrawerSize::Field {
-                if !verbs.is_empty() {
+                if has_verbs {
+                    let verbs = verbs(view, &cx);
                     frame::strip(ui, &mut cx, parts.strip, verbs, &self.away);
                 }
                 // The strip goes down behind the places.

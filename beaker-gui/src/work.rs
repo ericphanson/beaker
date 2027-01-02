@@ -25,10 +25,9 @@ use image::codecs::jpeg::JpegEncoder;
 use image::RgbImage;
 use serde::{Deserialize, Serialize};
 
-use crate::collage::cutouts::{Cut, Cutout, NoCutout};
+use crate::collage::cutouts::Cut;
 use crate::collage::{Closeness, Detail};
 use crate::kept::Line;
-use crate::outline::Traced;
 use crate::save::{Plan, Shot};
 
 pub mod cuts;
@@ -88,12 +87,8 @@ pub enum News {
     Shared,
     /// The changes could not be written, or no dialog could be shown.
     Trouble(String),
-    /// A bird for a collage, by its number. First it can be a round piece of its photo.
-    Cut(u32, Result<Box<Cutout>, NoCutout>),
-    /// The outline and the bones of a bird on the page of its photo, by its number.
-    Traced(u32, Result<Traced, String>),
-    /// The joints of a bird that is cut out, in fractions of the photo's width, if beaker finds them.
-    Joints(u32, Option<Box<Joints>>),
+    /// An answer about the bird with this number.
+    Told(u32, Told),
     /// Where the sky, the water and the ground are in a photo.
     Surveyed(Survey, Result<Stage, String>),
     /// The model that cuts out birds is being downloaded or opened.
@@ -111,17 +106,6 @@ pub struct Excerpt {
     pub bird: u32,
     pub path: PathBuf,
     pub parts: Vec<(Closeness, Rect, f32)>,
-}
-
-impl News {
-    /// An answer about the bird with this number.
-    pub fn told(number: u32, told: Told) -> Self {
-        match told {
-            Told::Cutout(cutout) => Self::Cut(number, cutout),
-            Told::Traced(traced) => Self::Traced(number, traced),
-            Told::Joints(joints) => Self::Joints(number, joints),
-        }
-    }
 }
 
 /// What earlier sessions left behind about the photos.

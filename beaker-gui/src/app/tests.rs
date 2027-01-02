@@ -31,7 +31,7 @@ use crate::collection::Item;
 use crate::outline::{Outlines, Traced};
 use crate::parts::Part;
 use crate::widgets::{button, touch};
-use crate::work::cuts::{Survey, Wants};
+use crate::work::cuts::{Survey, Told, Wants};
 
 mod steady;
 
@@ -660,6 +660,7 @@ fn cutouts() -> Folders {
                     has_round: false,
                     has_cutout: false,
                     with_joints: false,
+                    is_rest: false,
                 };
                 let cutout = || {
                     let (path, part) = examples::at(&cut.path)?.cutout(index)?;
@@ -1347,7 +1348,7 @@ fn one_line_fills_once_until_everything_is_there() {
         let (mut shares, mut ready) = (Vec::new(), Vec::new());
         // Every single frame counts.
         let mut look = |gui: &Gui| {
-            shares.push(gui.state().status.wait.share());
+            shares.push(gui.state().wait.share());
             let button = gui.query_by_label("Save");
             ready.push(button.is_some_and(|button| !button.accesskit_node().is_disabled()));
         };
@@ -1360,13 +1361,13 @@ fn one_line_fills_once_until_everything_is_there() {
         }
         gui.state().post.send(News::Ended(Ok(())));
         watch(&mut gui, look);
-        let end = shares.iter().position(Option::is_none).unwrap();
-        assert!(shares[..end].is_sorted(), "{design:?}: {shares:?}");
-        assert_eq!(shares[end - 1], Some(1.0));
-        assert!(
-            shares[end..].iter().all(Option::is_none),
-            "{design:?}: {shares:?}"
-        );
+        // What takes only a moment needs no line.
+        let shares = Vec::from_iter(shares.into_iter().skip_while(Option::is_none));
+        let line = Vec::from_iter(shares.iter().map_while(|share| *share));
+        assert!(line.is_sorted(), "{design:?}: {line:?}");
+        assert_eq!(line.last(), Some(&1.0));
+        let after = &shares[line.len()..];
+        assert!(after.iter().all(Option::is_none), "{design:?}: {shares:?}");
         ready.dedup();
         assert_eq!(ready, [false, true], "{design:?}");
     }
@@ -1950,7 +1951,8 @@ fn birds_that_could_not_be_cut_out_are_tried_again() {
     let problem = || Err(NoCutout::Model("no memory".into()));
     send(
         &mut gui,
-        left.iter().map(|bird| News::Cut(*bird, problem())),
+        left.iter()
+            .map(|bird| News::Told(*bird, Told::Cutout(problem()))),
     );
     settle(&mut gui);
     assert_sees(&gui, &["birds could not be cut out"]);
@@ -3008,7 +3010,7 @@ fn a_photo_shows_the_outline_of_its_birds() {
     assert!(has_answer(&gui, Result::is_err, 1));
     let number = 1 << 31;
     assert!(Outlines::is_own(number) && !Outlines::is_own(number - 1));
-    send(&mut gui, [News::Traced(number, Ok(traced))]);
+    send(&mut gui, [News::Told(number, Told::Traced(Ok(traced)))]);
     let app = gui.state();
     let outline = |bird| {
         app.views
@@ -3028,7 +3030,10 @@ fn a_photo_shows_the_outline_of_its_birds() {
     // Somebody can ask for the birds with a problem again.
     let problem =
         "cannot download the model for joints: https://example.org/model.onnx: the server is gone";
-    send(&mut gui, [News::Traced(number, Err(problem.into()))]);
+    send(
+        &mut gui,
+        [News::Told(number, Told::Traced(Err(problem.into())))],
+    );
     assert!(!has(&gui, "example.org"), "the cause is for the tooltip");
     click(&mut gui, "The bones could not be downloaded. Try again");
     let is_new = |traced: &Result<Traced, String>| {
@@ -3043,8 +3048,11 @@ fn a_photo_shows_the_outline_of_its_birds() {
     assert!(has(&gui, "Beaker could not find the bones. Try again"));
     let traced = Traced::of(&cutout, Some(joints), 1400);
     // A problem that comes after the bones is from an older attempt.
-    let late = News::Traced(number, Err(problem.into()));
-    send(&mut gui, [News::Traced(number, Ok(traced)), late]);
+    let late = News::Told(number, Told::Traced(Err(problem.into())));
+    send(
+        &mut gui,
+        [News::Told(number, Told::Traced(Ok(traced))), late],
+    );
     assert!(has(&gui, "Neck, ") && has(&gui, "Beak, "));
 }
 
@@ -4138,10 +4146,10 @@ fn names_that_change_are_not_finished() {
     let failed = News::Analyzed(6, Err("it is cut short".into()));
     send(&mut gui, [News::Known(known), failed]);
     assert_sees(&gui, &["Names in 5 of 7"]);
-    let share = gui.state().status.wait.share();
+    let share = gui.state().wait.share();
     send(&mut gui, [News::Analyzed(0, answers().swap_remove(0))]);
     assert_sees(&gui, &["Names in 6 of 7"]);
-    assert!(gui.state().status.wait.share() > share);
+    assert!(gui.state().wait.share() > share);
     // The program for the names can break, and then the rest is still to be done.
     send(&mut gui, [News::Ended(Ok(()))]);
     let ctx = gui.ctx.clone();

@@ -29,13 +29,13 @@ use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{future_to_promise, spawn_local, JsFuture};
 
-use super::cuts::{failed, Survey, Wants};
+use super::cuts::{self, failed, Survey, Told, Wants};
 use super::{Excerpt, Job, Known, News, Options, Post, Program, Saved, Want};
-use crate::collage::cutouts::{self, Cutout, NoCutout};
+use crate::collage::cutouts::{Cutout, NoCutout};
 use crate::collage::{Closeness, Detail};
 use crate::examples;
 use crate::kept::{Diary, Entry, Kept};
-use crate::outline::{self, Traced};
+use crate::outline::Traced;
 use crate::save::{Plan, Shot};
 use crate::view::Pick;
 use crate::web;
@@ -208,6 +208,14 @@ impl Page {
             Some(Order::Cut { wants, .. }) => Some(wants),
             _ => None,
         }
+    }
+
+    /// An answer of the worker about a bird.
+    fn note(&mut self, number: u32, told: Told) -> News {
+        if let Some(wants) = self.wants() {
+            cuts::note(&mut wants.cuts, number, &told);
+        }
+        News::Told(number, told)
     }
 
     /// A model has been downloaded, as this answer says.
@@ -731,10 +739,6 @@ pub fn hear(text: &str, pixels: Option<Uint8Array>) {
                 News::Block(photo, block, picture(size))
             }
             Answer::Cut(number, result) => {
-                if let Some(wants) = page.wants() {
-                    let is_round = result.as_ref().is_ok_and(|(.., is_round)| *is_round);
-                    cutouts::note(&mut wants.cuts, number, is_round);
-                }
                 let cutout = result.and_then(|(about, [width, height], is_round)| {
                     let pixels = pixels.as_ref().map(Uint8Array::to_vec).unwrap_or_default();
                     let pixels = RgbaImage::from_raw(width, height, pixels);
@@ -746,20 +750,10 @@ pub fn hear(text: &str, pixels: Option<Uint8Array>) {
                         is_round,
                     }))
                 });
-                News::Cut(number, cutout)
+                page.note(number, Told::Cutout(cutout))
             }
-            Answer::Traced(number, traced) => {
-                if let Some(wants) = page.wants() {
-                    outline::note(&mut wants.cuts, number, &traced);
-                }
-                News::Traced(number, traced)
-            }
-            Answer::Joints(number, joints) => {
-                if let Some(wants) = page.wants() {
-                    wants.cuts.retain(|cut| cut.number != number);
-                }
-                News::Joints(number, joints)
-            }
+            Answer::Traced(number, traced) => page.note(number, Told::Traced(traced)),
+            Answer::Joints(number, joints) => page.note(number, Told::Joints(joints)),
             Answer::Surveyed(survey, found) => {
                 if let Some(wants) = page.wants() {
                     wants.surveys.retain(|own| *own != survey);
@@ -841,7 +835,7 @@ pub fn give_up(problem: &str) {
         let problem = format!("This browser stopped beaker: {problem}");
         if let Some(Order::Cut { wants, .. }) = page.cuts.take() {
             for cut in wants.cuts {
-                page.news(News::told(cut.number, failed(&cut, &problem)));
+                page.news(News::Told(cut.number, failed(&cut, &problem)));
             }
             for survey in wants.surveys {
                 page.news(News::Surveyed(survey, Err(problem.clone())));

@@ -75,7 +75,7 @@ struct Own {
 #[derive(Default)]
 pub struct Backdrops {
     /// The picture that was chosen last, and when.
-    chosen: Option<(Paper, f64)>,
+    chosen: Option<Paper>,
     file: Option<Vec<u8>>,
     own: Option<Own>,
     /// What each studio has.
@@ -85,9 +85,9 @@ pub struct Backdrops {
 
 impl Backdrops {
     /// Asks for the file of a picture that was chosen. Returns the number of a photo if its pixels have to be read.
-    pub fn look(&mut self, paper: Paper, time: f64) -> Option<u32> {
-        if self.chosen.map(|(chosen, _)| chosen) != Some(paper).filter(|paper| paper.is_picture()) {
-            let chosen = paper.is_picture().then_some((paper, time));
+    pub fn look(&mut self, paper: Paper) -> Option<u32> {
+        let chosen = Some(paper).filter(|paper| paper.is_picture());
+        if self.chosen != chosen {
             (self.chosen, self.file) = (chosen, None);
             // Whoever chooses it again wants to see it.
             self.own.take_if(|own| own.is_missing);
@@ -146,9 +146,9 @@ impl Backdrops {
         self.own.take_if(|own| own.has_come != [true; 2]);
     }
 
-    fn waiting(&self) -> Option<(Paper, f64)> {
-        let (paper, _) = self.chosen?;
-        let is_there = match paper {
+    /// The picture that was chosen last, as long as it is not there.
+    pub fn waiting(&self) -> Option<Paper> {
+        let is_there = match self.chosen? {
             Paper::Photo(_) => self
                 .own
                 .as_ref()
@@ -160,20 +160,14 @@ impl Backdrops {
 
     /// The picture that was chosen last, once it is there.
     pub fn there(&self) -> Option<Paper> {
-        let (paper, _) = self.chosen.filter(|_| self.waiting().is_none())?;
-        Some(paper)
-    }
-
-    /// Since when somebody waits for a picture.
-    pub fn since(&self) -> Option<f64> {
-        Some(self.waiting()?.1)
+        self.chosen.filter(|_| self.waiting().is_none())
     }
 
     /// Whether the last download has failed. It is tried again a few seconds later. A photo that cannot be read is missing,
     /// too.
     pub fn is_missing(&self) -> bool {
         match self.waiting() {
-            Some((Paper::Picture(scenery), _)) => is_missing(scenery.name()),
+            Some(Paper::Picture(scenery)) => is_missing(scenery.name()),
             Some(_) => self.own.as_ref().is_some_and(|own| own.is_missing),
             None => false,
         }
@@ -182,12 +176,12 @@ impl Backdrops {
     /// Before a studio makes a picture: gives it the file or the pixels if it needs them.
     pub fn bring(&mut self, desk: &Desk, place: Place) {
         match (self.chosen, &self.file, &mut self.own) {
-            (Some((Paper::Picture(scenery), _)), Some(file), _) => {
+            (Some(Paper::Picture(scenery)), Some(file), _) => {
                 if self.are_there[place as usize].insert(scenery) {
                     desk.hang(scenery, file);
                 }
             }
-            (Some((Paper::Photo(_), _)), _, Some(own)) if own.has_come == [true; 2] => {
+            (Some(Paper::Photo(_)), _, Some(own)) if own.has_come == [true; 2] => {
                 if let Some(pixels) = own.pixels[place as usize].take() {
                     desk.put_behind(own.number, pixels, false);
                 }

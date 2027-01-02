@@ -366,8 +366,7 @@ fn fresh_examples(ui: &mut Ui, cx: &mut Cx) {
     ui.add_space(8.0);
     let status = cx.status;
     if status.is_working() {
-        let text = status.short().unwrap_or_else(|| status.short_numbers());
-        return quiet(ui, &text, pencil());
+        return quiet(ui, cx.wait.step(), pencil());
     }
     let text = match status.took.zip(status.device) {
         Some((took, device)) if !status.has_rest() => {

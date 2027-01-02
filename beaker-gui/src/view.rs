@@ -37,6 +37,7 @@ use crate::settings::{Settings, Size};
 use crate::status::Status;
 use crate::style::{field, pencil, sans, serif, BODY, INDEX, SMALL, TITLE};
 use crate::tiles::{Picture, Tiles};
+use crate::wait::{Missing, Wait};
 use crate::widgets::{self, Button, Icon, Layout, Look};
 use crate::work::cuts::Survey;
 use crate::work::{Excerpt, Want};
@@ -147,6 +148,8 @@ pub struct Cx<'a> {
     pub nav: &'a Nav,
     pub settings: &'a Settings,
     pub status: &'a Status,
+    /// What the page still needs: until the view is drawn that of the frame before, and then that of this one.
+    pub wait: &'a mut Wait,
     pub recent: &'a Recent,
     pub kept: &'a Kept,
     /// What is open, for the title of its menu.
@@ -471,6 +474,11 @@ pub trait View {
     /// Whether the photos in it can be filtered.
     fn has_filters(&self) -> bool {
         false
+    }
+
+    /// What it still needs, apart from what is to be found out about the photos.
+    fn missing(&self, _: &Cx) -> Missing {
+        Missing::default()
     }
 
     /// How much is done of something that a person has asked for, from 0 to 1.

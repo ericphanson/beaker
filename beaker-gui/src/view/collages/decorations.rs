@@ -131,8 +131,8 @@ impl Collages {
     }
 
     /// Asks for the files of the decorations, and for what a finger can touch of them.
-    pub fn look_at_decorations(&mut self, ctx: &Context, time: f64) {
-        self.decor.look(&self.needed(), time);
+    pub fn look_at_decorations(&mut self, ctx: &Context) {
+        self.decor.look(&self.needed());
         if !self.can_move() {
             return;
         }
@@ -151,7 +151,7 @@ impl Collages {
 
     /// Takes those out of the choice that beaker chose and that have no room in the picture.
     fn forget_those_without_room(&mut self) {
-        let Some((number, _, asked)) = &self.ordered else {
+        let Some((number, asked)) = &self.ordered else {
             return;
         };
         let arranged = self.stage.arranged.as_ref();
@@ -213,8 +213,8 @@ pub fn turning(painter: &Painter, middle: Pos2) {
 }
 
 /// The file of a decoration that is in the picture.
+#[derive(Default)]
 struct Chosen {
-    since: f64,
     file: Option<Vec<u8>>,
     /// Whether the studio has it: beside the birds, and as a plant on which they sit.
     are_there: [bool; 2],
@@ -241,13 +241,9 @@ impl Decor {
     }
 
     /// Asks for the files of these decorations.
-    pub fn look(&mut self, decorations: &[Decoration], time: f64) {
+    pub fn look(&mut self, decorations: &[Decoration]) {
         for what in decorations {
-            let chosen = self.chosen.entry(*what).or_insert(Chosen {
-                since: time,
-                file: None,
-                are_there: [false; 2],
-            });
+            let chosen = self.chosen.entry(*what).or_default();
             if chosen.file.is_none() {
                 chosen.file = background(&Self::name(*what));
             }
@@ -258,13 +254,6 @@ impl Decor {
     pub fn has(&self, decoration: Decoration) -> bool {
         let chosen = self.chosen.get(&decoration);
         chosen.is_some_and(|chosen| chosen.file.is_some())
-    }
-
-    /// Since when somebody waits for one of these.
-    pub fn since(&self, decorations: &[Decoration]) -> Option<f64> {
-        let chosen = decorations.iter().filter_map(|what| self.chosen.get(what));
-        let waiting = chosen.filter(|chosen| chosen.file.is_none());
-        waiting.map(|chosen| chosen.since).min_by(f64::total_cmp)
     }
 
     /// Whether the last download of one of these has failed. It is tried again a few seconds later.

@@ -1,6 +1,6 @@
 //! What somebody sees first when the site opens with the examples: a few birds that look at the button that adds photos.
 
-use egui::{pos2, vec2, Align2, Rect, RichText, Sense, Ui, UiBuilder, WidgetInfo};
+use egui::{pos2, vec2, Align, Align2, Layout, Rect, RichText, Sense, Ui, UiBuilder, WidgetInfo};
 
 use super::{Action, Cx, Pick};
 use crate::flock::Flock;
@@ -12,7 +12,7 @@ use crate::widgets::{self, Button, Icon, Look};
 
 /// The height of the text and the button on a phone, and of what is above the birds. The name of the program is there, but
 /// the birds may reach up beside it.
-const TEXT: f32 = 282.0;
+const TEXT: f32 = 298.0;
 const TOP: f32 = 26.0;
 
 #[derive(Default)]
@@ -23,7 +23,10 @@ pub struct Welcome {
 const HEADING: &str = "Have fun with your bird photos";
 
 /// Everything in `words` except for the headline, on a desk.
-const BELOW: f32 = 208.0;
+const BELOW: f32 = 220.0;
+
+/// The height of a line of text below the headline.
+const LINE: f32 = 22.0;
 
 /// The size of the headline and the height of its lines.
 fn headline(ui: &Ui, frame: Frame, room: egui::Vec2) -> (f32, f32) {
@@ -54,8 +57,8 @@ pub fn height(frame: Frame, area: Rect) -> f32 {
             TEXT + birds.min(0.62 * area.height() - TEXT).max(150.0)
         }
         // At least three lines of the headline and what is below it.
-        Frame::Side => (0.8 * area.height()).max(313.0),
-        Frame::Desk => (0.55 * area.height()).clamp(320.0, 540.0),
+        Frame::Side => (0.8 * area.height()).max(331.0),
+        Frame::Desk => (0.55 * area.height()).clamp(332.0, 540.0),
     }
 }
 
@@ -108,22 +111,9 @@ fn words(ui: &mut Ui, cx: &mut Cx) -> (egui::Pos2, bool) {
     ui.add_space(if is_desk { 14.0 } else { 8.0 });
     ui.horizontal(|ui| {
         let text = RichText::new("They stay on this device.").font(sans(BODY));
-        ui.label(text.color(pencil()).line_height(Some(22.0)));
-        let is_loading = cx.status.is_fetching() || cx.status.lacks_program();
-        let (text, over) = match cx.status.short().filter(|_| is_loading) {
-            Some(text) => (text, Over::Work),
-            None => ("How it works".into(), Over::How),
-        };
+        ui.label(text.color(pencil()).line_height(Some(LINE)));
         ui.add_space(14.0);
-        // Lower than a link, so that nothing moves when the text changes.
-        let text = RichText::new(text)
-            .font(sans(BODY))
-            .color(ink())
-            .underline();
-        let text = egui::Label::new(text.line_height(Some(22.0)));
-        if ui.add(text.sense(Sense::click())).clicked() {
-            cx.act(Action::Show(over));
-        }
+        link(ui, cx, "How it works", Over::How);
     });
     ui.add_space(if is_desk { 20.0 } else { 12.0 });
     let button = Button::new("Add photos").look(Look::Main).height(50.0);
@@ -137,8 +127,26 @@ fn words(ui: &mut Ui, cx: &mut Cx) -> (egui::Pos2, bool) {
     if response.clicked() {
         cx.act(Action::Ask(Pick::Files));
     }
-    ui.add_space(if is_desk { 14.0 } else { 6.0 });
+    ui.add_space(4.0);
+    // The progress has a place of its own, which is always there. So nothing moves, and nobody touches it instead of something else.
+    let size = vec2(ui.available_width(), LINE);
+    ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Min), |ui| {
+        ui.set_min_size(size);
+        let is_loading = cx.status.is_fetching() || cx.status.lacks_program();
+        if let Some(text) = cx.status.short().filter(|_| is_loading) {
+            link(ui, cx, &text, Over::Work);
+        }
+    });
     (response.rect.center(), ways(ui, cx))
+}
+
+/// Text that opens a sheet, not higher than the text beside it.
+fn link(ui: &mut Ui, cx: &mut Cx, text: &str, over: Over) {
+    let text = RichText::new(text).font(sans(BODY)).color(ink());
+    let text = egui::Label::new(text.underline().line_height(Some(LINE)));
+    if ui.add(text.sense(Sense::click())).clicked() {
+        cx.act(Action::Show(over));
+    }
 }
 
 /// What one can do, shown with the examples. Returns whether somebody wants to see the names, which are on the same page.

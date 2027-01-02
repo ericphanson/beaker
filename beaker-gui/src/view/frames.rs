@@ -111,7 +111,6 @@ impl Frames {
     }
 
     /// Whether the one that is shown is as they were needed last.
-    #[cfg(test)]
     pub fn is_new(&self) -> bool {
         let shown = self.known.get(&self.now());
         shown.is_some_and(|(round, _)| *round == self.round)

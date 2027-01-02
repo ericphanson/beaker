@@ -262,7 +262,6 @@ impl Stage {
     }
 
     /// Whether all birds have their places and can be seen. Their pictures come one after the other.
-    #[cfg(test)]
     pub fn has_all_birds(&self) -> bool {
         let has_picture = |place: &Place| self.stickers.contains_key(&(place.bird as u32));
         !self.poses.is_empty() && self.poses.iter().all(has_picture)

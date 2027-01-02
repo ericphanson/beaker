@@ -25,6 +25,7 @@ use crate::collage::cutouts::{Cut, Cutout, NoCutout};
 use crate::collage::{reason, Source};
 use crate::collection::{merit, Collection, Item, Photo, Query, Shown};
 use crate::view::Cx;
+use crate::wait::Part;
 
 use super::sort_like;
 
@@ -99,12 +100,13 @@ pub struct Seat {
     pub shown: Option<u32>,
     /// Why beaker leaves it empty.
     pub out: Option<&'static str>,
-    /// The bird that has to be cut out before this is final.
+    /// The bird that has to be cut out next for it.
     pub next: Option<u32>,
+    /// Whether another bird or a better picture can still come.
+    pub waits: bool,
 }
 
 /// The birds that beaker tries for a seat.
-#[derive(PartialEq)]
 struct Tries {
     /// Best first.
     birds: Vec<u32>,
@@ -149,8 +151,6 @@ pub struct Cast {
 
     /// Goes up when a bird that has come for another one is cut out, and gets its final place there.
     pub fits: u32,
-    /// The seats that stay empty if none of their birds is whole.
-    settled: BTreeSet<u32>,
     /// No bird is whole, so the best ones are shown as they are.
     takes_all: bool,
     /// Whether joints have come since `joints` went up.
@@ -266,6 +266,16 @@ impl Cast {
             .chain(others.iter().copied().filter(is_free))
     }
 
+    /// Whether it is certain that not all seats have incomplete birds, because one has another or is the choice of a person. Then
+    /// those without a whole bird stay empty.
+    fn has_whole(&self, seats: &[u32], wanted: &BTreeSet<u32>) -> bool {
+        let known = |bird: u32| &self.members[bird as usize].known;
+        let is_whole = |bird| matches!(known(bird), Known::Cut(None) | Known::NoModel(_));
+        let has_one = |seat| self.tries(seat, seats, wanted).any(is_whole);
+        let mut all = seats.iter();
+        all.any(|&seat| wanted.contains(&seat) || has_one(seat))
+    }
+
     /// Whether a seat may have an incomplete bird.
     fn takes_any(&self, seat: u32, wanted: &BTreeSet<u32>) -> bool {
         self.takes_all || wanted.contains(&seat)
@@ -273,11 +283,12 @@ impl Cast {
 
     /// Which birds have these seats.
     pub fn seats(&self, seats: &[u32], wanted: &BTreeSet<u32>) -> Vec<Seat> {
+        let has_whole = self.has_whole(seats, wanted);
         let mut all = Vec::from_iter(seats.iter().map(|&id| {
             if self.takes_any(id, wanted) {
                 self.own_seat(id)
             } else {
-                self.seat(id, seats, wanted)
+                self.seat(id, seats, wanted, has_whole)
             }
         }));
         // A bird can have come back while another one still waits in its place.
@@ -321,11 +332,12 @@ impl Cast {
             shown: shown.filter(|&bird| out.is_none() && self.has_picture(bird)),
             out,
             next,
+            waits: next.is_some(),
         }
     }
 
-    /// A seat for which beaker chooses.
-    fn seat(&self, id: u32, seats: &[u32], wanted: &BTreeSet<u32>) -> Seat {
+    /// A seat for which beaker chooses. If no bird is whole there, it has its round piece until another seat has a whole one.
+    fn seat(&self, id: u32, seats: &[u32], wanted: &BTreeSet<u32>, has_whole: bool) -> Seat {
         let tries = Vec::from_iter(self.tries(id, seats, wanted));
         let best = tries.iter().position(|&bird| !self.is_rejected(bird));
         let tried = &tries[..best.map_or(tries.len(), |best| best + 1)];
@@ -335,35 +347,41 @@ impl Cast {
         let has_picture = |bird: &u32| self.has_picture(*bird);
         let shown = best.filter(|bird| next.is_none() && has_picture(bird));
         let shown = shown.or_else(|| tried.iter().copied().find(has_picture));
-        let is_over = best.is_none() && (shown.is_none() || self.settled.contains(&id));
+        // Other photos of the series are only tried if the birds beside it are not whole, either.
+        let beside = self.tries.get(&id).into_iter();
+        let mut beside = beside.flat_map(|tries| &tries.beside);
+        let can_go_on = beside.any(|bird| seats.contains(bird) && is_unknown(bird));
+        let is_over = best.is_none() && has_whole && !can_go_on;
         Seat {
             id,
             bird: shown.or(best).unwrap_or(id),
             shown: shown.filter(|_| !is_over),
             out: self.flaw(id).filter(|_| is_over),
             next,
+            waits: next.is_some() || best.is_none() && !is_over,
         }
     }
 
-    /// How many birds have their final picture, and how many there are.
-    pub fn cut(&self, seats: &[Seat]) -> [usize; 2] {
+    /// How many birds have their final picture, and of how many beaker knows the joints, as far as it finds any.
+    pub fn parts(&self, seats: &[Seat]) -> [Part; 2] {
         let there = seats.iter().filter(|seat| seat.out.is_none());
-        let is_done = |seat: &&Seat| seat.next.is_none();
-        [there.clone().filter(is_done).count(), there.count()]
+        let is_done = |seat: &&Seat| !seat.waits;
+        let is_cut = |seat: &&Seat| seat.shown.is_some_and(|bird| self.is_cut(bird));
+        // A round piece of a photo never has joints.
+        let jointed = there.clone().filter(|seat| seat.waits || is_cut(seat));
+        let knows = |bird: u32| self.members[bird as usize].knows_joints;
+        let is_joined = |seat: &&Seat| is_done(seat) && seat.shown.is_some_and(knows);
+        [Part::of(there, is_done), Part::of(jointed, is_joined)]
     }
 
-    /// Of how many cutouts beaker knows the joints, as far as it finds any, and how many cutouts there are.
-    pub fn joined(&self, seats: &[Seat]) -> [usize; 2] {
-        let birds = || seats.iter().filter_map(|seat| seat.shown);
-        let birds = || birds().filter(|bird| self.is_cut(*bird));
-        let is_done = |bird: &u32| self.members[*bird as usize].knows_joints;
-        [birds().filter(is_done).count(), birds().count()]
-    }
-
-    /// Whether nothing more is to come for these seats.
-    pub fn is_complete(&self, seats: &[Seat], with_joints: bool) -> bool {
-        let is_all = |[done, all]: [usize; 2]| done == all;
-        is_all(self.cut(seats)) && (!with_joints || is_all(self.joined(seats)))
+    /// The birds in these seats whose joints beaker has not looked for. The detector only does that for those that are cut out.
+    pub fn without_joints(&self, seats: &[u32], wanted: &BTreeSet<u32>) -> Vec<u32> {
+        let birds = self.seats(seats, wanted).into_iter();
+        let birds = birds.filter_map(|seat| seat.shown);
+        let lacks_them = |bird: &u32| !self.members[*bird as usize].knows_joints;
+        birds
+            .filter(|bird| self.is_cut(*bird) && lacks_them(bird))
+            .collect()
     }
 
     /// How many of these birds have no cutout because the model doesn't work.
@@ -612,10 +630,7 @@ impl Cast {
             Vec::from_iter(numbers)
         });
         let (seat, tries) = (birds[0], Tries { birds, beside });
-        if self.tries.get(&seat) != Some(&tries) {
-            self.settled.remove(&seat);
-            self.tries.insert(seat, tries);
-        }
+        self.tries.insert(seat, tries);
         seat
     }
 
@@ -637,11 +652,7 @@ impl Cast {
             !wanted.contains(&seat) && tries.all(|bird| self.is_rejected(bird))
         };
         self.takes_all = !seats.is_empty() && seats.iter().all(is_out);
-        let cuts = self.missing_cuts(collection, seats, wanted, with_joints);
-        if cuts.is_empty() {
-            self.settled.extend(seats);
-        }
-        cuts
+        self.missing_cuts(collection, seats, wanted, with_joints)
     }
 
     /// The birds that `Shuffle` would take and that are not in the collage, because nobody should have to wait for them then.
@@ -675,10 +686,7 @@ impl Cast {
         seats: &[u32],
         wanted: &BTreeSet<u32>,
     ) -> Vec<Cut> {
-        let birds = self.seats(seats, wanted).into_iter();
-        let birds = birds.filter_map(|seat| seat.shown);
-        let birds = birds.filter(|bird| self.is_cut(*bird));
-        let birds = birds.filter(|bird| !self.members[*bird as usize].knows_joints);
+        let birds = self.without_joints(seats, wanted).into_iter();
         let cuts = birds.filter_map(|bird| self.cut_of(collection, bird, true));
         let cuts = Vec::from_iter(cuts);
         if cuts.is_empty() {
@@ -700,6 +708,7 @@ impl Cast {
             has_round: picture != Picture::None,
             has_cutout: picture == Picture::Cut,
             with_joints,
+            is_rest: false,
         })
     }
 
@@ -805,7 +814,6 @@ impl Cast {
             (member.picture, member.known) = (Picture::None, Known::Nothing);
             member.knows_joints = false;
         }
-        self.settled.clear();
     }
 
     /// The photos have other places in the collection now. Returns the numbers of the birds whose photos are gone.
@@ -1353,7 +1361,11 @@ mod tests {
         assert!(!table.cast.put_joints(birds[0], true));
         table.put_all(&birds.map(|bird| (bird, false)));
         assert!(table.ask().is_empty());
-        let joined = |table: &Table| table.cast.joined(&table.seats());
+        let joined = |table: &Table| {
+            let [birds, bones] = table.cast.parts(&table.seats());
+            assert_eq!(birds.left(), 0);
+            [bones.done, bones.all]
+        };
         assert_eq!((table.ask_joints(), joined(&table)), (birds.into(), [0, 2]));
         assert!(table.cast.put_joints(birds[0], true));
         assert!(!table.cast.put_joints(birds[0], true), "this is not new");
@@ -1362,14 +1374,12 @@ mod tests {
             (vec![birds[1]], [1, 2])
         );
         assert_eq!(table.cast.joints, 0, "the other one is still to come");
-        assert!(!table.cast.is_complete(&table.seats(), true));
         // The detector finds none.
         assert!(table.cast.put_joints(birds[1], false));
         for _ in 0..2 {
             assert!(table.ask_joints().is_empty());
             assert_eq!((table.cast.joints, joined(&table)), (1, [2, 2]));
         }
-        assert!(table.cast.is_complete(&table.seats(), true));
     }
 
     /// Otherwise the work starts anew in every frame if the model cannot be loaded.

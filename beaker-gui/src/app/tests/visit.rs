@@ -2,10 +2,9 @@
 //! in between. Whatever the order is, the page comes to rest, nothing that was asked for is lost, and the result is the same.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use anyhow::anyhow;
-use beaker::collage::joints::Joints;
 use beaker::photo::Source;
 use beaker::species::Rank;
 
@@ -15,7 +14,8 @@ use super::*;
 use crate::collage::animation::{self, Pace};
 use crate::settings::Layer;
 use crate::view::collages::Seen;
-use crate::work::cuts::{Cuts, Step, Told};
+use crate::wait::{self, Missing};
+use crate::work::cuts::{steps, Cuts, Step, Told};
 use crate::work::hands::{Next, Work};
 use crate::work::Stop;
 
@@ -32,6 +32,12 @@ enum Act {
     /// How much the birds move.
     Pace(Pace),
     Collages,
+    /// The sheet with the credits, until the next act.
+    Credits,
+    /// The sheet that saves the piece, if its button is not gray, also until the next act.
+    Save,
+    /// The browser stops the studio, which begins anew.
+    Break,
     /// The page of this photo, with the outline of its bird.
     Photo(usize),
     /// So many more photos.
@@ -42,6 +48,9 @@ enum Act {
 /// has room for.
 const FLOCK: usize = 20;
 
+/// After so many frames, a person waits until nothing is missing.
+const LONG: usize = 30;
+
 /// How the analysis and the cutters of a test behave.
 struct Orders {
     /// Whether beaker doesn't know the species, so that it takes all birds of a photo.
@@ -50,6 +59,8 @@ struct Orders {
     given_up: Option<usize>,
     /// How many more birds are cut out.
     most: AtomicUsize,
+    /// The model for the cutouts cannot be opened.
+    has_no_model: AtomicBool,
     /// How much they have told the page.
     told: AtomicUsize,
 }
@@ -60,6 +71,7 @@ impl Default for Orders {
             has_flock: false,
             given_up: None,
             most: AtomicUsize::new(usize::MAX),
+            has_no_model: AtomicBool::new(false),
             told: AtomicUsize::new(0),
         }
     }
@@ -131,6 +143,8 @@ struct Cutters {
     orders: Arc<Orders>,
     lists: Receiver<Wants>,
     cuts: Cuts,
+    /// The step that has begun.
+    doing: Option<(Step, Vec<Cut>)>,
     /// What is done but not sent yet.
     told: VecDeque<(u32, Told)>,
     dice: Dice,
@@ -144,52 +158,42 @@ impl Work for Cutters {
             return Next::Done;
         }
         if let Some((bird, told)) = self.told.pop_front() {
-            self.post.send(News::told(bird, told));
+            self.post.send(News::Told(bird, told));
             self.orders.told.fetch_add(1, Ordering::Relaxed);
             return Next::Again;
         }
         for list in self.lists.try_iter() {
             self.cuts.replace(list);
         }
-        let Some((step, _)) = self.cuts.next() else {
+        // The page can want something else between the beginning and the end of a step.
+        if let Some(doing) = self.doing.take() {
+            let given_up = self.orders.given_up.map(|photo| source(photo).path);
+            let make = |cut: &Cut, is_round| match !is_round && given_up.as_ref() == Some(&cut.path)
+            {
+                true => Err(anyhow!("no outline")),
+                false => Ok(cutout(cut, is_round)),
+            };
+            self.told.extend(steps::end(&mut self.cuts, &doing, make));
+            return Next::Again;
+        }
+        let most = self.orders.most.load(Ordering::Relaxed);
+        let is_cut = self.cuts.next().is_some_and(|(step, _)| step == Step::Cut);
+        if is_cut && most == 0 {
             return Next::Rest(None);
-        };
-        if step == Step::Cut {
-            let most = self.orders.most.load(Ordering::Relaxed);
-            if most == 0 {
-                return Next::Rest(None);
-            }
-            self.orders.most.store(most - 1, Ordering::Relaxed);
         }
-        let mut birds = self.cuts.at(step);
-        let cut = birds.swap_remove(self.dice.below(birds.len()));
-        let told = &mut self.told;
-        match step {
-            Step::Look => {
-                if cut.with_joints {
-                    told.extend(self.cuts.know(&cut, None));
-                }
-                if !cut.has_cutout {
-                    told.extend(self.cuts.put(&cut, Ok(cutout(&cut, true))));
-                }
-            }
-            Step::Cut => {
-                let given_up = self.orders.given_up.map(|photo| source(photo).path);
-                let cutout = match given_up.as_ref() == Some(&cut.path) {
-                    true => Err(anyhow!("no outline")),
-                    false => Ok(cutout(&cut, false)),
-                };
-                told.extend(self.cuts.put(&cut, cutout));
-            }
-            // That is about photos.
-            Step::Survey => {}
-            Step::Joints => {
-                let birds = self.cuts.group(&cut.path);
-                let joints = vec![Some(Joints::default()); birds.len()];
-                told.extend(self.cuts.join(&birds, &joints));
-            }
+        if is_cut && self.orders.has_no_model.load(Ordering::Relaxed) {
+            let birds = self.cuts.at(Step::Cut);
+            self.told
+                .extend(self.cuts.fail(&birds, "there is no model"));
+            return Next::Again;
         }
-        Next::Again
+        let left = most - usize::from(is_cut);
+        self.orders.most.store(left, Ordering::Relaxed);
+        self.doing = steps::begin(&self.cuts, |count| self.dice.below(count));
+        match self.doing {
+            Some(_) => Next::Again,
+            None => Next::Rest(None),
+        }
     }
 }
 
@@ -203,19 +207,70 @@ struct Visit {
     scenes: Option<Scenes>,
 }
 
-/// How often the progress bar has begun.
+/// What was seen of the line that says how much is there.
 #[derive(Default)]
 struct Bars {
     count: usize,
-    had_one: bool,
+    share: Option<f32>,
+    /// What was missing.
+    left: Option<Missing>,
+    /// For so many frames, the collage could not be saved, and there was no line.
+    gray: usize,
 }
 
 impl Bars {
+    /// The line never goes back. While nobody does anything, less and less is missing, and nothing waits without a reason.
+    #[track_caller]
     fn look(&mut self, gui: &Gui) {
-        let has_one = gui.state().status.wait.is_on();
-        self.count += usize::from(has_one && !self.had_one);
-        self.had_one = has_one;
+        let app = gui.state();
+        let share = app.wait.share();
+        self.count += usize::from(share.is_some() && self.share.is_none());
+        assert!(
+            share.is_none() || share >= self.share,
+            "{share:?} after {:?}",
+            self.share
+        );
+        self.share = share;
+        let now = app.wait.missing;
+        if let Some(before) = self.left.replace(now) {
+            assert!(left(&now) <= left(&before), "{now:?} after {before:?}");
+        }
+        let collages = &app.views.collages;
+        let can_save = collages.can_be_saved() || collages.items().is_empty();
+        let is_gray = app.nav.place == Place::Collages && !can_save && share.is_none();
+        self.gray = if is_gray { self.gray + 1 } else { 0 };
+        assert!(
+            self.gray < 5,
+            "for half a second, nobody knows why it cannot be saved: {now:?}"
+        );
     }
+
+    /// Somebody has done something, and now other things can be missing.
+    fn begin(&mut self) {
+        self.left = None;
+    }
+}
+
+/// How much is missing, in the order in which beaker does it. What comes later can still become more.
+fn left(missing: &Missing) -> [usize; 9] {
+    let parts = [missing.photos, missing.names, missing.birds, missing.bones];
+    let [photos, names, birds, bones] = parts.map(wait::Part::left);
+    let flags = [missing.scene, missing.pictures, missing.frames];
+    let [scene, pictures, frames] = flags.map(usize::from);
+    let is_analyzing = usize::from(missing.is_analyzing);
+    // Nobody knows yet how many photos there are.
+    let is_open = usize::from(missing.is_analyzing && missing.photos.all == 0);
+    [
+        is_open,
+        photos,
+        is_analyzing,
+        names,
+        birds,
+        bones,
+        scene,
+        pictures,
+        frames,
+    ]
 }
 
 /// What was seen of the scenes of a visit in which nobody changes them.
@@ -298,6 +353,15 @@ impl Visit {
         visit
     }
 
+    /// Begins with this design. The page reads the settings when it is first shown, so it is chosen after that.
+    fn of(seed: u64, photos: usize, orders: Orders, kind: Kind, pace: Pace) -> Self {
+        let mut visit = Self::new(seed, photos, orders);
+        visit.gui.draw();
+        visit.act(Act::Design(kind));
+        visit.act(Act::Pace(pace));
+        visit
+    }
+
     /// Opens so many photos, as `App::open` does, but with other workers. Those that were analyzed are known already.
     fn open(&mut self, count: usize) {
         self.count = count;
@@ -333,6 +397,7 @@ impl Visit {
                 orders: self.orders.clone(),
                 lists,
                 cuts: Cuts::default(),
+                doing: None,
                 told: VecDeque::new(),
                 dice: dice.clone(),
                 post: post.clone(),
@@ -347,7 +412,9 @@ impl Visit {
     }
 
     fn act(&mut self, act: Act) {
+        self.bars.begin();
         let ctx = self.gui.ctx.clone();
+        self.gui.state_mut().nav.over = None;
         let make = |gui: &mut Gui, make| gui.state_mut().apply(Action::Make(make), &ctx);
         match act {
             Act::Shuffle => make(&mut self.gui, Make::Shuffle),
@@ -373,6 +440,18 @@ impl Visit {
             }
             Act::Pace(pace) => make(&mut self.gui, Make::Animate(animation::Make::Pace(pace))),
             Act::Collages => self.go(Place::Collages),
+            Act::Credits => {
+                let show = Action::Show(crate::nav::Over::Credits);
+                self.gui.state_mut().apply(show, &ctx);
+            }
+            Act::Save => {
+                let app = self.gui.state_mut();
+                if app.nav.place == Place::Collages && app.views.collages.can_be_saved() {
+                    let over = app.views.collages.saving();
+                    app.apply(Action::Show(over), &ctx);
+                }
+            }
+            Act::Break => self.gui.state_mut().views.collages.break_down(),
             Act::Add(count) => self.open(self.count + count),
         }
     }
@@ -386,6 +465,7 @@ impl Visit {
         if app.nav.place == Place::Collages && !app.views.collages.is_paused() {
             let pause = Make::Animate(animation::Make::Play);
             app.apply(Action::Make(pause), &ctx);
+            self.bars.begin();
         }
         let Self {
             gui, bars, scenes, ..
@@ -423,7 +503,10 @@ fn play(seed: u64, has_flock: bool, acts: &[(usize, Act)]) -> (Kind, Vec<Item>, 
     };
     let mut visit = Visit::new(seed, 9, orders);
     for (wait, act) in acts {
-        (0..*wait).for_each(|_| visit.frame());
+        match *wait < LONG {
+            true => (0..*wait).for_each(|_| visit.frame()),
+            false => visit.rest(),
+        }
         visit.act(*act);
     }
     visit.act(Act::Collages);
@@ -450,10 +533,10 @@ fn some_acts(seed: u64) -> Vec<(usize, Act)> {
         Kind::Scene,
     ];
     let paces = [Pace::Still, Pace::Natural, Pace::Lively];
-    let mut has_added = false;
+    let (mut has_added, mut has_broken) = (false, false);
     let mut acts = Vec::new();
     for _ in 0..random(7) {
-        let act = match random(12) {
+        let act = match random(16) {
             0 => Act::Shuffle,
             1 | 2 => Act::Undo,
             3 => Act::Redo,
@@ -462,13 +545,20 @@ fn some_acts(seed: u64) -> Vec<(usize, Act)> {
             7 => Act::PutIn(random(9)),
             8 => Act::Pace(paces[random(paces.len())]),
             9 => Act::Photo(random(9)),
+            12 => Act::Credits,
+            13 | 14 => Act::Save,
+            15 if !has_broken => {
+                // After two times, beaker gives up.
+                has_broken = true;
+                Act::Break
+            }
             10 if !has_added => {
                 has_added = true;
                 Act::Add(4)
             }
             _ => Act::Collages,
         };
-        acts.push((random(30), act));
+        acts.push((random(LONG + 10), act));
     }
     acts
 }
@@ -509,10 +599,15 @@ fn a_visit_ends_well_whatever_arrives_first() {
         if let [Ok((a, b, x)), Ok((c, d, y))] = &ends {
             eprintln!("{seed}: {x} and {y} bars, {} acts", acts.len());
             // Which birds are there when somebody takes one out or puts one in depends on what has arrived by then, and those that
-            // come later are only offered.
-            let changes_birds =
-                |(_, act): &(usize, Act)| matches!(act, Act::TakeOut(_) | Act::PutIn(_));
-            if (a, b) != (c, d) && !acts.iter().any(changes_birds) {
+            // come later are only offered. The same is true if somebody adds photos and changes the collage.
+            let has = |is_it: fn(&Act) -> bool| acts.iter().any(|(_, act)| is_it(act));
+            let has_others = has(|act| matches!(act, Act::TakeOut(_) | Act::PutIn(_)));
+            let adds = has(|act| matches!(act, Act::Add(_)));
+            let changes = has(|act| {
+                use Act::{Add, Collages, Credits, Photo, Save};
+                !matches!(act, Add(_) | Collages | Credits | Photo(_) | Save)
+            });
+            if (a, b) != (c, d) && !has_others && !(adds && changes) {
                 problems.push(format!("{seed} {acts:?}: {a:?} {b:?} or {c:?} {d:?}"));
             }
         }
@@ -548,7 +643,13 @@ fn an_answer_to_an_old_question_does_not_end_the_next_ones() {
 #[test]
 fn a_scene_keeps_its_place_and_its_birds_until_somebody_changes_it() {
     let mut compared = 0;
-    for seed in seeds(5) {
+    let first = seeds(5).start;
+    for seed in first.. {
+        // In some orders, there is only one scene, and nothing to compare.
+        if seed >= first + 5 && compared > 0 {
+            break;
+        }
+        assert!(seed < first + 50, "no scene came after another one");
         let mut dice = Dice::new(seed + 3);
         let given_up = (seed % 2 == 0).then(|| dice.below(9));
         let orders = Orders {
@@ -579,7 +680,158 @@ fn a_scene_keeps_its_place_and_its_birds_until_somebody_changes_it() {
         visit.rest();
         assert_ne!(birds(&visit), before);
     }
-    assert!(compared > 0, "no scene came after another one");
+}
+
+/// The sheet needs the joints of the birds in the picture, and the others are still cut out.
+#[test]
+fn birds_are_cut_out_while_somebody_reads_the_credits() {
+    let orders = Orders {
+        most: AtomicUsize::new(3),
+        ..Orders::default()
+    };
+    let mut visit = Visit::new(1, 9, orders);
+    (0..200).for_each(|_| visit.frame());
+    visit.act(Act::Credits);
+    visit.orders.most.store(usize::MAX, Ordering::Relaxed);
+    visit.gui.bench.wake("cutouts");
+    (0..200).for_each(|_| visit.frame());
+    let app = visit.gui.state();
+    assert!(app.nav.over.is_some() && app.wait.missing.is_empty());
+    assert_eq!(app.views.collages.needs().birds.left(), 0);
+}
+
+/// Somebody opens a sheet before all photos are analyzed, and it stays open. No bird joins the piece meanwhile, so nobody waits for more.
+#[test]
+fn an_open_sheet_waits_for_no_birds_that_cannot_join() {
+    for act in [Act::Credits, Act::Save] {
+        let mut visit = Visit::of(2, 9, Orders::default(), Kind::Circle, Pace::Still);
+        // It finds the photos, and then the birds in the first four.
+        for _ in 0..5 {
+            visit.gui.bench.step_of(|name| name == "analysis");
+        }
+        visit.gui.bench.hold("analysis");
+        while !visit.gui.state().views.collages.can_be_saved() {
+            visit.frame();
+        }
+        visit.act(act);
+        assert!(visit.gui.state().nav.over.is_some());
+        visit.gui.bench.go_on();
+        visit.rest();
+        assert!(visit.gui.state().nav.over.is_some());
+    }
+}
+
+/// Somebody adds photos while the one is read from which a flower is cut.
+#[test]
+fn a_photo_that_was_being_read_is_read_again_after_others_were_added() {
+    let mut visit = Visit::new(6, 4, Orders::default());
+    visit.rest();
+    visit.act(Act::Design(Kind::Flower));
+    while !visit.gui.state().views.collages.reads_photo() {
+        visit.gui.draw();
+    }
+    visit.act(Act::Add(2));
+    visit.rest();
+}
+
+/// Birds without a cutout are not missing, until somebody wants another attempt.
+#[test]
+fn a_model_that_cannot_be_opened_ends_the_wait_until_somebody_tries_again() {
+    for kind in [Kind::Circle, Kind::Scene, Kind::Branch] {
+        let orders = Orders {
+            has_no_model: AtomicBool::new(true),
+            ..Orders::default()
+        };
+        let mut visit = Visit::of(3, 9, orders, kind, Pace::Still);
+        visit.rest();
+        // In a collage, a round piece of the photo takes the place of a cutout.
+        let can_save = visit.gui.state().views.collages.can_be_saved();
+        assert_eq!(can_save, kind != Kind::Scene, "{kind:?}");
+        visit.orders.has_no_model.store(false, Ordering::Relaxed);
+        visit.bars.begin();
+        visit.gui.state_mut().views.collages.try_again();
+        visit.gui.draw();
+        assert!(!visit.gui.state().wait.missing.is_empty());
+        visit.rest();
+        assert!(
+            visit.gui.state().views.collages.has_cut_out_all(),
+            "{kind:?}"
+        );
+    }
+}
+
+/// The sheet offers a page only if it shows the birds of the collage, with their feet on the edge.
+#[test]
+fn the_page_with_the_credits_is_never_that_of_other_birds() {
+    let mut visit = Visit::of(4, 6, Orders::default(), Kind::Circle, Pace::Still);
+    visit.rest();
+    visit.act(Act::TakeOut(2));
+    visit.act(Act::Credits);
+    visit.rest();
+    let has_page = |visit: &Visit| visit.gui.state().views.collages.leaf().file.is_some();
+    assert!(has_page(&visit));
+    visit.act(Act::PutIn(2));
+    visit.rest();
+    visit.gui.bench.hold("cutouts");
+    visit.act(Act::Credits);
+    for _ in 0..30 {
+        visit.frame();
+        assert!(!has_page(&visit));
+    }
+    assert_eq!(visit.gui.state().wait.missing.bones.left(), 1);
+    visit.gui.bench.go_on();
+    visit.rest();
+    assert!(has_page(&visit));
+}
+
+/// The page before, with other words or another paper, is not offered in place of one that could not be made.
+#[test]
+fn a_page_that_fails_is_not_missing_and_the_next_one_is() {
+    let mut visit = Visit::of(4, 4, Orders::default(), Kind::Circle, Pace::Still);
+    visit.rest();
+    visit.act(Act::Credits);
+    visit.rest();
+    let ctx = visit.gui.ctx.clone();
+    let change = |visit: &mut Visit| {
+        let credits = &mut visit.gui.state_mut().settings.credits;
+        credits.is_white = !credits.is_white;
+        visit.bars.begin();
+        visit.gui.bench.hold("picture");
+        visit.frame();
+        assert!(visit.gui.state().wait.missing.pictures);
+    };
+    change(&mut visit);
+    visit.gui.state_mut().views.collages.fail_page(&ctx);
+    visit.frame();
+    let leaf = visit.gui.state().views.collages.leaf();
+    assert!(leaf.problem.is_some() && leaf.file.is_none());
+    assert!(visit.gui.state().wait.missing.is_empty());
+    change(&mut visit);
+    visit.gui.bench.go_on();
+    visit.rest();
+    assert!(visit.gui.state().views.collages.leaf().file.is_some());
+}
+
+/// Nobody waits for the plan of a picture that could not be made, and the film of the one before is not offered.
+#[test]
+fn a_picture_that_fails_has_no_film() {
+    let mut visit = Visit::of(4, 6, Orders::default(), Kind::Circle, Pace::Natural);
+    visit.rest();
+    let can_save = |visit: &Visit| visit.gui.state().views.collages.can_be_saved();
+    assert!(can_save(&visit));
+    visit.gui.bench.hold("picture");
+    visit.act(Act::Shuffle);
+    visit.frame();
+    let ctx = visit.gui.ctx.clone();
+    visit.gui.state_mut().views.collages.fail_picture(&ctx);
+    visit.frame();
+    assert!(visit.gui.state().wait.missing.is_empty() && !can_save(&visit));
+    visit.gui.bench.go_on();
+    // Until now, the problem was the reason why nothing could be saved.
+    visit.bars = Bars::default();
+    visit.act(Act::Shuffle);
+    visit.rest();
+    assert!(can_save(&visit));
 }
 
 #[test]

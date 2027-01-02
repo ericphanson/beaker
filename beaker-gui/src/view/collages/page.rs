@@ -81,7 +81,7 @@ impl Credits {
                     title,
                 });
             }
-            Err(problem) => self.problem = Some(problem),
+            Err(problem) => (self.page, self.problem) = (None, Some(problem)),
         }
     }
 
@@ -126,6 +126,20 @@ impl Collages {
         }
     }
 
+    /// The studio says that it could not make the last page that was ordered.
+    #[cfg(test)]
+    pub fn fail_page(&mut self, ctx: &Context) {
+        let ordered = self.credits.ordered.as_ref();
+        let number = ordered.expect("a page was ordered").0;
+        self.credits
+            .take(ctx, number, Err("no memory".into()), None);
+    }
+
+    /// Whether the page is there as it is wanted now, or why there is none.
+    pub(super) fn has_page(&self) -> bool {
+        self.credits.is_done && !self.credits.is_old
+    }
+
     /// Orders the page if its sheet is open and something has changed.
     pub(super) fn make_page(&mut self, ui: &Ui, cx: &Cx) {
         if cx.nav.over != Some(Over::Credits) {
@@ -136,10 +150,11 @@ impl Collages {
         };
         let plan = &asked.plan;
         let has_all = self.original.has_all(plan, plan.size) && !self.waits_for_files(plan);
-        // Without their joints, the birds would stand on the lowest point of their outlines. `look` asks for the same ones.
-        let in_place = self.cast.seats(&self.in_place(), &self.choice.wanted);
-        let [known, birds] = self.cast.joined(&in_place);
-        if !has_all || known < birds {
+        // Without their joints, the birds would stand on the lowest point of their outlines. `ask` asks for the same ones.
+        let in_place = self.in_place();
+        let waits = self.cast.without_joints(&in_place, &self.choice.wanted);
+        if !has_all || !waits.is_empty() {
+            self.credits.is_old = true;
             return;
         }
         let settings = &cx.settings.credits;

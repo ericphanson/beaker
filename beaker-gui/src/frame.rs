@@ -271,7 +271,7 @@ pub fn band(ui: &mut Ui, cx: &mut Cx, rect: Rect, progress: Option<f32>) {
             }
         }
     }
-    if let Some(share) = cx.status.wait.share().or(progress) {
+    if let Some(share) = cx.wait.share().or(progress) {
         // The line grows along the edge towards the view.
         let line = match cx.frame {
             Frame::Side => rect.with_min_x(rect.right() - 3.0),
@@ -434,7 +434,10 @@ fn doing(ui: &mut Ui, cx: &mut Cx, has_add: bool) {
         }
         return;
     }
-    if status.is_quiet() {
+    // Whoever only looks at the examples can add photos meanwhile.
+    let text = cx.wait.text();
+    let text = text.filter(|_| !cx.has_examples || status.is_working());
+    if status.is_quiet() && text.is_none() {
         let text = if cfg!(target_arch = "wasm32") {
             "Add photos"
         } else {
@@ -455,10 +458,8 @@ fn doing(ui: &mut Ui, cx: &mut Cx, has_add: bool) {
         State::Stopping => ("Stopping".into(), false),
         State::Stopped => ("Stopped".into(), false),
         State::Working if status.all == 0 => ("Looking for photos".into(), false),
-        State::Idle | State::Working if status.wait.text().is_some() => {
-            (status.wait.text().unwrap_or_default().into(), false)
-        }
-        State::Working => (status.short_numbers(), false),
+        State::Idle | State::Working if text.is_some() => (text.unwrap_or_default().into(), false),
+        State::Working => (cx.wait.step().into(), false),
         State::Idle if status.trouble.is_some() => ("Not saved".into(), true),
         State::Idle if status.failed + status.lost.len() > 0 => {
             let failed = status.failed + status.lost.len();

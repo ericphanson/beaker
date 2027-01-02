@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::bones::{Bone, Bones};
 use crate::collage::cutouts::{Cut, Cutout};
 use crate::collection::{Collection, Item};
+use crate::wait::Part;
 
 /// Closed lines around a bird and its holes, in widths of the photo.
 pub type Lines = Vec<Vec<[f32; 2]>>;
@@ -20,13 +21,6 @@ pub struct Traced {
     pub lines: Lines,
     /// Nothing if nobody has asked for them, or why there are none.
     pub bones: Option<Result<Bones, String>>,
-}
-
-/// Notes an answer about a bird in the list of those that are still wanted. The outline can come before the bones, and until
-/// those are there, the bird stays in the list.
-pub fn note(cuts: &mut Vec<Cut>, number: u32, traced: &Result<Traced, String>) {
-    let lacks_bones = traced.as_ref().is_ok_and(|traced| traced.bones.is_none());
-    cuts.retain(|cut| cut.number != number || cut.with_joints && lacks_bones);
 }
 
 impl Traced {
@@ -141,10 +135,25 @@ impl Outlines {
                     has_round: false,
                     has_cutout: false,
                     with_joints: with_bones,
+                    is_rest: false,
                 });
             }
         }
         cuts
+    }
+
+    /// Of how many birds of a photo with so many the outlines and the bones are there, if only `cuts` are missing.
+    pub fn parts(&self, all: usize, cuts: &[Cut]) -> [Part; 2] {
+        let lacks_outline = |cut: &&Cut| self.all[(cut.number - FIRST) as usize].traced.is_none();
+        let with_bones = cuts.iter().filter(|cut| cut.with_joints);
+        [
+            cuts.iter().filter(lacks_outline).count(),
+            with_bones.count(),
+        ]
+        .map(|left| Part {
+            done: all - left,
+            all,
+        })
     }
 
     /// Takes an answer of `work::Cutting`.

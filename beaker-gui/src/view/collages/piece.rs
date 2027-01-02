@@ -43,9 +43,8 @@ pub struct Original {
     details: BTreeMap<Closeness, (Detail, TextureHandle)>,
     /// The sharp part that the large studio has, and its pixels per width of the photo.
     sharp: Option<(Area, f32)>,
-    /// What is being read, and since when.
+    /// What is being read.
     asked: Vec<Closeness>,
-    since: f64,
     /// It cannot be read. Then the bird is on a color instead.
     is_gone: bool,
     /// Which studios have it: the large one and the one for previews.
@@ -119,11 +118,6 @@ impl Original {
         !self.asked.is_empty()
     }
 
-    /// Since when somebody waits for the first picture.
-    pub fn since(&self) -> Option<f64> {
-        (self.is_waiting() && !self.is_ready()).then_some(self.since)
-    }
-
     pub fn bird(&self) -> Option<u32> {
         self.bird
     }
@@ -138,7 +132,7 @@ impl Original {
     }
 
     /// What has to be read before a piece can be dragged, unless it is there or on its way.
-    pub fn read(&mut self, photo: &Photo, known: &Bird, time: f64) -> Option<Excerpt> {
+    pub fn read(&mut self, photo: &Photo, known: &Bird) -> Option<Excerpt> {
         let is_known = !self.details.is_empty() || self.is_waiting() || self.is_gone;
         let (bird, head) = self.bird.filter(|_| !is_known).zip(self.head)?;
         let whole = Area::of_size(self.size);
@@ -155,18 +149,11 @@ impl Original {
         if !is_large {
             parts.push((Closeness::Whole, whole, WHOLE / longest(&whole)));
         }
-        Some(self.ask(photo, bird, parts, time))
+        Some(self.ask(photo, bird, parts))
     }
 
-    fn ask(
-        &mut self,
-        photo: &Photo,
-        bird: u32,
-        parts: Vec<(Closeness, Area, f32)>,
-        time: f64,
-    ) -> Excerpt {
+    fn ask(&mut self, photo: &Photo, bird: u32, parts: Vec<(Closeness, Area, f32)>) -> Excerpt {
         self.asked = parts.iter().map(|(closeness, ..)| *closeness).collect();
-        self.since = time;
         let path = photo.source.path.clone();
         Excerpt { bird, path, parts }
     }
@@ -195,7 +182,6 @@ impl Original {
         photo: &Photo,
         piece: &Kaleidoscope,
         size: [u32; 2],
-        time: f64,
     ) -> Option<Excerpt> {
         let bird = self
             .bird
@@ -204,7 +190,7 @@ impl Original {
             return None;
         }
         let part = (Closeness::Sharp, piece.area(size), piece.density(size));
-        Some(self.ask(photo, bird, vec![part], time))
+        Some(self.ask(photo, bird, vec![part]))
     }
 
     /// Takes a part of the photo.
@@ -256,6 +242,16 @@ impl Original {
                 desk.show(bird, head, *closeness, detail);
             }
             *is_there = true;
+        }
+    }
+
+    /// Nobody answers any more what was asked before other photos were opened.
+    pub fn ask_again(&mut self) {
+        if self.is_waiting() {
+            *self = Self {
+                found: std::mem::take(&mut self.found),
+                ..Self::default()
+            };
         }
     }
 

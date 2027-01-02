@@ -547,6 +547,20 @@ fn the_photo_behind_a_scene_comes_after_other_photos_were_added() {
     assert!(gui.state().views.collages.is_before_photo());
 }
 
+/// Whoever waits for "Save" sees that beaker is at work.
+#[test]
+fn a_line_is_there_while_the_next_scene_is_planned() {
+    let mut gui = at_scene(30.0, PHONE);
+    gui.bench.hold("picture");
+    click(&mut gui, "Shuffle");
+    gui.run_steps(15);
+    let can_save = |gui: &Gui| gui.state().views.collages.can_be_saved();
+    assert!(!can_save(&gui) && gui.state().wait.share().is_some());
+    gui.bench.go_on();
+    settle(&mut gui);
+    assert!(can_save(&gui) && gui.state().wait.missing.is_empty());
+}
+
 /// The next scene is ordered before somebody touches a bird, and it comes at any moment after that.
 #[test]
 fn a_bird_stays_selected_when_the_next_scene_comes() {
@@ -586,8 +600,6 @@ fn birds_that_come_after_a_change_are_offered() {
         settle(&mut gui);
         click(&mut gui, "Scene");
         settle(&mut gui);
-        // Nobody has to wait for the last photo to save the animation.
-        assert!(gui.state().views.collages.film_to_save().0.is_some());
         select(&mut gui);
         click(&mut gui, "Take out");
         settle(&mut gui);

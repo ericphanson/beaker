@@ -42,6 +42,8 @@ pub struct Cut {
     pub has_cutout: bool,
     /// Whether beaker also looks for its joints. A cutout for a collage only gets those that are stored.
     pub with_joints: bool,
+    /// Whether the open page doesn't show it, so that it comes after what this page needs.
+    pub is_rest: bool,
 }
 
 /// Why there is no cutout of a bird.
@@ -51,15 +53,6 @@ pub enum NoCutout {
     Bird(String),
     /// The model doesn't work, for example because it can't be downloaded. Another attempt may succeed.
     Model(String),
-}
-
-/// Notes that one of these birds has a cutout now, or only a round piece. Returns without those that are done.
-pub fn note(cuts: &mut Vec<Cut>, number: u32, is_round: bool) {
-    cuts.retain_mut(|cut| {
-        let is_it = cut.number == number;
-        cut.has_round |= is_it && is_round;
-        !is_it || is_round
-    });
 }
 
 /// Joints in fractions of the photo's width, as pixels of a picture of the bird that is so many pixels wide.

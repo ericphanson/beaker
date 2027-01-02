@@ -779,7 +779,7 @@ impl Work for Cutters {
             Ok::<_, Error>(cuts.fail(&cuts.at(step), &problem))
         });
         let told = told.into_iter().flatten();
-        done.extend(told.map(|(number, told)| News::told(number, told)));
+        done.extend(told.map(|(number, told)| News::Told(number, told)));
         Next::Again
     }
 
@@ -1099,13 +1099,14 @@ mod tests {
                 has_round: false,
                 has_cutout: false,
                 with_joints: true,
+                is_rest: false,
             };
             cutting.replace(Wants {
                 cuts: vec![cut],
                 ..Wants::default()
             });
             let of = match told.recv().unwrap() {
-                News::Cut(of, Err(NoCutout::Bird(_))) | News::Traced(of, Err(_)) => of,
+                News::Told(of, Told::Cutout(Err(NoCutout::Bird(_))) | Told::Traced(Err(_))) => of,
                 _ => panic!("there is no photo"),
             };
             assert_eq!(of, number);

@@ -81,12 +81,25 @@ pub enum Step {
 /// What the page gets to know about a bird. Each bird in the list gets its own answer, also if it can't be cut out, so the page
 /// never has to hear that the work is over.
 #[derive(Debug)]
+#[cfg_attr(test, derive(Clone))]
 pub enum Told {
     /// For a collage.
     Cutout(Result<Box<Cutout>, NoCutout>),
     Traced(Result<Traced, String>),
     /// For a bird whose cutout the page has: its joints in fractions of the photo's width, if beaker finds them.
     Joints(Option<Box<Joints>>),
+}
+
+/// Takes the birds from the page's list for which this is the last answer. After a round piece, the cutout is still to come, and after
+/// an outline, the bones, if somebody wants them.
+pub fn note(cuts: &mut Vec<Cut>, number: u32, told: &Told) {
+    let is_round = matches!(told, Told::Cutout(Ok(cutout)) if cutout.is_round);
+    let lacks_bones = matches!(told, Told::Traced(Ok(traced)) if traced.bones.is_none());
+    cuts.retain_mut(|cut| {
+        let is_it = cut.number == number;
+        cut.has_round |= is_it && is_round;
+        !is_it || is_round || lacks_bones && cut.with_joints
+    });
 }
 
 /// Why there is no answer. This fails if the work was stopped, because then nobody waits for one, and "stopped" would stay as
@@ -114,6 +127,7 @@ fn on_photo(joints: Joints, cut: &Cut) -> Joints {
 
 /// The birds that are not done. One leaves the list only with its answer, or if the page does not want it any more.
 #[derive(Default)]
+#[cfg_attr(test, derive(Clone))]
 pub struct Cuts {
     left: Vec<Cut>,
     /// The joints that are stored, by the numbers of the birds for which somebody has looked: nothing if there are none, and
@@ -136,8 +150,8 @@ impl Cuts {
 
     /// The photo that is next, unless there is something to do before that.
     pub fn survey(&self) -> Option<Survey> {
-        let survey = self.surveys.first()?;
-        (!self.has_before(Step::Survey)).then(|| survey.clone())
+        let is_next = self.first() == Some(Step::Survey);
+        self.surveys.first().filter(|_| is_next).cloned()
     }
 
     /// Takes what was found in a photo, or why the model doesn't work, which is the answer for all photos. The inner error is only
@@ -174,17 +188,31 @@ impl Cuts {
         }
     }
 
+    /// The bird that is next, and its place in the order: after what needs no model, all steps for the open page come before those for
+    /// the rest.
+    fn next_bird(&self) -> Option<((bool, Step), &Cut)> {
+        let steps = self.left.iter().map(|cut| (self.step(cut), cut));
+        let all = steps.map(|(step, cut)| ((cut.is_rest && step != Step::Look, step), cut));
+        all.min_by_key(|(place, _)| *place)
+    }
+
     /// The bird that is next.
     pub fn next(&self) -> Option<(Step, Cut)> {
-        let steps = self.left.iter().map(|cut| (self.step(cut), cut));
-        let (step, cut) = steps.min_by_key(|(step, _)| *step)?;
+        let ((_, step), cut) = self.next_bird()?;
         Some((step, cut.clone()))
     }
 
-    /// Whether there is something to do before this step.
+    /// The step that is next, for a bird or a photo.
+    fn first(&self) -> Option<Step> {
+        let survey = (!self.surveys.is_empty()).then_some((false, Step::Survey));
+        let bird = self.next_bird().map(|(place, _)| place);
+        Some(survey.into_iter().chain(bird).min()?.1)
+    }
+
+    /// Whether there is something to do before the birds or photos that need this step.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub fn has_before(&self, step: Step) -> bool {
-        let has_survey = step > Step::Survey && !self.surveys.is_empty();
-        has_survey || self.left.iter().any(|cut| self.step(cut) < step)
+        self.first().is_some_and(|first| first != step)
     }
 
     /// Takes the joints that are stored, or nothing if there are none.
@@ -279,15 +307,61 @@ impl Cuts {
     }
 }
 
+/// A worker without models. Between the beginning and the end of a step, the page can want something else.
+#[cfg(test)]
+pub mod steps {
+    use super::*;
+
+    /// The birds of the next step. `choose` picks one of so many, and the joints of a whole photo are found at once.
+    pub fn begin(cuts: &Cuts, choose: impl FnOnce(usize) -> usize) -> Option<(Step, Vec<Cut>)> {
+        let (step, _) = cuts.next()?;
+        let mut birds = cuts.at(step);
+        let cut = birds.swap_remove(choose(birds.len()));
+        let is_group = step == Step::Joints;
+        Some((
+            step,
+            if is_group {
+                cuts.group(&cut.path)
+            } else {
+                vec![cut]
+            },
+        ))
+    }
+
+    /// Nothing is stored, and no bird has joints. `make` cuts out a bird, or a round piece.
+    pub fn end(
+        cuts: &mut Cuts,
+        (step, birds): &(Step, Vec<Cut>),
+        make: impl Fn(&Cut, bool) -> Result<Cutout>,
+    ) -> Vec<(u32, Told)> {
+        if *step == Step::Joints {
+            return cuts.join(birds, &vec![Some(Joints::default()); birds.len()]);
+        }
+        let mut told = Vec::new();
+        for cut in birds {
+            if *step == Step::Look && cut.with_joints {
+                told.extend(cuts.know(cut, None));
+            }
+            if !cut.has_cutout {
+                let known = cuts.cutout(cut);
+                let cutout = known.map_or_else(|| make(cut, *step == Step::Look), Ok);
+                told.extend(cuts.put(cut, cutout));
+            }
+        }
+        told
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use std::collections::{BTreeSet, VecDeque};
     use std::sync::atomic::{AtomicBool, Ordering};
 
     use anyhow::anyhow;
 
     use super::*;
     use crate::collage::cutouts::joints_on;
-    use crate::{examples, outline};
+    use crate::examples;
 
     /// The number of the first bird of a photo. Those of a collage begin with 0.
     const PHOTO: u32 = 1 << 31;
@@ -316,6 +390,7 @@ mod tests {
             has_round: false,
             has_cutout: false,
             with_joints,
+            is_rest: false,
         }
     }
 
@@ -536,19 +611,14 @@ mod tests {
         ];
         let mut cuts = wanted(page.clone());
         for (k, left) in [(0, 2), (1, 2)] {
-            let Some(Told::Traced(traced)) = put(&mut cuts, Step::Look, PHOTO + k, false) else {
-                panic!("there is no outline");
-            };
-            outline::note(&mut page, PHOTO + k, &traced);
+            let told = put(&mut cuts, Step::Look, PHOTO + k, false);
+            note(&mut page, PHOTO + k, &told.expect("there is an outline"));
             assert_eq!(page.len(), left);
         }
         let birds = cuts.group("photo.jpg".as_ref());
         let told = cuts.join(&birds, &[joints(), None]);
         for (left, (number, told)) in [1, 0].into_iter().zip(told) {
-            let Told::Traced(traced) = told else {
-                panic!("there are no bones");
-            };
-            outline::note(&mut page, number, &traced);
+            note(&mut page, number, &told);
             assert_eq!(page.len(), left);
         }
         // Without a request for bones, or after a problem, nothing follows the outline.
@@ -556,9 +626,205 @@ mod tests {
             let mut page = vec![cut(PHOTO, "photo.jpg", with_joints)];
             let traced = Traced::of(&cutout(false).unwrap(), None, 1400);
             let answer = problem.map_or(Ok(traced), |problem| Err(problem.into()));
-            outline::note(&mut page, PHOTO, &answer);
+            note(&mut page, PHOTO, &Told::Traced(answer));
             assert!(page.is_empty());
         }
+    }
+
+    /// A page that can want a bird of a collage and that of a photo, and a worker. Lists and answers take a while to arrive.
+    #[derive(Clone)]
+    struct Play {
+        /// That of each bird. It is tiny, because there are many plays.
+        cutout: Cutout,
+        /// What is left to do for each bird, if anything, and whether the page wants it now.
+        birds: Vec<(Vec<Cut>, bool)>,
+        lists: VecDeque<Vec<Cut>>,
+        cuts: Cuts,
+        doing: Option<(Step, Vec<Cut>)>,
+        told: VecDeque<(u32, Told)>,
+        /// How often the page still changes its mind.
+        changes: usize,
+    }
+
+    impl Play {
+        fn list(&self) -> Vec<Cut> {
+            let wanted = self.birds.iter().filter(|(_, is_wanted)| *is_wanted);
+            wanted.flat_map(|(own, _)| own.clone()).collect()
+        }
+
+        /// The same after each of the events that can come next.
+        fn next(&self) -> Vec<Self> {
+            let mut all = Vec::new();
+            let mut add = |event: &dyn Fn(&mut Self)| {
+                let mut next = self.clone();
+                event(&mut next);
+                all.push(next);
+            };
+            let some = (1..1 << self.birds.len()).filter(|_| self.changes > 0);
+            some.for_each(|some| add(&|play| play.change(some)));
+            if !self.told.is_empty() {
+                add(&Self::hear);
+            }
+            if self.doing.is_none() {
+                add(&Self::begin);
+                return all;
+            }
+            if !self.lists.is_empty() {
+                add(&Self::read);
+            }
+            let good = |is_round| {
+                Ok(Cutout {
+                    is_round,
+                    ..self.cutout.clone()
+                })
+            };
+            add(&|play| play.end(good));
+            add(&|play| play.end(|_| Err(anyhow!("the bird is too small"))));
+            add(&|play| {
+                let birds = play.doing.take().map(|(step, _)| play.cuts.at(step));
+                let told = play.cuts.fail(&birds.unwrap(), "no memory");
+                play.told.extend(told);
+            });
+            all
+        }
+
+        /// The page doesn't want these birds any more, or it wants them again.
+        fn change(&mut self, some: u32) {
+            for (k, (_, is_wanted)) in self.birds.iter_mut().enumerate() {
+                *is_wanted ^= some >> k & 1 == 1;
+            }
+            self.changes -= 1;
+            self.lists.push_back(self.list());
+        }
+
+        /// The worker takes the lists, also in the middle of a step.
+        fn read(&mut self) {
+            for list in std::mem::take(&mut self.lists) {
+                self.cuts.replace(only(list));
+            }
+        }
+
+        fn begin(&mut self) {
+            self.read();
+            self.doing = steps::begin(&self.cuts, |_| 0);
+        }
+
+        fn end(&mut self, make: impl Fn(bool) -> Result<Cutout>) {
+            let doing = self.doing.take().unwrap();
+            let told = steps::end(&mut self.cuts, &doing, |_, is_round| make(is_round));
+            self.told.extend(told);
+        }
+
+        /// The page takes an answer. Then it can ask for the joints of a bird that is cut out.
+        fn hear(&mut self) {
+            let (number, told) = self.told.pop_front().unwrap();
+            if matches!(told, Told::Joints(_)) {
+                let own = self.birds.iter().flat_map(|(own, _)| own);
+                let mut own = own.filter(|cut| cut.number == number);
+                assert!(own.all(|cut| cut.has_cutout), "nobody has cut out {number}");
+            }
+            let mut left = self.list();
+            note(&mut left, number, &told);
+            let is_cut = matches!(&told, Told::Cutout(Ok(cutout)) if !cutout.is_round);
+            for (own, _) in &mut self.birds {
+                let before = own.clone().into_iter();
+                note(own, number, &told);
+                let cut = before.filter(|cut| is_cut && cut.number == number);
+                own.extend(cut.map(|cut| Cut {
+                    has_cutout: true,
+                    ..cut
+                }));
+            }
+            if self.list() != left {
+                self.lists.push_back(self.list());
+            }
+        }
+
+        /// Plays with the same key go on in the same way.
+        fn key(&self) -> String {
+            let of = |cut: &Cut| (cut.number, cut.has_round, cut.has_cutout);
+            let all = |cuts: &[Cut]| Vec::from_iter(cuts.iter().map(of));
+            let birds = self.birds.iter();
+            let birds = birds.map(|(own, is_wanted)| (all(own), *is_wanted));
+            let lists = self.lists.iter().map(|list| all(list));
+            let doing = self.doing.as_ref().map(|(step, cuts)| (*step, all(cuts)));
+            let told = self.told.iter().map(|(number, told)| {
+                let goes_on = match told {
+                    Told::Cutout(cutout) => cutout.as_ref().ok().map(|own| own.is_round),
+                    Told::Traced(traced) => traced.as_ref().ok().map(|own| own.bones.is_none()),
+                    Told::Joints(_) => None,
+                };
+                (*number, std::mem::discriminant(told), goes_on)
+            });
+            let known = BTreeSet::from_iter(self.cuts.joints.keys());
+            let whole = BTreeSet::from_iter(self.cuts.cutouts.keys());
+            let page = (Vec::from_iter(birds), Vec::from_iter(lists), self.changes);
+            let worker = (all(&self.cuts.left), known, whole, doing);
+            format!("{page:?} {worker:?} {:?}", Vec::from_iter(told))
+        }
+
+        fn is_at_rest(&self) -> bool {
+            let is_idle = self.doing.is_none() && self.cuts.next().is_none();
+            is_idle && self.lists.is_empty() && self.told.is_empty()
+        }
+    }
+
+    /// All orders in which a page changes its mind and a worker begins and ends its steps, well or badly.
+    #[test]
+    fn when_nobody_works_the_page_waits_for_nothing() {
+        let [a, b] = [cut(0, "one.jpg", true), cut(PHOTO, "two.jpg", true)];
+        // With both birds and two changes, there are tens of thousands of states, which take minutes.
+        for (birds, changes) in [(vec![&a], 3), (vec![&b], 3), (vec![&a, &b], 1)] {
+            let birds = birds.into_iter().cloned();
+            let mut all = vec![Play {
+                cutout: cutout(false).unwrap().at_most(16),
+                lists: [birds.clone().collect()].into(),
+                birds: birds.map(|cut| (vec![cut], true)).collect(),
+                cuts: Cuts::default(),
+                doing: None,
+                told: VecDeque::new(),
+                changes,
+            }];
+            let (mut seen, mut ends) = (BTreeSet::new(), 0);
+            while let Some(play) = all.pop() {
+                if play.is_at_rest() {
+                    assert!(play.list().is_empty(), "nobody works: {}", play.key());
+                    ends += 1;
+                }
+                let next = play.next().into_iter();
+                all.extend(next.filter(|play| seen.insert(play.key())));
+            }
+            assert!(ends > 0);
+            eprintln!("{} states, {ends} at rest", seen.len());
+        }
+    }
+
+    /// Nothing that the open page shows waits for other birds, and what needs no model is there first.
+    #[test]
+    fn what_the_page_shows_comes_first() {
+        let rest = Cut {
+            is_rest: true,
+            ..cut(0, "other.jpg", true)
+        };
+        let mut cuts = wanted(vec![rest, cut(PHOTO, "photo.jpg", true)]);
+        let mut order = Vec::new();
+        while let Some((step, birds)) = steps::begin(&cuts, |_| 0) {
+            let first = cuts.next().unwrap().1.number;
+            order.push((step == Step::Look, first));
+            let own = cuts.at(step).into_iter().filter(|cut| cut.number == first);
+            let birds = if step == Step::Joints {
+                birds
+            } else {
+                own.collect()
+            };
+            steps::end(&mut cuts, &(step, birds), |_, is_round| cutout(is_round));
+        }
+        let models = order.iter().skip_while(|(is_look, _)| *is_look);
+        let models = Vec::from_iter(models.map(|(_, number)| *number));
+        assert!(
+            models.is_sorted_by_key(|number| *number != PHOTO),
+            "{order:?}"
+        );
     }
 
     #[test]

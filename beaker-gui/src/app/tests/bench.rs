@@ -14,7 +14,7 @@ use std::time::Duration;
 use egui_kittest::{Harness, HarnessBuilder};
 
 use crate::app::{App, Folders};
-use crate::nav::{Over, Place, Step};
+use crate::nav::{Place, Step};
 use crate::work::hands::{Hands, Next, Wake, Work};
 use crate::work::Post;
 
@@ -367,7 +367,7 @@ pub fn watch(gui: &mut Gui, mut look: impl FnMut(&Gui)) {
 }
 
 /// What the page needs and doesn't have. Some tests are the analysis themselves, or cut out the birds, and then only they know what is left.
-fn missing(gui: &Gui) -> Vec<&'static str> {
+fn missing(gui: &Gui) -> Vec<String> {
     let app = gui.state();
     let collages = &app.views.collages;
     let is_analyzing = app.status.is_working();
@@ -375,30 +375,19 @@ fn missing(gui: &Gui) -> Vec<&'static str> {
     let is_cut_by_hand = app.cutting.is_some() && !gui.bench.has("cutouts");
     let is_cut_by_hand = is_cut_by_hand || gui.bench.is_held("cutouts");
     let is_own = is_analyzing || is_cut_by_hand;
-    let has_picture = match is_own {
-        true => !collages.is_changing(),
-        false => collages.is_done(),
-    };
     let step = app.nav.steps().last();
     let is_hidden = matches!(step, Some(Step::Places | Step::Background));
     let is_page = app.nav.place == Place::Collages && !is_hidden;
-    let is_scene = is_page && collages.shown_design().has_ground();
-    let has_meshes = is_page && !is_scene && collages.moves();
-    let has_credits = app.nav.over == Some(Over::Credits);
-    let leaf = collages.leaf();
-    let has_page = leaf.file.is_some() || leaf.problem.is_some();
+    let page = app.wait.missing;
     let all = [
-        ("the analysis", app.work.is_some()),
-        ("a file", app.saving.is_some()),
-        ("cutouts", wants_cutouts && !is_cut_by_hand),
-        ("the end of the line", !is_own && app.status.wait.is_on()),
-        ("the picture", is_page && !is_scene && !has_picture),
-        ("the scene", is_scene && !collages.is_scene_done()),
-        ("meshes", has_meshes && !collages.can_all_move()),
-        ("the film", is_page && collages.is_filming()),
+        ("the analysis".into(), app.work.is_some()),
+        ("a file".into(), app.saving.is_some()),
+        ("cutouts".into(), wants_cutouts && !is_cut_by_hand),
+        ("the film".into(), is_page && collages.is_filming()),
+        (format!("{page:?}"), !is_own && !page.is_empty()),
         (
-            "the page with the credits",
-            has_credits && !is_own && !has_page,
+            "the picture".into(),
+            is_own && is_page && collages.is_arranging(),
         ),
     ];
     let all = all.into_iter().filter(|(_, is_missing)| *is_missing);

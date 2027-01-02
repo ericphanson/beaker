@@ -227,29 +227,21 @@ impl Collages {
         }
     }
 
-    /// What a GIF of this moment shows. `None` while that is not finished.
+    /// What a GIF of this moment shows. `None` while the last bird, its joints or the plan is missing. The studio makes the frames.
     pub(super) fn now_shown(&self) -> Option<Shown> {
-        let is_scene = self.kind().has_ground();
-        let scene = self.scenes.finished(is_scene);
-        let is_there = match is_scene {
-            true => scene.is_some(),
-            false => self.sheet().is_some() && !self.is_waiting(),
-        };
-        // With their joints, the birds move in other ways.
-        let is_there = is_there && self.cut().is_none() && self.has_joints();
-        let choice = || Choice {
+        let has_plan = !self.needs().scene && !self.has_failed();
+        let (_, is_explained) = self.scenes.film().filter(|_| has_plan)?;
+        let choice = Choice {
             // What beaker decides by itself can also be about other designs.
             decided: Default::default(),
             ..self.choice.clone()
         };
-        let birds = || self.ready().into_iter().collect();
-        let is_explained = scene.is_some_and(|(_, is_explained)| is_explained);
-        is_there.then(|| (choice(), birds(), is_explained))
+        Some((choice, self.ready().into_iter().collect(), is_explained))
     }
 
     /// What the collage on the screen depends on while its birds move. `None` if they don't, or if another picture is coming.
     pub(super) fn sheet(&self) -> Option<Sheet> {
-        let (number, _, asked) = self.ordered.as_ref()?;
+        let (number, asked) = self.ordered.as_ref()?;
         let arranged = self.stage.arranged.as_ref()?;
         let is_there = *number == arranged.number && asked.plan.print.is_none();
         // While a joint is dragged, or a knob is turned, they move as before.
@@ -388,10 +380,11 @@ impl Collages {
         let Some(gif) = gif.filter(|gif| !matches!(gif.done, Some(Err(_)))) else {
             return;
         };
-        if !self.has_set() || self.now_shown().is_some_and(|now| now != gif.of) {
+        let now = self.now_shown();
+        if !self.has_set() || now.as_ref().is_some_and(|now| *now != gif.of) {
             return self.make_animation(Make::NoFile);
         }
-        let planned = self.scenes.finished(self.kind().has_ground());
+        let planned = now.and(self.scenes.film());
         let (Some(live), Some((of, is_explained))) = (&self.live, planned) else {
             return;
         };
@@ -416,7 +409,8 @@ impl Collages {
         canvas: Rect,
         area_of: impl Fn(u32) -> Option<Rect>,
     ) {
-        let is_busy = self.held.is_some() || cx.status.wait.is_on() || !cx.nav.steps().is_empty();
+        let waits = !cx.wait.missing.is_empty();
+        let is_busy = self.held.is_some() || waits || !cx.nav.steps().is_empty();
         if !self.moves() || !self.is_paused() || is_busy {
             return;
         }
@@ -686,7 +680,7 @@ impl Collages {
 
     /// For a moment, one line over the picture says what a person can do, once all birds are there.
     pub(super) fn hint(&mut self, ui: &mut Ui, cx: &mut Cx, canvas: Rect) {
-        if self.held.is_some() || cx.status.wait.is_on() || !self.kind().can_move() {
+        if self.held.is_some() || !cx.wait.missing.is_empty() || !self.kind().can_move() {
             return;
         }
         let (is_desk, explains) = (
@@ -782,18 +776,6 @@ fn upright(bird: &Bird) -> beaker::collage::Rect {
 
 #[cfg(test)]
 impl Collages {
-    /// Whether all birds on the canvas move as they were ordered to do last. Those of some designs cannot move.
-    pub fn can_all_move(&self) -> bool {
-        if !self.can_move() {
-            return true;
-        }
-        let places = self.stage.poses().iter();
-        let mut birds = places.map(|place| place.bird as u32);
-        self.sheet()
-            .is_some_and(|sheet| self.scenes.has_come(&sheet, self.cast.joints))
-            && birds.all(|bird| self.scenes.jointed(bird).is_some())
-    }
-
     /// The furthest that any point of a bird went at once since the last time because other frames came.
     pub fn furthest_jump(&mut self) -> f32 {
         self.scenes.jump()

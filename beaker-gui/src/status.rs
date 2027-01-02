@@ -8,7 +8,7 @@ use beaker::watch::{grouped, megabytes, Event, Pace, Stage};
 
 use crate::collection::{Collection, Item, Photo};
 use crate::save::Plan;
-use crate::wait::{self, Rest, Step, Wait};
+use crate::wait::{self, Missing, Part};
 use crate::work::{Program, Saved};
 
 /// How long no data may arrive before beaker says so.
@@ -116,8 +116,6 @@ pub struct Status {
     pub lost: Vec<String>,
     /// Whether the owner has seen what was saved and what failed since the work began.
     pub is_seen: bool,
-    /// How far beaker is with everything that the page waits for.
-    pub wait: Wait,
     /// Whether beaker only reads the photos, because it needs models that the owner has not agreed to download.
     pub needs_models: bool,
 }
@@ -302,40 +300,21 @@ impl Status {
         wait::PER_MEGABYTE * bytes as f32 / 1e6 + wait::TO_OPEN * loads.len() as f32
     }
 
-    /// What is left to do for the photos, apart from that.
-    pub fn rest(&self) -> Rest {
+    /// The same page, with what is still to be found out about the photos.
+    pub fn missing(&self, page: Missing) -> Missing {
         if !self.is_working() {
-            return Rest::default();
+            return page;
         }
-        let left = self.all.saturating_sub(self.done);
-        let seconds = wait::PER_PHOTO * left as f32 + wait::PER_NAME * (left + self.unnamed) as f32;
-        let step = match self.short() {
-            Some(text) => Some((Step::Load, text)),
-            None if self.has_rest() => {
-                let step = if left > 0 { Step::Find } else { Step::Name };
-                Some((step, self.short_numbers()))
-            }
-            None => None,
+        let part = |done| Part {
+            done,
+            all: self.all,
         };
-        // Photos are also read and scored.
-        let seconds = seconds + wait::TO_OPEN;
-        Rest { seconds, step }
-    }
-
-    /// `Birds in 412 of 1,204`, and once these are found, `Names in 30 of 1,204`
-    pub fn short_numbers(&self) -> String {
-        if self.done < self.all {
-            return format!("Birds in {}", self.numbers());
+        Missing {
+            is_analyzing: true,
+            photos: part(self.done),
+            names: part(self.done.saturating_sub(self.unnamed)),
+            ..page
         }
-        if self.unnamed == 0 {
-            return "Almost done".into();
-        }
-        let (done, all) = (self.all - self.unnamed, self.all);
-        format!(
-            "Names in {} of {}",
-            grouped(done as u64),
-            grouped(all as u64)
-        )
     }
 
     /// Whether there is anything left to do for the photos.
@@ -398,7 +377,7 @@ impl Status {
         if self.lacks_program() {
             return false;
         }
-        let is_idle = matches!(self.state, State::Idle) && self.wait.text().is_none();
+        let is_idle = matches!(self.state, State::Idle);
         let is_fine = self.failed == 0
             && self.nameless.is_none()
             && self.trouble.is_none()
@@ -436,16 +415,18 @@ mod tests {
             state: State::Working,
             ..Status::default()
         };
-        let mut before = f32::MAX;
+        let mut before = None;
         // Birds and then names, in batches
         for (done, unnamed) in [(0, 0), (1, 1), (2, 2), (2, 1), (2, 0), (3, 1), (3, 0)] {
             (status.done, status.unnamed) = (done, unnamed);
-            let left = status.rest().seconds;
-            assert!(left > 0.0 && left < before, "{done}, {unnamed}");
-            before = left;
+            let missing = status.missing(Missing::default());
+            let left = (missing.photos.left(), missing.names.left());
+            assert!(!missing.is_empty() && before.is_none_or(|before| left < before));
+            before = Some(left);
         }
+        assert_eq!(before, Some((0, 0)));
         status.state = State::Idle;
-        assert_eq!(status.rest(), Rest::default());
+        assert!(status.missing(Missing::default()).is_empty());
     }
 
     #[test]

@@ -25,8 +25,8 @@ fn is_missing(_: &str) -> bool {
 #[derive(Default)]
 pub struct Fonts {
     files: Vec<(Typeface, Vec<u8>)>,
-    /// Those that the collage needs, and since when.
-    wanted: Vec<(Typeface, f64)>,
+    /// Those that the collage needs.
+    wanted: Vec<Typeface>,
     /// What each studio has.
     are_there: [Vec<Typeface>; 2],
 }
@@ -51,32 +51,27 @@ impl Fonts {
     }
 
     /// Asks for the files that the collage needs.
-    pub fn look(&mut self, needed: &[Typeface], time: f64) {
-        self.wanted.retain(|(font, _)| needed.contains(font));
-        for &font in needed.iter().filter(|font| !is_usual(**font)) {
-            if self.wanted.iter().all(|(wanted, _)| *wanted != font) {
-                self.wanted.push((font, time));
-            }
-            self.ask(font);
-        }
+    pub fn look(&mut self, needed: &[Typeface]) {
+        self.wanted = needed.to_vec();
+        self.wanted.retain(|font| !is_usual(*font));
+        self.waiting().into_iter().for_each(|font| self.ask(font));
     }
 
-    /// Those that the collage has to do without so far, and since when.
-    pub fn waiting(&self) -> Vec<(Typeface, f64)> {
+    /// Those that the collage has to do without so far.
+    pub fn waiting(&self) -> Vec<Typeface> {
         let mut waiting = self.wanted.clone();
-        waiting.retain(|(font, _)| self.file(*font).is_none());
+        waiting.retain(|font| self.file(*font).is_none());
         waiting
     }
 
     /// Whether the last download has failed. It is tried again a few seconds later.
     pub fn is_missing(&self) -> bool {
-        let waiting = self.waiting();
-        waiting.iter().any(|(font, _)| is_missing(font.name()))
+        self.waiting().iter().any(|font| is_missing(font.name()))
     }
 
     /// Before a studio makes a picture: gives it the files that it needs.
     pub fn bring(&mut self, desk: &Desk, place: Place) {
-        for (font, _) in &self.wanted {
+        for font in &self.wanted {
             let Some(file) = self.file(*font) else {
                 continue;
             };

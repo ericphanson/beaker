@@ -25,6 +25,7 @@ use crate::style::{
     blue, bold, field, ink, italic, pencil, rail, red, sans, serif, BODY, NAME, SMALL, STAGES,
     TITLE,
 };
+use crate::wait::Missing;
 use crate::widgets::{self, Button, Icon, Segmented};
 
 /// How many photos before and after the one that is shown are decoded ahead. A phone decodes none.
@@ -219,6 +220,17 @@ impl View for OnePhoto {
             let heads = heads.map(|head| parts::framed(seen.place, scale, head.bbox));
             let text = self.what_it_is(cx, bird, mark.part) + &how_sure(cx, bird, mark.part);
             parts::label(&painter, &mark, &text, room, &Vec::from_iter(heads));
+        }
+    }
+
+    fn missing(&self, cx: &Cx) -> Missing {
+        let photo = cx.nav.photo().map(|item| &cx.collection.photos[item.photo]);
+        let birds = photo.map_or(0, |photo| photo.birds().len());
+        let [birds, bones] = self.outlines.parts(birds, &cx.cuts);
+        Missing {
+            birds,
+            bones,
+            ..Missing::default()
         }
     }
 

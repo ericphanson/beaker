@@ -185,7 +185,10 @@ impl Replay {
         let cuts = self.gui.state().cuts.clone();
         let post = self.gui.state().post.clone();
         for cut in cuts.iter().filter(|cut| !cut.has_round) {
-            post.send(News::Cut(cut.number, Ok(cutout(cut, true).into())));
+            post.send(News::Told(
+                cut.number,
+                Told::Cutout(Ok(cutout(cut, true).into())),
+            ));
         }
         self.waited += 1;
         if self.waited < self.speed.pace {
@@ -198,13 +201,14 @@ impl Replay {
         if let Some(cut) = next {
             self.waited = 0;
             let given_up = self.given_up.map(|photo| source(photo).path);
-            post.send(match cut.has_cutout {
-                true => News::Joints(cut.number, None),
+            let told = match cut.has_cutout {
+                true => Told::Joints(None),
                 false if given_up.as_ref() == Some(&cut.path) => {
-                    News::Cut(cut.number, Err(NoCutout::Bird("no outline".into())))
+                    Told::Cutout(Err(NoCutout::Bird("no outline".into())))
                 }
-                false => News::Cut(cut.number, Ok(cutout(cut, false).into())),
-            });
+                false => Told::Cutout(Ok(cutout(cut, false).into())),
+            };
+            post.send(News::Told(cut.number, told));
         }
     }
 
