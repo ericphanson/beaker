@@ -446,7 +446,6 @@ function treeAudio() {
   sync();
 
   return {
-    seconds: () => audio.currentTime,
     pause(value) {
       paused = value;
       sync();

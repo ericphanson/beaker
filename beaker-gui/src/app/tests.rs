@@ -4576,7 +4576,7 @@ fn great_tree_can_switch_from_a_players_cutouts_to_the_included_birds_and_back()
     gui.state_mut().has_examples = false;
     gui.state_mut().paths = vec!["/birds/marsh".into()];
     gui.state_mut().apply(Action::Show(Over::Tree), &ctx);
-    gui.run_steps(4);
+    settle(&mut gui);
     click(&mut gui, "Pause");
     click(&mut gui, "?");
     click(&mut gui, "Use included birds");

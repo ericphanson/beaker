@@ -13,6 +13,7 @@ pub(super) struct Sound {
     output: OnceCell<Option<Output>>,
     paused: bool,
     next_bird: usize,
+    elapsed: f64,
     next_call: f64,
     next_music: f64,
 }
@@ -34,7 +35,7 @@ impl Sound {
         &mut self,
         world: &World,
         cast: &[Trait],
-        running: bool,
+        delta: Option<f32>,
         calls: bool,
         music: bool,
     ) {
@@ -44,7 +45,7 @@ impl Sound {
             }
             return;
         }
-        if !running {
+        let Some(delta) = delta else {
             if !self.paused {
                 if let Some(Some(output)) = self.output.get() {
                     output.pause(true);
@@ -52,12 +53,15 @@ impl Sound {
                 }
             }
             return;
-        }
+        };
         // A missing audio device shouldn't prevent playing the game, or cause a retry every frame.
         let Some(output) = self.output.get_or_init(playback::open) else {
             return;
         };
-        let now = output.seconds();
+        // Count unpaused frame time, including the quiet stretches when
+        // the native audio engine has no source and stops its own clock.
+        self.elapsed += f64::from(delta);
+        let now = self.elapsed;
         let was_calling = self.call.is_some();
         if !calls {
             self.call = None;
@@ -108,13 +112,9 @@ mod playback {
         engine::Engine,
         sound::Sound,
     };
-    use std::{cell::Cell, time::Instant};
 
     pub(super) struct Output {
         pub(super) engine: Engine,
-        // The engine's clock stops when its last sound is dropped, even between calls.
-        pub(super) elapsed: Cell<f64>,
-        pub(super) started: Cell<Option<Instant>>,
     }
 
     pub(super) struct Track {
@@ -126,27 +126,14 @@ mod playback {
     pub(super) fn open() -> Option<Output> {
         Some(Output {
             engine: Engine::new().ok()?,
-            elapsed: Cell::new(0.),
-            started: Cell::new(Some(Instant::now())),
         })
     }
 
     impl Output {
-        pub(super) fn seconds(&self) -> f64 {
-            self.elapsed.get()
-                + self
-                    .started
-                    .get()
-                    .map_or(0., |start| start.elapsed().as_secs_f64())
-        }
-
         pub(super) fn pause(&self, paused: bool) {
             if paused {
-                self.elapsed.set(self.seconds());
-                self.started.set(None);
                 let _ = self.engine.stop();
             } else {
-                self.started.set(Some(Instant::now()));
                 let _ = self.engine.start();
             }
         }
@@ -184,8 +171,6 @@ mod playback {
         fn tree_audio() -> Option<Audio>;
         type Audio;
         #[wasm_bindgen(method)]
-        fn seconds(this: &Audio) -> f64;
-        #[wasm_bindgen(method)]
         fn pause(this: &Audio, paused: bool);
         #[wasm_bindgen(method)]
         fn play(this: &Audio, bytes: &[u8], level: f32) -> Option<Source>;
@@ -209,9 +194,6 @@ mod playback {
     }
 
     impl Output {
-        pub(super) fn seconds(&self) -> f64 {
-            self.0.seconds()
-        }
         pub(super) fn pause(&self, paused: bool) {
             self.0.pause(paused);
         }
@@ -257,8 +239,6 @@ mod tests {
                 .no_device(2, SampleRate::Sr44100)
                 .build()
                 .unwrap(),
-            started: Default::default(),
-            elapsed: Default::default(),
         }
     }
 
@@ -317,9 +297,7 @@ mod tests {
             for _ in 0..seconds {
                 reader.read_pcm_frames_into(&mut second).unwrap();
             }
-            let output = sound.output.get().unwrap().as_ref().unwrap();
-            output.elapsed.set(output.seconds() + f64::from(seconds));
-            sound.update(&world, &cast, true, false, true);
+            sound.update(&world, &cast, Some(seconds as f32), false, true);
             sound.music.is_some()
         };
         assert!(advance(0));
@@ -336,22 +314,20 @@ mod tests {
             bird.seat = Some(0);
         }
         let mut sound = Sound::default();
-        sound.update(&world, &cast, false, true, true);
+        sound.update(&world, &cast, None, true, true);
         assert!(sound.output.get().is_none());
         assert!(sound.output.set(Some(offline())).is_ok());
-        sound.update(&world, &cast, true, true, true);
+        sound.update(&world, &cast, Some(0.), true, true);
         let first = sound.call.as_ref().unwrap().0;
         world.birds[first].seat = None;
-        sound.update(&world, &cast, true, true, true);
+        sound.update(&world, &cast, Some(0.), true, true);
         assert!(sound.call.is_none());
-        sound.update(&world, &cast, true, true, true);
+        sound.update(&world, &cast, Some(0.), true, true);
         assert!(sound.call.is_none());
-        let output = sound.output.get().unwrap().as_ref().unwrap();
-        output.elapsed.set(20.);
-        sound.update(&world, &cast, true, true, false);
+        sound.update(&world, &cast, Some(20.), true, false);
         assert_ne!(sound.call.as_ref().unwrap().0, first);
         assert!(sound.music.is_none());
-        sound.update(&world, &cast, true, false, false);
+        sound.update(&world, &cast, Some(0.), false, false);
         assert!(sound.call.is_none());
         assert!(sound.output.get().is_none());
     }

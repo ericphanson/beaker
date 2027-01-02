@@ -83,7 +83,7 @@ impl Tree {
         game.sound.update(
             &game.world,
             &game.cast.traits,
-            running,
+            running.then_some(delta.min(0.25)),
             game.calls,
             game.music,
         );
