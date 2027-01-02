@@ -24,6 +24,22 @@ A `World` is a pure calculation. It advances in fixed steps of 1/30 s, `World::s
 | `record.rs` | `Record` and `Input` |
 | `kit.rs`, `kit/` | Random games with rules that must always be true |
 
+## Pecking order
+
+`cargo run -p beaker-world --example pecking -- 22` prints a bough, five birds with their wishes, a hint for each move and the solution. This puzzle needs no `World`.
+
+Pass each bird's size in the picture and its optional traits to `pecking::Bird::new`. Call `Puzzle::make` with the birds, `Planted::perches()`, the canvas rectangle and a seed. Keep the plant to draw the result. Each `Place` gives the twig and the point where the feet go. Neighbors are consecutive places from left to right, even on different twigs. A bird can sit anywhere. A wish about food or feeding height uses only facts with a share of at least 30%. The wish itself is part of the game.
+
+An arrangement is a slice with one entry per bird in input order, either `Some(perch_index)` or `None`. For each wish, `answer` checks the birds it mentions and `reason` gives a sentence to show. `Puzzle::hint` returns a forced move and the indices of the wishes that prove it. If the arrangement has no completion, it gives no hint. The hardest hint determines the difficulty. It uses at most one wish (`Single`), two (`Pair`) or more (`Chain`).
+
+To count solutions for five birds and compare ten-bird puzzles and their difficulty across platforms, run the following commands. Both programs also time the ten-bird puzzles.
+
+```bash
+cargo build --profile fast -p beaker-world --example browser --target wasm32-unknown-unknown
+cargo run --profile fast -p beaker-world --example pecking -- measure 20000 1000 |
+    node beaker-world/examples/pecking/compare.mjs "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/fast/examples/browser.wasm"
+```
+
 ## Scripts and scenes
 
 Without any input, a bird follows its script: a function from the step to a `State`. In a scene or a moving collage, this is the loop that beaker has planned, so a film without inputs is the same as before, down to the pixel. `Scene::with_inputs` plays the world for the length of the film. Afterwards, `Scene::states` returns the states of the world instead of the loop, and everything that draws them stays as it is. The random games that have no scene use a simple `Habit` as the script: the bird rests at home and goes for a walk from time to time.

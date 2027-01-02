@@ -21,3 +21,11 @@ pub extern "C" fn play(seed: u32) -> u32 {
 pub extern "C" fn number(step: u32) -> u64 {
     NUMBERS.lock().unwrap()[step as usize]
 }
+
+#[path = "pecking/sample.rs"]
+mod sample;
+
+#[no_mangle]
+pub extern "C" fn pecking(seed: u32) -> u64 {
+    sample::check(seed.into())
+}

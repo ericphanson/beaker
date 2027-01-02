@@ -14,6 +14,7 @@ mod floor;
 mod fly;
 mod go;
 pub mod kit;
+pub mod pecking;
 mod record;
 mod state;
 mod visit;
