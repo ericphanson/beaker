@@ -47,7 +47,7 @@ impl std::fmt::Display for Flaw {
             Flaw::Headless => "its head cannot be seen",
             Flaw::Blurred => "too blurred",
             Flaw::TooSmall => "too small",
-            Flaw::CutOff => "cut off by the edge of the photo",
+            Flaw::CutOff => "cut off",
         })
     }
 }

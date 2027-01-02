@@ -359,3 +359,39 @@ One AI model chose the limit and looked at the birds, so the check isn't indepen
 beaker detect --json photos/ | jq -r 'def area: (.x2 - .x1) * (.y2 - .y1);
   .photo as $photo | .birds[]? | select(.head and (.head.bbox | area) > 0.25 * (.bbox | area)) | "\($photo) \(.number)"'
 ```
+
+# Birds that go on beyond their box
+
+The cutout of a bird ends at the detector's box ([why](../../models/cutout/evaluation/RESULTS.md#ablation-of-the-rules)). If the box is too
+small, a part of the bird is missing, for example half of the head, and the cutout has a straight edge there. On 2 January 2027 we looked for
+a way to find such birds. The cutout model also sees what is outside the box, so beaker can tell whether the bird goes on there: it has to
+cross a side of the box over at least 10% of the box's longer side, and to reach at least 4% further.
+
+We compared this with the outlines of the 2,637 validation photos for cutouts. We chose the limits on one half of the photos and then used
+the other half once. By the outlines, a bird is cut off if it crosses a side over at least 5% and reaches at least 5% further.
+
+| Photos | Birds | Counted as cut off | Rightly, by the outlines | Whole birds lost | Cut-off birds that remain |
+|---|---|---|---|---|---|
+| To choose the limits | 1,890 | 22 | 13 | 9 (0.5%) | 214 of 227 |
+| To check them | 1,627 | 19 | 10 | 9 (0.6%) | 118 of 128 |
+
+We also looked at 333 public-domain photos with 1,547 birds. Of the 821 with a head, 22 are newly counted as cut off. 17 of them lack a part of
+the head, a wing or the tail, or have a piece of another bird attached to them, and 5 are whole or nearly so.
+
+- **In collages and scenes, such a bird now counts as cut off,** like one at the edge of the photo. Beaker takes another bird if there is one,
+  and everybody can still add it by hand. Birds that are cut out together because they overlap aren't checked.
+- **Most birds that are cut off by their box remain.** The cutout model usually stops at the box, too, so nothing in the cutout shows that a part
+  is missing.
+- **The cutout itself stays as it is.** Keeping the parts outside the box would complete some birds, but in flocks it is often the next bird. On
+  the first half of the photos, it rescued no cutout and spoiled one.
+- **It is not enough that the cutout touches the box.** With a limit of 20% of the longer side, this finds 7 cut-off birds and loses 6 whole ones
+  on the first half.
+
+One AI model chose the limits and looked at the birds, and the two cormorants that led to this rule are among the 22.
+
+## Blurred birds beside sharp ones
+
+We also tried to leave out the blurred birds of a photo that has sharp ones, with the sharpness that beaker already measures (`detail`). In 92
+public-domain photos with at least two good birds, 25 birds have less than a third of the detail of the best bird in their photo. Four of
+them are in the photo that gave us the idea. Of the other 21, 8 are really blurred, and 13 aren't more blurred than the best one: they are
+silhouettes, or have their heads tucked into their backs. `blur` has the same problem. So beaker doesn't use such a rule.

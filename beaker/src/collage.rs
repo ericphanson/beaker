@@ -115,7 +115,7 @@ async fn cut_group(
     let (width, height) = photo.pixels.dimensions();
     // What comes below is about the part of the photo that starts at this corner, after scaling it.
     let (mut corner, mut scale) = ([0; 2], 1.0);
-    let (mut least, mut place) = (0.0, None);
+    let (mut least, mut place, mut goes_on) = (0.0, None, [false; 4]);
     let ready = photo.with_alpha().zip(photo.alpha.clone());
     let (pixels, mask) = if let Some(ready) = ready {
         ready
@@ -139,7 +139,11 @@ async fn cut_group(
             BBox::new(x1, y1, x2, y2)
         }));
         least = LEAST_SPAN * boxes.iter().map(|b| b.area()).sum::<f32>();
-        let mask = cutter.mask_of(&seen, Some(&boxes)).await?;
+        let (mask, beyond) = cutter.mask_of(&seen, Some(&boxes)).await?;
+        // Of several birds, the one beside it is there, too.
+        if birds.len() == 1 {
+            goes_on = beyond;
+        }
         let cutout = cut(&seen, &mask);
         place = Some(seen);
         (cutout, mask)
@@ -171,7 +175,7 @@ async fn cut_group(
     };
     let about = About {
         part: Some(part(&shown, width)),
-        at_edge: at_edge.map(|at_edge| at_edge && !is_trimmed),
+        at_edge: std::array::from_fn(|side| at_edge[side] && !is_trimmed || goes_on[side]),
         surroundings: place.and_then(|place| surroundings(&place, &mask, &bounds)),
         ..about(birds, [shown.x as f32, shown.y as f32], scale)
     };
