@@ -1,7 +1,7 @@
 # How fast the website is
 
 The website should be quick to open and easy to use on a slow connection and an old phone. This page defines what we measure,
-explains how, and has the results for each version. [web.md](../../docs/development/web.md#fast-on-slow-connections) describes what made the website faster,
+explains how, and has the results for each version. [RESULTS.md](RESULTS.md#fast-on-slow-connections) describes what made the website faster,
 and what is left to do.
 
 ## What we measure

@@ -44,6 +44,10 @@ Standard terms like these need no explanation: output directory, stdin and stdou
 - Use tables for reference and prose for explanations. Choose headings that people would search for, such as Installation, Usage, Output files, Limitations and Development.
 - Being concise means leaving things out, not squeezing them together. Remove details that users don't need, or move them to another page and link to it. Give the rest enough room to be clear.
 
+## What belongs in `docs/`
+
+A page in `docs/` describes what is true now, for one kind of reader: `guide/` is for people who use beaker, and `development/` for those who change it. Measurements and ideas that we rejected go to `evaluation/`, or to the directory of a model in `models/`. They are moved there and not shortened, because we want to keep them. If the reason for a decision matters to somebody who changes the code, give it in one or two sentences with a link to the report. Whenever you add something to a page, look for what can go.
+
 ## Help texts and messages
 
 - Describe an option in one line, in the imperative or as a noun phrase, like other command-line tools do: "Output directory (default: next to each photo)", "Minimum confidence for birds".

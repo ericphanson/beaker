@@ -1,6 +1,6 @@
 # Working on beaker
 
-[docs/development/architecture.md](docs/development/architecture.md) describes the structure of the code and its design principles. Read [docs/development/writing.md](docs/development/writing.md) before you write documentation, help texts, messages, reports or comments. [docs/development/retrospectives](docs/development/retrospectives/README.md) explains why some of the rules on this page exist.
+[docs/README.md](docs/README.md) lists all documentation by who it is for. Before you change code, read [architecture.md](docs/development/architecture.md), which describes its structure and design principles. Before you write documentation, help texts, messages, reports or comments, read [writing.md](docs/development/writing.md).
 
 ## What beaker should be
 
@@ -46,7 +46,8 @@ cargo run --profile fast --bin beaker -- boxes example.jpg
 | `beaker-gui/` | The GUI for the desktop and the website |
 | `beaker-engine/`, `beaker-web/` | Running the models in browsers |
 | `models/` | Everything about the models, with a directory for each: `training/` has the code, logs and training curves, and `evaluation/` has the plans, labels and results. `models/README.md` summarizes what the models can do |
-| `evaluation/` | Evaluation of the hand-written rules that are not about one model, and measurements of speed |
+| `docs/` | `guide/` for people who use beaker, and `development/` for those who change it |
+| `evaluation/` | Evaluation of the hand-written rules that are not about one model, measurements of speed, and experiments |
 | `scripts/`, `tools/` | Scripts that make the files we ship, and scripts for GPUs, datasets and releases of models |
 | `archive/` | Code of the models that beaker no longer uses, and old experiments |
 

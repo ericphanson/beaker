@@ -11,8 +11,6 @@ This page has the details that are too long for the [README](../../README.md). T
 - [Settings of the layouts and patterns](#settings-of-the-layouts-and-patterns)
 - [Speed and devices](#speed-and-devices)
 - [Models](#models)
-- [Upgrading from 0.7](#upgrading-from-07)
-- [Upgrading from 0.6](#upgrading-from-06)
 
 ## Input files
 
@@ -198,36 +196,3 @@ You can replace each model with your own ONNX file. `detect`, `identify`, `cull`
 The options and variables for the cutout model also apply to `cutout --any-subject`, which otherwise uses a model of its own.
 
 The model has to have the same inputs and outputs as the one it replaces, but a cutout model without the input for the bounding box works as well. The models for joints and for water and ground are additions to the detector and only work with the version for which they were made, so `animate` and `detect --joints` can't be used with another detector. [`models/species/training/README.md`](../../models/species/training/README.md#onnx-file) documents them for the species model. Beaker refuses species models that were made for version 0.8.0 or earlier, because they expect another value for an unknown location. `tools/finish.py identify OLD.onnx --name NAME --out DIR` in [beaker's repository](../../tools/finish.py) converts them. `beaker version` shows which models and environment variables are in use, and the [JSON output](json.md) says which version, model and options each result comes from.
-
-## Upgrading from 0.8
-
-- **Birds made of birds:** In `--layout mosaic`, the small birds keep the colors of their photos, and nothing of the photo of the large bird is in the picture. So the setting `--adjust tint` is gone. The large bird isn't one of the small ones, and birds that don't help to make it are left out. The [JSON output](json.md) lists those under `left_out`.
-- **Silhouette:** `--layout silhouette` no longer takes the outline of the first photo, but chooses a bird whose outline is easy to recognize. Use `--main PHOTO` for a certain one.
-
-## Upgrading from 0.7
-
-- **Results:** The detector, the species model and the quality model are new, so you will get slightly different bounding boxes, names, confidences and scores. Beaker downloads the new models the first time it needs them. Each record in the [JSON output](json.md) now says in `made_by` which version and model it comes from.
-- **Sharpness:** Beaker only calls a head "sharp" or "blurred" if this is clear, and no longer calls any head "soft". The limits are new, too, and depend on the [detail](../../README.md#what-the-results-mean) instead of the blur score. Most heads get neither label. In that case, the output only shows the numbers, as in `head (blur 43, detail 8.7)`, and the `verdict` in the [JSON output](json.md) is `uncertain`. The blur score and the detail are calculated as before, but can differ a little, because the new detector draws slightly different boxes around the heads. `cull` and `collage` can therefore choose other photos, too. Scripts that select sharp birds by the `verdict` will find fewer of them, so use a limit for the `detail` instead, such as 11.5.
-
-## Upgrading from 0.6
-
-The command line changed in version 0.7:
-
-| 0.6 | 0.7 |
-|---|---|
-| `cargo install --git ... beaker` | `cargo install --git ... beaker-cli` |
-| `beaker detect --crop=head` | `beaker crop --part head` |
-| `beaker detect --bounding-box` | `beaker boxes` |
-| `beaker detect -c 0.6` | `beaker detect --confidence 0.6` |
-| `--output-dir DIR` | `-o DIR`, or `--output DIR` |
-| `--metadata`, `--metadata-index FILE` | `--json > FILE` |
-| `--force` | removed. Beaker replaces its own earlier output, but no other files |
-| `beaker cutout --background-color "255,255,255,255"` | `beaker cutout --background white` |
-| `beaker cutout --save-mask` | `beaker cutout --mask` |
-| `beaker cutout --alpha-matting`, `--post-process` | removed |
-| `beaker detect --refine-detection-quality` | removed. `detect` always measures the sharpness of each head |
-| `beaker quality --save-heatmap`, and the options for tuning the score | removed |
-
-- **Position of options:** `--recursive` and `--permissive` now have to come after the command, as in `beaker detect --recursive photos/`.
-- **File names:** Crops are saved as `photo_crop-head.jpg` (previously `photo_crop_head.jpg`), and copies with bounding boxes as `photo_boxes.jpg` (previously `photo_bounding-box.jpg`).
-- **Results:** The detector and the cutout model are new, and there is a new blur score, so you will get different detections, confidences and cutouts.

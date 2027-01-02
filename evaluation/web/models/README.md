@@ -1,6 +1,6 @@
 # Beaker's models in a browser: scripts
 
-These scripts prepare the models for a web page and make the measurements in [docs/development/web.md](../../../docs/development/web.md).
+These scripts prepare the models for a web page and make the measurements in [RESULTS.md](../RESULTS.md#onnx-runtime-web).
 
 `setup.sh` prepares a work directory with the models, ONNX Runtime Web and the browsers, on an Ubuntu machine that you can throw away. Run
 everything else inside that directory, on a machine that does nothing else while you measure time:
@@ -78,7 +78,7 @@ The results by kind of error are in [`gpu-errors.json`](gpu-errors.json), and th
 
 ## The benchmark page
 
-`build_bench.py` writes `bench/index.html`, a page that times all models on wasm and WebGPU and shows the result as text. Threads and WebGPU
+`build_bench.py` writes `bench/index.html`, a page that times all models on wasm and WebGPU, checks the answers, and shows the result as text. If the browser closes the page for lack of memory, it says during which model. It is from December 2026: its cutout model is BiRefNet_lite, which it skips on the CPU of a phone. Threads and WebGPU
 need HTTPS or localhost. To try it on this computer:
 
 ```bash

@@ -43,8 +43,6 @@ cargo install --git https://github.com/ericphanson/beaker beaker-cli
 
 Beaker downloads each model the first time a command needs it. The detector (13 MB) is used by every command except `quality`. `identify` needs another 21 MB, `cutout`, `collage` and `animate` another 3 MB (`animate` also uses the model of `identify`, and so does `collage` if it shows names), `quality` 2 MB, and `animate` and `detect --joints` 1 MB. To download everything in advance, run `beaker models --download`.
 
-If you are upgrading, read what has changed since [version 0.7](./docs/guide/reference.md#upgrading-from-07) or [version 0.6](./docs/guide/reference.md#upgrading-from-06), where many options had other names.
-
 ## Quick start
 
 ```bash
@@ -512,9 +510,10 @@ just ci          # all checks and tests, as in CI
 
 | Directory | Contents |
 |---|---|
-| [`beaker/`](./beaker/) | The Rust library ([architecture](./docs/development/architecture.md)) |
+| [`docs/`](./docs/README.md) | All documentation, by who it is for |
+| [`beaker/`](./beaker/) | The Rust library |
 | [`beaker-cli/`](./beaker-cli/) | The command-line tool |
-| [`beaker-gui/`](./beaker-gui/) | The GUI ([how it is built](./docs/development/gui.md)) |
+| [`beaker-gui/`](./beaker-gui/) | The GUI for computers and the website |
 | [`models/`](./models/README.md) | Data, training and evaluation of the models |
 | [`evaluation/`](./evaluation/README.md) | Tests of the hand-written rules |
 | [`archive/`](./archive/) | Code of the models that beaker no longer uses, and old experiments |
