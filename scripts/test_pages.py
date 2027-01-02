@@ -220,6 +220,16 @@ class Pages(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             self.assemble()
 
+    def test_unpacked_limit_counts_the_contents_of_every_file(self):
+        data = archive({"index.html": b"x" * 1000, "tree": b"y" * 100})
+        self.assertLess(len(data), 1000)
+        with patch.object(pages, "BUILD_LIMIT", 1099):
+            with self.assertRaisesRegex(ValueError, "1100 bytes"):
+                pages.unpack(data, self.site)
+        with patch.object(pages, "BUILD_LIMIT", 1100):
+            pages.unpack(data, self.site)
+        self.assertEqual((self.site / "tree").stat().st_size, 100)
+
     def test_bad_builds_do_not_stop_the_others(self):
         hello = {"index.html": "hello"}
         bad = {

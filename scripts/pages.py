@@ -31,7 +31,8 @@ MARK = "<!-- preview -->"
 NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*")
 
 MB = 1_000_000
-BUILD_LIMIT, MODEL_LIMIT = 100 * MB, 100 * MB
+ARCHIVE_LIMIT, MODEL_LIMIT = 100 * MB, 100 * MB
+BUILD_LIMIT = 110 * MB  # Unpacked, including the game and its art and sound.
 SITE_LIMIT = 900 * MB  # GitHub allows 1 GB
 FILE_COUNT_LIMIT = 500
 
@@ -143,7 +144,7 @@ def add(artifact, folder, site):
             not artifact["expired"], "the build has expired, run the workflow Web again"
         )
         folder.mkdir(parents=True)
-        unpack(gh(f"actions/artifacts/{artifact['id']}/zip", limit=BUILD_LIMIT), folder)
+        unpack(gh(f"actions/artifacts/{artifact['id']}/zip", limit=ARCHIVE_LIMIT), folder)
         add_models(folder, site)
         size = sum(file.stat().st_size for file in site.rglob("*") if file.is_file())
         require(size <= SITE_LIMIT, "the site has no room for it")
