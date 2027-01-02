@@ -153,6 +153,7 @@ struct Player {
     lens: String,
     bird: Option<usize>,
     page: String,
+    review: Option<(World, Option<usize>, String)>,
     message: String,
     mark: Option<usize>,
     pin: Option<[i32; 2]>,
@@ -186,6 +187,7 @@ impl Game {
                 Some((world, saved.learned, saved.guide))
             })
             .unwrap_or_else(|| (World::new(1, &cast.traits), 0, true));
+        let dead = world.summary(&cast.traits)["dead"] == true;
         Self {
             world,
             learned,
@@ -197,7 +199,7 @@ impl Game {
             speed: 1,
             fraction: 0.,
             paused: crate::is_calm(),
-            dead: false,
+            dead,
             failed: false,
         }
     }
@@ -241,6 +243,7 @@ impl Game {
         self.player.pin = None;
         self.player.mark = None;
         self.player.page.clear();
+        self.player.review = None;
         self.player.dragging = None;
     }
 
@@ -330,6 +333,13 @@ impl Game {
                 self.player.pending = Some(Pending::Restart);
                 self.player.message = "Start a new tree and replace this one?".into();
             }
+            _ if key.starts_with("review/") => {
+                let year = key[7..].parse().unwrap_or_default();
+                if let Some((view, bird, detail)) = self.review(year) {
+                    self.player.review = Some((view, bird, detail));
+                    self.player.page = key.to_owned();
+                }
+            }
             _ if key.starts_with("eyes/") => {
                 self.choose(None);
                 self.player.lens = "Bird".into();
@@ -341,6 +351,19 @@ impl Game {
             }
             _ => self.player.page = key.to_owned(),
         }
+    }
+
+    fn review(&self, year: u32) -> Option<(World, Option<usize>, String)> {
+        if year == 0 {
+            let (view, bird) = self.world.morning_visit(&self.cast.traits)?;
+            return Some((view, bird, "Dawn watch".into()));
+        }
+        let ring = self.world.rings.iter().find(|r| r.year == year)?;
+        let plate = ring.plate.as_ref()?;
+        let view = self
+            .world
+            .rewind(&self.cast.traits, plate.edits, plate.frame)?;
+        Some((view, plate.bird, plate.story.clone()))
     }
 
     fn gesture(&mut self, view: View, start: Pos2, end: Pos2) {
@@ -423,5 +446,62 @@ impl Game {
                 ..Default::default()
             },
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{pos2, vec2};
+
+    #[test]
+    fn great_tree_prices_and_replays_the_drag_the_player_saw() {
+        let dir = tempfile::tempdir().unwrap();
+        let open = || Game::open(Cast::new(Vec::new()), Some(dir.path().into()));
+        let mut game = open();
+        let area = Rect::from_min_size(pos2(40., 80.), vec2(345., 545.));
+        let view = game.camera(area, "fit").view(area);
+        let before = game.world.clone();
+        let tip = game.world.sites[beaker_tree::BANK].wood(1000);
+        let start = view.point(tip.into());
+        let next = view.point([tip.0 + 220, tip.1 + 65]);
+        game.choose(Some(Tool::Grow));
+        game.gesture(view, start, next);
+        let Some(Pending::Edit(input, cost)) = game.player.pending else {
+            panic!("{}", game.player.message)
+        };
+        assert_eq!(input.site, beaker_tree::BANK);
+        game.tick(0.25);
+        assert_eq!(game.world, before);
+        game.confirm();
+        assert_eq!(game.world.sap, before.sap - cost);
+        assert!(game.world.limb_count() > before.limb_count());
+        let mut reloaded = open();
+        assert_eq!(reloaded.world, game.world);
+        reloaded.ask_undo();
+        assert_eq!(reloaded.world, before);
+        assert_eq!(open().world, before);
+    }
+
+    #[test]
+    fn great_tree_tapping_the_first_landing_opens_the_visitors_page() {
+        let mut game = Game::open(Cast::new(Vec::new()), None);
+        let area = Rect::from_min_size(Pos2::ZERO, vec2(960., 720.));
+        let view = game.camera(area, "fit").view(area);
+        let ctx = egui::Context::default();
+        for _ in 0..beaker_tree::DAY / beaker_tree::PULSE {
+            game.world.advance(beaker_tree::PULSE, &game.cast.traits);
+            let lesson = game.lesson();
+            if let Ok(point) = serde_json::from_value(lesson["target"].clone()) {
+                let at = view.point(point);
+                game.gesture(view, at, at);
+                assert_eq!(game.player.page, lesson["action"]);
+                let data = game.world.panel(&game.player.page, &game.cast.traits);
+                let j = data["bird"].as_u64().unwrap() as usize;
+                assert!(!game.cast.sprite(&ctx, j).visitor.skin.triangles.is_empty());
+                return;
+            }
+        }
+        panic!("no visitor in the first day");
     }
 }

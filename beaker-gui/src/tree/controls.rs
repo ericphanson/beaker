@@ -85,7 +85,7 @@ impl Game {
             self.book(ui, area, field);
             return false;
         }
-        self.map(ui, view, camera, &lesson);
+        self.map(ui, view, camera, &lesson, &summary);
         let top = area.with_max_y(field.top());
         let bottom = area.with_min_y(field.bottom());
         let exit = self.header(ui, top, &summary);
@@ -177,7 +177,14 @@ impl Game {
         exit
     }
 
-    fn map(&mut self, ui: &mut Ui, view: View, mut camera: Camera, lesson: &Value) {
+    fn map(
+        &mut self,
+        ui: &mut Ui,
+        view: View,
+        mut camera: Camera,
+        lesson: &Value,
+        summary: &Value,
+    ) {
         let area = view.area;
         let p = ui.painter().with_clip_rect(area);
         let response = ui.allocate_rect(area, Sense::click_and_drag());
@@ -286,14 +293,19 @@ impl Game {
                 span,
             });
         }
-        if let Some(warning) = summary_warning(self) {
+        let warning = if self.failed {
+            Some("Could not save your tree on this device.")
+        } else {
+            summary["health"].as_str()
+        };
+        if let Some(warning) = warning {
             let r = rect(
                 pos2(left, area.top() + 8.),
                 (area.width() - 20.).min(440.),
                 42.,
             );
             p.rect_filled(r, 6., INK);
-            words(ui, r.shrink2(vec2(8., 0.)), &warning, medium(15.), GOLD);
+            words(ui, r.shrink2(vec2(8., 0.)), warning, medium(15.), GOLD);
         }
     }
 
@@ -387,6 +399,9 @@ impl Game {
             }
             .into();
         }
+        if let Some(Pending::Edit(_, cost)) = self.player.pending {
+            message = message.replace(&format!(" · {cost} sap"), "");
+        }
         let mut line = band;
         let h = (band.height() - 6.).min(40.);
         if !button_text.is_empty() {
@@ -426,15 +441,6 @@ impl Game {
             if action.is_empty() { PAPER } else { GOLD },
         );
     }
-}
-
-fn summary_warning(game: &Game) -> Option<String> {
-    if game.failed {
-        return Some("Could not save your tree on this device.".into());
-    }
-    game.world.summary(&game.cast.traits)["health"]
-        .as_str()
-        .map(String::from)
 }
 
 impl Game {
@@ -480,6 +486,11 @@ impl Game {
                 "rows": (["Light","Water","Food","Cover","Noise","Flights","Clear"].map(|name|
                     json!({"title":name,"key":format!("set/{name}"),"detail":beaker_tree::scene::words(name).join("   ·   ")})))
             }),
+            _ if self.player.review.is_some() => {
+                let (view, j, detail) = self.player.review.as_ref().unwrap();
+                json!({"title":beaker_tree::date(view.frame),"detail":detail,"back":"rings",
+                    "rows":j.map(|j|json!({"key":format!("bird/{j}"),"title":self.cast.traits[j].name})).into_iter().collect::<Vec<_>>()})
+            }
             _ => self.world.panel(&key, &self.cast.traits),
         };
         let mut next = None;
@@ -518,7 +529,26 @@ impl Game {
             .auto_shrink(false)
             .show(&mut page, |ui| {
                 ui.spacing_mut().item_spacing.y = 6.;
-                if let Some(j) = data["bird"].as_u64() {
+                if let Some((view, bird, _)) = &self.player.review {
+                    let width = ui.available_width();
+                    let (area, _) =
+                        ui.allocate_exact_size(vec2(width, width * 0.75), Sense::hover());
+                    let camera = view.portrait(
+                        &self.cast.traits,
+                        &self.cast.art,
+                        area.aspect_ratio(),
+                        *bird,
+                    );
+                    let camera: Camera = serde_json::from_value(camera).unwrap();
+                    let frame =
+                        view.picture(&self.cast.traits, &self.cast.art, &Default::default());
+                    self.plates.draw(
+                        &ui.painter_at(area),
+                        camera.view(area),
+                        &frame,
+                        &mut self.cast,
+                    );
+                } else if let Some(j) = data["bird"].as_u64() {
                     let sprite = self.cast.sprite(ui.ctx(), j as usize);
                     let scale = (body.width() / sprite.texture.resolution_vec2().x)
                         .min(135. / sprite.texture.resolution_vec2().y);

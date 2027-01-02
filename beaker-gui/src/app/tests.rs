@@ -4550,3 +4550,17 @@ fn a_sheet_with_a_text_field_stays_where_it_is_above_a_keyboard() {
         "{place}"
     );
 }
+
+#[test]
+fn great_tree_works_without_photos_and_returns_to_the_start_page() {
+    let mut gui = gui(PHONE, Vec::new(), Folders::default());
+    let start = gui.state().nav.address();
+    click(&mut gui, "Play The Great Tree");
+    assert!(gui.state().has_motion());
+    click(&mut gui, "Pause");
+    assert!(!gui.state().has_motion());
+    click(&mut gui, "Book");
+    click(&mut gui, "Close");
+    click(&mut gui, "Back");
+    assert_eq!(gui.state().nav.address(), start);
+}
