@@ -334,3 +334,28 @@ the end of the detected bill. The
 shrunk photos aren't real photos of distant birds, which are also blurred by the air and by the camera. We didn't test the rule for birds
 that look at us, which still have no direction. The measurements are in [`looks.csv`](looks.csv), and [`looks.py`](looks.py) computes the
 table.
+
+# Hidden birds in flocks
+
+When the GUI takes several birds from one photo, some of them are behind others, so that only the head and the neck can be seen. Their
+cutouts are in one piece, so the rules for missing parts don't notice it. But the head then covers a large part of the bird's box. On
+2 January 2027 we chose a limit for `head box area / bird box area`, and checked it once with other photos. All birds have a confidence of
+at least 0.7 and don't touch the edge of the photo.
+
+| Photos | Birds | Above 0.25 |
+|---|---|---|
+| To choose the limit: 195 public-domain photos with one whole bird | 195 | 0 (the largest is 0.23) |
+| To choose the limit: 5 photos of flocks | 57 | 6, which all show little more than the head |
+| To check it: 122 other photos with 2 to 154 birds | 662 | 22. We looked at 17, at most two of each photo: 13 are mostly hidden, 4 are whole |
+
+- **The GUI doesn't take birds above 0.25 as second birds of a photo.** The first bird of a photo isn't affected, and everybody can add the
+  others under "Choose birds".
+- **It is a rule for the worst cases only.** Birds whose legs or tails are hidden are still taken.
+- The four whole birds swim or fly, or are chicks with large heads.
+
+One AI model chose the limit and looked at the birds, so the check isn't independent. To list the birds above the limit in your own photos:
+
+```bash
+beaker detect --json photos/ | jq -r 'def area: (.x2 - .x1) * (.y2 - .y1);
+  .photo as $photo | .birds[]? | select(.head and (.head.bbox | area) > 0.25 * (.bbox | area)) | "\($photo) \(.number)"'
+```

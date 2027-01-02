@@ -988,7 +988,7 @@ pub struct Decorated {
 /// Which birds beaker chooses.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Source {
-    /// One of each species, or of each series if there are few species.
+    /// One of each species, or if there are few species, all good birds in the best photo of each series.
     #[default]
     Auto,
     Species,

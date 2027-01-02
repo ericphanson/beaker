@@ -178,7 +178,12 @@ impl Cutout {
     }
 
     pub fn bird(self) -> Option<Bird> {
-        Bird::new(self.pixels, self.about)
+        let mut bird = Bird::new(self.pixels, self.about)?;
+        if self.is_round {
+            // The side of a small, flat oval looks like the straight edge at which a cutout ends where the bird does not.
+            bird.is_cut = [false; 4];
+        }
+        Some(bird)
     }
 
     /// The bird with few pixels, which is measured quickly. In units, it is the same.
@@ -226,6 +231,26 @@ mod tests {
         let cutout = Cutout::stored(&bytes, bounds, photo.pixels.width(), &bird).unwrap();
         let [round, cutout] = [round, cutout].map(|cutout| cutout.bird().unwrap());
         assert_eq!(round.gaze, cutout.gaze);
+    }
+
+    /// Before its cutout is there, nobody knows whether something is missing of a bird.
+    #[test]
+    fn nothing_is_missing_of_a_round_piece() {
+        let (file, _, mut bird) = examples::birds().remove(0);
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
+        let photo = Photo {
+            pixels: image::RgbImage::new(1000, 1000),
+            ..beaker::photo::read(&folder.join(file)).unwrap()
+        };
+        for (width, height) in [(20.0, 20.0), (90.0, 40.0), (40.0, 90.0), (900.0, 60.0)] {
+            let bbox = &mut bird.body.bbox;
+            (bbox.x1, bbox.x2) = (50.0, 50.0 + width);
+            (bbox.y1, bbox.y2) = (50.0, 50.0 + height);
+            let round = Cutout::round(&photo, &bird).unwrap();
+            for bird in [round.small(), round.bird()] {
+                assert_eq!(bird.unwrap().missing_part(), None, "{width} by {height}");
+            }
+        }
     }
 
     /// Otherwise a print draws the eyes next to the birds.

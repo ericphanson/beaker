@@ -4,8 +4,9 @@
 use std::collections::VecDeque;
 
 use beaker::collage::joints::Joints;
+use beaker::species::Rank;
 
-use super::steady::{cutout, records, source};
+use super::steady::{cutout, flock, records, source};
 use super::*;
 use crate::collage::studio::native::by_hand::{random, LEFT, SEED};
 use crate::settings::Layer;
@@ -29,8 +30,14 @@ enum Act {
     Add(usize),
 }
 
+/// So many birds are in the first photo if there are few species. With those of the other photos, they are more than a phone
+/// has room for.
+const FLOCK: usize = 20;
+
 struct Visit {
     gui: Gui<'static>,
+    /// Whether beaker doesn't know the species, so that it takes all birds of a photo.
+    has_flock: bool,
     records: Vec<Record>,
     /// The photos that are not analyzed yet.
     left: Vec<usize>,
@@ -46,7 +53,7 @@ struct Visit {
 }
 
 impl Visit {
-    fn new(photos: usize) -> Self {
+    fn new(photos: usize, has_flock: bool) -> Self {
         let mut gui = gui_at(10.0, PHONE, Vec::new(), Folders::default());
         // The page of a photo also needs the outlines and the bones of its birds.
         let settings = &mut gui.state_mut().settings;
@@ -58,6 +65,7 @@ impl Visit {
         }
         let mut visit = Self {
             gui,
+            has_flock,
             records: Vec::new(),
             left: Vec::new(),
             has_ended: false,
@@ -74,7 +82,15 @@ impl Visit {
 
     /// Opens so many photos, as `App::open` does, but without its workers. Those that were open are known already.
     fn open(&mut self, count: usize) {
-        let known = std::mem::replace(&mut self.records, records(count));
+        let mut records = records(count);
+        if self.has_flock {
+            flock(&mut records[0], FLOCK);
+            let birds = records.iter_mut().flat_map(|record| &mut record.birds);
+            for species in birds.flatten().filter_map(|bird| bird.species.as_mut()) {
+                (species.rank, species.name) = (Rank::Bird, None);
+            }
+        }
+        let known = std::mem::replace(&mut self.records, records);
         let known = Vec::from_iter((0..).zip(known).filter(|(k, _)| !self.left.contains(k)));
         let app = self.gui.state_mut();
         if count > 0 && !app.paths.is_empty() {
@@ -266,9 +282,9 @@ impl Visit {
 }
 
 /// Plays the same acts, each after so many photos, while everything arrives as this seed says.
-fn play(seed: u64, acts: &[(usize, Act)]) -> (Kind, Vec<Item>, usize) {
+fn play(seed: u64, has_flock: bool, acts: &[(usize, Act)]) -> (Kind, Vec<Item>, usize) {
     SEED.set(Some(seed * 0x9E37_79B9 + 1));
-    let mut visit = Visit::new(9);
+    let mut visit = Visit::new(9, has_flock);
     for (wait, act) in acts {
         for _ in 0..*wait {
             visit.frame();
@@ -339,7 +355,7 @@ fn a_visit_ends_well_whatever_arrives_first() {
     for seed in first..first + count {
         let acts = some_acts(seed);
         let ends = std::thread::scope(|scope| {
-            let play = |order: u64| play(1000 * order + seed, &acts);
+            let play = |order: u64| play(1000 * order + seed, seed % 2 == 1, &acts);
             let plays = [1, 2].map(|order| scope.spawn(move || play(order)));
             plays.map(|play| play.join().map_err(text_of))
         });
@@ -371,7 +387,7 @@ fn a_visit_ends_well_whatever_arrives_first() {
 #[test]
 fn an_answer_to_an_old_question_does_not_end_the_next_ones() {
     SEED.set(Some(5));
-    let mut visit = Visit::new(4);
+    let mut visit = Visit::new(4, false);
     visit.rest();
     visit.act(Act::Photo(0));
     visit.gui.step();

@@ -359,6 +359,19 @@ pub fn records(count: usize) -> Vec<Record> {
     (0..count).map(photo).collect()
 }
 
+/// Gives a photo so many birds of its species, of which the first one is the sharpest.
+pub fn flock(record: &mut Record, count: usize) {
+    let birds = record.birds.as_mut().expect("it is analyzed");
+    let first = birds.remove(0);
+    birds.extend((0..count).map(|k| {
+        let mut bird = first.clone();
+        if let Some(judged) = &mut bird.sharpness {
+            judged.sharpness.blur += k as f32;
+        }
+        bird
+    }));
+}
+
 fn bird_of(photo: usize) -> beaker::collage::Bird {
     static BIRDS: OnceLock<Vec<beaker::collage::Bird>> = OnceLock::new();
     BIRDS.get_or_init(|| made_up::birds(48))[photo].clone()
@@ -369,8 +382,13 @@ pub fn cutout(cut: &Cut, is_round: bool) -> Cutout {
     let path = cut.path.file_stem().and_then(|name| name.to_str());
     let photo: usize = path.and_then(|name| name.parse().ok()).expect("a number");
     match is_round {
-        false => Cutout::new(&bird_of(photo), false),
-        true => Cutout::new(&made_up::disc(100.0 + photo as f32), true),
+        false => Cutout::new(&bird_of((photo + 7 * cut.index) % 48), false),
+        // Small and flat, as that of a duck that is far away.
+        true => {
+            let mut disc = Cutout::new(&made_up::disc(100.0 + photo as f32), true);
+            disc.pixels = image::imageops::thumbnail(&disc.pixels, 112, 48);
+            disc
+        }
     }
 }
 
@@ -468,6 +486,59 @@ fn a_better_bird_that_comes_late_is_no_reason_for_another_picture() {
         // But Shuffle chooses among all.
         replay.shuffle();
         assert_eq!(special(&replay), best, "{design:?}");
+    }
+}
+
+/// A photo with many birds gives all of them, and they get their places at once, also if they have no names yet.
+#[test]
+fn nothing_changes_while_the_birds_of_one_photo_are_cut_out() {
+    // If the cutouts take long, the first picture has round pieces.
+    let cases = [
+        (&[2][..], USUAL),
+        (&[2], SLOW),
+        (&[5], SLOW),
+        (&[19], USUAL),
+        (&[6, 1, 1], USUAL),
+    ];
+    for (counts, speed) in cases {
+        for design in [None, Some(Kind::Mosaic), Some(Kind::Rosette)] {
+            let mut records = records(counts.len());
+            let photos = records.iter_mut().zip(counts);
+            photos.for_each(|(record, count)| flock(record, *count));
+            let mut replay = Replay::of(records, design, speed);
+            replay.detect(0);
+            (0..counts.len()).for_each(|photo| replay.analyze([photo]));
+            replay.end();
+            let all = counts.iter().sum::<usize>();
+            assert_eq!(replay.collages().items().len(), all);
+            // All of them are in the picture, whatever their round pieces looked like. Patterns tell no places.
+            if design.is_none() {
+                assert_eq!(replay.places.len(), all);
+            }
+        }
+    }
+}
+
+/// With many species, each of them has one bird, and nobody has kept places for the others.
+#[test]
+fn nothing_changes_if_some_photos_of_a_trip_have_more_birds() {
+    for design in [None, Some(Kind::Mosaic)] {
+        let [with, without] = [8, 1].map(|count| {
+            let mut records = records(12);
+            for photo in [0, 3, 7] {
+                flock(&mut records[photo], count);
+            }
+            let mut replay = Replay::of(records, design, USUAL);
+            (0..12).for_each(|photo| replay.detect(photo));
+            (0..12).for_each(|photo| replay.analyze([photo]));
+            replay.end();
+            assert_eq!(replay.collages().items().len(), 12);
+            (
+                replay.moves,
+                Vec::from_iter(replay.places.values().copied()),
+            )
+        });
+        assert!(with == without, "{} and {} moves", with.0, without.0);
     }
 }
 

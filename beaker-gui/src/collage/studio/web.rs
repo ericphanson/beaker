@@ -32,7 +32,8 @@ extern "C" {
 /// Pixels come beside the text.
 #[derive(Serialize, Deserialize)]
 enum Message {
-    Bird(u32, Box<About>, [u32; 2]),
+    /// The last one says whether it is a round piece.
+    Bird(u32, Box<About>, [u32; 2], bool),
     Photo(u32, Head, Closeness, Rect, [u32; 2]),
     Scenery(Scenery),
     Decoration(u32, Decoration),
@@ -93,7 +94,7 @@ impl Desk {
 
     pub fn add(&self, number: u32, cutout: &Cutout) {
         let size = cutout.pixels.dimensions().into();
-        let message = Message::Bird(number, cutout.about.clone().into(), size);
+        let message = Message::Bird(number, cutout.about.clone().into(), size, cutout.is_round);
         self.send(&message, Some(Uint8Array::from(&*cutout.pixels)));
     }
 
@@ -174,13 +175,13 @@ pub fn hear_studio(id: u32, text: Option<String>, bytes: Option<Uint8Array>) {
 pub fn studio_take(text: &str, bytes: Option<Uint8Array>) {
     let message = serde_json::from_str(text).expect("the page writes its messages");
     STUDIO.with_borrow_mut(|studio| match message {
-        Message::Bird(number, about, [width, height]) => {
+        Message::Bird(number, about, [width, height], is_round) => {
             let pixels = bytes.map(|bytes| bytes.to_vec()).unwrap_or_default();
             let pixels = RgbaImage::from_raw(width, height, pixels);
             let cutout = pixels.map(|pixels| Cutout {
                 pixels,
                 about: *about,
-                is_round: false,
+                is_round,
             });
             if let Some(bird) = cutout.and_then(Cutout::bird) {
                 studio.add(number, bird);

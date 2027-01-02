@@ -178,12 +178,12 @@ impl Collages {
             (
                 "One of each species",
                 Source::Species,
-                is_theirs && self.cast.by != Source::Series,
+                is_theirs && self.cast.by() == Source::Species,
             ),
             (
                 "One of each series",
                 Source::Series,
-                is_theirs && self.cast.by == Source::Series,
+                is_theirs && self.cast.by() == Source::Series,
             ),
             ("None", Source::Nobody, has_none),
         ];

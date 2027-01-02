@@ -5,8 +5,12 @@
 //! tries the best bird of a species or series first, and then the next ones. Until one of them is whole, the round piece of
 //! the first one stays in its seat, so that nothing else moves.
 //!
+//! Several shots of a series show the same birds, but the birds in one photo are all different. So with few species, the best
+//! photo of a series gives all its birds that are good enough.
+//!
 //! While photos are being analyzed, each bird joins the others with the best photo of its series, and keeps it. A better photo
-//! of the same species that comes later is no reason to change the collage, but Shuffle takes it.
+//! of the same species that comes later is no reason to change the collage, but Shuffle takes it. The other birds of a photo
+//! join when everything is analyzed, because only then it is certain that there are few species.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -19,13 +23,15 @@ use image::{Rgba, RgbaImage};
 
 use crate::collage::cutouts::{Cut, Cutout, NoCutout};
 use crate::collage::{reason, Source};
-use crate::collection::{merit, Collection, Item, Photo, Query};
+use crate::collection::{merit, Collection, Item, Photo, Query, Shown};
 use crate::view::Cx;
+
+use super::sort_like;
 
 /// More birds than this would be too small to look at.
 const MOST: usize = 40;
 const MOST_ON_PHONE: usize = 24;
-/// With fewer species, several photos of each make a better collage.
+/// With fewer species, several birds of each make a better collage.
 const FEW: usize = 5;
 /// Instead of the position of a photo, for the numbers of decorations.
 const DECORATIONS: usize = usize::MAX - 1;
@@ -35,6 +41,9 @@ const TRIES: usize = 4;
 const SHOTS: usize = 6;
 /// A bird touches the edge of its photo if less than this fraction of the photo is between them.
 const EDGE: f32 = 0.005;
+/// If the head takes more of a bird's box than this, most of the bird is hidden, for example behind another one. See "Hidden
+/// birds in flocks" in evaluation/collage/RESULTS.md.
+const HEAD: f32 = 0.25;
 
 /// What there is to show of a bird.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,6 +103,16 @@ pub struct Seat {
     pub next: Option<u32>,
 }
 
+/// The birds that beaker tries for a seat.
+#[derive(PartialEq)]
+struct Tries {
+    /// Best first.
+    birds: Vec<u32>,
+    /// The birds in the photo of the first one that have seats of their own. Other photos of the series show them, too, so as
+    /// long as one of them can be whole, only the first bird is tried.
+    beside: Vec<u32>,
+}
+
 #[derive(Default)]
 pub struct Cast {
     /// By their numbers.
@@ -104,20 +123,24 @@ pub struct Cast {
     pub offered: Vec<u32>,
     /// Those that it proposes in their place when all of these birds are cut out. Until then, nobody comes or leaves.
     pub coming: Option<Vec<u32>>,
-    /// The birds that beaker tries for a seat, best first.
-    tries: BTreeMap<u32, Vec<u32>>,
+    tries: BTreeMap<u32, Tries>,
     /// In whose place a bird has come. That one is shown until there is a picture of the new one.
     before: BTreeMap<u32, u32>,
 
     /// The birds that beaker would propose if it looked again, and those that it has proposed.
     next: Vec<Vec<Item>>,
     taken: Vec<Vec<Item>>,
-    /// For every bird of which there is at most one in the collage, the species or the series for which that one stands.
+    /// Those in `next` that are not the first bird of their photo.
+    more: HashSet<Item>,
+    /// For every bird that could be in the collage, its species or its series. See `is_new`.
     groups: HashMap<Item, usize>,
     /// The series of which not all photos are analyzed yet, and how many are.
     unfinished: HashMap<usize, usize>,
-    /// Whether the birds are one of each species or one of each series.
-    pub by: Source,
+    /// Whether there will most likely be few species, so that the other birds of each photo get places early.
+    stays_few: bool,
+    /// Of what the groups are: of species or of series. `Auto` also stands for series, but the best photo of each gives all its
+    /// good birds.
+    by: Source,
     /// The best of those that have to be asked for.
     pub new: Vec<Item>,
     /// How many birds there can be.
@@ -233,7 +256,10 @@ impl Cast {
         seats: &'a [u32],
         wanted: &'a BTreeSet<u32>,
     ) -> impl Iterator<Item = u32> + 'a {
-        let others = self.tries.get(&seat).map_or(&[][..], |tries| &tries[1..]);
+        let is_gone = |bird: &u32| self.is_rejected(*bird) && !wanted.contains(bird);
+        let tries = self.tries.get(&seat);
+        let tries = tries.filter(|tries| tries.beside.iter().all(is_gone));
+        let others = tries.map_or(&[][..], |tries| &tries.birds[1..]);
         let is_free = |bird: &u32| !(wanted.contains(bird) && seats.contains(bird));
         [seat]
             .into_iter()
@@ -269,7 +295,7 @@ impl Cast {
     /// Whether beaker has left a seat empty, although it could have had this bird.
     pub fn is_empty_for(&self, seat: &Seat, bird: u32) -> bool {
         let tries = self.tries.get(&seat.id);
-        seat.out.is_some() && tries.is_some_and(|tries| tries.contains(&bird))
+        seat.out.is_some() && tries.is_some_and(|tries| tries.birds.contains(&bird))
     }
 
     /// The seat of a bird that a person has chosen.
@@ -390,15 +416,10 @@ impl Cast {
         };
     }
 
-    /// Notes what beaker would choose now.
+    /// Notes what beaker would choose now, and what is still to be found out.
     fn propose_from(&mut self, cx: &Cx, source: Source) {
         let collection = cx.collection;
-        let (by, groups) = proposed(cx, source);
-        self.by = by;
-        let all = groups.iter().enumerate();
-        let all = all.flat_map(|(k, items)| items.iter().map(move |item| (*item, k)));
-        self.groups = all.collect();
-        self.next = chosen(cx, by, groups);
+        self.propose(collection, cx.shown, source);
         self.unfinished.clear();
         if cx.status.is_working() {
             let is_left = |photo: &Photo| !photo.is_analyzed() && photo.problem.is_none();
@@ -411,6 +432,22 @@ impl Cast {
                 count.into_iter().for_each(|count| *count += 1);
             }
         }
+        // Each series can bring another species.
+        let has_nameless = |photo: &Photo| photo.birds().iter().any(|bird| bird.species.is_none());
+        let photos = collection.photos.iter().enumerate();
+        let nameless = photos.filter(|(_, photo)| names_come(cx) && has_nameless(photo));
+        let mut open = HashSet::<usize>::from_iter(self.unfinished.keys().copied());
+        open.extend(nameless.map(|(photo, _)| collection.first_of(photo)));
+        self.stays_few = cx.shown.species + open.len() < FEW;
+    }
+
+    fn propose(&mut self, collection: &Collection, shown: &Shown, source: Source) {
+        let (by, groups) = proposed(collection, shown, source);
+        self.by = by;
+        let all = groups.iter().enumerate();
+        let all = all.flat_map(|(k, items)| items.iter().map(move |item| (*item, k)));
+        self.groups = all.collect();
+        (self.next, self.more) = chosen(collection, by, groups, self.most);
     }
 
     /// Takes the birds that were to come. Without the model, some can have no picture, and then those before stay.
@@ -427,23 +464,44 @@ impl Cast {
         }
     }
 
+    /// What the birds are: one of each species, one of each series, or `Auto` if a photo gives several.
+    pub fn by(&self) -> Source {
+        match self.by {
+            Source::Auto if self.more.is_empty() => Source::Series,
+            by => by,
+        }
+    }
+
+    /// Whether a bird is another one than those that are there. Two photos of a species or a series count as the same bird, but
+    /// two birds in one photo are different ones. `photos` has the photo from which each group has its birds.
+    fn is_new(&self, item: Item, group: usize, photos: &HashMap<usize, usize>) -> bool {
+        let photo = photos.get(&group);
+        photo.is_none_or(|photo| self.by == Source::Auto && *photo == item.photo)
+    }
+
     /// The birds that beaker would propose now, but that are not there. Another photo of one that is there is not new.
     fn missing(&self, cx: &Cx, seats: Option<&[u32]>) -> Vec<Item> {
-        let there = self.offered.iter().chain(seats.into_iter().flatten());
         let group = |item: Item| match self.by {
-            Source::Series => cx.collection.first_of(item.photo),
+            Source::Auto | Source::Series => cx.collection.first_of(item.photo),
             _ => cx.collection.same(item),
         };
-        let there = HashSet::<usize>::from_iter(there.map(|&bird| group(self.item(bird))));
+        let there = self.offered.iter().chain(seats.into_iter().flatten());
+        let there = Vec::from_iter(there.map(|&bird| self.item(bird)));
+        let mut photos = HashMap::new();
+        for item in &there {
+            photos.entry(group(*item)).or_insert(item.photo);
+        }
         let first = self.next.iter().map(|tries| tries[0]);
         first
-            .filter(|item| !there.contains(&group(*item)))
+            .filter(|item| !there.contains(item) && self.is_new(*item, group(*item), &photos))
             .collect()
     }
 
-    /// How many birds can still join those that are there: one for each series that is not finished, and those that wait.
+    /// How many birds can still join those that are there: one for each series that is not finished, and those that wait. The other
+    /// birds of a photo don't count if there can be many species, because they don't come then.
     pub fn to_come(&self, cx: &Cx) -> usize {
-        let missing = self.missing(cx, None);
+        let mut missing = self.missing(cx, None);
+        missing.retain(|item| self.stays_few || !self.more.contains(item));
         let there = self.offered.iter().map(|&seat| self.item(seat));
         let there = there.chain(missing.iter().copied());
         let there = there.map(|item| cx.collection.first_of(item.photo));
@@ -453,21 +511,24 @@ impl Cast {
     }
 
     /// Adds the birds that are missing, and changes nothing else. Those whose series goes on wait for better photos. A bird of a
-    /// species that is there already would have to leave again, so if others have names, those without one wait for theirs.
+    /// species that is there already would have to leave again, so if others have names, those without one wait for theirs. For the
+    /// same reason, a second bird of a photo waits until all photos are analyzed and all birds have their names.
     fn join(&mut self, cx: &Cx) {
         let has_name = |item: &Item| {
             let birds = cx.collection.photos[item.photo].birds();
             let bird = item.bird.and_then(|bird| birds.get(bird));
             bird.is_some_and(|bird| bird.species.is_some())
         };
-        let will_have_names = cx.status.unnamed > 0 && cx.status.nameless.is_none();
-        let waits_for_names = will_have_names && self.next.iter().any(|tries| has_name(&tries[0]));
+        let waits_for_names = names_come(cx) && self.next.iter().any(|tries| has_name(&tries[0]));
         let goes_on = |item: &Item| {
             let analyzed = self.unfinished.get(&cx.collection.first_of(item.photo));
             analyzed.is_some_and(|count| *count < SHOTS)
         };
+        let is_certain = self.unfinished.is_empty() && !names_come(cx);
         let mut new = self.missing(cx, None);
         new.retain(|item| !goes_on(item) && (!waits_for_names || has_name(item)));
+        new.retain(|item| is_certain || !self.more.contains(item));
+        new.order_by_key(|item| self.more.contains(item));
         new.truncate(self.most.saturating_sub(self.offered.len()));
         for item in new {
             let tries = self.next.iter().find(|tries| tries[0] == item).cloned();
@@ -477,25 +538,57 @@ impl Cast {
     }
 
     /// The same collage with the birds that are missing. Of two photos of a bird, the one that is `special` stays, or else the
-    /// first. All others stay as they are.
+    /// one that beaker would choose now. All others stay as they are. Only if there is no room for the first birds of other
+    /// groups, they come in place of the second birds of a photo.
     pub fn completed(&mut self, seats: &[u32], special: &[u32]) -> Vec<u32> {
-        let mut there = HashSet::new();
-        let mut first = seats.to_vec();
-        first.order_by_key(|seat| !special.contains(seat));
-        let stays = first.into_iter().filter(|seat| {
-            let group = self.groups.get(&self.item(*seat));
-            group.is_some_and(|group| there.insert(*group) || special.contains(seat))
-        });
-        let stays = BTreeSet::from_iter(stays);
-        let mut all = seats.to_vec();
-        all.retain(|seat| stays.contains(seat));
-        let is_new = |tries: &&Vec<Item>| {
-            let group = self.groups.get(&tries[0]);
-            group.is_some_and(|group| !there.contains(group))
-        };
-        let new = Vec::from_iter(self.next.iter().filter(is_new).cloned());
-        let room = self.most.saturating_sub(all.len());
-        all.extend(new.into_iter().take(room).map(|tries| self.seat_for(tries)));
+        /// Who stays or comes first if there is not enough room.
+        #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+        enum Claim {
+            Has,
+            First,
+            Second,
+            /// Beaker would not choose this one of the birds of a photo any more.
+            Last,
+        }
+        let next = self.next.clone();
+        let chosen = HashSet::<Item>::from_iter(next.iter().map(|tries| tries[0]));
+        let is_chosen = |cast: &Self, seat: u32| chosen.contains(&cast.item(seat));
+        let mut before = seats.to_vec();
+        before.order_by_key(|seat| (!special.contains(seat), !is_chosen(self, *seat)));
+        let mut photos = HashMap::new();
+        let mut all = Vec::new();
+        for seat in before {
+            let item = self.item(seat);
+            let Some(&group) = self.groups.get(&item) else {
+                continue;
+            };
+            let claim = match self.is_new(item, group, &photos) {
+                _ if special.contains(&seat) || !photos.contains_key(&group) => Claim::Has,
+                false => continue,
+                true if is_chosen(self, seat) => Claim::Second,
+                true => Claim::Last,
+            };
+            photos.entry(group).or_insert(item.photo);
+            all.push((claim, seat));
+        }
+        let room = self.most.max(all.len());
+        let there = HashSet::<Item>::from_iter(all.iter().map(|(_, seat)| self.item(*seat)));
+        for tries in next {
+            let item = tries[0];
+            let group = self.groups.get(&item);
+            let is_new = group.is_some_and(|group| self.is_new(item, *group, &photos));
+            if is_new && !there.contains(&item) {
+                let claim = match self.more.contains(&item) {
+                    true => Claim::Second,
+                    false => Claim::First,
+                };
+                all.push((claim, self.seat_for(tries)));
+            }
+        }
+        all.order_by_key(|(claim, _)| *claim);
+        all.truncate(room);
+        let mut all = Vec::from_iter(all.into_iter().map(|(_, seat)| seat));
+        sort_like(&mut all, seats);
         all
     }
 
@@ -507,8 +600,18 @@ impl Cast {
 
     /// The seat of the first of these birds. The others are tried if it is not whole.
     fn seat_for(&mut self, tries: Vec<Item>) -> u32 {
-        let tries = Vec::from_iter(tries.into_iter().map(|item| self.number(item)));
-        let seat = tries[0];
+        let first = tries[0];
+        let others = self.next.iter().map(|tries| tries[0]);
+        let others = others.filter(|other| other.photo == first.photo && *other != first);
+        let beside = match self.by {
+            Source::Auto => others.collect(),
+            _ => Vec::new(),
+        };
+        let [birds, beside] = [tries, beside].map(|items| {
+            let numbers = items.into_iter().map(|item| self.number(item));
+            Vec::from_iter(numbers)
+        });
+        let (seat, tries) = (birds[0], Tries { birds, beside });
         if self.tries.get(&seat) != Some(&tries) {
             self.settled.remove(&seat);
             self.tries.insert(seat, tries);
@@ -718,7 +821,8 @@ impl Cast {
         let is_there = |bird: &u32| !gone.contains(bird);
         self.offered.retain(is_there);
         self.tries.retain(|seat, tries| {
-            tries.retain(is_there);
+            tries.birds.retain(is_there);
+            tries.beside.retain(is_there);
             is_there(seat)
         });
         self.before
@@ -740,7 +844,7 @@ impl Cast {
     pub fn others(&self, cx: &Cx, item: Item) -> Vec<Item> {
         let collection = cx.collection;
         let first = |item: Item| collection.first_of(item.photo);
-        let is_near = |other: Item| self.by != Source::Series || first(other) == first(item);
+        let is_near = |other: Item| self.by == Source::Species || first(other) == first(item);
         let all = cx.shown.kinds.iter().flat_map(|kind| &kind.items);
         let own = collection.same(item);
         let is_same = |other: &&Item| collection.same(**other) == own && is_near(**other);
@@ -760,6 +864,11 @@ fn nobody() -> Bird {
     bird
 }
 
+/// Whether some birds have no names yet, but will get them.
+fn names_come(cx: &Cx) -> bool {
+    cx.status.unnamed > 0 && cx.status.nameless.is_none()
+}
+
 /// How many birds beaker puts into a collage.
 pub fn most(cx: &Cx) -> usize {
     if cx.frame.is_desk() {
@@ -769,44 +878,74 @@ pub fn most(cx: &Cx) -> usize {
     }
 }
 
-/// Of each group of birds, beaker chooses one: those of a species or those of a series.
-fn proposed(cx: &Cx, source: Source) -> (Source, Vec<Vec<Item>>) {
+/// The groups from which beaker chooses birds, and of what they are: of species or of series. With `Auto`, they are series from
+/// which it takes more than one bird.
+fn proposed(collection: &Collection, shown: &Shown, source: Source) -> (Source, Vec<Vec<Item>>) {
     match source {
         Source::Nobody => (Source::Species, Vec::new()),
-        Source::Auto if cx.shown.species >= FEW => (Source::Species, species(cx)),
-        Source::Species => (Source::Species, species(cx)),
-        Source::Auto | Source::Series => (Source::Series, series(cx)),
+        Source::Auto if shown.species >= FEW => (Source::Species, species(collection, shown)),
+        Source::Species => (Source::Species, species(collection, shown)),
+        Source::Auto | Source::Series => (source, series(collection, shown)),
     }
 }
 
-/// The birds that beaker would choose, each with those that it would try next.
-fn chosen(cx: &Cx, by: Source, groups: Vec<Vec<Item>>) -> Vec<Vec<Item>> {
-    let collection = cx.collection;
-    let best = |items: Vec<Item>| {
-        let mut items = best_first(collection, items);
-        items.truncate(TRIES);
-        items
-    };
-    let mut groups = Vec::from_iter(groups.into_iter().map(best));
-    if by == Source::Series {
-        groups.order_by(Ord::cmp);
+/// The birds that beaker would choose, each with those that it would try next, and those of them that are not the first bird of
+/// their photo.
+///
+/// If there are too many, each species comes first, then the best bird of each group, then the second one of each photo, and
+/// so on.
+fn chosen(
+    collection: &Collection,
+    by: Source,
+    groups: Vec<Vec<Item>>,
+    most: usize,
+) -> (Vec<Vec<Item>>, HashSet<Item>) {
+    // With the place of a bird among those of its photo.
+    let mut all = Vec::<(usize, Vec<Item>)>::new();
+    for items in groups {
+        let items = best_first(collection, items);
+        let good = items.iter().copied();
+        let good = good.filter(|item| by == Source::Auto && is_good(collection, *item));
+        let mut birds = Vec::from_iter(good);
+        let Some(&best) = birds.first().or(items.first()) else {
+            continue;
+        };
+        birds.retain(|bird| bird.photo == best.photo);
+        let is_left = |item: &Item| *item != best && !birds.contains(item);
+        let others = items.iter().copied().filter(is_left).take(TRIES - 1);
+        let tries = [best].into_iter().chain(others).collect();
+        all.push((0, tries));
+        let more = birds.iter().enumerate().skip(1);
+        all.extend(more.map(|(place, bird)| (place, vec![*bird])));
     }
-    let most = most(cx);
-    if groups.len() > most {
-        let firsts = groups.iter().map(|group| group[0]).collect();
-        let mut firsts = best_first(collection, firsts);
-        firsts.order_by_key(|item| collection.name(*item).0 != Rank::Species);
-        firsts.truncate(most);
-        groups.retain(|group| firsts.contains(&group[0]));
+    if by != Source::Species {
+        all.order_by(|a, b| a.1.cmp(&b.1));
     }
-    groups
+    if all.len() > most {
+        let places = all.iter().map(|(place, tries)| (tries[0], *place));
+        let places = HashMap::<Item, usize>::from_iter(places);
+        let has_name = |item: &Item| collection.name(*item).0 == Rank::Species;
+        let birds = all.iter().map(|(_, tries)| tries[0]).collect();
+        let mut ranked = best_first(collection, birds);
+        ranked.order_by_key(|item| (places[item], !has_name(item)));
+        let mut species = HashSet::new();
+        let firsts = ranked.iter().copied().filter(|item| has_name(item));
+        let firsts = firsts.filter(|item| species.insert(collection.same(*item)));
+        let firsts = HashSet::<Item>::from_iter(firsts);
+        ranked.order_by_key(|item| !firsts.contains(item));
+        ranked.truncate(most);
+        all.retain(|(_, tries)| ranked.contains(&tries[0]));
+    }
+    let more = all.iter().filter(|(place, _)| *place > 0);
+    let more = more.map(|(_, tries)| tries[0]).collect();
+    (all.into_iter().map(|(_, tries)| tries).collect(), more)
 }
 
 /// The birds of each species, and those of each series whose species is not certain. If a species is known in another shot
 /// of the series, they most likely are the same bird, which is in the collage already.
-fn species(cx: &Cx) -> Vec<Vec<Item>> {
-    let first = |item: &Item| cx.collection.first_of(item.photo);
-    let (species, unsure) = cx.shown.kinds.split_at(cx.shown.species);
+fn species(collection: &Collection, shown: &Shown) -> Vec<Vec<Item>> {
+    let first = |item: &Item| collection.first_of(item.photo);
+    let (species, unsure) = shown.kinds.split_at(shown.species);
     let named = species.iter().flat_map(|kind| &kind.items).map(first);
     let named = HashSet::<usize>::from_iter(named);
     let unsure = unsure
@@ -816,13 +955,25 @@ fn species(cx: &Cx) -> Vec<Vec<Item>> {
     all.map(|kind| kind.items.clone()).collect()
 }
 
-fn series(cx: &Cx) -> Vec<Vec<Item>> {
+fn series(collection: &Collection, shown: &Shown) -> Vec<Vec<Item>> {
     let mut groups = BTreeMap::<usize, Vec<Item>>::new();
-    for item in cx.shown.kinds.iter().flat_map(|kind| &kind.items) {
-        let group = groups.entry(cx.collection.first_of(item.photo));
+    for item in shown.kinds.iter().flat_map(|kind| &kind.items) {
+        let group = groups.entry(collection.first_of(item.photo));
         group.or_default().push(*item);
     }
     groups.into_values().collect()
+}
+
+/// Whether beaker takes this bird beside a better one in the same photo, as far as the photo shows it.
+fn is_good(collection: &Collection, item: Item) -> bool {
+    let birds = collection.photos[item.photo].birds();
+    let bird = item.bird.and_then(|bird| birds.get(bird));
+    let Some((bird, head)) = bird.and_then(|bird| Some((bird, bird.head.as_ref()?))) else {
+        return false;
+    };
+    let is_hidden = head.bbox.area() > HEAD * bird.body.bbox.area();
+    let is_rejected = collection.decision(item.photo) == Some(false);
+    !(is_hidden || is_rejected || bird.is_doubtful() || is_at_edge(collection, item))
 }
 
 /// Sorts birds for a collage. A photo can be fine although the bird is not whole, so this is not the order in which `cull`
@@ -865,7 +1016,7 @@ mod tests {
     use super::super::Collages;
     use super::*;
     use crate::collage::Choice;
-    use crate::collection::tests::day;
+    use crate::collection::tests::{bird, day, record, sources, EGRET, HERON, MAGPIE};
 
     /// A cutout of a bird, in two pieces if it is torn.
     fn cutout(is_torn: bool, is_round: bool) -> Result<Box<Cutout>, NoCutout> {
@@ -951,6 +1102,220 @@ mod tests {
 
         fn shown(&self) -> Vec<Option<u32>> {
             self.seats().iter().map(|seat| seat.shown).collect()
+        }
+    }
+
+    /// A bird in a made-up photo.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Sight {
+        Good,
+        NoHead,
+        AtEdge,
+        /// Beaker isn't sure that this is a bird.
+        Doubtful,
+        /// Hardly more than the head can be seen.
+        Hidden,
+    }
+
+    /// For each photo its series and its birds, with their species and how blurred they are.
+    type Made = Vec<(usize, Vec<(Option<usize>, f32, Sight)>)>;
+
+    const SPECIES: [(&str, &str); 3] = [EGRET, MAGPIE, HERON];
+
+    /// Opens made-up photos, which are analyzed in this order.
+    fn opened(photos: &Made, order: &[usize]) -> Collection {
+        let source = |k: usize| beaker::photo::Source {
+            path: format!("/birds/{k}.jpg").into(),
+            ..sources().remove(0)
+        };
+        let all = Vec::from_iter((0..photos.len()).map(source));
+        let mut collection = Collection::new(all.clone());
+        for &photo in order {
+            let (series, birds) = &photos[photo];
+            let birds = birds.iter().map(|&(species, blur, sight)| {
+                let mut bird = bird(species.map(|k| SPECIES[k]), blur, 0.0);
+                match sight {
+                    Sight::Good => {}
+                    Sight::NoHead => bird.head = None,
+                    Sight::AtEdge => bird.body.bbox.x1 = 0.0,
+                    Sight::Doubtful => bird.body.confidence = 0.1,
+                    Sight::Hidden => bird.body.bbox = bird.head.as_ref().unwrap().bbox,
+                }
+                bird
+            });
+            let day = (2026, 1 + *series as u32 / 28, 1 + *series as u32 % 28);
+            let record = record(&all[photo], day, 0, birds.collect());
+            collection.note(photo, record);
+        }
+        collection.refresh();
+        collection
+    }
+
+    /// What beaker proposes for these photos, with room for so many birds.
+    fn proposal(collection: &Collection, source: Source, most: usize) -> Cast {
+        let mut cast = Cast {
+            most,
+            ..Cast::default()
+        };
+        look_again(&mut cast, collection, source);
+        cast
+    }
+
+    fn look_again(cast: &mut Cast, collection: &Collection, source: Source) {
+        let shown = collection.shown(&Query::default());
+        cast.propose(collection, &shown, source);
+    }
+
+    fn birds_of(cast: &Cast, seats: &[u32]) -> BTreeSet<Item> {
+        seats.iter().map(|seat| cast.item(*seat)).collect()
+    }
+
+    /// Some made-up photos of few species, which are others for each seed.
+    fn some_photos(seed: u64) -> (Made, impl FnMut(usize) -> usize) {
+        let mut state = seed * 0x9E37_79B9 + 1;
+        let mut random = move |count: usize| {
+            state = state.wrapping_mul(0x5851_F42D_4C95_7F2D).wrapping_add(11);
+            (state >> 33) as usize % count
+        };
+        let count = 1 + random(12);
+        let photos = (0..count).map(|_| {
+            let birds = [1, 1, 2, 3, 15][random(5)];
+            let birds = (0..birds).map(|_| {
+                let species = Some(random(4)).filter(|species| *species < SPECIES.len());
+                let sights = [Sight::NoHead, Sight::AtEdge, Sight::Doubtful, Sight::Hidden];
+                let sight = sights.get(random(10)).copied();
+                let blur = 1.0 + random(1000) as f32 / 20.0;
+                (species, blur, sight.unwrap_or(Sight::Good))
+            });
+            let birds = birds.collect();
+            (random(count), birds)
+        });
+        (photos.collect(), random)
+    }
+
+    #[test]
+    fn the_birds_do_not_depend_on_which_photo_was_analyzed_first() {
+        for seed in 0..50 {
+            let (photos, mut random) = some_photos(seed);
+            let in_order = Vec::from_iter(0..photos.len());
+            let mut mixed = in_order.clone();
+            (0..photos.len()).for_each(|k| mixed.swap(k, random(k + 1)));
+            for source in [Source::Auto, Source::Species, Source::Series] {
+                let [a, b] = [&in_order, &mixed].map(|order| {
+                    let cast = proposal(&opened(&photos, order), source, 8);
+                    (cast.next, cast.more)
+                });
+                assert!(a == b, "{photos:?} {mixed:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_photo_gives_all_its_good_birds() {
+        for seed in 0..50 {
+            let (photos, _) = some_photos(seed);
+            let collection = opened(&photos, &Vec::from_iter(0..photos.len()));
+            let cast = proposal(&collection, Source::Auto, usize::MAX);
+            let chosen = BTreeSet::from_iter(cast.next.iter().map(|tries| tries[0]));
+            for photo in 0..photos.len() {
+                let series = collection.first_of(photo);
+                let is_its = |item: &&Item| collection.first_of(item.photo) == series;
+                let its = Vec::from_iter(chosen.iter().filter(is_its));
+                assert!(its.iter().all(|item| item.photo == its[0].photo));
+                let sight = |item: &Item| photos[item.photo].1[item.bird.unwrap()].2;
+                let all = (0..photos[its[0].photo].1.len()).map(|k| Item::bird(its[0].photo, k));
+                let good = BTreeSet::from_iter(all.filter(|item| sight(item) == Sight::Good));
+                match good.is_empty() {
+                    true => assert_eq!(its.len(), 1, "a series has at least one bird"),
+                    false => assert!(good.iter().eq(its), "{photos:?}"),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn with_little_room_each_species_and_each_photo_comes_before_a_second_bird() {
+        for seed in 0..50 {
+            let (photos, _) = some_photos(seed);
+            let collection = opened(&photos, &Vec::from_iter(0..photos.len()));
+            let birds = |most: usize| {
+                let next = proposal(&collection, Source::Auto, most).next;
+                BTreeSet::from_iter(next.iter().map(|tries| tries[0]))
+            };
+            let all = birds(usize::MAX);
+            let species = |item: &Item| {
+                let (rank, name) = collection.name(*item);
+                let name = name.filter(|_| rank == Rank::Species);
+                name.map(|name| name.scientific.clone())
+            };
+            let series = |item: &Item| collection.first_of(item.photo);
+            let count = |items: &BTreeSet<Item>| {
+                let species = BTreeSet::from_iter(items.iter().filter_map(species));
+                let series = BTreeSet::from_iter(items.iter().map(series));
+                (species.len(), series.len())
+            };
+            for most in 1..all.len() {
+                let some = birds(most);
+                assert!(some.len() == most && some.is_subset(&all));
+                let (now, possible) = (count(&some), count(&all));
+                assert_eq!(now.0, most.min(possible.0), "{photos:?}");
+                if now.1 == possible.1 {
+                    continue;
+                }
+                // A series without a bird comes before a second bird of another one, unless that is the only one of its species.
+                let is_only = |item: &Item| {
+                    let own = species(item);
+                    own.is_some() && some.iter().filter(|other| species(other) == own).count() == 1
+                };
+                let mut seen = BTreeSet::new();
+                let others = some.iter().filter(|item| !is_only(item));
+                assert!(others.map(series).all(|own| seen.insert(own)), "{photos:?}");
+            }
+        }
+    }
+
+    /// Photos are added to a collage that a flock has filled.
+    #[test]
+    fn birds_that_are_there_stay_unless_others_have_no_room() {
+        let flock = Vec::from_iter((0..12).map(|k| (Some(0), 5.0 + k as f32, Sight::Good)));
+        let one = |series: usize| (series, vec![(Some(1), 20.0, Sight::Good)]);
+        for most in [8, 14, 40] {
+            let photos: Made = vec![(0, flock.clone()), one(1), one(2), one(3)];
+            let mut cast = proposal(&opened(&photos, &[0]), Source::Auto, most);
+            cast.offered = cast.best();
+            let before = cast.offered.clone();
+            look_again(&mut cast, &opened(&photos, &[0, 1, 2, 3]), Source::Auto);
+            let after = cast.completed(&before, &[]);
+            assert_eq!(after.len(), most.min(12 + 3));
+            let photos = birds_of(&cast, &after).into_iter().map(|item| item.photo);
+            assert_eq!(BTreeSet::from_iter(photos).len(), 4, "each photo has one");
+            let stayed = after.iter().filter(|seat| before.contains(seat)).count();
+            assert_eq!(stayed, after.len() - 3);
+            assert_eq!(cast.completed(&after, &[]), after, "nothing is missing");
+        }
+    }
+
+    /// The other photos of a series show the same birds again.
+    #[test]
+    fn another_photo_is_tried_only_if_no_bird_of_the_best_one_is_whole() {
+        for is_torn in [false, true] {
+            let pair = |blur: f32| vec![(None, blur, Sight::Good), (None, blur + 1.0, Sight::Good)];
+            let collection = opened(&vec![(0, pair(5.0)), (0, pair(30.0))], &[0, 1]);
+            let mut cast = proposal(&collection, Source::Auto, 40);
+            cast.offered = cast.best();
+            let mut table = Table {
+                collection,
+                cast,
+                wanted: BTreeSet::new(),
+            };
+            let pair = table.cast.offered.clone();
+            assert_eq!(table.ask(), pair);
+            table.put_all(&[(pair[0], true)]);
+            assert_eq!(table.ask(), [pair[1]], "the other one may be whole");
+            table.put_all(&[(pair[1], is_torn)]);
+            let next = Vec::from_iter(table.ask().into_iter().map(|bird| table.cast.item(bird)));
+            let photos = Vec::from_iter(next.iter().map(|item| item.photo));
+            assert_eq!(photos, if is_torn { vec![1] } else { vec![] });
         }
     }
 
