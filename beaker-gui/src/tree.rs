@@ -4,6 +4,7 @@
 mod cast;
 mod controls;
 mod paint;
+mod sound;
 
 use std::path::PathBuf;
 

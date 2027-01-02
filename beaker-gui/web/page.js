@@ -426,6 +426,63 @@ for (const type of ['gesturestart', 'contextmenu', 'dblclick']) {
   addEventListener(type, event => event.preventDefault(), { passive: false });
 }
 
+// The game owns one context. A hidden tab may stop drawing frames before the game can pause it.
+function treeAudio() {
+  const audio = quietly(() => new AudioContext());
+  if (!audio) return;
+  let paused = false;
+  function resume() {
+    if (!paused && !document.hidden && audio.state !== 'running') audio.resume().catch(() => {});
+  }
+  function sync() {
+    if (paused || document.hidden) audio.suspend().catch(() => {});
+    else resume();
+  }
+
+  // Some browsers only allow resume inside a user gesture, before the next game frame.
+  const gestures = ['pointerup', 'touchend', 'keydown'];
+  for (const event of gestures) addEventListener(event, resume, true);
+  document.addEventListener('visibilitychange', sync);
+  sync();
+
+  return {
+    seconds: () => audio.currentTime,
+    pause(value) {
+      paused = value;
+      sync();
+    },
+    close() {
+      for (const event of gestures) removeEventListener(event, resume, true);
+      document.removeEventListener('visibilitychange', sync);
+      audio.close().catch(() => {});
+    },
+    play(bytes, level) {
+      const gain = audio.createGain();
+      gain.gain.value = level;
+      gain.connect(audio.destination);
+      const source = audio.createBufferSource();
+      source.connect(gain);
+      let done = false;
+      source.onended = () => { done = true; };
+      // The WebAssembly view expires on return. A bird may leave while its recording decodes.
+      audio.decodeAudioData(bytes.slice().buffer).then(buffer => {
+        if (done) return;
+        source.buffer = buffer;
+        source.start();
+      }).catch(() => { done = true; });
+      return {
+        ended: () => done,
+        fade: volume => gain.gain.setTargetAtTime(volume, audio.currentTime, 0.15),
+        stop() {
+          if (!done && source.buffer) source.stop();
+          done = true;
+          gain.disconnect();
+        },
+      };
+    },
+  };
+}
+
 // The browser releases the lock when the page is hidden.
 let lock, isWorking = false;
 async function stayAwake(isWanted) {
@@ -565,7 +622,7 @@ function open() {
 const say = () => ({ version: import.meta.url.split('/').at(-2), ...JSON.parse((isRunning && app.say()) || '{}') });
 
 export const beaker = {
-  add, pick, own, tile, askForLetters, removeOwn, startAnew, address, via, push, replace, stayAwake, stored, store,
+  add, pick, own, tile, askForLetters, removeOwn, startAnew, address, via, push, replace, stayAwake, treeAudio, stored, store,
   cutout: name => file(`${EXAMPLES}cutouts/${name}`),
   background: name => file(background(name)),
   font: name => file(font(name)),
