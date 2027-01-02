@@ -594,3 +594,30 @@ fn a_website_gets_a_script_or_a_page() {
         }
     }
 }
+
+/// What somebody sees who comes from the collage: "Save" is gray until the birds have their bones and the last scene is there. Once
+/// it can be clicked, it stays so and opens its sheet.
+#[test]
+fn save_is_ready_once_and_opens_its_sheet() {
+    for way in [Way::Places, Way::Roam] {
+        let mut gui = collages_at(20.0, PHONE);
+        gui.state_mut().views.collages.set_way(way);
+        let ctx = gui.ctx.clone();
+        gui.state_mut().apply(Action::Go(Place::Animation), &ctx);
+        let (mut ready, mut rests) = (Vec::new(), 0);
+        let start = Instant::now();
+        while rests < 100 {
+            assert!(start.elapsed().as_secs() < 120, "{}", all(&gui));
+            std::thread::sleep(Duration::from_millis(5));
+            // Every single frame counts.
+            gui.step();
+            ready.push(can_click(&gui, "Save"));
+            let is_waiting = gui.state().status.wait.share().is_some();
+            rests = if is_waiting { 0 } else { rests + 1 };
+        }
+        ready.dedup();
+        assert_eq!(ready, [false, true], "{way:?}");
+        open_sheet(&mut gui);
+        assert_sees(&gui, &["Save the animation", "Make the GIF"]);
+    }
+}
