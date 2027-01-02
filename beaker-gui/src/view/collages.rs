@@ -745,6 +745,30 @@ impl Collages {
         (!is_busy && recipe != *known).then_some(recipe)
     }
 
+    /// The order of visitors must stay the same from the start until the game
+    /// ends. Wait for the collage to finish choosing its cutouts.
+    pub fn tree_birds(
+        &mut self,
+        cx: &mut Cx,
+    ) -> Option<Vec<(beaker::collage::Bird, Option<Name>)>> {
+        let new = self.look_for_birds(cx);
+        if !self.gives_up() {
+            self.ask(cx, Some(new));
+        }
+        if cx.status.is_working() || cx.cuts.iter().any(|c| !c.is_rest) {
+            return None;
+        }
+        let birds = self
+            .ready()
+            .into_iter()
+            .filter(|&(_, j)| self.cast.is_cut(j))
+            .map(|(_, j)| {
+                let name = cx.collection.name(self.cast.item(j)).1.cloned();
+                (self.cast.birds[j as usize].clone(), name)
+            });
+        Some(birds.collect())
+    }
+
     /// Takes a picture of a bird from `work::Cutting`.
     pub fn put(&mut self, post: &Post, number: u32, cutout: Result<Box<Cutout>, NoCutout>) {
         if self.gives_up() || !self.cast.put(number, &cutout, &self.choice.wanted) {
@@ -1510,7 +1534,10 @@ impl Collages {
             let place = |seat: &u32| first.iter().position(|one| one.id == *seat);
             seats.order_by_key(|seat| place(seat).unwrap_or(usize::MAX));
         }
-        let (collection, has_set) = (cx.collection, self.has_set());
+        let (collection, has_set) = (
+            cx.collection,
+            self.has_set() || cx.nav.over == Some(Over::Tree),
+        );
         let ask = |own: &Self, seats: &[u32]| {
             let wanted = &own.choice.wanted;
             own.cast.ask(collection, seats, wanted, has_set)
@@ -1539,8 +1566,8 @@ impl Collages {
                 .cast
                 .ask_ahead(collection, &self.choice.wanted, has_set);
         }
-        if cx.nav.over == Some(Over::Credits) {
-            // On the page with the credits, birds stand on an edge.
+        if matches!(cx.nav.over, Some(Over::Credits | Over::Tree)) {
+            // Both the credits and the tree animate the birds on a perch.
             let seats = self.coming().to_vec();
             cx.cuts = self
                 .cast

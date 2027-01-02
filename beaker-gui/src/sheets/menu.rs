@@ -52,6 +52,11 @@ impl Sheet for Menu {
             }
         }
         for (title, note, over) in [
+            (
+                "The Great Tree",
+                "Grow a tree for the birds in your collage",
+                Over::Tree,
+            ),
             ("Settings", "", Over::Settings),
             (
                 "Work and failures",

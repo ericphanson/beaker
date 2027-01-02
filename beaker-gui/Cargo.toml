@@ -19,6 +19,8 @@ egui = "0.38"
 image = { version = "0.25", default-features = false, features = ["webp"] }
 beaker = { path = "../beaker", default-features = false }
 beaker-animation = { path = "../beaker-animation" }
+beaker-tree = { path = "../beaker-tree" }
+beaker-world = { path = "../beaker-world" }
 anyhow = "1.0"
 crc32fast = "1.4"
 serde = { version = "1.0", features = ["derive"] }

@@ -133,6 +133,7 @@ pub struct App {
     /// Whether it stays as it is until one leaves the page.
     is_held: bool,
     views: Views,
+    tree: crate::tree::Tree,
     sheets: Sheets,
     open: Open,
     message: Option<Message>,
@@ -230,6 +231,7 @@ impl App {
             shown_for: None,
             is_held: false,
             views: Views::default(),
+            tree: crate::tree::Tree::new(folders.data.clone()),
             sheets: Sheets::default(),
             open: Open::default(),
             message: None,
@@ -359,6 +361,7 @@ impl App {
 
     /// Forgets what is open, together with all news about it.
     fn close(&mut self) {
+        self.tree.close();
         let (sender, news) = channel();
         self.news = news;
         self.post.news = sender;
@@ -1450,6 +1453,22 @@ impl App {
         let pressed = |modifiers: Modifiers, key: Key| {
             ctx.input_mut(|input| input.consume_key(modifiers, key))
         };
+        if self.nav.over == Some(Over::Tree) {
+            if pressed(Modifiers::NONE, Key::Escape) && self.tree.back() {
+                self.nav.close();
+            }
+            if pressed(Modifiers::COMMAND, Key::Z) {
+                self.tree.undo();
+            }
+            if pressed(Modifiers::NONE, Key::Space) {
+                self.tree.pause();
+            }
+            if pressed(Modifiers::COMMAND, Key::Q) {
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+            }
+            self.handle_close(ctx);
+            return;
+        }
         let redo = Modifiers::COMMAND | Modifiers::SHIFT;
         // As the button "Save" does there
         let save = match self.nav.place {
@@ -1496,6 +1515,10 @@ impl App {
             }
         }
 
+        self.handle_close(ctx);
+    }
+
+    fn handle_close(&mut self, ctx: &egui::Context) {
         if ctx.input(|input| input.viewport().close_requested()) && self.saving.is_some() {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.is_closing = true;
@@ -1529,6 +1552,9 @@ impl App {
         #[cfg(target_arch = "wasm32")]
         self.forget_left();
         self.update();
+        if self.nav.over != Some(Over::Tree) {
+            self.tree.close();
+        }
         let (actions, wants) = self.draw(ui);
         if let Some(recipe) = self.views.collages.recipe(&self.settings.collage) {
             self.set(|settings| settings.collage = recipe);
@@ -1611,6 +1637,9 @@ impl App {
 
     /// Whether birds move on the open page, for which it always needs another frame.
     pub fn has_motion(&self) -> bool {
+        if self.nav.over == Some(Over::Tree) {
+            return self.tree.running();
+        }
         self.nav.place == Place::Collages && !self.views.collages.is_at_rest()
     }
 
@@ -1683,7 +1712,10 @@ impl App {
             surveys: Vec::new(),
             actions: Vec::new(),
         };
-        if is_empty {
+        if cx.nav.over == Some(Over::Tree) {
+            self.tree.show(ui, &mut cx, &mut views.collages, is_empty);
+            Self::note_missing(ui, &mut cx, Missing::default());
+        } else if is_empty {
             frame::within(ui, area, "start", |ui| views.start.show(ui, &mut cx));
             sheets.show(ui, &mut cx, area, &[]);
             Self::note_missing(ui, &mut cx, Missing::default());
@@ -1917,6 +1949,7 @@ impl eframe::App for App {
     /// The usual way out takes ONNX Runtime apart while a thread may still load a model with it, which crashes.
     #[cfg(not(target_arch = "wasm32"))]
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        self.tree.close();
         let _ = self.diary.write();
         // SAFETY: it ends the process, and nothing runs after it.
         unsafe { libc::_exit(0) }
