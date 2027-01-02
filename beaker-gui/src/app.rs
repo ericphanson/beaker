@@ -1303,8 +1303,14 @@ impl App {
 
     /// Whoever takes back a decision about a series sees it.
     fn go_to_series(&mut self, photos: &[usize]) {
-        let is_series = matches!(self.nav.steps().last(), Some(Step::Series(..) | Step::End));
-        let Some(&photo) = photos.first().filter(|_| is_series) else {
+        let here = match self.nav.steps().last() {
+            Some(Step::Series(_, photo)) => Some(photo),
+            Some(Step::End) => None,
+            _ => return,
+        };
+        // If it was also about the shot in front, that one stays there.
+        let here = here.filter(|photo| photos.contains(photo));
+        let Some(&photo) = here.or(photos.first()) else {
             return;
         };
         let Some(first) = self

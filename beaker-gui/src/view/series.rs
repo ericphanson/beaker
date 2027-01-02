@@ -26,12 +26,22 @@ pub struct Row {
 }
 
 impl Row {
-    /// The shot to begin with: what the owner keeps, or else beaker's best one.
-    pub fn best(&self, cx: &Cx) -> usize {
-        let kept = |photo: &&usize| cx.collection.decision(**photo) == Some(true);
+    pub fn of(cx: &Cx, shots: &[usize]) -> Self {
+        let mut shots = shots.to_vec();
+        shots.order_by_key(|&photo| (cx.collection.photos[photo].record.taken, photo));
+        let first = shots.iter().copied().min().unwrap_or_default();
+        Self { first, shots }
+    }
+
+    /// The shots, best first: those that are kept, then the others, and at the end those that the owner rejects.
+    fn ranked(&self, cx: &Cx) -> Vec<usize> {
         let ranked = cx.collection.series_of(self.first);
-        let best = ranked.map_or(self.first, |ranked| ranked[0]);
-        self.shots.iter().find(kept).copied().unwrap_or(best)
+        let mut ranked = ranked.unwrap_or(&self.shots).clone();
+        ranked.order_by_key(|&photo| match cx.collection.decision(photo) {
+            Some(false) => 2,
+            _ => u8::from(!cx.collection.keeps(photo)),
+        });
+        ranked
     }
 
     /// Whether the owner has decided about one of its shots, or gone on from it.
@@ -41,8 +51,15 @@ impl Row {
             || shots.any(|&photo| cx.collection.decision(photo).is_some())
     }
 
-    pub fn step(&self, cx: &Cx) -> Step {
-        Step::Series(self.first, self.best(cx))
+    /// Opens the series with this shot, or else with one that the owner keeps, or with the best one. If the best one is
+    /// shown beside it, it opens with another, because nobody compares a shot with itself.
+    pub fn open(&self, cx: &Cx, shot: Option<usize>) -> Step {
+        let ranked = self.ranked(cx);
+        let others = &ranked[usize::from(has_two(cx))..];
+        let kept = |photo: &&usize| cx.collection.decision(**photo) == Some(true);
+        let usual = others.iter().find(kept).unwrap_or(&others[0]);
+        let shot = shot.filter(|shot| others.contains(shot));
+        Step::Series(self.first, shot.unwrap_or(*usual))
     }
 }
 
@@ -57,13 +74,7 @@ pub fn rows(cx: &Cx) -> Vec<Row> {
         .iter()
         .filter(|shots| shots.len() > 1);
     let some = several.filter(|shots| shots.iter().any(|&photo| is_shown[photo]));
-    let row = |shots: &Vec<usize>| {
-        let mut shots = shots.clone();
-        shots.order_by_key(|&photo| (cx.collection.photos[photo].record.taken, photo));
-        let first = shots.iter().copied().min().unwrap_or_default();
-        Row { first, shots }
-    };
-    some.map(row).collect()
+    some.map(|shots| Row::of(cx, shots)).collect()
 }
 
 /// The first series after this one that the owner is not done with, or the end.
@@ -71,7 +82,7 @@ pub fn after(cx: &Cx, rows: &[Row], here: Option<usize>) -> Step {
     let from = here.map_or(0, |here| here + 1);
     let mut later = (from..rows.len()).chain(0..from.min(rows.len()));
     let open = later.find(|&k| Some(k) != here && !rows[k].is_done(cx));
-    open.map_or(Step::End, |k| rows[k].step(cx))
+    open.map_or(Step::End, |k| rows[k].open(cx, None))
 }
 
 /// Leaves all series to beaker that the owner has not come to, except this one.
@@ -93,14 +104,16 @@ pub fn accept(cx: &Cx, rows: &[Row], here: Option<usize>) -> Option<Verb> {
     Some(Verb::new(text, Action::Accept(open)).look(Look::Bare))
 }
 
+/// Whether the best shot is shown beside the one in front.
+fn has_two(cx: &Cx) -> bool {
+    cx.settings.compares.unwrap_or(cx.frame.is_desk())
+}
+
 pub struct OneSeries {
+    /// The shot in front, always at the right or below. Keys, film and buttons are about this one.
     picture: Picture,
-    /// The shot beside it, which moves in the same way.
-    other: Picture,
-    /// Whether two shots are shown, if the owner chose it.
-    two: Option<bool>,
-    /// The last shot in front that was not the best one.
-    compared: Option<usize>,
+    /// The best shot, always at the left or above, which moves in the same way.
+    best: Picture,
     film: Film,
     /// The limit while the pointer holds it.
     limit: Option<Option<f32>>,
@@ -112,9 +125,7 @@ impl Default for OneSeries {
         picture.go(Near::Head);
         Self {
             picture,
-            other: Picture::default(),
-            two: None,
-            compared: None,
+            best: Picture::default(),
             film: Film::default(),
             limit: None,
         }
@@ -131,12 +142,6 @@ fn here(cx: &Cx, rows: &[Row]) -> Option<(usize, usize)> {
         Some((k, shot))
     };
     rows.iter().enumerate().find_map(find)
-}
-
-impl OneSeries {
-    fn has_two(&self, cx: &Cx) -> bool {
-        self.two.unwrap_or(cx.frame.is_desk())
-    }
 }
 
 impl View for OneSeries {
@@ -206,12 +211,8 @@ impl View for OneSeries {
         }
         go_with_keys(ui, &mut self.picture, ways);
 
-        let has_two = self.has_two(cx);
-        if photo != ranked {
-            self.compared = Some(photo);
-        }
-        let reference = reference(cx, photo, self.compared).filter(|_| has_two);
-        let mut panes = match (reference, cx.frame) {
+        let best = has_two(cx).then(|| row.ranked(cx)[0]);
+        let panes = match (best, cx.frame) {
             (None, _) => [above, Rect::NOTHING],
             (_, Frame::Hand) => {
                 let (first, second) = above.split_top_bottom_at_fraction(0.5);
@@ -228,20 +229,15 @@ impl View for OneSeries {
                 ]
             }
         };
-        // The best shot is always on the same side, also while it is the one in front.
-        if reference.is_some() && photo == ranked {
-            panes.swap(0, 1);
+        let shown = [photo].into_iter().chain(best);
+        if self.picture.is_free() {
+            // If both sides show the same photo, it is still loaded only once.
+            cx.full.want(shown.clone().collect());
         }
-        let shown = [Some(photo), reference];
-        cx.full.want(match self.picture.is_free() {
-            true => shown.into_iter().flatten().collect(),
-            false => Vec::new(),
-        });
-        for (pane, photo) in shown.into_iter().enumerate() {
-            let Some(photo) = photo else {
-                continue;
-            };
-            let name = format!("Shot {}", place(row, photo) + 1);
+        for (pane, photo) in shown.enumerate() {
+            let is_best = pane == 1;
+            let note = if is_best { ", for comparison" } else { "" };
+            let name = format!("Shot {}{note}", place(row, photo) + 1);
             let scene = Scene {
                 photo,
                 sight: cx.collection.sight_in_series(photo),
@@ -249,11 +245,11 @@ impl View for OneSeries {
                 ..model
             };
             let view = panes[pane];
-            let (own, other) = match pane {
-                0 => (&mut self.picture, &mut self.other),
-                _ => (&mut self.other, &mut self.picture),
+            let (own, other) = match is_best {
+                false => (&mut self.picture, &mut self.best),
+                true => (&mut self.best, &mut self.picture),
             };
-            if pane == 1 {
+            if is_best {
                 own.follow(other);
             }
             let seen = ui.push_id(pane, |ui| own.show(ui, cx, view, &scene)).inner;
@@ -283,14 +279,14 @@ impl View for OneSeries {
                     parts::draw(&painter, seen.place, scale, &one.birds()[bird], what);
                 }
             }
-            label(ui, cx, view, row, photo, pane == 0);
+            label(ui, cx, view, row, photo, is_best);
         }
         self.prepare(ui, cx, panes[0], &rows, [k, shot], &model);
         controls(ui, cx, above, &mut self.picture, ways, None);
         if cx.collection.best_bird_of_series(row.shots[shot]).is_some() {
             super::mark_with_button(ui, cx, above, false);
         }
-        two(ui, above, has_two, &mut self.two);
+        two(ui, cx, above, row, photo);
 
         let strip = area.with_min_y(above.bottom());
         let builder = egui::UiBuilder::new().max_rect(strip).id_salt("film");
@@ -400,19 +396,9 @@ fn place(row: &Row, photo: usize) -> usize {
         .unwrap_or(0)
 }
 
-/// The shot to compare with: the best one. If that is in front, the one it was `compared` with stays, or it is the
-/// second best.
-fn reference(cx: &Cx, photo: usize, compared: Option<usize>) -> Option<usize> {
-    let ranked = cx.collection.series_of(photo)?;
-    let is_in_it = |other: &usize| *other != photo && ranked.contains(other);
-    match compared.filter(is_in_it) {
-        Some(compared) if photo == ranked[0] => Some(compared),
-        _ => ranked.iter().copied().find(|other| *other != photo),
-    }
-}
-
-/// What is decided about a shot, at its corner. It leads to the page of the photo.
-fn label(ui: &mut Ui, cx: &mut Cx, view: Rect, row: &Row, photo: usize, is_current: bool) {
+/// What is decided about a shot, at its corner. It leads to the page of the photo. `is_best` is for the side of the best
+/// shot, and the other side has the shot in front.
+fn label(ui: &mut Ui, cx: &mut Cx, view: Rect, row: &Row, photo: usize, is_best: bool) {
     let one = &cx.collection.photos[photo];
     let decision = cx.collection.decision(photo);
     let is_kept = cx.collection.keeps(photo);
@@ -424,14 +410,18 @@ fn label(ui: &mut Ui, cx: &mut Cx, view: Rect, row: &Row, photo: usize, is_curre
         None => ("", ink()),
     };
     let word = match one.judged().map(|judged| judged.verdict) {
-        Some(Verdict::NoHead) => "head hidden".into(),
-        _ => one.word().unwrap_or_default(),
+        Some(Verdict::NoHead) => Some("head hidden".into()),
+        _ => one.word(),
     };
+    // Before beaker has judged the shots, none of them is the best.
+    let best = (is_best && (is_kept || one.judged().is_some())).then(|| "best".into());
     let number = (place(row, photo) + 1).to_string();
-    let has_both = !word.is_empty() && !text.is_empty();
-    let first = format!("{word}{}", if has_both { ", " } else { "" });
+    let mut first = Vec::from_iter(best.into_iter().chain(word)).join(", ");
+    if !first.is_empty() && !text.is_empty() {
+        first += ", ";
+    }
     let layout = |text: &str, font, color| painter.layout_no_wrap(text.into(), font, color);
-    let on_it = if is_current { paper() } else { ink() };
+    let on_it = if is_best { ink() } else { paper() };
     let number_shown = layout(&number, bold(BODY), on_it);
     let first_shown = layout(&first, medium(BODY), ink());
     let last_shown = layout(text, bold(BODY), color);
@@ -441,10 +431,10 @@ fn label(ui: &mut Ui, cx: &mut Cx, view: Rect, row: &Row, photo: usize, is_curre
     let words = first_shown.size().x + last_shown.size().x;
     let wide = lead + if words > 0.0 { words + 18.0 } else { 0.0 };
     let rect = Rect::from_min_size(view.min + vec2(10.0, 10.0), vec2(wide, high));
-    let id = ui.scope_id().with(("label", photo));
+    let id = ui.scope_id().with(("label", is_best));
     let response = ui.interact(rect.expand(6.0), id, Sense::click());
     painter.rect_filled(rect, CORNER, light());
-    if is_current {
+    if !is_best {
         // The same mark as in the film.
         painter.rect_filled(rect.with_max_x(rect.left() + lead), CORNER, ink());
     }
@@ -466,7 +456,8 @@ fn label(ui: &mut Ui, cx: &mut Cx, view: Rect, row: &Row, photo: usize, is_curre
 }
 
 /// The button at the right that puts the best shot beside the one in front, or takes it away. It says what it will do.
-fn two(ui: &mut Ui, area: Rect, has_two: bool, own: &mut Option<bool>) {
+fn two(ui: &mut Ui, cx: &mut Cx, area: Rect, row: &Row, photo: usize) {
+    let has_two = has_two(cx);
     let place = Rect::from_min_max(
         pos2(area.right() - 130.0, area.bottom() - 54.0),
         pos2(area.right() - 10.0, area.bottom() - 10.0),
@@ -481,7 +472,14 @@ fn two(ui: &mut Ui, area: Rect, has_two: bool, own: &mut Option<bool>) {
         };
         let button = Button::new(text).height(44.0).name(name);
         if widgets::on_photo(ui, |ui| button.show(ui)).clicked() || widgets::pressed(ui, Key::T) {
-            *own = Some(!has_two);
+            let mut settings = cx.settings.clone();
+            settings.compares = Some(!has_two);
+            cx.act(Action::Set(Box::new(settings)));
+            let ranked = row.ranked(cx);
+            if !has_two && photo == ranked[0] {
+                // Nobody wants to compare the best shot with itself.
+                cx.act(Action::Enter(Step::Series(row.first, ranked[1])));
+            }
         }
     });
 }
@@ -503,7 +501,7 @@ impl OneSeries {
             if widgets::pressed(ui, key) {
                 let to = k.checked_add_signed(by).and_then(|k| rows.get(k));
                 if let Some(row) = to {
-                    cx.act(Action::Enter(row.step(cx)));
+                    cx.act(Action::Enter(row.open(cx, None)));
                 }
             }
         }
@@ -559,7 +557,8 @@ impl OneSeries {
         let shots = &rows[k].shots;
         let near = (1..shots.len()).flat_map(|by| [shot.checked_add(by), shot.checked_sub(by)]);
         let near = near.flatten().filter_map(|shot| shots.get(shot)).copied();
-        let next = rows.get(k + 1).map(|row| row.best(cx));
+        let next = rows.get(k + 1).map_or(Vec::new(), |row| row.ranked(cx));
+        let next = next.into_iter().take(1 + usize::from(has_two(cx)));
         let all = Vec::from_iter(near.chain(next).take(most.max(2)));
         for photo in all {
             let scene = Scene {

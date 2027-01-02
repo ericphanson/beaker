@@ -1,6 +1,7 @@
 mod animation;
 mod library;
 mod scene;
+mod series;
 mod tap;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -3097,10 +3098,11 @@ fn a_series_is_decided_in_three_touches() {
     // Four photos are alone.
     assert_sees(&gui, &["1 series", "Great Egret", "4 other photos"]);
     click(&mut gui, "Go through them");
-    // It begins with the shot that beaker would keep.
-    assert_sees(&gui, &["Shot 3, sharp, beaker keeps it"]);
-    press(&mut gui, Key::ArrowLeft);
-    assert_sees(&gui, &["Shot 2 of 3"]);
+    // The shot that beaker would keep is at the left, and the second best one beside it.
+    assert_sees(&gui, &["Shot 3, best, sharp, beaker keeps it"]);
+    let last = gui.state().nav.steps().last().cloned();
+    assert_eq!(last, Some(Step::Series(0, 0)));
+    press(&mut gui, Key::ArrowRight);
     press(&mut gui, Key::K);
     assert_eq!(gui.state().collection.decision(1), Some(true));
     click(&mut gui, "Save the best");
@@ -3196,41 +3198,6 @@ fn a_series_is_split_by_pose() {
     gui.state_mut().apply(go, &ctx);
     step(&mut gui);
     assert_sees(&gui, &["This photo is in no series", "show another pose"]);
-}
-
-#[test]
-fn choosing_the_best_shot_keeps_the_one_beside_it() {
-    let mut gui = analyzed();
-    let ctx = gui.ctx.clone();
-    let go = Action::Visit(Place::Series, Step::Series(0, 0));
-    gui.state_mut().apply(go, &ctx);
-    step(&mut gui);
-    // The name of what is over a picture, and not of the shot in the film
-    let names = ["Shot 1. Open", "Shot 2. Open", "Shot 3, sharp"];
-    let pictures = |gui: &Gui| names.map(|name| sees(gui, name));
-    assert_eq!(pictures(&gui), [true, false, true]);
-    let click_on = |gui: &mut Gui, shot: &str| {
-        let at = gui.get_by_label_contains(shot).rect().center();
-        gui.event(Event::PointerMoved(at));
-        gui.event(button(at, true));
-        step(gui);
-        gui.event(button(at, false));
-        step(gui);
-    };
-    for _ in 0..2 {
-        click_on(&mut gui, "Shot 3 of 3");
-        let last = gui.state().nav.steps().last().cloned();
-        assert_eq!(last, Some(Step::Series(0, 2)));
-        assert_eq!(pictures(&gui), [true, false, true]);
-    }
-    click_on(&mut gui, "Shot 2 of 3");
-    assert_eq!(pictures(&gui), [false, true, true]);
-
-    // The button says what it will do.
-    click(&mut gui, "Show only the current shot");
-    assert_eq!(pictures(&gui), [false, true, false]);
-    click(&mut gui, "Compare with the best shot");
-    assert_eq!(pictures(&gui), [false, true, true]);
 }
 
 #[test]

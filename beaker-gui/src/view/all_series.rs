@@ -247,7 +247,7 @@ fn one(ui: &mut Ui, cx: &mut Cx, rect: Rect, row: &Row, own: &Layout) {
     response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, &name));
     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     if response.clicked() {
-        cx.act(go(row.step(cx)));
+        cx.act(go(row.open(cx, None)));
     }
 }
 
@@ -387,7 +387,7 @@ impl View for End {
                 if let Some(photo) = mosaic(ui, cx, &photos) {
                     let first = rows.iter().find(|row| row.shots.contains(&photo));
                     cx.act(match first {
-                        Some(row) => Action::Visit(Place::Series, Step::Series(row.first, photo)),
+                        Some(row) => Action::Visit(Place::Series, row.open(cx, Some(photo))),
                         None => {
                             let bird = cx.collection.photos[photo].best_bird();
                             go(Step::Photo(Item { photo, bird }))

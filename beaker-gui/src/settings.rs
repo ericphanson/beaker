@@ -149,6 +149,9 @@ pub struct Settings {
     /// Whether boxes around birds and heads, and arrows for where they point, are drawn on photos. Until somebody has
     /// chosen, only a single photo on a computer has them.
     pub boxes: Option<bool>,
+    /// Whether the best shot of a series is shown beside the one in front. Until somebody has chosen, only a computer
+    /// does that.
+    pub compares: Option<bool>,
     /// Whether the animation shows how it is made: bones, tags and reasons.
     pub shows_bones: bool,
     /// What is drawn then.

@@ -9,6 +9,7 @@ use egui::{OpenUrl, StrokeKind, UiBuilder, WidgetInfo};
 mod layers;
 mod typical;
 
+use super::series::Row;
 use super::{Action, Aside, Cx, Drawer, Tab, Title, Tone, Verb, View};
 use crate::collection::{
     along, around, direction, family_title, short, title_of, Doing, Item, Within,
@@ -236,8 +237,7 @@ impl View for OnePhoto {
         let mut verbs = vec![super::decide(cx, item.photo), Verb::Space];
         let series = cx.collection.series_of(item.photo);
         if let Some(series) = series.filter(|series| series.len() > 1) {
-            let first = series.iter().copied().min().unwrap_or(item.photo);
-            let step = Step::Series(first, item.photo);
+            let step = Row::of(cx, series).open(cx, Some(item.photo));
             let text = format!("{} shots", series.len());
             verbs.push(Verb::new(text, Action::Visit(Place::Series, step)).icon(Icon::Series));
         }
