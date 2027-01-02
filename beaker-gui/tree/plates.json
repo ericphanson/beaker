@@ -1,0 +1,416 @@
+[
+  {
+    "file": "plates/lilies.webp",
+    "title": "Common American Swan",
+    "year": "1838",
+    "author": "Robert Havell, Jr. after John James Audubon",
+    "museum": "National Gallery of Art, Washington",
+    "license": "Public domain",
+    "source": "https://www.nga.gov/artworks/32552"
+  },
+  {
+    "file": "plates/reeds.webp",
+    "title": "Yellow-breasted Rail",
+    "year": "1836",
+    "author": "Robert Havell, Jr. after John James Audubon",
+    "museum": "National Gallery of Art, Washington",
+    "license": "Public domain",
+    "source": "https://www.nga.gov/artworks/32470"
+  },
+  {
+    "file": "plates/marigold.webp",
+    "title": "Marsh Marigold (Caltha palustris)",
+    "year": "1924",
+    "author": "Mary Vaux Walcott",
+    "museum": "Smithsonian American Art Museum, Washington",
+    "license": "CC0 1.0",
+    "source": "https://americanart.si.edu/collections/search/artwork/?id=26116"
+  },
+  {
+    "file": "plates/iris.webp",
+    "title": "Western Blue Flag (Iris missouriensis)",
+    "year": "1933",
+    "author": "Mary Vaux Walcott",
+    "museum": "Smithsonian American Art Museum, Washington",
+    "license": "CC0 1.0",
+    "source": "https://americanart.si.edu/collections/search/artwork/?id=26083"
+  },
+  {
+    "file": "plates/grass.webp",
+    "title": "The Large Piece of Turf",
+    "year": "1503",
+    "author": "Albrecht Dürer",
+    "museum": "Albertina, Vienna",
+    "license": "Public Domain Mark 1.0",
+    "source": "https://sammlungenonline.albertina.at/objects/39098"
+  },
+  {
+    "file": "plates/phlox.webp",
+    "title": "Prairie Titlark",
+    "year": "Undated",
+    "author": "Robert Havell, Jr. after John James Audubon",
+    "museum": "National Gallery of Art, Washington",
+    "license": "Public domain",
+    "source": "https://www.nga.gov/artworks/30599"
+  },
+  {
+    "file": "plates/mushrooms.webp",
+    "title": "(Untitled--Study of Mushrooms)",
+    "year": "1880",
+    "author": "Mary Vaux Walcott",
+    "museum": "Smithsonian American Art Museum, Washington",
+    "license": "CC0 1.0",
+    "source": "https://americanart.si.edu/collections/search/artwork/?id=26503"
+  },
+  {
+    "file": "plates/poppies.webp",
+    "title": "Mexican Poppy (Eschscholtzia mexicana)",
+    "year": "1927",
+    "author": "Mary Vaux Walcott",
+    "museum": "Smithsonian American Art Museum, Washington",
+    "license": "CC0 1.0",
+    "source": "https://americanart.si.edu/collections/search/artwork/?id=26125"
+  },
+  {
+    "file": "plates/fern.webp",
+    "title": "Three fern fronds",
+    "year": "Undated",
+    "author": "Schenck & Son, lithographers (artist uncredited)",
+    "museum": "Wellcome Collection, London",
+    "license": "Public Domain Mark 1.0",
+    "source": "https://wellcomecollection.org/works/ccfgcanx"
+  },
+  {
+    "file": "plates/log.webp",
+    "title": "The Fallen Tree",
+    "year": "1804",
+    "author": "Robert Hills",
+    "museum": "Yale Center for British Art, New Haven",
+    "license": "CC0 1.0",
+    "source": "https://collections.britishart.yale.edu/catalog/tms:9738"
+  },
+  {
+    "file": "plates/stump.webp",
+    "title": "Studies of the trunk, blossoms and fruit of a wild apple tree (Malus sylvestris)",
+    "year": "1788",
+    "author": "Ludwig Pfleger",
+    "museum": "The Metropolitan Museum of Art, New York",
+    "license": "CC0 1.0",
+    "source": "https://www.metmuseum.org/art/collection/search/388418"
+  },
+  {
+    "file": "plates/rock.webp",
+    "title": "Study of a rock",
+    "year": "early 19th century",
+    "author": "Unknown",
+    "museum": "The Metropolitan Museum of Art, New York",
+    "license": "CC0 1.0",
+    "source": "https://www.metmuseum.org/art/collection/search/343295"
+  },
+  {
+    "file": "plates/jessamine.webp",
+    "title": "Carolina Jessamine (Gelsemium sempervirens)",
+    "year": "1926",
+    "author": "Mary Vaux Walcott",
+    "museum": "Smithsonian American Art Museum, Washington",
+    "license": "CC0 1.0",
+    "source": "https://americanart.si.edu/collections/search/artwork/?id=25934"
+  },
+  {
+    "file": "plates/winterberry.webp",
+    "title": "Winterberry (Ilex verticillata)",
+    "year": "1920",
+    "author": "Mary Vaux Walcott",
+    "museum": "Smithsonian American Art Museum, Washington",
+    "license": "CC0 1.0",
+    "source": "https://americanart.si.edu/collections/search/artwork/?id=26577"
+  },
+  {
+    "file": "plates/ardisia.webp",
+    "title": "A plant (Ardisia solanacea): branch with flowers and fruit and separate flowers, fruit and seeds",
+    "year": "1685",
+    "author": "Hendrik van Rheede",
+    "museum": "Wellcome Collection, London",
+    "license": "Public Domain Mark 1.0",
+    "source": "https://wellcomecollection.org/works/ypy84zcw"
+  },
+  {
+    "file": "plates/nutmeg.webp",
+    "title": "A plant (Myristica malabarica): branch with fruit, kernels, flowers and floral segments",
+    "year": "1683",
+    "author": "Hendrik van Rheede",
+    "museum": "Wellcome Collection, London",
+    "license": "Public Domain Mark 1.0",
+    "source": "https://wellcomecollection.org/works/hxhmzq2r"
+  },
+  {
+    "file": "plates/protium.webp",
+    "title": "Protium serratum: fruiting branch, sections of fruit and conspicuous insect",
+    "year": "1683",
+    "author": "Hendrik van Rheede",
+    "museum": "Wellcome Collection, London",
+    "license": "Public Domain Mark 1.0",
+    "source": "https://wellcomecollection.org/works/k8y9eb2v"
+  },
+  {
+    "file": "plates/maple.webp",
+    "title": "Untitled (Autumn Leaves)",
+    "year": "1877",
+    "author": "Mary Vaux Walcott",
+    "museum": "Smithsonian American Art Museum, Washington",
+    "license": "CC0 1.0",
+    "source": "https://americanart.si.edu/collections/search/artwork/?id=26507"
+  },
+  {
+    "file": "plates/moon.webp",
+    "title": "Full Moon",
+    "year": "1864",
+    "author": "Lewis M. Rutherfurd",
+    "museum": "National Gallery of Art, Washington",
+    "license": "Public domain",
+    "source": "https://www.nga.gov/artworks/213437"
+  },
+  {
+    "file": "plates/clouds.webp",
+    "title": "Cloud study",
+    "year": "1830–35",
+    "author": "John Constable",
+    "museum": "The Metropolitan Museum of Art, New York",
+    "license": "CC0 1.0",
+    "source": "https://www.metmuseum.org/art/collection/search/727706"
+  },
+  {
+    "file": "plates/dusk.webp",
+    "title": "Sunset at Sea",
+    "year": "1905–6 (?)",
+    "author": "John Singer Sargent",
+    "museum": "The Metropolitan Museum of Art, New York",
+    "license": "CC0 1.0",
+    "source": "https://www.metmuseum.org/art/collection/search/12239"
+  },
+  {
+    "file": "plates/sunset.webp",
+    "title": "Sunset on the Sea",
+    "year": "1872",
+    "author": "John Frederick Kensett",
+    "museum": "The Metropolitan Museum of Art, New York",
+    "license": "CC0 1.0",
+    "source": "https://www.metmuseum.org/art/collection/search/11325"
+  },
+  {
+    "file": "plates/sea.webp",
+    "title": "Calm Sea",
+    "year": "1866",
+    "author": "Gustave Courbet",
+    "museum": "National Gallery of Art, Washington",
+    "license": "Public domain",
+    "source": "https://www.nga.gov/artworks/66408"
+  },
+  {
+    "file": "plates/night.webp",
+    "title": "Nocturne: Blue and Silver—Bognor",
+    "year": "1871–76",
+    "author": "James McNeill Whistler",
+    "museum": "National Museum of Asian Art, Washington",
+    "license": "CC0 1.0",
+    "source": "https://asia.si.edu/object/F1906.103a-b/"
+  },
+  {
+    "file": "plates/lake.webp",
+    "title": "Lake at Appledale",
+    "year": "1884",
+    "author": "Walter Launt Palmer",
+    "museum": "The Art Institute of Chicago",
+    "license": "CC0 1.0",
+    "source": "https://www.artic.edu/artworks/180648"
+  },
+  {
+    "file": "plates/nest.webp",
+    "title": "Wood Thrush, plate II of Illustrations of the Nests and Eggs of Birds of Ohio",
+    "year": "1879",
+    "author": "Genevieve Estelle Jones",
+    "museum": "Smithsonian Libraries and Archives, via Biodiversity Heritage Library",
+    "license": "Public domain",
+    "source": "https://archive.org/details/Illustrationsne1Jone/page/n60/mode/1up"
+  },
+  {
+    "file": "plates/moonplum.webp",
+    "title": "Pruimenbloesem en volle maan",
+    "year": "1900–1936",
+    "author": "Ohara Koson",
+    "museum": "Rijksmuseum, Amsterdam",
+    "license": "Public domain",
+    "source": "https://id.rijksmuseum.nl/200413665"
+  },
+  {
+    "file": "plates/trunk-mossy.webp",
+    "title": "Study of a Tree Trunk",
+    "year": "c. 1775–1843",
+    "author": "Georges Michel (French, 1763–1843)",
+    "museum": "The Cleveland Museum of Art",
+    "license": "CC0 1.0",
+    "source": "https://clevelandart.org/art/2009.119"
+  },
+  {
+    "file": "plates/trunk-dead.webp",
+    "title": "Robert Hills, 1769–1844, Tree Study, between 1800 and 1805",
+    "year": "1800–1805",
+    "author": "Robert Hills",
+    "museum": "Yale Center for British Art, Paul Mellon Collection",
+    "license": "CC0 1.0",
+    "source": "https://collections.britishart.yale.edu/catalog/tms:9902"
+  },
+  {
+    "file": "plates/bark-dead.webp",
+    "title": "Tree Study",
+    "year": "1800–1805",
+    "author": "Robert Hills",
+    "museum": "Yale Center for British Art, Paul Mellon Collection",
+    "license": "CC0 1.0",
+    "source": "https://collections.britishart.yale.edu/catalog/tms:9902"
+  },
+  {
+    "file": "plates/bark-mossy.webp",
+    "title": "Study of a Tree Trunk",
+    "year": "c. 1775–1843",
+    "author": "Georges Michel (French, 1763–1843)",
+    "museum": "The Cleveland Museum of Art",
+    "license": "CC0 1.0",
+    "source": "https://clevelandart.org/art/2009.119"
+  },
+  {
+    "file": "plates/bark-oak.webp",
+    "title": "An Oak in Englefield Park",
+    "year": "Undated",
+    "author": "Robert Hills",
+    "museum": "Yale Center for British Art, Paul Mellon Collection",
+    "license": "CC0 1.0",
+    "source": "https://collections.britishart.yale.edu/catalog/tms:9769"
+  },
+  {
+    "file": "plates/hollow.webp",
+    "title": "Study of a Tree Trunk",
+    "year": "c. 1775–1843",
+    "author": "Georges Michel (French, 1763–1843)",
+    "museum": "The Cleveland Museum of Art",
+    "license": "CC0 1.0",
+    "source": "https://clevelandart.org/art/2009.119"
+  },
+  {
+    "file": "plates/hollow-front.webp",
+    "title": "Study of a Tree Trunk",
+    "year": "c. 1775–1843",
+    "author": "Georges Michel (French, 1763–1843)",
+    "museum": "The Cleveland Museum of Art",
+    "license": "CC0 1.0",
+    "source": "https://clevelandart.org/art/2009.119"
+  },
+  {
+    "file": "plates/beech-foot.webp",
+    "title": "Beech Trees",
+    "year": "Undated",
+    "author": "Robert Hills",
+    "museum": "Yale Center for British Art, Paul Mellon Collection",
+    "license": "CC0 1.0",
+    "source": "https://collections.britishart.yale.edu/catalog/tms:9684"
+  },
+  {
+    "file": "plates/minnow.webp",
+    "title": "Sappa (sardinella), no. 2 in Three fish, from Namima no nishiki (Brocades of the Waves)",
+    "year": "1884",
+    "author": "National Printing Bureau, Tokyo (individual artist uncredited)",
+    "museum": "Wellcome Collection, London",
+    "license": "Public Domain Mark",
+    "source": "https://wellcomecollection.org/works/rjkazy9a"
+  },
+  {
+    "file": "plates/campion.webp",
+    "title": "Moss Campion (Silene acaulis)",
+    "year": "1924",
+    "author": "Mary Vaux Walcott",
+    "museum": "Smithsonian American Art Museum, Washington",
+    "license": "CC0 1.0",
+    "source": "https://americanart.si.edu/collections/search/artwork/?id=26134"
+  },
+  {
+    "file": "plates/willow.webp",
+    "title": "Pussy Willow (Salix discolor)",
+    "year": "1920",
+    "author": "Mary Vaux Walcott",
+    "museum": "Smithsonian American Art Museum, Washington",
+    "license": "CC0 1.0",
+    "source": "https://americanart.si.edu/collections/search/artwork/?id=26246"
+  },
+  {
+    "file": "plates/alder.webp",
+    "title": "Hazel Alder (Alnus regosa)",
+    "year": "1920",
+    "author": "Mary Vaux Walcott",
+    "museum": "Smithsonian American Art Museum, Washington",
+    "license": "CC0 1.0",
+    "source": "https://americanart.si.edu/collections/search/artwork/?id=26066"
+  },
+  {
+    "file": "plates/apple.webp",
+    "title": "Studies of the trunk, blossoms and fruit of a wild apple tree (Malus sylvestris)",
+    "year": "1788",
+    "author": "Ludwig Pfleger",
+    "museum": "The Metropolitan Museum of Art, New York",
+    "license": "CC0 1.0",
+    "source": "https://www.metmuseum.org/art/collection/search/388418"
+  },
+  {
+    "file": "plates/manzanita.webp",
+    "title": "Manzanita tree (Arctostaphylos pungens Kunth) in open landscape",
+    "year": "c. 1857",
+    "author": "Unknown",
+    "museum": "Wellcome Collection, London",
+    "license": "Public Domain Mark 1.0",
+    "source": "https://wellcomecollection.org/works/pyzhk5aq"
+  },
+  {
+    "file": "plates/guatteria.webp",
+    "title": "Guatteria acutiflora Dunal: branch with flowers and fruit and separate flowers, some with subtending leaf. Coloured line engraving.",
+    "year": "1685",
+    "author": "Hendrik van Rheede",
+    "museum": "Wellcome Collection, London",
+    "license": "Public Domain Mark 1.0",
+    "source": "https://wellcomecollection.org/works/qvjcfnju"
+  },
+  {
+    "file": "plates/evergreen.webp",
+    "title": "Guatteria sempervirens DC.: branch with flowers and fruit and sections of fruit and seed. Coloured line engraving.",
+    "year": "1685",
+    "author": "Hendrik van Rheede",
+    "museum": "Wellcome Collection, London",
+    "license": "Public Domain Mark 1.0",
+    "source": "https://wellcomecollection.org/works/avh67s33"
+  },
+  {
+    "file": "plates/scutia.webp",
+    "title": "Scutia myrtina Kurz.: branch with flowers and fruit and separate flower, fruit and seeds. Coloured line engraving.",
+    "year": "1685",
+    "author": "Hendrik van Rheede",
+    "museum": "Wellcome Collection, London",
+    "license": "Public Domain Mark 1.0",
+    "source": "https://wellcomecollection.org/works/wu7enp42"
+  },
+  {
+    "file": "plates/rumphia.webp",
+    "title": "A plant (Rumphia amboiensis): branch with flowers and fruit, seed and cross-section of fruit. Coloured line engraving.",
+    "year": "1683",
+    "author": "Hendrik van Rheede",
+    "museum": "Wellcome Collection, London",
+    "license": "Public Domain Mark 1.0",
+    "source": "https://wellcomecollection.org/works/t4p53ngu"
+  },
+  {
+    "file": "plates/plum.webp",
+    "title": "Runeala Plum (Flacourtia cataphracta Roxb.): branch with leaves. Coloured line engraving.",
+    "year": "1685",
+    "author": "Hendrik van Rheede",
+    "museum": "Wellcome Collection, London",
+    "license": "Public Domain Mark 1.0",
+    "source": "https://wellcomecollection.org/works/vuurm5eg"
+  }
+]
