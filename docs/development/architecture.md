@@ -1,10 +1,11 @@
 # Architecture
 
-Beaker consists of seven packages:
+Beaker consists of these packages:
 
 - **`beaker/`** is the library that does the actual work. It doesn't print anything, doesn't parse arguments, and its error messages don't mention command-line options.
 - **`beaker-collage/`** arranges and draws cutouts of birds. It has no models and opens no files, so the library, the command-line tool and the GUI all use it ([collage.md](collage.md)).
 - **`beaker-animation/`** finds the bones of these cutouts, from the joints that an addition to the detector has found and from the outline, and moves them, in a collage ([animation.md](animation.md)) or through a scene ([scenes.md](scenes.md)). It doesn't have models and doesn't open files either.
+- **[`beaker-tree/`](../../beaker-tree/README.md)** runs The Great Tree, including habitat changes, visits, saved games and replay.
 - **`beaker-world/`** simulates birds that react to what people do, for example to food, and tests its rules with random games ([world.md](world.md)). Scenes use it if somebody does something in them.
 - **`beaker-cli/`** is the command-line tool `beaker`. It handles arguments, text output and the progress bar, and has one file per command.
 - **`beaker-gui/`** is the GUI, which uses the same library and runs natively and in browsers. [gui.md](gui.md) describes how it is built.

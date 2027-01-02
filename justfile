@@ -37,7 +37,7 @@ test target="":
 # Check that the crates without models also build for web browsers
 check-web:
     rustup target add wasm32-unknown-unknown
-    cargo check -p beaker-animation -p beaker-collage -p beaker-world --target wasm32-unknown-unknown
+    cargo check -p beaker-animation -p beaker-collage -p beaker-world -p beaker-tree --target wasm32-unknown-unknown
 
 # Play the same random games natively and as WebAssembly, and compare the check numbers. Needs Node.js
 world-same count="200":

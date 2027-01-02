@@ -346,6 +346,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "beaker-tree"
+version = "0.8.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "beaker-world"
 version = "0.8.0"
 dependencies = [

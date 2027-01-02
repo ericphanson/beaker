@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["beaker", "beaker-animation", "beaker-cli", "beaker-collage", "beaker-world"]
+members = ["beaker", "beaker-animation", "beaker-cli", "beaker-collage", "beaker-world", "beaker-tree"]
 
 [workspace.package]
 version      = "0.8.0"
