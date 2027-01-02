@@ -2025,6 +2025,38 @@ mod tests {
         assert_eq!(found(&plan, 3, Some((2, true))).1, ["Goose"; 3]);
     }
 
+    /// The page of the website may have no tables of the species, and then its birds don't bring their sizes.
+    #[test]
+    fn birds_are_as_large_as_the_species_in_the_plan() {
+        let mut studio = Studio::default();
+        let bird = made_up::birds(1).remove(0);
+        (0..4).for_each(|number| studio.add(number, bird.clone()));
+        let mut plan = plan(Design::Circle, &[0, 1, 2, 3]);
+        plan.style.dials = [(Dial::Sizes, 1.0)].into_iter().collect();
+        let [wren, eagle] = ["Troglodytes troglodytes", "Haliaeetus albicilla"];
+        for species in [[wren, eagle, wren, eagle], [eagle, wren, wren, eagle]] {
+            let named = |scientific: &str| {
+                Some(Name {
+                    english: None,
+                    scientific: scientific.into(),
+                    probability: 1.0,
+                })
+            };
+            plan.names = species.map(named).to_vec();
+            let places = places(&mut studio, &plan, false);
+            let of_species = |wanted: &str| {
+                let its = places
+                    .iter()
+                    .filter(|(bird, _)| species[**bird as usize] == wanted);
+                Vec::from_iter(its.map(|(_, place)| place.size))
+            };
+            let largest = of_species(wren).into_iter().fold(0.0, f32::max);
+            let least = of_species(eagle).into_iter().fold(f32::MAX, f32::min);
+            assert_eq!(places.len(), 4);
+            assert!(largest < least, "{species:?}: {largest} {least}");
+        }
+    }
+
     /// The birds with these numbers, in seats of their own.
     fn plan(design: Design, birds: &[u32]) -> Plan {
         let seats = Vec::from_iter(birds.iter().map(|bird| (*bird, *bird)));

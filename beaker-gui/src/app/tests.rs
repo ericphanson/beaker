@@ -786,9 +786,13 @@ fn a_corrected_name_is_below_the_bird_at_once() {
     // The command would print the other name.
     assert!(!sees(&gui, "Copy as a command"));
     // Nothing is made again for a design without names.
-    gui.state_mut().views.collages.choose_design(Kind::Page);
+    gui.state_mut().views.collages.choose_design(Kind::Circle);
     settle(&mut gui);
     assert!(names(&gui).is_empty());
+    // For true sizes, the studio has to know the species.
+    gui.state_mut().views.collages.set_dial(Dial::Sizes, 1.0);
+    settle(&mut gui);
+    assert!(names(&gui).contains(&"Diomedea exulans".into()));
 }
 
 /// A bird, where it is, how far it is turned, and whether it is mirrored.

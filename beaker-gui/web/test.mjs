@@ -257,24 +257,6 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       server.close();
     });
 
-    test('birds have their true sizes in a collage while the page has no tables of the species', { skip: name === 'firefox', timeout: 60_000 }, async () => {
-      const server = await serve(path => (/families|traits/.test(path) ? null : versions[0]));
-      const look = async dials => {
-        const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
-        const settings = { collage: { kind: 'Circle', tuned: { Circle: { dials } } } };
-        await page.addInitScript(settings => { localStorage['beaker settings'] = settings; }, JSON.stringify(settings));
-        await page.goto(`${server.address}#collages`);
-        await hasPrograms(page);
-        await page.waitForFunction(() => beaker.isMissing('families'), null, { timeout: 20_000 });
-        const now = await colors(page, { x: 160, y: 140, width: 700, height: 470 });
-        assert.equal(await page.evaluate(() => beaker.list('families')), undefined);
-        await page.context().close();
-        return now;
-      };
-      assert.ok(differs(await look(''), await look('sizes=yes')) > 60, 'the sizes are the same');
-      server.close();
-    });
-
     test('a finger moves a slider only to the side', { skip: name === 'firefox' }, async () => {
       const server = await serve(() => versions[0]);
       const page = await (await browser.newContext({ viewport: { width: 390, height: 660 }, hasTouch: true })).newPage();
